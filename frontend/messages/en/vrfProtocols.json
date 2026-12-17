@@ -20,9 +20,9 @@
     "deleteDescription": "Delete the whole BGP configuration of VRF {vrf}?"
   },
   "ospf": {
-    "settingsTitle": "OSPF Settings — {vrf}",
     "rawTitle": "OSPF Raw Configuration — {vrf}",
-    "configure": "Configure OSPF"
+    "overviewDescription": "OSPF protocol settings of VRF {vrf}",
+    "deleteDescription": "Delete the whole OSPF configuration of VRF {vrf}?"
   },
   "ospfv3": {
     "settingsTitle": "OSPFv3 Settings — {vrf}",
@@ -84,8 +84,7 @@
     "apply": "Apply"
   },
   "schemaEditor": {
-    "addListItem": "Add {label}…",
-    "secretIsMask": "{field}: enter the secret itself, not the mask."
+    "addListItem": "Add {label}…"
   },
   "entityList": {
     "deleteFailed": "Delete failed",
@@ -98,20 +97,11 @@
       "advertise": {
         "label": "Advertise"
       },
-      "aggregationTimer": {
-        "label": "Aggregation timer"
-      },
       "area": {
         "label": "Area"
       },
-      "areaType": {
-        "label": "Area type"
-      },
       "areaTypeNssa": {
         "label": "NSSA"
-      },
-      "areaTypeNssaDefaultCost": {
-        "label": "NSSA default cost"
       },
       "areaTypeNssaDefaultInformationOriginate": {
         "label": "NSSA default-info originate"
@@ -119,26 +109,11 @@
       "areaTypeNssaNoSummary": {
         "label": "NSSA no-summary"
       },
-      "areaTypeNssaTranslate": {
-        "label": "NSSA translate"
-      },
       "areaTypeStub": {
         "label": "Stub"
       },
-      "areaTypeStubDefaultCost": {
-        "label": "Stub default cost"
-      },
       "areaTypeStubNoSummary": {
         "label": "Stub no-summary"
-      },
-      "authentication": {
-        "label": "Authentication"
-      },
-      "authenticationNull": {
-        "label": "Null authentication"
-      },
-      "authenticationPlaintextPassword": {
-        "label": "Plaintext password"
       },
       "authoritative": {
         "label": "Authoritative"
@@ -146,17 +121,11 @@
       "autoCostReferenceBandwidth": {
         "label": "Auto-cost ref bandwidth"
       },
-      "bandwidth": {
-        "label": "Bandwidth"
-      },
       "bfd": {
         "label": "BFD"
       },
       "bfdProfile": {
         "label": "BFD profile"
-      },
-      "capabilityOpaque": {
-        "label": "Capability opaque"
       },
       "clientClass": {
         "label": "Client class"
@@ -166,9 +135,6 @@
       },
       "deadInterval": {
         "label": "Dead interval"
-      },
-      "defaultMetric": {
-        "label": "Default metric"
       },
       "delegatedLength": {
         "label": "Delegated length"
@@ -239,9 +205,6 @@
       "gracefulRestartHelperLsaCheckDisable": {
         "label": "Helper lsa-check-disable"
       },
-      "gracefulRestartHelperNoStrictLsaChecking": {
-        "label": "Helper no-strict-lsa-check"
-      },
       "gracefulRestartHelperPlannedOnly": {
         "label": "Helper planned-only"
       },
@@ -250,9 +213,6 @@
       },
       "helloInterval": {
         "label": "Hello interval"
-      },
-      "helloMultiplier": {
-        "label": "Hello multiplier"
       },
       "highAvailabilityCaCertificate": {
         "label": "CA certificate"
@@ -302,15 +262,6 @@
       "ipv6Prefix": {
         "label": "IPv6 prefix"
       },
-      "ldpSync": {
-        "label": "LDP sync"
-      },
-      "ldpSyncDisable": {
-        "label": "LDP sync disable"
-      },
-      "ldpSyncHolddown": {
-        "label": "LDP sync holddown"
-      },
       "lease": {
         "label": "Lease"
       },
@@ -329,12 +280,6 @@
       "mac": {
         "label": "MAC address"
       },
-      "maximumPaths": {
-        "label": "Maximum paths"
-      },
-      "md5Key": {
-        "label": "MD5 key"
-      },
       "metric": {
         "label": "Metric"
       },
@@ -346,9 +291,6 @@
       },
       "network": {
         "label": "Network"
-      },
-      "noAdvertise": {
-        "label": "No advertise"
       },
       "notAdvertise": {
         "label": "Not advertise"
@@ -446,29 +388,14 @@
       "optionWpadUrl": {
         "label": "wpad-url"
       },
-      "parametersAbrType": {
-        "label": "ABR type"
-      },
-      "parametersOpaqueLsa": {
-        "label": "Opaque LSA"
-      },
-      "parametersRfc1583Compatibility": {
-        "label": "RFC1583 compatibility"
-      },
       "parametersRouterId": {
         "label": "Router ID"
       },
       "passive": {
         "label": "Passive"
       },
-      "passiveInterface": {
-        "label": "Passive by default"
-      },
       "pingCheck": {
         "label": "Ping check"
-      },
-      "pollInterval": {
-        "label": "Poll interval"
       },
       "preference": {
         "label": "Preference"
@@ -491,26 +418,8 @@
       "retransmitInterval": {
         "label": "Retransmit interval"
       },
-      "retransmitWindow": {
-        "label": "Retransmit window"
-      },
       "routeMap": {
         "label": "Route map"
-      },
-      "segmentRoutingGlobalBlockHighLabelValue": {
-        "label": "Global block high"
-      },
-      "segmentRoutingGlobalBlockLowLabelValue": {
-        "label": "Global block low"
-      },
-      "segmentRoutingLocalBlockHighLabelValue": {
-        "label": "Local block high"
-      },
-      "segmentRoutingLocalBlockLowLabelValue": {
-        "label": "Local block low"
-      },
-      "shortcut": {
-        "label": "Shortcut"
       },
       "start": {
         "label": "Start"
@@ -521,81 +430,48 @@
       "subnetId": {
         "label": "Subnet ID"
       },
-      "substitute": {
-        "label": "Substitute"
-      },
-      "tag": {
-        "label": "Tag"
-      },
       "transmitDelay": {
         "label": "Transmit delay"
       }
     },
     "sections": {
       "area": "Area",
-      "authentication": "Authentication",
       "clientClass": "Client Class",
       "dynamicDnsUpdate": "Dynamic DNS update",
       "flagsBfd": "Flags & BFD",
       "gracefulRestart": "Graceful restart",
-      "gracefulRestartLdpSync": "Graceful restart & LDP sync",
       "highAvailability": "High availability",
       "lease": "Lease",
       "leaseTime": "Lease time",
       "mapping": "Mapping",
-      "md5Key": "MD5 Key",
-      "neighbor": "Neighbor",
       "network": "Network",
       "nssa": "NSSA",
-      "nssaStub": "NSSA / Stub",
       "options": "Options",
       "parameters": "Parameters",
       "prefixDelegation": "Prefix Delegation",
       "range": "Range",
       "redistribute": "Redistribute",
-      "segmentRouting": "Segment routing",
       "server": "Server",
       "settings": "Settings",
       "stub": "Stub",
-      "subnet": "Subnet",
-      "summaryAddress": "Summary Address",
-      "timers": "Timers"
+      "subnet": "Subnet"
     },
     "options": {
       "activeActive": "Active-active",
       "activePassive": "Active-passive",
-      "always": "Always",
       "babel": "Babel",
       "bgp": "BGP",
       "broadcast": "Broadcast",
-      "candidate": "Candidate",
-      "cisco": "Cisco",
       "connected": "Connected",
-      "default": "Default",
-      "disable": "Disable",
-      "enable": "Enable",
-      "ibm": "IBM",
       "isis": "IS-IS",
       "kernel": "Kernel",
-      "md5": "MD5",
       "n1": "Type 1",
       "n2": "Type 2",
-      "never": "Never",
-      "nhrp": "NHRP",
-      "nonBroadcast": "Non-broadcast",
-      "normal": "Normal",
-      "nssa": "NSSA",
-      "plaintextPassword": "Plaintext password",
-      "pointToMultipoint": "Point-to-multipoint",
       "pointToPoint": "Point-to-point",
       "primary": "Primary",
-      "rip": "RIP",
       "ripng": "RIPng",
       "secondary": "Secondary",
-      "shortcut": "Shortcut",
-      "standard": "Standard",
-      "static": "Static",
-      "stub": "Stub"
+      "static": "Static"
     },
     "dhcpClientClass": {
       "group": {
@@ -667,79 +543,6 @@
         "label": "Static Mapping",
         "plural": "Static Mappings",
         "empty": "No static mappings configured."
-      }
-    },
-    "ospf": {
-      "segmentRoutingMaximumLabelDepth": {
-        "label": "Max label depth"
-      }
-    },
-    "ospfArea": {
-      "group": {
-        "label": "Area",
-        "plural": "Areas",
-        "empty": "No areas configured."
-      }
-    },
-    "ospfAreaRange": {
-      "group": {
-        "label": "Range",
-        "plural": "Ranges",
-        "empty": "No ranges configured."
-      }
-    },
-    "ospfAreaVirtualLink": {
-      "group": {
-        "label": "Virtual Link",
-        "plural": "Virtual Links",
-        "empty": "No virtual links configured.",
-        "idPlaceholder": "Router ID"
-      }
-    },
-    "ospfAreaVirtualLinkAuthenticationMd5KeyId": {
-      "group": {
-        "label": "MD5 Key",
-        "plural": "MD5 Keys",
-        "empty": "No md5 keys configured.",
-        "idPlaceholder": "Key ID (1-255)"
-      }
-    },
-    "ospfInterface": {
-      "group": {
-        "label": "Interface",
-        "plural": "Interfaces",
-        "add": "Add Interface…",
-        "empty": "No interfaces configured."
-      }
-    },
-    "ospfInterfaceAuthenticationMd5KeyId": {
-      "group": {
-        "label": "MD5 Key",
-        "plural": "MD5 Keys",
-        "empty": "No md5 keys configured.",
-        "idPlaceholder": "Key ID (1-255)"
-      }
-    },
-    "ospfNeighbor": {
-      "group": {
-        "label": "Neighbor",
-        "plural": "Neighbors",
-        "empty": "No neighbors configured."
-      }
-    },
-    "ospfRedistribute": {
-      "group": {
-        "label": "Redistribute",
-        "plural": "Redistributes",
-        "empty": "No redistributes configured.",
-        "add": "Add Redistribute…"
-      }
-    },
-    "ospfSummaryAddress": {
-      "group": {
-        "label": "Summary Address",
-        "plural": "Summary Addresses",
-        "empty": "No summary addresses configured."
       }
     },
     "ospfv3Area": {

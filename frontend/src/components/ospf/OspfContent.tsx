@@ -37,10 +37,12 @@ import {
   Save,
   Loader2,
   Search,
+  AlertCircle,
 } from "lucide-react";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import {
   ospfService,
+  type OspfWriteService,
   OspfConfig,
   OspfCapabilities,
   OspfArea,
@@ -51,8 +53,9 @@ import {
   OspfSummaryAddress,
   OspfSegmentRouting,
 } from "@/lib/api/ospf";
-import { ospfAdvancedProblem, ospfAuthMode } from "@/lib/api/ospf-save-ops";
+import { ospfAdvancedProblem, ospfAuthMode, ospfRouterIdsWithDraft } from "@/lib/api/ospf-save-ops";
 import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 import { routeMapService } from "@/lib/api/route-map";
 import { accessListService } from "@/lib/api/access-list";
 import { bfdService } from "@/lib/api/bfd";
@@ -67,16 +70,39 @@ import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { useTranslations } from "next-intl";
 
-export function OspfContent() {
+/**
+ * A host that shows this screen for its own copy of the OSPF tree (a VRF).
+ * The host owns the data, the write permission and the page header.
+ */
+interface OspfScope {
+  /** Sends the saves below the host's node. */
+  service: OspfWriteService;
+  config: OspfConfig;
+  capabilities: OspfCapabilities;
+  canWrite: boolean;
+  /** The host's words where the page's own text says "global" or names the router. */
+  text: { overviewDescription: string; deleteDescription: string };
+  /** Re-reads the device; ``config`` then arrives as a new prop. */
+  reload: () => Promise<void>;
+}
+
+export function OspfContent({ scope }: { scope?: OspfScope }) {
   const t = useTranslations("ospf");
   const tc = useTranslations("common");
   const { canWrite } = usePermissions();
-  const hasWritePermission = canWrite(FeatureGroup.OSPF);
+  const hasWritePermission = scope ? scope.canWrite : canWrite(FeatureGroup.OSPF);
+  const service: OspfWriteService = scope?.service ?? ospfService;
+  const scopeConfig = scope?.config;
+  const scoped = scope !== undefined;
 
-  const [config, setConfig] = useState<OspfConfig | null>(null);
-  const [capabilities, setCapabilities] = useState<OspfCapabilities | null>(null);
+  const [loadedConfig, setConfig] = useState<OspfConfig | null>(null);
+  const [loadedCapabilities, setCapabilities] = useState<OspfCapabilities | null>(null);
+  const config = scope ? scope.config : loadedConfig;
+  const capabilities = scope ? scope.capabilities : loadedCapabilities;
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // Picker lists that failed to load (a 403 stays silent: the user may not read that feature).
+  const [listErrors, setListErrors] = useState<string[]>([]);
   const [activeTab, setActiveTab] = useState("overview");
 
   // Policy names for dropdowns
@@ -149,6 +175,7 @@ export function OspfContent() {
   const [neighbors, setNeighbors] = useState<OspfNeighbor[]>([]);
   const [summaryAddresses, setSummaryAddresses] = useState<OspfSummaryAddress[]>([]);
   const [segmentRouting, setSegmentRouting] = useState<OspfSegmentRouting>({ prefixes: [] });
+  const [ldpSync, setLdpSync] = useState(false);
   const [ldpSyncHolddown, setLdpSyncHolddown] = useState("");
   const [refreshTimers, setRefreshTimers] = useState("");
   const [aggregationTimer, setAggregationTimer] = useState("");
@@ -168,35 +195,51 @@ export function OspfContent() {
     try {
       setLoading(true);
       setError(null);
-      const [configData, capData] = await Promise.all([
-        ospfService.getConfig(refresh),
-        ospfService.getCapabilities(),
-      ]);
-      setConfig(configData);
-      setCapabilities(capData);
+      // A host passes its own config and capabilities; only the pick lists load here.
+      if (!scoped) {
+        const [configData, capData] = await Promise.all([
+          ospfService.getConfig(refresh),
+          ospfService.getCapabilities(),
+        ]);
+        setConfig(configData);
+        setCapabilities(capData);
+      }
 
-      // Load policy names for dropdowns - these require separate permissions
-      // so we catch errors silently and default to empty arrays
+      // Picker names come from features with their own permissions. A 403
+      // leaves the picker empty without a message; any other failure says so.
+      const failed: string[] = [];
+      const names = (load: Promise<string[]>, message: string) =>
+        load.catch((err: unknown) => {
+          if ((err as ApiError).status !== 403) failed.push(message);
+          return [] as string[];
+        });
       const [rmNames, aclNames, bfdNames, tableIds] = await Promise.all([
-        routeMapService.getConfig().then((c) => c.route_maps.map((rm) => rm.name)).catch(() => []),
-        accessListService.getConfig().then((c) => c.ipv4_lists.map((al) => al.number)).catch(() => []),
-        bfdService.getConfig().then((c) => c.profiles.map((p) => p.name)).catch(() => []),
-        staticRoutesService.getConfig().then((c) => c.routing_tables.map((rt) => String(rt.table_id))).catch(() => []),
+        names(routeMapService.getConfig().then((c) => c.route_maps.map((rm) => rm.name)), t("page.loadRouteMapsFailed")),
+        names(accessListService.getConfig().then((c) => c.ipv4_lists.map((al) => al.number)), t("page.loadAccessListsFailed")),
+        names(bfdService.getConfig().then((c) => c.profiles.map((p) => p.name)), t("page.loadBfdProfilesFailed")),
+        names(
+          staticRoutesService.getConfig().then((c) => c.routing_tables.map((rt) => String(rt.table_id))),
+          t("page.loadRoutingTablesFailed"),
+        ),
       ]);
       setRouteMapNames(rmNames);
       setAccessListNames(aclNames);
       setBfdProfileNames(bfdNames);
       setStaticTableIds(tableIds);
+      setListErrors(failed);
     } catch (err) {
-      setError((err as ApiError).message || t("page.loadFailed"));
+      setError(caughtMessage(err, t("page.loadFailed")));
     } finally {
       setLoading(false);
     }
-  }, [t]);
+  }, [t, scoped]);
 
+  // A host's new config is a save or its own Refresh: the pick lists load again with it.
   useEffect(() => {
     loadData();
-  }, [loadData]);
+  }, [loadData, scopeConfig]);
+
+  const reload = () => (scope ? scope.reload() : loadData(true));
 
   // Stats
   const areaCount = config?.areas.length ?? 0;
@@ -218,24 +261,29 @@ export function OspfContent() {
 
   const vlRetransmitWindow = capabilities?.features?.virtual_links?.retransmit_window === true;
   const ifaceRetransmitWindow = capabilities?.features?.interfaces?.retransmit_window === true;
+  // Leaves the daemon takes only in the default VRF; a VRF's capabilities turn them off.
+  const ldpSyncSupported = capabilities?.features?.ldp_sync?.supported === true;
+  const opaqueLsaSupported = capabilities?.features?.opaque_lsa?.supported === true;
+  const mplsTeSupported = capabilities?.features?.mpls_te?.supported === true;
+  const segmentRoutingSupported = capabilities?.features?.segment_routing?.supported === true;
 
   const handleCreateArea = async (area: OspfArea) => {
-    await ospfService.createArea(area, vlRetransmitWindow);
-    await loadData(true);
+    await service.createArea(area, vlRetransmitWindow);
+    await reload();
   };
 
   const handleUpdateArea = async (area: OspfArea) => {
     if (!editingArea) return;
-    await ospfService.updateArea(editingArea, area, vlRetransmitWindow);
+    await service.updateArea(editingArea, area, vlRetransmitWindow);
     setEditingArea(null);
-    await loadData(true);
+    await reload();
   };
 
   const handleDeleteArea = async () => {
     if (!deletingArea) return;
-    await ospfService.deleteArea(deletingArea);
+    await service.deleteArea(deletingArea);
     setDeletingArea(null);
-    await loadData(true);
+    await reload();
   };
 
   // ==========================================================================
@@ -243,22 +291,22 @@ export function OspfContent() {
   // ==========================================================================
 
   const handleCreateInterface = async (iface: OspfInterface) => {
-    await ospfService.createInterface(iface, ifaceRetransmitWindow);
-    await loadData(true);
+    await service.createInterface(iface, ifaceRetransmitWindow);
+    await reload();
   };
 
   const handleUpdateInterface = async (iface: OspfInterface) => {
     if (!editingIface) return;
-    await ospfService.updateInterface(editingIface, iface, ifaceRetransmitWindow);
+    await service.updateInterface(editingIface, iface, ifaceRetransmitWindow);
     setEditingIface(null);
-    await loadData(true);
+    await reload();
   };
 
   const handleDeleteInterface = async () => {
     if (!deletingIface) return;
-    await ospfService.deleteInterface(deletingIface);
+    await service.deleteInterface(deletingIface);
     setDeletingIface(null);
-    await loadData(true);
+    await reload();
   };
 
   // ==========================================================================
@@ -267,25 +315,25 @@ export function OspfContent() {
 
   const handleSubmitRedistribute = async (entry: OspfRedistribute) => {
     if (editingRedist) {
-      await ospfService.updateRedistribute(editingRedist, entry);
+      await service.updateRedistribute(editingRedist, entry);
     } else {
-      await ospfService.addRedistribute(entry);
+      await service.addRedistribute(entry);
     }
     setEditingRedist(null);
-    await loadData(true);
+    await reload();
   };
 
   const handleDeleteRedistribute = async () => {
     if (!deletingRedist) return;
-    await ospfService.removeRedistribute(deletingRedist);
+    await service.removeRedistribute(deletingRedist);
     setDeletingRedist(null);
-    await loadData(true);
+    await reload();
   };
 
   const handleDeleteOspf = async () => {
-    await ospfService.deleteOspf();
+    await service.deleteOspf();
     setDeletingOspf(false);
-    await loadData(true);
+    await reload();
   };
 
   // ==========================================================================
@@ -313,7 +361,7 @@ export function OspfContent() {
     try {
       setOverviewSaving(true);
       setOverviewError(null);
-      await ospfService.updateParameters(config, {
+      await service.updateParameters(config, {
         router_id: routerId.trim() || null,
         abr_type: abrType || null,
         opaque_lsa: opaqueLsa,
@@ -325,10 +373,10 @@ export function OspfContent() {
         auto_cost_reference_bandwidth: refBandwidth.trim() ? parseInt(refBandwidth.trim(), 10) : null,
         default_metric: defaultMetric.trim() ? parseInt(defaultMetric.trim(), 10) : null,
       });
-      await loadData(true);
+      await reload();
       setOverviewEditing(false);
     } catch (err) {
-      setOverviewError((err as ApiError).message || t("page.saveParametersFailed"));
+      setOverviewError(caughtMessage(err, t("page.saveParametersFailed")));
     } finally {
       setOverviewSaving(false);
     }
@@ -354,17 +402,17 @@ export function OspfContent() {
     try {
       setDiSaving(true);
       setDiError(null);
-      await ospfService.updateDefaultInformation(config.default_information, {
+      await service.updateDefaultInformation(config.default_information, {
         enabled: diEnabled,
         always: diAlways,
         metric: diMetric.trim() ? parseInt(diMetric.trim(), 10) : null,
         metric_type: diMetricType ? parseInt(diMetricType, 10) : null,
         route_map: diRouteMap || null,
       });
-      await loadData(true);
+      await reload();
       setDiEditing(false);
     } catch (err) {
-      setDiError((err as ApiError).message || t("page.saveDefaultInfoFailed"));
+      setDiError(caughtMessage(err, t("page.saveDefaultInfoFailed")));
     } finally {
       setDiSaving(false);
     }
@@ -406,6 +454,7 @@ export function OspfContent() {
       ...config.segment_routing,
       prefixes: (config.segment_routing.prefixes || []).map((p) => ({ ...p })),
     });
+    setLdpSync(config.ldp_sync);
     setLdpSyncHolddown(config.ldp_sync_holddown != null ? String(config.ldp_sync_holddown) : "");
     setRefreshTimers(config.refresh_timers != null ? String(config.refresh_timers) : "");
     setAggregationTimer(config.aggregation_timer != null ? String(config.aggregation_timer) : "");
@@ -441,10 +490,21 @@ export function OspfContent() {
       setAdvancedError(t(`advanced.${problem}`));
       return;
     }
+    // A helper router ID typed but not added with "+" is saved too, or blocks the save.
+    let helperRouterIds = grHelperRouterIds;
+    if (grEnabled && grHelperEnable) {
+      const pending = ospfRouterIdsWithDraft(grHelperRouterIds, grHelperRouterIdDraft);
+      if (pending.problem) {
+        setGrRouterIdError(t(`advanced.${pending.problem}`));
+        setAdvancedError(t(`advanced.${pending.problem}`));
+        return;
+      }
+      helperRouterIds = pending.ids;
+    }
     try {
       setAdvancedSaving(true);
       setAdvancedError(null);
-      await ospfService.updateAdvanced(config, {
+      await service.updateAdvanced(config, {
         timers: {
           delay: intOrNull(spfDelay),
           initial_holdtime: intOrNull(spfInitial),
@@ -468,7 +528,7 @@ export function OspfContent() {
           grace_period: intOrNull(grPeriod),
           helper: {
             enable: grHelperEnable,
-            router_ids: grHelperEnable ? grHelperRouterIds : [],
+            router_ids: grHelperEnable ? helperRouterIds : [],
             no_strict_lsa_checking: grNoStrict,
             planned_only: grPlannedOnly,
             supported_grace_time: intOrNull(grSupportedGraceTime),
@@ -479,6 +539,7 @@ export function OspfContent() {
           router_address: mplsTeRouterAddress.trim() || null,
         },
         misc: {
+          ldp_sync: ldpSync,
           ldp_sync_holddown: intOrNull(ldpSyncHolddown),
           refresh_timers: intOrNull(refreshTimers),
           aggregation_timer: intOrNull(aggregationTimer),
@@ -486,12 +547,12 @@ export function OspfContent() {
         },
         ...lists,
       });
-      await loadData(true);
+      await reload();
       setAdvancedEditing(false);
     } catch (err) {
-      setAdvancedError((err as ApiError).message || t("page.saveAdvancedFailed"));
+      setAdvancedError(caughtMessage(err, t("page.saveAdvancedFailed")));
       // The prefix-SID flag commit may have landed before the rest failed; diff the next Save against the device.
-      setConfig(await ospfService.getConfig(true).catch(() => config));
+      await reload();
     } finally {
       setAdvancedSaving(false);
     }
@@ -501,7 +562,7 @@ export function OspfContent() {
   // Render
   // ==========================================================================
 
-  if (loading) {
+  if (loading && !config) {
     return (
       <div className="flex items-center justify-center h-full">
         <LoadingSpinner />
@@ -522,30 +583,47 @@ export function OspfContent() {
 
   return (
     <>
-      <div className="flex flex-col h-full">
+      <div className={scoped ? "flex flex-col" : "flex flex-col h-full"}>
         {/* Header */}
-        <div className="p-6 pb-4 border-b border-border">
-          <div className="flex items-center justify-between mb-4">
-            <div>
-              <h1 className="text-2xl font-bold text-foreground">{t("page.title")}</h1>
-              <p className="text-sm text-muted-foreground mt-1">
-                {t("page.subtitle")}
-              </p>
-            </div>
-            <div className="flex items-center gap-2">
+        <div className={scoped ? "pb-4 border-b border-border" : "p-6 pb-4 border-b border-border"}>
+          <div className={scoped ? "flex items-center justify-end" : "flex items-center justify-between mb-4"}>
+            {/* A host has its own title and refresh. */}
+            {!scoped && (
+              <div>
+                <h1 className="text-2xl font-bold text-foreground">{t("page.title")}</h1>
+                <p className="text-sm text-muted-foreground mt-1">
+                  {t("page.subtitle")}
+                </p>
+              </div>
+            )}
+            {/* In a host this row takes no room while it has nothing to show. */}
+            <div className={scoped ? "flex items-center gap-2 mb-4 empty:hidden" : "flex items-center gap-2"}>
               {!hasWritePermission && (
                 <Badge variant="secondary">{tc("readOnly")}</Badge>
               )}
-              <Button variant="outline" size="sm" onClick={() => loadData(true)}>
-                <RefreshCw className="h-4 w-4 mr-2" />
-                {tc("refresh")}
-              </Button>
+              {!scoped && (
+                <Button variant="outline" size="sm" onClick={() => loadData(true)} disabled={loading}>
+                  <RefreshCw className="h-4 w-4 mr-2" />
+                  {tc("refresh")}
+                </Button>
+              )}
             </div>
           </div>
 
           {error && (
-            <div className="mb-4 p-3 rounded-md bg-destructive/10 text-destructive text-sm">
+            <div className="mb-4 p-3 rounded-md bg-destructive/10 text-destructive text-sm whitespace-pre-wrap">
               {error}
+            </div>
+          )}
+
+          {listErrors.length > 0 && (
+            <div className="mb-4 p-3 rounded-md bg-destructive/10 text-destructive text-sm space-y-1">
+              {listErrors.map((message) => (
+                <p key={message} className="flex items-start gap-2">
+                  <AlertCircle className="h-4 w-4 mt-0.5 flex-shrink-0" />
+                  {message}
+                </p>
+              ))}
             </div>
           )}
 
@@ -609,7 +687,7 @@ export function OspfContent() {
         </div>
 
         {/* Tabs Content */}
-        <div className="flex-1 p-6 pt-4 overflow-auto">
+        <div className={scoped ? "pt-4" : "flex-1 p-6 pt-4 overflow-auto"}>
           <Tabs value={activeTab} onValueChange={setActiveTab}>
             <TabsList className="mb-4">
               <TabsTrigger value="overview">{t("tabs.overview")}</TabsTrigger>
@@ -640,7 +718,7 @@ export function OspfContent() {
             <TabsContent value="overview">
               <div className="flex items-center justify-between mb-4">
                 <p className="text-sm text-muted-foreground">
-                  {t("overview.description")}
+                  {scope ? scope.text.overviewDescription : t("overview.description")}
                 </p>
                 {hasWritePermission && (
                   !overviewEditing ? (
@@ -650,13 +728,13 @@ export function OspfContent() {
                           size="sm"
                           variant="outline"
                           className="text-destructive hover:text-destructive"
-                          onClick={() => setDeletingOspf(true)}
+                          onClick={() => setDeletingOspf(true)} disabled={loading}
                         >
                           <Trash2 className="h-4 w-4 mr-2" />
                           {t("overview.deleteOspf")}
                         </Button>
                       )}
-                      <Button size="sm" variant="outline" onClick={startEditOverview}>
+                      <Button size="sm" variant="outline" onClick={startEditOverview} disabled={loading}>
                         <Pencil className="h-4 w-4 mr-2" />
                         {t("overview.editParameters")}
                       </Button>
@@ -783,15 +861,17 @@ export function OspfContent() {
                         />
                         <Label htmlFor="log-adj-detail">{t("overview.logAdjacencyChangesDetail")}</Label>
                       </div>
-                      <div className="flex items-center gap-3">
-                        <Checkbox
-                          id="opaque-lsa"
-                          checked={overviewEditing ? opaqueLsa : config?.parameters.opaque_lsa}
-                          disabled={!overviewEditing}
-                          onCheckedChange={(checked) => setOpaqueLsa(!!checked)}
-                        />
-                        <Label htmlFor="opaque-lsa">{t("overview.opaqueLsa")}</Label>
-                      </div>
+                      {opaqueLsaSupported && (
+                        <div className="flex items-center gap-3">
+                          <Checkbox
+                            id="opaque-lsa"
+                            checked={overviewEditing ? opaqueLsa : config?.parameters.opaque_lsa}
+                            disabled={!overviewEditing}
+                            onCheckedChange={(checked) => setOpaqueLsa(!!checked)}
+                          />
+                          <Label htmlFor="opaque-lsa">{t("overview.opaqueLsa")}</Label>
+                        </div>
+                      )}
                       <div className="flex items-center gap-3">
                         <Checkbox
                           id="rfc1583"
@@ -812,7 +892,7 @@ export function OspfContent() {
                       <h3 className="font-semibold">{t("overview.defaultInformation")}</h3>
                       {hasWritePermission && (
                         !diEditing ? (
-                          <Button size="sm" variant="outline" onClick={startEditDI}>
+                          <Button size="sm" variant="outline" onClick={startEditDI} disabled={loading}>
                             <Pencil className="h-4 w-4 mr-2" />
                             {tc("edit")}
                           </Button>
@@ -918,7 +998,7 @@ export function OspfContent() {
                   )}
                 </div>
                 {hasWritePermission && (
-                  <Button size="sm" onClick={() => { setEditingArea(null); setAreaModalOpen(true); }}>
+                  <Button size="sm" onClick={() => { setEditingArea(null); setAreaModalOpen(true); }} disabled={loading}>
                     <Plus className="h-4 w-4 mr-2" />
                     {t("fields.addArea")}
                   </Button>
@@ -934,7 +1014,7 @@ export function OspfContent() {
                       {t("areas.emptyHint")}
                     </p>
                     {hasWritePermission && (
-                      <Button size="sm" onClick={() => { setEditingArea(null); setAreaModalOpen(true); }}>
+                      <Button size="sm" onClick={() => { setEditingArea(null); setAreaModalOpen(true); }} disabled={loading}>
                         <Plus className="h-4 w-4 mr-2" />
                         {t("fields.addArea")}
                       </Button>
@@ -1002,6 +1082,7 @@ export function OspfContent() {
                                     size="icon"
                                     className="h-8 w-8"
                                     aria-label={tc("edit")}
+                                    disabled={loading}
                                     onClick={() => {
                                       setEditingArea(area);
                                       setAreaModalOpen(true);
@@ -1015,7 +1096,7 @@ export function OspfContent() {
                                       size="icon"
                                       className="h-8 w-8 text-destructive hover:text-destructive"
                                       aria-label={tc("delete")}
-                                      onClick={() => setDeletingArea(area.area_id)}
+                                      onClick={() => setDeletingArea(area.area_id)} disabled={loading}
                                     >
                                       <Trash2 className="h-4 w-4" />
                                     </Button>
@@ -1054,7 +1135,7 @@ export function OspfContent() {
                   )}
                 </div>
                 {hasWritePermission && (
-                  <Button size="sm" onClick={() => { setEditingIface(null); setIfaceModalOpen(true); }}>
+                  <Button size="sm" onClick={() => { setEditingIface(null); setIfaceModalOpen(true); }} disabled={loading}>
                     <Plus className="h-4 w-4 mr-2" />
                     {tc("addInterface")}
                   </Button>
@@ -1070,7 +1151,7 @@ export function OspfContent() {
                       {t("interfaces.emptyHint")}
                     </p>
                     {hasWritePermission && (
-                      <Button size="sm" onClick={() => { setEditingIface(null); setIfaceModalOpen(true); }}>
+                      <Button size="sm" onClick={() => { setEditingIface(null); setIfaceModalOpen(true); }} disabled={loading}>
                         <Plus className="h-4 w-4 mr-2" />
                         {tc("addInterface")}
                       </Button>
@@ -1147,6 +1228,7 @@ export function OspfContent() {
                                     size="icon"
                                     className="h-8 w-8"
                                     aria-label={tc("edit")}
+                                    disabled={loading}
                                     onClick={() => {
                                       setEditingIface(iface);
                                       setIfaceModalOpen(true);
@@ -1159,7 +1241,7 @@ export function OspfContent() {
                                     size="icon"
                                     className="h-8 w-8 text-destructive hover:text-destructive"
                                     aria-label={tc("delete")}
-                                    onClick={() => setDeletingIface(iface.name)}
+                                    onClick={() => setDeletingIface(iface.name)} disabled={loading}
                                   >
                                     <Trash2 className="h-4 w-4" />
                                   </Button>
@@ -1184,7 +1266,7 @@ export function OspfContent() {
                   {t("redistribute.description")}
                 </p>
                 {hasWritePermission && (
-                  <Button size="sm" onClick={() => { setEditingRedist(null); setRedistModalOpen(true); }}>
+                  <Button size="sm" onClick={() => { setEditingRedist(null); setRedistModalOpen(true); }} disabled={loading}>
                     <Plus className="h-4 w-4 mr-2" />
                     {t("fields.addRedistribute")}
                   </Button>
@@ -1200,7 +1282,7 @@ export function OspfContent() {
                       {t("redistribute.emptyHint")}
                     </p>
                     {hasWritePermission && (
-                      <Button size="sm" onClick={() => { setEditingRedist(null); setRedistModalOpen(true); }}>
+                      <Button size="sm" onClick={() => { setEditingRedist(null); setRedistModalOpen(true); }} disabled={loading}>
                         <Plus className="h-4 w-4 mr-2" />
                         {t("fields.addRedistribute")}
                       </Button>
@@ -1253,6 +1335,7 @@ export function OspfContent() {
                                     size="icon"
                                     className="h-8 w-8"
                                     aria-label={tc("edit")}
+                                    disabled={loading}
                                     onClick={() => {
                                       setEditingRedist(entry);
                                       setRedistModalOpen(true);
@@ -1265,7 +1348,7 @@ export function OspfContent() {
                                     size="icon"
                                     className="h-8 w-8 text-destructive hover:text-destructive"
                                     aria-label={tc("delete")}
-                                    onClick={() => setDeletingRedist(entry)}
+                                    onClick={() => setDeletingRedist(entry)} disabled={loading}
                                   >
                                     <Trash2 className="h-4 w-4" />
                                   </Button>
@@ -1291,7 +1374,7 @@ export function OspfContent() {
                 </p>
                 {hasWritePermission && (
                   !advancedEditing ? (
-                    <Button size="sm" variant="outline" onClick={startEditAdvanced}>
+                    <Button size="sm" variant="outline" onClick={startEditAdvanced} disabled={loading}>
                       <Pencil className="h-4 w-4 mr-2" />
                       {t("advanced.editAdvanced")}
                     </Button>
@@ -1516,15 +1599,14 @@ export function OspfContent() {
                                 size="sm"
                                 aria-label={tc("add")}
                                 onClick={() => {
-                                  const id = grHelperRouterIdDraft.trim();
-                                  const parts = id.split(".");
-                                  const valid = parts.length === 4 && parts.every((p) => /^\d{1,3}$/.test(p) && Number(p) <= 255);
-                                  if (!valid || grHelperRouterIds.includes(id)) {
-                                    setGrRouterIdError(t(valid ? "advanced.routerIdDuplicate" : "advanced.routerIdInvalid"));
+                                  const { ids, problem } = ospfRouterIdsWithDraft(grHelperRouterIds, grHelperRouterIdDraft);
+                                  if (problem) {
+                                    setGrRouterIdError(t(`advanced.${problem}`));
                                     return;
                                   }
-                                  setGrHelperRouterIds([...grHelperRouterIds, id]);
+                                  setGrHelperRouterIds(ids);
                                   setGrHelperRouterIdDraft("");
+                                  setGrRouterIdError(null);
                                 }}
                               >
                                 <Plus className="h-3 w-3" />
@@ -1570,32 +1652,34 @@ export function OspfContent() {
                 </Card>
 
                 {/* MPLS-TE */}
-                <Card>
-                  <CardContent className="p-6">
-                    <h3 className="font-semibold mb-4">{t("advanced.mplsTe")}</h3>
-                    <div className="space-y-4">
-                      <div className="flex items-center gap-3">
-                        <Checkbox
-                          id="mpls-te-enable"
-                          checked={advancedEditing ? mplsTeEnable : config?.mpls_te.enable}
-                          disabled={!advancedEditing}
-                          onCheckedChange={(checked) => setMplsTeEnable(!!checked)}
-                        />
-                        <Label htmlFor="mpls-te-enable">{tc("enabled")}</Label>
+                {mplsTeSupported && (
+                  <Card>
+                    <CardContent className="p-6">
+                      <h3 className="font-semibold mb-4">{t("advanced.mplsTe")}</h3>
+                      <div className="space-y-4">
+                        <div className="flex items-center gap-3">
+                          <Checkbox
+                            id="mpls-te-enable"
+                            checked={advancedEditing ? mplsTeEnable : config?.mpls_te.enable}
+                            disabled={!advancedEditing}
+                            onCheckedChange={(checked) => setMplsTeEnable(!!checked)}
+                          />
+                          <Label htmlFor="mpls-te-enable">{tc("enabled")}</Label>
+                        </div>
+                        <div>
+                          <Label htmlFor="mpls-te-router-address" className="text-sm">{t("advanced.routerAddress")}</Label>
+                          <Input
+                            id="mpls-te-router-address"
+                            value={advancedEditing ? mplsTeRouterAddress : (config?.mpls_te.router_address ?? "")}
+                            disabled={!advancedEditing}
+                            onChange={(e) => setMplsTeRouterAddress(e.target.value)}
+                            className="font-mono"
+                          />
+                        </div>
                       </div>
-                      <div>
-                        <Label htmlFor="mpls-te-router-address" className="text-sm">{t("advanced.routerAddress")}</Label>
-                        <Input
-                          id="mpls-te-router-address"
-                          value={advancedEditing ? mplsTeRouterAddress : (config?.mpls_te.router_address ?? "")}
-                          disabled={!advancedEditing}
-                          onChange={(e) => setMplsTeRouterAddress(e.target.value)}
-                          className="font-mono"
-                        />
-                      </div>
-                    </div>
-                  </CardContent>
-                </Card>
+                    </CardContent>
+                  </Card>
+                )}
 
                 <OspfAdvancedLists
                   editing={advancedEditing}
@@ -1610,6 +1694,7 @@ export function OspfContent() {
                   accessListNames={accessListNames}
                   exportValues={capabilities?.features?.access_list?.export_values || []}
                   prefixFlags={capabilities?.features?.segment_routing?.prefix_flags || []}
+                  segmentRoutingSupported={segmentRoutingSupported}
                 />
 
                 {/* Misc Advanced */}
@@ -1617,16 +1702,32 @@ export function OspfContent() {
                   <CardContent className="p-6">
                     <h3 className="font-semibold mb-4">{t("advanced.miscellaneous")}</h3>
                     <div className="grid grid-cols-4 gap-4">
-                      <div>
-                        <Label className="text-sm">{t("advanced.ldpSyncHolddown")}</Label>
-                        <Input
-                          type="number"
-                          value={advancedEditing ? ldpSyncHolddown : (config?.ldp_sync_holddown != null ? String(config.ldp_sync_holddown) : "")}
-                          disabled={!advancedEditing}
-                          onChange={(e) => setLdpSyncHolddown(e.target.value)}
-                          placeholder={tc("disabled")}
-                        />
-                      </div>
+                      {ldpSyncSupported && (
+                        <>
+                          <div className="flex items-end pb-1">
+                            <div className="flex items-center gap-3">
+                              <Checkbox
+                                id="ldp-sync"
+                                checked={advancedEditing ? ldpSync : config?.ldp_sync}
+                                disabled={!advancedEditing}
+                                onCheckedChange={(checked) => setLdpSync(!!checked)}
+                              />
+                              <Label htmlFor="ldp-sync">{t("interfaceModal.ldpSync")}</Label>
+                            </div>
+                          </div>
+                          <div>
+                            <Label htmlFor="ldp-sync-holddown" className="text-sm">{t("advanced.ldpSyncHolddown")}</Label>
+                            <Input
+                              id="ldp-sync-holddown"
+                              type="number"
+                              value={advancedEditing ? ldpSyncHolddown : (config?.ldp_sync_holddown != null ? String(config.ldp_sync_holddown) : "")}
+                              disabled={!advancedEditing || !ldpSync}
+                              onChange={(e) => setLdpSyncHolddown(e.target.value)}
+                              placeholder={tc("default")}
+                            />
+                          </div>
+                        </>
+                      )}
                       <div>
                         <Label className="text-sm">{t("advanced.refreshTimers")}</Label>
                         <Input
@@ -1647,17 +1748,19 @@ export function OspfContent() {
                           placeholder={tc("default")}
                         />
                       </div>
-                      <div className="flex items-end pb-1">
-                        <div className="flex items-center gap-3">
-                          <Checkbox
-                            id="cap-opaque"
-                            checked={advancedEditing ? capabilityOpaque : config?.capability_opaque}
-                            disabled={!advancedEditing}
-                            onCheckedChange={(checked) => setCapabilityOpaque(!!checked)}
-                          />
-                          <Label htmlFor="cap-opaque">{t("advanced.capabilityOpaque")}</Label>
+                      {opaqueLsaSupported && (
+                        <div className="flex items-end pb-1">
+                          <div className="flex items-center gap-3">
+                            <Checkbox
+                              id="cap-opaque"
+                              checked={advancedEditing ? capabilityOpaque : config?.capability_opaque}
+                              disabled={!advancedEditing}
+                              onCheckedChange={(checked) => setCapabilityOpaque(!!checked)}
+                            />
+                            <Label htmlFor="cap-opaque">{t("advanced.capabilityOpaque")}</Label>
+                          </div>
                         </div>
-                      </div>
+                      )}
                     </div>
                   </CardContent>
                 </Card>
@@ -1676,6 +1779,8 @@ export function OspfContent() {
         accessListNames={accessListNames}
         capabilities={capabilities}
         existingAreaIds={(config?.areas ?? []).filter((a) => a.configured !== false).map((a) => a.area_id)}
+        areas={config?.areas ?? []}
+        interfaces={config?.interfaces ?? []}
       />
 
       <OspfInterfaceModal
@@ -1685,8 +1790,8 @@ export function OspfContent() {
         existingInterface={editingIface}
         capabilities={capabilities}
         bfdProfileNames={bfdProfileNames}
-        areaIds={(config?.areas ?? []).map((a) => a.area_id)}
-        configuredInterfaces={(config?.interfaces ?? []).map((i) => i.name)}
+        areas={config?.areas ?? []}
+        interfaces={config?.interfaces ?? []}
       />
 
       <OspfRedistributeModal
@@ -1712,6 +1817,7 @@ export function OspfContent() {
           itemType=""
           itemName=""
           wholeProtocol
+          wholeProtocolDescription={scope?.text.deleteDescription}
           onConfirm={handleDeleteOspf}
         />
       )}

@@ -9,6 +9,7 @@ import { apiClient } from "./client";
 import { BgpService, type BgpCapabilities, type BgpConfig, type BgpWriteService } from "./bgp";
 import type { FailoverConfig } from "./failover";
 import { IsisService, type IsisCapabilities, type IsisConfig, type IsisWriteService } from "./isis";
+import { OspfService, type OspfCapabilities, type OspfConfig, type OspfWriteService } from "./ospf";
 import type { RpkiConfig } from "./rpki";
 import type { StaticRoute } from "./static-routes";
 import {
@@ -78,16 +79,15 @@ export interface VrfFailoverConfig extends FailoverConfig {
 }
 
 // ============================================================================
-// Protocol Summary Types (OSPF, OSPFv3, BGP) and the IS-IS read model
+// Protocol Summary Types (OSPFv3) and the OSPF, IS-IS and BGP read models
 // ============================================================================
 
+/** Always present: an unconfigured VRF has `configured` false and the empty read model. */
 export interface VrfOspfSummary {
   configured: boolean;
-  router_id: string | null;
-  areas: string[];
-  interfaces: string[];
-  redistribute: string[];
   raw_config: Record<string, unknown> | null;
+  /** The global OSPF read model of `vrf name <vrf> protocols ospf`. */
+  config: OspfConfig;
 }
 
 export interface VrfOspfv3Summary {
@@ -177,7 +177,7 @@ export interface VrfInstance {
   static: VrfStaticConfig | null;
   rpki: VrfRpkiConfig | null;
   failover: VrfFailoverConfig | null;
-  ospf: VrfOspfSummary | null;
+  ospf: VrfOspfSummary;
   ospfv3: VrfOspfv3Summary | null;
   isis: VrfIsisSummary;
   bgp: VrfBgpSummary;
@@ -223,9 +223,9 @@ export interface VrfCapabilities {
     static_route_ipv4_segments: VrfFeatureFlag;
     static_route_bfd_source_profile: VrfFeatureFlag;
     static_route_dhcp_interface_multi: VrfFeatureFlag;
-    ospf_retransmit_window: VrfFeatureFlag;
-    ospf_redistribute_nhrp: VrfFeatureFlag;
   };
+  /** VRF OSPF runs the global OSPF builder: its capabilities as they hold below a VRF. */
+  ospf: OspfCapabilities;
   /** VRF IS-IS runs the global IS-IS builder: these are its capabilities. */
   isis: IsisCapabilities;
   /** VRF BGP runs the global BGP builder: its capabilities as they hold below a VRF. */
@@ -277,7 +277,7 @@ interface ProtocolOperation {
  * `set_vrf_isis_net` with the VRF in front of the value, and the protocol
  * node delete (`delete_isis`) is `delete_vrf_isis`.
  */
-function vrfProtocolOperation(protocol: "isis" | "bgp", vrfName: string, operation: ProtocolOperation): VrfBatchOperation {
+function vrfProtocolOperation(protocol: "ospf" | "isis" | "bgp", vrfName: string, operation: ProtocolOperation): VrfBatchOperation {
   const verb = ["set", "delete"].find((v) => operation.op.startsWith(`${v}_`));
   if (!verb) throw new Error(`Not a set or delete op: ${operation.op}`);
   const suffix = operation.op.slice(verb.length + 1);
@@ -286,6 +286,9 @@ function vrfProtocolOperation(protocol: "isis" | "bgp", vrfName: string, operati
     value: operation.value == null ? vrfName : `${vrfName},${operation.value}`,
   };
 }
+
+export const vrfOspfOperation = (vrfName: string, operation: ProtocolOperation): VrfBatchOperation =>
+  vrfProtocolOperation("ospf", vrfName, operation);
 
 export const vrfIsisOperation = (vrfName: string, operation: ProtocolOperation): VrfBatchOperation =>
   vrfProtocolOperation("isis", vrfName, operation);
@@ -513,6 +516,21 @@ class VrfService {
 
   async deleteRpki(vrfName: string): Promise<VyOSResponse> {
     return this.batchConfigure(deleteVrfRpkiOps(vrfName));
+  }
+
+  // ==========================================================================
+  // OSPF
+  // ==========================================================================
+
+  /**
+   * The OSPF service of one VRF. `vrf name <vrf> protocols ospf` is the
+   * global tree, so the global save ops are sent through the VRF batch route.
+   * The config and capabilities come with the VRF's own (getConfig, getCapabilities).
+   */
+  ospf(vrfName: string): OspfWriteService {
+    return new OspfService((operations) =>
+      this.batchConfigure(operations.map((operation) => vrfOspfOperation(vrfName, operation))),
+    );
   }
 
   // ==========================================================================

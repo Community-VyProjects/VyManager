@@ -5,6 +5,7 @@ import {
   MASKED_SECRET,
   ospfAccessListOps,
   ospfAdvancedProblem,
+  ospfAreaModeProblem,
   ospfAreaOps,
   ospfAreaProblem,
   ospfAuthDraft,
@@ -17,15 +18,19 @@ import {
   ospfInterfaceOps,
   ospfInterfaceProblem,
   ospfMaxMetricOps,
+  ospfMiscOps,
   ospfMplsTeOps,
   ospfNeighborOps,
+  ospfNetworksWithDraft,
   ospfParametersOps,
   ospfRedistributeOps,
+  ospfRouterIdsWithDraft,
   ospfSegmentRoutingOps,
   ospfSummaryAddressOps,
   ospfTimersOps,
 } from "./ospf-save-ops";
 import { apiClient } from "./client";
+import { caughtMessage } from "../api-error";
 import {
   ospfService,
   type OspfArea,
@@ -85,6 +90,7 @@ function config(partial: Partial<OspfConfig> = {}): OspfConfig {
     log_adjacency_changes_detail: false,
     passive_interface_default: false,
     capability_opaque: false,
+    ldp_sync: false,
     ...partial,
   };
 }
@@ -384,7 +390,7 @@ describe("service", () => {
       maxMetric: { administrative: false },
       gracefulRestart: original.graceful_restart,
       mplsTe: { enable: false },
-      misc: { capability_opaque: false },
+      misc: { ldp_sync: false, capability_opaque: false },
       accessLists: [],
       neighbors: [],
       summaryAddresses: [],
@@ -410,6 +416,12 @@ describe("batchConfigure", () => {
       assert.equal(posts.length, 0);
       await assert.rejects(ospfService.batchConfigure([{ op: "delete_ospf" }]), { message: "Commit failed" });
       assert.deepEqual(posts, [["/vyos/ospf/batch", { operations: [{ op: "delete_ospf" }] }]]);
+      // The dialogs show it through caughtMessage; an empty device error falls back.
+      const caught = await ospfService.batchConfigure([{ op: "delete_ospf" }]).catch((err: unknown) => err);
+      assert.equal(caughtMessage(caught, "fallback"), "Commit failed");
+      apiClient.post = (async () => ({ success: false, error: "" })) as typeof apiClient.post;
+      const blank = await ospfService.batchConfigure([{ op: "delete_ospf" }]).catch((err: unknown) => err);
+      assert.equal(caughtMessage(blank, "fallback"), "fallback");
     } finally {
       apiClient.post = original;
     }
@@ -432,5 +444,77 @@ describe("independent leaves and the mask", () => {
     assert.ok(ops.every((op) => !(op.value || "").includes(MASKED_SECRET)));
     const plain = ospfAuthOps("interface", "eth0", masked, { md5_key_ids: {}, plaintext_password: MASKED_SECRET, null: false });
     assert.deepEqual(plain, [{ op: "delete_interface_authentication_md5", value: "eth0" }]);
+  });
+});
+
+describe("router-level ldp-sync", () => {
+  const misc = { ldp_sync: false, capability_opaque: false };
+
+  it("turns ldp-sync on with the bare node", () => {
+    assert.deepEqual(ospfMiscOps(config(), { ...misc, ldp_sync: true }), [{ op: "set_ldp_sync" }]);
+  });
+
+  it("turns ldp-sync off with the node delete alone, holddown included", () => {
+    const original = config({ ldp_sync: true, ldp_sync_holddown: 30 });
+    assert.deepEqual(ospfMiscOps(original, { ...misc, ldp_sync: false, ldp_sync_holddown: 30 }), [{ op: "delete_ldp_sync" }]);
+    assert.deepEqual(ospfMiscOps(original, { ...misc, ldp_sync: false, ldp_sync_holddown: null }), [{ op: "delete_ldp_sync" }]);
+  });
+
+  it("sets the node before the holddown in one save", () => {
+    assert.deepEqual(ospfMiscOps(config(), { ...misc, ldp_sync: true, ldp_sync_holddown: 40 }), [
+      { op: "set_ldp_sync" },
+      { op: "set_ldp_sync_holddown", value: "40" },
+    ]);
+  });
+
+  it("edits and clears the holddown while ldp-sync stays on", () => {
+    const original = config({ ldp_sync: true, ldp_sync_holddown: 30 });
+    assert.deepEqual(ospfMiscOps(original, { ...misc, ldp_sync: true, ldp_sync_holddown: 50 }), [
+      { op: "set_ldp_sync_holddown", value: "50" },
+    ]);
+    assert.deepEqual(ospfMiscOps(original, { ...misc, ldp_sync: true, ldp_sync_holddown: null }), [
+      { op: "delete_ldp_sync_holddown" },
+    ]);
+    assert.deepEqual(ospfMiscOps(original, { ...misc, ldp_sync: true, ldp_sync_holddown: 30 }), []);
+  });
+
+  it("keeps the other misc emits", () => {
+    assert.deepEqual(
+      ospfMiscOps(config({ refresh_timers: 10 }), { ...misc, refresh_timers: null, aggregation_timer: 5, capability_opaque: true }),
+      [
+        { op: "delete_refresh_timers" },
+        { op: "set_aggregation_timer", value: "5" },
+        { op: "set_capability_opaque" },
+      ],
+    );
+  });
+});
+
+describe("area network and interface area", () => {
+  it("refuses area networks together with an interface area", () => {
+    const areas = [area({ networks: ["10.0.0.0/24"] })];
+    assert.equal(ospfAreaModeProblem(areas, [iface({ area: "1" })]), "areaNetworkWithInterfaceArea");
+    assert.equal(ospfAreaModeProblem(areas, [iface({ area: " " }), iface({ name: "eth1" })]), null);
+    assert.equal(ospfAreaModeProblem([area()], [iface({ area: "0" })]), null);
+    assert.equal(ospfAreaModeProblem([area({ networks: [" "] })], [iface({ area: "0" })]), null);
+  });
+});
+
+describe("typed values not yet added", () => {
+  it("merges a typed helper router ID on save", () => {
+    assert.deepEqual(ospfRouterIdsWithDraft(["192.0.2.1"], " 192.0.2.2 "), { ids: ["192.0.2.1", "192.0.2.2"], problem: null });
+    assert.deepEqual(ospfRouterIdsWithDraft(["192.0.2.1"], "  "), { ids: ["192.0.2.1"], problem: null });
+    assert.equal(ospfRouterIdsWithDraft(["192.0.2.1"], "192.0.2.1").problem, "routerIdDuplicate");
+    assert.equal(ospfRouterIdsWithDraft([], "192.0.2.300").problem, "routerIdInvalid");
+    assert.equal(ospfRouterIdsWithDraft([], "010.0.0.1").problem, "routerIdInvalid");
+  });
+
+  it("merges a typed area network on save", () => {
+    assert.deepEqual(ospfNetworksWithDraft(["10.0.0.0/24"], " 10.1.0.0/24 "), {
+      networks: ["10.0.0.0/24", "10.1.0.0/24"],
+      problem: null,
+    });
+    assert.deepEqual(ospfNetworksWithDraft(["10.0.0.0/24"], ""), { networks: ["10.0.0.0/24"], problem: null });
+    assert.equal(ospfNetworksWithDraft(["10.0.0.0/24"], "10.0.0.0/24 ").problem, "networkExists");
   });
 });

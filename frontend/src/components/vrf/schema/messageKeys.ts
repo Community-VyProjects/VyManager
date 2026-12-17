@@ -8,8 +8,8 @@
 //   schema.sections.<section>      section titles
 //   schema.options.<value>         select / fixed-id option labels
 //   schema.<scope>.group.*         entity-list texts (label, plural, add, ...)
-// where <scope> is the protocol ("ospf", "dhcp", ...) for global settings, or
-// derived from an entity group's createOp (e.g. "ospfArea").
+// where <scope> is the protocol ("ospfv3", "dhcp", ...) for global settings, or
+// derived from an entity group's createOp (e.g. "ospfv3Area").
 
 import { EntityGroupSpec, FieldSpec, SectionSpec } from "./types";
 

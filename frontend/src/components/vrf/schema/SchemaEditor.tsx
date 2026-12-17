@@ -17,16 +17,11 @@ import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { Label } from "@/components/ui/label";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { AlertTriangle, Loader2 } from "lucide-react";
-import {
-  vrfService,
-  VrfCapabilities,
-} from "@/lib/api/vrf";
+import { vrfService } from "@/lib/api/vrf";
 import {
   buildSchemaOps,
   initialSchemaValue,
-  isSecretField,
   schemaFieldKey,
-  schemaSecretProblem,
   type SchemaRaw,
   type SchemaValue,
 } from "@/lib/api/vrf-schema-save-ops";
@@ -43,10 +38,9 @@ interface SchemaEditorProps {
   rawConfig: SchemaRaw;
   /** Extra path args inserted between the VRF name and the value (e.g. a neighbor). */
   contextArgs?: string[];
-  capabilities: VrfCapabilities;
   canWrite: boolean;
   onSaved: () => void;
-  /** Message scope for field labels: the protocol (e.g. "ospf") or an entity group scope. */
+  /** Message scope for field labels: the protocol (e.g. "dhcp") or an entity group scope. */
   scope?: string;
 }
 
@@ -58,40 +52,19 @@ export function SchemaEditor({
   sections,
   rawConfig,
   contextArgs = [],
-  capabilities,
   canWrite,
   onSaved,
   scope,
 }: SchemaEditorProps) {
   const tc = useTranslations("common");
-  const t = useTranslations("vrfProtocols");
   const st = useSchemaText();
-  const visibleSections = useMemo(
-    () =>
-      sections
-        .map((s) => ({
-          ...s,
-          fields: s.fields.filter((f) => {
-            if (f.capability) {
-              const feats = capabilities.features as
-                | Record<string, { supported?: boolean } | undefined>
-                | undefined;
-              if (!Boolean(feats?.[f.capability]?.supported)) return false;
-            }
-            return true;
-          }),
-        }))
-        .filter((s) => s.fields.length > 0),
-    [sections, capabilities]
-  );
-
   const initial = useMemo(() => {
     const v: Record<string, SchemaValue> = {};
-    for (const s of visibleSections) {
+    for (const s of sections) {
       for (const f of s.fields) v[schemaFieldKey(f)] = initialSchemaValue(f, rawConfig);
     }
     return v;
-  }, [visibleSections, rawConfig]);
+  }, [sections, rawConfig]);
 
   const [values, setValues] = useState<Record<string, SchemaValue>>(initial);
   const [saving, setSaving] = useState(false);
@@ -107,15 +80,10 @@ export function SchemaEditor({
   }
 
   const prefix = [vrfName, ...contextArgs];
-  const visibleFields = visibleSections.flatMap((s) => s.fields);
+  const allFields = sections.flatMap((s) => s.fields);
 
   const handleSave = async () => {
-    const masked = schemaSecretProblem(visibleFields, initial, values);
-    if (masked) {
-      setError(t("schemaEditor.secretIsMask", { field: st.field(scope, masked) }));
-      return;
-    }
-    const ops = buildSchemaOps(visibleFields, prefix, initial, values);
+    const ops = buildSchemaOps(allFields, prefix, initial, values);
     if (ops.length === 0) {
       onOpenChange(false);
       return;
@@ -155,7 +123,7 @@ export function SchemaEditor({
 
         <div className="flex-1 min-h-0 overflow-y-auto pr-4">
           <div className="space-y-6">
-            {visibleSections.map((section) => (
+            {sections.map((section) => (
               <div key={section.title} className="space-y-3">
                 <h4 className="text-sm font-semibold">{st.section(section)}</h4>
                 <div className="grid grid-cols-2 gap-4">
@@ -285,8 +253,7 @@ function FieldControl({
       <Label htmlFor={id} className="text-xs">{label}</Label>
       <Input
         id={id}
-        type={isSecretField(field) ? "password" : field.type === "number" ? "number" : "text"}
-        autoComplete={isSecretField(field) ? "new-password" : undefined}
+        type={field.type === "number" ? "number" : "text"}
         value={(value as string) || ""}
         disabled={disabled}
         onChange={(e) => onChange(e.target.value)}

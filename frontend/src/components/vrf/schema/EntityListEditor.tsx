@@ -21,7 +21,7 @@ import {
 } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { Plus, Pencil, Trash2, Layers, Loader2 } from "lucide-react";
-import { vrfService, VrfCapabilities } from "@/lib/api/vrf";
+import { vrfService } from "@/lib/api/vrf";
 import { EntityGroupSpec } from "./types";
 import { SchemaEditor } from "./SchemaEditor";
 import { groupScope } from "./messageKeys";
@@ -37,7 +37,6 @@ interface EntityListEditorProps {
   group: EntityGroupSpec;
   /** Raw config object whose [group.rawKey] holds the entity map. */
   rawParent: Raw;
-  capabilities: VrfCapabilities;
   canWrite: boolean;
   onRefresh: () => void;
   /** Told while this list (or a list nested in it) deletes or creates, so a host dialog stays open. */
@@ -59,7 +58,6 @@ export function EntityListEditor({
   contextArgs = [],
   group,
   rawParent,
-  capabilities,
   canWrite,
   onRefresh,
   onBusyChange,
@@ -247,7 +245,6 @@ export function EntityListEditor({
           scope={groupScope(group)}
           rawConfig={entities[editId]}
           contextArgs={[...contextArgs, editId]}
-          capabilities={capabilities}
           canWrite={canWrite}
           onSaved={onRefresh}
         />
@@ -275,7 +272,6 @@ export function EntityListEditor({
               contextArgs={[...contextArgs, childCtx.id]}
               group={group.children[childCtx.index]}
               rawParent={entities[childCtx.id]}
-              capabilities={capabilities}
               canWrite={canWrite}
               onRefresh={onRefresh}
               onBusyChange={handleChildBusy}

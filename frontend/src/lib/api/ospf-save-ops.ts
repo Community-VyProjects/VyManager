@@ -1,3 +1,4 @@
+import { isIPv4Address } from "../validators/ipv4-address";
 import type {
   OspfAccessList,
   OspfArea,
@@ -368,6 +369,31 @@ export type OspfAreaProblem =
   | "virtualLinkDuplicate"
   | "retransmitWindowRange";
 
+/** A typed network not yet added with "+": saved with the rest, or the reason it cannot be. */
+export function ospfNetworksWithDraft(
+  networks: string[],
+  draft: string,
+): { networks: string[]; problem: "networkExists" | null } {
+  const net = ospfText(draft);
+  if (!net) return { networks, problem: null };
+  if (networks.map(ospfText).includes(net)) return { networks, problem: "networkExists" };
+  return { networks: [...networks, net], problem: null };
+}
+
+/**
+ * `area <id> network` and `interface <if> area` cannot be used in one OSPF
+ * instance (the commit is refused). Pass the areas and interfaces as they
+ * would be after the save.
+ */
+export function ospfAreaModeProblem(
+  areas: Pick<OspfArea, "networks">[],
+  interfaces: Pick<OspfInterface, "area">[],
+): "areaNetworkWithInterfaceArea" | null {
+  const networks = areas.some((a) => a.networks.some((n) => ospfText(n) !== ""));
+  const interfaceArea = interfaces.some((i) => ospfText(i.area) !== "");
+  return networks && interfaceArea ? "areaNetworkWithInterfaceArea" : null;
+}
+
 export function ospfAreaProblem(updated: OspfArea): OspfAreaProblem | null {
   const nets = new Set<string>();
   for (const net of updated.networks) {
@@ -596,6 +622,18 @@ export function ospfMaxMetricOps(original: OspfMaxMetricRouterLsa, updated: Ospf
   return ops;
 }
 
+/** A helper router ID typed but not added with "+": saved with the rest, or the reason it cannot be. */
+export function ospfRouterIdsWithDraft(
+  ids: string[],
+  draft: string,
+): { ids: string[]; problem: "routerIdInvalid" | "routerIdDuplicate" | null } {
+  const id = ospfText(draft);
+  if (!id) return { ids, problem: null };
+  if (!isIPv4Address(id)) return { ids, problem: "routerIdInvalid" };
+  if (ids.map(ospfText).includes(id)) return { ids, problem: "routerIdDuplicate" };
+  return { ids: [...ids, id], problem: null };
+}
+
 export function ospfGracefulRestartOps(original: OspfGracefulRestart, updated: OspfGracefulRestart): Op[] {
   const ops: Op[] = [];
   if (!updated.enabled) {
@@ -652,6 +690,8 @@ export function ospfMplsTeOps(original: OspfMplsTe, updated: OspfMplsTe): Op[] {
 }
 
 export interface OspfMiscDraft {
+  /** Router-level ldp-sync; its holddown is only kept while it is on. */
+  ldp_sync: boolean;
   ldp_sync_holddown?: number | null;
   refresh_timers?: number | null;
   aggregation_timer?: number | null;
@@ -660,7 +700,14 @@ export interface OspfMiscDraft {
 
 export function ospfMiscOps(original: OspfConfig, updated: OspfMiscDraft): Op[] {
   const ops: Op[] = [];
-  leaf(ops, "set_ldp_sync_holddown", "delete_ldp_sync_holddown", undefined, original.ldp_sync_holddown, updated.ldp_sync_holddown);
+  // delete_ldp_sync drops the holddown with the node; set_ldp_sync goes before any holddown set.
+  if (!updated.ldp_sync) {
+    if (original.ldp_sync) ops.push({ op: "delete_ldp_sync" });
+  } else {
+    if (!original.ldp_sync) ops.push({ op: "set_ldp_sync" });
+    leaf(ops, "set_ldp_sync_holddown", "delete_ldp_sync_holddown", undefined,
+      original.ldp_sync ? original.ldp_sync_holddown : null, updated.ldp_sync_holddown);
+  }
   leaf(ops, "set_refresh_timers", "delete_refresh_timers", undefined, original.refresh_timers, updated.refresh_timers);
   leaf(ops, "set_aggregation_timer", "delete_aggregation_timer", undefined, original.aggregation_timer, updated.aggregation_timer);
   flag(ops, "set_capability_opaque", "delete_capability_opaque", undefined, original.capability_opaque, updated.capability_opaque);

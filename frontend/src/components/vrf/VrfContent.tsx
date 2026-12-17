@@ -201,7 +201,7 @@ export function VrfContent({
                   className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none px-4"
                 >
                   OSPF
-                  {vrf.ospf?.configured && (
+                  {vrf.ospf.configured && (
                     <Badge variant="secondary" className="ml-1.5 text-[10px] px-1.5 py-0">
                       {t("on")}
                     </Badge>
@@ -336,7 +336,6 @@ export function VrfContent({
               <TabsContent value="ospfv3" className="mt-0">
                 <VrfOspfv3Tab
                   vrf={vrf}
-                  capabilities={capabilities}
                   canWrite={canWrite}
                   onRefresh={onRefresh}
                 />
@@ -386,7 +385,6 @@ export function VrfContent({
                 <TabsContent value="dhcp" className="mt-0">
                   <VrfDhcpTab
                     vrf={vrf}
-                    capabilities={capabilities}
                     canWrite={canWrite}
                     onRefresh={onRefresh}
                   />
@@ -397,7 +395,6 @@ export function VrfContent({
                 <TabsContent value="dhcpv6" className="mt-0">
                   <VrfDhcpv6Tab
                     vrf={vrf}
-                    capabilities={capabilities}
                     canWrite={canWrite}
                     onRefresh={onRefresh}
                   />
