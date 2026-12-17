@@ -81,6 +81,10 @@ class VxlanMapper(BaseFeatureMapper):
     def parameters_ip_df_values(self) -> List[str]:
         return ["set", "unset", "inherit"]
 
+    def default_values(self) -> Dict[str, str]:
+        """Lab ``node.def`` defaults (same on 1.4 and 1.5)."""
+        return {"port": "4789"}
+
     def supports_gpe(self) -> bool:
         """Whether a ``gpe`` set can commit on this device.
 

@@ -325,4 +325,6 @@ def test_capabilities_serve_the_lab_value_lists(version):
         "ipv6_accept_dad": ["0", "1", "2"],
         "parameters_ip_df": ["set", "unset", "inherit"],
     }
+    # node.def `help: ... (default: 4789)` on both labs.
+    assert VxlanBatchBuilder(version=version).get_capabilities()["defaults"] == {"port": "4789"}
 

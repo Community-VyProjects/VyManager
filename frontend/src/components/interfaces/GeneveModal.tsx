@@ -26,7 +26,6 @@ import { geneveService, type GeneveInterface, type GeneveCapabilities } from "@/
 import {
   ARP_CACHE_TIMEOUT_RANGE,
   BASE_REACHABLE_TIME_RANGE,
-  DEFAULT_PORT,
   DESCRIPTION_MAX,
   MTU_RANGE,
   NO_DRAFTS,
@@ -37,6 +36,7 @@ import {
   geneveForm,
   geneveProblem,
   geneveSupports,
+  geneveDefault,
   geneveValues,
   withDrafts,
   type GeneveDrafts,
@@ -46,7 +46,7 @@ import {
 } from "@/lib/api/geneve-save-ops";
 import { DAD_TRANSMITS_RANGE } from "@/lib/validators/ipv6-dad";
 import type { NumberRange } from "@/lib/validators/number-range";
-import { thrownMessage } from "@/lib/api-error";
+import { caughtMessage } from "@/lib/api-error";
 import { lockedIdentity, modalWriteKind } from "@/lib/modal-mode";
 
 type GeneveTab = "general" | "addresses" | "ip" | "ipv6" | "advanced";
@@ -151,7 +151,7 @@ export function GeneveModal({
       onOpenChange(false);
       onSuccess();
     } catch (err) {
-      setError(thrownMessage(err, t(isEdit ? "modal.errors.updateFailed" : "modal.errors.createFailed")));
+      setError(caughtMessage(err, t(isEdit ? "modal.errors.updateFailed" : "modal.errors.createFailed")));
     } finally {
       setLoading(false);
     }
@@ -163,6 +163,7 @@ export function GeneveModal({
   const dfLabels = { set: t("advanced.dfSet"), unset: t("advanced.dfUnset"), inherit: t("advanced.dfInherit") };
   const acceptDadLabels = { "0": t("ipv6.acceptDad0"), "1": t("ipv6.acceptDad1"), "2": t("ipv6.acceptDad2") };
   const rangeText = (range: NumberRange) => tc("rangePlaceholder", { min: range.min, max: range.max });
+  const defaultPort = geneveDefault(capabilities, "port");
 
   const numberField = (
     id: string,
@@ -267,7 +268,7 @@ export function GeneveModal({
               <div className="grid grid-cols-2 gap-4">
                 {numberField("geneve-vni", "VNI", form.vni, (vni) => update({ vni }), VNI_RANGE, { required: true })}
                 {numberField("geneve-port", tc("port"), form.port, (port) => update({ port }), PORT_RANGE, {
-                  placeholder: t("general.portPlaceholder", { port: DEFAULT_PORT }),
+                  placeholder: defaultPort ? t("general.portPlaceholder", { port: defaultPort }) : rangeText(PORT_RANGE),
                 })}
               </div>
 

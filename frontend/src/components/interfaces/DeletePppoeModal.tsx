@@ -14,7 +14,7 @@ import { Button } from "@/components/ui/button";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { AlertTriangle, Loader2 } from "lucide-react";
 import { pppoeService, type PppoeInterface } from "@/lib/api/pppoe";
-import { thrownMessage } from "@/lib/api-error";
+import { caughtMessage } from "@/lib/api-error";
 
 interface DeletePppoeModalProps {
   open: boolean;
@@ -50,7 +50,7 @@ export function DeletePppoeModal({
       onOpenChange(false);
       onSuccess();
     } catch (err) {
-      setError(thrownMessage(err, t("delete.failed")));
+      setError(caughtMessage(err, t("delete.failed")));
     } finally {
       setLoading(false);
     }

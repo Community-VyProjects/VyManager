@@ -426,4 +426,5 @@ class VxlanBatchBuilder(BatchBuilder):
                 "ipv6_accept_dad": mapper.ipv6_accept_dad_values(),
                 "parameters_ip_df": mapper.parameters_ip_df_values(),
             },
+            "defaults": mapper.default_values(),
         }

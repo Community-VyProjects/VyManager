@@ -23,6 +23,7 @@ import {
   type VxlanInterface,
 } from "./vxlan";
 import { apiClient } from "./client";
+import { caughtMessage } from "../api-error";
 
 function caps(v15: boolean): VxlanCapabilities {
   const f = (supported: boolean) => ({ supported, description: "" });
@@ -40,6 +41,7 @@ function caps(v15: boolean): VxlanCapabilities {
       ipv6_accept_dad: ["0", "1", "2"],
       parameters_ip_df: ["set", "unset", "inherit"],
     },
+    defaults: { port: "4789" },
   };
 }
 const CAPS14 = caps(false);
@@ -975,6 +977,26 @@ describe("save checks", () => {
     assert.equal(key(null, external, CAPS15, { bridgeMember: true, others: [bare({ ...filtered, port: null })] }), null);
   });
 
+  it("reads the default port from capabilities and skips a pair with an unset port while it is unknown", () => {
+    const other = (port: string | null) =>
+      bare({ name: "vxlan7", port, parameters: { ...bare().parameters, external: true, vni_filter: true } });
+    const plain = structuredClone(validCreate());
+    const ctx = (port: string | null) => ({ bridgeMember: true, others: [other(port)] });
+    const caps4790 = { ...CAPS15, defaults: { port: "4790" } };
+    assert.deepEqual(vxlanProblem(null, plain, caps4790, ctx(null)), {
+      key: "externalPortInUse",
+      values: { port: "4790", name: "vxlan7" },
+    });
+    assert.equal(key(null, plain, caps4790, ctx("4790")), "externalPortInUse");
+    assert.equal(key(null, plain, caps4790, ctx("4789")), null);
+    // No capabilities: an unset port is unknown, so only two set ports are compared.
+    assert.equal(key(null, plain, null as unknown as VxlanCapabilities, ctx(null)), null);
+    assert.equal(key(null, plain, null as unknown as VxlanCapabilities, ctx("4789")), null);
+    plain.port = "4789";
+    assert.equal(key(null, plain, null as unknown as VxlanCapabilities, ctx("4789")), "externalPortInUse");
+    assert.equal(key(null, plain, null as unknown as VxlanCapabilities, ctx(null)), null);
+  });
+
   it("checks bridge membership rules", () => {
     const member = { ...CTX, bridgeMember: true };
     const notMember = { ...CTX, bridgeMember: false };
@@ -1059,6 +1081,12 @@ describe("screen", () => {
     }
     assert.equal(modal.includes("setTab(PROBLEM_TAB[issue.key]);"), true);
     assert.equal(modal.includes('tc("rangePlaceholder"'), true);
+  });
+
+  it("labels every enumerated value, as the GENEVE dialog does", () => {
+    assert.equal(modal.split("labels={sourceValidationLabels}").length, 3);
+    assert.equal(modal.includes("labels={acceptDadLabels}"), true);
+    assert.equal(modal.includes("labels={dfLabels}"), true);
   });
 
   it("shows errors through the shared error line", () => {
@@ -1158,8 +1186,11 @@ describe("batchConfigure", () => {
 
   it("throws the device error on a rejected commit and does not refresh", async () => {
     await withStubs({ success: false, error: "Commit failed" }, false, async (log) => {
-      await assert.rejects(vxlanService.batchConfigure("vxlan0", [{ op: "delete_interface" }]), {
-        message: "Commit failed",
+      await assert.rejects(vxlanService.batchConfigure("vxlan0", [{ op: "delete_interface" }]), (err: unknown) => {
+        assert.deepEqual(err, { message: "Commit failed", status: 200, details: { detail: "Commit failed" } });
+        // The dialogs show it through caughtMessage, never a transport string.
+        assert.equal(caughtMessage(err, "fallback"), "Commit failed");
+        return true;
       });
       assert.deepEqual(log.posts, [
         ["/vyos/vxlan/batch", { interface_name: "vxlan0", operations: [{ op: "delete_interface" }] }],

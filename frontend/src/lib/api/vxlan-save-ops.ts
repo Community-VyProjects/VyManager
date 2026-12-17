@@ -28,8 +28,6 @@ import { withPendingValue } from "../multi-value-pending";
 
 export const MTU_RANGE: NumberRange = { min: 1200, max: 16000 };
 export const PORT_RANGE: NumberRange = { min: 1, max: 65535 };
-/** The UDP port the device uses when `port` is unset. */
-export const DEFAULT_PORT = "4789";
 export const VNI_RANGE: NumberRange = { min: 0, max: 16777214 };
 export const VLAN_ID_RANGE: NumberRange = { min: 0, max: 4094 };
 export const ARP_CACHE_TIMEOUT_RANGE: NumberRange = { min: 1, max: 86400 };
@@ -125,6 +123,11 @@ export type VxlanVersionedFeature = "ipv6_address_interface_identifier" | "vlan_
 
 export function vxlanSupports(caps: Caps, flag: VxlanVersionedFeature): boolean {
   return caps?.features?.[flag]?.supported === true;
+}
+
+/** The value the device uses while the leaf is unset (empty until capabilities load). */
+export function vxlanDefault(caps: Caps, leaf: keyof VxlanCapabilities["defaults"]): string {
+  return caps?.defaults?.[leaf] || "";
 }
 
 /** An enumerated leaf's values on this device (empty until capabilities load). */
@@ -640,7 +643,7 @@ export interface VxlanSaveContext {
 }
 
 /** The verify rules of `interfaces vxlan` (vni vs external, endpoints, families, bridge). */
-function verifyProblem(n: Norm, ctx: VxlanSaveContext): VxlanProblem | null {
+function verifyProblem(n: Norm, ctx: VxlanSaveContext, caps: Caps): VxlanProblem | null {
   const p = n.parameters;
   const others = ctx.others ?? [];
   if (!n.vni && !p.external) return problem("vniOrExternal");
@@ -651,12 +654,18 @@ function verifyProblem(n: Norm, ctx: VxlanSaveContext): VxlanProblem | null {
     if (!p.vni_filter) return problem("externalNeedsVniFilter");
     if (!others.some((o) => o.parameters.vni_filter)) return problem("externalOthersNeedVniFilter");
   }
-  // An external and a non-external tunnel cannot share a UDP port.
-  const port = Number(n.port || DEFAULT_PORT);
-  const clash = others.find(
-    (o) => o.parameters.external !== p.external && Number(o.port?.trim() || DEFAULT_PORT) === port,
-  );
-  if (clash) return problem("externalPortInUse", { port: String(port), name: clash.name });
+  // An external and a non-external tunnel cannot share a UDP port. An unset port is the
+  // device default; while that is unknown (no capabilities) a pair with an unset port is skipped.
+  const defaultPort = vxlanDefault(caps, "port");
+  const portOf = (value: string | null | undefined) => value?.trim() || defaultPort;
+  const port = portOf(n.port);
+  const clash = port
+    ? others.find((o) => {
+        const theirs = portOf(o.port);
+        return o.parameters.external !== p.external && theirs !== "" && Number(theirs) === Number(port);
+      })
+    : undefined;
+  if (clash) return problem("externalPortInUse", { port: String(Number(port)), name: clash.name });
   if (n.gpe && !p.external) return problem("gpeNeedsExternal");
   if (!n.group && n.remotes.length === 0 && !n.source_address && !n.source_interface) return problem("endpointRequired");
   if (n.group && !n.source_interface) return problem("groupNeedsSourceInterface");
@@ -725,7 +734,7 @@ export function vxlanProblem(
   if (numbers) return numbers;
   if (n.mac && !isMacAddress(n.mac)) return problem("macInvalid");
 
-  const verify = verifyProblem(n, ctx);
+  const verify = verifyProblem(n, ctx, caps);
   if (verify) return verify;
 
   const p = n.parameters;

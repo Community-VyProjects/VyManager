@@ -32,6 +32,7 @@ import {
   type L2TPv3Interface,
 } from "./l2tpv3";
 import { apiClient } from "./client";
+import { caughtMessage } from "../api-error";
 
 function caps(v15: boolean): L2TPv3Capabilities {
   const f = (supported: boolean) => ({ supported, description: "" });
@@ -907,8 +908,11 @@ describe("batchConfigure", () => {
 
   it("throws the device error on a rejected commit", async () => {
     await withPost({ success: false, error: "Commit failed" }, async () => {
-      await assert.rejects(l2tpv3Service.batchConfigure("l2tpeth0", [{ op: "delete_interface" }]), {
-        message: "Commit failed",
+      await assert.rejects(l2tpv3Service.batchConfigure("l2tpeth0", [{ op: "delete_interface" }]), (err: unknown) => {
+        assert.deepEqual(err, { message: "Commit failed", status: 200, details: { detail: "Commit failed" } });
+        // The dialogs show it through caughtMessage, never a transport string.
+        assert.equal(caughtMessage(err, "fallback"), "Commit failed");
+        return true;
       });
     });
   });

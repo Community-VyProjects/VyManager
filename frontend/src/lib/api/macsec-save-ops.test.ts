@@ -11,7 +11,7 @@ import {
   nextPdId,
   nextPeerName,
   NO_DRAFTS,
-  macsecAcceptDadValues,
+  macsecValues,
   macsecDefault,
   withDrafts,
   type MacsecDraft,
@@ -24,6 +24,8 @@ import {
   type MacsecCapabilities,
   type MacsecInterface,
 } from "./macsec";
+import { apiClient } from "./client";
+import { caughtMessage } from "../api-error";
 
 const K128 = "0123456789abcdef0123456789abcdef";
 const K128B = "fedcba9876543210fedcba9876543210";
@@ -1095,8 +1097,9 @@ describe("drafts and capability lists", () => {
   });
 
   it("reads accept-dad values and the MTU and MKA-priority defaults from capabilities", () => {
-    assert.deepEqual(macsecAcceptDadValues(CAPS15), ["0", "1", "2"]);
-    assert.deepEqual(macsecAcceptDadValues(null), []);
+    assert.deepEqual(macsecValues(CAPS15, "ipv6_accept_dad"), ["0", "1", "2"]);
+    assert.deepEqual(macsecValues(CAPS15, "cipher"), ["gcm-aes-128", "gcm-aes-256"]);
+    assert.deepEqual(macsecValues(null, "source_validation"), []);
     assert.equal(macsecDefault(CAPS15, "mtu"), "1460");
     assert.equal(macsecDefault(CAPS15, "mka_priority"), "255");
     assert.equal(macsecDefault(null, "mtu"), "");
@@ -1134,7 +1137,8 @@ describe("screen", () => {
     assert.equal(modal.includes("setTab(PROBLEM_TAB[issue.key]);"), true);
     assert.equal(modal.includes('defaultText("mtu", MTU_RANGE)'), true);
     assert.equal(modal.includes('defaultText("mka_priority", MKA_PRIORITY_RANGE)'), true);
-    assert.equal(modal.includes("names={macsecAcceptDadValues(capabilities)}"), true);
+    assert.equal(modal.includes('names={macsecValues(capabilities, "ipv6_accept_dad")}'), true);
+    assert.equal(modal.includes("labels={acceptDadLabels}"), true);
   });
 
   it("leaves the interface itself out of both mirror pickers", () => {
@@ -1148,6 +1152,26 @@ describe("screen", () => {
 });
 
 describe("service", () => {
+  it("throws a rejected commit's device error, shown through caughtMessage", async () => {
+    const originalPost = apiClient.post;
+    const posts: unknown[] = [];
+    apiClient.post = (async (endpoint: string, body?: unknown) => {
+      posts.push([endpoint, body]);
+      return { success: false, error: "Commit failed" };
+    }) as typeof apiClient.post;
+    try {
+      await assert.rejects(macsecService.batchConfigure("macsec0", [{ op: "delete_interface" }]), (err: unknown) => {
+        assert.deepEqual(err, { message: "Commit failed", status: 200, details: { detail: "Commit failed" } });
+        assert.equal(caughtMessage(err, "fallback"), "Commit failed");
+        return true;
+      });
+      // Only the batch: a rejected commit does not refresh the cache.
+      assert.deepEqual(posts, [["/vyos/macsec/batch", { interface: "macsec0", operations: [{ op: "delete_interface" }] }]]);
+    } finally {
+      apiClient.post = originalPost;
+    }
+  });
+
   function stub() {
     const sent: [string, MacsecBatchOperation[]][] = [];
     const service = Object.create(macsecService) as typeof macsecService;

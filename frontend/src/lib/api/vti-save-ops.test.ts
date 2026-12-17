@@ -23,6 +23,7 @@ import {
 import { DAD_TRANSMITS_RANGE } from "@/lib/validators/ipv6-dad";
 import { vtiService, type VtiBatchOperation, type VtiCapabilities, type VtiInterface } from "./vti";
 import { apiClient } from "./client";
+import { caughtMessage } from "../api-error";
 import { ADJUST_MSS_RANGE, CLAMP_MSS_TO_PMTU } from "../validators/adjust-mss";
 import { IPV6_MIN_MTU } from "../validators/ipv6-min-mtu";
 
@@ -660,7 +661,12 @@ describe("batchConfigure", () => {
 
   it("throws the device error on a rejected commit", async () => {
     await withPost({ success: false, error: "Commit failed" }, async () => {
-      await assert.rejects(vtiService.batchConfigure("vti0", [{ op: "delete_interface" }]), { message: "Commit failed" });
+      await assert.rejects(vtiService.batchConfigure("vti0", [{ op: "delete_interface" }]), (err: unknown) => {
+        assert.deepEqual(err, { message: "Commit failed", status: 200, details: { detail: "Commit failed" } });
+        // The dialogs show it through caughtMessage, never a transport string.
+        assert.equal(caughtMessage(err, "fallback"), "Commit failed");
+        return true;
+      });
     });
   });
 });

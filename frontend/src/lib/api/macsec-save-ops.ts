@@ -185,17 +185,9 @@ export function macsecSupports(caps: Caps, flag: MacsecVersionedFeature): boolea
   return caps?.features?.[flag]?.supported === true;
 }
 
-export function macsecCipherValues(caps: Caps): string[] {
-  return caps?.values?.cipher || [];
-}
-
-export function macsecSourceValidationValues(caps: Caps): string[] {
-  return caps?.values?.source_validation || [];
-}
-
-/** `ipv6 accept-dad` values on this device (empty until capabilities load). */
-export function macsecAcceptDadValues(caps: Caps): string[] {
-  return caps?.values?.ipv6_accept_dad || [];
+/** An enumerated leaf's values on this device (empty until capabilities load). */
+export function macsecValues(caps: Caps, leaf: keyof MacsecCapabilities["values"]): string[] {
+  return caps?.values?.[leaf] || [];
 }
 
 /** The value the device uses while the leaf is unset (empty until capabilities load). */
@@ -313,7 +305,7 @@ export function macsecDraft(
     addresses: addresses.filter((a) => a !== "dhcp" && a !== "dhcpv6"),
     dhcp: addresses.includes("dhcp"),
     dhcpv6: addresses.includes("dhcpv6"),
-    cipher: existing ? s(sec?.cipher) : macsecCipherValues(caps)[0] || "",
+    cipher: existing ? s(sec?.cipher) : macsecValues(caps, "cipher")[0] || "",
     encrypt: existing ? sec?.encrypt ?? false : true,
     replay_window: s(sec?.replay_window),
     mode: sec?.static ? "static" : "mka",
@@ -1051,10 +1043,6 @@ function dhcpv6Problem(draft: MacsecDraft, after: Norm): MacsecProblem | null {
   return null;
 }
 
-/**
- * The first reason the lab would reject this save, or null. `existingNames`
- * are the configured interfaces a create may not reuse.
- */
 /** The `address` keyword that, like a static IPv6 address, keeps IPv6 on. */
 const DHCPV6_ADDRESS = "dhcpv6";
 
@@ -1083,6 +1071,10 @@ function mtuIpv6Problem(stored: Norm | null, n: Norm): MacsecProblem | null {
   return mtuBelowIpv6Minimum(state, [DHCPV6_ADDRESS]) ? problem("mtuNeedsIpv6Off", { min: IPV6_MIN_MTU }) : null;
 }
 
+/**
+ * The first reason the lab would reject this save, or null. `existingNames`
+ * are the configured interfaces a create may not reuse.
+ */
 export function macsecSaveProblem(
   original: MacsecInterface | null,
   draft: MacsecDraft,

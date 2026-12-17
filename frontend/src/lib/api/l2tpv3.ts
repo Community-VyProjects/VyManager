@@ -1,5 +1,5 @@
 import { apiClient } from "./client";
-import type { ApiError } from "../types/api";
+import { rejectedCommit } from "./ethernet";
 import { l2tpv3CreateOps, l2tpv3DeleteOps, l2tpv3UpdateOps, type L2TPv3Form } from "./l2tpv3-save-ops";
 
 // ============================================================================
@@ -106,7 +106,7 @@ class L2TPv3Service {
   }
 
   /**
-   * Commit one batch; a rejected commit throws its error as an ApiError. An
+   * Commit one batch; a rejected commit throws `rejectedCommit`, whose detail is the device's text. An
    * empty op list has nothing to send, so no POST is made. The page reloads
    * the config after every save.
    */
@@ -119,10 +119,7 @@ class L2TPv3Service {
       interface: interfaceName,
       operations,
     });
-    if (!result.success) {
-      const error: ApiError = { message: result.error || "" };
-      throw error;
-    }
+    if (!result.success) throw rejectedCommit(result);
     return result;
   }
 

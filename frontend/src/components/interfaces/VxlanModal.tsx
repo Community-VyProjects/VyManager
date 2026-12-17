@@ -52,7 +52,7 @@ import {
   type VxlanVlanRow,
 } from "@/lib/api/vxlan-save-ops";
 import { DAD_TRANSMITS_RANGE } from "@/lib/validators/ipv6-dad";
-import { thrownMessage } from "@/lib/api-error";
+import { caughtMessage } from "@/lib/api-error";
 import { lockedIdentity, modalIsEdit, modalWriteKind } from "@/lib/modal-mode";
 import type { NumberRange } from "@/lib/validators/number-range";
 
@@ -188,7 +188,7 @@ export function VxlanModal({
       onOpenChange(false);
       onSuccess();
     } catch (err) {
-      setError(thrownMessage(err, t(isEdit ? "modal.errors.updateFailed" : "modal.errors.createFailed")));
+      setError(caughtMessage(err, t(isEdit ? "modal.errors.updateFailed" : "modal.errors.createFailed")));
     } finally {
       setLoading(false);
     }
@@ -198,6 +198,9 @@ export function VxlanModal({
   const hasVlanDescription = vxlanSupports(capabilities, "vlan_to_vni_description");
   const hasGpe = vxlanSupports(capabilities, "gpe");
   const none = { label: tc("none"), value: "" };
+  const sourceValidationLabels = { strict: t("modal.ip.strict"), loose: t("modal.ip.loose"), disable: t("modal.ip.disable") };
+  const acceptDadLabels = { "0": t("modal.ip.acceptDad0"), "1": t("modal.ip.acceptDad1"), "2": t("modal.ip.acceptDad2") };
+  const dfLabels = { set: t("modal.advanced.dfSet"), unset: t("modal.advanced.dfUnset"), inherit: t("modal.advanced.dfInherit") };
   const rangeText = (range: NumberRange) => tc("rangePlaceholder", { min: range.min, max: range.max });
 
   const numberField = (
@@ -384,6 +387,7 @@ export function VxlanModal({
                   id="vxlan-ipDf"
                   value={form.parameters.ip_df}
                   names={vxlanValues(capabilities, "parameters_ip_df")}
+                  labels={dfLabels}
                   noneLabel={tc("default")}
                   onValueChange={(ip_df) => updateParams({ ip_df })}
                 />
@@ -453,6 +457,7 @@ export function VxlanModal({
                   id="vxlan-ipSourceValidation"
                   value={form.ip.source_validation}
                   names={vxlanValues(capabilities, "source_validation")}
+                  labels={sourceValidationLabels}
                   onValueChange={(source_validation) => updateIp({ source_validation })}
                 />
               </div>
@@ -478,6 +483,7 @@ export function VxlanModal({
                   id="vxlan-ipv6AcceptDad"
                   value={form.ipv6.accept_dad}
                   names={vxlanValues(capabilities, "ipv6_accept_dad")}
+                  labels={acceptDadLabels}
                   noneLabel={tc("default")}
                   onValueChange={(accept_dad) => updateIpv6({ accept_dad })}
                 />
@@ -520,6 +526,7 @@ export function VxlanModal({
                   id="vxlan-ipv6SourceValidation"
                   value={form.ipv6.source_validation}
                   names={vxlanValues(capabilities, "source_validation")}
+                  labels={sourceValidationLabels}
                   onValueChange={(source_validation) => updateIpv6({ source_validation })}
                 />
               </div>

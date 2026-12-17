@@ -14,7 +14,7 @@ import { Button } from "@/components/ui/button";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { AlertTriangle, Loader2 } from "lucide-react";
 import { vxlanService, type VxlanInterface } from "@/lib/api/vxlan";
-import { thrownMessage } from "@/lib/api-error";
+import { caughtMessage } from "@/lib/api-error";
 
 interface DeleteVxlanModalProps {
   open: boolean;
@@ -46,7 +46,7 @@ export function DeleteVxlanModal({
       onOpenChange(false);
       onSuccess();
     } catch (err) {
-      setError(thrownMessage(err, t("delete.failed")));
+      setError(caughtMessage(err, t("delete.failed")));
     } finally {
       setLoading(false);
     }

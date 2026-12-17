@@ -1,5 +1,5 @@
 import { apiClient } from "./client";
-import type { ApiError } from "../types/api";
+import { rejectedCommit } from "./ethernet";
 import { macsecDeleteOps, macsecSaveOps, type MacsecDraft } from "./macsec-save-ops";
 
 // ============================================================================
@@ -172,7 +172,7 @@ class MacsecService {
   }
 
   /**
-   * Commit one batch; a rejected commit throws its error as an ApiError. An
+   * Commit one batch; a rejected commit throws `rejectedCommit`, whose detail is the device's text. An
    * empty op list has nothing to send, so no POST is made.
    */
   async batchConfigure(
@@ -184,10 +184,7 @@ class MacsecService {
       interface: interfaceName,
       operations,
     });
-    if (!result.success) {
-      const error: ApiError = { message: result.error || "" };
-      throw error;
-    }
+    if (!result.success) throw rejectedCommit(result);
     // The commit landed; a failed cache refresh must not report it as failed.
     // The page reloads the config after every save anyway.
     try {

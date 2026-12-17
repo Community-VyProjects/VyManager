@@ -37,6 +37,7 @@ import {
   type PppoeInterface,
 } from "./pppoe";
 import { apiClient } from "./client";
+import { caughtMessage } from "../api-error";
 
 const ONLY_1_5 = [
   "address_dhcpv6",
@@ -1017,22 +1018,36 @@ describe("batchConfigure", () => {
 
   it("throws the device error of a rejected commit", async () => {
     await withPost({ success: false, error: "Physical source-interface required" }, async () => {
-      await assert.rejects(
-        pppoeService.batchConfigure("pppoe0", [{ op: "set_interface_disable" }]),
-        (err: { message: string }) => err.message === "Physical source-interface required",
-      );
+      await assert.rejects(pppoeService.batchConfigure("pppoe0", [{ op: "set_interface_disable" }]), (err: unknown) => {
+        const detail = "Physical source-interface required";
+        assert.deepEqual(err, { message: detail, status: 200, details: { detail } });
+        // The dialogs show it through caughtMessage, never a transport string.
+        assert.equal(caughtMessage(err, "fallback"), detail);
+        return true;
+      });
     });
     await withPost({ success: false }, async () => {
-      await assert.rejects(
-        pppoeService.batchConfigure("pppoe0", [{ op: "set_interface_disable" }]),
-        (err: { message: string }) => err.message === "",
-      );
+      // No device text: the dialog's translated fallback.
+      await assert.rejects(pppoeService.batchConfigure("pppoe0", [{ op: "set_interface_disable" }]), (err: unknown) => {
+        assert.equal(caughtMessage(err, "fallback"), "fallback");
+        return true;
+      });
     });
   });
 });
 
 describe("source locks", () => {
   const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
+
+  it("every interface dialog with an adjust-MSS field shows a failed save or delete through caughtMessage", () => {
+    for (const type of ["Vti", "Macsec", "Vxlan", "Geneve", "L2TPv3", "Pppoe"]) {
+      for (const file of [`${type}Modal`, `Delete${type}Modal`]) {
+        const src = read(`../../components/interfaces/${file}.tsx`);
+        assert.equal(src.includes("thrownMessage"), false, file);
+        assert.equal(src.includes("caughtMessage(err, t("), true, file);
+      }
+    }
+  });
   const client = read("./pppoe.ts");
   const saveOps = read("./pppoe-save-ops.ts");
   const modal = read("../../components/interfaces/PppoeModal.tsx");

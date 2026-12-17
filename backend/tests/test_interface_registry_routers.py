@@ -453,6 +453,8 @@ def test_geneve_capabilities_serve_the_lab_value_lists(monkeypatch, commit, vers
         "parameters_ip_df": ["set", "unset", "inherit"],
         "ipv6_accept_dad": ["0", "1", "2"],
     }
+    # node.def `help: ... (default: 6081)` on both labs.
+    assert body["defaults"] == {"port": "6081"}
     # 1.4 validates `address` as ip-host (2001:db8::/64 rejected); 1.5 accepts it.
     assert body["features"]["address_ipv6_network"]["supported"] is (version == ROLLING)
 

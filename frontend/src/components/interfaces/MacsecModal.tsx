@@ -47,13 +47,11 @@ import {
   PEER_NAME_MAX,
   REPLAY_WINDOW_RANGE,
   SOURCE_INTERFACE_TYPE,
-  macsecAcceptDadValues,
-  macsecCipherValues,
   macsecDefault,
   macsecDraft,
   macsecKeyHexLength,
   macsecSaveProblem,
-  macsecSourceValidationValues,
+  macsecValues,
   macsecSupports,
   nextPdId,
   nextPeerName,
@@ -72,7 +70,7 @@ import {
   type MacsecProblemKey,
 } from "@/lib/api/macsec-save-ops";
 import { DAD_TRANSMITS_RANGE } from "@/lib/validators/ipv6-dad";
-import { thrownMessage } from "@/lib/api-error";
+import { caughtMessage } from "@/lib/api-error";
 import type { NumberRange } from "@/lib/validators/number-range";
 
 type MacsecTab = "basic" | "security" | "addresses" | "advanced";
@@ -227,18 +225,23 @@ export function MacsecModal({
       onOpenChange(false);
       onSuccess();
     } catch (err) {
-      setError(thrownMessage(err, t(isEdit ? "modal.errors.updateFailed" : "modal.errors.createFailed")));
+      setError(caughtMessage(err, t(isEdit ? "modal.errors.updateFailed" : "modal.errors.createFailed")));
     } finally {
       setLoading(false);
     }
   };
 
-  const ciphers = listedNames(macsecCipherValues(capabilities), draft.cipher);
-  const sourceValidation = macsecSourceValidationValues(capabilities);
+  const ciphers = listedNames(macsecValues(capabilities, "cipher"), draft.cipher);
+  const sourceValidation = macsecValues(capabilities, "source_validation");
   const sourceValidationLabels: Record<string, string> = {
     strict: t("modal.advanced.strict"),
     loose: t("modal.advanced.loose"),
     disable: t("modal.advanced.disable"),
+  };
+  const acceptDadLabels = {
+    "0": t("modal.advanced.acceptDad0"),
+    "1": t("modal.advanced.acceptDad1"),
+    "2": t("modal.advanced.acceptDad2"),
   };
   const keyPlaceholder = macsecKeyHexLength(draft.cipher) === 64 ? t("modal.security.hex64") : t("modal.security.hex32");
   const hasInterfaceIdentifier = macsecSupports(capabilities, "ipv6_address_interface_identifier");
@@ -748,7 +751,8 @@ export function MacsecModal({
                 <NamedListSelect
                   id="ipv6AcceptDad"
                   value={draft.ipv6.accept_dad}
-                  names={macsecAcceptDadValues(capabilities)}
+                  names={macsecValues(capabilities, "ipv6_accept_dad")}
+                  labels={acceptDadLabels}
                   noneLabel={tc("default")}
                   onValueChange={(accept_dad) => updateIpv6({ accept_dad })}
                 />

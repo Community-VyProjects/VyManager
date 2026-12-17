@@ -22,6 +22,7 @@ import {
   type GeneveForm,
   type GeneveProblemKey,
   type GeneveSaveContext,
+  geneveDefault,
 } from "./geneve-save-ops";
 import { IPV6_MIN_MTU } from "../validators/ipv6-min-mtu";
 import { DAD_TRANSMITS_RANGE } from "@/lib/validators/ipv6-dad";
@@ -33,6 +34,7 @@ import {
   type GeneveInterface,
 } from "./geneve";
 import { apiClient } from "./client";
+import { caughtMessage } from "../api-error";
 
 function caps(v15: boolean): GeneveCapabilities {
   const f = (supported: boolean) => ({ supported, description: "" });
@@ -49,6 +51,7 @@ function caps(v15: boolean): GeneveCapabilities {
       parameters_ip_df: ["set", "unset", "inherit"],
       ipv6_accept_dad: ["0", "1", "2"],
     },
+    defaults: { port: "6081" },
   };
 }
 const CAPS14 = caps(false);
@@ -803,8 +806,11 @@ describe("batchConfigure", () => {
 
   it("throws the device error on a rejected commit", async () => {
     await withPost({ success: false, error: "Commit failed" }, async () => {
-      await assert.rejects(geneveService.batchConfigure("gnv0", [{ op: "delete_interface" }]), {
-        message: "Commit failed",
+      await assert.rejects(geneveService.batchConfigure("gnv0", [{ op: "delete_interface" }]), (err: unknown) => {
+        assert.deepEqual(err, { message: "Commit failed", status: 200, details: { detail: "Commit failed" } });
+        // The dialogs show it through caughtMessage, never a transport string.
+        assert.equal(caughtMessage(err, "fallback"), "Commit failed");
+        return true;
       });
     });
   });
@@ -812,6 +818,13 @@ describe("batchConfigure", () => {
 
 describe("screen", () => {
   const modal = readFileSync(new URL("../../components/interfaces/GeneveModal.tsx", import.meta.url), "utf8");
+
+  it("shows the device's default port from capabilities, else the range", () => {
+    assert.equal(modal.includes("DEFAULT_PORT"), false);
+    assert.equal(modal.includes('const defaultPort = geneveDefault(capabilities, "port");'), true);
+    assert.equal(geneveDefault(CAPS15, "port"), "6081");
+    assert.equal(geneveDefault(null, "port"), "");
+  });
 
   it("renders both adjust-mss fields with the shared control and no local mode helper", () => {
     assert.equal(modal.split("<AdjustMssField").length, 3);

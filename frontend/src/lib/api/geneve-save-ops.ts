@@ -29,8 +29,6 @@ import { DAD_TRANSMITS_RANGE } from "@/lib/validators/ipv6-dad";
 export const MTU_RANGE: NumberRange = { min: 1200, max: 16000 };
 export const VNI_RANGE: NumberRange = { min: 0, max: 16777214 };
 export const PORT_RANGE: NumberRange = { min: 1, max: 65535 };
-/** The UDP port the device uses when `port` is unset. */
-export const DEFAULT_PORT = "6081";
 export const TOS_RANGE: NumberRange = { min: 0, max: 99 };
 export const TTL_RANGE: NumberRange = { min: 0, max: 255 };
 export const ARP_CACHE_TIMEOUT_RANGE: NumberRange = { min: 1, max: 86400 };
@@ -58,6 +56,11 @@ export type GeneveVersionedFeature = "ipv6_address_interface_identifier" | "addr
 
 export function geneveSupports(caps: Caps, flag: GeneveVersionedFeature): boolean {
   return caps?.features?.[flag]?.supported === true;
+}
+
+/** The value the device uses while the leaf is unset (empty until capabilities load). */
+export function geneveDefault(caps: Caps, leaf: keyof GeneveCapabilities["defaults"]): string {
+  return caps?.defaults?.[leaf] || "";
 }
 
 /** An enumerated leaf's values on this device (empty until capabilities load). */
