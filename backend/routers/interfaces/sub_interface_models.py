@@ -1,13 +1,14 @@
 """Response models of the leaves every ethernet-like level shares.
 
-``interfaces ethernet`` and ``interfaces pseudo-ethernet`` have the same leaf
-tree on the interface and on each vif, vif-s and vif-c.
+``interfaces ethernet``, ``interfaces pseudo-ethernet`` and ``interfaces
+bonding`` have the same leaf tree on the interface and on each vif, vif-s and
+vif-c; ethernet and bonding also share ``eapol`` (``EAPoLConfig``).
 ``interfaces virtual-ethernet`` has that tree on each vif, vif-s and vif-c; its
 interface has only address, description, mtu, vrf, disable and the DHCP
 sections of it. ``interfaces wwan`` has no sub-interfaces; its interface has
 that tree without ``mac``, so its router uses the per-section models only.
 One config walk (``vyos_mappers/interfaces/ethernet_config_parse.py``) fills
-these models for the four routers.
+these models for the five routers.
 """
 
 from typing import List, Optional
@@ -80,6 +81,14 @@ class IPv6Config(BaseModel):
     disable_forwarding: bool = False
     dup_addr_detect_transmits: Optional[str] = None
     source_validation: Optional[str] = None
+
+
+class EAPoLConfig(BaseModel):
+    configured: bool = False
+    ca_certificate: List[str] = Field(default_factory=list)
+    certificate: Optional[str] = None
+    # "***" when the device holds a passphrase; the value is never returned.
+    passphrase: Optional[str] = None
 
 
 class SubInterfaceConfig(BaseModel):

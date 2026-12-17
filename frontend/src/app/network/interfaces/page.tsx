@@ -32,7 +32,8 @@ import { vxlanService, type VxlanInterface, type VxlanCapabilities } from "@/lib
 import { tunnelService, type TunnelInterface, type TunnelCapabilities } from "@/lib/api/tunnel";
 import { TunnelModal } from "@/components/interfaces/TunnelModal";
 import { DeleteTunnelModal } from "@/components/interfaces/DeleteTunnelModal";
-import { bondingService, bondingVlanService, bondingVlanCapabilities, bondAsVlanParent, bondVifToVlanShape, bondVifSToVlanShape, type BondingInterface, type BondingCapabilities } from "@/lib/api/bonding";
+import { bondingService, bondAsVlanParent, type BondingInterface, type BondingCapabilities } from "@/lib/api/bonding";
+import { bondingSubCapabilities } from "@/lib/api/bonding-save-ops";
 import { BondingModal } from "@/components/interfaces/BondingModal";
 import { DeleteBondingModal } from "@/components/interfaces/DeleteBondingModal";
 import { dummyService, type DummyInterface, type DummyCapabilities } from "@/lib/api/dummy";
@@ -353,9 +354,24 @@ function InterfacesPageInner() {
   const [bondingCapabilities, setBondingCapabilities] = useState<BondingCapabilities | null>(null);
 
   // Bonding Modal states
-  const [isCreateBondingModalOpen, setIsCreateBondingModalOpen] = useState(false);
+  // The edited or deleted interface stays set after close, so the dialog keeps
+  // its text while it animates out; the key remounts the dialog on every open.
+  const [bondingModalOpen, setBondingModalOpen] = useState(false);
+  const [bondingModalKey, setBondingModalKey] = useState(0);
   const [editingBonding, setEditingBonding] = useState<BondingInterface | null>(null);
+  const [deleteBondingOpen, setDeleteBondingOpen] = useState(false);
+  const [deleteBondingKey, setDeleteBondingKey] = useState(0);
   const [deletingBonding, setDeletingBonding] = useState<BondingInterface | null>(null);
+  const openBondingModal = (iface: BondingInterface | null) => {
+    setEditingBonding(iface);
+    setBondingModalKey((key) => key + 1);
+    setBondingModalOpen(true);
+  };
+  const openDeleteBonding = (iface: BondingInterface) => {
+    setDeletingBonding(iface);
+    setDeleteBondingKey((key) => key + 1);
+    setDeleteBondingOpen(true);
+  };
 
   // PPPoE state
   const [pppoeInterfaces, setPppoeInterfaces] = useState<PppoeInterface[]>([]);
@@ -637,8 +653,9 @@ function InterfacesPageInner() {
         () => true,
         () => false,
       );
-      // On a reload, after the ethernet read has re-read the device, so the device is read
-      // once; the bonding read re-reads it itself only when the ethernet read was refused.
+      // On a reload (a bonding or VLAN save just changed the device), after the ethernet read has
+      // re-read the device, so the device is read once; the bonding read re-reads it itself only
+      // when the ethernet read was refused.
       const bondingConfig = refresh ? ethernetRead.then((ok) => bondingService.getConfig(!ok)) : bondingService.getConfig();
       // True once either read before this one has re-read the device.
       const deviceRead: Promise<boolean> = ethernetRead.then(
@@ -807,7 +824,7 @@ function InterfacesPageInner() {
     }
   };
 
-  // Refresh, and the reload after an ethernet, pseudo-ethernet, virtual-ethernet, WWAN, wireless or VLAN save: re-read the device (a save just
+  // Refresh, and the reload after an ethernet, bonding, pseudo-ethernet, virtual-ethernet, WWAN, wireless or VLAN save: re-read the device (a save just
   // changed it), spinning the Refresh icon instead of swapping the page for the spinner.
   const reload = () => {
     setRefreshing(true);
@@ -934,17 +951,17 @@ function InterfacesPageInner() {
     );
   };
 
-  // Bond-parent VLANs (same shape as ethernet VLANs so the shared modals work)
+  // Bond-parent VLANs (the ethernet VLAN shape, so the shared modals edit them)
   const bondVifs: VLANWithParent[] = bondingInterfaces.flatMap((iface) =>
-    (iface.vifs || []).map((vif) => ({
-      ...bondVifToVlanShape(vif),
+    iface.vif.map((vif) => ({
+      ...vif,
       parentInterface: iface.name,
       fullName: `${iface.name}.${vif.vlan_id}`,
     }))
   );
   const bondVifS: VIFSWithParent[] = bondingInterfaces.flatMap((iface) =>
-    (iface.vif_s || []).map((vifs) => ({
-      ...bondVifSToVlanShape(vifs),
+    iface.vif_s.map((vifs) => ({
+      ...vifs,
       parentInterface: iface.name,
       fullName: `${iface.name}.${vifs.vlan_id}`,
     }))
@@ -971,8 +988,8 @@ function InterfacesPageInner() {
     parentType === "bonding"
       ? {
           parents: bondingInterfaces.map(bondAsVlanParent),
-          capabilities: bondingVlanCapabilities(bondingCapabilities, capabilities),
-          service: bondingVlanService,
+          capabilities: bondingSubCapabilities(bondingCapabilities),
+          service: bondingService,
         }
       : { parents: interfaces, capabilities: ethernetSubCapabilities(capabilities), service: ethernetService };
   const openVlanModal = (level: VlanLevel, existing: VlanRow | null) => {
@@ -1242,6 +1259,8 @@ function InterfacesPageInner() {
     );
   });
 
+  // The mode in effect: the set one, or the device default while the leaf is unset.
+  const bondingMode = (iface: BondingInterface) => iface.mode || bondingCapabilities?.defaults.mode || "";
   const filteredBonding = bondingInterfaces.filter((iface) => {
     if (searchQuery === "") return true;
     const q = searchQuery.toLowerCase();
@@ -1249,7 +1268,7 @@ function InterfacesPageInner() {
       iface.name.toLowerCase().includes(q) ||
       (iface.description || "").toLowerCase().includes(q) ||
       iface.addresses?.some((addr) => addr.toLowerCase().includes(q)) ||
-      (iface.mode || "").toLowerCase().includes(q) ||
+      bondingMode(iface).toLowerCase().includes(q) ||
       iface.members?.some((m) => m.toLowerCase().includes(q))
     );
   });
@@ -2293,7 +2312,7 @@ function InterfacesPageInner() {
                   } else if (selectedType === "macsec") {
                     openMacsecModal(null);
                   } else if (selectedType === "bonding") {
-                    setIsCreateBondingModalOpen(true);
+                    openBondingModal(null);
                   } else if (selectedType === "bridge") {
                     setIsCreateBridgeModalOpen(true);
                   } else if (selectedType === "pppoe") {
@@ -3804,9 +3823,9 @@ function InterfacesPageInner() {
                           <TableRow key={bond.name} className="group">
                             <TableCell><code className="font-semibold font-mono text-foreground">{bond.name}</code></TableCell>
                             <TableCell>
-                              {bond.mode ? (
+                              {bondingMode(bond) ? (
                                 <Badge variant="outline" className="bg-orange-500/10 text-orange-500 border-orange-500/20 text-xs">
-                                  {bond.mode}
+                                  {bondingMode(bond)}
                                 </Badge>
                               ) : <span className="text-muted-foreground">—</span>}
                             </TableCell>
@@ -3838,10 +3857,10 @@ function InterfacesPageInner() {
                               <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
                                 {(canWrite(FeatureGroup.BONDING) || canWrite(FeatureGroup.INTERFACES)) && (
                                   <>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setEditingBonding(bond)} aria-label={tc("edit")}>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openBondingModal(bond)} aria-label={tc("edit")} disabled={refreshing}>
                                       <Pencil className="h-3.5 w-3.5" />
                                     </Button>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => setDeletingBonding(bond)} aria-label={tc("delete")}>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => openDeleteBonding(bond)} aria-label={tc("delete")} disabled={refreshing}>
                                       <Trash2 className="h-3.5 w-3.5" />
                                     </Button>
                                   </>
@@ -4576,28 +4595,21 @@ function InterfacesPageInner() {
       />
       {/* Bonding Modals */}
       <BondingModal
-        open={isCreateBondingModalOpen || !!editingBonding}
-        onOpenChange={(open) => {
-          if (!open) {
-            setIsCreateBondingModalOpen(false);
-            setEditingBonding(null);
-          }
-        }}
-        onSuccess={() => {
-          setEditingBonding(null);
-          loadData();
-        }}
+        key={bondingModalKey}
+        open={bondingModalOpen}
+        onOpenChange={setBondingModalOpen}
+        onSuccess={reload}
         capabilities={bondingCapabilities}
-        existingInterfaces={bondingInterfaces.map((i) => i.name)}
+        others={bondingInterfaces.filter((i) => i.name !== editingBonding?.name)}
+        ethernet={interfaces}
+        bridgeMembers={bridgeInterfaces.flatMap((b) => b.members.map((m) => m.name))}
         existing={editingBonding}
       />
       <DeleteBondingModal
-        open={!!deletingBonding}
-        onOpenChange={(open) => !open && setDeletingBonding(null)}
-        onSuccess={() => {
-          setDeletingBonding(null);
-          loadData();
-        }}
+        key={deleteBondingKey}
+        open={deleteBondingOpen}
+        onOpenChange={setDeleteBondingOpen}
+        onSuccess={reload}
         interfaceData={deletingBonding}
       />
       {/* PPPoE Modals */}

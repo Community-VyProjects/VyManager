@@ -1,16 +1,23 @@
 """
 Bonding Interface Batch Builder
 
-Provides all bonding interface batch operations.
+One op per lab leaf of ``interfaces bonding <bondN>`` and of every ``vif``,
+``vif-s`` and ``vif-s <s> vif-c`` below it, plus the section deletes the
+screen uses when it empties a container. Every leaf ethernet also has uses
+the ethernet builder's op name and signature. Ops for leaves only some
+versions have go through ``_versioned_path``, which raises ``ValueError`` when
+the device lacks the node (the batch router turns that into a 400).
 """
 
-from typing import List, Dict, Any
-from vyos_mappers import CommandMapperRegistry
+from typing import Any, Dict, List, cast
+
 from vyos_builders.base import BatchBuilder
+from vyos_mappers import CommandMapperRegistry
+from vyos_mappers.interfaces.bonding import BondingInterfaceMapper
 
 
 class BondingInterfaceBuilderMixin(BatchBuilder):
-    """Complete batch builder for bonding interface operations."""
+    """Batch builder for bonding interface operations."""
 
     _INTERNAL_BUILDER_METHODS = frozenset({
         "add_set", "add_delete", "add_multiple_sets", "clear",
@@ -20,10 +27,12 @@ class BondingInterfaceBuilderMixin(BatchBuilder):
     def __init__(self, version: str):
         super().__init__(version)
         self.interface_mapper_key = "interface_bonding"
-        self.mappers = {self.interface_mapper_key: CommandMapperRegistry.get_mapper(self.interface_mapper_key, version)}
+        self.mappers = {
+            self.interface_mapper_key: CommandMapperRegistry.get_mapper(self.interface_mapper_key, version)
+        }
 
     # ========================================================================
-    # Core Batch Operations
+    # Core
     # ========================================================================
 
     def add_multiple_sets(self, paths: List[List[str]]) -> "BondingInterfaceBuilderMixin":
@@ -37,1173 +46,1512 @@ class BondingInterfaceBuilderMixin(BatchBuilder):
     def operation_count(self) -> int:
         return len(self._operations)
 
-    # ========================================================================
-    # Basic Interface Operations
-    # ========================================================================
-
-    def set_interface_description(self, interface: str, description: str) -> "BondingInterfaceBuilderMixin":
-        path = self.mappers[self.interface_mapper_key].get_description(interface, description)
-        return self.add_set(path)
-
-    def delete_interface_description(self, interface: str) -> "BondingInterfaceBuilderMixin":
-        path = self.mappers[self.interface_mapper_key].get_description_path(interface)
-        return self.add_delete(path)
-
-    def set_interface_address(self, interface: str, address: str) -> "BondingInterfaceBuilderMixin":
-        path = self.mappers[self.interface_mapper_key].get_address(interface, address)
-        return self.add_set(path)
-
-    def delete_interface_address(self, interface: str, address: str) -> "BondingInterfaceBuilderMixin":
-        path = self.mappers[self.interface_mapper_key].get_address(interface, address)
-        return self.add_delete(path)
-
-    def set_interface_mtu(self, interface: str, mtu: str) -> "BondingInterfaceBuilderMixin":
-        path = self.mappers[self.interface_mapper_key].get_mtu(interface, mtu)
-        return self.add_set(path)
-
-    def delete_interface_mtu(self, interface: str) -> "BondingInterfaceBuilderMixin":
-        path = self.mappers[self.interface_mapper_key].get_mtu_path(interface)
-        return self.add_delete(path)
-
-    def delete_interface(self, interface: str) -> "BondingInterfaceBuilderMixin":
-        path = self.mappers[self.interface_mapper_key].get_interface(interface)
-        return self.add_delete(path)
-
-    def set_interface_disable(self, interface: str) -> "BondingInterfaceBuilderMixin":
-        path = self.mappers[self.interface_mapper_key].get_disable(interface)
-        return self.add_set(path)
-
-    def delete_interface_disable(self, interface: str) -> "BondingInterfaceBuilderMixin":
-        path = self.mappers[self.interface_mapper_key].get_disable(interface)
-        return self.add_delete(path)
-
-    def set_interface_disable_link_detect(self, interface: str) -> "BondingInterfaceBuilderMixin":
-        path = self.mappers[self.interface_mapper_key].get_disable_link_detect(interface)
-        return self.add_set(path)
-
-    def delete_interface_disable_link_detect(self, interface: str) -> "BondingInterfaceBuilderMixin":
-        path = self.mappers[self.interface_mapper_key].get_disable_link_detect(interface)
-        return self.add_delete(path)
-
-    def set_interface_mac(self, interface: str, mac: str) -> "BondingInterfaceBuilderMixin":
-        path = self.mappers[self.interface_mapper_key].get_mac(interface, mac)
-        return self.add_set(path)
-
-    def delete_interface_mac(self, interface: str) -> "BondingInterfaceBuilderMixin":
-        path = self.mappers[self.interface_mapper_key].get_mac_path(interface)
-        return self.add_delete(path)
-
-    def set_interface_vrf(self, interface: str, vrf: str) -> "BondingInterfaceBuilderMixin":
-        path = self.mappers[self.interface_mapper_key].get_vrf(interface, vrf)
-        return self.add_set(path)
-
-    def delete_interface_vrf(self, interface: str) -> "BondingInterfaceBuilderMixin":
-        path = self.mappers[self.interface_mapper_key].get_vrf_path(interface)
-        return self.add_delete(path)
-
-    def set_interface_redirect(self, interface: str, target: str) -> "BondingInterfaceBuilderMixin":
-        path = self.mappers[self.interface_mapper_key].get_redirect(interface, target)
-        return self.add_set(path)
-
-    def delete_interface_redirect(self, interface: str) -> "BondingInterfaceBuilderMixin":
-        path = self.mappers[self.interface_mapper_key].get_redirect_path(interface)
-        return self.add_delete(path)
-
-    # ========================================================================
-    # Bonding-Specific Operations
-    # ========================================================================
-
-    def set_mode(self, interface: str, mode: str) -> "BondingInterfaceBuilderMixin":
-        path = self.mappers[self.interface_mapper_key].get_mode(interface, mode)
-        return self.add_set(path)
-
-    def delete_mode(self, interface: str) -> "BondingInterfaceBuilderMixin":
-        path = self.mappers[self.interface_mapper_key].get_mode_path(interface)
-        return self.add_delete(path)
-
-    def set_hash_policy(self, interface: str, policy: str) -> "BondingInterfaceBuilderMixin":
-        path = self.mappers[self.interface_mapper_key].get_hash_policy(interface, policy)
-        return self.add_set(path)
-
-    def delete_hash_policy(self, interface: str) -> "BondingInterfaceBuilderMixin":
-        path = self.mappers[self.interface_mapper_key].get_hash_policy_path(interface)
-        return self.add_delete(path)
-
-    def set_lacp_rate(self, interface: str, rate: str) -> "BondingInterfaceBuilderMixin":
-        path = self.mappers[self.interface_mapper_key].get_lacp_rate(interface, rate)
-        return self.add_set(path)
-
-    def delete_lacp_rate(self, interface: str) -> "BondingInterfaceBuilderMixin":
-        path = self.mappers[self.interface_mapper_key].get_lacp_rate_path(interface)
-        return self.add_delete(path)
-
-    def set_min_links(self, interface: str, min_links: str) -> "BondingInterfaceBuilderMixin":
-        path = self.mappers[self.interface_mapper_key].get_min_links(interface, min_links)
-        return self.add_set(path)
-
-    def delete_min_links(self, interface: str) -> "BondingInterfaceBuilderMixin":
-        path = self.mappers[self.interface_mapper_key].get_min_links_path(interface)
-        return self.add_delete(path)
-
-    def set_mii_mon_interval(self, interface: str, interval: str) -> "BondingInterfaceBuilderMixin":
-        path = self.mappers[self.interface_mapper_key].get_mii_mon_interval(interface, interval)
-        return self.add_set(path)
-
-    def delete_mii_mon_interval(self, interface: str) -> "BondingInterfaceBuilderMixin":
-        path = self.mappers[self.interface_mapper_key].get_mii_mon_interval_path(interface)
-        return self.add_delete(path)
-
-    def set_primary(self, interface: str, primary: str) -> "BondingInterfaceBuilderMixin":
-        path = self.mappers[self.interface_mapper_key].get_primary(interface, primary)
-        return self.add_set(path)
-
-    def delete_primary(self, interface: str) -> "BondingInterfaceBuilderMixin":
-        path = self.mappers[self.interface_mapper_key].get_primary_path(interface)
-        return self.add_delete(path)
-
-    def set_system_mac(self, interface: str, mac: str) -> "BondingInterfaceBuilderMixin":
-        path = self.mappers[self.interface_mapper_key].get_system_mac(interface, mac)
-        return self.add_set(path)
-
-    def delete_system_mac(self, interface: str) -> "BondingInterfaceBuilderMixin":
-        path = self.mappers[self.interface_mapper_key].get_system_mac_path(interface)
-        return self.add_delete(path)
-
-    # --- Member interfaces ---
-    def add_member_interface(self, interface: str, member: str) -> "BondingInterfaceBuilderMixin":
-        path = self.mappers[self.interface_mapper_key].get_member_interface(interface, member)
-        return self.add_set(path)
-
-    def delete_member_interface(self, interface: str, member: str) -> "BondingInterfaceBuilderMixin":
-        path = self.mappers[self.interface_mapper_key].get_member_interface(interface, member)
-        return self.add_delete(path)
-
-    def delete_all_members(self, interface: str) -> "BondingInterfaceBuilderMixin":
-        path = self.mappers[self.interface_mapper_key].get_member_interface_path(interface)
-        return self.add_delete(path)
-
-    # --- ARP monitor ---
-    def set_arp_monitor_interval(self, interface: str, interval: str) -> "BondingInterfaceBuilderMixin":
-        path = self.mappers[self.interface_mapper_key].get_arp_monitor_interval(interface, interval)
-        return self.add_set(path)
-
-    def delete_arp_monitor_interval(self, interface: str) -> "BondingInterfaceBuilderMixin":
-        path = self.mappers[self.interface_mapper_key].get_arp_monitor_interval_path(interface)
-        return self.add_delete(path)
-
-    def add_arp_monitor_target(self, interface: str, target: str) -> "BondingInterfaceBuilderMixin":
-        path = self.mappers[self.interface_mapper_key].get_arp_monitor_target(interface, target)
-        return self.add_set(path)
-
-    def delete_arp_monitor_target(self, interface: str, target: str) -> "BondingInterfaceBuilderMixin":
-        path = self.mappers[self.interface_mapper_key].get_arp_monitor_target(interface, target)
-        return self.add_delete(path)
-
-    def delete_arp_monitor(self, interface: str) -> "BondingInterfaceBuilderMixin":
-        path = self.mappers[self.interface_mapper_key].get_arp_monitor_path(interface)
-        return self.add_delete(path)
-
-    # --- EVPN ---
-    def set_evpn_es_df_pref(self, interface: str, value: str) -> "BondingInterfaceBuilderMixin":
-        path = self.mappers[self.interface_mapper_key].get_evpn_es_df_pref(interface, value)
-        return self.add_set(path)
-
-    def delete_evpn_es_df_pref(self, interface: str) -> "BondingInterfaceBuilderMixin":
-        path = self.mappers[self.interface_mapper_key].get_evpn_es_df_pref_path(interface)
-        return self.add_delete(path)
-
-    def set_evpn_es_id(self, interface: str, value: str) -> "BondingInterfaceBuilderMixin":
-        path = self.mappers[self.interface_mapper_key].get_evpn_es_id(interface, value)
-        return self.add_set(path)
-
-    def delete_evpn_es_id(self, interface: str) -> "BondingInterfaceBuilderMixin":
-        path = self.mappers[self.interface_mapper_key].get_evpn_es_id_path(interface)
-        return self.add_delete(path)
-
-    def set_evpn_es_sys_mac(self, interface: str, value: str) -> "BondingInterfaceBuilderMixin":
-        path = self.mappers[self.interface_mapper_key].get_evpn_es_sys_mac(interface, value)
-        return self.add_set(path)
-
-    def delete_evpn_es_sys_mac(self, interface: str) -> "BondingInterfaceBuilderMixin":
-        path = self.mappers[self.interface_mapper_key].get_evpn_es_sys_mac_path(interface)
-        return self.add_delete(path)
-
-    def set_evpn_uplink(self, interface: str) -> "BondingInterfaceBuilderMixin":
-        path = self.mappers[self.interface_mapper_key].get_evpn_uplink(interface)
-        return self.add_set(path)
-
-    def delete_evpn_uplink(self, interface: str) -> "BondingInterfaceBuilderMixin":
-        path = self.mappers[self.interface_mapper_key].get_evpn_uplink(interface)
-        return self.add_delete(path)
-
-    def delete_evpn(self, interface: str) -> "BondingInterfaceBuilderMixin":
-        path = self.mappers[self.interface_mapper_key].get_evpn_path(interface)
-        return self.add_delete(path)
-
-    # --- Mirror ---
-    def set_mirror_ingress(self, interface: str, target: str) -> "BondingInterfaceBuilderMixin":
-        path = self.mappers[self.interface_mapper_key].get_mirror_ingress(interface, target)
-        return self.add_set(path)
-
-    def delete_mirror_ingress(self, interface: str) -> "BondingInterfaceBuilderMixin":
-        path = self.mappers[self.interface_mapper_key].get_mirror_ingress_path(interface)
-        return self.add_delete(path)
-
-    def set_mirror_egress(self, interface: str, target: str) -> "BondingInterfaceBuilderMixin":
-        path = self.mappers[self.interface_mapper_key].get_mirror_egress(interface, target)
-        return self.add_set(path)
-
-    def delete_mirror_egress(self, interface: str) -> "BondingInterfaceBuilderMixin":
-        path = self.mappers[self.interface_mapper_key].get_mirror_egress_path(interface)
-        return self.add_delete(path)
-
-    # --- IP settings ---
-    def set_ip_adjust_mss(self, interface: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].get_ip_adjust_mss(interface, value))
-
-    def delete_ip_adjust_mss(self, interface: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].get_ip_adjust_mss_path(interface))
-
-    def set_ip_arp_cache_timeout(self, interface: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].get_ip_arp_cache_timeout(interface, value))
-
-    def delete_ip_arp_cache_timeout(self, interface: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].get_ip_arp_cache_timeout_path(interface))
-
-    def set_ip_disable_arp_filter(self, interface: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].get_ip_disable_arp_filter(interface))
-
-    def delete_ip_disable_arp_filter(self, interface: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].get_ip_disable_arp_filter(interface))
-
-    def set_ip_disable_forwarding(self, interface: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].get_ip_disable_forwarding(interface))
-
-    def delete_ip_disable_forwarding(self, interface: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].get_ip_disable_forwarding(interface))
-
-    def set_ip_enable_arp_accept(self, interface: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].get_ip_enable_arp_accept(interface))
-
-    def delete_ip_enable_arp_accept(self, interface: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].get_ip_enable_arp_accept(interface))
-
-    def set_ip_enable_arp_announce(self, interface: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].get_ip_enable_arp_announce(interface))
-
-    def delete_ip_enable_arp_announce(self, interface: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].get_ip_enable_arp_announce(interface))
-
-    def set_ip_enable_arp_ignore(self, interface: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].get_ip_enable_arp_ignore(interface))
-
-    def delete_ip_enable_arp_ignore(self, interface: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].get_ip_enable_arp_ignore(interface))
-
-    def set_ip_enable_directed_broadcast(self, interface: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].get_ip_enable_directed_broadcast(interface))
-
-    def delete_ip_enable_directed_broadcast(self, interface: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].get_ip_enable_directed_broadcast(interface))
-
-    def set_ip_enable_proxy_arp(self, interface: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].get_ip_enable_proxy_arp(interface))
-
-    def delete_ip_enable_proxy_arp(self, interface: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].get_ip_enable_proxy_arp(interface))
-
-    def set_ip_proxy_arp_pvlan(self, interface: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].get_ip_proxy_arp_pvlan(interface))
-
-    def delete_ip_proxy_arp_pvlan(self, interface: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].get_ip_proxy_arp_pvlan(interface))
-
-    def set_ip_source_validation(self, interface: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].get_ip_source_validation(interface, value))
-
-    def delete_ip_source_validation(self, interface: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].get_ip_source_validation_path(interface))
-
-    # --- IPv6 settings ---
-    def set_ipv6_accept_dad(self, interface: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].get_ipv6_accept_dad(interface, value))
-
-    def delete_ipv6_accept_dad(self, interface: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].get_ipv6_accept_dad_path(interface))
-
-    def set_ipv6_adjust_mss(self, interface: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].get_ipv6_adjust_mss(interface, value))
-
-    def delete_ipv6_adjust_mss(self, interface: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].get_ipv6_adjust_mss_path(interface))
-
-    def set_ipv6_base_reachable_time(self, interface: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].get_ipv6_base_reachable_time(interface, value))
-
-    def delete_ipv6_base_reachable_time(self, interface: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].get_ipv6_base_reachable_time_path(interface))
-
-    def set_ipv6_disable_forwarding(self, interface: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].get_ipv6_disable_forwarding(interface))
-
-    def delete_ipv6_disable_forwarding(self, interface: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].get_ipv6_disable_forwarding(interface))
-
-    def set_ipv6_dup_addr_detect_transmits(self, interface: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].get_ipv6_dup_addr_detect_transmits(interface, value))
-
-    def delete_ipv6_dup_addr_detect_transmits(self, interface: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].get_ipv6_dup_addr_detect_transmits_path(interface))
-
-    def set_ipv6_source_validation(self, interface: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].get_ipv6_source_validation(interface, value))
-
-    def delete_ipv6_source_validation(self, interface: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].get_ipv6_source_validation_path(interface))
-
-    def set_ipv6_address_autoconf(self, interface: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].get_ipv6_address_autoconf(interface))
-
-    def delete_ipv6_address_autoconf(self, interface: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].get_ipv6_address_autoconf(interface))
-
-    def set_ipv6_address_eui64(self, interface: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].get_ipv6_address_eui64(interface, value))
-
-    def delete_ipv6_address_eui64(self, interface: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].get_ipv6_address_eui64_path(interface))
-
-    def set_ipv6_address_no_default_link_local(self, interface: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].get_ipv6_address_no_default_link_local(interface))
-
-    def delete_ipv6_address_no_default_link_local(self, interface: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].get_ipv6_address_no_default_link_local(interface))
-
-    # --- DHCP options ---
-    def set_dhcp_options_client_id(self, interface: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].get_dhcp_options_client_id(interface, value))
-
-    def delete_dhcp_options_client_id(self, interface: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].get_dhcp_options_client_id_path(interface))
-
-    def set_dhcp_options_default_route_distance(self, interface: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].get_dhcp_options_default_route_distance(interface, value))
-
-    def delete_dhcp_options_default_route_distance(self, interface: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].get_dhcp_options_default_route_distance_path(interface))
-
-    def set_dhcp_options_host_name(self, interface: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].get_dhcp_options_host_name(interface, value))
-
-    def delete_dhcp_options_host_name(self, interface: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].get_dhcp_options_host_name_path(interface))
-
-    def set_dhcp_options_mtu(self, interface: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].get_dhcp_options_mtu(interface))
-
-    def delete_dhcp_options_mtu(self, interface: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].get_dhcp_options_mtu(interface))
-
-    def set_dhcp_options_no_default_route(self, interface: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].get_dhcp_options_no_default_route(interface))
-
-    def delete_dhcp_options_no_default_route(self, interface: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].get_dhcp_options_no_default_route(interface))
-
-    def set_dhcp_options_reject(self, interface: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].get_dhcp_options_reject(interface, value))
-
-    def delete_dhcp_options_reject(self, interface: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].get_dhcp_options_reject(interface, value))
-
-    def delete_all_dhcp_options(self, interface: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].get_dhcp_options_path(interface))
-
-    # --- DHCPv6 options ---
-    def set_dhcpv6_options_duid(self, interface: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].get_dhcpv6_options_duid(interface, value))
-
-    def delete_dhcpv6_options_duid(self, interface: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].get_dhcpv6_options_duid_path(interface))
-
-    def set_dhcpv6_options_no_release(self, interface: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].get_dhcpv6_options_no_release(interface))
-
-    def delete_dhcpv6_options_no_release(self, interface: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].get_dhcpv6_options_no_release(interface))
-
-    def set_dhcpv6_options_parameters_only(self, interface: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].get_dhcpv6_options_parameters_only(interface))
-
-    def delete_dhcpv6_options_parameters_only(self, interface: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].get_dhcpv6_options_parameters_only(interface))
-
-    def set_dhcpv6_options_rapid_commit(self, interface: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].get_dhcpv6_options_rapid_commit(interface))
-
-    def delete_dhcpv6_options_rapid_commit(self, interface: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].get_dhcpv6_options_rapid_commit(interface))
-
-    def set_dhcpv6_options_temporary(self, interface: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].get_dhcpv6_options_temporary(interface))
-
-    def delete_dhcpv6_options_temporary(self, interface: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].get_dhcpv6_options_temporary(interface))
-
-    def delete_all_dhcpv6_options(self, interface: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].get_dhcpv6_options_path(interface))
-
-    # ------------------------------------------------------------------
-    # VIF sub-interface operations
-    # ------------------------------------------------------------------
-    def set_vif(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id))
-    def delete_vif(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id))
-    def set_vif_address(self, interface: str, vlan_id: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "address", value))
-    def delete_vif_address(self, interface: str, vlan_id: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "address", value))
-    def set_vif_description(self, interface: str, vlan_id: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "description", value))
-    def delete_vif_description(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "description"))
-    def set_vif_mtu(self, interface: str, vlan_id: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "mtu", value))
-    def delete_vif_mtu(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "mtu"))
-    def set_vif_mac(self, interface: str, vlan_id: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "mac", value))
-    def delete_vif_mac(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "mac"))
-    def set_vif_vrf(self, interface: str, vlan_id: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "vrf", value))
-    def delete_vif_vrf(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "vrf"))
-    def set_vif_redirect(self, interface: str, vlan_id: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "redirect", value))
-    def delete_vif_redirect(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "redirect"))
-    def set_vif_disable(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "disable"))
-    def delete_vif_disable(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "disable"))
-    def set_vif_disable_link_detect(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "disable-link-detect"))
-    def delete_vif_disable_link_detect(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "disable-link-detect"))
-    def set_vif_mirror_ingress(self, interface: str, vlan_id: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "mirror", "ingress", value))
-    def delete_vif_mirror_ingress(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "mirror", "ingress"))
-    def set_vif_mirror_egress(self, interface: str, vlan_id: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "mirror", "egress", value))
-    def delete_vif_mirror_egress(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "mirror", "egress"))
-    def delete_vif_mirror(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "mirror"))
-    def set_vif_ip_adjust_mss(self, interface: str, vlan_id: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "ip", "adjust-mss", value))
-    def delete_vif_ip_adjust_mss(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "ip", "adjust-mss"))
-    def set_vif_ip_arp_cache_timeout(self, interface: str, vlan_id: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "ip", "arp-cache-timeout", value))
-    def delete_vif_ip_arp_cache_timeout(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "ip", "arp-cache-timeout"))
-    def set_vif_ip_source_validation(self, interface: str, vlan_id: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "ip", "source-validation", value))
-    def delete_vif_ip_source_validation(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "ip", "source-validation"))
-    def set_vif_ip_disable_arp_filter(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "ip", "disable-arp-filter"))
-    def delete_vif_ip_disable_arp_filter(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "ip", "disable-arp-filter"))
-    def set_vif_ip_disable_forwarding(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "ip", "disable-forwarding"))
-    def delete_vif_ip_disable_forwarding(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "ip", "disable-forwarding"))
-    def set_vif_ip_enable_arp_accept(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "ip", "enable-arp-accept"))
-    def delete_vif_ip_enable_arp_accept(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "ip", "enable-arp-accept"))
-    def set_vif_ip_enable_arp_announce(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "ip", "enable-arp-announce"))
-    def delete_vif_ip_enable_arp_announce(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "ip", "enable-arp-announce"))
-    def set_vif_ip_enable_arp_ignore(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "ip", "enable-arp-ignore"))
-    def delete_vif_ip_enable_arp_ignore(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "ip", "enable-arp-ignore"))
-    def set_vif_ip_enable_directed_broadcast(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "ip", "enable-directed-broadcast"))
-    def delete_vif_ip_enable_directed_broadcast(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "ip", "enable-directed-broadcast"))
-    def set_vif_ip_enable_proxy_arp(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "ip", "enable-proxy-arp"))
-    def delete_vif_ip_enable_proxy_arp(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "ip", "enable-proxy-arp"))
-    def set_vif_ip_proxy_arp_pvlan(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "ip", "proxy-arp-pvlan"))
-    def delete_vif_ip_proxy_arp_pvlan(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "ip", "proxy-arp-pvlan"))
-    def delete_vif_ip(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "ip"))
-    def set_vif_ipv6_accept_dad(self, interface: str, vlan_id: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "ipv6", "accept-dad", value))
-    def delete_vif_ipv6_accept_dad(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "ipv6", "accept-dad"))
-    def set_vif_ipv6_adjust_mss(self, interface: str, vlan_id: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "ipv6", "adjust-mss", value))
-    def delete_vif_ipv6_adjust_mss(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "ipv6", "adjust-mss"))
-    def set_vif_ipv6_base_reachable_time(self, interface: str, vlan_id: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "ipv6", "base-reachable-time", value))
-    def delete_vif_ipv6_base_reachable_time(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "ipv6", "base-reachable-time"))
-    def set_vif_ipv6_dup_addr_detect_transmits(self, interface: str, vlan_id: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "ipv6", "dup-addr-detect-transmits", value))
-    def delete_vif_ipv6_dup_addr_detect_transmits(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "ipv6", "dup-addr-detect-transmits"))
-    def set_vif_ipv6_source_validation(self, interface: str, vlan_id: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "ipv6", "source-validation", value))
-    def delete_vif_ipv6_source_validation(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "ipv6", "source-validation"))
-    def set_vif_ipv6_disable_forwarding(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "ipv6", "disable-forwarding"))
-    def delete_vif_ipv6_disable_forwarding(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "ipv6", "disable-forwarding"))
-    def set_vif_ipv6_address_autoconf(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "ipv6", "address", "autoconf"))
-    def delete_vif_ipv6_address_autoconf(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "ipv6", "address", "autoconf"))
-    def set_vif_ipv6_address_eui64(self, interface: str, vlan_id: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "ipv6", "address", "eui64", value))
-    def delete_vif_ipv6_address_eui64(self, interface: str, vlan_id: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "ipv6", "address", "eui64", value))
-    def set_vif_ipv6_address_no_default_link_local(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "ipv6", "address", "no-default-link-local"))
-    def delete_vif_ipv6_address_no_default_link_local(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "ipv6", "address", "no-default-link-local"))
-    def set_vif_ipv6_address_interface_identifier(self, interface: str, vlan_id: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "ipv6", "address", "interface-identifier", value))
-    def delete_vif_ipv6_address_interface_identifier(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "ipv6", "address", "interface-identifier"))
-    def delete_vif_ipv6(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "ipv6"))
-    def set_vif_dhcp_options_client_id(self, interface: str, vlan_id: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "dhcp-options", "client-id", value))
-    def delete_vif_dhcp_options_client_id(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "dhcp-options", "client-id"))
-    def set_vif_dhcp_options_default_route_distance(self, interface: str, vlan_id: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "dhcp-options", "default-route-distance", value))
-    def delete_vif_dhcp_options_default_route_distance(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "dhcp-options", "default-route-distance"))
-    def set_vif_dhcp_options_host_name(self, interface: str, vlan_id: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "dhcp-options", "host-name", value))
-    def delete_vif_dhcp_options_host_name(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "dhcp-options", "host-name"))
-    def set_vif_dhcp_options_mtu(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "dhcp-options", "mtu"))
-    def delete_vif_dhcp_options_mtu(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "dhcp-options", "mtu"))
-    def set_vif_dhcp_options_no_default_route(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "dhcp-options", "no-default-route"))
-    def delete_vif_dhcp_options_no_default_route(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "dhcp-options", "no-default-route"))
-    def set_vif_dhcp_options_reject(self, interface: str, vlan_id: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "dhcp-options", "reject", value))
-    def delete_vif_dhcp_options_reject(self, interface: str, vlan_id: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "dhcp-options", "reject", value))
-    def set_vif_dhcp_options_user_class(self, interface: str, vlan_id: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "dhcp-options", "user-class", value))
-    def delete_vif_dhcp_options_user_class(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "dhcp-options", "user-class"))
-    def set_vif_dhcp_options_vendor_class_id(self, interface: str, vlan_id: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "dhcp-options", "vendor-class-id", value))
-    def delete_vif_dhcp_options_vendor_class_id(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "dhcp-options", "vendor-class-id"))
-    def delete_vif_dhcp_options(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "dhcp-options"))
-    def set_vif_dhcpv6_options_duid(self, interface: str, vlan_id: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "dhcpv6-options", "duid", value))
-    def delete_vif_dhcpv6_options_duid(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "dhcpv6-options", "duid"))
-    def set_vif_dhcpv6_options_no_release(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "dhcpv6-options", "no-release"))
-    def delete_vif_dhcpv6_options_no_release(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "dhcpv6-options", "no-release"))
-    def set_vif_dhcpv6_options_parameters_only(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "dhcpv6-options", "parameters-only"))
-    def delete_vif_dhcpv6_options_parameters_only(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "dhcpv6-options", "parameters-only"))
-    def set_vif_dhcpv6_options_rapid_commit(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "dhcpv6-options", "rapid-commit"))
-    def delete_vif_dhcpv6_options_rapid_commit(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "dhcpv6-options", "rapid-commit"))
-    def set_vif_dhcpv6_options_temporary(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "dhcpv6-options", "temporary"))
-    def delete_vif_dhcpv6_options_temporary(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "dhcpv6-options", "temporary"))
-    def set_vif_dhcpv6_options_no_request_dns(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "dhcpv6-options", "no-request-dns"))
-    def delete_vif_dhcpv6_options_no_request_dns(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "dhcpv6-options", "no-request-dns"))
-    def set_vif_dhcpv6_options_no_request_domain_name(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "dhcpv6-options", "no-request-domain-name"))
-    def delete_vif_dhcpv6_options_no_request_domain_name(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "dhcpv6-options", "no-request-domain-name"))
-    def delete_vif_dhcpv6_options(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "dhcpv6-options"))
-    def set_vif_egress_qos(self, interface: str, vlan_id: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "egress-qos", value))
-    def delete_vif_egress_qos(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "egress-qos"))
-    def set_vif_ingress_qos(self, interface: str, vlan_id: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "ingress-qos", value))
-    def delete_vif_ingress_qos(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "ingress-qos"))
-    def set_vif_dhcpv6_options_pd_length(self, interface: str, vlan_id: str, pd_id: str, length: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "dhcpv6-options", "pd", pd_id, "length", length))
-    def set_vif_dhcpv6_options_pd_interface_address(self, interface: str, vlan_id: str, pd_id: str, pd_iface: str, address: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "dhcpv6-options", "pd", pd_id, "interface", pd_iface, "address", address))
-    def set_vif_dhcpv6_options_pd_interface_sla_id(self, interface: str, vlan_id: str, pd_id: str, pd_iface: str, sla_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "dhcpv6-options", "pd", pd_id, "interface", pd_iface, "sla-id", sla_id))
-    def delete_vif_dhcpv6_options_pd(self, interface: str, vlan_id: str, pd_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "dhcpv6-options", "pd", pd_id))
-    def delete_vif_dhcpv6_options_pd_interface(self, interface: str, vlan_id: str, pd_id: str, pd_iface: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_path(interface, vlan_id, "dhcpv6-options", "pd", pd_id, "interface", pd_iface))
-
-    # ------------------------------------------------------------------
-    # VIF-S sub-interface operations
-    # ------------------------------------------------------------------
-    def set_vif_s(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id))
-    def delete_vif_s(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id))
-    def set_vif_s_address(self, interface: str, vlan_id: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "address", value))
-    def delete_vif_s_address(self, interface: str, vlan_id: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "address", value))
-    def set_vif_s_description(self, interface: str, vlan_id: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "description", value))
-    def delete_vif_s_description(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "description"))
-    def set_vif_s_mtu(self, interface: str, vlan_id: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "mtu", value))
-    def delete_vif_s_mtu(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "mtu"))
-    def set_vif_s_mac(self, interface: str, vlan_id: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "mac", value))
-    def delete_vif_s_mac(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "mac"))
-    def set_vif_s_vrf(self, interface: str, vlan_id: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "vrf", value))
-    def delete_vif_s_vrf(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "vrf"))
-    def set_vif_s_redirect(self, interface: str, vlan_id: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "redirect", value))
-    def delete_vif_s_redirect(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "redirect"))
-    def set_vif_s_disable(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "disable"))
-    def delete_vif_s_disable(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "disable"))
-    def set_vif_s_disable_link_detect(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "disable-link-detect"))
-    def delete_vif_s_disable_link_detect(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "disable-link-detect"))
-    def set_vif_s_mirror_ingress(self, interface: str, vlan_id: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "mirror", "ingress", value))
-    def delete_vif_s_mirror_ingress(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "mirror", "ingress"))
-    def set_vif_s_mirror_egress(self, interface: str, vlan_id: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "mirror", "egress", value))
-    def delete_vif_s_mirror_egress(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "mirror", "egress"))
-    def delete_vif_s_mirror(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "mirror"))
-    def set_vif_s_ip_adjust_mss(self, interface: str, vlan_id: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "ip", "adjust-mss", value))
-    def delete_vif_s_ip_adjust_mss(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "ip", "adjust-mss"))
-    def set_vif_s_ip_arp_cache_timeout(self, interface: str, vlan_id: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "ip", "arp-cache-timeout", value))
-    def delete_vif_s_ip_arp_cache_timeout(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "ip", "arp-cache-timeout"))
-    def set_vif_s_ip_source_validation(self, interface: str, vlan_id: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "ip", "source-validation", value))
-    def delete_vif_s_ip_source_validation(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "ip", "source-validation"))
-    def set_vif_s_ip_disable_arp_filter(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "ip", "disable-arp-filter"))
-    def delete_vif_s_ip_disable_arp_filter(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "ip", "disable-arp-filter"))
-    def set_vif_s_ip_disable_forwarding(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "ip", "disable-forwarding"))
-    def delete_vif_s_ip_disable_forwarding(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "ip", "disable-forwarding"))
-    def set_vif_s_ip_enable_arp_accept(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "ip", "enable-arp-accept"))
-    def delete_vif_s_ip_enable_arp_accept(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "ip", "enable-arp-accept"))
-    def set_vif_s_ip_enable_arp_announce(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "ip", "enable-arp-announce"))
-    def delete_vif_s_ip_enable_arp_announce(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "ip", "enable-arp-announce"))
-    def set_vif_s_ip_enable_arp_ignore(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "ip", "enable-arp-ignore"))
-    def delete_vif_s_ip_enable_arp_ignore(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "ip", "enable-arp-ignore"))
-    def set_vif_s_ip_enable_directed_broadcast(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "ip", "enable-directed-broadcast"))
-    def delete_vif_s_ip_enable_directed_broadcast(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "ip", "enable-directed-broadcast"))
-    def set_vif_s_ip_enable_proxy_arp(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "ip", "enable-proxy-arp"))
-    def delete_vif_s_ip_enable_proxy_arp(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "ip", "enable-proxy-arp"))
-    def set_vif_s_ip_proxy_arp_pvlan(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "ip", "proxy-arp-pvlan"))
-    def delete_vif_s_ip_proxy_arp_pvlan(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "ip", "proxy-arp-pvlan"))
-    def delete_vif_s_ip(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "ip"))
-    def set_vif_s_ipv6_accept_dad(self, interface: str, vlan_id: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "ipv6", "accept-dad", value))
-    def delete_vif_s_ipv6_accept_dad(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "ipv6", "accept-dad"))
-    def set_vif_s_ipv6_adjust_mss(self, interface: str, vlan_id: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "ipv6", "adjust-mss", value))
-    def delete_vif_s_ipv6_adjust_mss(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "ipv6", "adjust-mss"))
-    def set_vif_s_ipv6_base_reachable_time(self, interface: str, vlan_id: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "ipv6", "base-reachable-time", value))
-    def delete_vif_s_ipv6_base_reachable_time(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "ipv6", "base-reachable-time"))
-    def set_vif_s_ipv6_dup_addr_detect_transmits(self, interface: str, vlan_id: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "ipv6", "dup-addr-detect-transmits", value))
-    def delete_vif_s_ipv6_dup_addr_detect_transmits(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "ipv6", "dup-addr-detect-transmits"))
-    def set_vif_s_ipv6_source_validation(self, interface: str, vlan_id: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "ipv6", "source-validation", value))
-    def delete_vif_s_ipv6_source_validation(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "ipv6", "source-validation"))
-    def set_vif_s_ipv6_disable_forwarding(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "ipv6", "disable-forwarding"))
-    def delete_vif_s_ipv6_disable_forwarding(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "ipv6", "disable-forwarding"))
-    def set_vif_s_ipv6_address_autoconf(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "ipv6", "address", "autoconf"))
-    def delete_vif_s_ipv6_address_autoconf(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "ipv6", "address", "autoconf"))
-    def set_vif_s_ipv6_address_eui64(self, interface: str, vlan_id: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "ipv6", "address", "eui64", value))
-    def delete_vif_s_ipv6_address_eui64(self, interface: str, vlan_id: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "ipv6", "address", "eui64", value))
-    def set_vif_s_ipv6_address_no_default_link_local(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "ipv6", "address", "no-default-link-local"))
-    def delete_vif_s_ipv6_address_no_default_link_local(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "ipv6", "address", "no-default-link-local"))
-    def set_vif_s_ipv6_address_interface_identifier(self, interface: str, vlan_id: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "ipv6", "address", "interface-identifier", value))
-    def delete_vif_s_ipv6_address_interface_identifier(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "ipv6", "address", "interface-identifier"))
-    def delete_vif_s_ipv6(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "ipv6"))
-    def set_vif_s_dhcp_options_client_id(self, interface: str, vlan_id: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "dhcp-options", "client-id", value))
-    def delete_vif_s_dhcp_options_client_id(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "dhcp-options", "client-id"))
-    def set_vif_s_dhcp_options_default_route_distance(self, interface: str, vlan_id: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "dhcp-options", "default-route-distance", value))
-    def delete_vif_s_dhcp_options_default_route_distance(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "dhcp-options", "default-route-distance"))
-    def set_vif_s_dhcp_options_host_name(self, interface: str, vlan_id: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "dhcp-options", "host-name", value))
-    def delete_vif_s_dhcp_options_host_name(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "dhcp-options", "host-name"))
-    def set_vif_s_dhcp_options_mtu(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "dhcp-options", "mtu"))
-    def delete_vif_s_dhcp_options_mtu(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "dhcp-options", "mtu"))
-    def set_vif_s_dhcp_options_no_default_route(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "dhcp-options", "no-default-route"))
-    def delete_vif_s_dhcp_options_no_default_route(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "dhcp-options", "no-default-route"))
-    def set_vif_s_dhcp_options_reject(self, interface: str, vlan_id: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "dhcp-options", "reject", value))
-    def delete_vif_s_dhcp_options_reject(self, interface: str, vlan_id: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "dhcp-options", "reject", value))
-    def set_vif_s_dhcp_options_user_class(self, interface: str, vlan_id: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "dhcp-options", "user-class", value))
-    def delete_vif_s_dhcp_options_user_class(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "dhcp-options", "user-class"))
-    def set_vif_s_dhcp_options_vendor_class_id(self, interface: str, vlan_id: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "dhcp-options", "vendor-class-id", value))
-    def delete_vif_s_dhcp_options_vendor_class_id(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "dhcp-options", "vendor-class-id"))
-    def delete_vif_s_dhcp_options(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "dhcp-options"))
-    def set_vif_s_dhcpv6_options_duid(self, interface: str, vlan_id: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "dhcpv6-options", "duid", value))
-    def delete_vif_s_dhcpv6_options_duid(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "dhcpv6-options", "duid"))
-    def set_vif_s_dhcpv6_options_no_release(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "dhcpv6-options", "no-release"))
-    def delete_vif_s_dhcpv6_options_no_release(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "dhcpv6-options", "no-release"))
-    def set_vif_s_dhcpv6_options_parameters_only(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "dhcpv6-options", "parameters-only"))
-    def delete_vif_s_dhcpv6_options_parameters_only(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "dhcpv6-options", "parameters-only"))
-    def set_vif_s_dhcpv6_options_rapid_commit(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "dhcpv6-options", "rapid-commit"))
-    def delete_vif_s_dhcpv6_options_rapid_commit(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "dhcpv6-options", "rapid-commit"))
-    def set_vif_s_dhcpv6_options_temporary(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "dhcpv6-options", "temporary"))
-    def delete_vif_s_dhcpv6_options_temporary(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "dhcpv6-options", "temporary"))
-    def set_vif_s_dhcpv6_options_no_request_dns(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "dhcpv6-options", "no-request-dns"))
-    def delete_vif_s_dhcpv6_options_no_request_dns(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "dhcpv6-options", "no-request-dns"))
-    def set_vif_s_dhcpv6_options_no_request_domain_name(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "dhcpv6-options", "no-request-domain-name"))
-    def delete_vif_s_dhcpv6_options_no_request_domain_name(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "dhcpv6-options", "no-request-domain-name"))
-    def delete_vif_s_dhcpv6_options(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "dhcpv6-options"))
-    def set_vif_s_protocol(self, interface: str, vlan_id: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "protocol", value))
-    def delete_vif_s_protocol(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "protocol"))
-    def set_vif_s_dhcpv6_options_pd_length(self, interface: str, vlan_id: str, pd_id: str, length: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "dhcpv6-options", "pd", pd_id, "length", length))
-    def set_vif_s_dhcpv6_options_pd_interface_address(self, interface: str, vlan_id: str, pd_id: str, pd_iface: str, address: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "dhcpv6-options", "pd", pd_id, "interface", pd_iface, "address", address))
-    def set_vif_s_dhcpv6_options_pd_interface_sla_id(self, interface: str, vlan_id: str, pd_id: str, pd_iface: str, sla_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "dhcpv6-options", "pd", pd_id, "interface", pd_iface, "sla-id", sla_id))
-    def delete_vif_s_dhcpv6_options_pd(self, interface: str, vlan_id: str, pd_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "dhcpv6-options", "pd", pd_id))
-    def delete_vif_s_dhcpv6_options_pd_interface(self, interface: str, vlan_id: str, pd_id: str, pd_iface: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_s_path(interface, vlan_id, "dhcpv6-options", "pd", pd_id, "interface", pd_iface))
-
-    # ------------------------------------------------------------------
-    # VIF-C sub-interface operations
-    # ------------------------------------------------------------------
-    def set_vif_c(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id))
-    def delete_vif_c(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id))
-    def set_vif_c_address(self, interface: str, s_vlan_id: str, c_vlan_id: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "address", value))
-    def delete_vif_c_address(self, interface: str, s_vlan_id: str, c_vlan_id: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "address", value))
-    def set_vif_c_description(self, interface: str, s_vlan_id: str, c_vlan_id: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "description", value))
-    def delete_vif_c_description(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "description"))
-    def set_vif_c_mtu(self, interface: str, s_vlan_id: str, c_vlan_id: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "mtu", value))
-    def delete_vif_c_mtu(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "mtu"))
-    def set_vif_c_mac(self, interface: str, s_vlan_id: str, c_vlan_id: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "mac", value))
-    def delete_vif_c_mac(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "mac"))
-    def set_vif_c_vrf(self, interface: str, s_vlan_id: str, c_vlan_id: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "vrf", value))
-    def delete_vif_c_vrf(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "vrf"))
-    def set_vif_c_redirect(self, interface: str, s_vlan_id: str, c_vlan_id: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "redirect", value))
-    def delete_vif_c_redirect(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "redirect"))
-    def set_vif_c_disable(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "disable"))
-    def delete_vif_c_disable(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "disable"))
-    def set_vif_c_disable_link_detect(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "disable-link-detect"))
-    def delete_vif_c_disable_link_detect(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "disable-link-detect"))
-    def set_vif_c_mirror_ingress(self, interface: str, s_vlan_id: str, c_vlan_id: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "mirror", "ingress", value))
-    def delete_vif_c_mirror_ingress(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "mirror", "ingress"))
-    def set_vif_c_mirror_egress(self, interface: str, s_vlan_id: str, c_vlan_id: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "mirror", "egress", value))
-    def delete_vif_c_mirror_egress(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "mirror", "egress"))
-    def delete_vif_c_mirror(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "mirror"))
-    def set_vif_c_ip_adjust_mss(self, interface: str, s_vlan_id: str, c_vlan_id: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "ip", "adjust-mss", value))
-    def delete_vif_c_ip_adjust_mss(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "ip", "adjust-mss"))
-    def set_vif_c_ip_arp_cache_timeout(self, interface: str, s_vlan_id: str, c_vlan_id: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "ip", "arp-cache-timeout", value))
-    def delete_vif_c_ip_arp_cache_timeout(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "ip", "arp-cache-timeout"))
-    def set_vif_c_ip_source_validation(self, interface: str, s_vlan_id: str, c_vlan_id: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "ip", "source-validation", value))
-    def delete_vif_c_ip_source_validation(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "ip", "source-validation"))
-    def set_vif_c_ip_disable_arp_filter(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "ip", "disable-arp-filter"))
-    def delete_vif_c_ip_disable_arp_filter(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "ip", "disable-arp-filter"))
-    def set_vif_c_ip_disable_forwarding(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "ip", "disable-forwarding"))
-    def delete_vif_c_ip_disable_forwarding(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "ip", "disable-forwarding"))
-    def set_vif_c_ip_enable_arp_accept(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "ip", "enable-arp-accept"))
-    def delete_vif_c_ip_enable_arp_accept(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "ip", "enable-arp-accept"))
-    def set_vif_c_ip_enable_arp_announce(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "ip", "enable-arp-announce"))
-    def delete_vif_c_ip_enable_arp_announce(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "ip", "enable-arp-announce"))
-    def set_vif_c_ip_enable_arp_ignore(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "ip", "enable-arp-ignore"))
-    def delete_vif_c_ip_enable_arp_ignore(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "ip", "enable-arp-ignore"))
-    def set_vif_c_ip_enable_directed_broadcast(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "ip", "enable-directed-broadcast"))
-    def delete_vif_c_ip_enable_directed_broadcast(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "ip", "enable-directed-broadcast"))
-    def set_vif_c_ip_enable_proxy_arp(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "ip", "enable-proxy-arp"))
-    def delete_vif_c_ip_enable_proxy_arp(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "ip", "enable-proxy-arp"))
-    def set_vif_c_ip_proxy_arp_pvlan(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "ip", "proxy-arp-pvlan"))
-    def delete_vif_c_ip_proxy_arp_pvlan(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "ip", "proxy-arp-pvlan"))
-    def delete_vif_c_ip(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "ip"))
-    def set_vif_c_ipv6_accept_dad(self, interface: str, s_vlan_id: str, c_vlan_id: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "ipv6", "accept-dad", value))
-    def delete_vif_c_ipv6_accept_dad(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "ipv6", "accept-dad"))
-    def set_vif_c_ipv6_adjust_mss(self, interface: str, s_vlan_id: str, c_vlan_id: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "ipv6", "adjust-mss", value))
-    def delete_vif_c_ipv6_adjust_mss(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "ipv6", "adjust-mss"))
-    def set_vif_c_ipv6_base_reachable_time(self, interface: str, s_vlan_id: str, c_vlan_id: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "ipv6", "base-reachable-time", value))
-    def delete_vif_c_ipv6_base_reachable_time(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "ipv6", "base-reachable-time"))
-    def set_vif_c_ipv6_dup_addr_detect_transmits(self, interface: str, s_vlan_id: str, c_vlan_id: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "ipv6", "dup-addr-detect-transmits", value))
-    def delete_vif_c_ipv6_dup_addr_detect_transmits(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "ipv6", "dup-addr-detect-transmits"))
-    def set_vif_c_ipv6_source_validation(self, interface: str, s_vlan_id: str, c_vlan_id: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "ipv6", "source-validation", value))
-    def delete_vif_c_ipv6_source_validation(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "ipv6", "source-validation"))
-    def set_vif_c_ipv6_disable_forwarding(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "ipv6", "disable-forwarding"))
-    def delete_vif_c_ipv6_disable_forwarding(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "ipv6", "disable-forwarding"))
-    def set_vif_c_ipv6_address_autoconf(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "ipv6", "address", "autoconf"))
-    def delete_vif_c_ipv6_address_autoconf(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "ipv6", "address", "autoconf"))
-    def set_vif_c_ipv6_address_eui64(self, interface: str, s_vlan_id: str, c_vlan_id: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "ipv6", "address", "eui64", value))
-    def delete_vif_c_ipv6_address_eui64(self, interface: str, s_vlan_id: str, c_vlan_id: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "ipv6", "address", "eui64", value))
-    def set_vif_c_ipv6_address_no_default_link_local(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "ipv6", "address", "no-default-link-local"))
-    def delete_vif_c_ipv6_address_no_default_link_local(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "ipv6", "address", "no-default-link-local"))
-    def set_vif_c_ipv6_address_interface_identifier(self, interface: str, s_vlan_id: str, c_vlan_id: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "ipv6", "address", "interface-identifier", value))
-    def delete_vif_c_ipv6_address_interface_identifier(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "ipv6", "address", "interface-identifier"))
-    def delete_vif_c_ipv6(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "ipv6"))
-    def set_vif_c_dhcp_options_client_id(self, interface: str, s_vlan_id: str, c_vlan_id: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "dhcp-options", "client-id", value))
-    def delete_vif_c_dhcp_options_client_id(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "dhcp-options", "client-id"))
-    def set_vif_c_dhcp_options_default_route_distance(self, interface: str, s_vlan_id: str, c_vlan_id: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "dhcp-options", "default-route-distance", value))
-    def delete_vif_c_dhcp_options_default_route_distance(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "dhcp-options", "default-route-distance"))
-    def set_vif_c_dhcp_options_host_name(self, interface: str, s_vlan_id: str, c_vlan_id: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "dhcp-options", "host-name", value))
-    def delete_vif_c_dhcp_options_host_name(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "dhcp-options", "host-name"))
-    def set_vif_c_dhcp_options_mtu(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "dhcp-options", "mtu"))
-    def delete_vif_c_dhcp_options_mtu(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "dhcp-options", "mtu"))
-    def set_vif_c_dhcp_options_no_default_route(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "dhcp-options", "no-default-route"))
-    def delete_vif_c_dhcp_options_no_default_route(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "dhcp-options", "no-default-route"))
-    def set_vif_c_dhcp_options_reject(self, interface: str, s_vlan_id: str, c_vlan_id: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "dhcp-options", "reject", value))
-    def delete_vif_c_dhcp_options_reject(self, interface: str, s_vlan_id: str, c_vlan_id: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "dhcp-options", "reject", value))
-    def set_vif_c_dhcp_options_user_class(self, interface: str, s_vlan_id: str, c_vlan_id: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "dhcp-options", "user-class", value))
-    def delete_vif_c_dhcp_options_user_class(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "dhcp-options", "user-class"))
-    def set_vif_c_dhcp_options_vendor_class_id(self, interface: str, s_vlan_id: str, c_vlan_id: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "dhcp-options", "vendor-class-id", value))
-    def delete_vif_c_dhcp_options_vendor_class_id(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "dhcp-options", "vendor-class-id"))
-    def delete_vif_c_dhcp_options(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "dhcp-options"))
-    def set_vif_c_dhcpv6_options_duid(self, interface: str, s_vlan_id: str, c_vlan_id: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "dhcpv6-options", "duid", value))
-    def delete_vif_c_dhcpv6_options_duid(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "dhcpv6-options", "duid"))
-    def set_vif_c_dhcpv6_options_no_release(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "dhcpv6-options", "no-release"))
-    def delete_vif_c_dhcpv6_options_no_release(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "dhcpv6-options", "no-release"))
-    def set_vif_c_dhcpv6_options_parameters_only(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "dhcpv6-options", "parameters-only"))
-    def delete_vif_c_dhcpv6_options_parameters_only(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "dhcpv6-options", "parameters-only"))
-    def set_vif_c_dhcpv6_options_rapid_commit(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "dhcpv6-options", "rapid-commit"))
-    def delete_vif_c_dhcpv6_options_rapid_commit(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "dhcpv6-options", "rapid-commit"))
-    def set_vif_c_dhcpv6_options_temporary(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "dhcpv6-options", "temporary"))
-    def delete_vif_c_dhcpv6_options_temporary(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "dhcpv6-options", "temporary"))
-    def set_vif_c_dhcpv6_options_no_request_dns(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "dhcpv6-options", "no-request-dns"))
-    def delete_vif_c_dhcpv6_options_no_request_dns(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "dhcpv6-options", "no-request-dns"))
-    def set_vif_c_dhcpv6_options_no_request_domain_name(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "dhcpv6-options", "no-request-domain-name"))
-    def delete_vif_c_dhcpv6_options_no_request_domain_name(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "dhcpv6-options", "no-request-domain-name"))
-    def delete_vif_c_dhcpv6_options(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "dhcpv6-options"))
-    def set_vif_c_dhcpv6_options_pd_length(self, interface: str, s_vlan_id: str, c_vlan_id: str, pd_id: str, length: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "dhcpv6-options", "pd", pd_id, "length", length))
-    def set_vif_c_dhcpv6_options_pd_interface_address(self, interface: str, s_vlan_id: str, c_vlan_id: str, pd_id: str, pd_iface: str, address: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "dhcpv6-options", "pd", pd_id, "interface", pd_iface, "address", address))
-    def set_vif_c_dhcpv6_options_pd_interface_sla_id(self, interface: str, s_vlan_id: str, c_vlan_id: str, pd_id: str, pd_iface: str, sla_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "dhcpv6-options", "pd", pd_id, "interface", pd_iface, "sla-id", sla_id))
-    def delete_vif_c_dhcpv6_options_pd(self, interface: str, s_vlan_id: str, c_vlan_id: str, pd_id: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "dhcpv6-options", "pd", pd_id))
-    def delete_vif_c_dhcpv6_options_pd_interface(self, interface: str, s_vlan_id: str, c_vlan_id: str, pd_id: str, pd_iface: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].vif_c_path(interface, s_vlan_id, c_vlan_id, "dhcpv6-options", "pd", pd_id, "interface", pd_iface))
-
-    # --- EAPoL (version-specific, will only work on 1.5) ---
-    def set_eapol_ca_certificate(self, interface: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].get_eapol_ca_certificate(interface, value))
-
-    def delete_eapol_ca_certificate(self, interface: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].get_eapol_ca_certificate_path(interface))
-
-    def set_eapol_certificate(self, interface: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].get_eapol_certificate(interface, value))
-
-    def delete_eapol_certificate(self, interface: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].get_eapol_certificate_path(interface))
-
-    def set_eapol_passphrase(self, interface: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].get_eapol_passphrase(interface, value))
-
-    def delete_eapol_passphrase(self, interface: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].get_eapol_passphrase_path(interface))
-
-    def delete_eapol(self, interface: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].get_eapol_path(interface))
-
-    # --- DHCPv6 1.5-only options ---
-    def set_dhcpv6_options_no_request_dns(self, interface: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].get_dhcpv6_options_no_request_dns(interface))
-
-    def delete_dhcpv6_options_no_request_dns(self, interface: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].get_dhcpv6_options_no_request_dns(interface))
-
-    def set_dhcpv6_options_no_request_domain_name(self, interface: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].get_dhcpv6_options_no_request_domain_name(interface))
-
-    def delete_dhcpv6_options_no_request_domain_name(self, interface: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].get_dhcpv6_options_no_request_domain_name(interface))
-
-    # --- IPv6 address interface-identifier (1.5 only) ---
-    def set_ipv6_address_interface_identifier(self, interface: str, value: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_set(self.mappers[self.interface_mapper_key].get_ipv6_address_interface_identifier(interface, value))
-
-    def delete_ipv6_address_interface_identifier(self, interface: str) -> "BondingInterfaceBuilderMixin":
-        return self.add_delete(self.mappers[self.interface_mapper_key].get_ipv6_address_interface_identifier_path(interface))
+    def _mapper(self) -> BondingInterfaceMapper:
+        return cast(BondingInterfaceMapper, self.mappers[self.interface_mapper_key])
+
+    def _versioned_path(self, node: str, method: str, *args: str) -> List[str]:
+        """Path of a leaf under a version-only node; ValueError when the device lacks it."""
+        mapper = self._mapper()
+        mapper._require_interface_node(node)
+        return getattr(mapper, method)(*args)
 
     # ========================================================================
     # Capabilities
     # ========================================================================
 
     def get_capabilities(self) -> Dict[str, Any]:
-        is_1_5 = "1.5" in self.version or "latest" in self.version
-        is_1_4 = "1.4" in self.version
-
+        mapper = self._mapper()
+        nodes = mapper.versioned_interface_nodes()
         return {
             "version": self.version,
-            "version_info": {
-                "is_1_4": is_1_4,
-                "is_1_5": is_1_5,
-            },
             "features": {
-                "bonding": {"supported": True, "description": "Bonding (link aggregation) interface configuration"},
-                "address": {"supported": True, "description": "IP address assignment (multi-value)"},
-                "description": {"supported": True, "description": "Interface description"},
-                "disable": {"supported": True, "description": "Administratively disable interface"},
-                "disable_link_detect": {"supported": True, "description": "Ignore link state changes"},
-                "mac": {"supported": True, "description": "MAC address override"},
-                "mtu": {"supported": True, "description": "Maximum Transmission Unit"},
-                "vrf": {"supported": True, "description": "VRF instance binding"},
-                "redirect": {"supported": True, "description": "Redirect to destination interface"},
-                "mode": {
-                    "supported": True,
-                    "description": "Bonding mode",
-                    "options": ["802.3ad", "active-backup", "broadcast", "round-robin",
-                                "transmit-load-balance", "adaptive-load-balance", "xor-hash"],
-                    "default": "802.3ad",
+                "address_ipv6_network": {
+                    "supported": mapper.address_allows_ipv6_network(),
+                    "description": "An IPv6 network address (all-zero host bits) is a valid interface address",
                 },
-                "hash_policy": {
-                    "supported": True,
-                    "description": "Bonding transmit hash policy",
-                    "options": ["layer2", "layer2+3", "layer3+4", "encap2+3", "encap3+4"],
-                    "default": "layer2",
+                "eapol": {
+                    "supported": "eapol" in nodes,
+                    "description": "EAPoL (802.1X) authentication",
                 },
-                "lacp_rate": {
-                    "supported": True,
-                    "description": "LACP rate for 802.3ad mode",
-                    "options": ["slow", "fast"],
-                    "default": "slow",
+                "dhcpv6_no_request_dns": {
+                    "supported": "dhcpv6-options no-request-dns" in nodes,
+                    "description": "DHCPv6 client does not request DNS servers",
                 },
-                "min_links": {"supported": True, "description": "Minimum number of active links"},
-                "mii_mon_interval": {"supported": True, "description": "MII link monitoring interval (ms)"},
-                "primary": {"supported": True, "description": "Primary device interface (active-backup mode)"},
-                "system_mac": {"supported": True, "description": "System MAC address for 802.3ad"},
-                "member_interface": {"supported": True, "description": "Member interfaces (multi-value)"},
-                "arp_monitor": {"supported": True, "description": "ARP link monitoring (interval + targets)"},
-                "evpn": {"supported": True, "description": "EVPN multihoming configuration"},
-                "mirror": {"supported": True, "description": "Mirror ingress/egress packets"},
-                "ip_settings": {"supported": True, "description": "IPv4 routing parameters"},
-                "ipv6_settings": {"supported": True, "description": "IPv6 routing parameters"},
-                "dhcp_options": {"supported": True, "description": "DHCP client options"},
-                "dhcpv6_options": {"supported": True, "description": "DHCPv6 client options"},
-                "vif": {"supported": True, "description": "VLAN sub-interfaces (802.1Q)"},
-                "vif_s": {"supported": True, "description": "QinQ service VLAN (802.1ad)"},
-                "vif_c": {"supported": True, "description": "QinQ customer VLAN (under vif-s)"},
-                "eapol": {"supported": is_1_5, "description": "802.1X EAPoL authentication (VyOS 1.5+)"},
-                "dhcpv6_no_request_dns": {"supported": is_1_5, "description": "DHCPv6 no-request-dns (VyOS 1.5+)"},
-                "dhcpv6_no_request_domain_name": {"supported": is_1_5, "description": "DHCPv6 no-request-domain-name (VyOS 1.5+)"},
-                "ipv6_address_interface_identifier": {"supported": is_1_5, "description": "IPv6 interface identifier (VyOS 1.5+)"},
+                "dhcpv6_no_request_domain_name": {
+                    "supported": "dhcpv6-options no-request-domain-name" in nodes,
+                    "description": "DHCPv6 client does not request a domain name",
+                },
+                "ipv6_interface_identifier": {
+                    "supported": "ipv6 address interface-identifier" in nodes,
+                    "description": "IPv6 SLAAC interface identifier",
+                },
             },
+            "values": {
+                "mode": mapper.mode_values(),
+                "hash_policy": mapper.hash_policy_values(),
+                "lacp_rate": mapper.lacp_rate_values(),
+                "source_validation": mapper.source_validation_values(),
+                "accept_dad": mapper.accept_dad_values(),
+                "address_keywords": mapper.address_keywords(),
+                "adjust_mss_keywords": mapper.adjust_mss_keywords(),
+                "vif_s_protocol": mapper.vif_s_protocol_values(),
+            },
+            "ranges": mapper.ranges(),
+            "defaults": mapper.default_values(),
         }
+
+    # ========================================================================
+    # Interface
+    # ========================================================================
+
+    def set_interface(self, interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_interface(interface))
+
+    def delete_interface(self, interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_interface(interface))
+
+    def set_interface_address(self, interface: str, address: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_address(interface, address))
+
+    def delete_interface_address(self, interface: str, address: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_address(interface, address))
+
+    def set_interface_description(self, interface: str, description: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_description(interface, description))
+
+    def delete_interface_description(self, interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_description_path(interface))
+
+    def set_interface_mtu(self, interface: str, mtu: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_mtu(interface, mtu))
+
+    def delete_interface_mtu(self, interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_mtu_path(interface))
+
+    def set_interface_mac(self, interface: str, mac: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_mac(interface, mac))
+
+    def delete_interface_mac(self, interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_mac_path(interface))
+
+    def set_interface_vrf(self, interface: str, vrf: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vrf(interface, vrf))
+
+    def delete_interface_vrf(self, interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vrf_path(interface))
+
+    def set_interface_disable(self, interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_disable(interface))
+
+    def delete_interface_disable(self, interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_disable(interface))
+
+    def set_disable_link_detect(self, interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_disable_link_detect(interface))
+
+    def delete_disable_link_detect(self, interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_disable_link_detect(interface))
+
+    def set_redirect(self, interface: str, target: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_redirect(interface, target))
+
+    def delete_redirect(self, interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_redirect_path(interface))
+
+    def delete_mirror(self, interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_mirror_path(interface))
+
+    def set_mirror_ingress(self, interface: str, target: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_mirror_ingress(interface, target))
+
+    def delete_mirror_ingress(self, interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_mirror_ingress_path(interface))
+
+    def set_mirror_egress(self, interface: str, target: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_mirror_egress(interface, target))
+
+    def delete_mirror_egress(self, interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_mirror_egress_path(interface))
+
+    def delete_dhcp_options(self, interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_dhcp_options_path(interface))
+
+    def set_dhcp_options_client_id(self, interface: str, client_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_dhcp_options_client_id(interface, client_id))
+
+    def delete_dhcp_options_client_id(self, interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_dhcp_options_client_id_path(interface))
+
+    def set_dhcp_options_default_route_distance(self, interface: str, distance: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_dhcp_options_default_route_distance(interface, distance))
+
+    def delete_dhcp_options_default_route_distance(self, interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_dhcp_options_default_route_distance_path(interface))
+
+    def set_dhcp_options_host_name(self, interface: str, host_name: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_dhcp_options_host_name(interface, host_name))
+
+    def delete_dhcp_options_host_name(self, interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_dhcp_options_host_name_path(interface))
+
+    def set_dhcp_options_mtu(self, interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_dhcp_options_mtu(interface))
+
+    def delete_dhcp_options_mtu(self, interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_dhcp_options_mtu(interface))
+
+    def set_dhcp_options_no_default_route(self, interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_dhcp_options_no_default_route(interface))
+
+    def delete_dhcp_options_no_default_route(self, interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_dhcp_options_no_default_route(interface))
+
+    def set_dhcp_options_reject(self, interface: str, address: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_dhcp_options_reject(interface, address))
+
+    def delete_dhcp_options_reject(self, interface: str, address: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_dhcp_options_reject(interface, address))
+
+    def set_dhcp_options_user_class(self, interface: str, user_class: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_dhcp_options_user_class(interface, user_class))
+
+    def delete_dhcp_options_user_class(self, interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_dhcp_options_user_class_path(interface))
+
+    def set_dhcp_options_vendor_class_id(self, interface: str, vendor_class_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_dhcp_options_vendor_class_id(interface, vendor_class_id))
+
+    def delete_dhcp_options_vendor_class_id(self, interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_dhcp_options_vendor_class_id_path(interface))
+
+    def delete_dhcpv6_options(self, interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_dhcpv6_options_path(interface))
+
+    def set_dhcpv6_options_duid(self, interface: str, duid: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_dhcpv6_options_duid(interface, duid))
+
+    def delete_dhcpv6_options_duid(self, interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_dhcpv6_options_duid_path(interface))
+
+    def set_dhcpv6_options_no_release(self, interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_dhcpv6_options_no_release(interface))
+
+    def delete_dhcpv6_options_no_release(self, interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_dhcpv6_options_no_release(interface))
+
+    def set_dhcpv6_options_no_request_dns(self, interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._versioned_path("dhcpv6-options no-request-dns", "get_dhcpv6_options_no_request_dns", interface))
+
+    def delete_dhcpv6_options_no_request_dns(self, interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._versioned_path("dhcpv6-options no-request-dns", "get_dhcpv6_options_no_request_dns", interface))
+
+    def set_dhcpv6_options_no_request_domain_name(self, interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._versioned_path("dhcpv6-options no-request-domain-name", "get_dhcpv6_options_no_request_domain_name", interface))
+
+    def delete_dhcpv6_options_no_request_domain_name(self, interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._versioned_path("dhcpv6-options no-request-domain-name", "get_dhcpv6_options_no_request_domain_name", interface))
+
+    def set_dhcpv6_options_parameters_only(self, interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_dhcpv6_options_parameters_only(interface))
+
+    def delete_dhcpv6_options_parameters_only(self, interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_dhcpv6_options_parameters_only(interface))
+
+    def set_dhcpv6_options_rapid_commit(self, interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_dhcpv6_options_rapid_commit(interface))
+
+    def delete_dhcpv6_options_rapid_commit(self, interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_dhcpv6_options_rapid_commit(interface))
+
+    def set_dhcpv6_options_temporary(self, interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_dhcpv6_options_temporary(interface))
+
+    def delete_dhcpv6_options_temporary(self, interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_dhcpv6_options_temporary(interface))
+
+    def delete_dhcpv6_options_pd(self, interface: str, pd_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_dhcpv6_options_pd(interface, pd_id))
+
+    def set_dhcpv6_options_pd_length(self, interface: str, pd_id: str, length: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_dhcpv6_options_pd_length(interface, pd_id, length))
+
+    def delete_dhcpv6_options_pd_length(self, interface: str, pd_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_dhcpv6_options_pd_length_path(interface, pd_id))
+
+    def set_dhcpv6_options_pd_interface(self, interface: str, pd_id: str, pd_interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_dhcpv6_options_pd_interface(interface, pd_id, pd_interface))
+
+    def delete_dhcpv6_options_pd_interface(self, interface: str, pd_id: str, pd_interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_dhcpv6_options_pd_interface(interface, pd_id, pd_interface))
+
+    def set_dhcpv6_options_pd_interface_address(self, interface: str, pd_id: str, pd_interface: str, address: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_dhcpv6_options_pd_interface_address(interface, pd_id, pd_interface, address))
+
+    def delete_dhcpv6_options_pd_interface_address(self, interface: str, pd_id: str, pd_interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_dhcpv6_options_pd_interface_address_path(interface, pd_id, pd_interface))
+
+    def set_dhcpv6_options_pd_interface_sla_id(self, interface: str, pd_id: str, pd_interface: str, sla_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_dhcpv6_options_pd_interface_sla_id(interface, pd_id, pd_interface, sla_id))
+
+    def delete_dhcpv6_options_pd_interface_sla_id(self, interface: str, pd_id: str, pd_interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_dhcpv6_options_pd_interface_sla_id_path(interface, pd_id, pd_interface))
+
+    def delete_ip(self, interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_ip_path(interface))
+
+    def set_ip_adjust_mss(self, interface: str, mss: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_ip_adjust_mss(interface, mss))
+
+    def delete_ip_adjust_mss(self, interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_ip_adjust_mss_path(interface))
+
+    def set_ip_arp_cache_timeout(self, interface: str, timeout: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_ip_arp_cache_timeout(interface, timeout))
+
+    def delete_ip_arp_cache_timeout(self, interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_ip_arp_cache_timeout_path(interface))
+
+    def set_ip_disable_arp_filter(self, interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_ip_disable_arp_filter(interface))
+
+    def delete_ip_disable_arp_filter(self, interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_ip_disable_arp_filter(interface))
+
+    def set_ip_disable_forwarding(self, interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_ip_disable_forwarding(interface))
+
+    def delete_ip_disable_forwarding(self, interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_ip_disable_forwarding(interface))
+
+    def set_ip_enable_arp_accept(self, interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_ip_enable_arp_accept(interface))
+
+    def delete_ip_enable_arp_accept(self, interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_ip_enable_arp_accept(interface))
+
+    def set_ip_enable_arp_announce(self, interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_ip_enable_arp_announce(interface))
+
+    def delete_ip_enable_arp_announce(self, interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_ip_enable_arp_announce(interface))
+
+    def set_ip_enable_arp_ignore(self, interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_ip_enable_arp_ignore(interface))
+
+    def delete_ip_enable_arp_ignore(self, interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_ip_enable_arp_ignore(interface))
+
+    def set_ip_enable_directed_broadcast(self, interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_ip_enable_directed_broadcast(interface))
+
+    def delete_ip_enable_directed_broadcast(self, interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_ip_enable_directed_broadcast(interface))
+
+    def set_ip_enable_proxy_arp(self, interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_ip_enable_proxy_arp(interface))
+
+    def delete_ip_enable_proxy_arp(self, interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_ip_enable_proxy_arp(interface))
+
+    def set_ip_proxy_arp_pvlan(self, interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_ip_proxy_arp_pvlan(interface))
+
+    def delete_ip_proxy_arp_pvlan(self, interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_ip_proxy_arp_pvlan(interface))
+
+    def set_ip_source_validation(self, interface: str, mode: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_ip_source_validation(interface, mode))
+
+    def delete_ip_source_validation(self, interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_ip_source_validation_path(interface))
+
+    def delete_ipv6(self, interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_ipv6_path(interface))
+
+    def delete_ipv6_address(self, interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_ipv6_address_path(interface))
+
+    def set_ipv6_accept_dad(self, interface: str, count: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_ipv6_accept_dad(interface, count))
+
+    def delete_ipv6_accept_dad(self, interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_ipv6_accept_dad_path(interface))
+
+    def set_ipv6_address_autoconf(self, interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_ipv6_address_autoconf(interface))
+
+    def delete_ipv6_address_autoconf(self, interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_ipv6_address_autoconf(interface))
+
+    def set_ipv6_address_eui64(self, interface: str, prefix: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_ipv6_address_eui64(interface, prefix))
+
+    def delete_ipv6_address_eui64(self, interface: str, prefix: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_ipv6_address_eui64(interface, prefix))
+
+    def set_ipv6_address_interface_identifier(self, interface: str, identifier: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._versioned_path("ipv6 address interface-identifier", "get_ipv6_address_interface_identifier", interface, identifier))
+
+    def delete_ipv6_address_interface_identifier(self, interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._versioned_path("ipv6 address interface-identifier", "get_ipv6_address_interface_identifier_path", interface))
+
+    def set_ipv6_address_no_default_link_local(self, interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_ipv6_address_no_default_link_local(interface))
+
+    def delete_ipv6_address_no_default_link_local(self, interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_ipv6_address_no_default_link_local(interface))
+
+    def set_ipv6_adjust_mss(self, interface: str, mss: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_ipv6_adjust_mss(interface, mss))
+
+    def delete_ipv6_adjust_mss(self, interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_ipv6_adjust_mss_path(interface))
+
+    def set_ipv6_base_reachable_time(self, interface: str, seconds: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_ipv6_base_reachable_time(interface, seconds))
+
+    def delete_ipv6_base_reachable_time(self, interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_ipv6_base_reachable_time_path(interface))
+
+    def set_ipv6_disable_forwarding(self, interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_ipv6_disable_forwarding(interface))
+
+    def delete_ipv6_disable_forwarding(self, interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_ipv6_disable_forwarding(interface))
+
+    def set_ipv6_dup_addr_detect_transmits(self, interface: str, count: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_ipv6_dup_addr_detect_transmits(interface, count))
+
+    def delete_ipv6_dup_addr_detect_transmits(self, interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_ipv6_dup_addr_detect_transmits_path(interface))
+
+    def set_ipv6_source_validation(self, interface: str, mode: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_ipv6_source_validation(interface, mode))
+
+    def delete_ipv6_source_validation(self, interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_ipv6_source_validation_path(interface))
+
+    def set_mode(self, interface: str, mode: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_mode(interface, mode))
+
+    def delete_mode(self, interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_mode_path(interface))
+
+    def set_hash_policy(self, interface: str, policy: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_hash_policy(interface, policy))
+
+    def delete_hash_policy(self, interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_hash_policy_path(interface))
+
+    def set_lacp_rate(self, interface: str, rate: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_lacp_rate(interface, rate))
+
+    def delete_lacp_rate(self, interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_lacp_rate_path(interface))
+
+    def set_min_links(self, interface: str, links: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_min_links(interface, links))
+
+    def delete_min_links(self, interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_min_links_path(interface))
+
+    def set_mii_mon_interval(self, interface: str, interval: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_mii_mon_interval(interface, interval))
+
+    def delete_mii_mon_interval(self, interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_mii_mon_interval_path(interface))
+
+    def set_primary(self, interface: str, primary: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_primary(interface, primary))
+
+    def delete_primary(self, interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_primary_path(interface))
+
+    def set_system_mac(self, interface: str, mac: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_system_mac(interface, mac))
+
+    def delete_system_mac(self, interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_system_mac_path(interface))
+
+    def delete_member(self, interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_member_path(interface))
+
+    def set_member_interface(self, interface: str, member: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_member_interface(interface, member))
+
+    def delete_member_interface(self, interface: str, member: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_member_interface(interface, member))
+
+    def delete_arp_monitor(self, interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_arp_monitor_path(interface))
+
+    def set_arp_monitor_interval(self, interface: str, interval: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_arp_monitor_interval(interface, interval))
+
+    def delete_arp_monitor_interval(self, interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_arp_monitor_interval_path(interface))
+
+    def set_arp_monitor_target(self, interface: str, target: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_arp_monitor_target(interface, target))
+
+    def delete_arp_monitor_target(self, interface: str, target: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_arp_monitor_target(interface, target))
+
+    def delete_evpn(self, interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_evpn_path(interface))
+
+    def set_evpn_es_df_pref(self, interface: str, preference: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_evpn_es_df_pref(interface, preference))
+
+    def delete_evpn_es_df_pref(self, interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_evpn_es_df_pref_path(interface))
+
+    def set_evpn_es_id(self, interface: str, es_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_evpn_es_id(interface, es_id))
+
+    def delete_evpn_es_id(self, interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_evpn_es_id_path(interface))
+
+    def set_evpn_es_sys_mac(self, interface: str, mac: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_evpn_es_sys_mac(interface, mac))
+
+    def delete_evpn_es_sys_mac(self, interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_evpn_es_sys_mac_path(interface))
+
+    def set_evpn_uplink(self, interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_evpn_uplink(interface))
+
+    def delete_evpn_uplink(self, interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_evpn_uplink(interface))
+
+    def delete_eapol(self, interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._versioned_path("eapol", "get_eapol_path", interface))
+
+    def set_eapol_ca_certificate(self, interface: str, ca: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._versioned_path("eapol", "get_eapol_ca_certificate", interface, ca))
+
+    def delete_eapol_ca_certificate(self, interface: str, ca: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._versioned_path("eapol", "get_eapol_ca_certificate", interface, ca))
+
+    def set_eapol_certificate(self, interface: str, certificate: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._versioned_path("eapol", "get_eapol_certificate", interface, certificate))
+
+    def delete_eapol_certificate(self, interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._versioned_path("eapol", "get_eapol_certificate_path", interface))
+
+    def set_eapol_passphrase(self, interface: str, passphrase: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._versioned_path("eapol", "get_eapol_passphrase", interface, passphrase))
+
+    def delete_eapol_passphrase(self, interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._versioned_path("eapol", "get_eapol_passphrase_path", interface))
+
+    # ========================================================================
+    # VIF (802.1q VLAN)
+    # ========================================================================
+
+    def set_vif(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif(interface, vlan_id))
+
+    def delete_vif(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif(interface, vlan_id))
+
+    def set_vif_address(self, interface: str, vlan_id: str, address: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_address(interface, vlan_id, address))
+
+    def delete_vif_address(self, interface: str, vlan_id: str, address: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_address(interface, vlan_id, address))
+
+    def set_vif_description(self, interface: str, vlan_id: str, description: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_description(interface, vlan_id, description))
+
+    def delete_vif_description(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_description_path(interface, vlan_id))
+
+    def set_vif_mtu(self, interface: str, vlan_id: str, mtu: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_mtu(interface, vlan_id, mtu))
+
+    def delete_vif_mtu(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_mtu_path(interface, vlan_id))
+
+    def set_vif_mac(self, interface: str, vlan_id: str, mac: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_mac(interface, vlan_id, mac))
+
+    def delete_vif_mac(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_mac_path(interface, vlan_id))
+
+    def set_vif_vrf(self, interface: str, vlan_id: str, vrf: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_vrf(interface, vlan_id, vrf))
+
+    def delete_vif_vrf(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_vrf_path(interface, vlan_id))
+
+    def set_vif_disable(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_disable(interface, vlan_id))
+
+    def delete_vif_disable(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_disable(interface, vlan_id))
+
+    def set_vif_disable_link_detect(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_disable_link_detect(interface, vlan_id))
+
+    def delete_vif_disable_link_detect(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_disable_link_detect(interface, vlan_id))
+
+    def set_vif_redirect(self, interface: str, vlan_id: str, target: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_redirect(interface, vlan_id, target))
+
+    def delete_vif_redirect(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_redirect_path(interface, vlan_id))
+
+    def delete_vif_mirror(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_mirror_path(interface, vlan_id))
+
+    def set_vif_mirror_ingress(self, interface: str, vlan_id: str, target: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_mirror_ingress(interface, vlan_id, target))
+
+    def delete_vif_mirror_ingress(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_mirror_ingress_path(interface, vlan_id))
+
+    def set_vif_mirror_egress(self, interface: str, vlan_id: str, target: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_mirror_egress(interface, vlan_id, target))
+
+    def delete_vif_mirror_egress(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_mirror_egress_path(interface, vlan_id))
+
+    def delete_vif_dhcp_options(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_dhcp_options_path(interface, vlan_id))
+
+    def set_vif_dhcp_options_client_id(self, interface: str, vlan_id: str, client_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_dhcp_options_client_id(interface, vlan_id, client_id))
+
+    def delete_vif_dhcp_options_client_id(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_dhcp_options_client_id_path(interface, vlan_id))
+
+    def set_vif_dhcp_options_default_route_distance(self, interface: str, vlan_id: str, distance: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_dhcp_options_default_route_distance(interface, vlan_id, distance))
+
+    def delete_vif_dhcp_options_default_route_distance(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_dhcp_options_default_route_distance_path(interface, vlan_id))
+
+    def set_vif_dhcp_options_host_name(self, interface: str, vlan_id: str, host_name: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_dhcp_options_host_name(interface, vlan_id, host_name))
+
+    def delete_vif_dhcp_options_host_name(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_dhcp_options_host_name_path(interface, vlan_id))
+
+    def set_vif_dhcp_options_mtu(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_dhcp_options_mtu(interface, vlan_id))
+
+    def delete_vif_dhcp_options_mtu(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_dhcp_options_mtu(interface, vlan_id))
+
+    def set_vif_dhcp_options_no_default_route(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_dhcp_options_no_default_route(interface, vlan_id))
+
+    def delete_vif_dhcp_options_no_default_route(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_dhcp_options_no_default_route(interface, vlan_id))
+
+    def set_vif_dhcp_options_reject(self, interface: str, vlan_id: str, address: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_dhcp_options_reject(interface, vlan_id, address))
+
+    def delete_vif_dhcp_options_reject(self, interface: str, vlan_id: str, address: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_dhcp_options_reject(interface, vlan_id, address))
+
+    def set_vif_dhcp_options_user_class(self, interface: str, vlan_id: str, user_class: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_dhcp_options_user_class(interface, vlan_id, user_class))
+
+    def delete_vif_dhcp_options_user_class(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_dhcp_options_user_class_path(interface, vlan_id))
+
+    def set_vif_dhcp_options_vendor_class_id(self, interface: str, vlan_id: str, vendor_class_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_dhcp_options_vendor_class_id(interface, vlan_id, vendor_class_id))
+
+    def delete_vif_dhcp_options_vendor_class_id(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_dhcp_options_vendor_class_id_path(interface, vlan_id))
+
+    def delete_vif_dhcpv6_options(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_dhcpv6_options_path(interface, vlan_id))
+
+    def set_vif_dhcpv6_options_duid(self, interface: str, vlan_id: str, duid: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_dhcpv6_options_duid(interface, vlan_id, duid))
+
+    def delete_vif_dhcpv6_options_duid(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_dhcpv6_options_duid_path(interface, vlan_id))
+
+    def set_vif_dhcpv6_options_no_release(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_dhcpv6_options_no_release(interface, vlan_id))
+
+    def delete_vif_dhcpv6_options_no_release(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_dhcpv6_options_no_release(interface, vlan_id))
+
+    def set_vif_dhcpv6_options_no_request_dns(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._versioned_path("dhcpv6-options no-request-dns", "get_vif_dhcpv6_options_no_request_dns", interface, vlan_id))
+
+    def delete_vif_dhcpv6_options_no_request_dns(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._versioned_path("dhcpv6-options no-request-dns", "get_vif_dhcpv6_options_no_request_dns", interface, vlan_id))
+
+    def set_vif_dhcpv6_options_no_request_domain_name(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._versioned_path("dhcpv6-options no-request-domain-name", "get_vif_dhcpv6_options_no_request_domain_name", interface, vlan_id))
+
+    def delete_vif_dhcpv6_options_no_request_domain_name(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._versioned_path("dhcpv6-options no-request-domain-name", "get_vif_dhcpv6_options_no_request_domain_name", interface, vlan_id))
+
+    def set_vif_dhcpv6_options_parameters_only(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_dhcpv6_options_parameters_only(interface, vlan_id))
+
+    def delete_vif_dhcpv6_options_parameters_only(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_dhcpv6_options_parameters_only(interface, vlan_id))
+
+    def set_vif_dhcpv6_options_rapid_commit(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_dhcpv6_options_rapid_commit(interface, vlan_id))
+
+    def delete_vif_dhcpv6_options_rapid_commit(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_dhcpv6_options_rapid_commit(interface, vlan_id))
+
+    def set_vif_dhcpv6_options_temporary(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_dhcpv6_options_temporary(interface, vlan_id))
+
+    def delete_vif_dhcpv6_options_temporary(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_dhcpv6_options_temporary(interface, vlan_id))
+
+    def delete_vif_dhcpv6_options_pd(self, interface: str, vlan_id: str, pd_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_dhcpv6_options_pd(interface, vlan_id, pd_id))
+
+    def set_vif_dhcpv6_options_pd_length(self, interface: str, vlan_id: str, pd_id: str, length: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_dhcpv6_options_pd_length(interface, vlan_id, pd_id, length))
+
+    def delete_vif_dhcpv6_options_pd_length(self, interface: str, vlan_id: str, pd_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_dhcpv6_options_pd_length_path(interface, vlan_id, pd_id))
+
+    def set_vif_dhcpv6_options_pd_interface(self, interface: str, vlan_id: str, pd_id: str, pd_interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_dhcpv6_options_pd_interface(interface, vlan_id, pd_id, pd_interface))
+
+    def delete_vif_dhcpv6_options_pd_interface(self, interface: str, vlan_id: str, pd_id: str, pd_interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_dhcpv6_options_pd_interface(interface, vlan_id, pd_id, pd_interface))
+
+    def set_vif_dhcpv6_options_pd_interface_address(self, interface: str, vlan_id: str, pd_id: str, pd_interface: str, address: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_dhcpv6_options_pd_interface_address(interface, vlan_id, pd_id, pd_interface, address))
+
+    def delete_vif_dhcpv6_options_pd_interface_address(self, interface: str, vlan_id: str, pd_id: str, pd_interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_dhcpv6_options_pd_interface_address_path(interface, vlan_id, pd_id, pd_interface))
+
+    def set_vif_dhcpv6_options_pd_interface_sla_id(self, interface: str, vlan_id: str, pd_id: str, pd_interface: str, sla_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_dhcpv6_options_pd_interface_sla_id(interface, vlan_id, pd_id, pd_interface, sla_id))
+
+    def delete_vif_dhcpv6_options_pd_interface_sla_id(self, interface: str, vlan_id: str, pd_id: str, pd_interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_dhcpv6_options_pd_interface_sla_id_path(interface, vlan_id, pd_id, pd_interface))
+
+    def delete_vif_ip(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_ip_path(interface, vlan_id))
+
+    def set_vif_ip_adjust_mss(self, interface: str, vlan_id: str, mss: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_ip_adjust_mss(interface, vlan_id, mss))
+
+    def delete_vif_ip_adjust_mss(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_ip_adjust_mss_path(interface, vlan_id))
+
+    def set_vif_ip_arp_cache_timeout(self, interface: str, vlan_id: str, timeout: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_ip_arp_cache_timeout(interface, vlan_id, timeout))
+
+    def delete_vif_ip_arp_cache_timeout(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_ip_arp_cache_timeout_path(interface, vlan_id))
+
+    def set_vif_ip_disable_arp_filter(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_ip_disable_arp_filter(interface, vlan_id))
+
+    def delete_vif_ip_disable_arp_filter(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_ip_disable_arp_filter(interface, vlan_id))
+
+    def set_vif_ip_disable_forwarding(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_ip_disable_forwarding(interface, vlan_id))
+
+    def delete_vif_ip_disable_forwarding(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_ip_disable_forwarding(interface, vlan_id))
+
+    def set_vif_ip_enable_arp_accept(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_ip_enable_arp_accept(interface, vlan_id))
+
+    def delete_vif_ip_enable_arp_accept(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_ip_enable_arp_accept(interface, vlan_id))
+
+    def set_vif_ip_enable_arp_announce(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_ip_enable_arp_announce(interface, vlan_id))
+
+    def delete_vif_ip_enable_arp_announce(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_ip_enable_arp_announce(interface, vlan_id))
+
+    def set_vif_ip_enable_arp_ignore(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_ip_enable_arp_ignore(interface, vlan_id))
+
+    def delete_vif_ip_enable_arp_ignore(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_ip_enable_arp_ignore(interface, vlan_id))
+
+    def set_vif_ip_enable_directed_broadcast(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_ip_enable_directed_broadcast(interface, vlan_id))
+
+    def delete_vif_ip_enable_directed_broadcast(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_ip_enable_directed_broadcast(interface, vlan_id))
+
+    def set_vif_ip_enable_proxy_arp(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_ip_enable_proxy_arp(interface, vlan_id))
+
+    def delete_vif_ip_enable_proxy_arp(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_ip_enable_proxy_arp(interface, vlan_id))
+
+    def set_vif_ip_proxy_arp_pvlan(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_ip_proxy_arp_pvlan(interface, vlan_id))
+
+    def delete_vif_ip_proxy_arp_pvlan(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_ip_proxy_arp_pvlan(interface, vlan_id))
+
+    def set_vif_ip_source_validation(self, interface: str, vlan_id: str, mode: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_ip_source_validation(interface, vlan_id, mode))
+
+    def delete_vif_ip_source_validation(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_ip_source_validation_path(interface, vlan_id))
+
+    def delete_vif_ipv6(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_ipv6_path(interface, vlan_id))
+
+    def delete_vif_ipv6_address(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_ipv6_address_path(interface, vlan_id))
+
+    def set_vif_ipv6_accept_dad(self, interface: str, vlan_id: str, count: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_ipv6_accept_dad(interface, vlan_id, count))
+
+    def delete_vif_ipv6_accept_dad(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_ipv6_accept_dad_path(interface, vlan_id))
+
+    def set_vif_ipv6_address_autoconf(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_ipv6_address_autoconf(interface, vlan_id))
+
+    def delete_vif_ipv6_address_autoconf(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_ipv6_address_autoconf(interface, vlan_id))
+
+    def set_vif_ipv6_address_eui64(self, interface: str, vlan_id: str, prefix: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_ipv6_address_eui64(interface, vlan_id, prefix))
+
+    def delete_vif_ipv6_address_eui64(self, interface: str, vlan_id: str, prefix: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_ipv6_address_eui64(interface, vlan_id, prefix))
+
+    def set_vif_ipv6_address_interface_identifier(self, interface: str, vlan_id: str, identifier: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._versioned_path("ipv6 address interface-identifier", "get_vif_ipv6_address_interface_identifier", interface, vlan_id, identifier))
+
+    def delete_vif_ipv6_address_interface_identifier(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._versioned_path("ipv6 address interface-identifier", "get_vif_ipv6_address_interface_identifier_path", interface, vlan_id))
+
+    def set_vif_ipv6_address_no_default_link_local(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_ipv6_address_no_default_link_local(interface, vlan_id))
+
+    def delete_vif_ipv6_address_no_default_link_local(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_ipv6_address_no_default_link_local(interface, vlan_id))
+
+    def set_vif_ipv6_adjust_mss(self, interface: str, vlan_id: str, mss: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_ipv6_adjust_mss(interface, vlan_id, mss))
+
+    def delete_vif_ipv6_adjust_mss(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_ipv6_adjust_mss_path(interface, vlan_id))
+
+    def set_vif_ipv6_base_reachable_time(self, interface: str, vlan_id: str, seconds: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_ipv6_base_reachable_time(interface, vlan_id, seconds))
+
+    def delete_vif_ipv6_base_reachable_time(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_ipv6_base_reachable_time_path(interface, vlan_id))
+
+    def set_vif_ipv6_disable_forwarding(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_ipv6_disable_forwarding(interface, vlan_id))
+
+    def delete_vif_ipv6_disable_forwarding(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_ipv6_disable_forwarding(interface, vlan_id))
+
+    def set_vif_ipv6_dup_addr_detect_transmits(self, interface: str, vlan_id: str, count: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_ipv6_dup_addr_detect_transmits(interface, vlan_id, count))
+
+    def delete_vif_ipv6_dup_addr_detect_transmits(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_ipv6_dup_addr_detect_transmits_path(interface, vlan_id))
+
+    def set_vif_ipv6_source_validation(self, interface: str, vlan_id: str, mode: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_ipv6_source_validation(interface, vlan_id, mode))
+
+    def delete_vif_ipv6_source_validation(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_ipv6_source_validation_path(interface, vlan_id))
+
+    def set_vif_egress_qos(self, interface: str, vlan_id: str, mapping: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_egress_qos(interface, vlan_id, mapping))
+
+    def delete_vif_egress_qos(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_egress_qos_path(interface, vlan_id))
+
+    def set_vif_ingress_qos(self, interface: str, vlan_id: str, mapping: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_ingress_qos(interface, vlan_id, mapping))
+
+    def delete_vif_ingress_qos(self, interface: str, vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_ingress_qos_path(interface, vlan_id))
+
+    # ========================================================================
+    # VIF-S (QinQ service VLAN)
+    # ========================================================================
+
+    def set_vif_s(self, interface: str, s_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_s(interface, s_vlan_id))
+
+    def delete_vif_s(self, interface: str, s_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_s(interface, s_vlan_id))
+
+    def set_vif_s_address(self, interface: str, s_vlan_id: str, address: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_s_address(interface, s_vlan_id, address))
+
+    def delete_vif_s_address(self, interface: str, s_vlan_id: str, address: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_s_address(interface, s_vlan_id, address))
+
+    def set_vif_s_description(self, interface: str, s_vlan_id: str, description: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_s_description(interface, s_vlan_id, description))
+
+    def delete_vif_s_description(self, interface: str, s_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_s_description_path(interface, s_vlan_id))
+
+    def set_vif_s_mtu(self, interface: str, s_vlan_id: str, mtu: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_s_mtu(interface, s_vlan_id, mtu))
+
+    def delete_vif_s_mtu(self, interface: str, s_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_s_mtu_path(interface, s_vlan_id))
+
+    def set_vif_s_mac(self, interface: str, s_vlan_id: str, mac: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_s_mac(interface, s_vlan_id, mac))
+
+    def delete_vif_s_mac(self, interface: str, s_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_s_mac_path(interface, s_vlan_id))
+
+    def set_vif_s_vrf(self, interface: str, s_vlan_id: str, vrf: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_s_vrf(interface, s_vlan_id, vrf))
+
+    def delete_vif_s_vrf(self, interface: str, s_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_s_vrf_path(interface, s_vlan_id))
+
+    def set_vif_s_disable(self, interface: str, s_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_s_disable(interface, s_vlan_id))
+
+    def delete_vif_s_disable(self, interface: str, s_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_s_disable(interface, s_vlan_id))
+
+    def set_vif_s_disable_link_detect(self, interface: str, s_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_s_disable_link_detect(interface, s_vlan_id))
+
+    def delete_vif_s_disable_link_detect(self, interface: str, s_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_s_disable_link_detect(interface, s_vlan_id))
+
+    def set_vif_s_redirect(self, interface: str, s_vlan_id: str, target: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_s_redirect(interface, s_vlan_id, target))
+
+    def delete_vif_s_redirect(self, interface: str, s_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_s_redirect_path(interface, s_vlan_id))
+
+    def delete_vif_s_mirror(self, interface: str, s_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_s_mirror_path(interface, s_vlan_id))
+
+    def set_vif_s_mirror_ingress(self, interface: str, s_vlan_id: str, target: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_s_mirror_ingress(interface, s_vlan_id, target))
+
+    def delete_vif_s_mirror_ingress(self, interface: str, s_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_s_mirror_ingress_path(interface, s_vlan_id))
+
+    def set_vif_s_mirror_egress(self, interface: str, s_vlan_id: str, target: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_s_mirror_egress(interface, s_vlan_id, target))
+
+    def delete_vif_s_mirror_egress(self, interface: str, s_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_s_mirror_egress_path(interface, s_vlan_id))
+
+    def delete_vif_s_dhcp_options(self, interface: str, s_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_s_dhcp_options_path(interface, s_vlan_id))
+
+    def set_vif_s_dhcp_options_client_id(self, interface: str, s_vlan_id: str, client_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_s_dhcp_options_client_id(interface, s_vlan_id, client_id))
+
+    def delete_vif_s_dhcp_options_client_id(self, interface: str, s_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_s_dhcp_options_client_id_path(interface, s_vlan_id))
+
+    def set_vif_s_dhcp_options_default_route_distance(self, interface: str, s_vlan_id: str, distance: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_s_dhcp_options_default_route_distance(interface, s_vlan_id, distance))
+
+    def delete_vif_s_dhcp_options_default_route_distance(self, interface: str, s_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_s_dhcp_options_default_route_distance_path(interface, s_vlan_id))
+
+    def set_vif_s_dhcp_options_host_name(self, interface: str, s_vlan_id: str, host_name: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_s_dhcp_options_host_name(interface, s_vlan_id, host_name))
+
+    def delete_vif_s_dhcp_options_host_name(self, interface: str, s_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_s_dhcp_options_host_name_path(interface, s_vlan_id))
+
+    def set_vif_s_dhcp_options_mtu(self, interface: str, s_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_s_dhcp_options_mtu(interface, s_vlan_id))
+
+    def delete_vif_s_dhcp_options_mtu(self, interface: str, s_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_s_dhcp_options_mtu(interface, s_vlan_id))
+
+    def set_vif_s_dhcp_options_no_default_route(self, interface: str, s_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_s_dhcp_options_no_default_route(interface, s_vlan_id))
+
+    def delete_vif_s_dhcp_options_no_default_route(self, interface: str, s_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_s_dhcp_options_no_default_route(interface, s_vlan_id))
+
+    def set_vif_s_dhcp_options_reject(self, interface: str, s_vlan_id: str, address: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_s_dhcp_options_reject(interface, s_vlan_id, address))
+
+    def delete_vif_s_dhcp_options_reject(self, interface: str, s_vlan_id: str, address: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_s_dhcp_options_reject(interface, s_vlan_id, address))
+
+    def set_vif_s_dhcp_options_user_class(self, interface: str, s_vlan_id: str, user_class: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_s_dhcp_options_user_class(interface, s_vlan_id, user_class))
+
+    def delete_vif_s_dhcp_options_user_class(self, interface: str, s_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_s_dhcp_options_user_class_path(interface, s_vlan_id))
+
+    def set_vif_s_dhcp_options_vendor_class_id(self, interface: str, s_vlan_id: str, vendor_class_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_s_dhcp_options_vendor_class_id(interface, s_vlan_id, vendor_class_id))
+
+    def delete_vif_s_dhcp_options_vendor_class_id(self, interface: str, s_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_s_dhcp_options_vendor_class_id_path(interface, s_vlan_id))
+
+    def delete_vif_s_dhcpv6_options(self, interface: str, s_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_s_dhcpv6_options_path(interface, s_vlan_id))
+
+    def set_vif_s_dhcpv6_options_duid(self, interface: str, s_vlan_id: str, duid: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_s_dhcpv6_options_duid(interface, s_vlan_id, duid))
+
+    def delete_vif_s_dhcpv6_options_duid(self, interface: str, s_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_s_dhcpv6_options_duid_path(interface, s_vlan_id))
+
+    def set_vif_s_dhcpv6_options_no_release(self, interface: str, s_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_s_dhcpv6_options_no_release(interface, s_vlan_id))
+
+    def delete_vif_s_dhcpv6_options_no_release(self, interface: str, s_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_s_dhcpv6_options_no_release(interface, s_vlan_id))
+
+    def set_vif_s_dhcpv6_options_no_request_dns(self, interface: str, s_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._versioned_path("dhcpv6-options no-request-dns", "get_vif_s_dhcpv6_options_no_request_dns", interface, s_vlan_id))
+
+    def delete_vif_s_dhcpv6_options_no_request_dns(self, interface: str, s_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._versioned_path("dhcpv6-options no-request-dns", "get_vif_s_dhcpv6_options_no_request_dns", interface, s_vlan_id))
+
+    def set_vif_s_dhcpv6_options_no_request_domain_name(self, interface: str, s_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._versioned_path("dhcpv6-options no-request-domain-name", "get_vif_s_dhcpv6_options_no_request_domain_name", interface, s_vlan_id))
+
+    def delete_vif_s_dhcpv6_options_no_request_domain_name(self, interface: str, s_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._versioned_path("dhcpv6-options no-request-domain-name", "get_vif_s_dhcpv6_options_no_request_domain_name", interface, s_vlan_id))
+
+    def set_vif_s_dhcpv6_options_parameters_only(self, interface: str, s_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_s_dhcpv6_options_parameters_only(interface, s_vlan_id))
+
+    def delete_vif_s_dhcpv6_options_parameters_only(self, interface: str, s_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_s_dhcpv6_options_parameters_only(interface, s_vlan_id))
+
+    def set_vif_s_dhcpv6_options_rapid_commit(self, interface: str, s_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_s_dhcpv6_options_rapid_commit(interface, s_vlan_id))
+
+    def delete_vif_s_dhcpv6_options_rapid_commit(self, interface: str, s_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_s_dhcpv6_options_rapid_commit(interface, s_vlan_id))
+
+    def set_vif_s_dhcpv6_options_temporary(self, interface: str, s_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_s_dhcpv6_options_temporary(interface, s_vlan_id))
+
+    def delete_vif_s_dhcpv6_options_temporary(self, interface: str, s_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_s_dhcpv6_options_temporary(interface, s_vlan_id))
+
+    def delete_vif_s_dhcpv6_options_pd(self, interface: str, s_vlan_id: str, pd_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_s_dhcpv6_options_pd(interface, s_vlan_id, pd_id))
+
+    def set_vif_s_dhcpv6_options_pd_length(self, interface: str, s_vlan_id: str, pd_id: str, length: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_s_dhcpv6_options_pd_length(interface, s_vlan_id, pd_id, length))
+
+    def delete_vif_s_dhcpv6_options_pd_length(self, interface: str, s_vlan_id: str, pd_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_s_dhcpv6_options_pd_length_path(interface, s_vlan_id, pd_id))
+
+    def set_vif_s_dhcpv6_options_pd_interface(self, interface: str, s_vlan_id: str, pd_id: str, pd_interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_s_dhcpv6_options_pd_interface(interface, s_vlan_id, pd_id, pd_interface))
+
+    def delete_vif_s_dhcpv6_options_pd_interface(self, interface: str, s_vlan_id: str, pd_id: str, pd_interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_s_dhcpv6_options_pd_interface(interface, s_vlan_id, pd_id, pd_interface))
+
+    def set_vif_s_dhcpv6_options_pd_interface_address(self, interface: str, s_vlan_id: str, pd_id: str, pd_interface: str, address: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_s_dhcpv6_options_pd_interface_address(interface, s_vlan_id, pd_id, pd_interface, address))
+
+    def delete_vif_s_dhcpv6_options_pd_interface_address(self, interface: str, s_vlan_id: str, pd_id: str, pd_interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_s_dhcpv6_options_pd_interface_address_path(interface, s_vlan_id, pd_id, pd_interface))
+
+    def set_vif_s_dhcpv6_options_pd_interface_sla_id(self, interface: str, s_vlan_id: str, pd_id: str, pd_interface: str, sla_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_s_dhcpv6_options_pd_interface_sla_id(interface, s_vlan_id, pd_id, pd_interface, sla_id))
+
+    def delete_vif_s_dhcpv6_options_pd_interface_sla_id(self, interface: str, s_vlan_id: str, pd_id: str, pd_interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_s_dhcpv6_options_pd_interface_sla_id_path(interface, s_vlan_id, pd_id, pd_interface))
+
+    def delete_vif_s_ip(self, interface: str, s_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_s_ip_path(interface, s_vlan_id))
+
+    def set_vif_s_ip_adjust_mss(self, interface: str, s_vlan_id: str, mss: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_s_ip_adjust_mss(interface, s_vlan_id, mss))
+
+    def delete_vif_s_ip_adjust_mss(self, interface: str, s_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_s_ip_adjust_mss_path(interface, s_vlan_id))
+
+    def set_vif_s_ip_arp_cache_timeout(self, interface: str, s_vlan_id: str, timeout: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_s_ip_arp_cache_timeout(interface, s_vlan_id, timeout))
+
+    def delete_vif_s_ip_arp_cache_timeout(self, interface: str, s_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_s_ip_arp_cache_timeout_path(interface, s_vlan_id))
+
+    def set_vif_s_ip_disable_arp_filter(self, interface: str, s_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_s_ip_disable_arp_filter(interface, s_vlan_id))
+
+    def delete_vif_s_ip_disable_arp_filter(self, interface: str, s_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_s_ip_disable_arp_filter(interface, s_vlan_id))
+
+    def set_vif_s_ip_disable_forwarding(self, interface: str, s_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_s_ip_disable_forwarding(interface, s_vlan_id))
+
+    def delete_vif_s_ip_disable_forwarding(self, interface: str, s_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_s_ip_disable_forwarding(interface, s_vlan_id))
+
+    def set_vif_s_ip_enable_arp_accept(self, interface: str, s_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_s_ip_enable_arp_accept(interface, s_vlan_id))
+
+    def delete_vif_s_ip_enable_arp_accept(self, interface: str, s_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_s_ip_enable_arp_accept(interface, s_vlan_id))
+
+    def set_vif_s_ip_enable_arp_announce(self, interface: str, s_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_s_ip_enable_arp_announce(interface, s_vlan_id))
+
+    def delete_vif_s_ip_enable_arp_announce(self, interface: str, s_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_s_ip_enable_arp_announce(interface, s_vlan_id))
+
+    def set_vif_s_ip_enable_arp_ignore(self, interface: str, s_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_s_ip_enable_arp_ignore(interface, s_vlan_id))
+
+    def delete_vif_s_ip_enable_arp_ignore(self, interface: str, s_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_s_ip_enable_arp_ignore(interface, s_vlan_id))
+
+    def set_vif_s_ip_enable_directed_broadcast(self, interface: str, s_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_s_ip_enable_directed_broadcast(interface, s_vlan_id))
+
+    def delete_vif_s_ip_enable_directed_broadcast(self, interface: str, s_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_s_ip_enable_directed_broadcast(interface, s_vlan_id))
+
+    def set_vif_s_ip_enable_proxy_arp(self, interface: str, s_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_s_ip_enable_proxy_arp(interface, s_vlan_id))
+
+    def delete_vif_s_ip_enable_proxy_arp(self, interface: str, s_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_s_ip_enable_proxy_arp(interface, s_vlan_id))
+
+    def set_vif_s_ip_proxy_arp_pvlan(self, interface: str, s_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_s_ip_proxy_arp_pvlan(interface, s_vlan_id))
+
+    def delete_vif_s_ip_proxy_arp_pvlan(self, interface: str, s_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_s_ip_proxy_arp_pvlan(interface, s_vlan_id))
+
+    def set_vif_s_ip_source_validation(self, interface: str, s_vlan_id: str, mode: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_s_ip_source_validation(interface, s_vlan_id, mode))
+
+    def delete_vif_s_ip_source_validation(self, interface: str, s_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_s_ip_source_validation_path(interface, s_vlan_id))
+
+    def delete_vif_s_ipv6(self, interface: str, s_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_s_ipv6_path(interface, s_vlan_id))
+
+    def delete_vif_s_ipv6_address(self, interface: str, s_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_s_ipv6_address_path(interface, s_vlan_id))
+
+    def set_vif_s_ipv6_accept_dad(self, interface: str, s_vlan_id: str, count: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_s_ipv6_accept_dad(interface, s_vlan_id, count))
+
+    def delete_vif_s_ipv6_accept_dad(self, interface: str, s_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_s_ipv6_accept_dad_path(interface, s_vlan_id))
+
+    def set_vif_s_ipv6_address_autoconf(self, interface: str, s_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_s_ipv6_address_autoconf(interface, s_vlan_id))
+
+    def delete_vif_s_ipv6_address_autoconf(self, interface: str, s_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_s_ipv6_address_autoconf(interface, s_vlan_id))
+
+    def set_vif_s_ipv6_address_eui64(self, interface: str, s_vlan_id: str, prefix: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_s_ipv6_address_eui64(interface, s_vlan_id, prefix))
+
+    def delete_vif_s_ipv6_address_eui64(self, interface: str, s_vlan_id: str, prefix: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_s_ipv6_address_eui64(interface, s_vlan_id, prefix))
+
+    def set_vif_s_ipv6_address_interface_identifier(self, interface: str, s_vlan_id: str, identifier: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._versioned_path("ipv6 address interface-identifier", "get_vif_s_ipv6_address_interface_identifier", interface, s_vlan_id, identifier))
+
+    def delete_vif_s_ipv6_address_interface_identifier(self, interface: str, s_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._versioned_path("ipv6 address interface-identifier", "get_vif_s_ipv6_address_interface_identifier_path", interface, s_vlan_id))
+
+    def set_vif_s_ipv6_address_no_default_link_local(self, interface: str, s_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_s_ipv6_address_no_default_link_local(interface, s_vlan_id))
+
+    def delete_vif_s_ipv6_address_no_default_link_local(self, interface: str, s_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_s_ipv6_address_no_default_link_local(interface, s_vlan_id))
+
+    def set_vif_s_ipv6_adjust_mss(self, interface: str, s_vlan_id: str, mss: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_s_ipv6_adjust_mss(interface, s_vlan_id, mss))
+
+    def delete_vif_s_ipv6_adjust_mss(self, interface: str, s_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_s_ipv6_adjust_mss_path(interface, s_vlan_id))
+
+    def set_vif_s_ipv6_base_reachable_time(self, interface: str, s_vlan_id: str, seconds: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_s_ipv6_base_reachable_time(interface, s_vlan_id, seconds))
+
+    def delete_vif_s_ipv6_base_reachable_time(self, interface: str, s_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_s_ipv6_base_reachable_time_path(interface, s_vlan_id))
+
+    def set_vif_s_ipv6_disable_forwarding(self, interface: str, s_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_s_ipv6_disable_forwarding(interface, s_vlan_id))
+
+    def delete_vif_s_ipv6_disable_forwarding(self, interface: str, s_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_s_ipv6_disable_forwarding(interface, s_vlan_id))
+
+    def set_vif_s_ipv6_dup_addr_detect_transmits(self, interface: str, s_vlan_id: str, count: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_s_ipv6_dup_addr_detect_transmits(interface, s_vlan_id, count))
+
+    def delete_vif_s_ipv6_dup_addr_detect_transmits(self, interface: str, s_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_s_ipv6_dup_addr_detect_transmits_path(interface, s_vlan_id))
+
+    def set_vif_s_ipv6_source_validation(self, interface: str, s_vlan_id: str, mode: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_s_ipv6_source_validation(interface, s_vlan_id, mode))
+
+    def delete_vif_s_ipv6_source_validation(self, interface: str, s_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_s_ipv6_source_validation_path(interface, s_vlan_id))
+
+    def set_vif_s_protocol(self, interface: str, s_vlan_id: str, protocol: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_s_protocol(interface, s_vlan_id, protocol))
+
+    def delete_vif_s_protocol(self, interface: str, s_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_s_protocol_path(interface, s_vlan_id))
+
+    # ========================================================================
+    # VIF-C (QinQ customer VLAN)
+    # ========================================================================
+
+    def set_vif_c(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_c(interface, s_vlan_id, c_vlan_id))
+
+    def delete_vif_c(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_c(interface, s_vlan_id, c_vlan_id))
+
+    def set_vif_c_address(self, interface: str, s_vlan_id: str, c_vlan_id: str, address: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_c_address(interface, s_vlan_id, c_vlan_id, address))
+
+    def delete_vif_c_address(self, interface: str, s_vlan_id: str, c_vlan_id: str, address: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_c_address(interface, s_vlan_id, c_vlan_id, address))
+
+    def set_vif_c_description(self, interface: str, s_vlan_id: str, c_vlan_id: str, description: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_c_description(interface, s_vlan_id, c_vlan_id, description))
+
+    def delete_vif_c_description(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_c_description_path(interface, s_vlan_id, c_vlan_id))
+
+    def set_vif_c_mtu(self, interface: str, s_vlan_id: str, c_vlan_id: str, mtu: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_c_mtu(interface, s_vlan_id, c_vlan_id, mtu))
+
+    def delete_vif_c_mtu(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_c_mtu_path(interface, s_vlan_id, c_vlan_id))
+
+    def set_vif_c_mac(self, interface: str, s_vlan_id: str, c_vlan_id: str, mac: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_c_mac(interface, s_vlan_id, c_vlan_id, mac))
+
+    def delete_vif_c_mac(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_c_mac_path(interface, s_vlan_id, c_vlan_id))
+
+    def set_vif_c_vrf(self, interface: str, s_vlan_id: str, c_vlan_id: str, vrf: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_c_vrf(interface, s_vlan_id, c_vlan_id, vrf))
+
+    def delete_vif_c_vrf(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_c_vrf_path(interface, s_vlan_id, c_vlan_id))
+
+    def set_vif_c_disable(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_c_disable(interface, s_vlan_id, c_vlan_id))
+
+    def delete_vif_c_disable(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_c_disable(interface, s_vlan_id, c_vlan_id))
+
+    def set_vif_c_disable_link_detect(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_c_disable_link_detect(interface, s_vlan_id, c_vlan_id))
+
+    def delete_vif_c_disable_link_detect(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_c_disable_link_detect(interface, s_vlan_id, c_vlan_id))
+
+    def set_vif_c_redirect(self, interface: str, s_vlan_id: str, c_vlan_id: str, target: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_c_redirect(interface, s_vlan_id, c_vlan_id, target))
+
+    def delete_vif_c_redirect(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_c_redirect_path(interface, s_vlan_id, c_vlan_id))
+
+    def delete_vif_c_mirror(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_c_mirror_path(interface, s_vlan_id, c_vlan_id))
+
+    def set_vif_c_mirror_ingress(self, interface: str, s_vlan_id: str, c_vlan_id: str, target: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_c_mirror_ingress(interface, s_vlan_id, c_vlan_id, target))
+
+    def delete_vif_c_mirror_ingress(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_c_mirror_ingress_path(interface, s_vlan_id, c_vlan_id))
+
+    def set_vif_c_mirror_egress(self, interface: str, s_vlan_id: str, c_vlan_id: str, target: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_c_mirror_egress(interface, s_vlan_id, c_vlan_id, target))
+
+    def delete_vif_c_mirror_egress(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_c_mirror_egress_path(interface, s_vlan_id, c_vlan_id))
+
+    def delete_vif_c_dhcp_options(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_c_dhcp_options_path(interface, s_vlan_id, c_vlan_id))
+
+    def set_vif_c_dhcp_options_client_id(self, interface: str, s_vlan_id: str, c_vlan_id: str, client_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_c_dhcp_options_client_id(interface, s_vlan_id, c_vlan_id, client_id))
+
+    def delete_vif_c_dhcp_options_client_id(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_c_dhcp_options_client_id_path(interface, s_vlan_id, c_vlan_id))
+
+    def set_vif_c_dhcp_options_default_route_distance(self, interface: str, s_vlan_id: str, c_vlan_id: str, distance: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_c_dhcp_options_default_route_distance(interface, s_vlan_id, c_vlan_id, distance))
+
+    def delete_vif_c_dhcp_options_default_route_distance(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_c_dhcp_options_default_route_distance_path(interface, s_vlan_id, c_vlan_id))
+
+    def set_vif_c_dhcp_options_host_name(self, interface: str, s_vlan_id: str, c_vlan_id: str, host_name: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_c_dhcp_options_host_name(interface, s_vlan_id, c_vlan_id, host_name))
+
+    def delete_vif_c_dhcp_options_host_name(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_c_dhcp_options_host_name_path(interface, s_vlan_id, c_vlan_id))
+
+    def set_vif_c_dhcp_options_mtu(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_c_dhcp_options_mtu(interface, s_vlan_id, c_vlan_id))
+
+    def delete_vif_c_dhcp_options_mtu(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_c_dhcp_options_mtu(interface, s_vlan_id, c_vlan_id))
+
+    def set_vif_c_dhcp_options_no_default_route(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_c_dhcp_options_no_default_route(interface, s_vlan_id, c_vlan_id))
+
+    def delete_vif_c_dhcp_options_no_default_route(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_c_dhcp_options_no_default_route(interface, s_vlan_id, c_vlan_id))
+
+    def set_vif_c_dhcp_options_reject(self, interface: str, s_vlan_id: str, c_vlan_id: str, address: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_c_dhcp_options_reject(interface, s_vlan_id, c_vlan_id, address))
+
+    def delete_vif_c_dhcp_options_reject(self, interface: str, s_vlan_id: str, c_vlan_id: str, address: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_c_dhcp_options_reject(interface, s_vlan_id, c_vlan_id, address))
+
+    def set_vif_c_dhcp_options_user_class(self, interface: str, s_vlan_id: str, c_vlan_id: str, user_class: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_c_dhcp_options_user_class(interface, s_vlan_id, c_vlan_id, user_class))
+
+    def delete_vif_c_dhcp_options_user_class(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_c_dhcp_options_user_class_path(interface, s_vlan_id, c_vlan_id))
+
+    def set_vif_c_dhcp_options_vendor_class_id(self, interface: str, s_vlan_id: str, c_vlan_id: str, vendor_class_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_c_dhcp_options_vendor_class_id(interface, s_vlan_id, c_vlan_id, vendor_class_id))
+
+    def delete_vif_c_dhcp_options_vendor_class_id(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_c_dhcp_options_vendor_class_id_path(interface, s_vlan_id, c_vlan_id))
+
+    def delete_vif_c_dhcpv6_options(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_c_dhcpv6_options_path(interface, s_vlan_id, c_vlan_id))
+
+    def set_vif_c_dhcpv6_options_duid(self, interface: str, s_vlan_id: str, c_vlan_id: str, duid: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_c_dhcpv6_options_duid(interface, s_vlan_id, c_vlan_id, duid))
+
+    def delete_vif_c_dhcpv6_options_duid(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_c_dhcpv6_options_duid_path(interface, s_vlan_id, c_vlan_id))
+
+    def set_vif_c_dhcpv6_options_no_release(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_c_dhcpv6_options_no_release(interface, s_vlan_id, c_vlan_id))
+
+    def delete_vif_c_dhcpv6_options_no_release(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_c_dhcpv6_options_no_release(interface, s_vlan_id, c_vlan_id))
+
+    def set_vif_c_dhcpv6_options_no_request_dns(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._versioned_path("dhcpv6-options no-request-dns", "get_vif_c_dhcpv6_options_no_request_dns", interface, s_vlan_id, c_vlan_id))
+
+    def delete_vif_c_dhcpv6_options_no_request_dns(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._versioned_path("dhcpv6-options no-request-dns", "get_vif_c_dhcpv6_options_no_request_dns", interface, s_vlan_id, c_vlan_id))
+
+    def set_vif_c_dhcpv6_options_no_request_domain_name(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._versioned_path("dhcpv6-options no-request-domain-name", "get_vif_c_dhcpv6_options_no_request_domain_name", interface, s_vlan_id, c_vlan_id))
+
+    def delete_vif_c_dhcpv6_options_no_request_domain_name(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._versioned_path("dhcpv6-options no-request-domain-name", "get_vif_c_dhcpv6_options_no_request_domain_name", interface, s_vlan_id, c_vlan_id))
+
+    def set_vif_c_dhcpv6_options_parameters_only(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_c_dhcpv6_options_parameters_only(interface, s_vlan_id, c_vlan_id))
+
+    def delete_vif_c_dhcpv6_options_parameters_only(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_c_dhcpv6_options_parameters_only(interface, s_vlan_id, c_vlan_id))
+
+    def set_vif_c_dhcpv6_options_rapid_commit(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_c_dhcpv6_options_rapid_commit(interface, s_vlan_id, c_vlan_id))
+
+    def delete_vif_c_dhcpv6_options_rapid_commit(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_c_dhcpv6_options_rapid_commit(interface, s_vlan_id, c_vlan_id))
+
+    def set_vif_c_dhcpv6_options_temporary(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_c_dhcpv6_options_temporary(interface, s_vlan_id, c_vlan_id))
+
+    def delete_vif_c_dhcpv6_options_temporary(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_c_dhcpv6_options_temporary(interface, s_vlan_id, c_vlan_id))
+
+    def delete_vif_c_dhcpv6_options_pd(self, interface: str, s_vlan_id: str, c_vlan_id: str, pd_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_c_dhcpv6_options_pd(interface, s_vlan_id, c_vlan_id, pd_id))
+
+    def set_vif_c_dhcpv6_options_pd_length(self, interface: str, s_vlan_id: str, c_vlan_id: str, pd_id: str, length: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_c_dhcpv6_options_pd_length(interface, s_vlan_id, c_vlan_id, pd_id, length))
+
+    def delete_vif_c_dhcpv6_options_pd_length(self, interface: str, s_vlan_id: str, c_vlan_id: str, pd_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_c_dhcpv6_options_pd_length_path(interface, s_vlan_id, c_vlan_id, pd_id))
+
+    def set_vif_c_dhcpv6_options_pd_interface(self, interface: str, s_vlan_id: str, c_vlan_id: str, pd_id: str, pd_interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_c_dhcpv6_options_pd_interface(interface, s_vlan_id, c_vlan_id, pd_id, pd_interface))
+
+    def delete_vif_c_dhcpv6_options_pd_interface(self, interface: str, s_vlan_id: str, c_vlan_id: str, pd_id: str, pd_interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_c_dhcpv6_options_pd_interface(interface, s_vlan_id, c_vlan_id, pd_id, pd_interface))
+
+    def set_vif_c_dhcpv6_options_pd_interface_address(self, interface: str, s_vlan_id: str, c_vlan_id: str, pd_id: str, pd_interface: str, address: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_c_dhcpv6_options_pd_interface_address(interface, s_vlan_id, c_vlan_id, pd_id, pd_interface, address))
+
+    def delete_vif_c_dhcpv6_options_pd_interface_address(self, interface: str, s_vlan_id: str, c_vlan_id: str, pd_id: str, pd_interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_c_dhcpv6_options_pd_interface_address_path(interface, s_vlan_id, c_vlan_id, pd_id, pd_interface))
+
+    def set_vif_c_dhcpv6_options_pd_interface_sla_id(self, interface: str, s_vlan_id: str, c_vlan_id: str, pd_id: str, pd_interface: str, sla_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_c_dhcpv6_options_pd_interface_sla_id(interface, s_vlan_id, c_vlan_id, pd_id, pd_interface, sla_id))
+
+    def delete_vif_c_dhcpv6_options_pd_interface_sla_id(self, interface: str, s_vlan_id: str, c_vlan_id: str, pd_id: str, pd_interface: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_c_dhcpv6_options_pd_interface_sla_id_path(interface, s_vlan_id, c_vlan_id, pd_id, pd_interface))
+
+    def delete_vif_c_ip(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_c_ip_path(interface, s_vlan_id, c_vlan_id))
+
+    def set_vif_c_ip_adjust_mss(self, interface: str, s_vlan_id: str, c_vlan_id: str, mss: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_c_ip_adjust_mss(interface, s_vlan_id, c_vlan_id, mss))
+
+    def delete_vif_c_ip_adjust_mss(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_c_ip_adjust_mss_path(interface, s_vlan_id, c_vlan_id))
+
+    def set_vif_c_ip_arp_cache_timeout(self, interface: str, s_vlan_id: str, c_vlan_id: str, timeout: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_c_ip_arp_cache_timeout(interface, s_vlan_id, c_vlan_id, timeout))
+
+    def delete_vif_c_ip_arp_cache_timeout(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_c_ip_arp_cache_timeout_path(interface, s_vlan_id, c_vlan_id))
+
+    def set_vif_c_ip_disable_arp_filter(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_c_ip_disable_arp_filter(interface, s_vlan_id, c_vlan_id))
+
+    def delete_vif_c_ip_disable_arp_filter(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_c_ip_disable_arp_filter(interface, s_vlan_id, c_vlan_id))
+
+    def set_vif_c_ip_disable_forwarding(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_c_ip_disable_forwarding(interface, s_vlan_id, c_vlan_id))
+
+    def delete_vif_c_ip_disable_forwarding(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_c_ip_disable_forwarding(interface, s_vlan_id, c_vlan_id))
+
+    def set_vif_c_ip_enable_arp_accept(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_c_ip_enable_arp_accept(interface, s_vlan_id, c_vlan_id))
+
+    def delete_vif_c_ip_enable_arp_accept(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_c_ip_enable_arp_accept(interface, s_vlan_id, c_vlan_id))
+
+    def set_vif_c_ip_enable_arp_announce(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_c_ip_enable_arp_announce(interface, s_vlan_id, c_vlan_id))
+
+    def delete_vif_c_ip_enable_arp_announce(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_c_ip_enable_arp_announce(interface, s_vlan_id, c_vlan_id))
+
+    def set_vif_c_ip_enable_arp_ignore(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_c_ip_enable_arp_ignore(interface, s_vlan_id, c_vlan_id))
+
+    def delete_vif_c_ip_enable_arp_ignore(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_c_ip_enable_arp_ignore(interface, s_vlan_id, c_vlan_id))
+
+    def set_vif_c_ip_enable_directed_broadcast(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_c_ip_enable_directed_broadcast(interface, s_vlan_id, c_vlan_id))
+
+    def delete_vif_c_ip_enable_directed_broadcast(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_c_ip_enable_directed_broadcast(interface, s_vlan_id, c_vlan_id))
+
+    def set_vif_c_ip_enable_proxy_arp(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_c_ip_enable_proxy_arp(interface, s_vlan_id, c_vlan_id))
+
+    def delete_vif_c_ip_enable_proxy_arp(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_c_ip_enable_proxy_arp(interface, s_vlan_id, c_vlan_id))
+
+    def set_vif_c_ip_proxy_arp_pvlan(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_c_ip_proxy_arp_pvlan(interface, s_vlan_id, c_vlan_id))
+
+    def delete_vif_c_ip_proxy_arp_pvlan(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_c_ip_proxy_arp_pvlan(interface, s_vlan_id, c_vlan_id))
+
+    def set_vif_c_ip_source_validation(self, interface: str, s_vlan_id: str, c_vlan_id: str, mode: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_c_ip_source_validation(interface, s_vlan_id, c_vlan_id, mode))
+
+    def delete_vif_c_ip_source_validation(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_c_ip_source_validation_path(interface, s_vlan_id, c_vlan_id))
+
+    def delete_vif_c_ipv6(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_c_ipv6_path(interface, s_vlan_id, c_vlan_id))
+
+    def delete_vif_c_ipv6_address(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_c_ipv6_address_path(interface, s_vlan_id, c_vlan_id))
+
+    def set_vif_c_ipv6_accept_dad(self, interface: str, s_vlan_id: str, c_vlan_id: str, count: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_c_ipv6_accept_dad(interface, s_vlan_id, c_vlan_id, count))
+
+    def delete_vif_c_ipv6_accept_dad(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_c_ipv6_accept_dad_path(interface, s_vlan_id, c_vlan_id))
+
+    def set_vif_c_ipv6_address_autoconf(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_c_ipv6_address_autoconf(interface, s_vlan_id, c_vlan_id))
+
+    def delete_vif_c_ipv6_address_autoconf(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_c_ipv6_address_autoconf(interface, s_vlan_id, c_vlan_id))
+
+    def set_vif_c_ipv6_address_eui64(self, interface: str, s_vlan_id: str, c_vlan_id: str, prefix: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_c_ipv6_address_eui64(interface, s_vlan_id, c_vlan_id, prefix))
+
+    def delete_vif_c_ipv6_address_eui64(self, interface: str, s_vlan_id: str, c_vlan_id: str, prefix: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_c_ipv6_address_eui64(interface, s_vlan_id, c_vlan_id, prefix))
+
+    def set_vif_c_ipv6_address_interface_identifier(self, interface: str, s_vlan_id: str, c_vlan_id: str, identifier: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._versioned_path("ipv6 address interface-identifier", "get_vif_c_ipv6_address_interface_identifier", interface, s_vlan_id, c_vlan_id, identifier))
+
+    def delete_vif_c_ipv6_address_interface_identifier(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._versioned_path("ipv6 address interface-identifier", "get_vif_c_ipv6_address_interface_identifier_path", interface, s_vlan_id, c_vlan_id))
+
+    def set_vif_c_ipv6_address_no_default_link_local(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_c_ipv6_address_no_default_link_local(interface, s_vlan_id, c_vlan_id))
+
+    def delete_vif_c_ipv6_address_no_default_link_local(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_c_ipv6_address_no_default_link_local(interface, s_vlan_id, c_vlan_id))
+
+    def set_vif_c_ipv6_adjust_mss(self, interface: str, s_vlan_id: str, c_vlan_id: str, mss: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_c_ipv6_adjust_mss(interface, s_vlan_id, c_vlan_id, mss))
+
+    def delete_vif_c_ipv6_adjust_mss(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_c_ipv6_adjust_mss_path(interface, s_vlan_id, c_vlan_id))
+
+    def set_vif_c_ipv6_base_reachable_time(self, interface: str, s_vlan_id: str, c_vlan_id: str, seconds: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_c_ipv6_base_reachable_time(interface, s_vlan_id, c_vlan_id, seconds))
+
+    def delete_vif_c_ipv6_base_reachable_time(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_c_ipv6_base_reachable_time_path(interface, s_vlan_id, c_vlan_id))
+
+    def set_vif_c_ipv6_disable_forwarding(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_c_ipv6_disable_forwarding(interface, s_vlan_id, c_vlan_id))
+
+    def delete_vif_c_ipv6_disable_forwarding(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_c_ipv6_disable_forwarding(interface, s_vlan_id, c_vlan_id))
+
+    def set_vif_c_ipv6_dup_addr_detect_transmits(self, interface: str, s_vlan_id: str, c_vlan_id: str, count: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_c_ipv6_dup_addr_detect_transmits(interface, s_vlan_id, c_vlan_id, count))
+
+    def delete_vif_c_ipv6_dup_addr_detect_transmits(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_c_ipv6_dup_addr_detect_transmits_path(interface, s_vlan_id, c_vlan_id))
+
+    def set_vif_c_ipv6_source_validation(self, interface: str, s_vlan_id: str, c_vlan_id: str, mode: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_set(self._mapper().get_vif_c_ipv6_source_validation(interface, s_vlan_id, c_vlan_id, mode))
+
+    def delete_vif_c_ipv6_source_validation(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "BondingInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_c_ipv6_source_validation_path(interface, s_vlan_id, c_vlan_id))

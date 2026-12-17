@@ -11,7 +11,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -22,12 +21,10 @@ import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Loader2 } from "lucide-react";
 import { ethernetService } from "@/lib/api/ethernet";
 import { showService } from "@/lib/api/show";
-import { pkiService, type PKIConfigResponse } from "@/lib/api/pki";
 import type { EthernetCapabilities, EthernetInterface } from "@/lib/api/types/ethernet";
 import {
   COALESCE_FLAGS,
   COALESCE_VALUES,
-  MASKED_SECRET,
   NO_DRAFTS,
   OFFLOAD_FLAGS,
   coalesceRangeKey,
@@ -48,9 +45,11 @@ import {
   AddressField,
   CheckField,
   DhcpFields,
+  EapolFields,
   IpFields,
   MirrorFields,
   TextField,
+  useEapolPki,
   useEthernetProblemText,
 } from "./EthernetSubInterfaceFields";
 
@@ -85,7 +84,6 @@ export function ComprehensiveEthernetModal({
 }: ComprehensiveEthernetModalProps) {
   const t = useTranslations("ethernet");
   const tc = useTranslations("common");
-  const tPki = useTranslations("pki");
   const problemText = useEthernetProblemText();
   const isEdit = !!existing;
   const original = existing ?? null;
@@ -98,8 +96,6 @@ export function ComprehensiveEthernetModal({
   const [error, setError] = useState<string | null>(null);
   const [available, setAvailable] = useState<Available>({ loading: !isEdit, names: [] });
   const [availableError, setAvailableError] = useState<string | null>(null);
-  const [pki, setPki] = useState<PKIConfigResponse | null>(null);
-  const [pkiError, setPkiError] = useState<string | null>(null);
 
   // A stable dependency for the effect below (the page passes a new array each render).
   const configuredKey = configuredNames.join("\n");
@@ -133,22 +129,7 @@ export function ComprehensiveEthernetModal({
   }, [open, isEdit, configuredKey, t]);
 
   // EAPoL certificate and CA picks; a refused read (403) leaves them empty without an error.
-  useEffect(() => {
-    if (!open) return;
-    let cancelled = false;
-    pkiService
-      .getConfig()
-      .then((config) => {
-        if (!cancelled) setPki(config);
-      })
-      .catch((err) => {
-        if (cancelled || (err as { status?: number })?.status === 403) return;
-        setPkiError(answeredMessage(err, tPki("page.failedToLoad")));
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [open, tPki]);
+  const pki = useEapolPki(open);
 
   const lockedName = lockedIdentity(existing, (i) => i.name, form.name);
   const ownName = lockedName.value.trim();
@@ -185,12 +166,9 @@ export function ComprehensiveEthernetModal({
 
   const ranges = capabilities?.ranges;
   const values = capabilities?.values;
-  const certNames = (pki?.certificates ?? []).filter((c) => !c.password_protected).map((c) => c.name);
-  // A loaded CA the PKI list lacks stays listed, so the edit does not drop it.
-  const caNames = [...new Set([...(pki?.ca ?? []).map((c) => c.name), ...form.eapol.ca_certificate])];
   const coalescing = ethernetSupports(capabilities, "interrupt_coalescing");
   const ic = form.interrupt_coalescing;
-  const loadError = [availableError, pkiError].filter(Boolean).join("\n") || null;
+  const loadError = [availableError, pki.error].filter(Boolean).join("\n") || null;
   const noFreePorts = !isEdit && !available.loading && !availableError && available.names.length === 0;
 
   return (
@@ -459,61 +437,14 @@ export function ComprehensiveEthernetModal({
             )}
           </TabsContent>
 
-          <TabsContent value="eapol" className="mt-4 space-y-4">
-            <div className="space-y-2">
-              <Label htmlFor="eth-eapol-certificate">{t("modal.eapolCertificate")}</Label>
-              <NamedListSelect
-                id="eth-eapol-certificate"
-                value={form.eapol.certificate}
-                names={certNames}
-                onValueChange={(certificate) => update({ eapol: { ...form.eapol, certificate } })}
-                disabled={loading}
-              />
-            </div>
-            <div className="space-y-2">
-              <p id="eth-eapol-ca-label" className="text-sm font-medium">
-                {t("modal.eapolCaCertificates")}
-              </p>
-              {caNames.length === 0 ? (
-                <p className="text-sm text-muted-foreground">{t("modal.noCas")}</p>
-              ) : (
-                <div role="group" aria-labelledby="eth-eapol-ca-label" className="grid grid-cols-2 gap-2 rounded-md border p-3">
-                  {caNames.map((name) => (
-                    <label key={name} className="flex items-center gap-2 text-sm">
-                      <Checkbox
-                        checked={form.eapol.ca_certificate.includes(name)}
-                        onCheckedChange={(v) =>
-                          update({
-                            eapol: {
-                              ...form.eapol,
-                              ca_certificate: v
-                                ? [...form.eapol.ca_certificate, name]
-                                : form.eapol.ca_certificate.filter((x) => x !== name),
-                            },
-                          })
-                        }
-                        disabled={loading}
-                      />
-                      <span className="font-mono">{name}</span>
-                    </label>
-                  ))}
-                </div>
-              )}
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="eth-eapol-passphrase">{t("modal.passphrase")}</Label>
-              <Input
-                id="eth-eapol-passphrase"
-                type="password"
-                autoComplete="new-password"
-                value={form.eapol.passphrase}
-                onChange={(e) => update({ eapol: { ...form.eapol, passphrase: e.target.value } })}
-                onFocus={(e) => {
-                  if (e.target.value === MASKED_SECRET) e.target.select();
-                }}
-                disabled={loading}
-              />
-            </div>
+          <TabsContent value="eapol" className="mt-4">
+            <EapolFields
+              idPrefix="eth"
+              eapol={form.eapol}
+              onChange={(eapol) => update({ eapol })}
+              pki={pki}
+              disabled={loading}
+            />
           </TabsContent>
         </Tabs>
 

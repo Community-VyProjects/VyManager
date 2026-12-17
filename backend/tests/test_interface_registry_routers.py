@@ -1,4 +1,4 @@
-"""GENEVE, input, L2TPv3, loopback, MACsec, OpenVPN, PPPoE, pseudo-ethernet, SSTPC, virtual-ethernet, VTI, wireless and WWAN routers: registry mapper, 400 passthrough, batch off the loop.
+"""Bonding, GENEVE, input, L2TPv3, loopback, MACsec, OpenVPN, PPPoE, pseudo-ethernet, SSTPC, virtual-ethernet, VTI, wireless and WWAN routers: registry mapper, 400 passthrough, batch off the loop.
 
 GET /config loads the mapper from ``CommandMapperRegistry`` for 1.4 and for
 the rolling 1.5 string. A stub service records what the handlers send; the app
@@ -16,6 +16,7 @@ import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
+from vyos_builders.interfaces.bonding import BondingInterfaceBuilderMixin
 from vyos_builders.interfaces.geneve import GeneveInterfaceBuilderMixin
 from vyos_builders.interfaces.input import InputInterfaceBuilderMixin
 from vyos_builders.interfaces.l2tpv3 import L2TPv3InterfaceBuilderMixin
@@ -40,6 +41,8 @@ ROLLING = "2026.09.23-0027-rolling"
 # (module, url prefix, CLI type, sample name, service batch factory or None when
 #  the router builds the mixin itself, builder, feature group)
 ROUTERS = [
+    ("bonding", "/vyos/bonding", "bonding", "bond0", None,
+     BondingInterfaceBuilderMixin, "BONDING"),
     ("geneve", "/vyos/geneve", "geneve", "gnv0", "create_geneve_batch",
      GeneveInterfaceBuilderMixin, "GENEVE"),
     ("input", "/vyos/input", "input", "ifb0", "create_input_batch",
