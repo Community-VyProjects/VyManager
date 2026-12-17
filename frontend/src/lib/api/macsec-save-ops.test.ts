@@ -40,6 +40,7 @@ function caps(v15: boolean): MacsecCapabilities {
       ipv6_address_interface_identifier: f(v15),
       dhcpv6_options_no_request_dns: f(v15),
       dhcpv6_options_no_request_domain_name: f(v15),
+      address_ipv6_network: f(v15),
     },
     values: {
       cipher: ["gcm-aes-128", "gcm-aes-256"],
@@ -962,6 +963,20 @@ describe("save checks", () => {
       assert.equal(macsecSaveProblem(null, reject([bad]), CAPS15)?.key, "dhcpRejectInvalid", bad);
     }
     assert.equal(macsecSaveProblem(null, reject(["192.0.2.1", "198.51.100.0/24"]), CAPS15), null);
+  });
+
+  it("refuses an added IPv6 network address below /127 unless the device takes it (1.5)", () => {
+    const withAddress = (value: string) => ({ ...validCreate(), addresses: [value] });
+    assert.equal(macsecSaveProblem(null, withAddress("2001:db8:5::/64"), CAPS14)?.key, "addressInvalid");
+    assert.equal(macsecSaveProblem(null, withAddress("2001:db8:5::/64"), null)?.key, "addressInvalid");
+    assert.equal(macsecSaveProblem(null, withAddress("2001:db8:5::/64"), CAPS15), null);
+    for (const value of ["2001:db8:5::/127", "2001:db8:5::1/64"]) {
+      assert.equal(macsecSaveProblem(null, withAddress(value), CAPS14), null, value);
+      assert.equal(macsecSaveProblem(null, withAddress(value), CAPS15), null, value);
+    }
+    // A stored value was committed on this device; only added ones are checked.
+    const stored = iface({ addresses: ["2001:db8:5::/64"] });
+    assert.equal(macsecSaveProblem(stored, edit(stored, (d) => { d.description = "x"; }, CAPS14), CAPS14), null);
   });
 
   it("checks the name only on create", () => {

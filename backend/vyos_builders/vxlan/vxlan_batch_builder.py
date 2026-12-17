@@ -394,6 +394,10 @@ class VxlanBatchBuilder(BatchBuilder):
             "features": {
                 "vxlan": {"supported": True, "description": "VXLAN interface configuration"},
                 "address": {"supported": True, "description": "IP address assignment (multi-value)"},
+                "address_ipv6_network": {
+                    "supported": mapper.address_allows_ipv6_network(),
+                    "description": "An IPv6 network address (all-zero host bits) is a valid interface address",
+                },
                 "description": {"supported": True, "description": "Interface description"},
                 "disable": {"supported": True, "description": "Administratively disable interface"},
                 "gpe": {"supported": self._mapper().supports_gpe(), "description": "Generic Protocol Extension (VXLAN-GPE)"},

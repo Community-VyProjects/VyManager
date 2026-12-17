@@ -35,6 +35,7 @@ function caps(v15: boolean): VxlanCapabilities {
       vlan_to_vni_description: f(v15),
       // 1.4 verify rejects gpe; the backend reports it unsupported there.
       gpe: f(v15),
+      address_ipv6_network: f(v15),
     },
     values: {
       source_validation: ["strict", "loose", "disable"],
@@ -842,6 +843,20 @@ describe("save checks", () => {
     for (const good of ["239.1.1.1", "224.0.0.1", "ff02::1", "ff0e::1"]) assert.equal(key(null, group(good)), null, good);
   });
 
+  it("refuses an added IPv6 network address below /127 unless the device takes it (1.5)", () => {
+    const plain = { ...CTX, bridgeMember: false };
+    const withAddress = (value: string) => ({ ...validCreate(), addresses: [value] });
+    assert.equal(key(null, withAddress("2001:db8:5::/64"), CAPS14, plain), "addressInvalid");
+    assert.equal(key(null, withAddress("2001:db8:5::/64"), null as unknown as VxlanCapabilities, plain), "addressInvalid");
+    assert.equal(key(null, withAddress("2001:db8:5::/64"), CAPS15, plain), null);
+    for (const value of ["2001:db8:5::/127", "2001:db8:5::1/64"]) {
+      assert.equal(key(null, withAddress(value), CAPS14, plain), null, value);
+      assert.equal(key(null, withAddress(value), CAPS15, plain), null, value);
+    }
+    const stored = bare({ addresses: ["2001:db8:5::/64"] });
+    assert.equal(key(stored, { ...vxlanForm(stored), description: "x" }, CAPS14, plain), null);
+  });
+
   it("rejects a reversed range", () => {
     const f = structuredClone(validCreate());
     f.vlan_to_vni = [{ vlan_id: "12-10", vni: "100-102", description: "" }];
@@ -1096,6 +1111,11 @@ describe("screen", () => {
   it("shows the device's default port from capabilities, else the range", () => {
     assert.equal(modal.includes('const defaultPort = vxlanDefault(capabilities, "port");'), true);
     assert.equal(modal.includes('defaultPort ? t("modal.defaultPlaceholder", { value: defaultPort }) : undefined'), true);
+  });
+
+  it("uses the sibling dialogs' edit header", () => {
+    assert.equal(modal.includes('t.rich("modal.editDescription"'), true);
+    assert.equal(modal.includes('t("modal.editTitle")'), true);
   });
 
   it("labels every enumerated value, as the GENEVE dialog does", () => {

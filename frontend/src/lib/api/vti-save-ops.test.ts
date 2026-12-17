@@ -338,10 +338,11 @@ describe("vtiProblem", () => {
     c: VtiCapabilities | null = CAPS15,
   ): VtiProblemKey | null => vtiProblem(original, form, c, ctx)?.key ?? null;
 
-  it("needs capabilities", () => {
-    assert.equal(key(null, newForm(), {}, null), "capabilitiesUnavailable");
-    assert.equal(key(bare(), vtiForm(bare()), {}, null), "capabilitiesUnavailable");
-    assert.equal(key(null, newForm()), null);
+  it("applies the stricter 1.4 rules while capabilities are unknown", () => {
+    assert.equal(key(null, newForm(), {}, null), null);
+    assert.equal(key(bare(), vtiForm(bare()), {}, null), null);
+    assert.equal(key(null, newForm((f) => (f.addresses = ["2001:db8:5::/64"])), {}, null), "addressInvalid");
+    assert.equal(key(null, newForm((f) => (f.addresses = ["2001:db8:5::/64"]))), null);
   });
 
   it("checks the name on create only", () => {
@@ -490,7 +491,6 @@ describe("vtiProblem", () => {
   it("returns every keyed problem, each with a message in both locales", () => {
     const loaded = bare();
     const cases: [VtiProblemKey, VtiInterface | null, (f: VtiForm) => void, VtiSaveContext?, (VtiCapabilities | null)?][] = [
-      ["capabilitiesUnavailable", null, () => {}, {}, null],
       ["nameRequired", null, (f) => (f.name = "")],
       ["namePattern", null, (f) => (f.name = "eth0")],
       ["nameExists", null, (f) => (f.name = "vti0"), { others: [bare()] }],

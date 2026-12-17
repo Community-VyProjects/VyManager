@@ -366,6 +366,11 @@ class MacsecInterfaceMapper(BaseFeatureMapper):
     def source_validation_values(self) -> List[str]:
         return ["strict", "loose", "disable"]
 
+    def address_allows_ipv6_network(self) -> bool:
+        """1.4 validates ``address`` as ``ip-host``: an IPv6 address whose host
+        bits are all zero below /127 is rejected. The 1.5 subclass accepts it."""
+        return False
+
     def ipv6_accept_dad_values(self) -> List[str]:
         return ["0", "1", "2"]
 

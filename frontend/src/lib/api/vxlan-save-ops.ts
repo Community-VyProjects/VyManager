@@ -11,7 +11,7 @@
  */
 import type { VxlanBatchOperation, VxlanCapabilities, VxlanInterface } from "./vxlan";
 import { isIPAddressLeaf } from "./ip-address-leaf";
-import { isInterfaceAddress } from "../validators/interface-address";
+import { ipv6NetworkBelowHostRoute, isInterfaceAddress } from "../validators/interface-address";
 import { isEui64Prefix } from "../validators/eui64-prefix";
 import { isInterfaceIdentifier } from "../validators/interface-identifier";
 import { inRange, type NumberRange } from "../validators/number-range";
@@ -121,7 +121,12 @@ export interface VxlanForm {
 type Caps = VxlanCapabilities | null | undefined;
 
 /** Leaves the screen offers only when the device has them (1.5-only, or GPE that 1.4 verify rejects). */
-export type VxlanVersionedFeature = "ipv6_address_interface_identifier" | "vlan_to_vni_description" | "gpe";
+export type VxlanVersionedFeature =
+  | "ipv6_address_interface_identifier"
+  | "vlan_to_vni_description"
+  | "gpe"
+  /** Whether `address` takes an IPv6 network address (all-zero host bits): 1.4's `ip-host` refuses it. */
+  | "address_ipv6_network";
 
 export function vxlanSupports(caps: Caps, flag: VxlanVersionedFeature): boolean {
   return caps?.features?.[flag]?.supported === true;
@@ -582,6 +587,11 @@ function idOrRange(value: string, range: NumberRange): [number, number] | null {
   return lo <= hi ? [lo, hi] : null;
 }
 
+/** 1.4 (`ip-host`) refuses an IPv6 network address below /127; 1.5 takes it. Unknown capabilities get the 1.4 rule. */
+function ipv6NetworkRefused(value: string, caps: Caps): boolean {
+  return !vxlanSupports(caps, "address_ipv6_network") && ipv6NetworkBelowHostRoute(value);
+}
+
 /** A multicast `group`: an IPv4 224.0.0.0/4 or IPv6 ff00::/8 address. */
 function isMulticast(value: string): boolean {
   return value.includes(":") ? isIpv6Multicast(value) : isIpv4Multicast(value);
@@ -718,7 +728,9 @@ export function vxlanProblem(
   if (basic) return basic;
   if (utf8Length(n.description) > DESCRIPTION_MAX) return problem("descriptionTooLong", { max: DESCRIPTION_MAX });
   for (const value of n.addresses) {
-    if (added(value, stored?.addresses) && !isInterfaceAddress(value)) return problem("addressInvalid", { value });
+    if (added(value, stored?.addresses) && (!isInterfaceAddress(value) || ipv6NetworkRefused(value, caps))) {
+      return problem("addressInvalid", { value });
+    }
   }
   if (n.source_address && !isIPAddressLeaf(n.source_address)) return problem("sourceAddressInvalid", { value: n.source_address });
   if (n.group && !isMulticast(n.group)) return problem("groupInvalid", { value: n.group });

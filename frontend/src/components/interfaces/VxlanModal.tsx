@@ -239,10 +239,17 @@ export function VxlanModal({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Boxes className="h-5 w-5 text-primary" />
-            {isEdit ? t("modal.editTitle", { name: existing.name }) : t("modal.createTitle")}
+            {isEdit ? t("modal.editTitle") : t("modal.createTitle")}
           </DialogTitle>
           <DialogDescription>
-            {isEdit ? t("modal.editDescription") : t("modal.createDescription")}
+            {isEdit ? (
+              t.rich("modal.editDescription", {
+                name: existing.name,
+                code: (chunks) => <code className="rounded bg-muted px-1 py-0.5 font-mono text-sm">{chunks}</code>,
+              })
+            ) : (
+              t("modal.createDescription")
+            )}
           </DialogDescription>
         </DialogHeader>
 

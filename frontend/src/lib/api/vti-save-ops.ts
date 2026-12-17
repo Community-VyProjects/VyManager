@@ -332,7 +332,6 @@ export function vtiDeleteOps(): VtiBatchOperation[] {
 // ============================================================================
 
 export type VtiProblemKey =
-  | "capabilitiesUnavailable"
   | "nameRequired"
   | "namePattern"
   | "nameExists"
@@ -395,7 +394,6 @@ export function vtiProblem(
   caps: Caps,
   ctx: VtiSaveContext = {},
 ): VtiProblem | null {
-  if (!caps) return problem("capabilitiesUnavailable");
   const n = normalize(form);
   const stored = original ? normalize(vtiForm(original)) : null;
   const touched = (...fields: (keyof VtiForm)[]) => !stored || fields.some((f) => !same(stored[f], n[f]));

@@ -14,6 +14,10 @@ from ..macsec import MacsecInterfaceMapper
 class MacsecMapper_v1_5(MacsecInterfaceMapper):
     """VyOS 1.5 MACsec interface mapper with the 1.5-only leaves."""
 
+    def address_allows_ipv6_network(self) -> bool:
+        """1.5 validates ``address`` as ``interface-address`` (2001:db8::/64 commits)."""
+        return True
+
     # --- IPv6 address interface-identifier - VyOS 1.5 only ---
     def get_ipv6_address_interface_identifier(self, interface: str, identifier: str) -> List[str]:
         return self._base(interface) + ["ipv6", "address", "interface-identifier", identifier]

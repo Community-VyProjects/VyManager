@@ -18,7 +18,7 @@ import type {
 } from "./macsec";
 import { isIPv4Address } from "../validators/ipv4-address";
 import { isIPv4Prefix } from "../validators/ipv4-prefix";
-import { isInterfaceAddress } from "../validators/interface-address";
+import { ipv6NetworkBelowHostRoute, isInterfaceAddress } from "../validators/interface-address";
 import { isEui64Prefix } from "../validators/eui64-prefix";
 import { isInterfaceIdentifier } from "../validators/interface-identifier";
 import { inRange, type NumberRange } from "../validators/number-range";
@@ -178,6 +178,8 @@ type Caps = MacsecCapabilities | null | undefined;
 /** 1.5-only leaves the screen offers only when the device has them. */
 export type MacsecVersionedFeature =
   | "ipv6_address_interface_identifier"
+  /** Whether `address` takes an IPv6 network address (all-zero host bits): 1.4's `ip-host` refuses it. */
+  | "address_ipv6_network"
   | "dhcpv6_options_no_request_dns"
   | "dhcpv6_options_no_request_domain_name";
 
@@ -1043,6 +1045,11 @@ function dhcpv6Problem(draft: MacsecDraft, after: Norm): MacsecProblem | null {
   return null;
 }
 
+/** 1.4 (`ip-host`) refuses an IPv6 network address below /127; 1.5 takes it. Unknown capabilities get the 1.4 rule. */
+function ipv6NetworkRefused(value: string, caps: Caps): boolean {
+  return !macsecSupports(caps, "address_ipv6_network") && ipv6NetworkBelowHostRoute(value);
+}
+
 /** The `address` keyword that, like a static IPv6 address, keeps IPv6 on. */
 const DHCPV6_ADDRESS = "dhcpv6";
 
@@ -1097,7 +1104,7 @@ export function macsecSaveProblem(
   // A value already stored was committed on this device; only added addresses are checked.
   for (const address of after.addresses) {
     if (address === "dhcp" || address === "dhcpv6" || before.addresses.includes(address)) continue;
-    if (!isInterfaceAddress(address)) return problem("addressInvalid", { value: address });
+    if (!isInterfaceAddress(address) || ipv6NetworkRefused(address, caps)) return problem("addressInvalid", { value: address });
   }
   const mtuIpv6 = mtuIpv6Problem(original ? before : null, after);
   if (mtuIpv6) return mtuIpv6;

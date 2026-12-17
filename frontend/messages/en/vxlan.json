@@ -1,9 +1,9 @@
 {
   "modal": {
     "createTitle": "Create VXLAN Interface",
-    "editTitle": "Edit: {name}",
+    "editTitle": "Edit VXLAN Interface",
     "createDescription": "Create a new VXLAN tunnel interface for overlay networking.",
-    "editDescription": "Modify VXLAN interface configuration. Changes are applied atomically.",
+    "editDescription": "Editing interface <code>{name}</code>",
     "createInterface": "Create Interface",
     "defaultPlaceholder": "{value} (default)",
     "tabs": {

@@ -60,6 +60,10 @@ class MacsecInterfaceBuilderMixin(BatchBuilder):
         return {
             "version": self.version,
             "features": {
+                "address_ipv6_network": {
+                    "supported": mapper.address_allows_ipv6_network(),
+                    "description": "An IPv6 network address (all-zero host bits) is a valid interface address",
+                },
                 "address": {"supported": True, "description": "IPv4/IPv6 address assignment"},
                 "description": {"supported": True, "description": "Interface description"},
                 "disable": {"supported": True, "description": "Administratively disable interface"},

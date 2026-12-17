@@ -48,7 +48,6 @@ type VtiTab = "general" | "addresses" | "ip" | "ipv6" | "advanced";
 
 /** The tab holding the field a save problem names. */
 const PROBLEM_TAB: Record<VtiProblemKey, VtiTab> = {
-  capabilitiesUnavailable: "general",
   nameRequired: "general",
   namePattern: "general",
   nameExists: "general",

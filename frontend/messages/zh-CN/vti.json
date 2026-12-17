@@ -13,7 +13,6 @@
     "createInterface": "创建接口",
     "defaultPlaceholder": "{value}（默认）",
     "errors": {
-      "capabilitiesUnavailable": "无法加载 VTI 功能信息",
       "namePattern": "名称必须为 vti0、vti1 等",
       "nameExists": "接口 {name} 已存在",
       "descriptionTooLong": "描述最多 {max} 个字节",

@@ -328,3 +328,11 @@ def test_capabilities_serve_the_lab_value_lists(version):
     # node.def `help: ... (default: 4789)` on both labs.
     assert VxlanBatchBuilder(version=version).get_capabilities()["defaults"] == {"port": "4789"}
 
+
+@pytest.mark.parametrize("version, supported", [("1.4.3", False), ("2026.09.23-0027-rolling", True)])
+def test_capabilities_serve_the_address_validator_difference(version, supported):
+    """1.4 validates `address` as ip-host (`2001:db8:5::/64` is rejected); 1.5 as
+    interface-address (it commits; a `/127` network commits on both labs)."""
+    caps = VxlanBatchBuilder(version=version).get_capabilities()
+    assert caps["features"]["address_ipv6_network"]["supported"] is supported
+

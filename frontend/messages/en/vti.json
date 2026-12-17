@@ -13,7 +13,6 @@
     "createInterface": "Create Interface",
     "defaultPlaceholder": "{value} (default)",
     "errors": {
-      "capabilitiesUnavailable": "VTI capabilities could not be loaded",
       "namePattern": "Name must be vti0, vti1, etc.",
       "nameExists": "Interface {name} already exists",
       "descriptionTooLong": "Description must be at most {max} bytes",
