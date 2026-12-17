@@ -84,11 +84,9 @@ class VrfFailoverConfig(FailoverConfig):
 
 
 # ============================================================================
-# Pydantic Models — Protocol Summaries (for OSPF, OSPFv3, BGP)
-# These are intentionally kept as summary-level models. The full config
-# is returned as raw dicts to avoid enormous model definitions for deeply
-# nested protocol configs. The batch API handles detailed operations.
-# IS-IS returns the global IS-IS read model: the VRF tree is the same tree.
+# Pydantic Models — Protocol Summaries (OSPF, OSPFv3) and read models (IS-IS, BGP)
+# OSPF and OSPFv3 are summary-level models with the full tree as a raw dict.
+# IS-IS and BGP return the global read models: the VRF tree is the same tree.
 # ============================================================================
 
 
