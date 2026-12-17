@@ -460,7 +460,7 @@ export interface GeneveSaveContext {
 
 /**
  * An MTU below the IPv6 minimum commits only with IPv6 off: no default
- * link-local, and no IPv6 address, EUI-64 prefix or SLAAC.
+ * link-local, and no IPv6 address, EUI-64 prefix, SLAAC or interface identifier.
  */
 function mtuIpv6Problem(n: GeneveForm): GeneveProblem | null {
   const below = mtuBelowIpv6Minimum({

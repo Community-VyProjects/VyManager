@@ -838,8 +838,8 @@ describe("save checks", () => {
       assert.equal(key(null, { ...validCreate(), remotes: [bad] }), "remoteInvalid", bad);
     }
     const group = (value: string) => ({ ...validCreate(), remotes: [], group: value, source_interface: "eth0" });
-    for (const bad of ["239.01.1.1", "ff02::1%eth0", "240.0.0.1", "10.0.0.1"]) assert.equal(key(null, group(bad)), "groupInvalid", bad);
-    for (const good of ["239.1.1.1", "224.0.0.1"]) assert.equal(key(null, group(good)), null, good);
+    for (const bad of ["239.01.1.1", "ff02::1%eth0", "ff::1", "ff0::1", "240.0.0.1", "10.0.0.1"]) assert.equal(key(null, group(bad)), "groupInvalid", bad);
+    for (const good of ["239.1.1.1", "224.0.0.1", "ff02::1", "ff0e::1"]) assert.equal(key(null, group(good)), null, good);
   });
 
   it("rejects a reversed range", () => {

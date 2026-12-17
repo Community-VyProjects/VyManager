@@ -11,7 +11,6 @@
  */
 import type { VxlanBatchOperation, VxlanCapabilities, VxlanInterface } from "./vxlan";
 import { isIPAddressLeaf } from "./ip-address-leaf";
-import { isIPv4Address } from "../validators/ipv4-address";
 import { isInterfaceAddress } from "../validators/interface-address";
 import { isEui64Prefix } from "../validators/eui64-prefix";
 import { isInterfaceIdentifier } from "../validators/interface-identifier";
@@ -22,6 +21,8 @@ import { utf8Length } from "../validators/utf8-length";
 import { isMacAddress } from "./ethernet-save-ops";
 import { DAD_TRANSMITS_RANGE } from "@/lib/validators/ipv6-dad";
 import { withPendingValue } from "../multi-value-pending";
+import { isIpv4Multicast } from "./pim-save-ops";
+import { isIpv6Multicast } from "./pim6-save-ops";
 
 // ============================================================================
 // Lab bounds (node.def val_help on 1.4 and 1.5)
@@ -581,12 +582,9 @@ function idOrRange(value: string, range: NumberRange): [number, number] | null {
   return lo <= hi ? [lo, hi] : null;
 }
 
-/** A multicast `group`: an IPv6 `ff00::/8` or IPv4 224-239 address, as the lab `ip-address` leaf takes it. */
+/** A multicast `group`: an IPv4 224.0.0.0/4 or IPv6 ff00::/8 address. */
 function isMulticast(value: string): boolean {
-  if (value.includes(":")) return isIPAddressLeaf(value) && /^ff/i.test(value);
-  if (!isIPv4Address(value)) return false;
-  const octet = Number(value.split(".")[0]);
-  return octet >= 224 && octet <= 239;
+  return value.includes(":") ? isIpv6Multicast(value) : isIpv4Multicast(value);
 }
 
 function flowlabelValid(value: string): boolean {
