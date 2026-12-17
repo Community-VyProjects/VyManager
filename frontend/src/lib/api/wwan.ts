@@ -7,7 +7,7 @@
  */
 
 import { apiClient } from "./client";
-import { rejectedCommit } from "./ethernet";
+import { throwIfFailed } from "@/lib/api-error";
 import { wireOperations } from "./ethernet-save-ops";
 import { wwanDeleteOps, wwanSaveOps, type WwanForm } from "./wwan-save-ops";
 import type {
@@ -93,8 +93,7 @@ class WwanService {
       interface: interfaceName,
       operations: wireOperations(operations, ":"),
     });
-    if (!result.success) throw rejectedCommit(result);
-    return result;
+    return throwIfFailed(result);
   }
 
   /** Create (`original` null) or edit an interface: only the changed leaves are sent. */

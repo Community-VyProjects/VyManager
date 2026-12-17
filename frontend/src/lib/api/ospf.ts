@@ -1,5 +1,5 @@
 import { apiClient } from "./client";
-import { rejectedCommit } from "./ethernet";
+import { throwIfFailed } from "@/lib/api-error";
 import {
   ospfAccessListOps,
   ospfAreaOps,
@@ -323,10 +323,7 @@ export class OspfService {
   async batchConfigure(operations: OspfBatchOperation[]): Promise<VyOSResponse> {
     if (operations.length === 0) return NO_CHANGES;
     const result = await this.send(operations);
-    if (!result.success) {
-      throw rejectedCommit(result);
-    }
-    return result;
+    return throwIfFailed(result);
   }
 
   // ==========================================================================

@@ -1,5 +1,5 @@
 import { apiClient } from "./client";
-import type { ApiError } from "@/lib/types/api";
+import { throwIfFailed } from "@/lib/api-error";
 import {
   qosBindingSaveOps,
   qosDeleteBindingOps,
@@ -277,11 +277,7 @@ class QoSService {
   async batchConfigure(operations: BatchOperation[]): Promise<VyOSResponse> {
     if (operations.length === 0) return NO_CHANGES;
     const result = await apiClient.post<VyOSResponse>("/vyos/qos/batch", { operations });
-    if (!result.success) {
-      const error: ApiError = { message: result.error || "" };
-      throw error;
-    }
-    return result;
+    return throwIfFailed(result);
   }
 
   /** `original` is null for a new policy. */

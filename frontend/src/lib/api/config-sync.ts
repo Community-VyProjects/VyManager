@@ -1,5 +1,5 @@
 import { apiClient } from "./client";
-import type { ApiError } from "@/lib/types/api";
+import { throwIfFailed } from "@/lib/api-error";
 import { configSyncDeleteOps, configSyncOps, type ConfigSyncDraft } from "./config-sync-save-ops";
 
 export interface ConfigSyncSecondary {
@@ -68,11 +68,7 @@ class ConfigSyncService {
   async batchConfigure(operations: BatchOperation[]): Promise<VyOSResponse> {
     if (operations.length === 0) return NO_CHANGES;
     const result = await apiClient.post<VyOSResponse>("/vyos/config-sync/batch", { operations });
-    if (!result.success) {
-      const error: ApiError = { message: result.error || "" };
-      throw error;
-    }
-    return result;
+    return throwIfFailed(result);
   }
 
   async saveConfig(original: ConfigSyncConfig, draft: ConfigSyncDraft): Promise<VyOSResponse> {

@@ -1,5 +1,5 @@
 import { apiClient } from "./client";
-import type { ApiError } from "../types/api";
+import { throwIfFailed } from "@/lib/api-error";
 import {
   igmpDeleteAllGroups,
   igmpDeleteInterfaceGroups,
@@ -62,11 +62,7 @@ class IgmpProxyService {
     const nonEmpty = groups.filter((group) => group.operations.length > 0);
     if (nonEmpty.length === 0) return NO_CHANGES;
     const result = await apiClient.post<VyOSResponse>("/vyos/igmp-proxy/batch", { groups: nonEmpty });
-    if (!result.success) {
-      const error: ApiError = { message: result.error || "" };
-      throw error;
-    }
-    return result;
+    return throwIfFailed(result);
   }
 
   /** `disabled` is the state of the `disable` flag after the save. */

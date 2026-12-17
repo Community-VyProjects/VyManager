@@ -1,5 +1,5 @@
 import { apiClient } from "./client";
-import { rejectedCommit } from "./ethernet";
+import { throwIfFailed } from "@/lib/api-error";
 import { pppoeCreateOps, pppoeDeleteOps, pppoeUpdateOps, type PppoeForm } from "./pppoe-save-ops";
 
 // ============================================================================
@@ -150,8 +150,7 @@ class PppoeService {
       interface: interfaceName,
       operations,
     });
-    if (!result.success) throw rejectedCommit(result);
-    return result;
+    return throwIfFailed(result);
   }
 
   /** Create an interface from the form in one batch. */

@@ -203,7 +203,7 @@ describe("client", () => {
     try {
       await assert.rejects(tftpServerService.deleteListenAddress("192.0.2.1"), (err: unknown) => {
         assert.ok(!(err instanceof Error));
-        assert.deepEqual(err, { message: "TFTP root directory must be configured!" });
+        assert.deepEqual(err, { message: "TFTP root directory must be configured!", status: 200, details: { detail: "TFTP root directory must be configured!" } });
         return true;
       });
     } finally {
@@ -212,7 +212,7 @@ describe("client", () => {
     const empty = stubPost({ success: false, error: null });
     try {
       await assert.rejects(tftpServerService.deleteService(), (err: unknown) => {
-        assert.deepEqual(err, { message: "" });
+        assert.deepEqual(err, { message: "", status: 200, details: { detail: "" } });
         return true;
       });
     } finally {

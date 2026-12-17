@@ -1,5 +1,5 @@
 import { apiClient } from "./client";
-import type { ApiError } from "@/lib/types/api";
+import { throwIfFailed } from "@/lib/api-error";
 import {
   rpkiCacheOps,
   rpkiDeleteOps,
@@ -86,11 +86,7 @@ class RpkiService {
   async batchConfigure(operations: RpkiBatchOperation[]): Promise<VyOSResponse> {
     if (operations.length === 0) return NO_CHANGES;
     const result = await apiClient.post<VyOSResponse>("/vyos/rpki/batch", { operations });
-    if (!result.success) {
-      const error: ApiError = { message: result.error || "" };
-      throw error;
-    }
-    return result;
+    return throwIfFailed(result);
   }
 
   async createCacheServer(fields: RpkiCacheFields, caps: RpkiCapabilities | null): Promise<VyOSResponse> {

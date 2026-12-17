@@ -181,7 +181,7 @@ describe("igmpProxyService", () => {
 
       apiClient.post = (async () => ({ success: false, error: null })) as typeof apiClient.post;
       await assert.rejects(igmpProxyService.deleteInterface("eth1"), (err: unknown) => {
-        assert.deepEqual(err, { message: "" });
+        assert.deepEqual(err, { message: "", status: 200, details: { detail: "" } });
         return true;
       });
     } finally {

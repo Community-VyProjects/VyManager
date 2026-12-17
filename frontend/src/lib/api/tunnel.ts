@@ -1,5 +1,5 @@
 import { apiClient } from "./client";
-import { rejectedCommit } from "./ethernet";
+import { throwIfFailed } from "@/lib/api-error";
 import { tunnelCreateOps, tunnelDeleteOps, tunnelUpdateOps, type TunnelForm } from "./tunnel-save-ops";
 
 // ============================================================================
@@ -134,8 +134,7 @@ class TunnelService {
       interface: interfaceName,
       operations,
     });
-    if (!result.success) throw rejectedCommit(result);
-    return result;
+    return throwIfFailed(result);
   }
 
   /** Create a tunnel from the form in one batch (encapsulation, source and remote included). */

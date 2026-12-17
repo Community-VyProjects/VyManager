@@ -1,5 +1,6 @@
 import { apiClient } from "./client";
-import type { ApiError, VyOSResponse } from "@/lib/types/api";
+import { throwIfFailed } from "@/lib/api-error";
+import type { VyOSResponse } from "@/lib/types/api";
 import {
   listCreateOps,
   listDeleteOps,
@@ -94,14 +95,6 @@ export interface AccessListBatchRequest {
 }
 
 const NO_CHANGES: VyOSResponse = { success: true };
-
-function throwIfFailed(result: VyOSResponse): VyOSResponse {
-  if (!result.success) {
-    const error: ApiError = { message: result.error || "" };
-    throw error;
-  }
-  return result;
-}
 
 // ============================================================================
 // API Service

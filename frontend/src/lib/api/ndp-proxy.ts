@@ -1,5 +1,5 @@
 import { apiClient } from "./client";
-import type { ApiError } from "@/lib/types/api";
+import { throwIfFailed } from "@/lib/api-error";
 import {
   interfaceDeleteGroups,
   interfaceSaveGroups,
@@ -98,11 +98,7 @@ class NdpProxyService {
   async batchConfigure(groups: NdpProxyBatchGroup[]): Promise<VyOSResponse> {
     if (groups.length === 0) return NO_CHANGES;
     const result = await apiClient.post<VyOSResponse>("/vyos/ndp-proxy/batch", { groups });
-    if (!result.success) {
-      const error: ApiError = { message: result.error || "" };
-      throw error;
-    }
-    return result;
+    return throwIfFailed(result);
   }
 
   async setRouteRefresh(original: NdpProxyConfig, routeRefresh: number | null): Promise<VyOSResponse> {

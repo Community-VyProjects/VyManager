@@ -1,5 +1,5 @@
 import { apiClient } from "./client";
-import type { ApiError } from "../types/api";
+import { throwIfFailed } from "@/lib/api-error";
 import {
   flattenDestinationRule,
   flattenSourceRule,
@@ -193,18 +193,6 @@ export interface VyOSResponse {
 
 const NO_CHANGES: VyOSResponse = { success: true, data: null };
 
-/**
- * A rejected commit comes back as HTTP 200 with `success: false`; throw an ApiError carrying the
- * device error so the dialog stays open and shows it. Used by the CGNAT methods.
- */
-function throwIfFailed(result: VyOSResponse): VyOSResponse {
-  if (!result.success) {
-    const error: ApiError = { message: result.error || "" };
-    throw error;
-  }
-  return result;
-}
-
 // ==================== NAT Service ====================
 
 class NATService {
@@ -223,11 +211,9 @@ class NATService {
     return apiClient.get<NATConfigResponse>(endpoint);
   }
 
-  /**
-   * Execute batch NAT operations
-   */
+  /** Execute batch NAT operations; a rejected commit throws `rejectedCommit`. */
   async batchConfigure(request: NATBatchRequest): Promise<VyOSResponse> {
-    return apiClient.post<VyOSResponse>("/vyos/nat/batch", request);
+    return throwIfFailed(await apiClient.post<VyOSResponse>("/vyos/nat/batch", request));
   }
 
   /**
@@ -396,19 +382,11 @@ class NATService {
       operations.push({ op: "set_source_rule_log" });
     }
 
-    const result = await this.batchConfigure({
+    return this.batchConfigure({
       rule_number: ruleNumber,
       nat_type: "source",
       operations
     });
-
-    // If batchConfigure didn't throw, the operation was successful
-    // But still check the success field in case of VyOS-level errors
-    if (!result.success) {
-      throw new Error(result.error || "Failed to create source NAT rule");
-    }
-
-    return result;
   }
 
   /**
@@ -574,18 +552,11 @@ class NATService {
       operations.push({ op: "set_destination_rule_log" });
     }
 
-    const result = await this.batchConfigure({
+    return this.batchConfigure({
       rule_number: ruleNumber,
       nat_type: "destination",
       operations
     });
-
-    // Check if the operation was successful
-    if (!result.success) {
-      throw new Error(result.error || "Failed to create destination NAT rule");
-    }
-
-    return result;
   }
 
   /**
@@ -631,18 +602,11 @@ class NATService {
       operations.push({ op: "set_static_rule_log" });
     }
 
-    const result = await this.batchConfigure({
+    return this.batchConfigure({
       rule_number: ruleNumber,
       nat_type: "static",
       operations
     });
-
-    // Check if the operation was successful
-    if (!result.success) {
-      throw new Error(result.error || "Failed to create static NAT rule");
-    }
-
-    return result;
   }
 
   /**
@@ -880,18 +844,11 @@ class NATService {
       operations.push({ op: "set_source_rule_log" });
     }
 
-    const result = await this.batchConfigure({
+    return this.batchConfigure({
       rule_number: ruleNumber,
       nat_type: "source",
       operations
     });
-
-    // Check if the operation was successful
-    if (!result.success) {
-      throw new Error(result.error || "Failed to update source NAT rule");
-    }
-
-    return result;
   }
 
   /**
@@ -1124,18 +1081,11 @@ class NATService {
       operations.push({ op: "set_destination_rule_log" });
     }
 
-    const result = await this.batchConfigure({
+    return this.batchConfigure({
       rule_number: ruleNumber,
       nat_type: "destination",
       operations
     });
-
-    // Check if the operation was successful
-    if (!result.success) {
-      throw new Error(result.error || "Failed to update destination NAT rule");
-    }
-
-    return result;
   }
 
   /**
@@ -1184,71 +1134,44 @@ class NATService {
       operations.push({ op: "set_static_rule_log" });
     }
 
-    const result = await this.batchConfigure({
+    return this.batchConfigure({
       rule_number: ruleNumber,
       nat_type: "static",
       operations
     });
-
-    if (!result.success) {
-      throw new Error(result.error || "Failed to update static NAT rule");
-    }
-
-    return result;
   }
 
   /**
    * Delete a source NAT rule
    */
   async deleteSourceRule(ruleNumber: number): Promise<VyOSResponse> {
-    const result = await this.batchConfigure({
+    return this.batchConfigure({
       rule_number: ruleNumber,
       nat_type: "source",
       operations: [{ op: "delete_source_rule" }]
     });
-
-    // Check if the operation was successful
-    if (!result.success) {
-      throw new Error(result.error || "Failed to delete source NAT rule");
-    }
-
-    return result;
   }
 
   /**
    * Delete a destination NAT rule
    */
   async deleteDestinationRule(ruleNumber: number): Promise<VyOSResponse> {
-    const result = await this.batchConfigure({
+    return this.batchConfigure({
       rule_number: ruleNumber,
       nat_type: "destination",
       operations: [{ op: "delete_destination_rule" }]
     });
-
-    // Check if the operation was successful
-    if (!result.success) {
-      throw new Error(result.error || "Failed to delete destination NAT rule");
-    }
-
-    return result;
   }
 
   /**
    * Delete a static NAT rule
    */
   async deleteStaticRule(ruleNumber: number): Promise<VyOSResponse> {
-    const result = await this.batchConfigure({
+    return this.batchConfigure({
       rule_number: ruleNumber,
       nat_type: "static",
       operations: [{ op: "delete_static_rule" }]
     });
-
-    // Check if the operation was successful
-    if (!result.success) {
-      throw new Error(result.error || "Failed to delete static NAT rule");
-    }
-
-    return result;
   }
 
   /**
@@ -1346,10 +1269,7 @@ class NATService {
       nat_type: natType,
       rules: rules
     });
-    if (!response.success) {
-      throw new Error(response.error || "Failed to reorder NAT rules");
-    }
-    return response;
+    return throwIfFailed(response);
   }
 
   // ==================== CGNAT Methods ====================
@@ -1363,7 +1283,7 @@ class NATService {
     operations: NATBatchOperation[]
   ): Promise<VyOSResponse> {
     if (operations.length === 0) return NO_CHANGES;
-    return throwIfFailed(await this.batchConfigure({ ...target, nat_type: "cgnat", operations }));
+    return this.batchConfigure({ ...target, nat_type: "cgnat", operations });
   }
 
   /** Create (`original` null) or edit a CGNAT external pool. */

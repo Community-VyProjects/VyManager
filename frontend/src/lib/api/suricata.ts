@@ -1,6 +1,6 @@
 import { apiClient } from "./client";
+import { throwIfFailed } from "@/lib/api-error";
 import { buildOps, type SuricataConfig, type SuricataOp } from "./suricata-save-ops";
-import type { ApiError } from "@/lib/types/api";
 
 export interface SuricataCapabilities {
   features: {
@@ -37,11 +37,7 @@ class SuricataService {
   async batchConfigure(operations: SuricataOp[]): Promise<VyOSResponse> {
     if (operations.length === 0) return NO_CHANGES;
     const result = await apiClient.post<VyOSResponse>("/vyos/suricata/batch", { operations });
-    if (!result.success) {
-      const error: ApiError = { message: result.error || "" };
-      throw error;
-    }
-    return result;
+    return throwIfFailed(result);
   }
 
   async save(original: SuricataConfig, updated: SuricataConfig): Promise<VyOSResponse> {

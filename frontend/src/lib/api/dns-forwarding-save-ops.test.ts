@@ -713,7 +713,7 @@ describe("client", () => {
     const stub = stubPost({ success: false, error: null });
     try {
       await assert.rejects(dnsForwardingService.removeForwarding(), (err: unknown) => {
-        assert.deepEqual(err, { message: "" });
+        assert.deepEqual(err, { message: "", status: 200, details: { detail: "" } });
         return true;
       });
     } finally {

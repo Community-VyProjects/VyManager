@@ -1,5 +1,5 @@
 import { apiClient } from "./client";
-import type { ApiError } from "@/lib/types/api";
+import { throwIfFailed } from "@/lib/api-error";
 import { sshOps, sshServiceOps } from "./ssh-save-ops";
 
 // ============================================================================
@@ -110,11 +110,7 @@ class SSHService {
     const result = await apiClient.post<VyOSResponse>("/vyos/ssh/batch", {
       operations,
     });
-    if (!result.success) {
-      const error: ApiError = { message: result.error || "" };
-      throw error;
-    }
-    return result;
+    return throwIfFailed(result);
   }
 
   /** Diff the whole config: each modal edits a copy, so untouched sections emit nothing. */

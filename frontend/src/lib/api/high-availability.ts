@@ -1,5 +1,5 @@
 import { apiClient } from "./client";
-import type { ApiError } from "../types/api";
+import { throwIfFailed } from "@/lib/api-error";
 import {
   haGlobalsSaveOps,
   virtualServerSaveOps,
@@ -175,11 +175,7 @@ class HighAvailabilityService {
       item_name: itemName,
       operations,
     });
-    if (!result.success) {
-      const error: ApiError = { message: result.error || "" };
-      throw error;
-    }
-    return result;
+    return throwIfFailed(result);
   }
 
   // ---- VRRP Groups ----

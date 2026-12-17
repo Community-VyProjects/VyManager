@@ -1258,7 +1258,7 @@ describe("client", () => {
     try {
       await assert.rejects(qosService.deleteTmg("g"), (err: unknown) => {
         assert.ok(!(err instanceof Error));
-        assert.deepEqual(err, { message: "Selected QoS policy x does not exist!" });
+        assert.deepEqual(err, { message: "Selected QoS policy x does not exist!", status: 200, details: { detail: "Selected QoS policy x does not exist!" } });
         return true;
       });
     } finally {
@@ -1267,7 +1267,7 @@ describe("client", () => {
     const empty = stubPost({ success: false, error: null });
     try {
       await assert.rejects(qosService.deleteQos(), (err: unknown) => {
-        assert.deepEqual(err, { message: "" });
+        assert.deepEqual(err, { message: "", status: 200, details: { detail: "" } });
         return true;
       });
     } finally {

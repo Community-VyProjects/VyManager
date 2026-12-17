@@ -1,5 +1,5 @@
 import { apiClient } from "./client";
-import type { ApiError } from "@/lib/types/api";
+import { throwIfFailed } from "@/lib/api-error";
 import {
   eventCreateOps,
   eventDeleteOps,
@@ -61,11 +61,7 @@ class EventHandlerService {
     const result = await apiClient.post<VyOSResponse>("/vyos/event-handler/batch", {
       operations,
     });
-    if (!result.success) {
-      const error: ApiError = { message: result.error || "" };
-      throw error;
-    }
-    return result;
+    return throwIfFailed(result);
   }
 
   async createEvent(event: EventHandlerEntry): Promise<VyOSResponse> {

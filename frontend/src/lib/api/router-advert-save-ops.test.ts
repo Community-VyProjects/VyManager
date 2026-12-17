@@ -715,7 +715,7 @@ describe("client", () => {
     try {
       await assert.rejects(routerAdvertService.deleteService(), (err: unknown) => {
         assert.ok(!(err instanceof Error));
-        assert.deepEqual(err, { message: "Commit failed" });
+        assert.deepEqual(err, { message: "Commit failed", status: 200, details: { detail: "Commit failed" } });
         return true;
       });
     } finally {
@@ -724,7 +724,7 @@ describe("client", () => {
     const empty = stubPost({ success: false, data: null, error: null });
     try {
       await assert.rejects(routerAdvertService.deleteInterface("eth1", ["eth1", "eth2"]), (err: unknown) => {
-        assert.deepEqual(err, { message: "" });
+        assert.deepEqual(err, { message: "", status: 200, details: { detail: "" } });
         return true;
       });
     } finally {

@@ -9,7 +9,7 @@
  */
 
 import { apiClient } from "./client";
-import { rejectedCommit } from "./ethernet";
+import { throwIfFailed } from "@/lib/api-error";
 import { wireOperations } from "./ethernet-save-ops";
 import {
   virtualEthernetDeleteOps,
@@ -108,8 +108,7 @@ class VirtualEthernetService implements VlanBatchService {
       interface: interfaceName,
       operations: wireOperations(operations, ":"),
     });
-    if (!result.success) throw rejectedCommit(result);
-    return result;
+    return throwIfFailed(result);
   }
 
   /**

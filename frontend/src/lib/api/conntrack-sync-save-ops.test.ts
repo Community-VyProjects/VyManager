@@ -322,7 +322,7 @@ describe("conntrackSyncService", () => {
     apiClient.post = (async () => ({ success: false })) as typeof apiClient.post;
     try {
       await assert.rejects(conntrackSyncService.deleteConntrackSync(), (err: unknown) => {
-        assert.deepEqual(err, { message: "" });
+        assert.deepEqual(err, { message: "", status: 200, details: { detail: "" } });
         return true;
       });
     } finally {

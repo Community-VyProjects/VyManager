@@ -1,5 +1,5 @@
 import { apiClient } from "./client";
-import type { ApiError } from "../types/api";
+import { throwIfFailed } from "@/lib/api-error";
 import {
   pimDeleteOps,
   pimGlobalOps,
@@ -126,11 +126,7 @@ class PimService {
   async batchConfigure(operations: PimBatchOperation[]): Promise<VyOSResponse> {
     if (operations.length === 0) return NO_CHANGES;
     const result = await apiClient.post<VyOSResponse>("/vyos/pim/batch", { operations });
-    if (!result.success) {
-      const error: ApiError = { message: result.error || "" };
-      throw error;
-    }
-    return result;
+    return throwIfFailed(result);
   }
 
   async updateGlobalSettings(original: PimConfig, updated: PimGlobalDraft): Promise<VyOSResponse> {

@@ -3,7 +3,7 @@
  */
 
 import { apiClient } from "./client";
-import type { ApiError } from "../types/api";
+import { throwIfFailed } from "@/lib/api-error";
 import {
   fromPolicyOps,
   intraZoneOps,
@@ -25,15 +25,6 @@ import type {
 
 const NO_CHANGES: VyOSResponse = { success: true, data: { message: "No changes to apply" } };
 
-/** Throws the device error of a refused commit as an ApiError. */
-function checked(result: VyOSResponse): VyOSResponse {
-  if (!result.success) {
-    const error: ApiError = { message: result.error || "" };
-    throw error;
-  }
-  return result;
-}
-
 class FirewallZonesService {
   async getCapabilities(): Promise<ZonesCapabilities> {
     return apiClient.get<ZonesCapabilities>("/vyos/firewall/zones/capabilities");
@@ -48,7 +39,7 @@ class FirewallZonesService {
   /** One commit for one zone. Throws ApiError on a rejected commit. */
   async batchConfigure(request: ZoneBatchRequest): Promise<VyOSResponse> {
     if (request.operations.length === 0) return NO_CHANGES;
-    return checked(await apiClient.post<VyOSResponse>("/vyos/firewall/zones/batch", request));
+    return throwIfFailed(await apiClient.post<VyOSResponse>("/vyos/firewall/zones/batch", request));
   }
 
   // ---------------------------------------------------------------------------
@@ -71,7 +62,7 @@ class FirewallZonesService {
     isFirstZone: boolean,
     capabilities: ZonesCapabilities | null
   ): Promise<VyOSResponse> {
-    return checked(
+    return throwIfFailed(
       await apiClient.post<VyOSResponse>(
         "/vyos/firewall/zones/provision",
         zoneProvisionRequest(draft, existingZones, isFirstZone, capabilities)
@@ -88,7 +79,7 @@ class FirewallZonesService {
    * - If isLastZone: also deletes the device's local zone, under its own name
    */
   async deprovisionZone(name: string, peerZones: string[], isLastZone: boolean): Promise<VyOSResponse> {
-    return checked(
+    return throwIfFailed(
       await apiClient.post<VyOSResponse>("/vyos/firewall/zones/deprovision", {
         zone_name: name,
         peer_zones: peerZones,

@@ -5,7 +5,7 @@
  */
 
 import { apiClient } from "./client";
-import { rejectedCommit } from "../api-error";
+import { throwIfFailed } from "@/lib/api-error";
 import { ethernetDeleteOps, ethernetSaveOps, wireOperations, type EthernetForm } from "./ethernet-save-ops";
 import type {
   EthernetCapabilities,
@@ -18,9 +18,6 @@ import type {
 } from "./types/ethernet";
 
 const NO_CHANGES: VyOSResponse = { success: true };
-
-/** Re-exported for the clients that still import it from here (#2065). */
-export { rejectedCommit };
 
 class EthernetService implements VlanBatchService {
   async getCapabilities(): Promise<EthernetCapabilities> {
@@ -51,8 +48,7 @@ class EthernetService implements VlanBatchService {
       interface: interfaceName,
       operations: wireOperations(operations, ":"),
     });
-    if (!result.success) throw rejectedCommit(result);
-    return result;
+    return throwIfFailed(result);
   }
 
   /** Create (`original` null) or edit an interface: only the changed leaves are sent. */

@@ -1,5 +1,5 @@
 import { apiClient } from "./client";
-import type { ApiError } from "@/lib/types/api";
+import { throwIfFailed } from "@/lib/api-error";
 import {
   interfaceDeleteGroups,
   interfaceSaveGroups,
@@ -149,11 +149,7 @@ class RouterAdvertService {
   async batchConfigure(groups: RouterAdvertBatchGroup[]): Promise<VyOSResponse> {
     if (groups.length === 0) return NO_CHANGES;
     const result = await apiClient.post<VyOSResponse>("/vyos/router-advert/batch", { groups });
-    if (!result.success) {
-      const error: ApiError = { message: result.error || "" };
-      throw error;
-    }
-    return result;
+    return throwIfFailed(result);
   }
 
   /** Create (`original` null) or edit one interface; only changed leaves are sent. */

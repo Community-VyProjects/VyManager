@@ -4,7 +4,7 @@
  */
 
 import { apiClient } from "./client";
-import type { ApiError } from "../types/api";
+import { throwIfFailed } from "@/lib/api-error";
 import {
   buildChainCreateOps,
   buildChainDeleteOps,
@@ -219,18 +219,6 @@ export interface BridgeReorderItem {
 }
 
 const NO_CHANGES: VyOSResponse = { success: true, data: null };
-
-/**
- * A rejected commit comes back as HTTP 200 with ``success: false``; throw an
- * ApiError carrying the device error so the dialog stays open and shows it.
- */
-function throwIfFailed(result: VyOSResponse): VyOSResponse {
-  if (!result.success) {
-    const error: ApiError = { message: result.error || "" };
-    throw error;
-  }
-  return result;
-}
 
 // ============================================================================
 // API Service

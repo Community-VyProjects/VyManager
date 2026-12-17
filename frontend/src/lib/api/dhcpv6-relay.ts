@@ -1,5 +1,5 @@
 import { apiClient } from "./client";
-import type { ApiError } from "@/lib/types/api";
+import { throwIfFailed } from "@/lib/api-error";
 import { dhcpv6RelayDeleteOps, dhcpv6RelayDisableOps, dhcpv6RelaySaveOps } from "./dhcpv6-relay-save-ops";
 
 export interface DHCPv6ListenInterface {
@@ -81,11 +81,7 @@ class DHCPv6RelayService {
   async batchConfigure(operations: BatchOperation[]): Promise<VyOSResponse> {
     if (operations.length === 0) return NO_CHANGES;
     const result = await apiClient.post<VyOSResponse>("/vyos/dhcpv6-relay/batch", { operations });
-    if (!result.success) {
-      const error: ApiError = { message: result.error || "" };
-      throw error;
-    }
-    return result;
+    return throwIfFailed(result);
   }
 
   async updateConfig(original: DHCPv6RelayConfig, updated: DHCPv6RelaySettings): Promise<VyOSResponse> {

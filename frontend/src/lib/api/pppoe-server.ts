@@ -1,5 +1,5 @@
 import { apiClient } from "./client";
-import type { ApiError } from "@/lib/types/api";
+import { throwIfFailed } from "@/lib/api-error";
 import {
   advancedOps,
   authOps,
@@ -380,7 +380,7 @@ class PPPoEServerService {
       item_name: itemName,
       operations,
     });
-    if (!result.success) throw { message: result.error || "" } as ApiError;
+    throwIfFailed(result);
     // The commit landed; a failed cache refresh must not report it as failed.
     // The page reloads the config after every save anyway.
     try {

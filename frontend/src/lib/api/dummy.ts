@@ -1,5 +1,5 @@
 import { apiClient } from "./client";
-import type { ApiError } from "../types/api";
+import { throwIfFailed } from "@/lib/api-error";
 import { dummyCreateOps, dummyDeleteOps, dummyUpdateOps, type DummyForm } from "./dummy-save-ops";
 
 // ============================================================================
@@ -84,11 +84,7 @@ class DummyService {
       interface: interfaceName,
       operations,
     });
-    if (!result.success) {
-      const error: ApiError = { message: result.error || "" };
-      throw error;
-    }
-    return result;
+    return throwIfFailed(result);
   }
 
   /** Create an interface from the form in one batch. */

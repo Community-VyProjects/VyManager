@@ -1,5 +1,5 @@
 import { apiClient } from "./client";
-import { rejectedCommit } from "./ethernet";
+import { throwIfFailed } from "@/lib/api-error";
 import { geneveCreateOps, geneveDeleteOps, geneveUpdateOps, type GeneveForm } from "./geneve-save-ops";
 
 // ============================================================================
@@ -122,8 +122,7 @@ class GeneveService {
       interface: interfaceName,
       operations,
     });
-    if (!result.success) throw rejectedCommit(result);
-    return result;
+    return throwIfFailed(result);
   }
 
   /** Create an interface from the form in one batch. */
