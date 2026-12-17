@@ -29,13 +29,7 @@ from interface_show import parse_gql_interface_counters
 from ipsec_status import build_ipsec_status, ipsec_configured, ipsec_gql_fields
 from openvpn_status import build_openvpn_status, openvpn_configured, openvpn_gql_fields
 from pppoe_status import PPPoESessionsUnavailable, load_pppoe_sessions
-from routers.qos.qos import (
-    find_cake_targets,
-    parse_cake_qos_json,
-    parse_shaper_qos_json,
-    qos_gql_fields,
-    qos_op_result,
-)
+from qos_status import build_qos_stats, qos_gql_fields
 from transceiver_status import (
     build_transceiver_status,
     physical_ethernet_interfaces,
@@ -47,6 +41,7 @@ from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.high_availability import HighAvailabilityMapper
 from vyos_mappers.interfaces.catalog import InterfaceCatalogMapper
 from vyos_mappers.pppoe_server import PPPoEServerMapper
+from vyos_mappers.qos.qos import QoSMapper
 from vyos_mappers.system.environment import SystemEnvironmentMapper
 from vyos_mappers.wireguard import WireGuardMapper
 from wireguard_status import _collect_wg_from_gql, _wg_alias
@@ -70,6 +65,10 @@ def _interface_counters_field(k: str) -> str:
     return op_field("InterfaceCounters", "ShowCountersInterfaces", k)
 
 
+def _qos_mapper(version: str) -> QoSMapper:
+    return cast(QoSMapper, CommandMapperRegistry.get_mapper("qos", version))
+
+
 def _build_gql_payload(api_key: str, version: str, cake_targets: Optional[list] = None, include_vrrp: bool = False, include_bgp: bool = False, include_ipsec: bool = False) -> dict:
     """
     Build the JSON body for the slow dashboard GraphQL query.
@@ -87,7 +86,7 @@ def _build_gql_payload(api_key: str, version: str, cake_targets: Optional[list] 
         op_field("SystemStatus", "SystemStatus", k),
         _interface_counters_field(k),
     ]
-    fields += qos_gql_fields(k, cake_targets or [])
+    fields += qos_gql_fields(k, _qos_mapper(version), cake_targets or [])
     fields += hardware_gql_fields(
         k, cast(SystemEnvironmentMapper, CommandMapperRegistry.get_mapper("system_environment", version))
     )
@@ -167,7 +166,7 @@ async def _fetch_graphql_dashboard(service, cake_targets: Optional[list] = None,
         return None
 
 
-def _build_fast_gql_payload(api_key: str, cake_targets: Optional[list] = None) -> dict:
+def _build_fast_gql_payload(api_key: str, version: str, cake_targets: Optional[list] = None) -> dict:
     """Build the fast GraphQL payload: interface counters + (gated) QoS.
 
     QoS rides this 3 s call so its live bandwidth stays smooth. ``ShowShaperQos``
@@ -181,7 +180,7 @@ def _build_fast_gql_payload(api_key: str, cake_targets: Optional[list] = None) -
     """
     k = json.dumps(api_key)
     fields = [_interface_counters_field(k)]
-    fields += qos_gql_fields(k, cake_targets or [])
+    fields += qos_gql_fields(k, _qos_mapper(version), cake_targets or [])
     return {"query": "{ " + " ".join(fields) + " }"}
 
 
@@ -193,8 +192,8 @@ async def _fetch_graphql_fast(service, cake_targets: Optional[list] = None) -> O
     """
     api_key = str(service.config.apikey)
     url = f"{service.config.protocol}://{service.config.hostname}:{service.config.port}/graphql"
-    payload = _build_fast_gql_payload(api_key, cake_targets)
     try:
+        payload = _build_fast_gql_payload(api_key, service.get_version() or "", cake_targets)
         async with httpx.AsyncClient(verify=service.config.verify, timeout=15.0) as client:
             resp = await client.post(url, json=payload, auth=("vyos", api_key))
         if resp.status_code != 200:
@@ -629,20 +628,7 @@ class DeviceDataBroadcaster:
         ``Cake_<i>`` aliases line up by index.
         """
         try:
-            shaper = parse_shaper_qos_json(qos_op_result(gql, "Shaper"))
-            cake = []
-            for i, (ifname, policy) in enumerate(cake_targets):
-                parsed = parse_cake_qos_json(qos_op_result(gql, f"Cake_{i}"), ifname, policy)
-                if parsed:
-                    cake.append(parsed)
-            self._push_to_all({
-                "type": "qos-stats",
-                "data": {
-                    "applied": bool(shaper.interfaces) or bool(cake),
-                    "interfaces": [i.model_dump() for i in shaper.interfaces],
-                    "cake": [c.model_dump() for c in cake],
-                },
-            })
+            self._push_to_all({"type": "qos-stats", "data": build_qos_stats(gql, cake_targets)})
         except Exception:
             logger.exception("Broadcaster: qos-stats parse error")
             self._push_to_all({"type": "error", "data": {"channel": "qos-stats", "message": "Parse failed"}})
@@ -650,7 +636,8 @@ class DeviceDataBroadcaster:
     async def _refresh_config_state(self) -> None:
         """Refresh every config-derived gate from the cached config.
 
-        Cake targets, the OpenVPN / VRRP / BGP / IPsec gates, the PPPoE gate
+        Cake targets (through ``QoSMapper.cake_targets``), the OpenVPN / VRRP /
+        BGP / IPsec gates, the PPPoE gate
         (through ``PPPoEServerMapper.parse_config``), the
         WireGuard interfaces (through ``WireGuardMapper.parse_config``), the
         physical Ethernet ports and the zone chain names. A failed read keeps
@@ -658,11 +645,9 @@ class DeviceDataBroadcaster:
         """
         try:
             cfg = await run_in_threadpool(self._service.get_full_config, refresh=False)
-            wireguard = cast(
-                WireGuardMapper,
-                CommandMapperRegistry.get_mapper("wireguard", self._service.get_version() or ""),
-            )
-            self._cached_cake_targets = find_cake_targets(cfg)
+            version = self._service.get_version() or ""
+            wireguard = cast(WireGuardMapper, CommandMapperRegistry.get_mapper("wireguard", version))
+            self._cached_cake_targets = _qos_mapper(version).cake_targets(cfg)
             self._openvpn_configured = openvpn_configured(cfg)
             self._wireguard_config = wireguard.parse_config(cfg)
             self._vrrp_configured = vrrp_configured(cfg)

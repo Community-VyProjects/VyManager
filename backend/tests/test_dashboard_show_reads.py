@@ -86,6 +86,10 @@ def _wg_config(*names: str) -> dict:
 def test_show_field_is_one_aliased_show_with_the_mapper_path():
     assert show_field("Vrrp", '"k"', ["vrrp"]) == 'Vrrp: Show(data: {key: "k", path: ["vrrp"]}) ' + SELECTION
     assert op_field("CPU", "ShowSummaryCpu", '"k"') == 'CPU: ShowSummaryCpu(data: {key: "k"}) ' + SELECTION
+    assert (
+        op_field("Cake", "ShowCakeQos", '"k"', {"ifname": 'e"1', "detail": True})
+        == 'Cake: ShowCakeQos(data: {key: "k", ifname: "e\\"1", detail: true}) ' + SELECTION
+    )
 
 
 @pytest.mark.parametrize(
@@ -180,7 +184,7 @@ def test_gated_fields_are_left_out():
 
 
 def test_fast_payload_counters_select_success():
-    query = pump._build_fast_gql_payload("key")["query"]
+    query = pump._build_fast_gql_payload("key", "1.4")["query"]
     assert 'InterfaceCounters: ShowCountersInterfaces(data: {key: "key"}) ' + SELECTION in query
 
 
@@ -276,7 +280,8 @@ def test_no_touched_builder_writes_an_op_path_list():
         "vrrp_status.py": {"vrrp_gql_fields"},
         "hardware_status.py": {"hardware_gql_fields"},
         "transceiver_status.py": {"transceiver_gql_fields"},
-        "dashboard_broadcaster.py": {"_build_gql_payload", "_build_gql_wg_status_payload"},
+        "dashboard_broadcaster.py": {"_build_gql_payload", "_build_fast_gql_payload", "_build_gql_wg_status_payload"},
+        "qos_status.py": {"qos_gql_fields"},
         "routers/show.py": {"_fetch_graphql_hardware"},
         "firewall_statistics.py": {"firewall_gql_fields", "fetch_firewall_statistics_text"},
     }

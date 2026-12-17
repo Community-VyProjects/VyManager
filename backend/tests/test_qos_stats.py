@@ -1,11 +1,26 @@
-"""Unit tests for the QoS stats JSON parsers.
+"""Unit tests for the QoS stats reads on the dashboard stream.
 
 Fixtures are the structured ``result`` returned by the typed GraphQL operations
-``ShowShaperQos`` / ``ShowCakeQos`` (captured from a live VyOS 1.4.3 box). These
-tests exercise the pure parsers only — no VyOS service or GraphQL call needed.
+``ShowShaperQos`` / ``ShowCakeQos`` (captured from a live VyOS 1.4.3 box). The
+op names and inputs come from ``QoSMapper``; the cake interfaces come from
+``QoSMapper.cake_targets``.
 """
 
-from routers.qos.qos import parse_shaper_qos_json, parse_cake_qos_json
+import ast
+import asyncio
+import json
+from pathlib import Path
+
+import pytest
+
+import dashboard_broadcaster as pump
+from qos_status import build_qos_stats, parse_cake_qos_json, parse_shaper_qos_json, qos_gql_fields
+from vyos_mappers import CommandMapperRegistry
+from vyos_mappers.qos.qos import QoSMapper
+
+# 1.4, the 1.5 lab's rolling string, and a bare 1.5.
+VERSIONS = ["1.4", "1.4.3", "2026.09.23-0027-rolling", "1.5"]
+SELECTION = "{ success errors data { result } }"
 
 
 # ``ShowShaperQos(detail:true).result`` — class 10 counters edited non-zero.
@@ -120,6 +135,7 @@ def test_cake_aggregate_and_unit_conversion():
 
 def test_cake_tins_named_and_mapped():
     res = parse_cake_qos_json(CAKE_JSON, "eth3")
+    assert res is not None
     assert [t.name for t in res.tins] == ["Bulk", "Best Effort", "Voice"]
 
     be = res.tins[1]
@@ -135,6 +151,7 @@ def test_cake_unknown_diffserv_falls_back_to_tin_n():
     qdisc = {**CAKE_QDISC, "options": {**CAKE_QDISC["options"], "diffserv": "diffserv8"}}
     # tin count (3) doesn't match diffserv8's expected 8 -> generic names.
     res = parse_cake_qos_json({"qos": {"eth3": qdisc}}, "eth3")
+    assert res is not None
     assert [t.name for t in res.tins] == ["Tin 0", "Tin 1", "Tin 2"]
 
 
@@ -143,3 +160,144 @@ def test_cake_non_cake_or_none_returns_none():
     assert parse_cake_qos_json(None, "eth3") is None
     assert parse_cake_qos_json({}, "eth3") is None
     assert parse_cake_qos_json({"qos": {}}, "eth3") is None
+
+
+# ---------------------------------------------------------------------------
+# Query fields, event payload and cake interfaces
+# ---------------------------------------------------------------------------
+
+
+def _qos_mapper(version: str) -> QoSMapper:
+    mapper = CommandMapperRegistry.get_mapper("qos", version)
+    assert isinstance(mapper, QoSMapper)
+    return mapper
+
+
+def _ok(result):
+    return {"success": True, "errors": None, "data": {"result": result}}
+
+
+FAILED = {"success": False, "errors": ["QoS is not applied to any interface!"], "data": None}
+
+
+@pytest.mark.parametrize("version", VERSIONS)
+def test_qos_fields_read_the_mapper_ops(version):
+    """Same ops and inputs as before the move, with the shared selection."""
+    fields = qos_gql_fields('"key"', _qos_mapper(version), [("eth3", "C1"), ("eth\"4", "C2")])
+    assert fields == [
+        'Shaper: ShowShaperQos(data: {key: "key", detail: true}) ' + SELECTION,
+        'Cake_0: ShowCakeQos(data: {key: "key", ifname: "eth3"}) ' + SELECTION,
+        "Cake_1: ShowCakeQos(data: {key: \"key\", ifname: " + json.dumps('eth"4') + "}) " + SELECTION,
+    ]
+
+
+def test_qos_stats_payload_reads_each_alias():
+    gql = {"Shaper": _ok(SHAPER_JSON), "Cake_0": _ok(CAKE_JSON)}
+    data = build_qos_stats(gql, [("eth3", "CAKE_PROBE")])
+    assert data["applied"] is True
+    assert [i["interface"] for i in data["interfaces"]] == ["eth3"]
+    assert [c["class_name"] for c in data["interfaces"][0]["classes"]] == ["root", "10", "default"]
+    assert [(c["interface"], c["policy_name"]) for c in data["cake"]] == [("eth3", "CAKE_PROBE")]
+    assert set(data) == {"applied", "interfaces", "cake"}
+
+
+@pytest.mark.parametrize(
+    "gql",
+    [
+        {},
+        {"Shaper": FAILED, "Cake_0": FAILED},
+        # An interface with no cake qdisc answers an empty string.
+        {"Shaper": FAILED, "Cake_0": _ok("")},
+        {"Shaper": _ok({"qos": {}}), "Cake_0": _ok({"qos": {"eth3": {"kind": "fq_codel"}}})},
+    ],
+)
+def test_qos_stats_payload_nothing_applied(gql):
+    assert build_qos_stats(gql, [("eth3", "C1")]) == {"applied": False, "interfaces": [], "cake": []}
+
+
+QOS_TREE = {
+    "qos": {
+        "interface": {
+            "eth5": {"ingress": "L1"},
+            "eth4": {"egress": "S1"},
+            "eth3": {"egress": "C1"},
+            "eth2": {"egress": "C2", "ingress": "L1"},
+            "eth6": {"egress": "missing"},
+        },
+        "policy": {
+            "cake": {"C1": {"bandwidth": "10mbit"}, "C2": {"bandwidth": "20mbit"}},
+            "shaper": {"S1": {"bandwidth": "10mbit"}},
+            "limiter": {"L1": {}},
+        },
+    }
+}
+
+
+@pytest.mark.parametrize("version", VERSIONS)
+def test_cake_targets_are_the_egress_cake_bindings(version):
+    mapper = _qos_mapper(version)
+    assert mapper.cake_targets(QOS_TREE) == [("eth2", "C2"), ("eth3", "C1")]
+    assert mapper.cake_targets({}) == []
+    assert mapper.cake_targets({"qos": {}}) == []
+    assert mapper.cake_targets({"qos": {"interface": {"eth3": {"egress": "C1"}}}}) == []
+
+
+class _Config:
+    apikey = "key"
+    protocol = "https"
+    hostname = "router"
+    port = 443
+    verify = False
+
+
+class _Service:
+    config = _Config()
+
+    def get_version(self):
+        return "1.4"
+
+    def get_full_config(self, refresh=False):
+        return QOS_TREE
+
+
+def test_qos_reads_come_from_the_registered_mapper(monkeypatch):
+    """Swap the registry entry for a subclass that tags every op and the targets."""
+
+    class TaggedQoS(QoSMapper):
+        def shaper_stats_op(self):
+            return "TaggedShaper", {"detail": True}
+
+        def cake_stats_op(self, ifname):
+            return "TaggedCake", {"ifname": f"tagged-{ifname}"}
+
+        def cake_targets(self, full_config):
+            return [("tagged-if", "tagged-policy")]
+
+    monkeypatch.setitem(CommandMapperRegistry._features, "qos", TaggedQoS)
+    targets = [("eth3", "C1")]
+    for query in (
+        pump._build_gql_payload("key", "1.4", targets)["query"],
+        pump._build_fast_gql_payload("key", "1.4", targets)["query"],
+    ):
+        assert 'Shaper: TaggedShaper(data: {key: "key", detail: true})' in query
+        assert 'Cake_0: TaggedCake(data: {key: "key", ifname: "tagged-eth3"})' in query
+
+    broadcaster = pump.DeviceDataBroadcaster("instance", service=_Service())
+    asyncio.run(broadcaster._refresh_config_state())
+    assert broadcaster._cached_cake_targets == [("tagged-if", "tagged-policy")]
+
+
+def test_broadcaster_pushes_the_qos_stats_payload():
+    broadcaster = pump.DeviceDataBroadcaster("instance", service=_Service())
+    pushed = []
+    broadcaster._push_to_all = lambda event: pushed.append(event)
+    gql = {"Shaper": _ok(SHAPER_JSON), "Cake_0": _ok(CAKE_JSON)}
+    broadcaster._broadcast_qos(gql, [("eth3", "CAKE_PROBE")])
+    assert pushed == [{"type": "qos-stats", "data": build_qos_stats(gql, [("eth3", "CAKE_PROBE")])}]
+
+
+def test_dashboard_stream_imports_no_router():
+    """The broadcaster reads QoS through qos_status and the mapper, not a router."""
+    tree = ast.parse((Path(__file__).resolve().parents[1] / "dashboard_broadcaster.py").read_text())
+    modules = {node.module or "" for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)}
+    assert not {m for m in modules if m == "routers" or m.startswith("routers.")}

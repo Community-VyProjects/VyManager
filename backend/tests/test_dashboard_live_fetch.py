@@ -23,6 +23,9 @@ class _Config:
 class _Service:
     config = _Config()
 
+    def get_version(self):
+        return "1.4"
+
 
 class _TimeoutClient:
     def __init__(self, *args, **kwargs):

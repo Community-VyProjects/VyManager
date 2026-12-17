@@ -6,7 +6,7 @@ versions; cake ``flow-isolation`` is read in either shape (1.4 valueless
 children including ``nat``, 1.5 one value plus ``flow-isolation-nat``).
 """
 
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from .qos import FLOW_ISOLATION_MODES
 
@@ -237,6 +237,21 @@ def parse_traffic_match_groups(qos_raw: dict) -> List[Dict[str, Any]]:
         )
     result.sort(key=lambda g: g["name"])
     return result
+
+
+def find_cake_targets(_mapper, full_config: Dict[str, Any]) -> List[Tuple[str, str]]:
+    """``[(interface, policy)]`` for interfaces whose egress is a cake policy.
+
+    The dashboard reads one ``ShowCakeQos`` per pair. Ingress takes only a
+    limiter policy, so cake is never bound there.
+    """
+    qos_raw = _as_dict(full_config.get("qos"))
+    cake_policies = set(_as_dict(_as_dict(qos_raw.get("policy")).get("cake")))
+    return [
+        (iface["name"], iface["egress"])
+        for iface in parse_interfaces(qos_raw)
+        if iface["egress"] in cake_policies
+    ]
 
 
 def parse_config(_mapper, full_config: Dict[str, Any]) -> Dict[str, Any]:
