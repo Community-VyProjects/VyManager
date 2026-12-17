@@ -93,7 +93,7 @@ export function ProtocolRouteMapModal({
         if (!live) return;
         setRouteMapNames([]);
         // No route-map read permission leaves the picker empty without an error.
-        setListError((err as ApiError).status !== 403 ? trm("loadFailed") : null);
+        setListError((err as ApiError).status !== 403 ? trm("page.loadFailed") : null);
       });
     return () => {
       live = false;
