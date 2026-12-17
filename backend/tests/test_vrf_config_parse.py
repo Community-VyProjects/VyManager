@@ -169,9 +169,12 @@ def test_parse_instance_subtrees_and_int_coercion():
     assert (route["blackhole"], route["blackhole_distance"], route["blackhole_tag"]) == (True, 255, 1)
     assert route["reject"] is False
     assert inst["static"]["routes6"] == []
-    assert inst["ospf"]["router_id"] == "1.1.1.1"
-    assert inst["ospf"]["areas"] == ["0"]
-    assert inst["ospf"]["redistribute"] == ["connected"]
+    assert inst["ospf"]["configured"] is True
+    ospf = inst["ospf"]["config"]
+    assert ospf["parameters"]["router_id"] == "1.1.1.1"
+    assert [area["area_id"] for area in ospf["areas"]] == ["0"]
+    assert [iface["name"] for iface in ospf["interfaces"]] == ["eth1"]
+    assert [entry["protocol"] for entry in ospf["redistribute"]] == ["connected"]
     assert inst["bgp"]["configured"] is True
     assert inst["bgp"]["config"]["system_as"] == "65000"
     assert inst["bgp"]["config"]["parameters"]["router_id"] == "1.1.1.1"
@@ -379,14 +382,16 @@ def test_bare_protocol_and_service_roots_are_present():
         assert inst["dhcpv6"]["shared_networks"] == []
     absent = {"vrf": {"name": {"BLUE": {"protocols": {}, "service": {}}}}}
     inst = get_vrf_mapper("1.5").parse_config(absent)["instances"][0]
-    for key in ("ospf", "ospfv3", "failover", "dhcp", "dhcpv6"):
+    for key in ("ospfv3", "failover", "dhcp", "dhcpv6"):
         assert inst[key] is None, key
-    # IS-IS and BGP keep one shape: the screen needs the empty read model
-    # to configure the protocol.
-    for key in ("isis", "bgp"):
+    # OSPF, IS-IS and BGP keep one shape: the screen needs the empty read
+    # model to configure the protocol.
+    for key in ("ospf", "isis", "bgp"):
         assert inst[key]["configured"] is False, key
         assert inst[key]["raw_config"] is None, key
     assert inst["bgp"]["config"]["neighbors"] == []
+    assert inst["ospf"]["config"]["configured"] is False
+    assert inst["ospf"]["config"]["areas"] == []
 
 
 def test_bare_vrf_dhcp_server_is_configured():

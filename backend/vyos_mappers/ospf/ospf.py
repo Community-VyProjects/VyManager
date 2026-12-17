@@ -53,15 +53,8 @@ class OspfMapper(BaseFeatureMapper):
         return parse_ospf_config(self, full_config)
 
     def redistribute_protocol_list(self) -> List[str]:
-        return list(self._REDIST)
-
-    def redistribute_protocols(self) -> FrozenSet[str]:
-        return frozenset(self.redistribute_protocol_list())
-
-    def _require_redistribute(self, protocol: str) -> None:
-        if protocol not in self.redistribute_protocols():
-            raise ValueError(
-                f"redistribute {protocol} is not supported on this device")
+        """Sorted ``redistribute`` sources this device has."""
+        return sorted(self._REDIST)
 
     # ========================================================================
     # Allowed values (lab ``allowed:`` lines, identical on 1.4 and 1.5)
@@ -114,6 +107,8 @@ class OspfMapper(BaseFeatureMapper):
         return ["protocols", "ospf", "interface", iface]
 
     def _redistribute(self, protocol: str) -> List[str]:
+        if protocol not in self.redistribute_protocol_list():
+            raise ValueError(f"redistribute {protocol} is not supported on this device")
         return ["protocols", "ospf", "redistribute", protocol]
 
     # ========================================================================
@@ -432,35 +427,27 @@ class OspfMapper(BaseFeatureMapper):
     # ========================================================================
 
     def get_redistribute(self, protocol: str) -> List[str]:
-        self._require_redistribute(protocol)
         return self._redistribute(protocol)
 
     def get_redistribute_metric(self, protocol: str, value: str) -> List[str]:
-        self._require_redistribute(protocol)
         return self._redistribute(protocol) + ["metric", value]
 
     def get_redistribute_metric_type(self, protocol: str, value: str) -> List[str]:
-        self._require_redistribute(protocol)
         return self._redistribute(protocol) + ["metric-type", value]
 
     def get_redistribute_route_map(self, protocol: str, value: str) -> List[str]:
-        self._require_redistribute(protocol)
         return self._redistribute(protocol) + ["route-map", value]
 
     def get_redistribute_metric_delete(self, protocol: str) -> List[str]:
-        self._require_redistribute(protocol)
         return self._redistribute(protocol) + ["metric"]
 
     def get_redistribute_metric_type_delete(self, protocol: str) -> List[str]:
-        self._require_redistribute(protocol)
         return self._redistribute(protocol) + ["metric-type"]
 
     def get_redistribute_route_map_delete(self, protocol: str) -> List[str]:
-        self._require_redistribute(protocol)
         return self._redistribute(protocol) + ["route-map"]
 
     def get_redistribute_delete(self, protocol: str) -> List[str]:
-        self._require_redistribute(protocol)
         return self._redistribute(protocol)
 
     def get_redistribute_table(self, table: str) -> List[str]:
@@ -727,6 +714,9 @@ class OspfMapper(BaseFeatureMapper):
     # ========================================================================
     # LDP Sync
     # ========================================================================
+
+    def get_ldp_sync(self) -> List[str]:
+        return self._ospf() + ["ldp-sync"]
 
     def get_ldp_sync_holddown(self, value: str) -> List[str]:
         return self._ospf() + ["ldp-sync", "holddown", value]

@@ -10,10 +10,47 @@ ldp-sync, mpls-te, summary-address, segment-routing, aggregation, capability.
 Handles version-specific differences through the mapper layer.
 """
 
+import re
 from typing import Any, Dict, List, cast
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.ospf.ospf import OspfMapper
 from vyos_builders.base import BatchBuilder
+
+# route-map node.def syntax (redistribute <proto|table> route-map and
+# default-information originate route-map).
+_ROUTE_MAP_NAME = re.compile(r"[-_a-zA-Z0-9][\w\-\.\+]*", re.ASCII)
+# area export-list / import-list and the access-list tag name an IPv4
+# access-list by number: the lab takes 0-4294967295.
+_ACCESS_LIST_NUMBER = re.compile(r"\d{1,10}", re.ASCII)
+_ACCESS_LIST_MAX = 4294967295
+# interface bfd profile names a `protocols bfd profile`, which the lab limits
+# to [-_a-zA-Z0-9]{1,32}. The ospf leaf itself is free text, so a name no
+# profile can have would commit and point at nothing.
+_BFD_PROFILE_NAME = re.compile(r"[-_a-zA-Z0-9]{1,32}", re.ASCII)
+
+
+def _route_map(value: str) -> str:
+    text = str(value).strip()
+    if not _ROUTE_MAP_NAME.fullmatch(text):
+        raise ValueError(
+            "route_map name must start with a letter, digit, hyphen or underscore and contain only "
+            "letters, digits, hyphen, underscore, dot and plus"
+        )
+    return text
+
+
+def _access_list(value: str) -> str:
+    text = str(value).strip()
+    if not _ACCESS_LIST_NUMBER.fullmatch(text) or int(text) > _ACCESS_LIST_MAX:
+        raise ValueError(f"access-list must be a number from 0 to {_ACCESS_LIST_MAX}")
+    return text
+
+
+def _bfd_profile(value: str) -> str:
+    text = str(value).strip()
+    if not _BFD_PROFILE_NAME.fullmatch(text):
+        raise ValueError("bfd profile name must be 1-32 letters, digits, hyphens or underscores")
+    return text
 
 
 class OspfBatchBuilder(BatchBuilder):
@@ -157,13 +194,13 @@ class OspfBatchBuilder(BatchBuilder):
         return self.add_delete(self.m.get_area_shortcut_delete(area_id))
 
     def set_area_export_list(self, area_id: str, value: str) -> "OspfBatchBuilder":
-        return self.add_set(self.m.get_area_export_list(area_id, value))
+        return self.add_set(self.m.get_area_export_list(area_id, _access_list(value)))
 
     def delete_area_export_list(self, area_id: str) -> "OspfBatchBuilder":
         return self.add_delete(self.m.get_area_export_list_delete(area_id))
 
     def set_area_import_list(self, area_id: str, value: str) -> "OspfBatchBuilder":
-        return self.add_set(self.m.get_area_import_list(area_id, value))
+        return self.add_set(self.m.get_area_import_list(area_id, _access_list(value)))
 
     def delete_area_import_list(self, area_id: str) -> "OspfBatchBuilder":
         return self.add_delete(self.m.get_area_import_list_delete(area_id))
@@ -326,7 +363,7 @@ class OspfBatchBuilder(BatchBuilder):
         return self.add_delete(self.m.get_interface_bfd_delete(iface))
 
     def set_interface_bfd_profile(self, iface: str, value: str) -> "OspfBatchBuilder":
-        return self.add_set(self.m.get_interface_bfd_profile(iface, value))
+        return self.add_set(self.m.get_interface_bfd_profile(iface, _bfd_profile(value)))
 
     def delete_interface_bfd_profile(self, iface: str) -> "OspfBatchBuilder":
         return self.add_delete(self.m.get_interface_bfd_profile_delete(iface))
@@ -412,7 +449,7 @@ class OspfBatchBuilder(BatchBuilder):
         return self.add_set(self.m.get_redistribute_metric_type(protocol, value))
 
     def set_redistribute_route_map(self, protocol: str, value: str) -> "OspfBatchBuilder":
-        return self.add_set(self.m.get_redistribute_route_map(protocol, value))
+        return self.add_set(self.m.get_redistribute_route_map(protocol, _route_map(value)))
 
     def delete_redistribute_metric(self, protocol: str) -> "OspfBatchBuilder":
         return self.add_delete(self.m.get_redistribute_metric_delete(protocol))
@@ -436,7 +473,7 @@ class OspfBatchBuilder(BatchBuilder):
         return self.add_set(self.m.get_redistribute_table_metric_type(table, value))
 
     def set_redistribute_table_route_map(self, table: str, value: str) -> "OspfBatchBuilder":
-        return self.add_set(self.m.get_redistribute_table_route_map(table, value))
+        return self.add_set(self.m.get_redistribute_table_route_map(table, _route_map(value)))
 
     def delete_redistribute_table_metric(self, table: str) -> "OspfBatchBuilder":
         return self.add_delete(self.m.get_redistribute_table_metric_delete(table))
@@ -467,7 +504,7 @@ class OspfBatchBuilder(BatchBuilder):
         return self.add_set(self.m.get_default_information_originate_metric_type(value))
 
     def set_default_information_originate_route_map(self, value: str) -> "OspfBatchBuilder":
-        return self.add_set(self.m.get_default_information_originate_route_map(value))
+        return self.add_set(self.m.get_default_information_originate_route_map(_route_map(value)))
 
     def delete_default_information_originate_always(self) -> "OspfBatchBuilder":
         return self.add_delete(self.m.get_default_information_originate_always())
@@ -651,10 +688,10 @@ class OspfBatchBuilder(BatchBuilder):
     # ========================================================================
 
     def set_access_list(self, acl: str) -> "OspfBatchBuilder":
-        return self.add_set(self.m.get_access_list(acl))
+        return self.add_set(self.m.get_access_list(_access_list(acl)))
 
     def set_access_list_export(self, acl: str, value: str) -> "OspfBatchBuilder":
-        return self.add_set(self.m.get_access_list_export(acl, value))
+        return self.add_set(self.m.get_access_list_export(_access_list(acl), value))
 
     def delete_access_list_export(self, acl: str, value: str) -> "OspfBatchBuilder":
         return self.add_delete(self.m.get_access_list_export(acl, value))
@@ -711,6 +748,12 @@ class OspfBatchBuilder(BatchBuilder):
     # ========================================================================
     # LDP Sync
     # ========================================================================
+
+    def set_ldp_sync(self) -> "OspfBatchBuilder":
+        return self.add_set(self.m.get_ldp_sync())
+
+    def delete_ldp_sync(self) -> "OspfBatchBuilder":
+        return self.add_delete(self.m.get_ldp_sync())
 
     def set_ldp_sync_holddown(self, value: str) -> "OspfBatchBuilder":
         return self.add_set(self.m.get_ldp_sync_holddown(value))
@@ -921,6 +964,14 @@ class OspfBatchBuilder(BatchBuilder):
                 "max_metric": {
                     "supported": True,
                     "description": "Max-metric router-LSA settings",
+                },
+                "ldp_sync": {
+                    "supported": True,
+                    "description": "LDP-IGP synchronization (router and interfaces)",
+                },
+                "opaque_lsa": {
+                    "supported": True,
+                    "description": "Opaque LSAs (parameters opaque-lsa, capability opaque)",
                 },
             },
         }
