@@ -44,6 +44,7 @@ from vyos_builders.interfaces import (
     PppoeInterfaceBuilderMixin,
     PseudoEthernetInterfaceBuilderMixin,
     VirtualEthernetInterfaceBuilderMixin,
+    TunnelInterfaceBuilderMixin,
     VppInterfaceBuilderMixin,
     VtiInterfaceBuilderMixin,
 )
@@ -554,6 +555,14 @@ class VyOSService:
         The builder automatically uses correct command syntax based on version.
         """
         return VppInterfaceBuilderMixin(self.config.version)
+
+    def create_tunnel_batch(self) -> TunnelInterfaceBuilderMixin:
+        """
+        Create a batch builder for tunnel interfaces.
+
+        The builder automatically uses correct command syntax based on version.
+        """
+        return TunnelInterfaceBuilderMixin(self.config.version)
 
     def create_vti_batch(self) -> VtiInterfaceBuilderMixin:
         """

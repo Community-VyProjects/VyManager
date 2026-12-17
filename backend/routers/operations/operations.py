@@ -60,6 +60,7 @@ from vyos_builders.interfaces import (
     PppoeInterfaceBuilderMixin,
     PseudoEthernetInterfaceBuilderMixin,
     SstpcInterfaceBuilderMixin,
+    TunnelInterfaceBuilderMixin,
     VirtualEthernetInterfaceBuilderMixin,
     VppInterfaceBuilderMixin,
     VtiInterfaceBuilderMixin,
@@ -104,7 +105,6 @@ from vyos_builders.suricata import SuricataBatchBuilder
 from vyos_builders.system import SystemBatchBuilder
 from vyos_builders.tftp_server import TFTPServerBatchBuilder
 from vyos_builders.traffic_engineering import TrafficEngineeringBatchBuilder
-from vyos_builders.tunnel import TunnelBatchBuilder
 from vyos_builders.vrf import VrfBatchBuilder
 from vyos_builders.vxlan import VxlanBatchBuilder
 from vyos_builders.webproxy import WebProxyBatchBuilder
@@ -185,7 +185,6 @@ _BUILDER_REGISTRY: dict[str, type] = {
     "system": SystemBatchBuilder,
     "tftp-server": TFTPServerBatchBuilder,
     "traffic-engineering": TrafficEngineeringBatchBuilder,
-    "tunnel": TunnelBatchBuilder,
     "vpn/ipsec": IPSecBatchBuilder,
     "vpn/l2tp": L2TPBatchBuilder,
     "vrf": VrfBatchBuilder,
@@ -206,6 +205,7 @@ _BUILDER_REGISTRY: dict[str, type] = {
     "pppoe": PppoeInterfaceBuilderMixin,
     "pseudo-ethernet": PseudoEthernetInterfaceBuilderMixin,
     "sstpc": SstpcInterfaceBuilderMixin,
+    "tunnel": TunnelInterfaceBuilderMixin,
     "virtual-ethernet": VirtualEthernetInterfaceBuilderMixin,
     "vpp": VppInterfaceBuilderMixin,
     "vti": VtiInterfaceBuilderMixin,
@@ -227,6 +227,7 @@ _SUBJECT_FIELDS: dict[str, str] = {
     "pppoe": "interface",
     "pseudo-ethernet": "interface",
     "sstpc": "interface",
+    "tunnel": "interface",
     "virtual-ethernet": "interface",
     "vpp": "interface",
     "vti": "interface",

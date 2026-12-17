@@ -305,6 +305,7 @@ GENEVE_OFFLOADED = [
 
 L2TPV3_OFFLOADED = [
     ("get_config", "routers/interfaces/l2tpv3.py", "get_full_config", 1),
+    ("get_config", "routers/interfaces/tunnel.py", "get_full_config", 1),
 ]
 
 OPENVPN_INTERFACE_OFFLOADED = [
@@ -468,7 +469,6 @@ LAST_BATCH_OFFLOADED = [
     ("sla_batch_configure", "routers/sla/sla.py", "execute_batch", 1),
     ("snmp_batch_configure", "routers/snmp/snmp.py", "execute_batch", 1),
     ("ssh_batch_configure", "routers/ssh/ssh.py", "execute_batch", 1),
-    ("tunnel_batch_configure", "routers/tunnel/tunnel.py", "execute_batch", 1),
 ]
 
 # Interface types whose batch commits inside the shared helper.
@@ -479,6 +479,7 @@ INTERFACE_HELPER_OFFLOADED = [
     ("configure_interface_batch", "routers/interfaces/ethernet.py", "run_interface_batch", 1),
     ("batch_configure", "routers/interfaces/geneve.py", "run_interface_batch", 1),
     ("batch_configure", "routers/interfaces/l2tpv3.py", "run_interface_batch", 1),
+    ("batch_configure", "routers/interfaces/tunnel.py", "run_interface_batch", 1),
     ("batch_configure", "routers/interfaces/openvpn.py", "run_interface_batch", 1),
     ("batch_configure", "routers/interfaces/pppoe.py", "run_interface_batch", 1),
     ("batch_configure", "routers/interfaces/pseudo_ethernet.py", "run_interface_batch", 1),

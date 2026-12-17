@@ -22,7 +22,7 @@ from trusted_origins import DEFAULT_FRONTEND_URL
 
 # Import routers
 from routers.session import session as session_router
-from routers.interfaces import ethernet, dummy, bonding, bridge, geneve, input, l2tpv3, loopback, macsec, openvpn, pppoe, pseudo_ethernet, sstpc, virtual_ethernet, vpp, vti, wireless, wwan
+from routers.interfaces import ethernet, dummy, bonding, bridge, geneve, input, l2tpv3, loopback, macsec, openvpn, pppoe, pseudo_ethernet, sstpc, tunnel, virtual_ethernet, vpp, vti, wireless, wwan
 from routers.firewall import groups
 from routers.firewall import ipv4 as firewall_ipv4
 from routers.firewall import ipv6 as firewall_ipv6
@@ -77,7 +77,6 @@ from routers.mpls import mpls as mpls_router
 from routers.ipsec import ipsec as ipsec_router
 from routers.l2tp import l2tp as l2tp_router
 from routers.pki import pki as pki_router
-from routers.tunnel import tunnel as tunnel_router
 from routers.vxlan import vxlan as vxlan_router
 from routers.nhrp import nhrp as nhrp_router
 from routers.pim import pim as pim_router
@@ -421,6 +420,7 @@ app.include_router(openvpn.router)
 app.include_router(pppoe.router)
 app.include_router(pseudo_ethernet.router)
 app.include_router(sstpc.router)
+app.include_router(tunnel.router)
 app.include_router(virtual_ethernet.router)
 app.include_router(vpp.router)
 app.include_router(vti.router)
@@ -480,7 +480,6 @@ app.include_router(mpls_router.router)
 app.include_router(ipsec_router.router)
 app.include_router(l2tp_router.router)
 app.include_router(pki_router.router)
-app.include_router(tunnel_router.router)
 app.include_router(vxlan_router.router)
 app.include_router(nhrp_router.router)
 app.include_router(pim_router.router)
