@@ -12,6 +12,7 @@ import {
   type VxlanProblemKey,
   type VxlanSaveContext,
 } from "./vxlan-save-ops";
+import { ADJUST_MSS_RANGE, CLAMP_MSS_TO_PMTU } from "../validators/adjust-mss";
 import {
   vxlanService,
   type VxlanBatchOperation,
@@ -738,6 +739,65 @@ describe("save checks", () => {
     }
   });
 
+  it("takes adjust-mss as a number up to 65534 or the clamp keyword, and names both in the problem", () => {
+    const families = [
+      ["ipAdjustMssRange", (f: VxlanForm, v: string) => { f.ip.adjust_mss = v; }],
+      ["ipv6AdjustMssRange", (f: VxlanForm, v: string) => { f.ipv6.adjust_mss = v; }],
+    ] as const;
+    for (const [problemKey, set] of families) {
+      for (const bad of ["535", "65535", "clamp", "1e3"]) {
+        const f = structuredClone(validCreate());
+        set(f, bad);
+        assert.deepEqual(
+          vxlanProblem(null, f, CAPS15, CTX),
+          { key: problemKey, values: { min: ADJUST_MSS_RANGE.min, max: ADJUST_MSS_RANGE.max, keyword: CLAMP_MSS_TO_PMTU } },
+          `${problemKey} ${bad}`,
+        );
+      }
+      for (const good of ["536", "65534", CLAMP_MSS_TO_PMTU]) {
+        const f = structuredClone(validCreate());
+        set(f, ` ${good} `);
+        assert.equal(key(null, f), null, `${problemKey} ${good}`);
+      }
+    }
+  });
+
+  it("counts descriptions in UTF-8 bytes", () => {
+    // 85 CJK characters are 255 bytes; 86 are 258 and the lab refuses them.
+    const f = structuredClone(validCreate());
+    f.description = "中".repeat(85);
+    f.vlan_to_vni = [{ vlan_id: "10", vni: "10", description: "中".repeat(85) }];
+    assert.equal(key(null, f), null);
+    f.vlan_to_vni[0].description = "中".repeat(86);
+    assert.equal(key(null, f), "vlanDescriptionTooLong");
+    f.description = "中".repeat(86);
+    assert.deepEqual(vxlanProblem(null, f, CAPS15, CTX), { key: "descriptionTooLong", values: { max: 255 } });
+  });
+
+  it("checks added addresses and EUI-64 prefixes with the shared interface rules", () => {
+    for (const bad of ["192.0.2.0/24", "192.0.2.255/24", "224.0.0.1/24", "10.0.0.1"]) {
+      const f = structuredClone(validCreate());
+      f.addresses = [bad];
+      assert.equal(key(null, f, CAPS15, { ...CTX, bridgeMember: false }), "addressInvalid", bad);
+    }
+    const f = structuredClone(validCreate());
+    f.addresses = ["192.0.2.0/31", "2001:db8::5/64"];
+    assert.equal(key(null, f, CAPS15, { ...CTX, bridgeMember: false }), null);
+    f.addresses = [];
+    f.ipv6.address_eui64 = ["2001:db8::1/64"];
+    assert.equal(key(null, f), "eui64Invalid");
+    f.ipv6.address_eui64 = ["2001:db8::/64"];
+    assert.equal(key(null, f), null);
+  });
+
+  it("bounds DAD transmits at the kernel's signed int", () => {
+    const f = structuredClone(validCreate());
+    f.ipv6.dup_addr_detect_transmits = "2147483647";
+    assert.equal(key(null, f), null);
+    f.ipv6.dup_addr_detect_transmits = "2147483648";
+    assert.deepEqual(vxlanProblem(null, f, CAPS15, CTX), { key: "dadTransmitsRange", values: { min: 0, max: 2147483647 } });
+  });
+
   it("rejects a reversed range", () => {
     const f = structuredClone(validCreate());
     f.vlan_to_vni = [{ vlan_id: "12-10", vni: "100-102", description: "" }];
@@ -938,6 +998,30 @@ describe("save checks", () => {
   it("checks the name only on create", () => {
     const loaded = bare();
     assert.equal(vxlanProblem(loaded, vxlanForm(loaded), CAPS15, CTX), null);
+  });
+});
+
+describe("screen", () => {
+  const modal = readFileSync(new URL("../../components/interfaces/VxlanModal.tsx", import.meta.url), "utf8");
+
+  it("renders both adjust-mss fields with the shared control; flowlabel keeps its own keyword pick", () => {
+    assert.equal(modal.split("<AdjustMssField").length, 3);
+    assert.equal(/keywordMode|MssCustom|CLAMP_MSS_TO_PMTU/.test(modal), false);
+    assert.equal(modal.includes("flowlabelModeOf(flowlabel.trim())"), true);
+  });
+
+  it("merges the text typed in every chip list's add box before the check and the emit", () => {
+    for (const list of ["remotes", "addresses", "eui64"]) {
+      assert.equal(modal.includes(`draft={drafts.${list}}`), true, list);
+    }
+    assert.equal(modal.split("withPendingValue(").length, 4);
+    assert.equal(modal.split("<MultiValueInput").length, 4);
+    assert.equal(modal.includes("vxlanProblem(original, saved, capabilities, { others, bridgeMember })"), true);
+  });
+
+  it("shows errors through the shared error line", () => {
+    assert.equal(modal.includes("<FormErrorLine message={error} />"), true);
+    assert.equal(modal.includes("ApiError"), false);
   });
 });
 

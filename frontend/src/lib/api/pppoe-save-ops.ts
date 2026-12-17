@@ -16,6 +16,8 @@ import { authenticationOps, authenticationProblem, type AuthenticationProblemKey
 import { isIPv4Address } from "../validators/ipv4-address";
 import { isInterfaceIdentifier } from "../validators/interface-identifier";
 import { inRange, type NumberRange } from "../validators/number-range";
+import { adjustMssProblem } from "../validators/adjust-mss";
+import { utf8Length } from "../validators/utf8-length";
 
 // ============================================================================
 // Lab bounds (node.def validators and commit checks on 1.4 and 1.5)
@@ -27,15 +29,12 @@ export const MRU_RANGE: NumberRange = { min: 128, max: 16384 };
 export const DEFAULT_ROUTE_DISTANCE_RANGE: NumberRange = { min: 1, max: 255 };
 export const HOLDOFF_RANGE: NumberRange = { min: 0, max: 86400 };
 export const IDLE_TIMEOUT_RANGE: NumberRange = { min: 0, max: 86400 };
-export const ADJUST_MSS_RANGE: NumberRange = { min: 536, max: 65535 };
 export const PD_LENGTH_RANGE: NumberRange = { min: 32, max: 64 };
 export const SLA_ID_RANGE: NumberRange = { min: 0, max: 65535 };
+/** `description` is `.{0,255}`, counted in UTF-8 bytes. */
 export const DESCRIPTION_MAX = 255;
 /** `host-uniq` is this many hex byte pairs at most. */
 export const HOST_UNIQ_MAX_BYTES = 18;
-
-/** The `adjust-mss` keyword beside a number. */
-export const CLAMP_MSS_TO_PMTU = "clamp-mss-to-pmtu";
 
 export { MASKED_SECRET } from "./authentication-save-ops";
 
@@ -584,11 +583,6 @@ function rangeProblem(
   return inRange(value, range) ? null : problem(key, { ...values, min: range.min, max: range.max });
 }
 
-function adjustMssProblem(value: string, key: PppoeProblemKey): PppoeProblem | null {
-  if (value === CLAMP_MSS_TO_PMTU) return null;
-  return rangeProblem(value, ADJUST_MSS_RANGE, key);
-}
-
 function first(...checks: (PppoeProblem | null)[]): PppoeProblem | null {
   return checks.find((c) => c !== null) ?? null;
 }
@@ -667,7 +661,7 @@ export function pppoeProblem(
     if (!INTERFACE_NAME_RE.test(n.name)) return problem("namePattern");
     if ((ctx.existingNames ?? []).includes(n.name)) return problem("nameExists", { name: n.name });
   }
-  if (n.description.length > DESCRIPTION_MAX) return problem("descriptionTooLong", { max: DESCRIPTION_MAX });
+  if (utf8Length(n.description) > DESCRIPTION_MAX) return problem("descriptionTooLong", { max: DESCRIPTION_MAX });
   if (!n.source_interface) return problem("sourceInterfaceRequired");
   if (n.access_concentrator && !ACCESS_CONCENTRATOR_RE.test(n.access_concentrator)) {
     return problem("accessConcentratorInvalid");

@@ -13,6 +13,7 @@ import {
   type MacsecDraft,
   type MacsecProblemKey,
 } from "./macsec-save-ops";
+import { ADJUST_MSS_RANGE, CLAMP_MSS_TO_PMTU } from "../validators/adjust-mss";
 import {
   macsecService,
   type MacsecBatchOperation,
@@ -946,6 +947,89 @@ describe("save checks", () => {
   it("checks the name only on create", () => {
     const loaded = iface();
     assert.equal(macsecSaveProblem(loaded, macsecDraft(loaded, CAPS15), CAPS15, ["macsec0"]), null);
+  });
+
+  it("takes adjust-mss as a number up to 65534 or the clamp keyword, and names both in the problem", () => {
+    const families = [
+      ["ipAdjustMssRange", (d: MacsecDraft, v: string) => { d.ip.adjust_mss = v; }],
+      ["ipv6AdjustMssRange", (d: MacsecDraft, v: string) => { d.ipv6.adjust_mss = v; }],
+    ] as const;
+    for (const [key, set] of families) {
+      for (const bad of ["535", "65535", "clamp", "1e3"]) {
+        const d = structuredClone(validCreate());
+        set(d, bad);
+        assert.deepEqual(
+          macsecSaveProblem(null, d, CAPS15),
+          { key, values: { min: ADJUST_MSS_RANGE.min, max: ADJUST_MSS_RANGE.max, keyword: CLAMP_MSS_TO_PMTU } },
+          `${key} ${bad}`,
+        );
+      }
+      for (const good of ["536", "65534", CLAMP_MSS_TO_PMTU]) {
+        const d = structuredClone(validCreate());
+        set(d, ` ${good} `);
+        assert.equal(macsecSaveProblem(null, d, CAPS15), null, `${key} ${good}`);
+      }
+    }
+  });
+
+  it("counts the description in UTF-8 bytes", () => {
+    // 85 CJK characters are 255 bytes; 86 are 258 and the lab refuses them.
+    assert.equal(macsecSaveProblem(null, { ...validCreate(), description: "中".repeat(85) }, CAPS15), null);
+    assert.deepEqual(macsecSaveProblem(null, { ...validCreate(), description: "中".repeat(86) }, CAPS15), {
+      key: "descriptionTooLong",
+      values: { max: 255 },
+    });
+  });
+
+  it("checks added addresses and EUI-64 prefixes with the shared interface rules", () => {
+    for (const bad of ["192.0.2.0/24", "192.0.2.255/24", "224.0.0.1/24", "10.0.0.1"]) {
+      assert.equal(macsecSaveProblem(null, { ...validCreate(), addresses: [bad] }, CAPS15)?.key, "addressInvalid", bad);
+    }
+    assert.equal(macsecSaveProblem(null, { ...validCreate(), addresses: ["192.0.2.0/31", "2001:db8::5/64"] }, CAPS15), null);
+    const d = structuredClone(validCreate());
+    d.ipv6.address_eui64 = ["2001:db8::1/64"];
+    assert.equal(macsecSaveProblem(null, d, CAPS15)?.key, "eui64Invalid");
+    d.ipv6.address_eui64 = ["2001:db8::/64"];
+    assert.equal(macsecSaveProblem(null, d, CAPS15), null);
+  });
+
+  it("bounds DAD transmits at the kernel's signed int and the prefix delegation id and address at u32", () => {
+    const d = structuredClone(validCreate());
+    d.ipv6.dup_addr_detect_transmits = "2147483648";
+    assert.deepEqual(macsecSaveProblem(null, d, CAPS15), { key: "dadTransmitsRange", values: { min: 0, max: 2147483647 } });
+    d.ipv6.dup_addr_detect_transmits = "2147483647";
+    Object.assign(d, withDhcpv6([pd({ id: "4294967295", interfaces: [{ name: "eth2", address: "4294967295", sla_id: "" }] })]));
+    assert.equal(macsecSaveProblem(null, d, CAPS15), null);
+    Object.assign(d, withDhcpv6([pd({ id: "4294967296" })]));
+    assert.deepEqual(macsecSaveProblem(null, d, CAPS15), { key: "pdIdRange", values: { id: "4294967296", min: 0, max: 4294967295 } });
+  });
+});
+
+describe("screen", () => {
+  const modal = readFileSync(new URL("../../components/interfaces/MacsecModal.tsx", import.meta.url), "utf8");
+
+  it("renders both adjust-mss fields with the shared control", () => {
+    assert.equal(modal.split("<AdjustMssField").length, 3);
+    assert.equal(modal.split("compact\n").length, 3);
+    assert.equal(/getMssMode|MssCustom|"clamp-mss-to-pmtu"/.test(modal), false);
+  });
+
+  it("merges the text typed in every chip list's add box before the check and the emit", () => {
+    for (const list of ["addresses", "reject", "eui64"]) {
+      assert.equal(modal.includes(`draft={listDrafts.${list}}`), true, list);
+    }
+    assert.equal(modal.split("withPendingValue(").length, 4);
+    assert.equal(modal.split("<MultiValueInput").length, 4);
+    assert.equal(modal.includes("macsecSaveProblem(original, saved, capabilities, existingInterfaces)"), true);
+  });
+
+  it("leaves the interface itself out of both mirror pickers", () => {
+    for (const id of ["mirrorIngress", "mirrorEgress"]) {
+      const start = modal.indexOf(`<InterfaceSelect id="${id}"`);
+      assert.notEqual(start, -1, id);
+      assert.equal(modal.slice(start, modal.indexOf("/>", start)).includes("filter={notSelf}"), true, id);
+    }
+    assert.equal(modal.includes("const ownName = original ? original.name : draft.name.trim();"), true);
   });
 });
 

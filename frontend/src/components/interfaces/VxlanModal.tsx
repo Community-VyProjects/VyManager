@@ -27,15 +27,14 @@ import {
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
-import { AlertCircle, Boxes, Loader2, Plus, Trash2 } from "lucide-react";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { AdjustMssField } from "@/components/interfaces/AdjustMssField";
+import { Boxes, Loader2, Plus, Trash2 } from "lucide-react";
 import { vxlanService, type VxlanInterface, type VxlanCapabilities } from "@/lib/api/vxlan";
 import {
   ACCEPT_DAD_VALUES,
-  ADJUST_MSS_RANGE,
   ARP_CACHE_TIMEOUT_RANGE,
   BASE_REACHABLE_TIME_RANGE,
-  CLAMP_MSS_TO_PMTU,
-  DAD_TRANSMITS_RANGE,
   DESCRIPTION_MAX,
   DF_VALUES,
   FLOWLABEL_INHERIT,
@@ -49,7 +48,6 @@ import {
   vxlanForm,
   vxlanProblem,
   vxlanSupports,
-  type NumericRange,
   type VxlanForm,
   type VxlanIpForm,
   type VxlanIpv6Form,
@@ -57,11 +55,22 @@ import {
   type VxlanProblem,
   type VxlanVlanRow,
 } from "@/lib/api/vxlan-save-ops";
-import type { ApiError } from "@/lib/types/api";
+import { DAD_TRANSMITS_RANGE } from "@/lib/validators/ipv6-dad";
+import { thrownMessage } from "@/lib/api-error";
+import { withPendingValue } from "@/lib/multi-value-pending";
 import { lockedIdentity, modalIsEdit, modalWriteKind } from "@/lib/modal-mode";
+import { ADJUST_MSS_RANGE } from "@/lib/validators/adjust-mss";
+import type { NumberRange } from "@/lib/validators/number-range";
 
-/** A leaf that takes a keyword or a typed value: none, the keyword, or custom. */
-const keywordMode = (value: string, keyword: string) => (!value ? "none" : value === keyword ? "keyword" : "custom");
+/** `parameters ipv6 flowlabel`: unset, the `inherit` keyword, or a typed value. */
+const flowlabelModeOf = (value: string) => (!value ? "none" : value === FLOWLABEL_INHERIT ? "keyword" : "custom");
+
+/** Text typed into a list's add box but not added yet; merged into the list on save. */
+interface VxlanDrafts {
+  remotes: string;
+  addresses: string;
+  eui64: string;
+}
 
 interface VxlanModalProps {
   open: boolean;
@@ -93,12 +102,9 @@ export function VxlanModal({
   const [form, setForm] = useState<VxlanForm>(() => vxlanForm(original, others.map((i) => i.name)));
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // "Custom" with a still-empty value would read back as "none" without these.
-  const [ipMssCustom, setIpMssCustom] = useState(() => keywordMode(form.ip.adjust_mss, CLAMP_MSS_TO_PMTU) === "custom");
-  const [ipv6MssCustom, setIpv6MssCustom] = useState(() => keywordMode(form.ipv6.adjust_mss, CLAMP_MSS_TO_PMTU) === "custom");
-  const [flowlabelCustom, setFlowlabelCustom] = useState(
-    () => keywordMode(form.parameters.ipv6_flowlabel, FLOWLABEL_INHERIT) === "custom",
-  );
+  const [drafts, setDrafts] = useState<VxlanDrafts>({ remotes: "", addresses: "", eui64: "" });
+  // "Custom" with a still-empty value would read back as "none" without this.
+  const [flowlabelCustom, setFlowlabelCustom] = useState(() => flowlabelModeOf(form.parameters.ipv6_flowlabel) === "custom");
 
   const name = form.name;
   const lockedName = lockedIdentity(existing, (i) => i.name, name);
@@ -113,7 +119,7 @@ export function VxlanModal({
   const updateIpv6 = (patch: Partial<VxlanIpv6Form>) => setForm((f) => ({ ...f, ipv6: { ...f.ipv6, ...patch } }));
 
   // VLAN-to-VNI rows (row key is the index)
-  const addVlanMapping = () =>
+  const appendVlanMapping = () =>
     setForm((f) => ({ ...f, vlan_to_vni: [...f.vlan_to_vni, { vlan_id: "", vni: "", description: "" }] }));
   const removeVlanMapping = (index: number) =>
     setForm((f) => ({ ...f, vlan_to_vni: f.vlan_to_vni.filter((_, i) => i !== index) }));
@@ -130,7 +136,13 @@ export function VxlanModal({
     p.key === "nameRequired" ? tc("interfaceNameRequired") : t(`modal.errors.${p.key}`, p.values);
 
   const handleSubmit = async () => {
-    const issue = vxlanProblem(original, form, capabilities, { others, bridgeMember });
+    const saved: VxlanForm = {
+      ...form,
+      remotes: withPendingValue(form.remotes, drafts.remotes),
+      addresses: withPendingValue(form.addresses, drafts.addresses),
+      ipv6: { ...form.ipv6, address_eui64: withPendingValue(form.ipv6.address_eui64, drafts.eui64) },
+    };
+    const issue = vxlanProblem(original, saved, capabilities, { others, bridgeMember });
     if (issue) {
       setError(problemText(issue));
       return;
@@ -139,12 +151,12 @@ export function VxlanModal({
     setLoading(true);
     setError(null);
     try {
-      if (write.kind === "update" && original) await vxlanService.updateInterface(original, form, capabilities);
-      else await vxlanService.createInterface(form, capabilities);
+      if (write.kind === "update" && original) await vxlanService.updateInterface(original, saved, capabilities);
+      else await vxlanService.createInterface(saved, capabilities);
       onOpenChange(false);
       onSuccess();
     } catch (err) {
-      setError((err as ApiError).message || t(isEdit ? "modal.errors.updateFailed" : "modal.errors.createFailed"));
+      setError(thrownMessage(err, t(isEdit ? "modal.errors.updateFailed" : "modal.errors.createFailed")));
     } finally {
       setLoading(false);
     }
@@ -154,15 +166,15 @@ export function VxlanModal({
   const hasVlanDescription = vxlanSupports(capabilities, "vlan_to_vni_description");
   const hasGpe = vxlanSupports(capabilities, "gpe");
   const none = { label: tc("none"), value: "" };
-  const rangeText = (range: NumericRange) =>
-    range.max === undefined ? t("modal.minPlaceholder", { min: range.min }) : t("modal.rangePlaceholder", { min: range.min, max: range.max });
+  const rangeText = (range: NumberRange) => t("modal.rangePlaceholder", { min: range.min, max: range.max });
+  const mssLabels = { none: t("modal.ip.mssNone"), keyword: t("modal.ip.mssClamp"), custom: t("modal.ip.mssCustom") };
 
   const numberField = (
     id: string,
     label: string,
     value: string,
     onChange: (value: string) => void,
-    range: NumericRange,
+    range: NumberRange,
   ) => (
     <div className="space-y-2">
       <Label htmlFor={id} className="text-xs">{label}</Label>
@@ -186,51 +198,8 @@ export function VxlanModal({
     </div>
   );
 
-  /** adjust-mss: none, clamp-mss-to-pmtu, or a number in ADJUST_MSS_RANGE. */
-  const adjustMssField = (
-    id: string,
-    value: string,
-    custom: boolean,
-    setCustom: (custom: boolean) => void,
-    onChange: (value: string) => void,
-  ) => {
-    const mode = custom ? "custom" : keywordMode(value.trim(), CLAMP_MSS_TO_PMTU);
-    return (
-      <div className="space-y-2">
-        <Label htmlFor={id} className="text-xs">{t("modal.ip.adjustMss")}</Label>
-        <Select
-          value={mode}
-          onValueChange={(v) => {
-            setCustom(v === "custom");
-            onChange(v === "keyword" ? CLAMP_MSS_TO_PMTU : "");
-          }}
-        >
-          <SelectTrigger id={id} className="h-8 text-sm"><SelectValue /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="none">{t("modal.ip.mssNone")}</SelectItem>
-            <SelectItem value="keyword">{t("modal.ip.mssClamp")}</SelectItem>
-            <SelectItem value="custom">{t("modal.ip.mssCustom")}</SelectItem>
-          </SelectContent>
-        </Select>
-        {mode === "custom" && (
-          <Input
-            id={`${id}Value`}
-            aria-label={t("modal.ip.mssCustom")}
-            value={value}
-            onChange={(e) => onChange(e.target.value)}
-            placeholder={rangeText(ADJUST_MSS_RANGE)}
-            className="h-8 text-sm"
-            type="number"
-            min={ADJUST_MSS_RANGE.min}
-            max={ADJUST_MSS_RANGE.max}
-          />
-        )}
-      </div>
-    );
-  };
-
   const flowlabel = form.parameters.ipv6_flowlabel;
-  const flowlabelMode = flowlabelCustom ? "custom" : keywordMode(flowlabel.trim(), FLOWLABEL_INHERIT);
+  const flowlabelMode = flowlabelCustom ? "custom" : flowlabelModeOf(flowlabel.trim());
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
@@ -315,9 +284,12 @@ export function VxlanModal({
             </div>
 
             <MultiValueInput
+              id="vxlan-remotes"
               label={t("modal.basic.remoteAddresses")}
               values={form.remotes}
               onChange={(remotes) => update({ remotes })}
+              draft={drafts.remotes}
+              onDraftChange={(remotes) => setDrafts((d) => ({ ...d, remotes }))}
               placeholder="192.0.2.2"
             />
 
@@ -335,9 +307,12 @@ export function VxlanModal({
             </div>
 
             <MultiValueInput
+              id="vxlan-addresses"
               label={t("modal.basic.ipAddresses")}
               values={form.addresses}
               onChange={(addresses) => update({ addresses })}
+              draft={drafts.addresses}
+              onDraftChange={(addresses) => setDrafts((d) => ({ ...d, addresses }))}
               placeholder="10.10.10.1/24"
             />
 
@@ -447,7 +422,15 @@ export function VxlanModal({
           <TabsContent value="ip" className="space-y-4 mt-4">
             <h4 className="text-sm font-medium">{t("modal.ip.ipv4Settings")}</h4>
             <div className="grid grid-cols-2 gap-4">
-              {adjustMssField("vxlan-ipAdjustMss", form.ip.adjust_mss, ipMssCustom, setIpMssCustom, (adjust_mss) => updateIp({ adjust_mss }))}
+              <AdjustMssField
+                id="vxlan-ipAdjustMss"
+                label={t("modal.ip.adjustMss")}
+                labels={mssLabels}
+                placeholder={rangeText(ADJUST_MSS_RANGE)}
+                value={form.ip.adjust_mss}
+                onChange={(adjust_mss) => updateIp({ adjust_mss })}
+                compact
+              />
               {numberField(
                 "vxlan-ipArpCacheTimeout",
                 t("modal.ip.arpCacheTimeout"),
@@ -509,7 +492,15 @@ export function VxlanModal({
                   />
                 </div>
               )}
-              {adjustMssField("vxlan-ipv6AdjustMss", form.ipv6.adjust_mss, ipv6MssCustom, setIpv6MssCustom, (adjust_mss) => updateIpv6({ adjust_mss }))}
+              <AdjustMssField
+                id="vxlan-ipv6AdjustMss"
+                label={t("modal.ip.adjustMss")}
+                labels={mssLabels}
+                placeholder={rangeText(ADJUST_MSS_RANGE)}
+                value={form.ipv6.adjust_mss}
+                onChange={(adjust_mss) => updateIpv6({ adjust_mss })}
+                compact
+              />
               {numberField(
                 "vxlan-ipv6BaseReachableTime",
                 t("modal.ip.baseReachableTime"),
@@ -528,9 +519,12 @@ export function VxlanModal({
               </div>
             </div>
             <MultiValueInput
+              id="vxlan-eui64"
               label={t("modal.ip.eui64Prefix")}
               values={form.ipv6.address_eui64}
               onChange={(address_eui64) => updateIpv6({ address_eui64 })}
+              draft={drafts.eui64}
+              onDraftChange={(eui64) => setDrafts((d) => ({ ...d, eui64 }))}
               placeholder="2001:db8::/64"
             />
             <div className="grid grid-cols-2 gap-x-4 gap-y-2">
@@ -544,7 +538,7 @@ export function VxlanModal({
           <TabsContent value="vlan-vni" className="space-y-4 mt-4">
             <div className="flex items-center justify-between">
               <h4 className="text-sm font-medium">{t("modal.vlanVni.title")}</h4>
-              <Button type="button" variant="outline" size="sm" onClick={addVlanMapping} className="gap-1">
+              <Button type="button" variant="outline" size="sm" onClick={appendVlanMapping} className="gap-1">
                 <Plus className="h-3 w-3" /> {t("modal.vlanVni.addMapping")}
               </Button>
             </div>
@@ -607,12 +601,7 @@ export function VxlanModal({
           </TabsContent>
         </Tabs>
 
-        {error && (
-          <div className="rounded-lg bg-destructive/10 border border-destructive/20 p-3 flex items-start gap-2">
-            <AlertCircle className="h-4 w-4 text-destructive mt-0.5 flex-shrink-0" />
-            <pre className="text-sm text-destructive whitespace-pre-wrap flex-1">{error}</pre>
-          </div>
-        )}
+        <FormErrorLine message={error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>

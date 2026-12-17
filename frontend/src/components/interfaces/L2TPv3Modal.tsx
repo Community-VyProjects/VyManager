@@ -15,26 +15,17 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
+import { AdjustMssField } from "@/components/interfaces/AdjustMssField";
 import { Cable, Loader2 } from "lucide-react";
 import { l2tpv3Service, type L2TPv3Interface, type L2TPv3Capabilities } from "@/lib/api/l2tpv3";
 import {
-  ADJUST_MSS_RANGE,
   ARP_CACHE_TIMEOUT_RANGE,
   BASE_REACHABLE_TIME_RANGE,
-  CLAMP_MSS_TO_PMTU,
-  DAD_TRANSMITS_RANGE,
   DESCRIPTION_MAX,
   ID_RANGE,
   MTU_RANGE,
@@ -50,8 +41,10 @@ import {
   type L2TPv3Form,
   type L2TPv3Problem,
   type L2TPv3ProblemKey,
-  type NumericRange,
 } from "@/lib/api/l2tpv3-save-ops";
+import { DAD_TRANSMITS_RANGE } from "@/lib/validators/ipv6-dad";
+import { ADJUST_MSS_RANGE } from "@/lib/validators/adjust-mss";
+import type { NumberRange } from "@/lib/validators/number-range";
 import { thrownMessage } from "@/lib/api-error";
 import { lockedIdentity, modalWriteKind } from "@/lib/modal-mode";
 
@@ -95,9 +88,6 @@ const PROBLEM_TAB: Record<L2TPv3ProblemKey, L2TPv3Tab> = {
   mirrorSelf: "advanced",
 };
 
-/** adjust-mss mode: none, the clamp keyword, or a typed number. */
-const mssMode = (value: string) => (!value ? "none" : value === CLAMP_MSS_TO_PMTU ? "keyword" : "custom");
-
 interface L2TPv3ModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -130,9 +120,6 @@ export function L2TPv3Modal({
   const [tab, setTab] = useState<L2TPv3Tab>("general");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // "Custom" with a still-empty value would read back as "none" without these.
-  const [ipMssCustom, setIpMssCustom] = useState(() => mssMode(form.ip_adjust_mss) === "custom");
-  const [ipv6MssCustom, setIpv6MssCustom] = useState(() => mssMode(form.ipv6_adjust_mss) === "custom");
 
   const lockedName = lockedIdentity(existing, (i) => i.name, form.name);
   // The device cannot change these two ids of an existing interface.
@@ -182,10 +169,10 @@ export function L2TPv3Modal({
   const sourceValidationLabels = { strict: t("modal.ip.strict"), loose: t("modal.ip.loose"), disable: t("modal.ip.disable") };
   const acceptDadLabels = { "0": t("modal.ipv6.dad0"), "1": t("modal.ipv6.dad1"), "2": t("modal.ipv6.dad2") };
   const defaultEncapsulation = l2tpv3Default(capabilities, "encapsulation");
-  const rangeText = (range: NumericRange) =>
-    range.max === undefined ? t("modal.minPlaceholder", { min: range.min }) : tc("rangePlaceholder", { min: range.min, max: range.max });
+  const rangeText = (range: NumberRange) => tc("rangePlaceholder", { min: range.min, max: range.max });
+  const mssLabels = { none: tc("none"), keyword: t("modal.ip.mssClamp"), custom: t("modal.ip.mssCustom") };
   /** The device default when it is known, else the range. */
-  const defaultText = (leaf: "mtu" | "destination_port" | "source_port", range: NumericRange) => {
+  const defaultText = (leaf: "mtu" | "destination_port" | "source_port", range: NumberRange) => {
     const value = l2tpv3Default(capabilities, leaf);
     return value ? t("modal.defaultPlaceholder", { value }) : rangeText(range);
   };
@@ -195,7 +182,7 @@ export function L2TPv3Modal({
     label: string,
     value: string,
     onChange: (value: string) => void,
-    range: NumericRange,
+    range: NumberRange,
     opts: { required?: boolean; placeholder?: string; disabled?: boolean } = {},
   ) => (
     <div className="space-y-2">
@@ -218,46 +205,6 @@ export function L2TPv3Modal({
       <Label htmlFor={id} className="font-normal">{label}</Label>
     </div>
   );
-
-  /** adjust-mss: none, clamp-mss-to-pmtu, or a number in ADJUST_MSS_RANGE. */
-  const adjustMssField = (
-    id: string,
-    value: string,
-    custom: boolean,
-    setCustom: (custom: boolean) => void,
-    onChange: (value: string) => void,
-  ) => {
-    const mode = custom ? "custom" : mssMode(value.trim());
-    return (
-      <div className="space-y-2">
-        <Label htmlFor={id}>{t("modal.ip.adjustMss")}</Label>
-        <Select
-          value={mode}
-          onValueChange={(v) => {
-            setCustom(v === "custom");
-            onChange(v === "keyword" ? CLAMP_MSS_TO_PMTU : "");
-          }}
-        >
-          <SelectTrigger id={id}><SelectValue /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="none">{tc("none")}</SelectItem>
-            <SelectItem value="keyword">{t("modal.ip.mssClamp")}</SelectItem>
-            <SelectItem value="custom">{t("modal.ip.mssCustom")}</SelectItem>
-          </SelectContent>
-        </Select>
-        {mode === "custom" && (
-          <Input
-            id={`${id}Value`}
-            aria-label={t("modal.ip.mssCustom")}
-            value={value}
-            onChange={(e) => onChange(e.target.value)}
-            placeholder={rangeText(ADJUST_MSS_RANGE)}
-            inputMode="numeric"
-          />
-        )}
-      </div>
-    );
-  };
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
@@ -450,8 +397,14 @@ export function L2TPv3Modal({
             {/* IP Settings Tab */}
             <TabsContent value="ip" className="space-y-4 mt-4">
               <div className="grid grid-cols-2 gap-4">
-                {adjustMssField("l2tpv3-ipAdjustMss", form.ip_adjust_mss, ipMssCustom, setIpMssCustom,
-                  (ip_adjust_mss) => update({ ip_adjust_mss }))}
+                <AdjustMssField
+                  id="l2tpv3-ipAdjustMss"
+                  label={t("modal.ip.adjustMss")}
+                  labels={mssLabels}
+                  placeholder={rangeText(ADJUST_MSS_RANGE)}
+                  value={form.ip_adjust_mss}
+                  onChange={(ip_adjust_mss) => update({ ip_adjust_mss })}
+                />
                 {numberField(
                   "l2tpv3-ipArpCacheTimeout",
                   t("modal.ip.arpCacheTimeout"),
@@ -508,8 +461,14 @@ export function L2TPv3Modal({
               </div>
 
               <div className="grid grid-cols-2 gap-4">
-                {adjustMssField("l2tpv3-ipv6AdjustMss", form.ipv6_adjust_mss, ipv6MssCustom, setIpv6MssCustom,
-                  (ipv6_adjust_mss) => update({ ipv6_adjust_mss }))}
+                <AdjustMssField
+                  id="l2tpv3-ipv6AdjustMss"
+                  label={t("modal.ip.adjustMss")}
+                  labels={mssLabels}
+                  placeholder={rangeText(ADJUST_MSS_RANGE)}
+                  value={form.ipv6_adjust_mss}
+                  onChange={(ipv6_adjust_mss) => update({ ipv6_adjust_mss })}
+                />
                 {numberField(
                   "l2tpv3-ipv6BaseReachableTime",
                   t("modal.ipv6.baseReachableTime"),

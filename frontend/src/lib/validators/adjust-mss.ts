@@ -23,3 +23,16 @@ export function adjustMssValid(value: string): boolean {
   const v = value.trim();
   return v === CLAMP_MSS_TO_PMTU || inRange(v, ADJUST_MSS_RANGE);
 }
+
+/**
+ * A save-check problem for an adjust-mss value `adjustMssValid` refuses, or null. Its values are
+ * the range and the keyword, so the `ipAdjustMssRange` / `ipv6AdjustMssRange` message names
+ * everything the field takes.
+ */
+export function adjustMssProblem<K extends string>(
+  value: string,
+  key: K,
+): { key: K; values: { min: number; max: number; keyword: string } } | null {
+  if (adjustMssValid(value)) return null;
+  return { key, values: { min: ADJUST_MSS_RANGE.min, max: ADJUST_MSS_RANGE.max, keyword: CLAMP_MSS_TO_PMTU } };
+}

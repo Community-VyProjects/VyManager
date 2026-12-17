@@ -15,26 +15,17 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
+import { AdjustMssField } from "@/components/interfaces/AdjustMssField";
 import { Layers, Loader2 } from "lucide-react";
 import { geneveService, type GeneveInterface, type GeneveCapabilities } from "@/lib/api/geneve";
 import {
-  ADJUST_MSS_RANGE,
   ARP_CACHE_TIMEOUT_RANGE,
   BASE_REACHABLE_TIME_RANGE,
-  CLAMP_MSS_TO_PMTU,
-  DAD_TRANSMITS_RANGE,
   DEFAULT_PORT,
   DESCRIPTION_MAX,
   MTU_RANGE,
@@ -52,8 +43,10 @@ import {
   type GeneveForm,
   type GeneveProblem,
   type GeneveProblemKey,
-  type NumericRange,
 } from "@/lib/api/geneve-save-ops";
+import { DAD_TRANSMITS_RANGE } from "@/lib/validators/ipv6-dad";
+import { ADJUST_MSS_RANGE } from "@/lib/validators/adjust-mss";
+import type { NumberRange } from "@/lib/validators/number-range";
 import { thrownMessage } from "@/lib/api-error";
 import { lockedIdentity, modalWriteKind } from "@/lib/modal-mode";
 
@@ -92,9 +85,6 @@ const PROBLEM_TAB: Record<GeneveProblemKey, GeneveTab> = {
   mirrorWithRedirect: "advanced",
 };
 
-/** adjust-mss mode: none, the clamp keyword, or a typed number. */
-const mssMode = (value: string) => (!value ? "none" : value === CLAMP_MSS_TO_PMTU ? "keyword" : "custom");
-
 interface GeneveModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -127,9 +117,6 @@ export function GeneveModal({
   const [tab, setTab] = useState<GeneveTab>("general");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // "Custom" with a still-empty value would read back as "none" without these.
-  const [ipMssCustom, setIpMssCustom] = useState(() => mssMode(form.ip_adjust_mss) === "custom");
-  const [ipv6MssCustom, setIpv6MssCustom] = useState(() => mssMode(form.ipv6_adjust_mss) === "custom");
 
   const lockedName = lockedIdentity(existing, (i) => i.name, form.name);
   // An interface cannot mirror to itself.
@@ -176,15 +163,15 @@ export function GeneveModal({
   const sourceValidationLabels = { strict: t("ip.strict"), loose: t("ip.loose"), disable: t("ip.disable") };
   const dfLabels = { set: t("advanced.dfSet"), unset: t("advanced.dfUnset"), inherit: t("advanced.dfInherit") };
   const acceptDadLabels = { "0": t("ipv6.acceptDad0"), "1": t("ipv6.acceptDad1"), "2": t("ipv6.acceptDad2") };
-  const rangeText = (range: NumericRange) =>
-    range.max === undefined ? t("modal.minPlaceholder", { min: range.min }) : tc("rangePlaceholder", { min: range.min, max: range.max });
+  const rangeText = (range: NumberRange) => tc("rangePlaceholder", { min: range.min, max: range.max });
+  const mssLabels = { none: tc("none"), keyword: t("ip.mssClamp"), custom: t("ip.mssCustom") };
 
   const numberField = (
     id: string,
     label: string,
     value: string,
     onChange: (value: string) => void,
-    range: NumericRange,
+    range: NumberRange,
     opts: { required?: boolean; placeholder?: string } = {},
   ) => (
     <div className="space-y-2">
@@ -205,46 +192,6 @@ export function GeneveModal({
       <Label htmlFor={id} className="font-normal">{label}</Label>
     </div>
   );
-
-  /** adjust-mss: none, clamp-mss-to-pmtu, or a number in ADJUST_MSS_RANGE. */
-  const adjustMssField = (
-    id: string,
-    value: string,
-    custom: boolean,
-    setCustom: (custom: boolean) => void,
-    onChange: (value: string) => void,
-  ) => {
-    const mode = custom ? "custom" : mssMode(value.trim());
-    return (
-      <div className="space-y-2">
-        <Label htmlFor={id}>{t("ip.adjustMss")}</Label>
-        <Select
-          value={mode}
-          onValueChange={(v) => {
-            setCustom(v === "custom");
-            onChange(v === "keyword" ? CLAMP_MSS_TO_PMTU : "");
-          }}
-        >
-          <SelectTrigger id={id}><SelectValue /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="none">{tc("none")}</SelectItem>
-            <SelectItem value="keyword">{t("ip.mssClamp")}</SelectItem>
-            <SelectItem value="custom">{t("ip.mssCustom")}</SelectItem>
-          </SelectContent>
-        </Select>
-        {mode === "custom" && (
-          <Input
-            id={`${id}Value`}
-            aria-label={t("ip.mssCustom")}
-            value={value}
-            onChange={(e) => onChange(e.target.value)}
-            placeholder={rangeText(ADJUST_MSS_RANGE)}
-            inputMode="numeric"
-          />
-        )}
-      </div>
-    );
-  };
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
@@ -404,8 +351,14 @@ export function GeneveModal({
             {/* IP Settings Tab */}
             <TabsContent value="ip" className="space-y-4 mt-4">
               <div className="grid grid-cols-2 gap-4">
-                {adjustMssField("geneve-ipAdjustMss", form.ip_adjust_mss, ipMssCustom, setIpMssCustom,
-                  (ip_adjust_mss) => update({ ip_adjust_mss }))}
+                <AdjustMssField
+                  id="geneve-ipAdjustMss"
+                  label={t("ip.adjustMss")}
+                  labels={mssLabels}
+                  placeholder={rangeText(ADJUST_MSS_RANGE)}
+                  value={form.ip_adjust_mss}
+                  onChange={(ip_adjust_mss) => update({ ip_adjust_mss })}
+                />
                 {numberField(
                   "geneve-ipArpCacheTimeout",
                   t("ip.arpCacheTimeout"),
@@ -462,8 +415,14 @@ export function GeneveModal({
               </div>
 
               <div className="grid grid-cols-2 gap-4">
-                {adjustMssField("geneve-ipv6AdjustMss", form.ipv6_adjust_mss, ipv6MssCustom, setIpv6MssCustom,
-                  (ipv6_adjust_mss) => update({ ipv6_adjust_mss }))}
+                <AdjustMssField
+                  id="geneve-ipv6AdjustMss"
+                  label={t("ip.adjustMss")}
+                  labels={mssLabels}
+                  placeholder={rangeText(ADJUST_MSS_RANGE)}
+                  value={form.ipv6_adjust_mss}
+                  onChange={(ipv6_adjust_mss) => update({ ipv6_adjust_mss })}
+                />
                 {numberField(
                   "geneve-ipv6BaseReachableTime",
                   t("ipv6.baseReachableTime"),

@@ -11,9 +11,10 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { AlertTriangle, Loader2 } from "lucide-react";
 import { macsecService, type MacsecInterface } from "@/lib/api/macsec";
-import type { ApiError } from "@/lib/types/api";
+import { thrownMessage } from "@/lib/api-error";
 
 interface DeleteMacsecModalProps {
   open: boolean;
@@ -44,7 +45,7 @@ export function DeleteMacsecModal({
       onOpenChange(false);
       onSuccess();
     } catch (err) {
-      setError((err as ApiError).message || t("delete.failed"));
+      setError(thrownMessage(err, t("delete.failed")));
     } finally {
       setLoading(false);
     }
@@ -91,11 +92,7 @@ export function DeleteMacsecModal({
           </AlertDialogDescription>
         </AlertDialogHeader>
 
-        {error && (
-          <div className="rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-            <pre className="text-sm text-destructive whitespace-pre-wrap">{error}</pre>
-          </div>
-        )}
+        <FormErrorLine message={error} />
 
         <AlertDialogFooter>
           <Button

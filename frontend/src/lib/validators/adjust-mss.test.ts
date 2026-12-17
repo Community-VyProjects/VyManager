@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { ADJUST_MSS_RANGE, CLAMP_MSS_TO_PMTU, adjustMssMode, adjustMssValid } from "./adjust-mss";
+import {
+  ADJUST_MSS_RANGE,
+  CLAMP_MSS_TO_PMTU,
+  adjustMssMode,
+  adjustMssProblem,
+  adjustMssValid,
+} from "./adjust-mss";
 
 describe("adjustMssMode", () => {
   it("reads unset, the keyword, and anything else as a typed number", () => {
@@ -29,5 +35,21 @@ describe("adjustMssValid", () => {
 
   it("serves the bounds a commit reaches", () => {
     assert.deepEqual(ADJUST_MSS_RANGE, { min: 536, max: 65534 });
+  });
+
+});
+
+describe("adjustMssProblem", () => {
+  it("passes what adjustMssValid accepts", () => {
+    for (const v of ["", CLAMP_MSS_TO_PMTU, "536", "65534"]) assert.equal(adjustMssProblem(v, "ipAdjustMssRange"), null, v);
+  });
+
+  it("names the range and the keyword under the caller's key", () => {
+    for (const v of ["535", "65535", "clamp"]) {
+      assert.deepEqual(adjustMssProblem(v, "ipv6AdjustMssRange"), {
+        key: "ipv6AdjustMssRange",
+        values: { min: 536, max: 65534, keyword: CLAMP_MSS_TO_PMTU },
+      }, v);
+    }
   });
 });

@@ -32,6 +32,8 @@ const CALLERS = [
   "src/components/vpn/l2tp/IPPoolModal.tsx",
   "src/components/high-availability/VrrpGroupModal.tsx",
   "src/components/load-balancing/HAProxyRuleModal.tsx",
+  "src/components/interfaces/VxlanModal.tsx",
+  "src/components/interfaces/MacsecModal.tsx",
 ];
 // Screens that also draw badges which are not chips (a backend's mode, a VLAN id in a table).
 const CALLERS_WITH_OTHER_BADGES = [
@@ -128,9 +130,16 @@ describe("multi-value input", () => {
       ["src/components/load-balancing/HAProxyServiceModal.tsx", "form.listen_addresses", "pending.address"],
       ["src/components/load-balancing/HAProxyServiceModal.tsx", "form.ssl_certificates", "pending.cert"],
       ["src/components/load-balancing/HAProxyServiceModal.tsx", "form.http_compression_mime_types", "pending.mime"],
+      ["src/components/interfaces/VxlanModal.tsx", "form.remotes", "drafts.remotes"],
+      ["src/components/interfaces/VxlanModal.tsx", "form.addresses", "drafts.addresses"],
+      ["src/components/interfaces/VxlanModal.tsx", "form.ipv6.address_eui64", "drafts.eui64"],
+      ["src/components/interfaces/MacsecModal.tsx", "draft.addresses", "listDrafts.addresses"],
+      ["src/components/interfaces/MacsecModal.tsx", "draft.dhcp_options.reject", "listDrafts.reject"],
+      ["src/components/interfaces/MacsecModal.tsx", "draft.ipv6.address_eui64", "listDrafts.eui64"],
     ];
     for (const [file, values, pending] of lists) {
-      const src = read(file);
+      // A message key that names a row button is not a list handler.
+      const src = read(file).replaceAll('t("modal.security.addPeer")', "");
       assert.ok(src.includes(`values={${values}}`), `${file} ${values}`);
       assert.ok(src.includes(`draft={${pending}}`), `${file} ${pending}`);
       assert.match(src, new RegExp(`withPendingValue\\(${values.replace(".", "\\.")}, (\\w+\\()?${pending}\\)?\\)`), `${file} ${pending} saved`);

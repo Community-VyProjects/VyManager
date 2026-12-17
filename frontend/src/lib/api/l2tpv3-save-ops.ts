@@ -14,32 +14,27 @@ import { isIPAddressLeaf } from "./ip-address-leaf";
 import { ipv6Groups, ipv6Network, isInterfaceAddress } from "../validators/interface-address";
 import { isEui64Prefix } from "../validators/eui64-prefix";
 import { isInterfaceIdentifier } from "../validators/interface-identifier";
-import { inRange as inBoundedRange } from "../validators/number-range";
+import { inRange, type NumberRange } from "../validators/number-range";
+import { IPV6_MIN_MTU, mtuBelowIpv6Minimum } from "../validators/ipv6-min-mtu";
+import { adjustMssProblem } from "../validators/adjust-mss";
+import { utf8Length } from "../validators/utf8-length";
+import { withPendingValue } from "../multi-value-pending";
+import { DAD_TRANSMITS_RANGE } from "@/lib/validators/ipv6-dad";
 
 // ============================================================================
 // Lab bounds (node.def val_help on 1.4 and 1.5)
 // ============================================================================
 
-export interface NumericRange {
-  min: number;
-  /** Absent when the leaf has no upper bound. */
-  max?: number;
-}
-
-export const MTU_RANGE = { min: 68, max: 16000 } satisfies NumericRange;
+export const MTU_RANGE: NumberRange = { min: 68, max: 16000 };
 /** Below this MTU the device rejects the interface unless IPv6 is off on it. */
-export const IPV6_MIN_MTU = 1280;
+export { IPV6_MIN_MTU };
 /** tunnel-id, peer-tunnel-id, session-id and peer-session-id. */
-export const ID_RANGE = { min: 1, max: 429496729 } satisfies NumericRange;
-export const PORT_RANGE = { min: 1, max: 65535 } satisfies NumericRange;
-export const ARP_CACHE_TIMEOUT_RANGE = { min: 1, max: 86400 } satisfies NumericRange;
-export const ADJUST_MSS_RANGE = { min: 536, max: 65535 } satisfies NumericRange;
-export const BASE_REACHABLE_TIME_RANGE = { min: 1, max: 86400 } satisfies NumericRange;
-export const DAD_TRANSMITS_RANGE: NumericRange = { min: 0 };
+export const ID_RANGE: NumberRange = { min: 1, max: 429496729 };
+export const PORT_RANGE: NumberRange = { min: 1, max: 65535 };
+export const ARP_CACHE_TIMEOUT_RANGE: NumberRange = { min: 1, max: 86400 };
+export const BASE_REACHABLE_TIME_RANGE: NumberRange = { min: 1, max: 86400 };
+/** `description` is `.{0,255}`, counted in UTF-8 bytes. */
 export const DESCRIPTION_MAX = 255;
-
-/** The `adjust-mss` keyword beside a number. */
-export const CLAMP_MSS_TO_PMTU = "clamp-mss-to-pmtu";
 
 /** The encapsulation that binds a UDP socket to the source address and port. */
 const UDP_ENCAPSULATION = "udp";
@@ -181,13 +176,12 @@ export interface L2TPv3Drafts {
 
 export const NO_DRAFTS: L2TPv3Drafts = { addresses: "", ipv6_address_eui64: "" };
 
-/** The form with each pending add-box text appended to its list. */
+/** The form with each pending add-box text merged into its list. */
 export function withDrafts(form: L2TPv3Form, drafts: L2TPv3Drafts): L2TPv3Form {
-  const add = (values: string[], draft: string) => (draft.trim() ? [...values, draft] : values);
   return {
     ...form,
-    addresses: add(form.addresses, drafts.addresses),
-    ipv6_address_eui64: add(form.ipv6_address_eui64, drafts.ipv6_address_eui64),
+    addresses: withPendingValue(form.addresses, drafts.addresses),
+    ipv6_address_eui64: withPendingValue(form.ipv6_address_eui64, drafts.ipv6_address_eui64),
   };
 }
 
@@ -424,29 +418,14 @@ function problem(key: L2TPv3ProblemKey, values?: Record<string, string | number>
   return values ? { key, values } : { key };
 }
 
-/** Digits only (no `1.5`, `1e1`), inside the range. */
-function inRange(value: string, range: NumericRange): boolean {
-  if (range.max !== undefined) return inBoundedRange(value, { min: range.min, max: range.max });
-  return /^\d{1,10}$/.test(value) && Number(value) >= range.min;
-}
-
-function bounds(range: NumericRange): Record<string, number> {
-  return range.max === undefined ? { min: range.min } : { min: range.min, max: range.max };
-}
-
 /** An optional numeric leaf: blank passes, anything else must be in range. */
-function rangeProblem(value: string, range: NumericRange, key: L2TPv3ProblemKey): L2TPv3Problem | null {
-  return value && !inRange(value, range) ? problem(key, bounds(range)) : null;
+function rangeProblem(value: string, range: NumberRange, key: L2TPv3ProblemKey): L2TPv3Problem | null {
+  return inRange(value, range) ? null : problem(key, { min: range.min, max: range.max });
 }
 
 /** A required id leaf: filled and in ID_RANGE. */
 function idProblem(value: string, requiredKey: L2TPv3ProblemKey, rangeKey: L2TPv3ProblemKey): L2TPv3Problem | null {
   return value ? rangeProblem(value, ID_RANGE, rangeKey) : problem(requiredKey);
-}
-
-function adjustMssProblem(value: string, key: L2TPv3ProblemKey): L2TPv3Problem | null {
-  if (value === CLAMP_MSS_TO_PMTU) return null;
-  return rangeProblem(value, ADJUST_MSS_RANGE, key);
 }
 
 function first(...checks: (L2TPv3Problem | null)[]): L2TPv3Problem | null {
@@ -502,14 +481,15 @@ export interface L2TPv3SaveContext {
  * link-local, and no IPv6 address, EUI-64 prefix, SLAAC or interface identifier.
  */
 function mtuIpv6Problem(n: L2TPv3Form): L2TPv3Problem | null {
-  if (!n.mtu || Number(n.mtu) >= IPV6_MIN_MTU) return null;
-  const ipv6On =
-    !n.ipv6_address_no_default_link_local ||
-    n.addresses.some((a) => a.includes(":")) ||
-    n.ipv6_address_eui64.length > 0 ||
-    n.ipv6_address_autoconf ||
-    Boolean(n.ipv6_address_interface_identifier);
-  return ipv6On ? problem("mtuNeedsIpv6Off", { min: IPV6_MIN_MTU }) : null;
+  const below = mtuBelowIpv6Minimum({
+    mtu: n.mtu,
+    addresses: n.addresses,
+    eui64: n.ipv6_address_eui64,
+    autoconf: n.ipv6_address_autoconf,
+    noDefaultLinkLocal: n.ipv6_address_no_default_link_local,
+    interfaceIdentifier: Boolean(n.ipv6_address_interface_identifier),
+  });
+  return below ? problem("mtuNeedsIpv6Off", { min: IPV6_MIN_MTU }) : null;
 }
 
 /** The tunnel endpoints and ids: all six are required. */
@@ -581,7 +561,7 @@ export function l2tpv3Problem(
     if (!INTERFACE_NAME_RE.test(n.name)) return problem("namePattern");
     if (others.some((o) => o.name === n.name)) return problem("nameExists", { name: n.name });
   }
-  if (n.description.length > DESCRIPTION_MAX) return problem("descriptionTooLong", { max: DESCRIPTION_MAX });
+  if (utf8Length(n.description) > DESCRIPTION_MAX) return problem("descriptionTooLong", { max: DESCRIPTION_MAX });
   const general = first(tunnelProblem(n, stored, caps, others), rangeProblem(n.mtu, MTU_RANGE, "mtuRange"));
   if (general) return general;
   if (ctx.bridgeMember && n.vrf) return problem("bridgeMemberVrf");

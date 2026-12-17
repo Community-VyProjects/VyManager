@@ -10,32 +10,34 @@
  * parameters takes them `|`-joined in `value` (`vlan|vni`).
  */
 import type { VxlanBatchOperation, VxlanCapabilities, VxlanInterface } from "./vxlan";
-import { isValidIPv4, isValidIPv4CIDR, isValidIPv6, isValidIPv6CIDR } from "../validators/firewall";
+import { isValidIPv4, isValidIPv6 } from "../validators/firewall";
+import { isInterfaceAddress } from "../validators/interface-address";
+import { isEui64Prefix } from "../validators/eui64-prefix";
+import { isInterfaceIdentifier } from "../validators/interface-identifier";
+import { inRange, type NumberRange } from "../validators/number-range";
+import { IPV6_MIN_MTU, mtuBelowIpv6Minimum } from "../validators/ipv6-min-mtu";
+import { adjustMssProblem } from "../validators/adjust-mss";
+import { utf8Length } from "../validators/utf8-length";
+import { isMacAddress } from "./ethernet-save-ops";
+import { DAD_TRANSMITS_RANGE } from "@/lib/validators/ipv6-dad";
 
 // ============================================================================
 // Lab bounds (node.def val_help on 1.4 and 1.5)
 // ============================================================================
 
-export interface NumericRange {
-  min: number;
-  /** Absent when the leaf has no upper bound. */
-  max?: number;
-}
-
-export const MTU_RANGE = { min: 1200, max: 16000 } satisfies NumericRange;
+export const MTU_RANGE: NumberRange = { min: 1200, max: 16000 };
 /** Below this MTU the device rejects the interface unless IPv6 is off on it. */
-export const IPV6_MIN_MTU = 1280;
-export const PORT_RANGE = { min: 1, max: 65535 } satisfies NumericRange;
+export { IPV6_MIN_MTU };
+export const PORT_RANGE: NumberRange = { min: 1, max: 65535 };
 /** The UDP port the device uses when `port` is unset. */
 export const DEFAULT_PORT = "4789";
-export const VNI_RANGE = { min: 0, max: 16777214 } satisfies NumericRange;
-export const VLAN_ID_RANGE = { min: 0, max: 4094 } satisfies NumericRange;
-export const ARP_CACHE_TIMEOUT_RANGE = { min: 1, max: 86400 } satisfies NumericRange;
-export const ADJUST_MSS_RANGE = { min: 536, max: 65535 } satisfies NumericRange;
-export const BASE_REACHABLE_TIME_RANGE = { min: 1, max: 86400 } satisfies NumericRange;
-export const DAD_TRANSMITS_RANGE: NumericRange = { min: 0 };
-export const TOS_RANGE = { min: 0, max: 99 } satisfies NumericRange;
-export const TTL_RANGE = { min: 0, max: 255 } satisfies NumericRange;
+export const VNI_RANGE: NumberRange = { min: 0, max: 16777214 };
+export const VLAN_ID_RANGE: NumberRange = { min: 0, max: 4094 };
+export const ARP_CACHE_TIMEOUT_RANGE: NumberRange = { min: 1, max: 86400 };
+export const BASE_REACHABLE_TIME_RANGE: NumberRange = { min: 1, max: 86400 };
+export const TOS_RANGE: NumberRange = { min: 0, max: 99 };
+export const TTL_RANGE: NumberRange = { min: 0, max: 255 };
+/** `description` (and a mapping's `description`) is `.{0,255}`, counted in UTF-8 bytes. */
 export const DESCRIPTION_MAX = 255;
 
 /** `ip source-validation` / `ipv6 source-validation` values. */
@@ -44,16 +46,11 @@ export const SOURCE_VALIDATION_VALUES = ["strict", "loose", "disable"];
 export const ACCEPT_DAD_VALUES = ["0", "1", "2"];
 /** `parameters ip df` values. */
 export const DF_VALUES = ["set", "unset", "inherit"];
-/** The `adjust-mss` keyword beside a number. */
-export const CLAMP_MSS_TO_PMTU = "clamp-mss-to-pmtu";
 /** The `parameters ipv6 flowlabel` keyword beside a hex value. */
 export const FLOWLABEL_INHERIT = "inherit";
 
 const INTERFACE_NAME_RE = /^vxlan[0-9]+$/;
-const MAC_RE = /^[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}$/;
-const INTERFACE_IDENTIFIER_RE = /^::[0-9A-Fa-f]{1,4}(:[0-9A-Fa-f]{1,4}){0,3}$/;
 const FLOWLABEL_RE = /^(0x)?0?[0-9A-Fa-f]{1,5}$/;
-const CIDR_LENGTH_RE = /\/(0|[1-9]\d{0,2})$/;
 const ID_RANGE_RE = /^(\d+)-(\d+)$/;
 
 // ============================================================================
@@ -540,25 +537,13 @@ function problem(key: VxlanProblemKey, values?: Record<string, string | number>)
   return values ? { key, values } : { key };
 }
 
-/** Digits only (no `1.5`, `1e1`), inside the range. */
-function inRange(value: string, range: NumericRange): boolean {
-  if (!/^\d+$/.test(value)) return false;
-  const n = Number(value);
-  return n >= range.min && (range.max === undefined || n <= range.max);
-}
-
-function bounds(range: NumericRange): Record<string, number> {
-  return range.max === undefined ? { min: range.min } : { min: range.min, max: range.max };
+function bounds(range: NumberRange): Record<string, number> {
+  return { min: range.min, max: range.max };
 }
 
 /** An optional numeric leaf: blank passes, anything else must be in range. */
-function rangeProblem(value: string, range: NumericRange, key: VxlanProblemKey): VxlanProblem | null {
-  return value && !inRange(value, range) ? problem(key, bounds(range)) : null;
-}
-
-function adjustMssProblem(value: string, key: VxlanProblemKey): VxlanProblem | null {
-  if (value === CLAMP_MSS_TO_PMTU) return null;
-  return rangeProblem(value, ADJUST_MSS_RANGE, key);
+function rangeProblem(value: string, range: NumberRange, key: VxlanProblemKey): VxlanProblem | null {
+  return inRange(value, range) ? null : problem(key, bounds(range));
 }
 
 function first(...checks: (VxlanProblem | null)[]): VxlanProblem | null {
@@ -566,34 +551,13 @@ function first(...checks: (VxlanProblem | null)[]): VxlanProblem | null {
 }
 
 /** A single id or an `a-b` range with a <= b, inside the range. */
-function idOrRange(value: string, range: NumericRange): [number, number] | null {
-  if (inRange(value, range)) return [Number(value), Number(value)];
+function idOrRange(value: string, range: NumberRange): [number, number] | null {
+  if (value && inRange(value, range)) return [Number(value), Number(value)];
   const m = ID_RANGE_RE.exec(value);
   if (!m || !inRange(m[1], range) || !inRange(m[2], range)) return null;
   const lo = Number(m[1]);
   const hi = Number(m[2]);
   return lo <= hi ? [lo, hi] : null;
-}
-
-/** Dotted IPv4 to its 32-bit value. */
-function ipv4Number(ip: string): number {
-  return ip.split(".").reduce((acc, octet) => acc * 256 + Number(octet), 0);
-}
-
-/**
- * An interface address with prefix length. An IPv4 network address (host
- * bits all zero) is not a host below /31; IPv6 network addresses are left to
- * the device (1.5 accepts them, 1.4 does not).
- */
-function isAddress(value: string): boolean {
-  if (!CIDR_LENGTH_RE.test(value)) return false;
-  if (value.includes(":")) return isValidIPv6CIDR(value);
-  if (!isValidIPv4CIDR(value)) return false;
-  const [ip, length] = value.split("/");
-  const prefix = Number(length);
-  if (prefix >= 31) return true;
-  const hostBits = 2 ** (32 - prefix);
-  return ipv4Number(ip) % hostBits !== 0;
 }
 
 function isIp(value: string): boolean {
@@ -643,7 +607,7 @@ function vlanProblem(form: VxlanForm, caps: Caps): VxlanProblem | null {
       if (shared !== null) return problem("vniReused", { vni: String(shared) });
     }
     usedVnis.push(vnis);
-    if (row.description.length > DESCRIPTION_MAX) {
+    if (utf8Length(row.description) > DESCRIPTION_MAX) {
       return problem("vlanDescriptionTooLong", { vlan: row.vlan, max: DESCRIPTION_MAX });
     }
   }
@@ -699,15 +663,16 @@ function verifyProblem(n: Norm, ctx: VxlanSaveContext): VxlanProblem | null {
  * link-local, and no IPv6 address, SLAAC, EUI-64 or interface identifier.
  */
 function mtuIpv6Problem(n: Norm): VxlanProblem | null {
-  if (!n.mtu || Number(n.mtu) >= IPV6_MIN_MTU) return null;
   const v6 = n.ipv6;
-  const ipv6On =
-    !v6.address_no_default_link_local ||
-    n.addresses.some((a) => a.includes(":")) ||
-    v6.address_autoconf ||
-    v6.address_eui64.length > 0 ||
-    Boolean(v6.address_interface_identifier);
-  return ipv6On ? problem("mtuNeedsIpv6Off", { min: IPV6_MIN_MTU }) : null;
+  const below = mtuBelowIpv6Minimum({
+    mtu: n.mtu,
+    addresses: n.addresses,
+    eui64: v6.address_eui64,
+    autoconf: v6.address_autoconf,
+    noDefaultLinkLocal: v6.address_no_default_link_local,
+    interfaceIdentifier: Boolean(v6.address_interface_identifier),
+  });
+  return below ? problem("mtuNeedsIpv6Off", { min: IPV6_MIN_MTU }) : null;
 }
 
 /** The first reason the lab would reject this save, or null. */
@@ -718,6 +683,10 @@ export function vxlanProblem(
   ctx: VxlanSaveContext = {},
 ): VxlanProblem | null {
   const n = normalize(form, caps);
+  // A value already stored was committed on this device; only added values get the
+  // checks one version's validator is stricter about.
+  const stored = original ? normalize(vxlanForm(original), caps) : null;
+  const added = (value: string, before: string[] | undefined) => !before?.includes(value);
   if (!original) {
     if (!n.name) return problem("nameRequired");
     if (!INTERFACE_NAME_RE.test(n.name)) return problem("nameFormat");
@@ -725,8 +694,10 @@ export function vxlanProblem(
   }
   const basic = rangeProblem(n.vni, VNI_RANGE, "vniRange");
   if (basic) return basic;
-  if (n.description.length > DESCRIPTION_MAX) return problem("descriptionTooLong", { max: DESCRIPTION_MAX });
-  for (const value of n.addresses) if (!isAddress(value)) return problem("addressInvalid", { value });
+  if (utf8Length(n.description) > DESCRIPTION_MAX) return problem("descriptionTooLong", { max: DESCRIPTION_MAX });
+  for (const value of n.addresses) {
+    if (added(value, stored?.addresses) && !isInterfaceAddress(value)) return problem("addressInvalid", { value });
+  }
   if (n.source_address && !isIp(n.source_address)) return problem("sourceAddressInvalid", { value: n.source_address });
   if (n.group && !isMulticast(n.group)) return problem("groupInvalid", { value: n.group });
   for (const value of n.remotes) if (!isIp(value)) return problem("remoteInvalid", { value });
@@ -735,7 +706,7 @@ export function vxlanProblem(
     rangeProblem(n.mtu, MTU_RANGE, "mtuRange"),
   );
   if (numbers) return numbers;
-  if (n.mac && !MAC_RE.test(n.mac)) return problem("macInvalid");
+  if (n.mac && !isMacAddress(n.mac)) return problem("macInvalid");
 
   const verify = verifyProblem(n, ctx);
   if (verify) return verify;
@@ -757,9 +728,9 @@ export function vxlanProblem(
   );
   if (ip) return ip;
   for (const prefix of n.ipv6.address_eui64) {
-    if (!isValidIPv6CIDR(prefix) || !prefix.endsWith("/64")) return problem("eui64Invalid", { value: prefix });
+    if (added(prefix, stored?.ipv6.address_eui64) && !isEui64Prefix(prefix)) return problem("eui64Invalid", { value: prefix });
   }
-  if (n.ipv6.address_interface_identifier && !INTERFACE_IDENTIFIER_RE.test(n.ipv6.address_interface_identifier)) {
+  if (n.ipv6.address_interface_identifier && !isInterfaceIdentifier(n.ipv6.address_interface_identifier)) {
     return problem("interfaceIdentifierInvalid");
   }
   const mtu = mtuIpv6Problem(n);

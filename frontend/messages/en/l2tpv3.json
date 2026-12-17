@@ -5,7 +5,6 @@
     "createDescription": "Create a new L2TPv3 tunnel interface for Layer 2 tunneling.",
     "editDescription": "Editing interface <code>{name}</code>",
     "createInterface": "Create Interface",
-    "minPlaceholder": "{min} or more",
     "defaultPlaceholder": "{value} (default)",
     "tabs": {
       "general": "General",
@@ -17,7 +16,7 @@
     "errors": {
       "namePattern": "Name must be l2tpeth0, l2tpeth1, etc.",
       "nameExists": "Interface {name} already exists",
-      "descriptionTooLong": "Description must be at most {max} characters",
+      "descriptionTooLong": "Description must be at most {max} bytes",
       "remoteRequired": "Remote address is required",
       "remoteInvalid": "Remote {value} is not an IPv4 or IPv6 address",
       "sourceAddressRequired": "Source address is required",
@@ -42,11 +41,11 @@
       "eui64Invalid": "EUI-64 prefix {value} must be an IPv6 /64 prefix with no host bits",
       "interfaceIdentifierInvalid": "Interface identifier must look like ::h[:h[:h[:h]]]",
       "mtuNeedsIpv6Off": "An MTU below {min} requires IPv6 off: set No Default Link-Local and remove IPv6 addresses, EUI-64 prefixes, SLAAC and the interface identifier",
-      "ipAdjustMssRange": "IPv4 adjust MSS must be between {min} and {max}",
+      "ipAdjustMssRange": "IPv4 adjust MSS must be between {min} and {max}, or {keyword}",
       "arpCacheTimeoutRange": "ARP cache timeout must be between {min} and {max}",
-      "ipv6AdjustMssRange": "IPv6 adjust MSS must be between {min} and {max}",
+      "ipv6AdjustMssRange": "IPv6 adjust MSS must be between {min} and {max}, or {keyword}",
       "baseReachableTimeRange": "Base reachable time must be between {min} and {max}",
-      "dadTransmitsRange": "DAD transmit count must be {min} or more",
+      "dadTransmitsRange": "DAD transmit count must be between {min} and {max}",
       "mirrorSelf": "An interface cannot mirror traffic to itself",
       "createFailed": "Failed to create L2TPv3 interface",
       "updateFailed": "Failed to update L2TPv3 interface"

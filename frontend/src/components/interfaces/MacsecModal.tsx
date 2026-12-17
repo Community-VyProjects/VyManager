@@ -27,16 +27,15 @@ import { Separator } from "@/components/ui/separator";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { AdjustMssField } from "@/components/interfaces/AdjustMssField";
 import { listedNames } from "@/lib/named-list-select-options";
-import { Lock, Loader2, AlertCircle, Plus, Trash2 } from "lucide-react";
+import { Lock, Loader2, Plus, Trash2 } from "lucide-react";
 import { macsecService, type MacsecInterface, type MacsecCapabilities } from "@/lib/api/macsec";
 import {
   ACCEPT_DAD_VALUES,
-  ADJUST_MSS_RANGE,
   ARP_CACHE_TIMEOUT_RANGE,
   BASE_REACHABLE_TIME_RANGE,
-  CLAMP_MSS_TO_PMTU,
-  DAD_TRANSMITS_RANGE,
   DEFAULT_ROUTE_DISTANCE_RANGE,
   DESCRIPTION_MAX,
   MKA_PRIORITY_RANGE,
@@ -66,12 +65,19 @@ import {
   type MacsecPdInterfaceDraft,
   type MacsecPeerDraft,
   type MacsecProblem,
-  type NumericRange,
 } from "@/lib/api/macsec-save-ops";
-import type { ApiError } from "@/lib/types/api";
+import { DAD_TRANSMITS_RANGE } from "@/lib/validators/ipv6-dad";
+import { thrownMessage } from "@/lib/api-error";
+import { withPendingValue } from "@/lib/multi-value-pending";
+import { ADJUST_MSS_RANGE } from "@/lib/validators/adjust-mss";
+import type { NumberRange } from "@/lib/validators/number-range";
 
-/** Copy of the module-local helper in VtiModal and WwanModal (not exported anywhere). */
-const getMssMode = (v: string) => (!v ? "none" : v === "clamp-mss-to-pmtu" ? "clamp" : "custom");
+/** Text typed into a list's add box but not added yet; merged into the list on save. */
+interface MacsecListDrafts {
+  addresses: string;
+  reject: string;
+  eui64: string;
+}
 
 interface MacsecModalProps {
   open: boolean;
@@ -97,13 +103,13 @@ export function MacsecModal({
   const original = existing ?? null;
 
   const [draft, setDraft] = useState<MacsecDraft>(() => macsecDraft(original, capabilities, existingInterfaces));
+  const [listDrafts, setListDrafts] = useState<MacsecListDrafts>({ addresses: "", reject: "", eui64: "" });
   const [loading, setLoading] = useState(false);
-  // "Custom" with a still-empty value would read back as "none" without these.
-  const [ipMssCustom, setIpMssCustom] = useState(() => getMssMode(draft.ip.adjust_mss) === "custom");
-  const [ipv6MssCustom, setIpv6MssCustom] = useState(() => getMssMode(draft.ipv6.adjust_mss) === "custom");
-  const ipMssMode = ipMssCustom ? "custom" : getMssMode(draft.ip.adjust_mss.trim());
-  const ipv6MssMode = ipv6MssCustom ? "custom" : getMssMode(draft.ipv6.adjust_mss.trim());
   const [error, setError] = useState<string | null>(null);
+
+  // An interface cannot mirror to itself (on create: the name being typed).
+  const ownName = original ? original.name : draft.name.trim();
+  const notSelf = (iface: { name: string }) => iface.name !== ownName;
 
   const update = (patch: Partial<MacsecDraft>) => setDraft((d) => ({ ...d, ...patch }));
   const updateIp = (patch: Partial<MacsecIpDraft>) => setDraft((d) => ({ ...d, ip: { ...d.ip, ...patch } }));
@@ -114,7 +120,7 @@ export function MacsecModal({
     setDraft((d) => ({ ...d, dhcpv6_options: { ...d.dhcpv6_options, ...patch } }));
 
   // Static peers (row key is the index; a new row gets the next unused name)
-  const addPeer = () =>
+  const appendPeer = () =>
     setDraft((d) => ({
       ...d,
       peers: [...d.peers, { name: nextPeerName(d.peers, original), key: "", mac: "", disable: false }],
@@ -149,7 +155,13 @@ export function MacsecModal({
     p.key === "nameRequired" ? tc("interfaceNameRequired") : t(`modal.errors.${p.key}`, p.values);
 
   const handleSubmit = async () => {
-    const issue = macsecSaveProblem(original, draft, capabilities, existingInterfaces);
+    const saved: MacsecDraft = {
+      ...draft,
+      addresses: withPendingValue(draft.addresses, listDrafts.addresses),
+      dhcp_options: { ...draft.dhcp_options, reject: withPendingValue(draft.dhcp_options.reject, listDrafts.reject) },
+      ipv6: { ...draft.ipv6, address_eui64: withPendingValue(draft.ipv6.address_eui64, listDrafts.eui64) },
+    };
+    const issue = macsecSaveProblem(original, saved, capabilities, existingInterfaces);
     if (issue) {
       setError(problemText(issue));
       return;
@@ -157,12 +169,12 @@ export function MacsecModal({
     setLoading(true);
     setError(null);
     try {
-      if (original) await macsecService.updateInterface(original, draft, capabilities);
-      else await macsecService.createInterface(draft, capabilities);
+      if (original) await macsecService.updateInterface(original, saved, capabilities);
+      else await macsecService.createInterface(saved, capabilities);
       onOpenChange(false);
       onSuccess();
     } catch (err) {
-      setError((err as ApiError).message || t(isEdit ? "modal.errors.updateFailed" : "modal.errors.createFailed"));
+      setError(thrownMessage(err, t(isEdit ? "modal.errors.updateFailed" : "modal.errors.createFailed")));
     } finally {
       setLoading(false);
     }
@@ -180,13 +192,15 @@ export function MacsecModal({
   const hasNoRequestDns = macsecSupports(capabilities, "dhcpv6_options_no_request_dns");
   const hasNoRequestDomainName = macsecSupports(capabilities, "dhcpv6_options_no_request_domain_name");
   const none = { label: tc("none"), value: "" };
+  const mssLabels = { none: t("modal.advanced.mssNone"), keyword: t("modal.advanced.mssClamp"), custom: t("modal.advanced.mssCustom") };
+  const mssPlaceholder = t("modal.advanced.adjustMssPlaceholder", { min: ADJUST_MSS_RANGE.min, max: ADJUST_MSS_RANGE.max });
 
   const numberField = (
     id: string,
     label: string,
     value: string,
     onChange: (value: string) => void,
-    range: NumericRange,
+    range: NumberRange,
     placeholder?: string,
   ) => (
     <div className="space-y-2">
@@ -393,7 +407,7 @@ export function MacsecModal({
 
                 <div className="flex items-center justify-between">
                   <h4 className="text-sm font-medium">{t("modal.security.staticPeers")}</h4>
-                  <Button type="button" variant="outline" size="sm" onClick={addPeer}>
+                  <Button type="button" variant="outline" size="sm" onClick={appendPeer}>
                     <Plus className="h-3.5 w-3.5 mr-1" /> {t("modal.security.addPeer")}
                   </Button>
                 </div>
@@ -461,9 +475,12 @@ export function MacsecModal({
           {/* Addresses Tab */}
           <TabsContent value="addresses" className="space-y-4 mt-4">
             <MultiValueInput
+              id="addresses"
               label={t("modal.addresses.ipAddresses")}
               values={draft.addresses}
               onChange={(addresses) => update({ addresses })}
+              draft={listDrafts.addresses}
+              onDraftChange={(addresses) => setListDrafts((d) => ({ ...d, addresses }))}
               placeholder="10.0.0.1/24"
             />
 
@@ -508,9 +525,12 @@ export function MacsecModal({
                   )}
                 </div>
                 <MultiValueInput
+                  id="dhcpReject"
                   label={t("modal.addresses.reject")}
                   values={draft.dhcp_options.reject}
                   onChange={(reject) => updateDhcp({ reject })}
+                  draft={listDrafts.reject}
+                  onDraftChange={(reject) => setListDrafts((d) => ({ ...d, reject }))}
                   placeholder="192.0.2.1"
                 />
                 <div className="flex gap-6">
@@ -629,36 +649,15 @@ export function MacsecModal({
           <TabsContent value="advanced" className="space-y-4 mt-4">
             <h4 className="text-sm font-medium">{t("modal.advanced.ipv4Settings")}</h4>
             <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label htmlFor="ipAdjustMss" className="text-xs">{t("modal.advanced.adjustMss")}</Label>
-                <Select
-                  value={ipMssMode}
-                  onValueChange={(v) => {
-                    setIpMssCustom(v === "custom");
-                    updateIp({ adjust_mss: v === "clamp" ? CLAMP_MSS_TO_PMTU : "" });
-                  }}
-                >
-                  <SelectTrigger id="ipAdjustMss" className="h-8 text-sm"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="none">{t("modal.advanced.mssNone")}</SelectItem>
-                    <SelectItem value="clamp">{t("modal.advanced.mssClamp")}</SelectItem>
-                    <SelectItem value="custom">{t("modal.advanced.mssCustom")}</SelectItem>
-                  </SelectContent>
-                </Select>
-                {ipMssMode === "custom" && (
-                  <Input
-                    id="ipAdjustMssValue"
-                    aria-label={t("modal.advanced.mssCustom")}
-                    value={draft.ip.adjust_mss}
-                    onChange={(e) => updateIp({ adjust_mss: e.target.value })}
-                    placeholder={t("modal.advanced.adjustMssPlaceholder", { min: ADJUST_MSS_RANGE.min, max: ADJUST_MSS_RANGE.max })}
-                    className="h-8 text-sm"
-                    type="number"
-                    min={ADJUST_MSS_RANGE.min}
-                    max={ADJUST_MSS_RANGE.max}
-                  />
-                )}
-              </div>
+              <AdjustMssField
+                id="ipAdjustMss"
+                label={t("modal.advanced.adjustMss")}
+                labels={mssLabels}
+                placeholder={mssPlaceholder}
+                value={draft.ip.adjust_mss}
+                onChange={(adjust_mss) => updateIp({ adjust_mss })}
+                compact
+              />
               {numberField(
                 "ipArpCacheTimeout",
                 t("modal.advanced.arpCacheTimeout"),
@@ -721,36 +720,15 @@ export function MacsecModal({
                   />
                 </div>
               )}
-              <div className="space-y-2">
-                <Label htmlFor="ipv6AdjustMss" className="text-xs">{t("modal.advanced.adjustMss")}</Label>
-                <Select
-                  value={ipv6MssMode}
-                  onValueChange={(v) => {
-                    setIpv6MssCustom(v === "custom");
-                    updateIpv6({ adjust_mss: v === "clamp" ? CLAMP_MSS_TO_PMTU : "" });
-                  }}
-                >
-                  <SelectTrigger id="ipv6AdjustMss" className="h-8 text-sm"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="none">{t("modal.advanced.mssNone")}</SelectItem>
-                    <SelectItem value="clamp">{t("modal.advanced.mssClamp")}</SelectItem>
-                    <SelectItem value="custom">{t("modal.advanced.mssCustom")}</SelectItem>
-                  </SelectContent>
-                </Select>
-                {ipv6MssMode === "custom" && (
-                  <Input
-                    id="ipv6AdjustMssValue"
-                    aria-label={t("modal.advanced.mssCustom")}
-                    value={draft.ipv6.adjust_mss}
-                    onChange={(e) => updateIpv6({ adjust_mss: e.target.value })}
-                    placeholder={t("modal.advanced.adjustMssPlaceholder", { min: ADJUST_MSS_RANGE.min, max: ADJUST_MSS_RANGE.max })}
-                    className="h-8 text-sm"
-                    type="number"
-                    min={ADJUST_MSS_RANGE.min}
-                    max={ADJUST_MSS_RANGE.max}
-                  />
-                )}
-              </div>
+              <AdjustMssField
+                id="ipv6AdjustMss"
+                label={t("modal.advanced.adjustMss")}
+                labels={mssLabels}
+                placeholder={mssPlaceholder}
+                value={draft.ipv6.adjust_mss}
+                onChange={(adjust_mss) => updateIpv6({ adjust_mss })}
+                compact
+              />
               {numberField(
                 "ipv6BaseReachableTime",
                 t("modal.advanced.baseReachableTime"),
@@ -770,9 +748,12 @@ export function MacsecModal({
               </div>
             </div>
             <MultiValueInput
+              id="ipv6Eui64"
               label={t("modal.advanced.eui64Prefix")}
               values={draft.ipv6.address_eui64}
               onChange={(address_eui64) => updateIpv6({ address_eui64 })}
+              draft={listDrafts.eui64}
+              onDraftChange={(eui64) => setListDrafts((d) => ({ ...d, eui64 }))}
               placeholder="2001:db8::/64"
             />
             <div className="grid grid-cols-2 gap-x-4 gap-y-2">
@@ -787,11 +768,11 @@ export function MacsecModal({
             <div className="grid grid-cols-3 gap-4">
               <div className="space-y-2">
                 <Label htmlFor="mirrorIngress" className="text-xs">{t("modal.advanced.mirrorIngress")}</Label>
-                <InterfaceSelect id="mirrorIngress" value={draft.mirror_ingress} onValueChange={(mirror_ingress) => update({ mirror_ingress })} noneOption={none} className="h-8 text-sm" />
+                <InterfaceSelect id="mirrorIngress" value={draft.mirror_ingress} onValueChange={(mirror_ingress) => update({ mirror_ingress })} filter={notSelf} noneOption={none} className="h-8 text-sm" />
               </div>
               <div className="space-y-2">
                 <Label htmlFor="mirrorEgress" className="text-xs">{t("modal.advanced.mirrorEgress")}</Label>
-                <InterfaceSelect id="mirrorEgress" value={draft.mirror_egress} onValueChange={(mirror_egress) => update({ mirror_egress })} noneOption={none} className="h-8 text-sm" />
+                <InterfaceSelect id="mirrorEgress" value={draft.mirror_egress} onValueChange={(mirror_egress) => update({ mirror_egress })} filter={notSelf} noneOption={none} className="h-8 text-sm" />
               </div>
               <div className="space-y-2">
                 <Label htmlFor="redirect" className="text-xs">{t("modal.advanced.redirect")}</Label>
@@ -801,12 +782,7 @@ export function MacsecModal({
           </TabsContent>
         </Tabs>
 
-        {error && (
-          <div className="rounded-lg bg-destructive/10 border border-destructive/20 p-3 flex items-start gap-2">
-            <AlertCircle className="h-4 w-4 text-destructive mt-0.5 flex-shrink-0" />
-            <pre className="text-sm text-destructive whitespace-pre-wrap flex-1">{error}</pre>
-          </div>
-        )}
+        <FormErrorLine message={error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>
