@@ -268,9 +268,11 @@ class VrfBatchBuilder(BatchBuilder):
                     "description": "Several DHCP interfaces per IPv4 static route (one on 1.4)",
                 },
             },
-            # VRF OSPF, IS-IS and BGP ops run the global builders, so the VRF
-            # tabs read those builders' capabilities as they hold below a VRF.
+            # VRF OSPF, OSPFv3, IS-IS and BGP ops run the global builders, so
+            # the VRF tabs read those builders' capabilities as they hold below
+            # a VRF.
             "ospf": vrf_protocol_capabilities("ospf", self.version),
+            "ospfv3": vrf_protocol_capabilities("ospfv3", self.version),
             "isis": vrf_protocol_capabilities("isis", self.version),
             "bgp": vrf_protocol_capabilities("bgp", self.version),
         }
