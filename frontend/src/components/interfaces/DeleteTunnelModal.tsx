@@ -11,9 +11,10 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { AlertTriangle, Loader2 } from "lucide-react";
 import { tunnelService, type TunnelInterface } from "@/lib/api/tunnel";
-import { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 
 interface DeleteTunnelModalProps {
   open: boolean;
@@ -22,6 +23,7 @@ interface DeleteTunnelModalProps {
   interfaceData: TunnelInterface | null;
 }
 
+/** The page passes a `key` that changes per open, so no error survives from the last open. */
 export function DeleteTunnelModal({
   open,
   onOpenChange,
@@ -33,23 +35,22 @@ export function DeleteTunnelModal({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const handleOpenChange = (next: boolean) => {
+    if (!next && loading) return;
+    onOpenChange(next);
+  };
+
   const handleDelete = async () => {
     if (!interfaceData) return;
-
     setLoading(true);
     setError(null);
-
     try {
-      const result = await tunnelService.deleteInterface(interfaceData.name);
-
-      if (result.success) {
-        onOpenChange(false);
-        onSuccess();
-      } else {
-        setError(result.error || t("delete.failed"));
-      }
+      // A rejected commit throws, so the dialog stays open with the device error.
+      await tunnelService.deleteInterface(interfaceData.name);
+      onOpenChange(false);
+      onSuccess();
     } catch (err) {
-      setError((err as ApiError).message || t("delete.failed"));
+      setError(caughtMessage(err, t("delete.failed")));
     } finally {
       setLoading(false);
     }
@@ -57,43 +58,39 @@ export function DeleteTunnelModal({
 
   if (!interfaceData) return null;
 
+  const details = [
+    interfaceData.encapsulation,
+    interfaceData.addresses.length > 0 ? t("delete.addressCount", { count: interfaceData.addresses.length }) : null,
+    interfaceData.description,
+  ].filter((d): d is string => !!d);
+
   return (
-    <AlertDialog open={open} onOpenChange={onOpenChange}>
-      <AlertDialogContent>
+    <AlertDialog open={open} onOpenChange={handleOpenChange}>
+      <AlertDialogContent className="max-h-[85vh] overflow-y-auto">
         <AlertDialogHeader>
           <AlertDialogTitle className="flex items-center gap-2">
             <AlertTriangle className="h-5 w-5 text-destructive" />
             {t("delete.title", { name: interfaceData.name })}
           </AlertDialogTitle>
           <AlertDialogDescription className="space-y-2">
-            <p>
-              {t("delete.confirm")}
-            </p>
-            {interfaceData.encapsulation && (
-              <div className="rounded-lg bg-muted/50 border p-3 mt-2">
-                <p className="text-sm text-muted-foreground">
-                  {t("delete.encapsulation")} <span className="font-medium text-foreground">{interfaceData.encapsulation}</span>
-                  {interfaceData.addresses.length > 0 && (
-                    <> &middot; {t("delete.addressCount", { count: interfaceData.addresses.length })}</>
-                  )}
-                </p>
-              </div>
+            <span className="block">{t("delete.confirm")}</span>
+            {details.length > 0 && (
+              <span className="block rounded-lg bg-muted/50 border p-3 mt-2 text-sm text-muted-foreground">
+                {details.map((detail, i) => (
+                  <span key={i}>
+                    {i > 0 && <> &middot; </>}
+                    {detail}
+                  </span>
+                ))}
+              </span>
             )}
           </AlertDialogDescription>
         </AlertDialogHeader>
 
-        {error && (
-          <div className="rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-            <p className="text-sm text-destructive">{error}</p>
-          </div>
-        )}
+        <FormErrorLine message={error} />
 
         <AlertDialogFooter>
-          <Button
-            variant="outline"
-            onClick={() => onOpenChange(false)}
-            disabled={loading}
-          >
+          <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>
             {tc("cancel")}
           </Button>
           <Button variant="destructive" onClick={handleDelete} disabled={loading}>

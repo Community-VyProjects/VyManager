@@ -29,7 +29,6 @@ import {
   ARP_CACHE_TIMEOUT_RANGE,
   BASE_REACHABLE_TIME_RANGE,
   DESCRIPTION_MAX,
-  FLOWLABEL_INHERIT,
   MTU_RANGE,
   NO_DRAFTS,
   PORT_RANGE,
@@ -52,6 +51,7 @@ import {
   type VxlanProblemKey,
   type VxlanVlanRow,
 } from "@/lib/api/vxlan-save-ops";
+import { FLOWLABEL_INHERIT } from "@/lib/validators/flowlabel";
 import { DAD_TRANSMITS_RANGE } from "@/lib/validators/ipv6-dad";
 import { caughtMessage } from "@/lib/api-error";
 import { lockedIdentity, modalIsEdit, modalWriteKind } from "@/lib/modal-mode";

@@ -235,9 +235,24 @@ function InterfacesPageInner() {
   const [tunnelCapabilities, setTunnelCapabilities] = useState<TunnelCapabilities | null>(null);
 
   // Tunnel Modal states
-  const [isCreateTunnelModalOpen, setIsCreateTunnelModalOpen] = useState(false);
+  // The subject stays set after close, so a dialog keeps its text while it animates out; the
+  // key changes per open, so each open seeds a fresh form.
+  const [tunnelModalOpen, setTunnelModalOpen] = useState(false);
+  const [tunnelModalKey, setTunnelModalKey] = useState(0);
   const [editingTunnel, setEditingTunnel] = useState<TunnelInterface | null>(null);
+  const [deleteTunnelOpen, setDeleteTunnelOpen] = useState(false);
+  const [deleteTunnelKey, setDeleteTunnelKey] = useState(0);
   const [deletingTunnel, setDeletingTunnel] = useState<TunnelInterface | null>(null);
+  const openTunnelModal = (iface: TunnelInterface | null) => {
+    setEditingTunnel(iface);
+    setTunnelModalKey((key) => key + 1);
+    setTunnelModalOpen(true);
+  };
+  const openDeleteTunnel = (iface: TunnelInterface) => {
+    setDeletingTunnel(iface);
+    setDeleteTunnelKey((key) => key + 1);
+    setDeleteTunnelOpen(true);
+  };
 
   // Dummy state
   const [dummyInterfaces, setDummyInterfaces] = useState<DummyInterface[]>([]);
@@ -766,13 +781,27 @@ function InterfacesPageInner() {
       // On a reload (a bridge or bridge VIF save just changed the device), after the reads above;
       // it re-reads the device itself only when every one of them was refused.
       const bridgeConfig = refresh ? deviceReadLast.then((ok) => bridgeService.getConfig(!ok)) : bridgeService.getConfig();
+      // True once a read before the tunnel one has re-read the device.
+      const deviceReadAfterBridge: Promise<boolean> = deviceReadLast.then(
+        (ok) =>
+          ok ||
+          bridgeConfig.then(
+            () => true,
+            () => false,
+          ),
+      );
+      // On a reload (a tunnel save just changed the device), after the reads above; it re-reads
+      // the device itself only when every one of them was refused.
+      const tunnelConfig = refresh
+        ? deviceReadAfterBridge.then((ok) => tunnelService.getConfig(!ok))
+        : tunnelService.getConfig();
       const [configData, capabilitiesData, wgData, vxlanData, vxlanCapData, tunnelData, tunnelCapData, dummyData, dummyCapData, geneveData, geneveCapData, inputData, inputCapData, l2tpv3Data, l2tpv3CapData, loopbackData, loopbackCapData, macsecData, macsecCapData, bondingData, bondingCapData, bridgeData, bridgeCapData, pppoeData, pppoeCapData, pseudoEthernetData, pseudoEthernetCapData, sstpcData, sstpcCapData, virtualEthernetData, virtualEthernetCapData, vppData, vppCapData, vtiData, vtiCapData, wirelessData, wirelessCapData, wwanData, wwanCapData] = await Promise.all([
         reads.read("ethernet", ethernetConfig),
         reads.read("ethernet", ethernetService.getCapabilities()),
         reads.read("wireguard", wireguardService.getConfig()),
         reads.read("vxlan", vxlanService.getConfig()),
         reads.read("vxlan", vxlanService.getCapabilities()),
-        reads.read("tunnel", tunnelService.getConfig()),
+        reads.read("tunnel", tunnelConfig),
         reads.read("tunnel", tunnelService.getCapabilities()),
         reads.read("dummy", dummyService.getConfig()),
         reads.read("dummy", dummyService.getCapabilities()),
@@ -879,7 +908,7 @@ function InterfacesPageInner() {
     }
   };
 
-  // Refresh, and the reload after an ethernet, bonding, bridge, pseudo-ethernet, virtual-ethernet, WWAN, wireless or VLAN save: re-read the device (a save just
+  // Refresh, and the reload after an ethernet, bonding, bridge, pseudo-ethernet, virtual-ethernet, WWAN, wireless, tunnel or VLAN save: re-read the device (a save just
   // changed it), spinning the Refresh icon instead of swapping the page for the spinner.
   const reload = () => {
     setRefreshing(true);
@@ -2347,7 +2376,7 @@ function InterfacesPageInner() {
                   } else if (selectedType === "vxlan") {
                     openVxlanModal(null);
                   } else if (selectedType === "tunnel") {
-                    setIsCreateTunnelModalOpen(true);
+                    openTunnelModal(null);
                   } else if (selectedType === "dummy") {
                     openDummyModal(null);
                   } else if (selectedType === "geneve") {
@@ -2812,7 +2841,7 @@ function InterfacesPageInner() {
                             <TableCell className="text-sm">{tun.source_address || tun.source_interface || "—"}</TableCell>
                             <TableCell className="text-sm">{tun.remote || "—"}</TableCell>
                             <TableCell>
-                              {tun.disabled ? (
+                              {tun.disable ? (
                                 <Badge variant="outline" className="bg-red-500/10 text-red-500 border-red-500/20 text-xs">{tc("disabled")}</Badge>
                               ) : (
                                 <Badge variant="outline" className="bg-green-500/10 text-green-500 border-green-500/20 text-xs">{tc("enabled")}</Badge>
@@ -2822,10 +2851,10 @@ function InterfacesPageInner() {
                               <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
                                 {(canWrite(FeatureGroup.TUNNEL) || canWrite(FeatureGroup.INTERFACES)) && (
                                   <>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setEditingTunnel(tun)} aria-label={tc("edit")}>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openTunnelModal(tun)} aria-label={tc("edit")} disabled={refreshing}>
                                       <Pencil className="h-3.5 w-3.5" />
                                     </Button>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => setDeletingTunnel(tun)} aria-label={tc("delete")}>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => openDeleteTunnel(tun)} aria-label={tc("delete")} disabled={refreshing}>
                                       <Trash2 className="h-3.5 w-3.5" />
                                     </Button>
                                   </>
@@ -4524,28 +4553,19 @@ function InterfacesPageInner() {
       />
       {/* Tunnel Modals */}
       <TunnelModal
-        open={isCreateTunnelModalOpen || !!editingTunnel}
-        onOpenChange={(open) => {
-          if (!open) {
-            setIsCreateTunnelModalOpen(false);
-            setEditingTunnel(null);
-          }
-        }}
-        onSuccess={() => {
-          setEditingTunnel(null);
-          loadData();
-        }}
+        key={tunnelModalKey}
+        open={tunnelModalOpen}
+        onOpenChange={setTunnelModalOpen}
+        onSuccess={reload}
         capabilities={tunnelCapabilities}
-        existingInterfaces={tunnelInterfaces.map((i) => i.name)}
+        others={tunnelInterfaces.filter((i) => i.name !== editingTunnel?.name)}
         existing={editingTunnel}
       />
       <DeleteTunnelModal
-        open={!!deletingTunnel}
-        onOpenChange={(open) => !open && setDeletingTunnel(null)}
-        onSuccess={() => {
-          setDeletingTunnel(null);
-          loadData();
-        }}
+        key={deleteTunnelKey}
+        open={deleteTunnelOpen}
+        onOpenChange={setDeleteTunnelOpen}
+        onSuccess={reload}
         interfaceData={deletingTunnel}
       />
       {/* Dummy Modals */}

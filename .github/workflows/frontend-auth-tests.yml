@@ -215,6 +215,10 @@ jobs:
         working-directory: frontend
         run: npm run test:vti-save
 
+      - name: Run tunnel interface save op tests
+        working-directory: frontend
+        run: npm run test:tunnel-save
+
       - name: Run L2TPv3 interface save op tests
         working-directory: frontend
         run: npm run test:l2tpv3-save
