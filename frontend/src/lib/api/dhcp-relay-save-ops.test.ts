@@ -6,6 +6,7 @@ import {
   dhcpRelayDraft,
   dhcpRelayProblem,
   dhcpRelaySaveOps,
+  dhcpRelayTypedCheck,
   normalizeDhcpRelayDraft,
   type DHCPRelayDraft,
 } from "./dhcp-relay-save-ops";
@@ -288,6 +289,42 @@ function stubPost(result: unknown): { calls: [string, unknown][]; restore: () =>
   };
   return { calls, restore: () => (client.post = original) };
 }
+
+describe("server typed into the add box but not added", () => {
+  const typed = (original: DHCPRelayConfig, patch: Partial<DHCPRelayDraft>, text: string) =>
+    dhcpRelayTypedCheck(original, draft(original, patch), text, CAPS);
+
+  it("is saved, trimmed, and counts as the required server", () => {
+    const check = typed(EMPTY, { listenInterfaces: ["eth1"], upstreamInterfaces: ["eth0"] }, " 192.0.2.9 ");
+    assert.deepEqual(check.submitted.servers, ["192.0.2.9"]);
+    assert.equal(check.onSave, null);
+    assert.equal(check.shown, null);
+    assert.deepEqual(
+      seen(dhcpRelaySaveOps(EMPTY, normalizeDhcpRelayDraft(check.submitted))).filter((op) => op.op === "set_server"),
+      [{ op: "set_server", value: "192.0.2.9" }],
+    );
+  });
+
+  it("shows its invalid address only on Save", () => {
+    const check = typed(STORED, {}, "192.");
+    assert.deepEqual(check.onSave, { key: "serverInvalid", values: { addr: "192." } });
+    assert.equal(check.shown, null);
+  });
+
+  it("still shows the other problems while typing", () => {
+    assert.deepEqual(typed(STORED, { servers: ["192.0.2.1", "bad"] }, "192.").shown, {
+      key: "serverInvalid",
+      values: { addr: "bad" },
+    });
+    assert.deepEqual(typed(STORED, { upstreamInterfaces: [] }, "192.0.2.9").shown, {
+      key: "listenUpstreamPair",
+      values: {},
+    });
+    assert.deepEqual(typed(STORED, { servers: [] }, "").shown, { key: "serverRequired", values: {} });
+    // An emptied list whose add box holds unfinished text is not reported as missing a server.
+    assert.equal(typed(STORED, { servers: [] }, "192.").shown, null);
+  });
+});
 
 describe("client", () => {
   it("posts the save, toggle and delete ops and skips an empty batch", async () => {

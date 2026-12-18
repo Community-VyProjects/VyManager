@@ -23,15 +23,14 @@ import { FormErrorLine } from "@/components/ui/form-error-line";
 import { dhcpv6RelayService, DHCPv6RelayCapabilities, DHCPv6RelayConfig } from "@/lib/api/dhcpv6-relay";
 import {
   dhcpv6RelayDraft,
-  dhcpv6RelayProblem,
   dhcpv6RelaySaveOps,
+  dhcpv6RelayTypedCheck,
   normalizeDhcpv6RelayDraft,
   type DHCPv6ListenDraft,
   type DHCPv6RelayDraft,
   type DHCPv6UpstreamDraft,
 } from "@/lib/api/dhcpv6-relay-save-ops";
 import { caughtMessage } from "@/lib/api-error";
-import { withPendingValue } from "@/lib/multi-value-pending";
 
 interface DHCPv6RelayModalProps {
   open: boolean;
@@ -67,15 +66,8 @@ export function DHCPv6RelayModal({ open, onOpenChange, config, capabilities, onS
   const listenNames = draft.listen.map((row) => row.interface);
   const upstreamNames = draft.upstream.map((row) => row.interface);
 
-  // The add-box text joins the check only on Save, so a half-typed address shows no error.
-  const submitted: DHCPv6RelayDraft = {
-    ...draft,
-    upstream: draft.upstream.map((row) => ({
-      ...row,
-      addresses: withPendingValue(row.addresses, pendingServers[row.interface] ?? ""),
-    })),
-  };
-  const problem = dhcpv6RelayProblem(config, draft, capabilities);
+  // Addresses still in the upstream add boxes are saved too; an error only their unfinished text causes waits for Save.
+  const { submitted, onSave, shown: problem } = dhcpv6RelayTypedCheck(config, draft, pendingServers, capabilities);
   const hasChanges = dhcpv6RelaySaveOps(config, normalizeDhcpv6RelayDraft(submitted)).length > 0;
 
   const handleOpenChange = (next: boolean) => {
@@ -85,9 +77,8 @@ export function DHCPv6RelayModal({ open, onOpenChange, config, capabilities, onS
 
   const handleSubmit = async () => {
     if (problem || !hasChanges) return;
-    const submittedProblem = dhcpv6RelayProblem(config, submitted, capabilities);
-    if (submittedProblem) {
-      setError(t(`modal.errors.${submittedProblem.key}`, submittedProblem.values));
+    if (onSave) {
+      setError(t(`modal.errors.${onSave.key}`, onSave.values));
       return;
     }
     setSaving(true);

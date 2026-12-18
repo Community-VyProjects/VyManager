@@ -67,22 +67,20 @@ describe("the monitoring and relay dialogs while a save runs", () => {
 });
 
 describe("the DHCP relay dialogs", () => {
-  it("save a server typed into the add box but not added", () => {
+  // dhcpRelayTypedCheck / dhcpv6RelayTypedCheck are tested in the save-ops tests; these lock their use.
+  it("save a server typed into the add box but not added, and check it on Save", () => {
     const v4 = readFileSync("src/components/service/dhcp-relay/DHCPRelayModal.tsx", "utf8");
-    assert.match(v4, /const submitted: DHCPRelayDraft = \{ \.\.\.draft, servers: withPendingValue\(draft\.servers, pendingServer\) \};/);
-    // The add-box text is checked on Save only, so a half-typed address shows no error.
-    assert.match(v4, /const problem = dhcpRelayProblem\(config, draft, capabilities\);/);
-    assert.match(v4, /const submittedProblem = dhcpRelayProblem\(config, submitted, capabilities\);/);
+    assert.match(v4, /const \{ submitted, onSave, shown: problem \} = dhcpRelayTypedCheck\(config, draft, pendingServer, capabilities\);/);
+    assert.match(v4, /if \(onSave\) \{\n\s*setError\(t\(`modal\.errors\.\$\{onSave\.key\}`, onSave\.values\)\);\n\s*return;/);
     assert.match(v4, /updateConfig\(config, normalizeDhcpRelayDraft\(submitted\)\)/);
     assert.match(v4, /draft=\{pendingServer\}/);
 
     const v6 = readFileSync("src/components/service/dhcpv6-relay/DHCPv6RelayModal.tsx", "utf8");
-    assert.match(v6, /addresses: withPendingValue\(row\.addresses, pendingServers\[row\.interface\] \?\? ""\),/);
-    assert.match(v6, /const problem = dhcpv6RelayProblem\(config, draft, capabilities\);/);
-    assert.match(v6, /const submittedProblem = dhcpv6RelayProblem\(config, submitted, capabilities\);/);
-    // Text typed for a removed upstream row does not come back with the interface.
-    assert.match(v6, /const rest = \{ \.\.\.prev \};\n\s*delete rest\[row\.interface\];/);
+    assert.match(v6, /const \{ submitted, onSave, shown: problem \} = dhcpv6RelayTypedCheck\(config, draft, pendingServers, capabilities\);/);
+    assert.match(v6, /if \(onSave\) \{\n\s*setError\(t\(`modal\.errors\.\$\{onSave\.key\}`, onSave\.values\)\);\n\s*return;/);
     assert.match(v6, /updateConfig\(config, normalizeDhcpv6RelayDraft\(submitted\)\)/);
     assert.match(v6, /draft=\{pendingServers\[row\.interface\] \?\? ""\}/);
+    // Text typed for a removed upstream row does not come back with the interface.
+    assert.match(v6, /const rest = \{ \.\.\.prev \};\n\s*delete rest\[row\.interface\];/);
   });
 });

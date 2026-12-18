@@ -6,6 +6,7 @@ import {
   dhcpv6RelayDraft,
   dhcpv6RelayProblem,
   dhcpv6RelaySaveOps,
+  dhcpv6RelayTypedCheck,
   normalizeDhcpv6RelayDraft,
   type DHCPv6RelayDraft,
 } from "./dhcpv6-relay-save-ops";
@@ -263,6 +264,47 @@ function stubPost(result: unknown): { calls: [string, unknown][]; restore: () =>
   };
   return { calls, restore: () => (client.post = original) };
 }
+
+describe("upstream address typed into a row's add box but not added", () => {
+  const typed = (original: DHCPv6RelayConfig, patch: Partial<DHCPv6RelayDraft>, text: Record<string, string>) =>
+    dhcpv6RelayTypedCheck(original, draft(original, patch), text, CAPS);
+
+  it("is saved, trimmed, and counts as the row's required address", () => {
+    const check = typed(
+      EMPTY,
+      { listen: [{ interface: "eth1", address: "" }], upstream: [{ interface: "eth0", addresses: [] }] },
+      { eth0: " 2001:db8::9 ", eth5: "2001:db8::5" },
+    );
+    assert.deepEqual(check.submitted.upstream, [{ interface: "eth0", addresses: ["2001:db8::9"] }]);
+    assert.equal(check.onSave, null);
+    assert.equal(check.shown, null);
+  });
+
+  it("shows its invalid or duplicate address only on Save", () => {
+    const invalid = typed(STORED, {}, { eth0: "2001:db8:" });
+    assert.deepEqual(invalid.onSave, { key: "upstreamInvalid", values: { iface: "eth0", addr: "2001:db8:" } });
+    assert.equal(invalid.shown, null);
+    const duplicate = typed(STORED, { maxHopCount: "6" }, { eth0: "2001:db8:0::10" });
+    assert.deepEqual(duplicate.onSave, { key: "duplicateAddress", values: { iface: "eth0", addr: "2001:db8:0::10" } });
+    assert.equal(duplicate.shown, null);
+  });
+
+  it("still shows the other problems while typing", () => {
+    const [eth0, eth3] = storedUpstream();
+    // A stored problem stays shown while another row's text is unfinished.
+    assert.deepEqual(typed(STORED, { listen: [{ interface: "eth1", address: "bad" }] }, { eth0: "2001:db8:" }).shown, {
+      key: "listenInvalid",
+      values: { iface: "eth1", addr: "bad" },
+    });
+    // An empty row whose add box holds text is not reported as missing its address.
+    assert.equal(typed(STORED, { upstream: [eth0, { ...eth3, addresses: [] }] }, { eth3: "2001:db8:" }).shown, null);
+    assert.deepEqual(typed(STORED, { upstream: [eth0, { ...eth3, addresses: [] }] }, {}).shown, {
+      key: "upstreamAddressRequired",
+      values: { iface: "eth3" },
+    });
+    assert.deepEqual(typed(STORED, { listen: [] }, { eth0: "2001:db8::12" }).shown, { key: "listenRequired", values: {} });
+  });
+});
 
 describe("client", () => {
   it("posts the save, toggle and delete ops and skips an empty batch", async () => {

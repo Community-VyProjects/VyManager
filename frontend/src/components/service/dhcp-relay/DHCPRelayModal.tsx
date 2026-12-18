@@ -24,13 +24,12 @@ import { dhcpRelayService, DHCPRelayCapabilities, DHCPRelayConfig } from "@/lib/
 import {
   DHCP_RELAY_LOOPBACK,
   dhcpRelayDraft,
-  dhcpRelayProblem,
   dhcpRelaySaveOps,
+  dhcpRelayTypedCheck,
   normalizeDhcpRelayDraft,
   type DHCPRelayDraft,
 } from "@/lib/api/dhcp-relay-save-ops";
 import { caughtMessage } from "@/lib/api-error";
-import { withPendingValue } from "@/lib/multi-value-pending";
 
 interface DHCPRelayModalProps {
   open: boolean;
@@ -55,9 +54,8 @@ export function DHCPRelayModal({ open, onOpenChange, config, capabilities, onSuc
     setError(null);
   };
 
-  // The add-box text joins the check only on Save, so a half-typed address shows no error.
-  const submitted: DHCPRelayDraft = { ...draft, servers: withPendingValue(draft.servers, pendingServer) };
-  const problem = dhcpRelayProblem(config, draft, capabilities);
+  // The server still in the add box is saved too; an error only its unfinished text causes waits for Save.
+  const { submitted, onSave, shown: problem } = dhcpRelayTypedCheck(config, draft, pendingServer, capabilities);
   const hasChanges = dhcpRelaySaveOps(config, normalizeDhcpRelayDraft(submitted)).length > 0;
 
   const handleOpenChange = (next: boolean) => {
@@ -67,9 +65,8 @@ export function DHCPRelayModal({ open, onOpenChange, config, capabilities, onSuc
 
   const handleSubmit = async () => {
     if (problem || !hasChanges) return;
-    const submittedProblem = dhcpRelayProblem(config, submitted, capabilities);
-    if (submittedProblem) {
-      setError(t(`modal.errors.${submittedProblem.key}`, submittedProblem.values));
+    if (onSave) {
+      setError(t(`modal.errors.${onSave.key}`, onSave.values));
       return;
     }
     setSaving(true);

@@ -10,6 +10,7 @@ import type {
 import { outOfRange, parseWhole } from "./ndp-proxy-save-ops";
 import { canonicalPrefix, keyed } from "../validators/ip-address";
 import { isIPv6Address } from "../validators/ipv6-address";
+import { withPendingValue } from "../multi-value-pending";
 
 function text(value: string | null | undefined): string {
   return (value ?? "").trim();
@@ -117,6 +118,45 @@ export function dhcpv6RelayProblem(
   if (bare) return { key: "upstreamAddressRequired", values: { iface: bare.interface } };
   if (updated.listen_interfaces.length === 0) return { key: "listenRequired", values: {} };
   return null;
+}
+
+/**
+ * The modal's check with the text still in each upstream row's add box (`typed`, by interface),
+ * which is saved too.
+ */
+export interface DHCPv6RelayTypedCheck {
+  /** The draft with each row's typed address joined, as Save sends it. */
+  submitted: DHCPv6RelayDraft;
+  /** What Save refuses. */
+  onSave: DHCPv6RelayProblem | null;
+  /** What the dialog shows while editing: an error caused only by an unfinished typed address waits for Save. */
+  shown: DHCPv6RelayProblem | null;
+}
+
+export function dhcpv6RelayTypedCheck(
+  original: DHCPv6RelayConfig,
+  draft: DHCPv6RelayDraft,
+  typed: Readonly<Record<string, string>>,
+  capabilities: Pick<DHCPv6RelayCapabilities, "features">,
+): DHCPv6RelayTypedCheck {
+  const submitted: DHCPv6RelayDraft = {
+    ...draft,
+    upstream: draft.upstream.map((row) => ({
+      ...row,
+      addresses: withPendingValue(row.addresses, typed[row.interface] ?? ""),
+    })),
+  };
+  const onSave = dhcpv6RelayProblem(original, submitted, capabilities);
+  const typedIn = (iface: string) => (typed[iface] ?? "").trim();
+  const fromTyped =
+    (onSave?.key === "upstreamInvalid" || onSave?.key === "duplicateAddress") &&
+    typedIn(onSave.values.iface) !== "" &&
+    onSave.values.addr === typedIn(onSave.values.iface);
+  if (!fromTyped) return { submitted, onSave, shown: onSave };
+  // Without the unfinished text, except that a row's text already counts as its required address.
+  const without = dhcpv6RelayProblem(original, draft, capabilities);
+  const filled = without?.key === "upstreamAddressRequired" && typedIn(without.values.iface) !== "";
+  return { submitted, onSave, shown: filled ? null : without };
 }
 
 // ---------------------------------------------------------------------------
