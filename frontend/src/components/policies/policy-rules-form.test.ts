@@ -175,6 +175,21 @@ describe("local route create", () => {
     draft.source = "  ";
     draft.destination = " ";
     assert.deepEqual(validateLocalRoute(draft, "ipv4"), { key: "matchRequired" });
+    draft.protocol = " ";
+    draft.fwmark = " ";
+    draft.sourcePort = "  ";
+    assert.deepEqual(validateLocalRoute(draft, "ipv4"), { key: "matchRequired" });
+  });
+
+  it("refuses numbers with trailing text", () => {
+    const draft = emptyLocalRouteDraft();
+    draft.table = "main";
+    draft.sourcePort = "80x";
+    assert.deepEqual(validateLocalRoute(draft, "ipv4"), { key: "sourcePortRange" });
+    draft.sourcePort = " 80 ";
+    assert.equal(validateLocalRoute(draft, "ipv4"), null);
+    draft.table = "12abc";
+    assert.deepEqual(validateLocalRoute(draft, "ipv4"), { key: "tableRange" });
   });
 
   it("takes an address or a prefix without host bits of the rule's family", () => {

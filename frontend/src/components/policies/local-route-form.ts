@@ -17,6 +17,7 @@ import { isIPv4Address } from "@/lib/validators/ipv4-address";
 import { isIPv4Prefix } from "@/lib/validators/ipv4-prefix";
 import { isIPv6Address } from "@/lib/validators/ipv6-address";
 import { isIPv6Prefix } from "@/lib/validators/ipv6-prefix";
+import { inRange } from "@/lib/validators/number-range";
 
 export interface LocalRouteDraft {
   ruleNumber: number;
@@ -79,8 +80,7 @@ export function nextRuleNumber(rules: { rule_number: number }[]): number {
  * bits of the rule's family (`ipv4-address | ipv4-prefix`, `ipv6-address | ipv6-prefix`). The
  * value is checked trimmed, as the emit sends it.
  */
-function isRuleAddress(value: string, ruleType: "ipv4" | "ipv6"): boolean {
-  const text = value.trim();
+function isRuleAddress(text: string, ruleType: "ipv4" | "ipv6"): boolean {
   if (ruleType === "ipv4") return text.includes("/") ? isIPv4Prefix(text) : isIPv4Address(text);
   return text.includes("/") ? isIPv6Prefix(text) : isIPv6Address(text);
 }
@@ -103,56 +103,46 @@ export function validateLocalRoute(
   draft: LocalRouteDraft,
   ruleType: "ipv4" | "ipv6",
 ): LocalRouteError | null {
+  // Read every field the way buildLocalRouteCreate/Update emit it (trimmed).
+  const table = draft.table.trim();
+  const vrf = draft.vrf.trim();
+  const source = draft.source.trim();
+  const destination = draft.destination.trim();
+  const fwmark = draft.fwmark.trim();
+  const protocol = draft.protocol.trim();
+  const sourcePort = draft.sourcePort.trim();
+  const destinationPort = draft.destinationPort.trim();
+
   if (draft.routingType === "table") {
-    if (!draft.table) {
+    if (!table) {
       return { key: "tableRequired" };
     }
-    if (draft.table !== "main") {
-      const tableNum = parseInt(draft.table, 10);
-      if (isNaN(tableNum) || tableNum < 1 || tableNum > 200) {
-        return { key: "tableRange" };
-      }
+    if (table !== "main" && !inRange(table, { min: 1, max: 200 })) {
+      return { key: "tableRange" };
     }
-  } else if (!draft.vrf) {
+  } else if (!vrf) {
     return { key: "vrfRequired" };
   }
 
-  const iface = ifaceValue(draft.inboundInterface);
-  if (
-    !draft.source.trim() &&
-    !draft.destination.trim() &&
-    !iface &&
-    !draft.fwmark &&
-    !draft.protocol &&
-    !draft.sourcePort &&
-    !draft.destinationPort
-  ) {
+  const iface = ifaceValue(draft.inboundInterface).trim();
+  if (!source && !destination && !iface && !fwmark && !protocol && !sourcePort && !destinationPort) {
     return { key: "matchRequired" };
   }
 
-  if (draft.source.trim() && !isRuleAddress(draft.source, ruleType)) {
+  if (source && !isRuleAddress(source, ruleType)) {
     return { key: "invalidSource", values: { type: ruleType.toUpperCase() } };
   }
-  if (draft.destination.trim() && !isRuleAddress(draft.destination, ruleType)) {
+  if (destination && !isRuleAddress(destination, ruleType)) {
     return { key: "invalidDestination", values: { type: ruleType.toUpperCase() } };
   }
-  if (draft.fwmark) {
-    const mark = parseInt(draft.fwmark, 10);
-    if (isNaN(mark) || mark < 1 || mark > 2147483647) {
-      return { key: "fwmarkRange" };
-    }
+  if (fwmark && !inRange(fwmark, { min: 1, max: 2147483647 })) {
+    return { key: "fwmarkRange" };
   }
-  if (draft.sourcePort) {
-    const port = parseInt(draft.sourcePort, 10);
-    if (isNaN(port) || port < 1 || port > 65535) {
-      return { key: "sourcePortRange" };
-    }
+  if (sourcePort && !inRange(sourcePort, { min: 1, max: 65535 })) {
+    return { key: "sourcePortRange" };
   }
-  if (draft.destinationPort) {
-    const port = parseInt(draft.destinationPort, 10);
-    if (isNaN(port) || port < 1 || port > 65535) {
-      return { key: "destinationPortRange" };
-    }
+  if (destinationPort && !inRange(destinationPort, { min: 1, max: 65535 })) {
+    return { key: "destinationPortRange" };
   }
   return null;
 }
