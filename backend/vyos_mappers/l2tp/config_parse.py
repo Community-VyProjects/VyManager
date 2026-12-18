@@ -82,15 +82,19 @@ def _radius(radius: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-def _ipsec_settings(ipsec: Dict[str, Any]) -> Dict[str, Any]:
+def _ipsec_settings(ra: Dict[str, Any]) -> Dict[str, Any]:
+    ipsec = ra.get("ipsec-settings", {}) or {}
     auth = ipsec.get("authentication", {}) or {}
     x509 = auth.get("x509", {}) or {}
     return {
+        # Any leaf left under ``ipsec-settings`` makes verify demand an
+        # authentication mode, so the screen needs to know the node exists.
+        "configured": "ipsec-settings" in ra,
         "authentication": {
             "mode": auth.get("mode"),
             "pre_shared_secret": _mask(auth.get("pre-shared-secret")),
             "x509": {
-                "ca_certificate": x509.get("ca-certificate"),
+                "ca_certificates": _as_list(x509.get("ca-certificate")),
                 "certificate": x509.get("certificate"),
                 "passphrase": _mask(x509.get("passphrase")),
             },
@@ -181,7 +185,7 @@ def parse_config(_mapper: Any, full_config: Dict[str, Any]) -> Dict[str, Any]:
             "local_users": local_users,
             "radius": radius,
         },
-        "ipsec_settings": _ipsec_settings(ra.get("ipsec-settings", {}) or {}),
+        "ipsec_settings": _ipsec_settings(ra),
         "client_ip_pools": client_ip_pools,
         "client_ipv6_pools": client_ipv6_pools,
         "ppp_options": _ppp_options(ra.get("ppp-options", {}) or {}),
@@ -189,20 +193,24 @@ def parse_config(_mapper: Any, full_config: Dict[str, Any]) -> Dict[str, Any]:
             "host_name": lns.get("host-name"),
             "shared_secret": _mask(lns.get("shared-secret")),
         },
+        # A bare shaper, snmp, extended-scripts or limits node commits, so
+        # each section reads its presence by key.
         "limits": {
+            "enabled": "limits" in ra,
             "connection_limit": limits.get("connection-limit"),
             "burst": limits.get("burst"),
             "timeout": limits.get("timeout"),
         },
         "log": {"level": (ra.get("log", {}) or {}).get("level")},
         "extended_scripts": {
+            "enabled": "extended-scripts" in ra,
             "on_change": scripts.get("on-change"),
             "on_down": scripts.get("on-down"),
             "on_pre_up": scripts.get("on-pre-up"),
             "on_up": scripts.get("on-up"),
         },
-        "shaper": {"fwmark": (ra.get("shaper", {}) or {}).get("fwmark")},
-        "snmp": {"master_agent": "master-agent" in (ra.get("snmp", {}) or {})},
+        "shaper": {"enabled": "shaper" in ra, "fwmark": (ra.get("shaper", {}) or {}).get("fwmark")},
+        "snmp": {"enabled": "snmp" in ra, "master_agent": "master-agent" in (ra.get("snmp", {}) or {})},
         "totals": {
             "local_users": len(local_users),
             "radius_servers": len(radius["servers"]),
