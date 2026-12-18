@@ -2,7 +2,7 @@
 
 export const dynamic = 'force-dynamic';
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
@@ -52,19 +52,34 @@ function SystemSettingsPageInner() {
   }
 
   // `loading` is only the first load: a refresh after a save keeps the tabs (and their open drafts)
-  // mounted. A save waits for the returned reload before its controls are enabled again.
-  const load = useCallback(
-    () =>
-      Promise.all([systemSettingsService.getConfig(true), systemSettingsService.getCapabilities()])
-        .then(([cfg, caps]) => {
+  // mounted. A save waits for the returned reload before its controls are enabled again. Only the
+  // newest reload's answer is shown, and every caller waits until that one landed, so an older
+  // answer arriving last never replaces newer config.
+  const loadSeq = useRef(0);
+  const newestLoad = useRef<Promise<void>>(Promise.resolve());
+  const load = useCallback(async () => {
+    const seq = ++loadSeq.current;
+    const own = Promise.all([systemSettingsService.getConfig(true), systemSettingsService.getCapabilities()])
+      .then(
+        ([cfg, caps]) => {
+          if (seq !== loadSeq.current) return;
           setConfig(cfg);
           setCapabilities(caps);
           setError(null);
-        })
-        .catch((err: unknown) => setError(caughtMessage(err, t("page.loadFailed"))))
-        .finally(() => setLoading(false)),
-    [t],
-  );
+        },
+        (err: unknown) => {
+          if (seq === loadSeq.current) setError(caughtMessage(err, t("page.loadFailed")));
+        },
+      )
+      .finally(() => setLoading(false));
+    newestLoad.current = own;
+    let awaited = own;
+    await awaited;
+    while (newestLoad.current !== awaited) {
+      awaited = newestLoad.current;
+      await awaited;
+    }
+  }, [t]);
 
   useEffect(() => {
     void load();
