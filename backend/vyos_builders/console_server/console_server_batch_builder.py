@@ -18,8 +18,9 @@ Structure:
       stop-bits <1|2>                       # default: 1
 
 The template structure is identical between VyOS 1.4 and 1.5.
-Multi-argument batch operations encode compound values as "arg1,arg2"
-(comma-separated), matching the project's standard batch dispatch pattern.
+Device ops take the device name first; the batch router passes it from the
+operation's own ``device`` field, so a name may hold any character its tag
+regex allows.
 """
 
 from typing import Any, Dict, cast
@@ -38,6 +39,7 @@ class ConsoleServerBatchBuilder(BatchBuilder):
     # -----------------------------------------------------------------------
 
     def get_capabilities(self) -> Dict[str, Any]:
+        port_range = self.m.ssh_port_range()
         return {
             "version": self.version,
             "features": {
@@ -52,7 +54,7 @@ class ConsoleServerBatchBuilder(BatchBuilder):
                 "data_bits": {
                     "supported": True,
                     "description": "Serial port data bits",
-                    "options": ["7", "8"],
+                    "options": self.m.data_bits_values(),
                     "default": "8",
                 },
                 "description": {
@@ -62,25 +64,24 @@ class ConsoleServerBatchBuilder(BatchBuilder):
                 "parity": {
                     "supported": True,
                     "description": "Serial port parity",
-                    "options": ["even", "odd", "none"],
+                    "options": self.m.parity_values(),
                     "default": "none",
                 },
                 "speed": {
                     "supported": True,
                     "description": "Serial port baud rate",
-                    "options": [
-                        "300", "1200", "2400", "4800", "9600",
-                        "19200", "38400", "57600", "115200",
-                    ],
+                    "options": self.m.speed_values(),
                 },
                 "ssh_port": {
                     "supported": True,
-                    "description": "TCP port for SSH remote access to this console (1-65535)",
+                    "description": "TCP port for SSH remote access to this console",
+                    "min": port_range["min"],
+                    "max": port_range["max"],
                 },
                 "stop_bits": {
                     "supported": True,
                     "description": "Serial port stop bits",
-                    "options": ["1", "2"],
+                    "options": self.m.stop_bits_values(),
                     "default": "1",
                 },
             },

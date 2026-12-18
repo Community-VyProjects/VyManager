@@ -1,5 +1,6 @@
 import { apiClient } from "./client";
 import { throwIfFailed } from "@/lib/api-error";
+import { deviceOps, type ConsoleDeviceValues } from "./console-server-save-ops";
 
 export interface ConsoleDeviceSsh {
   port?: number | null;
@@ -17,17 +18,34 @@ export interface ConsoleDevice {
 }
 
 export interface ConsoleServerConfig {
+  /** `service console-server` exists, also with no device left under it. */
+  configured: boolean;
   devices: ConsoleDevice[];
+}
+
+/** A device leaf: its lab `allowed:` values and the value the device uses while it is unset. */
+export interface ConsoleServerValueFeature {
+  supported: boolean;
+  options?: string[];
+  default?: string;
 }
 
 export interface ConsoleServerCapabilities {
   version: string;
-  features: Record<string, unknown>;
+  features: {
+    speed?: ConsoleServerValueFeature;
+    data_bits?: ConsoleServerValueFeature;
+    parity?: ConsoleServerValueFeature;
+    stop_bits?: ConsoleServerValueFeature;
+    ssh_port?: { supported: boolean; min?: number; max?: number };
+  };
 }
 
+/** One batch op. A device op names its device in its own field, so the value is never split. */
 export interface BatchOperation {
   op: string;
-  value?: string | null;
+  device?: string;
+  value?: string;
 }
 
 export interface VyOSResponse {
@@ -47,90 +65,27 @@ class ConsoleServerService {
     });
   }
 
-  private async batch(operations: BatchOperation[]): Promise<VyOSResponse> {
+  /** Commits the ops in one batch; a refused commit throws `rejectedCommit`. */
+  async batchConfigure(operations: BatchOperation[]): Promise<VyOSResponse> {
     const result = await apiClient.post<VyOSResponse>("/vyos/console-server/batch", {
       operations,
     });
     return throwIfFailed(result);
   }
 
-  async saveDevice(original: ConsoleDevice | null, updated: ConsoleDevice): Promise<VyOSResponse> {
-    const ops: BatchOperation[] = [];
-    const name = updated.name;
-
-    if (!original) {
-      // New device — set the device node first, then all configured attributes
-      ops.push({ op: "set_device", value: name });
-
-      if (updated.alias) ops.push({ op: "set_device_alias", value: `${name},${updated.alias}` });
-      if (updated.description) ops.push({ op: "set_device_description", value: `${name},${updated.description}` });
-      if (updated.speed) ops.push({ op: "set_device_speed", value: `${name},${updated.speed}` });
-      if (updated.data_bits) ops.push({ op: "set_device_data_bits", value: `${name},${updated.data_bits}` });
-      if (updated.parity) ops.push({ op: "set_device_parity", value: `${name},${updated.parity}` });
-      if (updated.stop_bits) ops.push({ op: "set_device_stop_bits", value: `${name},${updated.stop_bits}` });
-      if (updated.ssh?.port != null) ops.push({ op: "set_device_ssh_port", value: `${name},${updated.ssh.port}` });
-    } else {
-      // Existing device — only push ops for changed fields
-      const origAlias = original.alias ?? null;
-      const updAlias = updated.alias || null;
-      if (origAlias !== updAlias) {
-        if (updAlias) ops.push({ op: "set_device_alias", value: `${name},${updAlias}` });
-        else ops.push({ op: "delete_device_alias", value: name });
-      }
-
-      const origDesc = original.description ?? null;
-      const updDesc = updated.description || null;
-      if (origDesc !== updDesc) {
-        if (updDesc) ops.push({ op: "set_device_description", value: `${name},${updDesc}` });
-        else ops.push({ op: "delete_device_description", value: name });
-      }
-
-      const origSpeed = original.speed ?? null;
-      const updSpeed = updated.speed || null;
-      if (origSpeed !== updSpeed) {
-        if (updSpeed) ops.push({ op: "set_device_speed", value: `${name},${updSpeed}` });
-        else ops.push({ op: "delete_device_speed", value: name });
-      }
-
-      const origDataBits = original.data_bits ?? null;
-      const updDataBits = updated.data_bits || null;
-      if (origDataBits !== updDataBits) {
-        if (updDataBits) ops.push({ op: "set_device_data_bits", value: `${name},${updDataBits}` });
-        else ops.push({ op: "delete_device_data_bits", value: name });
-      }
-
-      const origParity = original.parity ?? null;
-      const updParity = updated.parity || null;
-      if (origParity !== updParity) {
-        if (updParity) ops.push({ op: "set_device_parity", value: `${name},${updParity}` });
-        else ops.push({ op: "delete_device_parity", value: name });
-      }
-
-      const origStopBits = original.stop_bits ?? null;
-      const updStopBits = updated.stop_bits || null;
-      if (origStopBits !== updStopBits) {
-        if (updStopBits) ops.push({ op: "set_device_stop_bits", value: `${name},${updStopBits}` });
-        else ops.push({ op: "delete_device_stop_bits", value: name });
-      }
-
-      const origPort = original.ssh?.port ?? null;
-      const updPort = updated.ssh?.port ?? null;
-      if (origPort !== updPort) {
-        if (updPort != null) ops.push({ op: "set_device_ssh_port", value: `${name},${updPort}` });
-        else ops.push({ op: "delete_device_ssh", value: name });
-      }
-    }
-
+  /** Adds a device (`original` null) or commits the leaves an edit changed. */
+  async saveDevice(original: ConsoleDeviceValues | null, updated: ConsoleDeviceValues): Promise<VyOSResponse> {
+    const ops = deviceOps(original, updated);
     if (ops.length === 0) return { success: true };
-    return this.batch(ops);
+    return this.batchConfigure(ops);
   }
 
   async deleteDevice(deviceName: string): Promise<VyOSResponse> {
-    return this.batch([{ op: "delete_device", value: deviceName }]);
+    return this.batchConfigure([{ op: "delete_device", device: deviceName }]);
   }
 
   async deleteConsoleServer(): Promise<VyOSResponse> {
-    return this.batch([{ op: "delete_console_server" }]);
+    return this.batchConfigure([{ op: "delete_console_server" }]);
   }
 }
 

@@ -1,4 +1,4 @@
-"""Console server router: comma-split args, a value on a zero-arg op, missing values, failed commits.
+"""Console server router: per-op device, a value on a zero-arg op, missing values, failed commits.
 
 A stub service records what the handler sends. Device calls must run off the
 event loop: the app middleware records the loop thread and the stub compares
@@ -82,14 +82,14 @@ def _post(c, operations):
 
 
 @pytest.mark.parametrize("version", ["1.4", "1.5"])
-def test_batch_splits_values_onto_builder_args(client, commit, version):
+def test_batch_binds_device_and_value_onto_builder_args(client, commit, version):
     commit["version"] = version
     resp = _post(client, [
-        {"op": "delete_device", "value": "ttyS1"},
-        {"op": "set_device", "value": "ttyS0"},
-        {"op": "set_device_speed", "value": "ttyS0,115200"},
-        {"op": "set_device_description", "value": "ttyS0,rack 1, top"},
-        {"op": "delete_device_ssh", "value": "ttyS0"},
+        {"op": "delete_device", "device": "ttyS1"},
+        {"op": "set_device", "device": "ttyS0"},
+        {"op": "set_device_speed", "device": "ttyS0", "value": "115200"},
+        {"op": "set_device_description", "device": "ttyS0", "value": "rack 1, top | left"},
+        {"op": "delete_device_ssh", "device": "ttyS0"},
         {"op": "delete_console_server"},
     ])
     assert resp.status_code == 200, resp.text
@@ -102,16 +102,40 @@ def test_batch_splits_values_onto_builder_args(client, commit, version):
         {"op": "delete", "path": DEVICE + ["ttyS1"]},
         {"op": "set", "path": DEVICE + ["ttyS0"]},
         {"op": "set", "path": DEVICE + ["ttyS0", "speed", "115200"]},
-        {"op": "set", "path": DEVICE + ["ttyS0", "description", "rack 1, top"]},
+        {"op": "set", "path": DEVICE + ["ttyS0", "description", "rack 1, top | left"]},
         {"op": "delete", "path": DEVICE + ["ttyS0", "ssh"]},
         {"op": "delete", "path": BASE},
     ]]
     assert client.permissions == [("write", "CONSOLE_SERVER")]
 
 
+@pytest.mark.parametrize("device", ["usb0b1,2p1.0", "usb0b1|2p1.0", "usb0b2.4p1.0"])
+def test_batch_keeps_a_device_name_with_a_separator_whole(client, device):
+    """The USB tag regex allows a comma or a pipe; the name still targets its own node."""
+    resp = _post(client, [{"op": "set_device_speed", "device": device, "value": "9600"}])
+    assert resp.status_code == 200, resp.text
+    assert client.executed == [[{"op": "set", "path": DEVICE + [device, "speed", "9600"]}]]
+
+
+@pytest.mark.parametrize("operation", [
+    {"op": "set_device"},
+    {"op": "delete_device", "value": "ttyS0"},
+    {"op": "set_device_speed", "device": "", "value": "9600"},
+    {"op": "set_device_speed", "device": "eth0", "value": "9600"},
+    {"op": "set_device_speed", "device": "ttyS0\n", "value": "9600"},
+    {"op": "set_device_speed", "device": "ttyS0 x", "value": "9600"},
+])
+def test_batch_missing_or_invalid_device_is_400(client, operation):
+    """A device op without a device the tag regex takes is 400, never a path from the value."""
+    resp = _post(client, [operation])
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["detail"] == f"Invalid device in operation '{operation['op']}'."
+    assert client.executed == []
+
+
 def test_device_calls_run_off_the_event_loop(client):
     assert client.http.get("/vyos/console-server/config").status_code == 200
-    assert _post(client, [{"op": "delete_device", "value": "ttyS0"}]).status_code == 200
+    assert _post(client, [{"op": "delete_device", "device": "ttyS0"}]).status_code == 200
     assert len(client.device_threads) == 2
     assert client.loop_threads
     for thread in client.device_threads:
@@ -121,7 +145,7 @@ def test_device_calls_run_off_the_event_loop(client):
 def test_config_returns_the_parse(client):
     resp = client.http.get("/vyos/console-server/config")
     assert resp.status_code == 200, resp.text
-    assert resp.json() == {"devices": [
+    assert resp.json() == {"configured": True, "devices": [
         {
             "name": "ttyS0",
             "alias": "T-a",
@@ -154,10 +178,9 @@ def test_capabilities_require_read(client):
 
 
 @pytest.mark.parametrize("operation", [
-    {"op": "set_device"},
-    {"op": "delete_device", "value": ""},
-    {"op": "set_device_speed"},
-    {"op": "set_device_ssh_port", "value": ""},
+    {"op": "set_device_speed", "device": "ttyS0"},
+    {"op": "set_device_ssh_port", "device": "ttyS0", "value": ""},
+    {"op": "set_device_alias", "device": "ttyS0", "value": "  "},
 ])
 def test_batch_missing_value_is_400(client, operation):
     """A missing value is 400, not a skipped op that still reports success."""
@@ -171,7 +194,7 @@ def test_batch_missing_value_is_400(client, operation):
 def test_batch_value_on_zero_arg_op_is_400(client, value):
     """A value on delete_console_server is 400, not the whole service deleted."""
     resp = _post(client, [
-        {"op": "delete_device", "value": "ttyS1"},
+        {"op": "delete_device", "device": "ttyS1"},
         {"op": "delete_console_server", "value": value},
     ])
     assert resp.status_code == 400, resp.text
@@ -179,17 +202,19 @@ def test_batch_value_on_zero_arg_op_is_400(client, value):
     assert client.executed == []
 
 
-@pytest.mark.parametrize("op, value", [
-    ("set_device_speed", "ttyS0"),
-    ("set_device_speed", "ttyS0,"),
-    ("set_device_alias", ",T-a"),
-    ("set_device_ssh_port", "ttyS0"),
-])
-def test_batch_short_value_is_400(client, op, value):
-    """A short value is 400, not a TypeError 500 or a one-arg call."""
-    resp = _post(client, [{"op": op, "value": value}])
+def test_batch_device_on_zero_arg_op_is_400(client):
+    """A device on delete_console_server is 400, not the whole service deleted for one device."""
+    resp = _post(client, [{"op": "delete_console_server", "device": "ttyS0"}])
     assert resp.status_code == 400, resp.text
-    assert resp.json()["detail"] == f"Operation {op} requires 2 values"
+    assert resp.json()["detail"] == "Operation delete_console_server takes no device"
+    assert client.executed == []
+
+
+def test_batch_value_on_device_only_op_is_400(client):
+    """A value on delete_device is 400, not a delete that drops the value and runs."""
+    resp = _post(client, [{"op": "delete_device_alias", "device": "ttyS0", "value": "T-a"}])
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["detail"] == "Operation delete_device_alias takes no value"
     assert client.executed == []
 
 
@@ -200,7 +225,7 @@ def test_batch_short_value_is_400(client, op, value):
 ])
 def test_batch_unknown_op_is_400(client, op, detail):
     """The detail names the op, never raw exception text."""
-    resp = _post(client, [{"op": op, "value": "x"}])
+    resp = _post(client, [{"op": op, "device": "ttyS0", "value": "x"}])
     assert resp.status_code == 400, resp.text
     assert resp.json()["detail"] == detail
     assert client.executed == []
@@ -208,7 +233,7 @@ def test_batch_unknown_op_is_400(client, op, detail):
 
 def test_failed_commit_reports_the_error(client, commit):
     commit.update(status=400, error="Commit failed: T-err")
-    resp = _post(client, [{"op": "delete_device", "value": "ttyS0"}])
+    resp = _post(client, [{"op": "delete_device", "device": "ttyS0"}])
     assert resp.status_code == 200, resp.text
     assert resp.json() == {"success": False, "data": None, "error": "Commit failed: T-err"}
 

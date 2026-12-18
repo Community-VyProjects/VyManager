@@ -9,6 +9,7 @@ const DIRS = [
   "src/app/service/ipoe-server",
   "src/components/service/broadcast-relay",
   "src/components/service/conntrack-sync",
+  "src/components/service/console-server",
   "src/components/service/dhcp-relay",
   "src/components/service/dhcpv6-relay",
   "src/components/service/event-handler",
@@ -53,7 +54,7 @@ describe("the service dialogs while a save runs", () => {
   const FIELD_LOCKED = "src/components/service/broadcast-relay/BroadcastRelayInstanceModal.tsx";
 
   it("lock their fields", () => {
-    assert.equal(modals.length, 36);
+    assert.equal(modals.length, 37);
     for (const path of modals.filter((path) => path !== FIELD_LOCKED)) {
       assert.match(readFileSync(path, "utf8"), /<fieldset disabled=\{(saving|submitting|loading)\} className="[^"]*">/, path);
     }

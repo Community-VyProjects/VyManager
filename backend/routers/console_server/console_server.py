@@ -9,6 +9,9 @@ Endpoints:
   POST /vyos/console-server/batch         — atomic set/delete operations
 """
 
+import inspect
+import re
+
 from fastapi import APIRouter, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
@@ -20,11 +23,15 @@ from vyos_builders.console_server import ConsoleServerBatchBuilder
 from fastapi_permissions import require_read_permission, require_write_permission
 from rbac_permissions import FeatureGroup
 import logging
-from batch_dispatch import call_comma_batch_op
+from batch_dispatch import call_comma_batch_op, call_item_batch_op, resolve_batch_method
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/vyos/console-server", tags=["console-server"])
+
+# The device tag regex of service console-server (both labs). It allows a comma
+# and a pipe, so the name never shares a field with the value.
+_DEVICE_NAME = re.compile(r"ttyS\d+|usb\d+b.*p.*")
 
 
 # ============================================================================
@@ -48,20 +55,19 @@ class ConsoleDevice(BaseModel):
 
 
 class ConsoleServerConfig(BaseModel):
+    configured: bool = False
     devices: List[ConsoleDevice] = []
 
 
 class ConsoleServerBatchOperation(BaseModel):
     op: str = Field(..., description="Builder method name")
+    device: Optional[str] = Field(
+        None,
+        description="Console device the op targets (ttyS0, usb0b2.4p1.0); omitted for delete_console_server",
+    )
     value: Optional[str] = Field(
         None,
-        description=(
-            "Argument(s) for the operation. "
-            "Zero-arg methods: omit (a value is rejected). "
-            "Single-arg methods: plain string. "
-            "Multi-arg methods: comma-separated (e.g., 'ttyS0,115200'); "
-            "the last argument keeps any commas."
-        ),
+        description="The leaf value, taken whole; omitted for an op that takes only the device",
     )
 
 
@@ -127,6 +133,19 @@ async def get_console_server_config(http_request: Request, refresh: bool = False
 # ============================================================================
 
 
+def _call_batch_op(builder: ConsoleServerBatchBuilder, operation: ConsoleServerBatchOperation) -> None:
+    """Run one op: a device op binds the op's device; the service delete takes none."""
+    method = resolve_batch_method(builder, operation.op)
+    if not inspect.signature(method).parameters:
+        if operation.device is not None:
+            raise HTTPException(status_code=400, detail=f"Operation {operation.op} takes no device")
+        call_comma_batch_op(builder, operation.op, operation.value)
+        return
+    if operation.device is None or not _DEVICE_NAME.fullmatch(operation.device):
+        raise HTTPException(status_code=400, detail=f"Invalid device in operation '{operation.op}'.")
+    call_item_batch_op(builder, operation.op, operation.device, operation.value)
+
+
 @router.post("/batch", response_model=VyOSResponse)
 async def console_server_batch_configure(
     http_request: Request, body: ConsoleServerBatchRequest
@@ -138,7 +157,7 @@ async def console_server_batch_configure(
         builder = ConsoleServerBatchBuilder(version=service.get_version())
 
         for operation in body.operations:
-            call_comma_batch_op(builder, operation.op, operation.value)
+            _call_batch_op(builder, operation)
 
         response = await run_in_threadpool(service.execute_batch, builder)
         return VyOSResponse(

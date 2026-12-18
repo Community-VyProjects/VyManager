@@ -3,6 +3,7 @@ import { afterEach, describe, it } from "node:test";
 import { thrownMessage } from "../api-error";
 import { apiClient } from "./client";
 import { consoleServerService } from "./console-server";
+import { deviceDraftFrom, normalizeDeviceDraft } from "./console-server-save-ops";
 
 const originalPost = apiClient.post.bind(apiClient);
 
@@ -35,7 +36,7 @@ describe("consoleServerService refused commits", () => {
     assert.equal(thrownMessage(await failure(() => consoleServerService.deleteDevice("ttyS0")), "translated"), "translated");
     postAnswers({ success: false, error: null });
     assert.equal(
-      thrownMessage(await failure(() => consoleServerService.saveDevice(null, { name: "ttyS0" })), "translated"),
+      thrownMessage(await failure(() => consoleServerService.saveDevice(null, normalizeDeviceDraft({ ...deviceDraftFrom(null), name: "ttyS0", speed: "9600" }))), "translated"),
       "translated",
     );
   });
