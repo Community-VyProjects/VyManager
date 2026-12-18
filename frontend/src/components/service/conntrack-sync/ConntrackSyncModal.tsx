@@ -15,12 +15,10 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import {
   Loader2,
   Plus,
   Trash2,
-  AlertCircle,
   Network,
   Layers,
   Settings2,
@@ -32,10 +30,12 @@ import {
   type ConntrackSyncDraft,
   type ConntrackSyncInterfaceDraft,
 } from "@/lib/api/conntrack-sync-save-ops";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { NumberField } from "@/components/ui/number-field";
 import { withPendingValue } from "@/lib/multi-value-pending";
 
 interface ConntrackSyncModalProps {
@@ -103,7 +103,7 @@ export function ConntrackSyncModal({ config, features, onClose, onSubmit }: Conn
     try {
       await onSubmit(submitted);
     } catch (err) {
-      setError((err as ApiError).message || t("modal.unexpectedError"));
+      setError(caughtMessage(err, t("modal.unexpectedError")));
     } finally {
       setSaving(false);
     }
@@ -137,7 +137,7 @@ export function ConntrackSyncModal({ config, features, onClose, onSubmit }: Conn
 
           {/* ── Tab 1: Interfaces ── */}
           <TabsContent value="interfaces" className="flex-1 overflow-hidden flex flex-col min-h-0">
-            <ScrollArea className="flex-1 pr-4 min-h-0">
+            <div className="flex-1 min-h-0 overflow-y-auto pr-4">
               <div className="space-y-3 py-2">
                 {draft.interfaces.length === 0 && (
                   <div className="border border-dashed rounded-md p-6 text-center text-sm text-muted-foreground">
@@ -170,17 +170,15 @@ export function ConntrackSyncModal({ config, features, onClose, onSubmit }: Conn
                         onChange={(e) => updateIfaceRow(index, "peer", e.target.value)}
                       />
                     </div>
-                    <div className="space-y-1">
-                      <Label htmlFor={`conntrack-port-${index}`} className="text-xs">{t("modal.port")}</Label>
-                      <Input
-                        id={`conntrack-port-${index}`}
-                        type="number"
-                        min={features.interface_port.min}
-                        max={features.interface_port.max}
-                        value={row.port}
-                        onChange={(e) => updateIfaceRow(index, "port", e.target.value)}
-                      />
-                    </div>
+                    <NumberField
+                      id={`conntrack-port-${index}`}
+                      className="space-y-1"
+                      labelClassName="text-xs"
+                      label={tc("port")}
+                      value={row.port}
+                      onChange={(value) => updateIfaceRow(index, "port", value)}
+                      range={features.interface_port}
+                    />
                     <Button
                       variant="ghost"
                       size="icon"
@@ -199,12 +197,12 @@ export function ConntrackSyncModal({ config, features, onClose, onSubmit }: Conn
                   {tc("addInterface")}
                 </Button>
               </div>
-            </ScrollArea>
+            </div>
           </TabsContent>
 
           {/* ── Tab 2: Protocols & Failover ── */}
           <TabsContent value="protocols" className="flex-1 overflow-hidden flex flex-col min-h-0">
-            <ScrollArea className="flex-1 pr-4 min-h-0">
+            <div className="flex-1 min-h-0 overflow-y-auto pr-4">
               <div className="space-y-6 py-2">
                 <div className="space-y-3">
                   <Label className="text-sm font-medium">{t("modal.acceptProtocols")}</Label>
@@ -254,62 +252,50 @@ export function ConntrackSyncModal({ config, features, onClose, onSubmit }: Conn
                   />
                 </div>
               </div>
-            </ScrollArea>
+            </div>
           </TabsContent>
 
           {/* ── Tab 3: Advanced ── */}
           <TabsContent value="advanced" className="flex-1 overflow-hidden flex flex-col min-h-0">
-            <ScrollArea className="flex-1 pr-4 min-h-0">
+            <div className="flex-1 min-h-0 overflow-y-auto pr-4">
               <div className="space-y-6 py-2">
                 <div className="space-y-3">
                   <Label className="text-sm font-medium">{t("modal.queueSizes")}</Label>
                   <div className="grid grid-cols-2 gap-4">
-                    <div className="space-y-1.5">
-                      <Label htmlFor="event-queue" className="text-xs">
-                        {t("modal.eventQueue")}
-                      </Label>
-                      <Input
-                        id="event-queue"
-                        type="number"
-                        min={features.event_listen_queue_size.min}
-                        max={features.event_listen_queue_size.max}
-                        placeholder={t("modal.defaultValue", { value: features.event_listen_queue_size.default })}
-                        value={draft.event_listen_queue_size}
-                        onChange={(e) => update("event_listen_queue_size", e.target.value)}
-                      />
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label htmlFor="sync-queue" className="text-xs">
-                        {t("modal.syncQueue")}
-                      </Label>
-                      <Input
-                        id="sync-queue"
-                        type="number"
-                        min={features.sync_queue_size.min}
-                        max={features.sync_queue_size.max}
-                        placeholder={t("modal.defaultValue", { value: features.sync_queue_size.default })}
-                        value={draft.sync_queue_size}
-                        onChange={(e) => update("sync_queue_size", e.target.value)}
-                      />
-                    </div>
+                    <NumberField
+                      id="event-queue"
+                      className="space-y-1.5"
+                      labelClassName="text-xs"
+                      label={t("modal.eventQueue")}
+                      value={draft.event_listen_queue_size}
+                      onChange={(value) => update("event_listen_queue_size", value)}
+                      range={features.event_listen_queue_size}
+                      placeholder={tc("defaultPlaceholder", { value: features.event_listen_queue_size.default })}
+                    />
+                    <NumberField
+                      id="sync-queue"
+                      className="space-y-1.5"
+                      labelClassName="text-xs"
+                      label={t("modal.syncQueue")}
+                      value={draft.sync_queue_size}
+                      onChange={(value) => update("sync_queue_size", value)}
+                      range={features.sync_queue_size}
+                      placeholder={tc("defaultPlaceholder", { value: features.sync_queue_size.default })}
+                    />
                   </div>
                 </div>
 
                 {features.purge_timeout.supported && (
-                  <div className="space-y-1.5">
-                    <Label htmlFor="purge-timeout" className="text-sm font-medium">
-                      {t("modal.purgeTimeout")}
-                    </Label>
-                    <Input
-                      id="purge-timeout"
-                      type="number"
-                      min={features.purge_timeout.min}
-                      max={features.purge_timeout.max}
-                      placeholder={t("modal.defaultValue", { value: features.purge_timeout.default })}
-                      value={draft.purge_timeout}
-                      onChange={(e) => update("purge_timeout", e.target.value)}
-                    />
-                  </div>
+                  <NumberField
+                    id="purge-timeout"
+                    className="space-y-1.5"
+                    labelClassName="text-sm font-medium"
+                    label={t("modal.purgeTimeout")}
+                    value={draft.purge_timeout}
+                    onChange={(value) => update("purge_timeout", value)}
+                    range={features.purge_timeout}
+                    placeholder={tc("defaultPlaceholder", { value: features.purge_timeout.default })}
+                  />
                 )}
 
                 <div className="space-y-1.5">
@@ -318,7 +304,7 @@ export function ConntrackSyncModal({ config, features, onClose, onSubmit }: Conn
                   </Label>
                   <Input
                     id="mcast-group"
-                    placeholder={t("modal.defaultValue", { value: features.mcast_group.default })}
+                    placeholder={tc("defaultPlaceholder", { value: features.mcast_group.default })}
                     value={draft.mcast_group}
                     onChange={(e) => update("mcast_group", e.target.value)}
                   />
@@ -380,14 +366,13 @@ export function ConntrackSyncModal({ config, features, onClose, onSubmit }: Conn
                   </div>
                 </div>
               </div>
-            </ScrollArea>
+            </div>
           </TabsContent>
         </Tabs>
 
         {error && (
-          <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3 shrink-0 mt-2">
-            <AlertCircle className="h-4 w-4 text-destructive shrink-0 mt-0.5" />
-            <p className="text-xs text-destructive whitespace-pre-wrap font-mono">{error}</p>
+          <div className="shrink-0 mt-2">
+            <FormErrorLine message={error} />
           </div>
         )}
 

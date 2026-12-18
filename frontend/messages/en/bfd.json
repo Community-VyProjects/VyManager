@@ -75,8 +75,7 @@
     "receiveInterval": "Receive Interval (ms)",
     "echoInterval": "Echo Interval (ms)",
     "advanced": "Advanced",
-    "minimumTtl": "Minimum TTL",
-    "defaultPlaceholder": "Default: {value}"
+    "minimumTtl": "Minimum TTL"
   },
   "validation": {
     "addressRequired": "Peer address is required",

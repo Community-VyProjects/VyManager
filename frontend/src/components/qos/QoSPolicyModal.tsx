@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { NumberField } from "@/components/ui/number-field";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Separator } from "@/components/ui/separator";
@@ -35,7 +36,7 @@ import {
   type QoSClassDraft,
   type QoSPolicyDraft,
 } from "@/lib/api/qos-save-ops";
-import { thrownMessage } from "@/lib/api-error";
+import { caughtMessage } from "@/lib/api-error";
 import { qosOrderedLeaves } from "./qos-form";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { QoSFieldForm, useQoSText, withLeaf } from "./QoSFieldForm";
@@ -101,7 +102,7 @@ export function QoSPolicyModal({
       onSuccess();
       onOpenChange(false);
     } catch (err) {
-      setError(thrownMessage(err, t("errors.savePolicy")));
+      setError(caughtMessage(err, t("errors.savePolicy")));
     } finally {
       setSaving(false);
     }
@@ -307,28 +308,23 @@ export function QoSPolicyModal({
                 {draft.precedences.map((p, i) => (
                   <div key={i} className="space-y-3 rounded-md border border-border p-3">
                     <div className="flex items-end justify-between gap-2">
-                      <div className="flex-1 space-y-1">
-                        <Label htmlFor={`qos-prec-${i}`} className="text-xs font-medium">
-                          {t("policyModal.precedence")}
-                        </Label>
-                        <Input
-                          id={`qos-prec-${i}`}
-                          type="number"
-                          inputMode="numeric"
-                          min={precedenceRange.min}
-                          max={precedenceRange.max}
-                          placeholder={t("placeholders.range", { min: precedenceRange.min, max: precedenceRange.max })}
-                          value={p.id}
-                          onChange={(e) =>
-                            update((d) => ({
-                              ...d,
-                              precedences: d.precedences.map((x, idx) => (idx === i ? { ...x, id: e.target.value } : x)),
-                            }))
-                          }
-                          className="font-mono max-w-[120px]"
-                          disabled={saving}
-                        />
-                      </div>
+                      <NumberField
+                        id={`qos-prec-${i}`}
+                        className="flex-1 space-y-1"
+                        labelClassName="text-xs font-medium"
+                        inputClassName="max-w-[120px]"
+                        label={t("policyModal.precedence")}
+                        value={p.id}
+                        onChange={(id) =>
+                          update((d) => ({
+                            ...d,
+                            precedences: d.precedences.map((x, idx) => (idx === i ? { ...x, id } : x)),
+                          }))
+                        }
+                        range={precedenceRange}
+                        disabled={saving}
+                        mono
+                      />
                       <Button
                         type="button"
                         variant="ghost"

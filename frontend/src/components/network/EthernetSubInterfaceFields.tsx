@@ -18,6 +18,7 @@ import { Label } from "@/components/ui/label";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { NamedListSelect } from "@/components/ui/named-list-select";
+import { NumberField } from "@/components/ui/number-field";
 import { Plus, Trash2, X } from "lucide-react";
 import type { NumberRange } from "@/lib/validators/number-range";
 import { pkiService, type PKIConfigResponse } from "@/lib/api/pki";
@@ -107,29 +108,39 @@ export function CheckField({
   );
 }
 
-/** A text leaf; `range` makes it a numeric field with the served bounds as placeholder. */
-export function TextField({
-  id,
-  label,
-  value,
-  onChange,
-  range,
-  placeholder,
-  disabled,
-  mono,
-  maxLength,
-}: {
+interface TextFieldProps {
   id: string;
   label: string;
   value: string;
   onChange: (value: string) => void;
+  /** Passing this prop (even while the served bounds are still undefined) makes it the shared numeric field. */
   range?: NumberRange;
   placeholder?: string;
   disabled?: boolean;
   mono?: boolean;
   maxLength?: number;
-}) {
-  const tc = useTranslations("common");
+}
+
+/**
+ * A text leaf. A numeric leaf (the caller passes `range`) renders the shared NumberField; the choice keys on
+ * the prop being passed, not on its value, so the field does not remount when capabilities arrive.
+ */
+export function TextField(props: TextFieldProps) {
+  const { id, label, value, onChange, range, placeholder, disabled, mono, maxLength } = props;
+  if ("range" in props) {
+    return (
+      <NumberField
+        id={id}
+        label={label}
+        value={value}
+        onChange={onChange}
+        range={range}
+        placeholder={placeholder}
+        disabled={disabled}
+        mono={mono}
+      />
+    );
+  }
   return (
     <div className="space-y-2">
       <Label htmlFor={id}>{label}</Label>
@@ -137,8 +148,7 @@ export function TextField({
         id={id}
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        placeholder={placeholder ?? (range ? tc("rangePlaceholder", { min: range.min, max: range.max }) : undefined)}
-        inputMode={range ? "numeric" : undefined}
+        placeholder={placeholder}
         maxLength={maxLength}
         disabled={disabled}
         className={mono ? "font-mono" : undefined}

@@ -1,6 +1,5 @@
 {
   "example": "e.g., {value}",
-  "rangePlaceholder": "{min}-{max}",
   "titleAdd": "Add Rule to {name}",
   "titleEdit": "Edit Rule #{number}",
   "descriptionAdd": "Add a rule with match conditions and set actions to this route-map",
@@ -85,7 +84,6 @@
     "adminDistance": "Administrative Distance",
     "metric": "Metric",
     "metricType": "Metric Type (OSPF)",
-    "sourceAddress": "Source Address",
     "routingTable": "Routing Table",
     "callRouteMap": "Call Route-Map",
     "continueToRule": "Continue to Rule",

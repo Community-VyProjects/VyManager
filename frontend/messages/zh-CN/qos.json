@@ -103,7 +103,6 @@
     "vif": "VLAN ID",
     "etherSource": "源 MAC",
     "etherDestination": "目标 MAC",
-    "sourceAddress": "源地址",
     "sourcePort": "源端口",
     "destinationAddress": "目标地址",
     "destinationPort": "目标端口",
@@ -122,7 +121,6 @@
     "ipv6": "IPv6"
   },
   "placeholders": {
-    "range": "{min}–{max}",
     "nameOrNumber": "名称或 {min}–{max}"
   },
   "where": {

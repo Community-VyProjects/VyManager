@@ -8,7 +8,6 @@
     "create": "Add a new rule to the {family} policy"
   },
   "examplePlaceholder": "e.g. {example}",
-  "rangePlaceholder": "{min}-{max}",
   "errors": {
     "updateFailed": "Failed to update rule",
     "createFailed": "Failed to create rule",
@@ -74,8 +73,7 @@
   },
   "address": {
     "address": "Address",
-    "mac": "MAC Address",
-    "port": "Port"
+    "mac": "MAC Address"
   },
   "groups": {
     "addressGroupKind": "Address, Network or Domain Group",
@@ -166,8 +164,7 @@
     "tcpMss": "TCP MSS",
     "routingTable": "Routing Table",
     "mainTable": "Main table",
-    "customTable": "Custom table",
-    "vrf": "VRF"
+    "customTable": "Custom table"
   },
   "buttons": {
     "createRule": "Create Rule"

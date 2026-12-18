@@ -5,6 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { NamedListSelect } from "@/components/ui/named-list-select";
+import { NumberField } from "@/components/ui/number-field";
 import { AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import type { RouteMapCapabilities } from "@/lib/api/route-map";
 import { routeMapRange, type RouteMapRuleForm } from "@/lib/api/route-map-save-ops";
@@ -34,7 +35,6 @@ export function RouteMapEvpnMatchSection({ idPrefix, form, set, capabilities }: 
       return [type, label.alias ? t("evpn.routeTypeAlias", { number: label.alias, name: t(label.key) }) : t(label.key)];
     }),
   );
-  const vni = routeMapRange(capabilities, "evpn_vni");
 
   return (
     <AccordionItem value="evpn">
@@ -51,17 +51,14 @@ export function RouteMapEvpnMatchSection({ idPrefix, form, set, capabilities }: 
               onValueChange={(v) => set("match_evpn_route_type", v)}
             />
           </div>
-          <div className="space-y-2">
-            <Label htmlFor={`${idPrefix}-match-evpn-vni`}>{t("evpn.vni")}</Label>
-            <Input
-              id={`${idPrefix}-match-evpn-vni`}
-              inputMode="numeric"
-              placeholder={vni ? t("rangePlaceholder", { min: vni.min, max: vni.max }) : undefined}
-              value={form.match_evpn_vni}
-              onChange={(e) => set("match_evpn_vni", e.target.value)}
-              className="font-mono"
-            />
-          </div>
+          <NumberField
+            id={`${idPrefix}-match-evpn-vni`}
+            label={t("evpn.vni")}
+            value={form.match_evpn_vni}
+            onChange={(v) => set("match_evpn_vni", v)}
+            range={routeMapRange(capabilities, "evpn_vni")}
+            mono
+          />
           <div className="space-y-2">
             <Label htmlFor={`${idPrefix}-match-evpn-rd`}>{t("evpn.rd")}</Label>
             <Input

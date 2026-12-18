@@ -2,8 +2,8 @@
 
 import { useTranslations } from "next-intl";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NumberField } from "@/components/ui/number-field";
 import {
   BFD_DEFAULT_INTERVAL,
   BFD_DEFAULT_MULTIPLIER,
@@ -52,25 +52,17 @@ interface BfdNumberFieldProps {
 export function BfdNumberField({ idPrefix, field, value, onChange, disabled }: BfdNumberFieldProps) {
   const t = useTranslations("bfd");
   const tc = useTranslations("common");
-  const range = BFD_RANGES[field];
   const fallback = DEFAULTS[field];
-  const id = `${idPrefix}-${field}`;
   return (
-    <div className="space-y-2">
-      <Label htmlFor={id}>{t(BFD_NUMBER_LABELS[field])}</Label>
-      <Input
-        id={id}
-        inputMode="numeric"
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        placeholder={
-          fallback !== undefined
-            ? t("form.defaultPlaceholder", { value: String(fallback) })
-            : tc("rangePlaceholder", { min: String(range.min), max: String(range.max) })
-        }
-        disabled={disabled}
-      />
-    </div>
+    <NumberField
+      id={`${idPrefix}-${field}`}
+      label={t(BFD_NUMBER_LABELS[field])}
+      value={value}
+      onChange={onChange}
+      range={BFD_RANGES[field]}
+      placeholder={fallback !== undefined ? tc("defaultPlaceholder", { value: String(fallback) }) : undefined}
+      disabled={disabled}
+    />
   );
 }
 

@@ -67,9 +67,9 @@ describe("router advertisement dialogs", () => {
 
   it("the interface modal's numeric fields are text inputs with a numeric keypad", () => {
     const source = read("RouterAdvertInterfaceModal.tsx");
-    const numberField = source.slice(source.indexOf("function NumberField"));
-    assert.match(numberField, /inputMode="numeric"/);
-    assert.match(source, /id="ra-nat64-valid"\s*inputMode="numeric"/);
+    assert.ok(source.includes('import { NumberField } from "@/components/ui/number-field";'));
+    assert.doesNotMatch(source, /function \w*NumberField\b/);
+    assert.match(source, /<NumberField\s+id="ra-nat64-valid"/);
   });
 
   it("joins lists with the catalog separator", () => {

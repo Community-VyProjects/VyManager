@@ -40,7 +40,7 @@ import {
   type RouterAdvertConfig,
   type RouterAdvertInterface,
 } from "@/lib/api/router-advert";
-import { thrownMessage } from "@/lib/api-error";
+import { caughtMessage } from "@/lib/api-error";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { RouterAdvertInterfaceModal } from "./RouterAdvertInterfaceModal";
 import { DeleteRouterAdvertInterfaceModal } from "./DeleteRouterAdvertInterfaceModal";
@@ -83,7 +83,7 @@ export function RouterAdvertContent() {
         setConfig(cfg);
         setError(null);
       } catch (err) {
-        setError(thrownMessage(err, t("content.loadFailed")));
+        setError(caughtMessage(err, t("content.loadFailed")));
       } finally {
         setLoading(false);
         setRefreshing(false);
@@ -140,7 +140,7 @@ export function RouterAdvertContent() {
       setRemoveOpen(false);
       void reload();
     } catch (err) {
-      setRemoveError(thrownMessage(err, t("remove.failed")));
+      setRemoveError(caughtMessage(err, t("remove.failed")));
     } finally {
       setRemoveSaving(false);
     }
@@ -188,7 +188,7 @@ export function RouterAdvertContent() {
                     variant={config.configured ? "default" : "secondary"}
                     className={config.configured ? "bg-green-500/10 text-green-600 border-green-500/20" : ""}
                   >
-                    {config.configured ? t("content.configured") : t("content.unconfigured")}
+                    {config.configured ? t("content.configured") : tc("notConfigured")}
                   </Badge>
                   {!hasWrite && <Badge variant="secondary">{tc("readOnly")}</Badge>}
                 </div>
@@ -436,7 +436,7 @@ export function RouterAdvertContent() {
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
               {removeSaving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              {t("remove.apply")}
+              {tc("apply")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

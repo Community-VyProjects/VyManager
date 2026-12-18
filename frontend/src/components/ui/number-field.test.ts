@@ -30,6 +30,21 @@ const FIELD_CALLERS = [
   "src/components/service/dhcpv6-server/DHCPv6ServerGlobalModal.tsx",
   "src/components/service/dhcpv6-server/DHCPv6ServerOptionsEditor.tsx",
   "src/components/service/dhcpv6-server/DHCPv6ServerPrefixDelegationModal.tsx",
+  "src/components/bfd/BfdTimerInputs.tsx",
+  "src/components/service/router-advert/RouterAdvertInterfaceModal.tsx",
+  "src/components/high-availability/HaSectionFields.tsx",
+  "src/components/network/EthernetSubInterfaceFields.tsx",
+  "src/components/policies/RouteRuleModal.tsx",
+  "src/components/policies/RouteMapRuleFields.tsx",
+  "src/components/policies/RouteMapEvpnSections.tsx",
+  "src/components/failover/FailoverRouteModal.tsx",
+  "src/components/service/broadcast-relay/BroadcastRelayInstanceModal.tsx",
+  "src/components/rpki/RpkiContent.tsx",
+  "src/components/service/conntrack-sync/ConntrackSyncModal.tsx",
+  "src/components/rpki/RpkiCacheServerModal.tsx",
+  "src/components/qos/QoSClassEditor.tsx",
+  "src/components/qos/QoSFieldForm.tsx",
+  "src/components/qos/QoSPolicyModal.tsx",
 ];
 
 const FORMER_COPIES = [
@@ -37,6 +52,8 @@ const FORMER_COPIES = [
   "src/components/mpls/MplsFields.tsx",
   "src/components/service/dns-forwarding/DNSForwardingFields.tsx",
   "src/components/service/dhcpv6-server/DHCPv6ServerFields.tsx",
+  "src/components/service/router-advert/RouterAdvertInterfaceModal.tsx",
+  "src/components/high-availability/HaSectionFields.tsx",
 ];
 
 const SAVE_OPS = [
@@ -59,18 +76,74 @@ describe("shared NumberField", () => {
     assert.doesNotMatch(read("src/components/nhrp/NhrpTunnelModal.tsx"), /rangeHint|rangePlaceholder/);
   });
 
-  it("reads its placeholder from the common catalog only", () => {
+  it("leaves no number input or hand-built numeric input in these screens", () => {
+    for (const file of FIELD_CALLERS) {
+      const source = read(file);
+      assert.doesNotMatch(source, /type="number"/, file);
+      // The shared field owns the numeric keypad; a Label directly over a numeric Input is a hand-built copy.
+      assert.doesNotMatch(source, /<\/Label>\s*<Input\b(?:(?!\/>)[\s\S])*?inputMode="numeric"/, file);
+    }
+    assert.doesNotMatch(read("src/components/failover/FailoverRouteModal.tsx"), /rangeText/);
+    assert.doesNotMatch(read("src/components/rpki/RpkiCacheServerModal.tsx"), /rangeText/);
+  });
+
+  it("keeps the decimal keypad for the HA GARP interval", () => {
+    assert.match(read("src/components/ui/number-field.tsx"), /inputMode=\{decimal \? "decimal" : "numeric"\}/);
+    assert.match(read("src/components/high-availability/HaSectionFields.tsx"), /range=\{HA_RANGES\.garp_interval\}\s+decimal/);
+  });
+
+  it("reads its range and default placeholders from the common catalog only", () => {
     for (const locale of ["en", "zh-CN"]) {
       const common = JSON.parse(read(`messages/${locale}/common.json`)) as Record<string, unknown>;
       assert.equal(typeof common.rangePlaceholder, "string");
-      for (const [namespace, key] of [
+      assert.equal(typeof common.defaultPlaceholder, "string");
+      for (const [namespace, path] of [
         ["openfabric", "rangePlaceholder"],
         ["nhrp", "rangePlaceholder"],
         ["dnsForwarding", "range"],
         ["dhcpv6Server", "range"],
+        ["broadcastRelay", "modal.rangePlaceholder"],
+        ["failover", "modal.rangePlaceholder"],
+        ["routeMapRuleModal", "rangePlaceholder"],
+        ["routeRuleModal", "rangePlaceholder"],
+        ["routerAdvert", "modal.rangePlaceholder"],
+        ["qos", "placeholders.range"],
+        ["bfd", "form.defaultPlaceholder"],
+        ["rpki", "settings.defaultPlaceholder"],
+        ["conntrackSync", "modal.defaultValue"],
       ]) {
-        const catalog = JSON.parse(read(`messages/${locale}/${namespace}.json`)) as Record<string, unknown>;
-        assert.equal(key in catalog, false, `${locale}/${namespace}.json ${key}`);
+        const keys = path.split(".");
+        const leaf = keys.pop() as string;
+        let node = JSON.parse(read(`messages/${locale}/${namespace}.json`)) as Record<string, unknown>;
+        for (const key of keys) node = node[key] as Record<string, unknown>;
+        assert.equal(leaf in node, false, `${locale}/${namespace}.json ${path}`);
+      }
+    }
+  });
+
+  it("leaves no copy of a common string in the catalogs these screens read", () => {
+    const flat = (node: Record<string, unknown>, prefix = ""): [string, unknown][] =>
+      Object.entries(node).flatMap(([key, value]) =>
+        value && typeof value === "object" ? flat(value as Record<string, unknown>, `${prefix}${key}.`) : [[`${prefix}${key}`, value]],
+      );
+    const catalog = (locale: string, namespace: string) =>
+      new Map(flat(JSON.parse(read(`messages/${locale}/${namespace}.json`)) as Record<string, unknown>));
+    const commonEn = catalog("en", "common");
+    const topLevel = [...commonEn.keys()].filter((key) => !key.includes("."));
+    for (const namespace of [
+      "bfd",
+      "rpki",
+      "conntrackSync",
+      "broadcastRelay",
+      "failover",
+      "routeMapRuleModal",
+      "routeRuleModal",
+      "routerAdvert",
+      "qos",
+    ]) {
+      for (const [key, text] of catalog("en", namespace)) {
+        const copy = topLevel.find((c) => commonEn.get(c) === text);
+        assert.equal(copy, undefined, `${namespace}.${key} copies common.${copy}`);
       }
     }
   });

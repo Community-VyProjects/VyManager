@@ -21,7 +21,6 @@
     "title": "路由器通告",
     "subtitle": "IPv6 路由器通告 (radvd) — 向主机通告前缀、路由和 DNS",
     "configured": "已配置",
-    "unconfigured": "未配置",
     "removeService": "移除服务",
     "totalInterfaces": "接口总数",
     "totalPrefixes": "前缀总数",
@@ -48,7 +47,6 @@
   "remove": {
     "title": "移除路由器通告",
     "description": "要删除整个 service router-advert 配置（包括所有接口）吗？",
-    "apply": "应用",
     "failed": "移除路由器通告失败"
   },
   "delete": {
@@ -107,7 +105,6 @@
     "interfaceName": "接口名称",
     "timingBehavior": "时间与行为",
     "examplePlaceholder": "例如 {example}",
-    "rangePlaceholder": "{min}–{max}",
     "rangeDefaultPlaceholder": "{min}–{max}（默认 {value}）",
     "lifetimePlaceholder": "{min}–{max} 或 {keywords}（默认 {value}）",
     "defaultLifetime": "默认生存时间（秒）",
