@@ -38,7 +38,9 @@ from vyos_mappers.interfaces.geneve import GeneveInterfaceMapper
 from vyos_mappers.interfaces.input import InputInterfaceMapper
 from vyos_mappers.interfaces.l2tpv3 import L2TPv3InterfaceMapper
 from vyos_mappers.interfaces.loopback import LoopbackInterfaceMapper
+from vyos_mappers.interfaces.macsec import MacsecInterfaceMapper
 from vyos_mappers.interfaces.pppoe import PppoeInterfaceMapper
+from vyos_mappers.interfaces.sstpc import SstpcInterfaceMapper
 from vyos_mappers.interfaces.tunnel import TunnelInterfaceMapper
 from vyos_mappers.interfaces.vti import VtiInterfaceMapper
 
@@ -1556,8 +1558,10 @@ def test_loopback_parse_config_without_interfaces(full_config):
 @pytest.mark.parametrize("module, response_model", [
     ("input", "InputInterfacesConfigResponse"),
     ("loopback", "LoopbackInterfacesConfigResponse"),
+    ("macsec", "MacsecInterfacesConfigResponse"),
+    ("sstpc", "SstpcInterfacesConfigResponse"),
 ])
-def test_input_and_loopback_routers_do_not_walk_the_config_tree(module, response_model):
+def test_input_loopback_macsec_and_sstpc_routers_do_not_walk_the_config_tree(module, response_model):
     source = (BACKEND / "routers" / "interfaces" / f"{module}.py").read_text()
     assert "full_config.get(" not in source and "full_config[" not in source
     assert "parse_interfaces_of_type" not in source
@@ -1567,8 +1571,14 @@ def test_input_and_loopback_routers_do_not_walk_the_config_tree(module, response
 @pytest.mark.parametrize("module, name", [
     ("input", ""), ("input", "ifb"), ("input", "ifb0 "), ("input", "eth0"),
     ("loopback", ""), ("loopback", "lo0"), ("loopback", "lo "), ("loopback", "eth0"),
+    ("macsec", ""), ("macsec", "macsec"), ("macsec", "macsec0 "), ("macsec", "macsec0\n"),
+    ("macsec", "MACSEC0"), ("macsec", "macsec0;x"), ("macsec", "eth0"),
+    ("sstpc", ""), ("sstpc", "sstpc"), ("sstpc", "sstpc0 "), ("sstpc", "sstpc0\n"),
+    ("sstpc", "SSTPC0"), ("sstpc", "sstpc0;x"), ("sstpc", "eth0"),
 ])
-def test_input_and_loopback_batch_reject_a_name_outside_the_lab_tag_regex(monkeypatch, commit, module, name):
+def test_input_loopback_macsec_and_sstpc_batch_reject_a_name_outside_the_lab_tag_regex(
+    monkeypatch, commit, module, name,
+):
     app, state = _client(monkeypatch, commit, ROUTERS[IDS.index(module)])
     with TestClient(app) as http:
         resp = http.post(f"/vyos/{module}/batch", json={
@@ -1589,3 +1599,235 @@ def test_interface_name_patterns_live_on_the_mappers():
                 names = [t.id for t in node.targets if isinstance(t, ast.Name)]
                 assert not [n for n in names if n.endswith("_NAME_PATTERN")], router.name
 
+
+MACSEC_TREE = {
+    "address": ["192.0.2.1/24", "2001:db8::1/64"],
+    "description": "l2 crypto",
+    "disable": {},
+    "mtu": "1460",
+    "source-interface": "eth1",
+    "vrf": "blue",
+    "redirect": "ifb0",
+    "mirror": {"ingress": "eth2", "egress": "eth3"},
+    "security": {
+        "cipher": "gcm-aes-128",
+        "encrypt": {},
+        "replay-window": "64",
+        "mka": {"cak": "0123456789abcdef0123456789abcdef", "ckn": "0011", "priority": "10"},
+    },
+    "ip": {
+        "adjust-mss": "clamp-mss-to-pmtu",
+        "arp-cache-timeout": "60",
+        "disable-arp-filter": {},
+        "disable-forwarding": {},
+        "enable-arp-accept": {},
+        "enable-arp-announce": {},
+        "enable-arp-ignore": {},
+        "enable-directed-broadcast": {},
+        "enable-proxy-arp": {},
+        "proxy-arp-pvlan": {},
+        "source-validation": "strict",
+    },
+    "ipv6": {
+        "accept-dad": "1",
+        "adjust-mss": "1400",
+        "base-reachable-time": "30",
+        "disable-forwarding": {},
+        "dup-addr-detect-transmits": "2",
+        "source-validation": "loose",
+        "address": {
+            "autoconf": {},
+            "eui64": "2001:db8:1::/64",
+            "no-default-link-local": {},
+            "interface-identifier": "::1",
+        },
+    },
+    "dhcp-options": {
+        "client-id": "c1",
+        "default-route-distance": "210",
+        "host-name": "edge",
+        "mtu": {},
+        "no-default-route": {},
+        "reject": ["192.0.2.9", "198.51.100.0/24"],
+        "user-class": "uc",
+        "vendor-class-id": "vc",
+    },
+    "dhcpv6-options": {
+        "duid": "00:01",
+        "no-release": {},
+        "no-request-dns": {},
+        "no-request-domain-name": {},
+        "parameters-only": {},
+        "rapid-commit": {},
+        "temporary": {},
+        "pd": {"0": {"length": "56", "interface": {"eth2": {"address": "1", "sla-id": "2"}}}},
+    },
+}
+
+
+@pytest.mark.parametrize("version", ["1.4.3", ROLLING])
+def test_macsec_config_parses_every_leaf_through_the_response_model(monkeypatch, commit, version):
+    commit["version"] = version
+    row = ROUTERS[IDS.index("macsec")]
+    app, _state = _client(monkeypatch, commit, row, iface=MACSEC_TREE)
+    with TestClient(app) as http:
+        resp = http.get("/vyos/macsec/config")
+    assert resp.status_code == 200, resp.text
+    assert resp.json() == {
+        "interfaces": [{
+            "name": "macsec0",
+            "type": "macsec",
+            "addresses": ["192.0.2.1/24", "2001:db8::1/64"],
+            "description": "l2 crypto",
+            "disabled": True,
+            "mtu": "1460",
+            "source_interface": "eth1",
+            "vrf": "blue",
+            "security": {
+                "cipher": "gcm-aes-128",
+                "encrypt": True,
+                "replay_window": "64",
+                "mka": {"cak": "***", "ckn": "0011", "priority": "10"},
+                "static": None,
+            },
+            "ip": {
+                "adjust_mss": "clamp-mss-to-pmtu",
+                "arp_cache_timeout": "60",
+                "disable_arp_filter": True,
+                "disable_forwarding": True,
+                "enable_arp_accept": True,
+                "enable_arp_announce": True,
+                "enable_arp_ignore": True,
+                "enable_directed_broadcast": True,
+                "enable_proxy_arp": True,
+                "proxy_arp_pvlan": True,
+                "source_validation": "strict",
+            },
+            "ipv6": {
+                "accept_dad": "1",
+                "address_autoconf": True,
+                "address_eui64": ["2001:db8:1::/64"],
+                "address_no_default_link_local": True,
+                "address_interface_identifier": "::1",
+                "adjust_mss": "1400",
+                "base_reachable_time": "30",
+                "disable_forwarding": True,
+                "dup_addr_detect_transmits": "2",
+                "source_validation": "loose",
+            },
+            "dhcp_options": {
+                "client_id": "c1",
+                "default_route_distance": "210",
+                "host_name": "edge",
+                "mtu": True,
+                "no_default_route": True,
+                "reject": ["192.0.2.9", "198.51.100.0/24"],
+                "user_class": "uc",
+                "vendor_class_id": "vc",
+            },
+            "dhcpv6_options": {
+                "duid": "00:01",
+                "no_release": True,
+                "no_request_dns": True,
+                "no_request_domain_name": True,
+                "parameters_only": True,
+                "rapid_commit": True,
+                "temporary": True,
+                "pd": {"0": {"length": "56", "interfaces": {"eth2": {"address": "1", "sla_id": "2"}}}},
+            },
+            "mirror_configured": True,
+            "mirror_ingress": "eth2",
+            "mirror_egress": "eth3",
+            "redirect": "ifb0",
+        }],
+        "total": 1,
+    }
+
+
+@pytest.mark.parametrize("full_config", [
+    {}, {"interfaces": {}}, {"interfaces": {"macsec": {}}}, {"interfaces": {"macsec": None}},
+    {"interfaces": {"macsec": {"macsec0": None}}},
+])
+def test_macsec_parse_config_without_interfaces(full_config):
+    mapper = cast(MacsecInterfaceMapper, CommandMapperRegistry.get_mapper("interface_macsec", "1.4.3"))
+    assert mapper.parse_config(full_config) == {"interfaces": [], "total": 0}
+
+
+SSTPC_TREE = {
+    "description": "remote office",
+    "disable": {},
+    "server": "vpn.example.com",
+    "port": "8443",
+    "default-route-distance": "200",
+    "no-default-route": {},
+    "no-peer-dns": {},
+    "mtu": "1400",
+    "vrf": "blue",
+    "authentication": {"username": "vyos", "password": "s3cret"},
+    "ssl": {"ca-certificate": "office-ca"},
+}
+
+
+@pytest.mark.parametrize("version", ["1.4.3", ROLLING])
+def test_sstpc_config_parses_every_leaf_through_the_response_model(monkeypatch, commit, version):
+    commit["version"] = version
+    row = ROUTERS[IDS.index("sstpc")]
+    app, _state = _client(monkeypatch, commit, row, iface=SSTPC_TREE)
+    with TestClient(app) as http:
+        resp = http.get("/vyos/sstpc/config")
+    assert resp.status_code == 200, resp.text
+    assert resp.json() == {
+        "interfaces": [{
+            "name": "sstpc0",
+            "type": "sstpc",
+            "description": "remote office",
+            "disabled": True,
+            "server": "vpn.example.com",
+            "port": "8443",
+            "default_route_distance": "200",
+            "no_default_route": True,
+            "no_peer_dns": True,
+            "mtu": "1400",
+            "vrf": "blue",
+            "authentication": {"username": "vyos", "password": "***"},
+            "ssl": {"ca_certificate": "office-ca"},
+        }],
+        "total": 1,
+    }
+
+
+def test_sstpc_config_leaves_unset_flags_false(monkeypatch, commit):
+    row = ROUTERS[IDS.index("sstpc")]
+    app, _state = _client(monkeypatch, commit, row, iface={"server": "vpn.example.com"})
+    with TestClient(app) as http:
+        resp = http.get("/vyos/sstpc/config")
+    assert resp.status_code == 200, resp.text
+    iface = resp.json()["interfaces"][0]
+    for key in ("disabled", "no_default_route", "no_peer_dns"):
+        assert iface[key] is False, key
+    for key in ("description", "port", "default_route_distance", "mtu", "vrf", "authentication", "ssl"):
+        assert iface[key] is None, key
+
+
+@pytest.mark.parametrize("full_config", [
+    {}, {"interfaces": {}}, {"interfaces": {"sstpc": {}}}, {"interfaces": {"sstpc": None}},
+    {"interfaces": {"sstpc": {"sstpc0": None}}},
+])
+def test_sstpc_parse_config_without_interfaces(full_config):
+    mapper = cast(SstpcInterfaceMapper, CommandMapperRegistry.get_mapper("interface_sstpc", "1.4.3"))
+    assert mapper.parse_config(full_config) == {"interfaces": [], "total": 0}
+
+
+@pytest.mark.parametrize("module, mapper_cls", [
+    ("macsec", MacsecInterfaceMapper),
+    ("sstpc", SstpcInterfaceMapper),
+])
+def test_macsec_and_sstpc_mappers_keep_only_the_delegating_parse(module, mapper_cls):
+    """The walk lives in `<type>_config_parse`; the mask comes from the shared ethernet walk."""
+    for gone in ("parse_single_interface", "parse_interfaces_of_type", "_values", "_secret"):
+        assert not hasattr(mapper_cls, gone), gone
+    source = (BACKEND / "vyos_mappers" / "interfaces" / f"{module}.py").read_text()
+    assert "MASKED_SECRET" not in source
+    parse_source = (BACKEND / "vyos_mappers" / "interfaces" / f"{module}_config_parse.py").read_text()
+    assert "from .ethernet_config_parse import" in parse_source
+    assert 'MASKED_SECRET = "***"' not in parse_source
