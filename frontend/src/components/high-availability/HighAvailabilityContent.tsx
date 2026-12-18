@@ -84,6 +84,9 @@ import { VirtualServerModal } from "./VirtualServerModal";
 // Page confirm subject
 // ============================================================================
 
+const HA_TABS = ["vrrp", "sync", "vs"] as const;
+type HaTab = (typeof HA_TABS)[number];
+
 type DeleteKind = "vrrp" | "sync" | "vs";
 
 /** What the page confirm was opened for, so a refresh that changes it closes the confirm. */
@@ -107,7 +110,18 @@ function confirmSubjectPresent(config: HAConfig | null, subject: ConfirmSubject 
 // Global Settings Panel
 // ============================================================================
 
-function GlobalSettingsPanel({ config, capabilities, onSaved }: { config: HAConfig; capabilities: HACapabilities | null; onSaved: () => void }) {
+function GlobalSettingsPanel({
+  config,
+  capabilities,
+  refreshing,
+  onSaved,
+}: {
+  config: HAConfig;
+  capabilities: HACapabilities | null;
+  /** A post-change reload is running; the values shown may be stale. */
+  refreshing: boolean;
+  onSaved: () => void;
+}) {
   const t = useTranslations("highAvailability");
   const tc = useTranslations("common");
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -201,7 +215,7 @@ function GlobalSettingsPanel({ config, capabilities, onSaved }: { config: HAConf
 
             {/* Right: edit button */}
             {canEdit && (
-              <Button variant="outline" size="sm" onClick={openDialog}>
+              <Button variant="outline" size="sm" onClick={openDialog} disabled={refreshing}>
                 <Pencil className="h-3.5 w-3.5 mr-1.5" />
                 {tc("edit")}
               </Button>
@@ -309,7 +323,8 @@ export function HighAvailabilityContent() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
-  const [selectedTab, setSelectedTab] = useState<"vrrp" | "sync" | "vs">("vrrp");
+  const [refreshing, setRefreshing] = useState(false);
+  const [pickedTab, setPickedTab] = useState<{ search: string; tab: HaTab } | null>(null);
   // The action stays set after close so the dialog text does not change while it animates out.
   const [confirm, setConfirm] = useState<PageConfirmAction | null>(null);
   const [confirmSubject, setConfirmSubject] = useState<ConfirmSubject | null>(null);
@@ -330,16 +345,16 @@ export function HighAvailabilityContent() {
   const [editingVS, setEditingVS] = useState<VirtualServer | null>(null);
 
   // ---- Load data ----
-  const loadData = useCallback(async (refresh = false) => {
+  // State is set only after the requests return, so the mount effect sets none synchronously.
+  const load = useCallback(async (refresh: boolean) => {
     try {
-      setLoading(true);
-      setError(null);
       const [cfg, caps] = await Promise.all([
         haService.getConfig(refresh),
         haService.getCapabilities(),
       ]);
       setConfig(cfg);
       setCapabilities(caps);
+      setError(null);
     } catch (err) {
       setError(caughtMessage(err, t("failedToLoad")));
     } finally {
@@ -348,15 +363,26 @@ export function HighAvailabilityContent() {
   }, [t]);
 
   useEffect(() => {
-    loadData();
-  }, [loadData]);
+    void load(false);
+  }, [load]);
 
-  useEffect(() => {
-    const tabParam = searchParams.get("tab");
-    if (tabParam === "vrrp" || tabParam === "sync" || tabParam === "vs") {
-      setSelectedTab(tabParam);
-    }
-  }, [searchParams]);
+  /** Re-read the device config after a change without swapping the page for the spinner. */
+  const reload = useCallback(async () => {
+    setRefreshing(true);
+    await load(true);
+    setRefreshing(false);
+  }, [load]);
+
+  const retry = () => {
+    setLoading(true);
+    void load(true);
+  };
+
+  // A tab from the URL applies until the user picks one for that URL.
+  const searchKey = searchParams.toString();
+  const tabParam = searchParams.get("tab");
+  const searchTab = HA_TABS.find((tab) => tab === tabParam) ?? null;
+  const selectedTab = pickedTab && pickedTab.search === searchKey ? pickedTab.tab : searchTab ?? "vrrp";
 
   // ---- Stats ----
   const vrrpGroupCount = config?.vrrp.groups.length ?? 0;
@@ -393,23 +419,23 @@ export function HighAvailabilityContent() {
     await haService.saveVrrpGroup(editingVrrpGroup, draft, {
       healthCheckTimeout: capabilities?.features.health_check_timeout?.supported ?? false,
     });
-    await loadData(true);
+    await reload();
   };
 
   const handleSaveSyncGroup = async (draft: VrrpSyncGroupDraft) => {
     await haService.saveSyncGroup(editingSyncGroup, draft, {
       healthCheckTimeout: capabilities?.features.sync_group_health_check_timeout?.supported ?? false,
     });
-    await loadData(true);
+    await reload();
   };
 
   const handleSaveVS = async (draft: VirtualServerDraft) => {
     await haService.saveVirtualServer(editingVS, draft);
-    await loadData(true);
+    await reload();
   };
 
   // ---- Page confirms ----
-  const afterChange = () => void loadData(true);
+  const afterChange = () => void reload();
 
   const openConfirm = (subject: ConfirmSubject, action: PageConfirmAction) => {
     if (!canEdit) return;
@@ -472,7 +498,7 @@ export function HighAvailabilityContent() {
     );
 
   // ---- Render states ----
-  if (loading && !config) {
+  if (loading) {
     return (
       <div className="flex items-center justify-center h-full">
         <LoadingSpinner />
@@ -484,7 +510,7 @@ export function HighAvailabilityContent() {
     return (
       <div className="flex flex-col items-center justify-center h-full gap-4">
         <FormErrorLine message={error} />
-        <Button variant="outline" onClick={() => loadData()}>{tc("retry")}</Button>
+        <Button variant="outline" onClick={retry}>{tc("retry")}</Button>
       </div>
     );
   }
@@ -510,6 +536,7 @@ export function HighAvailabilityContent() {
                   <Checkbox
                     id="ha-enabled"
                     checked={!haDisabled}
+                    disabled={refreshing}
                     onCheckedChange={confirmToggleHA}
                   />
                   <label htmlFor="ha-enabled" className="text-sm font-medium cursor-pointer">
@@ -517,8 +544,8 @@ export function HighAvailabilityContent() {
                   </label>
                 </div>
               )}
-              <Button variant="outline" size="sm" onClick={() => loadData(true)} disabled={loading}>
-                <RefreshCw className={cn("h-4 w-4 mr-2", loading && "animate-spin")} />
+              <Button variant="outline" size="sm" onClick={() => void reload()} disabled={refreshing}>
+                <RefreshCw className={cn("h-4 w-4 mr-2", refreshing && "animate-spin")} />
                 {tc("refresh")}
               </Button>
             </div>
@@ -599,12 +626,12 @@ export function HighAvailabilityContent() {
           {/* Global Settings */}
           {config && (
             <div className="mb-4">
-              <GlobalSettingsPanel config={config} capabilities={capabilities} onSaved={() => loadData(true)} />
+              <GlobalSettingsPanel config={config} capabilities={capabilities} refreshing={refreshing} onSaved={() => void reload()} />
             </div>
           )}
 
           {/* Tabs */}
-          <Tabs value={selectedTab} onValueChange={(value) => setSelectedTab(value as "vrrp" | "sync" | "vs")}>
+          <Tabs value={selectedTab} onValueChange={(value) => setPickedTab({ search: searchKey, tab: value as HaTab })}>
             <div className="flex items-center justify-between mb-4">
               <TabsList>
                 <TabsTrigger value="vrrp" className="flex items-center gap-1.5">
@@ -652,7 +679,7 @@ export function HighAvailabilityContent() {
             <TabsContent value="vrrp">
               <div className="flex justify-end mb-3">
                 {canEdit && (
-                  <Button size="sm" onClick={() => { setEditingVrrpGroup(null); setVrrpGroupModal(true); }}>
+                  <Button size="sm" disabled={refreshing} onClick={() => { setEditingVrrpGroup(null); setVrrpGroupModal(true); }}>
                     <Plus className="h-4 w-4 mr-2" /> {t("vrrp.add")}
                   </Button>
                 )}
@@ -667,7 +694,7 @@ export function HighAvailabilityContent() {
                       {t("vrrp.emptyHint")}
                     </p>
                     {canEdit && (
-                      <Button size="sm" onClick={() => { setEditingVrrpGroup(null); setVrrpGroupModal(true); }}>
+                      <Button size="sm" disabled={refreshing} onClick={() => { setEditingVrrpGroup(null); setVrrpGroupModal(true); }}>
                         <Plus className="h-4 w-4 mr-2" /> {t("vrrp.add")}
                       </Button>
                     )}
@@ -749,6 +776,7 @@ export function HighAvailabilityContent() {
                                       variant="ghost"
                                       size="icon"
                                       className="h-8 w-8"
+                                      disabled={refreshing}
                                       title={group.disabled ? t("vrrp.enable") : t("vrrp.disable")}
                                       aria-label={group.disabled ? t("vrrp.enable") : t("vrrp.disable")}
                                       onClick={() => confirmToggleVrrpGroup(group)}
@@ -762,6 +790,7 @@ export function HighAvailabilityContent() {
                                       variant="ghost"
                                       size="icon"
                                       className="h-8 w-8"
+                                      disabled={refreshing}
                                       title={tc("edit")}
                                       aria-label={tc("edit")}
                                       onClick={() => { setEditingVrrpGroup(group); setVrrpGroupModal(true); }}
@@ -772,6 +801,7 @@ export function HighAvailabilityContent() {
                                       variant="ghost"
                                       size="icon"
                                       className="h-8 w-8 text-destructive hover:text-destructive"
+                                      disabled={refreshing}
                                       title={tc("delete")}
                                       aria-label={tc("delete")}
                                       onClick={() => confirmDelete("vrrp", group.name)}
@@ -802,7 +832,7 @@ export function HighAvailabilityContent() {
             <TabsContent value="sync">
               <div className="flex justify-end mb-3">
                 {canEdit && (
-                  <Button size="sm" onClick={() => { setEditingSyncGroup(null); setSyncGroupModal(true); }}>
+                  <Button size="sm" disabled={refreshing} onClick={() => { setEditingSyncGroup(null); setSyncGroupModal(true); }}>
                     <Plus className="h-4 w-4 mr-2" /> {t("sync.add")}
                   </Button>
                 )}
@@ -817,7 +847,7 @@ export function HighAvailabilityContent() {
                       {t("sync.emptyHint")}
                     </p>
                     {canEdit && (
-                      <Button size="sm" onClick={() => { setEditingSyncGroup(null); setSyncGroupModal(true); }}>
+                      <Button size="sm" disabled={refreshing} onClick={() => { setEditingSyncGroup(null); setSyncGroupModal(true); }}>
                         <Plus className="h-4 w-4 mr-2" /> {t("sync.add")}
                       </Button>
                     )}
@@ -871,6 +901,7 @@ export function HighAvailabilityContent() {
                                       variant="ghost"
                                       size="icon"
                                       className="h-8 w-8"
+                                      disabled={refreshing}
                                       title={tc("edit")}
                                       aria-label={tc("edit")}
                                       onClick={() => { setEditingSyncGroup(sg); setSyncGroupModal(true); }}
@@ -881,6 +912,7 @@ export function HighAvailabilityContent() {
                                       variant="ghost"
                                       size="icon"
                                       className="h-8 w-8 text-destructive hover:text-destructive"
+                                      disabled={refreshing}
                                       title={tc("delete")}
                                       aria-label={tc("delete")}
                                       onClick={() => confirmDelete("sync", sg.name)}
@@ -911,7 +943,7 @@ export function HighAvailabilityContent() {
             <TabsContent value="vs">
               <div className="flex justify-end mb-3">
                 {canEdit && (
-                  <Button size="sm" onClick={() => { setEditingVS(null); setVsModal(true); }}>
+                  <Button size="sm" disabled={refreshing} onClick={() => { setEditingVS(null); setVsModal(true); }}>
                     <Plus className="h-4 w-4 mr-2" /> {t("vs.add")}
                   </Button>
                 )}
@@ -926,7 +958,7 @@ export function HighAvailabilityContent() {
                       {t("vs.emptyHint")}
                     </p>
                     {canEdit && (
-                      <Button size="sm" onClick={() => { setEditingVS(null); setVsModal(true); }}>
+                      <Button size="sm" disabled={refreshing} onClick={() => { setEditingVS(null); setVsModal(true); }}>
                         <Plus className="h-4 w-4 mr-2" /> {t("vs.add")}
                       </Button>
                     )}
@@ -991,6 +1023,7 @@ export function HighAvailabilityContent() {
                                       variant="ghost"
                                       size="icon"
                                       className="h-8 w-8"
+                                      disabled={refreshing}
                                       title={tc("edit")}
                                       aria-label={tc("edit")}
                                       onClick={() => { setEditingVS(vs); setVsModal(true); }}
@@ -1001,6 +1034,7 @@ export function HighAvailabilityContent() {
                                       variant="ghost"
                                       size="icon"
                                       className="h-8 w-8 text-destructive hover:text-destructive"
+                                      disabled={refreshing}
                                       title={tc("delete")}
                                       aria-label={tc("delete")}
                                       onClick={() => confirmDelete("vs", vs.name)}

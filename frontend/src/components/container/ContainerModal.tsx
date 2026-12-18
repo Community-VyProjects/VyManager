@@ -252,6 +252,7 @@ export function ContainerModal({
           </TabsList>
 
           <ScrollArea className="max-h-[55vh] mt-2 pr-4">
+            <fieldset disabled={saving} className="contents">
             {/* ---------------------------------------------------------------- General */}
             <TabsContent value="general" className="m-0 px-1">
               <div className="space-y-4 pb-2">
@@ -782,6 +783,7 @@ export function ContainerModal({
                 </RowList>
               </div>
             </TabsContent>
+            </fieldset>
           </ScrollArea>
         </Tabs>
 

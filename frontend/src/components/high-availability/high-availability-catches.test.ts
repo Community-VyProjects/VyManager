@@ -57,3 +57,18 @@ describe("the high availability dialogs while a save runs", () => {
     assert.doesNotMatch(panel, /<Label>|<Label className/);
   });
 });
+
+describe("the high availability page", () => {
+  const page = readFileSync(`${DIR}/HighAvailabilityContent.tsx`, "utf8");
+
+  it("sets no state synchronously in its effects", () => {
+    const load = page.slice(page.indexOf("const load = useCallback"), page.indexOf("useEffect(() => {"));
+    assert.match(load, /^const load = useCallback\(async \(refresh: boolean\) => \{\n\s*try \{\n\s*const \[cfg, caps\] = await/);
+    assert.doesNotMatch(page, /setSelectedTab/);
+    assert.match(page, /const selectedTab = pickedTab && pickedTab\.search === searchKey \? pickedTab\.tab : searchTab \?\? "vrrp";/);
+  });
+
+  it("locks its write controls while a reload runs", () => {
+    assert.equal(page.match(/disabled=\{refreshing\}/g)?.length, 16);
+  });
+});

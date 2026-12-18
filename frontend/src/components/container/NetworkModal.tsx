@@ -112,7 +112,7 @@ export function NetworkModal({ open, onOpenChange, network, capabilities, existi
         </DialogHeader>
 
         <ScrollArea className="max-h-[60vh] pr-4">
-          <div className="space-y-4 pb-2">
+          <fieldset disabled={saving} className="space-y-4 pb-2 min-w-0">
             <div className="space-y-2">
               <Label htmlFor="net-name">{t("networkModal.networkName")}</Label>
               <Input
@@ -215,7 +215,7 @@ export function NetworkModal({ open, onOpenChange, network, capabilities, existi
                 placeholder={t("networkModal.gatewayPlaceholder")}
               />
             )}
-          </div>
+          </fieldset>
         </ScrollArea>
 
         <FormErrorLine message={error} />

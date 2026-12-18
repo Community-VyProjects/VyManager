@@ -110,8 +110,9 @@ describe("page confirm dialog", () => {
     const containersTab = read("src/components/container/ContainersTab.tsx");
     assert.match(
       containersTab,
-      /\(c\) => c\.name === confirmSubject\.name && \(confirmSubject\.image === undefined \|\| c\.image === confirmSubject\.image\),/,
+      /\(c\) => c\.name === confirmSubject\.name && \(confirmSubject\.image === undefined \|\| \(c\.image \?\? ""\) === confirmSubject\.image\),/,
     );
+    assert.match(containersTab, /setConfirmSubject\(\{ name, image: image \?\? "" \}\);/);
     assert.match(containersTab, /if \(confirmOpen && !subjectPresent\) setConfirmOpen\(false\);/);
     assert.match(
       read("src/components/container/ImagesTab.tsx"),

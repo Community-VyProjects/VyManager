@@ -97,7 +97,7 @@ export function RegistryModal({ open, onOpenChange, registry, capabilities, exis
         </DialogHeader>
 
         <ScrollArea className="max-h-[60vh] pr-4">
-          <div className="space-y-4 pb-2">
+          <fieldset disabled={saving} className="space-y-4 pb-2 min-w-0">
             <div className="space-y-2">
               <Label htmlFor="reg-name">{t("registries.registry")}</Label>
               <Input
@@ -184,7 +184,7 @@ export function RegistryModal({ open, onOpenChange, registry, capabilities, exis
                 )}
               </div>
             )}
-          </div>
+          </fieldset>
         </ScrollArea>
 
         <FormErrorLine message={error} />

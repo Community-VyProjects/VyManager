@@ -30,3 +30,12 @@ describe("the container screens' catches", () => {
     assert.deepEqual(lines(/bg-destructive\/10/g), []);
   });
 });
+
+describe("the container dialogs while a save runs", () => {
+  it("lock their fields", () => {
+    for (const name of ["ContainerModal.tsx", "NetworkModal.tsx", "RegistryModal.tsx"]) {
+      assert.match(readFileSync(`${DIR}/${name}`, "utf8"), /<fieldset disabled=\{saving\} className="[^"]*">/, name);
+    }
+    assert.match(readFileSync(`${DIR}/ContainerFilesModal.tsx`, "utf8"), /<textarea\n\s*value=\{content\}\n\s*disabled=\{saving\}/);
+  });
+});

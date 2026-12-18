@@ -79,7 +79,7 @@ export function ContainersTab({ config, capabilities, hasWritePermission, refres
   const [editingContainer, setEditingContainer] = useState<ContainerInstance | null>(null);
   // The action stays set after close so the dialog text does not change while it animates out.
   const [confirm, setConfirm] = useState<PageConfirmAction | null>(null);
-  // The container (and, for an image delete, its image) the confirm was opened for; null for the stack update.
+  // The container (and, for a delete that names it, its image) the confirm was opened for; null for the stack update.
   const [confirmSubject, setConfirmSubject] = useState<{ name: string; image?: string } | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [filesContainer, setFilesContainer] = useState<ContainerInstance | null>(null);
@@ -101,7 +101,7 @@ export function ContainersTab({ config, capabilities, hasWritePermission, refres
   const subjectPresent =
     confirmSubject === null ||
     containers.some(
-      (c) => c.name === confirmSubject.name && (confirmSubject.image === undefined || c.image === confirmSubject.image),
+      (c) => c.name === confirmSubject.name && (confirmSubject.image === undefined || (c.image ?? "") === confirmSubject.image),
     );
   if (confirmOpen && !subjectPresent) setConfirmOpen(false);
 
@@ -149,7 +149,7 @@ export function ContainersTab({ config, capabilities, hasWritePermission, refres
     const image = container.image;
     const mono = (chunks: ReactNode) => <span className="font-mono font-semibold">{chunks}</span>;
     const monoImage = (chunks: ReactNode) => <span className="font-mono">{chunks}</span>;
-    setConfirmSubject({ name });
+    setConfirmSubject({ name, image: image ?? "" });
     setConfirm({
       title: t("deleteModal.title"),
       description: (
