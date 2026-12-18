@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import {
   Dialog,
@@ -26,7 +26,6 @@ import {
   lldpInterfaceProblem,
   type LLDPInterfaceDraft,
 } from "@/lib/api/lldp-save-ops";
-import { showService, type InterfaceName } from "@/lib/api/show";
 import { caughtMessage } from "@/lib/api-error";
 
 interface LLDPInterfaceModalProps {
@@ -51,27 +50,8 @@ export function LLDPInterfaceModal({
   const isEdit = existing !== null;
 
   const [draft, setDraft] = useState<LLDPInterfaceDraft>(() => interfaceDraftFromConfig(existing));
-  const [availableInterfaces, setAvailableInterfaces] = useState<InterfaceName[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!open || isEdit) return;
-    let cancelled = false;
-    showService
-      .getAllInterfaces()
-      .then((res) => {
-        if (!cancelled) {
-          setAvailableInterfaces([...res.interfaces].sort((a, b) => a.name.localeCompare(b.name)));
-        }
-      })
-      .catch((err) => {
-        if (!cancelled) setError(caughtMessage(err, t("modal.interfacesLoadFailed")));
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [open, isEdit, t]);
 
   const update = (patch: Partial<LLDPInterfaceDraft>) => {
     setDraft((prev) => ({ ...prev, ...patch }));
@@ -110,11 +90,8 @@ export function LLDPInterfaceModal({
     disable: t("mode.disable"),
   };
   const defaultMode = defaults.mode ?? "";
-  // An Add modal never offers an interface that is already configured.
-  const selectableInterfaces: InterfaceName[] = [
-    { name: "all", type: "", description: t("modal.allInterfaces") },
-    ...availableInterfaces,
-  ].filter((i) => !existingNames.includes(i.name));
+  // An Add modal never offers an interface that is already configured, `all` included.
+  const allOption = existingNames.includes("all") ? [] : [{ label: t("modal.allInterfaces"), value: "all" }];
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
@@ -134,7 +111,8 @@ export function LLDPInterfaceModal({
                 id="lldp-interface"
                 value={draft.name}
                 onValueChange={(name) => update({ name })}
-                interfaces={selectableInterfaces}
+                filter={(iface) => !existingNames.includes(iface.name)}
+                extraOptions={allOption}
                 placeholder={tc("selectInterface")}
                 disabled={submitting}
               />

@@ -68,7 +68,6 @@
     "altitudeInvalid": "海拔必须是整数（米）",
     "latitudeRequired": "坐标需要填写纬度",
     "elinInvalid": "ELIN 必须为 10–25 位数字",
-    "interfacesLoadFailed": "加载接口失败",
     "saveFailed": "保存接口覆盖配置失败",
     "allInterfaces": "应用于所有接口",
     "editTitle": "编辑接口覆盖配置",
