@@ -86,12 +86,14 @@ export type DHCPv6RelayProblem =
  * The first reason the lab would reject this save, or null. An unchanged save
  * sends nothing, so it is never blocked. Address, duplicate and range checks
  * always run; the service checks run only while the draft is not disabled,
- * because the lab verifies `service dhcpv6-relay` only then.
+ * because the lab verifies `service dhcpv6-relay` only then. An upstream address equal to that
+ * row's `unchecked` text (still being typed) counts as present, but its own checks wait.
  */
 export function dhcpv6RelayProblem(
   original: DHCPv6RelayConfig,
   draft: DHCPv6RelayDraft,
   capabilities: Pick<DHCPv6RelayCapabilities, "features">,
+  unchecked: Readonly<Record<string, string>> = {},
 ): DHCPv6RelayProblem | null {
   const updated = normalizeDhcpv6RelayDraft(draft);
   if (dhcpv6RelaySaveOps(original, updated).length === 0) return null;
@@ -103,7 +105,9 @@ export function dhcpv6RelayProblem(
   }
   for (const row of updated.upstream_interfaces) {
     const seen = new Set<string>();
+    const typed = unchecked[row.interface] ?? "";
     for (const addr of row.addresses) {
+      if (typed !== "" && addr === typed) continue;
       if (!isIPv6Address(addr)) return { key: "upstreamInvalid", values: { iface: row.interface, addr } };
       if (seen.has(canonicalPrefix(addr))) return { key: "duplicateAddress", values: { iface: row.interface, addr } };
       seen.add(canonicalPrefix(addr));
@@ -146,17 +150,18 @@ export function dhcpv6RelayTypedCheck(
       addresses: withPendingValue(row.addresses, typed[row.interface] ?? ""),
     })),
   };
-  const onSave = dhcpv6RelayProblem(original, submitted, capabilities);
-  const typedIn = (iface: string) => (typed[iface] ?? "").trim();
-  const fromTyped =
-    (onSave?.key === "upstreamInvalid" || onSave?.key === "duplicateAddress") &&
-    typedIn(onSave.values.iface) !== "" &&
-    onSave.values.addr === typedIn(onSave.values.iface);
-  if (!fromTyped) return { submitted, onSave, shown: onSave };
-  // Without the unfinished text, except that a row's text already counts as its required address.
-  const without = dhcpv6RelayProblem(original, draft, capabilities);
-  const filled = without?.key === "upstreamAddressRequired" && typedIn(without.values.iface) !== "";
-  return { submitted, onSave, shown: filled ? null : without };
+  // Text equal to an address already in its row adds nothing, so that address is checked as usual.
+  const unfinished = Object.fromEntries(
+    draft.upstream.map((row) => {
+      const text = (typed[row.interface] ?? "").trim();
+      return [row.interface, row.addresses.includes(text) ? "" : text];
+    }),
+  );
+  return {
+    submitted,
+    onSave: dhcpv6RelayProblem(original, submitted, capabilities),
+    shown: dhcpv6RelayProblem(original, submitted, capabilities, unfinished),
+  };
 }
 
 // ---------------------------------------------------------------------------

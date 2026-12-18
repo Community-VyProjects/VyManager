@@ -321,8 +321,19 @@ describe("server typed into the add box but not added", () => {
       values: {},
     });
     assert.deepEqual(typed(STORED, { servers: [] }, "").shown, { key: "serverRequired", values: {} });
-    // An emptied list whose add box holds unfinished text is not reported as missing a server.
+    // An emptied list whose add box holds unfinished text is not reported as missing a server,
+    // and the checks after that one still run.
     assert.equal(typed(STORED, { servers: [] }, "192.").shown, null);
+    assert.deepEqual(typed(EMPTY, { listenInterfaces: ["eth1"] }, "192.").shown, { key: "listenUpstreamPair", values: {} });
+    assert.deepEqual(
+      typed(EMPTY, { listenInterfaces: ["eth1"], upstreamInterfaces: ["eth0"], interfaces: ["eth2"] }, "192.").shown,
+      { key: "broadcastExclusive", values: {} },
+    );
+    // Text equal to a listed server adds nothing, so that server keeps its own check.
+    assert.deepEqual(typed(STORED, { servers: ["192.0.2.1", "bad"] }, "bad").shown, {
+      key: "serverInvalid",
+      values: { addr: "bad" },
+    });
   });
 });
 

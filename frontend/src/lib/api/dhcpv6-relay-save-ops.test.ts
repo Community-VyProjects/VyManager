@@ -296,8 +296,21 @@ describe("upstream address typed into a row's add box but not added", () => {
       key: "listenInvalid",
       values: { iface: "eth1", addr: "bad" },
     });
-    // An empty row whose add box holds text is not reported as missing its address.
+    // An empty row whose add box holds text is not reported as missing its address,
+    // and the rows and checks after it still run, in any row order.
     assert.equal(typed(STORED, { upstream: [eth0, { ...eth3, addresses: [] }] }, { eth3: "2001:db8:" }).shown, null);
+    const bareEth0 = { ...eth0, addresses: [] };
+    const bareEth3 = { ...eth3, addresses: [] };
+    for (const upstream of [[bareEth0, bareEth3], [bareEth3, bareEth0]]) {
+      assert.deepEqual(typed(STORED, { upstream }, { eth0: "2001:db8:" }).shown, {
+        key: "upstreamAddressRequired",
+        values: { iface: "eth3" },
+      });
+    }
+    assert.deepEqual(typed(STORED, { upstream: [bareEth0, eth3], listen: [] }, { eth0: "2001:db8:" }).shown, {
+      key: "listenRequired",
+      values: {},
+    });
     assert.deepEqual(typed(STORED, { upstream: [eth0, { ...eth3, addresses: [] }] }, {}).shown, {
       key: "upstreamAddressRequired",
       values: { iface: "eth3" },
