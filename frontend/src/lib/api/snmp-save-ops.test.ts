@@ -14,6 +14,7 @@ import {
   snmpCommunityDraft,
   snmpCommunityProblem,
   snmpCommunitySaveOps,
+  snmpCommunityTypedCheck,
   snmpDeleteCommunityOps,
   snmpDeleteListenAddressOps,
   snmpDeleteOps,
@@ -663,6 +664,32 @@ describe("community", () => {
     assert.equal(communityProblem(COMMUNITY, { networks: ["2001:db8::1/64"] })?.key, "networkInvalid");
     assert.equal(communityProblem(COMMUNITY, { networks: ["0.0.0.0/0", "::/0"] }), null);
   });
+
+  it("saves a client or network typed into the add box, and checks it on Save only", () => {
+    const check = (clients: string, networks = "", patch: Partial<SNMPCommunityDraft> = {}) =>
+      snmpCommunityTypedCheck(COMMUNITY, communityDraft(COMMUNITY, patch), { clients, networks }, [COMMUNITY.name], CAPS);
+    // A valid typed client is saved.
+    const good = check(" 192.0.2.11 ");
+    assert.deepEqual(good.submitted.clients, ["192.0.2.10", "2001:db8::10", "192.0.2.11"]);
+    assert.equal(good.onSave, null);
+    assert.deepEqual(snmpCommunitySaveOps(COMMUNITY, normalizeCommunityDraft(good.submitted)), [
+      { op: "set_community_client", value: "public,192.0.2.11" },
+    ]);
+    // Unfinished text is refused on Save but not shown while it is typed.
+    const typing = check("192.0.2.");
+    assert.deepEqual(typing.onSave, { key: "clientInvalid", values: { value: "192.0.2." } });
+    assert.equal(typing.shown, null);
+    const network = check("", "10.0.0.1/8");
+    assert.deepEqual(network.onSave, { key: "networkInvalid", values: { value: "10.0.0.1/8" } });
+    assert.equal(network.shown, null);
+    // Another spelling of a listed client adds nothing, so nothing is left unchecked.
+    const spelled = check("2001:DB8:0::10");
+    assert.deepEqual(spelled.submitted.clients, COMMUNITY.clients);
+    assert.equal(spelled.onSave, null);
+    // A bad listed value is still shown while unrelated text is typed.
+    const listedBad = check("192.0.2.", "", { clients: ["192.0.2.0/24"] });
+    assert.deepEqual(listedBad.shown, { key: "clientInvalid", values: { value: "192.0.2.0/24" } });
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -782,6 +809,16 @@ describe("v3 group", () => {
 // ---------------------------------------------------------------------------
 
 describe("v3 view", () => {
+  it("saves an exclude typed into a row's add box but not added", () => {
+    const rows = [{ oid: "1.3.6.1", mask: "ff", exclude: ["1.3.6.1.2", "1.3.6.1.3"], pendingExclude: " 1.3.6.1.4 " }];
+    assert.deepEqual(normalizeV3ViewDraft({ name: "all", oids: rows }).oids[0].exclude, ["1.3.6.1.2", "1.3.6.1.3", "1.3.6.1.4"]);
+    assert.deepEqual(saveView(VIEW, { oids: [...viewDraft(VIEW, {}).oids.slice(0, 1).map((row) => ({ ...row, pendingExclude: "1.3.6.1.4" })), ...viewDraft(VIEW, {}).oids.slice(1)] }), [
+      { op: "set_v3_view_oid_exclude", value: "all,1.3.6.1,1.3.6.1.4" },
+    ]);
+    // A row with only typed text is not a blank row.
+    assert.equal(viewProblem(null, { name: "v", oids: [{ oid: "", mask: "", exclude: [], pendingExclude: "1.3" }] })?.key, "oidBlank");
+  });
+
   it("creates with an OID, its mask and excludes", () => {
     assert.deepEqual(
       saveView(null, { name: "v", oids: [{ oid: " 1.3.6.1 ", mask: " ff.a0 ", exclude: ["1.3.6.1.2"] }] }),

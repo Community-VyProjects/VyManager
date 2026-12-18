@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import {
   Dialog,
@@ -13,18 +13,28 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { ScrollArea } from "@/components/ui/scroll-area";
-import { AlertCircle, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
 import type { SquidGuardSourceGroup } from "@/lib/api/webproxy";
+import { sourceGroupProblem } from "@/lib/api/webproxy-save-ops";
+import { withPendingValue } from "@/lib/multi-value-pending";
+import { caughtMessage } from "@/lib/api-error";
 
 interface Props {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** null for Add. */
   sourceGroup: SquidGuardSourceGroup | null;
   existingNames: string[];
   onSubmit: (group: SquidGuardSourceGroup) => Promise<void>;
 }
+
+type ListField = "address" | "domain" | "ldap_ip_search" | "ldap_user_search";
+
+const NO_PENDING: Record<ListField, string> = { address: "", domain: "", ldap_ip_search: "", ldap_user_search: "" };
+
+const DOMAIN_EXAMPLE = "example.com";
 
 const empty = (): SquidGuardSourceGroup => ({
   name: "",
@@ -38,79 +48,114 @@ export function WebProxySourceGroupModal({ open, onOpenChange, sourceGroup, exis
   const t = useTranslations("webproxy");
   const tc = useTranslations("common");
   const isEdit = !!sourceGroup;
-  const [form, setForm] = useState<SquidGuardSourceGroup>(empty());
+  const [form, setForm] = useState<SquidGuardSourceGroup>(() => (sourceGroup ? { ...sourceGroup } : empty()));
+  const [pending, setPending] = useState<Record<ListField, string>>(NO_PENDING);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (open) {
-      setForm(sourceGroup ? { ...sourceGroup } : empty());
-      setError(null);
-    }
-  }, [open, sourceGroup]);
+  const update = (patch: Partial<SquidGuardSourceGroup>) => {
+    setForm((f) => ({ ...f, ...patch }));
+    setError(null);
+  };
 
-  const update = (patch: Partial<SquidGuardSourceGroup>) => setForm((f) => ({ ...f, ...patch }));
+  const updatePending = (field: ListField, text: string) => {
+    setPending((prev) => ({ ...prev, [field]: text }));
+    setError(null);
+  };
+
+  const handleOpenChange = (next: boolean) => {
+    if (!next && loading) return;
+    onOpenChange(next);
+  };
 
   const handleSubmit = async () => {
-    const name = form.name.trim();
-    if (!name) {
-      setError(t("group.nameRequired"));
-      return;
-    }
-    if (!isEdit && existingNames.includes(name)) {
-      setError(t("group.exists", { name }));
+    // Text typed into an add box but not added is saved too.
+    const submitted: SquidGuardSourceGroup = {
+      ...form,
+      name: form.name.trim(),
+      address: withPendingValue(form.address, pending.address),
+      domain: withPendingValue(form.domain, pending.domain),
+      ldap_ip_search: withPendingValue(form.ldap_ip_search, pending.ldap_ip_search),
+      ldap_user_search: withPendingValue(form.ldap_user_search, pending.ldap_user_search),
+    };
+    const problem = sourceGroupProblem(submitted, existingNames, isEdit);
+    if (problem) {
+      setError(t(`errors.${problem.key}`, { ...problem.values, field: tc("name") }));
       return;
     }
     setLoading(true);
     setError(null);
     try {
-      await onSubmit({ ...form, name });
+      await onSubmit(submitted);
       onOpenChange(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : tc("operationFailed"));
+      setError(caughtMessage(err, tc("operationFailed")));
     } finally {
       setLoading(false);
     }
   };
 
+  const list = (field: ListField, label: string, placeholder: string) => (
+    <MultiValueInput
+      label={label}
+      values={form[field]}
+      onChange={(values) => update({ [field]: values } as Pick<SquidGuardSourceGroup, ListField>)}
+      draft={pending[field]}
+      onDraftChange={(text) => updatePending(field, text)}
+      placeholder={placeholder}
+      disabled={loading}
+    />
+  );
+
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg">
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogContent className="max-w-lg max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{isEdit ? t("group.editTitle", { name: sourceGroup?.name ?? "" }) : t("group.addTitle")}</DialogTitle>
           <DialogDescription>{t("group.description")}</DialogDescription>
         </DialogHeader>
 
-        <ScrollArea className="max-h-[60vh] pr-4">
-          <div className="space-y-5 pb-2">
-            <div className="space-y-2">
-              <Label htmlFor="sgrp-name">{tc("name")}</Label>
-              <Input id="sgrp-name" value={form.name} onChange={(e) => update({ name: e.target.value })} placeholder="lan-users" disabled={isEdit} className={isEdit ? "bg-muted font-mono" : "font-mono"} />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="sgrp-desc">{tc("description")}</Label>
-              <Input id="sgrp-desc" value={form.description ?? ""} onChange={(e) => update({ description: e.target.value })} placeholder={tc("optionalDescription")} />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="sgrp-user">{t("group.user")}</Label>
-              <Input id="sgrp-user" value={form.user ?? ""} onChange={(e) => update({ user: e.target.value })} placeholder={t("group.usernamePlaceholder")} className="font-mono" />
-            </div>
-            <MultiValueInput label={t("content.addresses")} values={form.address} onChange={(v) => update({ address: v })} placeholder={t("group.addressesPlaceholder")} />
-            <MultiValueInput label={t("content.domains")} values={form.domain} onChange={(v) => update({ domain: v })} placeholder="example.com" />
-            <MultiValueInput label={t("group.ldapIpSearch")} values={form.ldap_ip_search} onChange={(v) => update({ ldap_ip_search: v })} placeholder={t("group.ldapSearchPlaceholder")} />
-            <MultiValueInput label={t("group.ldapUserSearch")} values={form.ldap_user_search} onChange={(v) => update({ ldap_user_search: v })} placeholder={t("group.ldapSearchPlaceholder")} />
+        <fieldset disabled={loading} className="space-y-5 pb-2 min-w-0">
+          <div className="space-y-2">
+            <Label htmlFor="sgrp-name">{tc("name")}</Label>
+            <Input
+              id="sgrp-name"
+              value={form.name}
+              onChange={(e) => update({ name: e.target.value })}
+              placeholder="lan-users"
+              disabled={isEdit}
+              className={isEdit ? "bg-muted font-mono" : "font-mono"}
+            />
           </div>
-        </ScrollArea>
+          <div className="space-y-2">
+            <Label htmlFor="sgrp-desc">{tc("description")}</Label>
+            <Input
+              id="sgrp-desc"
+              value={form.description ?? ""}
+              onChange={(e) => update({ description: e.target.value })}
+              placeholder={tc("optionalDescription")}
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="sgrp-user">{t("group.user")}</Label>
+            <Input
+              id="sgrp-user"
+              value={form.user ?? ""}
+              onChange={(e) => update({ user: e.target.value })}
+              placeholder={t("group.usernamePlaceholder")}
+              className="font-mono"
+            />
+          </div>
+          {list("address", t("content.addresses"), t("group.addressesPlaceholder"))}
+          {list("domain", t("content.domains"), DOMAIN_EXAMPLE)}
+          {list("ldap_ip_search", t("group.ldapIpSearch"), t("group.ldapSearchPlaceholder"))}
+          {list("ldap_user_search", t("group.ldapUserSearch"), t("group.ldapSearchPlaceholder"))}
+        </fieldset>
 
-        {error && (
-          <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-            <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-            <pre className="text-sm text-destructive whitespace-pre-wrap font-mono">{error}</pre>
-          </div>
-        )}
+        <FormErrorLine message={error} />
 
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={loading}>{tc("cancel")}</Button>
+          <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>{tc("cancel")}</Button>
           <Button onClick={handleSubmit} disabled={loading}>
             {loading ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />{tc("saving")}</> : isEdit ? tc("saveChanges") : t("content.addGroup")}
           </Button>

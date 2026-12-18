@@ -31,7 +31,6 @@
     "noncachedDomains": "Non-cached Domains",
     "blockedMimeTypes": "Blocked MIME Types",
     "proxyAuthentication": "Proxy Authentication",
-    "clear": "Clear",
     "configure": "Configure",
     "authNotConfigured": "Authentication is not configured",
     "authNotConfiguredHelp": "Require LDAP login before clients can use the proxy.",
@@ -56,7 +55,6 @@
     "options": "Options",
     "addAddress": "Add Address",
     "noListenAddresses": "No listen addresses configured",
-    "port": "Port",
     "transparentMode": "Transparent Mode",
     "defaultLower": "default",
     "enable": "Enable",
@@ -93,14 +91,18 @@
     "deleteWebProxy": "Delete Web Proxy",
     "clearSquidGuard": "Clear squidGuard",
     "clearUrlFiltering": "Clear URL Filtering",
-    "deleteConfirm": "Remove <code>{name}</code>? This cannot be undone."
+    "deleteConfirm": "Remove <code>{name}</code>? This cannot be undone.",
+    "clearAuthentication": "Clear Authentication",
+    "enableFilteringTitle": "Enable URL Filtering",
+    "enableFilteringDescription": "Turn URL filtering on for proxy traffic?",
+    "disableFilteringTitle": "Disable URL Filtering",
+    "disableFilteringDescription": "Turn URL filtering off for proxy traffic?"
   },
   "auth": {
     "description": "Require users to authenticate against an LDAP directory before using the proxy.",
     "realmPlaceholder": "My Company proxy server",
     "credentialsTtlMin": "Credentials TTL (min)",
     "ldapSettings": "LDAP Settings",
-    "server": "Server",
     "protocolVersion": "Protocol Version",
     "usernameAttribute": "Username Attribute",
     "bindPassword": "Bind Password",
@@ -109,8 +111,6 @@
     "save": "Save Authentication"
   },
   "peer": {
-    "nameRequired": "Peer name is required",
-    "addressRequired": "Address is required",
     "editTitle": "Edit Cache Peer",
     "addTitle": "Add Cache Peer",
     "description": "Define another cache in the proxy hierarchy.",
@@ -119,7 +119,6 @@
     "addressPlaceholder": "10.0.0.1 or cache.example.com"
   },
   "listen": {
-    "addressRequired": "Listen address is required",
     "editTitle": "Edit Listen Address",
     "addTitle": "Add Listen Address",
     "description": "Bind the proxy to a local IPv4 address.",
@@ -141,15 +140,11 @@
     "ipOrFqdn": "IP or FQDN"
   },
   "rule": {
-    "numberRequired": "Rule number is required",
-    "exists": "Rule {number} already exists",
     "editTitle": "Edit Rule {number}",
     "addTitle": "Add Filter Rule",
     "description": "Apply a filtering policy to a source-group, optionally limited to a time-period.",
     "number": "Rule Number",
-    "any": "Any",
     "anySourceGroup": "Any (no source-group)",
-    "always": "Always",
     "alwaysTimePeriod": "Always (no time-period)"
   },
   "squidguard": {
@@ -163,25 +158,19 @@
     "description": "Global Squid proxy ports, cache sizing and content controls.",
     "outgoingPlaceholder": "e.g. 203.0.113.1",
     "diskCacheSizeMb": "Disk Cache Size (MB)",
-    "diskCachePlaceholder": "100 (0 disables)",
+    "diskCachePlaceholder": "{min}-{max} (0 disables)",
     "memCacheSizeMb": "Memory Cache Size (MB)",
     "maxObjectSizeKb": "Max Object Size (KB)",
     "minObjectSizeKb": "Min Object Size (KB)",
     "replyBodyMaxSizeKb": "Reply Body Max Size (KB)",
     "disableAccessLog": "Disable access logging",
     "safePortsPlaceholder": "e.g. 8080",
-    "safePortsHint": "Allowed destination ports (1-1024). Common ports are allowed by default.",
     "sslSafePortsPlaceholder": "e.g. 8443",
-    "sslSafePortsHint": "Allowed CONNECT (HTTPS) ports. 443 is allowed by default.",
     "blockedDomainsPlaceholder": "e.g. bad.example.com",
     "noncachedDomainsPlaceholder": "e.g. dynamic.example.com",
-    "mimePlaceholder": "e.g. application/pdf",
-    "mimeHint": "Reply content types to block.",
     "save": "Save Settings"
   },
   "group": {
-    "nameRequired": "Source group name is required",
-    "exists": "Source group \"{name}\" already exists",
     "editTitle": "Edit Source Group {name}",
     "addTitle": "Add Source Group",
     "description": "Group clients by address, domain or LDAP membership for use in filter rules.",
@@ -194,13 +183,13 @@
   },
   "period": {
     "dayExists": "Day \"{day}\" is already configured",
-    "nameRequired": "Time period name is required",
-    "exists": "Time period \"{name}\" already exists",
     "editTitle": "Edit Time Period {name}",
     "addTitle": "Add Time Period",
     "description": "Define days and time ranges to scope filter rules.",
-    "allDay": "all day",
-    "timePlaceholder": "08:00-17:00 (optional)",
+    "timePlaceholder": "08:00-17:00 (blank: all day)",
+    "time": "Time",
+    "dayTime": "Time for {day}",
+    "addDay": "Add day",
     "days": {
       "Sun": "Sun",
       "Mon": "Mon",
@@ -213,5 +202,15 @@
       "weekend": "weekend",
       "all": "all"
     }
+  },
+  "errors": {
+    "required": "{field} is required",
+    "comma": "{field} cannot contain a comma",
+    "namePattern": "{field} {value} must start with a non-digit, then a letter or underscore, then a letter or digit, then letters, digits, _, - or .",
+    "exists": "{field} {value} already exists",
+    "range": "{field} must be between {min} and {max}",
+    "listRange": "{field}: {value} must be between {min} and {max}",
+    "portDefault": "{field}: port {value} is already allowed by default",
+    "timeFormat": "{field} for {day} must be HH:MM-HH:MM, such as 08:00-17:00 (got {value})"
   }
 }

@@ -6,7 +6,8 @@ import type {
   DynamicNameEntry,
   NumericRange,
 } from "./dns-dynamic";
-import { outOfRange, parseWhole } from "./ndp-proxy-save-ops";
+import { parseWhole } from "./ndp-proxy-save-ops";
+import { inRange } from "../validators/number-range";
 
 /** What GET /config returns for a stored password. Never sent back. */
 export const MASKED_SECRET = "***";
@@ -152,7 +153,7 @@ export function dnsDynamicGlobalProblem(
   capabilities: Pick<DNSDynamicCapabilities, "ranges">,
 ): DNSDynamicGlobalProblem | null {
   const { min, max } = capabilities.ranges.interval;
-  if (outOfRange(draft.interval, { min, max })) return { key: "intervalRange", values: { min, max } };
+  if (!inRange(draft.interval, { min, max })) return { key: "intervalRange", values: { min, max } };
   return null;
 }
 
@@ -228,11 +229,11 @@ export function dnsDynamicEntryProblem(
   }
 
   const { ttl, expiry_time, wait_time } = capabilities.ranges;
-  if (outOfRange(draft.ttl, ttl)) return { key: "ttlRange", values: { min: ttl.min, max: ttl.max } };
-  if (outOfRange(draft.expiryTime, expiry_time)) {
+  if (!inRange(draft.ttl, ttl)) return { key: "ttlRange", values: { min: ttl.min, max: ttl.max } };
+  if (!inRange(draft.expiryTime, expiry_time)) {
     return { key: "expiryTimeRange", values: { min: expiry_time.min, max: expiry_time.max } };
   }
-  if (outOfRange(draft.waitTime, wait_time)) {
+  if (!inRange(draft.waitTime, wait_time)) {
     return { key: "waitTimeRange", values: { min: wait_time.min, max: wait_time.max } };
   }
   if (updated.expiry_time !== null && updated.wait_time !== null && updated.expiry_time < updated.wait_time) {

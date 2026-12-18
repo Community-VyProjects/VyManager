@@ -1,3 +1,4 @@
+import { inRange, type NumberRange } from "../validators/number-range";
 import type {
   BatchOperation,
   CachePeer,
@@ -6,6 +7,7 @@ import type {
   SquidGuardRule,
   SquidGuardSourceGroup,
   SquidGuardTimePeriod,
+  TimePeriodDay,
   WebProxyAuthentication,
   WebProxyConfig,
 } from "./webproxy";
@@ -312,4 +314,457 @@ export function timePeriodOps(period: SquidGuardTimePeriod, original: SquidGuard
     }
   }
   return ops;
+}
+
+// ----- Drafts and save checks ----------------------------------------------
+
+/**
+ * Why a save is refused, as a `errors.<key>` message: `field` names the field (the modal shows its
+ * label) and `values` the rest of the text.
+ */
+export interface WebProxyProblem<F extends string> {
+  key: "required" | "comma" | "namePattern" | "exists" | "range" | "listRange" | "portDefault" | "timeFormat";
+  field: F;
+  values: Record<string, string | number>;
+}
+
+function problem<F extends string>(
+  key: WebProxyProblem<F>["key"],
+  field: F,
+  values: Record<string, string | number> = {},
+): WebProxyProblem<F> {
+  return { key, field, values };
+}
+
+/**
+ * The lab `val_help`/validator bounds of the web-proxy numeric leaves (identical on VyOS 1.4 and
+ * 1.5). The backend capabilities serve none of them, so the save checks and the inputs read them here.
+ */
+export const WEBPROXY_RANGES = {
+  /** `authentication children`. */
+  authChildren: { min: 1, max: 500 },
+  /** `authentication credentials-ttl` (minutes). */
+  authCredentialsTtl: { min: 1, max: 600 },
+  /** `authentication ldap port`. */
+  ldapPort: { min: 1, max: 65535 },
+  /** `cache-peer <name> http-port`. */
+  cachePeerHttpPort: { min: 1025, max: 65535 },
+  /** `cache-peer <name> icp-port`. */
+  cachePeerIcpPort: { min: 1, max: 65535 },
+  /** `default-port`. */
+  defaultPort: { min: 1025, max: 65535 },
+  /** `listen-address <address> port`. */
+  listenPort: { min: 1025, max: 65535 },
+  /** `cache-size` (MB): a u32 with no validator, 0 disables the disk cache. */
+  cacheSize: { min: 0, max: 4_294_967_295 },
+  /** `mem-cache-size` (MB). */
+  memCacheSize: { min: 1, max: 100_000 },
+  /** `maximum-object-size` (KB). */
+  maxObjectSize: { min: 1, max: 1_000_000 },
+  /** `minimum-object-size` (KB). */
+  minObjectSize: { min: 1, max: 100_000 },
+  /** `reply-body-max-size` (KB). */
+  replyBodyMaxSize: { min: 1, max: 100_000 },
+  /** `safe-ports`: the validator also refuses the ports in `SAFE_PORT_DEFAULTS`. */
+  safePort: { min: 1, max: 1024 },
+  /** `ssl-safe-ports`: the validator also refuses the ports in `SSL_SAFE_PORT_DEFAULTS`. */
+  sslSafePort: { min: 1, max: 65535 },
+  /** `url-filtering squidguard auto-update update-hour`. */
+  autoUpdateHour: { min: 0, max: 23 },
+  /** `url-filtering squidguard rule <number>`. */
+  ruleNumber: { min: 1, max: 1024 },
+} as const satisfies Record<string, NumberRange>;
+
+/** Ports squid allows by default; the `safe-ports` validator refuses them. */
+export const SAFE_PORT_DEFAULTS: readonly number[] = [21, 70, 80, 210, 280, 443, 488, 591, 777, 873];
+
+/** The port squid allows for CONNECT by default; the `ssl-safe-ports` validator refuses it. */
+export const SSL_SAFE_PORT_DEFAULTS: readonly number[] = [443];
+
+/** `time-period <name> days <day> time`: the lab regex, matched whole (no spaces). */
+const TIME_PERIOD_TIME = /^(\d\d:\d\d)-(\d\d:\d\d)$/;
+
+/** `source-group <name>`: the lab regex, matched whole. */
+const SOURCE_GROUP_NAME = /^[^0-9][a-zA-Z_][a-zA-Z0-9][\w.-]*$/;
+
+/** A numeric field as the emit sends it: blank is unset. The save check has refused any other text. */
+export function wholeOrNull(value: string): number | null {
+  const trimmed = value.trim();
+  return trimmed === "" ? null : Number(trimmed);
+}
+
+function numberText(value: number | null | undefined): string {
+  return value === null || value === undefined ? "" : String(value);
+}
+
+/** The first numeric field whose text is outside its lab range. Blank is unset and passes. */
+function firstOutOfRange<F extends string>(
+  fields: readonly (readonly [F, string, NumberRange])[],
+): WebProxyProblem<F> | null {
+  for (const [field, value, range] of fields) {
+    if (!inRange(value, range)) return problem("range", field, { ...range });
+  }
+  return null;
+}
+
+/** The first listed port outside its range or one of the ports the validator refuses as a default. */
+function portListProblem<F extends string>(
+  field: F,
+  ports: readonly string[],
+  range: NumberRange,
+  defaults: readonly number[],
+): WebProxyProblem<F> | null {
+  for (const port of normalizeList([...ports])) {
+    if (!inRange(port, range)) return problem("listRange", field, { value: port, ...range });
+    if (defaults.includes(Number(port))) return problem("portDefault", field, { value: port });
+  }
+  return null;
+}
+
+/**
+ * A tag name the batch router splits on: `name,<value>` reaches the builder as two arguments, so a
+ * comma in the name would set a different object (#1521).
+ */
+function nameProblem<F extends string>(
+  field: F,
+  name: string,
+  existing: readonly string[],
+  isEdit: boolean,
+): WebProxyProblem<F> | null {
+  if (!name) return problem("required", field);
+  if (name.includes(",")) return problem("comma", field);
+  if (!isEdit && existing.some((other) => normalizeValue(other) === name)) return problem("exists", field, { value: name });
+  return null;
+}
+
+// Global settings
+
+export interface WebProxySettingsDraft {
+  appendDomain: string;
+  defaultPort: string;
+  cacheSize: string;
+  memCacheSize: string;
+  maxObjectSize: string;
+  minObjectSize: string;
+  replyBodyMaxSize: string;
+  outgoingAddress: string;
+  disableAccessLog: boolean;
+  domainBlock: string[];
+  domainNoncache: string[];
+  replyBlockMime: string[];
+  safePorts: string[];
+  sslSafePorts: string[];
+}
+
+export type WebProxySettingsNumberField =
+  | "defaultPort"
+  | "cacheSize"
+  | "memCacheSize"
+  | "maxObjectSize"
+  | "minObjectSize"
+  | "replyBodyMaxSize";
+
+export type WebProxySettingsField = WebProxySettingsNumberField | "safePorts" | "sslSafePorts";
+
+export function webProxySettingsDraft(config: WebProxyConfig): WebProxySettingsDraft {
+  return {
+    appendDomain: config.append_domain ?? "",
+    defaultPort: numberText(config.default_port),
+    cacheSize: numberText(config.cache_size),
+    memCacheSize: numberText(config.mem_cache_size),
+    maxObjectSize: numberText(config.maximum_object_size),
+    minObjectSize: numberText(config.minimum_object_size),
+    replyBodyMaxSize: numberText(config.reply_body_max_size),
+    outgoingAddress: config.outgoing_address ?? "",
+    disableAccessLog: config.disable_access_log,
+    domainBlock: [...config.domain_block],
+    domainNoncache: [...config.domain_noncache],
+    replyBlockMime: [...config.reply_block_mime],
+    safePorts: [...config.safe_ports],
+    sslSafePorts: [...config.ssl_safe_ports],
+  };
+}
+
+export function webProxySettingsProblem(draft: WebProxySettingsDraft): WebProxyProblem<WebProxySettingsField> | null {
+  return (
+    firstOutOfRange<WebProxySettingsField>([
+      ["defaultPort", draft.defaultPort, WEBPROXY_RANGES.defaultPort],
+      ["cacheSize", draft.cacheSize, WEBPROXY_RANGES.cacheSize],
+      ["memCacheSize", draft.memCacheSize, WEBPROXY_RANGES.memCacheSize],
+      ["maxObjectSize", draft.maxObjectSize, WEBPROXY_RANGES.maxObjectSize],
+      ["minObjectSize", draft.minObjectSize, WEBPROXY_RANGES.minObjectSize],
+      ["replyBodyMaxSize", draft.replyBodyMaxSize, WEBPROXY_RANGES.replyBodyMaxSize],
+    ]) ??
+    portListProblem<WebProxySettingsField>("safePorts", draft.safePorts, WEBPROXY_RANGES.safePort, SAFE_PORT_DEFAULTS) ??
+    portListProblem<WebProxySettingsField>("sslSafePorts", draft.sslSafePorts, WEBPROXY_RANGES.sslSafePort, SSL_SAFE_PORT_DEFAULTS)
+  );
+}
+
+/** The config the settings save diffs against the loaded one. */
+export function webProxySettingsFromDraft(config: WebProxyConfig, draft: WebProxySettingsDraft): WebProxyConfig {
+  return {
+    ...config,
+    append_domain: draft.appendDomain.trim() || null,
+    default_port: wholeOrNull(draft.defaultPort),
+    cache_size: wholeOrNull(draft.cacheSize),
+    mem_cache_size: wholeOrNull(draft.memCacheSize),
+    maximum_object_size: wholeOrNull(draft.maxObjectSize),
+    minimum_object_size: wholeOrNull(draft.minObjectSize),
+    reply_body_max_size: wholeOrNull(draft.replyBodyMaxSize),
+    outgoing_address: draft.outgoingAddress.trim() || null,
+    disable_access_log: draft.disableAccessLog,
+    domain_block: draft.domainBlock,
+    domain_noncache: draft.domainNoncache,
+    reply_block_mime: draft.replyBlockMime,
+    safe_ports: draft.safePorts,
+    ssl_safe_ports: draft.sslSafePorts,
+  };
+}
+
+// Authentication
+
+export interface WebProxyAuthDraft {
+  method: string;
+  realm: string;
+  children: string;
+  credentialsTtl: string;
+  server: string;
+  port: string;
+  version: string;
+  baseDn: string;
+  bindDn: string;
+  password: string;
+  filterExpression: string;
+  usernameAttribute: string;
+  persistentConnection: boolean;
+  useSsl: boolean;
+}
+
+export type WebProxyAuthNumberField = "children" | "credentialsTtl" | "port";
+
+export function webProxyAuthDraft(auth: WebProxyAuthentication): WebProxyAuthDraft {
+  return {
+    method: auth.method ?? "",
+    realm: auth.realm ?? "",
+    children: numberText(auth.children),
+    credentialsTtl: numberText(auth.credentials_ttl),
+    server: auth.ldap.server ?? "",
+    port: numberText(auth.ldap.port),
+    version: auth.ldap.version ?? "",
+    baseDn: auth.ldap.base_dn ?? "",
+    bindDn: auth.ldap.bind_dn ?? "",
+    password: auth.ldap.password ?? "",
+    filterExpression: auth.ldap.filter_expression ?? "",
+    usernameAttribute: auth.ldap.username_attribute ?? "",
+    persistentConnection: auth.ldap.persistent_connection,
+    useSsl: auth.ldap.use_ssl,
+  };
+}
+
+export function webProxyAuthProblem(draft: WebProxyAuthDraft): WebProxyProblem<WebProxyAuthNumberField> | null {
+  return firstOutOfRange<WebProxyAuthNumberField>([
+    ["children", draft.children, WEBPROXY_RANGES.authChildren],
+    ["credentialsTtl", draft.credentialsTtl, WEBPROXY_RANGES.authCredentialsTtl],
+    ["port", draft.port, WEBPROXY_RANGES.ldapPort],
+  ]);
+}
+
+export function webProxyAuthFromDraft(draft: WebProxyAuthDraft): WebProxyAuthentication {
+  return {
+    method: draft.method || null,
+    realm: draft.realm.trim() || null,
+    children: wholeOrNull(draft.children),
+    credentials_ttl: wholeOrNull(draft.credentialsTtl),
+    ldap: {
+      server: draft.server.trim() || null,
+      port: wholeOrNull(draft.port),
+      version: draft.version || null,
+      base_dn: draft.baseDn.trim() || null,
+      bind_dn: draft.bindDn.trim() || null,
+      password: draft.password || null,
+      filter_expression: draft.filterExpression.trim() || null,
+      username_attribute: draft.usernameAttribute.trim() || null,
+      persistent_connection: draft.persistentConnection,
+      use_ssl: draft.useSsl,
+    },
+  };
+}
+
+// Cache peers
+
+export interface CachePeerDraft {
+  name: string;
+  address: string;
+  type: string;
+  httpPort: string;
+  icpPort: string;
+  options: string;
+}
+
+export type CachePeerField = "name" | "address" | "httpPort" | "icpPort";
+
+export function cachePeerDraft(peer: CachePeer | null): CachePeerDraft {
+  return {
+    name: peer?.name ?? "",
+    address: peer?.address ?? "",
+    type: peer?.type ?? "",
+    httpPort: numberText(peer?.http_port),
+    icpPort: numberText(peer?.icp_port),
+    options: peer?.options ?? "",
+  };
+}
+
+/** `existing` are the configured peer names (Add refuses a taken one). */
+export function cachePeerProblem(
+  draft: CachePeerDraft,
+  existing: readonly string[],
+  isEdit: boolean,
+): WebProxyProblem<CachePeerField> | null {
+  const name = nameProblem<CachePeerField>("name", draft.name.trim(), existing, isEdit);
+  if (name) return name;
+  if (!draft.address.trim()) return problem("required", "address");
+  return firstOutOfRange<CachePeerField>([
+    ["httpPort", draft.httpPort, WEBPROXY_RANGES.cachePeerHttpPort],
+    ["icpPort", draft.icpPort, WEBPROXY_RANGES.cachePeerIcpPort],
+  ]);
+}
+
+export function cachePeerFromDraft(draft: CachePeerDraft): CachePeer {
+  return {
+    name: draft.name.trim(),
+    address: draft.address.trim(),
+    type: draft.type || null,
+    http_port: wholeOrNull(draft.httpPort),
+    icp_port: wholeOrNull(draft.icpPort),
+    options: draft.options.trim() || null,
+  };
+}
+
+// Listen addresses
+
+export interface ListenAddressDraft {
+  address: string;
+  port: string;
+  disableTransparent: boolean;
+}
+
+export type ListenAddressField = "address" | "port";
+
+export function listenAddressDraft(addr: ListenAddress | null): ListenAddressDraft {
+  return {
+    address: addr?.address ?? "",
+    port: numberText(addr?.port),
+    disableTransparent: addr?.disable_transparent ?? false,
+  };
+}
+
+/** `existing` are the configured listen addresses (Add refuses a taken one). */
+export function listenAddressProblem(
+  draft: ListenAddressDraft,
+  existing: readonly string[],
+  isEdit: boolean,
+): WebProxyProblem<ListenAddressField> | null {
+  const address = nameProblem<ListenAddressField>("address", draft.address.trim(), existing, isEdit);
+  if (address) return address;
+  return firstOutOfRange<ListenAddressField>([["port", draft.port, WEBPROXY_RANGES.listenPort]]);
+}
+
+export function listenAddressFromDraft(draft: ListenAddressDraft): ListenAddress {
+  return {
+    address: draft.address.trim(),
+    port: wholeOrNull(draft.port),
+    disable_transparent: draft.disableTransparent,
+  };
+}
+
+// squidGuard globals
+
+/** The globals modal edits every SquidGuard field but the rule, source-group and time-period lists. */
+export type SquidGuardDraft = Omit<SquidGuard, "auto_update_hour"> & { autoUpdateHour: string };
+
+export function squidGuardDraft(sg: SquidGuard): SquidGuardDraft {
+  const { auto_update_hour, ...rest } = sg;
+  return {
+    ...rest,
+    allow_categories: [...sg.allow_categories],
+    block_categories: [...sg.block_categories],
+    log: [...sg.log],
+    local_block: [...sg.local_block],
+    local_block_keyword: [...sg.local_block_keyword],
+    local_block_url: [...sg.local_block_url],
+    local_ok: [...sg.local_ok],
+    local_ok_url: [...sg.local_ok_url],
+    autoUpdateHour: numberText(auto_update_hour),
+  };
+}
+
+export function squidGuardProblem(draft: SquidGuardDraft): WebProxyProblem<"autoUpdateHour"> | null {
+  return firstOutOfRange<"autoUpdateHour">([["autoUpdateHour", draft.autoUpdateHour, WEBPROXY_RANGES.autoUpdateHour]]);
+}
+
+export function squidGuardFromDraft(draft: SquidGuardDraft): SquidGuard {
+  const { autoUpdateHour, ...rest } = draft;
+  return {
+    ...rest,
+    default_action: draft.default_action || null,
+    redirect_url: draft.redirect_url?.trim() || null,
+    auto_update_hour: wholeOrNull(autoUpdateHour),
+  };
+}
+
+// squidGuard rules, source groups and time periods
+
+/** `existing` are the configured rule numbers (Add refuses a taken one). */
+export function ruleProblem(
+  rule: SquidGuardRule,
+  existing: readonly string[],
+  isEdit: boolean,
+): WebProxyProblem<"number"> | null {
+  const number = rule.number.trim();
+  if (!number) return problem("required", "number");
+  if (!inRange(number, WEBPROXY_RANGES.ruleNumber)) return problem("range", "number", { ...WEBPROXY_RANGES.ruleNumber });
+  if (!isEdit && existing.some((other) => normalizeValue(other) === number)) {
+    return problem("exists", "number", { value: number });
+  }
+  return null;
+}
+
+/** `existing` are the configured source-group names (Add refuses a taken one). */
+export function sourceGroupProblem(
+  group: SquidGuardSourceGroup,
+  existing: readonly string[],
+  isEdit: boolean,
+): WebProxyProblem<"name"> | null {
+  const name = group.name.trim();
+  const taken = nameProblem("name", name, existing, isEdit);
+  if (taken) return taken;
+  // An existing group keeps its name, whatever the lab accepted when it was made.
+  if (!isEdit && !SOURCE_GROUP_NAME.test(name)) return problem("namePattern", "name", { value: name });
+  return null;
+}
+
+/**
+ * `existing` are the configured time-period names (Add refuses a taken one). `period` is the one the
+ * save sends (`withTypedTimes`), so each day's time is checked as merged.
+ */
+export function timePeriodProblem(
+  period: SquidGuardTimePeriod,
+  existing: readonly string[],
+  isEdit: boolean,
+): WebProxyProblem<"name" | "time"> | null {
+  const name = nameProblem<"name" | "time">("name", period.name.trim(), existing, isEdit);
+  if (name) return name;
+  for (const { day, time } of period.days) {
+    if (time && !TIME_PERIOD_TIME.test(time)) return problem("timeFormat", "time", { day, value: time });
+  }
+  return null;
+}
+
+/**
+ * The days with the time typed into each day row: the typed text, keyed by day, replaces the
+ * day's time (trimmed; blank is all day), and a day with no typed text keeps its own. The record
+ * is read with `Object.hasOwn`, so a day token such as `__proto__` reads nothing.
+ */
+export function withTypedTimes(days: readonly TimePeriodDay[], typed: Readonly<Record<string, string>>): TimePeriodDay[] {
+  return days.map((d) => (Object.hasOwn(typed, d.day) ? { day: d.day, time: typed[d.day].trim() || null } : { ...d }));
 }

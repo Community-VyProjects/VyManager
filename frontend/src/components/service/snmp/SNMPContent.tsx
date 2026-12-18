@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback, type MouseEvent, type ReactNode } from "react";
+import { useState, useEffect, useCallback, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -15,23 +15,11 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
-import {
   Network,
   RefreshCw,
   Pencil,
   Trash2,
   Plus,
-  AlertCircle,
-  AlertTriangle,
   Users,
   Layers,
   Eye,
@@ -39,9 +27,10 @@ import {
   Radio,
   Terminal,
   Globe,
-  Loader2,
 } from "lucide-react";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import {
   snmpService,
   SNMPConfig,
@@ -57,7 +46,7 @@ import {
   SNMPv3Credential,
 } from "@/lib/api/snmp";
 import { MASKED_SECRET, storedSecretMode } from "@/lib/api/snmp-save-ops";
-import { thrownMessage } from "@/lib/api-error";
+import { caughtMessage } from "@/lib/api-error";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { SNMPGeneralSettingsModal } from "./SNMPGeneralSettingsModal";
@@ -85,8 +74,8 @@ type ModalState =
   | { kind: "view"; entry: SNMPv3View | null }
   | { kind: "v3Trap"; entry: SNMPv3TrapTarget | null };
 
-/** What the page-level confirm removes. */
-type DeleteTarget =
+/** What the page confirm removes. */
+type ConfirmSubject =
   | { kind: "listen" | "community" | "trap" | "extension" | "user" | "group" | "view" | "v3Trap"; name: string }
   | { kind: "v3" }
   | { kind: "service" };
@@ -112,10 +101,10 @@ export function SNMPContent() {
   const [modalOpen, setModalOpen] = useState(false);
   const [modalKey, setModalKey] = useState(0);
 
-  const [deleteTarget, setDeleteTarget] = useState<DeleteTarget>({ kind: "service" });
-  const [deleteOpen, setDeleteOpen] = useState(false);
-  const [deleteSaving, setDeleteSaving] = useState(false);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
+  // The subject stays set after close so the dialog text does not change while it animates out. The
+  // action is built each render: the extension delete reads the extensions on screen.
+  const [confirmSubject, setConfirmSubject] = useState<ConfirmSubject | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
 
   const loadData = useCallback(
     async (refresh: boolean) => {
@@ -125,7 +114,7 @@ export function SNMPContent() {
         setConfig(cfg);
         setError(null);
       } catch (err) {
-        setError(thrownMessage(err, t("content.loadFailed")));
+        setError(caughtMessage(err, t("content.loadFailed")));
       } finally {
         setLoading(false);
         setRefreshing(false);
@@ -148,7 +137,7 @@ export function SNMPContent() {
     void loadData(false);
   };
 
-  const writeBusy = refreshing || deleteSaving;
+  const writeBusy = refreshing;
 
   const openModal = (next: ModalState) => {
     setModal(next);
@@ -156,18 +145,13 @@ export function SNMPContent() {
     setModalOpen(true);
   };
 
-  const openDelete = (target: DeleteTarget) => {
-    setDeleteTarget(target);
-    setDeleteError(null);
-    setDeleteOpen(true);
+  const openConfirm = (subject: ConfirmSubject) => {
+    if (!hasWrite) return;
+    setConfirmSubject(subject);
+    setConfirmOpen(true);
   };
 
-  const handleDeleteOpenChange = (next: boolean) => {
-    if (!next && deleteSaving) return;
-    setDeleteOpen(next);
-  };
-
-  const runDelete = (target: DeleteTarget, cfg: SNMPConfig) => {
+  const runDelete = (target: ConfirmSubject, cfg: SNMPConfig) => {
     switch (target.kind) {
       case "listen":
         return snmpService.deleteListenAddress(target.name);
@@ -192,22 +176,6 @@ export function SNMPContent() {
     }
   };
 
-  const handleDelete = async (event: MouseEvent) => {
-    event.preventDefault();
-    if (!hasWrite || !config) return;
-    setDeleteSaving(true);
-    setDeleteError(null);
-    try {
-      await runDelete(deleteTarget, config);
-      setDeleteOpen(false);
-      void reload();
-    } catch (err) {
-      setDeleteError(thrownMessage(err, t("delete.failed")));
-    } finally {
-      setDeleteSaving(false);
-    }
-  };
-
   if (loading) {
     return (
       <div className="flex items-center justify-center h-full">
@@ -219,7 +187,7 @@ export function SNMPContent() {
   if (!config || !capabilities) {
     return (
       <div className="flex flex-col items-center justify-center h-full gap-4">
-        <p className="text-destructive whitespace-pre-wrap">{error}</p>
+        <FormErrorLine message={error ?? t("content.loadFailed")} />
         <Button variant="outline" onClick={retry}>
           {tc("retry")}
         </Button>
@@ -241,7 +209,7 @@ export function SNMPContent() {
   };
   const typeLabels: Record<string, string> = { inform: t("values.inform"), trap: t("values.trap") };
 
-  const deleteTitles: Record<DeleteTarget["kind"], string> = {
+  const deleteTitles: Record<ConfirmSubject["kind"], string> = {
     listen: t("delete.listenTitle"),
     community: t("delete.communityTitle"),
     trap: t("delete.trapTitle"),
@@ -253,6 +221,29 @@ export function SNMPContent() {
     v3: t("delete.v3Title"),
     service: t("delete.serviceTitle"),
   };
+
+  const pageConfirm = (subject: ConfirmSubject): PageConfirmAction => ({
+    title: deleteTitles[subject.kind],
+    description:
+      subject.kind === "service"
+        ? t("delete.serviceConfirm")
+        : subject.kind === "v3"
+          ? t("delete.v3Confirm")
+          : t.rich("delete.confirm", {
+              name: subject.name,
+              item: (chunks) => <span className="font-mono font-medium text-foreground">{chunks}</span>,
+            }),
+    confirmLabel: tc("remove"),
+    failedMessage: t("delete.failed"),
+    destructive: true,
+    run: () => runDelete(subject, config),
+    onSuccess: () => void reload(),
+  });
+  const confirm = confirmSubject && pageConfirm(confirmSubject);
+
+  // A refresh that no longer shows the subject the confirm was opened for closes it.
+  const subjectPresent = confirmSubject !== null && snmpSubjectPresent(config, confirmSubject);
+  if (confirmOpen && !subjectPresent) setConfirmOpen(false);
 
   const rowActions = (onEdit: () => void, onDelete: () => void) =>
     hasWrite ? (
@@ -304,7 +295,7 @@ export function SNMPContent() {
                     variant={config.configured ? "default" : "secondary"}
                     className={config.configured ? "bg-green-500/10 text-green-600 border-green-500/20" : ""}
                   >
-                    {config.configured ? t("content.configured") : t("content.unconfigured")}
+                    {config.configured ? t("content.configured") : tc("notConfigured")}
                   </Badge>
                 </div>
                 <p className="text-sm text-muted-foreground mt-0.5">{t("content.subtitle")}</p>
@@ -323,7 +314,7 @@ export function SNMPContent() {
                   variant="outline"
                   size="sm"
                   className="text-destructive hover:text-destructive"
-                  onClick={() => openDelete({ kind: "service" })}
+                  onClick={() => openConfirm({ kind: "service" })}
                   disabled={writeBusy}
                 >
                   <Trash2 className="h-4 w-4 mr-2" />
@@ -338,9 +329,8 @@ export function SNMPContent() {
           </div>
 
           {error && (
-            <div className="mt-3 flex items-start gap-2 rounded-md border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive">
-              <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
-              <span className="whitespace-pre-wrap">{error}</span>
+            <div className="mt-3">
+              <FormErrorLine message={error} />
             </div>
           )}
         </div>
@@ -423,7 +413,7 @@ export function SNMPContent() {
                   <TableHeader>
                     <TableRow>
                       <TableHead>{t("content.address")}</TableHead>
-                      <TableHead>{t("content.port")}</TableHead>
+                      <TableHead>{tc("port")}</TableHead>
                       {actionsHead}
                     </TableRow>
                   </TableHeader>
@@ -434,7 +424,7 @@ export function SNMPContent() {
                         <TableCell>{a.port ?? capabilities.features.listen_address.default_port}</TableCell>
                         {rowActions(
                           () => openModal({ kind: "listen", entry: a }),
-                          () => openDelete({ kind: "listen", name: a.address }),
+                          () => openConfirm({ kind: "listen", name: a.address }),
                         )}
                       </TableRow>
                     ))}
@@ -477,7 +467,7 @@ export function SNMPContent() {
                           <TableCell>{c.networks.length > 0 ? c.networks.length : <Dash />}</TableCell>
                           {rowActions(
                             () => openModal({ kind: "community", entry: c }),
-                            () => openDelete({ kind: "community", name: c.name }),
+                            () => openConfirm({ kind: "community", name: c.name }),
                           )}
                         </TableRow>
                       );
@@ -503,7 +493,7 @@ export function SNMPContent() {
                     <TableRow>
                       <TableHead>{t("content.address")}</TableHead>
                       <TableHead>{t("content.community")}</TableHead>
-                      <TableHead>{t("content.port")}</TableHead>
+                      <TableHead>{tc("port")}</TableHead>
                       {actionsHead}
                     </TableRow>
                   </TableHeader>
@@ -521,7 +511,7 @@ export function SNMPContent() {
                         <TableCell>{tt.port ?? capabilities.features.trap_target.default_port}</TableCell>
                         {rowActions(
                           () => openModal({ kind: "trap", entry: tt }),
-                          () => openDelete({ kind: "trap", name: tt.address }),
+                          () => openConfirm({ kind: "trap", name: tt.address }),
                         )}
                       </TableRow>
                     ))}
@@ -538,7 +528,7 @@ export function SNMPContent() {
                     variant="outline"
                     size="sm"
                     className="text-destructive hover:text-destructive"
-                    onClick={() => openDelete({ kind: "v3" })}
+                    onClick={() => openConfirm({ kind: "v3" })}
                     disabled={writeBusy}
                   >
                     <Trash2 className="h-4 w-4 mr-2" />
@@ -559,7 +549,7 @@ export function SNMPContent() {
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>{t("content.username")}</TableHead>
+                      <TableHead>{tc("username")}</TableHead>
                       <TableHead>{t("content.group")}</TableHead>
                       <TableHead>{t("content.mode")}</TableHead>
                       <TableHead>{t("content.auth")}</TableHead>
@@ -581,7 +571,7 @@ export function SNMPContent() {
                         </TableCell>
                         {rowActions(
                           () => openModal({ kind: "user", entry: u }),
-                          () => openDelete({ kind: "user", name: u.name }),
+                          () => openConfirm({ kind: "user", name: u.name }),
                         )}
                       </TableRow>
                     ))}
@@ -619,7 +609,7 @@ export function SNMPContent() {
                         <TableCell className="font-mono">{g.view ?? <Dash />}</TableCell>
                         {rowActions(
                           () => openModal({ kind: "group", entry: g }),
-                          () => openDelete({ kind: "group", name: g.name }),
+                          () => openConfirm({ kind: "group", name: g.name }),
                         )}
                       </TableRow>
                     ))}
@@ -663,7 +653,7 @@ export function SNMPContent() {
                         </TableCell>
                         {rowActions(
                           () => openModal({ kind: "view", entry: v }),
-                          () => openDelete({ kind: "view", name: v.name }),
+                          () => openConfirm({ kind: "view", name: v.name }),
                         )}
                       </TableRow>
                     ))}
@@ -687,7 +677,7 @@ export function SNMPContent() {
                       <TableHead>{t("content.user")}</TableHead>
                       <TableHead>{t("content.type")}</TableHead>
                       <TableHead>{t("content.protocol")}</TableHead>
-                      <TableHead>{t("content.port")}</TableHead>
+                      <TableHead>{tc("port")}</TableHead>
                       {actionsHead}
                     </TableRow>
                   </TableHeader>
@@ -701,7 +691,7 @@ export function SNMPContent() {
                         <TableCell>{tt.port ?? v3Caps.default_trap_port}</TableCell>
                         {rowActions(
                           () => openModal({ kind: "v3Trap", entry: tt }),
-                          () => openDelete({ kind: "v3Trap", name: tt.address }),
+                          () => openConfirm({ kind: "v3Trap", name: tt.address }),
                         )}
                       </TableRow>
                     ))}
@@ -736,7 +726,7 @@ export function SNMPContent() {
                         <TableCell className="font-mono">{e.script ?? <Dash />}</TableCell>
                         {rowActions(
                           () => openModal({ kind: "extension", entry: e }),
-                          () => openDelete({ kind: "extension", name: e.name }),
+                          () => openConfirm({ kind: "extension", name: e.name }),
                         )}
                       </TableRow>
                     ))}
@@ -850,47 +840,38 @@ export function SNMPContent() {
         />
       )}
 
-      <AlertDialog open={deleteOpen} onOpenChange={handleDeleteOpenChange}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{deleteTitles[deleteTarget.kind]}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {deleteTarget.kind === "service"
-                ? t("delete.serviceConfirm")
-                : deleteTarget.kind === "v3"
-                  ? t("delete.v3Confirm")
-                  : t.rich("delete.confirm", {
-                      name: deleteTarget.name,
-                      item: (chunks) => <span className="font-mono font-medium text-foreground">{chunks}</span>,
-                    })}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-
-          {deleteError && (
-            <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-              <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-              <p className="text-sm text-destructive whitespace-pre-wrap">{deleteError}</p>
-            </div>
-          )}
-
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={deleteSaving}>{tc("cancel")}</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={handleDelete}
-              disabled={deleteSaving}
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-            >
-              {deleteSaving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              {t("delete.remove")}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <PageConfirmDialog open={confirmOpen} onOpenChange={setConfirmOpen} action={confirm} />
     </>
   );
 }
 
 // ---------------------------------------------------------------- helpers
+
+/** The confirm's subject is still on screen: a refresh that dropped it closes the dialog. */
+function snmpSubjectPresent(config: SNMPConfig, subject: ConfirmSubject): boolean {
+  switch (subject.kind) {
+    case "listen":
+      return config.listen_addresses.some((a) => a.address === subject.name);
+    case "community":
+      return config.communities.some((c) => c.name === subject.name);
+    case "trap":
+      return config.trap_targets.some((tt) => tt.address === subject.name);
+    case "extension":
+      return config.script_extensions.some((e) => e.name === subject.name);
+    case "user":
+      return config.v3.users.some((u) => u.name === subject.name);
+    case "group":
+      return config.v3.groups.some((g) => g.name === subject.name);
+    case "view":
+      return config.v3.views.some((v) => v.name === subject.name);
+    case "v3Trap":
+      return config.v3.trap_targets.some((tt) => tt.address === subject.name);
+    case "v3":
+      return config.v3.configured;
+    case "service":
+      return config.configured;
+  }
+}
 
 function Field({ label, value, mono }: { label: string; value?: string | null; mono?: boolean }) {
   return (

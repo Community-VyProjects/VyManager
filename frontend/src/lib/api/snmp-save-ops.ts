@@ -14,8 +14,9 @@ import type {
   SNMPv3View,
   SNMPv3ViewOid,
 } from "./snmp";
-import { outOfRange } from "./ndp-proxy-save-ops";
 import { canonicalPrefix, isIPAddress, isIPPrefix } from "@/lib/validators/ip-address";
+import { inRange } from "@/lib/validators/number-range";
+import { withPendingValue } from "@/lib/multi-value-pending";
 
 /** What GET /config returns for a stored secret. Never sent back. */
 export const MASKED_SECRET = "***";
@@ -308,6 +309,8 @@ export interface SNMPv3ViewOidDraft {
   oid: string;
   mask: string;
   exclude: string[];
+  /** The row's exclude add-box text: saved too when it was typed but not added. */
+  pendingExclude?: string;
 }
 
 export interface SNMPv3ViewDraft {
@@ -322,8 +325,13 @@ export function snmpV3ViewDraft(entry: SNMPv3View | null): SNMPv3ViewDraft {
   };
 }
 
+/** A row's excluded OIDs with the text still in its add box. */
+function viewRowExcludes(row: SNMPv3ViewOidDraft): string[] {
+  return uniqueValues(withPendingValue(row.exclude, row.pendingExclude ?? ""));
+}
+
 function viewRowBlank(row: SNMPv3ViewOidDraft): boolean {
-  return !text(row.oid) && !text(row.mask) && uniqueValues(row.exclude).length === 0;
+  return !text(row.oid) && !text(row.mask) && viewRowExcludes(row).length === 0;
 }
 
 /** Fully blank rows (just added, never filled) are dropped; a row with data keeps a blank OID for the check. */
@@ -332,7 +340,7 @@ export function normalizeV3ViewDraft(draft: SNMPv3ViewDraft): SNMPv3View {
     name: text(draft.name),
     oids: draft.oids
       .filter((row) => !viewRowBlank(row))
-      .map((row) => ({ oid: text(row.oid), mask: orNull(text(row.mask)), exclude: uniqueValues(row.exclude) })),
+      .map((row) => ({ oid: text(row.oid), mask: orNull(text(row.mask)), exclude: viewRowExcludes(row) })),
   };
 }
 
@@ -551,7 +559,7 @@ export function snmpGeneralProblem(
     return { key: "engineIdInUse", values: {} };
   }
   const range = capabilities.features.mib.interface_max_range;
-  if (outOfRange(draft.mibInterfaceMax, range)) {
+  if (!inRange(draft.mibInterfaceMax, range)) {
     return { key: "mibInterfaceMaxRange", values: { min: range.min, max: range.max } };
   }
   if (snmpEngineIdRekeyed(original, updated.engineid)) {
@@ -590,7 +598,7 @@ export function snmpListenAddressProblem(
     return { key: "addressExists", values: { address: updated.address } };
   }
   const range = capabilities.features.listen_address.port_range;
-  if (outOfRange(draft.port, range)) return { key: "portRange", values: { min: range.min, max: range.max } };
+  if (!inRange(draft.port, range)) return { key: "portRange", values: { min: range.min, max: range.max } };
   return null;
 }
 
@@ -602,11 +610,22 @@ export type SNMPCommunityProblem =
   | { key: "clientInvalid"; values: { value: string } }
   | { key: "networkInvalid"; values: { value: string } };
 
+/** The text still in the community's add boxes. */
+export interface SNMPCommunityTyped {
+  clients: string;
+  networks: string;
+}
+
+/**
+ * The first reason the lab would reject this community, or null. A client or network equal to its
+ * `unchecked` text (still being typed) counts as present, but its own address check waits for Save.
+ */
 export function snmpCommunityProblem(
   original: SNMPCommunity | null,
   draft: SNMPCommunityDraft,
   existing: readonly string[],
   capabilities: SNMPCapabilities,
+  unchecked: Partial<SNMPCommunityTyped> = {},
 ): SNMPCommunityProblem | null {
   const updated = normalizeCommunityDraft(draft);
   if (untouched(original, updated, normalizeCommunityDraft(snmpCommunityDraft(null)), snmpCommunitySaveOps)) return null;
@@ -615,11 +634,49 @@ export function snmpCommunityProblem(
   const max = capabilities.features.community.name_max_length;
   if (codePoints(updated.name) > max) return { key: "nameTooLong", values: { max } };
   if (original === null && existing.includes(updated.name)) return { key: "nameExists", values: { name: updated.name } };
-  const client = updated.clients.find((value) => !isIPAddress(value));
+  const client = updated.clients.find((value) => value !== unchecked.clients && !isIPAddress(value));
   if (client !== undefined) return { key: "clientInvalid", values: { value: client } };
-  const network = updated.networks.find((value) => !isIPPrefix(value));
+  const network = updated.networks.find((value) => value !== unchecked.networks && !isIPPrefix(value));
   if (network !== undefined) return { key: "networkInvalid", values: { value: network } };
   return null;
+}
+
+/** The community modal's check with the text still in its add boxes (`typed`), which is saved too. */
+export interface SNMPCommunityTypedCheck {
+  /** The draft with the typed client and network joined, as Save sends it. */
+  submitted: SNMPCommunityDraft;
+  /** What Save refuses. */
+  onSave: SNMPCommunityProblem | null;
+  /** What the dialog shows while editing: an error caused only by unfinished typed text waits for Save. */
+  shown: SNMPCommunityProblem | null;
+}
+
+export function snmpCommunityTypedCheck(
+  original: SNMPCommunity | null,
+  draft: SNMPCommunityDraft,
+  typed: SNMPCommunityTyped,
+  existing: readonly string[],
+  capabilities: SNMPCapabilities,
+): SNMPCommunityTypedCheck {
+  // Both lists are de-duplicated by canonicalPrefix, so typed text is compared by it too.
+  const submitted: SNMPCommunityDraft = {
+    ...draft,
+    clients: withPendingValue(draft.clients, typed.clients, canonicalPrefix),
+    networks: withPendingValue(draft.networks, typed.networks, canonicalPrefix),
+  };
+  // Text equal to a value already in the list adds nothing, so that value is checked as usual.
+  const unfinished = (listed: readonly string[], value: string) => {
+    const trimmed = value.trim();
+    return listed.some((item) => canonicalPrefix(text(item)) === canonicalPrefix(trimmed)) ? "" : trimmed;
+  };
+  return {
+    submitted,
+    onSave: snmpCommunityProblem(original, submitted, existing, capabilities),
+    shown: snmpCommunityProblem(original, submitted, existing, capabilities, {
+      clients: unfinished(draft.clients, typed.clients),
+      networks: unfinished(draft.networks, typed.networks),
+    }),
+  };
 }
 
 export type SNMPTrapTargetProblem =
@@ -649,7 +706,7 @@ export function snmpTrapTargetProblem(
   if (updated.community === null && original?.community !== MASKED_SECRET) return { key: "communityRequired", values: {} };
   if (updated.community === MASKED_SECRET) return { key: "communityMasked", values: {} };
   const range = capabilities.features.trap_target.port_range;
-  if (outOfRange(draft.port, range)) return { key: "portRange", values: { min: range.min, max: range.max } };
+  if (!inRange(draft.port, range)) return { key: "portRange", values: { min: range.min, max: range.max } };
   return null;
 }
 
@@ -819,7 +876,7 @@ export function snmpV3TrapTargetProblem(
     return { key: "addressExists", values: { address: updated.address } };
   }
   const v3 = capabilities.features.v3;
-  if (outOfRange(draft.port, v3.port_range)) {
+  if (!inRange(draft.port, v3.port_range)) {
     return { key: "portRange", values: { min: v3.port_range.min, max: v3.port_range.max } };
   }
   const min = v3.password_min_length;

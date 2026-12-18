@@ -5,7 +5,6 @@
     "generalSettings": "General Settings",
     "active": "Active",
     "configured": "Configured",
-    "unconfigured": "Not configured",
     "deleteService": "Delete SNMP",
     "removeV3": "Remove SNMPv3",
     "secretStored": "Set",
@@ -29,7 +28,6 @@
     "listenAddresses": "Listen Addresses",
     "listenAddressesEmpty": "Listening on all addresses. Add one to restrict binding.",
     "address": "Address",
-    "port": "Port",
     "communitiesTitle": "Communities (v1/v2c)",
     "communitiesEmpty": "No communities configured. Add one to allow v1/v2c access.",
     "authorization": "Authorization",
@@ -40,7 +38,6 @@
     "community": "Community",
     "users": "Users",
     "usersEmpty": "No SNMPv3 users configured.",
-    "username": "Username",
     "group": "Group",
     "mode": "Mode",
     "auth": "Auth",
@@ -73,7 +70,6 @@
     "confirm": "Remove <item>{name}</item>? This cannot be undone.",
     "v3Confirm": "Remove the whole SNMPv3 configuration: engine ID, users, groups, views and trap targets? This cannot be undone.",
     "serviceConfirm": "Delete the whole SNMP service configuration? This cannot be undone.",
-    "remove": "Remove",
     "failed": "Failed to remove"
   },
   "values": {
@@ -197,7 +193,6 @@
     "passwordFormat": "Password Format",
     "plaintext": "Plaintext",
     "encrypted": "Encrypted",
-    "password": "Password",
     "encryptedKey": "Encrypted Key",
     "keepCurrent": "Leave blank to keep the stored key",
     "passwordPlaceholder": "At least {min} characters",
@@ -221,7 +216,6 @@
   },
   "user": {
     "editTitle": "Edit User",
-    "addTitle": "Add User",
     "description": "An SNMPv3 user with authentication and privacy credentials",
     "namePlaceholder": "e.g. monitor",
     "selectGroup": "Select a group",

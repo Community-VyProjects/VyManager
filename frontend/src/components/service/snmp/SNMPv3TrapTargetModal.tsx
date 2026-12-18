@@ -11,10 +11,12 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { NumberField } from "@/components/ui/number-field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NamedListSelect } from "@/components/ui/named-list-select";
-import { AlertCircle, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { snmpService, SNMPCapabilities, SNMPv3TrapTarget } from "@/lib/api/snmp";
 import {
   normalizeV3TrapTargetDraft,
@@ -25,7 +27,7 @@ import {
   storedSecretMode,
   type SNMPv3TrapTargetDraft,
 } from "@/lib/api/snmp-save-ops";
-import { thrownMessage } from "@/lib/api-error";
+import { caughtMessage } from "@/lib/api-error";
 import { SNMPv3CredentialFields } from "./SNMPv3CredentialFields";
 
 interface Props {
@@ -87,7 +89,7 @@ export function SNMPv3TrapTargetModal({
       onSuccess();
       onOpenChange(false);
     } catch (err) {
-      setError(thrownMessage(err, t("v3Trap.saveFailed")));
+      setError(caughtMessage(err, t("v3Trap.saveFailed")));
     } finally {
       setSaving(false);
     }
@@ -101,7 +103,7 @@ export function SNMPv3TrapTargetModal({
           <DialogDescription>{t("v3Trap.description")}</DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-5 py-1">
+        <fieldset disabled={saving} className="space-y-5 py-1 min-w-0">
           <div className="space-y-1.5">
             <Label htmlFor="v3trap-address">{t("trap.targetAddress")}</Label>
             <Input
@@ -121,6 +123,7 @@ export function SNMPv3TrapTargetModal({
               value={draft.user}
               names={userNames}
               onValueChange={(user) => update({ user })}
+              disabled={saving}
             />
           </div>
 
@@ -136,6 +139,7 @@ export function SNMPv3TrapTargetModal({
                 noneLabel={t("general.defaultValue", {
                   value: typeLabels[v3.default_trap_type] ?? v3.default_trap_type,
                 })}
+                disabled={saving}
               />
             </div>
             <div className="space-y-1.5">
@@ -147,21 +151,18 @@ export function SNMPv3TrapTargetModal({
                 labels={protocolLabels}
                 onValueChange={(protocol) => update({ protocol })}
                 noneLabel={t("general.defaultValue", { value: v3.default_trap_protocol.toUpperCase() })}
+                disabled={saving}
               />
             </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="v3trap-port">{t("content.port")}</Label>
-              <Input
-                id="v3trap-port"
-                type="number"
-                inputMode="numeric"
-                min={v3.port_range.min}
-                max={v3.port_range.max}
-                placeholder={t("general.defaultValue", { value: v3.default_trap_port })}
-                value={draft.port}
-                onChange={(e) => update({ port: e.target.value })}
-              />
-            </div>
+            <NumberField
+              id="v3trap-port"
+              className="space-y-1.5"
+              label={tc("port")}
+              range={v3.port_range}
+              placeholder={t("general.defaultValue", { value: v3.default_trap_port })}
+              value={draft.port}
+              onChange={(port) => update({ port })}
+            />
           </div>
 
           <SNMPv3CredentialFields
@@ -173,6 +174,7 @@ export function SNMPv3TrapTargetModal({
             onChange={(auth) => update({ auth })}
             stored={!rekeys.auth && authStored !== null && authStored === draft.auth.secret.mode}
             minLength={v3.password_min_length}
+            disabled={saving}
           />
 
           <SNMPv3CredentialFields
@@ -184,17 +186,11 @@ export function SNMPv3TrapTargetModal({
             onChange={(privacy) => update({ privacy })}
             stored={!rekeys.privacy && privacyStored !== null && privacyStored === draft.privacy.secret.mode}
             minLength={v3.password_min_length}
+            disabled={saving}
           />
-        </div>
+        </fieldset>
 
-        {(problem || error) && (
-          <div className="flex items-start gap-2 rounded-md border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive">
-            <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-            <span className="whitespace-pre-wrap">
-              {problem ? t(`v3Trap.errors.${problem.key}`, problem.values) : error}
-            </span>
-          </div>
-        )}
+        <FormErrorLine message={problem ? t(`v3Trap.errors.${problem.key}`, problem.values) : error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>

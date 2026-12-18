@@ -33,17 +33,21 @@ const CALLERS = [
   "src/components/service/dhcp-relay/DHCPRelayContent.tsx",
   "src/components/service/dhcpv6-relay/DHCPv6RelayContent.tsx",
   "src/components/service/dhcpv6-server/DHCPv6ServerContent.tsx",
+  "src/components/service/dns-dynamic/DNSDynamicContent.tsx",
   "src/components/service/dns-forwarding/DNSForwardingContent.tsx",
   "src/components/service/event-handler/EventHandlerContent.tsx",
   "src/components/service/lldp/LLDPContent.tsx",
   "src/components/service/monitoring/ServiceMonitoringContent.tsx",
   "src/components/service/ndp-proxy/NdpProxyContent.tsx",
   "src/components/service/router-advert/RouterAdvertContent.tsx",
+  "src/components/service/salt-minion/SaltMinionContent.tsx",
   "src/components/service/sla/SLAContent.tsx",
+  "src/components/service/snmp/SNMPContent.tsx",
   "src/components/service/ssh/SSHContent.tsx",
   "src/components/service/suricata/SuricataContent.tsx",
   "src/components/service/suricata/SuricataEditor.tsx",
   "src/components/service/tftp-server/TFTPServerContent.tsx",
+  "src/components/service/webproxy/WebProxyContent.tsx",
   "src/components/system/settings/ArchiveRestoreModal.tsx",
   "src/components/system/settings/ConfigManagementCard.tsx",
   "src/components/system/settings/ConntrackPanel.tsx",
@@ -115,13 +119,16 @@ describe("page confirm dialog", () => {
       "service/console-server/ConsoleServerContent.tsx",
       "service/dhcp-relay/DHCPRelayContent.tsx",
       "service/dhcpv6-relay/DHCPv6RelayContent.tsx",
+      "service/dns-dynamic/DNSDynamicContent.tsx",
       "service/event-handler/EventHandlerContent.tsx",
       "service/lldp/LLDPContent.tsx",
       "service/monitoring/ServiceMonitoringContent.tsx",
       "service/ndp-proxy/NdpProxyContent.tsx",
+      "service/salt-minion/SaltMinionContent.tsx",
       "service/sla/SLAContent.tsx",
       "service/ssh/SSHContent.tsx",
       "service/tftp-server/TFTPServerContent.tsx",
+      "service/webproxy/WebProxyContent.tsx",
     ]) {
       const src = read(`src/components/${file}`);
       assert.match(src, /<PageConfirmDialog open=\{confirmOpen\} onOpenChange=\{setConfirmOpen\} action=\{confirm\} \/>/, file);
@@ -196,6 +203,36 @@ describe("page confirm dialog", () => {
     const ssh = read("src/components/service/ssh/SSHContent.tsx");
     assert.match(ssh, /const subjectPresent = \(confirmAction === "enable"\) !== config\.configured;/);
     assert.match(ssh, /if \(confirmOpen && !subjectPresent\) setConfirmOpen\(false\);/);
+  });
+
+  it("closes the dynamic DNS, Salt minion and SNMP confirms when a refresh drops their subject", () => {
+    const dns = read("src/components/service/dns-dynamic/DNSDynamicContent.tsx");
+    assert.match(dns, /\? entries\.some\(\(entry\) => entry\.name === confirmSubject\.name\)\n\s*: configured;/);
+    assert.match(dns, /if \(confirmOpen && !subjectPresent\) setConfirmOpen\(false\);/);
+    assert.match(dns, /const openConfirm = \(subject: ConfirmSubject\) => \{\n\s*if \(!hasWritePermission\) return;/);
+    const salt = read("src/components/service/salt-minion/SaltMinionContent.tsx");
+    assert.match(salt, /const subjectPresent = config\.configured;\n\s*if \(confirmOpen && !subjectPresent\) setConfirmOpen\(false\);/);
+    assert.match(salt, /const openConfirm = \(\) => \{\n\s*if \(!hasWrite\) return;/);
+    // The SNMP extension delete reads the extensions on screen, so the action is built each render.
+    const snmp = read("src/components/service/snmp/SNMPContent.tsx");
+    assert.match(snmp, /<PageConfirmDialog open=\{confirmOpen\} onOpenChange=\{setConfirmOpen\} action=\{confirm\} \/>/);
+    assert.match(snmp, /const confirm = confirmSubject && pageConfirm\(confirmSubject\);/);
+    assert.match(snmp, /run: \(\) => runDelete\(subject, config\),/);
+    assert.equal(snmp.match(/setConfirmSubject\(/g)?.length, 1);
+    assert.match(snmp, /const openConfirm = \(subject: ConfirmSubject\) => \{\n\s*if \(!hasWrite\) return;/);
+    assert.match(snmp, /const subjectPresent = confirmSubject !== null && snmpSubjectPresent\(config, confirmSubject\);/);
+    assert.match(snmp, /if \(confirmOpen && !subjectPresent\) setConfirmOpen\(false\);/);
+    assert.match(snmp, /case "extension":\n\s*return config\.script_extensions\.some\(\(e\) => e\.name === subject\.name\);/);
+  });
+
+  it("confirms every web proxy delete, clear and URL filtering switch on the page", () => {
+    const page = read("src/components/service/webproxy/WebProxyContent.tsx");
+    assert.doesNotMatch(page, /function DeleteDialog\b|withAction|setClearing|setDeleting/);
+    assert.match(page, /const openConfirm = \(subject: ConfirmSubject\) => \{\n\s*if \(!hasWritePermission\) return;/);
+    assert.equal(page.match(/openConfirm\(\{ kind:/g)?.length, 10);
+    assert.match(page, /run: \(\) => webProxyService\.setUrlFilteringDisabled\(subject\.disable\),/);
+    // Every reload swaps the page for the spinner, so its confirm never outlives the subject.
+    assert.match(page, /const loadData = useCallback\(async \(refresh = false\) => \{\n\s*try \{\n\s*setLoading\(true\);/);
   });
 
   it("builds the IPoE server deletes each render and closes the confirm when a reload drops its subject", () => {

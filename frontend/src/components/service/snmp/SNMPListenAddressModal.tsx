@@ -11,9 +11,11 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { NumberField } from "@/components/ui/number-field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { AlertCircle, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { snmpService, SNMPCapabilities, SNMPListenAddress } from "@/lib/api/snmp";
 import {
   normalizeListenAddressDraft,
@@ -22,7 +24,7 @@ import {
   snmpListenAddressSaveOps,
   type SNMPListenAddressDraft,
 } from "@/lib/api/snmp-save-ops";
-import { thrownMessage } from "@/lib/api-error";
+import { caughtMessage } from "@/lib/api-error";
 
 interface Props {
   open: boolean;
@@ -66,7 +68,7 @@ export function SNMPListenAddressModal({ open, onOpenChange, entry, existingAddr
       onSuccess();
       onOpenChange(false);
     } catch (err) {
-      setError(thrownMessage(err, t("listen.saveFailed")));
+      setError(caughtMessage(err, t("listen.saveFailed")));
     } finally {
       setSaving(false);
     }
@@ -74,13 +76,13 @@ export function SNMPListenAddressModal({ open, onOpenChange, entry, existingAddr
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="max-w-md">
+      <DialogContent className="max-w-md max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{isEdit ? t("listen.editTitle") : t("listen.addTitle")}</DialogTitle>
           <DialogDescription>{t("listen.description")}</DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4 py-1">
+        <fieldset disabled={saving} className="space-y-4 py-1 min-w-0">
           <div className="space-y-1.5">
             <Label htmlFor="listen-address">{t("listen.ipAddress")}</Label>
             <Input
@@ -92,29 +94,18 @@ export function SNMPListenAddressModal({ open, onOpenChange, entry, existingAddr
               className={isEdit ? "font-mono bg-muted" : "font-mono"}
             />
           </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="listen-port">{t("content.port")}</Label>
-            <Input
-              id="listen-port"
-              type="number"
-              inputMode="numeric"
-              min={port_range.min}
-              max={port_range.max}
-              placeholder={t("general.defaultValue", { value: default_port })}
-              value={draft.port}
-              onChange={(e) => update({ port: e.target.value })}
-            />
-          </div>
-        </div>
+          <NumberField
+            id="listen-port"
+            className="space-y-1.5"
+            label={tc("port")}
+            range={port_range}
+            placeholder={t("general.defaultValue", { value: default_port })}
+            value={draft.port}
+            onChange={(port) => update({ port })}
+          />
+        </fieldset>
 
-        {(problem || error) && (
-          <div className="flex items-start gap-2 rounded-md border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive">
-            <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-            <span className="whitespace-pre-wrap">
-              {problem ? t(`listen.errors.${problem.key}`, problem.values) : error}
-            </span>
-          </div>
-        )}
+        <FormErrorLine message={problem ? t(`listen.errors.${problem.key}`, problem.values) : error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>

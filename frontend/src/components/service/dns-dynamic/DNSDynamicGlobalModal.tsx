@@ -12,9 +12,10 @@ import {
 } from "@/components/ui/dialog";
 import { VrfSelect } from "@/components/ui/vrf-select";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { AlertCircle, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { NumberField } from "@/components/ui/number-field";
 import { dnsDynamicService, DNSDynamicCapabilities, DNSDynamicConfig } from "@/lib/api/dns-dynamic";
 import {
   dnsDynamicGlobalDraft,
@@ -23,7 +24,7 @@ import {
   normalizeGlobalDraft,
   type DNSDynamicGlobalDraft,
 } from "@/lib/api/dns-dynamic-save-ops";
-import { thrownMessage } from "@/lib/api-error";
+import { caughtMessage } from "@/lib/api-error";
 
 interface Props {
   open: boolean;
@@ -63,7 +64,7 @@ export function DNSDynamicGlobalModal({ open, onOpenChange, config, capabilities
       onSuccess();
       onOpenChange(false);
     } catch (err) {
-      setError(thrownMessage(err, t("global.errors.saveFailed")));
+      setError(caughtMessage(err, t("global.errors.saveFailed")));
     } finally {
       setSaving(false);
     }
@@ -71,27 +72,22 @@ export function DNSDynamicGlobalModal({ open, onOpenChange, config, capabilities
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="max-w-sm">
+      <DialogContent className="max-w-sm max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{t("global.title")}</DialogTitle>
           <DialogDescription>{t("global.description")}</DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4">
-          <div className="space-y-2">
-            <Label htmlFor="ddns-interval">{t("global.interval")}</Label>
-            <Input
-              id="ddns-interval"
-              type="number"
-              inputMode="numeric"
-              value={draft.interval}
-              onChange={(e) => update({ interval: e.target.value })}
-              placeholder={t("defaultValue", { value: String(interval.default) })}
-              min={interval.min}
-              max={interval.max}
-              className="font-mono"
-            />
-          </div>
+        <fieldset disabled={saving} className="space-y-4 min-w-0">
+          <NumberField
+            id="ddns-interval"
+            label={t("global.interval")}
+            range={interval}
+            value={draft.interval}
+            onChange={(value) => update({ interval: value })}
+            placeholder={t("defaultValue", { value: String(interval.default) })}
+            mono
+          />
           <div className="space-y-2">
             <Label htmlFor="ddns-vrf">{t("global.vrfOptional")}</Label>
             <VrfSelect
@@ -101,18 +97,12 @@ export function DNSDynamicGlobalModal({ open, onOpenChange, config, capabilities
               className="font-mono"
               noneLabel={tc("notSet")}
               extraOptions={[{ label: tc("default"), value: "default" }]}
+              disabled={saving}
             />
           </div>
-        </div>
+        </fieldset>
 
-        {(problem || error) && (
-          <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-            <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-            <p className="text-sm text-destructive whitespace-pre-wrap">
-              {problem ? t(`global.errors.${problem.key}`, problem.values) : error}
-            </p>
-          </div>
-        )}
+        <FormErrorLine message={problem ? t(`global.errors.${problem.key}`, problem.values) : error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>

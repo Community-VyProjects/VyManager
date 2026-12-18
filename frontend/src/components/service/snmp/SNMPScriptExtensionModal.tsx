@@ -11,9 +11,10 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { AlertCircle, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { snmpService, SNMPScriptExtension } from "@/lib/api/snmp";
 import {
   normalizeScriptExtensionDraft,
@@ -22,7 +23,7 @@ import {
   snmpScriptExtensionSaveOps,
   type SNMPScriptExtensionDraft,
 } from "@/lib/api/snmp-save-ops";
-import { thrownMessage } from "@/lib/api-error";
+import { caughtMessage } from "@/lib/api-error";
 
 interface Props {
   open: boolean;
@@ -64,7 +65,7 @@ export function SNMPScriptExtensionModal({ open, onOpenChange, entry, existingNa
       onSuccess();
       onOpenChange(false);
     } catch (err) {
-      setError(thrownMessage(err, t("extension.saveFailed")));
+      setError(caughtMessage(err, t("extension.saveFailed")));
     } finally {
       setSaving(false);
     }
@@ -72,13 +73,13 @@ export function SNMPScriptExtensionModal({ open, onOpenChange, entry, existingNa
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="max-w-md">
+      <DialogContent className="max-w-md max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{isEdit ? t("extension.editTitle") : t("extension.addTitle")}</DialogTitle>
           <DialogDescription>{t("extension.description")}</DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4 py-1">
+        <fieldset disabled={saving} className="space-y-4 py-1 min-w-0">
           <div className="space-y-1.5">
             <Label htmlFor="ext-name">{t("extension.name")}</Label>
             <Input
@@ -105,16 +106,9 @@ export function SNMPScriptExtensionModal({ open, onOpenChange, entry, existingNa
               })}
             </p>
           </div>
-        </div>
+        </fieldset>
 
-        {(problem || error) && (
-          <div className="flex items-start gap-2 rounded-md border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive">
-            <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-            <span className="whitespace-pre-wrap">
-              {problem ? t(`extension.errors.${problem.key}`, problem.values) : error}
-            </span>
-          </div>
-        )}
+        <FormErrorLine message={problem ? t(`extension.errors.${problem.key}`, problem.values) : error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>

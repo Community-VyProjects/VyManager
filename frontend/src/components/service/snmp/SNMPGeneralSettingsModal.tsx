@@ -12,13 +12,15 @@ import {
 } from "@/components/ui/dialog";
 import { VrfSelect } from "@/components/ui/vrf-select";
 import { Button } from "@/components/ui/button";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { NumberField } from "@/components/ui/number-field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Separator } from "@/components/ui/separator";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
-import { AlertCircle, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { snmpService, SNMPConfig, SNMPCapabilities } from "@/lib/api/snmp";
 import {
   normalizeGeneralDraft,
@@ -29,7 +31,8 @@ import {
   type SNMPGeneralDraft,
   type SNMPUserRekeyDraft,
 } from "@/lib/api/snmp-save-ops";
-import { thrownMessage } from "@/lib/api-error";
+import { withPendingValue } from "@/lib/multi-value-pending";
+import { caughtMessage } from "@/lib/api-error";
 import { SNMPSecretField } from "./SNMPv3CredentialFields";
 
 interface Props {
@@ -49,6 +52,8 @@ export function SNMPGeneralSettingsModal({ open, onOpenChange, config, capabilit
   const minLength = features.v3.password_min_length;
   const protocolLabels = Object.fromEntries((features.protocol.values || []).map((p) => [p, p.toUpperCase()]));
   const [draft, setDraft] = useState<SNMPGeneralDraft>(() => snmpGeneralDraft(config));
+  // A SMUX peer typed into the add box but not added is saved too.
+  const [pendingSmuxPeer, setPendingSmuxPeer] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -73,8 +78,10 @@ export function SNMPGeneralSettingsModal({ open, onOpenChange, config, capabilit
     setError(null);
   };
 
-  const normalized = normalizeGeneralDraft(draft);
-  const problem = snmpGeneralProblem(config, draft, capabilities);
+  // The check and the save read the SMUX peers with the add-box text joined.
+  const submitted: SNMPGeneralDraft = { ...draft, smuxPeers: withPendingValue(draft.smuxPeers, pendingSmuxPeer) };
+  const normalized = normalizeGeneralDraft(submitted);
+  const problem = snmpGeneralProblem(config, submitted, capabilities);
   const hasChanges = snmpGeneralSaveOps(config, normalized).length > 0;
   const rekeyed = snmpEngineIdRekeyed(config, normalized.engineid);
 
@@ -88,11 +95,11 @@ export function SNMPGeneralSettingsModal({ open, onOpenChange, config, capabilit
     setSaving(true);
     setError(null);
     try {
-      await snmpService.saveGeneral(config, normalizeGeneralDraft(draft));
+      await snmpService.saveGeneral(config, normalized);
       onSuccess();
       onOpenChange(false);
     } catch (err) {
-      setError(thrownMessage(err, t("general.saveFailed")));
+      setError(caughtMessage(err, t("general.saveFailed")));
     } finally {
       setSaving(false);
     }
@@ -106,7 +113,7 @@ export function SNMPGeneralSettingsModal({ open, onOpenChange, config, capabilit
           <DialogDescription>{t("general.description")}</DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-5 py-1">
+        <fieldset disabled={saving} className="space-y-5 py-1 min-w-0">
           <div className="space-y-1.5">
             <Label htmlFor="snmp-contact">{t("content.contact")}</Label>
             <Input
@@ -146,6 +153,7 @@ export function SNMPGeneralSettingsModal({ open, onOpenChange, config, capabilit
               labels={protocolLabels}
               onValueChange={(protocol) => update({ protocol })}
               noneLabel={t("general.defaultValue", { value: features.protocol.default.toUpperCase() })}
+              disabled={saving}
             />
           </div>
 
@@ -164,10 +172,11 @@ export function SNMPGeneralSettingsModal({ open, onOpenChange, config, capabilit
             <Label htmlFor="snmp-vrf">{t("general.vrfInstance")}</Label>
             <VrfSelect
               id="snmp-vrf"
-              placeholder={t("general.defaultRoutingTable")}
+              noneLabel={t("general.defaultRoutingTable")}
               value={draft.vrf}
               onValueChange={(vrf) => update({ vrf })}
               extraOptions={[{ label: tc("default"), value: "default" }]}
+              disabled={saving}
             />
           </div>
 
@@ -197,6 +206,7 @@ export function SNMPGeneralSettingsModal({ open, onOpenChange, config, capabilit
                     onChange={(auth) => updateRekey(index, { auth })}
                     stored={false}
                     minLength={minLength}
+                    disabled={saving}
                   />
                   <SNMPSecretField
                     id={`rekey-${index}-privacy`}
@@ -205,6 +215,7 @@ export function SNMPGeneralSettingsModal({ open, onOpenChange, config, capabilit
                     onChange={(privacy) => updateRekey(index, { privacy })}
                     stored={false}
                     minLength={minLength}
+                    disabled={saving}
                   />
                 </fieldset>
               ))}
@@ -251,19 +262,15 @@ export function SNMPGeneralSettingsModal({ open, onOpenChange, config, capabilit
             </div>
           </fieldset>
 
-          <div className="space-y-1.5">
-            <Label htmlFor="snmp-mib-max">{t("content.maxIfMibInterfaces")}</Label>
-            <Input
-              id="snmp-mib-max"
-              type="number"
-              inputMode="numeric"
-              min={features.mib.interface_max_range.min}
-              max={features.mib.interface_max_range.max}
-              placeholder={t("general.maxIfMibPlaceholder")}
-              value={draft.mibInterfaceMax}
-              onChange={(e) => update({ mibInterfaceMax: e.target.value })}
-            />
-          </div>
+          <NumberField
+            id="snmp-mib-max"
+            className="space-y-1.5"
+            label={t("content.maxIfMibInterfaces")}
+            range={features.mib.interface_max_range}
+            placeholder={t("general.maxIfMibPlaceholder")}
+            value={draft.mibInterfaceMax}
+            onChange={(mibInterfaceMax) => update({ mibInterfaceMax })}
+          />
 
           <Separator />
 
@@ -271,18 +278,17 @@ export function SNMPGeneralSettingsModal({ open, onOpenChange, config, capabilit
             label={t("content.smuxPeers")}
             values={draft.smuxPeers}
             onChange={(smuxPeers) => update({ smuxPeers })}
+            draft={pendingSmuxPeer}
+            onDraftChange={(text) => {
+              setPendingSmuxPeer(text);
+              setError(null);
+            }}
             placeholder={t("general.smuxPeersPlaceholder")}
+            disabled={saving}
           />
-        </div>
+        </fieldset>
 
-        {(problem || error) && (
-          <div className="flex items-start gap-2 rounded-md border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive">
-            <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-            <span className="whitespace-pre-wrap">
-              {problem ? t(`general.errors.${problem.key}`, problem.values) : error}
-            </span>
-          </div>
-        )}
+        <FormErrorLine message={problem ? t(`general.errors.${problem.key}`, problem.values) : error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>

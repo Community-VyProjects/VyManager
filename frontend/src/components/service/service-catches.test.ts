@@ -12,15 +12,19 @@ const DIRS = [
   "src/components/service/console-server",
   "src/components/service/dhcp-relay",
   "src/components/service/dhcpv6-relay",
+  "src/components/service/dns-dynamic",
   "src/components/service/event-handler",
   "src/components/service/ipoe-server",
   "src/components/service/lldp",
   "src/components/service/monitoring",
   "src/components/service/ndp-proxy",
   "src/components/service/router-advert",
+  "src/components/service/salt-minion",
   "src/components/service/sla",
+  "src/components/service/snmp",
   "src/components/service/ssh",
   "src/components/service/tftp-server",
+  "src/components/service/webproxy",
 ];
 const sources = DIRS.flatMap((dir) =>
   readdirSync(dir)
@@ -54,7 +58,7 @@ describe("the service dialogs while a save runs", () => {
   const FIELD_LOCKED = "src/components/service/broadcast-relay/BroadcastRelayInstanceModal.tsx";
 
   it("lock their fields", () => {
-    assert.equal(modals.length, 37);
+    assert.equal(modals.length, 57);
     for (const path of modals.filter((path) => path !== FIELD_LOCKED)) {
       assert.match(readFileSync(path, "utf8"), /<fieldset disabled=\{(saving|submitting|loading)\} className="[^"]*">/, path);
     }
@@ -77,13 +81,13 @@ describe("the service dialogs while a save runs", () => {
   });
 });
 
-describe("the conntrack sync, console server, event handler, IPoE server, LLDP, NDP proxy, router advertisement, SLA, SSH and TFTP server screens", () => {
+describe("the conntrack sync, console server, dynamic DNS, event handler, IPoE server, LLDP, NDP proxy, router advertisement, Salt minion, SLA, SNMP, SSH, TFTP server and web proxy screens", () => {
   const swept = sources.filter((path) =>
-    /\/(conntrack-sync|console-server|event-handler|ipoe-server|lldp|ndp-proxy|router-advert|sla|ssh|tftp-server)\//.test(path),
+    /\/(conntrack-sync|console-server|dns-dynamic|event-handler|ipoe-server|lldp|ndp-proxy|router-advert|salt-minion|sla|snmp|ssh|tftp-server|webproxy)\//.test(path),
   );
 
   it("take numbers as text and show errors through the shared error line", () => {
-    assert.equal(swept.length, 35);
+    assert.equal(swept.length, 60);
     const found = swept.flatMap((path) => {
       const source = readFileSync(path, "utf8");
       // A hand-styled error element (`<p className="text-xs text-destructive">`) counts; a red icon button does not.
@@ -107,6 +111,82 @@ describe("the SSH algorithms dialog", () => {
     const select = readFileSync("src/components/service/ssh/SSHAlgorithmSelect.tsx", "utf8");
     assert.match(select, /const toggle = \(value: string\) => \{\n\s*if \(disabled\) return;/);
     assert.match(select, /tabIndex=\{disabled \? -1 : 0\}/);
+  });
+});
+
+describe("the dynamic DNS, Salt minion, SNMP and web proxy dialogs", () => {
+  const dialogs = sources.filter((path) => /\/(dns-dynamic|salt-minion|snmp|webproxy)\/\w+Modal\.tsx$/.test(path));
+
+  it("ignore a close while they save and keep their height inside the window", () => {
+    assert.equal(dialogs.length, 20);
+    for (const path of dialogs) {
+      const source = readFileSync(path, "utf8");
+      assert.match(source, /if \(!next && (saving|submitting|loading)\) return;/, path);
+      assert.match(source, /<Dialog open=\{open\} onOpenChange=\{handleOpenChange\}>/, path);
+      assert.match(source, /<DialogContent className="[^"]*max-h-\[85vh\] overflow-y-auto[^"]*">/, path);
+      assert.match(source, /<DialogDescription>/, path);
+      assert.match(source, /onClick=\{\(\) => handleOpenChange\(false\)\} disabled=\{(saving|submitting|loading)\}/, path);
+      assert.doesNotMatch(source, /ScrollArea|useEffect/, path);
+    }
+  });
+
+  it("lock every chip list while they save", () => {
+    for (const path of dialogs) {
+      const source = readFileSync(path, "utf8");
+      for (const [editor] of source.matchAll(/<MultiValueInput\b(?:(?!\/>)[\s\S])*\/>/g)) {
+        assert.match(editor, /disabled=\{(saving|submitting|loading)\}/, `${path}: ${editor.split("\n")[0]}`);
+      }
+    }
+    // The SNMPv3 credential fields hold a Radix picker and radio group, which a disabled fieldset does not stop.
+    for (const file of ["SNMPv3UserModal.tsx", "SNMPv3TrapTargetModal.tsx"]) {
+      const source = readFileSync(`src/components/service/snmp/${file}`, "utf8");
+      const fields = [...source.matchAll(/<SNMPv3CredentialFields\b(?:(?!\/>)[\s\S])*\/>/g)];
+      assert.equal(fields.length, 2, file);
+      for (const [field] of fields) assert.match(field, /disabled=\{saving\}/, file);
+    }
+    const credentials = readFileSync("src/components/service/snmp/SNMPv3CredentialFields.tsx", "utf8");
+    assert.equal(credentials.match(/disabled=\{disabled\}/g)?.length, 4);
+  });
+
+  it("show the default routing table as the SNMP VRF picker's empty item", () => {
+    const general = readFileSync("src/components/service/snmp/SNMPGeneralSettingsModal.tsx", "utf8");
+    assert.match(general, /<VrfSelect\n\s*id="snmp-vrf"\n\s*noneLabel=\{t\("general\.defaultRoutingTable"\)\}/);
+  });
+
+  it("let the web proxy pick blocked MIME types only from the served list", () => {
+    const settings = readFileSync("src/components/service/webproxy/WebProxySettingsModal.tsx", "utf8");
+    assert.match(settings, /const mimeOptions = caps\.options\.reply_block_mime;/);
+    // A loaded type missing from the list stays listed, so it can be removed.
+    assert.match(settings, /const mimeListed = \[\.\.\.mimeOptions, \.\.\.draft\.replyBlockMime\.filter\(\(mime\) => !mimeOptions\.includes\(mime\)\)\];/);
+    assert.doesNotMatch(settings, /suggestions=|mimeHint|safePortsHint|sslSafePortsHint|\?\? \[/);
+  });
+
+  it("save the time typed into each web proxy time-period day row", () => {
+    const period = readFileSync("src/components/service/webproxy/WebProxyTimePeriodModal.tsx", "utf8");
+    // Keyed by day and read with Object.hasOwn: the day token is served text.
+    assert.match(period, /const \[typedTimes, setTypedTimes\] = useState<Record<string, string>>\(\{\}\);/);
+    assert.match(period, /Object\.hasOwn\(typedTimes, d\.day\) \? typedTimes\[d\.day\] : d\.time \?\? ""/);
+    assert.match(period, /days: withTypedTimes\(days, typedTimes\),\n\s*\};\n\s*const problem = timePeriodProblem\(period, existingNames, isEdit\);/);
+    // A removed day drops its typed time.
+    assert.match(period, /setDays\(days\.filter\(\(d\) => d\.day !== day\)\);\n(\s*\/\/[^\n]*\n)?\s*setTypedTimes\(\(prev\) => \{\n\s*const next = \{ \.\.\.prev \};\n\s*delete next\[day\];/);
+    assert.doesNotMatch(period, /newTime/);
+  });
+
+  it("read the web proxy number bounds from the one lab table", () => {
+    const dir = "src/components/service/webproxy";
+    for (const file of readdirSync(dir).filter((name) => name.endsWith("Modal.tsx"))) {
+      const source = readFileSync(`${dir}/${file}`, "utf8");
+      for (const [field] of source.matchAll(/<NumberField\b(?:(?!\/>)[\s\S])*\/>/g)) {
+        assert.match(field, /range=\{WEBPROXY_RANGES\.\w+\}/, `${file}: ${field.split("\n")[1]}`);
+        assert.doesNotMatch(field, /placeholder="/, file);
+      }
+    }
+  });
+
+  it("keep the web proxy tab across a reload", () => {
+    const page = readFileSync("src/components/service/webproxy/WebProxyContent.tsx", "utf8");
+    assert.match(page, /<Tabs value=\{activeTab\} onValueChange=\{\(value\) => setActiveTab\(value as Tab\)\}>/);
+    assert.doesNotMatch(page, /defaultValue=/);
   });
 });
 

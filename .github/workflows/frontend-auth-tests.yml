@@ -379,6 +379,10 @@ jobs:
         working-directory: frontend
         run: npm run test:snmp-save
 
+      - name: Run web proxy save-op tests
+        working-directory: frontend
+        run: npm run test:webproxy-save
+
       - name: Run MPLS save-op tests
         working-directory: frontend
         run: npm run test:mpls-save

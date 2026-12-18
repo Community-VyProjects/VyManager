@@ -11,10 +11,11 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NamedListSelect } from "@/components/ui/named-list-select";
-import { AlertCircle, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { snmpService, SNMPCapabilities, SNMPv3Group } from "@/lib/api/snmp";
 import {
   normalizeV3GroupDraft,
@@ -23,7 +24,7 @@ import {
   snmpV3GroupSaveOps,
   type SNMPv3GroupDraft,
 } from "@/lib/api/snmp-save-ops";
-import { thrownMessage } from "@/lib/api-error";
+import { caughtMessage } from "@/lib/api-error";
 
 interface Props {
   open: boolean;
@@ -83,7 +84,7 @@ export function SNMPv3GroupModal({
       onSuccess();
       onOpenChange(false);
     } catch (err) {
-      setError(thrownMessage(err, t("group.saveFailed")));
+      setError(caughtMessage(err, t("group.saveFailed")));
     } finally {
       setSaving(false);
     }
@@ -91,13 +92,13 @@ export function SNMPv3GroupModal({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="max-w-md">
+      <DialogContent className="max-w-md max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{isEdit ? t("group.editTitle") : t("group.addTitle")}</DialogTitle>
           <DialogDescription>{t("group.description")}</DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4 py-1">
+        <fieldset disabled={saving} className="space-y-4 py-1 min-w-0">
           <div className="space-y-1.5">
             <Label htmlFor="group-name">{t("group.name")}</Label>
             <Input
@@ -119,6 +120,7 @@ export function SNMPv3GroupModal({
               labels={accessLabels}
               onValueChange={(mode) => update({ mode })}
               noneLabel={t("general.defaultValue", { value: accessLabels[v3.default_mode] ?? v3.default_mode })}
+              disabled={saving}
             />
           </div>
 
@@ -133,6 +135,7 @@ export function SNMPv3GroupModal({
               noneLabel={t("general.defaultValue", {
                 value: seclevelLabels[v3.default_seclevel] ?? v3.default_seclevel,
               })}
+              disabled={saving}
             />
           </div>
 
@@ -144,18 +147,12 @@ export function SNMPv3GroupModal({
               names={viewNames}
               onValueChange={(view) => update({ view })}
               noneLabel={t("group.selectView")}
+              disabled={saving}
             />
           </div>
-        </div>
+        </fieldset>
 
-        {(problem || error) && (
-          <div className="flex items-start gap-2 rounded-md border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive">
-            <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-            <span className="whitespace-pre-wrap">
-              {problem ? t(`group.errors.${problem.key}`, problem.values) : error}
-            </span>
-          </div>
-        )}
+        <FormErrorLine message={problem ? t(`group.errors.${problem.key}`, problem.values) : error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>

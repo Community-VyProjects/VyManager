@@ -24,6 +24,7 @@ import {
   type DynamicNameEntry,
 } from "./dns-dynamic";
 import { apiClient } from "./client";
+import { withPendingValue } from "../multi-value-pending";
 
 const CAPS: Pick<DNSDynamicCapabilities, "ranges" | "values"> = {
   ranges: {
@@ -398,6 +399,14 @@ describe("global save", () => {
 });
 
 describe("entry save check", () => {
+  it("counts a host-name typed into the add box but not added", () => {
+    // The modal joins the add-box text before the check and the save.
+    const typed = (text: string) => ({ ...FULL, hostnames: withPendingValue([], text) });
+    assert.deepEqual(problem(null, typed(" ")), { key: "hostnameRequired", values: {} });
+    assert.equal(problem(null, typed(" host.example.com ")), null);
+    assert.deepEqual(normalizeEntryDraft(draft(null, typed(" host.example.com "))).hostnames, ["host.example.com"]);
+  });
+
   it("does not block an untouched edit or an empty Add", () => {
     assert.equal(problem(STORED, {}), null);
     assert.equal(problem(null, {}), null);

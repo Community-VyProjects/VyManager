@@ -14,16 +14,6 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import {
   Globe,
@@ -32,14 +22,14 @@ import {
   Pencil,
   Trash2,
   Settings2,
-  Loader2,
   Server,
   Network,
   ShieldCheck,
   KeyRound,
-  AlertCircle,
 } from "lucide-react";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import {
   webProxyService,
   WebProxyConfig,
@@ -51,6 +41,7 @@ import {
   SquidGuardTimePeriod,
   SquidGuard,
 } from "@/lib/api/webproxy";
+import { caughtMessage } from "@/lib/api-error";
 import { WebProxySettingsModal } from "./WebProxySettingsModal";
 import { WebProxyAuthModal } from "./WebProxyAuthModal";
 import { WebProxyCachePeerModal } from "./WebProxyCachePeerModal";
@@ -63,6 +54,14 @@ import { timePeriodDayKey } from "./time-period-days";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 
+type Tab = "general" | "authentication" | "cache-peers" | "listen" | "url-filtering";
+
+/** What a page confirm was opened for. */
+type ConfirmSubject =
+  | { kind: "deletePeer" | "deleteListen" | "deleteRule" | "deleteGroup" | "deletePeriod"; name: string }
+  | { kind: "clear"; target: keyof typeof CLEAR_TARGETS }
+  | { kind: "urlFiltering"; disable: boolean };
+
 export function WebProxyContent() {
   const t = useTranslations("webproxy");
   const tc = useTranslations("common");
@@ -73,6 +72,10 @@ export function WebProxyContent() {
   const [caps, setCaps] = useState<WebProxyCapabilities | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // Kept in state: a reload swaps the page for the spinner, and an uncontrolled Tabs would reset.
+  const [activeTab, setActiveTab] = useState<Tab>("general");
+  // Bumped on every open, so each modal starts from the loaded values.
+  const [modalKey, setModalKey] = useState(0);
 
   // Modal state
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -89,13 +92,9 @@ export function WebProxyContent() {
   const [periodOpen, setPeriodOpen] = useState(false);
   const [editingPeriod, setEditingPeriod] = useState<SquidGuardTimePeriod | null>(null);
 
-  // Delete confirmations
-  const [deletingPeer, setDeletingPeer] = useState<string | null>(null);
-  const [deletingListen, setDeletingListen] = useState<string | null>(null);
-  const [deletingRule, setDeletingRule] = useState<string | null>(null);
-  const [deletingGroup, setDeletingGroup] = useState<string | null>(null);
-  const [deletingPeriod, setDeletingPeriod] = useState<string | null>(null);
-  const [clearing, setClearing] = useState<"webproxy" | "authentication" | "urlFiltering" | "squidguard" | null>(null);
+  // The action stays set after close so the dialog text does not change while it animates out.
+  const [confirm, setConfirm] = useState<PageConfirmAction | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
 
   const loadData = useCallback(async (refresh = false) => {
     try {
@@ -108,7 +107,7 @@ export function WebProxyContent() {
       setConfig(configData);
       setCaps(capsData);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("content.loadFailed"));
+      setError(caughtMessage(err, t("content.loadFailed")));
     } finally {
       setLoading(false);
     }
@@ -118,14 +117,66 @@ export function WebProxyContent() {
     loadData();
   }, [loadData]);
 
-  const withAction = async (fn: () => Promise<void>) => {
-    setError(null);
-    try {
-      await fn();
-      await loadData(true);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : tc("operationFailed"));
+  // Every open remounts the modal (`key`), so it seeds its fields from the loaded values.
+  const openModal = (open: (value: boolean) => void) => {
+    setModalKey((key) => key + 1);
+    open(true);
+  };
+
+  const pageConfirm = (subject: ConfirmSubject): PageConfirmAction => {
+    const reload = () => void loadData(true);
+    const remove = (title: string, name: string, run: () => Promise<unknown>): PageConfirmAction => ({
+      title,
+      description: t.rich("content.deleteConfirm", { name, code: (chunks) => <span className="font-mono">{chunks}</span> }),
+      confirmLabel: tc("delete"),
+      failedMessage: tc("operationFailed"),
+      destructive: true,
+      run,
+      onSuccess: reload,
+    });
+    switch (subject.kind) {
+      case "deletePeer":
+        return remove(t("content.deleteCachePeer"), subject.name, () => webProxyService.deleteCachePeer(subject.name));
+      case "deleteListen":
+        return remove(t("content.deleteListenAddress"), subject.name, () => webProxyService.deleteListenAddress(subject.name));
+      case "deleteRule":
+        return remove(t("content.deleteFilterRule"), subject.name, () => webProxyService.deleteRule(subject.name));
+      case "deleteGroup":
+        return remove(t("content.deleteSourceGroup"), subject.name, () => webProxyService.deleteSourceGroup(subject.name));
+      case "deletePeriod":
+        return remove(t("content.deleteTimePeriod"), subject.name, () => webProxyService.deleteTimePeriod(subject.name));
+      case "clear": {
+        const titles = {
+          webproxy: t("content.deleteWebProxy"),
+          authentication: t("content.clearAuthentication"),
+          urlFiltering: t("content.clearUrlFiltering"),
+          squidguard: t("content.clearSquidGuard"),
+        };
+        const runs = {
+          webproxy: () => webProxyService.deleteWebProxy(),
+          authentication: () => webProxyService.clearAuthentication(),
+          urlFiltering: () => webProxyService.clearUrlFiltering(),
+          squidguard: () => webProxyService.clearSquidGuard(),
+        };
+        return remove(titles[subject.target], CLEAR_TARGETS[subject.target], runs[subject.target]);
+      }
+      case "urlFiltering":
+        return {
+          title: subject.disable ? t("content.disableFilteringTitle") : t("content.enableFilteringTitle"),
+          description: subject.disable ? t("content.disableFilteringDescription") : t("content.enableFilteringDescription"),
+          confirmLabel: subject.disable ? t("content.disable") : t("content.enable"),
+          failedMessage: tc("operationFailed"),
+          destructive: subject.disable,
+          run: () => webProxyService.setUrlFilteringDisabled(subject.disable),
+          onSuccess: reload,
+        };
     }
+  };
+
+  const openConfirm = (subject: ConfirmSubject) => {
+    if (!hasWritePermission) return;
+    setConfirm(pageConfirm(subject));
+    setConfirmOpen(true);
   };
 
   if (loading) {
@@ -136,10 +187,10 @@ export function WebProxyContent() {
     );
   }
 
-  if (error && !config) {
+  if (!config || !caps) {
     return (
       <div className="flex flex-col items-center justify-center h-full gap-4">
-        <p className="text-destructive">{error}</p>
+        <FormErrorLine message={error ?? t("content.loadFailed")} />
         <Button variant="outline" onClick={() => loadData()}>{tc("retry")}</Button>
       </div>
     );
@@ -181,13 +232,13 @@ export function WebProxyContent() {
             </div>
             <div className="flex items-center gap-2">
               {hasWritePermission && (
-                <Button variant="outline" size="sm" onClick={() => setSettingsOpen(true)}>
+                <Button variant="outline" size="sm" onClick={() => openModal(setSettingsOpen)}>
                   <Settings2 className="h-4 w-4 mr-2" />
                   {t("content.editSettings")}
                 </Button>
               )}
               {hasWritePermission && isConfigured && (
-                <Button variant="outline" size="sm" className="text-destructive hover:text-destructive" onClick={() => setClearing("webproxy")}>
+                <Button variant="outline" size="sm" className="text-destructive hover:text-destructive" onClick={() => openConfirm({ kind: "clear", target: "webproxy" })}>
                   <Trash2 className="h-4 w-4 mr-2" />
                   {tc("delete")}
                 </Button>
@@ -200,8 +251,8 @@ export function WebProxyContent() {
           </div>
 
           {error && (
-            <div className="mb-4 p-3 rounded-md bg-destructive/10 text-destructive text-sm whitespace-pre-wrap">
-              {error}
+            <div className="mb-4">
+              <FormErrorLine message={error} />
             </div>
           )}
 
@@ -256,7 +307,7 @@ export function WebProxyContent() {
 
         {/* Tabs */}
         <div className="flex-1 p-6 pt-4 overflow-auto">
-          <Tabs defaultValue="general">
+          <Tabs value={activeTab} onValueChange={(value) => setActiveTab(value as Tab)}>
             <TabsList>
               <TabsTrigger value="general">{t("content.tabs.general")}</TabsTrigger>
               <TabsTrigger value="authentication">{t("content.tabs.authentication")}</TabsTrigger>
@@ -271,7 +322,7 @@ export function WebProxyContent() {
                 <div className="flex items-center justify-between p-4 border-b">
                   <h3 className="font-semibold">{t("content.proxySettings")}</h3>
                   {hasWritePermission && (
-                    <Button size="sm" variant="outline" onClick={() => setSettingsOpen(true)}>
+                    <Button size="sm" variant="outline" onClick={() => openModal(setSettingsOpen)}>
                       <Settings2 className="h-4 w-4 mr-2" />{tc("edit")}
                     </Button>
                   )}
@@ -307,12 +358,12 @@ export function WebProxyContent() {
                   <h3 className="font-semibold">{t("content.proxyAuthentication")}</h3>
                   <div className="flex items-center gap-2">
                     {authConfigured && hasWritePermission && (
-                      <Button size="sm" variant="outline" className="text-destructive hover:text-destructive" onClick={() => setClearing("authentication")}>
-                        <Trash2 className="h-4 w-4 mr-2" />{t("content.clear")}
+                      <Button size="sm" variant="outline" className="text-destructive hover:text-destructive" onClick={() => openConfirm({ kind: "clear", target: "authentication" })}>
+                        <Trash2 className="h-4 w-4 mr-2" />{tc("clear")}
                       </Button>
                     )}
                     {hasWritePermission && (
-                      <Button size="sm" variant="outline" onClick={() => setAuthOpen(true)}>
+                      <Button size="sm" variant="outline" onClick={() => openModal(setAuthOpen)}>
                         <KeyRound className="h-4 w-4 mr-2" />{authConfigured ? tc("edit") : t("content.configure")}
                       </Button>
                     )}
@@ -352,7 +403,7 @@ export function WebProxyContent() {
                 <div className="flex items-center justify-between p-4 border-b">
                   <h3 className="font-semibold">{t("content.cachePeers")}</h3>
                   {hasWritePermission && (
-                    <Button size="sm" variant="outline" onClick={() => { setEditingPeer(null); setPeerOpen(true); }}>
+                    <Button size="sm" variant="outline" onClick={() => { setEditingPeer(null); openModal(setPeerOpen); }}>
                       <Plus className="h-4 w-4 mr-2" />{t("content.addPeer")}
                     </Button>
                   )}
@@ -387,8 +438,8 @@ export function WebProxyContent() {
                             {hasWritePermission && (
                               <TableCell className="text-right">
                                 <div className="flex items-center justify-end gap-1">
-                                  <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => { setEditingPeer(p); setPeerOpen(true); }}><Pencil className="h-4 w-4" /></Button>
-                                  <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive hover:text-destructive" onClick={() => setDeletingPeer(p.name)}><Trash2 className="h-4 w-4" /></Button>
+                                  <Button variant="ghost" size="icon" className="h-8 w-8" aria-label={tc("edit")} title={tc("edit")} onClick={() => { setEditingPeer(p); openModal(setPeerOpen); }}><Pencil className="h-4 w-4" /></Button>
+                                  <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive hover:text-destructive" aria-label={tc("delete")} title={tc("delete")} onClick={() => openConfirm({ kind: "deletePeer", name: p.name })}><Trash2 className="h-4 w-4" /></Button>
                                 </div>
                               </TableCell>
                             )}
@@ -407,7 +458,7 @@ export function WebProxyContent() {
                 <div className="flex items-center justify-between p-4 border-b">
                   <h3 className="font-semibold">{t("content.listenAddresses")}</h3>
                   {hasWritePermission && (
-                    <Button size="sm" variant="outline" onClick={() => { setEditingListen(null); setListenOpen(true); }}>
+                    <Button size="sm" variant="outline" onClick={() => { setEditingListen(null); openModal(setListenOpen); }}>
                       <Plus className="h-4 w-4 mr-2" />{t("content.addAddress")}
                     </Button>
                   )}
@@ -422,7 +473,7 @@ export function WebProxyContent() {
                       <TableHeader>
                         <TableRow>
                           <TableHead>{t("content.address")}</TableHead>
-                          <TableHead>{t("content.port")}</TableHead>
+                          <TableHead>{tc("port")}</TableHead>
                           <TableHead>{t("content.transparentMode")}</TableHead>
                           {hasWritePermission && <TableHead className="text-right">{tc("actions")}</TableHead>}
                         </TableRow>
@@ -436,8 +487,8 @@ export function WebProxyContent() {
                             {hasWritePermission && (
                               <TableCell className="text-right">
                                 <div className="flex items-center justify-end gap-1">
-                                  <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => { setEditingListen(a); setListenOpen(true); }}><Pencil className="h-4 w-4" /></Button>
-                                  <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive hover:text-destructive" onClick={() => setDeletingListen(a.address)}><Trash2 className="h-4 w-4" /></Button>
+                                  <Button variant="ghost" size="icon" className="h-8 w-8" aria-label={tc("edit")} title={tc("edit")} onClick={() => { setEditingListen(a); openModal(setListenOpen); }}><Pencil className="h-4 w-4" /></Button>
+                                  <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive hover:text-destructive" aria-label={tc("delete")} title={tc("delete")} onClick={() => openConfirm({ kind: "deleteListen", name: a.address })}><Trash2 className="h-4 w-4" /></Button>
                                 </div>
                               </TableCell>
                             )}
@@ -460,22 +511,22 @@ export function WebProxyContent() {
                   </div>
                   <div className="flex items-center gap-2">
                     {hasWritePermission && (
-                      <Button size="sm" variant="outline" onClick={() => withAction(async () => { await webProxyService.setUrlFilteringDisabled(!config?.url_filtering.disable); })}>
+                      <Button size="sm" variant="outline" onClick={() => openConfirm({ kind: "urlFiltering", disable: !config.url_filtering.disable })}>
                         {config?.url_filtering.disable ? t("content.enable") : t("content.disable")}
                       </Button>
                     )}
                     {hasWritePermission && squidGuardConfigured && (
-                      <Button size="sm" variant="outline" className="text-destructive hover:text-destructive" onClick={() => setClearing("squidguard")}>
+                      <Button size="sm" variant="outline" className="text-destructive hover:text-destructive" onClick={() => openConfirm({ kind: "clear", target: "squidguard" })}>
                         <Trash2 className="h-4 w-4 mr-2" />{t("content.clearSquidGuard")}
                       </Button>
                     )}
                     {hasWritePermission && urlFilteringConfigured && (
-                      <Button size="sm" variant="outline" className="text-destructive hover:text-destructive" onClick={() => setClearing("urlFiltering")}>
+                      <Button size="sm" variant="outline" className="text-destructive hover:text-destructive" onClick={() => openConfirm({ kind: "clear", target: "urlFiltering" })}>
                         <Trash2 className="h-4 w-4 mr-2" />{t("content.clearUrlFiltering")}
                       </Button>
                     )}
                     {hasWritePermission && (
-                      <Button size="sm" variant="outline" onClick={() => setSquidguardOpen(true)}>
+                      <Button size="sm" variant="outline" onClick={() => openModal(setSquidguardOpen)}>
                         <Settings2 className="h-4 w-4 mr-2" />{t("content.editFiltering")}
                       </Button>
                     )}
@@ -503,7 +554,7 @@ export function WebProxyContent() {
                 <div className="flex items-center justify-between p-4 border-b">
                   <h3 className="font-semibold">{t("content.sourceGroups")}</h3>
                   {hasWritePermission && (
-                    <Button size="sm" variant="outline" onClick={() => { setEditingGroup(null); setGroupOpen(true); }}>
+                    <Button size="sm" variant="outline" onClick={() => { setEditingGroup(null); openModal(setGroupOpen); }}>
                       <Plus className="h-4 w-4 mr-2" />{t("content.addGroup")}
                     </Button>
                   )}
@@ -532,8 +583,8 @@ export function WebProxyContent() {
                             {hasWritePermission && (
                               <TableCell className="text-right">
                                 <div className="flex items-center justify-end gap-1">
-                                  <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => { setEditingGroup(g); setGroupOpen(true); }}><Pencil className="h-4 w-4" /></Button>
-                                  <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive hover:text-destructive" onClick={() => setDeletingGroup(g.name)}><Trash2 className="h-4 w-4" /></Button>
+                                  <Button variant="ghost" size="icon" className="h-8 w-8" aria-label={tc("edit")} title={tc("edit")} onClick={() => { setEditingGroup(g); openModal(setGroupOpen); }}><Pencil className="h-4 w-4" /></Button>
+                                  <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive hover:text-destructive" aria-label={tc("delete")} title={tc("delete")} onClick={() => openConfirm({ kind: "deleteGroup", name: g.name })}><Trash2 className="h-4 w-4" /></Button>
                                 </div>
                               </TableCell>
                             )}
@@ -550,7 +601,7 @@ export function WebProxyContent() {
                 <div className="flex items-center justify-between p-4 border-b">
                   <h3 className="font-semibold">{t("content.timePeriods")}</h3>
                   {hasWritePermission && (
-                    <Button size="sm" variant="outline" onClick={() => { setEditingPeriod(null); setPeriodOpen(true); }}>
+                    <Button size="sm" variant="outline" onClick={() => { setEditingPeriod(null); openModal(setPeriodOpen); }}>
                       <Plus className="h-4 w-4 mr-2" />{t("content.addPeriod")}
                     </Button>
                   )}
@@ -583,8 +634,8 @@ export function WebProxyContent() {
                             {hasWritePermission && (
                               <TableCell className="text-right">
                                 <div className="flex items-center justify-end gap-1">
-                                  <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => { setEditingPeriod(period); setPeriodOpen(true); }}><Pencil className="h-4 w-4" /></Button>
-                                  <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive hover:text-destructive" onClick={() => setDeletingPeriod(period.name)}><Trash2 className="h-4 w-4" /></Button>
+                                  <Button variant="ghost" size="icon" className="h-8 w-8" aria-label={tc("edit")} title={tc("edit")} onClick={() => { setEditingPeriod(period); openModal(setPeriodOpen); }}><Pencil className="h-4 w-4" /></Button>
+                                  <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive hover:text-destructive" aria-label={tc("delete")} title={tc("delete")} onClick={() => openConfirm({ kind: "deletePeriod", name: period.name })}><Trash2 className="h-4 w-4" /></Button>
                                 </div>
                               </TableCell>
                             )}
@@ -601,7 +652,7 @@ export function WebProxyContent() {
                 <div className="flex items-center justify-between p-4 border-b">
                   <h3 className="font-semibold">{t("content.filterRules")}</h3>
                   {hasWritePermission && (
-                    <Button size="sm" variant="outline" onClick={() => { setEditingRule(null); setRuleOpen(true); }}>
+                    <Button size="sm" variant="outline" onClick={() => { setEditingRule(null); openModal(setRuleOpen); }}>
                       <Plus className="h-4 w-4 mr-2" />{t("content.addRule")}
                     </Button>
                   )}
@@ -632,8 +683,8 @@ export function WebProxyContent() {
                             {hasWritePermission && (
                               <TableCell className="text-right">
                                 <div className="flex items-center justify-end gap-1">
-                                  <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => { setEditingRule(r); setRuleOpen(true); }}><Pencil className="h-4 w-4" /></Button>
-                                  <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive hover:text-destructive" onClick={() => setDeletingRule(r.number)}><Trash2 className="h-4 w-4" /></Button>
+                                  <Button variant="ghost" size="icon" className="h-8 w-8" aria-label={tc("edit")} title={tc("edit")} onClick={() => { setEditingRule(r); openModal(setRuleOpen); }}><Pencil className="h-4 w-4" /></Button>
+                                  <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive hover:text-destructive" aria-label={tc("delete")} title={tc("delete")} onClick={() => openConfirm({ kind: "deleteRule", name: r.number })}><Trash2 className="h-4 w-4" /></Button>
                                 </div>
                               </TableCell>
                             )}
@@ -649,35 +700,37 @@ export function WebProxyContent() {
         </div>
       </div>
 
-      {/* Modals */}
+      {/* Modals: each open remounts its modal (`key`), which seeds its fields from the loaded values. */}
       <WebProxySettingsModal
+        key={`settings-${modalKey}`}
         open={settingsOpen}
         onOpenChange={setSettingsOpen}
         config={config}
         caps={caps}
         onSubmit={async (newConfig) => {
-          if (!config) return;
           await webProxyService.saveSettings(config, newConfig);
           await loadData(true);
         }}
       />
 
       <WebProxyAuthModal
+        key={`auth-${modalKey}`}
         open={authOpen}
         onOpenChange={setAuthOpen}
-        auth={config?.authentication ?? null}
+        auth={config.authentication}
         caps={caps}
         onSubmit={async (auth) => {
-          if (!config) return;
           await webProxyService.saveAuthentication(config.authentication, auth);
           await loadData(true);
         }}
       />
 
       <WebProxyCachePeerModal
+        key={`peer-${modalKey}`}
         open={peerOpen}
-        onOpenChange={(o) => { setPeerOpen(o); if (!o) setEditingPeer(null); }}
+        onOpenChange={setPeerOpen}
         peer={editingPeer}
+        existingNames={config.cache_peers.map((p) => p.name)}
         caps={caps}
         onSubmit={async (peer) => {
           await webProxyService.saveCachePeer(peer, editingPeer);
@@ -686,9 +739,11 @@ export function WebProxyContent() {
       />
 
       <WebProxyListenAddressModal
+        key={`listen-${modalKey}`}
         open={listenOpen}
-        onOpenChange={(o) => { setListenOpen(o); if (!o) setEditingListen(null); }}
+        onOpenChange={setListenOpen}
         listenAddress={editingListen}
+        existingAddresses={config.listen_addresses.map((a) => a.address)}
         onSubmit={async (addr) => {
           await webProxyService.saveListenAddress(addr, editingListen);
           await loadData(true);
@@ -697,6 +752,7 @@ export function WebProxyContent() {
 
       {sg && (
         <WebProxySquidGuardModal
+          key={`squidguard-${modalKey}`}
           open={squidguardOpen}
           onOpenChange={setSquidguardOpen}
           squidguard={sg}
@@ -709,8 +765,9 @@ export function WebProxyContent() {
       )}
 
       <WebProxyRuleModal
+        key={`rule-${modalKey}`}
         open={ruleOpen}
-        onOpenChange={(o) => { setRuleOpen(o); if (!o) setEditingRule(null); }}
+        onOpenChange={setRuleOpen}
         rule={editingRule}
         caps={caps}
         sourceGroups={sourceGroupNames}
@@ -723,8 +780,9 @@ export function WebProxyContent() {
       />
 
       <WebProxySourceGroupModal
+        key={`group-${modalKey}`}
         open={groupOpen}
-        onOpenChange={(o) => { setGroupOpen(o); if (!o) setEditingGroup(null); }}
+        onOpenChange={setGroupOpen}
         sourceGroup={editingGroup}
         existingNames={sourceGroupNames}
         onSubmit={async (group) => {
@@ -734,8 +792,9 @@ export function WebProxyContent() {
       />
 
       <WebProxyTimePeriodModal
+        key={`period-${modalKey}`}
         open={periodOpen}
-        onOpenChange={(o) => { setPeriodOpen(o); if (!o) setEditingPeriod(null); }}
+        onOpenChange={setPeriodOpen}
         timePeriod={editingPeriod}
         caps={caps}
         existingNames={timePeriodNames}
@@ -745,64 +804,8 @@ export function WebProxyContent() {
         }}
       />
 
-      {/* Delete confirmations */}
-      <DeleteDialog
-        open={!!deletingPeer}
-        title={t("content.deleteCachePeer")}
-        name={deletingPeer}
-        onCancel={() => setDeletingPeer(null)}
-        onConfirm={async () => { await webProxyService.deleteCachePeer(deletingPeer!); setDeletingPeer(null); await loadData(true); }}
-      />
-      <DeleteDialog
-        open={!!deletingListen}
-        title={t("content.deleteListenAddress")}
-        name={deletingListen}
-        onCancel={() => setDeletingListen(null)}
-        onConfirm={async () => { await webProxyService.deleteListenAddress(deletingListen!); setDeletingListen(null); await loadData(true); }}
-      />
-      <DeleteDialog
-        open={!!deletingRule}
-        title={t("content.deleteFilterRule")}
-        name={deletingRule}
-        onCancel={() => setDeletingRule(null)}
-        onConfirm={async () => { await webProxyService.deleteRule(deletingRule!); setDeletingRule(null); await loadData(true); }}
-      />
-      <DeleteDialog
-        open={!!deletingGroup}
-        title={t("content.deleteSourceGroup")}
-        name={deletingGroup}
-        onCancel={() => setDeletingGroup(null)}
-        onConfirm={async () => { await webProxyService.deleteSourceGroup(deletingGroup!); setDeletingGroup(null); await loadData(true); }}
-      />
-      <DeleteDialog
-        open={!!deletingPeriod}
-        title={t("content.deleteTimePeriod")}
-        name={deletingPeriod}
-        onCancel={() => setDeletingPeriod(null)}
-        onConfirm={async () => { await webProxyService.deleteTimePeriod(deletingPeriod!); setDeletingPeriod(null); await loadData(true); }}
-      />
-      <DeleteDialog
-        open={!!clearing}
-        title={
-          clearing === "webproxy"
-            ? t("content.deleteWebProxy")
-            : clearing === "authentication"
-              ? t("content.proxyAuthentication")
-              : clearing === "squidguard"
-                ? t("content.clearSquidGuard")
-                : t("content.clearUrlFiltering")
-        }
-        name={clearing ? CLEAR_TARGETS[clearing] : null}
-        onCancel={() => setClearing(null)}
-        onConfirm={async () => {
-          if (clearing === "webproxy") await webProxyService.deleteWebProxy();
-          else if (clearing === "authentication") await webProxyService.clearAuthentication();
-          else if (clearing === "squidguard") await webProxyService.clearSquidGuard();
-          else await webProxyService.clearUrlFiltering();
-          setClearing(null);
-          await loadData(true);
-        }}
-      />
+      {/* Every reload swaps the page for the spinner, so the confirm never outlives its subject. */}
+      <PageConfirmDialog open={confirmOpen} onOpenChange={setConfirmOpen} action={confirm} />
     </>
   );
 }
@@ -872,64 +875,5 @@ function CellChips({ items }: { items: string[] }) {
     <div className="flex flex-wrap gap-1">
       {items.map((i) => <Badge key={i} variant="secondary" className="font-mono text-xs">{i}</Badge>)}
     </div>
-  );
-}
-
-function DeleteDialog({
-  open,
-  title,
-  name,
-  onCancel,
-  onConfirm,
-}: {
-  open: boolean;
-  title: string;
-  name: string | null;
-  onCancel: () => void;
-  onConfirm: () => Promise<void>;
-}) {
-  const t = useTranslations("webproxy");
-  const tc = useTranslations("common");
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (open) setError(null);
-  }, [open]);
-
-  // A rejected commit keeps the dialog open with the router's error.
-  const confirm = async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      await onConfirm();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : tc("operationFailed"));
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  return (
-    <AlertDialog open={open} onOpenChange={(o) => { if (!o && !loading) onCancel(); }}>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>{title}</AlertDialogTitle>
-          <AlertDialogDescription>{t.rich("content.deleteConfirm", { name: name ?? "", code: (chunks) => <span className="font-mono">{chunks}</span> })}</AlertDialogDescription>
-        </AlertDialogHeader>
-        {error && (
-          <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-            <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-            <pre className="text-sm text-destructive whitespace-pre-wrap font-mono">{error}</pre>
-          </div>
-        )}
-        <AlertDialogFooter>
-          <AlertDialogCancel disabled={loading}>{tc("cancel")}</AlertDialogCancel>
-          <AlertDialogAction disabled={loading} onClick={(e) => { e.preventDefault(); void confirm(); }}>
-            {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : tc("delete")}
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
   );
 }

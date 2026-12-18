@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import {
   Dialog,
@@ -14,94 +14,113 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
-import { AlertCircle, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { NumberField } from "@/components/ui/number-field";
 import type { ListenAddress } from "@/lib/api/webproxy";
+import {
+  WEBPROXY_RANGES,
+  listenAddressDraft,
+  listenAddressFromDraft,
+  listenAddressProblem,
+  type ListenAddressDraft,
+  type ListenAddressField,
+} from "@/lib/api/webproxy-save-ops";
+import { caughtMessage } from "@/lib/api-error";
 
 interface Props {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** null for Add. */
   listenAddress: ListenAddress | null;
+  /** The configured listen addresses (Add refuses a taken one). */
+  existingAddresses: string[];
   onSubmit: (addr: ListenAddress) => Promise<void>;
 }
 
-const numOrNull = (s: string): number | null => {
-  if (s.trim() === "") return null;
-  const n = parseInt(s, 10);
-  return Number.isNaN(n) ? null : n;
-};
-
-export function WebProxyListenAddressModal({ open, onOpenChange, listenAddress, onSubmit }: Props) {
+export function WebProxyListenAddressModal({ open, onOpenChange, listenAddress, existingAddresses, onSubmit }: Props) {
   const t = useTranslations("webproxy");
   const tc = useTranslations("common");
   const isEdit = !!listenAddress;
-  const [address, setAddress] = useState("");
-  const [port, setPort] = useState("");
-  const [disableTransparent, setDisableTransparent] = useState(false);
+  const [draft, setDraft] = useState<ListenAddressDraft>(() => listenAddressDraft(listenAddress));
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (open) {
-      setAddress(listenAddress?.address ?? "");
-      setPort(listenAddress?.port != null ? String(listenAddress.port) : "");
-      setDisableTransparent(listenAddress?.disable_transparent ?? false);
-      setError(null);
-    }
-  }, [open, listenAddress]);
+  const update = (patch: Partial<ListenAddressDraft>) => {
+    setDraft((prev) => ({ ...prev, ...patch }));
+    setError(null);
+  };
+
+  const fieldLabels: Record<ListenAddressField, string> = {
+    address: t("listen.ipv4Address"),
+    port: tc("port"),
+  };
+
+  const handleOpenChange = (next: boolean) => {
+    if (!next && loading) return;
+    onOpenChange(next);
+  };
 
   const handleSubmit = async () => {
-    if (!address.trim()) {
-      setError(t("listen.addressRequired"));
+    const problem = listenAddressProblem(draft, existingAddresses, isEdit);
+    if (problem) {
+      setError(t(`errors.${problem.key}`, { ...problem.values, field: fieldLabels[problem.field] }));
       return;
     }
     setLoading(true);
     setError(null);
     try {
-      await onSubmit({
-        address: address.trim(),
-        port: numOrNull(port),
-        disable_transparent: disableTransparent,
-      });
+      await onSubmit(listenAddressFromDraft(draft));
       onOpenChange(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : tc("operationFailed"));
+      setError(caughtMessage(err, tc("operationFailed")));
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg">
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogContent className="max-w-lg max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{isEdit ? t("listen.editTitle") : t("listen.addTitle")}</DialogTitle>
           <DialogDescription>{t("listen.description")}</DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4">
+        <fieldset disabled={loading} className="space-y-4 min-w-0">
           <div className="space-y-2">
             <Label htmlFor="la-address">{t("listen.ipv4Address")}</Label>
-            <Input id="la-address" value={address} onChange={(e) => setAddress(e.target.value)} placeholder="192.168.1.1" disabled={isEdit} className={isEdit ? "bg-muted font-mono" : "font-mono"} />
+            <Input
+              id="la-address"
+              value={draft.address}
+              onChange={(e) => update({ address: e.target.value })}
+              placeholder="192.168.1.1"
+              disabled={isEdit}
+              className={isEdit ? "bg-muted font-mono" : "font-mono"}
+            />
           </div>
-          <div className="space-y-2">
-            <Label htmlFor="la-port">{t("content.port")}</Label>
-            <Input id="la-port" type="number" value={port} onChange={(e) => setPort(e.target.value)} placeholder="3128" className="font-mono" />
-          </div>
+          <NumberField
+            id="la-port"
+            label={tc("port")}
+            range={WEBPROXY_RANGES.listenPort}
+            value={draft.port}
+            onChange={(port) => update({ port })}
+            mono
+          />
           <div className="flex items-center gap-2">
-            <Checkbox id="la-transparent" checked={disableTransparent} onCheckedChange={(c) => setDisableTransparent(c === true)} />
+            <Checkbox
+              id="la-transparent"
+              checked={draft.disableTransparent}
+              onCheckedChange={(c) => update({ disableTransparent: c === true })}
+            />
             <Label htmlFor="la-transparent" className="cursor-pointer">{t("listen.disableTransparent")}</Label>
           </div>
-        </div>
+        </fieldset>
 
-        {error && (
-          <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-            <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-            <pre className="text-sm text-destructive whitespace-pre-wrap font-mono">{error}</pre>
-          </div>
-        )}
+        <FormErrorLine message={error} />
 
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={loading}>{tc("cancel")}</Button>
+          <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>{tc("cancel")}</Button>
           <Button onClick={handleSubmit} disabled={loading}>
             {loading ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />{tc("saving")}</> : isEdit ? tc("saveChanges") : t("content.addAddress")}
           </Button>

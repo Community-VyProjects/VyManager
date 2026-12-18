@@ -14,7 +14,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import {
   Select,
   SelectContent,
@@ -25,7 +24,9 @@ import {
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
-import { AlertCircle, Loader2 } from "lucide-react";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { NumberField } from "@/components/ui/number-field";
+import { Loader2 } from "lucide-react";
 import { dnsDynamicService, DNSDynamicCapabilities, DynamicNameEntry } from "@/lib/api/dns-dynamic";
 import {
   IP_VERSION_DEFAULT,
@@ -37,7 +38,8 @@ import {
   type AddressSource,
   type DNSDynamicEntryDraft,
 } from "@/lib/api/dns-dynamic-save-ops";
-import { thrownMessage } from "@/lib/api-error";
+import { withPendingValue } from "@/lib/multi-value-pending";
+import { caughtMessage } from "@/lib/api-error";
 
 interface Props {
   open: boolean;
@@ -56,6 +58,8 @@ export function DNSDynamicEntryModal({ open, onOpenChange, entry, existingNames,
   const isEdit = entry !== null;
   const { ranges, values } = capabilities;
   const [draft, setDraft] = useState<DNSDynamicEntryDraft>(() => dnsDynamicEntryDraft(entry));
+  // A host-name typed into the add box but not added is saved too.
+  const [pendingHostname, setPendingHostname] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -64,8 +68,10 @@ export function DNSDynamicEntryModal({ open, onOpenChange, entry, existingNames,
     setError(null);
   };
 
-  const problem = dnsDynamicEntryProblem(entry, draft, existingNames, capabilities);
-  const hasChanges = dnsDynamicEntrySaveOps(entry, normalizeEntryDraft(draft)).length > 0;
+  // The check and the save read the host-names with the add-box text joined.
+  const submitted: DNSDynamicEntryDraft = { ...draft, hostnames: withPendingValue(draft.hostnames, pendingHostname) };
+  const problem = dnsDynamicEntryProblem(entry, submitted, existingNames, capabilities);
+  const hasChanges = dnsDynamicEntrySaveOps(entry, normalizeEntryDraft(submitted)).length > 0;
   const nsupdate = draft.protocol.trim() === NSUPDATE;
   const ipVersionLabels: Record<string, string> = { ipv4: "IPv4", ipv6: "IPv6", both: t("entry.both") };
 
@@ -79,11 +85,11 @@ export function DNSDynamicEntryModal({ open, onOpenChange, entry, existingNames,
     setSaving(true);
     setError(null);
     try {
-      await dnsDynamicService.saveEntry(entry, normalizeEntryDraft(draft));
+      await dnsDynamicService.saveEntry(entry, normalizeEntryDraft(submitted));
       onSuccess();
       onOpenChange(false);
     } catch (err) {
-      setError(thrownMessage(err, t("entry.errors.saveFailed")));
+      setError(caughtMessage(err, t("entry.errors.saveFailed")));
     } finally {
       setSaving(false);
     }
@@ -91,21 +97,21 @@ export function DNSDynamicEntryModal({ open, onOpenChange, entry, existingNames,
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="max-w-lg">
+      <DialogContent className="max-w-lg max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{isEdit ? t("entry.editTitle") : t("entry.addTitle")}</DialogTitle>
           <DialogDescription>{t("entry.description")}</DialogDescription>
         </DialogHeader>
 
-        <Tabs defaultValue="basic">
-          <TabsList className="w-full">
-            <TabsTrigger value="basic" className="flex-1">{t("entry.tabBasic")}</TabsTrigger>
-            <TabsTrigger value="address" className="flex-1">{t("entry.tabAddress")}</TabsTrigger>
-            <TabsTrigger value="options" className="flex-1">{t("entry.tabOptions")}</TabsTrigger>
-          </TabsList>
+        <fieldset disabled={saving} className="min-w-0">
+          <Tabs defaultValue="basic">
+            <TabsList className="w-full">
+              <TabsTrigger value="basic" className="flex-1">{t("entry.tabBasic")}</TabsTrigger>
+              <TabsTrigger value="address" className="flex-1">{t("entry.tabAddress")}</TabsTrigger>
+              <TabsTrigger value="options" className="flex-1">{t("entry.tabOptions")}</TabsTrigger>
+            </TabsList>
 
-          <TabsContent value="basic">
-            <ScrollArea className="h-64 pr-4">
+            <TabsContent value="basic" className="mt-2">
               <div className="space-y-4 py-2">
                 <div className="space-y-2">
                   <Label htmlFor="ddns-name">{tc("name")}</Label>
@@ -126,6 +132,7 @@ export function DNSDynamicEntryModal({ open, onOpenChange, entry, existingNames,
                     names={values.protocols}
                     onValueChange={(protocol) => update({ protocol })}
                     noneLabel={t("entry.selectPlaceholder")}
+                    disabled={saving}
                   />
                 </div>
                 <div className="space-y-2">
@@ -139,7 +146,7 @@ export function DNSDynamicEntryModal({ open, onOpenChange, entry, existingNames,
                   />
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="ddns-user">{t("entry.username")}</Label>
+                  <Label htmlFor="ddns-user">{tc("username")}</Label>
                   <Input
                     id="ddns-user"
                     value={draft.username}
@@ -149,7 +156,7 @@ export function DNSDynamicEntryModal({ open, onOpenChange, entry, existingNames,
                 </div>
                 {!nsupdate && (
                   <div className="space-y-2">
-                    <Label htmlFor="ddns-pass">{t("entry.password")}</Label>
+                    <Label htmlFor="ddns-pass">{tc("password")}</Label>
                     <Input
                       id="ddns-pass"
                       type="password"
@@ -163,7 +170,13 @@ export function DNSDynamicEntryModal({ open, onOpenChange, entry, existingNames,
                   label={t("hostnames")}
                   values={draft.hostnames}
                   onChange={(hostnames) => update({ hostnames })}
+                  draft={pendingHostname}
+                  onDraftChange={(text) => {
+                    setPendingHostname(text);
+                    setError(null);
+                  }}
                   placeholder={t("example", { value: "host.example.com" })}
+                  disabled={saving}
                 />
                 <div className="space-y-2">
                   <Label htmlFor="ddns-ip-version">{t("ipVersion")}</Label>
@@ -174,20 +187,20 @@ export function DNSDynamicEntryModal({ open, onOpenChange, entry, existingNames,
                     onValueChange={(ipVersion) => update({ ipVersion })}
                     labels={ipVersionLabels}
                     noneLabel={t("defaultValue", { value: ipVersionLabels[IP_VERSION_DEFAULT] })}
+                    disabled={saving}
                   />
                 </div>
               </div>
-            </ScrollArea>
-          </TabsContent>
+            </TabsContent>
 
-          <TabsContent value="address">
-            <ScrollArea className="h-64 pr-4">
+            <TabsContent value="address" className="mt-2">
               <div className="space-y-4 py-2">
                 <div className="space-y-2">
                   <Label htmlFor="ddns-source">{t("entry.source")}</Label>
                   <Select
                     value={draft.addressSource}
                     onValueChange={(v) => update({ addressSource: v as AddressSource })}
+                    disabled={saving}
                   >
                     <SelectTrigger id="ddns-source"><SelectValue /></SelectTrigger>
                     <SelectContent>
@@ -205,6 +218,7 @@ export function DNSDynamicEntryModal({ open, onOpenChange, entry, existingNames,
                       onValueChange={(addressInterface) => update({ addressInterface })}
                       className="font-mono"
                       placeholder={tc("selectInterface")}
+                      disabled={saving}
                     />
                   </div>
                 ) : (
@@ -231,11 +245,9 @@ export function DNSDynamicEntryModal({ open, onOpenChange, entry, existingNames,
                   </>
                 )}
               </div>
-            </ScrollArea>
-          </TabsContent>
+            </TabsContent>
 
-          <TabsContent value="options">
-            <ScrollArea className="h-64 pr-4">
+            <TabsContent value="options" className="mt-2">
               <div className="space-y-4 py-2">
                 <div className="space-y-2">
                   <Label htmlFor="ddns-desc">{tc("description")}</Label>
@@ -247,45 +259,30 @@ export function DNSDynamicEntryModal({ open, onOpenChange, entry, existingNames,
                   />
                 </div>
                 <div className="grid grid-cols-2 gap-4">
-                  <div className="space-y-2">
-                    <Label htmlFor="ddns-ttl">{t("entry.ttl")}</Label>
-                    <Input
-                      id="ddns-ttl"
-                      type="number"
-                      inputMode="numeric"
-                      value={draft.ttl}
-                      onChange={(e) => update({ ttl: e.target.value })}
-                      min={ranges.ttl.min}
-                      max={ranges.ttl.max}
-                      placeholder={t("example", { value: "300" })}
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <Label htmlFor="ddns-expiry">{t("entry.expiryTime")}</Label>
-                    <Input
-                      id="ddns-expiry"
-                      type="number"
-                      inputMode="numeric"
-                      value={draft.expiryTime}
-                      onChange={(e) => update({ expiryTime: e.target.value })}
-                      min={ranges.expiry_time.min}
-                      max={ranges.expiry_time.max}
-                      placeholder={t("example", { value: "3000" })}
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <Label htmlFor="ddns-wait">{t("entry.waitTime")}</Label>
-                    <Input
-                      id="ddns-wait"
-                      type="number"
-                      inputMode="numeric"
-                      value={draft.waitTime}
-                      onChange={(e) => update({ waitTime: e.target.value })}
-                      min={ranges.wait_time.min}
-                      max={ranges.wait_time.max}
-                      placeholder={t("example", { value: "120" })}
-                    />
-                  </div>
+                  <NumberField
+                    id="ddns-ttl"
+                    label={t("entry.ttl")}
+                    range={ranges.ttl}
+                    value={draft.ttl}
+                    onChange={(value) => update({ ttl: value })}
+                    placeholder={t("example", { value: "300" })}
+                  />
+                  <NumberField
+                    id="ddns-expiry"
+                    label={t("entry.expiryTime")}
+                    range={ranges.expiry_time}
+                    value={draft.expiryTime}
+                    onChange={(value) => update({ expiryTime: value })}
+                    placeholder={t("example", { value: "3000" })}
+                  />
+                  <NumberField
+                    id="ddns-wait"
+                    label={t("entry.waitTime")}
+                    range={ranges.wait_time}
+                    value={draft.waitTime}
+                    onChange={(value) => update({ waitTime: value })}
+                    placeholder={t("example", { value: "120" })}
+                  />
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="ddns-key">{t("entry.keyFile")}</Label>
@@ -308,18 +305,11 @@ export function DNSDynamicEntryModal({ open, onOpenChange, entry, existingNames,
                   />
                 </div>
               </div>
-            </ScrollArea>
-          </TabsContent>
-        </Tabs>
+            </TabsContent>
+          </Tabs>
+        </fieldset>
 
-        {(problem || error) && (
-          <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-            <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-            <p className="text-sm text-destructive whitespace-pre-wrap">
-              {problem ? t(`entry.errors.${problem.key}`, problem.values) : error}
-            </p>
-          </div>
-        )}
+        <FormErrorLine message={problem ? t(`entry.errors.${problem.key}`, problem.values) : error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>

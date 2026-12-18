@@ -4,11 +4,9 @@ import type {
   SaltMinionConfig,
 } from "./salt-minion";
 import { canonicalAddress, isIPAddressOrFqdn } from "../validators/ip-address";
+import { inRange, type NumberRange } from "../validators/number-range";
 
-export interface SaltMinionIntervalRange {
-  min: number;
-  max: number;
-}
+export type SaltMinionIntervalRange = NumberRange;
 
 /** The interval bounds from capabilities, or null when they are missing. */
 export function saltMinionIntervalRange(
@@ -80,11 +78,8 @@ export function saltMinionProblem(
     if (seen.has(key)) return { key: "masterDuplicate", values: { master } };
     seen.add(key);
   }
-  if (normalized.interval) {
-    const interval = /^\d{1,9}$/.test(normalized.interval) ? Number(normalized.interval) : null;
-    if (interval === null || interval < range.min || interval > range.max) {
-      return { key: "intervalRange", values: { min: range.min, max: range.max } };
-    }
+  if (!inRange(normalized.interval, range)) {
+    return { key: "intervalRange", values: { min: range.min, max: range.max } };
   }
   return null;
 }

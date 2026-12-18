@@ -17,8 +17,6 @@
     "noMastersHint": "At least one master server is required for the minion to connect",
     "configuration": "Configuration",
     "masterKeyUrl": "Master Key URL",
-    "notConfigured": "Not configured",
-    "sourceInterface": "Source Interface",
     "defaultRoute": "Default route",
     "unsupportedTitle": "This device does not include Salt Minion",
     "unsupportedBody": "Salt Minion is not available on the connected router. Switch to a device that includes it to configure master servers and minion settings."
@@ -38,7 +36,6 @@
     "minutes": "minutes",
     "hash": "Hash Algorithm",
     "masterKeyUrl": "Master Key URL",
-    "sourceInterface": "Source Interface",
     "saveFailed": "Failed to save Salt Minion settings"
   },
   "problem": {
@@ -49,7 +46,6 @@
   "remove": {
     "title": "Remove Salt Minion?",
     "description": "This deletes the Salt Minion service and every setting on the router, including the master servers.",
-    "apply": "Remove",
     "failed": "Failed to remove Salt Minion"
   }
 }

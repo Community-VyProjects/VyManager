@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback, useRef, type MouseEvent } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { useTranslations } from "next-intl";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -13,16 +13,6 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import {
   RefreshCw,
@@ -32,10 +22,10 @@ import {
   Settings2,
   Loader2,
   Globe,
-  AlertCircle,
-  AlertTriangle,
 } from "lucide-react";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import {
   dnsDynamicService,
   DNSDynamicCapabilities,
@@ -43,15 +33,15 @@ import {
   DynamicNameEntry,
   DynamicDnsHostStatus,
 } from "@/lib/api/dns-dynamic";
-import { thrownMessage } from "@/lib/api-error";
+import { caughtMessage } from "@/lib/api-error";
 import { resolvedAddresses } from "@/lib/dns-dynamic-status";
 import { DNSDynamicGlobalModal } from "./DNSDynamicGlobalModal";
 import { DNSDynamicEntryModal } from "./DNSDynamicEntryModal";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 
-/** What the page-level confirm deletes: one entry by name, or the whole service. */
-type DeleteTarget = { kind: "entry"; name: string } | { kind: "service" };
+/** What the page confirm deletes: one entry by name, or the whole service. */
+type ConfirmSubject = { kind: "entry"; name: string } | { kind: "service" };
 
 export function DNSDynamicContent() {
   const t = useTranslations("dnsDynamic");
@@ -74,11 +64,10 @@ export function DNSDynamicContent() {
   const [editingEntry, setEditingEntry] = useState<DynamicNameEntry | null>(null);
   const [modalKey, setModalKey] = useState(0);
 
-  // The target outlives the close so the dialog text does not flip while it animates out.
-  const [deleteTarget, setDeleteTarget] = useState<DeleteTarget>({ kind: "service" });
-  const [deleteOpen, setDeleteOpen] = useState(false);
-  const [deleteSaving, setDeleteSaving] = useState(false);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
+  // The action outlives the close so the dialog text does not flip while it animates out.
+  const [confirm, setConfirm] = useState<PageConfirmAction | null>(null);
+  const [confirmSubject, setConfirmSubject] = useState<ConfirmSubject | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
 
   const loadData = useCallback(
     async (refresh: boolean) => {
@@ -91,7 +80,7 @@ export function DNSDynamicContent() {
         setConfig(cfg);
         setError(null);
       } catch (err) {
-        setError(thrownMessage(err, t("content.loadFailed")));
+        setError(caughtMessage(err, t("content.loadFailed")));
       } finally {
         setLoading(false);
         setRefreshing(false);
@@ -134,7 +123,7 @@ export function DNSDynamicContent() {
     void loadStatus();
   };
 
-  const writeBusy = refreshing || deleteSaving;
+  const writeBusy = refreshing;
 
   const openEntry = (entry: DynamicNameEntry | null) => {
     setEditingEntry(entry);
@@ -147,32 +136,35 @@ export function DNSDynamicContent() {
     setGlobalModalOpen(true);
   };
 
-  const openDelete = (target: DeleteTarget) => {
-    setDeleteTarget(target);
-    setDeleteError(null);
-    setDeleteOpen(true);
-  };
+  const pageConfirm = (subject: ConfirmSubject): PageConfirmAction =>
+    subject.kind === "entry"
+      ? {
+          title: t("content.deleteTitle"),
+          description: t.rich("content.deleteConfirm", {
+            name: subject.name,
+            mono: (chunks) => <span className="font-mono">{chunks}</span>,
+          }),
+          confirmLabel: tc("delete"),
+          failedMessage: t("content.deleteFailed"),
+          destructive: true,
+          run: () => dnsDynamicService.deleteEntry(subject.name),
+          onSuccess: () => void reload(),
+        }
+      : {
+          title: t("content.deleteServiceTitle"),
+          description: t("content.deleteServiceConfirm"),
+          confirmLabel: tc("delete"),
+          failedMessage: t("content.deleteFailed"),
+          destructive: true,
+          run: () => dnsDynamicService.deleteService(),
+          onSuccess: () => void reload(),
+        };
 
-  const handleDeleteOpenChange = (next: boolean) => {
-    if (!next && deleteSaving) return;
-    setDeleteOpen(next);
-  };
-
-  const handleDelete = async (event: MouseEvent) => {
-    event.preventDefault();
+  const openConfirm = (subject: ConfirmSubject) => {
     if (!hasWritePermission) return;
-    setDeleteSaving(true);
-    setDeleteError(null);
-    try {
-      if (deleteTarget.kind === "entry") await dnsDynamicService.deleteEntry(deleteTarget.name);
-      else await dnsDynamicService.deleteService();
-      setDeleteOpen(false);
-      void reload();
-    } catch (err) {
-      setDeleteError(thrownMessage(err, t("content.deleteFailed")));
-    } finally {
-      setDeleteSaving(false);
-    }
+    setConfirmSubject(subject);
+    setConfirm(pageConfirm(subject));
+    setConfirmOpen(true);
   };
 
   const renderResolvedIp = (entry: DynamicNameEntry) => {
@@ -222,7 +214,7 @@ export function DNSDynamicContent() {
   if (!config || !capabilities) {
     return (
       <div className="flex flex-col items-center justify-center h-full gap-4">
-        <p className="text-destructive whitespace-pre-wrap">{error}</p>
+        <FormErrorLine message={error ?? t("content.loadFailed")} />
         <Button variant="outline" onClick={retry}>{tc("retry")}</Button>
       </div>
     );
@@ -230,6 +222,13 @@ export function DNSDynamicContent() {
 
   const entries = config.entries;
   const configured = config.configured;
+
+  // A refresh that no longer shows the subject the confirm was opened for closes it.
+  const subjectPresent =
+    confirmSubject?.kind === "entry"
+      ? entries.some((entry) => entry.name === confirmSubject.name)
+      : configured;
+  if (confirmOpen && !subjectPresent) setConfirmOpen(false);
 
   return (
     <>
@@ -272,7 +271,7 @@ export function DNSDynamicContent() {
                   variant="outline"
                   size="sm"
                   className="text-destructive hover:text-destructive"
-                  onClick={() => openDelete({ kind: "service" })}
+                  onClick={() => openConfirm({ kind: "service" })}
                   disabled={writeBusy}
                 >
                   <Trash2 className="h-4 w-4 mr-2" />
@@ -288,9 +287,8 @@ export function DNSDynamicContent() {
 
           {/* Refresh error while a loaded config is shown */}
           {error && (
-            <div className="mb-4 flex items-start gap-2 rounded-md border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive">
-              <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
-              <span className="whitespace-pre-wrap">{error}</span>
+            <div className="mb-4">
+              <FormErrorLine message={error} />
             </div>
           )}
 
@@ -342,7 +340,7 @@ export function DNSDynamicContent() {
                     <TableRow>
                       <TableHead>{tc("name")}</TableHead>
                       <TableHead>{t("protocol")}</TableHead>
-                      <TableHead>{t("content.server")}</TableHead>
+                      <TableHead>{tc("server")}</TableHead>
                       <TableHead>{t("hostnames")}</TableHead>
                       <TableHead>{t("content.resolvedIp")}</TableHead>
                       <TableHead>{t("ipVersion")}</TableHead>
@@ -397,7 +395,7 @@ export function DNSDynamicContent() {
                                 className="h-8 w-8 text-destructive hover:text-destructive"
                                 aria-label={tc("delete")}
                                 title={tc("delete")}
-                                onClick={() => openDelete({ kind: "entry", name: e.name })}
+                                onClick={() => openConfirm({ kind: "entry", name: e.name })}
                                 disabled={writeBusy}
                               >
                                 <Trash2 className="h-4 w-4" />
@@ -435,42 +433,7 @@ export function DNSDynamicContent() {
         onSuccess={() => void reload()}
       />
 
-      <AlertDialog open={deleteOpen} onOpenChange={handleDeleteOpenChange}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              {deleteTarget.kind === "entry" ? t("content.deleteTitle") : t("content.deleteServiceTitle")}
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              {deleteTarget.kind === "entry"
-                ? t.rich("content.deleteConfirm", {
-                    name: deleteTarget.name,
-                    mono: (chunks) => <span className="font-mono">{chunks}</span>,
-                  })
-                : t("content.deleteServiceConfirm")}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-
-          {deleteError && (
-            <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-              <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-              <p className="text-sm text-destructive whitespace-pre-wrap">{deleteError}</p>
-            </div>
-          )}
-
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={deleteSaving}>{tc("cancel")}</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={handleDelete}
-              disabled={deleteSaving}
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-            >
-              {deleteSaving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              {tc("delete")}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <PageConfirmDialog open={confirmOpen} onOpenChange={setConfirmOpen} action={confirm} />
     </>
   );
 }

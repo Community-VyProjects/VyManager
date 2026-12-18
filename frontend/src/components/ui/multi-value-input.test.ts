@@ -25,6 +25,15 @@ const CALLERS = [
   "src/components/service/monitoring/ZabbixModal.tsx",
   "src/components/service/monitoring/TelegrafPrometheusClientModal.tsx",
   "src/components/service/monitoring/PrometheusExporterModal.tsx",
+  "src/components/service/dns-dynamic/DNSDynamicEntryModal.tsx",
+  "src/components/service/salt-minion/SaltMinionSettingsModal.tsx",
+  "src/components/service/snmp/SNMPCommunityModal.tsx",
+  "src/components/service/snmp/SNMPGeneralSettingsModal.tsx",
+  "src/components/service/snmp/SNMPv3ViewModal.tsx",
+  "src/components/service/webproxy/WebProxyRuleModal.tsx",
+  "src/components/service/webproxy/WebProxySettingsModal.tsx",
+  "src/components/service/webproxy/WebProxySourceGroupModal.tsx",
+  "src/components/service/webproxy/WebProxySquidGuardModal.tsx",
   "src/components/igmp-proxy/IgmpProxySetupModal.tsx",
   "src/components/igmp-proxy/IgmpProxyInterfaceModal.tsx",
   "src/components/pim/PimRpAddressModal.tsx",
@@ -390,6 +399,92 @@ describe("multi-value input", () => {
       const src = read(file);
       for (const call of calls) assert.ok(src.includes(call), `${file}: ${call}`);
       assert.ok(!/\bwithPending\(|pending \? \[\.\.\./.test(src), file);
+    }
+  });
+
+  it("saves the dynamic DNS, Salt minion, SNMP and web proxy add-box text", () => {
+    const lists: [string, string[], string[]][] = [
+      [
+        "src/components/service/dns-dynamic/DNSDynamicEntryModal.tsx",
+        ["values={draft.hostnames}", "draft={pendingHostname}"],
+        ["withPendingValue(draft.hostnames, pendingHostname)"],
+      ],
+      [
+        "src/components/service/salt-minion/SaltMinionSettingsModal.tsx",
+        ["values={draft.masters}", "draft={pendingMaster}"],
+        // The save check dedups masters by canonicalAddress.
+        ["withPendingValue(draft.masters, pendingMaster, canonicalAddress)"],
+      ],
+      [
+        "src/components/service/snmp/SNMPGeneralSettingsModal.tsx",
+        ["values={draft.smuxPeers}", "draft={pendingSmuxPeer}"],
+        ["withPendingValue(draft.smuxPeers, pendingSmuxPeer)"],
+      ],
+      [
+        "src/components/service/snmp/SNMPCommunityModal.tsx",
+        ["values={draft.clients}", "draft={pending.clients}", "values={draft.networks}", "draft={pending.networks}"],
+        ["snmpCommunityTypedCheck(entry, draft, pending, existingNames, capabilities)"],
+      ],
+      [
+        "src/lib/api/snmp-save-ops.ts",
+        [],
+        // Both community lists are deduped by canonicalPrefix.
+        [
+          "withPendingValue(draft.clients, typed.clients, canonicalPrefix)",
+          "withPendingValue(draft.networks, typed.networks, canonicalPrefix)",
+          'withPendingValue(row.exclude, row.pendingExclude ?? "")',
+        ],
+      ],
+      [
+        "src/components/service/snmp/SNMPv3ViewModal.tsx",
+        ["values={row.exclude}", 'draft={row.pendingExclude ?? ""}'],
+        [],
+      ],
+      [
+        "src/components/service/webproxy/WebProxySettingsModal.tsx",
+        ["values={draft.safePorts}", "draft={pending.safePorts}", "values={draft.sslSafePorts}", "draft={pending.sslSafePorts}",
+          "values={draft.domainBlock}", "draft={pending.domainBlock}", "values={draft.domainNoncache}", "draft={pending.domainNoncache}"],
+        ["safePorts", "sslSafePorts", "domainBlock", "domainNoncache"].map((list) => `withPendingValue(draft.${list}, pending.${list})`),
+      ],
+      [
+        "src/components/service/webproxy/WebProxySourceGroupModal.tsx",
+        ["values={form[field]}", "draft={pending[field]}"],
+        ["address", "domain", "ldap_ip_search", "ldap_user_search"].map((list) => `withPendingValue(form.${list}, pending.${list})`),
+      ],
+    ];
+    const SQUIDGUARD_LISTS = [
+      "allow_categories",
+      "block_categories",
+      "log",
+      "local_block",
+      "local_block_keyword",
+      "local_block_url",
+      "local_ok",
+      "local_ok_url",
+    ];
+    lists.push(
+      [
+        "src/components/service/webproxy/WebProxySquidGuardModal.tsx",
+        ["values={draft[field]}", "draft={pending[field]}"],
+        SQUIDGUARD_LISTS.map((list) => `withPendingValue(draft.${list}, pending.${list})`),
+      ],
+      [
+        "src/components/service/webproxy/WebProxyRuleModal.tsx",
+        ["values={form[field]}", "draft={pending[field]}"],
+        SQUIDGUARD_LISTS.map((list) => `withPendingValue(form.${list}, pending.${list})`),
+      ],
+    );
+    for (const [file, props, merges] of lists) {
+      const src = read(file);
+      for (const text of [...props, ...merges]) assert.ok(src.includes(text), `${file}: ${text}`);
+    }
+    // Each list helper renders one editor per field, so its field list must be the merged one.
+    for (const file of ["WebProxySquidGuardModal.tsx", "WebProxyRuleModal.tsx", "WebProxySourceGroupModal.tsx"]) {
+      const src = read(`src/components/service/webproxy/${file}`);
+      assert.equal(src.match(/<MultiValueInput\b/g)?.length, 1, file);
+      for (const [, field] of src.matchAll(/\{list\("(\w+)"/g)) {
+        assert.ok(src.includes(`withPendingValue(${file === "WebProxySquidGuardModal.tsx" ? "draft" : "form"}.${field}, pending.${field})`), `${file}: ${field}`);
+      }
     }
   });
 

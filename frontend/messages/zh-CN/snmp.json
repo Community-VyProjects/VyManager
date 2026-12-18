@@ -5,7 +5,6 @@
     "generalSettings": "常规设置",
     "active": "已启用",
     "configured": "已配置",
-    "unconfigured": "未配置",
     "deleteService": "删除 SNMP",
     "removeV3": "移除 SNMPv3",
     "secretStored": "已设置",
@@ -29,7 +28,6 @@
     "listenAddresses": "监听地址",
     "listenAddressesEmpty": "正在监听所有地址。添加监听地址以限制绑定。",
     "address": "地址",
-    "port": "端口",
     "communitiesTitle": "团体名 (v1/v2c)",
     "communitiesEmpty": "尚未配置团体名。添加团体名以允许 v1/v2c 访问。",
     "authorization": "授权",
@@ -40,7 +38,6 @@
     "community": "团体名",
     "users": "用户",
     "usersEmpty": "尚未配置 SNMPv3 用户。",
-    "username": "用户名",
     "group": "组",
     "mode": "模式",
     "auth": "认证",
@@ -73,7 +70,6 @@
     "confirm": "确定移除 <item>{name}</item> 吗？此操作无法撤销。",
     "v3Confirm": "确定移除整个 SNMPv3 配置（引擎 ID、用户、组、视图和陷阱目标）吗？此操作无法撤销。",
     "serviceConfirm": "确定删除整个 SNMP 服务配置吗？此操作无法撤销。",
-    "remove": "移除",
     "failed": "移除失败"
   },
   "values": {
@@ -197,7 +193,6 @@
     "passwordFormat": "密码格式",
     "plaintext": "明文",
     "encrypted": "已加密",
-    "password": "密码",
     "encryptedKey": "已加密密钥",
     "keepCurrent": "留空以保留已保存的密钥",
     "passwordPlaceholder": "至少 {min} 个字符",
@@ -221,7 +216,6 @@
   },
   "user": {
     "editTitle": "编辑用户",
-    "addTitle": "添加用户",
     "description": "带有认证和隐私凭据的 SNMPv3 用户",
     "namePlaceholder": "例如 monitor",
     "selectGroup": "选择组",
