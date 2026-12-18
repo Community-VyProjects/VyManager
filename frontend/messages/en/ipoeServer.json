@@ -9,26 +9,33 @@
   "adding": "Adding...",
   "createPool": "Create Pool",
   "poolName": "Pool Name",
-  "poolNameRequired": "Pool name is required",
-  "poolExists": "A pool with this name already exists",
   "leaveBlankToKeep": "Leave blank to keep current",
+  "examplePlaceholder": "e.g. {example}",
+  "editRow": "Edit {name}",
+  "deleteRow": "Delete {name}",
   "errors": {
-    "loadConfig": "Failed to load configuration",
     "loadIpoeConfig": "Failed to load IPoE configuration"
   },
   "deleteServer": {
-    "button": "Delete IPoE Server",
-    "name": "entire IPoE configuration",
-    "warning": "This will remove the entire IPoE server configuration including all interfaces, pools, and settings."
+    "button": "Delete IPoE Server"
   },
-  "deleteTypes": {
-    "ipoeServer": "IPoE Server",
-    "interface": "Interface",
-    "authInterface": "Auth Interface",
-    "macEntry": "MAC Entry",
-    "radiusServer": "RADIUS Server",
-    "ipPool": "IP Pool",
-    "ipv6Pool": "IPv6 Pool"
+  "confirm": {
+    "server": "Delete the IPoE server configuration?",
+    "interface": "Delete interface <mono>{name}</mono>?",
+    "authInterface": "Delete authentication interface <mono>{name}</mono>?",
+    "authMac": "Delete MAC <mono>{mac}</mono> on <mono>{iface}</mono>?",
+    "radiusServer": "Delete RADIUS server <mono>{address}</mono>?",
+    "ipPool": "Delete IP pool <mono>{name}</mono>?",
+    "ipv6Pool": "Delete IPv6 pool <mono>{name}</mono>?"
+  },
+  "confirmFailed": {
+    "server": "Failed to delete the IPoE server",
+    "interface": "Failed to delete the interface",
+    "authInterface": "Failed to delete the authentication interface",
+    "authMac": "Failed to delete the MAC entry",
+    "radiusServer": "Failed to delete the RADIUS server",
+    "ipPool": "Failed to delete the IP pool",
+    "ipv6Pool": "Failed to delete the IPv6 pool"
   },
   "stats": {
     "interfaces": "Interfaces",
@@ -151,6 +158,8 @@
     "title": "Advanced Settings",
     "description": "Configure logging, shaper, SNMP, limits, and scripts.",
     "updateFailed": "Failed to update advanced settings",
+    "connectionLimitFormat": "Connection limit {value} must be a number followed by /min or /sec (e.g. 60/sec)",
+    "fwmarkRange": "FWMark must be between {min} and {max}",
     "logLevel": "Log Level",
     "shaper": "Shaper",
     "shaperFwmark": "Shaper FWMark",
@@ -180,13 +189,16 @@
     "interfaceRequired": "Interface is required",
     "macRequired": "MAC address is required",
     "macExists": "This MAC address is already configured on the interface",
+    "vlanRange": "VLAN must be between {min} and {max}",
+    "rateDownloadRange": "Download rate must be between {min} and {max}",
+    "rateUploadRange": "Upload rate must be between {min} and {max}",
     "saveFailed": "Failed to save MAC entry",
     "interface": "Interface",
     "macAddress": "MAC Address",
     "staticIp": "Static IP Address (optional)",
     "vlan": "VLAN (optional)",
-    "rateDownload": "Rate Limit Download",
-    "rateUpload": "Rate Limit Upload",
+    "rateDownload": "Rate Limit Download (kbit/s)",
+    "rateUpload": "Rate Limit Upload (kbit/s)",
     "addEntry": "Add Entry"
   },
   "interfaceModal": {
@@ -233,6 +245,13 @@
     "daeKeyEnter": "Enter DAE key",
     "daeKeyRequired": "A DAE server needs a key",
     "daeServerRequired": "A DAE key needs a DAE server",
+    "timeoutRange": "Timeout must be between {min} and {max}",
+    "maxTryRange": "Max try must be between {min} and {max}",
+    "interimIntervalRange": "Interim interval must be between {min} and {max}",
+    "interimJitterRange": "Interim jitter must be between {min} and {max}",
+    "acctTimeoutRange": "Accounting timeout must be between {min} and {max}",
+    "daePortRange": "DAE port must be between {min} and {max}",
+    "multiplierRange": "Multiplier must be between {min} and {max}",
     "rateLimiting": "Rate Limiting",
     "enableRateLimiting": "Enable Rate Limiting",
     "attribute": "Attribute",
@@ -246,6 +265,10 @@
     "addressRequired": "Server address is required",
     "addressExists": "This RADIUS server is already configured",
     "keyRequired": "Shared key is required",
+    "portRange": "Auth port must be between {min} and {max}",
+    "acctPortRange": "Accounting port must be between {min} and {max}",
+    "priorityRange": "Priority must be between {min} and {max}",
+    "failTimeRange": "Fail time must be between {min} and {max}",
     "saveFailed": "Failed to save RADIUS server",
     "address": "Server Address",
     "sharedKey": "Shared Key",
@@ -258,13 +281,25 @@
     "disableAccounting": "Disable Accounting",
     "addServer": "Add Server"
   },
+  "poolChecks": {
+    "poolNameRequired": "Pool name is required",
+    "poolExists": "A pool with this name already exists",
+    "nextPoolSelf": "A pool cannot be its own next pool",
+    "nextPoolWithoutRange": "A pool with a next pool needs at least one range",
+    "prefixRequired": "Every prefix row needs a prefix",
+    "prefixPipe": "Prefix {prefix} cannot contain |",
+    "duplicatePrefix": "Prefix {prefix} is listed twice",
+    "delegateWithoutPrefix": "Delegate prefixes need at least one prefix",
+    "delegatePrefixRequired": "Every delegate row needs a prefix",
+    "delegatePipe": "Delegate {prefix} cannot contain |",
+    "delegationPrefixRequired": "Delegate {prefix} needs a delegation length",
+    "duplicateDelegate": "Delegate {prefix} is listed twice"
+  },
   "ipPoolModal": {
     "createTitle": "Create IP Pool",
     "editTitle": "Edit IP Pool",
     "description": "Configure an IPv4 client address pool.",
     "saveFailed": "Failed to save pool",
-    "nextPoolSelf": "A pool cannot be its own next pool",
-    "nextPoolWithoutRange": "A pool with a next pool needs at least one range",
     "ranges": "Ranges",
     "rangePlaceholder": "192.168.100.0/24 or 192.168.1.1-192.168.1.254",
     "nextPool": "Next Pool (optional)"
@@ -274,21 +309,9 @@
     "editTitle": "Edit IPv6 Pool",
     "description": "Configure an IPv6 client address pool.",
     "saveFailed": "Failed to save IPv6 pool",
-    "prefixRequired": "Every prefix row needs a prefix",
-    "duplicatePrefix": "Prefix {prefix} is listed twice",
-    "delegateWithoutPrefix": "Delegate prefixes need at least one prefix",
-    "delegatePrefixRequired": "Every delegate row needs a prefix",
-    "delegationPrefixRequired": "Delegate {prefix} needs a delegation length",
-    "duplicateDelegate": "Delegate {prefix} is listed twice",
     "prefixes": "Prefixes",
     "maskPlaceholder": "mask, default 64",
     "delegatePrefixes": "Delegate Prefixes",
     "delegationPlaceholder": "delegation (32-64)"
-  },
-  "deleteModal": {
-    "title": "Delete {type}: {name}",
-    "confirm": "Are you sure you want to delete this {type}? This action cannot be undone.",
-    "failed": "Failed to delete {type}",
-    "button": "Delete {type}"
   }
 }

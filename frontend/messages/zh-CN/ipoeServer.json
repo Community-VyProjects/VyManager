@@ -9,26 +9,33 @@
   "adding": "正在添加...",
   "createPool": "创建地址池",
   "poolName": "地址池名称",
-  "poolNameRequired": "地址池名称为必填项",
-  "poolExists": "已存在同名地址池",
   "leaveBlankToKeep": "留空则保持当前值",
+  "examplePlaceholder": "例如 {example}",
+  "editRow": "编辑 {name}",
+  "deleteRow": "删除 {name}",
   "errors": {
-    "loadConfig": "加载配置失败",
     "loadIpoeConfig": "加载 IPoE 配置失败"
   },
   "deleteServer": {
-    "button": "删除 IPoE 服务器",
-    "name": "全部 IPoE 配置",
-    "warning": "这将删除整个 IPoE 服务器配置，包括所有接口、地址池和设置。"
+    "button": "删除 IPoE 服务器"
   },
-  "deleteTypes": {
-    "ipoeServer": "IPoE 服务器",
-    "interface": "接口",
-    "authInterface": "认证接口",
-    "macEntry": "MAC 条目",
-    "radiusServer": "RADIUS 服务器",
-    "ipPool": "IP 池",
-    "ipv6Pool": "IPv6 池"
+  "confirm": {
+    "server": "删除 IPoE 服务器配置？",
+    "interface": "删除接口 <mono>{name}</mono>？",
+    "authInterface": "删除认证接口 <mono>{name}</mono>？",
+    "authMac": "删除 <mono>{iface}</mono> 上的 MAC <mono>{mac}</mono>？",
+    "radiusServer": "删除 RADIUS 服务器 <mono>{address}</mono>？",
+    "ipPool": "删除 IP 池 <mono>{name}</mono>？",
+    "ipv6Pool": "删除 IPv6 池 <mono>{name}</mono>？"
+  },
+  "confirmFailed": {
+    "server": "删除 IPoE 服务器失败",
+    "interface": "删除接口失败",
+    "authInterface": "删除认证接口失败",
+    "authMac": "删除 MAC 条目失败",
+    "radiusServer": "删除 RADIUS 服务器失败",
+    "ipPool": "删除 IP 池失败",
+    "ipv6Pool": "删除 IPv6 池失败"
   },
   "stats": {
     "interfaces": "接口",
@@ -151,6 +158,8 @@
     "title": "高级设置",
     "description": "配置日志、限速、SNMP、限制和脚本。",
     "updateFailed": "更新高级设置失败",
+    "connectionLimitFormat": "连接限制 {value} 必须是数字后跟 /min 或 /sec（例如 60/sec）",
+    "fwmarkRange": "FWMark 必须介于 {min} 和 {max} 之间",
     "logLevel": "日志级别",
     "shaper": "限速器",
     "shaperFwmark": "限速 FWMark",
@@ -180,13 +189,16 @@
     "interfaceRequired": "接口为必填项",
     "macRequired": "MAC 地址为必填项",
     "macExists": "此接口上已配置该 MAC 地址",
+    "vlanRange": "VLAN 必须介于 {min} 和 {max} 之间",
+    "rateDownloadRange": "下载限速必须介于 {min} 和 {max} 之间",
+    "rateUploadRange": "上传限速必须介于 {min} 和 {max} 之间",
     "saveFailed": "保存 MAC 条目失败",
     "interface": "接口",
     "macAddress": "MAC 地址",
     "staticIp": "静态 IP 地址（可选）",
     "vlan": "VLAN（可选）",
-    "rateDownload": "下载限速",
-    "rateUpload": "上传限速",
+    "rateDownload": "下载限速 (kbit/s)",
+    "rateUpload": "上传限速 (kbit/s)",
     "addEntry": "添加条目"
   },
   "interfaceModal": {
@@ -233,6 +245,13 @@
     "daeKeyEnter": "输入 DAE 密钥",
     "daeKeyRequired": "DAE 服务器需要密钥",
     "daeServerRequired": "DAE 密钥需要 DAE 服务器",
+    "timeoutRange": "超时必须介于 {min} 和 {max} 之间",
+    "maxTryRange": "最大尝试次数必须介于 {min} 和 {max} 之间",
+    "interimIntervalRange": "中间计费间隔必须介于 {min} 和 {max} 之间",
+    "interimJitterRange": "中间计费抖动必须介于 {min} 和 {max} 之间",
+    "acctTimeoutRange": "计费超时必须介于 {min} 和 {max} 之间",
+    "daePortRange": "DAE 端口必须介于 {min} 和 {max} 之间",
+    "multiplierRange": "倍数必须介于 {min} 和 {max} 之间",
     "rateLimiting": "限速",
     "enableRateLimiting": "启用限速",
     "attribute": "属性",
@@ -246,6 +265,10 @@
     "addressRequired": "服务器地址为必填项",
     "addressExists": "该 RADIUS 服务器已配置",
     "keyRequired": "共享密钥为必填项",
+    "portRange": "认证端口必须介于 {min} 和 {max} 之间",
+    "acctPortRange": "计费端口必须介于 {min} 和 {max} 之间",
+    "priorityRange": "优先级必须介于 {min} 和 {max} 之间",
+    "failTimeRange": "失效时间必须介于 {min} 和 {max} 之间",
     "saveFailed": "保存 RADIUS 服务器失败",
     "address": "服务器地址",
     "sharedKey": "共享密钥",
@@ -258,13 +281,25 @@
     "disableAccounting": "禁用计费",
     "addServer": "添加服务器"
   },
+  "poolChecks": {
+    "poolNameRequired": "地址池名称为必填项",
+    "poolExists": "已存在同名地址池",
+    "nextPoolSelf": "地址池不能把自己设为下一个地址池",
+    "nextPoolWithoutRange": "设置了下一个地址池的地址池至少需要一个范围",
+    "prefixRequired": "每个前缀行都需要填写前缀",
+    "prefixPipe": "前缀 {prefix} 不能包含 |",
+    "duplicatePrefix": "前缀 {prefix} 重复",
+    "delegateWithoutPrefix": "委派前缀至少需要一个前缀",
+    "delegatePrefixRequired": "每个委派行都需要填写前缀",
+    "delegatePipe": "委派前缀 {prefix} 不能包含 |",
+    "delegationPrefixRequired": "委派前缀 {prefix} 需要委派长度",
+    "duplicateDelegate": "委派前缀 {prefix} 重复"
+  },
   "ipPoolModal": {
     "createTitle": "创建 IP 池",
     "editTitle": "编辑 IP 池",
     "description": "配置 IPv4 客户端地址池。",
     "saveFailed": "保存地址池失败",
-    "nextPoolSelf": "地址池不能把自己设为下一个地址池",
-    "nextPoolWithoutRange": "设置了下一个地址池的地址池至少需要一个范围",
     "ranges": "范围",
     "rangePlaceholder": "192.168.100.0/24 或 192.168.1.1-192.168.1.254",
     "nextPool": "下一个地址池（可选）"
@@ -274,21 +309,9 @@
     "editTitle": "编辑 IPv6 池",
     "description": "配置 IPv6 客户端地址池。",
     "saveFailed": "保存 IPv6 地址池失败",
-    "prefixRequired": "每个前缀行都需要填写前缀",
-    "duplicatePrefix": "前缀 {prefix} 重复",
-    "delegateWithoutPrefix": "委派前缀至少需要一个前缀",
-    "delegatePrefixRequired": "每个委派行都需要填写前缀",
-    "delegationPrefixRequired": "委派前缀 {prefix} 需要委派长度",
-    "duplicateDelegate": "委派前缀 {prefix} 重复",
     "prefixes": "前缀",
     "maskPlaceholder": "掩码，默认 64",
     "delegatePrefixes": "委派前缀",
     "delegationPlaceholder": "委派长度 (32-64)"
-  },
-  "deleteModal": {
-    "title": "删除{type}：{name}",
-    "confirm": "确定要删除此{type}吗？此操作无法撤销。",
-    "failed": "删除{type}失败",
-    "button": "删除{type}"
   }
 }

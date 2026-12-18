@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { firstRangeProblem, inRange } from "./number-range.ts";
+import { decimalInRange, firstRangeProblem, inRange } from "./number-range.ts";
 
 const RANGE = { min: 1, max: 16 };
 const U32 = { min: 0, max: 4294967295 };
@@ -33,5 +33,31 @@ describe("firstRangeProblem", () => {
     assert.equal(firstRangeProblem({ port: "80", size: "0" }, ranges), null);
     assert.deepEqual(firstRangeProblem({ port: "0", size: "2048" }, ranges), { field: "port", range: ranges.port });
     assert.deepEqual(firstRangeProblem({ port: "80", size: "2048" }, ranges), { field: "size", range: ranges.size });
+  });
+});
+
+describe("decimalInRange", () => {
+  const MULTIPLIER = { min: 0.001, max: 1000 };
+
+  it("accepts empty values and plain decimals inside the range", () => {
+    assert.equal(decimalInRange("", MULTIPLIER), true);
+    assert.equal(decimalInRange("  ", MULTIPLIER), true);
+    assert.equal(decimalInRange("0.001", MULTIPLIER), true);
+    assert.equal(decimalInRange(" 1000 ", MULTIPLIER), true);
+    assert.equal(decimalInRange("2.5", MULTIPLIER), true);
+    assert.equal(decimalInRange("7", MULTIPLIER), true);
+  });
+
+  it("rejects out-of-range values, signs, exponents and bare points", () => {
+    assert.equal(decimalInRange("0.0009", MULTIPLIER), false);
+    assert.equal(decimalInRange("1000.01", MULTIPLIER), false);
+    assert.equal(decimalInRange("0", MULTIPLIER), false);
+    assert.equal(decimalInRange(".5", MULTIPLIER), false);
+    assert.equal(decimalInRange("5.", MULTIPLIER), false);
+    assert.equal(decimalInRange("1e-2", MULTIPLIER), false);
+    assert.equal(decimalInRange("+1", MULTIPLIER), false);
+    assert.equal(decimalInRange("-1", MULTIPLIER), false);
+    assert.equal(decimalInRange("1,5", MULTIPLIER), false);
+    assert.equal(decimalInRange("one", MULTIPLIER), false);
   });
 });

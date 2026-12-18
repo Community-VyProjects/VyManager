@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import {
   Dialog,
@@ -15,11 +15,12 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
-import { AlertCircle, Loader2, Network } from "lucide-react";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { Loader2, Network } from "lucide-react";
 import { ipoeServerService, IPoEClientIPPool } from "@/lib/api/ipoe-server";
 import { ipPoolProblem, type IPoEIPPoolDraft } from "@/lib/api/ipoe-server-save-ops";
 import { withPendingValue } from "@/lib/multi-value-pending";
-import { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 
 interface IPPoolModalProps {
   open: boolean;
@@ -30,29 +31,20 @@ interface IPPoolModalProps {
   poolNames: string[];
 }
 
+/** Mounted with a fresh key on every open, so the fields start from the pool on screen. */
 export function IPPoolModal({ open, onOpenChange, onSuccess, existingPool, poolNames }: IPPoolModalProps) {
   const t = useTranslations("ipoeServer");
   const tc = useTranslations("common");
   const isEdit = !!existingPool;
 
-  const [name, setName] = useState("");
-  const [ranges, setRanges] = useState<string[]>([]);
+  const [name, setName] = useState(existingPool?.name || "");
+  const [ranges, setRanges] = useState<string[]>(existingPool?.ranges || []);
   // Text still in the range add box; saved with the list so a typed range is not lost.
   const [pendingRange, setPendingRange] = useState("");
-  const [nextPool, setNextPool] = useState("");
+  const [nextPool, setNextPool] = useState(existingPool?.next_pool || "");
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (open) {
-      setName(existingPool?.name || "");
-      setRanges(existingPool?.ranges || []);
-      setNextPool(existingPool?.next_pool || "");
-      setPendingRange("");
-      setError(null);
-    }
-  }, [open, existingPool]);
 
   const handleOpenChange = (next: boolean) => {
     if (!loading) onOpenChange(next);
@@ -60,24 +52,20 @@ export function IPPoolModal({ open, onOpenChange, onSuccess, existingPool, poolN
 
   const handleSubmit = async () => {
     const draft: IPoEIPPoolDraft = { name, ranges: withPendingValue(ranges, pendingRange), next_pool: nextPool };
-    const problem = ipPoolProblem(existingPool, draft, poolNames);
-    if (problem) {
-      setError(problem === "nextPoolSelf" || problem === "nextPoolWithoutRange" ? t(`ipPoolModal.${problem}`) : t(problem));
+    const issue = ipPoolProblem(existingPool, draft, poolNames);
+    if (issue) {
+      setError(t(`poolChecks.${issue.problem}`, issue.params));
       return;
     }
 
     setLoading(true);
     setError(null);
     try {
-      const result = await ipoeServerService.saveIPPool(existingPool, draft);
-      if (result.success) {
-        onOpenChange(false);
-        onSuccess();
-      } else {
-        setError(result.error || t("ipPoolModal.saveFailed"));
-      }
+      await ipoeServerService.saveIPPool(existingPool, draft);
+      onOpenChange(false);
+      onSuccess();
     } catch (err) {
-      setError((err as ApiError).message || t("ipPoolModal.saveFailed"));
+      setError(caughtMessage(err, t("ipPoolModal.saveFailed")));
     } finally {
       setLoading(false);
     }
@@ -94,10 +82,16 @@ export function IPPoolModal({ open, onOpenChange, onSuccess, existingPool, poolN
           <DialogDescription>{t("ipPoolModal.description")}</DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4">
+        <fieldset disabled={loading} className="space-y-4">
           <div className="space-y-2">
             <Label htmlFor="ipoe-pool-name">{t("poolName")}</Label>
-            <Input id="ipoe-pool-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="pool1" disabled={isEdit} />
+            <Input
+              id="ipoe-pool-name"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder={t("examplePlaceholder", { example: "pool1" })}
+              disabled={isEdit}
+            />
           </div>
 
           <MultiValueInput
@@ -117,16 +111,12 @@ export function IPPoolModal({ open, onOpenChange, onSuccess, existingPool, poolN
               value={nextPool}
               names={poolNames.filter((pool) => pool !== (existingPool?.name ?? name.trim()))}
               onValueChange={setNextPool}
+              disabled={loading}
             />
           </div>
-        </div>
+        </fieldset>
 
-        {error && (
-          <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-            <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-            <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
-          </div>
-        )}
+        <FormErrorLine message={error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={loading}>{tc("cancel")}</Button>

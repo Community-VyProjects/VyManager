@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   advancedOps,
+  advancedProblem,
   authMacOps,
   authMacProblem,
   authModeOps,
@@ -21,13 +22,16 @@ import {
   radiusServerProblem,
   radiusSettingsOps,
   radiusSettingsProblem,
+  type IPoEAdvancedCheckDraft,
   type IPoEAdvancedDraft,
+  type IPoEAuthMacDraft,
   type IPoEGeneralCheckDraft,
   type IPoEGeneralDraft,
   type IPoEInterfaceDraft,
   type IPoERadiusServerDraft,
   type IPoERadiusSettingsDraft,
 } from "./ipoe-server-save-ops";
+import { apiClient } from "./client";
 import {
   ipoeServerService,
   type BatchOperation,
@@ -212,7 +216,7 @@ describe("interfaceOps", () => {
       draft: Partial<IPoEInterfaceDraft>,
       existing: IPoEInterface | null = null,
       context = { luaFile: "ipoe.lua", authMode: "radius" },
-    ) => interfaceProblem(existing, interfaceDraft(existing, { interface: "eth2", ...draft }), ["eth1"], context);
+    ) => interfaceProblem(existing, interfaceDraft(existing, { interface: "eth2", ...draft }), ["eth1"], context)?.problem ?? null;
     assert.equal(check({ interface: " " }), "interfaceRequired");
     assert.equal(check({ interface: "eth1" }), "interfaceExists");
     assert.equal(check({ client_subnet: "10.0.0.0/24", vlans: ["5"] }), "subnetWithVlan");
@@ -261,9 +265,9 @@ describe("authMacOps", () => {
 
   it("rejects a MAC already on the interface, in any case", () => {
     const draft = { interface: "eth1", mac: "AA:BB:CC:DD:EE:FF", ip_address: "", vlan: "", rate_download: "", rate_upload: "" };
-    assert.equal(authMacProblem(null, draft, ["aa:bb:cc:dd:ee:ff"]), "macExists");
-    assert.equal(authMacProblem(null, { ...draft, interface: "" }, []), "interfaceRequired");
-    assert.equal(authMacProblem(null, { ...draft, mac: " " }, []), "macRequired");
+    assert.equal(authMacProblem(null, draft, ["aa:bb:cc:dd:ee:ff"])?.problem, "macExists");
+    assert.equal(authMacProblem(null, { ...draft, interface: "" }, [])?.problem, "interfaceRequired");
+    assert.equal(authMacProblem(null, { ...draft, mac: " " }, [])?.problem, "macRequired");
   });
 });
 
@@ -296,8 +300,8 @@ describe("radiusServerOps", () => {
       { op: "set_radius_server" },
       { op: "set_radius_server_key", value: "s3cret" },
     ]);
-    assert.equal(radiusServerProblem(null, { ...create, key: "" }, []), "keyRequired");
-    assert.equal(radiusServerProblem(null, create, ["192.0.2.3"]), "addressExists");
+    assert.equal(radiusServerProblem(null, { ...create, key: "" }, [])?.problem, "keyRequired");
+    assert.equal(radiusServerProblem(null, create, ["192.0.2.3"])?.problem, "addressExists");
     assert.equal(radiusServerProblem(current, draft(), ["192.0.2.2"]), null);
   });
 
@@ -352,7 +356,7 @@ describe("radiusSettingsOps", () => {
     assert.deepEqual(radiusSettingsOps(keyPort, draft({ ...untouched, dae_server: "", dae_port: "" })), [
       { op: "delete_radius_dynamic_author" },
     ]);
-    assert.equal(radiusSettingsProblem(keyOnly, draft({ ...untouched, dae_server: "", dae_key: "k" })), "daeServerRequired");
+    assert.equal(radiusSettingsProblem(keyOnly, draft({ ...untouched, dae_server: "", dae_key: "k" }))?.problem, "daeServerRequired");
     assert.deepEqual(radiusSettingsOps(keyOnly, draft({ ...untouched, dae_server: "192.0.2.9", dae_port: "" })), [
       { op: "set_radius_dynamic_author_server", value: "192.0.2.9" },
     ]);
@@ -360,12 +364,12 @@ describe("radiusSettingsOps", () => {
 
   it("treats a blank DAE key as not typed", () => {
     const empty: IPoERadiusSettings = { servers: [] };
-    assert.equal(radiusSettingsProblem(empty, draft({ dae_key: "   " })), "daeKeyRequired");
+    assert.equal(radiusSettingsProblem(empty, draft({ dae_key: "   " }))?.problem, "daeKeyRequired");
   });
 
   it("requires a key for a new DAE server", () => {
     const empty: IPoERadiusSettings = { servers: [] };
-    assert.equal(radiusSettingsProblem(empty, draft({ dae_key: "" })), "daeKeyRequired");
+    assert.equal(radiusSettingsProblem(empty, draft({ dae_key: "" }))?.problem, "daeKeyRequired");
     assert.equal(radiusSettingsProblem(current, draft()), null);
   });
 
@@ -387,9 +391,9 @@ describe("pools", () => {
       { op: "set_pool_range", value: "10.0.2.0/24" },
       { op: "delete_pool_next_pool" },
     ]);
-    assert.equal(ipPoolProblem(null, { name: "p1", ranges: [], next_pool: "" }, ["p1"]), "poolExists");
-    assert.equal(ipPoolProblem(null, { name: "p3", ranges: [], next_pool: "p3" }, []), "nextPoolSelf");
-    assert.equal(ipPoolProblem(null, { name: "p3", ranges: [" "], next_pool: "p1" }, []), "nextPoolWithoutRange");
+    assert.equal(ipPoolProblem(null, { name: "p1", ranges: [], next_pool: "" }, ["p1"])?.problem, "poolExists");
+    assert.equal(ipPoolProblem(null, { name: "p3", ranges: [], next_pool: "p3" }, [])?.problem, "nextPoolSelf");
+    assert.equal(ipPoolProblem(null, { name: "p3", ranges: [" "], next_pool: "p1" }, [])?.problem, "nextPoolWithoutRange");
     assert.equal(ipPoolProblem(null, { name: "p3", ranges: ["10.0.3.0/24"], next_pool: "p1" }, []), null);
   });
 
@@ -428,15 +432,15 @@ describe("pools", () => {
     const draft = (prefixes: Array<{ prefix: string; mask: string }>) => ({ name: "v6", prefixes, delegates: [] });
     assert.equal(ipv6PoolProblem(null, draft([{ prefix: "2001:db8::/48", mask: "" }]), []), null);
     assert.deepEqual(ipv6PoolProblem(null, draft([{ prefix: "", mask: "64" }]), []),
-      { problem: "prefixRequired", prefix: "" });
+      { problem: "prefixRequired", params: {} });
     assert.deepEqual(ipv6PoolProblem(null, draft([
       { prefix: "2001:db8::/48", mask: "64" }, { prefix: "2001:db8::/48 ", mask: "60" },
-    ]), []), { problem: "duplicatePrefix", prefix: "2001:db8::/48" });
-    assert.deepEqual(ipv6PoolProblem(null, draft([]), ["v6"]), { problem: "poolExists", prefix: "" });
+    ]), []), { problem: "duplicatePrefix", params: { prefix: "2001:db8::/48" } });
+    assert.deepEqual(ipv6PoolProblem(null, draft([]), ["v6"]), { problem: "poolExists", params: {} });
     assert.equal(ipv6PoolProblem(null, draft([{ prefix: "", mask: "" }]), []), null);
     assert.deepEqual(ipv6PoolProblem(null, {
       name: "v6", prefixes: [], delegates: [{ prefix: "2001:db8:1::/48", delegation_prefix: "56" }],
-    }, []), { problem: "delegateWithoutPrefix", prefix: "" });
+    }, []), { problem: "delegateWithoutPrefix", params: {} });
   });
 });
 
@@ -520,11 +524,11 @@ describe("lua-username checks from the global side", () => {
     const used = config({ lua_file: "/config/scripts/ipoe.lua", interfaces: [{ interface: "eth1", lua_username: "user" }] });
     const general = (lua_file: string) => ({ lua_file, max_concurrent_sessions: "", thread_count: "", idle_timeout: "" });
     assert.equal(luaUsernameInUse(used.interfaces), true);
-    assert.equal(generalProblem(used, general(" "), KEYWORDS), "luaFileInUse");
+    assert.equal(generalProblem(used, general(" "), KEYWORDS)?.problem, "luaFileInUse");
     assert.equal(generalProblem(used, general("/config/scripts/ipoe.lua"), KEYWORDS), null);
     assert.equal(generalProblem(config(), general(""), KEYWORDS), null);
-    assert.equal(authModeProblem("", true), "luaUsernameNeedsRadius");
-    assert.equal(authModeProblem("local", true), "luaUsernameNeedsRadius");
+    assert.equal(authModeProblem("", true)?.problem, "luaUsernameNeedsRadius");
+    assert.equal(authModeProblem("local", true)?.problem, "luaUsernameNeedsRadius");
     assert.equal(authModeProblem("radius", true), null);
     assert.equal(authModeProblem("local", false), null);
   });
@@ -538,15 +542,25 @@ describe("numeric lab ranges", () => {
     assert.equal(generalProblem(config(), draft({}), KEYWORDS), null);
     assert.equal(generalProblem(config(), draft({ max_concurrent_sessions: "0" }), KEYWORDS), null);
     assert.equal(generalProblem(config(), draft({ max_concurrent_sessions: "65535" }), KEYWORDS), null);
-    assert.equal(generalProblem(config(), draft({ max_concurrent_sessions: "70000" }), KEYWORDS), "maxSessionsRange");
-    assert.equal(generalProblem(config(), draft({ max_concurrent_sessions: "-1" }), KEYWORDS), "maxSessionsRange");
+    assert.equal(generalProblem(config(), draft({ max_concurrent_sessions: "70000" }), KEYWORDS)?.problem, "maxSessionsRange");
+    assert.equal(generalProblem(config(), draft({ max_concurrent_sessions: "-1" }), KEYWORDS)?.problem, "maxSessionsRange");
     assert.equal(generalProblem(config(), draft({ thread_count: "half" }), KEYWORDS), null);
     assert.equal(generalProblem(config(), draft({ thread_count: " 512 " }), KEYWORDS), null);
-    assert.equal(generalProblem(config(), draft({ thread_count: "0" }), KEYWORDS), "threadCountInvalid");
-    assert.equal(generalProblem(config(), draft({ thread_count: "1.5" }), KEYWORDS), "threadCountInvalid");
-    assert.equal(generalProblem(config(), draft({ thread_count: "all" }), []), "threadCountInvalid");
+    assert.equal(generalProblem(config(), draft({ thread_count: "0" }), KEYWORDS)?.problem, "threadCountInvalid");
+    assert.equal(generalProblem(config(), draft({ thread_count: "1.5" }), KEYWORDS)?.problem, "threadCountInvalid");
+    assert.equal(generalProblem(config(), draft({ thread_count: "all" }), [])?.problem, "threadCountInvalid");
     assert.equal(generalProblem(config(), draft({ idle_timeout: "86400" }), KEYWORDS), null);
-    assert.equal(generalProblem(config(), draft({ idle_timeout: "86401" }), KEYWORDS), "idleTimeoutRange");
+    assert.equal(generalProblem(config(), draft({ idle_timeout: "86401" }), KEYWORDS)?.problem, "idleTimeoutRange");
+    assert.deepEqual(generalProblem(config(), draft({ max_concurrent_sessions: "70000" }), KEYWORDS), {
+      problem: "maxSessionsRange", params: { min: 0, max: 65535 },
+    });
+    assert.deepEqual(generalProblem(config(), draft({ thread_count: "0" }), KEYWORDS), {
+      problem: "threadCountInvalid", params: { keywords: "all, half", min: 1, max: 512 },
+    });
+    assert.deepEqual(generalProblem(config(), draft({ idle_timeout: "x" }), KEYWORDS), {
+      problem: "idleTimeoutRange", params: { min: 0, max: 86400 },
+    });
+    assert.deepEqual(authModeProblem("local", true), { problem: "luaUsernameNeedsRadius", params: {} });
     assert.deepEqual(IPOE_RANGES.maxConcurrentSessions, { min: 0, max: 65535 });
     assert.deepEqual(IPOE_RANGES.threadCount, { min: 1, max: 512 });
     assert.deepEqual(IPOE_RANGES.idleTimeout, { min: 0, max: 86400 });
@@ -560,13 +574,13 @@ describe("numeric lab ranges", () => {
     assert.equal(invalidVlan(["1-2-3"]), "1-2-3");
     assert.equal(invalidVlan(["a"]), "a");
     assert.equal(invalidVlan(["100 - 200"]), "100 - 200");
-    const problem = interfaceProblem(
+    const issue = interfaceProblem(
       null,
       interfaceDraft(null, { interface: "eth2", vlans: ["10", "4095"] }),
       [],
       { luaFile: "", authMode: "local" },
     );
-    assert.equal(problem, "vlanInvalid");
+    assert.deepEqual(issue, { problem: "vlanInvalid", params: { vlan: "4095", min: 1, max: 4094 } });
   });
 });
 
@@ -597,5 +611,157 @@ describe("service saves", () => {
       ["eth1", [{ op: "delete_auth_interface_mac", value: "00:11:22:33:44:55" }]],
       ["eth1", [{ op: "delete_auth_interface" }]],
     ]);
+  });
+});
+
+describe("range checks on the numeric leaves", () => {
+  const mac = (overrides: Partial<IPoEAuthMacDraft> = {}): IPoEAuthMacDraft => ({
+    interface: "eth1", mac: "00:11:22:33:44:55", ip_address: "", vlan: "", rate_download: "", rate_upload: "", ...overrides,
+  });
+
+  it("checks a MAC entry's VLAN and rate limits", () => {
+    assert.equal(authMacProblem(null, mac(), []), null);
+    assert.equal(authMacProblem(null, mac({ vlan: " 4094 ", rate_download: "1", rate_upload: "4294967295" }), []), null);
+    assert.deepEqual(authMacProblem(null, mac({ vlan: "0" }), []), { problem: "vlanRange", params: { min: 1, max: 4094 } });
+    assert.deepEqual(authMacProblem(null, mac({ vlan: "4095" }), []), { problem: "vlanRange", params: { min: 1, max: 4094 } });
+    assert.equal(authMacProblem(null, mac({ vlan: "1a" }), [])?.problem, "vlanRange");
+    assert.deepEqual(authMacProblem(null, mac({ rate_download: "4294967296" }), []), {
+      problem: "rateDownloadRange", params: { min: 1, max: 4294967295 },
+    });
+    assert.equal(authMacProblem(null, mac({ rate_download: "0" }), [])?.problem, "rateDownloadRange");
+    assert.equal(authMacProblem(null, mac({ rate_upload: "10k" }), [])?.problem, "rateUploadRange");
+    assert.equal(authMacProblem(null, mac({ rate_upload: "0" }), [])?.problem, "rateUploadRange");
+    assert.deepEqual(IPOE_RANGES.rateLimit, { min: 1, max: 4294967295 });
+  });
+
+  it("checks a RADIUS server's ports, priority and fail time", () => {
+    const server = (overrides: Partial<IPoERadiusServerDraft> = {}): IPoERadiusServerDraft => ({
+      address: "192.0.2.5", key: "k", port: "", acct_port: "", priority: "", fail_time: "",
+      disabled: false, backup: false, disable_accounting: false, ...overrides,
+    });
+    assert.equal(radiusServerProblem(null, server(), []), null);
+    assert.equal(radiusServerProblem(null, server({ port: "65535", acct_port: "1", priority: "255", fail_time: "0" }), []), null);
+    assert.deepEqual(radiusServerProblem(null, server({ port: "0" }), []), { problem: "portRange", params: { min: 1, max: 65535 } });
+    assert.equal(radiusServerProblem(null, server({ port: "1812x" }), [])?.problem, "portRange");
+    assert.equal(radiusServerProblem(null, server({ acct_port: "65536" }), [])?.problem, "acctPortRange");
+    assert.equal(radiusServerProblem(null, server({ acct_port: "-1" }), [])?.problem, "acctPortRange");
+    assert.deepEqual(radiusServerProblem(null, server({ priority: "256" }), []), {
+      problem: "priorityRange", params: { min: 1, max: 255 },
+    });
+    assert.equal(radiusServerProblem(null, server({ priority: "0" }), [])?.problem, "priorityRange");
+    assert.equal(radiusServerProblem(null, server({ priority: "high" }), [])?.problem, "priorityRange");
+    assert.deepEqual(radiusServerProblem(null, server({ fail_time: "601" }), []), {
+      problem: "failTimeRange", params: { min: 0, max: 600 },
+    });
+    assert.equal(radiusServerProblem(null, server({ fail_time: "1.5" }), [])?.problem, "failTimeRange");
+  });
+
+  it("checks the RADIUS settings' timers, DAE port and multiplier", () => {
+    const empty: IPoERadiusSettings = { servers: [] };
+    const settings = (overrides: Partial<IPoERadiusSettingsDraft> = {}): IPoERadiusSettingsDraft => ({
+      source_address: "", timeout: "", max_try: "", nas_identifier: "", nas_ip_address: "", preallocate_vif: false,
+      accounting_interim_interval: "", acct_interim_jitter: "", acct_timeout: "",
+      dae_server: "", dae_port: "", dae_key: "",
+      rate_limit_enable: false, rate_limit_attribute: "", rate_limit_vendor: "", rate_limit_multiplier: "",
+      ...overrides,
+    });
+    assert.equal(radiusSettingsProblem(empty, settings()), null);
+    assert.equal(radiusSettingsProblem(empty, settings({
+      timeout: "60", max_try: "20", accounting_interim_interval: "3600", acct_interim_jitter: "1", acct_timeout: "0",
+      dae_port: "65535", rate_limit_multiplier: "0.001",
+    })), null);
+    const cases: Array<[Partial<IPoERadiusSettingsDraft>, string, { min: number; max: number }]> = [
+      [{ timeout: "0" }, "timeoutRange", { min: 1, max: 60 }],
+      [{ timeout: "61" }, "timeoutRange", { min: 1, max: 60 }],
+      [{ max_try: "21" }, "maxTryRange", { min: 1, max: 20 }],
+      [{ max_try: "x" }, "maxTryRange", { min: 1, max: 20 }],
+      [{ accounting_interim_interval: "3601" }, "interimIntervalRange", { min: 1, max: 3600 }],
+      [{ acct_interim_jitter: "0" }, "interimJitterRange", { min: 1, max: 60 }],
+      [{ acct_timeout: "61" }, "acctTimeoutRange", { min: 0, max: 60 }],
+      [{ acct_timeout: "-1" }, "acctTimeoutRange", { min: 0, max: 60 }],
+      [{ dae_port: "0" }, "daePortRange", { min: 1, max: 65535 }],
+      [{ dae_port: "port" }, "daePortRange", { min: 1, max: 65535 }],
+      [{ rate_limit_multiplier: "0" }, "multiplierRange", { min: 0.001, max: 1000 }],
+      [{ rate_limit_multiplier: "1000.5" }, "multiplierRange", { min: 0.001, max: 1000 }],
+      [{ rate_limit_multiplier: "1e2" }, "multiplierRange", { min: 0.001, max: 1000 }],
+      [{ rate_limit_multiplier: "-1" }, "multiplierRange", { min: 0.001, max: 1000 }],
+    ];
+    for (const [overrides, problem, params] of cases) {
+      assert.deepEqual(radiusSettingsProblem(empty, settings(overrides)), { problem, params }, JSON.stringify(overrides));
+    }
+  });
+
+  it("checks the advanced connection limit and shaper fwmark only while their section is on", () => {
+    const advanced = (overrides: Partial<IPoEAdvancedCheckDraft> = {}): IPoEAdvancedCheckDraft => ({
+      limits_enabled: true, limits_connection_limit: "", shaper_enabled: true, shaper_fwmark: "", ...overrides,
+    });
+    assert.equal(advancedProblem(advanced()), null);
+    assert.equal(advancedProblem(advanced({ limits_connection_limit: "60/sec", shaper_fwmark: "2147483647" })), null);
+    assert.equal(advancedProblem(advanced({ limits_connection_limit: " 1/min " })), null);
+    assert.deepEqual(advancedProblem(advanced({ limits_connection_limit: "60" })), {
+      problem: "connectionLimitFormat", params: { value: "60" },
+    });
+    assert.equal(advancedProblem(advanced({ limits_connection_limit: "60/hour" }))?.problem, "connectionLimitFormat");
+    assert.equal(advancedProblem(advanced({ limits_enabled: false, limits_connection_limit: "60" })), null);
+    assert.deepEqual(advancedProblem(advanced({ shaper_fwmark: "0" })), {
+      problem: "fwmarkRange", params: { min: 1, max: 2147483647 },
+    });
+    assert.equal(advancedProblem(advanced({ shaper_fwmark: "2147483648" }))?.problem, "fwmarkRange");
+    assert.equal(advancedProblem(advanced({ shaper_fwmark: "mark" }))?.problem, "fwmarkRange");
+    assert.equal(advancedProblem(advanced({ shaper_enabled: false, shaper_fwmark: "0" })), null);
+  });
+});
+
+describe("IPv6 pool prefixes the router would split", () => {
+  it("rejects a bar in a prefix or a delegate prefix and names the row", () => {
+    const pool = (prefixes: Array<{ prefix: string; mask: string }>, delegates: Array<{ prefix: string; delegation_prefix: string }> = []) =>
+      ({ name: "v6", prefixes, delegates });
+    assert.deepEqual(ipv6PoolProblem(null, pool([{ prefix: " 2001:db8::/48|56 ", mask: "" }]), []), {
+      problem: "prefixPipe", params: { prefix: "2001:db8::/48|56" },
+    });
+    assert.deepEqual(ipv6PoolProblem(null, pool(
+      [{ prefix: "2001:db8::/48", mask: "64" }],
+      [{ prefix: "2001:db8:1::/48|x", delegation_prefix: "56" }],
+    ), []), { problem: "delegatePipe", params: { prefix: "2001:db8:1::/48|x" } });
+    assert.equal(ipv6PoolProblem(null, pool(
+      [{ prefix: "2001:db8::/48", mask: "64" }],
+      [{ prefix: "2001:db8:1::/48", delegation_prefix: "56" }],
+    ), []), null);
+  });
+});
+
+describe("the IPoE client", () => {
+  it("throws a refused commit as an ApiError and posts no cache refresh", async () => {
+    const posts: string[] = [];
+    const original = apiClient.post;
+    apiClient.post = (async (url: string) => {
+      posts.push(url);
+      return url.endsWith("/batch") ? { success: false, error: "x" } : { success: true };
+    }) as typeof apiClient.post;
+    try {
+      await assert.rejects(ipoeServerService.deleteInterface("eth1"), { message: "x", status: 200, details: { detail: "x" } });
+      assert.deepEqual(posts, ["/vyos/ipoe-server/batch"]);
+    } finally {
+      apiClient.post = original;
+    }
+  });
+
+  it("returns a landed commit without a cache refresh, and posts nothing for an untouched save", async () => {
+    const posts: string[] = [];
+    const original = apiClient.post;
+    apiClient.post = (async (url: string) => {
+      posts.push(url);
+      return { success: true };
+    }) as typeof apiClient.post;
+    try {
+      const result = await ipoeServerService.deleteIPPool("p1");
+      assert.equal(result.success, true);
+      assert.deepEqual(posts, ["/vyos/ipoe-server/batch"]);
+      const current = config({ description: "lab" });
+      await ipoeServerService.updateGeneralSettings(current, generalDraft(current), true);
+      assert.equal(posts.length, 1);
+    } finally {
+      apiClient.post = original;
+    }
   });
 });
