@@ -12,7 +12,7 @@ describe("router advertisement dialogs", () => {
   it("finds the screens", () => {
     assert.ok(screens.includes("RouterAdvertContent.tsx"));
     assert.ok(screens.includes("RouterAdvertInterfaceModal.tsx"));
-    assert.ok(screens.includes("DeleteRouterAdvertInterfaceModal.tsx"));
+    assert.ok(!screens.includes("DeleteRouterAdvertInterfaceModal.tsx"));
   });
 
   for (const file of screens) {
@@ -48,10 +48,6 @@ describe("router advertisement dialogs", () => {
     });
   }
 
-  it("the delete dialog and the remove-service dialog render the shared error line", () => {
-    assert.match(read("DeleteRouterAdvertInterfaceModal.tsx"), /<FormErrorLine message=\{error\} \/>/);
-    assert.match(read("RouterAdvertContent.tsx"), /<FormErrorLine message=\{removeError\} \/>/);
-  });
 
   it("the page's load and refresh error banner renders the shared error line", () => {
     const source = read("RouterAdvertContent.tsx");
@@ -82,10 +78,20 @@ describe("router advertisement dialogs", () => {
     for (const tag of ["p.prefix", "r.route", "n.prefix"]) assert.match(source, new RegExp(`key=\\{${tag.replace(".", "\\.")}\\}`));
   });
 
-  it("the page removes the whole service through a confirm dialog", () => {
+  it("the page removes an interface or the whole service through the shared page confirm", () => {
     const source = read("RouterAdvertContent.tsx");
     assert.match(source, /hasWrite && config\.configured && \(/);
-    assert.match(source, /routerAdvertService\.deleteService\(\)/);
-    assert.match(source, /if \(!next && removeSaving\) return;/);
+    assert.match(source, /run: \(\) => routerAdvertService\.deleteService\(\),/);
+    // Deleting the only interface removes the service, so the delete reads the names on screen each render.
+    assert.match(source, /run: \(\) => routerAdvertService\.deleteInterface\(subject\.name, configuredNames\),/);
+    assert.match(source, /action=\{confirmSubject && pageConfirm\(confirmSubject\)\}/);
+    assert.match(source, /\? configuredNames\.includes\(confirmSubject\.name\)\n\s*: config\.configured;/);
+    assert.match(source, /if \(confirmOpen && !subjectPresent\) setConfirmOpen\(false\);/);
+  });
+
+  it("the interface modal locks its fields while it saves", () => {
+    const source = read("RouterAdvertInterfaceModal.tsx");
+    assert.match(source, /<fieldset disabled=\{loading\} className="min-w-0">\n\s*<Tabs /);
+    assert.match(source, /<\/Tabs>\n\s*<\/fieldset>/);
   });
 });

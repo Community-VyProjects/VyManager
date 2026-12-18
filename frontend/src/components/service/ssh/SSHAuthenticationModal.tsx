@@ -20,8 +20,9 @@ import { NamedListSelect } from "@/components/ui/named-list-select";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { sshService, type SSHCapabilities, type SSHConfig } from "@/lib/api/ssh";
 import { sshProblem, type SSHRanges } from "@/lib/api/ssh-save-ops";
-import type { ApiError } from "@/lib/types/api";
-import { useSSHProblemMessage, withPending } from "./ssh-form";
+import { caughtMessage } from "@/lib/api-error";
+import { withPendingValue } from "@/lib/multi-value-pending";
+import { useSSHProblemMessage } from "./ssh-form";
 
 interface SSHAuthenticationModalProps {
   open: boolean;
@@ -78,10 +79,10 @@ export function SSHAuthenticationModal({
       ...config,
       disable_password_authentication: disablePassword,
       access_control: {
-        allow_users: withPending(access.allow_users, drafts.allow_users),
-        allow_groups: withPending(access.allow_groups, drafts.allow_groups),
-        deny_users: withPending(access.deny_users, drafts.deny_users),
-        deny_groups: withPending(access.deny_groups, drafts.deny_groups),
+        allow_users: withPendingValue(access.allow_users, drafts.allow_users),
+        allow_groups: withPendingValue(access.allow_groups, drafts.allow_groups),
+        deny_users: withPendingValue(access.deny_users, drafts.deny_users),
+        deny_groups: withPendingValue(access.deny_groups, drafts.deny_groups),
       },
       trusted_user_ca: caSupported ? trustedCa || null : config.trusted_user_ca,
       fido: fidoSupported ? { pin_required: pinRequired, touch_required: touchRequired } : config.fido,
@@ -98,7 +99,7 @@ export function SSHAuthenticationModal({
       onSuccess();
       onOpenChange(false);
     } catch (err) {
-      setError((err as ApiError).message || t("auth.saveFailed"));
+      setError(caughtMessage(err, t("auth.saveFailed")));
     } finally {
       setSubmitting(false);
     }
@@ -132,7 +133,7 @@ export function SSHAuthenticationModal({
           <DialogDescription>{t("auth.description")}</DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-5 py-1">
+        <fieldset disabled={submitting} className="space-y-5 py-1 min-w-0">
           <div className="flex items-center gap-3">
             <Checkbox
               id="ssh-disable-password"
@@ -172,6 +173,7 @@ export function SSHAuthenticationModal({
                     setTrustedCa(name);
                     setError(null);
                   }}
+                  disabled={submitting}
                 />
               </div>
             </>
@@ -211,7 +213,7 @@ export function SSHAuthenticationModal({
               </div>
             </>
           )}
-        </div>
+        </fieldset>
 
         <FormErrorLine message={error} />
 

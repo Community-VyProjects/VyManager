@@ -1,20 +1,10 @@
 "use client";
 
-import { useState, useEffect, useCallback, type MouseEvent } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { useTranslations } from "next-intl";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import {
   Table,
   TableBody,
@@ -33,20 +23,19 @@ import {
   ShieldCheck,
   MapPin,
   Power,
-  Loader2,
 } from "lucide-react";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { FormErrorLine } from "@/components/ui/form-error-line";
+import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import {
   lldpService,
   type LLDPConfig,
   type LLDPCapabilities,
   type LLDPInterface,
 } from "@/lib/api/lldp";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 import { LLDPSettingsModal } from "./LLDPSettingsModal";
 import { LLDPInterfaceModal } from "./LLDPInterfaceModal";
-import { DeleteLLDPInterfaceModal } from "./DeleteLLDPInterfaceModal";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 
@@ -67,7 +56,8 @@ function effectiveMode(iface: LLDPInterface, capabilities: LLDPCapabilities): st
   return iface.disable ? "disable" : "rx-tx";
 }
 
-type ServiceAction = "enable" | "remove";
+/** What a page confirm was opened for. */
+type ConfirmSubject = { kind: "deleteInterface"; name: string } | { kind: "enable" } | { kind: "remove" };
 
 export function LLDPContent() {
   const t = useTranslations("lldp");
@@ -84,15 +74,11 @@ export function LLDPContent() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [interfaceModalOpen, setInterfaceModalOpen] = useState(false);
   const [editingInterface, setEditingInterface] = useState<LLDPInterface | null>(null);
-  const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
 
-  // The service action the confirm dialog shows, kept after close so its text
-  // does not flip during the close animation, and the `configured` state it
-  // was opened for: a refresh that changes it closes the dialog.
-  const [serviceAction, setServiceAction] = useState<ServiceAction>("enable");
-  const [serviceOpenFor, setServiceOpenFor] = useState<boolean | null>(null);
-  const [serviceSaving, setServiceSaving] = useState(false);
-  const [serviceError, setServiceError] = useState<string | null>(null);
+  // The action stays set after close so the dialog text does not change while it animates out.
+  const [confirm, setConfirm] = useState<PageConfirmAction | null>(null);
+  const [confirmSubject, setConfirmSubject] = useState<ConfirmSubject | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
 
   const loadData = useCallback(
     async (refreshData: boolean) => {
@@ -105,7 +91,7 @@ export function LLDPContent() {
         setCapabilities(caps);
         setError(null);
       } catch (err) {
-        setError((err as ApiError).message || t("content.loadFailed"));
+        setError(caughtMessage(err, t("content.loadFailed")));
       } finally {
         setLoading(false);
         setRefreshing(false);
@@ -128,35 +114,48 @@ export function LLDPContent() {
     void loadData(false);
   };
 
-  const openService = (action: ServiceAction) => {
-    if (!config) return;
-    setServiceError(null);
-    setServiceAction(action);
-    setServiceOpenFor(config.configured);
-  };
-
-  const handleServiceOpenChange = (next: boolean) => {
-    if (!next && serviceSaving) return;
-    if (!next) setServiceOpenFor(null);
-  };
-
-  const handleService = async (event: MouseEvent) => {
-    event.preventDefault();
-    if (!hasWrite) return;
-    setServiceSaving(true);
-    setServiceError(null);
-    try {
-      await lldpService.setService(serviceAction === "enable");
-      setServiceOpenFor(null);
-      void refresh();
-    } catch (err) {
-      setServiceError(
-        (err as ApiError).message ||
-          t(serviceAction === "enable" ? "service.enableFailed" : "service.removeFailed"),
-      );
-    } finally {
-      setServiceSaving(false);
+  const pageConfirm = (subject: ConfirmSubject): PageConfirmAction => {
+    switch (subject.kind) {
+      case "deleteInterface":
+        return {
+          title: t("delete.title"),
+          description: t.rich("delete.description", {
+            name: subject.name,
+            mono: (chunks) => <span className="font-mono font-semibold">{chunks}</span>,
+          }),
+          confirmLabel: tc("remove"),
+          failedMessage: t("delete.failed"),
+          destructive: true,
+          run: () => lldpService.deleteInterface(subject.name),
+          onSuccess: () => void refresh(),
+        };
+      case "enable":
+        return {
+          title: t("service.enableTitle"),
+          description: t("service.enableDescription"),
+          confirmLabel: t("service.enable"),
+          failedMessage: t("service.enableFailed"),
+          run: () => lldpService.setService(true),
+          onSuccess: () => void refresh(),
+        };
+      case "remove":
+        return {
+          title: t("service.removeTitle"),
+          description: t("service.removeDescription"),
+          confirmLabel: t("service.remove"),
+          failedMessage: t("service.removeFailed"),
+          destructive: true,
+          run: () => lldpService.setService(false),
+          onSuccess: () => void refresh(),
+        };
     }
+  };
+
+  const openConfirm = (subject: ConfirmSubject) => {
+    if (!hasWrite) return;
+    setConfirmSubject(subject);
+    setConfirm(pageConfirm(subject));
+    setConfirmOpen(true);
   };
 
   if (loading) {
@@ -170,7 +169,7 @@ export function LLDPContent() {
   if (!config || !capabilities) {
     return (
       <div className="flex flex-col items-center justify-center h-full gap-4">
-        <p className="text-destructive whitespace-pre-wrap">{error ?? t("content.loadFailed")}</p>
+        <FormErrorLine message={error ?? t("content.loadFailed")} />
         <Button variant="outline" onClick={retry}>
           {tc("retry")}
         </Button>
@@ -178,16 +177,18 @@ export function LLDPContent() {
     );
   }
 
-  if (serviceOpenFor !== null && serviceOpenFor !== config.configured && !serviceSaving) {
-    setServiceOpenFor(null);
-  }
-  const serviceOpen = serviceOpenFor !== null && serviceOpenFor === config.configured;
-
   const protocols = capabilities.values.legacy_protocols.filter(
     (protocol) => config.legacy_protocols[protocol as keyof LLDPConfig["legacy_protocols"]],
   );
   const existingNames = config.interfaces.map((i) => i.name);
-  const writeBusy = refreshing || serviceSaving;
+  const writeBusy = refreshing;
+
+  // A refresh that no longer shows the subject the confirm was opened for closes it.
+  const subjectPresent =
+    confirmSubject?.kind === "deleteInterface"
+      ? existingNames.includes(confirmSubject.name)
+      : (confirmSubject?.kind === "remove") === config.configured;
+  if (confirmOpen && !subjectPresent) setConfirmOpen(false);
 
   const modeLabel = (mode: string) => {
     const key = MODE_KEYS[mode];
@@ -240,7 +241,7 @@ export function LLDPContent() {
                 <Button
                   variant="outline"
                   size="sm"
-                  onClick={() => openService("enable")}
+                  onClick={() => openConfirm({ kind: "enable" })}
                   disabled={writeBusy}
                 >
                   <Power className="h-4 w-4 mr-2" />
@@ -252,7 +253,7 @@ export function LLDPContent() {
                   variant="outline"
                   size="sm"
                   className="text-destructive hover:text-destructive"
-                  onClick={() => openService("remove")}
+                  onClick={() => openConfirm({ kind: "remove" })}
                   disabled={writeBusy}
                 >
                   <Trash2 className="h-4 w-4 mr-2" />
@@ -417,7 +418,7 @@ export function LLDPContent() {
                                   className="h-7 w-7 text-destructive hover:text-destructive"
                                   aria-label={t("content.removeInterface", { name: iface.name })}
                                   disabled={writeBusy}
-                                  onClick={() => setDeleteTarget(iface.name)}
+                                  onClick={() => openConfirm({ kind: "deleteInterface", name: iface.name })}
                                 >
                                   <Trash2 className="h-3.5 w-3.5" />
                                 </Button>
@@ -470,49 +471,7 @@ export function LLDPContent() {
         />
       )}
 
-      {deleteTarget && (
-        <DeleteLLDPInterfaceModal
-          open={!!deleteTarget}
-          onOpenChange={(open) => {
-            if (!open) setDeleteTarget(null);
-          }}
-          interfaceName={deleteTarget}
-          onSuccess={() => void refresh()}
-        />
-      )}
-
-      <AlertDialog open={serviceOpen} onOpenChange={handleServiceOpenChange}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              {serviceAction === "enable" ? t("service.enableTitle") : t("service.removeTitle")}
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              {serviceAction === "enable"
-                ? t("service.enableDescription")
-                : t("service.removeDescription")}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-
-          <FormErrorLine message={serviceError} />
-
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={serviceSaving}>{tc("cancel")}</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={handleService}
-              disabled={serviceSaving}
-              className={
-                serviceAction === "remove"
-                  ? "bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                  : undefined
-              }
-            >
-              {serviceSaving && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
-              {serviceAction === "enable" ? t("service.enable") : t("service.remove")}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <PageConfirmDialog open={confirmOpen} onOpenChange={setConfirmOpen} action={confirm} />
     </>
   );
 }

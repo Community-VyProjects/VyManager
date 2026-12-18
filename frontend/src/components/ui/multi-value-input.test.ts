@@ -341,6 +341,40 @@ describe("multi-value input", () => {
     assert.deepEqual(withPendingValue([], ""), []);
   });
 
+  it("compares the pending text by the list's own key when it has one", () => {
+    const lower = (value: string) => value.toLowerCase();
+    assert.deepEqual(withPendingValue(["example.com"], " EXAMPLE.COM ", lower), ["example.com"]);
+    assert.deepEqual(withPendingValue(["example.com"], " Example.net ", lower), ["example.com", "Example.net"]);
+    assert.deepEqual(withPendingValue(["example.com"], " ", lower), ["example.com"]);
+  });
+
+  it("merges the SSH, LLDP and router advertisement add boxes with the shared helper", () => {
+    assert.doesNotMatch(read("src/components/service/ssh/ssh-form.ts"), /withPending\b/);
+    const merges: [string, string[]][] = [
+      [
+        "src/components/service/ssh/SSHConnectionModal.tsx",
+        ["withPendingValue(ports, portDraft)", "withPendingValue(listenAddresses, listenDraft)"],
+      ],
+      ["src/components/service/ssh/SSHProtectionModal.tsx", ["withPendingValue(allowFrom, allowFromDraft)"]],
+      [
+        "src/components/service/ssh/SSHAuthenticationModal.tsx",
+        ["allow_users", "allow_groups", "deny_users", "deny_groups"].map(
+          (list) => `${list}: withPendingValue(access.${list}, drafts.${list})`,
+        ),
+      ],
+      ["src/components/service/lldp/LLDPSettingsModal.tsx", ["withPendingValue(draft.managementAddresses, addressDraft)"]],
+      [
+        "src/lib/api/router-advert-save-ops.ts",
+        ["withPendingValue(draft[field], pending[field], (value) => listKey(field, value))"],
+      ],
+    ];
+    for (const [file, calls] of merges) {
+      const src = read(file);
+      for (const call of calls) assert.ok(src.includes(call), `${file}: ${call}`);
+      assert.ok(!/\bwithPending\(|pending \? \[\.\.\./.test(src), file);
+    }
+  });
+
   it("lets the conntrack interface pickers load and report their own list", () => {
     const src = read("src/components/service/conntrack-sync/ConntrackSyncModal.tsx");
     assert.ok(!src.includes("getAllInterfaces"));

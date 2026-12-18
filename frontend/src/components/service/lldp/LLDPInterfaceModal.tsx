@@ -26,7 +26,7 @@ import {
   type LLDPInterfaceDraft,
 } from "@/lib/api/lldp-save-ops";
 import { showService, type InterfaceName } from "@/lib/api/show";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 
 interface LLDPInterfaceModalProps {
   open: boolean;
@@ -65,7 +65,7 @@ export function LLDPInterfaceModal({
         }
       })
       .catch((err) => {
-        if (!cancelled) setError((err as ApiError).message || t("modal.interfacesLoadFailed"));
+        if (!cancelled) setError(caughtMessage(err, t("modal.interfacesLoadFailed")));
       });
     return () => {
       cancelled = true;
@@ -95,7 +95,7 @@ export function LLDPInterfaceModal({
       onSuccess();
       onOpenChange(false);
     } catch (err) {
-      setError((err as ApiError).message || t("modal.saveFailed"));
+      setError(caughtMessage(err, t("modal.saveFailed")));
     } finally {
       setSubmitting(false);
     }
@@ -123,7 +123,7 @@ export function LLDPInterfaceModal({
           <DialogDescription>{t("modal.description")}</DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-5 py-1">
+        <fieldset disabled={submitting} className="space-y-5 py-1 min-w-0">
           <div className="space-y-1.5">
             <Label htmlFor="lldp-interface">{t("content.colInterface")}</Label>
             {isEdit ? (
@@ -135,6 +135,7 @@ export function LLDPInterfaceModal({
                 onValueChange={(name) => update({ name })}
                 interfaces={selectableInterfaces}
                 placeholder={tc("selectInterface")}
+                disabled={submitting}
               />
             )}
           </div>
@@ -149,6 +150,7 @@ export function LLDPInterfaceModal({
                 onValueChange={(mode) => update({ mode })}
                 noneLabel={t("modal.defaultValue", { value: modeLabels[defaultMode] ?? defaultMode })}
                 labels={modeLabels}
+                disabled={submitting}
               />
             </div>
           )}
@@ -215,6 +217,7 @@ export function LLDPInterfaceModal({
                   names={capabilities.values.datums || []}
                   onValueChange={(datum) => update({ datum })}
                   noneLabel={t("modal.defaultValue", { value: defaults.datum ?? "" })}
+                  disabled={submitting}
                 />
               </div>
             </div>
@@ -232,7 +235,7 @@ export function LLDPInterfaceModal({
               onChange={(e) => update({ elin: e.target.value })}
             />
           </div>
-        </div>
+        </fieldset>
 
         <FormErrorLine message={error} />
 

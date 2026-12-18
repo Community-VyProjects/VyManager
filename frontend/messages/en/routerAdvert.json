@@ -27,6 +27,7 @@
     "totalRoutes": "Total Routes",
     "interfaces": "Interfaces",
     "colExpand": "Expand",
+    "detailsOf": "Details of {name}",
     "colInterface": "Interface",
     "colManaged": "Managed",
     "colOtherConfig": "Other Config",
@@ -51,11 +52,7 @@
   },
   "delete": {
     "title": "Remove Router Advertisement Interface",
-    "description": "Remove router advertisement configuration for <mono>{name}</mono>?",
-    "alsoRemove": "This will also remove {items}.",
-    "prefixCount": "{count, plural, one {# prefix} other {# prefixes}}",
-    "routeCount": "{count, plural, one {# route} other {# routes}}",
-    "nat64Count": "{count, plural, one {# NAT64 prefix} other {# NAT64 prefixes}}"
+    "description": "Remove router advertisement configuration for <mono>{name}</mono>?"
   },
   "validation": {
     "interfaceRequired": "Select an interface",

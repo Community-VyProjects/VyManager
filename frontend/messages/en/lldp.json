@@ -43,7 +43,7 @@
   },
   "delete": {
     "title": "Remove Interface Override",
-    "description": "Remove LLDP configuration override for <mono>{name}</mono>? The interface will revert to default LLDP behaviour.",
+    "description": "Remove LLDP configuration override for <mono>{name}</mono>?",
     "failed": "Failed to remove the interface override"
   },
   "settings": {

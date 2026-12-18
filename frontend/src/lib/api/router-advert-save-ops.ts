@@ -15,6 +15,7 @@ import { flag, leaf } from "./pim-save-ops";
 import { canonicalPrefix } from "../validators/ip-address";
 import { isIPv6Address } from "../validators/ipv6-address";
 import { isIPv6Prefix } from "../validators/ipv6-prefix";
+import { withPendingValue } from "../multi-value-pending";
 
 /** What `infinity` counts as when both labs compare lifetimes (the uint32 maximum). */
 export const INFINITY_SECONDS = 4294967295;
@@ -127,15 +128,11 @@ export function listKey(field: ListField, value: string): string {
   return field === "dnssl" ? text(value).toLowerCase() : canonicalPrefix(value);
 }
 
-/** The draft with every add box's typed text added to its list (trimmed; a value already listed is not added twice). */
-export function withPending(draft: InterfaceDraft, pending: PendingText): InterfaceDraft {
+/** The draft with every add box's typed text added to its list (`withPendingValue`, compared by `listKey`). */
+export function interfaceWithPending(draft: InterfaceDraft, pending: PendingText): InterfaceDraft {
   const next = { ...draft };
   for (const field of LIST_FIELDS) {
-    const value = text(pending[field]);
-    if (!value) continue;
-    const key = listKey(field, value);
-    if (draft[field].some((v) => listKey(field, v) === key)) continue;
-    next[field] = [...draft[field], value];
+    next[field] = withPendingValue(draft[field], pending[field], (value) => listKey(field, value));
   }
   return next;
 }
@@ -429,7 +426,7 @@ export function othersOf<T>(rows: readonly T[], index: number | null, pick: (row
 
 /**
  * The first reason the interface cannot be saved, or null. Run it on
- * `withPending(draft, pending)` so text left in an add box is checked too.
+ * `interfaceWithPending(draft, pending)` so text left in an add box is checked too.
  * Order follows the modal tabs: General, Prefixes, DNS, Routes & NAT64.
  */
 export function interfaceProblem(draft: InterfaceDraft, caps: Caps): RouterAdvertProblem | null {

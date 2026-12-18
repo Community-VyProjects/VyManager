@@ -11,17 +11,18 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Separator } from "@/components/ui/separator";
 import { Loader2 } from "lucide-react";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
+import { NumberField } from "@/components/ui/number-field";
 import { sshService, type SSHCapabilities, type SSHConfig } from "@/lib/api/ssh";
 import { sshProblem, type SSHRangeField, type SSHRanges } from "@/lib/api/ssh-save-ops";
-import type { ApiError } from "@/lib/types/api";
-import { useSSHProblemMessage, withPending } from "./ssh-form";
+import { caughtMessage } from "@/lib/api-error";
+import { withPendingValue } from "@/lib/multi-value-pending";
+import { useSSHProblemMessage } from "./ssh-form";
 
 interface SSHProtectionModalProps {
   open: boolean;
@@ -72,7 +73,7 @@ export function SSHProtectionModal({
       disable_host_validation: disableHostValidation,
       dynamic_protection: {
         enabled: dpEnabled,
-        allow_from: withPending(allowFrom, allowFromDraft),
+        allow_from: withPendingValue(allowFrom, allowFromDraft),
         block_time: blockTime,
         detect_time: detectTime,
         threshold,
@@ -90,7 +91,7 @@ export function SSHProtectionModal({
       onSuccess();
       onOpenChange(false);
     } catch (err) {
-      setError((err as ApiError).message || t("protection.saveFailed"));
+      setError(caughtMessage(err, t("protection.saveFailed")));
     } finally {
       setSubmitting(false);
     }
@@ -103,19 +104,17 @@ export function SSHProtectionModal({
     value: string,
     onChange: (value: string) => void,
   ) => (
-    <div className="space-y-1.5">
-      <Label htmlFor={id} className="text-xs font-medium">
-        {label}
-      </Label>
-      <Input
-        id={id}
-        inputMode="numeric"
-        placeholder={t("content.defaultValue", { value: defaults[field] ?? "" })}
-        value={value}
-        disabled={!dpEnabled}
-        onChange={(e) => edit(onChange)(e.target.value)}
-      />
-    </div>
+    <NumberField
+      id={id}
+      className="space-y-1.5"
+      labelClassName="text-xs font-medium"
+      label={label}
+      range={ranges[field]}
+      placeholder={t("content.defaultValue", { value: defaults[field] ?? "" })}
+      value={value}
+      disabled={!dpEnabled}
+      onChange={edit(onChange)}
+    />
   );
 
   return (
@@ -126,7 +125,7 @@ export function SSHProtectionModal({
           <DialogDescription>{t("protection.description")}</DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-5 py-1">
+        <fieldset disabled={submitting} className="space-y-5 py-1 min-w-0">
           <div className="flex items-center gap-3">
             <Checkbox
               id="ssh-disable-host-validation"
@@ -170,7 +169,7 @@ export function SSHProtectionModal({
               {numberField("ssh-dp-detect-time", t("protection.detectTimeSeconds"), "dynamic_protection_detect_time", detectTime, setDetectTime)}
             </div>
           </div>
-        </div>
+        </fieldset>
 
         <FormErrorLine message={error} />
 

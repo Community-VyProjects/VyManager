@@ -16,7 +16,7 @@ import { Loader2 } from "lucide-react";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { sshService, type SSHCapabilities, type SSHConfig } from "@/lib/api/ssh";
 import { sshProblem, type SSHRanges } from "@/lib/api/ssh-save-ops";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 import { SSHAlgorithmSelect } from "./SSHAlgorithmSelect";
 import { useSSHProblemMessage } from "./ssh-form";
 
@@ -82,7 +82,7 @@ export function SSHAlgorithmsModal({
       onSuccess();
       onOpenChange(false);
     } catch (err) {
-      setError((err as ApiError).message || t("algorithms.saveFailed"));
+      setError(caughtMessage(err, t("algorithms.saveFailed")));
     } finally {
       setSubmitting(false);
     }
@@ -96,12 +96,13 @@ export function SSHAlgorithmsModal({
           <DialogDescription>{t("algorithms.description")}</DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-5 py-1">
+        <fieldset disabled={submitting} className="space-y-5 py-1 min-w-0">
           <SSHAlgorithmSelect
             label={t("content.ciphers")}
             options={values.ciphers || []}
             selected={ciphers}
             onChange={edit(setCiphers)}
+            disabled={submitting}
           />
           <Separator />
           <SSHAlgorithmSelect
@@ -109,6 +110,7 @@ export function SSHAlgorithmsModal({
             options={values.macs || []}
             selected={macs}
             onChange={edit(setMacs)}
+            disabled={submitting}
           />
           <Separator />
           <SSHAlgorithmSelect
@@ -116,6 +118,7 @@ export function SSHAlgorithmsModal({
             options={values.key_exchanges || []}
             selected={keyExchanges}
             onChange={edit(setKeyExchanges)}
+            disabled={submitting}
           />
           <Separator />
           <SSHAlgorithmSelect
@@ -123,6 +126,7 @@ export function SSHAlgorithmsModal({
             options={values.hostkey_algorithms || []}
             selected={hostkeyAlgorithms}
             onChange={edit(setHostkeyAlgorithms)}
+            disabled={submitting}
           />
           <Separator />
           <SSHAlgorithmSelect
@@ -130,8 +134,9 @@ export function SSHAlgorithmsModal({
             options={values.pubkey_accepted_algorithms || []}
             selected={pubkeyAlgorithms}
             onChange={edit(setPubkeyAlgorithms)}
+            disabled={submitting}
           />
-        </div>
+        </fieldset>
 
         <FormErrorLine message={error} />
 

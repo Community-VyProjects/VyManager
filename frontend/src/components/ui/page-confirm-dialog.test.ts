@@ -33,9 +33,12 @@ const CALLERS = [
   "src/components/service/dhcpv6-server/DHCPv6ServerContent.tsx",
   "src/components/service/dns-forwarding/DNSForwardingContent.tsx",
   "src/components/service/event-handler/EventHandlerContent.tsx",
+  "src/components/service/lldp/LLDPContent.tsx",
   "src/components/service/monitoring/ServiceMonitoringContent.tsx",
   "src/components/service/ndp-proxy/NdpProxyContent.tsx",
+  "src/components/service/router-advert/RouterAdvertContent.tsx",
   "src/components/service/sla/SLAContent.tsx",
+  "src/components/service/ssh/SSHContent.tsx",
   "src/components/service/suricata/SuricataContent.tsx",
   "src/components/service/suricata/SuricataEditor.tsx",
   "src/components/service/tftp-server/TFTPServerContent.tsx",
@@ -66,7 +69,9 @@ const REMOVED_COPIES = [
   "src/components/pim6/DeletePim6ItemModal.tsx",
   "src/components/service/broadcast-relay/DeleteBroadcastRelayInstanceModal.tsx",
   "src/components/service/event-handler/DeleteEventModal.tsx",
+  "src/components/service/lldp/DeleteLLDPInterfaceModal.tsx",
   "src/components/service/ndp-proxy/DeleteNdpProxyInterfaceModal.tsx",
+  "src/components/service/router-advert/DeleteRouterAdvertInterfaceModal.tsx",
   "src/components/service/tftp-server/DeleteListenAddressModal.tsx",
   "src/components/system/settings/SettingsConfirmDialog.tsx",
 ];
@@ -107,9 +112,11 @@ describe("page confirm dialog", () => {
       "service/dhcp-relay/DHCPRelayContent.tsx",
       "service/dhcpv6-relay/DHCPv6RelayContent.tsx",
       "service/event-handler/EventHandlerContent.tsx",
+      "service/lldp/LLDPContent.tsx",
       "service/monitoring/ServiceMonitoringContent.tsx",
       "service/ndp-proxy/NdpProxyContent.tsx",
       "service/sla/SLAContent.tsx",
+      "service/ssh/SSHContent.tsx",
       "service/tftp-server/TFTPServerContent.tsx",
     ]) {
       const src = read(`src/components/${file}`);
@@ -171,6 +178,15 @@ describe("page confirm dialog", () => {
       read("src/components/service/conntrack-sync/ConntrackSyncContent.tsx"),
       /const loadData = useCallback\(async \(refresh = false\) => \{\n\s*try \{\n\s*setLoading\(true\);/,
     );
+  });
+
+  it("closes the LLDP and SSH confirms when a refresh drops their subject", () => {
+    const lldp = read("src/components/service/lldp/LLDPContent.tsx");
+    assert.match(lldp, /\? existingNames\.includes\(confirmSubject\.name\)\n\s*: \(confirmSubject\?\.kind === "remove"\) === config\.configured;/);
+    assert.match(lldp, /if \(confirmOpen && !subjectPresent\) setConfirmOpen\(false\);/);
+    const ssh = read("src/components/service/ssh/SSHContent.tsx");
+    assert.match(ssh, /const subjectPresent = \(confirmAction === "enable"\) !== config\.configured;/);
+    assert.match(ssh, /if \(confirmOpen && !subjectPresent\) setConfirmOpen\(false\);/);
   });
 
   it("closes the NHRP and OpenFabric confirm when a refresh drops its subject", () => {

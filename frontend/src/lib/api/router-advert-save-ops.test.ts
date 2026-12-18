@@ -17,7 +17,7 @@ import {
   routeDraft,
   routeProblem,
   routerAdvertDeleteGroups,
-  withPending,
+  interfaceWithPending,
   type InterfaceDraft,
 } from "./router-advert-save-ops";
 import {
@@ -399,7 +399,7 @@ describe("edit", () => {
 describe("pending add-box text", () => {
   it("merges typed text into its list, trimmed and without duplicates", () => {
     const pending = { ...emptyPending(), nameServer: " 2001:db8::54 ", dnssl: " EXAMPLE.COM ", sourceAddress: "  " };
-    const merged = withPending(draft(), pending);
+    const merged = interfaceWithPending(draft(), pending);
     assert.deepEqual(merged.nameServer, ["2001:db8::53", "2001:db8::54"]);
     assert.deepEqual(merged.dnssl, ["example.com"]);
     assert.deepEqual(merged.sourceAddress, ["2001:db8::1"]);
@@ -409,7 +409,7 @@ describe("pending add-box text", () => {
   });
 
   it("checks typed text like an added value", () => {
-    const merged = withPending(draft(), { ...emptyPending(), autoIgnore: "not-a-prefix" });
+    const merged = interfaceWithPending(draft(), { ...emptyPending(), autoIgnore: "not-a-prefix" });
     assert.deepEqual(interfaceProblem(merged, CAPS_15), { key: "autoIgnoreInvalid", values: { value: "not-a-prefix" } });
   });
 });

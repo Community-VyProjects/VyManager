@@ -1,20 +1,10 @@
 "use client";
 
-import { useState, useEffect, useCallback, type MouseEvent } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { useTranslations } from "next-intl";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import {
   Terminal,
   RefreshCw,
@@ -27,13 +17,14 @@ import {
   X,
   Power,
   Trash2,
-  Loader2,
 } from "lucide-react";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { FormErrorLine } from "@/components/ui/form-error-line";
+import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { sshService, type SSHConfig, type SSHCapabilities } from "@/lib/api/ssh";
 import { sshRanges, type SSHRanges } from "@/lib/api/ssh-save-ops";
 import { pkiService } from "@/lib/api/pki";
+import { caughtMessage } from "@/lib/api-error";
 import type { ApiError } from "@/lib/types/api";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
@@ -64,13 +55,10 @@ export function SSHContent() {
   const [openModal, setOpenModal] = useState<ModalKey>(null);
   const [openSSHKeyNames, setOpenSSHKeyNames] = useState<string[]>([]);
 
-  // The service action the confirm dialog shows, kept after close so its text
-  // does not flip during the close animation, and the `configured` state it
-  // was opened for: a refresh that changes it closes the dialog.
-  const [serviceAction, setServiceAction] = useState<ServiceAction>("enable");
-  const [serviceOpenFor, setServiceOpenFor] = useState<boolean | null>(null);
-  const [serviceSaving, setServiceSaving] = useState(false);
-  const [serviceError, setServiceError] = useState<string | null>(null);
+  // The action stays set after close so the dialog text does not change while it animates out.
+  const [confirm, setConfirm] = useState<PageConfirmAction | null>(null);
+  const [confirmAction, setConfirmAction] = useState<ServiceAction | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
 
   const loadData = useCallback(
     async (refreshData: boolean) => {
@@ -89,7 +77,7 @@ export function SSHContent() {
         setRanges(bounds);
         setError(null);
       } catch (err) {
-        setError((err as ApiError).message || t("content.loadFailed"));
+        setError(caughtMessage(err, t("content.loadFailed")));
       } finally {
         setLoading(false);
         setRefreshing(false);
@@ -122,7 +110,7 @@ export function SSHContent() {
         setOpenSSHKeyNames([]);
         // A 403 stays silent: the user may not read PKI.
         if ((err as ApiError).status !== 403) {
-          setError((err as ApiError).message || t("content.loadKeysFailed"));
+          setError(caughtMessage(err, t("content.loadKeysFailed")));
         }
       }
     }
@@ -130,34 +118,19 @@ export function SSHContent() {
   };
 
   const openService = (action: ServiceAction) => {
-    if (!config) return;
-    setServiceError(null);
-    setServiceAction(action);
-    setServiceOpenFor(config.configured);
-  };
-
-  const handleServiceOpenChange = (next: boolean) => {
-    if (!next && serviceSaving) return;
-    if (!next) setServiceOpenFor(null);
-  };
-
-  const handleService = async (event: MouseEvent) => {
-    event.preventDefault();
     if (!hasWrite) return;
-    setServiceSaving(true);
-    setServiceError(null);
-    try {
-      await sshService.setService(serviceAction === "enable");
-      setServiceOpenFor(null);
-      void refresh();
-    } catch (err) {
-      setServiceError(
-        (err as ApiError).message ||
-          t(serviceAction === "enable" ? "service.enableFailed" : "service.removeFailed"),
-      );
-    } finally {
-      setServiceSaving(false);
-    }
+    const enable = action === "enable";
+    setConfirmAction(action);
+    setConfirm({
+      title: enable ? t("service.enableTitle") : t("service.removeTitle"),
+      description: enable ? t("service.enableDescription") : t("service.removeDescription"),
+      confirmLabel: enable ? t("service.enable") : t("service.remove"),
+      failedMessage: enable ? t("service.enableFailed") : t("service.removeFailed"),
+      destructive: !enable,
+      run: () => sshService.setService(enable),
+      onSuccess: () => void refresh(),
+    });
+    setConfirmOpen(true);
   };
 
   if (loading) {
@@ -171,7 +144,7 @@ export function SSHContent() {
   if (!config || !capabilities || !ranges) {
     return (
       <div className="flex flex-col items-center justify-center h-full gap-4">
-        <p className="text-destructive whitespace-pre-wrap">{error ?? t("content.loadFailed")}</p>
+        <FormErrorLine message={error ?? t("content.loadFailed")} />
         <Button variant="outline" onClick={retry}>
           {tc("retry")}
         </Button>
@@ -179,17 +152,16 @@ export function SSHContent() {
     );
   }
 
-  if (serviceOpenFor !== null && serviceOpenFor !== config.configured && !serviceSaving) {
-    setServiceOpenFor(null);
-  }
-  const serviceOpen = serviceOpenFor !== null && serviceOpenFor === config.configured;
+  // A refresh that no longer shows the state the confirm was opened for closes it.
+  const subjectPresent = (confirmAction === "enable") !== config.configured;
+  if (confirmOpen && !subjectPresent) setConfirmOpen(false);
 
   const defaults = capabilities.defaults;
   const ac = config.access_control;
   const dp = config.dynamic_protection;
   const fidoSupported = capabilities.features.fido;
   const caSupported = capabilities.features.trusted_user_ca;
-  const writeBusy = refreshing || serviceSaving;
+  const writeBusy = refreshing;
   const closeModal = (open: boolean) => {
     if (!open) setOpenModal(null);
   };
@@ -420,36 +392,7 @@ export function SSHContent() {
         />
       )}
 
-      <AlertDialog open={serviceOpen} onOpenChange={handleServiceOpenChange}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              {serviceAction === "enable" ? t("service.enableTitle") : t("service.removeTitle")}
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              {serviceAction === "enable" ? t("service.enableDescription") : t("service.removeDescription")}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-
-          <FormErrorLine message={serviceError} />
-
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={serviceSaving}>{tc("cancel")}</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={handleService}
-              disabled={serviceSaving}
-              className={
-                serviceAction === "remove"
-                  ? "bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                  : undefined
-              }
-            >
-              {serviceSaving && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
-              {serviceAction === "enable" ? t("service.enable") : t("service.remove")}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <PageConfirmDialog open={confirmOpen} onOpenChange={setConfirmOpen} action={confirm} />
     </>
   );
 }

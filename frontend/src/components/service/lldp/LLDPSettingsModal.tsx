@@ -23,7 +23,8 @@ import {
   settingsDraftFromConfig,
   type LLDPSettingsDraft,
 } from "@/lib/api/lldp-save-ops";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
+import { withPendingValue } from "@/lib/multi-value-pending";
 
 interface LLDPSettingsModalProps {
   open: boolean;
@@ -65,11 +66,7 @@ export function LLDPSettingsModal({
   };
 
   const handleSubmit = async () => {
-    // An address typed but not added is saved too.
-    const pending = addressDraft.trim();
-    const next = pending
-      ? { ...draft, managementAddresses: [...draft.managementAddresses, pending] }
-      : draft;
+    const next = { ...draft, managementAddresses: withPendingValue(draft.managementAddresses, addressDraft) };
     const problem = lldpSettingsProblem(next);
     if (problem) {
       setError(t(`settings.${problem.key}`, problem.values));
@@ -82,7 +79,7 @@ export function LLDPSettingsModal({
       onSuccess();
       onOpenChange(false);
     } catch (err) {
-      setError((err as ApiError).message || t("settings.saveFailed"));
+      setError(caughtMessage(err, t("settings.saveFailed")));
     } finally {
       setSubmitting(false);
     }
@@ -96,7 +93,7 @@ export function LLDPSettingsModal({
           <DialogDescription>{t("settings.description")}</DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-6 py-1">
+        <fieldset disabled={submitting} className="space-y-6 py-1 min-w-0">
           <MultiValueInput
             id="lldp-management-address"
             label={t("content.managementAddresses")}
@@ -153,7 +150,7 @@ export function LLDPSettingsModal({
               ))}
             </div>
           </div>
-        </div>
+        </fieldset>
 
         <FormErrorLine message={error} />
 
