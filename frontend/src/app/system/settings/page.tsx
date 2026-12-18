@@ -2,18 +2,20 @@
 
 export const dynamic = 'force-dynamic';
 
-import { useState, useEffect } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Server, Users, FileText, Shield, Map, Settings2, Network, Clock, Activity, History } from "lucide-react";
 import {
   systemSettingsService,
   type SystemConfig,
   type SystemCapabilities,
 } from "@/lib/api/system-settings";
+import { caughtMessage } from "@/lib/api-error";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { usePermissions } from "@/hooks/usePermissions";
 import { GeneralSettingsCard } from "@/components/system/settings/GeneralSettingsCard";
@@ -40,11 +42,13 @@ function SystemSettingsPageInner() {
 
   const isReadOnly = !canWrite(FeatureGroup.SYSTEM);
   const showsHistory = historyShown(canRead);
-  const [selectedTab, setSelectedTab] = useState("general");
+  // The URL picks the tab; a click picks another until the URL changes again.
+  const urlTab = searchParams.get("tab") ?? "general";
+  const [picked, setPicked] = useState<{ urlTab: string; tab: string } | null>(null);
+  const selectedTab = picked && picked.urlTab === urlTab ? picked.tab : urlTab;
 
-  const load = (refresh = false) => {
-    setLoading(true);
-    setError(null);
+  // `loading` is only the first load: a refresh after a save keeps the tabs (and their open drafts) mounted.
+  const load = useCallback((refresh = false) => {
     Promise.all([
       systemSettingsService.getConfig(refresh),
       systemSettingsService.getCapabilities(),
@@ -52,20 +56,15 @@ function SystemSettingsPageInner() {
       .then(([cfg, caps]) => {
         setConfig(cfg);
         setCapabilities(caps);
+        setError(null);
       })
-      .catch(() => setError("loadFailed"))
+      .catch((err: unknown) => setError(caughtMessage(err, t("page.loadFailed"))))
       .finally(() => setLoading(false));
-  };
+  }, [t]);
 
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- load settings on mount
     load(true);
-  }, []);
-
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- sync selected tab from the URL
-    setSelectedTab(searchParams.get("tab") ?? "general");
-  }, [searchParams]);
+  }, [load]);
 
   const refresh = () => load(true);
 
@@ -92,14 +91,10 @@ function SystemSettingsPageInner() {
           <p className="text-sm text-muted-foreground">{t("page.loading")}</p>
         )}
 
-        {error && !loading && (
-          <div className="rounded-lg border border-destructive/20 bg-destructive/10 p-4 text-sm text-destructive">
-            {t("page.loadFailed")}
-          </div>
-        )}
+        <FormErrorLine message={error} />
 
-        {!loading && config && capabilities && (
-          <Tabs value={settingsTab(selectedTab, showsHistory)} onValueChange={setSelectedTab} className="space-y-6">
+        {config && capabilities && (
+          <Tabs value={settingsTab(selectedTab, showsHistory)} onValueChange={(tab) => setPicked({ urlTab, tab })} className="space-y-6">
             <TabsList className="flex flex-wrap gap-1 h-auto">
               <TabsTrigger value="general" className="flex items-center gap-2">
                 <Settings2 className="h-4 w-4" />
@@ -209,7 +204,6 @@ function SystemSettingsPageInner() {
             <TabsContent value="scheduler">
               <TaskSchedulerPanel
                 config={config}
-                capabilities={capabilities}
                 isReadOnly={isReadOnly}
                 onRefresh={refresh}
               />

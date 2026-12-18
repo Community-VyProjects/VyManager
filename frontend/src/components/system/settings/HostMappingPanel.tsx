@@ -25,7 +25,7 @@ import {
   type SystemConfig,
 } from "@/lib/api/system-settings";
 import { HostMappingModal } from "./HostMappingModal";
-import { SettingsConfirmDialog } from "./SettingsConfirmDialog";
+import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { useSettingsSave } from "./EditableCard";
 
 interface Props {
@@ -40,11 +40,10 @@ export function HostMappingPanel({ config, isReadOnly, onRefresh }: Props) {
   const [modalKey, setModalKey] = useState(0);
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<StaticHostEntry | null>(null);
-  // The subject outlives close so the dialog text does not flip during the animation.
-  const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
-  const [deleteOpen, setDeleteOpen] = useState(false);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
-  const { busy: deleting, run } = useSettingsSave(onRefresh);
+  // The action outlives close so the dialog text does not flip during the animation.
+  const [confirm, setConfirm] = useState<PageConfirmAction | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const { confirmRun } = useSettingsSave(onRefresh);
 
   const openModal = (entry: StaticHostEntry | null) => {
     setEditing(entry);
@@ -53,17 +52,15 @@ export function HostMappingPanel({ config, isReadOnly, onRefresh }: Props) {
   };
 
   const askDelete = (hostname: string) => {
-    setDeleteTarget(hostname);
-    setDeleteError(null);
-    setDeleteOpen(true);
-  };
-
-  const handleDelete = async () => {
-    if (!deleteTarget) return;
-    setDeleteError(null);
-    const host = deleteTarget;
-    const send = () => systemSettingsService.deleteStaticHost(host);
-    if (await run(send, t("hostMap.removed"), setDeleteError, tc("deleteFailed"))) setDeleteOpen(false);
+    setConfirm({
+      title: t("hostMap.removeTitle"),
+      description: t.rich("hostMap.removeConfirm", { name: hostname, strong: (chunks) => <strong>{chunks}</strong> }),
+      confirmLabel: tc("remove"),
+      failedMessage: tc("deleteFailed"),
+      destructive: true,
+      run: () => confirmRun(() => systemSettingsService.deleteStaticHost(hostname), t("hostMap.removed"), tc("deleteFailed")),
+    });
+    setConfirmOpen(true);
   };
 
   return (
@@ -160,20 +157,7 @@ export function HostMappingPanel({ config, isReadOnly, onRefresh }: Props) {
         onSuccess={onRefresh}
       />
 
-      <SettingsConfirmDialog
-        open={deleteOpen}
-        title={t("hostMap.removeTitle")}
-        description={t.rich("hostMap.removeConfirm", {
-          name: deleteTarget ?? "",
-          strong: (chunks) => <strong>{chunks}</strong>,
-        })}
-        actionLabel={tc("remove")}
-        busyLabel={tc("removing")}
-        busy={deleting}
-        error={deleteError}
-        onCancel={() => setDeleteOpen(false)}
-        onConfirm={handleDelete}
-      />
+      <PageConfirmDialog open={confirmOpen} onOpenChange={setConfirmOpen} action={confirm} />
     </Card>
   );
 }

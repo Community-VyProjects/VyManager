@@ -27,21 +27,19 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { FormErrorLine } from "@/components/ui/form-error-line";
+import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { Clock, Edit2, Plus, Trash2 } from "lucide-react";
 import {
   systemSettingsService,
   type SystemConfig,
-  type SystemCapabilities,
   type TaskSchedulerTask,
 } from "@/lib/api/system-settings";
 import { leafText, type TaskValues } from "@/lib/api/system-save-ops";
-import { SettingsConfirmDialog } from "./SettingsConfirmDialog";
 import { useSettingsSave } from "./EditableCard";
 import { taskProblem } from "./login-form";
 
 interface Props {
   config: SystemConfig;
-  capabilities: SystemCapabilities;
   isReadOnly: boolean;
   onRefresh: () => void;
 }
@@ -171,11 +169,10 @@ export function TaskSchedulerPanel({ config, isReadOnly, onRefresh }: Props) {
   const [modalOpen, setModalOpen] = useState(false);
   const [editingTask, setEditingTask] = useState<TaskSchedulerTask | null>(null);
 
-  // The subject outlives close so the dialog text does not flip during the animation.
-  const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
-  const [deleteOpen, setDeleteOpen] = useState(false);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
-  const { busy: deleting, run } = useSettingsSave(onRefresh);
+  // The action outlives close so the dialog text does not flip during the animation.
+  const [confirm, setConfirm] = useState<PageConfirmAction | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const { confirmRun } = useSettingsSave(onRefresh);
 
   const tasks = config.task_scheduler;
 
@@ -186,17 +183,15 @@ export function TaskSchedulerPanel({ config, isReadOnly, onRefresh }: Props) {
   };
 
   const askDelete = (name: string) => {
-    setDeleteTarget(name);
-    setDeleteError(null);
-    setDeleteOpen(true);
-  };
-
-  const handleDelete = async () => {
-    if (!deleteTarget) return;
-    setDeleteError(null);
-    const name = deleteTarget;
-    const send = () => systemSettingsService.deleteTask(name);
-    if (await run(send, t("scheduler.deleted"), setDeleteError, tc("deleteFailed"))) setDeleteOpen(false);
+    setConfirm({
+      title: t("scheduler.deleteTitle"),
+      description: t.rich("scheduler.deleteConfirm", { name, strong: (chunks) => <strong>{chunks}</strong> }),
+      confirmLabel: tc("delete"),
+      failedMessage: tc("deleteFailed"),
+      destructive: true,
+      run: () => confirmRun(() => systemSettingsService.deleteTask(name), t("scheduler.deleted"), tc("deleteFailed")),
+    });
+    setConfirmOpen(true);
   };
 
   return (
@@ -289,20 +284,7 @@ export function TaskSchedulerPanel({ config, isReadOnly, onRefresh }: Props) {
         onSuccess={onRefresh}
       />
 
-      <SettingsConfirmDialog
-        open={deleteOpen}
-        title={t("scheduler.deleteTitle")}
-        description={t.rich("scheduler.deleteConfirm", {
-          name: deleteTarget ?? "",
-          strong: (chunks) => <strong>{chunks}</strong>,
-        })}
-        actionLabel={tc("delete")}
-        busyLabel={tc("deleting")}
-        busy={deleting}
-        error={deleteError}
-        onCancel={() => setDeleteOpen(false)}
-        onConfirm={() => void handleDelete()}
-      />
+      <PageConfirmDialog open={confirmOpen} onOpenChange={setConfirmOpen} action={confirm} />
     </div>
   );
 }

@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { Edit2, Plus, Trash2 } from "lucide-react";
 import {
   systemSettingsService,
@@ -28,7 +29,6 @@ import {
   type RadiusGlobalValues,
 } from "@/lib/api/system-save-ops";
 import { AuthServerModal, type AuthProtocol } from "./AuthServerModal";
-import { SettingsConfirmDialog } from "./SettingsConfirmDialog";
 import { EditableCard, ListField, TextField, ValuesField, VrfField, useCardDraft, useSettingsSave } from "./EditableCard";
 import { listWithDraft } from "./settings-lists";
 import { rangeProblem } from "./settings-ranges";
@@ -68,11 +68,10 @@ export function LoginAuthPanel({ config, capabilities, isReadOnly, onRefresh }: 
   const [modalProtocol, setModalProtocol] = useState<AuthProtocol>("radius");
   const [modalServer, setModalServer] = useState<RadiusServer | TacacsServer | null>(null);
 
-  // Page-level removal confirm
-  const [removal, setRemoval] = useState<Removal | null>(null);
-  const [removalOpen, setRemovalOpen] = useState(false);
-  const [removalError, setRemovalError] = useState<string | null>(null);
-  const { busy: removing, run } = useSettingsSave(onRefresh);
+  // Page-level removal confirm; the action outlives close so the text does not flip during the animation.
+  const [confirm, setConfirm] = useState<PageConfirmAction | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const { confirmRun } = useSettingsSave(onRefresh);
 
   // Global settings drafts (the lab refuses them without a server)
   const radiusCard = useCardDraft<RadiusDraft>({
@@ -104,28 +103,20 @@ export function LoginAuthPanel({ config, capabilities, isReadOnly, onRefresh }: 
     setModalOpen(true);
   };
 
-  const askRemoval = (next: Removal) => {
-    setRemoval(next);
-    setRemovalError(null);
-    setRemovalOpen(true);
-  };
-
   const serversOf = (protocol: AuthProtocol): (RadiusServer | TacacsServer)[] =>
     protocol === "radius" ? radiusServers : tacacsServers;
 
   /** Removing the last server removes the section: the lab refuses settings without a server. */
-  const removesSection = (r: Removal | null) => !!r && (r.server === null || serversOf(r.protocol).length <= 1);
+  const removesSection = (r: Removal) => r.server === null || serversOf(r.protocol).length <= 1;
 
-  const handleRemove = async () => {
-    if (!removal) return;
+  const runRemoval = async (removal: Removal) => {
     const { protocol, server } = removal;
     const isRadius = protocol === "radius";
     const section = removesSection(removal);
     // The lab refuses a config whose servers are all disabled.
     const others = serversOf(protocol).filter((entry) => entry.server !== server);
     if (!section && !serversOf(protocol).find((entry) => entry.server === server)?.disable && others.every((entry) => entry.disable)) {
-      setRemovalError(t("auth.lastEnabledServer"));
-      return;
+      throw new Error(t("auth.lastEnabledServer"));
     }
     const send = () =>
       section
@@ -142,19 +133,29 @@ export function LoginAuthPanel({ config, capabilities, isReadOnly, onRefresh }: 
       : isRadius
         ? t("auth.radiusRemoved")
         : t("auth.tacacsRemoved");
-    if (await run(send, done, setRemovalError, tc("deleteFailed"))) setRemovalOpen(false);
+    await confirmRun(send, done, tc("deleteFailed"));
   };
 
   const strong = (chunks: ReactNode) => <strong>{chunks}</strong>;
-  const removalIsRadius = removal?.protocol === "radius";
-  const removalTitle = removal?.server
-    ? removalIsRadius ? t("auth.removeRadiusTitle") : t("auth.removeTacacsTitle")
-    : removalIsRadius ? t("auth.removeRadiusSectionTitle") : t("auth.removeTacacsSectionTitle");
-  const removalDescription = removal?.server
-    ? removesSection(removal)
-      ? t.rich(removalIsRadius ? "auth.removeLastRadiusConfirm" : "auth.removeLastTacacsConfirm", { name: removal.server, strong })
-      : t.rich(removalIsRadius ? "auth.removeRadiusConfirm" : "auth.removeTacacsConfirm", { name: removal.server, strong })
-    : removalIsRadius ? t("auth.removeRadiusSectionConfirm") : t("auth.removeTacacsSectionConfirm");
+
+  const askRemoval = (removal: Removal) => {
+    const isRadius = removal.protocol === "radius";
+    setConfirm({
+      title: removal.server
+        ? isRadius ? t("auth.removeRadiusTitle") : t("auth.removeTacacsTitle")
+        : isRadius ? t("auth.removeRadiusSectionTitle") : t("auth.removeTacacsSectionTitle"),
+      description: removal.server
+        ? removesSection(removal)
+          ? t.rich(isRadius ? "auth.removeLastRadiusConfirm" : "auth.removeLastTacacsConfirm", { name: removal.server, strong })
+          : t.rich(isRadius ? "auth.removeRadiusConfirm" : "auth.removeTacacsConfirm", { name: removal.server, strong })
+        : isRadius ? t("auth.removeRadiusSectionConfirm") : t("auth.removeTacacsSectionConfirm"),
+      confirmLabel: tc("remove"),
+      failedMessage: tc("deleteFailed"),
+      destructive: true,
+      run: () => runRemoval(removal),
+    });
+    setConfirmOpen(true);
+  };
 
   const sectionActions = (protocol: AuthProtocol, configured: boolean, otherConfigured: boolean) =>
     !isReadOnly && (
@@ -361,17 +362,7 @@ export function LoginAuthPanel({ config, capabilities, isReadOnly, onRefresh }: 
         onSuccess={onRefresh}
       />
 
-      <SettingsConfirmDialog
-        open={removalOpen}
-        title={removalTitle}
-        description={removalDescription}
-        actionLabel={tc("remove")}
-        busyLabel={tc("removing")}
-        busy={removing}
-        error={removalError}
-        onCancel={() => setRemovalOpen(false)}
-        onConfirm={() => void handleRemove()}
-      />
+      <PageConfirmDialog open={confirmOpen} onOpenChange={setConfirmOpen} action={confirm} />
     </div>
   );
 }

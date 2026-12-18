@@ -28,6 +28,7 @@ import {
 } from "@/components/ui/select";
 import { Label } from "@/components/ui/label";
 import { FormErrorLine } from "@/components/ui/form-error-line";
+import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { Edit2, Plus, Trash2 } from "lucide-react";
 import {
   systemSettingsService,
@@ -43,7 +44,6 @@ import {
   type SyslogTargetKind,
 } from "@/lib/api/system-save-ops";
 import { SyslogRemoteModal } from "./SyslogRemoteModal";
-import { SettingsConfirmDialog } from "./SettingsConfirmDialog";
 import { EditableCard, FlagField, TextField, useCardDraft, useSettingsSave, type SettingsRun } from "./EditableCard";
 import { rangeProblem } from "./settings-ranges";
 
@@ -54,7 +54,7 @@ interface Props {
   onRefresh: () => void;
 }
 
-type Removal = { kind: SyslogFacilityTarget | SyslogTargetKind; name: string };
+type RemovalKind = SyslogFacilityTarget | SyslogTargetKind;
 
 interface FacilityCardProps {
   idPrefix: string;
@@ -374,7 +374,7 @@ export function SyslogPanel({ config, capabilities, isReadOnly, onRefresh }: Pro
   const markerDisableNode = nodes["syslog marker disable"] === true;
   const markerIntervalRange = capabilities.ranges.syslog_marker_interval;
 
-  const { busy, run } = useSettingsSave(onRefresh);
+  const { busy, run, confirmRun } = useSettingsSave(onRefresh);
 
   // Target modal: which kind, which entry (null adds one), and a key so each open starts fresh.
   const [editKind, setEditKind] = useState<SyslogTargetKind>("remote");
@@ -382,10 +382,9 @@ export function SyslogPanel({ config, capabilities, isReadOnly, onRefresh }: Pro
   const [editOpen, setEditOpen] = useState(false);
   const [editKey, setEditKey] = useState(0);
 
-  // Remove confirm.
-  const [removal, setRemoval] = useState<Removal | null>(null);
-  const [removalOpen, setRemovalOpen] = useState(false);
-  const [removalError, setRemovalError] = useState<string | null>(null);
+  // Remove confirm; the action outlives close so the text does not flip during the animation.
+  const [confirm, setConfirm] = useState<PageConfirmAction | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
 
   // General settings (preserve FQDN and marker), saved together.
   const settings = useCardDraft({
@@ -407,20 +406,20 @@ export function SyslogPanel({ config, capabilities, isReadOnly, onRefresh }: Pro
     setEditOpen(true);
   };
 
-  const askRemove = (kind: Removal["kind"], name: string) => {
-    setRemoval({ kind, name });
-    setRemovalError(null);
-    setRemovalOpen(true);
-  };
-
-  const confirmRemove = async () => {
-    if (!removal) return;
-    const { kind, name } = removal;
+  const askRemove = (kind: RemovalKind, name: string) => {
     const send = () =>
       kind === "local" || kind === "console"
         ? systemSettingsService.removeSyslogFacility(kind, name, config)
         : systemSettingsService.deleteSyslogTarget(kind, name);
-    if (await run(send, t("syslog.removed", { name }), setRemovalError, tc("deleteFailed"))) setRemovalOpen(false);
+    setConfirm({
+      title: t("syslog.removeTitle"),
+      description: t.rich("syslog.removeConfirm", { name, strong: (chunks) => <strong>{chunks}</strong> }),
+      confirmLabel: tc("apply"),
+      failedMessage: tc("deleteFailed"),
+      destructive: true,
+      run: () => confirmRun(send, t("syslog.removed", { name }), tc("deleteFailed")),
+    });
+    setConfirmOpen(true);
   };
 
   const remoteRows: TargetRow[] = config.syslog.remote_hosts.map((host) => ({
@@ -554,17 +553,7 @@ export function SyslogPanel({ config, capabilities, isReadOnly, onRefresh }: Pro
         run={run}
       />
 
-      <SettingsConfirmDialog
-        open={removalOpen}
-        title={t("syslog.removeTitle")}
-        description={t.rich("syslog.removeConfirm", { name: removal?.name ?? "", strong: (chunks) => <strong>{chunks}</strong> })}
-        actionLabel={tc("apply")}
-        busyLabel={tc("removing")}
-        busy={busy}
-        error={removalError}
-        onCancel={() => setRemovalOpen(false)}
-        onConfirm={() => void confirmRemove()}
-      />
+      <PageConfirmDialog open={confirmOpen} onOpenChange={setConfirmOpen} action={confirm} />
     </div>
   );
 }

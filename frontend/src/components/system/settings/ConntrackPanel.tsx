@@ -39,11 +39,13 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { FormErrorLine } from "@/components/ui/form-error-line";
+import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { Edit2, GripVertical, Plus, Trash2 } from "lucide-react";
 import { useToast } from "@/hooks/useToast";
-import { thrownMessage } from "@/lib/api-error";
+import { caughtMessage } from "@/lib/api-error";
+import { failedSaveMessage } from "@/lib/failed-save-message";
 import {
   systemSettingsService,
   type ConntrackIgnoreRule,
@@ -81,7 +83,6 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { FirewallReorderBanner } from "@/components/firewall/FirewallReorderBanner";
-import { SettingsConfirmDialog } from "./SettingsConfirmDialog";
 import {
   EditableCard,
   FlagField,
@@ -443,21 +444,22 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
     });
   }, [searchParams]);
 
-  const { busy, run } = useSettingsSave(onRefresh);
+  const { busy, run, confirmRun } = useSettingsSave(onRefresh);
   const { toast } = useToast();
 
-  // Confirm before removing or turning off.
-  const [pending, setPending] = useState<Pending | null>(null);
-  const [pendingOpen, setPendingOpen] = useState(false);
-  const [pendingError, setPendingError] = useState<string | null>(null);
-  const ask = (next: Pending) => {
-    setPending(next);
-    setPendingError(null);
-    setPendingOpen(true);
-  };
-  const confirmPending = async () => {
-    if (!pending) return;
-    if (await run(pending.send, pending.done, setPendingError, tc("deleteFailed"))) setPendingOpen(false);
+  // Confirm before removing or turning off; the action outlives close so the text does not flip during the animation.
+  const [confirm, setConfirm] = useState<PageConfirmAction | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const ask = ({ title, message, send, done }: Pending) => {
+    setConfirm({
+      title,
+      description: message,
+      confirmLabel: tc("apply"),
+      failedMessage: tc("deleteFailed"),
+      destructive: true,
+      run: () => confirmRun(send, done, tc("deleteFailed")),
+    });
+    setConfirmOpen(true);
   };
 
   // Modules: a refusal names the module it was for.
@@ -645,10 +647,11 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
           result = await systemSettingsService.reorderConntrackRules(table, family, orderOf(reordered, family));
         } catch (err) {
           // A thrown failure names its family too.
-          result = { success: false, error: thrownMessage(err, tc("unexpectedError")) };
+          result = { success: false, error: caughtMessage(err, tc("unexpectedError")) };
         }
-        if (!result.success) {
-          return { ...result, error: tc("rowError", { name: family, error: result.error || tc("saveFailed") }) };
+        const refused = failedSaveMessage(result, tc("saveFailed"));
+        if (refused) {
+          return { ...result, error: tc("rowError", { name: family, error: refused }) };
         }
         renumbered = true;
       }
@@ -1027,17 +1030,7 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
         run={run}
       />
 
-      <SettingsConfirmDialog
-        open={pendingOpen}
-        title={pending?.title ?? ""}
-        description={pending?.message ?? ""}
-        actionLabel={tc("apply")}
-        busyLabel={tc("saving")}
-        busy={busy}
-        error={pendingError}
-        onCancel={() => setPendingOpen(false)}
-        onConfirm={() => void confirmPending()}
-      />
+      <PageConfirmDialog open={confirmOpen} onOpenChange={setConfirmOpen} action={confirm} />
 
       {reorderKind && (
         <FirewallReorderBanner

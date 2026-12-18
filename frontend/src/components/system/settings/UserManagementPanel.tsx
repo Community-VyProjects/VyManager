@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import {
   Card,
@@ -18,6 +18,7 @@ import {
 } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { Plus, Trash2, UserPlus, Edit2 } from "lucide-react";
 import {
   systemSettingsService,
@@ -31,7 +32,6 @@ import { loginSettingsOps, loginSettingsValues } from "@/lib/api/system-save-ops
 import { UserModal } from "./UserModal";
 import { SshKeyModal } from "./SshKeyModal";
 import { OperatorGroupModal } from "./OperatorGroupModal";
-import { SettingsConfirmDialog } from "./SettingsConfirmDialog";
 import { EditableCard, TextField, useCardDraft, useSettingsSave } from "./EditableCard";
 import { rangeProblem } from "./settings-ranges";
 
@@ -61,11 +61,10 @@ export function UserManagementPanel({ config, capabilities, isReadOnly, onRefres
   const [groupModalOpen, setGroupModalOpen] = useState(false);
   const [editingGroup, setEditingGroup] = useState<OperatorGroup | null>(null);
 
-  // Page-level removal confirm; the subject outlives close so the text does not flip.
-  const [removal, setRemoval] = useState<Removal | null>(null);
-  const [removalOpen, setRemovalOpen] = useState(false);
-  const [removalError, setRemovalError] = useState<string | null>(null);
-  const { busy: removing, run } = useSettingsSave(onRefresh);
+  // Page-level removal confirm; the action outlives close so the text does not flip.
+  const [confirm, setConfirm] = useState<PageConfirmAction | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const { confirmRun } = useSettingsSave(onRefresh);
 
   const login = useCardDraft({
     loaded: loginSettingsValues(config),
@@ -103,14 +102,9 @@ export function UserManagementPanel({ config, capabilities, isReadOnly, onRefres
     setGroupModalOpen(true);
   };
 
-  const askRemoval = (next: Removal) => {
-    setRemoval(next);
-    setRemovalError(null);
-    setRemovalOpen(true);
-  };
+  const strong = (chunks: ReactNode) => <strong>{chunks}</strong>;
 
-  const handleRemove = async () => {
-    if (!removal) return;
+  const askRemoval = (removal: Removal) => {
     const send = () =>
       removal.kind === "user"
         ? systemSettingsService.deleteUser(removal.username)
@@ -123,22 +117,26 @@ export function UserManagementPanel({ config, capabilities, isReadOnly, onRefres
         : removal.kind === "key"
           ? t("users.keyRemoved")
           : t("operatorGroups.deleted");
-    if (await run(send, done, setRemovalError, tc("deleteFailed"))) setRemovalOpen(false);
+    setConfirm({
+      title:
+        removal.kind === "user"
+          ? t("users.deleteUserTitle")
+          : removal.kind === "key"
+            ? t("users.removeKeyTitle")
+            : t("operatorGroups.deleteTitle"),
+      description:
+        removal.kind === "user"
+          ? t.rich("users.deleteUserConfirm", { name: removal.username, strong })
+          : removal.kind === "key"
+            ? t.rich("users.removeKeyConfirm", { key: removal.keyName, user: removal.username, strong })
+            : t.rich("operatorGroups.deleteConfirm", { name: removal.name, strong }),
+      confirmLabel: removal.kind === "user" ? tc("delete") : tc("remove"),
+      failedMessage: tc("deleteFailed"),
+      destructive: true,
+      run: () => confirmRun(send, done, tc("deleteFailed")),
+    });
+    setConfirmOpen(true);
   };
-
-  const removalTitle =
-    removal?.kind === "user"
-      ? t("users.deleteUserTitle")
-      : removal?.kind === "key"
-        ? t("users.removeKeyTitle")
-        : t("operatorGroups.deleteTitle");
-  const strong = (chunks: React.ReactNode) => <strong>{chunks}</strong>;
-  const removalDescription =
-    removal?.kind === "user"
-      ? t.rich("users.deleteUserConfirm", { name: removal.username, strong })
-      : removal?.kind === "key"
-        ? t.rich("users.removeKeyConfirm", { key: removal.keyName, user: removal.username, strong })
-        : t.rich("operatorGroups.deleteConfirm", { name: removal?.kind === "group" ? removal.name : "", strong });
 
   return (
     <div className="space-y-6">
@@ -408,17 +406,7 @@ export function UserManagementPanel({ config, capabilities, isReadOnly, onRefres
         />
       )}
 
-      <SettingsConfirmDialog
-        open={removalOpen}
-        title={removalTitle}
-        description={removalDescription}
-        actionLabel={removal?.kind === "user" ? tc("delete") : tc("remove")}
-        busyLabel={removal?.kind === "user" ? tc("deleting") : tc("removing")}
-        busy={removing}
-        error={removalError}
-        onCancel={() => setRemovalOpen(false)}
-        onConfirm={() => void handleRemove()}
-      />
+      <PageConfirmDialog open={confirmOpen} onOpenChange={setConfirmOpen} action={confirm} />
     </div>
   );
 }

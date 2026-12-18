@@ -27,6 +27,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { FormErrorLine } from "@/components/ui/form-error-line";
+import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { InterfaceMultiSelect } from "@/components/ui/interface-multi-select";
 import { Edit2, Plus, Trash2 } from "lucide-react";
@@ -55,7 +56,6 @@ import {
   type NetflowNodes,
   type NetflowServerNodes,
 } from "@/lib/api/system-save-ops";
-import { SettingsConfirmDialog } from "./SettingsConfirmDialog";
 import {
   EditableCard,
   FlagField,
@@ -290,20 +290,21 @@ export function FlowAccountingPanel({ config, capabilities, isReadOnly, onRefres
   const sflowEgressNode = nodes["sflow enable-egress"] === true;
   const netflowOptional = capabilities.netflow_optional === true;
 
-  const { busy, run } = useSettingsSave(onRefresh);
+  const { busy, run, confirmRun } = useSettingsSave(onRefresh);
 
-  // Confirm before removing.
-  const [pending, setPending] = useState<Pending | null>(null);
-  const [pendingOpen, setPendingOpen] = useState(false);
-  const [pendingError, setPendingError] = useState<string | null>(null);
-  const ask = (next: Pending) => {
-    setPending(next);
-    setPendingError(null);
-    setPendingOpen(true);
-  };
-  const confirmPending = async () => {
-    if (!pending) return;
-    if (await run(pending.send, pending.done, setPendingError, tc("deleteFailed"))) setPendingOpen(false);
+  // Confirm before removing; the action outlives close so the text does not flip during the animation.
+  const [confirm, setConfirm] = useState<PageConfirmAction | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const ask = ({ title, message, send, done }: Pending) => {
+    setConfirm({
+      title,
+      description: message,
+      confirmLabel: tc("apply"),
+      failedMessage: tc("deleteFailed"),
+      destructive: true,
+      run: () => confirmRun(send, done, tc("deleteFailed")),
+    });
+    setConfirmOpen(true);
   };
 
   // Flow accounting: interfaces, egress, VRF. A new one is set up with its first NetFlow collector.
@@ -777,17 +778,7 @@ export function FlowAccountingPanel({ config, capabilities, isReadOnly, onRefres
         run={run}
       />
 
-      <SettingsConfirmDialog
-        open={pendingOpen}
-        title={pending?.title ?? ""}
-        description={pending?.message ?? ""}
-        actionLabel={tc("apply")}
-        busyLabel={tc("removing")}
-        busy={busy}
-        error={pendingError}
-        onCancel={() => setPendingOpen(false)}
-        onConfirm={() => void confirmPending()}
-      />
+      <PageConfirmDialog open={confirmOpen} onOpenChange={setConfirmOpen} action={confirm} />
     </div>
   );
 }

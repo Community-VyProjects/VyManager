@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { FormErrorLine } from "@/components/ui/form-error-line";
+import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { FolderOpen, Plus, Trash2 } from "lucide-react";
 import {
   systemSettingsService,
@@ -14,7 +15,6 @@ import {
 import { configManagementOps, configManagementValues, maskArchiveLocation, SECRET_MASK } from "@/lib/api/system-save-ops";
 import { ArchiveRestoreModal } from "./ArchiveRestoreModal";
 import { EditableCard, TextField, useCardDraft, useSettingsSave } from "./EditableCard";
-import { SettingsConfirmDialog } from "./SettingsConfirmDialog";
 import { rangeProblem, type NumberBounds } from "./settings-ranges";
 
 interface Props {
@@ -47,19 +47,31 @@ export function ConfigManagementCard({ config, commitRevisionsRange, canEdit, on
     onRefresh,
   });
 
-  const { busy: archiveBusy, run } = useSettingsSave(onRefresh);
+  const { busy: archiveBusy, run, confirmRun } = useSettingsSave(onRefresh);
   const [archiveInput, setArchiveInput] = useState("");
   const [archiveError, setArchiveError] = useState<string | null>(null);
-  // One location, or null for the whole commit-archive node.
-  const [removeTarget, setRemoveTarget] = useState<string | null>(null);
-  const [removeOpen, setRemoveOpen] = useState(false);
-  const [removeError, setRemoveError] = useState<string | null>(null);
+  // The action outlives close so the dialog text does not flip during the animation.
+  const [confirm, setConfirm] = useState<PageConfirmAction | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
   const [browseTarget, setBrowseTarget] = useState<string | null>(null);
 
+  /** One location, or null for the whole commit-archive node. */
   const askRemove = (location: string | null) => {
-    setRemoveTarget(location);
-    setRemoveError(null);
-    setRemoveOpen(true);
+    const send = () =>
+      location === null ? systemSettingsService.deleteCommitArchive() : systemSettingsService.deleteArchiveLocation(location);
+    const done = location === null ? t("cm.archivesRemoved") : t("cm.archiveRemoved");
+    setConfirm({
+      title: location === null ? t("cm.removeAllArchives") : t("cm.removeArchiveTitle"),
+      description:
+        location === null
+          ? t("cm.removeAllArchivesConfirm")
+          : t.rich("cm.removeArchiveConfirm", { location, strong: (chunks) => <strong>{chunks}</strong> }),
+      confirmLabel: tc("remove"),
+      failedMessage: tc("deleteFailed"),
+      destructive: true,
+      run: () => confirmRun(send, done, tc("deleteFailed")),
+    });
+    setConfirmOpen(true);
   };
 
   const handleAddArchive = async () => {
@@ -83,15 +95,6 @@ export function ConfigManagementCard({ config, commitRevisionsRange, canEdit, on
     if (await run(() => systemSettingsService.addArchiveLocation(url), t("cm.archiveAdded"), setArchiveError)) {
       setArchiveInput("");
     }
-  };
-
-  const handleRemoveArchive = async () => {
-    const location = removeTarget;
-    setRemoveError(null);
-    const send = () =>
-      location === null ? systemSettingsService.deleteCommitArchive() : systemSettingsService.deleteArchiveLocation(location);
-    const done = location === null ? t("cm.archivesRemoved") : t("cm.archiveRemoved");
-    if (await run(send, done, setRemoveError, tc("deleteFailed"))) setRemoveOpen(false);
   };
 
   return (
@@ -178,21 +181,7 @@ export function ConfigManagementCard({ config, commitRevisionsRange, canEdit, on
           </>
         )}
       </div>
-      <SettingsConfirmDialog
-        open={removeOpen}
-        title={removeTarget === null ? t("cm.removeAllArchives") : t("cm.removeArchiveTitle")}
-        description={
-          removeTarget === null
-            ? t("cm.removeAllArchivesConfirm")
-            : t.rich("cm.removeArchiveConfirm", { location: removeTarget, strong: (chunks) => <strong>{chunks}</strong> })
-        }
-        actionLabel={tc("remove")}
-        busyLabel={tc("removing")}
-        busy={archiveBusy}
-        error={removeError}
-        onCancel={() => setRemoveOpen(false)}
-        onConfirm={() => void handleRemoveArchive()}
-      />
+      <PageConfirmDialog open={confirmOpen} onOpenChange={setConfirmOpen} action={confirm} />
       <ArchiveRestoreModal
         key={browseTarget ?? ""}
         location={browseTarget}

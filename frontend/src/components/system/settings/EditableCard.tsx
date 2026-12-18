@@ -18,7 +18,7 @@ import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { Edit2 } from "lucide-react";
 import { useToast } from "@/hooks/useToast";
 import { beginSave } from "@/lib/pending-signal";
-import { thrownMessage } from "@/lib/api-error";
+import { caughtMessage } from "@/lib/api-error";
 import type { VyOSResponse } from "@/lib/api/system-settings";
 import { failedSaveMessage } from "@/lib/failed-save-message";
 import type { NumberBounds } from "./settings-ranges";
@@ -49,14 +49,23 @@ export function useSettingsSave(onRefresh: () => void) {
       onRefresh();
       return true;
     } catch (err) {
-      fail(thrownMessage(err, tc("unexpectedError")));
+      fail(caughtMessage(err, tc("unexpectedError")));
       return false;
     } finally {
       setBusy(false);
     }
   };
 
-  return { busy, run };
+  /** `run` as a `PageConfirmAction.run`: a refused or failed save throws its message, so the dialog stays open with it. */
+  const confirmRun = async (send: () => Promise<VyOSResponse>, done: string, fallback?: string) => {
+    let failure = "";
+    const saved = await run(send, done, (message) => {
+      failure = message;
+    }, fallback);
+    if (!saved) throw new Error(failure);
+  };
+
+  return { busy, run, confirmRun };
 }
 
 interface CardDraftOptions<T> {

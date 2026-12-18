@@ -9,9 +9,9 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { NamedListSelect } from "@/components/ui/named-list-select";
+import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { Edit2, Plus, Trash2 } from "lucide-react";
 import type { VyOSResponse } from "@/lib/api/system-settings";
-import { SettingsConfirmDialog } from "./SettingsConfirmDialog";
 import { useSettingsSave } from "./EditableCard";
 
 export interface Entry {
@@ -77,7 +77,7 @@ export function EntryListCard({
 }: Props) {
   const t = useTranslations("systemAdvanced");
   const tc = useTranslations("common");
-  const { busy, run } = useSettingsSave(onChanged);
+  const { busy, run, confirmRun } = useSettingsSave(onChanged);
 
   const [adding, setAdding] = useState(false);
   const [addName, setAddName] = useState("");
@@ -85,9 +85,9 @@ export function EntryListCard({
   const [editing, setEditing] = useState<string | null>(null);
   const [editValue, setEditValue] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
-  const [removeTarget, setRemoveTarget] = useState<string | null>(null);
-  const [removeOpen, setRemoveOpen] = useState(false);
-  const [removeError, setRemoveError] = useState<string | null>(null);
+  // The action outlives close so the dialog text does not flip during the animation.
+  const [confirm, setConfirm] = useState<PageConfirmAction | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
 
   const closeForms = () => {
     setAdding(false);
@@ -131,11 +131,16 @@ export function EntryListCard({
     if (await run(() => onEdit(name, value), savedToast, fail)) closeForms();
   };
 
-  const handleRemove = async () => {
-    if (!removeTarget) return;
-    const name = removeTarget;
-    setRemoveError(null);
-    if (await run(() => onRemove(name), removedToast, setRemoveError, tc("deleteFailed"))) setRemoveOpen(false);
+  const askRemove = (name: string) => {
+    setConfirm({
+      title: removeTitle,
+      description: removeDescription(name),
+      confirmLabel: tc("remove"),
+      failedMessage: tc("deleteFailed"),
+      destructive: true,
+      run: () => confirmRun(() => onRemove(name), removedToast, tc("deleteFailed")),
+    });
+    setConfirmOpen(true);
   };
 
   const fieldControl = (field: EntryField, fieldId: string, value: string, onChange: (v: string) => void) =>
@@ -275,11 +280,7 @@ export function EntryListCard({
                             aria-label={tc("remove")}
                             className="text-destructive hover:text-destructive"
                             disabled={formOpen}
-                            onClick={() => {
-                              setRemoveTarget(entry.name);
-                              setRemoveError(null);
-                              setRemoveOpen(true);
-                            }}
+                            onClick={() => askRemove(entry.name)}
                           >
                             <Trash2 className="h-4 w-4" />
                           </Button>
@@ -293,17 +294,7 @@ export function EntryListCard({
           </TableBody>
         </Table>
       </CardContent>
-      <SettingsConfirmDialog
-        open={removeOpen}
-        title={removeTitle}
-        description={removeDescription(removeTarget ?? "")}
-        actionLabel={tc("remove")}
-        busyLabel={tc("removing")}
-        busy={busy}
-        error={removeError}
-        onCancel={() => setRemoveOpen(false)}
-        onConfirm={() => void handleRemove()}
-      />
+      <PageConfirmDialog open={confirmOpen} onOpenChange={setConfirmOpen} action={confirm} />
     </Card>
   );
 }

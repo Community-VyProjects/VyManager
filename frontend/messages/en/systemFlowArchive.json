@@ -68,7 +68,6 @@
     "noFiles": "No backup files found. This protocol may not support directory listing — enter a filename manually below.",
     "listFailed": "Failed to list files at this archive location.",
     "diffFailed": "Failed to load diff for this backup.",
-    "restoreFailed": "Restore failed",
     "restoreFailedDetail": "Could not restore configuration",
     "restored": "Configuration restored successfully",
     "restoreUnexpected": "An unexpected error occurred during restore",
@@ -87,7 +86,6 @@
     "addedInline": "+{count} added",
     "removedInline": "-{count} removed",
     "modifiedInline": "~{count} modified",
-    "restoring": "Restoring…",
     "diffNeedsConfigurationRead": "The diff needs Configuration read permission."
   }
 }
