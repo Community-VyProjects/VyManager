@@ -15,8 +15,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { Separator } from "@/components/ui/separator";
-import { AlertCircle, Loader2, Plus, Trash2 } from "lucide-react";
-import type { ApiError } from "@/lib/types/api";
+import { Loader2, Plus, Trash2 } from "lucide-react";
 import type { HACapabilities, VirtualServer } from "@/lib/api/high-availability";
 import {
   HA_RANGES,
@@ -28,6 +27,8 @@ import {
   type VirtualServerProblemKey,
 } from "@/lib/api/high-availability-save-ops";
 import { HA_FIELD_LABELS } from "./ha-field-labels";
+import { caughtMessage } from "@/lib/api-error";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 
 interface VirtualServerModalProps {
   onOpenChange: (open: boolean) => void;
@@ -101,7 +102,7 @@ export function VirtualServerModal({
       await onSubmit(draft);
       onOpenChange(false);
     } catch (err) {
-      setError((err as ApiError).message || tc("operationFailed"));
+      setError(caughtMessage(err, tc("operationFailed")));
     } finally {
       setLoading(false);
     }
@@ -121,12 +122,7 @@ export function VirtualServerModal({
 
         <div className="flex-1 min-h-0 overflow-y-auto -mx-6 px-6">
           <div className="space-y-5 py-2">
-            {error && (
-              <div className="bg-destructive/10 border border-destructive/20 rounded-lg p-3 flex items-start gap-2">
-                <AlertCircle className="h-4 w-4 text-destructive shrink-0 mt-0.5" />
-                <p className="text-sm text-destructive whitespace-pre-wrap font-mono leading-relaxed">{error}</p>
-              </div>
-            )}
+            <FormErrorLine message={error} />
 
             <div className="space-y-1.5">
               <Label>{t("vsModal.serverName")} <span className="text-destructive">*</span></Label>

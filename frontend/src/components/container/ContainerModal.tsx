@@ -26,7 +26,7 @@ import {
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
-import { AlertCircle, AlertTriangle, Check, ChevronsUpDown, Loader2, Plus } from "lucide-react";
+import { AlertTriangle, Check, ChevronsUpDown, Loader2, Plus } from "lucide-react";
 import { NONE_SENTINEL } from "@/lib/named-list-select-options";
 import { containerService } from "@/lib/api/container";
 import type {
@@ -52,10 +52,11 @@ import {
   VOLUME_BASE,
   type ContainerProblem,
 } from "@/lib/api/container-save-ops";
-import type { ApiError } from "@/lib/types/api";
 import { AttachmentMacSelect } from "./AttachmentMacSelect";
 import { RowList } from "./RowList";
 import { SECTION_LABEL_KEYS } from "./container-form";
+import { caughtMessage } from "@/lib/api-error";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 
 interface Props {
   open: boolean;
@@ -199,7 +200,7 @@ export function ContainerModal({
       }
       onOpenChange(false);
     } catch (err: unknown) {
-      setError((err as ApiError).message || tc("operationFailed"));
+      setError(caughtMessage(err, tc("operationFailed")));
     } finally {
       setSaving(false);
     }
@@ -784,12 +785,7 @@ export function ContainerModal({
           </ScrollArea>
         </Tabs>
 
-        {error && (
-          <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3 mt-2">
-            <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-            <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
-          </div>
-        )}
+        {error && <div className="mt-2"><FormErrorLine message={error} /></div>}
 
         <DialogFooter className="mt-2">
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>{tc("cancel")}</Button>

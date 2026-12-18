@@ -33,9 +33,10 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { NamedListSelect } from "@/components/ui/named-list-select";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import {
   Activity,
-  AlertCircle,
   CirclePause,
   CirclePlay,
   GitBranch,
@@ -53,7 +54,7 @@ import {
 } from "lucide-react";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { cn } from "@/lib/utils";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 import {
   haService,
   HAConfig,
@@ -80,74 +81,26 @@ import { SyncGroupModal } from "./SyncGroupModal";
 import { VirtualServerModal } from "./VirtualServerModal";
 
 // ============================================================================
-// Confirm Dialog (delete, enable, disable)
+// Page confirm subject
 // ============================================================================
 
-function ConfirmDialog({
-  open,
-  onOpenChange,
-  title,
-  description,
-  actionLabel,
-  destructive = false,
-  onConfirm,
-}: {
-  open: boolean;
-  onOpenChange: (o: boolean) => void;
-  title: string;
-  description: string;
-  actionLabel: string;
-  destructive?: boolean;
-  onConfirm: () => Promise<void>;
-}) {
-  const tc = useTranslations("common");
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+type DeleteKind = "vrrp" | "sync" | "vs";
 
-  const close = (o: boolean) => {
-    if (loading) return;
-    if (!o) setError(null);
-    onOpenChange(o);
-  };
+/** What the page confirm was opened for, so a refresh that changes it closes the confirm. */
+type ConfirmSubject =
+  | { kind: "ha"; disabled: boolean }
+  | { kind: "toggle"; name: string; disabled: boolean }
+  | { kind: DeleteKind; name: string };
 
-  const handleConfirm = async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      await onConfirm();
-      onOpenChange(false);
-    } catch (err) {
-      setError((err as ApiError).message || tc("operationFailed"));
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  return (
-    <Dialog open={open} onOpenChange={close}>
-      <DialogContent className="max-w-md">
-        <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
-          <DialogDescription>{description}</DialogDescription>
-        </DialogHeader>
-        {error && (
-          <div className="bg-destructive/10 border border-destructive/20 rounded-lg p-3 flex items-start gap-2">
-            <AlertCircle className="h-4 w-4 text-destructive shrink-0 mt-0.5" />
-            <p className="text-sm text-destructive whitespace-pre-wrap font-mono">{error}</p>
-          </div>
-        )}
-        <DialogFooter>
-          <Button variant="outline" onClick={() => close(false)} disabled={loading}>
-            {tc("cancel")}
-          </Button>
-          <Button variant={destructive ? "destructive" : "default"} onClick={handleConfirm} disabled={loading}>
-            {loading && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
-            {actionLabel}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
+function confirmSubjectPresent(config: HAConfig | null, subject: ConfirmSubject | null): boolean {
+  if (!config || !subject) return false;
+  if (subject.kind === "ha") return config.disabled === subject.disabled;
+  if (subject.kind === "toggle") {
+    return config.vrrp.groups.some((group) => group.name === subject.name && group.disabled === subject.disabled);
+  }
+  if (subject.kind === "vrrp") return config.vrrp.groups.some((group) => group.name === subject.name);
+  if (subject.kind === "sync") return config.vrrp.sync_groups.some((group) => group.name === subject.name);
+  return config.virtual_servers.some((server) => server.name === subject.name);
 }
 
 // ============================================================================
@@ -190,7 +143,7 @@ function GlobalSettingsPanel({ config, capabilities, onSaved }: { config: HAConf
       onSaved();
       setDialogOpen(false);
     } catch (err) {
-      setError((err as ApiError).message || tc("operationFailed"));
+      setError(caughtMessage(err, tc("operationFailed")));
     } finally {
       setLoading(false);
     }
@@ -269,12 +222,7 @@ function GlobalSettingsPanel({ config, capabilities, onSaved }: { config: HAConf
 
           <div className="flex-1 min-h-0 overflow-y-auto -mx-6 px-6">
           <div className="space-y-4 py-2">
-            {error && (
-              <div className="bg-destructive/10 border border-destructive/20 rounded-lg p-3 flex items-start gap-2">
-                <AlertCircle className="h-4 w-4 text-destructive shrink-0 mt-0.5" />
-                <p className="text-sm text-destructive whitespace-pre-wrap font-mono">{error}</p>
-              </div>
-            )}
+            <FormErrorLine message={error} />
 
             <div className="space-y-1.5">
               <Label>{t("globals.vrrpVersion")}</Label>
@@ -357,11 +305,10 @@ export function HighAvailabilityContent() {
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [selectedTab, setSelectedTab] = useState<"vrrp" | "sync" | "vs">("vrrp");
-  // The action is kept apart from `open` so the text does not flip while the dialog closes.
-  const [haConfirmOpen, setHaConfirmOpen] = useState(false);
-  const [haAction, setHaAction] = useState<"enable" | "disable">("disable");
-  const [togglingGroup, setTogglingGroup] = useState<{ name: string; disable: boolean } | null>(null);
-  const [groupConfirmOpen, setGroupConfirmOpen] = useState(false);
+  // The action stays set after close so the dialog text does not change while it animates out.
+  const [confirm, setConfirm] = useState<PageConfirmAction | null>(null);
+  const [confirmSubject, setConfirmSubject] = useState<ConfirmSubject | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
 
   const { canWrite } = usePermissions();
   const canEdit = canWrite(FeatureGroup.HIGH_AVAILABILITY);
@@ -377,14 +324,6 @@ export function HighAvailabilityContent() {
   const [vsModal, setVsModal] = useState(false);
   const [editingVS, setEditingVS] = useState<VirtualServer | null>(null);
 
-  // The target outlives `open` so the dialog text holds while it closes.
-  const [deleteTarget, setDeleteTarget] = useState<{ kind: "vrrp" | "sync" | "vs"; name: string } | null>(null);
-  const [deleteOpen, setDeleteOpen] = useState(false);
-  const confirmDelete = (kind: "vrrp" | "sync" | "vs", name: string) => {
-    setDeleteTarget({ kind, name });
-    setDeleteOpen(true);
-  };
-
   // ---- Load data ----
   const loadData = useCallback(async (refresh = false) => {
     try {
@@ -397,7 +336,7 @@ export function HighAvailabilityContent() {
       setConfig(cfg);
       setCapabilities(caps);
     } catch (err) {
-      setError((err as ApiError).message || t("failedToLoad"));
+      setError(caughtMessage(err, t("failedToLoad")));
     } finally {
       setLoading(false);
     }
@@ -413,11 +352,6 @@ export function HighAvailabilityContent() {
       setSelectedTab(tabParam);
     }
   }, [searchParams]);
-
-  const confirmToggleHA = () => {
-    setHaAction(haDisabled ? "enable" : "disable");
-    setHaConfirmOpen(true);
-  };
 
   // ---- Stats ----
   const vrrpGroupCount = config?.vrrp.groups.length ?? 0;
@@ -457,11 +391,6 @@ export function HighAvailabilityContent() {
     await loadData(true);
   };
 
-  const confirmToggleVrrpGroup = (group: VrrpGroup) => {
-    setTogglingGroup({ name: group.name, disable: !group.disabled });
-    setGroupConfirmOpen(true);
-  };
-
   const handleSaveSyncGroup = async (draft: VrrpSyncGroupDraft) => {
     await haService.saveSyncGroup(editingSyncGroup, draft, {
       healthCheckTimeout: capabilities?.features.sync_group_health_check_timeout?.supported ?? false,
@@ -473,6 +402,69 @@ export function HighAvailabilityContent() {
     await haService.saveVirtualServer(editingVS, draft);
     await loadData(true);
   };
+
+  // ---- Page confirms ----
+  const afterChange = () => void loadData(true);
+
+  const openConfirm = (subject: ConfirmSubject, action: PageConfirmAction) => {
+    if (!canEdit) return;
+    setConfirmSubject(subject);
+    setConfirm(action);
+    setConfirmOpen(true);
+  };
+
+  const confirmToggleHA = () => {
+    const disable = !haDisabled;
+    openConfirm(
+      { kind: "ha", disabled: haDisabled },
+      {
+        title: disable ? t("haConfirm.disableTitle") : t("haConfirm.enableTitle"),
+        description: disable ? t("haConfirm.disableDescription") : t("haConfirm.enableDescription"),
+        confirmLabel: t("apply"),
+        failedMessage: tc("operationFailed"),
+        destructive: disable,
+        run: () => haService.setHaDisabled(disable),
+        onSuccess: afterChange,
+      },
+    );
+  };
+
+  const confirmToggleVrrpGroup = (group: VrrpGroup) => {
+    const name = group.name;
+    const disable = !group.disabled;
+    openConfirm(
+      { kind: "toggle", name, disabled: group.disabled },
+      {
+        title: disable ? t("vrrp.disableTitle") : t("vrrp.enableTitle"),
+        description: disable ? t("vrrp.disableDescription", { name }) : t("vrrp.enableDescription", { name }),
+        confirmLabel: t("apply"),
+        failedMessage: tc("operationFailed"),
+        destructive: disable,
+        run: () => haService.setVrrpGroupDisabled(name, disable),
+        onSuccess: afterChange,
+      },
+    );
+  };
+
+  const deleteObject = (kind: DeleteKind, name: string) => {
+    if (kind === "vrrp") return haService.deleteVrrpGroup(name);
+    if (kind === "sync") return haService.deleteSyncGroup(name);
+    return haService.deleteVirtualServer(name);
+  };
+
+  const confirmDelete = (kind: DeleteKind, name: string) =>
+    openConfirm(
+      { kind, name },
+      {
+        title: t(`${kind}.deleteTitle`),
+        description: t(`${kind}.deleteDescription`, { name }),
+        confirmLabel: tc("delete"),
+        failedMessage: tc("operationFailed"),
+        destructive: true,
+        run: () => deleteObject(kind, name),
+        onSuccess: afterChange,
+      },
+    );
 
   // ---- Render states ----
   if (loading && !config) {
@@ -491,6 +483,9 @@ export function HighAvailabilityContent() {
       </div>
     );
   }
+
+  // A refresh that dropped or changed what the confirm was opened for closes it.
+  if (confirmOpen && !confirmSubjectPresent(config, confirmSubject)) setConfirmOpen(false);
 
   return (
     <>
@@ -1050,52 +1045,7 @@ export function HighAvailabilityContent() {
         />
       )}
 
-      <ConfirmDialog
-        open={haConfirmOpen}
-        onOpenChange={setHaConfirmOpen}
-        title={haAction === "disable" ? t("haConfirm.disableTitle") : t("haConfirm.enableTitle")}
-        description={haAction === "disable" ? t("haConfirm.disableDescription") : t("haConfirm.enableDescription")}
-        actionLabel={t("apply")}
-        destructive={haAction === "disable"}
-        onConfirm={async () => {
-          await haService.setHaDisabled(haAction === "disable");
-          await loadData(true);
-        }}
-      />
-
-      <ConfirmDialog
-        open={groupConfirmOpen}
-        onOpenChange={setGroupConfirmOpen}
-        title={togglingGroup?.disable ? t("vrrp.disableTitle") : t("vrrp.enableTitle")}
-        description={
-          togglingGroup?.disable
-            ? t("vrrp.disableDescription", { name: togglingGroup?.name ?? "" })
-            : t("vrrp.enableDescription", { name: togglingGroup?.name ?? "" })
-        }
-        actionLabel={t("apply")}
-        destructive={!!togglingGroup?.disable}
-        onConfirm={async () => {
-          await haService.setVrrpGroupDisabled(togglingGroup!.name, togglingGroup!.disable);
-          await loadData(true);
-        }}
-      />
-
-      {/* Delete dialog */}
-      <ConfirmDialog
-        open={deleteOpen}
-        onOpenChange={setDeleteOpen}
-        title={t(`${deleteTarget?.kind ?? "vrrp"}.deleteTitle`)}
-        description={t(`${deleteTarget?.kind ?? "vrrp"}.deleteDescription`, { name: deleteTarget?.name ?? "" })}
-        actionLabel={tc("delete")}
-        destructive
-        onConfirm={async () => {
-          const target = deleteTarget!;
-          if (target.kind === "vrrp") await haService.deleteVrrpGroup(target.name);
-          else if (target.kind === "sync") await haService.deleteSyncGroup(target.name);
-          else await haService.deleteVirtualServer(target.name);
-          await loadData(true);
-        }}
-      />
+      <PageConfirmDialog open={confirmOpen} onOpenChange={setConfirmOpen} action={confirm} />
     </>
   );
 }

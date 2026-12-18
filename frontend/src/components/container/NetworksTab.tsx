@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -23,8 +23,8 @@ import {
 } from "@/lib/api/container";
 import { isProtectedStackNetwork } from "@/lib/appliance";
 import { useSessionStore } from "@/store/session-store";
+import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { NetworkModal } from "./NetworkModal";
-import { DeleteNetworkModal } from "./DeleteNetworkModal";
 
 interface Props {
   config: ContainerConfig;
@@ -43,10 +43,14 @@ export function NetworksTab({ config, capabilities, hasWritePermission, refreshi
   const [modalOpen, setModalOpen] = useState(false);
   const [modalKey, setModalKey] = useState(0);
   const [editingNetwork, setEditingNetwork] = useState<ContainerNetworkConfig | null>(null);
-  const [deleteOpen, setDeleteOpen] = useState(false);
-  const [deletingNetwork, setDeletingNetwork] = useState<ContainerNetworkConfig | null>(null);
+  // The action stays set after close so the dialog text does not change while it animates out.
+  const [confirm, setConfirm] = useState<PageConfirmAction | null>(null);
+  const [confirmName, setConfirmName] = useState<string | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
 
   const networks = config.networks;
+  // A refresh that dropped the network the confirm was opened for closes it.
+  if (confirmOpen && !networks.some((network) => network.name === confirmName)) setConfirmOpen(false);
 
   const openModal = (network: ContainerNetworkConfig | null) => {
     setEditingNetwork(network);
@@ -54,20 +58,29 @@ export function NetworksTab({ config, capabilities, hasWritePermission, refreshi
     setModalOpen(true);
   };
 
+  const mono = (chunks: ReactNode) => <span className="font-mono font-semibold">{chunks}</span>;
+
   const openDelete = (network: ContainerNetworkConfig) => {
-    setDeletingNetwork(network);
-    setDeleteOpen(true);
+    if (!hasWritePermission) return;
+    const name = network.name;
+    setConfirmName(name);
+    setConfirm({
+      title: t("deleteNetwork.title"),
+      description: t.rich("deleteNetwork.confirm", { name, mono }),
+      confirmLabel: t("deleteNetwork.title"),
+      failedMessage: t("deleteNetwork.failed"),
+      destructive: true,
+      run: async () => {
+        if (isProtectedStackNetwork(appliance, name)) throw new Error(tm("tab.stackProtected"));
+        await containerService.deleteNetwork(name);
+      },
+      onSuccess: () => void onReload(),
+    });
+    setConfirmOpen(true);
   };
 
   const handleSubmit = async (draft: ContainerNetworkConfig) => {
     await containerService.saveNetwork(editingNetwork, draft, capabilities.features);
-    void onReload();
-  };
-
-  const handleDelete = async () => {
-    if (!deletingNetwork) return;
-    if (isProtectedStackNetwork(appliance, deletingNetwork.name)) throw new Error(tm("tab.stackProtected"));
-    await containerService.deleteNetwork(deletingNetwork.name);
     void onReload();
   };
 
@@ -188,12 +201,7 @@ export function NetworksTab({ config, capabilities, hasWritePermission, refreshi
         onSubmit={handleSubmit}
       />
 
-      <DeleteNetworkModal
-        open={deleteOpen}
-        onOpenChange={setDeleteOpen}
-        network={deletingNetwork}
-        onConfirm={handleDelete}
-      />
+      <PageConfirmDialog open={confirmOpen} onOpenChange={setConfirmOpen} action={confirm} />
     </>
   );
 }

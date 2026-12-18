@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState, type MouseEvent } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { containerTabFromSearch, type ContainerTab } from "@/lib/query-tabs";
@@ -8,20 +8,11 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
-import { AlertCircle, Box, Database, Loader2, Network, RefreshCw, Trash2 } from "lucide-react";
+import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
+import { Box, Database, Network, RefreshCw, Trash2 } from "lucide-react";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { containerService, type ContainerCapabilities, type ContainerConfig } from "@/lib/api/container";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 import { ContainersTab } from "./ContainersTab";
 import { NetworksTab } from "./NetworksTab";
 import { RegistriesTab } from "./RegistriesTab";
@@ -51,9 +42,9 @@ export function ContainerContent() {
   const [error, setError] = useState<string | null>(null);
   const [baseDirExists, setBaseDirExists] = useState<boolean | null>(null);
   const [pickedTab, setPickedTab] = useState<{ search: string; tab: ContainerTab } | null>(null);
-  const [rootOpen, setRootOpen] = useState(false);
-  const [rootSaving, setRootSaving] = useState(false);
-  const [rootError, setRootError] = useState<string | null>(null);
+  // The action stays set after close so the dialog text does not change while it animates out.
+  const [confirm, setConfirm] = useState<PageConfirmAction | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
 
   // State is set only after the requests return, so the mount effect sets none synchronously.
   const load = useCallback(async (refresh: boolean) => {
@@ -68,7 +59,7 @@ export function ContainerContent() {
       setBaseDirExists(baseDirData.exists);
       setError(null);
     } catch (err: unknown) {
-      setError((err as ApiError).message || t("content.loadFailed"));
+      setError(caughtMessage(err, t("content.loadFailed")));
     } finally {
       setLoading(false);
     }
@@ -95,25 +86,18 @@ export function ContainerContent() {
   const searchTab = containerTabFromSearch((key) => searchParams.get(key));
   const selectedTab = pickedTab && pickedTab.search === searchKey ? pickedTab.tab : searchTab ?? "containers";
 
-  const handleRootOpenChange = (next: boolean) => {
-    if (!next && rootSaving) return;
-    if (!next) setRootError(null);
-    setRootOpen(next);
-  };
-
-  const deleteRoot = async (event: MouseEvent) => {
-    event.preventDefault();
-    setRootSaving(true);
-    setRootError(null);
-    try {
-      await containerService.deleteContainerRoot();
-      setRootOpen(false);
-      void reload();
-    } catch (err: unknown) {
-      setRootError((err as ApiError).message || t("content.deleteAllFailed"));
-    } finally {
-      setRootSaving(false);
-    }
+  const openDeleteRoot = () => {
+    if (!hasWritePermission) return;
+    setConfirm({
+      title: t("content.deleteAll"),
+      description: t("content.deleteAllConfirm"),
+      confirmLabel: t("tab.apply"),
+      failedMessage: t("content.deleteAllFailed"),
+      destructive: true,
+      run: () => containerService.deleteContainerRoot(),
+      onSuccess: () => void reload(),
+    });
+    setConfirmOpen(true);
   };
 
   const totalContainers = config?.containers.length ?? 0;
@@ -139,6 +123,9 @@ export function ContainerContent() {
 
   if (!config || !capabilities) return null;
 
+  // A refresh that finds no `container` tree closes the delete-all confirm.
+  if (confirmOpen && !config.configured) setConfirmOpen(false);
+
   return (
     <div className="flex flex-col h-full">
       {/* Header */}
@@ -163,7 +150,7 @@ export function ContainerContent() {
                 size="sm"
                 className="text-destructive hover:text-destructive"
                 disabled={refreshing}
-                onClick={() => setRootOpen(true)}
+                onClick={openDeleteRoot}
               >
                 <Trash2 className="h-4 w-4 mr-2" />{t("content.deleteAll")}
               </Button>
@@ -286,34 +273,7 @@ export function ContainerContent() {
         onCreated={() => setBaseDirExists(true)}
       />
 
-      <AlertDialog open={rootOpen} onOpenChange={handleRootOpenChange}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t("content.deleteAll")}</AlertDialogTitle>
-            <AlertDialogDescription>{t("content.deleteAllConfirm")}</AlertDialogDescription>
-          </AlertDialogHeader>
-          {rootError && (
-            <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-              <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-              <p className="text-sm text-destructive whitespace-pre-wrap">{rootError}</p>
-            </div>
-          )}
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={rootSaving}>{tc("cancel")}</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={deleteRoot}
-              disabled={rootSaving}
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-            >
-              {rootSaving ? (
-                <><Loader2 className="mr-2 h-4 w-4 animate-spin" />{tc("deleting")}</>
-              ) : (
-                t("tab.apply")
-              )}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <PageConfirmDialog open={confirmOpen} onOpenChange={setConfirmOpen} action={confirm} />
     </div>
   );
 }

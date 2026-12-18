@@ -13,6 +13,12 @@ const read = (file: string) => readFileSync(join(FRONTEND, file), "utf8");
 const SHARED = "src/components/ui/page-confirm-dialog.tsx";
 const CALLERS = [
   "src/components/bgp/BgpContent.tsx",
+  "src/components/container/ContainerContent.tsx",
+  "src/components/container/ContainersTab.tsx",
+  "src/components/container/ImagesTab.tsx",
+  "src/components/container/NetworksTab.tsx",
+  "src/components/container/RegistriesTab.tsx",
+  "src/components/high-availability/HighAvailabilityContent.tsx",
   "src/components/igmp-proxy/IgmpProxyContent.tsx",
   "src/components/isis/IsisContent.tsx",
   "src/components/mpls/MplsContent.tsx",
@@ -41,6 +47,9 @@ const REMOVED_COPIES = [
   "src/components/service/dns-forwarding/DNSForwardingConfirmDialog.tsx",
   "src/components/bgp/DeleteBgpNeighborModal.tsx",
   "src/components/bgp/DeleteBgpPeerGroupModal.tsx",
+  "src/components/container/DeleteContainerModal.tsx",
+  "src/components/container/DeleteNetworkModal.tsx",
+  "src/components/container/DeleteRegistryModal.tsx",
   "src/components/igmp-proxy/DeleteIgmpProxyInterfaceModal.tsx",
   "src/components/nhrp/NhrpDeleteDialog.tsx",
   "src/components/openfabric/OpenfabricDeleteDialog.tsx",
@@ -71,11 +80,22 @@ describe("page confirm dialog", () => {
       assert.doesNotMatch(src, /<AlertDialog\b/, file);
       assert.doesNotMatch(src, /ConfirmDialog"|Delete\w*Modal|Delete\w*Dialog\b/, file);
     }
-    for (const file of ["mpls/MplsContent.tsx", "nhrp/NhrpContent.tsx", "openfabric/OpenfabricContent.tsx"]) {
+    for (const file of [
+      "container/ContainerContent.tsx",
+      "container/ContainersTab.tsx",
+      "container/ImagesTab.tsx",
+      "container/NetworksTab.tsx",
+      "container/RegistriesTab.tsx",
+      "high-availability/HighAvailabilityContent.tsx",
+      "mpls/MplsContent.tsx",
+      "nhrp/NhrpContent.tsx",
+      "openfabric/OpenfabricContent.tsx",
+    ]) {
       const src = read(`src/components/${file}`);
       assert.match(src, /<PageConfirmDialog open=\{confirmOpen\} onOpenChange=\{setConfirmOpen\} action=\{confirm\} \/>/, file);
-      assert.equal(src.match(/setConfirm\(/g)?.length, 1, file);
+      assert.equal(src.match(/setConfirm\(/g)?.length, file === "container/ContainersTab.tsx" ? 2 : 1, file);
     }
+    assert.doesNotMatch(read("src/components/high-availability/HighAvailabilityContent.tsx"), /function ConfirmDialog\b/);
     assert.match(read("src/components/isis/IsisFrrCard.tsx"), /import type \{ PageConfirmAction \} from "@\/components\/ui\/page-confirm-dialog";/);
   });
 
@@ -83,6 +103,36 @@ describe("page confirm dialog", () => {
     for (const file of ["nhrp/NhrpContent.tsx", "openfabric/OpenfabricContent.tsx"]) {
       assert.match(read(`src/components/${file}`), /if \(confirmOpen && !subjectPresent\) setConfirmOpen\(false\);/, file);
     }
+  });
+
+  it("closes the container and high availability confirms when a refresh drops their subject", () => {
+    assert.match(read("src/components/container/ContainerContent.tsx"), /if \(confirmOpen && !config\.configured\) setConfirmOpen\(false\);/);
+    assert.match(
+      read("src/components/container/ContainersTab.tsx"),
+      /if \(confirmOpen && confirmName !== null && !containers\.some\(\(c\) => c\.name === confirmName\)\) setConfirmOpen\(false\);/,
+    );
+    assert.match(
+      read("src/components/container/NetworksTab.tsx"),
+      /if \(confirmOpen && !networks\.some\(\(network\) => network\.name === confirmName\)\) setConfirmOpen\(false\);/,
+    );
+    assert.match(
+      read("src/components/container/RegistriesTab.tsx"),
+      /if \(confirmOpen && !registries\.some\(\(registry\) => registry\.name === confirmName\)\) setConfirmOpen\(false\);/,
+    );
+    const ha = read("src/components/high-availability/HighAvailabilityContent.tsx");
+    assert.match(ha, /if \(confirmOpen && !confirmSubjectPresent\(config, confirmSubject\)\) setConfirmOpen\(false\);/);
+    assert.match(ha, /if \(subject\.kind === "ha"\) return config\.disabled === subject\.disabled;/);
+  });
+
+  it("refuses a protected container or network in the confirm", () => {
+    assert.match(
+      read("src/components/container/ContainersTab.tsx"),
+      /if \(isProtectedStackContainer\(appliance, name\)\) throw new Error\(t\("tab\.stackProtected"\)\);\n\s*await containerService\.deleteContainer\(name\);/,
+    );
+    assert.match(
+      read("src/components/container/NetworksTab.tsx"),
+      /if \(isProtectedStackNetwork\(appliance, name\)\) throw new Error\(tm\("tab\.stackProtected"\)\);\n\s*await containerService\.deleteNetwork\(name\);/,
+    );
   });
 
   it("refuses the last OpenFabric domain or interface in the confirm", () => {

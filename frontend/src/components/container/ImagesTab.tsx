@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -14,23 +14,15 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { AlertCircle, ImageIcon, Loader2, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { ImageIcon, Loader2, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { containerService, type ContainerConfig, type ContainerSSHResponse } from "@/lib/api/container";
-import type { ApiError } from "@/lib/types/api";
 import { isProtectedStackImage } from "@/lib/appliance";
 import { useSessionStore } from "@/store/session-store";
 import { SshOutputModal } from "./SshOutputModal";
 import { AddImageModal } from "./AddImageModal";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
+import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
+import { caughtMessage } from "@/lib/api-error";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 
 interface Props {
   config: ContainerConfig;
@@ -73,8 +65,9 @@ export function ImagesTab({ config, hasWritePermission, onReload }: Props) {
   const [imagesError, setImagesError] = useState<string | null>(null);
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [addModalKey, setAddModalKey] = useState(0);
-  const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null);
-  const [deleteOpen, setDeleteOpen] = useState(false);
+  // The action stays set after close so the dialog text does not change while it animates out.
+  const [confirm, setConfirm] = useState<PageConfirmAction | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
   const [ssh, setSsh] = useState<SshState>({ open: false, title: "", loading: false, success: null });
 
   // State is set only after the request returns, so the mount effect sets none synchronously.
@@ -84,7 +77,7 @@ export function ImagesTab({ config, hasWritePermission, onReload }: Props) {
       setImagesError(null);
     } catch (err: unknown) {
       setPulledImages([]);
-      setImagesError((err as ApiError).message || t("images.loadFailed"));
+      setImagesError(caughtMessage(err, t("images.loadFailed")));
     } finally {
       setImagesLoading(false);
     }
@@ -110,8 +103,23 @@ export function ImagesTab({ config, hasWritePermission, onReload }: Props) {
         if (reload) void onReload();
       }
     } catch (err: unknown) {
-      setSsh({ open: true, title, loading: false, success: false, error: (err as ApiError).message || tm("sshOutput.failed") });
+      setSsh({ open: true, title, loading: false, success: false, error: caughtMessage(err, tm("sshOutput.failed")) });
     }
+  };
+
+  /** The delete runs in the output dialog, which shows its result, so the confirm closes as it starts. */
+  const openDelete = (img: string) => {
+    if (!hasWritePermission) return;
+    const mono = (chunks: ReactNode) => <span className="font-mono font-semibold">{chunks}</span>;
+    setConfirm({
+      title: t("images.deleteImage"),
+      description: t.rich("images.deleteConfirm", { image: img, mono }),
+      confirmLabel: t("images.deleteImage"),
+      failedMessage: tm("sshOutput.failed"),
+      destructive: true,
+      run: async () => void runSsh(t("images.deleteImageTitle", { image: img }), () => containerService.deleteImageRef(img)),
+    });
+    setConfirmOpen(true);
   };
 
   const usedByContainers = (img: string): string[] =>
@@ -154,9 +162,8 @@ export function ImagesTab({ config, hasWritePermission, onReload }: Props) {
               <Loader2 className="h-4 w-4 animate-spin" />{t("images.loading")}
             </div>
           ) : imagesError ? (
-            <div className="flex items-start gap-2 mx-6 mb-6 rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-              <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-              <p className="text-sm text-destructive whitespace-pre-wrap">{imagesError}</p>
+            <div className="mx-6 mb-6">
+              <FormErrorLine message={imagesError} />
             </div>
           ) : pulledImages.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-12">
@@ -218,10 +225,7 @@ export function ImagesTab({ config, hasWritePermission, onReload }: Props) {
                                 }
                                 aria-label={t("images.deleteImage")}
                                 disabled={deleteBlocked || ssh.loading}
-                                onClick={() => {
-                                  setDeleteConfirm(img);
-                                  setDeleteOpen(true);
-                                }}
+                                onClick={() => openDelete(img)}
                               >
                                 <Trash2 className="h-4 w-4" />
                               </Button>
@@ -255,33 +259,7 @@ export function ImagesTab({ config, hasWritePermission, onReload }: Props) {
         error={ssh.error}
       />
 
-      {/* The delete runs in the output dialog, which shows its result. */}
-      <AlertDialog open={deleteOpen} onOpenChange={setDeleteOpen}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t("images.deleteImage")}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {t.rich("images.deleteConfirm", {
-                image: deleteConfirm ?? "",
-                mono: (chunks) => <span className="font-mono font-semibold">{chunks}</span>,
-              })}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>{tc("cancel")}</AlertDialogCancel>
-            <AlertDialogAction
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-              onClick={() => {
-                const img = deleteConfirm;
-                setDeleteOpen(false);
-                if (img) void runSsh(t("images.deleteImageTitle", { image: img }), () => containerService.deleteImageRef(img));
-              }}
-            >
-              {t("images.deleteImage")}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <PageConfirmDialog open={confirmOpen} onOpenChange={setConfirmOpen} action={confirm} />
     </>
   );
 }
