@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import {
   Dialog,
@@ -15,11 +15,13 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
-import { AlertCircle, Loader2, Settings } from "lucide-react";
+import { NumberField } from "@/components/ui/number-field";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { Loader2, Settings } from "lucide-react";
 import { ipoeServerService, IPoECapabilities, IPoEConfigResponse } from "@/lib/api/ipoe-server";
 import { generalProblem, IPOE_RANGES } from "@/lib/api/ipoe-server-save-ops";
 import { withPendingValue } from "@/lib/multi-value-pending";
-import { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 
 interface GeneralSettingsModalProps {
   open: boolean;
@@ -29,21 +31,22 @@ interface GeneralSettingsModalProps {
   capabilities: IPoECapabilities | null;
 }
 
+/** Mounted with a fresh key on every open, so the fields start from the config on screen. */
 export function GeneralSettingsModal({ open, onOpenChange, onSuccess, config, capabilities }: GeneralSettingsModalProps) {
   const t = useTranslations("ipoeServer");
   const tc = useTranslations("common");
-  const [description, setDescription] = useState("");
-  const [defaultPool, setDefaultPool] = useState("");
-  const [defaultIpv6Pool, setDefaultIpv6Pool] = useState("");
-  const [gatewayAddresses, setGatewayAddresses] = useState<string[]>([]);
-  const [nameServers, setNameServers] = useState<string[]>([]);
+  const [description, setDescription] = useState(config.description || "");
+  const [defaultPool, setDefaultPool] = useState(config.default_pool || "");
+  const [defaultIpv6Pool, setDefaultIpv6Pool] = useState(config.default_ipv6_pool || "");
+  const [gatewayAddresses, setGatewayAddresses] = useState<string[]>(config.gateway_addresses || []);
+  const [nameServers, setNameServers] = useState<string[]>(config.name_servers || []);
   // Text still in the add boxes; saved with the lists so a typed value is not lost.
   const [pendingGateway, setPendingGateway] = useState("");
   const [pendingNameServer, setPendingNameServer] = useState("");
-  const [maxSessions, setMaxSessions] = useState("");
-  const [threadCount, setThreadCount] = useState("");
-  const [luaFile, setLuaFile] = useState("");
-  const [idleTimeout, setIdleTimeout] = useState("");
+  const [maxSessions, setMaxSessions] = useState(config.max_concurrent_sessions || "");
+  const [threadCount, setThreadCount] = useState(config.thread_count || "");
+  const [luaFile, setLuaFile] = useState(config.lua_file || "");
+  const [idleTimeout, setIdleTimeout] = useState(config.idle_timeout || "");
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -53,51 +56,25 @@ export function GeneralSettingsModal({ open, onOpenChange, onSuccess, config, ca
   const poolNames = config.client_ip_pools.map((pool) => pool.name);
   const ipv6PoolNames = config.client_ipv6_pools.map((pool) => pool.name);
 
-  useEffect(() => {
-    if (open) {
-      setDescription(config.description || "");
-      setDefaultPool(config.default_pool || "");
-      setDefaultIpv6Pool(config.default_ipv6_pool || "");
-      setGatewayAddresses(config.gateway_addresses || []);
-      setPendingGateway("");
-      setNameServers(config.name_servers || []);
-      setPendingNameServer("");
-      setMaxSessions(config.max_concurrent_sessions || "");
-      setThreadCount(config.thread_count || "");
-      setLuaFile(config.lua_file || "");
-      setIdleTimeout(config.idle_timeout || "");
-      setError(null);
-    }
-  }, [open, config]);
-
   const handleOpenChange = (next: boolean) => {
     if (!loading) onOpenChange(next);
   };
 
   const handleSubmit = async () => {
     setError(null);
-    const problem = generalProblem(config, {
+    const issue = generalProblem(config, {
       lua_file: luaFile,
       max_concurrent_sessions: maxSessions,
       thread_count: threadCount,
       idle_timeout: idleTimeoutSupported ? idleTimeout : "",
     }, threadKeywords);
-    if (problem === "luaFileInUse") {
-      setError(t("generalModal.luaFileInUse"));
-      return;
-    }
-    if (problem === "threadCountInvalid") {
-      setError(t("generalModal.threadCountInvalid", { keywords: threadKeywords.join(", "), ...IPOE_RANGES.threadCount }));
-      return;
-    }
-    if (problem) {
-      const range = problem === "maxSessionsRange" ? IPOE_RANGES.maxConcurrentSessions : IPOE_RANGES.idleTimeout;
-      setError(t(`generalModal.${problem}`, { ...range }));
+    if (issue) {
+      setError(t(`generalModal.${issue.problem}`, issue.params));
       return;
     }
     setLoading(true);
     try {
-      const result = await ipoeServerService.updateGeneralSettings(config, {
+      await ipoeServerService.updateGeneralSettings(config, {
         description,
         default_pool: defaultPool,
         default_ipv6_pool: defaultIpv6Pool,
@@ -108,14 +85,10 @@ export function GeneralSettingsModal({ open, onOpenChange, onSuccess, config, ca
         lua_file: luaFile,
         idle_timeout: idleTimeout,
       }, idleTimeoutSupported);
-      if (result.success) {
-        onOpenChange(false);
-        onSuccess();
-      } else {
-        setError(result.error || t("generalModal.updateFailed"));
-      }
+      onOpenChange(false);
+      onSuccess();
     } catch (err) {
-      setError((err as ApiError).message || t("generalModal.updateFailed"));
+      setError(caughtMessage(err, t("generalModal.updateFailed")));
     } finally {
       setLoading(false);
     }
@@ -132,7 +105,7 @@ export function GeneralSettingsModal({ open, onOpenChange, onSuccess, config, ca
           <DialogDescription>{t("generalModal.description")}</DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4">
+        <fieldset disabled={loading} className="space-y-4">
           <div className="space-y-2">
             <Label htmlFor="ipoe-description">{tc("description")}</Label>
             <Input id="ipoe-description" value={description} onChange={(e) => setDescription(e.target.value)} placeholder={t("generalModal.descriptionPlaceholder")} />
@@ -141,11 +114,11 @@ export function GeneralSettingsModal({ open, onOpenChange, onSuccess, config, ca
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
               <Label htmlFor="ipoe-default-pool">{t("generalModal.defaultPool")}</Label>
-              <NamedListSelect id="ipoe-default-pool" value={defaultPool} names={poolNames} onValueChange={setDefaultPool} />
+              <NamedListSelect id="ipoe-default-pool" value={defaultPool} names={poolNames} onValueChange={setDefaultPool} disabled={loading} />
             </div>
             <div className="space-y-2">
               <Label htmlFor="ipoe-default-ipv6-pool">{t("generalModal.defaultIpv6Pool")}</Label>
-              <NamedListSelect id="ipoe-default-ipv6-pool" value={defaultIpv6Pool} names={ipv6PoolNames} onValueChange={setDefaultIpv6Pool} />
+              <NamedListSelect id="ipoe-default-ipv6-pool" value={defaultIpv6Pool} names={ipv6PoolNames} onValueChange={setDefaultIpv6Pool} disabled={loading} />
             </div>
           </div>
 
@@ -153,7 +126,7 @@ export function GeneralSettingsModal({ open, onOpenChange, onSuccess, config, ca
             id="ipoe-gateway-addresses"
             label={t("generalModal.gatewayAddresses")}
             values={gatewayAddresses}
-            placeholder="10.0.0.1/24"
+            placeholder={t("examplePlaceholder", { example: "10.0.0.1/24" })}
             onChange={setGatewayAddresses}
             draft={pendingGateway}
             onDraftChange={setPendingGateway}
@@ -163,25 +136,20 @@ export function GeneralSettingsModal({ open, onOpenChange, onSuccess, config, ca
             id="ipoe-name-servers"
             label={t("generalModal.nameServers")}
             values={nameServers}
-            placeholder="8.8.8.8"
+            placeholder={t("examplePlaceholder", { example: "8.8.8.8" })}
             onChange={setNameServers}
             draft={pendingNameServer}
             onDraftChange={setPendingNameServer}
           />
 
           <div className="grid grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <Label htmlFor="ipoe-max-sessions">{t("generalModal.maxConcurrentSessions")}</Label>
-              <Input
-                id="ipoe-max-sessions"
-                type="number"
-                min={IPOE_RANGES.maxConcurrentSessions.min}
-                max={IPOE_RANGES.maxConcurrentSessions.max}
-                value={maxSessions}
-                onChange={(e) => setMaxSessions(e.target.value)}
-                placeholder={`${IPOE_RANGES.maxConcurrentSessions.min}-${IPOE_RANGES.maxConcurrentSessions.max}`}
-              />
-            </div>
+            <NumberField
+              id="ipoe-max-sessions"
+              label={t("generalModal.maxConcurrentSessions")}
+              value={maxSessions}
+              onChange={setMaxSessions}
+              range={IPOE_RANGES.maxConcurrentSessions}
+            />
             <div className="space-y-2">
               <Label htmlFor="ipoe-thread-count">{t("generalModal.threadCount")}</Label>
               <Input
@@ -189,7 +157,7 @@ export function GeneralSettingsModal({ open, onOpenChange, onSuccess, config, ca
                 list="ipoe-thread-count-keywords"
                 value={threadCount}
                 onChange={(e) => setThreadCount(e.target.value)}
-                placeholder={`${IPOE_RANGES.threadCount.min}-${IPOE_RANGES.threadCount.max}`}
+                placeholder={tc("rangePlaceholder", { ...IPOE_RANGES.threadCount })}
               />
               <datalist id="ipoe-thread-count-keywords">
                 {threadKeywords.map((keyword) => <option key={keyword} value={keyword} />)}
@@ -200,31 +168,26 @@ export function GeneralSettingsModal({ open, onOpenChange, onSuccess, config, ca
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
               <Label htmlFor="ipoe-lua-file">{t("generalModal.luaFile")}</Label>
-              <Input id="ipoe-lua-file" value={luaFile} onChange={(e) => setLuaFile(e.target.value)} placeholder="/config/scripts/ipoe.lua" />
+              <Input
+                id="ipoe-lua-file"
+                value={luaFile}
+                onChange={(e) => setLuaFile(e.target.value)}
+                placeholder={t("examplePlaceholder", { example: "/config/scripts/ipoe.lua" })}
+              />
             </div>
             {idleTimeoutSupported && (
-              <div className="space-y-2">
-                <Label htmlFor="ipoe-idle-timeout">{t("generalModal.idleTimeout")}</Label>
-                <Input
-                  id="ipoe-idle-timeout"
-                  type="number"
-                  min={IPOE_RANGES.idleTimeout.min}
-                  max={IPOE_RANGES.idleTimeout.max}
-                  value={idleTimeout}
-                  onChange={(e) => setIdleTimeout(e.target.value)}
-                  placeholder={`${IPOE_RANGES.idleTimeout.min}-${IPOE_RANGES.idleTimeout.max}`}
-                />
-              </div>
+              <NumberField
+                id="ipoe-idle-timeout"
+                label={t("generalModal.idleTimeout")}
+                value={idleTimeout}
+                onChange={setIdleTimeout}
+                range={IPOE_RANGES.idleTimeout}
+              />
             )}
           </div>
-        </div>
+        </fieldset>
 
-        {error && (
-          <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-            <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-            <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
-          </div>
-        )}
+        <FormErrorLine message={error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={loading}>{tc("cancel")}</Button>

@@ -12,6 +12,7 @@ const read = (file: string) => readFileSync(join(FRONTEND, file), "utf8");
 
 const SHARED = "src/components/ui/page-confirm-dialog.tsx";
 const CALLERS = [
+  "src/app/service/ipoe-server/page.tsx",
   "src/components/bgp/BgpContent.tsx",
   "src/components/container/ContainerContent.tsx",
   "src/components/container/ContainersTab.tsx",
@@ -69,6 +70,7 @@ const REMOVED_COPIES = [
   "src/components/pim6/DeletePim6ItemModal.tsx",
   "src/components/service/broadcast-relay/DeleteBroadcastRelayInstanceModal.tsx",
   "src/components/service/event-handler/DeleteEventModal.tsx",
+  "src/components/service/ipoe-server/DeleteConfirmModal.tsx",
   "src/components/service/lldp/DeleteLLDPInterfaceModal.tsx",
   "src/components/service/ndp-proxy/DeleteNdpProxyInterfaceModal.tsx",
   "src/components/service/router-advert/DeleteRouterAdvertInterfaceModal.tsx",
@@ -187,6 +189,21 @@ describe("page confirm dialog", () => {
     const ssh = read("src/components/service/ssh/SSHContent.tsx");
     assert.match(ssh, /const subjectPresent = \(confirmAction === "enable"\) !== config\.configured;/);
     assert.match(ssh, /if \(confirmOpen && !subjectPresent\) setConfirmOpen\(false\);/);
+  });
+
+  it("builds the IPoE server deletes each render and closes the confirm when a reload drops its subject", () => {
+    const page = read("src/app/service/ipoe-server/page.tsx");
+    assert.match(page, /<PageConfirmDialog\n\s*open=\{confirmOpen\}\n\s*onOpenChange=\{setConfirmOpen\}\n\s*action=\{confirmSubject && pageConfirm\(confirmSubject\)\}\n\s*\/>/);
+    assert.equal(page.match(/setConfirmSubject\(/g)?.length, 1);
+    assert.match(page, /const openConfirm = \(subject: ConfirmSubject\) => \{\n\s*if \(!hasWrite\) return;\n\s*setConfirmSubject\(subject\);/);
+    assert.match(page, /if \(confirmOpen && !subjectPresent\) setConfirmOpen\(false\);/);
+    // The last MAC deletes its auth interface; the count comes from the config on screen.
+    assert.match(page, /run: \(\) => ipoeServerService\.deleteAuthMac\(subject\.iface, subject\.mac, macs\.length <= 1\),/);
+    assert.match(page, /\} from "@\/components\/service\/ipoe-server";/);
+    // Every delete goes through the confirm: seven delete calls, seven confirm openers.
+    assert.equal(page.match(/ipoeServerService\.delete/g)?.length, 7);
+    assert.equal(page.match(/openConfirm\(\{ kind:/g)?.length, 7);
+    assert.doesNotMatch(read("src/components/service/ipoe-server/index.ts"), /DeleteConfirmModal/);
   });
 
   it("closes the NHRP and OpenFabric confirm when a refresh drops its subject", () => {

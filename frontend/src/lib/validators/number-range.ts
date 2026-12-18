@@ -16,6 +16,18 @@ export function inRange(value: string, range: NumberRange): boolean {
   return n >= range.min && n <= range.max;
 }
 
+/**
+ * True for an empty value or a plain decimal inside the range, for a `--float` leaf. Digits with an
+ * optional fractional part only, so a sign, exponent or bare point never passes; surrounding spaces are ignored.
+ */
+export function decimalInRange(value: string, range: NumberRange): boolean {
+  const trimmed = value.trim();
+  if (!trimmed) return true;
+  if (!/^\d+(\.\d+)?$/.test(trimmed)) return false;
+  const n = Number(trimmed);
+  return n >= range.min && n <= range.max;
+}
+
 export type RangeProblem<F extends string> = { field: F; range: NumberRange } | null;
 
 /** First field whose text is outside its range. Empty text is unset and passes. */

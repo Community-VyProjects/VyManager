@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import {
   Dialog,
@@ -13,10 +13,11 @@ import {
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { NamedListSelect } from "@/components/ui/named-list-select";
-import { AlertCircle, Key, Loader2 } from "lucide-react";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { Key, Loader2 } from "lucide-react";
 import { ipoeServerService, IPoECapabilities } from "@/lib/api/ipoe-server";
 import { authModeProblem } from "@/lib/api/ipoe-server-save-ops";
-import { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 
 interface AuthSettingsModalProps {
   open: boolean;
@@ -28,6 +29,7 @@ interface AuthSettingsModalProps {
   luaUsernameInUse: boolean;
 }
 
+/** Mounted with a fresh key on every open, so the mode starts from the config on screen. */
 export function AuthSettingsModal({
   open,
   onOpenChange,
@@ -39,16 +41,9 @@ export function AuthSettingsModal({
   const t = useTranslations("ipoeServer");
   const tc = useTranslations("common");
   // Empty is the unset leaf (the lab default); choosing it deletes the mode.
-  const [mode, setMode] = useState("");
+  const [mode, setMode] = useState(currentMode || "");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (open) {
-      setMode(currentMode || "");
-      setError(null);
-    }
-  }, [open, currentMode]);
 
   const handleOpenChange = (next: boolean) => {
     if (!loading) onOpenChange(next);
@@ -56,21 +51,18 @@ export function AuthSettingsModal({
 
   const handleSubmit = async () => {
     setError(null);
-    if (authModeProblem(mode, luaUsernameInUse)) {
-      setError(t("authModal.luaUsernameNeedsRadius"));
+    const issue = authModeProblem(mode, luaUsernameInUse);
+    if (issue) {
+      setError(t(`authModal.${issue.problem}`, issue.params));
       return;
     }
     setLoading(true);
     try {
-      const result = await ipoeServerService.updateAuthMode(currentMode, mode);
-      if (result.success) {
-        onOpenChange(false);
-        onSuccess();
-      } else {
-        setError(result.error || t("authModal.updateFailed"));
-      }
+      await ipoeServerService.updateAuthMode(currentMode, mode);
+      onOpenChange(false);
+      onSuccess();
     } catch (err) {
-      setError((err as ApiError).message || t("authModal.updateFailed"));
+      setError(caughtMessage(err, t("authModal.updateFailed")));
     } finally {
       setLoading(false);
     }
@@ -87,24 +79,21 @@ export function AuthSettingsModal({
           <DialogDescription>{t("authModal.description")}</DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4">
+        <fieldset disabled={loading} className="space-y-4">
           <div className="space-y-2">
-            <Label>{t("authModal.mode")}</Label>
+            <Label htmlFor="ipoe-auth-mode">{t("authModal.mode")}</Label>
             <NamedListSelect
+              id="ipoe-auth-mode"
               value={mode}
               names={capabilities?.values.auth_modes || []}
               onValueChange={setMode}
               noneLabel={tc("default")}
+              disabled={loading}
             />
           </div>
-        </div>
+        </fieldset>
 
-        {error && (
-          <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-            <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-            <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
-          </div>
-        )}
+        <FormErrorLine message={error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={loading}>{tc("cancel")}</Button>
