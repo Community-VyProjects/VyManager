@@ -544,6 +544,14 @@ describe("IPv4 address leaves", () => {
       assert.deepEqual(outgoing(bad), { key: "ipv4", field: "outgoingAddress", values: { value: bad } }, bad);
     }
   });
+
+  it("leaves a stored non-IPv4 value editable (the leaves have no lab validator)", () => {
+    const stored = { ...listenAddressDraft(null), address: "host.example", port: "3128" };
+    assert.equal(listenAddressProblem(stored, ["host.example"], true), null);
+    const draft = { ...webProxySettingsDraft(config()), outgoingAddress: "host.example" };
+    assert.equal(webProxySettingsProblem(draft, "host.example"), null);
+    assert.deepEqual(webProxySettingsProblem({ ...draft, outgoingAddress: "other.example" }, "host.example")?.key, "ipv4");
+  });
 });
 
 describe("time-period day times", () => {

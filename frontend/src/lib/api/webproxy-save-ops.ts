@@ -537,7 +537,15 @@ export function webProxySettingsDraft(config: WebProxyConfig): WebProxySettingsD
   };
 }
 
-export function webProxySettingsProblem(draft: WebProxySettingsDraft): WebProxyProblem<WebProxySettingsField> | null {
+/**
+ * `storedOutgoing` is the loaded `outgoing-address`: the leaf has no lab validator, so only a
+ * value this save changes must be IPv4, and a stored one does not block the other settings.
+ */
+export function webProxySettingsProblem(
+  draft: WebProxySettingsDraft,
+  storedOutgoing = "",
+): WebProxyProblem<WebProxySettingsField> | null {
+  const outgoing = draft.outgoingAddress.trim();
   return (
     rangeProblem<WebProxySettingsNumberField>(draft, {
       defaultPort: WEBPROXY_RANGES.defaultPort,
@@ -550,7 +558,7 @@ export function webProxySettingsProblem(draft: WebProxySettingsDraft): WebProxyP
     portListProblem<WebProxySettingsField>("safePorts", draft.safePorts, WEBPROXY_RANGES.safePort, SAFE_PORT_DEFAULTS) ??
     portListProblem<WebProxySettingsField>("sslSafePorts", draft.sslSafePorts, WEBPROXY_RANGES.sslSafePort, SSL_SAFE_PORT_DEFAULTS) ??
     appendDomainProblem(draft.appendDomain.trim()) ??
-    ipv4Problem("outgoingAddress", draft.outgoingAddress.trim())
+    (outgoing === storedOutgoing.trim() ? null : ipv4Problem("outgoingAddress", outgoing))
   );
 }
 
@@ -731,7 +739,8 @@ export function listenAddressProblem(
 ): WebProxyProblem<ListenAddressField> | null {
   const address = nameProblem<ListenAddressField>("address", draft.address.trim(), existing, isEdit);
   if (address) return address;
-  const ipv4 = ipv4Problem<ListenAddressField>("address", draft.address.trim());
+  // The tag has no lab validator: only an address this save adds must be IPv4; a stored one stays editable.
+  const ipv4 = isEdit ? null : ipv4Problem<ListenAddressField>("address", draft.address.trim());
   if (ipv4) return ipv4;
   return rangeProblem<"port">(draft, { port: WEBPROXY_RANGES.listenPort });
 }

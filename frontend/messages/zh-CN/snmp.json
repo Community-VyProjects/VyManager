@@ -104,7 +104,7 @@
       "contactTooLong": "联系人最多 {max} 个字节",
       "locationTooLong": "位置最多 {max} 个字节",
       "descriptionTooLong": "描述最多 {max} 个字节",
-      "trapSourceInvalid": "Trap 源 {value} 必须是 IPv4 或 IPv6 地址",
+      "trapSourceInvalid": "陷阱源 {value} 必须是 IPv4 或 IPv6 地址",
       "engineIdInvalid": "引擎 ID {value} 必须是偶数个（2 到 36 个）小写十六进制数字",
       "engineIdInUse": "清除引擎 ID 前请先移除 SNMPv3 用户",
       "mibInterfaceMaxRange": "IF-MIB 最大接口数必须在 {min} 到 {max} 之间",
@@ -180,7 +180,7 @@
     "saveFailed": "保存脚本扩展失败",
     "errors": {
       "nameRequired": "扩展名称不能为空",
-      "nameInvalid": "扩展名 {value} 只能使用小写字母、数字和 . - _",
+      "nameInvalid": "扩展名称 {value} 只能使用小写字母、数字和 . - _",
       "nameExists": "扩展“{name}”已存在",
       "scriptRequired": "脚本不能为空",
       "scriptInvalid": "脚本 {value} 必须是 /config/user-data 中的文件名：小写字母、数字和 . - _，且不能以点开头"
