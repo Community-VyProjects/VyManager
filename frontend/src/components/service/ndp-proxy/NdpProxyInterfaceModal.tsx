@@ -385,7 +385,7 @@ interface PrefixInlineFormProps {
   onSave: () => void;
   onCancel: () => void;
   error: string | null;
-  /** The interface save is running; Radix selects ignore the disabled fieldset around the form. */
+  /** The dialog's save flag. Save is refused while this form is open, but every Radix select in the dialog takes the flag. */
   submitting: boolean;
   isNew?: boolean;
 }
@@ -401,11 +401,13 @@ function PrefixInlineForm({
 }: PrefixInlineFormProps) {
   const t = useTranslations("ndpProxy");
   const tc = useTranslations("common");
+  const idBase = `prefix-${isNew ? "new" : form.prefix}`;
   return (
     <div className="rounded-md border bg-muted/30 p-3 space-y-3">
       <div className="space-y-1.5">
-        <Label className="text-xs">{t("modal.ipv6Prefix")}</Label>
+        <Label htmlFor={`${idBase}-prefix`} className="text-xs">{t("modal.ipv6Prefix")}</Label>
         <Input
+          id={`${idBase}-prefix`}
           placeholder={t("modal.ipv6PrefixPlaceholder")}
           value={form.prefix}
           onChange={(e) => onChange({ ...form, prefix: e.target.value })}
@@ -416,12 +418,12 @@ function PrefixInlineForm({
 
       <div className="flex items-center gap-2">
         <Checkbox
-          id={`prefix-disable-${isNew ? "new" : form.prefix}`}
+          id={`${idBase}-disable`}
           checked={form.disabled}
           onCheckedChange={(checked) => onChange({ ...form, disabled: !!checked })}
         />
         <Label
-          htmlFor={`prefix-disable-${isNew ? "new" : form.prefix}`}
+          htmlFor={`${idBase}-disable`}
           className="text-xs cursor-pointer"
         >
           {t("modal.disablePrefix")}
@@ -429,13 +431,13 @@ function PrefixInlineForm({
       </div>
 
       <div className="space-y-1.5">
-        <Label className="text-xs">{t("modal.mode")}</Label>
+        <Label htmlFor={`${idBase}-mode`} className="text-xs">{t("modal.mode")}</Label>
         <Select
           value={form.mode}
           onValueChange={(v) => onChange(withPrefixMode(form, v as PrefixMode))}
           disabled={submitting}
         >
-          <SelectTrigger className="h-8 text-sm">
+          <SelectTrigger id={`${idBase}-mode`} className="h-8 text-sm">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -450,8 +452,9 @@ function PrefixInlineForm({
 
       {form.mode === "interface" && (
         <div className="space-y-1.5">
-          <Label className="text-xs">{t("modal.fwdInterface")}</Label>
+          <Label htmlFor={`${idBase}-interface`} className="text-xs">{t("modal.fwdInterface")}</Label>
           <InterfaceSelect
+            id={`${idBase}-interface`}
             value={form.interface}
             onValueChange={(v) => onChange({ ...form, interface: v })}
             placeholder={tc("selectInterface")}

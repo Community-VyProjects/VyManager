@@ -17,6 +17,7 @@
     "colTimeout": "Timeout",
     "colTtl": "TTL",
     "colPrefixes": "Prefixes",
+    "prefixesOf": "Prefixes of {name}",
     "routerBitBadge": "R",
     "msValue": "{value} ms",
     "defaultValue": "{value} (default)",

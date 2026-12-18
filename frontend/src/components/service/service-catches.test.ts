@@ -78,7 +78,9 @@ describe("the conntrack sync, event handler, NDP proxy, SLA and TFTP server scre
     assert.equal(swept.length, 12);
     const found = swept.flatMap((path) => {
       const source = readFileSync(path, "utf8");
-      return [...source.matchAll(/type="number"|\bAlertCircle\b|\bAlertTriangle\b|className="text-destructive">/g)].map(
+      // A hand-styled error element (`<p className="text-xs text-destructive">`) counts; a red icon button does not.
+      const pattern = /type="number"|\bAlertCircle\b|\bAlertTriangle\b|<(?:p|span|div)\b[^>]*className="[^"]*(?<![\w:-])text-destructive(?![\w/-])/g;
+      return [...source.matchAll(pattern)].map(
         (match) => `${path}:${source.slice(0, match.index).split("\n").length}`,
       );
     });

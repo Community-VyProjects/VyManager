@@ -27,7 +27,6 @@ interface ServerCardProps {
   fullName: string;
   defaultPort: number;
   config: SLAServerConfig;
-  description: string;
 }
 
 function ServerCard({
@@ -35,7 +34,6 @@ function ServerCard({
   fullName,
   defaultPort,
   config,
-  description,
 }: ServerCardProps) {
   const t = useTranslations("sla");
   const tc = useTranslations("common");
@@ -65,7 +63,6 @@ function ServerCard({
         <p className="text-xs text-muted-foreground mt-0.5">{fullName}</p>
       </CardHeader>
       <CardContent className="px-4 pb-4 space-y-3">
-        <p className="text-xs text-muted-foreground leading-relaxed">{description}</p>
         <div className="flex items-center gap-2 text-sm">
           <span className="text-muted-foreground">{tc("port")}</span>
           <span className={`font-mono font-medium ${!config.enabled ? "text-muted-foreground" : ""}`}>
@@ -246,14 +243,12 @@ export function SLAContent() {
               fullName={t("content.owampFullName")}
               defaultPort={capabilities.features.owamp_server.default}
               config={config.owamp_server}
-              description={t("content.owampDescription")}
             />
             <ServerCard
               title={t("content.twampServer")}
               fullName={t("content.twampFullName")}
               defaultPort={capabilities.features.twamp_server.default}
               config={config.twamp_server}
-              description={t("content.twampDescription")}
             />
           </div>
         </div>

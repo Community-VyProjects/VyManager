@@ -110,6 +110,7 @@ describe("page confirm dialog", () => {
       "service/monitoring/ServiceMonitoringContent.tsx",
       "service/ndp-proxy/NdpProxyContent.tsx",
       "service/sla/SLAContent.tsx",
+      "service/tftp-server/TFTPServerContent.tsx",
     ]) {
       const src = read(`src/components/${file}`);
       assert.match(src, /<PageConfirmDialog open=\{confirmOpen\} onOpenChange=\{setConfirmOpen\} action=\{confirm\} \/>/, file);
@@ -157,18 +158,14 @@ describe("page confirm dialog", () => {
     assert.match(read("src/components/service/event-handler/EventHandlerContent.tsx"), /\? events\.some\(\(ev\) => ev\.name === confirmSubject\.name\)\n\s*: config\.configured;/);
     assert.match(read("src/components/service/ndp-proxy/NdpProxyContent.tsx"), /\? existingNames\.includes\(confirmSubject\.name\)\n\s*: config\.configured;/);
     assert.match(read("src/components/service/sla/SLAContent.tsx"), /const subjectPresent = config\.configured;/);
-    // Conntrack sync swaps to the spinner on every reload, so its confirm never outlives the subject.
-    assert.match(read("src/components/service/conntrack-sync/ConntrackSyncContent.tsx"), /setLoading\(true\);/);
-  });
-
-  it("builds the TFTP server confirm each render and refuses the last listen address in it", () => {
-    const page = read("src/components/service/tftp-server/TFTPServerContent.tsx");
-    assert.match(page, /action=\{confirmSubject && pageConfirm\(confirmSubject\)\}/);
-    assert.equal(page.match(/setConfirmSubject\(/g)?.length, 1);
-    assert.match(page, /\? config\.listen_addresses\.some\(\(a\) => a\.address === confirmSubject\.address\)\n\s*: config\.configured;/);
     assert.match(
-      page,
-      /if \(!tftpCanDeleteListen\(config\)\) throw new Error\(t\("delete\.lastAddress", \{ address: subject\.address \}\)\);\n\s*await tftpServerService\.deleteListenAddress\(subject\.address\);/,
+      read("src/components/service/tftp-server/TFTPServerContent.tsx"),
+      /\? config\.listen_addresses\.some\(\(a\) => a\.address === confirmSubject\.address\)\n\s*: config\.configured;/,
+    );
+    // Conntrack sync swaps to the spinner on every reload, so its confirm never outlives the subject.
+    assert.match(
+      read("src/components/service/conntrack-sync/ConntrackSyncContent.tsx"),
+      /const loadData = useCallback\(async \(refresh = false\) => \{\n\s*try \{\n\s*setLoading\(true\);/,
     );
   });
 

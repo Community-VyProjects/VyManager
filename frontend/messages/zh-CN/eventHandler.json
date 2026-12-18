@@ -37,6 +37,7 @@
     "pathRequired": "脚本路径为必填项。",
     "editTitle": "编辑事件",
     "namePlaceholder": "例如 ssh-login-alert",
+    "description": "匹配日志消息并运行脚本",
     "tabFilter": "过滤条件",
     "tabScript": "脚本",
     "tabEnvironment": "环境变量",
@@ -45,9 +46,12 @@
     "syslogId": "Syslog 标识符",
     "syslogIdPlaceholder": "例如 sshd",
     "path": "路径",
+    "pathPlaceholder": "例如 /config/scripts/handler.sh",
     "arguments": "参数",
     "argumentsPlaceholder": "传递给脚本的可选参数",
     "addVariable": "添加变量",
+    "variableName": "变量名",
+    "variableValue": "变量值",
     "valuePlaceholder": "值",
     "adding": "正在添加..."
   }

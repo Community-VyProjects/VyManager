@@ -67,8 +67,8 @@ export function TFTPServerContent() {
   const [generalOpen, setGeneralOpen] = useState(false);
   const [listenModal, setListenModal] = useState<{ open: boolean; edit: TFTPServerListenAddress | null }>({ open: false, edit: null });
 
-  // The subject stays set after close so the dialog text does not change while it animates out.
-  // The action is built each render, so a listen address delete checks the config on screen.
+  // The action stays set after close so the dialog text does not change while it animates out.
+  const [confirm, setConfirm] = useState<PageConfirmAction | null>(null);
   const [confirmSubject, setConfirmSubject] = useState<ConfirmSubject | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
 
@@ -115,6 +115,30 @@ export function TFTPServerContent() {
   const openConfirm = (subject: ConfirmSubject) => {
     if (!hasWrite) return;
     setConfirmSubject(subject);
+    setConfirm(
+      subject.kind === "deleteListen"
+        ? {
+            title: t("delete.title"),
+            description: t.rich("delete.description", {
+              address: subject.address,
+              mono: (chunks) => <span className="font-mono font-medium text-foreground">{chunks}</span>,
+            }),
+            confirmLabel: tc("remove"),
+            failedMessage: t("delete.failed"),
+            destructive: true,
+            run: () => tftpServerService.deleteListenAddress(subject.address),
+            onSuccess: () => void refresh(),
+          }
+        : {
+            title: t("remove.title"),
+            description: t("remove.description"),
+            confirmLabel: tc("apply"),
+            failedMessage: t("remove.failed"),
+            destructive: true,
+            run: () => tftpServerService.deleteService(),
+            onSuccess: () => void refresh(),
+          },
+    );
     setConfirmOpen(true);
   };
 
@@ -140,33 +164,6 @@ export function TFTPServerContent() {
   const writeBusy = refreshing;
   // Verify keeps the last listen address; the service delete removes it.
   const canDeleteListen = tftpCanDeleteListen(config);
-
-  const pageConfirm = (subject: ConfirmSubject): PageConfirmAction =>
-    subject.kind === "deleteListen"
-      ? {
-          title: t("delete.title"),
-          description: t.rich("delete.description", {
-            address: subject.address,
-            mono: (chunks) => <span className="font-mono font-medium text-foreground">{chunks}</span>,
-          }),
-          confirmLabel: tc("remove"),
-          failedMessage: t("delete.failed"),
-          destructive: true,
-          run: async () => {
-            if (!tftpCanDeleteListen(config)) throw new Error(t("delete.lastAddress", { address: subject.address }));
-            await tftpServerService.deleteListenAddress(subject.address);
-          },
-          onSuccess: () => void refresh(),
-        }
-      : {
-          title: t("remove.title"),
-          description: t("remove.description"),
-          confirmLabel: tc("apply"),
-          failedMessage: t("remove.failed"),
-          destructive: true,
-          run: () => tftpServerService.deleteService(),
-          onSuccess: () => void refresh(),
-        };
 
   // A refresh that no longer shows the subject the confirm was opened for closes it.
   const subjectPresent =
@@ -391,11 +388,7 @@ export function TFTPServerContent() {
         />
       )}
 
-      <PageConfirmDialog
-        open={confirmOpen}
-        onOpenChange={setConfirmOpen}
-        action={confirmSubject && pageConfirm(confirmSubject)}
-      />
+      <PageConfirmDialog open={confirmOpen} onOpenChange={setConfirmOpen} action={confirm} />
     </>
   );
 }

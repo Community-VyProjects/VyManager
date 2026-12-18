@@ -112,11 +112,7 @@ export function SLASettingsModal({
                 onChange={(value) => update({ owampPort: value })}
                 disabled={!draft.owampEnabled}
               />
-              {owampProblem && (
-                <p className="text-xs text-destructive">
-                  {t(`settings.${owampProblem.key}`, owampProblem.values)}
-                </p>
-              )}
+              <FormErrorLine message={owampProblem && t(`settings.${owampProblem.key}`, owampProblem.values)} />
             </div>
           </div>
 
@@ -149,11 +145,7 @@ export function SLASettingsModal({
                 onChange={(value) => update({ twampPort: value })}
                 disabled={!draft.twampEnabled}
               />
-              {twampProblem && (
-                <p className="text-xs text-destructive">
-                  {t(`settings.${twampProblem.key}`, twampProblem.values)}
-                </p>
-              )}
+              <FormErrorLine message={twampProblem && t(`settings.${twampProblem.key}`, twampProblem.values)} />
             </div>
           </div>
         </fieldset>

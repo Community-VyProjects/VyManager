@@ -20,8 +20,7 @@
   "delete": {
     "title": "Remove Listen Address",
     "description": "Remove listen address <mono>{address}</mono> from the TFTP server?",
-    "failed": "Failed to remove the listen address",
-    "lastAddress": "Listen address \"{address}\" is the only one, and the TFTP server needs at least one. Remove the TFTP server instead."
+    "failed": "Failed to remove the listen address"
   },
   "remove": {
     "title": "Remove TFTP Server",

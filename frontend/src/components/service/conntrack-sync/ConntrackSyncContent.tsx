@@ -80,7 +80,7 @@ export function ConntrackSyncContent() {
     setConfirm({
       title: t("delete.title"),
       description: t("delete.description"),
-      confirmLabel: tc("remove"),
+      confirmLabel: tc("apply"),
       failedMessage: t("content.deleteFailed"),
       destructive: true,
       run: () => conntrackSyncService.deleteConntrackSync(),

@@ -17,6 +17,7 @@
     "colTimeout": "超时",
     "colTtl": "TTL",
     "colPrefixes": "前缀",
+    "prefixesOf": "{name} 的前缀",
     "routerBitBadge": "R",
     "msValue": "{value} ms",
     "defaultValue": "{value}（默认）",

@@ -319,12 +319,23 @@ export function NdpProxyContent() {
                             )
                           }
                         >
-                          <TableCell className="text-muted-foreground">
-                            {expandedInterface === iface.name ? (
-                              <ChevronDown className="h-4 w-4" />
-                            ) : (
-                              <ChevronRight className="h-4 w-4" />
-                            )}
+                          <TableCell className="text-muted-foreground" onClick={(e) => e.stopPropagation()}>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="h-7 w-7"
+                              aria-expanded={expandedInterface === iface.name}
+                              aria-label={t("content.prefixesOf", { name: iface.name })}
+                              onClick={() =>
+                                setExpandedInterface(expandedInterface === iface.name ? null : iface.name)
+                              }
+                            >
+                              {expandedInterface === iface.name ? (
+                                <ChevronDown className="h-4 w-4" />
+                              ) : (
+                                <ChevronRight className="h-4 w-4" />
+                              )}
+                            </Button>
                           </TableCell>
                           <TableCell className="font-mono font-medium">
                             {iface.name}

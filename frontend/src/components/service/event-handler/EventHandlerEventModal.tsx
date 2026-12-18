@@ -5,6 +5,7 @@ import { useTranslations } from "next-intl";
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -102,6 +103,7 @@ export function EventHandlerEventModal({ open, onOpenChange, event, existingName
       <DialogContent className="max-w-lg">
         <DialogHeader>
           <DialogTitle>{isEdit ? t("modal.editTitle") : t("content.addEvent")}</DialogTitle>
+          <DialogDescription>{t("modal.description")}</DialogDescription>
         </DialogHeader>
 
         <fieldset disabled={loading} className="space-y-4 min-w-0">
@@ -112,7 +114,7 @@ export function EventHandlerEventModal({ open, onOpenChange, event, existingName
               value={draft.name}
               onChange={(e) => update({ name: e.target.value })}
               placeholder={t("modal.namePlaceholder")}
-              disabled={isEdit || loading}
+              disabled={isEdit}
               className={isEdit ? "bg-muted font-mono" : "font-mono"}
             />
           </div>
@@ -134,7 +136,6 @@ export function EventHandlerEventModal({ open, onOpenChange, event, existingName
                       value={draft.pattern}
                       onChange={(e) => update({ pattern: e.target.value })}
                       placeholder={t("modal.patternPlaceholder")}
-                      disabled={loading}
                       className="font-mono"
                     />
                   </div>
@@ -145,7 +146,6 @@ export function EventHandlerEventModal({ open, onOpenChange, event, existingName
                       value={draft.syslogIdentifier}
                       onChange={(e) => update({ syslogIdentifier: e.target.value })}
                       placeholder={t("modal.syslogIdPlaceholder")}
-                      disabled={loading}
                       className="font-mono"
                     />
                   </div>
@@ -162,8 +162,7 @@ export function EventHandlerEventModal({ open, onOpenChange, event, existingName
                       id="script-path"
                       value={draft.path}
                       onChange={(e) => update({ path: e.target.value })}
-                      placeholder="/config/scripts/handler.sh"
-                      disabled={loading}
+                      placeholder={t("modal.pathPlaceholder")}
                       className="font-mono"
                     />
                   </div>
@@ -174,7 +173,6 @@ export function EventHandlerEventModal({ open, onOpenChange, event, existingName
                       value={draft.arguments}
                       onChange={(e) => update({ arguments: e.target.value })}
                       placeholder={t("modal.argumentsPlaceholder")}
-                      disabled={loading}
                       className="font-mono"
                     />
                   </div>
@@ -192,41 +190,42 @@ export function EventHandlerEventModal({ open, onOpenChange, event, existingName
                           <span className="font-mono font-medium flex-shrink-0">{env.name}</span>
                           <span className="text-muted-foreground">→</span>
                           <span className="font-mono flex-1 truncate">{env.value}</span>
-                          <button
+                          <Button
                             type="button"
+                            variant="ghost"
+                            size="icon"
                             onClick={() => removeEnvVar(env.name)}
-                            disabled={loading}
                             aria-label={tc("delete")}
-                            className="text-muted-foreground hover:text-destructive flex-shrink-0"
+                            className="h-7 w-7 text-muted-foreground hover:text-destructive flex-shrink-0"
                           >
                             <X className="h-4 w-4" />
-                          </button>
+                          </Button>
                         </div>
                       ))}
                     </div>
                   )}
                   <div className="space-y-2">
-                    <Label>{t("modal.addVariable")}</Label>
+                    <p className="text-sm font-medium">{t("modal.addVariable")}</p>
                     <div className="flex gap-2">
                       <Input
+                        aria-label={t("modal.variableName")}
                         value={newEnvName}
                         onChange={(e) => {
                           setNewEnvName(e.target.value);
                           setError(null);
                         }}
                         placeholder={tc("shown.name")}
-                        disabled={loading}
                         className="font-mono flex-1"
                         onKeyDown={(e) => e.key === "Enter" && addEnvVar()}
                       />
                       <Input
+                        aria-label={t("modal.variableValue")}
                         value={newEnvValue}
                         onChange={(e) => {
                           setNewEnvValue(e.target.value);
                           setError(null);
                         }}
                         placeholder={t("modal.valuePlaceholder")}
-                        disabled={loading}
                         className="font-mono flex-1"
                         onKeyDown={(e) => e.key === "Enter" && addEnvVar()}
                       />
@@ -235,7 +234,7 @@ export function EventHandlerEventModal({ open, onOpenChange, event, existingName
                         variant="outline"
                         size="icon"
                         onClick={addEnvVar}
-                        disabled={loading || !newEnvName.trim()}
+                        disabled={!newEnvName.trim()}
                         aria-label={t("modal.addVariable")}
                       >
                         <Plus className="h-4 w-4" />

@@ -126,7 +126,6 @@ export function TFTPServerGeneralModal({
               placeholder={t("general.directoryPlaceholder")}
               value={draft.directory}
               onChange={(e) => update({ directory: e.target.value })}
-              disabled={submitting}
               className="font-mono"
             />
           </div>
@@ -139,7 +138,6 @@ export function TFTPServerGeneralModal({
             placeholder={t("content.defaultPort", { value: defaultPort })}
             value={draft.port}
             onChange={(value) => update({ port: value })}
-            disabled={submitting}
           />
 
           {isSetup && (
@@ -151,7 +149,6 @@ export function TFTPServerGeneralModal({
                   placeholder={t("listen.ipAddressPlaceholder")}
                   value={listen.address}
                   onChange={(e) => updateListen({ address: e.target.value })}
-                  disabled={submitting}
                   className="font-mono"
                 />
               </div>
@@ -175,7 +172,6 @@ export function TFTPServerGeneralModal({
               id="tftp-allow-upload"
               checked={draft.allowUpload}
               onCheckedChange={(c) => update({ allowUpload: !!c })}
-              disabled={submitting}
             />
             <Label htmlFor="tftp-allow-upload" className="cursor-pointer font-medium">
               {t("general.allowUploads")}

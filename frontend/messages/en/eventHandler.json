@@ -37,6 +37,7 @@
     "pathRequired": "A script path is required.",
     "editTitle": "Edit Event",
     "namePlaceholder": "e.g. ssh-login-alert",
+    "description": "Match journal messages and run a script",
     "tabFilter": "Filter",
     "tabScript": "Script",
     "tabEnvironment": "Environment",
@@ -45,9 +46,12 @@
     "syslogId": "Syslog Identifier",
     "syslogIdPlaceholder": "e.g. sshd",
     "path": "Path",
+    "pathPlaceholder": "e.g. /config/scripts/handler.sh",
     "arguments": "Arguments",
     "argumentsPlaceholder": "optional arguments passed to script",
     "addVariable": "Add Variable",
+    "variableName": "Variable name",
+    "variableValue": "Variable value",
     "valuePlaceholder": "value",
     "adding": "Adding..."
   }
