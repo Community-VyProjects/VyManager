@@ -10,6 +10,7 @@ import type {
 import { outOfRange, parseWhole } from "./ndp-proxy-save-ops";
 import { canonicalPrefix, keyed } from "../validators/ip-address";
 import { isIPv6Address } from "../validators/ipv6-address";
+import { withPendingValue } from "../multi-value-pending";
 
 function text(value: string | null | undefined): string {
   return (value ?? "").trim();
@@ -85,12 +86,14 @@ export type DHCPv6RelayProblem =
  * The first reason the lab would reject this save, or null. An unchanged save
  * sends nothing, so it is never blocked. Address, duplicate and range checks
  * always run; the service checks run only while the draft is not disabled,
- * because the lab verifies `service dhcpv6-relay` only then.
+ * because the lab verifies `service dhcpv6-relay` only then. An upstream address equal to that
+ * row's `unchecked` text (still being typed) counts as present, but its own checks wait.
  */
 export function dhcpv6RelayProblem(
   original: DHCPv6RelayConfig,
   draft: DHCPv6RelayDraft,
   capabilities: Pick<DHCPv6RelayCapabilities, "features">,
+  unchecked: Readonly<Record<string, string>> = {},
 ): DHCPv6RelayProblem | null {
   const updated = normalizeDhcpv6RelayDraft(draft);
   if (dhcpv6RelaySaveOps(original, updated).length === 0) return null;
@@ -102,7 +105,9 @@ export function dhcpv6RelayProblem(
   }
   for (const row of updated.upstream_interfaces) {
     const seen = new Set<string>();
+    const typed = unchecked[row.interface] ?? "";
     for (const addr of row.addresses) {
+      if (typed !== "" && addr === typed) continue;
       if (!isIPv6Address(addr)) return { key: "upstreamInvalid", values: { iface: row.interface, addr } };
       if (seen.has(canonicalPrefix(addr))) return { key: "duplicateAddress", values: { iface: row.interface, addr } };
       seen.add(canonicalPrefix(addr));
@@ -117,6 +122,46 @@ export function dhcpv6RelayProblem(
   if (bare) return { key: "upstreamAddressRequired", values: { iface: bare.interface } };
   if (updated.listen_interfaces.length === 0) return { key: "listenRequired", values: {} };
   return null;
+}
+
+/**
+ * The modal's check with the text still in each upstream row's add box (`typed`, by interface),
+ * which is saved too.
+ */
+export interface DHCPv6RelayTypedCheck {
+  /** The draft with each row's typed address joined, as Save sends it. */
+  submitted: DHCPv6RelayDraft;
+  /** What Save refuses. */
+  onSave: DHCPv6RelayProblem | null;
+  /** What the dialog shows while editing: an error caused only by an unfinished typed address waits for Save. */
+  shown: DHCPv6RelayProblem | null;
+}
+
+export function dhcpv6RelayTypedCheck(
+  original: DHCPv6RelayConfig,
+  draft: DHCPv6RelayDraft,
+  typed: Readonly<Record<string, string>>,
+  capabilities: Pick<DHCPv6RelayCapabilities, "features">,
+): DHCPv6RelayTypedCheck {
+  const submitted: DHCPv6RelayDraft = {
+    ...draft,
+    upstream: draft.upstream.map((row) => ({
+      ...row,
+      addresses: withPendingValue(row.addresses, typed[row.interface] ?? ""),
+    })),
+  };
+  // Text equal to an address already in its row adds nothing, so that address is checked as usual.
+  const unfinished = Object.fromEntries(
+    draft.upstream.map((row) => {
+      const text = (typed[row.interface] ?? "").trim();
+      return [row.interface, row.addresses.includes(text) ? "" : text];
+    }),
+  );
+  return {
+    submitted,
+    onSave: dhcpv6RelayProblem(original, submitted, capabilities),
+    shown: dhcpv6RelayProblem(original, submitted, capabilities, unfinished),
+  };
 }
 
 // ---------------------------------------------------------------------------

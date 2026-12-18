@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback, type MouseEvent } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { useTranslations } from "next-intl";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -13,16 +13,6 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import {
   Radio,
@@ -32,11 +22,11 @@ import {
   Trash2,
   CheckCircle2,
   Ban,
-  Loader2,
   AlertTriangle,
 } from "lucide-react";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { FormErrorLine } from "@/components/ui/form-error-line";
+import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import {
   broadcastRelayService,
   BroadcastRelayConfig,
@@ -50,12 +40,13 @@ import {
 } from "@/lib/api/broadcast-relay-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 import { BroadcastRelayInstanceModal } from "./BroadcastRelayInstanceModal";
-import { DeleteBroadcastRelayInstanceModal } from "./DeleteBroadcastRelayInstanceModal";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 
 /** A page-level change that commits at once, so it is confirmed first. */
-type PageAction = "disable" | "enable" | "deleteService";
+type PageAction =
+  | { kind: "disable" | "enable" | "deleteService" }
+  | { kind: "deleteInstance"; id: string; port: number | null };
 
 export function BroadcastRelayContent() {
   const t = useTranslations("broadcastRelay");
@@ -72,14 +63,11 @@ export function BroadcastRelayContent() {
   const [instanceModalOpen, setInstanceModalOpen] = useState(false);
   const [instanceModalKey, setInstanceModalKey] = useState(0);
   const [editingInstance, setEditingInstance] = useState<BroadcastRelayInstance | null>(null);
-  const [deleteOpen, setDeleteOpen] = useState(false);
-  const [deletingInstance, setDeletingInstance] = useState<BroadcastRelayInstance | null>(null);
 
-  // The action outlives close so the dialog text does not flip while it animates out.
-  const [pendingAction, setPendingAction] = useState<PageAction>("disable");
-  const [actionOpen, setActionOpen] = useState(false);
-  const [actionSaving, setActionSaving] = useState(false);
-  const [actionError, setActionError] = useState<string | null>(null);
+  // The subject stays set after close so the dialog text does not change while it animates out.
+  // The action is built each render, so an instance delete commits against the config on screen.
+  const [confirmSubject, setConfirmSubject] = useState<PageAction | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
 
   const loadData = useCallback(
     async (refresh: boolean) => {
@@ -120,7 +108,7 @@ export function BroadcastRelayContent() {
     void loadData(false);
   };
 
-  const writeBusy = refreshing || actionSaving;
+  const writeBusy = refreshing;
   const totalInstances = config?.instances.length ?? 0;
   const activeInstances = config
     ? config.instances.filter((inst) => broadcastRelayInstanceActive(config, inst)).length
@@ -128,34 +116,9 @@ export function BroadcastRelayContent() {
   const disabledInstances = totalInstances - activeInstances;
 
   const openAction = (action: PageAction) => {
-    setPendingAction(action);
-    setActionError(null);
-    setActionOpen(true);
-  };
-
-  const handleActionOpenChange = (next: boolean) => {
-    if (!next && actionSaving) return;
-    setActionOpen(next);
-  };
-
-  const handleApplyAction = async (event: MouseEvent) => {
-    event.preventDefault();
     if (!hasWritePermission) return;
-    setActionSaving(true);
-    setActionError(null);
-    try {
-      if (pendingAction === "enable") await broadcastRelayService.deleteGlobalDisable();
-      else if (pendingAction === "disable") await broadcastRelayService.setGlobalDisable();
-      else await broadcastRelayService.deleteService();
-      setActionOpen(false);
-      void reload();
-    } catch (err) {
-      const fallback =
-        pendingAction === "deleteService" ? t("content.deleteServiceFailed") : t("content.updateStatusFailed");
-      setActionError(caughtMessage(err, fallback));
-    } finally {
-      setActionSaving(false);
-    }
+    setConfirmSubject(action);
+    setConfirmOpen(true);
   };
 
   const openInstanceModal = (instance: BroadcastRelayInstance | null) => {
@@ -170,12 +133,6 @@ export function BroadcastRelayContent() {
     void reload();
   };
 
-  const handleDeleteInstance = async () => {
-    if (!deletingInstance || !config) return;
-    await broadcastRelayService.deleteInstance(config, deletingInstance.id);
-    void reload();
-  };
-
   if (loading) {
     return (
       <div className="flex items-center justify-center h-full">
@@ -187,7 +144,7 @@ export function BroadcastRelayContent() {
   if (!config || !ranges) {
     return (
       <div className="flex flex-col items-center justify-center h-full gap-4">
-        <p className="text-destructive whitespace-pre-wrap">{error ?? t("content.loadFailed")}</p>
+        <FormErrorLine message={error ?? t("content.loadFailed")} />
         <Button variant="outline" onClick={retry}>
           {tc("retry")}
         </Button>
@@ -195,11 +152,65 @@ export function BroadcastRelayContent() {
     );
   }
 
-  const actionText: Record<PageAction, { title: string; description: string }> = {
-    disable: { title: t("content.confirm.disableTitle"), description: t("content.confirm.disableDescription") },
-    enable: { title: t("content.confirm.enableTitle"), description: t("content.confirm.enableDescription") },
-    deleteService: { title: t("content.confirm.deleteTitle"), description: t("content.confirm.deleteDescription") },
+  const mono = (chunks: React.ReactNode) => <span className="font-mono font-semibold">{chunks}</span>;
+
+  const pageConfirm = (action: PageAction): PageConfirmAction => {
+    switch (action.kind) {
+      case "deleteInstance":
+        return {
+          title: t("delete.title"),
+          description:
+            action.port != null
+              ? t.rich("delete.descriptionWithPort", { id: action.id, port: String(action.port), mono })
+              : t.rich("delete.description", { id: action.id, mono }),
+          confirmLabel: t("delete.confirm"),
+          failedMessage: t("delete.failed"),
+          destructive: true,
+          run: () => broadcastRelayService.deleteInstance(config, action.id),
+          onSuccess: () => void reload(),
+        };
+      case "deleteService":
+        return {
+          title: t("content.confirm.deleteTitle"),
+          description: t("content.confirm.deleteDescription"),
+          confirmLabel: tc("apply"),
+          failedMessage: t("content.deleteServiceFailed"),
+          destructive: true,
+          run: () => broadcastRelayService.deleteService(),
+          onSuccess: () => void reload(),
+        };
+      case "disable":
+        return {
+          title: t("content.confirm.disableTitle"),
+          description: t("content.confirm.disableDescription"),
+          confirmLabel: tc("apply"),
+          failedMessage: t("content.updateStatusFailed"),
+          destructive: true,
+          run: () => broadcastRelayService.setGlobalDisable(),
+          onSuccess: () => void reload(),
+        };
+      case "enable":
+        return {
+          title: t("content.confirm.enableTitle"),
+          description: t("content.confirm.enableDescription"),
+          confirmLabel: tc("apply"),
+          failedMessage: t("content.updateStatusFailed"),
+          run: () => broadcastRelayService.deleteGlobalDisable(),
+          onSuccess: () => void reload(),
+        };
+    }
   };
+
+  // A refresh that no longer shows the subject the confirm was opened for closes it.
+  const subjectPresent = (action: PageAction) => {
+    switch (action.kind) {
+      case "deleteInstance": return config.instances.some((inst) => inst.id === action.id);
+      case "deleteService": return config.configured;
+      case "disable": return !config.globally_disabled && broadcastRelayCanDisable(config);
+      case "enable": return config.globally_disabled;
+    }
+  };
+  if (confirmOpen && confirmSubject && !subjectPresent(confirmSubject)) setConfirmOpen(false);
 
   return (
     <>
@@ -228,7 +239,7 @@ export function BroadcastRelayContent() {
                 <Button
                   variant={config.globally_disabled ? "default" : "outline"}
                   size="sm"
-                  onClick={() => openAction(config.globally_disabled ? "enable" : "disable")}
+                  onClick={() => openAction({ kind: config.globally_disabled ? "enable" : "disable" })}
                   disabled={writeBusy}
                 >
                   {config.globally_disabled ? t("content.enableService") : t("content.disableService")}
@@ -239,7 +250,7 @@ export function BroadcastRelayContent() {
                   variant="outline"
                   size="sm"
                   className="text-destructive hover:text-destructive"
-                  onClick={() => openAction("deleteService")}
+                  onClick={() => openAction({ kind: "deleteService" })}
                   disabled={writeBusy}
                 >
                   <Trash2 className="h-4 w-4 mr-2" />
@@ -265,7 +276,7 @@ export function BroadcastRelayContent() {
                   variant="outline"
                   size="sm"
                   className="ml-auto border-amber-500/30 hover:bg-amber-500/10"
-                  onClick={() => openAction("enable")}
+                  onClick={() => openAction({ kind: "enable" })}
                   disabled={writeBusy}
                 >
                   {t("content.reEnable")}
@@ -445,10 +456,7 @@ export function BroadcastRelayContent() {
                                 size="icon"
                                 className="h-8 w-8 text-destructive hover:text-destructive"
                                 aria-label={tc("delete")}
-                                onClick={() => {
-                                  setDeletingInstance(inst);
-                                  setDeleteOpen(true);
-                                }}
+                                onClick={() => openAction({ kind: "deleteInstance", id: inst.id, port: inst.port ?? null })}
                                 disabled={writeBusy}
                               >
                                 <Trash2 className="h-4 w-4" />
@@ -476,39 +484,11 @@ export function BroadcastRelayContent() {
         onSubmit={handleSubmitInstance}
       />
 
-      <DeleteBroadcastRelayInstanceModal
-        open={deleteOpen}
-        onOpenChange={setDeleteOpen}
-        instance={deletingInstance}
-        onConfirm={handleDeleteInstance}
+      <PageConfirmDialog
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        action={confirmSubject && pageConfirm(confirmSubject)}
       />
-
-      <AlertDialog open={actionOpen} onOpenChange={handleActionOpenChange}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{actionText[pendingAction].title}</AlertDialogTitle>
-            <AlertDialogDescription>{actionText[pendingAction].description}</AlertDialogDescription>
-          </AlertDialogHeader>
-
-          <FormErrorLine message={actionError} />
-
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={actionSaving}>{tc("cancel")}</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={handleApplyAction}
-              disabled={actionSaving}
-              className={
-                pendingAction === "enable"
-                  ? undefined
-                  : "bg-destructive text-destructive-foreground hover:bg-destructive/90"
-              }
-            >
-              {actionSaving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              {tc("apply")}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
     </>
   );
 }

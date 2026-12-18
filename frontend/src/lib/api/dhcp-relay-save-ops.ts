@@ -8,6 +8,7 @@ import type {
 } from "./dhcp-relay";
 import { isIPv4Address } from "../validators/ipv4-address";
 import { outOfRange, parseWhole } from "./ndp-proxy-save-ops";
+import { withPendingValue } from "../multi-value-pending";
 
 /** The lab rejects `interface lo` ("does not support the loopback interface"). */
 export const DHCP_RELAY_LOOPBACK = "lo";
@@ -87,18 +88,21 @@ export type DHCPRelayProblem =
  * The first reason the lab would reject this save, or null. An unchanged save
  * sends nothing, so it is never blocked. Address, duplicate and range checks
  * always run; the service checks run only while the draft is not disabled,
- * because the lab verifies `service dhcp-relay` only then.
+ * because the lab verifies `service dhcp-relay` only then. A server equal to `unchecked` (text the
+ * user is still typing) counts as present, but its own address check waits.
  */
 export function dhcpRelayProblem(
   original: DHCPRelayConfig,
   draft: DHCPRelayDraft,
   capabilities: Pick<DHCPRelayCapabilities, "features">,
+  unchecked = "",
 ): DHCPRelayProblem | null {
   const updated = normalizeDhcpRelayDraft(draft);
   if (dhcpRelaySaveOps(original, updated).length === 0) return null;
 
   const seen = new Set<string>();
   for (const addr of updated.servers) {
+    if (unchecked !== "" && addr === unchecked) continue;
     if (!isIPv4Address(addr)) return { key: "serverInvalid", values: { addr } };
     if (seen.has(addr)) return { key: "serverDuplicate", values: { addr } };
     seen.add(addr);
@@ -120,6 +124,32 @@ export function dhcpRelayProblem(
     return { key: "broadcastExclusive", values: {} };
   }
   return null;
+}
+
+/** The modal's check with the text still in the server add box (`typed`), which is saved too. */
+export interface DHCPRelayTypedCheck {
+  /** The draft with the typed server joined, as Save sends it. */
+  submitted: DHCPRelayDraft;
+  /** What Save refuses. */
+  onSave: DHCPRelayProblem | null;
+  /** What the dialog shows while editing: an error caused only by the unfinished typed server waits for Save. */
+  shown: DHCPRelayProblem | null;
+}
+
+export function dhcpRelayTypedCheck(
+  original: DHCPRelayConfig,
+  draft: DHCPRelayDraft,
+  typed: string,
+  capabilities: Pick<DHCPRelayCapabilities, "features">,
+): DHCPRelayTypedCheck {
+  const submitted: DHCPRelayDraft = { ...draft, servers: withPendingValue(draft.servers, typed) };
+  // Text equal to a server already in the list adds nothing, so that server is checked as usual.
+  const unfinished = draft.servers.includes(typed.trim()) ? "" : typed.trim();
+  return {
+    submitted,
+    onSave: dhcpRelayProblem(original, submitted, capabilities),
+    shown: dhcpRelayProblem(original, submitted, capabilities, unfinished),
+  };
 }
 
 // ---------------------------------------------------------------------------

@@ -18,17 +18,18 @@ import { Separator } from "@/components/ui/separator";
 import { InterfaceMultiSelect } from "@/components/ui/interface-multi-select";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
-import { AlertCircle, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { dhcpRelayService, DHCPRelayCapabilities, DHCPRelayConfig } from "@/lib/api/dhcp-relay";
 import {
   DHCP_RELAY_LOOPBACK,
   dhcpRelayDraft,
-  dhcpRelayProblem,
   dhcpRelaySaveOps,
+  dhcpRelayTypedCheck,
   normalizeDhcpRelayDraft,
   type DHCPRelayDraft,
 } from "@/lib/api/dhcp-relay-save-ops";
-import { thrownMessage } from "@/lib/api-error";
+import { caughtMessage } from "@/lib/api-error";
 
 interface DHCPRelayModalProps {
   open: boolean;
@@ -43,6 +44,8 @@ export function DHCPRelayModal({ open, onOpenChange, config, capabilities, onSuc
   const tc = useTranslations("common");
   const { hop_count: hopCount, max_size: maxSize, relay_agents_packets: policy } = capabilities.features;
   const [draft, setDraft] = useState<DHCPRelayDraft>(() => dhcpRelayDraft(config));
+  // A server typed into the add box but not added is saved too.
+  const [pendingServer, setPendingServer] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -51,8 +54,9 @@ export function DHCPRelayModal({ open, onOpenChange, config, capabilities, onSuc
     setError(null);
   };
 
-  const problem = dhcpRelayProblem(config, draft, capabilities);
-  const hasChanges = dhcpRelaySaveOps(config, normalizeDhcpRelayDraft(draft)).length > 0;
+  // The server still in the add box is saved too; an error only its unfinished text causes waits for Save.
+  const { submitted, onSave, shown: problem } = dhcpRelayTypedCheck(config, draft, pendingServer, capabilities);
+  const hasChanges = dhcpRelaySaveOps(config, normalizeDhcpRelayDraft(submitted)).length > 0;
 
   const handleOpenChange = (next: boolean) => {
     if (!next && saving) return;
@@ -61,14 +65,18 @@ export function DHCPRelayModal({ open, onOpenChange, config, capabilities, onSuc
 
   const handleSubmit = async () => {
     if (problem || !hasChanges) return;
+    if (onSave) {
+      setError(t(`modal.errors.${onSave.key}`, onSave.values));
+      return;
+    }
     setSaving(true);
     setError(null);
     try {
-      await dhcpRelayService.updateConfig(config, normalizeDhcpRelayDraft(draft));
+      await dhcpRelayService.updateConfig(config, normalizeDhcpRelayDraft(submitted));
       onSuccess();
       onOpenChange(false);
     } catch (err) {
-      setError(thrownMessage(err, t("modal.errors.updateFailed")));
+      setError(caughtMessage(err, t("modal.errors.updateFailed")));
     } finally {
       setSaving(false);
     }
@@ -84,7 +92,7 @@ export function DHCPRelayModal({ open, onOpenChange, config, capabilities, onSuc
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-6 py-1">
+        <fieldset disabled={saving} className="space-y-6 py-1 min-w-0">
           <div className="flex items-center gap-3">
             <Checkbox
               id="dhcpr-disabled"
@@ -102,6 +110,11 @@ export function DHCPRelayModal({ open, onOpenChange, config, capabilities, onSuc
             label={t("content.dhcpServers")}
             values={draft.servers}
             onChange={(servers) => update({ servers })}
+            draft={pendingServer}
+            onDraftChange={(text) => {
+              setPendingServer(text);
+              setError(null);
+            }}
             placeholder={t("modal.examplePlaceholder", { example: "192.0.2.1" })}
           />
 
@@ -112,6 +125,7 @@ export function DHCPRelayModal({ open, onOpenChange, config, capabilities, onSuc
               values={draft.listenInterfaces}
               onChange={(listenInterfaces) => update({ listenInterfaces })}
               placeholder={t("modal.selectInterface")}
+              disabled={saving}
             />
           </div>
 
@@ -122,6 +136,7 @@ export function DHCPRelayModal({ open, onOpenChange, config, capabilities, onSuc
               values={draft.upstreamInterfaces}
               onChange={(upstreamInterfaces) => update({ upstreamInterfaces })}
               placeholder={t("modal.selectInterface")}
+              disabled={saving}
             />
           </div>
 
@@ -133,6 +148,7 @@ export function DHCPRelayModal({ open, onOpenChange, config, capabilities, onSuc
               onChange={(interfaces) => update({ interfaces })}
               filter={(iface) => iface.name !== DHCP_RELAY_LOOPBACK}
               placeholder={t("modal.selectInterface")}
+              disabled={saving}
             />
           </div>
 
@@ -179,19 +195,13 @@ export function DHCPRelayModal({ open, onOpenChange, config, capabilities, onSuc
                 names={policy.options || []}
                 onValueChange={(relayAgentsPackets) => update({ relayAgentsPackets })}
                 noneLabel={t("modal.defaultValue", { value: policy.default })}
+                disabled={saving}
               />
             </div>
           </div>
-        </div>
+        </fieldset>
 
-        {(problem || error) && (
-          <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-            <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-            <p className="text-sm text-destructive whitespace-pre-wrap">
-              {problem ? t(`modal.errors.${problem.key}`, problem.values) : error}
-            </p>
-          </div>
-        )}
+        <FormErrorLine message={problem ? t(`modal.errors.${problem.key}`, problem.values) : error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>

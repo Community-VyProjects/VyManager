@@ -40,11 +40,7 @@ FEATURES = (
         "broadcast-relay",
         REPO / "frontend/src/app/service/broadcast-relay/page.tsx",
         "BroadcastRelayContent",
-        (
-            "BroadcastRelayContent.tsx",
-            "BroadcastRelayInstanceModal.tsx",
-            "DeleteBroadcastRelayInstanceModal.tsx",
-        ),
+        ("BroadcastRelayContent.tsx", "BroadcastRelayInstanceModal.tsx"),
     ),
     (
         "config-sync",
