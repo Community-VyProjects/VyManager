@@ -71,7 +71,24 @@ describe("page confirm dialog", () => {
       assert.doesNotMatch(src, /<AlertDialog\b/, file);
       assert.doesNotMatch(src, /ConfirmDialog"|Delete\w*Modal|Delete\w*Dialog\b/, file);
     }
+    for (const file of ["mpls/MplsContent.tsx", "nhrp/NhrpContent.tsx", "openfabric/OpenfabricContent.tsx"]) {
+      const src = read(`src/components/${file}`);
+      assert.match(src, /<PageConfirmDialog open=\{confirmOpen\} onOpenChange=\{setConfirmOpen\} action=\{confirm\} \/>/, file);
+      assert.equal(src.match(/setConfirm\(/g)?.length, 1, file);
+    }
     assert.match(read("src/components/isis/IsisFrrCard.tsx"), /import type \{ PageConfirmAction \} from "@\/components\/ui\/page-confirm-dialog";/);
+  });
+
+  it("closes the NHRP and OpenFabric confirm when a refresh drops its subject", () => {
+    for (const file of ["nhrp/NhrpContent.tsx", "openfabric/OpenfabricContent.tsx"]) {
+      assert.match(read(`src/components/${file}`), /if \(confirmOpen && !subjectPresent\) setConfirmOpen\(false\);/, file);
+    }
+  });
+
+  it("refuses the last OpenFabric domain or interface in the confirm", () => {
+    const page = read("src/components/openfabric/OpenfabricContent.tsx");
+    assert.match(page, /if \(openfabricDeleteDomainProblem\(config\)\) throw new Error\(t\("deleteDialog\.lastDomain", \{ name \}\)\);\n\s*await openfabricService\.deleteDomain\(name\);/);
+    assert.match(page, /if \(openfabricDeleteInterfaceProblem\(domain\)\) \{\n\s*throw new Error\(t\("deleteDialog\.lastInterface", \{ name: iface, domain: domain\.name \}\)\);\n\s*\}\n\s*await openfabricService\.deleteInterface\(domain\.name, iface\);/);
   });
 
   it("keeps the BGP page confirm open on a refused commit", () => {

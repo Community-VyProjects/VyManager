@@ -248,6 +248,7 @@ export function NhrpContent() {
   const mono = (chunks: ReactNode) => <span className="font-mono font-semibold">{chunks}</span>;
 
   const openConfirm = (subject: ConfirmSubject, action: PageConfirmAction) => {
+    if (!hasWritePermission) return;
     setConfirmSubject(subject);
     setConfirm(action);
     setConfirmOpen(true);

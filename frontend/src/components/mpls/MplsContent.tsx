@@ -100,8 +100,6 @@ export function MplsContent() {
   // The action stays set after close so the dialog text does not change while it animates out.
   const [confirm, setConfirm] = useState<PageConfirmAction | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
-  /** A delete the lab would reject (shown above the stats). */
-  const [actionError, setActionError] = useState<string | null>(null);
 
   // Inline section saves running (parameters, LDP general, filters).
   const [sectionSaves, setSectionSaves] = useState(0);
@@ -278,20 +276,19 @@ export function MplsContent() {
   };
 
   const openDelete = (target: DeleteTarget) => {
-    // verify needs an LDP interface while LDP exists; "Remove LDP" removes the whole section.
-    const problem = target.kind === "ldpInterface" && ldp ? mplsLdpInterfaceDeleteProblem(target.name, ldp) : null;
-    if (problem) {
-      setActionError(t(`problems.${problem.key}`, problem.values));
-      return;
-    }
-    setActionError(null);
+    if (!hasWrite) return;
     setConfirm({
       title: deleteTitles[target.kind],
       description: deleteText(target),
       confirmLabel: deleteActions[target.kind],
       failedMessage: t(deleteFailedKeys[target.kind]),
       destructive: true,
-      run: () => runDelete(target),
+      run: async () => {
+        // verify needs an LDP interface while LDP exists; "Remove LDP" removes the whole section.
+        const problem = target.kind === "ldpInterface" && ldp ? mplsLdpInterfaceDeleteProblem(target.name, ldp) : null;
+        if (problem) throw new Error(t(`problems.${problem.key}`, problem.values));
+        await runDelete(target);
+      },
       onSuccess: onSaved,
     });
     setConfirmOpen(true);
@@ -572,7 +569,7 @@ export function MplsContent() {
             </div>
           </div>
 
-          {[error, actionError, interfacesError, accessListsError].map(
+          {[error, interfacesError, accessListsError].map(
             (message, index) =>
               message && (
                 <div key={index} className="mb-4">

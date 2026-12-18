@@ -88,8 +88,6 @@ export function OpenfabricContent() {
   const [confirm, setConfirm] = useState<PageConfirmAction | null>(null);
   const [confirmSubject, setConfirmSubject] = useState<ConfirmSubject | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
-  /** A delete the lab would reject (shown above the stats). */
-  const [actionError, setActionError] = useState<string | null>(null);
 
   const [domainSearch, setDomainSearch] = useState("");
   const [selectedDomain, setSelectedDomain] = useState("");
@@ -231,7 +229,7 @@ export function OpenfabricContent() {
   const afterSave = () => void refresh();
 
   const openConfirm = (subject: ConfirmSubject, action: PageConfirmAction) => {
-    setActionError(null);
+    if (!hasWritePermission) return;
     setConfirmSubject(subject);
     setConfirm(action);
     setConfirmOpen(true);
@@ -251,12 +249,7 @@ export function OpenfabricContent() {
       },
     );
 
-  const openDeleteDomain = (name: string) => {
-    // verify needs a domain while OpenFabric exists; "Remove OpenFabric" removes the whole protocol.
-    if (openfabricDeleteDomainProblem(config)) {
-      setActionError(t("deleteDialog.lastDomain", { name }));
-      return;
-    }
+  const openDeleteDomain = (name: string) =>
     openConfirm(
       { kind: "domain", domain: name },
       {
@@ -265,18 +258,16 @@ export function OpenfabricContent() {
         confirmLabel: tc("delete"),
         failedMessage: t("deleteDialog.domainFailed"),
         destructive: true,
-        run: () => openfabricService.deleteDomain(name),
+        run: async () => {
+          // verify needs a domain while OpenFabric exists; "Remove OpenFabric" removes the whole protocol.
+          if (openfabricDeleteDomainProblem(config)) throw new Error(t("deleteDialog.lastDomain", { name }));
+          await openfabricService.deleteDomain(name);
+        },
         onSuccess: afterSave,
       },
     );
-  };
 
-  const openDeleteInterface = (domain: OpenfabricDomainConfig, iface: string) => {
-    // verify needs an interface while the domain exists; deleting the domain removes it.
-    if (openfabricDeleteInterfaceProblem(domain)) {
-      setActionError(t("deleteDialog.lastInterface", { name: iface, domain: domain.name }));
-      return;
-    }
+  const openDeleteInterface = (domain: OpenfabricDomainConfig, iface: string) =>
     openConfirm(
       { kind: "interface", domain: domain.name, iface },
       {
@@ -285,11 +276,16 @@ export function OpenfabricContent() {
         confirmLabel: tc("delete"),
         failedMessage: t("deleteDialog.interfaceFailed"),
         destructive: true,
-        run: () => openfabricService.deleteInterface(domain.name, iface),
+        run: async () => {
+          // verify needs an interface while the domain exists; deleting the domain removes it.
+          if (openfabricDeleteInterfaceProblem(domain)) {
+            throw new Error(t("deleteDialog.lastInterface", { name: iface, domain: domain.name }));
+          }
+          await openfabricService.deleteInterface(domain.name, iface);
+        },
         onSuccess: afterSave,
       },
     );
-  };
 
   // -------------------------------------------------------------------------
   // Derived data
@@ -375,13 +371,10 @@ export function OpenfabricContent() {
             </div>
           </div>
 
-          {[error, actionError].map(
-            (message, index) =>
-              message && (
-                <div key={index} className="mb-4">
-                  <FormErrorLine message={message} />
-                </div>
-              ),
+          {error && (
+            <div className="mb-4">
+              <FormErrorLine message={error} />
+            </div>
           )}
 
           {/* Stats */}
