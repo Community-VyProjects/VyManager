@@ -70,7 +70,7 @@ export function PPPOptionsModal({ open, onOpenChange, onSuccess, current, capabi
   const mppeLabels: Record<string, string> = {
     require: t("pppOptions.mppeRequire"),
     prefer: t("pppOptions.mppePrefer"),
-    deny: t("pppOptions.mppeDeny"),
+    deny: t("deny"),
   };
   // The LCP echo leaves are `numeric --positive`: a lower bound and no upper one.
   const atLeast = t("pppOptions.atLeastPlaceholder", { min: PPPOE_MINIMUMS.lcpEcho });
@@ -206,7 +206,7 @@ export function PPPOptionsModal({ open, onOpenChange, onSuccess, current, capabi
             />
             <NumberField
               id="pppoe-lcp-timeout"
-              label={t("pppOptions.timeout")}
+              label={t("timeout")}
               value={draft.lcp_echo_timeout}
               onChange={(lcp_echo_timeout) => update({ lcp_echo_timeout })}
               range={null}

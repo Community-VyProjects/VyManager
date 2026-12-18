@@ -202,7 +202,7 @@ export function AdvancedSettingsModal({ open, onOpenChange, onSuccess, config, c
               />
             </div>
             <div className="space-y-2">
-              <Label htmlFor="pppoe-limits-timeout">{t("advanced.timeout")}</Label>
+              <Label htmlFor="pppoe-limits-timeout">{t("timeout")}</Label>
               <Input
                 id="pppoe-limits-timeout"
                 value={draft.limits_timeout}

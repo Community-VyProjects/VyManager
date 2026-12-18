@@ -56,6 +56,8 @@ export function SessionLabelRegistryDialog({
   error,
 }: SessionLabelRegistryDialogProps) {
   const t = useTranslations("pppoeServer.labelRegistry");
+  const tp = useTranslations("pppoeServer");
+  const ts = useTranslations("pppoeServerSettings");
   const tc = useTranslations("common");
   const updateAt = (index: number, patch: Partial<SessionLabelDraft>) => {
     onDraftChange(draft.map((item, i) => (i === index ? { ...item, ...patch } : item)));
@@ -152,7 +154,7 @@ export function SessionLabelRegistryDialog({
                       />
                     </div>
                     <div className="space-y-1.5">
-                      <Label htmlFor={`label-priority-${index}`}>{t("priority")}</Label>
+                      <Label htmlFor={`label-priority-${index}`}>{ts("priority")}</Label>
                       {/* Text, so a minus sign can be typed; the save check reads it as a whole number. */}
                       <Input
                         id={`label-priority-${index}`}
@@ -190,8 +192,8 @@ export function SessionLabelRegistryDialog({
                             <SelectValue />
                           </SelectTrigger>
                           <SelectContent>
-                            <SelectItem value="true">{t("yes")}</SelectItem>
-                            <SelectItem value="false">{t("no")}</SelectItem>
+                            <SelectItem value="true">{tp("yes")}</SelectItem>
+                            <SelectItem value="false">{tp("no")}</SelectItem>
                           </SelectContent>
                         </Select>
                       </div>

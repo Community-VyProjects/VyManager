@@ -458,6 +458,15 @@ describe("radiusSettingsOps", () => {
     assert.deepEqual(radiusSettingsOps(leftover, radiusDraft(leftover)), []);
     assert.deepEqual(radiusSettingsOps(leftover, radiusDraft(leftover, { timeout: "5" })),
       [{ op: "set_radius_timeout", value: "5" }]);
+    // A stored port or key with no server stays clearable: clearing emits its delete.
+    assert.equal(radiusSettingsProblem(leftover, radiusDraft(leftover, { dae_port: "" })), null);
+    assert.deepEqual(radiusSettingsOps(leftover, radiusDraft(leftover, { dae_port: "" })),
+      [{ op: "delete_radius_dynamic_author_port" }]);
+    assert.deepEqual(radiusSettingsOps(leftover, radiusDraft(leftover, { dae_key: "" })),
+      [{ op: "delete_radius_dynamic_author_key" }]);
+    // It can only be kept or cleared without a server; a new value needs the server first.
+    assert.equal(radiusSettingsProblem(leftover, radiusDraft(leftover, { dae_port: "4000" }))?.problem, "daeNeedsServer");
+    assert.equal(radiusSettingsProblem(leftover, radiusDraft(leftover, { dae_key: "new" }))?.problem, "daeNeedsServer");
     // Only what is stored is deleted, and port/key typed without a server are discarded.
     const serverOnly = radius({ dynamic_author: { server: "192.0.2.2", port: "", key: "" } });
     const typed = radiusDraft(serverOnly, { dae_server: "", dae_port: "99999", dae_key: "k" });
@@ -629,9 +638,15 @@ describe("pppOptionsOps", () => {
     assert.deepEqual(pppOptionsOps(random, pppDraft(random, { mru: "1492" }), true), [{ op: "set_ppp_mru", value: "1492" }]);
     const secretOnly = pppOptions({ ipv6_peer_interface_id_secret: MASKED_SECRET });
     assert.deepEqual(pppOptionsOps(secretOnly, pppDraft(secretOnly), true), []);
-    // Clearing the peer id leaves the secret, so the node is not deleted.
+    // Clearing every shown leaf would leave a node only the hidden secret holds: the node goes.
     assert.deepEqual(pppOptionsOps(random, pppDraft(random, { ipv6_peer_interface_id: "" }), true),
+      [{ op: "delete_ppp_options" }]);
+    // A partial clear keeps the secret alone.
+    const two = pppOptions({ mru: "1492", ipv6_peer_interface_id: "random", ipv6_peer_interface_id_secret: MASKED_SECRET });
+    assert.deepEqual(pppOptionsOps(two, pppDraft(two, { ipv6_peer_interface_id: "" }), true),
       [{ op: "delete_ppp_ipv6_peer_interface_id" }]);
+    assert.deepEqual(pppOptionsOps(two, pppDraft(two, { ipv6_peer_interface_id: "", mru: "" }), true),
+      [{ op: "delete_ppp_options" }]);
   });
 
   it("clears the secret on calling-sid when the field is emptied", () => {

@@ -100,7 +100,7 @@ export function InterfaceModal({
 
         <fieldset disabled={loading} className="space-y-4">
           <div className="space-y-2">
-            <Label htmlFor="pppoe-iface">{t("interfaceModal.interface")}</Label>
+            <Label htmlFor="pppoe-iface">{t("interfaces.interface")}</Label>
             {isEdit ? (
               <Input id="pppoe-iface" value={draft.interface} disabled className="font-mono" />
             ) : (

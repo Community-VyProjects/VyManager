@@ -129,7 +129,7 @@ export function RadiusServerModal({ open, onOpenChange, onSuccess, existingServe
           <div className="grid grid-cols-2 gap-4">
             <NumberField
               id="pppoe-srv-priority"
-              label={t("radiusServer.priority")}
+              label={t("priority")}
               value={draft.priority}
               onChange={(priority) => update({ priority })}
               range={PPPOE_RANGES.radiusPriority}

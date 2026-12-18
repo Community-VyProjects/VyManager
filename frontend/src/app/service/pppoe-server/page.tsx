@@ -276,7 +276,7 @@ function PPPoEPageInner() {
   } = useColumnVisibility("pppoe-session-columns", PPPOE_SESSION_COLUMNS);
   const sessionColumnLabels: Record<string, string> = {
     username: t("sessionColumns.username"),
-    interface: t("sessionColumns.interface"),
+    interface: t("interfaces.interface"),
     ip: t("sessionColumns.ip"),
     mtu: ts("general.mtu"),
     calling_sid: t("sessionColumns.callingSid"),
@@ -756,7 +756,7 @@ function PPPoEPageInner() {
                   <Server className="h-4 w-4 text-purple-500" />
                 )}
                 <div>
-                  <p className="text-xs text-muted-foreground">{isLocalAuth ? t("stats.localUsers") : t("stats.radiusServers")}</p>
+                  <p className="text-xs text-muted-foreground">{isLocalAuth ? t("auth.localUsers") : t("radius.serversTitle")}</p>
                   <p className="font-semibold">{isLocalAuth ? totals.local_users : totals.radius_servers}</p>
                 </div>
               </div>
@@ -765,7 +765,7 @@ function PPPoEPageInner() {
               <div className="flex items-center gap-2">
                 <Network className="h-4 w-4 text-green-500" />
                 <div>
-                  <p className="text-xs text-muted-foreground">{t("stats.ipPools")}</p>
+                  <p className="text-xs text-muted-foreground">{t("tabs.ipPools")}</p>
                   <p className="font-semibold">{totals.client_ip_pools}</p>
                 </div>
               </div>
@@ -774,7 +774,7 @@ function PPPoEPageInner() {
               <div className="flex items-center gap-2">
                 <Network className="h-4 w-4 text-cyan-500" />
                 <div>
-                  <p className="text-xs text-muted-foreground">{t("stats.ipv6Pools")}</p>
+                  <p className="text-xs text-muted-foreground">{t("tabs.ipv6Pools")}</p>
                   <p className="font-semibold">{totals.client_ipv6_pools}</p>
                 </div>
               </div>
@@ -783,7 +783,7 @@ function PPPoEPageInner() {
               <div className="flex items-center gap-2">
                 <Network className="h-4 w-4 text-blue-500" />
                 <div>
-                  <p className="text-xs text-muted-foreground">{t("stats.interfaces")}</p>
+                  <p className="text-xs text-muted-foreground">{t("tabs.interfaces")}</p>
                   <p className="font-semibold">{totals.interfaces}</p>
                 </div>
               </div>
@@ -896,7 +896,7 @@ function PPPoEPageInner() {
                     </div>
                     {hasWrite && (
                       <Button variant="outline" size="sm" className="h-8 px-3 text-xs" onClick={openLabelEditor} disabled={!labelsReady || writeBusy}>
-                        <Pencil className="h-3.5 w-3.5 mr-1" /> {t("sessions.labels")}
+                        <Pencil className="h-3.5 w-3.5 mr-1" /> {t("sessionColumns.labels")}
                       </Button>
                     )}
                     <Input value={minPps} onChange={(event) => setMinPps(event.target.value)} inputMode="numeric" aria-label={t("sessions.minPps")} placeholder={t("sessions.minPps")} className="h-8 w-24 text-xs" />
@@ -1259,7 +1259,7 @@ function PPPoEPageInner() {
                       <Card className="p-4 space-y-2 text-sm">
                         <h4 className="text-sm font-medium mb-2">{ts("radiusSettings.general")}</h4>
                         <InfoRow label={tc("sourceAddress")} value={config.authentication.radius.source_address} />
-                        <InfoRow label={ts("radiusSettings.timeout")} value={config.authentication.radius.timeout} />
+                        <InfoRow label={ts("timeout")} value={config.authentication.radius.timeout} />
                         <InfoRow label={ts("radiusSettings.maxTry")} value={config.authentication.radius.max_try} />
                         <InfoRow label={ts("radiusSettings.nasIdentifier")} value={config.authentication.radius.nas_identifier} />
                         <InfoRow label={ts("radiusSettings.nasIpAddress")} value={config.authentication.radius.nas_ip_address} />
@@ -1300,7 +1300,7 @@ function PPPoEPageInner() {
                           <TableHead>{t("radius.address")}</TableHead>
                           <TableHead>{tc("port")}</TableHead>
                           <TableHead>{t("radius.acctPort")}</TableHead>
-                          <TableHead>{ts("radiusServer.priority")}</TableHead>
+                          <TableHead>{ts("priority")}</TableHead>
                           <TableHead>{tc("status")}</TableHead>
                           {hasWrite && <TableHead className="text-right">{tc("actions")}</TableHead>}
                         </TableRow>
@@ -1532,7 +1532,7 @@ function PPPoEPageInner() {
                         <h5 className="text-xs font-medium text-muted-foreground uppercase tracking-wide">{t("pppOptions.lcpEcho")}</h5>
                         <InfoRow label={ts("pppOptions.failure")} value={config.ppp_options.lcp_echo_failure} />
                         <InfoRow label={ts("pppOptions.interval")} value={config.ppp_options.lcp_echo_interval} />
-                        <InfoRow label={ts("pppOptions.timeout")} value={config.ppp_options.lcp_echo_timeout} />
+                        <InfoRow label={ts("timeout")} value={config.ppp_options.lcp_echo_timeout} />
                         <h5 className="text-xs font-medium text-muted-foreground uppercase tracking-wide pt-2">{ts("pppOptions.ipv6InterfaceIds")}</h5>
                         <InfoRow label={ts("pppOptions.interfaceId")} value={config.ppp_options.ipv6_interface_id} />
                         <InfoRow label={ts("pppOptions.peerInterfaceId")} value={config.ppp_options.ipv6_peer_interface_id} />
@@ -1585,7 +1585,7 @@ function PPPoEPageInner() {
                         <YesNoRow label={ts("advanced.connectionLimits")} value={config.limits.enabled} yes={t("yes")} no={t("no")} />
                         <InfoRow label={ts("advanced.burst")} value={config.limits.burst} />
                         <InfoRow label={ts("advanced.connLimit")} value={config.limits.connection_limit} />
-                        <InfoRow label={ts("advanced.timeout")} value={config.limits.timeout} />
+                        <InfoRow label={ts("timeout")} value={config.limits.timeout} />
                         <h5 className="text-xs font-medium text-muted-foreground uppercase tracking-wide pt-2">{t("advanced.logShaper")}</h5>
                         <InfoRow label={ts("advanced.logLevel")} value={config.log.level} />
                         <YesNoRow label={ts("advanced.shaper")} value={config.shaper.enabled} yes={t("yes")} no={t("no")} />

@@ -62,7 +62,7 @@ export function GeneralSettingsModal({ open, onOpenChange, onSuccess, config, ca
   const values = capabilities?.values;
   const threadKeywords = values?.thread_count_keywords || [];
   const sessionLabels: Record<string, string> = {
-    deny: t("general.sessionDeny"),
+    deny: t("deny"),
     disable: t("general.sessionDisable"),
     replace: t("general.sessionReplace"),
   };

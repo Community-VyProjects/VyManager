@@ -41,12 +41,7 @@
     "ipv6Pool": "删除 IPv6 池失败"
   },
   "stats": {
-    "connectedClients": "已连接客户端",
-    "localUsers": "本地用户",
-    "radiusServers": "RADIUS 服务器",
-    "ipPools": "IP 池",
-    "ipv6Pools": "IPv6 池",
-    "interfaces": "接口"
+    "connectedClients": "已连接客户端"
   },
   "tabs": {
     "overview": "概览",
@@ -68,7 +63,6 @@
   },
   "sessionColumns": {
     "username": "用户",
-    "interface": "接口",
     "ip": "IP 地址",
     "callingSid": "主叫 SID",
     "uptime": "在线时长",
@@ -86,7 +80,6 @@
     "resume": "继续",
     "pause": "暂停",
     "searchPlaceholder": "搜索用户、IP、接口",
-    "labels": "标签",
     "minPps": "最小 PPS",
     "maxPps": "最大 PPS",
     "ipv6Filter": "IPv6 筛选",
@@ -166,13 +159,10 @@
     "empty": "暂无标签。添加一个，或直接保存以恢复默认的流量偏斜规则。",
     "code": "代码",
     "displayName": "显示名称",
-    "priority": "优先级",
     "severity": "严重程度",
     "severityInfo": "信息",
     "severityWarning": "警告",
     "severityDanger": "危险",
-    "yes": "是",
-    "no": "否",
     "ratioRule": "比率规则",
     "numerator": "分子",
     "denominator": "分母",
@@ -200,7 +190,6 @@
     "editTitle": "编辑接口",
     "description": "配置 PPPoE 服务器接口。",
     "saveFailed": "保存接口失败",
-    "interface": "接口",
     "selectInterface": "选择接口",
     "vlanPlaceholder": "100 或 100-200",
     "vlanMonitoring": "VLAN 监控",

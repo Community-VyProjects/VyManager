@@ -563,6 +563,7 @@ export type PPPoERadiusSettingsProblem =
   | "interimJitterRange"
   | "acctTimeoutRange"
   | "daePortRange"
+  | "daeNeedsServer"
   | "daeKeyIsMask"
   | "daeKeyRequired"
   | "multiplierRange";
@@ -581,8 +582,8 @@ export function radiusSettingsProblem(
     ?? rangeIssue("interimJitterRange", draft.acct_interim_jitter, PPPOE_RANGES.radiusAcctInterimJitter)
     ?? rangeIssue("acctTimeoutRange", draft.acct_timeout, PPPOE_RANGES.radiusAcctTimeout);
   if (ranged) return ranged;
-  // Without a server the port and key are not sent (see radiusSettingsOps), so
-  // only a DAE server's port and key are checked.
+  // Without a server the port and key are never set (see radiusSettingsOps; a stored one may
+  // only be cleared), so only a DAE server's port and key are checked.
   if (text(draft.dae_server)) {
     const daeServer = changedValue(current.dynamic_author.server, draft.dae_server);
     if (daeServer && !isIPv4Address(daeServer)) return saveIssue("daeServerInvalid", { value: daeServer });
@@ -591,6 +592,13 @@ export function radiusSettingsProblem(
     if (typedMask(current.dynamic_author.key, draft.dae_key)) return saveIssue("daeKeyIsMask");
     // Lab verify: a DAE server needs a key.
     if (!secret(draft.dae_key)) return saveIssue("daeKeyRequired");
+  } else if (!text(current.dynamic_author.server)) {
+    // A port or key stored without a server can only be kept or cleared here. (Clearing a stored
+    // server deletes all three, so what is typed beside it is not sent either.)
+    const dae = current.dynamic_author;
+    const portChanged = !!changedValue(dae.port, draft.dae_port);
+    const keyTyped = !!secret(draft.dae_key) && !(dae.key && draft.dae_key === MASKED_SECRET);
+    if (portChanged || keyTyped) return saveIssue("daeNeedsServer");
   }
   const multiplier = text(draft.rate_limit_multiplier);
   if (multiplier && !decimalInRange(multiplier, PPPOE_RANGES.radiusRateLimitMultiplier)) {
@@ -622,11 +630,16 @@ export function radiusSettingsOps(current: PPPoERadiusSettings, draft: PPPoERadi
     optionalSecret(ops, "set_radius_dynamic_author_key", "delete_radius_dynamic_author_key", dae.key, draft.dae_key);
   } else if (text(dae.server)) {
     // Lab: deleting the server alone commits but leaves port and key behind, so clearing a
-    // stored server deletes whichever of the three is stored. Without a stored server nothing
-    // is cleared, so port and key are left alone.
+    // stored server deletes whichever of the three is stored.
     ops.push({ op: "delete_radius_dynamic_author_server" });
     if (text(dae.port)) ops.push({ op: "delete_radius_dynamic_author_port" });
     if (dae.key) ops.push({ op: "delete_radius_dynamic_author_key" });
+  } else {
+    // A port or key stored without a server (left by a server-only delete) keeps its field
+    // enabled: an untouched one is left alone, a cleared one is deleted. Without a stored
+    // value the field is disabled, so nothing new is sent without a server.
+    if (text(dae.port) && !text(draft.dae_port)) ops.push({ op: "delete_radius_dynamic_author_port" });
+    if (dae.key && !secret(draft.dae_key)) ops.push({ op: "delete_radius_dynamic_author_key" });
   }
 
   const rl = current.rate_limit;
@@ -972,7 +985,12 @@ export function pppOptionsOps(
   const onCallingSid = secretSupported && text(draft.ipv6_peer_interface_id) === CALLING_SID;
   const leavesCallingSid = secretSupported && !onCallingSid && text(current.ipv6_peer_interface_id) === CALLING_SID;
   const secretAfter = onCallingSid ? draft.ipv6_peer_interface_id_secret : leavesCallingSid ? "" : storedSecret;
-  if (pppOptionsSet(current) && !pppOptionsSet({ ...draft, ipv6_peer_interface_id_secret: secretAfter })) {
+  // The secret is hidden off calling-sid: a save that clears every leaf the screen shows would
+  // leave a node only the secret holds, which the screen cannot clear, so the node goes too.
+  const shownBefore = pppOptionsSet({ ...current, ipv6_peer_interface_id_secret: "" });
+  const shownAfter = pppOptionsSet({ ...draft, ipv6_peer_interface_id_secret: onCallingSid ? secretAfter : "" });
+  const clearsShown = shownBefore && !shownAfter;
+  if (clearsShown || (pppOptionsSet(current) && !pppOptionsSet({ ...draft, ipv6_peer_interface_id_secret: secretAfter }))) {
     // Everything cleared: drop the node instead of leaving it empty.
     ops.push({ op: "delete_ppp_options" });
     return ops;

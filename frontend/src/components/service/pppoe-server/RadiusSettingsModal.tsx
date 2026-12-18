@@ -83,8 +83,11 @@ export function RadiusSettingsModal({ open, onOpenChange, onSuccess, currentSett
     }
   };
 
-  // The DAE port and key only serve a DAE server; without one the save deletes them.
+  // The DAE port and key only serve a DAE server. Without one their fields stay disabled, unless
+  // a value is stored there (left by a server-only delete), which the user may then clear.
   const daeOff = !draft.dae_server.trim();
+  const daePortLocked = daeOff && !currentSettings.dynamic_author.port;
+  const daeKeyLocked = daeOff && !currentSettings.dynamic_author.key;
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
@@ -111,7 +114,7 @@ export function RadiusSettingsModal({ open, onOpenChange, onSuccess, currentSett
             </div>
             <NumberField
               id="pppoe-radius-timeout"
-              label={t("radiusSettings.timeout")}
+              label={t("timeout")}
               value={draft.timeout}
               onChange={(timeout) => update({ timeout })}
               range={PPPOE_RANGES.radiusTimeout}
@@ -211,7 +214,7 @@ export function RadiusSettingsModal({ open, onOpenChange, onSuccess, currentSett
               value={draft.dae_port}
               onChange={(dae_port) => update({ dae_port })}
               range={PPPOE_RANGES.port}
-              disabled={daeOff}
+              disabled={daePortLocked}
             />
           </div>
           <div className="space-y-2">
@@ -223,7 +226,7 @@ export function RadiusSettingsModal({ open, onOpenChange, onSuccess, currentSett
               value={draft.dae_key}
               onChange={(e) => update({ dae_key: e.target.value })}
               placeholder={t("radiusSettings.daeKeyEnter")}
-              disabled={daeOff}
+              disabled={daeKeyLocked}
             />
           </div>
 

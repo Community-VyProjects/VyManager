@@ -41,12 +41,7 @@
     "ipv6Pool": "Failed to delete the IPv6 pool"
   },
   "stats": {
-    "connectedClients": "Connected Clients",
-    "localUsers": "Local Users",
-    "radiusServers": "RADIUS Servers",
-    "ipPools": "IP Pools",
-    "ipv6Pools": "IPv6 Pools",
-    "interfaces": "Interfaces"
+    "connectedClients": "Connected Clients"
   },
   "tabs": {
     "overview": "Overview",
@@ -68,7 +63,6 @@
   },
   "sessionColumns": {
     "username": "User",
-    "interface": "Interface",
     "ip": "IP address",
     "callingSid": "Calling SID",
     "uptime": "Uptime",
@@ -86,7 +80,6 @@
     "resume": "Resume",
     "pause": "Pause",
     "searchPlaceholder": "Search user, IP, interface",
-    "labels": "Labels",
     "minPps": "Min PPS",
     "maxPps": "Max PPS",
     "ipv6Filter": "IPv6 filter",
@@ -166,13 +159,10 @@
     "empty": "No labels yet. Add one or save to restore the default traffic-skew rule.",
     "code": "Code",
     "displayName": "Display name",
-    "priority": "Priority",
     "severity": "Severity",
     "severityInfo": "Info",
     "severityWarning": "Warning",
     "severityDanger": "Danger",
-    "yes": "Yes",
-    "no": "No",
     "ratioRule": "Ratio rule",
     "numerator": "Numerator",
     "denominator": "Denominator",
@@ -200,7 +190,6 @@
     "editTitle": "Edit Interface",
     "description": "Configure a PPPoE server interface.",
     "saveFailed": "Failed to save interface",
-    "interface": "Interface",
     "selectInterface": "Select an interface",
     "vlanPlaceholder": "100 or 100-200",
     "vlanMonitoring": "VLAN Monitoring",
