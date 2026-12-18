@@ -123,10 +123,15 @@ export function WebProxyRuleModal({
     };
     const problem = ruleProblem(submitted, existingNumbers, isEdit);
     if (problem) {
+      const fieldLabels = {
+        number: t("rule.number"),
+        local_block: t("filter.localBlockSites"),
+        local_ok: t("filter.localAllowSites"),
+      };
       setError(
         problem.key === "range"
           ? tc("rangeError", { ...problem.values, field: t("rule.number") })
-          : t(`errors.${problem.key}`, { ...problem.values, field: t("rule.number") }),
+          : t(`errors.${problem.key}`, { ...problem.values, field: fieldLabels[problem.field] }),
       );
       return;
     }

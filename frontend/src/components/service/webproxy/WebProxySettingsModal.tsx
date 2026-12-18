@@ -71,6 +71,7 @@ export function WebProxySettingsModal({ open, onOpenChange, config, caps, onSubm
     replyBodyMaxSize: t("settings.replyBodyMaxSizeKb"),
     safePorts: t("content.safePorts"),
     sslSafePorts: t("content.sslSafePorts"),
+    appendDomain: t("content.appendDomain"),
   };
 
   const handleOpenChange = (next: boolean) => {

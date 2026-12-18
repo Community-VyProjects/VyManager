@@ -17,7 +17,7 @@ import { Loader2 } from "lucide-react";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
 import type { SquidGuardSourceGroup } from "@/lib/api/webproxy";
-import { sourceGroupProblem } from "@/lib/api/webproxy-save-ops";
+import { sourceGroupProblem, type SourceGroupField } from "@/lib/api/webproxy-save-ops";
 import { withPendingValue } from "@/lib/multi-value-pending";
 import { caughtMessage } from "@/lib/api-error";
 
@@ -80,7 +80,12 @@ export function WebProxySourceGroupModal({ open, onOpenChange, sourceGroup, exis
     };
     const problem = sourceGroupProblem(submitted, existingNames, isEdit);
     if (problem) {
-      setError(t(`errors.${problem.key}`, { ...problem.values, field: tc("name") }));
+      const fieldLabels: Record<SourceGroupField, string> = {
+        name: tc("name"),
+        description: tc("description"),
+        address: t("content.addresses"),
+      };
+      setError(t(`errors.${problem.key}`, { ...problem.values, field: fieldLabels[problem.field] }));
       return;
     }
     setLoading(true);

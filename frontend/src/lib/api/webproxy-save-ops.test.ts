@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  DESCRIPTION_MAX_BYTES,
   MASKED_SECRET,
   SAFE_PORT_DEFAULTS,
   WEBPROXY_RANGES,
@@ -37,6 +38,8 @@ import type {
   BatchOperation,
   SquidGuard,
   SquidGuardRule,
+  SquidGuardSourceGroup,
+  SquidGuardTimePeriod,
   VyOSResponse,
   WebProxyAuthentication,
   WebProxyConfig,
@@ -463,6 +466,69 @@ describe("lab bounds", () => {
     }
     // An existing group keeps its name.
     assert.equal(group("la", true), null);
+  });
+});
+
+describe("lab text validators", () => {
+  const group = (patch: Partial<SquidGuardSourceGroup>) =>
+    sourceGroupProblem({ name: "lan", address: [], domain: [], ldap_ip_search: [], ldap_user_search: [], ...patch }, [], false);
+  const period = (patch: Partial<SquidGuardTimePeriod>) => timePeriodProblem({ name: "work", days: [], ...patch }, [], false);
+  const settings = (appendDomain: string) => webProxySettingsProblem({ ...webProxySettingsDraft(config()), appendDomain });
+  const peer = (address: string) => cachePeerProblem({ ...cachePeerDraft(null), name: "up", address }, [], false);
+
+  it("takes a source-group or time-period description of at most 255 UTF-8 bytes", () => {
+    for (const check of [(description: string) => group({ description }), (description: string) => period({ description })]) {
+      assert.equal(check("d".repeat(255)), null);
+      assert.equal(check("描".repeat(85)), null);
+      assert.deepEqual(check("d".repeat(256)), { key: "tooLong", field: "description", values: { max: DESCRIPTION_MAX_BYTES } });
+      assert.deepEqual(check("描".repeat(86)), { key: "tooLong", field: "description", values: { max: 255 } });
+    }
+  });
+
+  it("takes an append-domain only as a dot and a domain name", () => {
+    for (const ok of [".example.com", ".a", ".lan-1.example", " .example.com ", ""]) assert.equal(settings(ok), null, ok);
+    for (const bad of ["example.com", "..example.com", ".-example.com", ". example.com", ".exa_mple.com"]) {
+      assert.deepEqual(settings(bad), { key: "domainSuffix", field: "appendDomain", values: { value: bad } }, bad);
+    }
+  });
+
+  it("takes an IP address or FQDN as the cache-peer address", () => {
+    for (const ok of ["192.0.2.1", "2001:db8::1", "parent.example.com", " proxy "]) assert.equal(peer(ok), null, ok);
+    for (const bad of ["-proxy.example", "proxy_1.example", "http://proxy.example", "192.0.2.1:3128"]) {
+      assert.deepEqual(peer(bad), { key: "ipOrFqdn", field: "address", values: { value: bad } }, bad);
+    }
+  });
+
+  it("takes an IPv4 address or FQDN in every local-block and local-ok list, with the add-box text merged", () => {
+    const sg = squidGuardDraft(squidguard());
+    const sgCheck = (local_block: string[], local_ok: string[] = []) => squidGuardProblem({ ...sg, local_block, local_ok });
+    const ruleCheck = (local_block: string[], local_ok: string[] = []) =>
+      ruleProblem(rule({ number: "10", local_block, local_ok }), [], false);
+    for (const check of [sgCheck, ruleCheck]) {
+      assert.equal(check(["192.0.2.1", "ads.example.com"], ["intranet"]), null);
+      assert.deepEqual(check(["ads.example.com", withPendingValue([], " 2001:db8::1 ")[0]]), {
+        key: "listIpv4OrFqdn",
+        field: "local_block",
+        values: { value: "2001:db8::1" },
+      });
+      assert.deepEqual(check([], withPendingValue(["ok.example"], "192.0.2.0/24")), {
+        key: "listIpv4OrFqdn",
+        field: "local_ok",
+        values: { value: "192.0.2.0/24" },
+      });
+      // The URL and keyword lists have no validator on the lab.
+      assert.equal(check(["*.ads"])?.key, "listIpv4OrFqdn");
+    }
+    assert.equal(squidGuardProblem({ ...sg, local_block_url: ["http://x/a b"], local_block_keyword: ["a b"] }), null);
+  });
+
+  it("takes an IPv4 address, prefix or range as a source-group address, with the add-box text merged", () => {
+    for (const ok of ["192.0.2.1", "192.0.2.0/24", "0.0.0.0/0", "192.0.2.10-192.0.2.20", "192.0.2.5-192.0.2.5"]) {
+      assert.equal(group({ address: withPendingValue([], ` ${ok} `) }), null, ok);
+    }
+    for (const bad of ["192.0.2.1/24", "192.0.2.20-192.0.2.10", "2001:db8::1", "192.0.2.0/33", "lan.example", "192.0.2.1 - 192.0.2.9"]) {
+      assert.deepEqual(group({ address: ["192.0.2.1", bad] }), { key: "listIpv4Source", field: "address", values: { value: bad } }, bad);
+    }
   });
 });
 

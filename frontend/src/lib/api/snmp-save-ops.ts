@@ -16,6 +16,7 @@ import type {
 } from "./snmp";
 import { canonicalPrefix, isIPAddress, isIPPrefix } from "@/lib/validators/ip-address";
 import { inRange } from "@/lib/validators/number-range";
+import { utf8Length } from "@/lib/validators/utf8-length";
 import { withPendingValue } from "@/lib/multi-value-pending";
 
 /** What GET /config returns for a stored secret. Never sent back. */
@@ -548,9 +549,10 @@ export function snmpGeneralProblem(
   const updated = normalizeGeneralDraft(draft);
   if (snmpGeneralSaveOps(original, updated).length === 0) return null;
   const max = capabilities.features.snmp.text_max_length;
-  if (updated.contact !== null && codePoints(updated.contact) > max) return { key: "contactTooLong", values: { max } };
-  if (updated.location !== null && codePoints(updated.location) > max) return { key: "locationTooLong", values: { max } };
-  if (updated.description !== null && codePoints(updated.description) > max) {
+  // `.{1,255}` / `.{0,255}` on the lab count UTF-8 bytes.
+  if (updated.contact !== null && utf8Length(updated.contact) > max) return { key: "contactTooLong", values: { max } };
+  if (updated.location !== null && utf8Length(updated.location) > max) return { key: "locationTooLong", values: { max } };
+  if (updated.description !== null && utf8Length(updated.description) > max) {
     return { key: "descriptionTooLong", values: { max } };
   }
   if (updated.trap_source !== null && !isIPAddress(updated.trap_source)) return { key: "trapSourceInvalid", values: {} };

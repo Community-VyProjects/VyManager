@@ -101,9 +101,9 @@
     "smuxPeersPlaceholder": "例如 1.3.6.1.4.1.3317.1.2.2",
     "saveFailed": "保存 SNMP 设置失败",
     "errors": {
-      "contactTooLong": "联系人最多 {max} 个字符",
-      "locationTooLong": "位置最多 {max} 个字符",
-      "descriptionTooLong": "描述最多 {max} 个字符",
+      "contactTooLong": "联系人最多 {max} 个字节",
+      "locationTooLong": "位置最多 {max} 个字节",
+      "descriptionTooLong": "描述最多 {max} 个字节",
       "trapSourceInvalid": "陷阱源必须是 IPv4 或 IPv6 地址",
       "engineIdInvalid": "引擎 ID 必须是偶数个（2 到 36 个）小写十六进制数字",
       "engineIdInUse": "清除引擎 ID 前请先移除 SNMPv3 用户",

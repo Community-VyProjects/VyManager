@@ -98,7 +98,7 @@ export function WebProxyTimePeriodModal({ open, onOpenChange, timePeriod, caps, 
         t(`errors.${problem.key}`, {
           ...values,
           day: day === undefined ? "" : dayLabel(String(day)),
-          field: problem.field === "time" ? t("period.time") : tc("name"),
+          field: { name: tc("name"), description: tc("description"), time: t("period.time") }[problem.field],
         }),
       );
       return;

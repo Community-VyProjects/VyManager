@@ -1,4 +1,8 @@
 import { firstRangeProblem, inRange, parseWhole, type NumberRange } from "../validators/number-range";
+import { isFqdn, isIPAddressOrFqdn } from "../validators/ip-address";
+import { isIPv4Address, isIPv4Range } from "../validators/ipv4-address";
+import { isIPv4Prefix } from "../validators/ipv4-prefix";
+import { utf8Length } from "../validators/utf8-length";
 import type {
   BatchOperation,
   CachePeer,
@@ -323,7 +327,20 @@ export function timePeriodOps(period: SquidGuardTimePeriod, original: SquidGuard
  * of the text. `range` is shown with the shared `common.rangeError`; every other key is a
  * `webproxy.errors.<key>` message.
  */
-type ProblemKey = "required" | "comma" | "namePattern" | "exists" | "range" | "listRange" | "portDefault" | "timeFormat";
+type ProblemKey =
+  | "required"
+  | "comma"
+  | "namePattern"
+  | "exists"
+  | "range"
+  | "listRange"
+  | "portDefault"
+  | "timeFormat"
+  | "tooLong"
+  | "domainSuffix"
+  | "ipOrFqdn"
+  | "listIpv4OrFqdn"
+  | "listIpv4Source";
 
 /** The keys `nameProblem` returns. */
 type NameProblemKey = "required" | "comma" | "exists";
@@ -389,6 +406,39 @@ const SSL_SAFE_PORT_DEFAULTS: readonly number[] = [443];
 
 /** `time-period <name> days <day> time`: the lab regex, matched whole (no spaces). */
 const TIME_PERIOD_TIME = /^(\d\d:\d\d)-(\d\d:\d\d)$/;
+
+/** `append-domain`: the lab regex, matched whole. */
+const APPEND_DOMAIN = /^[.][A-Za-z0-9][-.A-Za-z0-9]*$/;
+
+/** `description` of a source group or time period: `.{0,255}`, which counts UTF-8 bytes. */
+export const DESCRIPTION_MAX_BYTES = 255;
+
+/** A description over the lab byte limit (blank is unset). */
+function descriptionProblem(description: string | null | undefined): WebProxyProblem<"description", "tooLong"> | null {
+  const value = (description ?? "").trim();
+  return utf8Length(value) > DESCRIPTION_MAX_BYTES ? problem("tooLong", "description", { max: DESCRIPTION_MAX_BYTES }) : null;
+}
+
+/** `local-block` / `local-ok`: an IPv4 address or FQDN. */
+function isLocalSite(value: string): boolean {
+  return isIPv4Address(value) || isFqdn(value);
+}
+
+/** `source-group address`: an IPv4 address, prefix (no host bits) or range. */
+function isSourceAddress(value: string): boolean {
+  return isIPv4Address(value) || isIPv4Prefix(value) || isIPv4Range(value);
+}
+
+/** The first listed value the lab validator refuses, as a keyed problem naming it. */
+function listValueProblem<F extends string, K extends ProblemKey>(
+  key: K,
+  field: F,
+  values: readonly string[],
+  ok: (value: string) => boolean,
+): WebProxyProblem<F, K> | null {
+  const bad = normalizeList([...values]).find((value) => !ok(value));
+  return bad === undefined ? null : problem(key, field, { value: bad });
+}
 
 /** `source-group <name>`: the lab regex, matched whole. */
 const SOURCE_GROUP_NAME = /^[^0-9][a-zA-Z_][a-zA-Z0-9][\w.-]*$/;
@@ -460,7 +510,7 @@ type WebProxySettingsNumberField =
   | "minObjectSize"
   | "replyBodyMaxSize";
 
-export type WebProxySettingsField = WebProxySettingsNumberField | "safePorts" | "sslSafePorts";
+export type WebProxySettingsField = WebProxySettingsNumberField | "safePorts" | "sslSafePorts" | "appendDomain";
 
 export function webProxySettingsDraft(config: WebProxyConfig): WebProxySettingsDraft {
   return {
@@ -492,8 +542,13 @@ export function webProxySettingsProblem(draft: WebProxySettingsDraft): WebProxyP
       replyBodyMaxSize: WEBPROXY_RANGES.replyBodyMaxSize,
     }) ??
     portListProblem<WebProxySettingsField>("safePorts", draft.safePorts, WEBPROXY_RANGES.safePort, SAFE_PORT_DEFAULTS) ??
-    portListProblem<WebProxySettingsField>("sslSafePorts", draft.sslSafePorts, WEBPROXY_RANGES.sslSafePort, SSL_SAFE_PORT_DEFAULTS)
+    portListProblem<WebProxySettingsField>("sslSafePorts", draft.sslSafePorts, WEBPROXY_RANGES.sslSafePort, SSL_SAFE_PORT_DEFAULTS) ??
+    appendDomainProblem(draft.appendDomain.trim())
   );
+}
+
+function appendDomainProblem(value: string): WebProxyProblem<"appendDomain"> | null {
+  return value && !APPEND_DOMAIN.test(value) ? problem("domainSuffix", "appendDomain", { value }) : null;
 }
 
 /** The config the settings save diffs against the loaded one. */
@@ -618,7 +673,9 @@ export function cachePeerProblem(
 ): WebProxyProblem<CachePeerField> | null {
   const name = nameProblem<CachePeerField>("name", draft.name.trim(), existing, isEdit);
   if (name) return name;
-  if (!draft.address.trim()) return problem("required", "address");
+  const address = draft.address.trim();
+  if (!address) return problem("required", "address");
+  if (!isIPAddressOrFqdn(address)) return problem("ipOrFqdn", "address", { value: address });
   return rangeProblem<"httpPort" | "icpPort">(draft, {
     httpPort: WEBPROXY_RANGES.cachePeerHttpPort,
     icpPort: WEBPROXY_RANGES.cachePeerIcpPort,
@@ -694,8 +751,20 @@ export function squidGuardDraft(sg: SquidGuard): SquidGuardDraft {
   };
 }
 
-export function squidGuardProblem(draft: SquidGuardDraft): WebProxyProblem<"autoUpdateHour"> | null {
-  return rangeProblem<"autoUpdateHour">(draft, { autoUpdateHour: WEBPROXY_RANGES.autoUpdateHour });
+/** The local site lists of the globals and of a rule; the lab takes an IPv4 address or FQDN in each. */
+export type LocalSiteField = "local_block" | "local_ok";
+
+/** Pass the lists with the add-box text merged, as the save sends them. */
+function localSitesProblem(lists: Pick<SquidGuard, LocalSiteField>): WebProxyProblem<LocalSiteField, "listIpv4OrFqdn"> | null {
+  return (
+    listValueProblem("listIpv4OrFqdn", "local_block" as LocalSiteField, lists.local_block, isLocalSite) ??
+    listValueProblem("listIpv4OrFqdn", "local_ok" as LocalSiteField, lists.local_ok, isLocalSite)
+  );
+}
+
+/** `draft` is the one the save sends (add-box text merged). */
+export function squidGuardProblem(draft: SquidGuardDraft): WebProxyProblem<"autoUpdateHour" | LocalSiteField> | null {
+  return rangeProblem<"autoUpdateHour">(draft, { autoUpdateHour: WEBPROXY_RANGES.autoUpdateHour }) ?? localSitesProblem(draft);
 }
 
 export function squidGuardFromDraft(draft: SquidGuardDraft): SquidGuard {
@@ -710,34 +779,41 @@ export function squidGuardFromDraft(draft: SquidGuardDraft): SquidGuard {
 
 // squidGuard rules, source groups and time periods
 
-/** `existing` are the configured rule numbers (Add refuses a taken one). */
+/** `existing` are the configured rule numbers (Add refuses a taken one); `rule` has the add-box text merged. */
 export function ruleProblem(
   rule: SquidGuardRule,
   existing: readonly string[],
   isEdit: boolean,
-): WebProxyProblem<"number"> | null {
+): WebProxyProblem<"number" | LocalSiteField> | null {
   const number = rule.number.trim();
   if (!number) return problem("required", "number");
   if (!inRange(number, WEBPROXY_RANGES.ruleNumber)) return problem("range", "number", { ...WEBPROXY_RANGES.ruleNumber });
   if (!isEdit && existing.some((other) => normalizeValue(other) === number)) {
     return problem("exists", "number", { value: number });
   }
-  return null;
+  return localSitesProblem(rule);
 }
 
-/** `existing` are the configured source-group names (Add refuses a taken one). */
+export type SourceGroupField = "name" | "description" | "address";
+
+/** `existing` are the configured source-group names (Add refuses a taken one); `group` has the add-box text merged. */
 export function sourceGroupProblem(
   group: SquidGuardSourceGroup,
   existing: readonly string[],
   isEdit: boolean,
-): WebProxyProblem<"name", NameProblemKey | "namePattern"> | null {
+): WebProxyProblem<SourceGroupField, NameProblemKey | "namePattern" | "tooLong" | "listIpv4Source"> | null {
   const name = group.name.trim();
-  const taken = nameProblem("name", name, existing, isEdit);
+  const taken = nameProblem<SourceGroupField>("name", name, existing, isEdit);
   if (taken) return taken;
   // An existing group keeps its name, whatever the lab accepted when it was made.
   if (!isEdit && !SOURCE_GROUP_NAME.test(name)) return problem("namePattern", "name", { value: name });
-  return null;
+  return (
+    descriptionProblem(group.description) ??
+    listValueProblem("listIpv4Source", "address" as SourceGroupField, group.address, isSourceAddress)
+  );
 }
+
+export type TimePeriodField = "name" | "description" | "time";
 
 /**
  * `existing` are the configured time-period names (Add refuses a taken one). `period` is the one the
@@ -747,9 +823,11 @@ export function timePeriodProblem(
   period: SquidGuardTimePeriod,
   existing: readonly string[],
   isEdit: boolean,
-): WebProxyProblem<"name" | "time", NameProblemKey | "timeFormat"> | null {
-  const name = nameProblem<"name" | "time">("name", period.name.trim(), existing, isEdit);
+): WebProxyProblem<TimePeriodField, NameProblemKey | "timeFormat" | "tooLong"> | null {
+  const name = nameProblem<TimePeriodField>("name", period.name.trim(), existing, isEdit);
   if (name) return name;
+  const description = descriptionProblem(period.description);
+  if (description) return description;
   for (const { day, time } of period.days) {
     if (time && !TIME_PERIOD_TIME.test(time)) return problem("timeFormat", "time", { day, value: time });
   }

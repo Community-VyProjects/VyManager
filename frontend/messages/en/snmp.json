@@ -101,9 +101,9 @@
     "smuxPeersPlaceholder": "e.g. 1.3.6.1.4.1.3317.1.2.2",
     "saveFailed": "Failed to save the SNMP settings",
     "errors": {
-      "contactTooLong": "Contact must be at most {max} characters",
-      "locationTooLong": "Location must be at most {max} characters",
-      "descriptionTooLong": "Description must be at most {max} characters",
+      "contactTooLong": "Contact can be at most {max} bytes (UTF-8)",
+      "locationTooLong": "Location can be at most {max} bytes (UTF-8)",
+      "descriptionTooLong": "The description can be at most {max} bytes (UTF-8)",
       "trapSourceInvalid": "Trap source must be an IPv4 or IPv6 address",
       "engineIdInvalid": "Engine ID must be an even number (2 to 36) of lowercase hex digits",
       "engineIdInUse": "Remove the SNMPv3 users before clearing the engine ID",

@@ -553,6 +553,17 @@ describe("general save", () => {
       values: { max: 255 },
     });
     assert.equal(generalProblem(CONFIG, { contact: "x".repeat(255) }), null);
+    // The lab counts UTF-8 bytes: 85 CJK characters (255 bytes) pass, 86 are refused.
+    const cjk85 = "联".repeat(85);
+    const cjk86 = "联".repeat(86);
+    for (const [field, key] of [
+      ["contact", "contactTooLong"],
+      ["location", "locationTooLong"],
+      ["description", "descriptionTooLong"],
+    ] as const) {
+      assert.equal(generalProblem(CONFIG, { [field]: cjk85 }), null, field);
+      assert.deepEqual(generalProblem(CONFIG, { [field]: cjk86 }), { key, values: { max: 255 } }, field);
+    }
     assert.equal(generalProblem(CONFIG, { trapSource: "192.0.2.01" })?.key, "trapSourceInvalid");
     assert.equal(generalProblem(CONFIG, { trapSource: "192.0.2.0/24" })?.key, "trapSourceInvalid");
     assert.equal(generalProblem(NO_USERS, { engineid: "abc" })?.key, "engineIdInvalid");
