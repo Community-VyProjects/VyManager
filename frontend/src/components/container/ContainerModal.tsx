@@ -372,6 +372,7 @@ export function ContainerModal({
                   <Label htmlFor="c-restart">{t("modal.restartPolicy")}</Label>
                   <NamedListSelect
                     id="c-restart"
+                    disabled={saving}
                     value={draft.restart ?? ""}
                     names={values.restart_policies || []}
                     onValueChange={(v) => set({ restart: v })}
@@ -384,6 +385,7 @@ export function ContainerModal({
                     <Label htmlFor="c-log">{t("modal.logDriver")}</Label>
                     <NamedListSelect
                       id="c-log"
+                      disabled={saving}
                       value={draft.log_driver ?? ""}
                       names={values.log_drivers || []}
                       onValueChange={(v) => set({ log_driver: v })}
@@ -462,6 +464,7 @@ export function ContainerModal({
                         <Label htmlFor="c-hc-interval">{t("modal.healthInterval")}</Label>
                         <Select
                           value={intervalMode}
+                          disabled={saving}
                           onValueChange={(mode) => {
                             setIntervalSeconds(mode === CUSTOM);
                             setHealth({ interval: intervalKeywords.includes(mode) ? mode : "" });
@@ -519,6 +522,7 @@ export function ContainerModal({
                       <Label htmlFor="c-net">{tr("wizard.network")}</Label>
                       <NamedListSelect
                         id="c-net"
+                        disabled={saving}
                         value={attachment?.name ?? ""}
                         names={availableNetworks.map((n) => n.name)}
                         onValueChange={pickNetwork}
@@ -564,6 +568,7 @@ export function ContainerModal({
                         <Label htmlFor={`c-port-proto-${index}`} className="text-xs">{t("modal.protocol")}</Label>
                         <NamedListSelect
                           id={`c-port-proto-${index}`}
+                          disabled={saving}
                           value={row.protocol ?? ""}
                           names={values.port_protocols || []}
                           onValueChange={(v) => update({ protocol: v })}
@@ -625,6 +630,7 @@ export function ContainerModal({
                         <Label htmlFor={`c-vol-mode-${index}`} className="text-xs">{t("modal.mode")}</Label>
                         <NamedListSelect
                           id={`c-vol-mode-${index}`}
+                          disabled={saving}
                           value={row.mode ?? ""}
                           names={values.volume_modes || []}
                           onValueChange={(v) => update({ mode: v })}
@@ -635,6 +641,7 @@ export function ContainerModal({
                         <Label htmlFor={`c-vol-prop-${index}`} className="text-xs">{t("modal.propagation")}</Label>
                         <NamedListSelect
                           id={`c-vol-prop-${index}`}
+                          disabled={saving}
                           value={row.propagation ?? ""}
                           names={values.volume_propagations || []}
                           onValueChange={(v) => update({ propagation: v })}

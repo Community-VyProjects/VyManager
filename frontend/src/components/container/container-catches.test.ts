@@ -36,6 +36,13 @@ describe("the container dialogs while a save runs", () => {
     for (const name of ["ContainerModal.tsx", "NetworkModal.tsx", "RegistryModal.tsx"]) {
       assert.match(readFileSync(`${DIR}/${name}`, "utf8"), /<fieldset disabled=\{saving\} className="[^"]*">/, name);
     }
+    // A disabled fieldset does not stop a Radix select, which opens on pointerdown: each one gets the flag itself.
+    for (const name of ["ContainerModal.tsx", "NetworkModal.tsx"]) {
+      const source = readFileSync(`${DIR}/${name}`, "utf8");
+      for (const match of source.matchAll(/<(NamedListSelect|Select|InterfaceSelect|VrfSelect|AttachmentMacSelect)\b(?:(?!\/>|\n\s*>)[\s\S])*/g)) {
+        assert.match(match[0], /disabled=\{saving\}/, `${name}: ${match[0].split("\n")[0]}`);
+      }
+    }
     assert.match(readFileSync(`${DIR}/ContainerFilesModal.tsx`, "utf8"), /<textarea\n\s*value=\{content\}\n\s*disabled=\{saving\}/);
   });
 });

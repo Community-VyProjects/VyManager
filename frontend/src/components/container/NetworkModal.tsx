@@ -142,6 +142,7 @@ export function NetworkModal({ open, onOpenChange, network, capabilities, existi
                 <Label htmlFor="net-type">{t("networkModal.networkType")}</Label>
                 <NamedListSelect
                   id="net-type"
+                  disabled={saving}
                   value={draft.network_type ?? ""}
                   names={values.network_types || []}
                   onValueChange={(v) => set({ network_type: v || null })}
@@ -156,6 +157,7 @@ export function NetworkModal({ open, onOpenChange, network, capabilities, existi
                   <Label htmlFor="net-mode">{t("networkModal.macvlanMode")}</Label>
                   <NamedListSelect
                     id="net-mode"
+                    disabled={saving}
                     value={draft.macvlan_mode ?? ""}
                     names={values.macvlan_modes || []}
                     onValueChange={(v) => set({ macvlan_mode: v || null })}
@@ -165,6 +167,7 @@ export function NetworkModal({ open, onOpenChange, network, capabilities, existi
                   <Label htmlFor="net-parent">{t("networkModal.parentInterface")}</Label>
                   <InterfaceSelect
                     id="net-parent"
+                    disabled={saving}
                     value={draft.macvlan_parent ?? ""}
                     onValueChange={(v) => set({ macvlan_parent: v || null })}
                     filter={(iface) => MACVLAN_PARENT_TYPES.includes(iface.type) && MACVLAN_PARENT_RE.test(iface.name)}
@@ -192,7 +195,7 @@ export function NetworkModal({ open, onOpenChange, network, capabilities, existi
 
             <div className="space-y-2">
               <Label htmlFor="net-vrf">{tc("vrf")}</Label>
-              <VrfSelect id="net-vrf" value={draft.vrf ?? ""} onValueChange={(v) => set({ vrf: v || null })} className="font-mono" />
+              <VrfSelect id="net-vrf" disabled={saving} value={draft.vrf ?? ""} onValueChange={(v) => set({ vrf: v || null })} className="font-mono" />
             </div>
 
             <div className="flex items-center gap-2">
