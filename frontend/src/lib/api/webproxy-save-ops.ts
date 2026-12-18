@@ -479,7 +479,7 @@ function nameProblem<F extends string>(
   isEdit: boolean,
 ): WebProxyProblem<F, NameProblemKey> | null {
   if (!name) return problem("required", field);
-  if (name.includes(",")) return problem("comma", field);
+  if (name.includes(",")) return problem("comma", field, { value: name });
   if (!isEdit && existing.some((other) => normalizeValue(other) === name)) return problem("exists", field, { value: name });
   return null;
 }

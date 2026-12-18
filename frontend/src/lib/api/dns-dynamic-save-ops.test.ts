@@ -9,7 +9,7 @@ import {
   dnsDynamicEntryProblem,
   dnsDynamicEntrySaveOps,
   dnsDynamicEntryTypedCheck,
-  DESCRIPTION_MAX_LENGTH,
+  DESCRIPTION_MAX_BYTES,
   dnsDynamicGlobalDraft,
   dnsDynamicGlobalProblem,
   dnsDynamicGlobalSaveOps,
@@ -438,6 +438,15 @@ describe("entry lab validators", () => {
     assert.equal(problem(null, { ...FULL, server: " " }), null);
   });
 
+  it("takes a key file only under /config/auth", () => {
+    for (const ok of ["/config/auth/ddns.key", "/config/auth/sub/k.key", " /config/auth/k "]) {
+      assert.equal(problem(NSU, { key: ok }), null, ok);
+    }
+    for (const bad of ["ddns.key", "/config/ddns.key", "/config/auth", "/config/auth/", "/config/auth/sub/", "/config/auth/../x.key", "/config/auth/a/../../x", "/config/authx/k"]) {
+      assert.deepEqual(problem(NSU, { key: bad }), { key: "keyInvalid", values: { value: bad } }, bad);
+    }
+  });
+
   it("takes a domain name as the zone", () => {
     assert.equal(problem(null, { ...FULL, zone: "example.com" }), null);
     for (const bad of ["-example.com", "exa mple.com", "example.com/x"]) {
@@ -498,7 +507,7 @@ describe("entry lab validators", () => {
   });
 
   it("takes a description of at most 255 UTF-8 bytes", () => {
-    assert.equal(DESCRIPTION_MAX_LENGTH, 255);
+    assert.equal(DESCRIPTION_MAX_BYTES, 255);
     assert.equal(problem(null, { ...FULL, description: "d".repeat(255) }), null);
     assert.deepEqual(problem(null, { ...FULL, description: "d".repeat(256) }), { key: "descriptionTooLong", values: { max: 255 } });
     // The lab counts UTF-8 bytes: 85 CJK characters (255 bytes) pass, 86 are refused.
@@ -527,8 +536,8 @@ describe("entry save check", () => {
 
   it("checks the name", () => {
     assert.deepEqual(problem(null, { ...FULL, name: " " }), { key: "nameRequired", values: {} });
-    assert.deepEqual(problem(null, { ...FULL, name: "a b" }), { key: "nameInvalid", values: {} });
-    assert.deepEqual(problem(null, { ...FULL, name: "a.b" }), { key: "nameInvalid", values: {} });
+    assert.deepEqual(problem(null, { ...FULL, name: "a b" }), { key: "nameInvalid", values: { value: "a b" } });
+    assert.deepEqual(problem(null, { ...FULL, name: "a.b" }), { key: "nameInvalid", values: { value: "a.b" } });
     assert.deepEqual(problem(null, { ...FULL, name: " home " }), { key: "nameExists", values: { name: "home" } });
     assert.equal(problem(null, { ...FULL, name: "Home_1-x" }), null);
   });
@@ -550,7 +559,7 @@ describe("entry save check", () => {
   });
 
   it("checks the username is ASCII and at most 128 characters", () => {
-    assert.deepEqual(problem(STORED, { username: "usér" }), { key: "usernameNotAscii", values: {} });
+    assert.deepEqual(problem(STORED, { username: "usér" }), { key: "usernameNotAscii", values: { value: "usér" } });
     assert.deepEqual(problem(STORED, { username: "u".repeat(USERNAME_MAX_LENGTH + 1) }), {
       key: "usernameTooLong",
       values: { max: 128 },

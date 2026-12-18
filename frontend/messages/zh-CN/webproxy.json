@@ -161,7 +161,7 @@
     "minObjectSizeKb": "最小对象大小 (KB)",
     "replyBodyMaxSizeKb": "响应体最大大小 (KB)",
     "disableAccessLog": "禁用访问日志",
-    "safePortsPlaceholder": "例如 8080",
+    "safePortsPlaceholder": "例如 81",
     "sslSafePortsPlaceholder": "例如 8443",
     "blockedDomainsPlaceholder": "例如 bad.example.com",
     "noncachedDomainsPlaceholder": "例如 dynamic.example.com",
@@ -173,7 +173,7 @@
     "description": "按地址、域名或 LDAP 成员关系对客户端分组，供过滤规则使用。",
     "user": "用户",
     "usernamePlaceholder": "用户名",
-    "addressesPlaceholder": "IP、前缀或范围",
+    "addressesPlaceholder": "IPv4 地址、前缀或范围",
     "ldapIpSearch": "LDAP IP 搜索",
     "ldapUserSearch": "LDAP 用户搜索",
     "ldapSearchPlaceholder": "LDAP 搜索表达式"
@@ -202,7 +202,7 @@
   },
   "errors": {
     "required": "{field}为必填项",
-    "comma": "{field}不能包含逗号",
+    "comma": "{field} {value} 不能包含逗号",
     "namePattern": "{field} {value} 须以非数字开头，第二个字符为字母或下划线，第三个为字母或数字，其后只能是字母、数字、_、- 或 .",
     "exists": "{field} {value} 已存在",
     "listRange": "{field}：{value} 必须在 {min} 到 {max} 之间",

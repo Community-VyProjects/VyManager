@@ -190,6 +190,16 @@ describe("the dynamic DNS, Salt minion, SNMP and web proxy dialogs", () => {
     }
   });
 
+  it("draw the SNMP fixed-value lists and the Salt interval with the shared controls", () => {
+    const general = readFileSync("src/components/service/snmp/SNMPGeneralSettingsModal.tsx", "utf8");
+    assert.match(general, /<ValueChecks\n\s*id="snmp-oid"[\s\S]*?values=\{features\.oid_enable\.values\}/);
+    assert.match(general, /<ValueChecks\n\s*id="snmp-mib"[\s\S]*?values=\{features\.mib\.interface_prefixes\}/);
+    assert.doesNotMatch(general, /<Checkbox\b|const toggle =/);
+    const salt = readFileSync("src/components/service/salt-minion/SaltMinionSettingsModal.tsx", "utf8");
+    assert.match(salt, /<NumberField\n\s*id="sm-interval"[\s\S]*?range=\{intervalRange\}/);
+    assert.doesNotMatch(salt, /inputMode=/);
+  });
+
   it("keep the web proxy tab across a reload", () => {
     const page = readFileSync("src/components/service/webproxy/WebProxyContent.tsx", "utf8");
     assert.match(page, /<Tabs value=\{activeTab\} onValueChange=\{\(value\) => setActiveTab\(value as Tab\)\}>/);

@@ -16,10 +16,10 @@ import { FormErrorLine } from "@/components/ui/form-error-line";
 import { NumberField } from "@/components/ui/number-field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Checkbox } from "@/components/ui/checkbox";
 import { Separator } from "@/components/ui/separator";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
+import { ValueChecks } from "@/components/network/ValueFieldControls";
 import { Loader2 } from "lucide-react";
 import { snmpService, SNMPConfig, SNMPCapabilities } from "@/lib/api/snmp";
 import {
@@ -43,8 +43,6 @@ interface Props {
   onSuccess: () => void;
 }
 
-type ListKey = "oidEnable" | "mibInterfaces";
-
 export function SNMPGeneralSettingsModal({ open, onOpenChange, config, capabilities, onSuccess }: Props) {
   const t = useTranslations("snmp");
   const tc = useTranslations("common");
@@ -59,14 +57,6 @@ export function SNMPGeneralSettingsModal({ open, onOpenChange, config, capabilit
 
   const update = (patch: Partial<SNMPGeneralDraft>) => {
     setDraft((prev) => ({ ...prev, ...patch }));
-    setError(null);
-  };
-
-  const toggle = (key: ListKey, value: string, checked: boolean) => {
-    setDraft((prev) => ({
-      ...prev,
-      [key]: checked ? [...prev[key], value] : prev[key].filter((item) => item !== value),
-    }));
     setError(null);
   };
 
@@ -224,43 +214,26 @@ export function SNMPGeneralSettingsModal({ open, onOpenChange, config, capabilit
 
           <Separator />
 
-          <fieldset className="space-y-2">
-            <legend className="text-sm font-medium">{t("general.enableOids")}</legend>
-            <div className="grid grid-cols-1 gap-2">
-              {(features.oid_enable.values || []).map((oid) => (
-                <div key={oid} className="flex items-center gap-2">
-                  <Checkbox
-                    id={`oid-${oid}`}
-                    checked={draft.oidEnable.includes(oid)}
-                    onCheckedChange={(checked) => toggle("oidEnable", oid, checked === true)}
-                  />
-                  <Label htmlFor={`oid-${oid}`} className="cursor-pointer font-mono text-xs">
-                    {oid}
-                  </Label>
-                </div>
-              ))}
-            </div>
-          </fieldset>
+          {/* ValueChecks keeps a stored value missing from the served list, so it can be removed. */}
+          <ValueChecks
+            id="snmp-oid"
+            label={t("general.enableOids")}
+            values={features.oid_enable.values}
+            selected={draft.oidEnable}
+            onChange={(oidEnable) => update({ oidEnable })}
+            disabled={saving}
+          />
 
           <Separator />
 
-          <fieldset className="space-y-2">
-            <legend className="text-sm font-medium">{t("general.ifMibPrefixes")}</legend>
-            <div className="grid grid-cols-3 gap-2">
-              {(features.mib.interface_prefixes || []).map((prefix) => (
-                <div key={prefix} className="flex items-center gap-2">
-                  <Checkbox
-                    id={`mib-${prefix}`}
-                    checked={draft.mibInterfaces.includes(prefix)}
-                    onCheckedChange={(checked) => toggle("mibInterfaces", prefix, checked === true)}
-                  />
-                  <Label htmlFor={`mib-${prefix}`} className="cursor-pointer font-mono text-xs">
-                    {prefix}
-                  </Label>
-                </div>
-              ))}
-            </div>
-          </fieldset>
+          <ValueChecks
+            id="snmp-mib"
+            label={t("general.ifMibPrefixes")}
+            values={features.mib.interface_prefixes}
+            selected={draft.mibInterfaces}
+            onChange={(mibInterfaces) => update({ mibInterfaces })}
+            disabled={saving}
+          />
 
           <NumberField
             id="snmp-mib-max"

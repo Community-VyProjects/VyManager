@@ -13,6 +13,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NumberField } from "@/components/ui/number-field";
 import { Separator } from "@/components/ui/separator";
 import { Loader2 } from "lucide-react";
 import { FormErrorLine } from "@/components/ui/form-error-line";
@@ -131,23 +132,20 @@ export function SaltMinionSettingsModal({
 
           <Separator />
 
-          <div className="space-y-1.5">
-            <Label htmlFor="sm-interval" className="text-sm font-medium">
-              {t("settings.interval")}
-            </Label>
-            <div className="flex items-center gap-2">
-              <Input
-                id="sm-interval"
-                inputMode="numeric"
-                placeholder={t("settings.intervalPlaceholder", {
-                  value: String(capabilities.features.interval.default),
-                })}
-                value={draft.interval}
-                onChange={(e) => update({ interval: e.target.value })}
-                className="w-40"
-              />
-              <span className="text-sm text-muted-foreground">{t("settings.minutes")}</span>
-            </div>
+          <div className="flex items-end gap-2">
+            <NumberField
+              id="sm-interval"
+              className="space-y-1.5"
+              label={t("settings.interval")}
+              range={intervalRange}
+              placeholder={t("settings.intervalPlaceholder", {
+                value: String(capabilities.features.interval.default),
+              })}
+              value={draft.interval}
+              onChange={(interval) => update({ interval })}
+              inputClassName="w-40"
+            />
+            <span className="pb-2 text-sm text-muted-foreground">{t("settings.minutes")}</span>
           </div>
 
           <Separator />

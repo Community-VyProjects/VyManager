@@ -35,7 +35,7 @@ const ASCII_PATTERN = /^[\x00-\x7F]*$/;
 const HOSTNAME_PATTERN = /^(?:[A-Za-z0-9][-.A-Za-z0-9]*[A-Za-z0-9]|[@*][-.A-Za-z0-9]*)$/;
 
 /** `description` is `.{0,255}` on both labs, which counts UTF-8 bytes. */
-export const DESCRIPTION_MAX_LENGTH = 255;
+export const DESCRIPTION_MAX_BYTES = 255;
 
 /**
  * `http://` or `https://` in any case, optional non-empty user info, a host (bracketed IPv6, or
@@ -54,6 +54,15 @@ function isBracketedIPv6(host: string): boolean {
     return isIPv4Address(host.slice(tail + 1)) && isIPv6Address(`${host.slice(0, tail + 1)}0:0`);
   }
   return isIPv6Address(host);
+}
+
+/**
+ * `key`: the lab runs `file-path --strict --parent-dir /config/auth`, so the path names a file under
+ * /config/auth. The client cannot see whether the file exists; the device refuses a missing one.
+ */
+function isAuthKeyPath(value: string): boolean {
+  if (!value.startsWith("/config/auth/") || value.endsWith("/")) return false;
+  return !value.split("/").includes("..");
 }
 
 /**
@@ -205,7 +214,7 @@ type NoValues = Record<string, never>;
 
 export type DNSDynamicEntryProblem =
   | { key: "nameRequired"; values: NoValues }
-  | { key: "nameInvalid"; values: NoValues }
+  | { key: "nameInvalid"; values: { value: string } }
   | { key: "nameExists"; values: { name: string } }
   | { key: "protocolRequired"; values: NoValues }
   | { key: "hostnameRequired"; values: NoValues }
@@ -213,7 +222,7 @@ export type DNSDynamicEntryProblem =
   | { key: "addressRequired"; values: NoValues }
   | { key: "skipNeedsUrl"; values: NoValues }
   | { key: "webUrlInvalid"; values: { value: string } }
-  | { key: "usernameNotAscii"; values: NoValues }
+  | { key: "usernameNotAscii"; values: { value: string } }
   | { key: "usernameTooLong"; values: { max: number } }
   | { key: "passwordRequired"; values: NoValues }
   | { key: "passwordMasked"; values: NoValues }
@@ -222,6 +231,7 @@ export type DNSDynamicEntryProblem =
   | { key: "serverRequired"; values: NoValues }
   | { key: "serverInvalid"; values: { value: string } }
   | { key: "keyRequired"; values: NoValues }
+  | { key: "keyInvalid"; values: { value: string } }
   | { key: "zoneInvalid"; values: { value: string } }
   | { key: "descriptionTooLong"; values: { max: number } }
   | { key: "ttlRange"; values: NumericRange }
@@ -249,7 +259,7 @@ export function dnsDynamicEntryProblem(
   if (leaves.length === 0 && (original !== null || updated.name === "")) return null;
 
   if (!updated.name) return { key: "nameRequired", values: {} };
-  if (!NAME_PATTERN.test(updated.name)) return { key: "nameInvalid", values: {} };
+  if (!NAME_PATTERN.test(updated.name)) return { key: "nameInvalid", values: { value: updated.name } };
   if (original === null && existingNames.includes(updated.name)) {
     return { key: "nameExists", values: { name: updated.name } };
   }
@@ -264,7 +274,7 @@ export function dnsDynamicEntryProblem(
     return { key: "webUrlInvalid", values: { value: updated.address.web_url } };
   }
   if (updated.username !== null) {
-    if (!ASCII_PATTERN.test(updated.username)) return { key: "usernameNotAscii", values: {} };
+    if (!ASCII_PATTERN.test(updated.username)) return { key: "usernameNotAscii", values: { value: updated.username } };
     if (updated.username.length > USERNAME_MAX_LENGTH) {
       return { key: "usernameTooLong", values: { max: USERNAME_MAX_LENGTH } };
     }
@@ -285,9 +295,10 @@ export function dnsDynamicEntryProblem(
     if (!updated.key) return { key: "keyRequired", values: {} };
   }
   if (updated.server && !isIPAddressOrFqdn(updated.server)) return { key: "serverInvalid", values: { value: updated.server } };
+  if (updated.key && !isAuthKeyPath(updated.key)) return { key: "keyInvalid", values: { value: updated.key } };
   if (updated.zone && !isFqdn(updated.zone)) return { key: "zoneInvalid", values: { value: updated.zone } };
-  if (updated.description && utf8Length(updated.description) > DESCRIPTION_MAX_LENGTH) {
-    return { key: "descriptionTooLong", values: { max: DESCRIPTION_MAX_LENGTH } };
+  if (updated.description && utf8Length(updated.description) > DESCRIPTION_MAX_BYTES) {
+    return { key: "descriptionTooLong", values: { max: DESCRIPTION_MAX_BYTES } };
   }
 
   const { ttl, expiry_time, wait_time } = capabilities.ranges;

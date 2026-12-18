@@ -161,7 +161,7 @@
     "minObjectSizeKb": "Min Object Size (KB)",
     "replyBodyMaxSizeKb": "Reply Body Max Size (KB)",
     "disableAccessLog": "Disable access logging",
-    "safePortsPlaceholder": "e.g. 8080",
+    "safePortsPlaceholder": "e.g. 81",
     "sslSafePortsPlaceholder": "e.g. 8443",
     "blockedDomainsPlaceholder": "e.g. bad.example.com",
     "noncachedDomainsPlaceholder": "e.g. dynamic.example.com",
@@ -173,7 +173,7 @@
     "description": "Group clients by address, domain or LDAP membership for use in filter rules.",
     "user": "User",
     "usernamePlaceholder": "username",
-    "addressesPlaceholder": "IP, prefix or range",
+    "addressesPlaceholder": "IPv4 address, prefix or range",
     "ldapIpSearch": "LDAP IP Search",
     "ldapUserSearch": "LDAP User Search",
     "ldapSearchPlaceholder": "LDAP search expression"
@@ -202,7 +202,7 @@
   },
   "errors": {
     "required": "{field} is required",
-    "comma": "{field} cannot contain a comma",
+    "comma": "{field} {value} cannot contain a comma",
     "namePattern": "{field} {value} must start with a non-digit, then a letter or underscore, then a letter or digit, then letters, digits, _, - or .",
     "exists": "{field} {value} already exists",
     "listRange": "{field}: {value} must be between {min} and {max}",

@@ -278,7 +278,7 @@ describe("save checks", () => {
     assert.deepEqual(cachePeerProblem({ ...cachePeerDraft(null), name: "up,stream", address: "192.0.2.1" }, [], false), {
       key: "comma",
       field: "name",
-      values: {},
+      values: { value: "up,stream" },
     });
     assert.deepEqual(listenAddressProblem({ ...listenAddressDraft(null), address: "192.0.2.1,3128" }, [], false)?.key, "comma");
     assert.deepEqual(sourceGroupProblem({ name: "lan,wan", address: [], domain: [], ldap_ip_search: [], ldap_user_search: [] }, [], false)?.key, "comma");
