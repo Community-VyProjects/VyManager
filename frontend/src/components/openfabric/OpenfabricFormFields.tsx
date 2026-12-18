@@ -7,9 +7,9 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { NamedListSelect } from "@/components/ui/named-list-select";
-import { caughtMessage } from "@/lib/api-error";
 import { showService, type InterfaceName } from "@/lib/api/show";
 import { PASSWORD_TYPES, type OpenfabricInterfaceDraft } from "@/lib/api/openfabric-save-ops";
+import type { ApiError } from "@/lib/types/api";
 
 /**
  * The interfaces an Add form may offer (every interface no domain uses yet),
@@ -29,7 +29,7 @@ export function useFreeInterfaces(enabled: boolean, used: string[]) {
         if (!cancelled) setInterfaces([...res.interfaces].sort((a, b) => a.name.localeCompare(b.name)));
       })
       .catch((err) => {
-        if (!cancelled) setLoadError(caughtMessage(err, t("modal.interfacesLoadFailed")));
+        if (!cancelled) setLoadError((err as ApiError).message || t("modal.interfacesLoadFailed"));
       });
     return () => {
       cancelled = true;
