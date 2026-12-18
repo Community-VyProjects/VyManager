@@ -3,8 +3,8 @@ import { qosNameList, qosValueList } from "@/lib/api/qos-save-ops";
 
 /**
  * Message key of each leaf, ip/ipv6 match leaves by their suffix. `description`
- * is `common.description`; every other key is under `qos.fields`. The order is
- * the display order.
+ * and `sourceAddress` are read from `common`; every other key is under
+ * `qos.fields`. The order is the display order.
  */
 const QOS_LEAF_LABELS = {
   description: "description",

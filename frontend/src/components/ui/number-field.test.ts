@@ -129,7 +129,6 @@ describe("shared NumberField", () => {
     const catalog = (locale: string, namespace: string) =>
       new Map(flat(JSON.parse(read(`messages/${locale}/${namespace}.json`)) as Record<string, unknown>));
     const commonEn = catalog("en", "common");
-    const commonZh = catalog("zh-CN", "common");
     const topLevel = [...commonEn.keys()].filter((key) => !key.includes("."));
     for (const namespace of [
       "bfd",
@@ -142,10 +141,8 @@ describe("shared NumberField", () => {
       "routerAdvert",
       "qos",
     ]) {
-      const en = catalog("en", namespace);
-      const zh = catalog("zh-CN", namespace);
-      for (const [key, text] of en) {
-        const copy = topLevel.find((c) => commonEn.get(c) === text && commonZh.get(c) === zh.get(key));
+      for (const [key, text] of catalog("en", namespace)) {
+        const copy = topLevel.find((c) => commonEn.get(c) === text);
         assert.equal(copy, undefined, `${namespace}.${key} copies common.${copy}`);
       }
     }

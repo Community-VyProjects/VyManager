@@ -15,7 +15,6 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import {
   Loader2,
   Plus,
@@ -138,7 +137,7 @@ export function ConntrackSyncModal({ config, features, onClose, onSubmit }: Conn
 
           {/* ── Tab 1: Interfaces ── */}
           <TabsContent value="interfaces" className="flex-1 overflow-hidden flex flex-col min-h-0">
-            <ScrollArea className="flex-1 pr-4 min-h-0">
+            <div className="flex-1 min-h-0 overflow-y-auto pr-4">
               <div className="space-y-3 py-2">
                 {draft.interfaces.length === 0 && (
                   <div className="border border-dashed rounded-md p-6 text-center text-sm text-muted-foreground">
@@ -198,12 +197,12 @@ export function ConntrackSyncModal({ config, features, onClose, onSubmit }: Conn
                   {tc("addInterface")}
                 </Button>
               </div>
-            </ScrollArea>
+            </div>
           </TabsContent>
 
           {/* ── Tab 2: Protocols & Failover ── */}
           <TabsContent value="protocols" className="flex-1 overflow-hidden flex flex-col min-h-0">
-            <ScrollArea className="flex-1 pr-4 min-h-0">
+            <div className="flex-1 min-h-0 overflow-y-auto pr-4">
               <div className="space-y-6 py-2">
                 <div className="space-y-3">
                   <Label className="text-sm font-medium">{t("modal.acceptProtocols")}</Label>
@@ -253,12 +252,12 @@ export function ConntrackSyncModal({ config, features, onClose, onSubmit }: Conn
                   />
                 </div>
               </div>
-            </ScrollArea>
+            </div>
           </TabsContent>
 
           {/* ── Tab 3: Advanced ── */}
           <TabsContent value="advanced" className="flex-1 overflow-hidden flex flex-col min-h-0">
-            <ScrollArea className="flex-1 pr-4 min-h-0">
+            <div className="flex-1 min-h-0 overflow-y-auto pr-4">
               <div className="space-y-6 py-2">
                 <div className="space-y-3">
                   <Label className="text-sm font-medium">{t("modal.queueSizes")}</Label>
@@ -367,7 +366,7 @@ export function ConntrackSyncModal({ config, features, onClose, onSubmit }: Conn
                   </div>
                 </div>
               </div>
-            </ScrollArea>
+            </div>
           </TabsContent>
         </Tabs>
 

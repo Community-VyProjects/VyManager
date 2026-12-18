@@ -14,7 +14,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { Loader2 } from "lucide-react";
 import { FormErrorLine } from "@/components/ui/form-error-line";
@@ -100,7 +99,7 @@ export function RpkiCacheServerModal({
           </DialogDescription>
         </DialogHeader>
 
-        <ScrollArea className="flex-1 min-h-0 pr-4">
+        <div className="flex-1 min-h-0 overflow-y-auto pr-4">
           <div className="space-y-5 py-2">
             {/* Address */}
             <div className="space-y-1.5">
@@ -191,7 +190,7 @@ export function RpkiCacheServerModal({
               )}
             </div>
           </div>
-        </ScrollArea>
+        </div>
 
         <FormErrorLine message={error} />
 
