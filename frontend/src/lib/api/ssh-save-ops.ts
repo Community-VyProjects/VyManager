@@ -95,6 +95,11 @@ function inRange(value: string, range: SSHRange): boolean {
   return n >= range.min && n <= range.max;
 }
 
+/** The compare key of a port: the number of a digit string (`022` and `22` are one port); other text keys as itself. */
+export function sshPortKey(value: string): string {
+  return /^[0-9]+$/.test(value) ? String(Number(value)) : value;
+}
+
 /** A `listen-address`: `ip-address`, or an `ipv6-link-local` address (optional zone). */
 export function isListenAddress(value: string): boolean {
   return isIPAddress(value) || isIPv6LinkLocal(value);
@@ -171,7 +176,7 @@ export function sshProblem(config: SSHConfig, ranges: SSHRanges): SSHProblem | n
   if (c.rekey.time && !c.rekey.data) return { key: "rekeyDataRequired" };
 
   const lists: [string[], (value: string) => string][] = [
-    [c.ports, (v) => String(Number(v))],
+    [c.ports, sshPortKey],
     [c.listen_addresses, canonicalAddress],
     [c.vrfs, (v) => v],
     [ac.allow_users, (v) => v],

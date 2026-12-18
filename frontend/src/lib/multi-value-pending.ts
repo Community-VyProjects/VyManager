@@ -1,10 +1,18 @@
 /**
  * The values of a `MultiValueInput` with the text still in its add box: a value typed
- * but not added is saved too, trimmed, once, and a blank box changes nothing.
+ * but not added is saved too, trimmed, once, and a blank box changes nothing. `key` is the
+ * compare key of a list whose values have more than one spelling (an IPv6 address, a domain),
+ * so a typed value already listed in another spelling is not added twice.
  */
-export function withPendingValue(values: string[], typed: string): string[] {
+export function withPendingValue(
+  values: string[],
+  typed: string,
+  key: (value: string) => string = (value) => value,
+): string[] {
   const value = typed.trim();
-  return value === "" || values.includes(value) ? values : [...values, value];
+  if (value === "") return values;
+  const typedKey = key(value);
+  return values.some((listed) => key(listed) === typedKey) ? values : [...values, value];
 }
 
 /**

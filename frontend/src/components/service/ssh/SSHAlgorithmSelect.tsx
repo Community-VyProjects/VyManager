@@ -13,6 +13,8 @@ interface SSHAlgorithmSelectProps {
   /** In preference order: a pick is appended. */
   selected: string[];
   onChange: (values: string[]) => void;
+  /** While a save runs: the badges are not form controls, so a disabled fieldset does not stop them. */
+  disabled?: boolean;
 }
 
 /**
@@ -20,10 +22,11 @@ interface SSHAlgorithmSelectProps {
  * value missing from the options stays listed so it can be removed. Empty
  * selection means "use the VyOS defaults".
  */
-export function SSHAlgorithmSelect({ label, options, selected, onChange }: SSHAlgorithmSelectProps) {
+export function SSHAlgorithmSelect({ label, options, selected, onChange, disabled = false }: SSHAlgorithmSelectProps) {
   const t = useTranslations("ssh");
   const listed = [...options, ...selected.filter((value) => !options.includes(value))];
   const toggle = (value: string) => {
+    if (disabled) return;
     onChange(selected.includes(value) ? selected.filter((v) => v !== value) : [...selected, value]);
   };
 
@@ -32,7 +35,7 @@ export function SSHAlgorithmSelect({ label, options, selected, onChange }: SSHAl
       <div className="flex items-center justify-between">
         <Label className="text-sm font-medium">{label}</Label>
         {selected.length > 0 && (
-          <Button type="button" variant="ghost" size="sm" className="h-7 text-xs" onClick={() => onChange([])}>
+          <Button type="button" variant="ghost" size="sm" className="h-7 text-xs" onClick={() => onChange([])} disabled={disabled}>
             {t("algorithms.clear", { count: selected.length })}
           </Button>
         )}
@@ -44,10 +47,11 @@ export function SSHAlgorithmSelect({ label, options, selected, onChange }: SSHAl
             <Badge
               key={option}
               variant={isSelected ? "default" : "outline"}
-              className="font-mono text-xs cursor-pointer gap-1 select-none"
+              className={`font-mono text-xs gap-1 select-none ${disabled ? "opacity-50" : "cursor-pointer"}`}
               role="checkbox"
               aria-checked={isSelected}
-              tabIndex={0}
+              aria-disabled={disabled}
+              tabIndex={disabled ? -1 : 0}
               onClick={() => toggle(option)}
               onKeyDown={(e) => {
                 if (e.key === " " || e.key === "Enter") {

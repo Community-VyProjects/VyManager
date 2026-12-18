@@ -33,6 +33,7 @@ import {
   emptyPending,
   interfaceDraft,
   interfaceProblem,
+  interfaceWithPending,
   nat64Draft,
   nat64Problem,
   normalizeInterfaceDraft,
@@ -42,7 +43,6 @@ import {
   problemValues,
   routeDraft,
   routeProblem,
-  withPending,
   type InterfaceDraft,
   type ListField,
   type Nat64Draft,
@@ -190,7 +190,7 @@ export function RouterAdvertInterfaceModal({
       setError(t("validation.nat64FormOpen"));
       return;
     }
-    const merged = withPending(draft, pending);
+    const merged = interfaceWithPending(draft, pending);
     const problem = interfaceProblem(merged, capabilities);
     if (problem) {
       setTab(problemTab(problem.key));
@@ -227,7 +227,6 @@ export function RouterAdvertInterfaceModal({
       draft={pending[field]}
       onDraftChange={(text) => setPendingText(field, text)}
       placeholder={t("modal.examplePlaceholder", { example })}
-      disabled={loading}
     />
   );
 
@@ -240,7 +239,6 @@ export function RouterAdvertInterfaceModal({
           size="icon"
           className="h-6 w-6"
           onClick={onEdit}
-          disabled={loading}
           aria-label={t("shared.edit", { name })}
         >
           <Pencil className="h-3 w-3" />
@@ -251,7 +249,6 @@ export function RouterAdvertInterfaceModal({
           size="icon"
           className="h-6 w-6 text-destructive hover:text-destructive"
           onClick={onRemove}
-          disabled={loading}
           aria-label={tc("removeValue", { value: name })}
         >
           <Trash2 className="h-3 w-3" />
@@ -316,6 +313,7 @@ export function RouterAdvertInterfaceModal({
             value={prefixEditor.row.baseInterface}
             onValueChange={(v) => setPrefixEditor({ ...prefixEditor, row: { ...prefixEditor.row, baseInterface: v } })}
             noneOption={{ label: tc("none"), value: "" }}
+            disabled={loading}
           />
         </div>
       )}
@@ -370,6 +368,7 @@ export function RouterAdvertInterfaceModal({
             names={values.preferences}
             onValueChange={(v) => setRouteEditor({ ...routeEditor, row: { ...routeEditor.row, preference: v } })}
             noneLabel={defaultLabel(defaults.route_preference)}
+            disabled={loading}
           />
         </div>
         <div className="space-y-1.5">
@@ -439,326 +438,327 @@ export function RouterAdvertInterfaceModal({
         <form onSubmit={handleSubmit} noValidate className="space-y-4">
           <FormErrorLine message={error} />
 
-          <Tabs value={tab} onValueChange={(v) => setTab(v as RouterAdvertTab)}>
-            <TabsList className="w-full">
-              <TabsTrigger value="general" className="flex-1">{t("modal.tabGeneral")}</TabsTrigger>
-              <TabsTrigger value="prefixes" className="flex-1">
-                {t("shared.prefixes")}
-                {draft.prefixes.length > 0 && (
-                  <Badge variant="secondary" className="ml-1.5 text-xs">{draft.prefixes.length}</Badge>
-                )}
-              </TabsTrigger>
-              <TabsTrigger value="dns" className="flex-1">{t("shared.dns")}</TabsTrigger>
-              <TabsTrigger value="routes" className="flex-1">
-                {t("modal.tabRoutes")}
-                {draft.routes.length + draft.nat64Prefixes.length > 0 && (
-                  <Badge variant="secondary" className="ml-1.5 text-xs">
-                    {draft.routes.length + draft.nat64Prefixes.length}
-                  </Badge>
-                )}
-              </TabsTrigger>
-            </TabsList>
+          <fieldset disabled={loading} className="min-w-0">
+            <Tabs value={tab} onValueChange={(v) => setTab(v as RouterAdvertTab)}>
+              <TabsList className="w-full">
+                <TabsTrigger value="general" className="flex-1">{t("modal.tabGeneral")}</TabsTrigger>
+                <TabsTrigger value="prefixes" className="flex-1">
+                  {t("shared.prefixes")}
+                  {draft.prefixes.length > 0 && (
+                    <Badge variant="secondary" className="ml-1.5 text-xs">{draft.prefixes.length}</Badge>
+                  )}
+                </TabsTrigger>
+                <TabsTrigger value="dns" className="flex-1">{t("shared.dns")}</TabsTrigger>
+                <TabsTrigger value="routes" className="flex-1">
+                  {t("modal.tabRoutes")}
+                  {draft.routes.length + draft.nat64Prefixes.length > 0 && (
+                    <Badge variant="secondary" className="ml-1.5 text-xs">
+                      {draft.routes.length + draft.nat64Prefixes.length}
+                    </Badge>
+                  )}
+                </TabsTrigger>
+              </TabsList>
 
-            {/* ---- General ---- */}
-            <TabsContent value="general" className="space-y-5 pt-2">
-              <div className="space-y-1.5">
-                <Label htmlFor="ra-iface">{t("modal.interfaceName")}</Label>
-                {isEdit ? (
-                  <Input id="ra-iface" value={draft.name} disabled className="font-mono" />
-                ) : (
-                  <InterfaceSelect
-                    id="ra-iface"
-                    value={draft.name}
-                    onValueChange={(name) => update({ name })}
-                    filter={(iface) => !configuredNames.includes(iface.name)}
-                    placeholder={tc("selectInterface")}
-                  />
-                )}
-              </div>
-
-              <div className="space-y-3">
-                <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
-                  {t("modal.timingBehavior")}
-                </p>
-                <div className="grid grid-cols-2 gap-4">
-                  <NumberField
-                    id="ra-default-lifetime"
-                    className="space-y-1.5"
-                    label={t("modal.defaultLifetime")}
-                    value={draft.defaultLifetime}
-                    onChange={(defaultLifetime) => update({ defaultLifetime })}
-                    range={ranges.default_lifetime}
-                    placeholder={t("modal.defaultLifetimePlaceholder", ranges.default_lifetime)}
-                  />
-                  <div className="space-y-1.5">
-                    <Label htmlFor="ra-default-preference">{t("modal.defaultPreference")}</Label>
-                    <NamedListSelect
-                      id="ra-default-preference"
-                      value={draft.defaultPreference}
-                      names={values.preferences}
-                      onValueChange={(defaultPreference) => update({ defaultPreference })}
-                      noneLabel={defaultLabel(defaults.default_preference)}
+              {/* ---- General ---- */}
+              <TabsContent value="general" className="space-y-5 pt-2">
+                <div className="space-y-1.5">
+                  <Label htmlFor="ra-iface">{t("modal.interfaceName")}</Label>
+                  {isEdit ? (
+                    <Input id="ra-iface" value={draft.name} disabled className="font-mono" />
+                  ) : (
+                    <InterfaceSelect
+                      id="ra-iface"
+                      value={draft.name}
+                      onValueChange={(name) => update({ name })}
+                      filter={(iface) => !configuredNames.includes(iface.name)}
+                      placeholder={tc("selectInterface")}
+                      disabled={loading}
                     />
-                  </div>
-                  <NumberField
-                    id="ra-hop-limit"
-                    className="space-y-1.5"
-                    label={t("modal.hopLimit")}
-                    value={draft.hopLimit}
-                    onChange={(hopLimit) => update({ hopLimit })}
-                    range={ranges.hop_limit}
-                    placeholder={rangeDefaultPlaceholder(ranges.hop_limit, defaults.hop_limit)}
-                  />
-                  <NumberField
-                    id="ra-link-mtu"
-                    className="space-y-1.5"
-                    label={t("modal.linkMtu")}
-                    value={draft.linkMtu}
-                    onChange={(linkMtu) => update({ linkMtu })}
-                    range={ranges.link_mtu}
-                  />
-                  <NumberField
-                    id="ra-reachable-time"
-                    className="space-y-1.5"
-                    label={t("modal.reachableTime")}
-                    value={draft.reachableTime}
-                    onChange={(reachableTime) => update({ reachableTime })}
-                    range={ranges.reachable_time}
-                    placeholder={rangeDefaultPlaceholder(ranges.reachable_time, defaults.reachable_time)}
-                  />
-                  <NumberField
-                    id="ra-retrans-timer"
-                    className="space-y-1.5"
-                    label={t("modal.retransTimer")}
-                    value={draft.retransTimer}
-                    onChange={(retransTimer) => update({ retransTimer })}
-                    range={ranges.retrans_timer}
-                    placeholder={rangeDefaultPlaceholder(ranges.retrans_timer, defaults.retrans_timer)}
-                  />
-                  <NumberField
-                    id="ra-interval-max"
-                    className="space-y-1.5"
-                    label={t("modal.intervalMax")}
-                    value={draft.intervalMax}
-                    onChange={(intervalMax) => update({ intervalMax })}
-                    range={ranges.interval_max}
-                    placeholder={rangeDefaultPlaceholder(ranges.interval_max, defaults.interval_max)}
-                  />
-                  <NumberField
-                    id="ra-interval-min"
-                    className="space-y-1.5"
-                    label={t("modal.intervalMin")}
-                    value={draft.intervalMin}
-                    onChange={(intervalMin) => update({ intervalMin })}
-                    range={ranges.interval_min}
-                  />
-                  {features.captive_portal && (
-                    <div className="col-span-2 space-y-1.5">
-                      <Label htmlFor="ra-captive-portal">{t("modal.captivePortal")}</Label>
-                      <Input
-                        id="ra-captive-portal"
-                        placeholder={t("modal.examplePlaceholder", { example: "https://portal.example.com/api" })}
-                        value={draft.captivePortal}
-                        onChange={(e) => update({ captivePortal: e.target.value })}
-                      />
-                    </div>
                   )}
                 </div>
-              </div>
 
-              <div className="space-y-3">
-                <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
-                  {t("shared.flags")}
-                </p>
-                <div className="grid grid-cols-2 gap-3">
-                  {(
-                    [
-                      ["managedFlag", "ra-managed-flag"],
-                      ["otherConfigFlag", "ra-other-config-flag"],
-                      ["noSendAdvert", "ra-no-send-advert"],
-                      ["noSendInterval", "ra-no-send-interval"],
-                    ] as const
-                  ).map(([key, id]) => (
-                    <div key={key} className="flex items-center gap-2">
-                      <Checkbox id={id} checked={draft[key]} onCheckedChange={(c) => updateKey(key, !!c)} />
-                      <Label htmlFor={id} className="cursor-pointer text-sm">
-                        {t(`modal.${key}`)}
-                      </Label>
+                <div className="space-y-3">
+                  <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
+                    {t("modal.timingBehavior")}
+                  </p>
+                  <div className="grid grid-cols-2 gap-4">
+                    <NumberField
+                      id="ra-default-lifetime"
+                      className="space-y-1.5"
+                      label={t("modal.defaultLifetime")}
+                      value={draft.defaultLifetime}
+                      onChange={(defaultLifetime) => update({ defaultLifetime })}
+                      range={ranges.default_lifetime}
+                      placeholder={t("modal.defaultLifetimePlaceholder", ranges.default_lifetime)}
+                    />
+                    <div className="space-y-1.5">
+                      <Label htmlFor="ra-default-preference">{t("modal.defaultPreference")}</Label>
+                      <NamedListSelect
+                        id="ra-default-preference"
+                        value={draft.defaultPreference}
+                        names={values.preferences}
+                        onValueChange={(defaultPreference) => update({ defaultPreference })}
+                        noneLabel={defaultLabel(defaults.default_preference)}
+                        disabled={loading}
+                      />
                     </div>
-                  ))}
+                    <NumberField
+                      id="ra-hop-limit"
+                      className="space-y-1.5"
+                      label={t("modal.hopLimit")}
+                      value={draft.hopLimit}
+                      onChange={(hopLimit) => update({ hopLimit })}
+                      range={ranges.hop_limit}
+                      placeholder={rangeDefaultPlaceholder(ranges.hop_limit, defaults.hop_limit)}
+                    />
+                    <NumberField
+                      id="ra-link-mtu"
+                      className="space-y-1.5"
+                      label={t("modal.linkMtu")}
+                      value={draft.linkMtu}
+                      onChange={(linkMtu) => update({ linkMtu })}
+                      range={ranges.link_mtu}
+                    />
+                    <NumberField
+                      id="ra-reachable-time"
+                      className="space-y-1.5"
+                      label={t("modal.reachableTime")}
+                      value={draft.reachableTime}
+                      onChange={(reachableTime) => update({ reachableTime })}
+                      range={ranges.reachable_time}
+                      placeholder={rangeDefaultPlaceholder(ranges.reachable_time, defaults.reachable_time)}
+                    />
+                    <NumberField
+                      id="ra-retrans-timer"
+                      className="space-y-1.5"
+                      label={t("modal.retransTimer")}
+                      value={draft.retransTimer}
+                      onChange={(retransTimer) => update({ retransTimer })}
+                      range={ranges.retrans_timer}
+                      placeholder={rangeDefaultPlaceholder(ranges.retrans_timer, defaults.retrans_timer)}
+                    />
+                    <NumberField
+                      id="ra-interval-max"
+                      className="space-y-1.5"
+                      label={t("modal.intervalMax")}
+                      value={draft.intervalMax}
+                      onChange={(intervalMax) => update({ intervalMax })}
+                      range={ranges.interval_max}
+                      placeholder={rangeDefaultPlaceholder(ranges.interval_max, defaults.interval_max)}
+                    />
+                    <NumberField
+                      id="ra-interval-min"
+                      className="space-y-1.5"
+                      label={t("modal.intervalMin")}
+                      value={draft.intervalMin}
+                      onChange={(intervalMin) => update({ intervalMin })}
+                      range={ranges.interval_min}
+                    />
+                    {features.captive_portal && (
+                      <div className="col-span-2 space-y-1.5">
+                        <Label htmlFor="ra-captive-portal">{t("modal.captivePortal")}</Label>
+                        <Input
+                          id="ra-captive-portal"
+                          placeholder={t("modal.examplePlaceholder", { example: "https://portal.example.com/api" })}
+                          value={draft.captivePortal}
+                          onChange={(e) => update({ captivePortal: e.target.value })}
+                        />
+                      </div>
+                    )}
+                  </div>
                 </div>
-              </div>
 
-              {listField("sourceAddress", "ra-source-address", t("modal.sourceAddresses"), "2001:db8::1")}
-              {listField("autoIgnore", "ra-auto-ignore", t("modal.autoIgnore"), "2001:db8:ff::/64")}
-            </TabsContent>
+                <div className="space-y-3">
+                  <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
+                    {t("shared.flags")}
+                  </p>
+                  <div className="grid grid-cols-2 gap-3">
+                    {(
+                      [
+                        ["managedFlag", "ra-managed-flag"],
+                        ["otherConfigFlag", "ra-other-config-flag"],
+                        ["noSendAdvert", "ra-no-send-advert"],
+                        ["noSendInterval", "ra-no-send-interval"],
+                      ] as const
+                    ).map(([key, id]) => (
+                      <div key={key} className="flex items-center gap-2">
+                        <Checkbox id={id} checked={draft[key]} onCheckedChange={(c) => updateKey(key, !!c)} />
+                        <Label htmlFor={id} className="cursor-pointer text-sm">
+                          {t(`modal.${key}`)}
+                        </Label>
+                      </div>
+                    ))}
+                  </div>
+                </div>
 
-            {/* ---- Prefixes ---- */}
-            <TabsContent value="prefixes" className="space-y-3 pt-2">
-              <div className="flex items-center justify-between">
-                <p className="text-sm font-medium">{t("modal.raPrefixes")}</p>
-                {!editorOpen && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={() => setPrefixEditor({ index: null, row: prefixDraft(null) })}
-                    disabled={loading}
-                  >
-                    <Plus className="h-3.5 w-3.5 mr-1" />
-                    {t("modal.addPrefix")}
-                  </Button>
-                )}
-              </div>
-              {draft.prefixes.length === 0 && !prefixEditor && (
-                <p className="text-sm text-muted-foreground">{t("modal.noPrefixes")}</p>
-              )}
-              <div className="space-y-2">
-                {draft.prefixes.map((p, idx) =>
-                  prefixEditor?.index === idx ? (
-                    <div key={p.prefix}>{prefixEditorView}</div>
-                  ) : (
-                    <div key={p.prefix} className="flex items-center gap-2 rounded-md border px-3 py-2 text-sm">
-                      <span className="font-mono font-medium flex-1 truncate">{p.prefix}</span>
-                      {lifetimeBadge("validBadge", p.validLifetime)}
-                      {lifetimeBadge("preferredBadge", p.preferredLifetime)}
-                      {p.noAutonomousFlag && (
-                        <Badge variant="secondary" className="shrink-0 text-xs bg-amber-500/10 text-amber-600 dark:text-amber-400">
-                          {t("shared.noAutonomousFlag")}
-                        </Badge>
-                      )}
-                      {p.noOnLinkFlag && (
-                        <Badge variant="secondary" className="shrink-0 text-xs bg-amber-500/10 text-amber-600 dark:text-amber-400">
-                          {t("shared.noOnLinkFlag")}
-                        </Badge>
-                      )}
-                      {rowActions(
-                        p.prefix,
-                        () => {
-                          setRowError(null);
-                          setPrefixEditor({ index: idx, row: { ...p } });
-                        },
-                        () => update({ prefixes: draft.prefixes.filter((_, i) => i !== idx) })
-                      )}
-                    </div>
-                  )
-                )}
-                {prefixEditor?.index === null && prefixEditorView}
-              </div>
-            </TabsContent>
+                {listField("sourceAddress", "ra-source-address", t("modal.sourceAddresses"), "2001:db8::1")}
+                {listField("autoIgnore", "ra-auto-ignore", t("modal.autoIgnore"), "2001:db8:ff::/64")}
+              </TabsContent>
 
-            {/* ---- DNS ---- */}
-            <TabsContent value="dns" className="space-y-5 pt-2">
-              {listField("nameServer", "ra-name-server", t("modal.nameServers"), "2001:db8::53")}
-              <NumberField
-                id="ra-name-server-lifetime"
-                className="space-y-1.5"
-                label={t("modal.nameServerLifetime")}
-                value={draft.nameServerLifetime}
-                onChange={(nameServerLifetime) => update({ nameServerLifetime })}
-                range={ranges.name_server_lifetime}
-              />
-              <Separator />
-              {listField("dnssl", "ra-dnssl", t("modal.dnssl"), "example.com")}
-            </TabsContent>
-
-            {/* ---- Routes and NAT64 ---- */}
-            <TabsContent value="routes" className="space-y-5 pt-2">
-              <div className="space-y-3">
+              {/* ---- Prefixes ---- */}
+              <TabsContent value="prefixes" className="space-y-3 pt-2">
                 <div className="flex items-center justify-between">
-                  <p className="text-sm font-medium">{t("shared.routes")}</p>
+                  <p className="text-sm font-medium">{t("modal.raPrefixes")}</p>
                   {!editorOpen && (
                     <Button
                       type="button"
                       size="sm"
                       variant="outline"
-                      onClick={() => setRouteEditor({ index: null, row: routeDraft(null) })}
-                      disabled={loading}
+                      onClick={() => setPrefixEditor({ index: null, row: prefixDraft(null) })}
                     >
                       <Plus className="h-3.5 w-3.5 mr-1" />
-                      {t("modal.addRoute")}
+                      {t("modal.addPrefix")}
                     </Button>
                   )}
                 </div>
-                {draft.routes.length === 0 && !routeEditor && (
-                  <p className="text-sm text-muted-foreground">{t("modal.noRoutes")}</p>
+                {draft.prefixes.length === 0 && !prefixEditor && (
+                  <p className="text-sm text-muted-foreground">{t("modal.noPrefixes")}</p>
                 )}
                 <div className="space-y-2">
-                  {draft.routes.map((r, idx) =>
-                    routeEditor?.index === idx ? (
-                      <div key={r.route}>{routeEditorView}</div>
+                  {draft.prefixes.map((p, idx) =>
+                    prefixEditor?.index === idx ? (
+                      <div key={p.prefix}>{prefixEditorView}</div>
                     ) : (
-                      <div key={r.route} className="flex items-center gap-2 rounded-md border px-3 py-2 text-sm">
-                        <span className="font-mono font-medium flex-1 truncate">{r.route}</span>
-                        {r.preference.trim() && (
-                          <Badge variant="secondary" className="shrink-0 text-xs">{r.preference.trim()}</Badge>
+                      <div key={p.prefix} className="flex items-center gap-2 rounded-md border px-3 py-2 text-sm">
+                        <span className="font-mono font-medium flex-1 truncate">{p.prefix}</span>
+                        {lifetimeBadge("validBadge", p.validLifetime)}
+                        {lifetimeBadge("preferredBadge", p.preferredLifetime)}
+                        {p.noAutonomousFlag && (
+                          <Badge variant="secondary" className="shrink-0 text-xs bg-amber-500/10 text-amber-600 dark:text-amber-400">
+                            {t("shared.noAutonomousFlag")}
+                          </Badge>
                         )}
-                        {lifetimeBadge("validBadge", r.validLifetime)}
-                        {r.noRemoveRoute && (
-                          <Badge variant="secondary" className="shrink-0 text-xs bg-blue-500/10 text-blue-600 dark:text-blue-400">
-                            {t("shared.noRemoveRoute")}
+                        {p.noOnLinkFlag && (
+                          <Badge variant="secondary" className="shrink-0 text-xs bg-amber-500/10 text-amber-600 dark:text-amber-400">
+                            {t("shared.noOnLinkFlag")}
                           </Badge>
                         )}
                         {rowActions(
-                          r.route,
+                          p.prefix,
                           () => {
                             setRowError(null);
-                            setRouteEditor({ index: idx, row: { ...r } });
+                            setPrefixEditor({ index: idx, row: { ...p } });
                           },
-                          () => update({ routes: draft.routes.filter((_, i) => i !== idx) })
+                          () => update({ prefixes: draft.prefixes.filter((_, i) => i !== idx) })
                         )}
                       </div>
                     )
                   )}
-                  {routeEditor?.index === null && routeEditorView}
+                  {prefixEditor?.index === null && prefixEditorView}
                 </div>
-              </div>
+              </TabsContent>
 
-              <Separator />
+              {/* ---- DNS ---- */}
+              <TabsContent value="dns" className="space-y-5 pt-2">
+                {listField("nameServer", "ra-name-server", t("modal.nameServers"), "2001:db8::53")}
+                <NumberField
+                  id="ra-name-server-lifetime"
+                  className="space-y-1.5"
+                  label={t("modal.nameServerLifetime")}
+                  value={draft.nameServerLifetime}
+                  onChange={(nameServerLifetime) => update({ nameServerLifetime })}
+                  range={ranges.name_server_lifetime}
+                />
+                <Separator />
+                {listField("dnssl", "ra-dnssl", t("modal.dnssl"), "example.com")}
+              </TabsContent>
 
-              <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <p className="text-sm font-medium">{t("shared.nat64Prefixes")}</p>
-                  {!editorOpen && (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      onClick={() => setNat64Editor({ index: null, row: nat64Draft(null) })}
-                      disabled={loading}
-                    >
-                      <Plus className="h-3.5 w-3.5 mr-1" />
-                      {t("modal.addNat64")}
-                    </Button>
+              {/* ---- Routes and NAT64 ---- */}
+              <TabsContent value="routes" className="space-y-5 pt-2">
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <p className="text-sm font-medium">{t("shared.routes")}</p>
+                    {!editorOpen && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => setRouteEditor({ index: null, row: routeDraft(null) })}
+                      >
+                        <Plus className="h-3.5 w-3.5 mr-1" />
+                        {t("modal.addRoute")}
+                      </Button>
+                    )}
+                  </div>
+                  {draft.routes.length === 0 && !routeEditor && (
+                    <p className="text-sm text-muted-foreground">{t("modal.noRoutes")}</p>
                   )}
+                  <div className="space-y-2">
+                    {draft.routes.map((r, idx) =>
+                      routeEditor?.index === idx ? (
+                        <div key={r.route}>{routeEditorView}</div>
+                      ) : (
+                        <div key={r.route} className="flex items-center gap-2 rounded-md border px-3 py-2 text-sm">
+                          <span className="font-mono font-medium flex-1 truncate">{r.route}</span>
+                          {r.preference.trim() && (
+                            <Badge variant="secondary" className="shrink-0 text-xs">{r.preference.trim()}</Badge>
+                          )}
+                          {lifetimeBadge("validBadge", r.validLifetime)}
+                          {r.noRemoveRoute && (
+                            <Badge variant="secondary" className="shrink-0 text-xs bg-blue-500/10 text-blue-600 dark:text-blue-400">
+                              {t("shared.noRemoveRoute")}
+                            </Badge>
+                          )}
+                          {rowActions(
+                            r.route,
+                            () => {
+                              setRowError(null);
+                              setRouteEditor({ index: idx, row: { ...r } });
+                            },
+                            () => update({ routes: draft.routes.filter((_, i) => i !== idx) })
+                          )}
+                        </div>
+                      )
+                    )}
+                    {routeEditor?.index === null && routeEditorView}
+                  </div>
                 </div>
-                {draft.nat64Prefixes.length === 0 && !nat64Editor && (
-                  <p className="text-sm text-muted-foreground">{t("modal.noNat64")}</p>
-                )}
-                <div className="space-y-2">
-                  {draft.nat64Prefixes.map((n, idx) =>
-                    nat64Editor?.index === idx ? (
-                      <div key={n.prefix}>{nat64EditorView}</div>
-                    ) : (
-                      <div key={n.prefix} className="flex items-center gap-2 rounded-md border px-3 py-2 text-sm">
-                        <span className="font-mono font-medium flex-1 truncate">{n.prefix}</span>
-                        {lifetimeBadge("validBadge", n.validLifetime)}
-                        {rowActions(
-                          n.prefix,
-                          () => {
-                            setRowError(null);
-                            setNat64Editor({ index: idx, row: { ...n } });
-                          },
-                          () => update({ nat64Prefixes: draft.nat64Prefixes.filter((_, i) => i !== idx) })
-                        )}
-                      </div>
-                    )
+
+                <Separator />
+
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <p className="text-sm font-medium">{t("shared.nat64Prefixes")}</p>
+                    {!editorOpen && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => setNat64Editor({ index: null, row: nat64Draft(null) })}
+                      >
+                        <Plus className="h-3.5 w-3.5 mr-1" />
+                        {t("modal.addNat64")}
+                      </Button>
+                    )}
+                  </div>
+                  {draft.nat64Prefixes.length === 0 && !nat64Editor && (
+                    <p className="text-sm text-muted-foreground">{t("modal.noNat64")}</p>
                   )}
-                  {nat64Editor?.index === null && nat64EditorView}
+                  <div className="space-y-2">
+                    {draft.nat64Prefixes.map((n, idx) =>
+                      nat64Editor?.index === idx ? (
+                        <div key={n.prefix}>{nat64EditorView}</div>
+                      ) : (
+                        <div key={n.prefix} className="flex items-center gap-2 rounded-md border px-3 py-2 text-sm">
+                          <span className="font-mono font-medium flex-1 truncate">{n.prefix}</span>
+                          {lifetimeBadge("validBadge", n.validLifetime)}
+                          {rowActions(
+                            n.prefix,
+                            () => {
+                              setRowError(null);
+                              setNat64Editor({ index: idx, row: { ...n } });
+                            },
+                            () => update({ nat64Prefixes: draft.nat64Prefixes.filter((_, i) => i !== idx) })
+                          )}
+                        </div>
+                      )
+                    )}
+                    {nat64Editor?.index === null && nat64EditorView}
+                  </div>
                 </div>
-              </div>
-            </TabsContent>
-          </Tabs>
+              </TabsContent>
+            </Tabs>
+          </fieldset>
 
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>

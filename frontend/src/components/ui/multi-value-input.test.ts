@@ -4,6 +4,8 @@ import { join } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { withPendingAddress, withPendingValue } from "../../lib/multi-value-pending";
+import { sshPortKey } from "../../lib/api/ssh-save-ops";
+import { canonicalAddress, canonicalPrefix } from "../../lib/validators/ip-address";
 
 // The multi-value chip editor is one shared control. These checks catch a screen
 // growing its own copy again, or the control moving back into a feature folder.
@@ -339,6 +341,56 @@ describe("multi-value input", () => {
     assert.deepEqual(withPendingValue(["10.0.0.1"], "10.0.0.1"), ["10.0.0.1"]);
     assert.deepEqual(withPendingValue(["10.0.0.1"], "   "), ["10.0.0.1"]);
     assert.deepEqual(withPendingValue([], ""), []);
+  });
+
+  it("compares the pending text by the list's own key when it has one", () => {
+    const lower = (value: string) => value.toLowerCase();
+    assert.deepEqual(withPendingValue(["example.com"], " EXAMPLE.COM ", lower), ["example.com"]);
+    assert.deepEqual(withPendingValue(["example.com"], " Example.net ", lower), ["example.com", "Example.net"]);
+    assert.deepEqual(withPendingValue(["example.com"], " ", lower), ["example.com"]);
+    // The keys the SSH and LLDP save checks compare by.
+    assert.deepEqual(withPendingValue(["22"], " 022 ", sshPortKey), ["22"]);
+    // Text that is no digit string stays, so the save check rejects it instead of it being dropped.
+    assert.deepEqual(withPendingValue(["22"], "0x16", sshPortKey), ["22", "0x16"]);
+    assert.deepEqual(withPendingValue(["2001:db8::1"], "2001:DB8:0::1", canonicalAddress), ["2001:db8::1"]);
+    assert.deepEqual(withPendingValue(["2001:db8::/64"], "2001:DB8:0::/64", canonicalPrefix), ["2001:db8::/64"]);
+    assert.deepEqual(withPendingValue(["2001:db8::/64"], "2001:db8:1::/64", canonicalPrefix), ["2001:db8::/64", "2001:db8:1::/64"]);
+  });
+
+  it("merges the SSH, LLDP and router advertisement add boxes with the shared helper", () => {
+    assert.doesNotMatch(read("src/components/service/ssh/ssh-form.ts"), /withPending\b/);
+    const merges: [string, string[]][] = [
+      [
+        "src/components/service/ssh/SSHConnectionModal.tsx",
+        [
+          "withPendingValue(ports, portDraft, sshPortKey)",
+          "withPendingValue(listenAddresses, listenDraft, canonicalAddress)",
+        ],
+      ],
+      [
+        "src/components/service/ssh/SSHProtectionModal.tsx",
+        ["withPendingValue(allowFrom, allowFromDraft, canonicalPrefix)"],
+      ],
+      [
+        "src/components/service/ssh/SSHAuthenticationModal.tsx",
+        ["allow_users", "allow_groups", "deny_users", "deny_groups"].map(
+          (list) => `${list}: withPendingValue(access.${list}, drafts.${list})`,
+        ),
+      ],
+      [
+        "src/components/service/lldp/LLDPSettingsModal.tsx",
+        ["withPendingValue(draft.managementAddresses, addressDraft, canonicalAddress)"],
+      ],
+      [
+        "src/lib/api/router-advert-save-ops.ts",
+        ["withPendingValue(draft[field], pending[field], (value) => listKey(field, value))"],
+      ],
+    ];
+    for (const [file, calls] of merges) {
+      const src = read(file);
+      for (const call of calls) assert.ok(src.includes(call), `${file}: ${call}`);
+      assert.ok(!/\bwithPending\(|pending \? \[\.\.\./.test(src), file);
+    }
   });
 
   it("lets the conntrack interface pickers load and report their own list", () => {

@@ -43,7 +43,7 @@
   },
   "delete": {
     "title": "Remove Interface Override",
-    "description": "Remove LLDP configuration override for <mono>{name}</mono>? The interface will revert to default LLDP behaviour.",
+    "description": "Remove LLDP configuration override for <mono>{name}</mono>?",
     "failed": "Failed to remove the interface override"
   },
   "settings": {
@@ -68,7 +68,6 @@
     "altitudeInvalid": "Altitude must be a whole number of meters",
     "latitudeRequired": "Coordinates need a latitude",
     "elinInvalid": "ELIN must be 10–25 digits",
-    "interfacesLoadFailed": "Failed to load interfaces",
     "saveFailed": "Failed to save the interface override",
     "allInterfaces": "Apply to all interfaces",
     "editTitle": "Edit Interface Override",

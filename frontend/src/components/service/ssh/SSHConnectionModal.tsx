@@ -11,7 +11,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
 import { Loader2 } from "lucide-react";
@@ -19,10 +18,13 @@ import { FormErrorLine } from "@/components/ui/form-error-line";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { VrfMultiSelect } from "@/components/ui/vrf-multi-select";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
+import { NumberField } from "@/components/ui/number-field";
 import { sshService, type SSHCapabilities, type SSHConfig } from "@/lib/api/ssh";
-import { sshProblem, type SSHRanges } from "@/lib/api/ssh-save-ops";
-import type { ApiError } from "@/lib/types/api";
-import { useSSHProblemMessage, withPending } from "./ssh-form";
+import { sshPortKey, sshProblem, type SSHRanges } from "@/lib/api/ssh-save-ops";
+import { caughtMessage } from "@/lib/api-error";
+import { withPendingValue } from "@/lib/multi-value-pending";
+import { canonicalAddress } from "@/lib/validators/ip-address";
+import { useSSHProblemMessage } from "./ssh-form";
 
 interface SSHConnectionModalProps {
   open: boolean;
@@ -72,8 +74,9 @@ export function SSHConnectionModal({
   const handleSubmit = async () => {
     const next: SSHConfig = {
       ...config,
-      ports: withPending(ports, portDraft),
-      listen_addresses: withPending(listenAddresses, listenDraft),
+      // Compared by the keys the save check's duplicate test uses.
+      ports: withPendingValue(ports, portDraft, sshPortKey),
+      listen_addresses: withPendingValue(listenAddresses, listenDraft, canonicalAddress),
       vrfs,
       loglevel: loglevel || null,
       client_keepalive_interval: keepalive,
@@ -91,7 +94,7 @@ export function SSHConnectionModal({
       onSuccess();
       onOpenChange(false);
     } catch (err) {
-      setError((err as ApiError).message || t("connection.saveFailed"));
+      setError(caughtMessage(err, t("connection.saveFailed")));
     } finally {
       setSubmitting(false);
     }
@@ -105,7 +108,7 @@ export function SSHConnectionModal({
           <DialogDescription>{t("connection.description")}</DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-5 py-1">
+        <fieldset disabled={submitting} className="space-y-5 py-1 min-w-0">
           <MultiValueInput
             id="ssh-ports"
             label={t("content.ports")}
@@ -144,6 +147,7 @@ export function SSHConnectionModal({
               onChange={edit(setVrfs)}
               placeholder={t("connection.selectVrf")}
               extraOptions={[{ label: tc("default"), value: "default" }]}
+              disabled={submitting}
             />
           </div>
 
@@ -159,51 +163,46 @@ export function SSHConnectionModal({
               names={capabilities.values.loglevels || []}
               onValueChange={edit(setLoglevel)}
               noneLabel={t("content.defaultValue", { value: defaults.loglevel ?? "" })}
+              disabled={submitting}
             />
           </div>
 
-          <div className="space-y-1.5">
-            <Label htmlFor="ssh-keepalive" className="text-sm font-medium">
-              {t("connection.keepaliveInterval")}
-            </Label>
-            <Input
-              id="ssh-keepalive"
-              inputMode="numeric"
-              value={keepalive}
-              onChange={(e) => edit(setKeepalive)(e.target.value)}
-            />
-          </div>
+          <NumberField
+            id="ssh-keepalive"
+            className="space-y-1.5"
+            labelClassName="text-sm font-medium"
+            label={t("connection.keepaliveInterval")}
+            range={ranges.client_keepalive_interval}
+            value={keepalive}
+            onChange={edit(setKeepalive)}
+          />
 
           <Separator />
 
           <div className="space-y-2">
             <Label className="text-sm font-medium">{t("connection.rekeyLimits")}</Label>
             <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-1.5">
-                <Label htmlFor="ssh-rekey-data" className="text-xs font-medium">
-                  {t("connection.dataMb")}
-                </Label>
-                <Input
-                  id="ssh-rekey-data"
-                  inputMode="numeric"
-                  value={rekeyData}
-                  onChange={(e) => edit(setRekeyData)(e.target.value)}
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="ssh-rekey-time" className="text-xs font-medium">
-                  {t("connection.timeMinutes")}
-                </Label>
-                <Input
-                  id="ssh-rekey-time"
-                  inputMode="numeric"
-                  value={rekeyTime}
-                  onChange={(e) => edit(setRekeyTime)(e.target.value)}
-                />
-              </div>
+              <NumberField
+                id="ssh-rekey-data"
+                className="space-y-1.5"
+                labelClassName="text-xs font-medium"
+                label={t("connection.dataMb")}
+                range={ranges.rekey_data}
+                value={rekeyData}
+                onChange={edit(setRekeyData)}
+              />
+              <NumberField
+                id="ssh-rekey-time"
+                className="space-y-1.5"
+                labelClassName="text-xs font-medium"
+                label={t("connection.timeMinutes")}
+                range={ranges.rekey_time}
+                value={rekeyTime}
+                onChange={edit(setRekeyTime)}
+              />
             </div>
           </div>
-        </div>
+        </fieldset>
 
         <FormErrorLine message={error} />
 

@@ -27,6 +27,7 @@
     "totalRoutes": "路由总数",
     "interfaces": "接口",
     "colExpand": "展开",
+    "detailsOf": "{name} 的详情",
     "colInterface": "接口",
     "colManaged": "托管",
     "colOtherConfig": "其他配置",
@@ -51,11 +52,7 @@
   },
   "delete": {
     "title": "移除路由器通告接口",
-    "description": "要移除 <mono>{name}</mono> 的路由器通告配置吗？",
-    "alsoRemove": "这也将移除 {items}。",
-    "prefixCount": "{count} 个前缀",
-    "routeCount": "{count} 条路由",
-    "nat64Count": "{count} 个 NAT64 前缀"
+    "description": "要移除 <mono>{name}</mono> 的路由器通告配置吗？"
   },
   "validation": {
     "interfaceRequired": "请选择接口",

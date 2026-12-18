@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useState, useEffect, useCallback, type MouseEvent } from "react";
+import { Fragment, useState, useEffect, useCallback } from "react";
 import { useTranslations } from "next-intl";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -14,16 +14,6 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
-import {
   Radio,
   RefreshCw,
   Pencil,
@@ -31,7 +21,6 @@ import {
   Plus,
   ChevronDown,
   ChevronRight,
-  Loader2,
 } from "lucide-react";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import {
@@ -42,10 +31,13 @@ import {
 } from "@/lib/api/router-advert";
 import { caughtMessage } from "@/lib/api-error";
 import { FormErrorLine } from "@/components/ui/form-error-line";
+import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { RouterAdvertInterfaceModal } from "./RouterAdvertInterfaceModal";
-import { DeleteRouterAdvertInterfaceModal } from "./DeleteRouterAdvertInterfaceModal";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
+
+/** What a page confirm was opened for. */
+type ConfirmSubject = { kind: "deleteInterface"; name: string } | { kind: "removeService" };
 
 export function RouterAdvertContent() {
   const t = useTranslations("routerAdvert");
@@ -60,17 +52,13 @@ export function RouterAdvertContent() {
   const [error, setError] = useState<string | null>(null);
   const [expandedInterface, setExpandedInterface] = useState<string | null>(null);
 
-  // The edited / deleted subject stays set after close so the dialog text does not change while it animates out.
+  // The edited interface and the confirm subject stay set after close so the dialog text does not change while it animates out.
   const [interfaceModalOpen, setInterfaceModalOpen] = useState(false);
   const [interfaceModalKey, setInterfaceModalKey] = useState(0);
   const [editingInterface, setEditingInterface] = useState<RouterAdvertInterface | null>(null);
-  const [deleteOpen, setDeleteOpen] = useState(false);
-  const [deleteKey, setDeleteKey] = useState(0);
-  const [deleteTarget, setDeleteTarget] = useState<RouterAdvertInterface | null>(null);
 
-  const [removeOpen, setRemoveOpen] = useState(false);
-  const [removeSaving, setRemoveSaving] = useState(false);
-  const [removeError, setRemoveError] = useState<string | null>(null);
+  const [confirmSubject, setConfirmSubject] = useState<ConfirmSubject | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
 
   const loadData = useCallback(
     async (refresh: boolean) => {
@@ -106,7 +94,7 @@ export function RouterAdvertContent() {
     void loadData(false);
   };
 
-  const writeBusy = refreshing || removeSaving;
+  const writeBusy = refreshing;
 
   const openInterfaceModal = (iface: RouterAdvertInterface | null) => {
     setEditingInterface(iface);
@@ -114,36 +102,10 @@ export function RouterAdvertContent() {
     setInterfaceModalOpen(true);
   };
 
-  const openDelete = (iface: RouterAdvertInterface) => {
-    setDeleteTarget(iface);
-    setDeleteKey((k) => k + 1);
-    setDeleteOpen(true);
-  };
-
-  const openRemove = () => {
-    setRemoveError(null);
-    setRemoveOpen(true);
-  };
-
-  const handleRemoveOpenChange = (next: boolean) => {
-    if (!next && removeSaving) return;
-    setRemoveOpen(next);
-  };
-
-  const handleRemove = async (event: MouseEvent) => {
-    event.preventDefault();
+  const openConfirm = (subject: ConfirmSubject) => {
     if (!hasWrite) return;
-    setRemoveSaving(true);
-    setRemoveError(null);
-    try {
-      await routerAdvertService.deleteService();
-      setRemoveOpen(false);
-      void reload();
-    } catch (err) {
-      setRemoveError(caughtMessage(err, t("remove.failed")));
-    } finally {
-      setRemoveSaving(false);
-    }
+    setConfirmSubject(subject);
+    setConfirmOpen(true);
   };
 
   if (loading) {
@@ -157,7 +119,7 @@ export function RouterAdvertContent() {
   if (!config || !capabilities) {
     return (
       <div className="flex flex-col items-center justify-center h-full gap-4">
-        <p className="text-destructive whitespace-pre-wrap">{error}</p>
+        <FormErrorLine message={error} />
         <Button variant="outline" onClick={retry}>
           {tc("retry")}
         </Button>
@@ -170,6 +132,39 @@ export function RouterAdvertContent() {
   const totalRoutes = config.interfaces.reduce((s, i) => s + i.routes.length, 0);
   const configuredNames = config.interfaces.map((i) => i.name);
   const defaultValue = (value: string) => t("shared.defaultValue", { value });
+
+  // Deleting the only configured interface removes the whole service, so the delete reads the
+  // names on screen and the action is built each render.
+  const pageConfirm = (subject: ConfirmSubject): PageConfirmAction =>
+    subject.kind === "deleteInterface"
+      ? {
+          title: t("delete.title"),
+          description: t.rich("delete.description", {
+            name: subject.name,
+            mono: (chunks) => <span className="font-mono font-semibold">{chunks}</span>,
+          }),
+          confirmLabel: tc("remove"),
+          failedMessage: tc("operationFailed"),
+          destructive: true,
+          run: () => routerAdvertService.deleteInterface(subject.name, configuredNames),
+          onSuccess: () => void reload(),
+        }
+      : {
+          title: t("remove.title"),
+          description: t("remove.description"),
+          confirmLabel: tc("apply"),
+          failedMessage: t("remove.failed"),
+          destructive: true,
+          run: () => routerAdvertService.deleteService(),
+          onSuccess: () => void reload(),
+        };
+
+  // A refresh that no longer shows the subject the confirm was opened for closes it.
+  const subjectPresent =
+    confirmSubject?.kind === "deleteInterface"
+      ? configuredNames.includes(confirmSubject.name)
+      : config.configured;
+  if (confirmOpen && !subjectPresent) setConfirmOpen(false);
 
   return (
     <>
@@ -208,7 +203,7 @@ export function RouterAdvertContent() {
                   variant="outline"
                   size="sm"
                   className="text-destructive hover:text-destructive"
-                  onClick={openRemove}
+                  onClick={() => openConfirm({ kind: "removeService" })}
                   disabled={writeBusy}
                 >
                   <Trash2 className="h-4 w-4 mr-2" />
@@ -291,12 +286,23 @@ export function RouterAdvertContent() {
                           className="cursor-pointer"
                           onClick={() => setExpandedInterface(expandedInterface === iface.name ? null : iface.name)}
                         >
-                          <TableCell className="text-muted-foreground">
-                            {expandedInterface === iface.name ? (
-                              <ChevronDown className="h-4 w-4" />
-                            ) : (
-                              <ChevronRight className="h-4 w-4" />
-                            )}
+                          <TableCell className="text-muted-foreground" onClick={(e) => e.stopPropagation()}>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="h-7 w-7"
+                              aria-expanded={expandedInterface === iface.name}
+                              aria-label={t("content.detailsOf", { name: iface.name })}
+                              onClick={() =>
+                                setExpandedInterface(expandedInterface === iface.name ? null : iface.name)
+                              }
+                            >
+                              {expandedInterface === iface.name ? (
+                                <ChevronDown className="h-4 w-4" />
+                              ) : (
+                                <ChevronRight className="h-4 w-4" />
+                              )}
+                            </Button>
                           </TableCell>
                           <TableCell className="font-mono font-medium">{iface.name}</TableCell>
                           <TableCell>
@@ -345,7 +351,7 @@ export function RouterAdvertContent() {
                                   variant="ghost"
                                   size="icon"
                                   className="h-7 w-7 text-destructive hover:text-destructive"
-                                  onClick={() => openDelete(iface)}
+                                  onClick={() => openConfirm({ kind: "deleteInterface", name: iface.name })}
                                   disabled={writeBusy}
                                   aria-label={tc("removeValue", { value: iface.name })}
                                 >
@@ -405,42 +411,11 @@ export function RouterAdvertContent() {
         />
       )}
 
-      {hasWrite && deleteTarget && (
-        <DeleteRouterAdvertInterfaceModal
-          key={`delete-${deleteKey}`}
-          open={deleteOpen}
-          onOpenChange={setDeleteOpen}
-          interfaceName={deleteTarget.name}
-          configuredNames={configuredNames}
-          prefixCount={deleteTarget.prefixes.length}
-          routeCount={deleteTarget.routes.length}
-          nat64Count={deleteTarget.nat64_prefixes.length}
-          onSuccess={() => void reload()}
-        />
-      )}
-
-      <AlertDialog open={removeOpen} onOpenChange={handleRemoveOpenChange}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t("remove.title")}</AlertDialogTitle>
-            <AlertDialogDescription>{t("remove.description")}</AlertDialogDescription>
-          </AlertDialogHeader>
-
-          <FormErrorLine message={removeError} />
-
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={removeSaving}>{tc("cancel")}</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={handleRemove}
-              disabled={removeSaving}
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-            >
-              {removeSaving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              {tc("apply")}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <PageConfirmDialog
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        action={confirmSubject && pageConfirm(confirmSubject)}
+      />
     </>
   );
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import {
   Dialog,
@@ -19,14 +19,14 @@ import { Loader2 } from "lucide-react";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { InterfaceSelect } from "@/components/ui/interface-select";
+import { NumberField } from "@/components/ui/number-field";
 import { lldpService, type LLDPCapabilities, type LLDPInterface } from "@/lib/api/lldp";
 import {
   interfaceDraftFromConfig,
   lldpInterfaceProblem,
   type LLDPInterfaceDraft,
 } from "@/lib/api/lldp-save-ops";
-import { showService, type InterfaceName } from "@/lib/api/show";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 
 interface LLDPInterfaceModalProps {
   open: boolean;
@@ -50,27 +50,8 @@ export function LLDPInterfaceModal({
   const isEdit = existing !== null;
 
   const [draft, setDraft] = useState<LLDPInterfaceDraft>(() => interfaceDraftFromConfig(existing));
-  const [availableInterfaces, setAvailableInterfaces] = useState<InterfaceName[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!open || isEdit) return;
-    let cancelled = false;
-    showService
-      .getAllInterfaces()
-      .then((res) => {
-        if (!cancelled) {
-          setAvailableInterfaces([...res.interfaces].sort((a, b) => a.name.localeCompare(b.name)));
-        }
-      })
-      .catch((err) => {
-        if (!cancelled) setError((err as ApiError).message || t("modal.interfacesLoadFailed"));
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [open, isEdit, t]);
 
   const update = (patch: Partial<LLDPInterfaceDraft>) => {
     setDraft((prev) => ({ ...prev, ...patch }));
@@ -95,7 +76,7 @@ export function LLDPInterfaceModal({
       onSuccess();
       onOpenChange(false);
     } catch (err) {
-      setError((err as ApiError).message || t("modal.saveFailed"));
+      setError(caughtMessage(err, t("modal.saveFailed")));
     } finally {
       setSubmitting(false);
     }
@@ -109,11 +90,8 @@ export function LLDPInterfaceModal({
     disable: t("mode.disable"),
   };
   const defaultMode = defaults.mode ?? "";
-  // An Add modal never offers an interface that is already configured.
-  const selectableInterfaces: InterfaceName[] = [
-    { name: "all", type: "", description: t("modal.allInterfaces") },
-    ...availableInterfaces,
-  ].filter((i) => !existingNames.includes(i.name));
+  // An Add modal never offers an interface that is already configured, `all` included.
+  const allOption = existingNames.includes("all") ? [] : [{ label: t("modal.allInterfaces"), value: "all" }];
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
@@ -123,7 +101,7 @@ export function LLDPInterfaceModal({
           <DialogDescription>{t("modal.description")}</DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-5 py-1">
+        <fieldset disabled={submitting} className="space-y-5 py-1 min-w-0">
           <div className="space-y-1.5">
             <Label htmlFor="lldp-interface">{t("content.colInterface")}</Label>
             {isEdit ? (
@@ -133,8 +111,10 @@ export function LLDPInterfaceModal({
                 id="lldp-interface"
                 value={draft.name}
                 onValueChange={(name) => update({ name })}
-                interfaces={selectableInterfaces}
+                filter={(iface) => !existingNames.includes(iface.name)}
+                extraOptions={allOption}
                 placeholder={tc("selectInterface")}
+                disabled={submitting}
               />
             )}
           </div>
@@ -149,6 +129,7 @@ export function LLDPInterfaceModal({
                 onValueChange={(mode) => update({ mode })}
                 noneLabel={t("modal.defaultValue", { value: modeLabels[defaultMode] ?? defaultMode })}
                 labels={modeLabels}
+                disabled={submitting}
               />
             </div>
           )}
@@ -193,18 +174,16 @@ export function LLDPInterfaceModal({
                   onChange={(e) => update({ longitude: e.target.value })}
                 />
               </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="lldp-altitude" className="text-xs">
-                  {t("modal.altitude")}
-                </Label>
-                <Input
-                  id="lldp-altitude"
-                  inputMode="numeric"
-                  placeholder={defaults.altitude ?? ""}
-                  value={draft.altitude}
-                  onChange={(e) => update({ altitude: e.target.value })}
-                />
-              </div>
+              <NumberField
+                id="lldp-altitude"
+                className="space-y-1.5"
+                labelClassName="text-xs"
+                label={t("modal.altitude")}
+                range={null}
+                placeholder={defaults.altitude ?? ""}
+                value={draft.altitude}
+                onChange={(altitude) => update({ altitude })}
+              />
               <div className="space-y-1.5">
                 <Label htmlFor="lldp-datum" className="text-xs">
                   {t("modal.datum")}
@@ -215,6 +194,7 @@ export function LLDPInterfaceModal({
                   names={capabilities.values.datums || []}
                   onValueChange={(datum) => update({ datum })}
                   noneLabel={t("modal.defaultValue", { value: defaults.datum ?? "" })}
+                  disabled={submitting}
                 />
               </div>
             </div>
@@ -232,7 +212,7 @@ export function LLDPInterfaceModal({
               onChange={(e) => update({ elin: e.target.value })}
             />
           </div>
-        </div>
+        </fieldset>
 
         <FormErrorLine message={error} />
 

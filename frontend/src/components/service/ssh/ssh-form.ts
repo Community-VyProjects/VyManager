@@ -9,9 +9,3 @@ export function useSSHProblemMessage(): (problem: SSHProblem) => string {
   return (problem) =>
     "values" in problem ? t(`problem.${problem.key}`, problem.values) : t(`problem.${problem.key}`);
 }
-
-/** A multi-value list plus the text typed in its add box but not added yet. */
-export function withPending(values: string[], pending: string): string[] {
-  const text = pending.trim();
-  return text ? [...values, text] : values;
-}
