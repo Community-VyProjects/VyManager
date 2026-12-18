@@ -298,16 +298,7 @@ export function RouteRuleModal({
     // Lab: a numeric protocol cannot be negated (`'!6' is not a valid IP protocol`), so no invert here.
     return (
       <div className="space-y-2">
-        <Label htmlFor="rr-protocol">{t("protocol.protocol")}</Label>
-        <Input
-          id="rr-protocol"
-          value={form.protocol}
-          inputMode="numeric"
-          placeholder={rangeHint("protocol")}
-          onChange={(e) => set("protocol", e.target.value)}
-          disabled={loading}
-          className="font-mono"
-        />
+        {numberField("protocol", t("protocol.protocol"), "protocol")}
         {protocolByNumberToggle}
       </div>
     );
@@ -348,7 +339,7 @@ export function RouteRuleModal({
         <h3 className="font-semibold text-sm">{t(`side.${side}`)}</h3>
         {invertedField(`${side}_address`, t("address.address"), example)}
         {side === "source" && invertedField("source_mac_address", t("address.mac"), "00:11:22:33:44:55")}
-        {textField(`${side}_port`, t("address.port"), t("examplePlaceholder", { example: "80,443,8000-9000" }))}
+        {textField(`${side}_port`, tc("port"), t("examplePlaceholder", { example: "80,443,8000-9000" }))}
 
         <div className="space-y-2">
           <Label>{t("groups.addressGroupKind")}</Label>
@@ -564,25 +555,19 @@ export function RouteRuleModal({
                 <h3 className="font-semibold text-sm">{t("icmp.v6Title")}</h3>
                 <div className="grid grid-cols-2 gap-4">
                   <div className="space-y-2">
-                    <Label htmlFor="rr-icmpv6-type">{t("icmp.v6Type")}</Label>
                     {icmpv6ByNumber ? (
-                      <Input
-                        id="rr-icmpv6-type"
-                        value={form.icmpv6_type}
-                        inputMode="numeric"
-                        placeholder={rangeHint("icmpv6_type")}
-                        onChange={(e) => set("icmpv6_type", e.target.value)}
-                        disabled={loading}
-                        className="font-mono"
-                      />
+                      numberField("icmpv6_type", t("icmp.v6Type"), "icmpv6_type")
                     ) : (
-                      <NamedListSelect
-                        id="rr-icmpv6-type"
-                        value={form.icmpv6_type}
-                        names={values?.icmpv6_types || []}
-                        onValueChange={(v) => set("icmpv6_type", v)}
-                        disabled={loading}
-                      />
+                      <div className="space-y-2">
+                        <Label htmlFor="rr-icmpv6-type">{t("icmp.v6Type")}</Label>
+                        <NamedListSelect
+                          id="rr-icmpv6-type"
+                          value={form.icmpv6_type}
+                          names={values?.icmpv6_types || []}
+                          onValueChange={(v) => set("icmpv6_type", v)}
+                          disabled={loading}
+                        />
+                      </div>
                     )}
                     <div className="flex items-center space-x-2">
                       <Checkbox
@@ -832,7 +817,7 @@ export function RouteRuleModal({
 
             {vrfOn && (
               <div className="space-y-2">
-                <Label htmlFor="rr-set-vrf">{t("actions.vrf")}</Label>
+                <Label htmlFor="rr-set-vrf">{tc("vrf")}</Label>
                 <VrfSelect
                   id="rr-set-vrf"
                   value={form.set_vrf}

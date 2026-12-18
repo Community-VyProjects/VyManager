@@ -162,6 +162,7 @@ export function FailoverRouteModal({
       range={range}
       className="space-y-1"
       labelClassName="text-xs"
+      inputClassName="h-8 text-xs"
     />
   );
 
@@ -193,7 +194,7 @@ export function FailoverRouteModal({
         </div>
       </div>
       <div className="grid grid-cols-2 gap-3">
-        {numberField(`${prefix}-check-port`, t("healthCheck.port"), check.port, (port) => updateCheck(kind, index, { port }), features.check_port)}
+        {numberField(`${prefix}-check-port`, tc("port"), check.port, (port) => updateCheck(kind, index, { port }), features.check_port)}
         {numberField(`${prefix}-check-timeout`, t("healthCheck.timeout"), check.timeout, (timeout) => updateCheck(kind, index, { timeout }), features.check_timeout)}
       </div>
 
@@ -243,7 +244,7 @@ export function FailoverRouteModal({
                 )}
                 {showTargetVrf && (
                   <div className="space-y-1">
-                    <Label className="text-xs" htmlFor={`${targetId}-vrf`}>{t("modal.vrf")}</Label>
+                    <Label className="text-xs" htmlFor={`${targetId}-vrf`}>{tc("vrf")}</Label>
                     <VrfSelect
                       id={`${targetId}-vrf`}
                       className="h-8 text-xs"

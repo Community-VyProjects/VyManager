@@ -73,8 +73,7 @@
   },
   "address": {
     "address": "地址",
-    "mac": "MAC 地址",
-    "port": "端口"
+    "mac": "MAC 地址"
   },
   "groups": {
     "addressGroupKind": "地址组、网络组或域名组",
@@ -165,8 +164,7 @@
     "tcpMss": "TCP MSS",
     "routingTable": "路由表",
     "mainTable": "主路由表",
-    "customTable": "自定义路由表",
-    "vrf": "VRF"
+    "customTable": "自定义路由表"
   },
   "buttons": {
     "createRule": "创建规则"

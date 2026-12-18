@@ -175,7 +175,7 @@ export function ConntrackSyncModal({ config, features, onClose, onSubmit }: Conn
                       id={`conntrack-port-${index}`}
                       className="space-y-1"
                       labelClassName="text-xs"
-                      label={t("modal.port")}
+                      label={tc("port")}
                       value={row.port}
                       onChange={(value) => updateIfaceRow(index, "port", value)}
                       range={features.interface_port}

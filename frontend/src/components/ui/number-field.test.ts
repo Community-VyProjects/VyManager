@@ -41,6 +41,10 @@ const FIELD_CALLERS = [
   "src/components/service/broadcast-relay/BroadcastRelayInstanceModal.tsx",
   "src/components/rpki/RpkiContent.tsx",
   "src/components/service/conntrack-sync/ConntrackSyncModal.tsx",
+  "src/components/rpki/RpkiCacheServerModal.tsx",
+  "src/components/qos/QoSClassEditor.tsx",
+  "src/components/qos/QoSFieldForm.tsx",
+  "src/components/qos/QoSPolicyModal.tsx",
 ];
 
 const FORMER_COPIES = [
@@ -72,16 +76,20 @@ describe("shared NumberField", () => {
     assert.doesNotMatch(read("src/components/nhrp/NhrpTunnelModal.tsx"), /rangeHint|rangePlaceholder/);
   });
 
-  it("has no numeric input or range hint left beside it in these screens", () => {
-    for (const file of FIELD_CALLERS) assert.doesNotMatch(read(file), /type="number"/, file);
-    for (const file of [
-      "src/components/qos/QoSClassEditor.tsx",
-      "src/components/qos/QoSFieldForm.tsx",
-      "src/components/qos/QoSPolicyModal.tsx",
-    ]) {
-      assert.doesNotMatch(read(file), /type="number"/, file);
+  it("leaves no number input or hand-built numeric input in these screens", () => {
+    for (const file of FIELD_CALLERS) {
+      const source = read(file);
+      assert.doesNotMatch(source, /type="number"/, file);
+      // The shared field owns the numeric keypad; a Label directly over a numeric Input is a hand-built copy.
+      assert.doesNotMatch(source, /<\/Label>\s*<Input\b(?:(?!\/>)[\s\S])*?inputMode="numeric"/, file);
     }
     assert.doesNotMatch(read("src/components/failover/FailoverRouteModal.tsx"), /rangeText/);
+    assert.doesNotMatch(read("src/components/rpki/RpkiCacheServerModal.tsx"), /rangeText/);
+  });
+
+  it("keeps the decimal keypad for the HA GARP interval", () => {
+    assert.match(read("src/components/ui/number-field.tsx"), /inputMode=\{decimal \? "decimal" : "numeric"\}/);
+    assert.match(read("src/components/high-availability/HaSectionFields.tsx"), /range=\{HA_RANGES\.garp_interval\}\s+decimal/);
   });
 
   it("reads its range and default placeholders from the common catalog only", () => {
@@ -109,6 +117,36 @@ describe("shared NumberField", () => {
         let node = JSON.parse(read(`messages/${locale}/${namespace}.json`)) as Record<string, unknown>;
         for (const key of keys) node = node[key] as Record<string, unknown>;
         assert.equal(leaf in node, false, `${locale}/${namespace}.json ${path}`);
+      }
+    }
+  });
+
+  it("leaves no copy of a common string in the catalogs these screens read", () => {
+    const flat = (node: Record<string, unknown>, prefix = ""): [string, unknown][] =>
+      Object.entries(node).flatMap(([key, value]) =>
+        value && typeof value === "object" ? flat(value as Record<string, unknown>, `${prefix}${key}.`) : [[`${prefix}${key}`, value]],
+      );
+    const catalog = (locale: string, namespace: string) =>
+      new Map(flat(JSON.parse(read(`messages/${locale}/${namespace}.json`)) as Record<string, unknown>));
+    const commonEn = catalog("en", "common");
+    const commonZh = catalog("zh-CN", "common");
+    const topLevel = [...commonEn.keys()].filter((key) => !key.includes("."));
+    for (const namespace of [
+      "bfd",
+      "rpki",
+      "conntrackSync",
+      "broadcastRelay",
+      "failover",
+      "routeMapRuleModal",
+      "routeRuleModal",
+      "routerAdvert",
+      "qos",
+    ]) {
+      const en = catalog("en", namespace);
+      const zh = catalog("zh-CN", namespace);
+      for (const [key, text] of en) {
+        const copy = topLevel.find((c) => commonEn.get(c) === text && commonZh.get(c) === zh.get(key));
+        assert.equal(copy, undefined, `${namespace}.${key} copies common.${copy}`);
       }
     }
   });

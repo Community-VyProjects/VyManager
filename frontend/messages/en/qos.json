@@ -103,7 +103,6 @@
     "vif": "VLAN ID",
     "etherSource": "Source MAC",
     "etherDestination": "Destination MAC",
-    "sourceAddress": "Source Address",
     "sourcePort": "Source Port",
     "destinationAddress": "Destination Address",
     "destinationPort": "Destination Port",

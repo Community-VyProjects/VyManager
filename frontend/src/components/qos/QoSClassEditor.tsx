@@ -1,8 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { NumberField } from "@/components/ui/number-field";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { Plus, Trash2 } from "lucide-react";
@@ -54,20 +53,18 @@ export function QoSClassEditor({
         {isDefault ? (
           <p className="text-sm font-semibold">{t("classEditor.defaultClass")}</p>
         ) : (
-          <div className="flex-1 space-y-1">
-            <Label htmlFor={`${idPrefix}-id`} className="text-xs font-medium">
-              {t("classEditor.classId")}
-            </Label>
-            <Input
-              id={`${idPrefix}-id`}
-              inputMode="numeric"
-              placeholder={idRange ? tc("rangePlaceholder", { min: idRange.min, max: idRange.max }) : undefined}
-              value={draft.id}
-              onChange={(e) => onChange({ ...draft, id: e.target.value })}
-              className="font-mono max-w-[160px]"
-              disabled={disabled}
-            />
-          </div>
+          <NumberField
+            id={`${idPrefix}-id`}
+            className="flex-1 space-y-1"
+            labelClassName="text-xs font-medium"
+            inputClassName="max-w-[160px]"
+            label={t("classEditor.classId")}
+            value={draft.id}
+            onChange={(id) => onChange({ ...draft, id })}
+            range={idRange}
+            disabled={disabled}
+            mono
+          />
         )}
         {onRemove && (
           <Button

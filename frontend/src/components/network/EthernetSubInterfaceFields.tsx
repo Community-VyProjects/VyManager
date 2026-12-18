@@ -108,29 +108,26 @@ export function CheckField({
   );
 }
 
-/** A text leaf; `range` makes it the shared numeric field with the served bounds as placeholder. */
-export function TextField({
-  id,
-  label,
-  value,
-  onChange,
-  range,
-  placeholder,
-  disabled,
-  mono,
-  maxLength,
-}: {
+interface TextFieldProps {
   id: string;
   label: string;
   value: string;
   onChange: (value: string) => void;
+  /** Passing this prop (even while the served bounds are still undefined) makes it the shared numeric field. */
   range?: NumberRange;
   placeholder?: string;
   disabled?: boolean;
   mono?: boolean;
   maxLength?: number;
-}) {
-  if (range) {
+}
+
+/**
+ * A text leaf. A numeric leaf (the caller passes `range`) renders the shared NumberField; the choice keys on
+ * the prop being passed, not on its value, so the field does not remount when capabilities arrive.
+ */
+export function TextField(props: TextFieldProps) {
+  const { id, label, value, onChange, range, placeholder, disabled, mono, maxLength } = props;
+  if ("range" in props) {
     return (
       <NumberField
         id={id}

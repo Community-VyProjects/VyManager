@@ -446,10 +446,10 @@ export function RpkiContent() {
                     <TableHeader>
                       <TableRow>
                         <TableHead>{t("servers.address")}</TableHead>
-                        <TableHead>{t("servers.port")}</TableHead>
+                        <TableHead>{tc("port")}</TableHead>
                         <TableHead>{t("servers.preference")}</TableHead>
                         {sourceAddressSupported && (
-                          <TableHead>{t("servers.sourceAddress")}</TableHead>
+                          <TableHead>{tc("sourceAddress")}</TableHead>
                         )}
                         <TableHead>SSH</TableHead>
                         {hasWritePermission && <TableHead className="w-20" />}

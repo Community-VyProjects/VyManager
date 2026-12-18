@@ -21,7 +21,6 @@
     "title": "Router Advertisement",
     "subtitle": "IPv6 Router Advertisement (radvd) — advertise prefixes, routes, and DNS to hosts",
     "configured": "Configured",
-    "unconfigured": "Not configured",
     "removeService": "Remove Service",
     "totalInterfaces": "Total Interfaces",
     "totalPrefixes": "Total Prefixes",
@@ -48,7 +47,6 @@
   "remove": {
     "title": "Remove Router Advertisement",
     "description": "Delete the whole service router-advert configuration, every interface included?",
-    "apply": "Apply",
     "failed": "Failed to remove router advertisement"
   },
   "delete": {

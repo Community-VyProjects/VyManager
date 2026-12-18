@@ -84,7 +84,6 @@
     "adminDistance": "管理距离",
     "metric": "度量值",
     "metricType": "度量值类型 (OSPF)",
-    "sourceAddress": "源地址",
     "routingTable": "路由表",
     "callRouteMap": "调用路由映射",
     "continueToRule": "继续到规则",

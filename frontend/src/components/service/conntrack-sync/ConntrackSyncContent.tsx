@@ -6,6 +6,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import {
   RefreshCw,
   Pencil,
@@ -15,7 +16,6 @@ import {
   Layers,
   ShieldCheck,
   Settings2,
-  AlertCircle,
   CheckCircle2,
   XCircle,
 } from "lucide-react";
@@ -25,7 +25,7 @@ import {
   ConntrackSyncConfig,
 } from "@/lib/api/conntrack-sync";
 import type { ConntrackSyncDraft } from "@/lib/api/conntrack-sync-save-ops";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 import { ConntrackSyncModal } from "./ConntrackSyncModal";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
@@ -67,7 +67,7 @@ export function ConntrackSyncContent() {
       setConfig(data);
       setCapabilities(caps);
     } catch (err) {
-      setError((err as ApiError).message || t("content.loadFailed"));
+      setError(caughtMessage(err, t("content.loadFailed")));
     } finally {
       setLoading(false);
     }
@@ -101,7 +101,7 @@ export function ConntrackSyncContent() {
       setDeleteDialogOpen(false);
       await loadData(true);
     } catch (err) {
-      setDeleteError((err as ApiError).message || t("content.deleteFailed"));
+      setDeleteError(caughtMessage(err, t("content.deleteFailed")));
     } finally {
       setDeleteLoading(false);
     }
@@ -165,7 +165,7 @@ export function ConntrackSyncContent() {
                   {configured && (
                     <Button size="sm" variant="destructive" onClick={openDeleteDialog}>
                       <Trash2 className="h-4 w-4 mr-2" />
-                      {t("content.remove")}
+                      {tc("remove")}
                     </Button>
                   )}
                 </>
@@ -174,8 +174,8 @@ export function ConntrackSyncContent() {
           </div>
 
           {error && (
-            <div className="mt-4 p-3 rounded-md bg-destructive/10 text-destructive text-sm whitespace-pre-wrap">
-              {error}
+            <div className="mt-4">
+              <FormErrorLine message={error} />
             </div>
           )}
         </div>
@@ -414,12 +414,7 @@ export function ConntrackSyncContent() {
               {t("delete.description")}
             </AlertDialogDescription>
           </AlertDialogHeader>
-          {deleteError && (
-            <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-              <AlertCircle className="h-4 w-4 text-destructive shrink-0 mt-0.5" />
-              <p className="text-xs text-destructive whitespace-pre-wrap font-mono">{deleteError}</p>
-            </div>
-          )}
+          <FormErrorLine message={deleteError} />
           <AlertDialogFooter>
             <AlertDialogCancel disabled={deleteLoading}>{tc("cancel")}</AlertDialogCancel>
             <AlertDialogAction
@@ -431,7 +426,7 @@ export function ConntrackSyncContent() {
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
               {deleteLoading && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
-              {t("content.remove")}
+              {tc("remove")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

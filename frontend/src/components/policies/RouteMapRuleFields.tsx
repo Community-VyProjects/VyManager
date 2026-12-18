@@ -154,18 +154,15 @@ export function RouteMapRuleFields({
         {/* Basic */}
         <TabsContent value="basic" className="space-y-4 mt-4">
           <div className="grid grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <Label htmlFor={id("rule_number")}>{t("ruleNumber")}</Label>
-              <Input
-                id={id("rule_number")}
-                value={form.rule_number}
-                inputMode="numeric"
-                placeholder={rangeHint("rule")}
-                onChange={(e) => set("rule_number", e.target.value)}
-                disabled={ruleNumberLocked}
-                className="font-mono"
-              />
-            </div>
+            <NumberField
+              id={id("rule_number")}
+              label={t("ruleNumber")}
+              value={form.rule_number}
+              onChange={(value) => set("rule_number", value)}
+              range={routeMapRange(caps, "rule")}
+              disabled={ruleNumberLocked}
+              mono
+            />
             <div className="space-y-2">
               <Label htmlFor={id("action")}>{tm("page.colAction")}</Label>
               {/* Required by the lab: no empty item. */}
@@ -472,7 +469,7 @@ export function RouteMapRuleFields({
                   {numberField("set_distance", t("field.adminDistance"), "distance")}
                   {textField("set_metric", t("field.metric"), t("example", { value: "+10" }))}
                   {pick("set_metric_type", t("field.metricType"), values?.metric_types || [])}
-                  {textField("set_src", t("field.sourceAddress"), t("example", { value: "192.0.2.1" }))}
+                  {textField("set_src", tc("sourceAddress"), t("example", { value: "192.0.2.1" }))}
                   {numberField("set_table", t("field.routingTable"), "table")}
                   {numberField("set_tag", t("field.tag"), "tag")}
                 </div>

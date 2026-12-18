@@ -2,6 +2,7 @@
 
 import { useTranslations } from "next-intl";
 import { Input } from "@/components/ui/input";
+import { NumberField } from "@/components/ui/number-field";
 import { Label } from "@/components/ui/label";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { InterfaceSelect } from "@/components/ui/interface-select";
@@ -16,7 +17,7 @@ export function useQoSText() {
   const leafLabel = (leaf: string): string => {
     const key = qosLeafLabelKey(leaf);
     if (key === null) return leaf;
-    return key === "description" ? tc("description") : t(`fields.${key}`);
+    return key === "description" || key === "sourceAddress" ? tc(key) : t(`fields.${key}`);
   };
   const typeLabel = (type: string): string => {
     const key = qosTypeLabelKey(type);
@@ -115,13 +116,16 @@ export function QoSFieldForm({ leaves, table, values, onChange, capabilities, id
             </>
           );
         } else if (kind === "number" && range) {
-          control = (
-            <Input
+          return (
+            <NumberField
+              key={leaf}
               id={id}
-              inputMode="numeric"
+              className="space-y-1"
+              labelClassName="text-xs font-medium"
+              label={leafLabel(leaf)}
               value={value}
-              onChange={(e) => onChange(leaf, e.target.value)}
-              placeholder={tc("rangePlaceholder", { min: range.min, max: range.max })}
+              onChange={(next) => onChange(leaf, next)}
+              range={range}
               disabled={disabled}
             />
           );

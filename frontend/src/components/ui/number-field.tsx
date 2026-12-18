@@ -3,6 +3,7 @@
 import { useTranslations } from "next-intl";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { cn } from "@/lib/utils";
 import type { NumberRange } from "@/lib/validators/number-range";
 
 interface NumberFieldProps {
@@ -17,6 +18,8 @@ interface NumberFieldProps {
   /** Wrapper classes (default `space-y-2`). */
   className?: string;
   labelClassName?: string;
+  /** Extra input classes (compact height, max width, locked-identity background). */
+  inputClassName?: string;
   mono?: boolean;
   /** The leaf takes a fraction (`inputMode="decimal"`). */
   decimal?: boolean;
@@ -36,6 +39,7 @@ export function NumberField({
   disabled,
   className,
   labelClassName,
+  inputClassName,
   mono,
   decimal,
 }: NumberFieldProps) {
@@ -52,7 +56,7 @@ export function NumberField({
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder ?? (range ? tc("rangePlaceholder", { min: range.min, max: range.max }) : undefined)}
         disabled={disabled}
-        className={mono ? "font-mono" : undefined}
+        className={cn(mono && "font-mono", inputClassName) || undefined}
       />
     </div>
   );

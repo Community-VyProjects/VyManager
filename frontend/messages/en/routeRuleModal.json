@@ -73,8 +73,7 @@
   },
   "address": {
     "address": "Address",
-    "mac": "MAC Address",
-    "port": "Port"
+    "mac": "MAC Address"
   },
   "groups": {
     "addressGroupKind": "Address, Network or Domain Group",
@@ -165,8 +164,7 @@
     "tcpMss": "TCP MSS",
     "routingTable": "Routing Table",
     "mainTable": "Main table",
-    "customTable": "Custom table",
-    "vrf": "VRF"
+    "customTable": "Custom table"
   },
   "buttons": {
     "createRule": "Create Rule"

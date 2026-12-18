@@ -48,9 +48,7 @@
     "empty": "尚未配置缓存服务器",
     "emptyHint": "添加缓存服务器以启用路由起源验证",
     "address": "地址",
-    "port": "端口",
     "preference": "首选项",
-    "sourceAddress": "源地址",
     "configured": "已配置"
   },
   "settings": {

@@ -106,6 +106,7 @@ export function BroadcastRelayInstanceModal({
             onChange={(id) => update({ id })}
             range={ranges.id}
             disabled={isEditMode || loading}
+            inputClassName={isEditMode ? "bg-muted" : undefined}
             mono
           />
 
@@ -132,7 +133,7 @@ export function BroadcastRelayInstanceModal({
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="br-address">{t("modal.sourceAddress")}</Label>
+            <Label htmlFor="br-address">{tc("sourceAddress")}</Label>
             <Input
               id="br-address"
               value={draft.address}

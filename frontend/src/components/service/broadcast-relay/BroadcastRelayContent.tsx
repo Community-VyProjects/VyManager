@@ -34,9 +34,9 @@ import {
   Ban,
   Loader2,
   AlertTriangle,
-  AlertCircle,
 } from "lucide-react";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import {
   broadcastRelayService,
   BroadcastRelayConfig,
@@ -48,7 +48,7 @@ import {
   broadcastRelayRanges,
   type BroadcastRelayRanges,
 } from "@/lib/api/broadcast-relay-save-ops";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 import { BroadcastRelayInstanceModal } from "./BroadcastRelayInstanceModal";
 import { DeleteBroadcastRelayInstanceModal } from "./DeleteBroadcastRelayInstanceModal";
 import { usePermissions } from "@/hooks/usePermissions";
@@ -97,7 +97,7 @@ export function BroadcastRelayContent() {
         setRanges(loadedRanges);
         setError(null);
       } catch (err) {
-        setError((err as ApiError).message || t("content.loadFailed"));
+        setError(caughtMessage(err, t("content.loadFailed")));
       } finally {
         setLoading(false);
         setRefreshing(false);
@@ -152,7 +152,7 @@ export function BroadcastRelayContent() {
     } catch (err) {
       const fallback =
         pendingAction === "deleteService" ? t("content.deleteServiceFailed") : t("content.updateStatusFailed");
-      setActionError((err as ApiError).message || fallback);
+      setActionError(caughtMessage(err, fallback));
     } finally {
       setActionSaving(false);
     }
@@ -275,8 +275,8 @@ export function BroadcastRelayContent() {
           )}
 
           {error && (
-            <div className="mb-4 p-3 rounded-md bg-destructive/10 text-destructive text-sm whitespace-pre-wrap">
-              {error}
+            <div className="mb-4">
+              <FormErrorLine message={error} />
             </div>
           )}
 
@@ -357,9 +357,9 @@ export function BroadcastRelayContent() {
                   <TableHeader>
                     <TableRow>
                       <TableHead>{t("content.colId")}</TableHead>
-                      <TableHead>{t("content.colPort")}</TableHead>
+                      <TableHead>{tc("port")}</TableHead>
                       <TableHead>{t("content.colInterfaces")}</TableHead>
-                      <TableHead>{t("content.colSourceAddress")}</TableHead>
+                      <TableHead>{tc("sourceAddress")}</TableHead>
                       <TableHead>{tc("description")}</TableHead>
                       <TableHead>{tc("status")}</TableHead>
                       {hasWritePermission && (
@@ -490,12 +490,7 @@ export function BroadcastRelayContent() {
             <AlertDialogDescription>{actionText[pendingAction].description}</AlertDialogDescription>
           </AlertDialogHeader>
 
-          {actionError && (
-            <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-              <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-              <p className="text-sm text-destructive whitespace-pre-wrap">{actionError}</p>
-            </div>
-          )}
+          <FormErrorLine message={actionError} />
 
           <AlertDialogFooter>
             <AlertDialogCancel disabled={actionSaving}>{tc("cancel")}</AlertDialogCancel>
@@ -509,7 +504,7 @@ export function BroadcastRelayContent() {
               }
             >
               {actionSaving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              {t("content.confirm.apply")}
+              {tc("apply")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
