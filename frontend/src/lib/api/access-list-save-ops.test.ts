@@ -280,7 +280,7 @@ describe("ipv6 rule ops", () => {
     );
   });
 
-  it("an unchanged edit sends nothing; IPv6 text is compared lowercased and compressed", () => {
+  it("an unchanged edit sends nothing; IPv6 text is compared on its canonical (expanded, lowercased) key", () => {
     assert.deepEqual(ruleSaveOps("ipv6", V6, ruleFormFrom(V6)), []);
     assert.deepEqual(ruleSaveOps("ipv6", V6, { ...ruleFormFrom(V6), source_network: "2001:DB8:0::/32 " }), []);
     assert.deepEqual(ruleSaveOps("ipv6", V6, { ...ruleFormFrom(V6), source_network: "2001:db9::/32" }), [

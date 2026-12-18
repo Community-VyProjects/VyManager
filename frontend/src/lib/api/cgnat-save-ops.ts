@@ -5,7 +5,7 @@ import type {
   CGNATRule,
   NATBatchOperation,
 } from "./nat";
-import { isIPv4Address } from "../validators/ipv4-address";
+import { ipv4ToNumber, isIPv4Address } from "../validators/ipv4-address";
 import { inRange, type NumberRange } from "../validators/number-range";
 
 /** Lab `val_help` bounds of the CGNAT numeric leaves. */
@@ -104,11 +104,7 @@ export function isCGNATRange(value: string): boolean {
   if (slash.length !== 1) return false;
   const dash = v.split("-");
   if (dash.length !== 2 || !isIPv4Address(dash[0]) || !isIPv4Address(dash[1])) return false;
-  return ipNumber(dash[0]) <= ipNumber(dash[1]);
-}
-
-function ipNumber(address: string): number {
-  return address.split(".").reduce((acc, octet) => acc * 256 + Number(octet), 0);
+  return ipv4ToNumber(dash[0]) <= ipv4ToNumber(dash[1]);
 }
 
 function isPortRange(value: string): boolean {

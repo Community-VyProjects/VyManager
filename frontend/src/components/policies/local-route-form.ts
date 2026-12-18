@@ -119,8 +119,8 @@ export function validateLocalRoute(
 
   const iface = ifaceValue(draft.inboundInterface);
   if (
-    !draft.source &&
-    !draft.destination &&
+    !draft.source.trim() &&
+    !draft.destination.trim() &&
     !iface &&
     !draft.fwmark &&
     !draft.protocol &&

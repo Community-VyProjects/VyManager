@@ -9,7 +9,7 @@ import type {
   RipNgRedistribute,
 } from "./ripng";
 import { isIPv6Prefix } from "../validators/ipv6-prefix";
-import { canonicalPrefix } from "../validators/ip-address";
+import { canonicalPrefix, keyed } from "../validators/ip-address";
 
 type Op = RipNgBatchOperation;
 type Scalar = string | number | null | undefined;
@@ -199,14 +199,12 @@ export function ripngListWithDraft(
  */
 export function ripngListOps(kind: RipNgListKind, original: string[], updated: string[]): Op[] {
   const ops: Op[] = [];
-  const key = kind === "passiveInterface" ? (value: string) => value : canonicalPrefix;
-  const keyed = (values: string[]) => {
-    const map = new Map<string, string>();
-    for (const value of values.map(ripngText).filter(Boolean)) if (!map.has(key(value))) map.set(key(value), value);
-    return map;
-  };
-  const before = keyed(original);
-  const after = keyed(updated);
+  const index = (values: string[]) =>
+    kind === "passiveInterface"
+      ? new Map(values.map(ripngText).filter(Boolean).map((value) => [value, value] as const))
+      : keyed(values.map(ripngText));
+  const before = index(original);
+  const after = index(updated);
   for (const [k, value] of before) {
     if (!after.has(k)) ops.push({ op: `delete_${LIST_OP[kind]}`, value });
   }

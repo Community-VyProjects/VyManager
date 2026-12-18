@@ -169,6 +169,14 @@ describe("local route create", () => {
     assert.deepEqual(validateLocalRoute(draft, "ipv4"), { key: "matchRequired" });
   });
 
+  it("treats a blank source or destination as no match", () => {
+    const draft = emptyLocalRouteDraft();
+    draft.table = "main";
+    draft.source = "  ";
+    draft.destination = " ";
+    assert.deepEqual(validateLocalRoute(draft, "ipv4"), { key: "matchRequired" });
+  });
+
   it("takes an address or a prefix without host bits of the rule's family", () => {
     const draft = { ...emptyLocalRouteDraft(), table: "main" };
     for (const source of ["10.0.0.0/8", "192.0.2.1", " 192.0.2.1 "]) {
