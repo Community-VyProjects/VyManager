@@ -311,6 +311,11 @@ describe("upstream address typed into a row's add box but not added", () => {
       key: "listenRequired",
       values: {},
     });
+    // Text equal to an address already in its row adds nothing, so that address keeps its own check.
+    assert.deepEqual(typed(STORED, { upstream: [{ ...eth0, addresses: ["bad"] }, eth3] }, { eth0: "bad" }).shown, {
+      key: "upstreamInvalid",
+      values: { iface: "eth0", addr: "bad" },
+    });
     assert.deepEqual(typed(STORED, { upstream: [eth0, { ...eth3, addresses: [] }] }, {}).shown, {
       key: "upstreamAddressRequired",
       values: { iface: "eth3" },
