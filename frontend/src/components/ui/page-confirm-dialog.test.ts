@@ -14,6 +14,7 @@ const SHARED = "src/components/ui/page-confirm-dialog.tsx";
 const CALLERS = [
   "src/app/service/ipoe-server/page.tsx",
   "src/app/service/pppoe-server/page.tsx",
+  "src/app/vpn/l2tp/page.tsx",
   "src/components/bgp/BgpContent.tsx",
   "src/components/container/ContainerContent.tsx",
   "src/components/container/ContainersTab.tsx",
@@ -83,6 +84,7 @@ const REMOVED_COPIES = [
   "src/components/service/router-advert/DeleteRouterAdvertInterfaceModal.tsx",
   "src/components/service/tftp-server/DeleteListenAddressModal.tsx",
   "src/components/system/settings/SettingsConfirmDialog.tsx",
+  "src/components/vpn/l2tp/DeleteConfirmModal.tsx",
 ];
 
 describe("page confirm dialog", () => {
@@ -278,6 +280,22 @@ describe("page confirm dialog", () => {
     assert.equal(page.match(/openConfirm\(\{ kind:/g)?.length, 7);
     assert.doesNotMatch(page, /setDeleteTarget|deleteTarget/);
     assert.doesNotMatch(read("src/components/service/pppoe-server/index.ts"), /DeleteConfirmModal/);
+  });
+
+  it("builds the L2TP deletes each render and closes the confirm when a reload drops its subject", () => {
+    const page = read("src/app/vpn/l2tp/page.tsx");
+    assert.match(page, /<PageConfirmDialog\n\s*open=\{confirmOpen\}\n\s*onOpenChange=\{setConfirmOpen\}\n\s*action=\{confirmSubject && pageConfirm\(confirmSubject\)\}\n\s*\/>/);
+    assert.equal(page.match(/setConfirmSubject\(/g)?.length, 1);
+    assert.match(page, /const openConfirm = \(subject: ConfirmSubject\) => \{\n\s*if \(!hasWrite\) return;\n\s*setConfirmSubject\(subject\);/);
+    assert.match(page, /if \(confirmOpen && !subjectPresent\) setConfirmOpen\(false\);/);
+    assert.match(page, /case "ipsec": return config\.ipsec_settings\.configured;/);
+    assert.match(page, /onSuccess: \(\) => void reload\(\)/);
+    assert.match(page, /\} from "@\/components\/vpn\/l2tp";/);
+    // Every delete (the whole service, IPsec settings, users, servers, pools) goes through the confirm.
+    assert.equal(page.match(/l2tpService\.delete\w*\(/g)?.length, 6);
+    assert.equal(page.match(/openConfirm\(\{ kind:/g)?.length, 6);
+    assert.doesNotMatch(page, /setDeleteTarget|deleteTarget/);
+    assert.doesNotMatch(read("src/components/vpn/l2tp/index.ts"), /DeleteConfirmModal/);
   });
 
   it("closes the NHRP and OpenFabric confirm when a refresh drops its subject", () => {

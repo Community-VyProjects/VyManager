@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import {
   Dialog,
@@ -15,9 +15,12 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Separator } from "@/components/ui/separator";
-import { AlertCircle, Loader2, Settings } from "lucide-react";
+import { NumberField } from "@/components/ui/number-field";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { Loader2, Settings } from "lucide-react";
 import { l2tpService, L2TPRadiusSettings } from "@/lib/api/l2tp";
-import { ApiError } from "@/lib/types/api";
+import { L2TP_RANGES, radiusSettingsProblem, type L2TPRadiusSettingsDraft } from "@/lib/api/l2tp-save-ops";
+import { caughtMessage } from "@/lib/api-error";
 
 interface RadiusSettingsModalProps {
   open: boolean;
@@ -26,93 +29,68 @@ interface RadiusSettingsModalProps {
   currentSettings: L2TPRadiusSettings;
 }
 
-export function RadiusSettingsModal({
-  open,
-  onOpenChange,
-  onSuccess,
-  currentSettings,
-}: RadiusSettingsModalProps) {
+/** Mounted with a fresh key on every open, so the fields start from the settings on screen. */
+export function RadiusSettingsModal({ open, onOpenChange, onSuccess, currentSettings }: RadiusSettingsModalProps) {
   const t = useTranslations("l2tp");
   const tc = useTranslations("common");
-  const [sourceAddress, setSourceAddress] = useState("");
-  const [timeout, setTimeout] = useState("");
-  const [maxTry, setMaxTry] = useState("");
-  const [nasIdentifier, setNasIdentifier] = useState("");
-  const [nasIpAddress, setNasIpAddress] = useState("");
-  const [preallocateVif, setPreallocateVif] = useState(false);
-  const [acctInterval, setAcctInterval] = useState("");
-  const [acctJitter, setAcctJitter] = useState("");
-  const [acctTimeout, setAcctTimeout] = useState("");
-  const [daeServer, setDaeServer] = useState("");
-  const [daePort, setDaePort] = useState("");
-  const [daeKey, setDaeKey] = useState("");
-  const [rateLimitEnable, setRateLimitEnable] = useState(false);
-  const [rateLimitAttribute, setRateLimitAttribute] = useState("");
-  const [rateLimitVendor, setRateLimitVendor] = useState("");
-  const [rateLimitMultiplier, setRateLimitMultiplier] = useState("");
-
+  // The DAE key loads as the mask: the mask keeps it, new text sets it.
+  const [draft, setDraft] = useState<L2TPRadiusSettingsDraft>(() => ({
+    source_address: currentSettings.source_address || "",
+    timeout: currentSettings.timeout || "",
+    max_try: currentSettings.max_try || "",
+    nas_identifier: currentSettings.nas_identifier || "",
+    nas_ip_address: currentSettings.nas_ip_address || "",
+    preallocate_vif: currentSettings.preallocate_vif,
+    accounting_interim_interval: currentSettings.accounting_interim_interval || "",
+    acct_interim_jitter: currentSettings.acct_interim_jitter || "",
+    acct_timeout: currentSettings.acct_timeout || "",
+    dae_server: currentSettings.dynamic_author.server || "",
+    dae_port: currentSettings.dynamic_author.port || "",
+    dae_key: currentSettings.dynamic_author.key || "",
+    rate_limit_enable: currentSettings.rate_limit.enable,
+    rate_limit_attribute: currentSettings.rate_limit.attribute || "",
+    rate_limit_vendor: currentSettings.rate_limit.vendor || "",
+    rate_limit_multiplier: currentSettings.rate_limit.multiplier || "",
+  }));
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (open) {
-      setSourceAddress(currentSettings.source_address || "");
-      setTimeout(currentSettings.timeout || "");
-      setMaxTry(currentSettings.max_try || "");
-      setNasIdentifier(currentSettings.nas_identifier || "");
-      setNasIpAddress(currentSettings.nas_ip_address || "");
-      setPreallocateVif(currentSettings.preallocate_vif || false);
-      setAcctInterval(currentSettings.accounting_interim_interval || "");
-      setAcctJitter(currentSettings.acct_interim_jitter || "");
-      setAcctTimeout(currentSettings.acct_timeout || "");
-      setDaeServer(currentSettings.dynamic_author?.server || "");
-      setDaePort(currentSettings.dynamic_author?.port || "");
-      setDaeKey("");
-      setRateLimitEnable(currentSettings.rate_limit?.enable || false);
-      setRateLimitAttribute(currentSettings.rate_limit?.attribute || "");
-      setRateLimitVendor(currentSettings.rate_limit?.vendor || "");
-      setRateLimitMultiplier(currentSettings.rate_limit?.multiplier || "");
-      setError(null);
-    }
-  }, [open, currentSettings]);
+  const update = (patch: Partial<L2TPRadiusSettingsDraft>) => setDraft((current) => ({ ...current, ...patch }));
+
+  const handleOpenChange = (next: boolean) => {
+    if (!loading) onOpenChange(next);
+  };
 
   const handleSubmit = async () => {
+    const issue = radiusSettingsProblem(currentSettings, draft);
+    if (issue) {
+      const { problem, params } = issue;
+      setError(problem === "keyIsMask" ? t(problem) : t(`radiusSettings.${problem}`, params));
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
-      const result = await l2tpService.updateRadiusSettings(currentSettings, {
-        source_address: sourceAddress,
-        timeout,
-        max_try: maxTry,
-        nas_identifier: nasIdentifier,
-        nas_ip_address: nasIpAddress,
-        preallocate_vif: preallocateVif,
-        accounting_interim_interval: acctInterval,
-        acct_interim_jitter: acctJitter,
-        acct_timeout: acctTimeout,
-        dae_server: daeServer,
-        dae_port: daePort,
-        dae_key: daeKey || undefined,
-        rate_limit_enable: rateLimitEnable,
-        rate_limit_attribute: rateLimitAttribute,
-        rate_limit_vendor: rateLimitVendor,
-        rate_limit_multiplier: rateLimitMultiplier,
-      });
-      if (result.success) {
-        onOpenChange(false);
-        onSuccess();
-      } else {
-        setError(result.error || t("radiusSettings.updateFailed"));
-      }
+      await l2tpService.updateRadiusSettings(currentSettings, draft);
+      onOpenChange(false);
+      onSuccess();
     } catch (err) {
-      setError((err as ApiError).message || t("radiusSettings.updateFailed"));
+      setError(caughtMessage(err, t("radiusSettings.updateFailed")));
     } finally {
       setLoading(false);
     }
   };
 
+  // The DAE port and key only serve a DAE server: clearing the server removes all three, so
+  // without one their fields stay disabled, unless a value is stored there without a server
+  // (left by an older save), which the user may then clear.
+  const dae = currentSettings.dynamic_author;
+  const daeOff = !draft.dae_server.trim();
+  const daePortLocked = daeOff && (!!dae.server || !dae.port);
+  const daeKeyLocked = daeOff && (!!dae.server || !dae.key);
+
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="max-w-lg max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
@@ -122,104 +100,164 @@ export function RadiusSettingsModal({
           <DialogDescription>{t("radiusSettings.description")}</DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4">
+        <fieldset disabled={loading} className="space-y-4">
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
-              <Label>{t("radiusSettings.sourceAddress")}</Label>
-              <Input value={sourceAddress} onChange={(e) => setSourceAddress(e.target.value)} placeholder="10.0.0.1" />
+              <Label htmlFor="l2tp-radius-source">{tc("sourceAddress")}</Label>
+              <Input
+                id="l2tp-radius-source"
+                value={draft.source_address}
+                onChange={(e) => update({ source_address: e.target.value })}
+                placeholder={t("examplePlaceholder", { example: "10.0.0.1" })}
+              />
             </div>
-            <div className="space-y-2">
-              <Label>{t("shared.timeout")}</Label>
-              <Input value={timeout} onChange={(e) => setTimeout(e.target.value)} placeholder="3" />
-            </div>
+            <NumberField
+              id="l2tp-radius-timeout"
+              label={t("timeout")}
+              value={draft.timeout}
+              onChange={(timeout) => update({ timeout })}
+              range={L2TP_RANGES.radiusTimeout}
+            />
           </div>
           <div className="grid grid-cols-2 gap-4">
+            <NumberField
+              id="l2tp-radius-max-try"
+              label={t("radiusSettings.maxTry")}
+              value={draft.max_try}
+              onChange={(max_try) => update({ max_try })}
+              range={L2TP_RANGES.radiusMaxTry}
+            />
             <div className="space-y-2">
-              <Label>{t("radiusSettings.maxTry")}</Label>
-              <Input value={maxTry} onChange={(e) => setMaxTry(e.target.value)} placeholder="3" />
-            </div>
-            <div className="space-y-2">
-              <Label>{t("radiusSettings.nasIdentifier")}</Label>
-              <Input value={nasIdentifier} onChange={(e) => setNasIdentifier(e.target.value)} placeholder="vyos-l2tp" />
+              <Label htmlFor="l2tp-radius-nas-id">{t("radiusSettings.nasIdentifier")}</Label>
+              <Input
+                id="l2tp-radius-nas-id"
+                value={draft.nas_identifier}
+                onChange={(e) => update({ nas_identifier: e.target.value })}
+                placeholder={t("examplePlaceholder", { example: "vyos-l2tp" })}
+              />
             </div>
           </div>
           <div className="space-y-2">
-            <Label>{t("radiusSettings.nasIpAddress")}</Label>
-            <Input value={nasIpAddress} onChange={(e) => setNasIpAddress(e.target.value)} placeholder="10.0.0.1" />
+            <Label htmlFor="l2tp-radius-nas-ip">{t("radiusSettings.nasIpAddress")}</Label>
+            <Input
+              id="l2tp-radius-nas-ip"
+              value={draft.nas_ip_address}
+              onChange={(e) => update({ nas_ip_address: e.target.value })}
+              placeholder={t("examplePlaceholder", { example: "10.0.0.1" })}
+            />
           </div>
           <div className="flex items-center gap-2">
-            <Checkbox id="preallocate-vif" checked={preallocateVif} onCheckedChange={(v) => setPreallocateVif(!!v)} />
-            <Label htmlFor="preallocate-vif" className="cursor-pointer">{t("radiusSettings.preallocateVif")}</Label>
+            <Checkbox
+              id="l2tp-preallocate-vif"
+              checked={draft.preallocate_vif}
+              onCheckedChange={(v) => update({ preallocate_vif: !!v })}
+            />
+            <Label htmlFor="l2tp-preallocate-vif" className="cursor-pointer">{t("radiusSettings.preallocateVif")}</Label>
           </div>
 
           <Separator />
           <h4 className="text-sm font-medium">{t("radiusSettings.accounting")}</h4>
           <div className="grid grid-cols-3 gap-4">
-            <div className="space-y-2">
-              <Label>{t("radiusSettings.interimInterval")}</Label>
-              <Input value={acctInterval} onChange={(e) => setAcctInterval(e.target.value)} placeholder="60" />
-            </div>
-            <div className="space-y-2">
-              <Label>{t("radiusSettings.interimJitter")}</Label>
-              <Input value={acctJitter} onChange={(e) => setAcctJitter(e.target.value)} placeholder="10" />
-            </div>
-            <div className="space-y-2">
-              <Label>{t("radiusSettings.acctTimeout")}</Label>
-              <Input value={acctTimeout} onChange={(e) => setAcctTimeout(e.target.value)} placeholder="3" />
-            </div>
+            <NumberField
+              id="l2tp-radius-interim"
+              label={t("radiusSettings.interimInterval")}
+              value={draft.accounting_interim_interval}
+              onChange={(accounting_interim_interval) => update({ accounting_interim_interval })}
+              range={L2TP_RANGES.radiusAcctInterimInterval}
+            />
+            <NumberField
+              id="l2tp-radius-jitter"
+              label={t("radiusSettings.interimJitter")}
+              value={draft.acct_interim_jitter}
+              onChange={(acct_interim_jitter) => update({ acct_interim_jitter })}
+              range={L2TP_RANGES.radiusAcctInterimJitter}
+            />
+            <NumberField
+              id="l2tp-radius-acct-timeout"
+              label={t("radiusSettings.acctTimeout")}
+              value={draft.acct_timeout}
+              onChange={(acct_timeout) => update({ acct_timeout })}
+              range={L2TP_RANGES.radiusAcctTimeout}
+            />
           </div>
 
           <Separator />
           <h4 className="text-sm font-medium">{t("radiusSettings.dae")}</h4>
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
-              <Label>{t("radiusSettings.daeServer")}</Label>
-              <Input value={daeServer} onChange={(e) => setDaeServer(e.target.value)} placeholder="10.0.0.100" />
+              <Label htmlFor="l2tp-dae-server">{t("radiusSettings.daeServer")}</Label>
+              <Input
+                id="l2tp-dae-server"
+                value={draft.dae_server}
+                onChange={(e) => update({ dae_server: e.target.value })}
+                placeholder={t("examplePlaceholder", { example: "10.0.0.100" })}
+              />
             </div>
-            <div className="space-y-2">
-              <Label>{t("radiusSettings.daePort")}</Label>
-              <Input value={daePort} onChange={(e) => setDaePort(e.target.value)} placeholder="3799" />
-            </div>
+            <NumberField
+              id="l2tp-dae-port"
+              label={t("radiusSettings.daePort")}
+              value={draft.dae_port}
+              onChange={(dae_port) => update({ dae_port })}
+              range={L2TP_RANGES.port}
+              disabled={daePortLocked}
+            />
           </div>
           <div className="space-y-2">
-            <Label>{t("radiusSettings.daeKey")}</Label>
-            <Input type="password" value={daeKey} onChange={(e) => setDaeKey(e.target.value)} placeholder={currentSettings.dynamic_author?.key ? t("radiusSettings.keepBlank") : t("radiusSettings.enterDaeKey")} />
+            <Label htmlFor="l2tp-dae-key">{t("radiusSettings.daeKey")}</Label>
+            <Input
+              id="l2tp-dae-key"
+              type="password"
+              autoComplete="new-password"
+              value={draft.dae_key}
+              onChange={(e) => update({ dae_key: e.target.value })}
+              placeholder={t("radiusSettings.enterDaeKey")}
+              disabled={daeKeyLocked}
+            />
           </div>
 
           <Separator />
           <h4 className="text-sm font-medium">{t("radiusSettings.rateLimiting")}</h4>
           <div className="flex items-center gap-2">
-            <Checkbox id="rate-limit-enable" checked={rateLimitEnable} onCheckedChange={(v) => setRateLimitEnable(!!v)} />
-            <Label htmlFor="rate-limit-enable" className="cursor-pointer">{t("radiusSettings.enableRateLimiting")}</Label>
+            <Checkbox
+              id="l2tp-rate-limit-enable"
+              checked={draft.rate_limit_enable}
+              onCheckedChange={(v) => update({ rate_limit_enable: !!v })}
+            />
+            <Label htmlFor="l2tp-rate-limit-enable" className="cursor-pointer">{t("radiusSettings.enableRateLimiting")}</Label>
           </div>
-          {rateLimitEnable && (
-            <div className="grid grid-cols-3 gap-4">
-              <div className="space-y-2">
-                <Label>{t("radiusSettings.attribute")}</Label>
-                {/* eslint-disable-next-line vymanager/no-untranslated-text -- RADIUS attribute name */}
-                <Input value={rateLimitAttribute} onChange={(e) => setRateLimitAttribute(e.target.value)} placeholder="Filter-Id" />
-              </div>
-              <div className="space-y-2">
-                <Label>{t("radiusSettings.vendor")}</Label>
-                <Input value={rateLimitVendor} onChange={(e) => setRateLimitVendor(e.target.value)} placeholder={t("radiusSettings.vendor")} />
-              </div>
-              <div className="space-y-2">
-                <Label>{t("radiusSettings.multiplier")}</Label>
-                <Input value={rateLimitMultiplier} onChange={(e) => setRateLimitMultiplier(e.target.value)} placeholder="1" />
-              </div>
+          <div className="grid grid-cols-3 gap-4">
+            <div className="space-y-2">
+              <Label htmlFor="l2tp-rate-attribute">{t("radiusSettings.attribute")}</Label>
+              <Input
+                id="l2tp-rate-attribute"
+                value={draft.rate_limit_attribute}
+                onChange={(e) => update({ rate_limit_attribute: e.target.value })}
+                placeholder={t("examplePlaceholder", { example: "Filter-Id" })}
+              />
             </div>
-          )}
-        </div>
-
-        {error && (
-          <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-            <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-            <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
+            <div className="space-y-2">
+              <Label htmlFor="l2tp-rate-vendor">{t("radiusSettings.vendor")}</Label>
+              <Input
+                id="l2tp-rate-vendor"
+                value={draft.rate_limit_vendor}
+                onChange={(e) => update({ rate_limit_vendor: e.target.value })}
+              />
+            </div>
+            <NumberField
+              id="l2tp-rate-multiplier"
+              label={t("radiusSettings.multiplier")}
+              value={draft.rate_limit_multiplier}
+              onChange={(rate_limit_multiplier) => update({ rate_limit_multiplier })}
+              range={L2TP_RANGES.radiusRateLimitMultiplier}
+              decimal
+            />
           </div>
-        )}
+        </fieldset>
+
+        <FormErrorLine message={error} />
 
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={loading}>{tc("cancel")}</Button>
+          <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>{tc("cancel")}</Button>
           <Button onClick={handleSubmit} disabled={loading}>
             {loading ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />{tc("saving")}</> : tc("saveChanges")}
           </Button>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import {
   Dialog,
@@ -13,16 +13,12 @@ import {
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { AlertCircle, Loader2, Key } from "lucide-react";
+import { NamedListSelect } from "@/components/ui/named-list-select";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { Key, Loader2 } from "lucide-react";
 import { l2tpService, L2TPAuthentication, L2TPCapabilities } from "@/lib/api/l2tp";
-import { ApiError } from "@/lib/types/api";
+import { authProblem, type L2TPAuthDraft } from "@/lib/api/l2tp-save-ops";
+import { caughtMessage } from "@/lib/api-error";
 
 interface AuthSettingsModalProps {
   open: boolean;
@@ -32,62 +28,66 @@ interface AuthSettingsModalProps {
   capabilities: L2TPCapabilities | null;
 }
 
-export function AuthSettingsModal({
-  open,
-  onOpenChange,
-  onSuccess,
-  currentAuth,
-  capabilities,
-}: AuthSettingsModalProps) {
+/** Labels for the `authentication mode` values; the page badge reads the same map. */
+export function authModeLabels(
+  t: (key: "auth.modeLocal" | "auth.modeRadius" | "auth.modeNoauth") => string,
+): Record<string, string> {
+  return {
+    local: t("auth.modeLocal"),
+    radius: t("auth.modeRadius"),
+    noauth: t("auth.modeNoauth"),
+  };
+}
+
+/** Mounted with a fresh key on every open, so the fields start from the config on screen. */
+export function AuthSettingsModal({ open, onOpenChange, onSuccess, currentAuth, capabilities }: AuthSettingsModalProps) {
   const t = useTranslations("l2tp");
   const tc = useTranslations("common");
-  const [mode, setMode] = useState("");
-  const [protocols, setProtocols] = useState<string[]>([]);
-
+  // An empty mode is the unset leaf (the lab default, local); choosing it deletes the mode.
+  const [draft, setDraft] = useState<L2TPAuthDraft>(() => ({
+    mode: currentAuth.mode || "",
+    protocols: currentAuth.protocols,
+  }));
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const availableModes = capabilities?.features.authentication.modes || ["local", "radius", "noauth"];
-  const availableProtocols = capabilities?.features.authentication.protocols || ["pap", "chap", "mschap", "mschap-v2"];
+  const modeLabels = authModeLabels(t);
 
-  useEffect(() => {
-    if (open) {
-      setMode(currentAuth.mode || "");
-      setProtocols(currentAuth.protocols || []);
-      setError(null);
-    }
-  }, [open, currentAuth]);
+  const toggleProtocol = (protocol: string) => {
+    setDraft((current) => ({
+      ...current,
+      protocols: current.protocols.includes(protocol)
+        ? current.protocols.filter((p) => p !== protocol)
+        : [...current.protocols, protocol],
+    }));
+  };
 
-  const toggleProtocol = (proto: string) => {
-    setProtocols(prev =>
-      prev.includes(proto) ? prev.filter(p => p !== proto) : [...prev, proto]
-    );
+  const handleOpenChange = (next: boolean) => {
+    if (!loading) onOpenChange(next);
   };
 
   const handleSubmit = async () => {
+    const issue = authProblem(currentAuth, draft);
+    if (issue) {
+      setError(t(`auth.${issue.problem}`));
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
-      const result = await l2tpService.updateAuthSettings(currentAuth, {
-        mode,
-        protocols,
-      });
-      if (result.success) {
-        onOpenChange(false);
-        onSuccess();
-      } else {
-        setError(result.error || t("auth.updateFailed"));
-      }
+      await l2tpService.updateAuthSettings(currentAuth, draft);
+      onOpenChange(false);
+      onSuccess();
     } catch (err) {
-      setError((err as ApiError).message || t("auth.updateFailed"));
+      setError(caughtMessage(err, t("auth.updateFailed")));
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-md">
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogContent className="max-w-sm">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Key className="h-5 w-5 text-primary" />
@@ -96,43 +96,41 @@ export function AuthSettingsModal({
           <DialogDescription>{t("auth.description")}</DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4">
+        <fieldset disabled={loading} className="space-y-4">
           <div className="space-y-2">
-            <Label>{t("shared.authMode")}</Label>
-            <Select value={mode} onValueChange={setMode}>
-              <SelectTrigger><SelectValue placeholder={t("shared.selectMode")} /></SelectTrigger>
-              <SelectContent>
-                {availableModes.map(m => <SelectItem key={m} value={m}>{m}</SelectItem>)}
-              </SelectContent>
-            </Select>
+            <Label htmlFor="l2tp-auth-mode">{t("auth.mode")}</Label>
+            <NamedListSelect
+              id="l2tp-auth-mode"
+              value={draft.mode}
+              names={capabilities?.values.auth_modes || []}
+              labels={modeLabels}
+              onValueChange={(mode) => setDraft((current) => ({ ...current, mode }))}
+              noneLabel={tc("default")}
+              disabled={loading}
+            />
           </div>
 
-          <div className="space-y-2">
-            <Label>{t("auth.protocols")}</Label>
-            <div className="space-y-2">
-              {availableProtocols.map(proto => (
-                <div key={proto} className="flex items-center gap-2">
+          <div role="group" aria-labelledby="l2tp-auth-protocols" className="space-y-2">
+            <p id="l2tp-auth-protocols" className="text-sm font-medium">{t("auth.protocols")}</p>
+            <div className="space-y-1">
+              {(capabilities?.values.auth_protocols || []).map((protocol) => (
+                <div key={protocol} className="flex items-center gap-2">
                   <Checkbox
-                    id={`proto-${proto}`}
-                    checked={protocols.includes(proto)}
-                    onCheckedChange={() => toggleProtocol(proto)}
+                    id={`l2tp-proto-${protocol}`}
+                    checked={draft.protocols.includes(protocol)}
+                    onCheckedChange={() => toggleProtocol(protocol)}
                   />
-                  <Label htmlFor={`proto-${proto}`} className="cursor-pointer font-mono text-sm">{proto}</Label>
+                  <Label htmlFor={`l2tp-proto-${protocol}`} className="cursor-pointer font-mono text-sm">{protocol}</Label>
                 </div>
               ))}
             </div>
           </div>
-        </div>
+        </fieldset>
 
-        {error && (
-          <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-            <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-            <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
-          </div>
-        )}
+        <FormErrorLine message={error} />
 
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={loading}>{tc("cancel")}</Button>
+          <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>{tc("cancel")}</Button>
           <Button onClick={handleSubmit} disabled={loading}>
             {loading ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />{tc("saving")}</> : tc("saveChanges")}
           </Button>

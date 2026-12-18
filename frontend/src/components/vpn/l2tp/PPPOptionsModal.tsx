@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import {
   Dialog,
@@ -14,19 +14,23 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
-import { AlertCircle, Loader2, Settings } from "lucide-react";
-import { l2tpService, L2TPPPPOptions, L2TPCapabilities } from "@/lib/api/l2tp";
-import { firstMaskEdit, maskTransferText, pppOptionsProblem, type L2TPPPPOptionsUpdate } from "@/lib/api/l2tp-ppp-save-ops";
-import { NONE_SENTINEL, fromNamedListValue, listedNames, toNamedListValue } from "@/lib/named-list-select-options";
-import { ApiError } from "@/lib/types/api";
+import { NamedListSelect } from "@/components/ui/named-list-select";
+import { NumberField } from "@/components/ui/number-field";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { Loader2, Settings } from "lucide-react";
+import { l2tpService, L2TPCapabilities, L2TPPPPOptions } from "@/lib/api/l2tp";
+import {
+  CALLING_SID,
+  L2TP_MINIMUMS,
+  L2TP_RANGES,
+  pppOptionsProblem,
+  type L2TPPppOptionsDraft,
+} from "@/lib/api/l2tp-save-ops";
+import { caughtMessage } from "@/lib/api-error";
+
+/** The lab takes four colon-separated decimal digit groups for both interface ids. */
+const INTERFACE_ID_EXAMPLE = "1:2:3:4";
 
 interface PPPOptionsModalProps {
   open: boolean;
@@ -36,106 +40,78 @@ interface PPPOptionsModalProps {
   capabilities: L2TPCapabilities | null;
 }
 
-export function PPPOptionsModal({
-  open,
-  onOpenChange,
-  onSuccess,
-  currentOptions,
-  capabilities,
-}: PPPOptionsModalProps) {
+/** Labels for the `ppp-options mppe` values; the page's PPP option rows read the same map. */
+export function mppeModeLabels(
+  t: (key: "ppp.mppeRequire" | "ppp.mppePrefer" | "ppp.mppeDeny") => string,
+): Record<string, string> {
+  return {
+    require: t("ppp.mppeRequire"),
+    prefer: t("ppp.mppePrefer"),
+    deny: t("ppp.mppeDeny"),
+  };
+}
+
+/** Mounted with a fresh key on every open, so the fields start from the options on screen. */
+export function PPPOptionsModal({ open, onOpenChange, onSuccess, currentOptions, capabilities }: PPPOptionsModalProps) {
   const t = useTranslations("l2tp");
   const tc = useTranslations("common");
-  const [ipv4, setIpv4] = useState("");
-  const [ipv6, setIpv6] = useState("");
-  const [mppe, setMppe] = useState("");
-  const [disableCcp, setDisableCcp] = useState(false);
-  const [lcpEchoFailure, setLcpEchoFailure] = useState("");
-  const [lcpEchoInterval, setLcpEchoInterval] = useState("");
-  const [lcpEchoTimeout, setLcpEchoTimeout] = useState("");
-  const [minMtu, setMinMtu] = useState("");
-  const [mru, setMru] = useState("");
-  const [interfaceCache, setInterfaceCache] = useState("");
-  const [ipv6InterfaceId, setIpv6InterfaceId] = useState("");
-  const [ipv6PeerInterfaceId, setIpv6PeerInterfaceId] = useState("");
-  const [ipv6PeerInterfaceIdSecret, setIpv6PeerInterfaceIdSecret] = useState("");
-  // True while the field still shows the loaded mask of a stored secret.
-  const [secretMasked, setSecretMasked] = useState(false);
-  // Caret range inside the loaded mask, read by the first edit.
-  const maskSelection = useRef<[number, number]>([0, 0]);
-  const [ipv6AcceptPeerInterfaceId, setIpv6AcceptPeerInterfaceId] = useState(false);
-
+  // The optional peer-id secret loads as the mask: the mask keeps it, blank deletes it.
+  const [draft, setDraft] = useState<L2TPPppOptionsDraft>(() => ({
+    ipv4: currentOptions.ipv4 || "",
+    ipv6: currentOptions.ipv6 || "",
+    mppe: currentOptions.mppe || "",
+    disable_ccp: currentOptions.disable_ccp,
+    interface_cache: currentOptions.interface_cache || "",
+    min_mtu: currentOptions.min_mtu || "",
+    mru: currentOptions.mru || "",
+    lcp_echo_failure: currentOptions.lcp_echo_failure || "",
+    lcp_echo_interval: currentOptions.lcp_echo_interval || "",
+    lcp_echo_timeout: currentOptions.lcp_echo_timeout || "",
+    ipv6_interface_id: currentOptions.ipv6_interface_id || "",
+    ipv6_peer_interface_id: currentOptions.ipv6_peer_interface_id || "",
+    ipv6_peer_interface_id_secret: currentOptions.ipv6_peer_interface_id_secret || "",
+    ipv6_accept_peer_interface_id: currentOptions.ipv6_accept_peer_interface_id,
+  }));
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (open) {
-      setIpv4(toNamedListValue(currentOptions.ipv4 || ""));
-      setIpv6(toNamedListValue(currentOptions.ipv6 || ""));
-      setMppe(toNamedListValue(currentOptions.mppe || ""));
-      setDisableCcp(currentOptions.disable_ccp || false);
-      setLcpEchoFailure(currentOptions.lcp_echo_failure || "");
-      setLcpEchoInterval(currentOptions.lcp_echo_interval || "");
-      setLcpEchoTimeout(currentOptions.lcp_echo_timeout || "");
-      setMinMtu(currentOptions.min_mtu || "");
-      setMru(currentOptions.mru || "");
-      setInterfaceCache(currentOptions.interface_cache || "");
-      setIpv6InterfaceId(currentOptions.ipv6_interface_id || "");
-      setIpv6PeerInterfaceId(currentOptions.ipv6_peer_interface_id || "");
-      setIpv6PeerInterfaceIdSecret(currentOptions.ipv6_peer_interface_id_secret || "");
-      setSecretMasked(!!currentOptions.ipv6_peer_interface_id_secret);
-      maskSelection.current = [0, (currentOptions.ipv6_peer_interface_id_secret || "").length];
-      setIpv6AcceptPeerInterfaceId(currentOptions.ipv6_accept_peer_interface_id || false);
-      setError(null);
-    }
-  }, [open, currentOptions]);
+  const values = capabilities?.values;
+  const secretSupported = capabilities?.features.ipv6_peer_interface_id_secret ?? false;
+  const showSecret = secretSupported && draft.ipv6_peer_interface_id.trim() === CALLING_SID;
+  const mppeLabels = mppeModeLabels(t);
+  // The LCP echo leaves are `numeric --positive`: a lower bound and no upper one.
+  const atLeast = t("ppp.atLeastPlaceholder", { min: L2TP_MINIMUMS.lcpEcho });
+  const update = (patch: Partial<L2TPPppOptionsDraft>) => setDraft((d) => ({ ...d, ...patch }));
 
-  const secretSupported = !!capabilities?.features.ppp_options.ipv6_peer_interface_id_secret;
+  const handleOpenChange = (next: boolean) => {
+    if (!loading) onOpenChange(next);
+  };
 
   const handleSubmit = async () => {
-    const updated: L2TPPPPOptionsUpdate = {
-      ipv4: fromNamedListValue(ipv4),
-      ipv6: fromNamedListValue(ipv6),
-      mppe: fromNamedListValue(mppe),
-      disable_ccp: disableCcp,
-      lcp_echo_failure: lcpEchoFailure,
-      lcp_echo_interval: lcpEchoInterval,
-      lcp_echo_timeout: lcpEchoTimeout,
-      min_mtu: minMtu,
-      mru,
-      interface_cache: interfaceCache,
-      ipv6_interface_id: ipv6InterfaceId,
-      ipv6_peer_interface_id: ipv6PeerInterfaceId,
-      ipv6_peer_interface_id_secret: secretSupported && !secretMasked ? ipv6PeerInterfaceIdSecret : undefined,
-      ipv6_accept_peer_interface_id: ipv6AcceptPeerInterfaceId,
-    };
-    const problem = pppOptionsProblem(currentOptions, updated, secretSupported);
-    if (problem) {
-      setError(t(`ppp.${problem}`));
+    const issue = pppOptionsProblem(currentOptions, draft, secretSupported, {
+      interfaceId: values?.ipv6_interface_id_keywords || [],
+      peerInterfaceId: values?.ipv6_peer_interface_id_keywords || [],
+    });
+    if (issue) {
+      const { problem, params } = issue;
+      setError(problem === "secretIsMask" ? t(problem) : t(`ppp.${problem}`, params));
       return;
     }
     setLoading(true);
     setError(null);
     try {
-      const result = await l2tpService.updatePPPOptions(currentOptions, updated, secretSupported);
-      if (result.success) {
-        onOpenChange(false);
-        onSuccess();
-      } else {
-        setError(result.error || t("ppp.updateFailed"));
-      }
+      await l2tpService.updatePPPOptions(currentOptions, draft, secretSupported);
+      onOpenChange(false);
+      onSuccess();
     } catch (err) {
-      setError((err as ApiError).message || t("ppp.updateFailed"));
+      setError(caughtMessage(err, t("ppp.updateFailed")));
     } finally {
       setLoading(false);
     }
   };
 
-  const ipv4Modes = listedNames(capabilities?.features.ppp_options.ipv4_modes || [], fromNamedListValue(ipv4));
-  const ipv6Modes = listedNames(capabilities?.features.ppp_options.ipv6_modes || [], fromNamedListValue(ipv6));
-  const mppeModes = listedNames(capabilities?.features.ppp_options.mppe_modes || [], fromNamedListValue(mppe));
-
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="max-w-lg max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
@@ -145,152 +121,159 @@ export function PPPOptionsModal({
           <DialogDescription>{t("ppp.description")}</DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4">
+        <fieldset disabled={loading} className="space-y-4">
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
-              <Label>{t("ppp.ipv4Mode")}</Label>
-              <Select value={ipv4} onValueChange={setIpv4}>
-                <SelectTrigger><SelectValue placeholder={t("shared.select")} /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={NONE_SENTINEL}>{tc("default")}</SelectItem>
-                  {ipv4Modes.map(m => <SelectItem key={m} value={m}>{m}</SelectItem>)}
-                </SelectContent>
-              </Select>
+              <Label htmlFor="l2tp-ppp-ipv4">{t("ppp.ipv4Mode")}</Label>
+              <NamedListSelect
+                id="l2tp-ppp-ipv4"
+                value={draft.ipv4}
+                names={values?.ppp_negotiation_modes || []}
+                onValueChange={(ipv4) => update({ ipv4 })}
+                noneLabel={tc("default")}
+                disabled={loading}
+              />
             </div>
             <div className="space-y-2">
-              <Label>{t("ppp.ipv6Mode")}</Label>
-              <Select value={ipv6} onValueChange={setIpv6}>
-                <SelectTrigger><SelectValue placeholder={t("shared.select")} /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={NONE_SENTINEL}>{tc("default")}</SelectItem>
-                  {ipv6Modes.map(m => <SelectItem key={m} value={m}>{m}</SelectItem>)}
-                </SelectContent>
-              </Select>
+              <Label htmlFor="l2tp-ppp-ipv6">{t("ppp.ipv6Mode")}</Label>
+              <NamedListSelect
+                id="l2tp-ppp-ipv6"
+                value={draft.ipv6}
+                names={values?.ppp_negotiation_modes || []}
+                onValueChange={(ipv6) => update({ ipv6 })}
+                noneLabel={tc("default")}
+                disabled={loading}
+              />
             </div>
           </div>
           <div className="space-y-2">
-            <Label>MPPE</Label>
-            <Select value={mppe} onValueChange={setMppe}>
-              <SelectTrigger><SelectValue placeholder={t("shared.select")} /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value={NONE_SENTINEL}>{tc("default")}</SelectItem>
-                {mppeModes.map(m => <SelectItem key={m} value={m}>{m}</SelectItem>)}
-              </SelectContent>
-            </Select>
+            <Label htmlFor="l2tp-ppp-mppe">{t("ppp.mppe")}</Label>
+            <NamedListSelect
+              id="l2tp-ppp-mppe"
+              value={draft.mppe}
+              names={values?.mppe_modes || []}
+              labels={mppeLabels}
+              onValueChange={(mppe) => update({ mppe })}
+              noneLabel={tc("default")}
+              disabled={loading}
+            />
           </div>
           <div className="flex items-center gap-2">
-            <Checkbox id="disable-ccp" checked={disableCcp} onCheckedChange={(v) => setDisableCcp(!!v)} />
-            <Label htmlFor="disable-ccp" className="cursor-pointer">{t("ppp.disableCcp")}</Label>
+            <Checkbox id="l2tp-disable-ccp" checked={draft.disable_ccp} onCheckedChange={(v) => update({ disable_ccp: !!v })} />
+            <Label htmlFor="l2tp-disable-ccp" className="cursor-pointer">{t("ppp.disableCcp")}</Label>
           </div>
 
           <Separator />
           <h4 className="text-sm font-medium">{t("ppp.lcpEcho")}</h4>
           <div className="grid grid-cols-3 gap-4">
-            <div className="space-y-2">
-              <Label>{t("ppp.failure")}</Label>
-              <Input value={lcpEchoFailure} onChange={(e) => setLcpEchoFailure(e.target.value)} placeholder="5" />
-            </div>
-            <div className="space-y-2">
-              <Label>{t("ppp.interval")}</Label>
-              <Input value={lcpEchoInterval} onChange={(e) => setLcpEchoInterval(e.target.value)} placeholder="30" />
-            </div>
-            <div className="space-y-2">
-              <Label>{t("shared.timeout")}</Label>
-              <Input value={lcpEchoTimeout} onChange={(e) => setLcpEchoTimeout(e.target.value)} placeholder="0" />
-            </div>
+            <NumberField
+              id="l2tp-lcp-failure"
+              label={t("ppp.failure")}
+              value={draft.lcp_echo_failure}
+              onChange={(lcp_echo_failure) => update({ lcp_echo_failure })}
+              range={null}
+              placeholder={atLeast}
+            />
+            <NumberField
+              id="l2tp-lcp-interval"
+              label={t("ppp.interval")}
+              value={draft.lcp_echo_interval}
+              onChange={(lcp_echo_interval) => update({ lcp_echo_interval })}
+              range={null}
+              placeholder={atLeast}
+            />
+            <NumberField
+              id="l2tp-lcp-timeout"
+              label={t("timeout")}
+              value={draft.lcp_echo_timeout}
+              onChange={(lcp_echo_timeout) => update({ lcp_echo_timeout })}
+              range={null}
+              placeholder={atLeast}
+            />
           </div>
 
           <Separator />
-          <h4 className="text-sm font-medium">MTU/MRU</h4>
+          <h4 className="text-sm font-medium">{t("ppp.mtuMru")}</h4>
           <div className="grid grid-cols-3 gap-4">
-            <div className="space-y-2">
-              <Label>{t("ppp.minMtu")}</Label>
-              <Input value={minMtu} onChange={(e) => setMinMtu(e.target.value)} placeholder="100" />
-            </div>
-            <div className="space-y-2">
-              <Label>MRU</Label>
-              <Input value={mru} onChange={(e) => setMru(e.target.value)} placeholder="1500" />
-            </div>
-            <div className="space-y-2">
-              <Label>{t("ppp.interfaceCache")}</Label>
-              <Input value={interfaceCache} onChange={(e) => setInterfaceCache(e.target.value)} placeholder="1000" />
-            </div>
+            <NumberField
+              id="l2tp-ppp-min-mtu"
+              label={t("ppp.minMtu")}
+              value={draft.min_mtu}
+              onChange={(min_mtu) => update({ min_mtu })}
+              range={L2TP_RANGES.pppMinMtu}
+            />
+            <NumberField
+              id="l2tp-ppp-mru"
+              label={t("ppp.mru")}
+              value={draft.mru}
+              onChange={(mru) => update({ mru })}
+              range={L2TP_RANGES.pppMru}
+            />
+            <NumberField
+              id="l2tp-ppp-cache"
+              label={t("ppp.interfaceCache")}
+              value={draft.interface_cache}
+              onChange={(interface_cache) => update({ interface_cache })}
+              range={L2TP_RANGES.interfaceCache}
+            />
           </div>
 
           <Separator />
           <h4 className="text-sm font-medium">{t("ppp.ipv6InterfaceIds")}</h4>
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
-              <Label>{t("ppp.interfaceId")}</Label>
-              <Input value={ipv6InterfaceId} onChange={(e) => setIpv6InterfaceId(e.target.value)} placeholder="0:0:0:1" />
+              <Label htmlFor="l2tp-ipv6-intf-id">{t("ppp.interfaceId")}</Label>
+              <Input
+                id="l2tp-ipv6-intf-id"
+                list="l2tp-ipv6-intf-id-keywords"
+                value={draft.ipv6_interface_id}
+                onChange={(e) => update({ ipv6_interface_id: e.target.value })}
+                placeholder={t("examplePlaceholder", { example: INTERFACE_ID_EXAMPLE })}
+              />
+              <datalist id="l2tp-ipv6-intf-id-keywords">
+                {(values?.ipv6_interface_id_keywords || []).map((k) => <option key={k} value={k} />)}
+              </datalist>
             </div>
             <div className="space-y-2">
-              <Label>{t("ppp.peerInterfaceId")}</Label>
-              <Input value={ipv6PeerInterfaceId} onChange={(e) => setIpv6PeerInterfaceId(e.target.value)} placeholder="0:0:0:2" />
+              <Label htmlFor="l2tp-ipv6-peer-id">{t("ppp.peerInterfaceId")}</Label>
+              <Input
+                id="l2tp-ipv6-peer-id"
+                list="l2tp-ipv6-peer-id-keywords"
+                value={draft.ipv6_peer_interface_id}
+                onChange={(e) => update({ ipv6_peer_interface_id: e.target.value })}
+                placeholder={t("examplePlaceholder", { example: INTERFACE_ID_EXAMPLE })}
+              />
+              <datalist id="l2tp-ipv6-peer-id-keywords">
+                {(values?.ipv6_peer_interface_id_keywords || []).map((k) => <option key={k} value={k} />)}
+              </datalist>
             </div>
           </div>
-          {secretSupported && (
+          {showSecret && (
             <div className="space-y-2">
-              <Label htmlFor="peer-id-secret">{t("ppp.peerInterfaceIdSecret")}</Label>
+              <Label htmlFor="l2tp-ipv6-peer-secret">{t("ppp.peerInterfaceIdSecret")}</Label>
               <Input
-                id="peer-id-secret"
+                id="l2tp-ipv6-peer-secret"
                 type="password"
                 autoComplete="new-password"
-                value={ipv6PeerInterfaceIdSecret}
-                onFocus={(e) => {
-                  if (!secretMasked) return;
-                  e.currentTarget.select();
-                  maskSelection.current = [0, e.currentTarget.value.length];
-                }}
-                onSelect={(e) => {
-                  if (!secretMasked) return;
-                  const input = e.currentTarget;
-                  maskSelection.current = [input.selectionStart ?? 0, input.selectionEnd ?? input.value.length];
-                }}
-                onPaste={(e) => {
-                  if (!secretMasked) return;
-                  e.preventDefault();
-                  const text = maskTransferText(e.clipboardData.getData("text/plain"));
-                  if (text === null) return;
-                  setIpv6PeerInterfaceIdSecret(text);
-                  setSecretMasked(false);
-                }}
-                onDrop={(e) => {
-                  if (!secretMasked) return;
-                  e.preventDefault();
-                  const text = maskTransferText(e.dataTransfer.getData("text/plain"));
-                  if (text === null) return;
-                  setIpv6PeerInterfaceIdSecret(text);
-                  setSecretMasked(false);
-                }}
-                onChange={(e) => {
-                  if (secretMasked) {
-                    const mask = currentOptions.ipv6_peer_interface_id_secret || "";
-                    setIpv6PeerInterfaceIdSecret(firstMaskEdit(mask, e.target.value, maskSelection.current));
-                    setSecretMasked(false);
-                  } else {
-                    setIpv6PeerInterfaceIdSecret(e.target.value);
-                  }
-                }}
-                placeholder={t("shared.enterSecret")}
+                value={draft.ipv6_peer_interface_id_secret}
+                onChange={(e) => update({ ipv6_peer_interface_id_secret: e.target.value })}
               />
             </div>
           )}
           <div className="flex items-center gap-2">
-            <Checkbox id="accept-peer-id" checked={ipv6AcceptPeerInterfaceId} onCheckedChange={(v) => setIpv6AcceptPeerInterfaceId(!!v)} />
-            <Label htmlFor="accept-peer-id" className="cursor-pointer">{t("ppp.acceptPeerInterfaceId")}</Label>
+            <Checkbox
+              id="l2tp-accept-peer-id"
+              checked={draft.ipv6_accept_peer_interface_id}
+              onCheckedChange={(v) => update({ ipv6_accept_peer_interface_id: !!v })}
+            />
+            <Label htmlFor="l2tp-accept-peer-id" className="cursor-pointer">{t("ppp.acceptPeerInterfaceId")}</Label>
           </div>
-        </div>
+        </fieldset>
 
-        {error && (
-          <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-            <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-            <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
-          </div>
-        )}
+        <FormErrorLine message={error} />
 
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={loading}>{tc("cancel")}</Button>
+          <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>{tc("cancel")}</Button>
           <Button onClick={handleSubmit} disabled={loading}>
             {loading ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />{tc("saving")}</> : tc("saveChanges")}
           </Button>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import {
   Dialog,
@@ -14,17 +14,14 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
-import { AlertCircle, Loader2, Settings } from "lucide-react";
+import { NamedListSelect } from "@/components/ui/named-list-select";
+import { NumberField } from "@/components/ui/number-field";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { Loader2, Settings } from "lucide-react";
 import { l2tpService, L2TPConfigResponse, L2TPCapabilities } from "@/lib/api/l2tp";
-import { ApiError } from "@/lib/types/api";
+import { advancedProblem, L2TP_RANGES, type L2TPAdvancedDraft } from "@/lib/api/l2tp-save-ops";
+import { caughtMessage } from "@/lib/api-error";
 
 interface AdvancedSettingsModalProps {
   open: boolean;
@@ -34,84 +31,83 @@ interface AdvancedSettingsModalProps {
   capabilities: L2TPCapabilities | null;
 }
 
-export function AdvancedSettingsModal({
-  open,
-  onOpenChange,
-  onSuccess,
-  config,
-  capabilities,
-}: AdvancedSettingsModalProps) {
+type LogLevelKey =
+  | "advanced.logLevel0"
+  | "advanced.logLevel1"
+  | "advanced.logLevel2"
+  | "advanced.logLevel3"
+  | "advanced.logLevel4"
+  | "advanced.logLevel5";
+
+/** Labels for the `log level` values (0-5); the page's advanced card reads the same map. */
+export function logLevelLabels(t: (key: LogLevelKey) => string): Record<string, string> {
+  return {
+    "0": t("advanced.logLevel0"),
+    "1": t("advanced.logLevel1"),
+    "2": t("advanced.logLevel2"),
+    "3": t("advanced.logLevel3"),
+    "4": t("advanced.logLevel4"),
+    "5": t("advanced.logLevel5"),
+  };
+}
+
+/** Mounted with a fresh key on every open, so the fields start from the config on screen. */
+export function AdvancedSettingsModal({ open, onOpenChange, onSuccess, config, capabilities }: AdvancedSettingsModalProps) {
   const t = useTranslations("l2tp");
   const tc = useTranslations("common");
-  const [lnsHostName, setLnsHostName] = useState("");
-  const [lnsSharedSecret, setLnsSharedSecret] = useState("");
-  const [limitsConnLimit, setLimitsConnLimit] = useState("");
-  const [limitsBurst, setLimitsBurst] = useState("");
-  const [limitsTimeout, setLimitsTimeout] = useState("");
-  const [logLevel, setLogLevel] = useState("");
-  const [shaperFwmark, setShaperFwmark] = useState("");
-  const [snmpMasterAgent, setSnmpMasterAgent] = useState(false);
-  const [scriptsOnChange, setScriptsOnChange] = useState("");
-  const [scriptsOnDown, setScriptsOnDown] = useState("");
-  const [scriptsOnPreUp, setScriptsOnPreUp] = useState("");
-  const [scriptsOnUp, setScriptsOnUp] = useState("");
-
+  // The optional LNS secret loads as the mask: the mask keeps it, blank deletes it.
+  const [draft, setDraft] = useState<L2TPAdvancedDraft>(() => ({
+    lns_host_name: config.lns.host_name || "",
+    lns_shared_secret: config.lns.shared_secret || "",
+    log_level: config.log.level || "",
+    limits_enabled: config.limits.enabled,
+    limits_burst: config.limits.burst || "",
+    limits_connection_limit: config.limits.connection_limit || "",
+    limits_timeout: config.limits.timeout || "",
+    shaper_enabled: config.shaper.enabled,
+    shaper_fwmark: config.shaper.fwmark || "",
+    snmp_enabled: config.snmp.enabled,
+    snmp_master_agent: config.snmp.master_agent,
+    scripts_enabled: config.extended_scripts.enabled,
+    scripts_on_change: config.extended_scripts.on_change || "",
+    scripts_on_down: config.extended_scripts.on_down || "",
+    scripts_on_pre_up: config.extended_scripts.on_pre_up || "",
+    scripts_on_up: config.extended_scripts.on_up || "",
+  }));
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (open) {
-      setLnsHostName(config.lns?.host_name || "");
-      setLnsSharedSecret("");
-      setLimitsConnLimit(config.limits?.connection_limit || "");
-      setLimitsBurst(config.limits?.burst || "");
-      setLimitsTimeout(config.limits?.timeout || "");
-      setLogLevel(config.log?.level || "");
-      setShaperFwmark(config.shaper?.fwmark || "");
-      setSnmpMasterAgent(config.snmp?.master_agent || false);
-      setScriptsOnChange(config.extended_scripts?.on_change || "");
-      setScriptsOnDown(config.extended_scripts?.on_down || "");
-      setScriptsOnPreUp(config.extended_scripts?.on_pre_up || "");
-      setScriptsOnUp(config.extended_scripts?.on_up || "");
-      setError(null);
-    }
-  }, [open, config]);
+  const logLabels = logLevelLabels(t);
+  const update = (patch: Partial<L2TPAdvancedDraft>) => setDraft((current) => ({ ...current, ...patch }));
+
+  const handleOpenChange = (next: boolean) => {
+    if (!loading) onOpenChange(next);
+  };
 
   const handleSubmit = async () => {
+    const issue = advancedProblem(config, draft);
+    if (issue) {
+      const { problem, params } = issue;
+      setError(problem === "secretIsMask" ? t(problem) : t(`advanced.${problem}`, params));
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
-      const result = await l2tpService.updateAdvancedSettings(config, {
-        lns_host_name: lnsHostName,
-        lns_shared_secret: lnsSharedSecret || undefined,
-        limits_connection_limit: limitsConnLimit,
-        limits_burst: limitsBurst,
-        limits_timeout: limitsTimeout,
-        log_level: logLevel === "__clear__" ? "" : logLevel,
-        shaper_fwmark: shaperFwmark,
-        snmp_master_agent: snmpMasterAgent,
-        scripts_on_change: scriptsOnChange,
-        scripts_on_down: scriptsOnDown,
-        scripts_on_pre_up: scriptsOnPreUp,
-        scripts_on_up: scriptsOnUp,
-      });
-      if (result.success) {
-        onOpenChange(false);
-        onSuccess();
-      } else {
-        setError(result.error || t("advanced.updateFailed"));
-      }
+      await l2tpService.updateAdvancedSettings(config, draft);
+      onOpenChange(false);
+      onSuccess();
     } catch (err) {
-      setError((err as ApiError).message || t("advanced.updateFailed"));
+      setError(caughtMessage(err, t("advanced.updateFailed")));
     } finally {
       setLoading(false);
     }
   };
 
-  const logLevels = capabilities?.features.log.levels || ["0", "1", "2", "3", "4", "5"];
+  const scriptExample = (event: string) => t("examplePlaceholder", { example: `/config/scripts/${event}.sh` });
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="max-w-lg max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
@@ -121,92 +117,166 @@ export function AdvancedSettingsModal({
           <DialogDescription>{t("advanced.description")}</DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4">
+        <fieldset disabled={loading} className="space-y-4">
           <h4 className="text-sm font-medium">{t("advanced.lnsSettings")}</h4>
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
-              <Label>{t("advanced.hostName")}</Label>
-              <Input value={lnsHostName} onChange={(e) => setLnsHostName(e.target.value)} placeholder="l2tp-server" />
+              <Label htmlFor="l2tp-lns-host">{t("advanced.hostName")}</Label>
+              <Input
+                id="l2tp-lns-host"
+                value={draft.lns_host_name}
+                onChange={(e) => update({ lns_host_name: e.target.value })}
+                placeholder={t("examplePlaceholder", { example: "l2tp-server" })}
+              />
             </div>
             <div className="space-y-2">
-              <Label>{t("advanced.sharedSecret")}</Label>
-              <Input type="password" value={lnsSharedSecret} onChange={(e) => setLnsSharedSecret(e.target.value)} placeholder={config.lns?.shared_secret ? t("advanced.keepCurrent") : t("shared.enterSecret")} />
+              <Label htmlFor="l2tp-lns-secret">{t("advanced.sharedSecret")}</Label>
+              <Input
+                id="l2tp-lns-secret"
+                type="password"
+                autoComplete="new-password"
+                value={draft.lns_shared_secret}
+                onChange={(e) => update({ lns_shared_secret: e.target.value })}
+              />
             </div>
           </div>
 
           <Separator />
-          <h4 className="text-sm font-medium">{t("advanced.connectionLimits")}</h4>
+          <div className="space-y-2">
+            <Label htmlFor="l2tp-log-level">{t("advanced.logLevel")}</Label>
+            <NamedListSelect
+              id="l2tp-log-level"
+              value={draft.log_level}
+              names={capabilities?.values.log_levels || []}
+              labels={logLabels}
+              noneLabel={tc("default")}
+              onValueChange={(log_level) => update({ log_level })}
+              disabled={loading}
+            />
+          </div>
+
+          <Separator />
+          <div className="flex items-center gap-2">
+            <Checkbox id="l2tp-limits" checked={draft.limits_enabled} onCheckedChange={(v) => update({ limits_enabled: !!v })} />
+            <Label htmlFor="l2tp-limits" className="cursor-pointer font-medium">{t("advanced.connectionLimits")}</Label>
+          </div>
           <div className="grid grid-cols-3 gap-4">
             <div className="space-y-2">
-              <Label>{t("advanced.connLimit")}</Label>
-              <Input value={limitsConnLimit} onChange={(e) => setLimitsConnLimit(e.target.value)} placeholder="100" />
+              <Label htmlFor="l2tp-limits-burst">{t("advanced.burst")}</Label>
+              <Input
+                id="l2tp-limits-burst"
+                value={draft.limits_burst}
+                onChange={(e) => update({ limits_burst: e.target.value })}
+                placeholder={t("examplePlaceholder", { example: "10" })}
+                disabled={!draft.limits_enabled}
+              />
             </div>
             <div className="space-y-2">
-              <Label>{t("advanced.burst")}</Label>
-              <Input value={limitsBurst} onChange={(e) => setLimitsBurst(e.target.value)} placeholder="10" />
+              <Label htmlFor="l2tp-limits-conn">{t("advanced.connLimit")}</Label>
+              <Input
+                id="l2tp-limits-conn"
+                value={draft.limits_connection_limit}
+                onChange={(e) => update({ limits_connection_limit: e.target.value })}
+                placeholder={t("examplePlaceholder", { example: "60/sec" })}
+                disabled={!draft.limits_enabled}
+              />
             </div>
             <div className="space-y-2">
-              <Label>{t("shared.timeout")}</Label>
-              <Input value={limitsTimeout} onChange={(e) => setLimitsTimeout(e.target.value)} placeholder="60" />
+              <Label htmlFor="l2tp-limits-timeout">{t("timeout")}</Label>
+              <Input
+                id="l2tp-limits-timeout"
+                value={draft.limits_timeout}
+                onChange={(e) => update({ limits_timeout: e.target.value })}
+                placeholder={t("examplePlaceholder", { example: "60" })}
+                disabled={!draft.limits_enabled}
+              />
             </div>
           </div>
 
           <Separator />
-          <h4 className="text-sm font-medium">{t("advanced.loggingMisc")}</h4>
-          <div className="grid grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <Label>{t("advanced.logLevel")}</Label>
-              <Select value={logLevel} onValueChange={setLogLevel}>
-                <SelectTrigger><SelectValue placeholder={t("shared.select")} /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="__clear__">{tc("default")}</SelectItem>
-                  {logLevels.map(l => <SelectItem key={l} value={l}>{l}</SelectItem>)}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-2">
-              <Label>{t("advanced.shaperFwmark")}</Label>
-              <Input value={shaperFwmark} onChange={(e) => setShaperFwmark(e.target.value)} placeholder="0x1000" />
-            </div>
+          <div className="flex items-center gap-2">
+            <Checkbox id="l2tp-shaper" checked={draft.shaper_enabled} onCheckedChange={(v) => update({ shaper_enabled: !!v })} />
+            <Label htmlFor="l2tp-shaper" className="cursor-pointer font-medium">{t("advanced.shaper")}</Label>
+          </div>
+          <NumberField
+            id="l2tp-shaper-fwmark"
+            label={t("advanced.fwmark")}
+            value={draft.shaper_fwmark}
+            onChange={(shaper_fwmark) => update({ shaper_fwmark })}
+            range={L2TP_RANGES.shaperFwmark}
+            disabled={!draft.shaper_enabled}
+          />
+
+          <Separator />
+          <div className="flex items-center gap-2">
+            <Checkbox id="l2tp-snmp" checked={draft.snmp_enabled} onCheckedChange={(v) => update({ snmp_enabled: !!v })} />
+            <Label htmlFor="l2tp-snmp" className="cursor-pointer font-medium">{t("advanced.snmp")}</Label>
           </div>
           <div className="flex items-center gap-2">
-            <Checkbox id="snmp-agent" checked={snmpMasterAgent} onCheckedChange={(v) => setSnmpMasterAgent(!!v)} />
-            <Label htmlFor="snmp-agent" className="cursor-pointer">{t("advanced.snmpMasterAgent")}</Label>
+            <Checkbox
+              id="l2tp-snmp-agent"
+              checked={draft.snmp_master_agent}
+              onCheckedChange={(v) => update({ snmp_master_agent: !!v })}
+              disabled={!draft.snmp_enabled}
+            />
+            <Label htmlFor="l2tp-snmp-agent" className="cursor-pointer">{t("advanced.snmpMasterAgent")}</Label>
           </div>
 
           <Separator />
-          <h4 className="text-sm font-medium">{t("advanced.extendedScripts")}</h4>
+          <div className="flex items-center gap-2">
+            <Checkbox id="l2tp-scripts" checked={draft.scripts_enabled} onCheckedChange={(v) => update({ scripts_enabled: !!v })} />
+            <Label htmlFor="l2tp-scripts" className="cursor-pointer font-medium">{t("advanced.extendedScripts")}</Label>
+          </div>
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
-              <Label>{t("advanced.onChange")}</Label>
-              <Input value={scriptsOnChange} onChange={(e) => setScriptsOnChange(e.target.value)} placeholder="/path/to/script" />
+              <Label htmlFor="l2tp-script-change">{t("advanced.onChange")}</Label>
+              <Input
+                id="l2tp-script-change"
+                value={draft.scripts_on_change}
+                onChange={(e) => update({ scripts_on_change: e.target.value })}
+                placeholder={scriptExample("on-change")}
+                disabled={!draft.scripts_enabled}
+              />
             </div>
             <div className="space-y-2">
-              <Label>{t("advanced.onDown")}</Label>
-              <Input value={scriptsOnDown} onChange={(e) => setScriptsOnDown(e.target.value)} placeholder="/path/to/script" />
+              <Label htmlFor="l2tp-script-down">{t("advanced.onDown")}</Label>
+              <Input
+                id="l2tp-script-down"
+                value={draft.scripts_on_down}
+                onChange={(e) => update({ scripts_on_down: e.target.value })}
+                placeholder={scriptExample("on-down")}
+                disabled={!draft.scripts_enabled}
+              />
             </div>
           </div>
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
-              <Label>{t("advanced.onPreUp")}</Label>
-              <Input value={scriptsOnPreUp} onChange={(e) => setScriptsOnPreUp(e.target.value)} placeholder="/path/to/script" />
+              <Label htmlFor="l2tp-script-pre-up">{t("advanced.onPreUp")}</Label>
+              <Input
+                id="l2tp-script-pre-up"
+                value={draft.scripts_on_pre_up}
+                onChange={(e) => update({ scripts_on_pre_up: e.target.value })}
+                placeholder={scriptExample("on-pre-up")}
+                disabled={!draft.scripts_enabled}
+              />
             </div>
             <div className="space-y-2">
-              <Label>{t("advanced.onUp")}</Label>
-              <Input value={scriptsOnUp} onChange={(e) => setScriptsOnUp(e.target.value)} placeholder="/path/to/script" />
+              <Label htmlFor="l2tp-script-up">{t("advanced.onUp")}</Label>
+              <Input
+                id="l2tp-script-up"
+                value={draft.scripts_on_up}
+                onChange={(e) => update({ scripts_on_up: e.target.value })}
+                placeholder={scriptExample("on-up")}
+                disabled={!draft.scripts_enabled}
+              />
             </div>
           </div>
-        </div>
+        </fieldset>
 
-        {error && (
-          <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-            <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-            <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
-          </div>
-        )}
+        <FormErrorLine message={error} />
 
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={loading}>{tc("cancel")}</Button>
+          <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>{tc("cancel")}</Button>
           <Button onClick={handleSubmit} disabled={loading}>
             {loading ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />{tc("saving")}</> : tc("saveChanges")}
           </Button>

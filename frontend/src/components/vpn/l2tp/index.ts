@@ -1,11 +1,10 @@
-export { DeleteConfirmModal } from "./DeleteConfirmModal";
 export { GeneralSettingsModal } from "./GeneralSettingsModal";
 export { LocalUserModal } from "./LocalUserModal";
 export { IPPoolModal } from "./IPPoolModal";
 export { IPv6PoolModal } from "./IPv6PoolModal";
-export { IPSecSettingsModal } from "./IPSecSettingsModal";
+export { IPSecSettingsModal, ipsecModeLabels } from "./IPSecSettingsModal";
 export { RadiusServerModal } from "./RadiusServerModal";
 export { RadiusSettingsModal } from "./RadiusSettingsModal";
-export { PPPOptionsModal } from "./PPPOptionsModal";
-export { AdvancedSettingsModal } from "./AdvancedSettingsModal";
-export { AuthSettingsModal } from "./AuthSettingsModal";
+export { PPPOptionsModal, mppeModeLabels } from "./PPPOptionsModal";
+export { AdvancedSettingsModal, logLevelLabels } from "./AdvancedSettingsModal";
+export { AuthSettingsModal, authModeLabels } from "./AuthSettingsModal";
