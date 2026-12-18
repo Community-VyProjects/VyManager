@@ -12,7 +12,7 @@ interface Props {
   config: SystemConfig;
   capabilities: SystemCapabilities;
   isReadOnly: boolean;
-  onRefresh: () => void;
+  onRefresh: () => Promise<void>;
 }
 
 /** The card's draft: the general leaves plus the name server / domain text typed but not yet added. */

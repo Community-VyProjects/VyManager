@@ -25,7 +25,7 @@ interface Props {
   entry: StaticHostEntry | null;
   /** Configured host names, refused on add. */
   existingNames: string[];
-  onSuccess: () => void;
+  onSuccess: () => Promise<void>;
 }
 
 /** The page passes a fresh `key` on every open, so the fields seed from the props. */

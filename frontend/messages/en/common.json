@@ -87,7 +87,6 @@
   "unexpectedError": "An unexpected error occurred",
   "saveFailed": "Save failed",
   "deleteFailed": "Delete failed",
-  "removing": "Removing…",
   "port": "Port",
   "alreadyConfigured": "{name} is already configured.",
   "rangeError": "{field} must be a whole number from {min} to {max}.",

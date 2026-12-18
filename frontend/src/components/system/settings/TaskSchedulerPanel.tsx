@@ -41,7 +41,7 @@ import { taskProblem } from "./login-form";
 interface Props {
   config: SystemConfig;
   isReadOnly: boolean;
-  onRefresh: () => void;
+  onRefresh: () => Promise<void>;
 }
 
 interface TaskModalProps {
@@ -51,7 +51,7 @@ interface TaskModalProps {
   task: TaskSchedulerTask | null;
   /** Configured task names, refused on add. */
   existingNames: string[];
-  onSuccess: () => void;
+  onSuccess: () => Promise<void>;
 }
 
 /** The panel passes a fresh `key` on every open, so the fields seed from the props. */

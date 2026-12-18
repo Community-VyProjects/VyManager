@@ -25,7 +25,7 @@ interface Props {
   group: OperatorGroup | null;
   /** Configured group names, refused on add. */
   existingNames: string[];
-  onSuccess: () => void;
+  onSuccess: () => Promise<void>;
 }
 
 /** ``system login operator-group`` (1.5). The page passes a fresh `key` on every open. */

@@ -37,7 +37,7 @@ interface Props {
   config: SystemConfig;
   capabilities: SystemCapabilities;
   isReadOnly: boolean;
-  onRefresh: () => void;
+  onRefresh: () => Promise<void>;
 }
 
 /** What a page-level confirm removes: one server (the section when it is the last one) or the section. */
@@ -68,8 +68,9 @@ export function LoginAuthPanel({ config, capabilities, isReadOnly, onRefresh }: 
   const [modalProtocol, setModalProtocol] = useState<AuthProtocol>("radius");
   const [modalServer, setModalServer] = useState<RadiusServer | TacacsServer | null>(null);
 
-  // Page-level removal confirm; the action outlives close so the text does not flip during the animation.
-  const [confirm, setConfirm] = useState<PageConfirmAction | null>(null);
+  // Page-level removal confirm; its text is fixed when it opens and outlives close, so it does not
+  // flip during the animation.
+  const [asked, setAsked] = useState<{ removal: Removal; title: string; description: ReactNode } | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const { confirmRun } = useSettingsSave(onRefresh);
 
@@ -140,7 +141,8 @@ export function LoginAuthPanel({ config, capabilities, isReadOnly, onRefresh }: 
 
   const askRemoval = (removal: Removal) => {
     const isRadius = removal.protocol === "radius";
-    setConfirm({
+    setAsked({
+      removal,
       title: removal.server
         ? isRadius ? t("auth.removeRadiusTitle") : t("auth.removeTacacsTitle")
         : isRadius ? t("auth.removeRadiusSectionTitle") : t("auth.removeTacacsSectionTitle"),
@@ -149,12 +151,18 @@ export function LoginAuthPanel({ config, capabilities, isReadOnly, onRefresh }: 
           ? t.rich(isRadius ? "auth.removeLastRadiusConfirm" : "auth.removeLastTacacsConfirm", { name: removal.server, strong })
           : t.rich(isRadius ? "auth.removeRadiusConfirm" : "auth.removeTacacsConfirm", { name: removal.server, strong })
         : isRadius ? t("auth.removeRadiusSectionConfirm") : t("auth.removeTacacsSectionConfirm"),
-      confirmLabel: tc("remove"),
-      failedMessage: tc("deleteFailed"),
-      destructive: true,
-      run: () => runRemoval(removal),
     });
     setConfirmOpen(true);
+  };
+
+  // Built on every render, so Apply decides the removal from the servers shown now.
+  const confirm: PageConfirmAction | null = asked && {
+    title: asked.title,
+    description: asked.description,
+    confirmLabel: tc("remove"),
+    failedMessage: tc("deleteFailed"),
+    destructive: true,
+    run: () => runRemoval(asked.removal),
   };
 
   const sectionActions = (protocol: AuthProtocol, configured: boolean, otherConfigured: boolean) =>

@@ -29,9 +29,10 @@ export type SettingsRun = ReturnType<typeof useSettingsSave>["run"];
 /**
  * The one save of every system settings control: sends, shows a refused commit or a thrown error
  * through `fail`, says "pending" only when something was staged, reloads the page config, and
- * answers whether it went through.
+ * answers whether it went through. The page's reload returns a promise; a save stays busy until it
+ * landed, so nothing is edited, removed or reordered against the config from before the save.
  */
-export function useSettingsSave(onRefresh: () => void) {
+export function useSettingsSave(onRefresh: () => Promise<void>) {
   const tc = useTranslations("common");
   const { toast } = useToast();
   const [busy, setBusy] = useState(false);
@@ -46,7 +47,7 @@ export function useSettingsSave(onRefresh: () => void) {
         return false;
       }
       if (staged()) toast.staged(done);
-      onRefresh();
+      await onRefresh();
       return true;
     } catch (err) {
       fail(caughtMessage(err, tc("unexpectedError")));
@@ -77,7 +78,7 @@ interface CardDraftOptions<T> {
   /** Translated save check of the draft, or null. */
   check: (draft: T) => string | null;
   savedToast: string;
-  onRefresh: () => void;
+  onRefresh: () => Promise<void>;
 }
 
 /** Draft state of an EditableCard: Edit copies the loaded values, Save sends one diffed commit. */

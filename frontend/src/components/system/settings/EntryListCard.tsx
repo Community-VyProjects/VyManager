@@ -49,7 +49,7 @@ interface Props {
   savedToast: string;
   removedToast: string;
   /** Reload the page config after a commit went through. */
-  onChanged: () => void;
+  onChanged: () => Promise<void>;
 }
 
 /** A list of named entries: each add, value edit and (confirmed) removal is one commit. */

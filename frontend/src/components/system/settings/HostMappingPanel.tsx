@@ -31,7 +31,7 @@ import { useSettingsSave } from "./EditableCard";
 interface Props {
   config: SystemConfig;
   isReadOnly: boolean;
-  onRefresh: () => void;
+  onRefresh: () => Promise<void>;
 }
 
 export function HostMappingPanel({ config, isReadOnly, onRefresh }: Props) {

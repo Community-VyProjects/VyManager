@@ -42,31 +42,33 @@ function SystemSettingsPageInner() {
 
   const isReadOnly = !canWrite(FeatureGroup.SYSTEM);
   const showsHistory = historyShown(canRead);
-  // The URL picks the tab; a click picks another until the URL changes again.
+  // The URL picks the tab and a click picks another; each change of the URL picks again.
   const urlTab = searchParams.get("tab") ?? "general";
-  const [picked, setPicked] = useState<{ urlTab: string; tab: string } | null>(null);
-  const selectedTab = picked && picked.urlTab === urlTab ? picked.tab : urlTab;
+  const [shownUrlTab, setShownUrlTab] = useState(urlTab);
+  const [selectedTab, setSelectedTab] = useState(urlTab);
+  if (urlTab !== shownUrlTab) {
+    setShownUrlTab(urlTab);
+    setSelectedTab(urlTab);
+  }
 
-  // `loading` is only the first load: a refresh after a save keeps the tabs (and their open drafts) mounted.
-  const load = useCallback((refresh = false) => {
-    Promise.all([
-      systemSettingsService.getConfig(refresh),
-      systemSettingsService.getCapabilities(),
-    ])
-      .then(([cfg, caps]) => {
-        setConfig(cfg);
-        setCapabilities(caps);
-        setError(null);
-      })
-      .catch((err: unknown) => setError(caughtMessage(err, t("page.loadFailed"))))
-      .finally(() => setLoading(false));
-  }, [t]);
+  // `loading` is only the first load: a refresh after a save keeps the tabs (and their open drafts)
+  // mounted. A save waits for the returned reload before its controls are enabled again.
+  const load = useCallback(
+    () =>
+      Promise.all([systemSettingsService.getConfig(true), systemSettingsService.getCapabilities()])
+        .then(([cfg, caps]) => {
+          setConfig(cfg);
+          setCapabilities(caps);
+          setError(null);
+        })
+        .catch((err: unknown) => setError(caughtMessage(err, t("page.loadFailed"))))
+        .finally(() => setLoading(false)),
+    [t],
+  );
 
   useEffect(() => {
-    load(true);
+    void load();
   }, [load]);
-
-  const refresh = () => load(true);
 
   return (
     <AppLayout>
@@ -94,7 +96,7 @@ function SystemSettingsPageInner() {
         <FormErrorLine message={error} />
 
         {config && capabilities && (
-          <Tabs value={settingsTab(selectedTab, showsHistory)} onValueChange={(tab) => setPicked({ urlTab, tab })} className="space-y-6">
+          <Tabs value={settingsTab(selectedTab, showsHistory)} onValueChange={setSelectedTab} className="space-y-6">
             <TabsList className="flex flex-wrap gap-1 h-auto">
               <TabsTrigger value="general" className="flex items-center gap-2">
                 <Settings2 className="h-4 w-4" />
@@ -145,7 +147,7 @@ function SystemSettingsPageInner() {
                 config={config}
                 capabilities={capabilities}
                 isReadOnly={isReadOnly}
-                onRefresh={refresh}
+                onRefresh={load}
               />
             </TabsContent>
 
@@ -155,13 +157,13 @@ function SystemSettingsPageInner() {
                   config={config}
                   capabilities={capabilities}
                   isReadOnly={isReadOnly}
-                  onRefresh={refresh}
+                  onRefresh={load}
                 />
                 <LoginAuthPanel
                   config={config}
                   capabilities={capabilities}
                   isReadOnly={isReadOnly}
-                  onRefresh={refresh}
+                  onRefresh={load}
                 />
               </div>
             </TabsContent>
@@ -171,7 +173,7 @@ function SystemSettingsPageInner() {
                 config={config}
                 capabilities={capabilities}
                 isReadOnly={isReadOnly}
-                onRefresh={refresh}
+                onRefresh={load}
               />
             </TabsContent>
 
@@ -180,7 +182,7 @@ function SystemSettingsPageInner() {
                 config={config}
                 capabilities={capabilities}
                 isReadOnly={isReadOnly}
-                onRefresh={refresh}
+                onRefresh={load}
               />
             </TabsContent>
 
@@ -188,7 +190,7 @@ function SystemSettingsPageInner() {
               <HostMappingPanel
                 config={config}
                 isReadOnly={isReadOnly}
-                onRefresh={refresh}
+                onRefresh={load}
               />
             </TabsContent>
 
@@ -197,7 +199,7 @@ function SystemSettingsPageInner() {
                 config={config}
                 capabilities={capabilities}
                 isReadOnly={isReadOnly}
-                onRefresh={refresh}
+                onRefresh={load}
               />
             </TabsContent>
 
@@ -205,7 +207,7 @@ function SystemSettingsPageInner() {
               <TaskSchedulerPanel
                 config={config}
                 isReadOnly={isReadOnly}
-                onRefresh={refresh}
+                onRefresh={load}
               />
             </TabsContent>
 
@@ -214,7 +216,7 @@ function SystemSettingsPageInner() {
                 config={config}
                 capabilities={capabilities}
                 isReadOnly={isReadOnly}
-                onRefresh={refresh}
+                onRefresh={load}
               />
             </TabsContent>
 
@@ -223,7 +225,7 @@ function SystemSettingsPageInner() {
                 config={config}
                 capabilities={capabilities}
                 isReadOnly={isReadOnly}
-                onRefresh={refresh}
+                onRefresh={load}
               />
             </TabsContent>
             {showsHistory && (

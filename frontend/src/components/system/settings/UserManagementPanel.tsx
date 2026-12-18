@@ -39,7 +39,7 @@ interface Props {
   config: SystemConfig;
   capabilities: SystemCapabilities;
   isReadOnly: boolean;
-  onRefresh: () => void;
+  onRefresh: () => Promise<void>;
 }
 
 /** What a page-level confirm removes. */

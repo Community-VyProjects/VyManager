@@ -51,7 +51,7 @@ interface Props {
   config: SystemConfig;
   capabilities: SystemCapabilities;
   isReadOnly: boolean;
-  onRefresh: () => void;
+  onRefresh: () => Promise<void>;
 }
 
 type RemovalKind = SyslogFacilityTarget | SyslogTargetKind;
@@ -382,8 +382,8 @@ export function SyslogPanel({ config, capabilities, isReadOnly, onRefresh }: Pro
   const [editOpen, setEditOpen] = useState(false);
   const [editKey, setEditKey] = useState(0);
 
-  // Remove confirm; the action outlives close so the text does not flip during the animation.
-  const [confirm, setConfirm] = useState<PageConfirmAction | null>(null);
+  // Remove confirm; the subject outlives close so the text does not flip during the animation.
+  const [removal, setRemoval] = useState<{ kind: RemovalKind; name: string } | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
 
   // General settings (preserve FQDN and marker), saved together.
@@ -407,19 +407,26 @@ export function SyslogPanel({ config, capabilities, isReadOnly, onRefresh }: Pro
   };
 
   const askRemove = (kind: RemovalKind, name: string) => {
-    const send = () =>
-      kind === "local" || kind === "console"
-        ? systemSettingsService.removeSyslogFacility(kind, name, config)
-        : systemSettingsService.deleteSyslogTarget(kind, name);
-    setConfirm({
-      title: t("syslog.removeTitle"),
-      description: t.rich("syslog.removeConfirm", { name, strong: (chunks) => <strong>{chunks}</strong> }),
-      confirmLabel: tc("apply"),
-      failedMessage: tc("deleteFailed"),
-      destructive: true,
-      run: () => confirmRun(send, t("syslog.removed", { name }), tc("deleteFailed")),
-    });
+    setRemoval({ kind, name });
     setConfirmOpen(true);
+  };
+
+  // Built on every render, so Apply removes against the config shown now (a facility removal reads
+  // whether it is the target's last one).
+  const confirm: PageConfirmAction | null = removal && {
+    title: t("syslog.removeTitle"),
+    description: t.rich("syslog.removeConfirm", { name: removal.name, strong: (chunks) => <strong>{chunks}</strong> }),
+    confirmLabel: tc("apply"),
+    failedMessage: tc("deleteFailed"),
+    destructive: true,
+    run: () => {
+      const { kind, name } = removal;
+      const send = () =>
+        kind === "local" || kind === "console"
+          ? systemSettingsService.removeSyslogFacility(kind, name, config)
+          : systemSettingsService.deleteSyslogTarget(kind, name);
+      return confirmRun(send, t("syslog.removed", { name }), tc("deleteFailed"));
+    },
   };
 
   const remoteRows: TargetRow[] = config.syslog.remote_hosts.map((host) => ({

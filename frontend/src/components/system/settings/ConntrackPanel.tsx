@@ -104,17 +104,19 @@ interface Props {
   config: SystemConfig;
   capabilities: SystemCapabilities;
   isReadOnly: boolean;
-  onRefresh: () => void;
+  onRefresh: () => Promise<void>;
 }
 
 type AnyRule = ConntrackIgnoreRule | ConntrackTimeoutCustomRule;
 
-/** A confirm before a change that removes or turns off something on the router. */
+/** A confirm before a change that removes, turns on or turns off something on the router. */
 interface Pending {
   title: string;
   message: string;
   send: () => Promise<VyOSResponse>;
   done: string;
+  /** Turns something on: a plain Apply, and a failed save rather than a failed delete. */
+  turnsOn?: boolean;
 }
 
 /** Description: `.{0,255}` on both labs. */
@@ -450,36 +452,39 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
   // Confirm before removing or turning off; the action outlives close so the text does not flip during the animation.
   const [confirm, setConfirm] = useState<PageConfirmAction | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
-  const ask = ({ title, message, send, done }: Pending) => {
+  const ask = ({ title, message, send, done, turnsOn = false }: Pending) => {
+    const failed = turnsOn ? tc("saveFailed") : tc("deleteFailed");
     setConfirm({
       title,
       description: message,
       confirmLabel: tc("apply"),
-      failedMessage: tc("deleteFailed"),
-      destructive: true,
-      run: () => confirmRun(send, done, tc("deleteFailed")),
+      failedMessage: failed,
+      destructive: !turnsOn,
+      run: () => confirmRun(send, done, failed),
     });
     setConfirmOpen(true);
   };
 
-  // Modules: a refusal names the module it was for.
-  const [moduleError, setModuleError] = useState<string | null>(null);
+  // Modules: turning one on or off asks first.
   const enabledModules = new Set(config.conntrack.modules);
   const toggleModule = (module: string, enable: boolean) => {
-    setModuleError(null);
     const send = () => systemSettingsService.setConntrackModule(module, enable);
-    if (enable) {
-      void run(send, t("modules.enabledToast", { module }), (message) =>
-        setModuleError(tc("rowError", { name: module, error: message })),
-      );
-      return;
-    }
-    ask({
-      title: t("modules.disableTitle"),
-      message: t("modules.disableConfirm", { module }),
-      send,
-      done: t("modules.disabledToast", { module }),
-    });
+    ask(
+      enable
+        ? {
+            title: t("modules.enableTitle"),
+            message: t("modules.enableConfirm", { module }),
+            send,
+            done: t("modules.enabledToast", { module }),
+            turnsOn: true,
+          }
+        : {
+            title: t("modules.disableTitle"),
+            message: t("modules.disableConfirm", { module }),
+            send,
+            done: t("modules.disabledToast", { module }),
+          },
+    );
   };
 
   // Table sizes and TCP settings: each card drafts and sends only its own leaves.
@@ -667,7 +672,7 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
       toast.error(tc("saveFailed"), message);
       setReorderKind(null);
       setReorderError(null);
-      onRefresh();
+      void onRefresh();
     };
     if (await run(send, t("orderSaved"), fail)) setReorderKind(null);
   };
@@ -749,7 +754,6 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
           <CardTitle>{t("modules.title")}</CardTitle>
         </CardHeader>
         <CardContent className="space-y-3">
-          <FormErrorLine message={moduleError} />
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4">
             {availableModules.map((module) => (
               <div key={module} className="flex items-center gap-2">

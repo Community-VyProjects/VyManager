@@ -331,12 +331,11 @@ export function ArchiveRestoreModal({
             <Button variant="outline" onClick={onClose}>
               {tc("cancel")}
             </Button>
-            <Button
-              disabled={!activeFilename || diffLoading || cannotRestore}
-              onClick={askRestore}
-            >
-              {t("archive.restoreSelected")}
-            </Button>
+            {!cannotRestore && (
+              <Button disabled={!activeFilename || diffLoading} onClick={askRestore}>
+                {t("archive.restoreSelected")}
+              </Button>
+            )}
           </DialogFooter>
         </DialogContent>
       </Dialog>

@@ -22,7 +22,7 @@ interface Props {
   /** `config-management commit-revisions` bounds (capabilities `ranges`). */
   commitRevisionsRange: NumberBounds;
   canEdit: boolean;
-  onRefresh: () => void;
+  onRefresh: () => Promise<void>;
 }
 
 /**

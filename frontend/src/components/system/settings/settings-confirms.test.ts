@@ -36,6 +36,28 @@ describe("system settings confirms", () => {
     assert.match(helper, /fail\(caughtMessage\(err, tc\("unexpectedError"\)\)\);/);
   });
 
+  it("stays busy until the page reload after a save has landed", () => {
+    const helper = read("EditableCard.tsx");
+    assert.match(helper, /export function useSettingsSave\(onRefresh: \(\) => Promise<void>\)/);
+    assert.match(helper, /if \(staged\(\)\) toast\.staged\(done\);\n\s*await onRefresh\(\);\n\s*return true;/);
+    for (const file of screens) {
+      assert.doesNotMatch(read(file), /^  (onRefresh|onSuccess|onChanged): \(\) => void;/m, file);
+    }
+  });
+
+  it("asks before a conntrack module is turned on as well as off", () => {
+    const panel = read("ConntrackPanel.tsx");
+    const toggle = panel.slice(panel.indexOf("const toggleModule = "), panel.indexOf("const sizes = "));
+    assert.doesNotMatch(toggle, /\brun\(/);
+    assert.match(toggle, /ask\(\n\s*enable\n\s*\? \{\n\s*title: t\("modules\.enableTitle"\)/);
+  });
+
+  it("decides a config-dependent removal from the config shown when Apply is clicked", () => {
+    assert.match(read("SyslogPanel.tsx"), /const confirm: PageConfirmAction \| null = removal && \{/);
+    assert.match(read("LoginAuthPanel.tsx"), /const confirm: PageConfirmAction \| null = asked && \{/);
+    assert.match(read("FlowAccountingPanel.tsx"), /run: \(\) => confirmRun\(\(\) => pending\.send\(config\), pending\.done, tc\("deleteFailed"\)\),/);
+  });
+
   it("checks a refused conntrack reorder with failedSaveMessage", () => {
     const panel = read("ConntrackPanel.tsx");
     assert.match(panel, /const refused = failedSaveMessage\(result, tc\("saveFailed"\)\);/);
@@ -46,6 +68,10 @@ describe("system settings confirms", () => {
     const modal = read("ArchiveRestoreModal.tsx");
     assert.match(modal, /if \(refused\) throw new Error\(refused\);/);
     assert.match(modal, /throw new Error\(caughtMessage\(err, t\("archive\.restoreUnexpected"\)\)\);/);
+  });
+
+  it("shows the restore button only to users who may restore", () => {
+    assert.match(read("ArchiveRestoreModal.tsx"), /\{!cannotRestore && \(\n\s*<Button disabled=\{!activeFilename \|\| diffLoading\} onClick=\{askRestore\}>/);
   });
 });
 
@@ -60,11 +86,14 @@ describe("system settings page load", () => {
     assert.doesNotMatch(page, /!loading && config/);
     const load = page.slice(page.indexOf("const load = "), page.indexOf("useEffect("));
     assert.doesNotMatch(load, /setLoading\(true\)/);
+    // The panels' saves wait for this reload.
+    assert.match(load, /\(\) =>\n\s*Promise\.all\(/);
+    assert.equal(page.match(/onRefresh=\{load\}/g)?.length, 10);
   });
 
-  it("derives the selected tab from the URL instead of copying it into state in an effect", () => {
-    assert.doesNotMatch(page, /set-state-in-effect|setSelectedTab/);
-    assert.match(page, /const selectedTab = picked && picked\.urlTab === urlTab \? picked\.tab : urlTab;/);
+  it("picks the tab again on every URL change, without copying it into state in an effect", () => {
+    assert.doesNotMatch(page, /set-state-in-effect/);
+    assert.match(page, /if \(urlTab !== shownUrlTab\) \{\n\s*setShownUrlTab\(urlTab\);\n\s*setSelectedTab\(urlTab\);\n\s*\}/);
   });
 
   it("passes the task scheduler only what it reads", () => {

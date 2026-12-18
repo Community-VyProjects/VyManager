@@ -15,7 +15,7 @@ interface Props {
   config: SystemConfig;
   capabilities: SystemCapabilities;
   isReadOnly: boolean;
-  onRefresh: () => void;
+  onRefresh: () => Promise<void>;
 }
 
 export function AdvancedPanel({ config, capabilities, isReadOnly, onRefresh }: Props) {
