@@ -2,8 +2,6 @@
  * Firewall validation utilities for IP addresses, MAC addresses, and ports
  */
 
-import { isMacAddress } from "./mac-address";
-
 /**
  * Validate IPv4 address
  */
@@ -149,7 +147,13 @@ export function isValidIPv6AddressInput(input: string): boolean {
  */
 export function isValidMACAddress(mac: string): boolean {
   if (!mac || mac.trim() === "") return true; // Empty is valid (optional field)
-  return isMacAddress(mac.trim());
+
+  const trimmed = mac.trim();
+
+  // Format: aa:bb:cc:dd:ee:ff (colon only)
+  const macRegex = /^([0-9A-Fa-f]{2}:){5}([0-9A-Fa-f]{2})$/;
+
+  return macRegex.test(trimmed);
 }
 
 /**
