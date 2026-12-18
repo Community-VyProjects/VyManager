@@ -54,6 +54,8 @@ export interface VyOSResponse {
   error?: string | null;
 }
 
+const NO_CHANGES: VyOSResponse = { success: true };
+
 class ConsoleServerService {
   async getCapabilities(): Promise<ConsoleServerCapabilities> {
     return apiClient.get<ConsoleServerCapabilities>("/vyos/console-server/capabilities");
@@ -65,8 +67,9 @@ class ConsoleServerService {
     });
   }
 
-  /** Commits the ops in one batch; a refused commit throws `rejectedCommit`. */
+  /** Commits the ops in one batch (none: no request); a refused commit throws `rejectedCommit`. */
   async batchConfigure(operations: BatchOperation[]): Promise<VyOSResponse> {
+    if (operations.length === 0) return NO_CHANGES;
     const result = await apiClient.post<VyOSResponse>("/vyos/console-server/batch", {
       operations,
     });
@@ -75,9 +78,7 @@ class ConsoleServerService {
 
   /** Adds a device (`original` null) or commits the leaves an edit changed. */
   async saveDevice(original: ConsoleDeviceValues | null, updated: ConsoleDeviceValues): Promise<VyOSResponse> {
-    const ops = deviceOps(original, updated);
-    if (ops.length === 0) return { success: true };
-    return this.batchConfigure(ops);
+    return this.batchConfigure(deviceOps(original, updated));
   }
 
   async deleteDevice(deviceName: string): Promise<VyOSResponse> {
