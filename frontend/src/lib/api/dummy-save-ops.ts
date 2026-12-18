@@ -10,7 +10,10 @@
  * extra argument, sent as `value`.
  */
 import type { DummyBatchOperation, DummyCapabilities, DummyInterface } from "./dummy";
-import { isValidIPv4CIDR, isValidIPv6CIDR } from "../validators/firewall";
+import { ipv6NetworkBelowHostRoute, isInterfaceAddress } from "../validators/interface-address";
+import { isEui64Prefix } from "../validators/eui64-prefix";
+import { isMacAddress } from "../validators/mac-address";
+import { inRange } from "../validators/number-range";
 
 // ============================================================================
 // Lab bounds and value lists (node.def on 1.4 and 1.5)
@@ -23,8 +26,6 @@ export const DESCRIPTION_MAX = 255;
 export const SOURCE_VALIDATION_VALUES = ["strict", "loose", "disable"];
 
 const INTERFACE_NAME_RE = /^dum[0-9]+$/;
-const MAC_RE = /^[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}$/;
-const CIDR_LENGTH_RE = /\/(0|[1-9]\d{0,2})$/;
 
 // ============================================================================
 // Form (what the dialog edits)
@@ -51,8 +52,8 @@ export interface DummyForm {
 
 type Caps = DummyCapabilities | null | undefined;
 
-/** Leaves only 1.5 has. */
-export type DummyVersionedFeature = "mac" | "netns";
+/** Leaves only 1.5 has, and the 1.5 `interface-address` rule for an IPv6 network address. */
+export type DummyVersionedFeature = "mac" | "netns" | "address_ipv6_network";
 
 export function dummySupports(caps: Caps, flag: DummyVersionedFeature): boolean {
   return caps?.features?.[flag]?.supported === true;
@@ -250,68 +251,12 @@ function problem(key: DummyProblemKey, values?: Record<string, string | number>)
   return values ? { key, values } : { key };
 }
 
-/** Digits only (no `1.5`, `1e1`), inside the range. */
-function inRange(value: string, range: { min: number; max: number }): boolean {
-  if (!/^\d+$/.test(value)) return false;
-  const n = Number(value);
-  return n >= range.min && n <= range.max;
-}
-
-/** Dotted IPv4 to its 32-bit value. */
-function ipv4Number(ip: string): number {
-  return ip.split(".").reduce((acc, octet) => acc * 256 + Number(octet), 0);
-}
-
 /**
- * An interface address with prefix length (format only). Whether the host
- * part is a usable host is `isHostAddress`, checked for added values only.
+ * An added IPv6 network address (all-zero host bits) below /127: 1.4 validates
+ * `address` as `ip-host` and refuses it, 1.5 (`interface-address`) commits it.
  */
-function isAddress(value: string): boolean {
-  if (!CIDR_LENGTH_RE.test(value)) return false;
-  return value.includes(":") ? isValidIPv6CIDR(value) : isValidIPv4CIDR(value);
-}
-
-/**
- * An added address's host part. Below /31 an IPv4 network address (host bits
- * all zero) is rejected by both labs, and a broadcast address (all one) by the
- * 1.5 interface-address validator; 1.4 accepts a broadcast address, so a
- * stored one is not re-checked. IPv6 network addresses are left to the device.
- */
-function isHostAddress(value: string): boolean {
-  if (value.includes(":")) return true;
-  const [ip, length] = value.split("/");
-  const prefix = Number(length);
-  if (prefix >= 31) return true;
-  const hostBits = 2 ** (32 - prefix);
-  const host = ipv4Number(ip) % hostBits;
-  return host !== 0 && host !== hostBits - 1;
-}
-
-/** The eight 16-bit groups of an IPv6 address, or null (no dotted tail). */
-function ipv6Groups(ip: string): number[] | null {
-  if (ip.includes(".")) return null;
-  const halves = ip.split("::");
-  if (halves.length > 2) return null;
-  const part = (s: string) => (s ? s.split(":").map((g) => parseInt(g, 16)) : []);
-  const head = part(halves[0]);
-  const tail = halves.length === 2 ? part(halves[1]) : [];
-  const fill = halves.length === 2 ? 8 - head.length - tail.length : 0;
-  const groups = [...head, ...Array<number>(Math.max(fill, 0)).fill(0), ...tail];
-  return groups.length === 8 && groups.every((g) => Number.isInteger(g)) ? groups : null;
-}
-
-/** An IPv6 prefix of length /64 (format only). */
-function isEui64Format(value: string): boolean {
-  return value.endsWith("/64") && isValidIPv6CIDR(value);
-}
-
-/**
- * An added EUI-64 prefix has interface-id bits all zero: 1.5 rejects one
- * with host bits at set, 1.4 accepts it, so a stored one is not re-checked.
- */
-function isEui64Network(value: string): boolean {
-  const groups = ipv6Groups(value.slice(0, -3));
-  return groups !== null && groups.slice(4).every((g) => g === 0);
+function ipv6NetworkRefused(value: string, caps: Caps): boolean {
+  return !dummySupports(caps, "address_ipv6_network") && ipv6NetworkBelowHostRoute(value);
 }
 
 /** The device state a save is checked against, beyond the interface itself. */
@@ -341,17 +286,15 @@ export function dummyProblem(
   }
   if (n.description.length > DESCRIPTION_MAX) return problem("descriptionTooLong", { max: DESCRIPTION_MAX });
   for (const value of n.addresses) {
-    if (!isAddress(value)) return problem("addressInvalid", { value });
-    if (added(value, stored?.addresses) && !isHostAddress(value)) return problem("addressInvalid", { value });
+    if (added(value, stored?.addresses) && (!isInterfaceAddress(value) || ipv6NetworkRefused(value, caps))) {
+      return problem("addressInvalid", { value });
+    }
   }
   if (n.mtu && !inRange(n.mtu, MTU_RANGE)) return problem("mtuRange", { ...MTU_RANGE });
   for (const value of n.ipv6_address_eui64) {
-    if (!isEui64Format(value)) return problem("eui64Invalid", { value });
-    if (added(value, stored?.ipv6_address_eui64) && !isEui64Network(value)) {
-      return problem("eui64Invalid", { value });
-    }
+    if (added(value, stored?.ipv6_address_eui64) && !isEui64Prefix(value)) return problem("eui64Invalid", { value });
   }
-  if (n.mac && !MAC_RE.test(n.mac)) return problem("macInvalid");
+  if (n.mac && !isMacAddress(n.mac)) return problem("macInvalid");
   if ((n.mirror_ingress || n.mirror_egress) && n.redirect) return problem("mirrorWithRedirect");
   if (ctx.bridgeMember) {
     if (n.vrf) return problem("bridgeMemberVrf");

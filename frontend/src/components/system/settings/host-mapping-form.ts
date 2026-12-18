@@ -1,8 +1,8 @@
 // Pure draft logic of the static host mapping dialog, kept free of React
 // so it can be unit-tested (host-mapping-form.test.ts).
 
-import { isValidIPv4, isValidIPv6 } from "@/lib/validators/firewall";
 import { listWithDraft } from "./settings-lists";
+import { isIPAddress } from "@/lib/validators/ip-address";
 
 export interface HostMappingDraft {
   hostname: string;
@@ -48,5 +48,5 @@ export function hostMappingProblem(draft: HostMappingDraft, existing: string[] |
 
 /** The first address in the dialog's IP list (typed value included) that is not an IPv4 or IPv6 address. */
 export function invalidHostAddress(draft: HostMappingDraft): string | null {
-  return buildHostMappingCreate(draft).inet.find((ip) => !(isValidIPv4(ip) || isValidIPv6(ip))) ?? null;
+  return buildHostMappingCreate(draft).inet.find((ip) => !isIPAddress(ip)) ?? null;
 }

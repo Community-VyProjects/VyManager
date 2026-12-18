@@ -28,7 +28,7 @@ function caps(v15: boolean): DummyCapabilities {
   const f = (supported: boolean) => ({ supported, description: "" });
   return {
     version: v15 ? "1.5" : "1.4",
-    features: { address: f(true), mac: f(v15), netns: f(v15) },
+    features: { address: f(true), address_ipv6_network: f(v15), mac: f(v15), netns: f(v15) },
   };
 }
 const CAPS14 = caps(false);
@@ -300,11 +300,26 @@ describe("dummyProblem", () => {
   });
 
   it("checks addresses like the lab validator", () => {
-    for (const bad of ["10.0.0.0/24", "10.0.0.255/24", "10.0.1.255/23", "10.0.0.1", "10.0.0.1/33", "10.0.0.1/024", "fe80::1", "x/24"]) {
+    for (const bad of [
+      "10.0.0.0/24", "10.0.0.255/24", "10.0.1.255/23", "10.0.0.1", "10.0.0.1/33", "10.0.0.1/024", "010.0.0.1/24",
+      "fe80::1", "x/24", "::ffff:10.0.0.1/128", "fe80::1%eth0/64",
+      // 1.5 `interface-address` refusals (lab commit fails at set).
+      "224.0.0.1/24", "0.1.2.3/8", "255.255.255.255/32", "::1/128", "::/0", "ff02::1/64",
+    ]) {
       assert.equal(key(null, create((f) => (f.addresses = [bad]))), "addressInvalid", bad);
     }
     for (const good of ["10.0.0.1/24", "10.0.0.254/24", "10.0.0.255/23", "10.0.0.0/31", "10.0.0.1/31", "10.0.0.0/32", "2001:db8::1/64", "2001:db8::/64"]) {
       assert.equal(key(null, create((f) => (f.addresses = [good]))), null, good);
+    }
+  });
+
+  it("refuses an IPv6 network address below /127 only where 1.4 ip-host does", () => {
+    // Lab: `address 2001:db8::/64` fails `ip-host` on 1.4 and commits on 1.5; a /127 commits on both.
+    assert.equal(key(null, create((f) => (f.addresses = ["2001:db8::/64"])), {}, CAPS14), "addressInvalid");
+    assert.equal(key(null, create((f) => (f.addresses = ["2001:db8::/64"])), {}, CAPS15), null);
+    for (const c of [CAPS14, CAPS15]) {
+      assert.equal(key(null, create((f) => (f.addresses = ["2001:db8::/127"])), {}, c), null);
+      assert.equal(key(null, create((f) => (f.addresses = ["2001:db8::1/64"])), {}, c), null);
     }
   });
 
@@ -326,10 +341,9 @@ describe("dummyProblem", () => {
       "eui64Invalid",
     );
     assert.equal(key(loaded, edit(loaded, (f) => f.addresses.push("10.0.2.255/24"))), "addressInvalid");
-    // The format check still applies to stored values.
-    const broken = bare({ addresses: ["10.0.0.1"], ipv6_address_eui64: ["2001:db8::/48"] });
-    assert.equal(key(broken, dummyForm(broken)), "addressInvalid");
-    assert.equal(key(broken, edit(broken, (f) => (f.addresses = []))), "eui64Invalid");
+    // A stored IPv6 network address 1.5 committed is not re-checked under the 1.4 flag.
+    const network = bare({ addresses: ["2001:db8::/64"] });
+    assert.equal(key(network, edit(network, (f) => (f.description = "edited")), {}, CAPS14), null);
   });
 
   it("checks the MTU range with digits only", () => {

@@ -11,8 +11,8 @@ import type {
   DHCPv6StaticMapping,
   DHCPv6Subnet,
 } from "./dhcpv6-server";
-import { canonicalPrefix } from "./bgp-ranges";
 import { inRange, type NumberRange } from "../validators/number-range";
+import { canonicalPrefix } from "../validators/ip-address";
 
 // ============================================================================
 // Core helpers

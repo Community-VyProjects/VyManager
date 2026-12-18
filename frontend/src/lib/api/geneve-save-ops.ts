@@ -10,18 +10,18 @@
  * extra argument, sent as `value`.
  */
 import type { GeneveBatchOperation, GeneveCapabilities, GeneveInterface } from "./geneve";
-import { isIPAddressLeaf } from "./ip-address-leaf";
-import { ipv6Network, ipv6NetworkBelowHostRoute, isInterfaceAddress } from "../validators/interface-address";
-import { isEui64Prefix } from "../validators/eui64-prefix";
-import { isInterfaceIdentifier } from "../validators/interface-identifier";
-import { inRange, type NumberRange } from "../validators/number-range";
-import { IPV6_MIN_MTU, mtuBelowIpv6Minimum } from "../validators/ipv6-min-mtu";
-import { adjustMssProblem } from "../validators/adjust-mss";
-import { utf8Length } from "../validators/utf8-length";
-import { FLOWLABEL_RE } from "../validators/flowlabel";
+import { ipv6Network, ipv6NetworkBelowHostRoute, isInterfaceAddress } from "@/lib/validators/interface-address";
+import { isEui64Prefix } from "@/lib/validators/eui64-prefix";
+import { isInterfaceIdentifier } from "@/lib/validators/interface-identifier";
+import { inRange, type NumberRange } from "@/lib/validators/number-range";
+import { IPV6_MIN_MTU, mtuBelowIpv6Minimum } from "@/lib/validators/ipv6-min-mtu";
+import { adjustMssProblem } from "@/lib/validators/adjust-mss";
+import { utf8Length } from "@/lib/validators/utf8-length";
+import { FLOWLABEL_RE } from "@/lib/validators/flowlabel";
 import { withPendingValue } from "../multi-value-pending";
-import { isMacAddress } from "./ethernet-save-ops";
 import { DAD_TRANSMITS_RANGE } from "@/lib/validators/ipv6-dad";
+import { isIPAddress } from "@/lib/validators/ip-address";
+import { isMacAddress } from "@/lib/validators/mac-address";
 
 // ============================================================================
 // Lab bounds (node.def val_help on 1.4 and 1.5)
@@ -495,7 +495,7 @@ export function geneveProblem(
   }
   if (utf8Length(n.description) > DESCRIPTION_MAX) return problem("descriptionTooLong", { max: DESCRIPTION_MAX });
   if (!n.remote) return problem("remoteRequired");
-  if (!isIPAddressLeaf(n.remote)) return problem("remoteInvalid", { value: n.remote });
+  if (!isIPAddress(n.remote)) return problem("remoteInvalid", { value: n.remote });
   if (!n.vni) return problem("vniRequired");
   const general = first(
     rangeProblem(n.vni, VNI_RANGE, "vniRange"),

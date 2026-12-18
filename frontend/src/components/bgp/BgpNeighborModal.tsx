@@ -32,9 +32,7 @@ import {
   BFD_HOLD_TIME_RANGE,
   CONNECT_TIMER_RANGE,
   EBGP_MULTIHOP_RANGE,
-  firstRangeProblem,
   HOLDTIME_RANGE,
-  isIPAddress,
   KEEPALIVE_RANGE,
   labeledUnicastConflict,
   NEIGHBOR_RANGES,
@@ -47,6 +45,7 @@ import {
   type NeighborRangeField,
   type PeerGroupMember,
 } from "@/lib/api/bgp-ranges";
+import { firstRangeProblem } from "@/lib/validators/number-range";
 import { AlertCircle, Loader2 } from "lucide-react";
 import type {
   BgpNeighbor,
@@ -64,6 +63,7 @@ import {
   type BgpNeighborInterfaceMode,
 } from "@/lib/api/bgp-save-ops";
 import { BgpPeerAfFields, type BgpPolicyNames } from "./BgpPeerAfFields";
+import { isIPAddress } from "@/lib/validators/ip-address";
 
 // ============================================================================
 // Types

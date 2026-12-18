@@ -3,8 +3,7 @@ import type {
   SaltMinionCapabilities,
   SaltMinionConfig,
 } from "./salt-minion";
-import { canonicalAddress, isIPAddress } from "./bgp-ranges";
-import { isIPAddressOrFqdn } from "./ip-address-leaf";
+import { canonicalAddress, isIPAddressOrFqdn } from "../validators/ip-address";
 
 export interface SaltMinionIntervalRange {
   min: number;
@@ -77,7 +76,7 @@ export function saltMinionProblem(
   const seen = new Set<string>();
   for (const master of normalized.masters) {
     if (!isSaltMasterAddress(master)) return { key: "masterInvalid", values: { master } };
-    const key = isIPAddress(master) ? canonicalAddress(master) : master.toLowerCase();
+    const key = canonicalAddress(master);
     if (seen.has(key)) return { key: "masterDuplicate", values: { master } };
     seen.add(key);
   }

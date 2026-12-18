@@ -14,6 +14,8 @@ import type {
   IsisSrPrefix,
   IsisTrafficEngineering,
 } from "./isis";
+import { isIPv4Address } from "../validators/ipv4-address";
+import { canonicalPrefix, isIPPrefix } from "../validators/ip-address";
 
 /** Passwords load from GET /config as this mask. The emit never sends it back. */
 export const MASKED_SECRET = "***";
@@ -946,36 +948,6 @@ function srv6Set(form: IsisSegmentRoutingForm, msdTypes: readonly string[]): boo
     msdTypes.some((type) => isisNum(form.srv6_node_msd[type]) !== null);
 }
 
-const IPV4 = /^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/;
-const HEXTET = /^[0-9a-fA-F]{1,4}$/;
-
-function isIpv6(address: string): boolean {
-  const halves = address.split("::");
-  if (halves.length > 2) return false;
-  const groups = (part: string) => (part === "" ? [] : part.split(":"));
-  const head = groups(halves[0]);
-  const tail = halves.length === 2 ? groups(halves[1]) : [];
-  const all = [...head, ...tail];
-  let count = all.length;
-  const last = all[all.length - 1];
-  if (last !== undefined && last.includes(".")) {
-    if (!IPV4.test(last)) return false;
-    all.pop();
-    count += 1;
-  }
-  if (!all.every((g) => HEXTET.test(g))) return false;
-  return halves.length === 2 ? count < 8 : count === 8;
-}
-
-/** ``ipv4net`` or ``ipv6net`` (address/length). */
-export function isIsisIpNetwork(text: string): boolean {
-  const match = /^([^/\s]+)\/(\d{1,3})$/.exec(text);
-  if (!match) return false;
-  const [, address, length] = match;
-  if (IPV4.test(address)) return Number(length) <= 32;
-  return isIpv6(address) && Number(length) <= 128;
-}
-
 export function isisSegmentRoutingOps(
   original: IsisSegmentRouting,
   form: IsisSegmentRoutingForm,
@@ -1060,9 +1032,9 @@ export function isisSegmentRoutingProblem(
   for (const p of prefixRows(form)) {
     const prefix = isisText(p.prefix);
     if (!prefix) return { key: "srPrefixRequired" };
-    if (!isIsisIpNetwork(prefix)) return { key: "srPrefixInvalid", name: prefix };
-    if (seen.has(prefix)) return { key: "srPrefixDuplicate", name: prefix };
-    seen.add(prefix);
+    if (!isIPPrefix(prefix)) return { key: "srPrefixInvalid", name: prefix };
+    if (seen.has(canonicalPrefix(prefix))) return { key: "srPrefixDuplicate", name: prefix };
+    seen.add(canonicalPrefix(prefix));
     const value = isisNum(p.value);
     if (value === null) return { key: "srPrefixValueRequired", name: prefix };
     const range = p.kind === "index"
@@ -1122,7 +1094,7 @@ export function isisTeOps(original: IsisTrafficEngineering, form: IsisTeForm, op
 
 export function isisTeProblem(form: IsisTeForm): IsisProblem | null {
   const address = isisNum(form.address);
-  if (address !== null && !IPV4.test(address)) return { key: "teAddressInvalid" };
+  if (address !== null && !isIPv4Address(address)) return { key: "teAddressInvalid" };
   return null;
 }
 

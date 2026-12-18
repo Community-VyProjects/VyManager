@@ -8,13 +8,13 @@ import {
   prefixListProblem,
   prefixLengthOf,
   prefixListRuleProblem,
-  prefixValid,
   reorderMoveCount,
   ruleDeleteOps,
   ruleFormFrom,
   ruleSaveOps,
   type PrefixListRuleForm,
 } from "./prefix-list-save-ops";
+import { isFamilyPrefix } from "../validators/ip-address";
 import {
   prefixListService,
   type PrefixList,
@@ -212,7 +212,7 @@ describe("duplicate rule save check", () => {
     assert.deepEqual(prefixListRuleProblem("ipv4", null, padded, CAPS, [RULE]), { key: "ruleDuplicate", rule: 10 });
   });
 
-  it("IPv6 prefix text is lowercased and compressed", () => {
+  it("IPv6 prefix text compares lowercased and expanded", () => {
     for (const prefix of ["2001:DB8::/32", "2001:db8:0:0::/32", "2001:0db8:0000:0000:0000:0000:0000:0000/32"]) {
       const f = { rule_number: "6", action: "permit", description: "", prefix, ge: "48", le: "" };
       assert.deepEqual(prefixListRuleProblem("ipv6", null, f, CAPS, [V6]), { key: "ruleDuplicate", rule: 5 }, prefix);
@@ -235,10 +235,10 @@ describe("duplicate rule save check", () => {
 
 describe("prefix helpers", () => {
   it("an IPv6 prefix with a dotted IPv4 tail is rejected; the hex form is valid", () => {
-    assert.equal(prefixValid("ipv6", "::ffff:10.0.0.0/104"), false);
-    assert.equal(prefixValid("ipv6", "64:ff9b::10.0.0.0/120"), false);
-    assert.equal(prefixValid("ipv6", "::ffff:a00:0/104"), true);
-    assert.equal(prefixValid("ipv4", "10.0.0.0/8"), true);
+    assert.equal(isFamilyPrefix("::ffff:10.0.0.0/104", "ipv6"), false);
+    assert.equal(isFamilyPrefix("64:ff9b::10.0.0.0/120", "ipv6"), false);
+    assert.equal(isFamilyPrefix("::ffff:a00:0/104", "ipv6"), true);
+    assert.equal(isFamilyPrefix("10.0.0.0/8", "ipv4"), true);
   });
 
   it("prefixLengthOf reads the length or null", () => {

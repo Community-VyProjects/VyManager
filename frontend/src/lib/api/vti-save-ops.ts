@@ -10,15 +10,15 @@
  * extra argument, sent as `value`.
  */
 import type { VtiBatchOperation, VtiCapabilities, VtiInterface } from "./vti";
-import { canonicalPrefix } from "./bgp-ranges";
-import { ipv6NetworkBelowHostRoute, isInterfaceAddress } from "../validators/interface-address";
-import { isEui64Prefix } from "../validators/eui64-prefix";
-import { inRange, type NumberRange } from "../validators/number-range";
-import { IPV6_MIN_MTU, mtuBelowIpv6Minimum } from "../validators/ipv6-min-mtu";
-import { adjustMssProblem } from "../validators/adjust-mss";
-import { utf8Length } from "../validators/utf8-length";
+import { ipv6NetworkBelowHostRoute, isInterfaceAddress } from "@/lib/validators/interface-address";
+import { isEui64Prefix } from "@/lib/validators/eui64-prefix";
+import { inRange, type NumberRange } from "@/lib/validators/number-range";
+import { IPV6_MIN_MTU, mtuBelowIpv6Minimum } from "@/lib/validators/ipv6-min-mtu";
+import { adjustMssProblem } from "@/lib/validators/adjust-mss";
+import { utf8Length } from "@/lib/validators/utf8-length";
 import { withPendingValue } from "../multi-value-pending";
 import { DAD_TRANSMITS_RANGE } from "@/lib/validators/ipv6-dad";
+import { canonicalPrefix } from "@/lib/validators/ip-address";
 
 // ============================================================================
 // Lab bounds (node.def val_help on 1.4 and 1.5)

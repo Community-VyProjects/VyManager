@@ -8,8 +8,9 @@ import type {
   RouteMapRule,
   SetActions,
 } from "./route-map";
-import { isIpv4 } from "./ospfv3-save-ops";
-import { ipv6Key, isIpv6Address } from "./pim6-save-ops";
+import { canonicalPrefix, isIPAddress } from "../validators/ip-address";
+import { isIPv4Address } from "../validators/ipv4-address";
+import { isIPv6Address } from "../validators/ipv6-address";
 
 type Caps = RouteMapCapabilities | null;
 type Op = RouteMapBatchOperation;
@@ -228,8 +229,6 @@ export function normalizeMapForm(form: RouteMapForm): RouteMapForm {
 // ============================================================================
 
 const same = (value: string) => value;
-/** IPv6 text compares compressed and lowercased; ops still carry the typed or loaded text. */
-const ipKey = (value: string) => (value.includes(":") ? ipv6Key(value) : value);
 
 /** Single-value leaf: change = one set (replaces), clear = delete with no value. */
 function leaf(setOp: string, deleteOp: string, before: string, after: string, key: (v: string) => string = same): Op[] {
@@ -377,10 +376,10 @@ function ruleTree(caps: Caps): Node[] {
       m("local_preference"),
       m("metric"),
       m("origin"),
-      m("peer", ipKey),
+      m("peer", canonicalPrefix),
       m("rpki"),
       gate(features?.match_rpki_extcommunity?.supported === true, m("rpki_extcommunity")),
-      gate(features?.match_source_peer?.supported === true, m("source_peer", ipKey)),
+      gate(features?.match_source_peer?.supported === true, m("source_peer", canonicalPrefix)),
       gate(
         features?.match_evpn?.supported === true,
         section("delete_match_evpn", [
@@ -418,7 +417,7 @@ function ruleTree(caps: Caps): Node[] {
         ]),
         section("delete_match_ipv6_nexthop", [
           m("ipv6_nexthop_access_list"),
-          m("ipv6_nexthop_address", ipv6Key),
+          m("ipv6_nexthop_address", canonicalPrefix),
           m("ipv6_nexthop_prefix_list"),
           m("ipv6_nexthop_type"),
         ]),
@@ -458,8 +457,8 @@ function ruleTree(caps: Caps): Node[] {
       s("weight"),
       { kind: "ipNexthop" },
       section("delete_set_ipv6_nexthop", [
-        s("ipv6_nexthop_global", ipv6Key),
-        s("ipv6_nexthop_local", ipv6Key),
+        s("ipv6_nexthop_global", canonicalPrefix),
+        s("ipv6_nexthop_local", canonicalPrefix),
         sFlag("ipv6_nexthop_peer_address"),
         sFlag("ipv6_nexthop_prefer_global"),
       ]),
@@ -467,11 +466,11 @@ function ruleTree(caps: Caps): Node[] {
       // and with one child it is empty exactly when `l3vpn-nexthop` is.
       section("delete_set_l3vpn_nexthop", [sFlag("l3vpn_nexthop_encapsulation_gre")]),
       // `set evpn gateway ipv4|ipv6`: likewise for `gateway`.
-      section("delete_set_evpn", [s("evpn_gateway_ipv4"), s("evpn_gateway_ipv6", ipv6Key)]),
+      section("delete_set_evpn", [s("evpn_gateway_ipv4"), s("evpn_gateway_ipv6", canonicalPrefix)]),
       s("distance"),
       s("metric"),
       s("metric_type"),
-      s("src", ipKey),
+      s("src", canonicalPrefix),
       s("table"),
       s("tag"),
     ]),
@@ -630,10 +629,6 @@ function descriptionValid(value: string, caps: Caps): boolean {
   return !/[\r\n]/.test(value) && (max === undefined || [...value].length <= max);
 }
 
-function isIp(value: string): boolean {
-  return isIpv4(value) || isIpv6Address(value);
-}
-
 /** Space-separated AS numbers in the served range (a comma list is rejected by the lab). */
 function asListValid(value: string, caps: Caps): boolean {
   const range = routeMapRange(caps, "as_number");
@@ -670,7 +665,7 @@ function extcommunityProblem(value: string, caps: Caps): PartProblem | null {
       partProblem(tail, routeMapRange(caps, "extcommunity_asn_value"))
     );
   }
-  if (!isIpv4(head)) return { kind: "format" };
+  if (!isIPv4Address(head)) return { kind: "format" };
   return partProblem(tail, routeMapRange(caps, "extcommunity_ip_value"));
 }
 
@@ -685,7 +680,7 @@ function routeDistinguisherValid(value: string, caps: Caps): boolean {
     const asn4 = inRange(head, routeMapRange(caps, "evpn_rd_asn4")) && inRange(tail, routeMapRange(caps, "evpn_rd_asn4_value"));
     return asn2 || asn4;
   }
-  return isIpv4(head) && inRange(tail, routeMapRange(caps, "extcommunity_ip_value"));
+  return isIPv4Address(head) && inRange(tail, routeMapRange(caps, "extcommunity_ip_value"));
 }
 
 /** The bounds the route-distinguisher message names. */
@@ -766,16 +761,16 @@ export function routeMapRuleProblem(
     checkRange("match_local_preference", "match_local_preference", "matchLocalPreferenceRange"),
     checkRange("match_metric", "match_metric", "matchMetricRange"),
     checkRange("match_tag", "match_tag", "matchTagRange"),
-    checkValue("match_peer", isIp, "matchPeerInvalid"),
+    checkValue("match_peer", isIPAddress, "matchPeerInvalid"),
     evpn ? checkRange("match_evpn_vni", "evpn_vni", "evpnVniRange") : null,
     evpn && f.match_evpn_rd && !routeDistinguisherValid(f.match_evpn_rd, caps)
       ? problem("evpnRdInvalid", { args: routeDistinguisherArgs(caps) })
       : null,
     checkRange("match_ip_address_prefix_len", "ip_prefix_len", "ipAddressPrefixLenRange"),
     checkRange("match_ipv6_address_prefix_len", "ipv6_prefix_len", "ipv6AddressPrefixLenRange"),
-    checkValue("match_ip_nexthop_address", isIpv4, "ipNexthopAddressInvalid"),
+    checkValue("match_ip_nexthop_address", isIPv4Address, "ipNexthopAddressInvalid"),
     checkRange("match_ip_nexthop_prefix_len", "ip_prefix_len", "ipNexthopPrefixLenRange"),
-    checkValue("match_ipv6_nexthop_address", isIpv6Address, "ipv6NexthopAddressInvalid"),
+    checkValue("match_ipv6_nexthop_address", isIPv6Address, "ipv6NexthopAddressInvalid"),
   ];
 
   const asRange = routeMapRange(caps, "as_number");
@@ -848,20 +843,20 @@ export function routeMapRuleProblem(
   const nexthop = f.set_ip_nexthop;
   const sets = [
     checkRange("set_aggregator_as", "aggregator_as", "aggregatorAsRange"),
-    checkValue("set_aggregator_ip", isIpv4, "aggregatorIpInvalid"),
+    checkValue("set_aggregator_ip", isIPv4Address, "aggregatorIpInvalid"),
     checkRange("set_local_preference", "local_preference", "setLocalPreferenceRange"),
-    checkValue("set_originator_id", isIpv4, "originatorIdInvalid"),
+    checkValue("set_originator_id", isIPv4Address, "originatorIdInvalid"),
     checkRange("set_weight", "weight", "weightRange"),
-    nexthop && nexthop !== IP_NEXTHOP_PEER_ADDRESS && nexthop !== IP_NEXTHOP_UNCHANGED && !isIpv4(nexthop)
+    nexthop && nexthop !== IP_NEXTHOP_PEER_ADDRESS && nexthop !== IP_NEXTHOP_UNCHANGED && !isIPv4Address(nexthop)
       ? problem("ipNexthopInvalid")
       : null,
-    checkValue("set_ipv6_nexthop_global", isIpv6Address, "ipv6NexthopGlobalInvalid"),
-    checkValue("set_ipv6_nexthop_local", isIpv6Address, "ipv6NexthopLocalInvalid"),
-    checkValue("set_evpn_gateway_ipv4", isIpv4, "evpnGatewayIpv4Invalid"),
-    checkValue("set_evpn_gateway_ipv6", isIpv6Address, "evpnGatewayIpv6Invalid"),
+    checkValue("set_ipv6_nexthop_global", isIPv6Address, "ipv6NexthopGlobalInvalid"),
+    checkValue("set_ipv6_nexthop_local", isIPv6Address, "ipv6NexthopLocalInvalid"),
+    checkValue("set_evpn_gateway_ipv4", isIPv4Address, "evpnGatewayIpv4Invalid"),
+    checkValue("set_evpn_gateway_ipv6", isIPv6Address, "evpnGatewayIpv6Invalid"),
     checkRange("set_distance", "distance", "distanceRange"),
     f.set_metric && !metricValid(f.set_metric, caps) ? rangeProblem("metricInvalid", "metric") : null,
-    checkValue("set_src", isIp, "srcInvalid"),
+    checkValue("set_src", isIPAddress, "srcInvalid"),
     checkRange("set_table", "table", "tableRange"),
     checkRange("set_tag", "tag", "setTagRange"),
   ];

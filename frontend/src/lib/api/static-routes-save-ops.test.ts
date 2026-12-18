@@ -265,6 +265,23 @@ describe("static route save ops", () => {
     f.reject = true;
     assert.equal(staticRouteProblem(null, f, "ipv4", [], V15)?.key, "blackholeAndReject");
   });
+
+  it("refuses an IPv6 next-hop with a zone or a dotted tail and compares IPv6 by its key", () => {
+    const f = { ...staticRouteFields(null), destination: "2001:db8:100::/48" };
+    for (const address of ["fe80::1%eth0", "::ffff:192.0.2.1", "2001:db8::1.2.3.4"]) {
+      const bad = { ...f, nextHops: [{ ...emptyNextHop(), address }] };
+      assert.equal(staticRouteProblem(null, bad, "ipv6", [], V15)?.key, "nextHopAddressInvalid", address);
+    }
+    const twice = { ...f, nextHops: [{ ...emptyNextHop(), address: "2001:db8::1" }, { ...emptyNextHop(), address: "2001:DB8:0::1" }] };
+    assert.equal(staticRouteProblem(null, twice, "ipv6", [], V15)?.key, "nextHopDuplicate");
+    assert.deepEqual(staticRouteProblem(null, { ...f, destination: "2001:DB8:100:0::/48" }, "ipv6", ["2001:db8:100::/48"], V15), {
+      key: "destinationExists",
+      name: "2001:db8:100::/48",
+    });
+    const loaded = route({ destination: "2001:db8:100::/48", route_type: "ipv6", next_hops: [nh("2001:DB8::1")] });
+    const respelled = edit(loaded, (u) => ({ ...u, nextHops: u.nextHops.map((hop) => ({ ...hop, address: "2001:db8::1" })) }));
+    assert.deepEqual(staticRouteSaveOps(GLOBAL, "ipv6", respelled.original, respelled.updated, V15), []);
+  });
 });
 
 describe("routing table, route-map, ARP and neighbor proxy ops", () => {
@@ -313,6 +330,12 @@ describe("routing table, route-map, ARP and neighbor proxy ops", () => {
     const arp = { kind: "arp" as const, address: "192.0.2.05", interfaces: ["eth1"] };
     assert.equal(neighborProxyProblem(null, arp, [])?.key, "invalidIpv4Address");
     assert.equal(neighborProxyProblem(null, { ...arp, address: "192.0.2.5" }, []), null);
+    const nd = { kind: "nd" as const, address: "fe80::1%eth0", interfaces: ["eth1"] };
+    for (const address of ["fe80::1%eth0", "::ffff:192.0.2.1", "2001:db8::1.2.3.4"]) {
+      assert.equal(neighborProxyProblem(null, { ...nd, address }, [])?.key, "invalidIpv6Address", address);
+    }
+    assert.equal(neighborProxyProblem(null, { ...nd, address: "2001:DB8:0::5" }, ["nd|2001:db8::5"])?.key, "neighborProxyExists");
+    assert.equal(neighborProxyProblem(null, { ...nd, address: "2001:db8::5" }, ["arp|2001:db8::5"]), null);
     assert.deepEqual(deleteNeighborProxyOps("arp", "192.0.2.5"), [
       { op: "delete_neighbor_proxy_arp", value: "192.0.2.5" },
     ]);

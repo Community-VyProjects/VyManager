@@ -7,9 +7,7 @@ import type {
   PrefixListRule,
   PrefixListType,
 } from "./prefix-list";
-import { isIpv6Prefix } from "./ospfv3-save-ops";
-import { ipv6Key } from "./pim6-save-ops";
-import { isIPv4Prefix } from "../validators/ipv4-prefix";
+import { canonicalPrefix, isFamilyPrefix } from "../validators/ip-address";
 
 /** Lab `description` bound (list and rule), used when capabilities have not loaded. */
 export const DESCRIPTION_MAX_LENGTH = 255;
@@ -194,16 +192,6 @@ function inRange(value: string, range: PrefixListRange | null): boolean {
   return n >= range.min && n <= range.max;
 }
 
-/**
- * A prefix of the list's family the lab validator takes: no host bits, no
- * zone index, and for IPv6 no dotted IPv4 tail (::ffff:10.0.0.0/104 is
- * rejected; the hex form ::ffff:a00:0/104 is valid).
- */
-export function prefixValid(listType: PrefixListType, value: string): boolean {
-  if (listType === "ipv6") return !value.split("/")[0].includes(".") && isIpv6Prefix(value);
-  return isIPv4Prefix(value);
-}
-
 /** The length of a `<address>/<length>` prefix, or null when it has none. */
 export function prefixLengthOf(prefix: string): number | null {
   const match = /\/(\d{1,3})$/.exec(prefix.trim());
@@ -240,7 +228,7 @@ export function prefixListRuleProblem(
   const maxLength = descriptionMaxLength(caps);
   if (f.description.length > maxLength) return { key: "descriptionTooLong", max: maxLength };
   if (!f.prefix) return { key: "prefixRequired" };
-  if (!prefixValid(listType, f.prefix)) return { key: listType === "ipv6" ? "prefixInvalidIpv6" : "prefixInvalidIpv4" };
+  if (!isFamilyPrefix(f.prefix, listType)) return { key: listType === "ipv6" ? "prefixInvalidIpv6" : "prefixInvalidIpv4" };
 
   const range = lengthRange(caps, listType);
   if (f.ge && !inRange(f.ge, range)) return { key: "geRange", min: range?.min, max: range?.max };
@@ -253,9 +241,9 @@ export function prefixListRuleProblem(
   if (f.ge && f.le && Number(f.ge) > Number(f.le)) return { key: "geAboveLe" };
   // Both 1.4 and 1.5 reject a rule whose whole config equals another rule's
   // in the same list.
-  const key = ruleCompareKey(listType, f);
+  const key = ruleCompareKey(f);
   const twin = existingRules.find(
-    (r) => r.rule_number !== original?.rule_number && ruleCompareKey(listType, ruleFormFrom(r)) === key,
+    (r) => r.rule_number !== original?.rule_number && ruleCompareKey(ruleFormFrom(r)) === key,
   );
   if (twin) return { key: "ruleDuplicate", rule: twin.rule_number };
   return null;
@@ -263,11 +251,11 @@ export function prefixListRuleProblem(
 
 /**
  * Compare key of a rule's whole config (action, description, prefix, ge, le):
- * IPv6 prefix text lowercased and compressed, ge/le numeric.
+ * prefix keyed by `canonicalPrefix` (lowercased, IPv6 expanded), ge/le numeric.
  */
-export function ruleCompareKey(listType: PrefixListType, form: PrefixListRuleForm): string {
+export function ruleCompareKey(form: PrefixListRuleForm): string {
   const f = normalizeRuleForm(form);
-  const prefix = listType === "ipv6" ? ipv6Key(f.prefix) : f.prefix.toLowerCase();
+  const prefix = canonicalPrefix(f.prefix);
   const num = (value: string) => (/^\d+$/.test(value) ? String(Number(value)) : value);
   return JSON.stringify([f.action, f.description, prefix, num(f.ge), num(f.le)]);
 }

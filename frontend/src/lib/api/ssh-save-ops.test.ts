@@ -138,10 +138,16 @@ describe("save check", () => {
       key: "duplicate",
       values: { value: "2001:DB8:0::1" },
     });
+    assert.deepEqual(sshProblem(edit({ listen_addresses: ["fe80::1%eth0", "FE80:0::1%eth0"] }), RANGES), {
+      key: "duplicate",
+      values: { value: "FE80:0::1%eth0" },
+    });
   });
 
   it("knows the lab address shapes", () => {
     assert.ok(isListenAddress("fe80::1%eth0"));
+    assert.ok(!isListenAddress("fe8::1%eth0"));
+    assert.ok(!isListenAddress("fe80::1%"));
     assert.ok(!isListenAddress("2001:db8::1%eth0"));
     assert.ok(!isListenAddress("::ffff:192.0.2.1"));
     assert.ok(isAllowFrom("2001:db8::/32"));

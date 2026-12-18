@@ -6,8 +6,9 @@ import type {
   PimRangeKey,
   PimRpAddress,
 } from "./pim";
-import { isIpv4 } from "./ospfv3-save-ops";
 import { isIPv4Prefix } from "../validators/ipv4-prefix";
+import { isIPv4Address } from "../validators/ipv4-address";
+import { isIPv4Multicast } from "../validators/multicast-address";
 
 type Op = PimBatchOperation;
 type Scalar = string | number | null | undefined;
@@ -130,21 +131,14 @@ export function first<A extends (object | null)[]>(...problems: A): NonNullable<
 
 /** 224.0.0.0/24 is reserved: both labs reject an `igmp join` group inside it. */
 export function isReservedJoinGroup(value: string): boolean {
-  return isIpv4(value) && /^224\.0\.0\.\d+$/.test(value);
-}
-
-/** An IPv4 multicast group address (224.0.0.0/4). */
-export function isIpv4Multicast(value: string): boolean {
-  if (!isIpv4(value)) return false;
-  const octet = Number(value.split(".")[0]);
-  return octet >= 224 && octet <= 239;
+  return isIPv4Address(value) && /^224\.0\.0\.\d+$/.test(value);
 }
 
 /** An IPv4 multicast group range: a prefix with no host bits inside 224.0.0.0/4. */
 export function isIpv4MulticastPrefix(value: string): boolean {
   if (!isIPv4Prefix(value)) return false;
   const [address, length] = value.split("/");
-  return Number(length) >= 4 && isIpv4Multicast(address);
+  return Number(length) >= 4 && isIPv4Multicast(address);
 }
 
 // ============================================================================
@@ -297,14 +291,14 @@ function joinProblem(joins: PimIgmpJoin[]): PimProblem | null {
   const groups = new Set<string>();
   for (const join of joins) {
     const group = pimText(join.group);
-    if (!isIpv4(group)) return { key: "joinGroupInvalid" };
+    if (!isIPv4Address(group)) return { key: "joinGroupInvalid" };
     if (isReservedJoinGroup(group)) return { key: "joinGroupReserved" };
     if (groups.has(group)) return { key: "joinExists" };
     groups.add(group);
     const sources = new Set<string>();
     for (const raw of join.source_addresses) {
       const source = pimText(raw);
-      if (!isIpv4(source)) return { key: "joinSourceInvalid" };
+      if (!isIPv4Address(source)) return { key: "joinSourceInvalid" };
       if (sources.has(source)) return { key: "joinSourceExists" };
       sources.add(source);
     }
@@ -322,7 +316,7 @@ export function pimInterfaceProblem(
   if (!name) return { key: "selectInterface" };
   if (original === null && configured.map(pimText).includes(name)) return { key: "interfaceExists" };
   const source = pimValue(updated.source_address);
-  if (source !== null && !isIpv4(source)) return { key: "sourceAddressInvalid" };
+  if (source !== null && !isIPv4Address(source)) return { key: "sourceAddressInvalid" };
   const igmp = updated.igmp;
   return first(
     rangeProblem(caps, "dr_priority", "drPriorityRange", updated.dr_priority),
@@ -425,7 +419,7 @@ export function pimRpProblem(
   // `protocols pim` with no interface fails the commit; an RP needs one first.
   if (interfaces !== null && interfaces.length === 0) return { key: "interfaceRequired" };
   const address = pimText(updated.address);
-  if (!isIpv4(address)) return { key: "rpAddressInvalid" };
+  if (!isIPv4Address(address)) return { key: "rpAddressInvalid" };
   if (original === null && others.some((rp) => pimText(rp.address) === address)) return { key: "rpAddressExists" };
   const groups = updated.groups.map(pimText).filter(Boolean);
   // An RP needs a group. An edit may not remove the last one: the user deletes the RP instead.

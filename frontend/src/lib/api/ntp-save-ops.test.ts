@@ -349,6 +349,7 @@ describe("settings problems", () => {
     assert.equal(isListenAddress("fe80::1%eth2"), true);
     assert.equal(isListenAddress("FEBF::1%eth2.10"), true);
     assert.equal(isListenAddress("fec0::1%eth2"), false);
+    assert.equal(isListenAddress("fe8::1%eth2"), false);
     assert.equal(isListenAddress("192.0.2.1%eth2"), false);
     assert.equal(
       ntpSettingsProblem(STORED, settings({ listenAddresses: ["192.0.2.1", "fe80::1%eth2"] }), V15),

@@ -4,7 +4,6 @@ import { join } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
-  isIpv4Multicast,
   isIpv4MulticastPrefix,
   pimDeleteOps,
   pimGlobalDraft,
@@ -409,9 +408,7 @@ describe("rp addresses", () => {
     assert.deepEqual(pimRpProblem(null, { ...RP, groups: ["239.0.0.1/8"] }), { key: "groupInvalid" });
   });
 
-  it("tells multicast addresses and prefixes apart", () => {
-    assert.ok(isIpv4Multicast("224.0.0.1") && isIpv4Multicast("239.255.255.255"));
-    assert.ok(!isIpv4Multicast("240.0.0.1") && !isIpv4Multicast("223.0.0.1") && !isIpv4Multicast("239.1.1"));
+  it("tells multicast prefixes apart", () => {
     assert.ok(isIpv4MulticastPrefix("224.0.0.0/4") && isIpv4MulticastPrefix("232.1.1.1/32"));
     assert.ok(!isIpv4MulticastPrefix("0.0.0.0/0") && !isIpv4MulticastPrefix("224.0.0.0/3") && !isIpv4MulticastPrefix("224.0.0.0/04"));
   });

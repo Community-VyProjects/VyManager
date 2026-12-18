@@ -8,8 +8,8 @@ import type {
   NameServerEntry,
   ZoneCache,
 } from "./dns-forwarding";
-import { canonicalAddress, canonicalPrefix } from "./bgp-ranges";
 import { inRange, type NumberRange } from "../validators/number-range";
+import { canonicalAddress, canonicalPrefix } from "../validators/ip-address";
 
 // ============================================================================
 // Core helpers
@@ -107,7 +107,7 @@ function list(values: string[], pending = ""): string[] {
   return [...values, pending].map(text).filter(Boolean);
 }
 
-/** One spelling per address or prefix (IPv6 lowercased and compressed; a leading `!` kept). */
+/** One spelling per address or prefix (`canonicalPrefix`: IPv6 lowercased and expanded; a leading `!` kept). */
 function addressKey(value: string): string {
   const trimmed = text(value);
   return trimmed.startsWith("!") ? `!${canonicalPrefix(trimmed.slice(1))}` : canonicalPrefix(trimmed);

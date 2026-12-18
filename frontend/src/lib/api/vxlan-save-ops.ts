@@ -10,20 +10,19 @@
  * parameters takes them `|`-joined in `value` (`vlan|vni`).
  */
 import type { VxlanBatchOperation, VxlanCapabilities, VxlanInterface } from "./vxlan";
-import { isIPAddressLeaf } from "./ip-address-leaf";
-import { ipv6NetworkBelowHostRoute, isInterfaceAddress } from "../validators/interface-address";
-import { isEui64Prefix } from "../validators/eui64-prefix";
-import { isInterfaceIdentifier } from "../validators/interface-identifier";
-import { inRange, type NumberRange } from "../validators/number-range";
-import { IPV6_MIN_MTU, mtuBelowIpv6Minimum } from "../validators/ipv6-min-mtu";
-import { adjustMssProblem } from "../validators/adjust-mss";
-import { utf8Length } from "../validators/utf8-length";
-import { isFlowlabel } from "../validators/flowlabel";
-import { isMacAddress } from "./ethernet-save-ops";
+import { ipv6NetworkBelowHostRoute, isInterfaceAddress } from "@/lib/validators/interface-address";
+import { isEui64Prefix } from "@/lib/validators/eui64-prefix";
+import { isInterfaceIdentifier } from "@/lib/validators/interface-identifier";
+import { inRange, type NumberRange } from "@/lib/validators/number-range";
+import { IPV6_MIN_MTU, mtuBelowIpv6Minimum } from "@/lib/validators/ipv6-min-mtu";
+import { adjustMssProblem } from "@/lib/validators/adjust-mss";
+import { utf8Length } from "@/lib/validators/utf8-length";
+import { isFlowlabel } from "@/lib/validators/flowlabel";
 import { DAD_TRANSMITS_RANGE } from "@/lib/validators/ipv6-dad";
 import { withPendingValue } from "../multi-value-pending";
-import { isIpv4Multicast } from "./pim-save-ops";
-import { isIpv6Multicast } from "./pim6-save-ops";
+import { isIPv4Multicast, isIPv6Multicast } from "../validators/multicast-address";
+import { isIPAddress } from "@/lib/validators/ip-address";
+import { isMacAddress } from "@/lib/validators/mac-address";
 
 // ============================================================================
 // Lab bounds (node.def val_help on 1.4 and 1.5)
@@ -591,7 +590,7 @@ function ipv6NetworkRefused(value: string, caps: Caps): boolean {
 
 /** A multicast `group`: an IPv4 224.0.0.0/4 or IPv6 ff00::/8 address. */
 function isMulticast(value: string): boolean {
-  return value.includes(":") ? isIpv6Multicast(value) : isIpv4Multicast(value);
+  return value.includes(":") ? isIPv6Multicast(value) : isIPv4Multicast(value);
 }
 
 /** First number two inclusive ranges share, or null when they are apart. */
@@ -725,9 +724,9 @@ export function vxlanProblem(
       return problem("addressInvalid", { value });
     }
   }
-  if (n.source_address && !isIPAddressLeaf(n.source_address)) return problem("sourceAddressInvalid", { value: n.source_address });
+  if (n.source_address && !isIPAddress(n.source_address)) return problem("sourceAddressInvalid", { value: n.source_address });
   if (n.group && !isMulticast(n.group)) return problem("groupInvalid", { value: n.group });
-  for (const value of n.remotes) if (!isIPAddressLeaf(value)) return problem("remoteInvalid", { value });
+  for (const value of n.remotes) if (!isIPAddress(value)) return problem("remoteInvalid", { value });
   const numbers = first(
     rangeProblem(n.port, PORT_RANGE, "portRange"),
     rangeProblem(n.mtu, MTU_RANGE, "mtuRange"),

@@ -17,11 +17,16 @@ import {
   type DHCPStaticMapping,
 } from "@/lib/api/dhcp-server";
 import type { VyOSResponse } from "@/lib/types/api";
-import { isValidIPv4 } from "./dhcp-server-form";
+import { isIPv4Address } from "@/lib/validators/ipv4-address";
+import { isMacAddress } from "@/lib/validators/mac-address";
 
-const IP_PATTERN = /^(\d{1,3}\.){3}\d{1,3}$/;
-const MAC_PATTERN = /^([0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}$/;
+const DOTTED_QUAD = /^(\d{1,3}\.){3}\d{1,3}$/;
 const MAPPING_NAME_PATTERN = /^[a-zA-Z0-9_-]+$/;
+
+/** A dotted quad with an octet above 255 (the "octets" message); any other bad text is "invalid". */
+function octetAbove255(value: string): boolean {
+  return DOTTED_QUAD.test(value) && value.split(".").some((octet) => Number(octet) > 255);
+}
 
 /** Message key (in the dhcpServer namespace) for a validation error. */
 export type DhcpFormError =
@@ -86,22 +91,20 @@ export function nextRangeId(network: DHCPSharedNetwork, subnetCidr: string): str
 }
 
 export function validateRangeShared(draft: RangeDraft): DhcpFormError | null {
-  if (!draft.startIp.trim()) {
+  const start = draft.startIp.trim();
+  if (!start) {
     return "validation.startIpRequired";
   }
-  if (!isValidIPv4(draft.startIp.trim())) {
-    return IP_PATTERN.test(draft.startIp.trim())
-      ? "validation.startIpOctets"
-      : "validation.startIpInvalid";
+  if (!isIPv4Address(start)) {
+    return octetAbove255(start) ? "validation.startIpOctets" : "validation.startIpInvalid";
   }
 
-  if (!draft.stopIp.trim()) {
+  const stop = draft.stopIp.trim();
+  if (!stop) {
     return "validation.stopIpRequired";
   }
-  if (!isValidIPv4(draft.stopIp.trim())) {
-    return IP_PATTERN.test(draft.stopIp.trim())
-      ? "validation.stopIpOctets"
-      : "validation.stopIpInvalid";
+  if (!isIPv4Address(stop)) {
+    return octetAbove255(stop) ? "validation.stopIpOctets" : "validation.stopIpInvalid";
   }
 
   return null;
@@ -192,13 +195,13 @@ export function mappingDraftFrom(
 }
 
 export function validateMappingShared(draft: MappingDraft): DhcpFormError | null {
-  if (draft.ipAddress.trim() && !isValidIPv4(draft.ipAddress.trim())) {
-    return IP_PATTERN.test(draft.ipAddress.trim())
-      ? "validation.ipOctets"
-      : "validation.ipInvalid";
+  const ip = draft.ipAddress.trim();
+  if (ip && !isIPv4Address(ip)) {
+    return octetAbove255(ip) ? "validation.ipOctets" : "validation.ipInvalid";
   }
 
-  if (draft.macAddress.trim() && !MAC_PATTERN.test(draft.macAddress.trim())) {
+  const mac = draft.macAddress.trim();
+  if (mac && !isMacAddress(mac)) {
     return "validation.macInvalid";
   }
 

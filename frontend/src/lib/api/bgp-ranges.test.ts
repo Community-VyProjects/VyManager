@@ -4,11 +4,7 @@ import {
   afiFamily,
   BMP_MIRROR_BUFFER_RANGE,
   BMP_TARGET_RANGES,
-  canonicalPrefix,
-  firstRangeProblem,
   isIbgpRemoteAs,
-  isIPAddress,
-  isNetworkPrefix,
   MAXIMUM_PATHS_RANGE,
   labeledUnicastConflict,
   NEIGHBOR_AF_RANGES,
@@ -24,7 +20,7 @@ import {
   remoteAsNumber,
   sameNeighborAddress,
 } from "./bgp-ranges.ts";
-import { inRange } from "../validators/number-range.ts";
+import { firstRangeProblem, inRange } from "../validators/number-range.ts";
 
 const EMPTY = {
   ebgpMultihop: "",
@@ -215,36 +211,9 @@ describe("BGP ranges", () => {
     assert.equal(firstRangeProblem({ ...EMPTY, remoteAs: remoteAsNumber("external") }, NEIGHBOR_RANGES), null);
   });
 
-  it("accepts only network prefixes the lab ipaddrcheck accepts", () => {
-    assert.equal(isNetworkPrefix("10.0.0.0/24", "ipv4"), true);
-    assert.equal(isNetworkPrefix("0.0.0.0/0", "ipv4"), true);
-    assert.equal(isNetworkPrefix("10.0.0.1/24", "ipv4"), false);
-    assert.equal(isNetworkPrefix("010.0.0.0/24", "ipv4"), false);
-    assert.equal(isNetworkPrefix("10.0.0.0", "ipv4"), false);
-    assert.equal(isNetworkPrefix("10.0.0.0/33", "ipv4"), false);
-    assert.equal(isNetworkPrefix("10.0.0.0/08", "ipv4"), false);
-    assert.equal(isNetworkPrefix(" 10.0.0.0/8 ", "ipv4"), true);
-    assert.equal(isNetworkPrefix("2001:db8::/32", "ipv4"), false);
-    assert.equal(isNetworkPrefix("2001:db8::/32", "ipv6"), true);
-    assert.equal(isNetworkPrefix("2001:db8::/032", "ipv6"), false);
-    assert.equal(isNetworkPrefix("::/0", "ipv6"), true);
-    assert.equal(isNetworkPrefix("2001:db8::1/32", "ipv6"), false);
-    assert.equal(isNetworkPrefix("2001:db8::/129", "ipv6"), false);
-    assert.equal(isNetworkPrefix("2001:db8::", "ipv6"), false);
-    assert.equal(isNetworkPrefix("10.0.0.0/24", "ipv6"), false);
+  it("maps an AFI to its address family", () => {
     assert.equal(afiFamily("ipv6-unicast"), "ipv6");
     assert.equal(afiFamily("ipv4-multicast"), "ipv4");
-  });
-
-  it("accepts only addresses the lab ipaddrcheck accepts", () => {
-    assert.equal(isIPAddress("192.0.2.1"), true);
-    assert.equal(isIPAddress("2001:db8::1"), true);
-    assert.equal(isIPAddress("192.0.2.01"), false);
-    assert.equal(isIPAddress("fe80::1%eth0"), false);
-    assert.equal(isIPAddress("foo.bar"), false);
-    assert.equal(isIPAddress("eth0"), false);
-    assert.equal(isIPAddress(""), false);
-    assert.equal(isIPAddress("  "), false);
   });
 
   it("bounds maximum-paths to the lab range", () => {
@@ -260,8 +229,6 @@ describe("BGP ranges", () => {
     assert.equal(sameNeighborAddress("2001:0db8::0001", "2001:db8::1"), true);
     assert.equal(sameNeighborAddress(" 192.0.2.1 ", "192.0.2.1"), true);
     assert.equal(sameNeighborAddress("192.0.2.1", "192.0.2.2"), false);
-    assert.equal(canonicalPrefix("2001:DB8:0::/32"), canonicalPrefix("2001:db8::/32"));
-    assert.notEqual(canonicalPrefix("10.0.0.0/24"), canonicalPrefix("10.0.0.0/25"));
   });
 });
 

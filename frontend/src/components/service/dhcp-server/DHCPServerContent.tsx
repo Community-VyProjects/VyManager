@@ -48,7 +48,8 @@ import { ClickableSubnet } from "@/components/ui/clickable-items";
 import { DHCPServerModal } from "./DHCPServerModal";
 import { DeleteDHCPModal } from "./DeleteDHCPModal";
 import { failedSaveMessage } from "./dhcp-save";
-import { ipToNumber, isIPInSubnet } from "./dhcp-server-form";
+import { isIPInSubnet } from "./dhcp-server-form";
+import { ipv4ToNumber } from "@/lib/validators/ipv4-address";
 import { DeleteStaticMappingModal } from "./DeleteStaticMappingModal";
 import { AddLeaseToStaticMappingModal } from "./AddLeaseToStaticMappingModal";
 import { RangeModal } from "./RangeModal";
@@ -965,7 +966,7 @@ export function DHCPServerContent() {
                                 // Calculate pool size
                                 let poolSize = "—";
                                 if (range.start && range.stop) {
-                                  poolSize = String(ipToNumber(range.stop) - ipToNumber(range.start) + 1);
+                                  poolSize = String(ipv4ToNumber(range.stop) - ipv4ToNumber(range.start) + 1);
                                 }
 
                                 return (

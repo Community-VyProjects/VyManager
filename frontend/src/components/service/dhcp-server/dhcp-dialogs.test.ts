@@ -90,7 +90,8 @@ describe("DHCP server dialogs", () => {
 
   it("the page uses the shared IPv4 helpers", () => {
     const source = read("DHCPServerContent.tsx");
-    assert.match(source, /import \{ ipToNumber, isIPInSubnet \} from "\.\/dhcp-server-form";/);
+    assert.match(source, /import \{ isIPInSubnet \} from "\.\/dhcp-server-form";/);
+    assert.match(source, /import \{ ipv4ToNumber \} from "@\/lib\/validators\/ipv4-address";/);
     assert.doesNotMatch(source, /function isIpInSubnet|<< 24/);
   });
 

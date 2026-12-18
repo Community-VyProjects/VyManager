@@ -20,7 +20,12 @@ import type {
   ContainerValues,
   ContainerVerifyRules,
 } from "./container";
-import { isIPv4Prefix } from "../validators/ipv4-prefix";
+import { isIPv4Address } from "../validators/ipv4-address";
+import { ipv6Groups } from "../validators/ipv6-address";
+import { isIPv6LinkLocal } from "../validators/ipv6-link-local";
+import { isFqdn, isIPPrefix } from "../validators/ip-address";
+import { isMacAddress } from "../validators/mac-address";
+import { inRange, type NumberRange } from "../validators/number-range";
 
 /** The registry password loads as this mask; the save never sends it. */
 export const MASKED_SECRET = "***";
@@ -28,11 +33,6 @@ export const MASKED_SECRET = "***";
 // ============================================================================
 // Lab bounds (node.def syntax and val_help on both labs)
 // ============================================================================
-
-export interface NumericRange {
-  min: number;
-  max: number;
-}
 
 export const CONTAINER_NAME_RE = /^[a-zA-Z0-9][-a-zA-Z0-9]{0,62}$/;
 export const NETWORK_NAME_RE = /^[-_a-zA-Z0-9]{1,11}$/;
@@ -50,9 +50,6 @@ export const MACVLAN_PARENT_RE = /^(bond|br|eth)[0-9]+(\.[0-9]+)?$/;
  * keeps only eth/bond/br parents and one VLAN level.
  */
 export const MACVLAN_PARENT_TYPES = ["ethernet", "bonding", "bridge", "vif"];
-const MAC_RE = /^[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}$/;
-/** registry mirror host-name validator. */
-const MIRROR_HOST_NAME_RE = /^[A-Za-z0-9][-.A-Za-z0-9]*$/;
 /** A service name the port-range validator looks up in /etc/services; the commit decides. */
 const SERVICE_NAME_RE = /^[A-Za-z][-A-Za-z0-9_.+]*$/;
 
@@ -60,17 +57,17 @@ export const DESCRIPTION_MAX = 255;
 export const IMAGE_MAX = 255;
 export const LABEL_VALUE_MAX = 255;
 export const REGISTRY_USERNAME_MAX = 128;
-export const MEMORY_RANGE: NumericRange = { min: 0, max: 16384 };
-export const SHARED_MEMORY_RANGE: NumericRange = { min: 0, max: 8192 };
-export const ID_RANGE: NumericRange = { min: 0, max: 65535 };
-export const STOP_TIMEOUT_RANGE: NumericRange = { min: 1, max: 60 };
-export const HEALTH_INTERVAL_RANGE: NumericRange = { min: 1, max: 16384 };
-export const HEALTH_RETRY_RANGE: NumericRange = { min: 0, max: 255 };
-export const HEALTH_TIMEOUT_RANGE: NumericRange = { min: 1, max: 16384 };
-export const PORT_RANGE: NumericRange = { min: 1, max: 65535 };
-export const NETWORK_MTU_RANGE: NumericRange = { min: 68, max: 16000 };
-export const TMPFS_SIZE_RANGE: NumericRange = { min: 1, max: 65535 };
-export const MIRROR_PORT_RANGE: NumericRange = { min: 1, max: 65535 };
+export const MEMORY_RANGE: NumberRange = { min: 0, max: 16384 };
+export const SHARED_MEMORY_RANGE: NumberRange = { min: 0, max: 8192 };
+export const ID_RANGE: NumberRange = { min: 0, max: 65535 };
+export const STOP_TIMEOUT_RANGE: NumberRange = { min: 1, max: 60 };
+export const HEALTH_INTERVAL_RANGE: NumberRange = { min: 1, max: 16384 };
+export const HEALTH_RETRY_RANGE: NumberRange = { min: 0, max: 255 };
+export const HEALTH_TIMEOUT_RANGE: NumberRange = { min: 1, max: 16384 };
+export const PORT_RANGE: NumberRange = { min: 1, max: 65535 };
+export const NETWORK_MTU_RANGE: NumberRange = { min: 68, max: 16000 };
+export const TMPFS_SIZE_RANGE: NumberRange = { min: 1, max: 65535 };
+export const MIRROR_PORT_RANGE: NumberRange = { min: 1, max: 65535 };
 
 
 // ============================================================================
@@ -172,12 +169,6 @@ function entries<T>(
   }
 }
 
-function inRange(value: string, range: NumericRange): boolean {
-  if (!/^\d+$/.test(value)) return false;
-  const n = Number(value);
-  return n >= range.min && n <= range.max;
-}
-
 function isAscii(value: string): boolean {
   for (let i = 0; i < value.length; i++) {
     if (value.charCodeAt(i) > 0x7f) return false;
@@ -192,37 +183,15 @@ interface IpValue {
   bytes: number[];
 }
 
+/** The four octets of an address the lab `ipv4-address` validator takes. */
 function ipv4Bytes(value: string): number[] | null {
-  const match = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(value);
-  if (!match) return null;
-  const parts = match.slice(1);
-  if (parts.some((part) => part.length > 1 && part.startsWith("0"))) return null;
-  const octets = parts.map(Number);
-  return octets.every((octet) => octet <= 255) ? octets : null;
+  return isIPv4Address(value) ? value.split(".").map(Number) : null;
 }
 
+/** The sixteen bytes of an address the lab `ipv6-address` validator takes. */
 function ipv6Bytes(value: string): number[] | null {
-  if (!/^[0-9A-Fa-f:.]+$/.test(value)) return null;
-  const halves = value.split("::");
-  if (halves.length > 2) return null;
-  const head = halves[0] === "" ? [] : halves[0].split(":");
-  const tail = halves.length === 2 && halves[1] !== "" ? halves[1].split(":") : [];
-  const last = halves.length === 2 ? tail : head;
-  let v4: number[] | null = null;
-  if (last.length > 0 && last[last.length - 1].includes(".")) {
-    v4 = ipv4Bytes(last.pop() as string);
-    if (!v4) return null;
-  }
-  if ([...head, ...tail].some((group) => !/^[0-9A-Fa-f]{1,4}$/.test(group))) return null;
-  const count = head.length + tail.length + (v4 ? 2 : 0);
-  if (halves.length === 1 ? count !== 8 : count > 7) return null;
-  const words = [
-    ...head.map((group) => parseInt(group, 16)),
-    ...new Array<number>(halves.length === 2 ? 8 - count : 0).fill(0),
-    ...tail.map((group) => parseInt(group, 16)),
-  ];
-  const bytes = words.flatMap((word) => [word >> 8, word & 0xff]);
-  return v4 ? [...bytes, ...v4] : bytes;
+  const groups = ipv6Groups(value);
+  return groups ? groups.flatMap((word) => [word >> 8, word & 0xff]) : null;
 }
 
 function parseIp(value: string): IpValue | null {
@@ -249,19 +218,10 @@ function bitsMatch(a: number[], b: number[], length: number): boolean {
 function parsePrefix(value: string): IpPrefix | null {
   const slash = value.indexOf("/");
   if (slash < 0) return null;
-  const lengthText = value.slice(slash + 1);
-  if (!/^(0|[1-9]\d{0,2})$/.test(lengthText)) return null;
   const ip = parseIp(value.slice(0, slash));
   if (!ip) return null;
-  const length = Number(lengthText);
-  if (ip.family === 4) {
-    return isIPv4Prefix(value) ? { ...ip, length } : null;
-  }
-  if (length > 128) return null;
-  for (let bit = length; bit < 128; bit++) {
-    if (ip.bytes[bit >> 3] & (0x80 >> (bit & 7))) return null;
-  }
-  return { ...ip, length };
+  const valid = isIPPrefix(value);
+  return valid ? { ...ip, length: Number(value.slice(slash + 1)) } : null;
 }
 
 function prefixContains(prefix: IpPrefix, ip: IpValue): boolean {
@@ -307,14 +267,9 @@ function attachmentAddressIssue(address: string, ip: IpValue, net: ContainerNetw
   return null;
 }
 
-/** ip-address, plus a link-local IPv6 address with a zone (listen-address, mirror address). */
-function parseListenIp(value: string): IpValue | null {
-  const zone = value.indexOf("%");
-  if (zone < 0) return parseIp(value);
-  const ip = parseIp(value.slice(0, zone));
-  return ip && ip.family === 6 && ip.bytes[0] === 0xfe && (ip.bytes[1] & 0xc0) === 0x80 && zone < value.length - 1
-    ? ip
-    : null;
+/** `ip-address | ipv6-link-local` (link-local with an optional zone): listen-address, mirror address. */
+function isListenIp(value: string): boolean {
+  return parseIp(value) !== null || isIPv6LinkLocal(value);
 }
 
 /** port-range: one port, start-end, or a service name. */
@@ -863,7 +818,7 @@ export function containerProblem(
     }
     const mac = c.network.mac;
     if (features.network_mac && mac && !macKeywords.includes(mac)) {
-      if (!MAC_RE.test(mac)) return problem("macInvalid");
+      if (!isMacAddress(mac)) return problem("macInvalid");
       if (context.rules.unique_attachment_addresses) {
         const user = others.find((other) => other.networks.some((a) => text(a.mac) === mac));
         if (user) return problem("macInUse", { mac, name: user.name });
@@ -927,7 +882,7 @@ function entryProblem(c: NormalizedContainer, features: ContainerFeatures): Cont
     if (!p.destination) return problem("portDestinationRequired", { name });
     if (!isPortRange(p.destination)) return problem("portDestinationInvalid", { name, ...PORT_RANGE });
     for (const address of p.listen) {
-      if (!parseListenIp(address)) return problem("listenAddressInvalid", { name, address });
+      if (!isListenIp(address)) return problem("listenAddressInvalid", { name, address });
     }
   }
   if (c.allowHostNetworks) {
@@ -938,7 +893,7 @@ function entryProblem(c: NormalizedContainer, features: ContainerFeatures): Cont
   if (features.tmpfs) {
     for (const [name, t] of c.tmpfs) {
       if (!t.destination) return problem("tmpfsDestinationRequired", { name });
-      if (!inRange(t.size, TMPFS_SIZE_RANGE)) return problem("tmpfsSizeRange", { name, ...TMPFS_SIZE_RANGE });
+      if (!t.size || !inRange(t.size, TMPFS_SIZE_RANGE)) return problem("tmpfsSizeRange", { name, ...TMPFS_SIZE_RANGE });
     }
   }
   for (const [name, v] of c.volumes) {
@@ -1258,8 +1213,8 @@ export function registryProblem(
   if (context.features.registry_mirror && reg.mirror) {
     const m = reg.mirror;
     if (m.address && m.hostName) return problem("mirrorExclusive");
-    if (m.address && !parseListenIp(m.address)) return problem("mirrorAddressInvalid");
-    if (m.hostName && !MIRROR_HOST_NAME_RE.test(m.hostName)) return problem("mirrorHostNameInvalid");
+    if (m.address && !isListenIp(m.address)) return problem("mirrorAddressInvalid");
+    if (m.hostName && !isFqdn(m.hostName)) return problem("mirrorHostNameInvalid");
     if (m.path && !m.path.startsWith("/")) return problem("mirrorPathInvalid");
     if (m.port && !inRange(m.port, MIRROR_PORT_RANGE)) return problem("mirrorPortRange", { ...MIRROR_PORT_RANGE });
   }

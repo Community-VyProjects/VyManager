@@ -784,6 +784,16 @@ describe("NHS", () => {
     }
   });
 
+  it("checks malformed text next to a stored address it does not equal", () => {
+    // Stored: NHS nbma `2001:db8::1`, tunnel multicast `2001:DB8::9`; a second `::` is not that address.
+    assert.deepEqual(nhrpNhsProblem(TUN_15, NHS, nhs({ nbmaPending: "2001:db8::1::2" }), CAPS_15), {
+      key: "nhsNbmaInvalid",
+      value: "2001:db8::1::2",
+    });
+    assert.equal(nhrpTunnelProblem(TUN_15, tunnel({ multicastPending: "2001:db8::9::2" }), CAPS_15)?.key, "multicastAddressInvalid");
+    assert.equal(nhrpNhsProblem(TUN_15, NHS, nhs({ nbmaPending: "2001:DB8:0::1" }), CAPS_15), null);
+  });
+
   it("rejects a tunnel IP the tunnel already has", () => {
     assert.deepEqual(nhrpNhsProblem(TUN_15, null, nhs({ tunnelIp: "10.0.0.1" }, null), CAPS_15), { key: "nhsExists" });
     assert.deepEqual(nhrpNhsProblem(TUN_15, null, nhs({ tunnelIp: "dynamic" }, null), CAPS_15), { key: "nhsExists" });

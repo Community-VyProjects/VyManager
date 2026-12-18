@@ -13,6 +13,8 @@ import {
   type LocalRouteRule,
 } from "@/lib/api/local-route";
 import type { VyOSResponse } from "@/lib/types/api";
+import { isFamilyAddress, isFamilyPrefix } from "@/lib/validators/ip-address";
+import { inRange } from "@/lib/validators/number-range";
 
 export interface LocalRouteDraft {
   ruleNumber: number;
@@ -70,39 +72,14 @@ export function nextRuleNumber(rules: { rule_number: number }[]): number {
   return Math.max(...rules.map((r) => r.rule_number)) + 1;
 }
 
-const validateIPv4 = (value: string): boolean => {
-  if (!value) return true;
-  if (value.includes("/")) {
-    const parts = value.split("/");
-    if (parts.length !== 2) return false;
-    const prefixNum = parseInt(parts[1], 10);
-    if (isNaN(prefixNum) || prefixNum < 0 || prefixNum > 32) return false;
-    const ipParts = parts[0].split(".");
-    if (ipParts.length !== 4) return false;
-    return ipParts.every((part) => {
-      const num = parseInt(part, 10);
-      return num >= 0 && num <= 255;
-    });
-  }
-  const ipParts = value.split(".");
-  if (ipParts.length !== 4) return false;
-  return ipParts.every((part) => {
-    const num = parseInt(part, 10);
-    return num >= 0 && num <= 255;
-  });
-};
-
-const validateIPv6 = (value: string): boolean => {
-  if (!value) return true;
-  if (value.includes("/")) {
-    const parts = value.split("/");
-    if (parts.length !== 2) return false;
-    const prefixNum = parseInt(parts[1], 10);
-    if (isNaN(prefixNum) || prefixNum < 0 || prefixNum > 128) return false;
-    return parts[0].includes(":");
-  }
-  return value.includes(":");
-};
+/**
+ * A `source address` / `destination address` the lab takes: an address or a prefix with no host
+ * bits of the rule's family (`ipv4-address | ipv4-prefix`, `ipv6-address | ipv6-prefix`). The
+ * value is checked trimmed, as the emit sends it.
+ */
+function isRuleAddress(text: string, ruleType: "ipv4" | "ipv6"): boolean {
+  return text.includes("/") ? isFamilyPrefix(text, ruleType) : isFamilyAddress(text, ruleType);
+}
 
 /** Message key (under `localRoute.validation`) plus its values. */
 export type LocalRouteError =
@@ -122,58 +99,46 @@ export function validateLocalRoute(
   draft: LocalRouteDraft,
   ruleType: "ipv4" | "ipv6",
 ): LocalRouteError | null {
+  // Read every field the way buildLocalRouteCreate/Update emit it (trimmed).
+  const table = draft.table.trim();
+  const vrf = draft.vrf.trim();
+  const source = draft.source.trim();
+  const destination = draft.destination.trim();
+  const fwmark = draft.fwmark.trim();
+  const protocol = draft.protocol.trim();
+  const sourcePort = draft.sourcePort.trim();
+  const destinationPort = draft.destinationPort.trim();
+
   if (draft.routingType === "table") {
-    if (!draft.table) {
+    if (!table) {
       return { key: "tableRequired" };
     }
-    if (draft.table !== "main") {
-      const tableNum = parseInt(draft.table, 10);
-      if (isNaN(tableNum) || tableNum < 1 || tableNum > 200) {
-        return { key: "tableRange" };
-      }
+    if (table !== "main" && !inRange(table, { min: 1, max: 200 })) {
+      return { key: "tableRange" };
     }
-  } else if (!draft.vrf) {
+  } else if (!vrf) {
     return { key: "vrfRequired" };
   }
 
-  const iface = ifaceValue(draft.inboundInterface);
-  if (
-    !draft.source &&
-    !draft.destination &&
-    !iface &&
-    !draft.fwmark &&
-    !draft.protocol &&
-    !draft.sourcePort &&
-    !draft.destinationPort
-  ) {
+  const iface = ifaceValue(draft.inboundInterface).trim();
+  if (!source && !destination && !iface && !fwmark && !protocol && !sourcePort && !destinationPort) {
     return { key: "matchRequired" };
   }
 
-  if (draft.source) {
-    const isValid = ruleType === "ipv4" ? validateIPv4(draft.source) : validateIPv6(draft.source);
-    if (!isValid) return { key: "invalidSource", values: { type: ruleType.toUpperCase() } };
+  if (source && !isRuleAddress(source, ruleType)) {
+    return { key: "invalidSource", values: { type: ruleType.toUpperCase() } };
   }
-  if (draft.destination) {
-    const isValid = ruleType === "ipv4" ? validateIPv4(draft.destination) : validateIPv6(draft.destination);
-    if (!isValid) return { key: "invalidDestination", values: { type: ruleType.toUpperCase() } };
+  if (destination && !isRuleAddress(destination, ruleType)) {
+    return { key: "invalidDestination", values: { type: ruleType.toUpperCase() } };
   }
-  if (draft.fwmark) {
-    const mark = parseInt(draft.fwmark, 10);
-    if (isNaN(mark) || mark < 1 || mark > 2147483647) {
-      return { key: "fwmarkRange" };
-    }
+  if (fwmark && !inRange(fwmark, { min: 1, max: 2147483647 })) {
+    return { key: "fwmarkRange" };
   }
-  if (draft.sourcePort) {
-    const port = parseInt(draft.sourcePort, 10);
-    if (isNaN(port) || port < 1 || port > 65535) {
-      return { key: "sourcePortRange" };
-    }
+  if (sourcePort && !inRange(sourcePort, { min: 1, max: 65535 })) {
+    return { key: "sourcePortRange" };
   }
-  if (draft.destinationPort) {
-    const port = parseInt(draft.destinationPort, 10);
-    if (isNaN(port) || port < 1 || port > 65535) {
-      return { key: "destinationPortRange" };
-    }
+  if (destinationPort && !inRange(destinationPort, { min: 1, max: 65535 })) {
+    return { key: "destinationPortRange" };
   }
   return null;
 }

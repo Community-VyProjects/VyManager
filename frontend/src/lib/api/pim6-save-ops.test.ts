@@ -4,10 +4,7 @@ import { join } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
-  isIpv6Address,
-  isIpv6Multicast,
   isIpv6MulticastPrefix,
-  ipv6Key,
   pim6DeleteOps,
   pim6GlobalDraft,
   pim6GlobalOps,
@@ -378,26 +375,12 @@ describe("rp addresses", () => {
   });
 
   it("address helpers follow the lab", () => {
-    assert.ok(isIpv6Address("2001:db8::1") && isIpv6Address("::1") && !isIpv6Address("192.0.2.1"));
-    assert.ok(!isIpv6Address("fe80::1%eth0") && !isIpv6Address("2001:db8::/32"));
-    assert.ok(isIpv6Multicast("ff02::1") && isIpv6Multicast("FF0E::1:3"));
-    assert.ok(!isIpv6Multicast("ff::1") && !isIpv6Multicast("2001:db8::1"));
     assert.ok(isIpv6MulticastPrefix("ff00::/8") && isIpv6MulticastPrefix("ff0e::/16"));
     assert.ok(!isIpv6MulticastPrefix("fe00::/7") && !isIpv6MulticastPrefix("ff0e::1/16") && !isIpv6MulticastPrefix("ff0e::/016"));
   });
 });
 
 describe("IPv6 compare keys", () => {
-  it("normalizes case and format, keeps malformed text", () => {
-    assert.equal(ipv6Key("2001:DB8::1"), "2001:db8::1");
-    assert.equal(ipv6Key("2001:0db8:0:0:0:0:0:1"), "2001:db8::1");
-    assert.equal(ipv6Key("FF0E::/16"), "ff0e::/16");
-    assert.equal(ipv6Key("ff0e:0::/16"), "ff0e::/16");
-    assert.equal(ipv6Key("2001:db8:0:1:0:0:0:1"), "2001:db8:0:1::1");
-    assert.equal(ipv6Key("::"), "::");
-    assert.equal(ipv6Key(" Bad "), "bad");
-  });
-
   it("duplicate checks compare keys", () => {
     const upper: Pim6RpAddress = { address: "2001:DB8::1", groups: ["FF0E::/16"], prefix_list6: null };
     const lower: Pim6RpAddress = { address: "2001:db8::1", groups: ["ff0e::/16"], prefix_list6: null };

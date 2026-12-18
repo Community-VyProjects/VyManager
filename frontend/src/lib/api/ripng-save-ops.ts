@@ -8,7 +8,8 @@ import type {
   RipNgRangeKey,
   RipNgRedistribute,
 } from "./ripng";
-import { isIpv6Prefix } from "./ospfv3-save-ops";
+import { isIPv6Prefix } from "../validators/ipv6-prefix";
+import { canonicalPrefix, keyed } from "../validators/ip-address";
 
 type Op = RipNgBatchOperation;
 type Scalar = string | number | null | undefined;
@@ -172,8 +173,9 @@ export function ripngListProblem(kind: RipNgListKind, items: string[], value: st
     if (!text) return { key: "selectInterface" };
     return stored.includes(text) ? { key: "interfaceExists" } : null;
   }
-  if (!isIpv6Prefix(text)) return { key: "prefixInvalid" };
-  return stored.includes(text) ? { key: "prefixExists" } : null;
+  if (!isIPv6Prefix(text)) return { key: "prefixInvalid" };
+  const key = canonicalPrefix(text);
+  return stored.some((item) => canonicalPrefix(item) === key) ? { key: "prefixExists" } : null;
 }
 
 /**
@@ -191,16 +193,23 @@ export function ripngListWithDraft(
   return problem ? { items, problem } : { items: [...items, text], problem: null };
 }
 
-/** Delete the values that left the list and set the new ones; kept values send nothing. */
+/**
+ * Delete the values that left the list and set the new ones; kept values send nothing. Prefixes
+ * compare on `canonicalPrefix`, interface names as typed; ops carry the loaded or typed text.
+ */
 export function ripngListOps(kind: RipNgListKind, original: string[], updated: string[]): Op[] {
   const ops: Op[] = [];
-  const before = new Set(original.map(ripngText).filter(Boolean));
-  const after = new Set(updated.map(ripngText).filter(Boolean));
-  for (const value of before) {
-    if (!after.has(value)) ops.push({ op: `delete_${LIST_OP[kind]}`, value });
+  const index = (values: string[]) =>
+    kind === "passiveInterface"
+      ? new Map(values.map(ripngText).filter(Boolean).map((value) => [value, value] as const))
+      : keyed(values.map(ripngText));
+  const before = index(original);
+  const after = index(updated);
+  for (const [k, value] of before) {
+    if (!after.has(k)) ops.push({ op: `delete_${LIST_OP[kind]}`, value });
   }
-  for (const value of after) {
-    if (!before.has(value)) ops.push({ op: `set_${LIST_OP[kind]}`, value });
+  for (const [k, value] of after) {
+    if (!before.has(k)) ops.push({ op: `set_${LIST_OP[kind]}`, value });
   }
   return ops;
 }

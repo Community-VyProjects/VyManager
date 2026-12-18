@@ -17,7 +17,6 @@ import {
   Emitter,
   NO_DRAFTS,
   SHARED_SLA_ID_SUB_RULES,
-  isMacAddress,
   normalizeSub,
   problem as sharedProblem,
   subForm,
@@ -42,6 +41,7 @@ import type {
   WirelessInterface,
   WirelessValueKey,
 } from "./wireless";
+import { isMacAddress } from "../validators/mac-address";
 
 /** The lab tag regex of `interfaces wireless`. */
 const NAME_RE = /^wlan[0-9]+$/;

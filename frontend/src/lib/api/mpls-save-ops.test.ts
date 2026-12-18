@@ -694,7 +694,7 @@ describe("targeted neighbors", () => {
     ]);
   });
 
-  it("diffs addresses by value (IPv6 by its compressed form)", () => {
+  it("diffs addresses by value (IPv6 by its expanded form)", () => {
     const ops = targeted(fullLdp(), (d) => {
       d.ipv4.addresses = ["192.0.2.11", "192.0.2.12"];
       d.ipv6.addresses = ["2001:DB8:0::10", "2001:db8::11"];

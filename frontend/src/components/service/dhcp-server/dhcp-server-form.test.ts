@@ -10,7 +10,6 @@ import type { VyOSResponse } from "@/lib/types/api";
 import {
   buildServerCreate,
   emptyServerDraft,
-  ipToNumber,
   isIPInSubnet,
   nextSubnetId,
   serverDraftFrom,
@@ -152,6 +151,28 @@ describe("dhcp server form", () => {
     create.networkName = "";
     assert.equal(validateServerCreate(create)?.key, "subnetForm.errors.networkNameRequired");
     assert.equal(validateServerShared(serverDraftFrom("LAN", stored), stored.subnet), null);
+  });
+
+  it("refuses a subnet with host bits and leading-zero addresses (lab ipv4-prefix / ipv4-address)", () => {
+    assert.equal(validateServerCreate(filledCreate({ subnet: "10.0.0.1/24" }))?.key, "subnetForm.errors.subnetInvalid");
+    assert.equal(validateServerCreate(filledCreate({ subnet: "192.168.001.0/24" }))?.key, "subnetForm.errors.subnetInvalid");
+    assert.equal(
+      validateServerCreate(filledCreate({ defaultRouter: "192.168.1.01" }))?.key,
+      "subnetForm.errors.defaultRouterInvalid",
+    );
+    assert.deepEqual(validateServerCreate(filledCreate({ nameServers: ["008.8.8.8"] })), {
+      key: "subnetForm.errors.nameServerInvalid",
+      values: { value: "008.8.8.8" },
+    });
+    assert.deepEqual(
+      validateServerCreate(filledCreate({ ranges: [{ range_id: "0", start: "192.168.1.099", stop: "192.168.1.200" }] })),
+      { key: "subnetForm.errors.rangeInvalid", values: { start: "192.168.1.099", stop: "192.168.1.200" } },
+    );
+    assert.deepEqual(
+      validateServerCreate(filledCreate({ ranges: [{ range_id: "0", start: "192.168.1.100", stop: "192.168.1.020" }] })),
+      { key: "subnetForm.errors.rangeInvalid", values: { start: "192.168.1.100", stop: "192.168.1.020" } },
+    );
+    assert.equal(validateServerCreate(filledCreate()), null);
   });
 
   it("create emits only the fields the operator filled in", async () => {
@@ -304,11 +325,6 @@ describe("isIPInSubnet", () => {
     assert.equal(isIPInSubnet("192.168.1.16", "192.168.1.0/28"), false);
     assert.equal(isIPInSubnet("172.16.5.5", "0.0.0.0/0"), true);
     assert.equal(isIPInSubnet("not-an-ip", "10.0.0.0/8"), false);
-  });
-
-  it("converts an address to an unsigned number", () => {
-    assert.equal(ipToNumber("192.168.1.10") - ipToNumber("192.168.1.1"), 9);
-    assert.equal(ipToNumber("255.255.255.255"), 0xffffffff);
   });
 });
 

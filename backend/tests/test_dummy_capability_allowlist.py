@@ -100,12 +100,30 @@ def test_v14_capabilities_hide_mac_and_netns():
     assert caps["features"]["mac"]["supported"] is False
     assert caps["features"]["netns"]["supported"] is False
     assert caps["features"]["address"]["supported"] is True
+    assert caps["features"]["address_ipv6_network"]["supported"] is False
 
 
 def test_v15_capabilities_advertise_mac_and_netns():
     caps = DummyInterfaceBuilderMixin(version="1.5").get_capabilities()
     assert caps["features"]["mac"]["supported"] is True
     assert caps["features"]["netns"]["supported"] is True
+    assert caps["features"]["address_ipv6_network"]["supported"] is True
+
+
+@pytest.mark.parametrize("version,allowed", [("1.4", False), ("1.4.3", False), ("1.5", True), (ROLLING, True)])
+def test_address_ipv6_network_reads_the_mapper(version, allowed):
+    """Lab: `set interfaces dummy dum9 address 2001:db8::/64` fails `ip-host`
+    on 1.4 and commits on 1.5 (`interface-address`)."""
+    mapper = get_dummy_mapper(version)
+    assert mapper.address_allows_ipv6_network() is allowed
+    caps = DummyInterfaceBuilderMixin(version=version).get_capabilities()
+    assert caps["features"]["address_ipv6_network"]["supported"] is allowed
+
+
+def test_address_ipv6_network_capability_is_not_a_version_check(monkeypatch):
+    monkeypatch.setattr(DummyInterfaceMapper, "address_allows_ipv6_network", lambda self: True)
+    caps = DummyInterfaceBuilderMixin(version="1.4.3").get_capabilities()
+    assert caps["features"]["address_ipv6_network"]["supported"] is True
 
 
 def test_mac_capability_reads_the_mapper(monkeypatch):

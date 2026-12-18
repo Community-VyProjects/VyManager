@@ -1,7 +1,7 @@
 import type { BatchOperation, NTPCapabilities, NTPConfig, NTPServer } from "./ntp";
-import { canonicalPrefix } from "./bgp-ranges";
-import { isIPAddressLeaf, isIPAddressOrFqdn } from "./ip-address-leaf";
 import { inRange, type NumberRange } from "@/lib/validators/number-range";
+import { canonicalPrefix, isIPAddress, isIPAddressOrFqdn } from "@/lib/validators/ip-address";
+import { isIPv6LinkLocal } from "@/lib/validators/ipv6-link-local";
 
 type Caps = Pick<NTPCapabilities, "features" | "ranges">;
 type Features = NTPCapabilities["features"];
@@ -10,24 +10,10 @@ function text(value: string | null | undefined): string {
   return (value ?? "").trim();
 }
 
-/** One key per address: IPv6 lowercased and expanded (zone kept), everything else as typed. */
-function addressKey(value: string): string {
-  if (!value.includes(":")) return value;
-  const zone = value.indexOf("%");
-  return zone < 0 ? canonicalPrefix(value) : `${canonicalPrefix(value.slice(0, zone))}${value.slice(zone)}`;
-}
-
-/** Lab `ipv6-link-local` form: an fe80::/10 address with a `%<interface>` zone. */
-const ZONE = /^[A-Za-z0-9._-]+$/;
-
-/** A `listen-address`: an IPv4/IPv6 address, or a link-local IPv6 address with a zone (both labs commit `fe80::1%eth2`). */
+/** A `listen-address`: `ip-address | ipv6-link-local` (both labs commit `fe80::1%eth2`). */
 export function isListenAddress(value: string): boolean {
   const v = text(value);
-  const zone = v.indexOf("%");
-  if (zone < 0) return isIPAddressLeaf(v);
-  const ip = v.slice(0, zone);
-  if (!ip.includes(":") || !isIPAddressLeaf(ip) || !ZONE.test(v.slice(zone + 1))) return false;
-  return /^fe[89ab][0-9a-f]$/.test(canonicalPrefix(ip).split(":")[0]);
+  return isIPAddress(v) || isIPv6LinkLocal(v);
 }
 
 /** A single-value leaf: set when changed to a value (a set replaces), delete when cleared. */
@@ -69,9 +55,9 @@ function multi(
   stored: string[],
   wanted: string[],
 ): void {
-  const before = new Map(stored.map((value) => [addressKey(value), value]));
+  const before = new Map(stored.map((value) => [canonicalPrefix(value), value]));
   const after = new Map<string, string>();
-  for (const value of wanted) if (!after.has(addressKey(value))) after.set(addressKey(value), value);
+  for (const value of wanted) if (!after.has(canonicalPrefix(value))) after.set(canonicalPrefix(value), value);
   if (after.size === 0) {
     if (before.size > 0) ops.push({ op: deleteAllOp });
     return;
@@ -162,10 +148,10 @@ const PREFIX_LENGTH = /^(0|[1-9]\d{0,2})$/;
 export function isAllowClient(value: string): boolean {
   const v = text(value);
   const slash = v.indexOf("/");
-  if (slash < 0) return isIPAddressLeaf(v);
+  if (slash < 0) return isIPAddress(v);
   const ip = v.slice(0, slash);
   const length = v.slice(slash + 1);
-  if (!isIPAddressLeaf(ip) || !PREFIX_LENGTH.test(length)) return false;
+  if (!isIPAddress(ip) || !PREFIX_LENGTH.test(length)) return false;
   return Number(length) <= (ip.includes(":") ? 128 : 32);
 }
 
@@ -186,7 +172,7 @@ function listProblem(
   const seen = new Set<string>();
   for (const address of values) {
     if (!valid(address)) return { key: invalidKey, values: { address } };
-    const key = addressKey(address);
+    const key = canonicalPrefix(address);
     if (seen.has(key)) return { key: "addressDuplicate", values: { address } };
     seen.add(key);
   }
@@ -223,7 +209,7 @@ export function ntpSettingsProblem(
     listenFamilyProblem(d.listenAddresses) ??
     listProblem(d.allowClients, isAllowClient, "allowClientInvalid") ??
     (f.source_address.supported
-      ? listProblem(d.sourceAddresses, isIPAddressLeaf, "sourceAddressInvalid")
+      ? listProblem(d.sourceAddresses, isIPAddress, "sourceAddressInvalid")
       : null);
   if (problem) return problem;
 
@@ -398,8 +384,8 @@ export function ntpServerProblem(
   if (!original) {
     if (!d.name) return { key: "nameRequired" };
     if (!isIPAddressOrFqdn(d.name)) return { key: "nameInvalid", values: { name: d.name } };
-    const key = addressKey(d.name);
-    if (config.servers.some((server) => addressKey(server.name) === key)) {
+    const key = canonicalPrefix(d.name);
+    if (config.servers.some((server) => canonicalPrefix(server.name) === key)) {
       return { key: "nameExists", values: { name: d.name } };
     }
   }

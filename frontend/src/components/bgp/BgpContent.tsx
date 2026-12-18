@@ -78,12 +78,8 @@ import {
   BMP_MIN_RETRY_RANGE,
   BMP_MIRROR_BUFFER_RANGE,
   BMP_TARGET_RANGES,
-  canonicalPrefix,
   DISTANCE_RANGE,
-  firstRangeProblem,
   HOLDTIME_RANGE,
-  isIPAddress,
-  isNetworkPrefix,
   KEEPALIVE_RANGE,
   LOCAL_PREF_RANGE,
   MAXIMUM_PATHS_RANGE,
@@ -103,7 +99,8 @@ import {
   type ParametersRangeField,
 } from "@/lib/api/bgp-ranges";
 import { isIPv4Address } from "@/lib/validators/ipv4-address";
-import { inRange } from "@/lib/validators/number-range";
+import { firstRangeProblem, inRange } from "@/lib/validators/number-range";
+import { canonicalPrefix, isFamilyPrefix, isIPAddress } from "@/lib/validators/ip-address";
 
 /** null clears the leaf. undefined is not an integer inside MAXIMUM_PATHS_RANGE. */
 function maximumPathCount(raw: string): number | null | undefined {
@@ -341,7 +338,7 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
       }));
       return;
     }
-    if (routerId.trim() && !isIPv4Address(routerId)) {
+    if (routerId.trim() && !isIPv4Address(routerId.trim())) {
       setOverviewError(t("form.ipv4Invalid", { field: t("content.overview.routerId") }));
       return;
     }
@@ -476,7 +473,7 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
   const handleAddNetwork = async () => {
     const prefix = afNetworkPrefix.trim();
     if (!prefix) return;
-    if (!isNetworkPrefix(prefix, afiFamily(selectedAfi))) {
+    if (!isFamilyPrefix(prefix, afiFamily(selectedAfi))) {
       setAfError(t("content.prefixInvalid", { prefix, afi: selectedAfi }));
       return;
     }
@@ -522,7 +519,7 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
 
   /** Shows the error and returns false when a BMP target address (required by the lab) or number is not one it accepts. */
   const bmpTargetOk = (address: string, values: Record<BmpTargetRangeField, string>): boolean => {
-    if (!isIPAddress(address)) {
+    if (!isIPAddress(address.trim())) {
       setBmpError(t("form.ipAddressInvalid", { field: t("content.address") }));
       return false;
     }
@@ -562,7 +559,7 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
   const handleAddAggregate = async () => {
     const prefix = afAggPrefix.trim();
     if (!prefix) return;
-    if (!isNetworkPrefix(prefix, afiFamily(selectedAfi))) {
+    if (!isFamilyPrefix(prefix, afiFamily(selectedAfi))) {
       setAfError(t("content.prefixInvalid", { prefix, afi: selectedAfi }));
       return;
     }
@@ -659,7 +656,7 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
       }));
       return;
     }
-    if (editParams.cluster_id?.trim() && !isIPv4Address(editParams.cluster_id)) {
+    if (editParams.cluster_id?.trim() && !isIPv4Address(editParams.cluster_id.trim())) {
       setParamsError(t("form.ipv4Invalid", { field: t("content.params.clusterId") }));
       return;
     }

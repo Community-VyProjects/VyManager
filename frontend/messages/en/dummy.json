@@ -38,7 +38,7 @@
       "namePattern": "Name must be dum0, dum1, etc.",
       "nameExists": "Interface {name} already exists",
       "descriptionTooLong": "Description must be at most {max} characters",
-      "addressInvalid": "{value} is not an IPv4 or IPv6 address with prefix length",
+      "addressInvalid": "{value} is not an IPv4 or IPv6 host address with prefix length",
       "eui64Invalid": "EUI-64 prefix {value} must be an IPv6 /64 prefix",
       "macInvalid": "MAC address is not valid",
       "mirrorWithRedirect": "Mirror and redirect cannot be enabled at the same time",

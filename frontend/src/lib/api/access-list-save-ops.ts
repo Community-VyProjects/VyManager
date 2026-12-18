@@ -7,8 +7,9 @@ import type {
   AccessListRule,
   AccessListType,
 } from "./access-list";
-import { isIpv4, isIpv6Prefix } from "./ospfv3-save-ops";
-import { ipv6Key } from "./pim6-save-ops";
+import { canonicalPrefix } from "../validators/ip-address";
+import { isIPv4Address } from "../validators/ipv4-address";
+import { isIPv6Prefix } from "../validators/ipv6-prefix";
 
 /** Lab `description` bound (list and rule), used when capabilities have not loaded. */
 export const DESCRIPTION_MAX_LENGTH = 255;
@@ -344,7 +345,7 @@ export function ruleSaveOps(listType: AccessListType, original: AccessListRule |
       ...required("set_rule_action", b.action, a.action),
       ...leaf("set_rule_description", "delete_rule_description", b.description, a.description),
       ...flag("set_rule_source_any", "delete_rule_source_any", b.source_any, a.source_any),
-      ...leaf("set_rule_source_network", "delete_rule_source_network", b.source_network, a.source_network, ipv6Key),
+      ...leaf("set_rule_source_network", "delete_rule_source_network", b.source_network, a.source_network, canonicalPrefix),
       ...flag("set_rule_source_exact_match", "delete_rule_source_exact_match", b.source_exact_match, a.source_exact_match),
     ];
   }
@@ -432,15 +433,6 @@ export function isExtendedList(caps: Caps, listType: AccessListType, name: strin
   return extendedRanges(caps).some((range) => n >= range.min && n <= range.max);
 }
 
-/**
- * An IPv6 prefix the lab validator takes: no host bits, no zone index, no
- * dotted IPv4 tail, no leading zero in the length (isIpv6Prefix takes only
- * hex groups, so a dotted tail already fails).
- */
-export function ipv6NetworkValid(value: string): boolean {
-  return isIpv6Prefix(value);
-}
-
 function endpointProblem(
   f: AccessListRuleForm,
   endpoint: "source" | "destination",
@@ -450,12 +442,13 @@ function endpointProblem(
   const host = endpoint === "source" ? f.source_host : f.destination_host;
   const network = endpoint === "source" ? f.source_network : f.destination_network;
   const mask = endpoint === "source" ? f.source_inverse_mask : f.destination_inverse_mask;
-  if (choice === "host" && !isIpv4(host)) return { key: `${endpoint}HostInvalid` };
+  if (choice === "host" && !isIPv4Address(host)) return { key: `${endpoint}HostInvalid` };
   if (choice === "network") {
-    if (listType === "ipv6") return ipv6NetworkValid(network) ? null : { key: "sourceNetworkInvalidIpv6" };
+    // The lab `ipv6-prefix`: no host bits, no zone index, no dotted IPv4 tail.
+    if (listType === "ipv6") return isIPv6Prefix(network) ? null : { key: "sourceNetworkInvalidIpv6" };
     // The lab takes an address plus an inverse-mask, not a CIDR prefix.
-    if (!isIpv4(network)) return { key: `${endpoint}NetworkInvalid` };
-    if (!isIpv4(mask)) return { key: `${endpoint}InverseMaskInvalid` };
+    if (!isIPv4Address(network)) return { key: `${endpoint}NetworkInvalid` };
+    if (!isIPv4Address(mask)) return { key: `${endpoint}InverseMaskInvalid` };
   }
   return null;
 }

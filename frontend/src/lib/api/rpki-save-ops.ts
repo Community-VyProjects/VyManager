@@ -1,7 +1,7 @@
 import type { RpkiBatchOperation, RpkiCacheServer, RpkiCapabilities, RpkiConfig } from "./rpki";
-import { isIpv6Prefix } from "./ospfv3-save-ops";
 import { isIPv4Address } from "../validators/ipv4-address";
 import { inRange, type NumberRange } from "../validators/number-range";
+import { canonicalAddress, isIPAddressOrFqdn } from "../validators/ip-address";
 
 // ============================================================================
 // Form fields. Every value the save check and the emit read goes through
@@ -93,19 +93,12 @@ function rangeProblem(caps: Caps, field: RpkiRangeKey, value: string): RpkiProbl
   return !range || inRange(value, range) ? null : { key: "range", field, min: range.min, max: range.max };
 }
 
-/** Cache tag as the lab takes it: an IP address (no zone index, no dotted IPv6 tail) or the fqdn regex. */
-export function isRpkiCacheAddress(value: string): boolean {
-  if (value.includes(":")) {
-    return !value.includes("%") && !value.includes(".") && !value.includes("/") && isIpv6Prefix(`${value}/128`);
-  }
-  return /^[A-Za-z0-9][-.A-Za-z0-9]*$/.test(value);
-}
-
 /**
- * A cache save the lab would reject: port and preference are required on
- * every cache, no two caches share a preference, SSH needs both a key and a
- * username, and source-address is an IPv4 address. A comma would split the
- * address from its value in the batch, which the address check rules out.
+ * A cache save the lab would reject: the address is an `ip-address` or `fqdn` (no zone index, no
+ * dotted IPv6 tail) not used by another cache, port and preference are required on every cache,
+ * no two caches share a preference, SSH needs both a key and a username, and source-address is an
+ * IPv4 address. A comma would split the address from its value in the batch, which the address
+ * check rules out.
  */
 export function rpkiCacheProblem(
   fields: RpkiCacheFields,
@@ -115,9 +108,11 @@ export function rpkiCacheProblem(
 ): RpkiProblem | null {
   const cache = normalizeCache(fields);
   if (!cache.address) return { key: "addressRequired" };
-  if (!isRpkiCacheAddress(cache.address)) return { key: "addressInvalid" };
-  if (!original && servers.some((s) => s.address === cache.address)) {
-    return { key: "addressExists", name: cache.address };
+  if (!isIPAddressOrFqdn(cache.address)) return { key: "addressInvalid" };
+  if (!original) {
+    const key = canonicalAddress(cache.address);
+    const taken = servers.find((s) => canonicalAddress(s.address) === key);
+    if (taken) return { key: "addressExists", name: taken.address };
   }
   if (!cache.port) return { key: "portRequired" };
   const port = rangeProblem(caps, "port", cache.port);

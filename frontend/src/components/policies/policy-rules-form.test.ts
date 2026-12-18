@@ -169,6 +169,49 @@ describe("local route create", () => {
     assert.deepEqual(validateLocalRoute(draft, "ipv4"), { key: "matchRequired" });
   });
 
+  it("treats a blank source or destination as no match", () => {
+    const draft = emptyLocalRouteDraft();
+    draft.table = "main";
+    draft.source = "  ";
+    draft.destination = " ";
+    assert.deepEqual(validateLocalRoute(draft, "ipv4"), { key: "matchRequired" });
+    draft.protocol = " ";
+    draft.fwmark = " ";
+    draft.sourcePort = "  ";
+    assert.deepEqual(validateLocalRoute(draft, "ipv4"), { key: "matchRequired" });
+  });
+
+  it("refuses numbers with trailing text", () => {
+    const draft = emptyLocalRouteDraft();
+    draft.table = "main";
+    draft.sourcePort = "80x";
+    assert.deepEqual(validateLocalRoute(draft, "ipv4"), { key: "sourcePortRange" });
+    draft.sourcePort = " 80 ";
+    assert.equal(validateLocalRoute(draft, "ipv4"), null);
+    draft.table = "12abc";
+    assert.deepEqual(validateLocalRoute(draft, "ipv4"), { key: "tableRange" });
+  });
+
+  it("takes an address or a prefix without host bits of the rule's family", () => {
+    const draft = { ...emptyLocalRouteDraft(), table: "main" };
+    for (const source of ["10.0.0.0/8", "192.0.2.1", " 192.0.2.1 "]) {
+      assert.equal(validateLocalRoute({ ...draft, source }, "ipv4"), null, source);
+    }
+    for (const source of ["010.0.0.1", "10.0.0.1/8", "10.0.0.0/33", "256.0.0.1", "2001:db8::1"]) {
+      assert.deepEqual(validateLocalRoute({ ...draft, source }, "ipv4"), { key: "invalidSource", values: { type: "IPV4" } }, source);
+    }
+    for (const destination of ["2001:db8::/32", "2001:db8::1"]) {
+      assert.equal(validateLocalRoute({ ...draft, destination }, "ipv6"), null, destination);
+    }
+    for (const destination of ["2001:db8::1/32", "fe80::1%eth0", "::ffff:1.2.3.4", ":::", "10.0.0.1"]) {
+      assert.deepEqual(
+        validateLocalRoute({ ...draft, destination }, "ipv6"),
+        { key: "invalidDestination", values: { type: "IPV6" } },
+        destination,
+      );
+    }
+  });
+
   it("maps __none__ to an omitted interface", async () => {
     const service = new RecordingLocal();
     const draft = emptyLocalRouteDraft();

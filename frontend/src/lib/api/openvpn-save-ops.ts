@@ -25,12 +25,12 @@ import {
   authenticationProblem,
   type AuthenticationProblemKey,
 } from "./authentication-save-ops";
-import { canonicalPrefix } from "./bgp-ranges";
 import { withPendingValue } from "../multi-value-pending";
 import { isEui64Prefix } from "../validators/eui64-prefix";
 import { isInterfaceIdentifier } from "../validators/interface-identifier";
-import { isIPv4Address } from "../validators/ipv4-address";
+import { ipv4ToNumber, isIPv4Address } from "../validators/ipv4-address";
 import { inRange, type NumberRange } from "../validators/number-range";
+import { canonicalPrefix } from "../validators/ip-address";
 
 export { MASKED_SECRET } from "./authentication-save-ops";
 
@@ -519,11 +519,6 @@ function text(value: string | null | undefined): string {
   return (value ?? "").trim();
 }
 
-/** One spelling per address or prefix, so an IPv6 value retyped in another case is the same value. */
-function addressKey(value: string): string {
-  return value.includes(":") ? canonicalPrefix(value) : value;
-}
-
 const same = (value: string): string => value;
 
 /** Trimmed, non-empty list in input order with the add-box text merged; one entry per `key`. */
@@ -539,7 +534,7 @@ function list(values: string[], typed = "", key: (value: string) => string = sam
   return out;
 }
 
-const addresses = (values: string[], typed = ""): string[] => list(values, typed, addressKey);
+const addresses = (values: string[], typed = ""): string[] => list(values, typed, canonicalPrefix);
 
 const localAddressBlank = (row: OpenvpnLocalAddressForm) => !row.address && !row.subnet_mask;
 const pushRouteBlank = (row: OpenvpnPushRouteForm) => !row.route && !row.metric;
@@ -797,11 +792,11 @@ function replaceDefaultRouteOps(ops: Ops, b: OpenvpnForm, a: OpenvpnForm): void 
 
 /** `local-address` tags by address: a kept address is never deleted and re-created. */
 function localAddressOps(ops: Ops, before: OpenvpnLocalAddressForm[], after: OpenvpnLocalAddressForm[]): void {
-  const stored = new Map(before.map((row) => [addressKey(row.address), row]));
-  const kept = new Set(after.map((row) => addressKey(row.address)));
+  const stored = new Map(before.map((row) => [canonicalPrefix(row.address), row]));
+  const kept = new Set(after.map((row) => canonicalPrefix(row.address)));
   for (const [key, row] of stored) if (!kept.has(key)) ops.push(op("delete_local_address", row.address));
   for (const row of after) {
-    const was = stored.get(addressKey(row.address));
+    const was = stored.get(canonicalPrefix(row.address));
     // A delete names the stored node, so a kept address goes out in its stored spelling.
     const address = was ? was.address : row.address;
     if (!was && !row.subnet_mask) {
@@ -875,11 +870,11 @@ function tlsOps(ops: Ops, b: OpenvpnForm, a: OpenvpnForm): void {
 
 /** `server push-route` tags by route: only the changed metric of a kept route is sent. */
 function pushRouteOps(ops: Ops, before: OpenvpnPushRouteForm[], after: OpenvpnPushRouteForm[]): void {
-  const stored = new Map(before.map((row) => [addressKey(row.route), row]));
-  const kept = new Set(after.map((row) => addressKey(row.route)));
+  const stored = new Map(before.map((row) => [canonicalPrefix(row.route), row]));
+  const kept = new Set(after.map((row) => canonicalPrefix(row.route)));
   for (const [key, row] of stored) if (!kept.has(key)) ops.push(op("delete_server_push_route", row.route));
   for (const row of after) {
-    const was = stored.get(addressKey(row.route));
+    const was = stored.get(canonicalPrefix(row.route));
     const route = was ? was.route : row.route;
     if (!was && !row.metric) {
       ops.push(op("set_server_push_route", route));
@@ -947,11 +942,11 @@ function clientOps(ops: Ops, before: OpenvpnClientForm | undefined, after: Openv
   }
   flag(ops, "set_server_client_disable", "delete_server_client_disable", before?.disable ?? false, after.disable, name);
   multi(ops, "set_server_client_ip", "delete_server_client_ip", "delete_server_client_ips",
-    one(before?.ip ?? ""), one(after.ip), addressKey, name);
+    one(before?.ip ?? ""), one(after.ip), canonicalPrefix, name);
   multi(ops, "set_server_client_subnet", "delete_server_client_subnet", "delete_server_client_subnets",
-    before?.subnet ?? [], after.subnet, addressKey, name);
+    before?.subnet ?? [], after.subnet, canonicalPrefix, name);
   multi(ops, "set_server_client_push_route", "delete_server_client_push_route", "delete_server_client_push_routes",
-    before?.push_route ?? [], after.push_route, addressKey, name);
+    before?.push_route ?? [], after.push_route, canonicalPrefix, name);
 }
 
 function clientsOps(ops: Ops, before: OpenvpnClientForm[], after: OpenvpnClientForm[]): void {
@@ -1000,13 +995,13 @@ function serverOps(ops: Ops, b: OpenvpnForm, a: OpenvpnForm): void {
     return;
   }
   // A server needs a subnet, so the node is never deleted on its own.
-  multi(ops, "set_server_subnet", "delete_server_subnet", null, b.server_subnets, a.server_subnets, addressKey);
+  multi(ops, "set_server_subnet", "delete_server_subnet", null, b.server_subnets, a.server_subnets, canonicalPrefix);
   leaf(ops, "set_server_topology", "delete_server_topology", b.server_topology, a.server_topology);
   leaf(ops, "set_server_domain_name", "delete_server_domain_name", b.server_domain_name, a.server_domain_name);
   leaf(ops, "set_server_max_connections", "delete_server_max_connections",
     b.server_max_connections, a.server_max_connections);
   multi(ops, "set_server_name_server", "delete_server_name_server", "delete_server_name_servers",
-    b.server_name_servers, a.server_name_servers, addressKey);
+    b.server_name_servers, a.server_name_servers, canonicalPrefix);
   flag(ops, "set_server_reject_unconfigured_clients", "delete_server_reject_unconfigured_clients",
     b.server_reject_unconfigured_clients, a.server_reject_unconfigured_clients);
   pushRouteOps(ops, b.server_push_routes, a.server_push_routes);
@@ -1080,7 +1075,7 @@ function ipv6Ops(ops: Ops, b: OpenvpnForm, a: OpenvpnForm): void {
   }
   flag(ops, "set_ipv6_address_autoconf", "delete_ipv6_address_autoconf", b.ipv6_address_autoconf, a.ipv6_address_autoconf);
   multi(ops, "set_ipv6_address_eui64", "delete_ipv6_address_eui64", "delete_ipv6_address_eui64s",
-    b.ipv6_address_eui64, a.ipv6_address_eui64, addressKey);
+    b.ipv6_address_eui64, a.ipv6_address_eui64, canonicalPrefix);
   flag(ops, "set_ipv6_address_no_default_link_local", "delete_ipv6_address_no_default_link_local",
     b.ipv6_address_no_default_link_local, a.ipv6_address_no_default_link_local);
   leaf(ops, "set_ipv6_address_interface_identifier", "delete_ipv6_address_interface_identifier",
@@ -1123,8 +1118,8 @@ function diffOps(b: OpenvpnForm, a: OpenvpnForm, mirrorNode: boolean): Ops {
   leaf(ops, "set_local_host", "delete_local_host", b.local_host, a.local_host);
   leaf(ops, "set_local_port", "delete_local_port", b.local_port, a.local_port);
   multi(ops, "set_remote_address", "delete_remote_address", "delete_remote_addresses",
-    b.remote_address, a.remote_address, addressKey);
-  multi(ops, "set_remote_host", "delete_remote_host", "delete_remote_hosts", b.remote_host, a.remote_host, addressKey);
+    b.remote_address, a.remote_address, canonicalPrefix);
+  multi(ops, "set_remote_host", "delete_remote_host", "delete_remote_hosts", b.remote_host, a.remote_host, canonicalPrefix);
   leaf(ops, "set_remote_port", "delete_remote_port", b.remote_port, a.remote_port);
   keepAliveOps(ops, b, a);
   encryptionOps(ops, b, a);
@@ -1267,11 +1262,6 @@ function adjustMssProblem(value: string, caps: Caps, key: OpenvpnProblemKey): Op
 
 const isIpv6 = (value: string) => value.includes(":");
 
-/** An IPv4 address as one number, for the pool range order. */
-function ipv4Number(value: string): number {
-  return value.split(".").reduce((acc, octet) => acc * 256 + Number(octet), 0);
-}
-
 /** The 1-based row of the first entry whose key was cleared while it still holds data, or 0. */
 function blankKeyRow<T>(rows: T[], key: (row: T) => string, blank: (row: T) => boolean): number {
   return rows.findIndex((row) => !key(row) && !blank(row)) + 1;
@@ -1285,8 +1275,8 @@ function localAddressRowsProblem(rows: OpenvpnLocalAddressForm[]): OpenvpnProble
   const seen = new Set<string>();
   for (const r of trimmed) {
     if (!r.address) continue;
-    if (seen.has(addressKey(r.address))) return problem("localAddressDuplicate", { address: r.address });
-    seen.add(addressKey(r.address));
+    if (seen.has(canonicalPrefix(r.address))) return problem("localAddressDuplicate", { address: r.address });
+    seen.add(canonicalPrefix(r.address));
   }
   return null;
 }
@@ -1306,8 +1296,8 @@ function tunnelAddressProblem(n: OpenvpnForm, tap: boolean): OpenvpnProblem | nu
   if (local.some((row) => isIpv6(row.address)) && !n.remote_address.some(isIpv6)) {
     return problem("localAddressIpv6NeedsRemote");
   }
-  const remote = new Set(n.remote_address.map(addressKey));
-  const shared = local.find((row) => remote.has(addressKey(row.address)));
+  const remote = new Set(n.remote_address.map(canonicalPrefix));
+  const shared = local.find((row) => remote.has(canonicalPrefix(row.address)));
   return shared ? problem("localRemoteSame", { address: shared.address }) : null;
 }
 
@@ -1318,8 +1308,8 @@ function pushRouteProblem(rows: OpenvpnPushRouteForm[], caps: Caps): OpenvpnProb
   const seen = new Set<string>();
   for (const r of trimmed) {
     if (!r.route) continue;
-    if (seen.has(addressKey(r.route))) return problem("pushRouteDuplicate", { route: r.route });
-    seen.add(addressKey(r.route));
+    if (seen.has(canonicalPrefix(r.route))) return problem("pushRouteDuplicate", { route: r.route });
+    seen.add(canonicalPrefix(r.route));
     const metric = rangeProblem(r.metric, openvpnRange(caps, "server_push_route_metric"), "pushRouteMetricRange", {
       route: r.route,
     });
@@ -1491,7 +1481,7 @@ function* problems(
     }
     if (!poolEmpty(n) && changed("server_subnets", "pool_start", "pool_stop", "pool_subnet_mask", "pool_disable")) {
       if (!n.pool_start || !n.pool_stop) yield problem("poolRangeRequired");
-      if (isIPv4Address(n.pool_start) && isIPv4Address(n.pool_stop) && ipv4Number(n.pool_start) > ipv4Number(n.pool_stop)) {
+      if (isIPv4Address(n.pool_start) && isIPv4Address(n.pool_stop) && ipv4ToNumber(n.pool_start) > ipv4ToNumber(n.pool_stop)) {
         yield problem("poolStartAfterStop");
       }
       if (n.server_subnets.some(isIpv6)) yield problem("poolWithIpv6Subnet");

@@ -42,10 +42,12 @@ import type {
 import { inRange, type NumberRange } from "../validators/number-range";
 import { ipv6NetworkBelowHostRoute, isInterfaceAddress } from "../validators/interface-address";
 import { isEui64Prefix } from "../validators/eui64-prefix";
+import { isInterfaceIdentifier } from "../validators/interface-identifier";
 import { isIPv4Address } from "../validators/ipv4-address";
 import { isIPv4Prefix } from "../validators/ipv4-prefix";
 import { withPendingValue } from "../multi-value-pending";
 import { IPV6_MIN_MTU, mtuBelowIpv6Minimum } from "../validators/ipv6-min-mtu";
+import { isMacAddress } from "../validators/mac-address";
 
 // ============================================================================
 // Leaf lists
@@ -964,17 +966,10 @@ function rangeProblem(field: RangeField, area: ProblemArea, range: NumberRange):
   return { key: "range", area, field, values: { min: range.min, max: range.max } };
 }
 
-const MAC_RE = /^[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}$/;
-
-/** One MAC address as the `mac`, `hw-id` and other MAC leaves take it. */
-export function isMacAddress(value: string): boolean {
-  return MAC_RE.test(value);
-}
 const HOST_NAME_RE = /^[A-Za-z0-9][-.A-Za-z0-9]*[A-Za-z0-9]$/;
 const DHCP_TEXT_RE = /^[-_a-zA-Z0-9.\s]+$/;
 const DHCP_HEX_RE = /^([a-fA-F0-9]{2}:){2,}[a-fA-F0-9]{2}$/;
 const DUID_RE = /^([0-9A-Fa-f]{2}:){0,127}[0-9A-Fa-f]{2}$/;
-const INTERFACE_IDENTIFIER_RE = /^::[0-9a-fA-F]{1,4}(:[0-9a-fA-F]{1,4}){0,3}$/;
 const QOS_RE = /^[:0-7 ]+$/;
 
 const dhcpText = (v: string) => DHCP_TEXT_RE.test(v) || DHCP_HEX_RE.test(v);
@@ -1037,7 +1032,7 @@ export function subProblem(
   if (!inRange(n.ipv6.dup_addr_detect_transmits, r.dup_addr_detect_transmits)) {
     return rangeProblem("dadTransmits", "ip", r.dup_addr_detect_transmits);
   }
-  if (n.ipv6.address_interface_identifier && !INTERFACE_IDENTIFIER_RE.test(n.ipv6.address_interface_identifier)) {
+  if (n.ipv6.address_interface_identifier && !isInterfaceIdentifier(n.ipv6.address_interface_identifier)) {
     return problem("interfaceIdentifierInvalid", "ip");
   }
   for (const value of n.ipv6.address_eui64) {
