@@ -516,9 +516,9 @@ describe("lab text validators", () => {
         field: "local_ok",
         values: { value: "192.0.2.0/24" },
       });
-      // The URL and keyword lists have no validator on the lab.
       assert.equal(check(["*.ads"])?.key, "listIpv4OrFqdn");
     }
+    // The URL and keyword lists have no validator on the lab.
     assert.equal(squidGuardProblem({ ...sg, local_block_url: ["http://x/a b"], local_block_keyword: ["a b"] }), null);
   });
 

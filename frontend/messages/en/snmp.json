@@ -110,11 +110,11 @@
       "mibInterfaceMaxRange": "Max IF-MIB interfaces must be between {min} and {max}",
       "rekeyAuthRequired": "Enter a new authentication key for user {name}",
       "rekeyAuthMasked": "*** cannot be used as the authentication key of user {name}",
-      "rekeyAuthTooShort": "The authentication password of user {name} needs at least {min} characters",
+      "rekeyAuthTooShort": "The authentication password of user {name} needs at least {min} bytes (UTF-8)",
       "rekeyAuthKeyInvalid": "The encrypted authentication key of user {name} must be lowercase hex digits",
       "rekeyPrivacyRequired": "Enter a new privacy key for user {name}",
       "rekeyPrivacyMasked": "*** cannot be used as the privacy key of user {name}",
-      "rekeyPrivacyTooShort": "The privacy password of user {name} needs at least {min} characters",
+      "rekeyPrivacyTooShort": "The privacy password of user {name} needs at least {min} bytes (UTF-8)",
       "rekeyPrivacyKeyInvalid": "The encrypted privacy key of user {name} must be lowercase hex digits"
     }
   },
@@ -229,11 +229,11 @@
       "authTypeNeedsKeys": "Changing the authentication type needs a new authentication key and a new privacy key",
       "authRequired": "An authentication key is required",
       "authMasked": "*** cannot be used as the authentication key",
-      "authTooShort": "The authentication password needs at least {min} characters",
+      "authTooShort": "The authentication password needs at least {min} bytes (UTF-8)",
       "authKeyInvalid": "The encrypted authentication key must be lowercase hex digits",
       "privacyRequired": "A privacy key is required",
       "privacyMasked": "*** cannot be used as the privacy key",
-      "privacyTooShort": "The privacy password needs at least {min} characters",
+      "privacyTooShort": "The privacy password needs at least {min} bytes (UTF-8)",
       "privacyKeyInvalid": "The encrypted privacy key must be lowercase hex digits"
     }
   },
@@ -249,11 +249,11 @@
       "portRange": "Port must be between {min} and {max}",
       "authRequired": "An authentication key is required",
       "authMasked": "*** cannot be used as the authentication key",
-      "authTooShort": "The authentication password needs at least {min} characters",
+      "authTooShort": "The authentication password needs at least {min} bytes (UTF-8)",
       "authKeyInvalid": "The encrypted authentication key must be lowercase hex digits",
       "privacyRequired": "A privacy key is required",
       "privacyMasked": "*** cannot be used as the privacy key",
-      "privacyTooShort": "The privacy password needs at least {min} characters",
+      "privacyTooShort": "The privacy password needs at least {min} bytes (UTF-8)",
       "privacyKeyInvalid": "The encrypted privacy key must be lowercase hex digits",
       "authRekeyRequired": "The authentication type changed: enter the encrypted authentication key of {address} again",
       "privacyRekeyRequired": "The authentication type changed: enter the encrypted privacy key of {address} again"

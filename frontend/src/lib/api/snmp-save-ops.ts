@@ -476,14 +476,14 @@ export type SecretIssue = "Required" | "Masked" | "TooShort" | "KeyInvalid";
 
 /**
  * `required`: a value must be typed (nothing stored, or the stored leaf no
- * longer fits). The lab takes `plaintext-password` `.{min,}` and
- * `encrypted-password` as lowercase hex.
+ * longer fits). The lab takes `plaintext-password` `.{min,}`, which counts UTF-8
+ * bytes, and `encrypted-password` as lowercase hex.
  */
 function secretIssue(setting: SecretSetting, required: boolean, min: number): SecretIssue | null {
   const value = setting.value;
   if (value === null) return required ? "Required" : null;
   if (value === MASKED_SECRET) return "Masked";
-  if (setting.mode === "plaintext") return codePoints(value) < min ? "TooShort" : null;
+  if (setting.mode === "plaintext") return utf8Length(value) < min ? "TooShort" : null;
   return ENCRYPTED_KEY.test(value) ? null : "KeyInvalid";
 }
 

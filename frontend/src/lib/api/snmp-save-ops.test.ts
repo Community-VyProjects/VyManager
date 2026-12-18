@@ -508,6 +508,11 @@ describe("general save", () => {
     });
     const short = [{ ...rekeys[0], auth: { mode: "plaintext" as const, value: "short" } }];
     assert.equal(generalProblem(CONFIG, { engineid: "0a0b", rekeys: short })?.key, "rekeyAuthTooShort");
+    const cjk = (value: string) => [
+      { name: "mon", auth: { mode: "plaintext" as const, value }, privacy: { mode: "plaintext" as const, value } },
+    ];
+    assert.equal(generalProblem(CONFIG, { engineid: "0a0b", rekeys: cjk("密码字") }), null);
+    assert.equal(generalProblem(CONFIG, { engineid: "0a0b", rekeys: cjk("密码") })?.key, "rekeyAuthTooShort");
     const masked = [{ ...rekeys[0], privacy: { mode: "encrypted" as const, value: MASKED_SECRET } }];
     assert.equal(generalProblem(CONFIG, { engineid: "0a0b", rekeys: masked })?.key, "rekeyPrivacyMasked");
     const upper = [{ ...rekeys[0], privacy: { mode: "encrypted" as const, value: "ABCD" } }];
@@ -991,6 +996,18 @@ describe("v3 user", () => {
     assert.equal(userProblem(USER, { auth: cred("sha", "plaintext", MASKED_SECRET) })?.key, "authMasked");
     assert.equal(userProblem(USER, { privacy: cred("aes", "encrypted", "xyz") })?.key, "privacyKeyInvalid");
     assert.equal(userProblem(USER, { privacy: cred("aes", "plaintext", "1234567") })?.key, "privacyTooShort");
+    // The lab `.{8,}` counts UTF-8 bytes: 3 CJK characters (9 bytes) pass, 2 (6 bytes) are refused.
+    assert.equal(userProblem(USER, { auth: cred("sha", "plaintext", "密码字") }), null);
+    assert.equal(userProblem(USER, { privacy: cred("aes", "plaintext", "密码字") }), null);
+    assert.equal(userProblem(USER, { auth: cred("sha", "plaintext", "密码") })?.key, "authTooShort");
+    assert.equal(userProblem(USER, { privacy: cred("aes", "plaintext", "密码") })?.key, "privacyTooShort");
+  });
+
+  it("counts a trap target's plaintext passwords in UTF-8 bytes", () => {
+    assert.equal(v3TrapProblem(V3TRAP, { auth: cred("sha", "plaintext", "密码字") }), null);
+    assert.equal(v3TrapProblem(V3TRAP, { privacy: cred("aes", "plaintext", "密码字") }), null);
+    assert.equal(v3TrapProblem(V3TRAP, { auth: cred("sha", "plaintext", "密码") })?.key, "authTooShort");
+    assert.equal(v3TrapProblem(V3TRAP, { privacy: cred("aes", "plaintext", "密码") })?.key, "privacyTooShort");
   });
 
   it("checks the name like the lab (no -, no comma) and a taken one", () => {

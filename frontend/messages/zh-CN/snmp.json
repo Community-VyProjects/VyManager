@@ -110,11 +110,11 @@
       "mibInterfaceMaxRange": "IF-MIB 最大接口数必须在 {min} 到 {max} 之间",
       "rekeyAuthRequired": "请为用户 {name} 输入新的认证密钥",
       "rekeyAuthMasked": "*** 不能用作用户 {name} 的认证密钥",
-      "rekeyAuthTooShort": "用户 {name} 的认证密码至少需要 {min} 个字符",
+      "rekeyAuthTooShort": "用户 {name} 的认证密码至少需要 {min} 个字节",
       "rekeyAuthKeyInvalid": "用户 {name} 的已加密认证密钥必须是小写十六进制数字",
       "rekeyPrivacyRequired": "请为用户 {name} 输入新的隐私密钥",
       "rekeyPrivacyMasked": "*** 不能用作用户 {name} 的隐私密钥",
-      "rekeyPrivacyTooShort": "用户 {name} 的隐私密码至少需要 {min} 个字符",
+      "rekeyPrivacyTooShort": "用户 {name} 的隐私密码至少需要 {min} 个字节",
       "rekeyPrivacyKeyInvalid": "用户 {name} 的已加密隐私密钥必须是小写十六进制数字"
     }
   },
@@ -229,11 +229,11 @@
       "authTypeNeedsKeys": "更改认证类型需要新的认证密钥和新的隐私密钥",
       "authRequired": "认证密钥不能为空",
       "authMasked": "*** 不能用作认证密钥",
-      "authTooShort": "认证密码至少需要 {min} 个字符",
+      "authTooShort": "认证密码至少需要 {min} 个字节",
       "authKeyInvalid": "已加密的认证密钥必须是小写十六进制数字",
       "privacyRequired": "隐私密钥不能为空",
       "privacyMasked": "*** 不能用作隐私密钥",
-      "privacyTooShort": "隐私密码至少需要 {min} 个字符",
+      "privacyTooShort": "隐私密码至少需要 {min} 个字节",
       "privacyKeyInvalid": "已加密的隐私密钥必须是小写十六进制数字"
     }
   },
@@ -249,11 +249,11 @@
       "portRange": "端口必须在 {min} 到 {max} 之间",
       "authRequired": "认证密钥不能为空",
       "authMasked": "*** 不能用作认证密钥",
-      "authTooShort": "认证密码至少需要 {min} 个字符",
+      "authTooShort": "认证密码至少需要 {min} 个字节",
       "authKeyInvalid": "已加密的认证密钥必须是小写十六进制数字",
       "privacyRequired": "隐私密钥不能为空",
       "privacyMasked": "*** 不能用作隐私密钥",
-      "privacyTooShort": "隐私密码至少需要 {min} 个字符",
+      "privacyTooShort": "隐私密码至少需要 {min} 个字节",
       "privacyKeyInvalid": "已加密的隐私密钥必须是小写十六进制数字",
       "authRekeyRequired": "认证类型已更改：请重新输入 {address} 的已加密认证密钥",
       "privacyRekeyRequired": "认证类型已更改：请重新输入 {address} 的已加密隐私密钥"
