@@ -158,9 +158,13 @@ describe("page confirm dialog", () => {
     assert.match(read("src/components/service/event-handler/EventHandlerContent.tsx"), /\? events\.some\(\(ev\) => ev\.name === confirmSubject\.name\)\n\s*: config\.configured;/);
     assert.match(read("src/components/service/ndp-proxy/NdpProxyContent.tsx"), /\? existingNames\.includes\(confirmSubject\.name\)\n\s*: config\.configured;/);
     assert.match(read("src/components/service/sla/SLAContent.tsx"), /const subjectPresent = config\.configured;/);
+    const tftp = read("src/components/service/tftp-server/TFTPServerContent.tsx");
+    assert.match(tftp, /\? config\.listen_addresses\.some\(\(a\) => a\.address === confirmSubject\.address\)\n\s*: config\.configured;/);
+    // Verify keeps the last listen address, so its Delete stays off; the service removal takes it.
+    assert.match(tftp, /const canDeleteListen = tftpCanDeleteListen\(config\);/);
     assert.match(
-      read("src/components/service/tftp-server/TFTPServerContent.tsx"),
-      /\? config\.listen_addresses\.some\(\(a\) => a\.address === confirmSubject\.address\)\n\s*: config\.configured;/,
+      tftp,
+      /onClick=\{\(\) => openConfirm\(\{ kind: "deleteListen", address: a\.address \}\)\}\n\s*disabled=\{writeBusy \|\| !canDeleteListen\}/,
     );
     // Conntrack sync swaps to the spinner on every reload, so its confirm never outlives the subject.
     assert.match(

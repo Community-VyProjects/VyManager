@@ -269,7 +269,7 @@ export function NdpProxyInterfaceModal({
           {/* Prefixes */}
           <div className="space-y-3">
             <div className="flex items-center justify-between">
-              <Label className="text-sm font-medium">{t("modal.prefixes")}</Label>
+              <p className="text-sm font-medium">{t("modal.prefixes")}</p>
               {!prefixFormOpen && (
                 <Button
                   type="button"

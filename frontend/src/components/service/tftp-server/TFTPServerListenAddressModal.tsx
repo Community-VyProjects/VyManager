@@ -96,7 +96,7 @@ export function TFTPServerListenAddressModal({
               placeholder={t("listen.ipAddressPlaceholder")}
               value={draft.address}
               onChange={(e) => update({ address: e.target.value })}
-              disabled={isEdit || submitting}
+              disabled={isEdit}
               className={isEdit ? "font-mono bg-muted" : "font-mono"}
             />
           </div>

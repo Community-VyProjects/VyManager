@@ -206,7 +206,7 @@ export function ConntrackSyncModal({ config, features, onClose, onSubmit }: Conn
             <div className="flex-1 min-h-0 overflow-y-auto pr-4">
               <fieldset disabled={saving} className="space-y-6 py-2 min-w-0">
                 <div className="space-y-3">
-                  <Label className="text-sm font-medium">{t("modal.acceptProtocols")}</Label>
+                  <p className="text-sm font-medium">{t("modal.acceptProtocols")}</p>
                   <div className="grid grid-cols-3 gap-3">
                     {features.accept_protocol.options.map((proto) => (
                       <div key={proto} className="flex items-center space-x-2">
@@ -224,7 +224,7 @@ export function ConntrackSyncModal({ config, features, onClose, onSubmit }: Conn
                 </div>
 
                 <div className="space-y-3">
-                  <Label className="text-sm font-medium">{t("modal.expectSync")}</Label>
+                  <p className="text-sm font-medium">{t("modal.expectSync")}</p>
                   <div className="grid grid-cols-3 gap-3">
                     {features.expect_sync.options.map((proto) => (
                       <div key={proto} className="flex items-center space-x-2">
@@ -262,7 +262,7 @@ export function ConntrackSyncModal({ config, features, onClose, onSubmit }: Conn
             <div className="flex-1 min-h-0 overflow-y-auto pr-4">
               <fieldset disabled={saving} className="space-y-6 py-2 min-w-0">
                 <div className="space-y-3">
-                  <Label className="text-sm font-medium">{t("modal.queueSizes")}</Label>
+                  <p className="text-sm font-medium">{t("modal.queueSizes")}</p>
                   <div className="grid grid-cols-2 gap-4">
                     <NumberField
                       id="event-queue"
@@ -333,7 +333,7 @@ export function ConntrackSyncModal({ config, features, onClose, onSubmit }: Conn
                 />
 
                 <div className="space-y-3">
-                  <Label className="text-sm font-medium">{t("modal.options")}</Label>
+                  <p className="text-sm font-medium">{t("modal.options")}</p>
                   <div className="space-y-3">
                     <div className="flex items-center space-x-2.5">
                       <Checkbox
