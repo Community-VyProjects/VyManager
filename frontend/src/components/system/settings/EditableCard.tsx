@@ -18,7 +18,7 @@ import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { Edit2 } from "lucide-react";
 import { useToast } from "@/hooks/useToast";
 import { beginSave } from "@/lib/pending-signal";
-import { thrownMessage } from "@/lib/api-error";
+import { caughtMessage } from "@/lib/api-error";
 import type { VyOSResponse } from "@/lib/api/system-settings";
 import { failedSaveMessage } from "@/lib/failed-save-message";
 import type { NumberBounds } from "./settings-ranges";
@@ -29,9 +29,10 @@ export type SettingsRun = ReturnType<typeof useSettingsSave>["run"];
 /**
  * The one save of every system settings control: sends, shows a refused commit or a thrown error
  * through `fail`, says "pending" only when something was staged, reloads the page config, and
- * answers whether it went through.
+ * answers whether it went through. The page's reload returns a promise; a save stays busy until it
+ * landed, so nothing is edited, removed or reordered against the config from before the save.
  */
-export function useSettingsSave(onRefresh: () => void) {
+export function useSettingsSave(onRefresh: () => Promise<void>) {
   const tc = useTranslations("common");
   const { toast } = useToast();
   const [busy, setBusy] = useState(false);
@@ -46,17 +47,26 @@ export function useSettingsSave(onRefresh: () => void) {
         return false;
       }
       if (staged()) toast.staged(done);
-      onRefresh();
+      await onRefresh();
       return true;
     } catch (err) {
-      fail(thrownMessage(err, tc("unexpectedError")));
+      fail(caughtMessage(err, tc("unexpectedError")));
       return false;
     } finally {
       setBusy(false);
     }
   };
 
-  return { busy, run };
+  /** `run` as a `PageConfirmAction.run`: a refused or failed save throws its message, so the dialog stays open with it. */
+  const confirmRun = async (send: () => Promise<VyOSResponse>, done: string, fallback?: string) => {
+    let failure = "";
+    const saved = await run(send, done, (message) => {
+      failure = message;
+    }, fallback);
+    if (!saved) throw new Error(failure);
+  };
+
+  return { busy, run, confirmRun };
 }
 
 interface CardDraftOptions<T> {
@@ -68,7 +78,7 @@ interface CardDraftOptions<T> {
   /** Translated save check of the draft, or null. */
   check: (draft: T) => string | null;
   savedToast: string;
-  onRefresh: () => void;
+  onRefresh: () => Promise<void>;
 }
 
 /** Draft state of an EditableCard: Edit copies the loaded values, Save sends one diffed commit. */

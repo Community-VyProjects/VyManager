@@ -10,25 +10,16 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { FileJson, Loader2, Search } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { systemSettingsService, type ArchiveFile } from "@/lib/api/system-settings";
 import type { ConfigDiff } from "@/lib/api/config";
 import { ConfigDiffView } from "@/components/config/ConfigDiffView";
-import { thrownMessage } from "@/lib/api-error";
+import { caughtMessage } from "@/lib/api-error";
 import { useToast } from "@/hooks/useToast";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
@@ -40,7 +31,8 @@ const DIFF_LOAD_FAILED = "__diff_load_failed__";
 interface ArchiveRestoreModalProps {
   location: string | null;
   onClose: () => void;
-  onRestored: () => void;
+  /** The page reload; the restore confirm stays running until it landed. */
+  onRestored: () => Promise<void>;
   isReadOnly?: boolean;
 }
 
@@ -76,8 +68,9 @@ export function ArchiveRestoreModal({
   // The last diff answer and the file it is for; a different file reads as still loading.
   const [diffResult, setDiffResult] = useState<{ filename: string; diff: ConfigDiff | null; error: string | null } | null>(null);
 
-  const [showConfirm, setShowConfirm] = useState(false);
-  const [restoring, setRestoring] = useState(false);
+  // The action outlives close so the confirm text does not flip during the animation.
+  const [confirm, setConfirm] = useState<PageConfirmAction | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
 
   const activeFilename = selected ?? (manualFilename.trim() || null);
   const diffFilename = location && activeFilename && canSeeDiff ? activeFilename : null;
@@ -103,7 +96,7 @@ export function ArchiveRestoreModal({
       .catch((err: unknown) => {
         if (token.cancelled) return;
         setFilesError("archive.listFailed");
-        setFilesErrorDetail(thrownMessage(err, "") || null);
+        setFilesErrorDetail(caughtMessage(err, "") || null);
       })
       .finally(() => {
         if (!token.cancelled) setFilesLoading(false);
@@ -124,9 +117,8 @@ export function ArchiveRestoreModal({
       })
       .catch((err: unknown) => {
         if (!token.cancelled) {
-          // apiClient throws a plain object, not an Error; thrownMessage reads
-          // its message and gives the fallback for an empty one.
-          setDiffResult({ filename: diffFilename, diff: null, error: thrownMessage(err, DIFF_LOAD_FAILED) });
+          // The backend's reason, or the fallback for a transport failure.
+          setDiffResult({ filename: diffFilename, diff: null, error: caughtMessage(err, DIFF_LOAD_FAILED) });
         }
       });
 
@@ -135,28 +127,57 @@ export function ArchiveRestoreModal({
     };
   }, [location, diffFilename]);
 
-  const handleRestore = async () => {
-    if (!location || !activeFilename) return;
-    setRestoring(true);
-    try {
-      const r = await systemSettingsService.restoreFromArchive(location, activeFilename);
-      const refused = failedSaveMessage(r, t("archive.restoreFailedDetail"));
-      if (refused) {
-        toast.error(t("archive.restoreFailed"), refused);
-      } else {
-        toast.success(t("archive.restored"));
-        setShowConfirm(false);
-        onClose();
-        onRestored();
-      }
-    } catch (err: unknown) {
+  /** Restores the file; a refused or failed restore throws, so the confirm stays open with the reason. */
+  const restore = async (archive: string, filename: string) => {
+    const r = await systemSettingsService.restoreFromArchive(archive, filename).catch((err: unknown) => {
       // Keep the backend's reason, e.g. the 409 naming who started a
       // pending commit-confirm on this router.
-      toast.error(tc("error"), thrownMessage(err, t("archive.restoreUnexpected")));
-    } finally {
-      setRestoring(false);
-      setShowConfirm(false);
-    }
+      throw new Error(caughtMessage(err, t("archive.restoreUnexpected")));
+    });
+    const refused = failedSaveMessage(r, t("archive.restoreFailedDetail"));
+    if (refused) throw new Error(refused);
+    toast.success(t("archive.restored"));
+  };
+
+  const askRestore = () => {
+    if (!location || !activeFilename) return;
+    const archive = location;
+    const filename = activeFilename;
+    const summary = diff?.summary;
+    setConfirm({
+      title: t("archive.confirmRestore"),
+      description: (
+        <>
+          {t("archive.confirmDescription")}
+          <span className="mt-3 block rounded border px-3 py-2 bg-muted/30">
+            <span className="block text-xs text-muted-foreground">{t("archive.restoringFile")}</span>
+            <span className="block font-mono text-sm font-medium break-all text-foreground">{filename}</span>
+          </span>
+          {summary && (summary.added > 0 || summary.removed > 0 || summary.modified > 0) && (
+            <span className="mt-3 flex items-center gap-2 text-sm">
+              {summary.added > 0 && (
+                <span className="text-green-600 font-medium">{t("archive.addedInline", { count: summary.added })}</span>
+              )}
+              {summary.removed > 0 && (
+                <span className="text-red-600 font-medium">{t("archive.removedInline", { count: summary.removed })}</span>
+              )}
+              {summary.modified > 0 && (
+                <span className="text-yellow-600 font-medium">{t("archive.modifiedInline", { count: summary.modified })}</span>
+              )}
+            </span>
+          )}
+        </>
+      ),
+      confirmLabel: t("archive.confirmRestore"),
+      failedMessage: t("archive.restoreFailedDetail"),
+      destructive: true,
+      run: async () => {
+        await restore(archive, filename);
+        await onRestored();
+      },
+      onSuccess: onClose,
+    });
+    setConfirmOpen(true);
   };
 
   const filteredFiles = search
@@ -168,7 +189,7 @@ export function ArchiveRestoreModal({
       <Dialog
         open={!!location}
         onOpenChange={(open) => {
-          if (!open && !restoring) onClose();
+          if (!open) onClose();
         }}
       >
         <DialogContent className="w-[85vw] max-w-[1100px] sm:max-w-[1100px] h-[85vh] overflow-hidden flex flex-col p-0">
@@ -308,66 +329,19 @@ export function ArchiveRestoreModal({
           </div>
 
           <DialogFooter className="px-6 py-4 flex-shrink-0 border-t mt-0">
-            <Button variant="outline" onClick={onClose} disabled={restoring}>
+            <Button variant="outline" onClick={onClose}>
               {tc("cancel")}
             </Button>
-            <Button
-              disabled={!activeFilename || diffLoading || cannotRestore || restoring}
-              onClick={() => setShowConfirm(true)}
-            >
-              {t("archive.restoreSelected")}
-            </Button>
+            {!cannotRestore && (
+              <Button disabled={!activeFilename || diffLoading} onClick={askRestore}>
+                {t("archive.restoreSelected")}
+              </Button>
+            )}
           </DialogFooter>
         </DialogContent>
       </Dialog>
 
-      {/* Confirmation dialog */}
-      <AlertDialog open={showConfirm} onOpenChange={(o) => { if (!o && !restoring) setShowConfirm(false); }}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t("archive.confirmRestore")}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {t("archive.confirmDescription")}
-            </AlertDialogDescription>
-            <div className="space-y-3 mt-3">
-              <div className="rounded border px-3 py-2 bg-muted/30">
-                <p className="text-xs text-muted-foreground">{t("archive.restoringFile")}</p>
-                <p className="font-mono text-sm font-medium break-all">{activeFilename}</p>
-              </div>
-              {diff && (diff.summary.added > 0 || diff.summary.removed > 0 || diff.summary.modified > 0) && (
-                <div className="flex items-center gap-2 text-sm">
-                  {diff.summary.added > 0 && (
-                    <span className="text-green-600 font-medium">{t("archive.addedInline", { count: diff.summary.added })}</span>
-                  )}
-                  {diff.summary.removed > 0 && (
-                    <span className="text-red-600 font-medium">{t("archive.removedInline", { count: diff.summary.removed })}</span>
-                  )}
-                  {diff.summary.modified > 0 && (
-                    <span className="text-yellow-600 font-medium">{t("archive.modifiedInline", { count: diff.summary.modified })}</span>
-                  )}
-                </div>
-              )}
-            </div>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={restoring}>{tc("cancel")}</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={async (e) => { e.preventDefault(); await handleRestore(); }}
-              disabled={restoring}
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-            >
-              {restoring ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin mr-2" />
-                  {t("archive.restoring")}
-                </>
-              ) : (
-                t("archive.confirmRestore")
-              )}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <PageConfirmDialog open={confirmOpen} onOpenChange={setConfirmOpen} action={confirm} />
     </>
   );
 }

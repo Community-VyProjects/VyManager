@@ -35,7 +35,7 @@ interface Props {
   existingNames: string[];
   /** Lab ``public-keys <k> type`` values (capabilities.values.ssh_key_types). */
   keyTypes: string[];
-  onSuccess: () => void;
+  onSuccess: () => Promise<void>;
 }
 
 /** The page passes a fresh `key` on every open, so the fields seed from the props. */

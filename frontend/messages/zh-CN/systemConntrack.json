@@ -14,6 +14,8 @@
     "enabledToast": "{module} 已启用",
     "disabledToast": "{module} 已禁用",
     "title": "连接跟踪模块",
+    "enableTitle": "启用模块",
+    "enableConfirm": "启用 {module} 连接跟踪模块？",
     "disableTitle": "禁用模块",
     "disableConfirm": "禁用 {module} 连接跟踪模块？"
   },

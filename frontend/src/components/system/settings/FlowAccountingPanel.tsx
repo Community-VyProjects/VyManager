@@ -27,6 +27,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { FormErrorLine } from "@/components/ui/form-error-line";
+import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { InterfaceMultiSelect } from "@/components/ui/interface-multi-select";
 import { Edit2, Plus, Trash2 } from "lucide-react";
@@ -55,7 +56,6 @@ import {
   type NetflowNodes,
   type NetflowServerNodes,
 } from "@/lib/api/system-save-ops";
-import { SettingsConfirmDialog } from "./SettingsConfirmDialog";
 import {
   EditableCard,
   FlagField,
@@ -81,14 +81,15 @@ interface Props {
   config: SystemConfig;
   capabilities: SystemCapabilities;
   isReadOnly: boolean;
-  onRefresh: () => void;
+  onRefresh: () => Promise<void>;
 }
 
 /** A confirm before a change that removes something on the router. */
 interface Pending {
   title: string;
   message: string;
-  send: () => Promise<VyOSResponse>;
+  /** Sends the change against the config on screen when Apply is clicked. */
+  send: (current: SystemConfig) => Promise<VyOSResponse>;
   done: string;
 }
 
@@ -290,20 +291,23 @@ export function FlowAccountingPanel({ config, capabilities, isReadOnly, onRefres
   const sflowEgressNode = nodes["sflow enable-egress"] === true;
   const netflowOptional = capabilities.netflow_optional === true;
 
-  const { busy, run } = useSettingsSave(onRefresh);
+  const { busy, run, confirmRun } = useSettingsSave(onRefresh);
 
-  // Confirm before removing.
+  // Confirm before removing; the pending change outlives close so the text does not flip during the animation.
   const [pending, setPending] = useState<Pending | null>(null);
-  const [pendingOpen, setPendingOpen] = useState(false);
-  const [pendingError, setPendingError] = useState<string | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
   const ask = (next: Pending) => {
     setPending(next);
-    setPendingError(null);
-    setPendingOpen(true);
+    setConfirmOpen(true);
   };
-  const confirmPending = async () => {
-    if (!pending) return;
-    if (await run(pending.send, pending.done, setPendingError, tc("deleteFailed"))) setPendingOpen(false);
+  // Built on every render, so Apply sends against the config shown now.
+  const confirm: PageConfirmAction | null = pending && {
+    title: pending.title,
+    description: pending.message,
+    confirmLabel: tc("apply"),
+    failedMessage: tc("deleteFailed"),
+    destructive: true,
+    run: () => confirmRun(() => pending.send(config), pending.done, tc("deleteFailed")),
   };
 
   // Flow accounting: interfaces, egress, VRF. A new one is set up with its first NetFlow collector.
@@ -417,7 +421,7 @@ export function FlowAccountingPanel({ config, capabilities, isReadOnly, onRefres
           netflow: t("flow.lastNetflowServerConfirm", { server }),
           flowAccounting: t("flow.lastServerConfirm", { server }),
         }[removal],
-        send: () => systemSettingsService.deleteNetflowServer(config, server, netflowOptional),
+        send: (current) => systemSettingsService.deleteNetflowServer(current, server, netflowOptional),
         done: { server: t("flow.serverRemoved", { server }), netflow: t("flow.netflowRemoved"), flowAccounting: t("flow.flowRemoved") }[
           removal
         ],
@@ -429,7 +433,7 @@ export function FlowAccountingPanel({ config, capabilities, isReadOnly, onRefres
       ask({
         title: last ? t("flow.removeSflow") : t("flow.removeSflowTitle"),
         message: last ? t("flow.lastSflowServerConfirm", { server }) : t("flow.removeCollectorConfirm", { server }),
-        send: () => systemSettingsService.deleteSflowServer(config, server),
+        send: (current) => systemSettingsService.deleteSflowServer(current, server),
         done: last ? t("flow.sflowRemoved") : t("flow.serverRemoved", { server }),
       });
       return;
@@ -438,7 +442,7 @@ export function FlowAccountingPanel({ config, capabilities, isReadOnly, onRefres
     ask({
       title: last ? t("flow.removeFaSflow") : t("flow.removeFaSflowTitle"),
       message: last ? t("flow.lastFaSflowServerConfirm", { server }) : t("flow.removeCollectorConfirm", { server }),
-      send: () => systemSettingsService.deleteFlowAccountingSflowServer(config, server),
+      send: (current) => systemSettingsService.deleteFlowAccountingSflowServer(current, server),
       done: last ? t("flow.faSflowRemoved") : t("flow.serverRemoved", { server }),
     });
   };
@@ -777,17 +781,7 @@ export function FlowAccountingPanel({ config, capabilities, isReadOnly, onRefres
         run={run}
       />
 
-      <SettingsConfirmDialog
-        open={pendingOpen}
-        title={pending?.title ?? ""}
-        description={pending?.message ?? ""}
-        actionLabel={tc("apply")}
-        busyLabel={tc("removing")}
-        busy={busy}
-        error={pendingError}
-        onCancel={() => setPendingOpen(false)}
-        onConfirm={() => void confirmPending()}
-      />
+      <PageConfirmDialog open={confirmOpen} onOpenChange={setConfirmOpen} action={confirm} />
     </div>
   );
 }

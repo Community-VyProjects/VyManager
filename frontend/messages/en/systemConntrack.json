@@ -14,6 +14,8 @@
     "enabledToast": "{module} enabled",
     "disabledToast": "{module} disabled",
     "title": "Connection Tracking Modules",
+    "enableTitle": "Enable Module",
+    "enableConfirm": "Enable the {module} connection tracking module?",
     "disableTitle": "Disable Module",
     "disableConfirm": "Disable the {module} connection tracking module?"
   },

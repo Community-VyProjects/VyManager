@@ -68,7 +68,6 @@
     "noFiles": "未找到备份文件。此协议可能不支持目录列表——请在下方手动输入文件名。",
     "listFailed": "列出此归档位置中的文件失败。",
     "diffFailed": "加载此备份的差异失败。",
-    "restoreFailed": "恢复失败",
     "restoreFailedDetail": "无法恢复配置",
     "restored": "配置已成功恢复",
     "restoreUnexpected": "恢复过程中发生意外错误",
@@ -87,7 +86,6 @@
     "addedInline": "+{count} 新增",
     "removedInline": "-{count} 删除",
     "modifiedInline": "~{count} 修改",
-    "restoring": "正在恢复…",
     "diffNeedsConfigurationRead": "查看差异需要“配置”读取权限。"
   }
 }

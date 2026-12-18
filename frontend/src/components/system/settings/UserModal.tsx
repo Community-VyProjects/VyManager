@@ -25,7 +25,7 @@ interface Props {
   user: LoginUser | null;
   /** Configured user names, refused on create (an Add would merge into the user). */
   existingNames: string[];
-  onSuccess: () => void;
+  onSuccess: () => Promise<void>;
 }
 
 /** The page passes a fresh `key` on every open, so the fields seed from the props. */

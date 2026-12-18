@@ -12,7 +12,7 @@ export interface AdvancedCardProps {
   config: SystemConfig;
   capabilities: SystemCapabilities;
   canEdit: boolean;
-  onRefresh: () => void;
+  onRefresh: () => Promise<void>;
 }
 
 export function SystemOptionsCard({ config, capabilities, canEdit, onRefresh }: AdvancedCardProps) {

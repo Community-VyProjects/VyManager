@@ -21,6 +21,16 @@ const CALLERS = [
   "src/components/service/dns-forwarding/DNSForwardingContent.tsx",
   "src/components/service/suricata/SuricataContent.tsx",
   "src/components/service/suricata/SuricataEditor.tsx",
+  "src/components/system/settings/ArchiveRestoreModal.tsx",
+  "src/components/system/settings/ConfigManagementCard.tsx",
+  "src/components/system/settings/ConntrackPanel.tsx",
+  "src/components/system/settings/EntryListCard.tsx",
+  "src/components/system/settings/FlowAccountingPanel.tsx",
+  "src/components/system/settings/HostMappingPanel.tsx",
+  "src/components/system/settings/LoginAuthPanel.tsx",
+  "src/components/system/settings/SyslogPanel.tsx",
+  "src/components/system/settings/TaskSchedulerPanel.tsx",
+  "src/components/system/settings/UserManagementPanel.tsx",
 ];
 const REMOVED_COPIES = [
   "src/components/isis/IsisConfirmDialog.tsx",
@@ -31,6 +41,7 @@ const REMOVED_COPIES = [
   "src/components/igmp-proxy/DeleteIgmpProxyInterfaceModal.tsx",
   "src/components/pim/DeletePimItemModal.tsx",
   "src/components/pim6/DeletePim6ItemModal.tsx",
+  "src/components/system/settings/SettingsConfirmDialog.tsx",
 ];
 
 describe("page confirm dialog", () => {

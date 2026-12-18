@@ -31,7 +31,7 @@ interface Props {
   servers: (RadiusServer | TacacsServer)[];
   /** Capabilities `ranges` (port, priority and timeout bounds). */
   ranges: SystemRanges;
-  onSuccess: () => void;
+  onSuccess: () => Promise<void>;
 }
 
 /** Add or edit one RADIUS / TACACS+ server. The page passes a fresh `key` on every open. */
