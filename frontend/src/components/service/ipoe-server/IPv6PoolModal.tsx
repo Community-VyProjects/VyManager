@@ -17,6 +17,7 @@ import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Loader2, Network, Plus, Trash2 } from "lucide-react";
 import { ipoeServerService, IPoEClientIPv6Pool } from "@/lib/api/ipoe-server";
 import {
+  IPOE_RANGES,
   ipv6PoolProblem,
   type IPoEIPv6DelegateRow,
   type IPoEIPv6PrefixRow,
@@ -118,7 +119,7 @@ export function IPv6PoolModal({ open, onOpenChange, onSuccess, existingPool, poo
               <div key={i} className="flex gap-2">
                 <Input
                   id={`ipoe-ipv6-prefix-${i}`}
-                  aria-label={t("ipv6PoolModal.prefixes")}
+                  aria-label={t("ipv6PoolModal.prefixRow", { n: i + 1 })}
                   value={p.prefix}
                   onChange={(e) => updatePrefix(i, { prefix: e.target.value })}
                   placeholder={t("examplePlaceholder", { example: "2001:db8::/48" })}
@@ -126,10 +127,11 @@ export function IPv6PoolModal({ open, onOpenChange, onSuccess, existingPool, poo
                 />
                 <Input
                   id={`ipoe-ipv6-prefix-mask-${i}`}
-                  aria-label={t("ipv6PoolModal.maskPlaceholder")}
+                  aria-label={t("ipv6PoolModal.maskRow", { n: i + 1 })}
+                  inputMode="numeric"
                   value={p.mask}
                   onChange={(e) => updatePrefix(i, { mask: e.target.value })}
-                  placeholder={t("ipv6PoolModal.maskPlaceholder")}
+                  placeholder={tc("rangePlaceholder", { ...IPOE_RANGES.ipv6PrefixMask })}
                   className="w-32"
                 />
                 <Button
@@ -137,7 +139,7 @@ export function IPv6PoolModal({ open, onOpenChange, onSuccess, existingPool, poo
                   variant="ghost"
                   size="icon"
                   className="h-9 w-9 shrink-0"
-                  aria-label={tc("removeValue", { value: p.prefix })}
+                  aria-label={tc("removeValue", { value: p.prefix.trim() || t("ipv6PoolModal.prefixRow", { n: i + 1 }) })}
                   onClick={() => setPrefixes(prefixes.filter((_, j) => j !== i))}
                 >
                   <Trash2 className="h-4 w-4 text-destructive" />
@@ -157,7 +159,7 @@ export function IPv6PoolModal({ open, onOpenChange, onSuccess, existingPool, poo
               <div key={i} className="flex gap-2">
                 <Input
                   id={`ipoe-ipv6-delegate-${i}`}
-                  aria-label={t("ipv6PoolModal.delegatePrefixes")}
+                  aria-label={t("ipv6PoolModal.delegatePrefixRow", { n: i + 1 })}
                   value={d.prefix}
                   onChange={(e) => updateDelegate(i, { prefix: e.target.value })}
                   placeholder={t("examplePlaceholder", { example: "2001:db8:1::/48" })}
@@ -165,10 +167,11 @@ export function IPv6PoolModal({ open, onOpenChange, onSuccess, existingPool, poo
                 />
                 <Input
                   id={`ipoe-ipv6-delegation-${i}`}
-                  aria-label={t("ipv6PoolModal.delegationPlaceholder")}
+                  aria-label={t("ipv6PoolModal.delegationLengthRow", { n: i + 1 })}
+                  inputMode="numeric"
                   value={d.delegation_prefix}
                   onChange={(e) => updateDelegate(i, { delegation_prefix: e.target.value })}
-                  placeholder={t("ipv6PoolModal.delegationPlaceholder")}
+                  placeholder={tc("rangePlaceholder", { ...IPOE_RANGES.ipv6DelegationPrefix })}
                   className="w-36"
                 />
                 <Button
@@ -176,7 +179,7 @@ export function IPv6PoolModal({ open, onOpenChange, onSuccess, existingPool, poo
                   variant="ghost"
                   size="icon"
                   className="h-9 w-9 shrink-0"
-                  aria-label={tc("removeValue", { value: d.prefix })}
+                  aria-label={tc("removeValue", { value: d.prefix.trim() || t("ipv6PoolModal.delegatePrefixRow", { n: i + 1 }) })}
                   onClick={() => setDelegates(delegates.filter((_, j) => j !== i))}
                 >
                   <Trash2 className="h-4 w-4 text-destructive" />

@@ -293,7 +293,7 @@ function IPoEPageInner() {
       case "authMac":
         return authInterfaces.some((ai) => ai.interface === subject.iface && ai.macs.some((m) => m.mac === subject.mac));
       case "radiusServer":
-        return (config.authentication.radius?.servers ?? []).some((srv) => srv.address === subject.address);
+        return config.authentication.radius.servers.some((srv) => srv.address === subject.address);
       case "ipPool": return config.client_ip_pools.some((pool) => pool.name === subject.name);
       case "ipv6Pool": return config.client_ipv6_pools.some((pool) => pool.name === subject.name);
     }
@@ -358,7 +358,7 @@ function IPoEPageInner() {
                 <Network className="h-4 w-4 text-blue-500" />
                 <div>
                   <p className="text-xs text-muted-foreground">{t("stats.interfaces")}</p>
-                  <p className="font-semibold">{totals?.interfaces ?? 0}</p>
+                  <p className="font-semibold">{totals.interfaces}</p>
                 </div>
               </div>
             </Card>
@@ -367,7 +367,7 @@ function IPoEPageInner() {
                 <Shield className="h-4 w-4 text-orange-500" />
                 <div>
                   <p className="text-xs text-muted-foreground">{t("stats.authInterfaces")}</p>
-                  <p className="font-semibold">{totals?.auth_interfaces ?? 0}</p>
+                  <p className="font-semibold">{totals.auth_interfaces}</p>
                 </div>
               </div>
             </Card>
@@ -376,7 +376,7 @@ function IPoEPageInner() {
                 <Server className="h-4 w-4 text-purple-500" />
                 <div>
                   <p className="text-xs text-muted-foreground">{t("stats.radiusServers")}</p>
-                  <p className="font-semibold">{totals?.radius_servers ?? 0}</p>
+                  <p className="font-semibold">{totals.radius_servers}</p>
                 </div>
               </div>
             </Card>
@@ -385,7 +385,7 @@ function IPoEPageInner() {
                 <Network className="h-4 w-4 text-green-500" />
                 <div>
                   <p className="text-xs text-muted-foreground">{t("stats.ipPools")}</p>
-                  <p className="font-semibold">{totals?.client_ip_pools ?? 0}</p>
+                  <p className="font-semibold">{totals.client_ip_pools}</p>
                 </div>
               </div>
             </Card>
@@ -394,7 +394,7 @@ function IPoEPageInner() {
                 <Network className="h-4 w-4 text-cyan-500" />
                 <div>
                   <p className="text-xs text-muted-foreground">{t("stats.ipv6Pools")}</p>
-                  <p className="font-semibold">{totals?.client_ipv6_pools ?? 0}</p>
+                  <p className="font-semibold">{totals.client_ipv6_pools}</p>
                 </div>
               </div>
             </Card>
@@ -475,7 +475,7 @@ function IPoEPageInner() {
                       </Button>
                     )}
                   </div>
-                  {(config.interfaces.length ?? 0) === 0 ? (
+                  {config.interfaces.length === 0 ? (
                     <EmptyState icon={Network} label={t("interfaces.empty")} />
                   ) : (
                     <Table>
@@ -675,31 +675,31 @@ function IPoEPageInner() {
                     <div className="grid grid-cols-2 gap-6">
                       <Card className="p-4 space-y-2 text-sm">
                         <h4 className="text-sm font-medium mb-2">{t("radius.general")}</h4>
-                        <InfoRow label={t("radius.sourceAddress")} value={config.authentication.radius?.source_address} />
-                        <InfoRow label={t("radius.timeout")} value={config.authentication.radius?.timeout} />
-                        <InfoRow label={t("radius.maxTry")} value={config.authentication.radius?.max_try} />
-                        <InfoRow label={t("radius.nasIdentifier")} value={config.authentication.radius?.nas_identifier} />
-                        <InfoRow label={t("radiusSettingsModal.nasIpAddress")} value={config.authentication.radius?.nas_ip_address} />
+                        <InfoRow label={tc("sourceAddress")} value={config.authentication.radius.source_address} />
+                        <InfoRow label={t("radius.timeout")} value={config.authentication.radius.timeout} />
+                        <InfoRow label={t("radius.maxTry")} value={config.authentication.radius.max_try} />
+                        <InfoRow label={t("radius.nasIdentifier")} value={config.authentication.radius.nas_identifier} />
+                        <InfoRow label={t("radiusSettingsModal.nasIpAddress")} value={config.authentication.radius.nas_ip_address} />
                         <div className="flex justify-between">
                           <span className="text-muted-foreground">{t("radius.preallocateVif")}</span>
-                          <Badge variant={config.authentication.radius?.preallocate_vif ? "default" : "secondary"}>
-                            {config.authentication.radius?.preallocate_vif ? t("yes") : t("no")}
+                          <Badge variant={config.authentication.radius.preallocate_vif ? "default" : "secondary"}>
+                            {config.authentication.radius.preallocate_vif ? t("yes") : t("no")}
                           </Badge>
                         </div>
-                        <InfoRow label={t("radius.acctInterval")} value={config.authentication.radius?.accounting_interim_interval} />
+                        <InfoRow label={t("radius.acctInterval")} value={config.authentication.radius.accounting_interim_interval} />
                       </Card>
                       <Card className="p-4 space-y-2 text-sm">
                         <h4 className="text-sm font-medium mb-2">{t("radius.daeRateLimit")}</h4>
-                        <InfoRow label={t("radius.daeServer")} value={config.authentication.radius?.dynamic_author?.server} />
-                        <InfoRow label={t("radius.daePort")} value={config.authentication.radius?.dynamic_author?.port} />
+                        <InfoRow label={t("radius.daeServer")} value={config.authentication.radius.dynamic_author?.server} />
+                        <InfoRow label={t("radius.daePort")} value={config.authentication.radius.dynamic_author?.port} />
                         <div className="flex justify-between">
                           <span className="text-muted-foreground">{t("radius.rateLimit")}</span>
-                          <Badge variant={config.authentication.radius?.rate_limit?.enable ? "default" : "secondary"}>
-                            {config.authentication.radius?.rate_limit?.enable ? tc("enabled") : tc("disabled")}
+                          <Badge variant={config.authentication.radius.rate_limit?.enable ? "default" : "secondary"}>
+                            {config.authentication.radius.rate_limit?.enable ? tc("enabled") : tc("disabled")}
                           </Badge>
                         </div>
-                        <InfoRow label={t("radius.attribute")} value={config.authentication.radius?.rate_limit?.attribute} />
-                        <InfoRow label={t("radius.multiplier")} value={config.authentication.radius?.rate_limit?.multiplier} />
+                        <InfoRow label={t("radius.attribute")} value={config.authentication.radius.rate_limit?.attribute} />
+                        <InfoRow label={t("radius.multiplier")} value={config.authentication.radius.rate_limit?.multiplier} />
                       </Card>
                     </div>
                   </div>
@@ -708,18 +708,18 @@ function IPoEPageInner() {
                     <h3 className="font-semibold">{t("radius.serversTitle")}</h3>
                     {hasWrite && (
                       <Button size="sm" onClick={() => { setEditingRadiusServer(null); openModal("radiusServer", setShowRadiusServerModal); }} disabled={writeBusy}>
-                        <Plus className="h-4 w-4 mr-1" /> {t("radius.addServer")}
+                        <Plus className="h-4 w-4 mr-1" /> {tc("addServer")}
                       </Button>
                     )}
                   </div>
-                  {(config.authentication.radius?.servers?.length ?? 0) === 0 ? (
+                  {config.authentication.radius.servers.length === 0 ? (
                     <EmptyState icon={Server} label={t("radius.noServers")} />
                   ) : (
                     <Table>
                       <TableHeader>
                         <TableRow>
                           <TableHead>{t("radius.address")}</TableHead>
-                          <TableHead>{t("radius.port")}</TableHead>
+                          <TableHead>{tc("port")}</TableHead>
                           <TableHead>{t("radius.acctPort")}</TableHead>
                           <TableHead>{t("radius.priority")}</TableHead>
                           <TableHead>{tc("status")}</TableHead>
@@ -727,7 +727,7 @@ function IPoEPageInner() {
                         </TableRow>
                       </TableHeader>
                       <TableBody>
-                        {(config.authentication.radius?.servers ?? []).map((srv) => (
+                        {config.authentication.radius.servers.map((srv) => (
                           <TableRow key={srv.address} className="group">
                             <TableCell>
                               <code className="text-xs bg-muted px-1.5 py-0.5 rounded">{srv.address}</code>
@@ -788,7 +788,7 @@ function IPoEPageInner() {
                       </Button>
                     )}
                   </div>
-                  {(config.client_ip_pools.length ?? 0) === 0 ? (
+                  {config.client_ip_pools.length === 0 ? (
                     <EmptyState icon={Network} label={t("pools.noIpv4Pools")} />
                   ) : (
                     <Table>
@@ -856,7 +856,7 @@ function IPoEPageInner() {
                       </Button>
                     )}
                   </div>
-                  {(config.client_ipv6_pools.length ?? 0) === 0 ? (
+                  {config.client_ipv6_pools.length === 0 ? (
                     <EmptyState icon={Network} label={t("pools.noIpv6Pools")} />
                   ) : (
                     <Table>
@@ -937,20 +937,20 @@ function IPoEPageInner() {
                       )}
                     </div>
                     <div className="space-y-2 text-sm">
-                      <InfoRow label={t("advanced.logLevel")} value={config.log?.level} />
-                      <YesNoRow label={t("advancedModal.shaper")} value={config.shaper?.enabled} yes={t("yes")} no={t("no")} />
-                      <InfoRow label={t("advanced.shaperFwmark")} value={config.shaper?.fwmark} />
-                      <YesNoRow label={t("advancedModal.snmp")} value={config.snmp?.enabled} yes={t("yes")} no={t("no")} />
-                      <YesNoRow label={t("advanced.snmpMasterAgent")} value={config.snmp?.master_agent} yes={t("yes")} no={t("no")} />
-                      <YesNoRow label={t("advancedModal.connectionLimits")} value={config.limits?.enabled} yes={t("yes")} no={t("no")} />
-                      <InfoRow label={t("advanced.limitsBurst")} value={config.limits?.burst} />
-                      <InfoRow label={t("advanced.connLimit")} value={config.limits?.connection_limit} />
-                      <InfoRow label={t("advanced.limitsTimeout")} value={config.limits?.timeout} />
-                      <YesNoRow label={t("advancedModal.extendedScripts")} value={config.extended_scripts?.enabled} yes={t("yes")} no={t("no")} />
-                      <InfoRow label={t("advanced.scriptOnChange")} value={config.extended_scripts?.on_change} />
-                      <InfoRow label={t("advanced.scriptOnDown")} value={config.extended_scripts?.on_down} />
-                      <InfoRow label={t("advanced.scriptOnPreUp")} value={config.extended_scripts?.on_pre_up} />
-                      <InfoRow label={t("advanced.scriptOnUp")} value={config.extended_scripts?.on_up} />
+                      <InfoRow label={t("advanced.logLevel")} value={config.log.level} />
+                      <YesNoRow label={t("advancedModal.shaper")} value={config.shaper.enabled} yes={t("yes")} no={t("no")} />
+                      <InfoRow label={t("advanced.shaperFwmark")} value={config.shaper.fwmark} />
+                      <YesNoRow label={t("advancedModal.snmp")} value={config.snmp.enabled} yes={t("yes")} no={t("no")} />
+                      <YesNoRow label={t("advanced.snmpMasterAgent")} value={config.snmp.master_agent} yes={t("yes")} no={t("no")} />
+                      <YesNoRow label={t("advancedModal.connectionLimits")} value={config.limits.enabled} yes={t("yes")} no={t("no")} />
+                      <InfoRow label={t("advanced.limitsBurst")} value={config.limits.burst} />
+                      <InfoRow label={t("advanced.connLimit")} value={config.limits.connection_limit} />
+                      <InfoRow label={t("advanced.limitsTimeout")} value={config.limits.timeout} />
+                      <YesNoRow label={t("advancedModal.extendedScripts")} value={config.extended_scripts.enabled} yes={t("yes")} no={t("no")} />
+                      <InfoRow label={t("advanced.scriptOnChange")} value={config.extended_scripts.on_change} />
+                      <InfoRow label={t("advanced.scriptOnDown")} value={config.extended_scripts.on_down} />
+                      <InfoRow label={t("advanced.scriptOnPreUp")} value={config.extended_scripts.on_pre_up} />
+                      <InfoRow label={t("advanced.scriptOnUp")} value={config.extended_scripts.on_up} />
                     </div>
                   </Card>
                 </TabsContent>
@@ -984,7 +984,7 @@ function IPoEPageInner() {
         open={showRadiusSettingsModal}
         onOpenChange={setShowRadiusSettingsModal}
         onSuccess={onSuccess}
-        currentSettings={config.authentication.radius ?? { servers: [] }}
+        currentSettings={config.authentication.radius}
       />
       <AdvancedSettingsModal
         key={`advanced-${modalKeys.advanced}`}
@@ -1019,7 +1019,7 @@ function IPoEPageInner() {
         onOpenChange={setShowRadiusServerModal}
         onSuccess={onSuccess}
         existingServer={editingRadiusServer}
-        configuredServers={(config.authentication.radius?.servers ?? []).map((srv) => srv.address)}
+        configuredServers={config.authentication.radius.servers.map((srv) => srv.address)}
       />
       <IPPoolModal
         key={`ip-pool-${modalKeys.ipPool}`}

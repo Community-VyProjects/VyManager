@@ -765,3 +765,42 @@ describe("the IPoE client", () => {
     }
   });
 });
+
+describe("checks the review added", () => {
+  it("rejects a MAC the lab mac-address validator refuses, which also keeps a bar out of the batch value", () => {
+    const mac = (value: string): IPoEAuthMacDraft => ({
+      interface: "eth1", mac: value, ip_address: "", vlan: "", rate_download: "", rate_upload: "",
+    });
+    assert.equal(authMacProblem(null, mac(" 00:11:22:AA:bb:cc "), []), null);
+    assert.deepEqual(authMacProblem(null, mac("00:11:22:33:44"), []), { problem: "macInvalid", params: { mac: "00:11:22:33:44" } });
+    assert.equal(authMacProblem(null, mac("00-11-22-33-44-55"), [])?.problem, "macInvalid");
+    assert.equal(authMacProblem(null, mac("00:11:22:33:44:5g"), [])?.problem, "macInvalid");
+    assert.equal(authMacProblem(null, mac("00:11:22:33:44:55|10"), [])?.problem, "macInvalid");
+  });
+
+  it("range-checks every prefix mask and delegation length and names the row", () => {
+    const pool = (
+      prefixes: Array<{ prefix: string; mask: string }>,
+      delegates: Array<{ prefix: string; delegation_prefix: string }> = [],
+    ) => ({ name: "v6", prefixes, delegates });
+    const prefix = "2001:db8::/48";
+    const delegate = "2001:db8:1::/48";
+    assert.equal(ipv6PoolProblem(null, pool([{ prefix, mask: "48" }, { prefix: "2001:db8:2::/48", mask: "128" }]), []), null);
+    assert.equal(ipv6PoolProblem(null, pool([{ prefix, mask: "" }], [{ prefix: delegate, delegation_prefix: "32" }]), []), null);
+    assert.equal(ipv6PoolProblem(null, pool([{ prefix, mask: "64" }], [{ prefix: delegate, delegation_prefix: " 64 " }]), []), null);
+    const mask = { problem: "maskRange", params: { min: 48, max: 128, prefix } };
+    assert.deepEqual(ipv6PoolProblem(null, pool([{ prefix, mask: "47" }]), []), mask);
+    assert.deepEqual(ipv6PoolProblem(null, pool([{ prefix, mask: "129" }]), []), mask);
+    assert.deepEqual(ipv6PoolProblem(null, pool([{ prefix, mask: "sixty" }]), []), mask);
+    assert.deepEqual(ipv6PoolProblem(null, pool([{ prefix, mask: "64|1" }]), []), mask);
+    const length = { problem: "delegationPrefixRange", params: { min: 32, max: 64, prefix: delegate } };
+    const withDelegate = (value: string) =>
+      ipv6PoolProblem(null, pool([{ prefix, mask: "64" }], [{ prefix: delegate, delegation_prefix: value }]), []);
+    assert.deepEqual(withDelegate("31"), length);
+    assert.deepEqual(withDelegate("65"), length);
+    assert.deepEqual(withDelegate("x"), length);
+    assert.deepEqual(withDelegate("64|1"), length);
+    assert.deepEqual(IPOE_RANGES.ipv6PrefixMask, { min: 48, max: 128 });
+    assert.deepEqual(IPOE_RANGES.ipv6DelegationPrefix, { min: 32, max: 64 });
+  });
+});

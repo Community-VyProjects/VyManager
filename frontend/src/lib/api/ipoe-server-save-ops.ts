@@ -15,6 +15,7 @@ import type {
   IPoEClientIPv6Pool,
 } from "./ipoe-server";
 import { decimalInRange, inRange, type NumberRange } from "../validators/number-range";
+import { isMacAddress } from "../validators/mac-address";
 import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
 import { CONNECTION_LIMIT_PATTERN } from "./pppoe-server-save-ops";
 
@@ -43,6 +44,10 @@ export const IPOE_RANGES = {
   /** authentication radius rate-limit multiplier (`--float`). */
   radiusRateLimitMultiplier: { min: 0.001, max: 1000 },
   shaperFwmark: { min: 1, max: 2147483647 },
+  /** client-ipv6-pool <p> prefix <x> mask. */
+  ipv6PrefixMask: { min: 48, max: 128 },
+  /** client-ipv6-pool <p> delegate <x> delegation-prefix. */
+  ipv6DelegationPrefix: { min: 32, max: 64 },
 } as const satisfies Record<string, NumberRange>;
 
 /** Text leaf as both the save checks and the emit read it. */
@@ -350,6 +355,7 @@ export interface IPoEAuthMacDraft {
 export type IPoEAuthMacProblem =
   | "interfaceRequired"
   | "macRequired"
+  | "macInvalid"
   | "macExists"
   | "vlanRange"
   | "rateDownloadRange"
@@ -363,6 +369,8 @@ export function authMacProblem(
   if (!text(draft.interface)) return saveIssue("interfaceRequired");
   const mac = text(draft.mac);
   if (!mac) return saveIssue("macRequired");
+  // Lab validator `mac-address`; it also keeps a `|` out of the `mac|value` batch values.
+  if (!isMacAddress(mac)) return saveIssue("macInvalid", { mac });
   if (!current && configured.some((m) => m.toLowerCase() === mac.toLowerCase())) return saveIssue("macExists");
   return rangeIssue("vlanRange", draft.vlan, IPOE_RANGES.vlan)
     ?? rangeIssue("rateDownloadRange", draft.rate_download, IPOE_RANGES.rateLimit)
@@ -610,11 +618,13 @@ export type IPoEIPv6PoolProblem =
   | "poolExists"
   | "prefixRequired"
   | "prefixPipe"
+  | "maskRange"
   | "duplicatePrefix"
   | "delegateWithoutPrefix"
   | "delegatePrefixRequired"
   | "delegatePipe"
   | "delegationPrefixRequired"
+  | "delegationPrefixRange"
   | "duplicateDelegate";
 
 /** A row the user added and never filled is dropped; any other row counts. */
@@ -640,6 +650,10 @@ export function ipv6PoolProblem(
   // The router splits `prefix|mask` on the bar, so a prefix cannot hold one.
   const pipedPrefix = prefixes.find((row) => text(row.prefix).includes("|"));
   if (pipedPrefix) return saveIssue("prefixPipe", { prefix: text(pipedPrefix.prefix) });
+  for (const row of prefixes) {
+    const mask = rangeIssue("maskRange", row.mask, IPOE_RANGES.ipv6PrefixMask, { prefix: text(row.prefix) });
+    if (mask) return mask;
+  }
   const duplicatePrefix = firstDuplicate(prefixes.map((row) => text(row.prefix)));
   if (duplicatePrefix) return saveIssue("duplicatePrefix", { prefix: duplicatePrefix });
   const delegates = draft.delegates.filter((row) => filled(row.prefix, row.delegation_prefix));
@@ -651,6 +665,12 @@ export function ipv6PoolProblem(
   if (pipedDelegate) return saveIssue("delegatePipe", { prefix: text(pipedDelegate.prefix) });
   const noLength = delegates.find((row) => !text(row.delegation_prefix));
   if (noLength) return saveIssue("delegationPrefixRequired", { prefix: text(noLength.prefix) });
+  for (const row of delegates) {
+    const length = rangeIssue(
+      "delegationPrefixRange", row.delegation_prefix, IPOE_RANGES.ipv6DelegationPrefix, { prefix: text(row.prefix) },
+    );
+    if (length) return length;
+  }
   const duplicateDelegate = firstDuplicate(delegates.map((row) => text(row.prefix)));
   if (duplicateDelegate) return saveIssue("duplicateDelegate", { prefix: duplicateDelegate });
   return null;

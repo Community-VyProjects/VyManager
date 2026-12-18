@@ -111,7 +111,7 @@ export function RadiusSettingsModal({ open, onOpenChange, onSuccess, currentSett
         <fieldset disabled={loading} className="space-y-4">
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
-              <Label htmlFor="ipoe-radius-source-address">{t("radiusSettingsModal.sourceAddress")}</Label>
+              <Label htmlFor="ipoe-radius-source-address">{tc("sourceAddress")}</Label>
               <Input
                 id="ipoe-radius-source-address"
                 value={sourceAddress}

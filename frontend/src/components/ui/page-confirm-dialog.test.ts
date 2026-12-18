@@ -200,6 +200,9 @@ describe("page confirm dialog", () => {
     // The last MAC deletes its auth interface; the count comes from the config on screen.
     assert.match(page, /run: \(\) => ipoeServerService\.deleteAuthMac\(subject\.iface, subject\.mac, macs\.length <= 1\),/);
     assert.match(page, /\} from "@\/components\/service\/ipoe-server";/);
+    // Every delete goes through the confirm: seven delete calls, seven confirm openers.
+    assert.equal(page.match(/ipoeServerService\.delete/g)?.length, 7);
+    assert.equal(page.match(/openConfirm\(\{ kind:/g)?.length, 7);
     assert.doesNotMatch(read("src/components/service/ipoe-server/index.ts"), /DeleteConfirmModal/);
   });
 

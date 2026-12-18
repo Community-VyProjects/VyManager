@@ -36,20 +36,20 @@ export function AdvancedSettingsModal({ open, onOpenChange, onSuccess, config, c
   const t = useTranslations("ipoeServer");
   const tc = useTranslations("common");
 
-  const [logLevel, setLogLevel] = useState(config.log?.level || "");
-  const [shaperEnabled, setShaperEnabled] = useState(config.shaper?.enabled || false);
-  const [shaperFwmark, setShaperFwmark] = useState(config.shaper?.fwmark || "");
-  const [snmpEnabled, setSnmpEnabled] = useState(config.snmp?.enabled || false);
-  const [snmpMasterAgent, setSnmpMasterAgent] = useState(config.snmp?.master_agent || false);
-  const [limitsEnabled, setLimitsEnabled] = useState(config.limits?.enabled || false);
-  const [limitsBurst, setLimitsBurst] = useState(config.limits?.burst || "");
-  const [limitsConnLimit, setLimitsConnLimit] = useState(config.limits?.connection_limit || "");
-  const [limitsTimeout, setLimitsTimeout] = useState(config.limits?.timeout || "");
-  const [scriptsEnabled, setScriptsEnabled] = useState(config.extended_scripts?.enabled || false);
-  const [scriptsOnChange, setScriptsOnChange] = useState(config.extended_scripts?.on_change || "");
-  const [scriptsOnDown, setScriptsOnDown] = useState(config.extended_scripts?.on_down || "");
-  const [scriptsOnPreUp, setScriptsOnPreUp] = useState(config.extended_scripts?.on_pre_up || "");
-  const [scriptsOnUp, setScriptsOnUp] = useState(config.extended_scripts?.on_up || "");
+  const [logLevel, setLogLevel] = useState(config.log.level || "");
+  const [shaperEnabled, setShaperEnabled] = useState(config.shaper.enabled || false);
+  const [shaperFwmark, setShaperFwmark] = useState(config.shaper.fwmark || "");
+  const [snmpEnabled, setSnmpEnabled] = useState(config.snmp.enabled || false);
+  const [snmpMasterAgent, setSnmpMasterAgent] = useState(config.snmp.master_agent || false);
+  const [limitsEnabled, setLimitsEnabled] = useState(config.limits.enabled || false);
+  const [limitsBurst, setLimitsBurst] = useState(config.limits.burst || "");
+  const [limitsConnLimit, setLimitsConnLimit] = useState(config.limits.connection_limit || "");
+  const [limitsTimeout, setLimitsTimeout] = useState(config.limits.timeout || "");
+  const [scriptsEnabled, setScriptsEnabled] = useState(config.extended_scripts.enabled || false);
+  const [scriptsOnChange, setScriptsOnChange] = useState(config.extended_scripts.on_change || "");
+  const [scriptsOnDown, setScriptsOnDown] = useState(config.extended_scripts.on_down || "");
+  const [scriptsOnPreUp, setScriptsOnPreUp] = useState(config.extended_scripts.on_pre_up || "");
+  const [scriptsOnUp, setScriptsOnUp] = useState(config.extended_scripts.on_up || "");
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
