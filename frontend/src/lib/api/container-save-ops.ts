@@ -20,12 +20,10 @@ import type {
   ContainerValues,
   ContainerVerifyRules,
 } from "./container";
-import { isIPv4Prefix } from "../validators/ipv4-prefix";
 import { isIPv4Address } from "../validators/ipv4-address";
 import { ipv6Groups } from "../validators/ipv6-address";
 import { isIPv6LinkLocal } from "../validators/ipv6-link-local";
-import { isIPv6Prefix } from "../validators/ipv6-prefix";
-import { isFqdn } from "../validators/ip-address";
+import { isFqdn, isIPPrefix } from "../validators/ip-address";
 import { isMacAddress } from "../validators/mac-address";
 import { inRange, type NumberRange } from "../validators/number-range";
 
@@ -222,7 +220,7 @@ function parsePrefix(value: string): IpPrefix | null {
   if (slash < 0) return null;
   const ip = parseIp(value.slice(0, slash));
   if (!ip) return null;
-  const valid = ip.family === 4 ? isIPv4Prefix(value) : isIPv6Prefix(value);
+  const valid = isIPPrefix(value);
   return valid ? { ...ip, length: Number(value.slice(slash + 1)) } : null;
 }
 

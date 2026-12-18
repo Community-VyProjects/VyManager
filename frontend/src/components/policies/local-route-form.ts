@@ -13,10 +13,7 @@ import {
   type LocalRouteRule,
 } from "@/lib/api/local-route";
 import type { VyOSResponse } from "@/lib/types/api";
-import { isIPv4Address } from "@/lib/validators/ipv4-address";
-import { isIPv4Prefix } from "@/lib/validators/ipv4-prefix";
-import { isIPv6Address } from "@/lib/validators/ipv6-address";
-import { isIPv6Prefix } from "@/lib/validators/ipv6-prefix";
+import { isFamilyAddress, isFamilyPrefix } from "@/lib/validators/ip-address";
 import { inRange } from "@/lib/validators/number-range";
 
 export interface LocalRouteDraft {
@@ -81,8 +78,7 @@ export function nextRuleNumber(rules: { rule_number: number }[]): number {
  * value is checked trimmed, as the emit sends it.
  */
 function isRuleAddress(text: string, ruleType: "ipv4" | "ipv6"): boolean {
-  if (ruleType === "ipv4") return text.includes("/") ? isIPv4Prefix(text) : isIPv4Address(text);
-  return text.includes("/") ? isIPv6Prefix(text) : isIPv6Address(text);
+  return text.includes("/") ? isFamilyPrefix(text, ruleType) : isFamilyAddress(text, ruleType);
 }
 
 /** Message key (under `localRoute.validation`) plus its values. */

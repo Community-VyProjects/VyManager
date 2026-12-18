@@ -7,9 +7,7 @@ import type {
   PrefixListRule,
   PrefixListType,
 } from "./prefix-list";
-import { isIPv4Prefix } from "../validators/ipv4-prefix";
-import { canonicalPrefix } from "../validators/ip-address";
-import { isIPv6Prefix } from "../validators/ipv6-prefix";
+import { canonicalPrefix, isFamilyPrefix } from "../validators/ip-address";
 
 /** Lab `description` bound (list and rule), used when capabilities have not loaded. */
 export const DESCRIPTION_MAX_LENGTH = 255;
@@ -194,15 +192,6 @@ function inRange(value: string, range: PrefixListRange | null): boolean {
   return n >= range.min && n <= range.max;
 }
 
-/**
- * A prefix of the list's family the lab validator takes: no host bits, no
- * zone index, and for IPv6 no dotted IPv4 tail (::ffff:10.0.0.0/104 is
- * rejected; the hex form ::ffff:a00:0/104 is valid).
- */
-export function prefixValid(listType: PrefixListType, value: string): boolean {
-  return listType === "ipv6" ? isIPv6Prefix(value) : isIPv4Prefix(value);
-}
-
 /** The length of a `<address>/<length>` prefix, or null when it has none. */
 export function prefixLengthOf(prefix: string): number | null {
   const match = /\/(\d{1,3})$/.exec(prefix.trim());
@@ -239,7 +228,7 @@ export function prefixListRuleProblem(
   const maxLength = descriptionMaxLength(caps);
   if (f.description.length > maxLength) return { key: "descriptionTooLong", max: maxLength };
   if (!f.prefix) return { key: "prefixRequired" };
-  if (!prefixValid(listType, f.prefix)) return { key: listType === "ipv6" ? "prefixInvalidIpv6" : "prefixInvalidIpv4" };
+  if (!isFamilyPrefix(f.prefix, listType)) return { key: listType === "ipv6" ? "prefixInvalidIpv6" : "prefixInvalidIpv4" };
 
   const range = lengthRange(caps, listType);
   if (f.ge && !inRange(f.ge, range)) return { key: "geRange", min: range?.min, max: range?.max };

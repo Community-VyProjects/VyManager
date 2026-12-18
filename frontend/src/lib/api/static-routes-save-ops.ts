@@ -13,6 +13,7 @@
  */
 
 import { isIPv4Address } from "@/lib/validators/ipv4-address";
+import { isIPv4Prefix } from "@/lib/validators/ipv4-prefix";
 import { inRange, type NumberRange } from "@/lib/validators/number-range";
 import type {
   ArpEntry,
@@ -757,7 +758,7 @@ export function mrouteProblem(
   const ifaces = normalizeTargets(updated.interfaces);
   if (!original) {
     if (!prefix) return { key: "prefixRequired" };
-    if (!isFamilyPrefix(prefix, "ipv4")) return { key: "prefixInvalid" };
+    if (!isIPv4Prefix(prefix)) return { key: "prefixInvalid" };
     if (configured.includes(prefix)) return { key: "mrouteExists", name: prefix };
   }
   // 1.4 has no node for the prefix itself; it exists only through a target,
