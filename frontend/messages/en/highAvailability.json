@@ -19,7 +19,6 @@
   "realServers": "Real Servers",
   "port": "Port",
   "remove": "Remove",
-  "apply": "Apply",
   "example": "e.g. {value}",
   "healthCheckOptional": "Health Check (optional)",
   "pingTarget": "Ping Target",

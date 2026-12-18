@@ -15,10 +15,11 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { AlertCircle, AlertTriangle, Loader2 } from "lucide-react";
+import { AlertTriangle, Loader2 } from "lucide-react";
 import type { ContainerCapabilities, ContainerRegistry, ContainerRegistryMirror } from "@/lib/api/container";
 import { MIRROR_PORT_RANGE, REGISTRY_USERNAME_MAX, registryProblem } from "@/lib/api/container-save-ops";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 
 interface Props {
   open: boolean;
@@ -77,7 +78,7 @@ export function RegistryModal({ open, onOpenChange, registry, capabilities, exis
       await onSubmit(draft);
       onOpenChange(false);
     } catch (err: unknown) {
-      setError((err as ApiError).message || tc("operationFailed"));
+      setError(caughtMessage(err, tc("operationFailed")));
     } finally {
       setSaving(false);
     }
@@ -96,7 +97,7 @@ export function RegistryModal({ open, onOpenChange, registry, capabilities, exis
         </DialogHeader>
 
         <ScrollArea className="max-h-[60vh] pr-4">
-          <div className="space-y-4 pb-2">
+          <fieldset disabled={saving} className="space-y-4 pb-2 min-w-0">
             <div className="space-y-2">
               <Label htmlFor="reg-name">{t("registries.registry")}</Label>
               <Input
@@ -183,15 +184,10 @@ export function RegistryModal({ open, onOpenChange, registry, capabilities, exis
                 )}
               </div>
             )}
-          </div>
+          </fieldset>
         </ScrollArea>
 
-        {error && (
-          <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-            <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-            <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
-          </div>
-        )}
+        <FormErrorLine message={error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>{tc("cancel")}</Button>

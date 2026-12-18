@@ -33,9 +33,10 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { NamedListSelect } from "@/components/ui/named-list-select";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import {
   Activity,
-  AlertCircle,
   CirclePause,
   CirclePlay,
   GitBranch,
@@ -53,7 +54,7 @@ import {
 } from "lucide-react";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { cn } from "@/lib/utils";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 import {
   haService,
   HAConfig,
@@ -80,81 +81,47 @@ import { SyncGroupModal } from "./SyncGroupModal";
 import { VirtualServerModal } from "./VirtualServerModal";
 
 // ============================================================================
-// Confirm Dialog (delete, enable, disable)
+// Page confirm subject
 // ============================================================================
 
-function ConfirmDialog({
-  open,
-  onOpenChange,
-  title,
-  description,
-  actionLabel,
-  destructive = false,
-  onConfirm,
-}: {
-  open: boolean;
-  onOpenChange: (o: boolean) => void;
-  title: string;
-  description: string;
-  actionLabel: string;
-  destructive?: boolean;
-  onConfirm: () => Promise<void>;
-}) {
-  const tc = useTranslations("common");
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+const HA_TABS = ["vrrp", "sync", "vs"] as const;
+type HaTab = (typeof HA_TABS)[number];
 
-  const close = (o: boolean) => {
-    if (loading) return;
-    if (!o) setError(null);
-    onOpenChange(o);
-  };
+type DeleteKind = "vrrp" | "sync" | "vs";
 
-  const handleConfirm = async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      await onConfirm();
-      onOpenChange(false);
-    } catch (err) {
-      setError((err as ApiError).message || tc("operationFailed"));
-    } finally {
-      setLoading(false);
-    }
-  };
+/** What the page confirm was opened for, so a refresh that changes it closes the confirm. */
+type ConfirmSubject =
+  | { kind: "ha"; disabled: boolean }
+  | { kind: "toggle"; name: string; disabled: boolean }
+  | { kind: DeleteKind; name: string };
 
-  return (
-    <Dialog open={open} onOpenChange={close}>
-      <DialogContent className="max-w-md">
-        <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
-          <DialogDescription>{description}</DialogDescription>
-        </DialogHeader>
-        {error && (
-          <div className="bg-destructive/10 border border-destructive/20 rounded-lg p-3 flex items-start gap-2">
-            <AlertCircle className="h-4 w-4 text-destructive shrink-0 mt-0.5" />
-            <p className="text-sm text-destructive whitespace-pre-wrap font-mono">{error}</p>
-          </div>
-        )}
-        <DialogFooter>
-          <Button variant="outline" onClick={() => close(false)} disabled={loading}>
-            {tc("cancel")}
-          </Button>
-          <Button variant={destructive ? "destructive" : "default"} onClick={handleConfirm} disabled={loading}>
-            {loading && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
-            {actionLabel}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
+function confirmSubjectPresent(config: HAConfig | null, subject: ConfirmSubject | null): boolean {
+  if (!config || !subject) return false;
+  if (subject.kind === "ha") return config.disabled === subject.disabled;
+  if (subject.kind === "toggle") {
+    return config.vrrp.groups.some((group) => group.name === subject.name && group.disabled === subject.disabled);
+  }
+  if (subject.kind === "vrrp") return config.vrrp.groups.some((group) => group.name === subject.name);
+  if (subject.kind === "sync") return config.vrrp.sync_groups.some((group) => group.name === subject.name);
+  return config.virtual_servers.some((server) => server.name === subject.name);
 }
 
 // ============================================================================
 // Global Settings Panel
 // ============================================================================
 
-function GlobalSettingsPanel({ config, capabilities, onSaved }: { config: HAConfig; capabilities: HACapabilities | null; onSaved: () => void }) {
+function GlobalSettingsPanel({
+  config,
+  capabilities,
+  refreshing,
+  onSaved,
+}: {
+  config: HAConfig;
+  capabilities: HACapabilities | null;
+  /** A post-change reload is running; the values shown may be stale. */
+  refreshing: boolean;
+  onSaved: () => void;
+}) {
   const t = useTranslations("highAvailability");
   const tc = useTranslations("common");
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -190,7 +157,7 @@ function GlobalSettingsPanel({ config, capabilities, onSaved }: { config: HAConf
       onSaved();
       setDialogOpen(false);
     } catch (err) {
-      setError((err as ApiError).message || tc("operationFailed"));
+      setError(caughtMessage(err, tc("operationFailed")));
     } finally {
       setLoading(false);
     }
@@ -248,7 +215,7 @@ function GlobalSettingsPanel({ config, capabilities, onSaved }: { config: HAConf
 
             {/* Right: edit button */}
             {canEdit && (
-              <Button variant="outline" size="sm" onClick={openDialog}>
+              <Button variant="outline" size="sm" onClick={openDialog} disabled={refreshing}>
                 <Pencil className="h-3.5 w-3.5 mr-1.5" />
                 {tc("edit")}
               </Button>
@@ -269,17 +236,14 @@ function GlobalSettingsPanel({ config, capabilities, onSaved }: { config: HAConf
 
           <div className="flex-1 min-h-0 overflow-y-auto -mx-6 px-6">
           <div className="space-y-4 py-2">
-            {error && (
-              <div className="bg-destructive/10 border border-destructive/20 rounded-lg p-3 flex items-start gap-2">
-                <AlertCircle className="h-4 w-4 text-destructive shrink-0 mt-0.5" />
-                <p className="text-sm text-destructive whitespace-pre-wrap font-mono">{error}</p>
-              </div>
-            )}
+            <FormErrorLine message={error} />
 
             <div className="space-y-1.5">
-              <Label>{t("globals.vrrpVersion")}</Label>
+              <Label htmlFor="ha-globals-version">{t("globals.vrrpVersion")}</Label>
               <NamedListSelect
+                id="ha-globals-version"
                 value={draft.version}
+                disabled={loading}
                 onValueChange={(v) => setDraft((p) => ({ ...p, version: v }))}
                 names={vrrpVersions}
                 noneLabel={tc("default")}
@@ -287,24 +251,27 @@ function GlobalSettingsPanel({ config, capabilities, onSaved }: { config: HAConf
             </div>
 
             <div className="space-y-1.5">
-              <Label>{t("globals.startupDelayLabel")}</Label>
+              <Label htmlFor="ha-globals-startup-delay">{t("globals.startupDelayLabel")}</Label>
               <Input
+                id="ha-globals-startup-delay"
                 type="number"
+                disabled={loading}
                 {...HA_RANGES.startup_delay}
                 value={draft.startup_delay}
                 onChange={(e) => setDraft((p) => ({ ...p, startup_delay: e.target.value }))}
               />
             </div>
 
-            <div className="space-y-3">
-              <Label className="text-sm font-medium">{t("garp")}</Label>
-              <GarpFields value={draft.garp} onChange={(garp) => setDraft((p) => ({ ...p, garp }))} />
+            <div className="space-y-3" role="group" aria-labelledby="ha-globals-garp">
+              <p id="ha-globals-garp" className="text-sm font-medium leading-none">{t("garp")}</p>
+              <GarpFields value={draft.garp} onChange={(garp) => setDraft((p) => ({ ...p, garp }))} disabled={loading} />
             </div>
 
             <div className="flex items-center gap-3 rounded-lg border p-3">
               <Checkbox
                 id="snmp-dialog"
                 checked={draft.snmp}
+                disabled={loading}
                 onCheckedChange={(v) => setDraft((p) => ({ ...p, snmp: v === true }))}
               />
               <label htmlFor="snmp-dialog" className="text-sm font-medium cursor-pointer">
@@ -317,7 +284,7 @@ function GlobalSettingsPanel({ config, capabilities, onSaved }: { config: HAConf
                 <Checkbox
                   id="snmp-trap-dialog"
                   checked={draft.snmp && draft.snmp_trap}
-                  disabled={!draft.snmp}
+                  disabled={!draft.snmp || loading}
                   onCheckedChange={(v) => setDraft((p) => ({ ...p, snmp_trap: v === true }))}
                 />
                 <label htmlFor="snmp-trap-dialog" className="text-sm font-medium cursor-pointer">
@@ -356,12 +323,12 @@ export function HighAvailabilityContent() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
-  const [selectedTab, setSelectedTab] = useState<"vrrp" | "sync" | "vs">("vrrp");
-  // The action is kept apart from `open` so the text does not flip while the dialog closes.
-  const [haConfirmOpen, setHaConfirmOpen] = useState(false);
-  const [haAction, setHaAction] = useState<"enable" | "disable">("disable");
-  const [togglingGroup, setTogglingGroup] = useState<{ name: string; disable: boolean } | null>(null);
-  const [groupConfirmOpen, setGroupConfirmOpen] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [pickedTab, setPickedTab] = useState<{ search: string; tab: HaTab } | null>(null);
+  // The action stays set after close so the dialog text does not change while it animates out.
+  const [confirm, setConfirm] = useState<PageConfirmAction | null>(null);
+  const [confirmSubject, setConfirmSubject] = useState<ConfirmSubject | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
 
   const { canWrite } = usePermissions();
   const canEdit = canWrite(FeatureGroup.HIGH_AVAILABILITY);
@@ -377,47 +344,45 @@ export function HighAvailabilityContent() {
   const [vsModal, setVsModal] = useState(false);
   const [editingVS, setEditingVS] = useState<VirtualServer | null>(null);
 
-  // The target outlives `open` so the dialog text holds while it closes.
-  const [deleteTarget, setDeleteTarget] = useState<{ kind: "vrrp" | "sync" | "vs"; name: string } | null>(null);
-  const [deleteOpen, setDeleteOpen] = useState(false);
-  const confirmDelete = (kind: "vrrp" | "sync" | "vs", name: string) => {
-    setDeleteTarget({ kind, name });
-    setDeleteOpen(true);
-  };
-
   // ---- Load data ----
-  const loadData = useCallback(async (refresh = false) => {
+  // State is set only after the requests return, so the mount effect sets none synchronously.
+  const load = useCallback(async (refresh: boolean) => {
     try {
-      setLoading(true);
-      setError(null);
       const [cfg, caps] = await Promise.all([
         haService.getConfig(refresh),
         haService.getCapabilities(),
       ]);
       setConfig(cfg);
       setCapabilities(caps);
+      setError(null);
     } catch (err) {
-      setError((err as ApiError).message || t("failedToLoad"));
+      setError(caughtMessage(err, t("failedToLoad")));
     } finally {
       setLoading(false);
     }
   }, [t]);
 
   useEffect(() => {
-    loadData();
-  }, [loadData]);
+    void load(false);
+  }, [load]);
 
-  useEffect(() => {
-    const tabParam = searchParams.get("tab");
-    if (tabParam === "vrrp" || tabParam === "sync" || tabParam === "vs") {
-      setSelectedTab(tabParam);
-    }
-  }, [searchParams]);
+  /** Re-read the device config after a change without swapping the page for the spinner. */
+  const reload = useCallback(async () => {
+    setRefreshing(true);
+    await load(true);
+    setRefreshing(false);
+  }, [load]);
 
-  const confirmToggleHA = () => {
-    setHaAction(haDisabled ? "enable" : "disable");
-    setHaConfirmOpen(true);
+  const retry = () => {
+    setLoading(true);
+    void load(true);
   };
+
+  // A tab from the URL applies until the user picks one for that URL.
+  const searchKey = searchParams.toString();
+  const tabParam = searchParams.get("tab");
+  const searchTab = HA_TABS.find((tab) => tab === tabParam) ?? null;
+  const selectedTab = pickedTab && pickedTab.search === searchKey ? pickedTab.tab : searchTab ?? "vrrp";
 
   // ---- Stats ----
   const vrrpGroupCount = config?.vrrp.groups.length ?? 0;
@@ -454,28 +419,86 @@ export function HighAvailabilityContent() {
     await haService.saveVrrpGroup(editingVrrpGroup, draft, {
       healthCheckTimeout: capabilities?.features.health_check_timeout?.supported ?? false,
     });
-    await loadData(true);
-  };
-
-  const confirmToggleVrrpGroup = (group: VrrpGroup) => {
-    setTogglingGroup({ name: group.name, disable: !group.disabled });
-    setGroupConfirmOpen(true);
+    await reload();
   };
 
   const handleSaveSyncGroup = async (draft: VrrpSyncGroupDraft) => {
     await haService.saveSyncGroup(editingSyncGroup, draft, {
       healthCheckTimeout: capabilities?.features.sync_group_health_check_timeout?.supported ?? false,
     });
-    await loadData(true);
+    await reload();
   };
 
   const handleSaveVS = async (draft: VirtualServerDraft) => {
     await haService.saveVirtualServer(editingVS, draft);
-    await loadData(true);
+    await reload();
   };
 
+  // ---- Page confirms ----
+  const afterChange = () => void reload();
+
+  const openConfirm = (subject: ConfirmSubject, action: PageConfirmAction) => {
+    if (!canEdit) return;
+    setConfirmSubject(subject);
+    setConfirm(action);
+    setConfirmOpen(true);
+  };
+
+  const confirmToggleHA = () => {
+    const disable = !haDisabled;
+    openConfirm(
+      { kind: "ha", disabled: haDisabled },
+      {
+        title: disable ? t("haConfirm.disableTitle") : t("haConfirm.enableTitle"),
+        description: disable ? t("haConfirm.disableDescription") : t("haConfirm.enableDescription"),
+        confirmLabel: tc("apply"),
+        failedMessage: tc("operationFailed"),
+        destructive: disable,
+        run: () => haService.setHaDisabled(disable),
+        onSuccess: afterChange,
+      },
+    );
+  };
+
+  const confirmToggleVrrpGroup = (group: VrrpGroup) => {
+    const name = group.name;
+    const disable = !group.disabled;
+    openConfirm(
+      { kind: "toggle", name, disabled: group.disabled },
+      {
+        title: disable ? t("vrrp.disableTitle") : t("vrrp.enableTitle"),
+        description: disable ? t("vrrp.disableDescription", { name }) : t("vrrp.enableDescription", { name }),
+        confirmLabel: tc("apply"),
+        failedMessage: tc("operationFailed"),
+        destructive: disable,
+        run: () => haService.setVrrpGroupDisabled(name, disable),
+        onSuccess: afterChange,
+      },
+    );
+  };
+
+  const deleteObject = (kind: DeleteKind, name: string) => {
+    if (kind === "vrrp") return haService.deleteVrrpGroup(name);
+    if (kind === "sync") return haService.deleteSyncGroup(name);
+    return haService.deleteVirtualServer(name);
+  };
+
+  const confirmDelete = (kind: DeleteKind, name: string) =>
+    openConfirm(
+      { kind, name },
+      {
+        title: t(`${kind}.deleteTitle`),
+        description: t(`${kind}.deleteDescription`, { name }),
+        confirmLabel: tc("delete"),
+        failedMessage: tc("operationFailed"),
+        destructive: true,
+        run: () => deleteObject(kind, name),
+        onSuccess: afterChange,
+      },
+    );
+
   // ---- Render states ----
-  if (loading && !config) {
+  if (loading) {
     return (
       <div className="flex items-center justify-center h-full">
         <LoadingSpinner />
@@ -486,11 +509,14 @@ export function HighAvailabilityContent() {
   if (error && !config) {
     return (
       <div className="flex flex-col items-center justify-center h-full gap-4">
-        <p className="text-destructive">{error}</p>
-        <Button variant="outline" onClick={() => loadData()}>{tc("retry")}</Button>
+        <FormErrorLine message={error} />
+        <Button variant="outline" onClick={retry}>{tc("retry")}</Button>
       </div>
     );
   }
+
+  // A refresh that dropped or changed what the confirm was opened for closes it.
+  if (confirmOpen && !confirmSubjectPresent(config, confirmSubject)) setConfirmOpen(false);
 
   return (
     <>
@@ -510,6 +536,7 @@ export function HighAvailabilityContent() {
                   <Checkbox
                     id="ha-enabled"
                     checked={!haDisabled}
+                    disabled={refreshing}
                     onCheckedChange={confirmToggleHA}
                   />
                   <label htmlFor="ha-enabled" className="text-sm font-medium cursor-pointer">
@@ -517,16 +544,16 @@ export function HighAvailabilityContent() {
                   </label>
                 </div>
               )}
-              <Button variant="outline" size="sm" onClick={() => loadData(true)} disabled={loading}>
-                <RefreshCw className={cn("h-4 w-4 mr-2", loading && "animate-spin")} />
+              <Button variant="outline" size="sm" onClick={() => void reload()} disabled={refreshing}>
+                <RefreshCw className={cn("h-4 w-4 mr-2", refreshing && "animate-spin")} />
                 {tc("refresh")}
               </Button>
             </div>
           </div>
 
           {error && (
-            <div className="mb-4 p-3 rounded-md bg-destructive/10 text-destructive text-sm">
-              {error}
+            <div className="mb-4">
+              <FormErrorLine message={error} />
             </div>
           )}
 
@@ -599,12 +626,12 @@ export function HighAvailabilityContent() {
           {/* Global Settings */}
           {config && (
             <div className="mb-4">
-              <GlobalSettingsPanel config={config} capabilities={capabilities} onSaved={() => loadData(true)} />
+              <GlobalSettingsPanel config={config} capabilities={capabilities} refreshing={refreshing} onSaved={() => void reload()} />
             </div>
           )}
 
           {/* Tabs */}
-          <Tabs value={selectedTab} onValueChange={(value) => setSelectedTab(value as "vrrp" | "sync" | "vs")}>
+          <Tabs value={selectedTab} onValueChange={(value) => setPickedTab({ search: searchKey, tab: value as HaTab })}>
             <div className="flex items-center justify-between mb-4">
               <TabsList>
                 <TabsTrigger value="vrrp" className="flex items-center gap-1.5">
@@ -641,6 +668,7 @@ export function HighAvailabilityContent() {
                 <Input
                   className="pl-9"
                   placeholder={t("search")}
+                  aria-label={t("search")}
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                 />
@@ -651,7 +679,7 @@ export function HighAvailabilityContent() {
             <TabsContent value="vrrp">
               <div className="flex justify-end mb-3">
                 {canEdit && (
-                  <Button size="sm" onClick={() => { setEditingVrrpGroup(null); setVrrpGroupModal(true); }}>
+                  <Button size="sm" disabled={refreshing} onClick={() => { setEditingVrrpGroup(null); setVrrpGroupModal(true); }}>
                     <Plus className="h-4 w-4 mr-2" /> {t("vrrp.add")}
                   </Button>
                 )}
@@ -666,7 +694,7 @@ export function HighAvailabilityContent() {
                       {t("vrrp.emptyHint")}
                     </p>
                     {canEdit && (
-                      <Button size="sm" onClick={() => { setEditingVrrpGroup(null); setVrrpGroupModal(true); }}>
+                      <Button size="sm" disabled={refreshing} onClick={() => { setEditingVrrpGroup(null); setVrrpGroupModal(true); }}>
                         <Plus className="h-4 w-4 mr-2" /> {t("vrrp.add")}
                       </Button>
                     )}
@@ -748,7 +776,9 @@ export function HighAvailabilityContent() {
                                       variant="ghost"
                                       size="icon"
                                       className="h-8 w-8"
+                                      disabled={refreshing}
                                       title={group.disabled ? t("vrrp.enable") : t("vrrp.disable")}
+                                      aria-label={group.disabled ? t("vrrp.enable") : t("vrrp.disable")}
                                       onClick={() => confirmToggleVrrpGroup(group)}
                                     >
                                       {group.disabled
@@ -760,6 +790,9 @@ export function HighAvailabilityContent() {
                                       variant="ghost"
                                       size="icon"
                                       className="h-8 w-8"
+                                      disabled={refreshing}
+                                      title={tc("edit")}
+                                      aria-label={tc("edit")}
                                       onClick={() => { setEditingVrrpGroup(group); setVrrpGroupModal(true); }}
                                     >
                                       <Pencil className="h-4 w-4" />
@@ -768,6 +801,9 @@ export function HighAvailabilityContent() {
                                       variant="ghost"
                                       size="icon"
                                       className="h-8 w-8 text-destructive hover:text-destructive"
+                                      disabled={refreshing}
+                                      title={tc("delete")}
+                                      aria-label={tc("delete")}
                                       onClick={() => confirmDelete("vrrp", group.name)}
                                     >
                                       <Trash2 className="h-4 w-4" />
@@ -796,7 +832,7 @@ export function HighAvailabilityContent() {
             <TabsContent value="sync">
               <div className="flex justify-end mb-3">
                 {canEdit && (
-                  <Button size="sm" onClick={() => { setEditingSyncGroup(null); setSyncGroupModal(true); }}>
+                  <Button size="sm" disabled={refreshing} onClick={() => { setEditingSyncGroup(null); setSyncGroupModal(true); }}>
                     <Plus className="h-4 w-4 mr-2" /> {t("sync.add")}
                   </Button>
                 )}
@@ -811,7 +847,7 @@ export function HighAvailabilityContent() {
                       {t("sync.emptyHint")}
                     </p>
                     {canEdit && (
-                      <Button size="sm" onClick={() => { setEditingSyncGroup(null); setSyncGroupModal(true); }}>
+                      <Button size="sm" disabled={refreshing} onClick={() => { setEditingSyncGroup(null); setSyncGroupModal(true); }}>
                         <Plus className="h-4 w-4 mr-2" /> {t("sync.add")}
                       </Button>
                     )}
@@ -865,6 +901,9 @@ export function HighAvailabilityContent() {
                                       variant="ghost"
                                       size="icon"
                                       className="h-8 w-8"
+                                      disabled={refreshing}
+                                      title={tc("edit")}
+                                      aria-label={tc("edit")}
                                       onClick={() => { setEditingSyncGroup(sg); setSyncGroupModal(true); }}
                                     >
                                       <Pencil className="h-4 w-4" />
@@ -873,6 +912,9 @@ export function HighAvailabilityContent() {
                                       variant="ghost"
                                       size="icon"
                                       className="h-8 w-8 text-destructive hover:text-destructive"
+                                      disabled={refreshing}
+                                      title={tc("delete")}
+                                      aria-label={tc("delete")}
                                       onClick={() => confirmDelete("sync", sg.name)}
                                     >
                                       <Trash2 className="h-4 w-4" />
@@ -901,7 +943,7 @@ export function HighAvailabilityContent() {
             <TabsContent value="vs">
               <div className="flex justify-end mb-3">
                 {canEdit && (
-                  <Button size="sm" onClick={() => { setEditingVS(null); setVsModal(true); }}>
+                  <Button size="sm" disabled={refreshing} onClick={() => { setEditingVS(null); setVsModal(true); }}>
                     <Plus className="h-4 w-4 mr-2" /> {t("vs.add")}
                   </Button>
                 )}
@@ -916,7 +958,7 @@ export function HighAvailabilityContent() {
                       {t("vs.emptyHint")}
                     </p>
                     {canEdit && (
-                      <Button size="sm" onClick={() => { setEditingVS(null); setVsModal(true); }}>
+                      <Button size="sm" disabled={refreshing} onClick={() => { setEditingVS(null); setVsModal(true); }}>
                         <Plus className="h-4 w-4 mr-2" /> {t("vs.add")}
                       </Button>
                     )}
@@ -981,6 +1023,9 @@ export function HighAvailabilityContent() {
                                       variant="ghost"
                                       size="icon"
                                       className="h-8 w-8"
+                                      disabled={refreshing}
+                                      title={tc("edit")}
+                                      aria-label={tc("edit")}
                                       onClick={() => { setEditingVS(vs); setVsModal(true); }}
                                     >
                                       <Pencil className="h-4 w-4" />
@@ -989,6 +1034,9 @@ export function HighAvailabilityContent() {
                                       variant="ghost"
                                       size="icon"
                                       className="h-8 w-8 text-destructive hover:text-destructive"
+                                      disabled={refreshing}
+                                      title={tc("delete")}
+                                      aria-label={tc("delete")}
                                       onClick={() => confirmDelete("vs", vs.name)}
                                     >
                                       <Trash2 className="h-4 w-4" />
@@ -1050,52 +1098,7 @@ export function HighAvailabilityContent() {
         />
       )}
 
-      <ConfirmDialog
-        open={haConfirmOpen}
-        onOpenChange={setHaConfirmOpen}
-        title={haAction === "disable" ? t("haConfirm.disableTitle") : t("haConfirm.enableTitle")}
-        description={haAction === "disable" ? t("haConfirm.disableDescription") : t("haConfirm.enableDescription")}
-        actionLabel={t("apply")}
-        destructive={haAction === "disable"}
-        onConfirm={async () => {
-          await haService.setHaDisabled(haAction === "disable");
-          await loadData(true);
-        }}
-      />
-
-      <ConfirmDialog
-        open={groupConfirmOpen}
-        onOpenChange={setGroupConfirmOpen}
-        title={togglingGroup?.disable ? t("vrrp.disableTitle") : t("vrrp.enableTitle")}
-        description={
-          togglingGroup?.disable
-            ? t("vrrp.disableDescription", { name: togglingGroup?.name ?? "" })
-            : t("vrrp.enableDescription", { name: togglingGroup?.name ?? "" })
-        }
-        actionLabel={t("apply")}
-        destructive={!!togglingGroup?.disable}
-        onConfirm={async () => {
-          await haService.setVrrpGroupDisabled(togglingGroup!.name, togglingGroup!.disable);
-          await loadData(true);
-        }}
-      />
-
-      {/* Delete dialog */}
-      <ConfirmDialog
-        open={deleteOpen}
-        onOpenChange={setDeleteOpen}
-        title={t(`${deleteTarget?.kind ?? "vrrp"}.deleteTitle`)}
-        description={t(`${deleteTarget?.kind ?? "vrrp"}.deleteDescription`, { name: deleteTarget?.name ?? "" })}
-        actionLabel={tc("delete")}
-        destructive
-        onConfirm={async () => {
-          const target = deleteTarget!;
-          if (target.kind === "vrrp") await haService.deleteVrrpGroup(target.name);
-          else if (target.kind === "sync") await haService.deleteSyncGroup(target.name);
-          else await haService.deleteVirtualServer(target.name);
-          await loadData(true);
-        }}
-      />
+      <PageConfirmDialog open={confirmOpen} onOpenChange={setConfirmOpen} action={confirm} />
     </>
   );
 }

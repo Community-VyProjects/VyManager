@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -14,16 +14,6 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import {
   ArrowRight,
   Box,
@@ -44,14 +34,13 @@ import {
   type ContainerSSHResponse,
 } from "@/lib/api/container";
 import { removableVolumeDirs, VOLUME_BASE } from "@/lib/api/container-save-ops";
-import type { ApiError } from "@/lib/types/api";
 import { APP_CATALOG } from "@/lib/apps-catalog";
 import { isProtectedStackContainer } from "@/lib/appliance";
-import { isDisconnectError, stackRestartOrder, waitForBackend, waitForUi } from "@/lib/api-error";
+import { caughtMessage, isDisconnectError, stackRestartOrder, waitForBackend, waitForUi } from "@/lib/api-error";
 import { useSessionStore } from "@/store/session-store";
+import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { ContainerModal } from "./ContainerModal";
 import { ContainerFilesModal } from "./ContainerFilesModal";
-import { DeleteContainerModal } from "./DeleteContainerModal";
 import { SshOutputModal } from "./SshOutputModal";
 
 interface Props {
@@ -88,11 +77,12 @@ export function ContainersTab({ config, capabilities, hasWritePermission, refres
   const [modalOpen, setModalOpen] = useState(false);
   const [modalKey, setModalKey] = useState(0);
   const [editingContainer, setEditingContainer] = useState<ContainerInstance | null>(null);
-  const [deleteOpen, setDeleteOpen] = useState(false);
-  const [deletingContainer, setDeletingContainer] = useState<ContainerInstance | null>(null);
+  // The action stays set after close so the dialog text does not change while it animates out.
+  const [confirm, setConfirm] = useState<PageConfirmAction | null>(null);
+  // The container (and, for a delete that names it, its image) the confirm was opened for; null for the stack update.
+  const [confirmSubject, setConfirmSubject] = useState<{ name: string; image?: string } | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
   const [filesContainer, setFilesContainer] = useState<ContainerInstance | null>(null);
-  const [pending, setPending] = useState<PendingAction | null>(null);
-  const [pendingOpen, setPendingOpen] = useState(false);
   const [ssh, setSsh] = useState<SshState>({ open: false, title: "", loading: false, success: null });
   const [pulledImages, setPulledImages] = useState<string[]>([]);
   const [imagesLoading, setImagesLoading] = useState(false);
@@ -107,6 +97,13 @@ export function ContainersTab({ config, capabilities, hasWritePermission, refres
   const containers = config.containers;
   const stackContainers = containers.filter((c) => isProtectedStackContainer(appliance, c.name));
   const writeDisabled = refreshing || ssh.loading;
+  // A refresh that dropped the container, or changed the image a delete names, closes the confirm.
+  const subjectPresent =
+    confirmSubject === null ||
+    containers.some(
+      (c) => c.name === confirmSubject.name && (confirmSubject.image === undefined || (c.image ?? "") === confirmSubject.image),
+    );
+  if (confirmOpen && !subjectPresent) setConfirmOpen(false);
 
   const openModal = async (container: ContainerInstance | null) => {
     setEditingContainer(container);
@@ -118,7 +115,7 @@ export function ContainersTab({ config, capabilities, hasWritePermission, refres
       setPulledImages(await containerService.getImages());
     } catch (err: unknown) {
       setPulledImages([]);
-      setImagesError((err as ApiError).message || tr("images.loadFailed"));
+      setImagesError(caughtMessage(err, tr("images.loadFailed")));
     } finally {
       setImagesLoading(false);
     }
@@ -129,28 +126,46 @@ export function ContainersTab({ config, capabilities, hasWritePermission, refres
     void onReload();
   };
 
-  const openDelete = (container: ContainerInstance) => {
-    setDeletingContainer(container);
-    setDeleteOpen(true);
-  };
-
-  const handleDelete = async () => {
-    if (!deletingContainer) return;
-    if (isProtectedStackContainer(appliance, deletingContainer.name)) throw new Error(t("tab.stackProtected"));
-    await containerService.deleteContainer(deletingContainer.name);
+  const deleteContainer = async (name: string) => {
+    if (isProtectedStackContainer(appliance, name)) throw new Error(t("tab.stackProtected"));
+    await containerService.deleteContainer(name);
     // Best-effort: remove the container's directory tree after a successful commit,
     // unless another container mounts a path inside it (or a path containing it).
     const otherSources = containers
-      .filter((c) => c.name !== deletingContainer.name)
+      .filter((c) => c.name !== name)
       .flatMap((c) => c.volumes.map((v) => v.source ?? ""));
-    for (const dir of removableVolumeDirs([`${VOLUME_BASE}${deletingContainer.name}`], otherSources)) {
+    for (const dir of removableVolumeDirs([`${VOLUME_BASE}${name}`], otherSources)) {
       try {
         await containerService.removeContainerDir(dir);
       } catch {
         /* the VyOS config is already saved */
       }
     }
-    void onReload();
+  };
+
+  const openDelete = (container: ContainerInstance) => {
+    if (!hasWritePermission) return;
+    const name = container.name;
+    const image = container.image;
+    const mono = (chunks: ReactNode) => <span className="font-mono font-semibold">{chunks}</span>;
+    const monoImage = (chunks: ReactNode) => <span className="font-mono">{chunks}</span>;
+    setConfirmSubject({ name, image: image ?? "" });
+    setConfirm({
+      title: t("deleteModal.title"),
+      description: (
+        <>
+          {t.rich("deleteModal.confirm", { name, mono })}
+          {image && t.rich("deleteModal.image", { image, mono: monoImage })}{" "}
+          {t("deleteModal.irreversible")}
+        </>
+      ),
+      confirmLabel: t("deleteModal.title"),
+      failedMessage: t("deleteModal.failed"),
+      destructive: true,
+      run: () => deleteContainer(name),
+      onSuccess: () => void onReload(),
+    });
+    setConfirmOpen(true);
   };
 
   /** `reload`: the action changed the image, so the update badge is re-read after a success. */
@@ -161,13 +176,8 @@ export function ContainersTab({ config, capabilities, hasWritePermission, refres
       setSsh({ open: true, title, loading: false, success: result.success, output: result.output, error: result.error });
       if (result.success && reload) void onReload();
     } catch (err: unknown) {
-      setSsh({ open: true, title, loading: false, success: false, error: (err as ApiError).message || t("sshOutput.failed") });
+      setSsh({ open: true, title, loading: false, success: false, error: caughtMessage(err, t("sshOutput.failed")) });
     }
-  };
-
-  const confirmAction = (action: PendingAction) => {
-    setPending(action);
-    setPendingOpen(true);
   };
 
   const updateStack = () => {
@@ -247,37 +257,50 @@ export function ContainersTab({ config, capabilities, hasWritePermission, refres
           show(false, { success: true });
           return;
         }
-        show(false, { success: false, error: (err as ApiError).message || t("sshOutput.failed") });
+        show(false, { success: false, error: caughtMessage(err, t("sshOutput.failed")) });
       }
     })();
   };
 
-  const runPending = () => {
-    setPendingOpen(false);
-    if (!pending) return;
-    if (pending.kind === "restart") {
-      const name = pending.name;
-      void runSsh(t("tab.restartTitle", { name }), () => containerService.restartContainer(name));
-    } else if (pending.kind === "deleteImage") {
-      const name = pending.name;
-      void runSsh(tr("images.deleteImageTitle", { image: pending.image }), () => containerService.deleteImage(name));
-    } else {
-      updateStack();
-    }
+  /** The output dialog shows how the action went, so the confirm closes as soon as it starts. */
+  const confirmAction = (action: PendingAction) => {
+    if (!hasWritePermission) return;
+    const start =
+      action.kind === "restart"
+        ? () => void runSsh(t("tab.restartTitle", { name: action.name }), () => containerService.restartContainer(action.name))
+        : action.kind === "deleteImage"
+          ? () => {
+              if (isProtectedStackContainer(appliance, action.name)) throw new Error(t("tab.stackProtected"));
+              void runSsh(tr("images.deleteImageTitle", { image: action.image }), () => containerService.deleteImage(action.name));
+            }
+          : updateStack;
+    setConfirmSubject(
+      action.kind === "updateStack"
+        ? null
+        : action.kind === "deleteImage"
+          ? { name: action.name, image: action.image }
+          : { name: action.name },
+    );
+    setConfirm({
+      title:
+        action.kind === "restart"
+          ? t("tab.restartTitle", { name: action.name })
+          : action.kind === "deleteImage"
+            ? tr("images.deleteImageTitle", { image: action.image })
+            : t("tab.updateVyManager"),
+      description:
+        action.kind === "restart"
+          ? t("tab.restartConfirm", { name: action.name })
+          : action.kind === "deleteImage"
+            ? t("tab.deleteImageConfirm", { name: action.name, image: action.image })
+            : t("tab.updateStackConfirm"),
+      confirmLabel: tc("apply"),
+      failedMessage: t("sshOutput.failed"),
+      destructive: action.kind === "deleteImage",
+      run: async () => start(),
+    });
+    setConfirmOpen(true);
   };
-
-  const pendingTitle =
-    pending?.kind === "restart"
-      ? t("tab.restartTitle", { name: pending.name })
-      : pending?.kind === "deleteImage"
-        ? tr("images.deleteImageTitle", { image: pending.image })
-        : t("tab.updateVyManager");
-  const pendingText =
-    pending?.kind === "restart"
-      ? t("tab.restartConfirm", { name: pending.name })
-      : pending?.kind === "deleteImage"
-        ? t("tab.deleteImageConfirm", { name: pending.name, image: pending.image })
-        : t("tab.updateStackConfirm");
 
   return (
     <>
@@ -443,25 +466,7 @@ export function ContainersTab({ config, capabilities, hasWritePermission, refres
         />
       )}
 
-      <DeleteContainerModal
-        open={deleteOpen}
-        onOpenChange={setDeleteOpen}
-        container={deletingContainer}
-        onConfirm={handleDelete}
-      />
-
-      <AlertDialog open={pendingOpen} onOpenChange={setPendingOpen}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{pendingTitle}</AlertDialogTitle>
-            <AlertDialogDescription>{pendingText}</AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>{tc("cancel")}</AlertDialogCancel>
-            <AlertDialogAction onClick={runPending}>{t("tab.apply")}</AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <PageConfirmDialog open={confirmOpen} onOpenChange={setConfirmOpen} action={confirm} />
 
       <SshOutputModal
         open={ssh.open}

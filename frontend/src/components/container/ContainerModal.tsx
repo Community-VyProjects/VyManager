@@ -26,7 +26,7 @@ import {
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
-import { AlertCircle, AlertTriangle, Check, ChevronsUpDown, Loader2, Plus } from "lucide-react";
+import { AlertTriangle, Check, ChevronsUpDown, Loader2, Plus } from "lucide-react";
 import { NONE_SENTINEL } from "@/lib/named-list-select-options";
 import { containerService } from "@/lib/api/container";
 import type {
@@ -52,10 +52,11 @@ import {
   VOLUME_BASE,
   type ContainerProblem,
 } from "@/lib/api/container-save-ops";
-import type { ApiError } from "@/lib/types/api";
 import { AttachmentMacSelect } from "./AttachmentMacSelect";
 import { RowList } from "./RowList";
 import { SECTION_LABEL_KEYS } from "./container-form";
+import { caughtMessage } from "@/lib/api-error";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 
 interface Props {
   open: boolean;
@@ -199,7 +200,7 @@ export function ContainerModal({
       }
       onOpenChange(false);
     } catch (err: unknown) {
-      setError((err as ApiError).message || tc("operationFailed"));
+      setError(caughtMessage(err, tc("operationFailed")));
     } finally {
       setSaving(false);
     }
@@ -251,6 +252,7 @@ export function ContainerModal({
           </TabsList>
 
           <ScrollArea className="max-h-[55vh] mt-2 pr-4">
+            <fieldset disabled={saving} className="contents">
             {/* ---------------------------------------------------------------- General */}
             <TabsContent value="general" className="m-0 px-1">
               <div className="space-y-4 pb-2">
@@ -370,6 +372,7 @@ export function ContainerModal({
                   <Label htmlFor="c-restart">{t("modal.restartPolicy")}</Label>
                   <NamedListSelect
                     id="c-restart"
+                    disabled={saving}
                     value={draft.restart ?? ""}
                     names={values.restart_policies || []}
                     onValueChange={(v) => set({ restart: v })}
@@ -382,6 +385,7 @@ export function ContainerModal({
                     <Label htmlFor="c-log">{t("modal.logDriver")}</Label>
                     <NamedListSelect
                       id="c-log"
+                      disabled={saving}
                       value={draft.log_driver ?? ""}
                       names={values.log_drivers || []}
                       onValueChange={(v) => set({ log_driver: v })}
@@ -460,6 +464,7 @@ export function ContainerModal({
                         <Label htmlFor="c-hc-interval">{t("modal.healthInterval")}</Label>
                         <Select
                           value={intervalMode}
+                          disabled={saving}
                           onValueChange={(mode) => {
                             setIntervalSeconds(mode === CUSTOM);
                             setHealth({ interval: intervalKeywords.includes(mode) ? mode : "" });
@@ -517,6 +522,7 @@ export function ContainerModal({
                       <Label htmlFor="c-net">{tr("wizard.network")}</Label>
                       <NamedListSelect
                         id="c-net"
+                        disabled={saving}
                         value={attachment?.name ?? ""}
                         names={availableNetworks.map((n) => n.name)}
                         onValueChange={pickNetwork}
@@ -562,6 +568,7 @@ export function ContainerModal({
                         <Label htmlFor={`c-port-proto-${index}`} className="text-xs">{t("modal.protocol")}</Label>
                         <NamedListSelect
                           id={`c-port-proto-${index}`}
+                          disabled={saving}
                           value={row.protocol ?? ""}
                           names={values.port_protocols || []}
                           onValueChange={(v) => update({ protocol: v })}
@@ -623,6 +630,7 @@ export function ContainerModal({
                         <Label htmlFor={`c-vol-mode-${index}`} className="text-xs">{t("modal.mode")}</Label>
                         <NamedListSelect
                           id={`c-vol-mode-${index}`}
+                          disabled={saving}
                           value={row.mode ?? ""}
                           names={values.volume_modes || []}
                           onValueChange={(v) => update({ mode: v })}
@@ -633,6 +641,7 @@ export function ContainerModal({
                         <Label htmlFor={`c-vol-prop-${index}`} className="text-xs">{t("modal.propagation")}</Label>
                         <NamedListSelect
                           id={`c-vol-prop-${index}`}
+                          disabled={saving}
                           value={row.propagation ?? ""}
                           names={values.volume_propagations || []}
                           onValueChange={(v) => update({ propagation: v })}
@@ -781,15 +790,11 @@ export function ContainerModal({
                 </RowList>
               </div>
             </TabsContent>
+            </fieldset>
           </ScrollArea>
         </Tabs>
 
-        {error && (
-          <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3 mt-2">
-            <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-            <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
-          </div>
-        )}
+        {error && <div className="mt-2"><FormErrorLine message={error} /></div>}
 
         <DialogFooter className="mt-2">
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>{tc("cancel")}</Button>

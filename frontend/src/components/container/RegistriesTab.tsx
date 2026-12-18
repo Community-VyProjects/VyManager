@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -21,8 +21,8 @@ import {
   type ContainerConfig,
   type ContainerRegistry,
 } from "@/lib/api/container";
+import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { RegistryModal } from "./RegistryModal";
-import { DeleteRegistryModal } from "./DeleteRegistryModal";
 
 interface Props {
   config: ContainerConfig;
@@ -39,11 +39,15 @@ export function RegistriesTab({ config, capabilities, hasWritePermission, refres
   const [modalOpen, setModalOpen] = useState(false);
   const [modalKey, setModalKey] = useState(0);
   const [editingRegistry, setEditingRegistry] = useState<ContainerRegistry | null>(null);
-  const [deleteOpen, setDeleteOpen] = useState(false);
-  const [deletingRegistry, setDeletingRegistry] = useState<ContainerRegistry | null>(null);
+  // The action stays set after close so the dialog text does not change while it animates out.
+  const [confirm, setConfirm] = useState<PageConfirmAction | null>(null);
+  const [confirmName, setConfirmName] = useState<string | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
 
   const registries = config.registries;
   const { features } = capabilities;
+  // A refresh that dropped the registry the confirm was opened for closes it.
+  if (confirmOpen && !registries.some((registry) => registry.name === confirmName)) setConfirmOpen(false);
 
   const openModal = (registry: ContainerRegistry | null) => {
     setEditingRegistry(registry);
@@ -51,19 +55,26 @@ export function RegistriesTab({ config, capabilities, hasWritePermission, refres
     setModalOpen(true);
   };
 
+  const mono = (chunks: ReactNode) => <span className="font-mono font-semibold">{chunks}</span>;
+
   const openDelete = (registry: ContainerRegistry) => {
-    setDeletingRegistry(registry);
-    setDeleteOpen(true);
+    if (!hasWritePermission) return;
+    const name = registry.name;
+    setConfirmName(name);
+    setConfirm({
+      title: t("deleteRegistry.title"),
+      description: t.rich("deleteRegistry.confirm", { name, mono }),
+      confirmLabel: t("deleteRegistry.title"),
+      failedMessage: t("deleteRegistry.failed"),
+      destructive: true,
+      run: () => containerService.deleteRegistry(name),
+      onSuccess: () => void onReload(),
+    });
+    setConfirmOpen(true);
   };
 
   const handleSubmit = async (draft: ContainerRegistry) => {
     await containerService.saveRegistry(editingRegistry, draft, features);
-    void onReload();
-  };
-
-  const handleDelete = async () => {
-    if (!deletingRegistry) return;
-    await containerService.deleteRegistry(deletingRegistry.name);
     void onReload();
   };
 
@@ -163,12 +174,7 @@ export function RegistriesTab({ config, capabilities, hasWritePermission, refres
         onSubmit={handleSubmit}
       />
 
-      <DeleteRegistryModal
-        open={deleteOpen}
-        onOpenChange={setDeleteOpen}
-        registry={deletingRegistry}
-        onConfirm={handleDelete}
-      />
+      <PageConfirmDialog open={confirmOpen} onOpenChange={setConfirmOpen} action={confirm} />
     </>
   );
 }

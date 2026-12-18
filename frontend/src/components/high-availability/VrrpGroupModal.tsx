@@ -28,7 +28,6 @@ import {
 import { ChevronDown, Loader2, Plus, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { withPendingValue } from "@/lib/multi-value-pending";
-import type { ApiError } from "@/lib/types/api";
 import type { HACapabilities, VrrpGroup, VrrpSyncGroup } from "@/lib/api/high-availability";
 import {
   HA_PASSWORD_MAX,
@@ -42,6 +41,7 @@ import {
 } from "@/lib/api/high-availability-save-ops";
 import { HA_FIELD_LABELS } from "./ha-field-labels";
 import { GarpFields, HealthCheckFields, TransitionScriptFields } from "./HaSectionFields";
+import { caughtMessage } from "@/lib/api-error";
 
 interface VrrpGroupModalProps {
   onOpenChange: (open: boolean) => void;
@@ -140,7 +140,7 @@ export function VrrpGroupModal({
       await onSubmit(saved);
       onOpenChange(false);
     } catch (err) {
-      setError((err as ApiError).message || tc("operationFailed"));
+      setError(caughtMessage(err, tc("operationFailed")));
     } finally {
       setLoading(false);
     }
