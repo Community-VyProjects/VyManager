@@ -225,9 +225,11 @@ function GlobalSettingsPanel({ config, capabilities, onSaved }: { config: HAConf
             <FormErrorLine message={error} />
 
             <div className="space-y-1.5">
-              <Label>{t("globals.vrrpVersion")}</Label>
+              <Label htmlFor="ha-globals-version">{t("globals.vrrpVersion")}</Label>
               <NamedListSelect
+                id="ha-globals-version"
                 value={draft.version}
+                disabled={loading}
                 onValueChange={(v) => setDraft((p) => ({ ...p, version: v }))}
                 names={vrrpVersions}
                 noneLabel={tc("default")}
@@ -235,24 +237,27 @@ function GlobalSettingsPanel({ config, capabilities, onSaved }: { config: HAConf
             </div>
 
             <div className="space-y-1.5">
-              <Label>{t("globals.startupDelayLabel")}</Label>
+              <Label htmlFor="ha-globals-startup-delay">{t("globals.startupDelayLabel")}</Label>
               <Input
+                id="ha-globals-startup-delay"
                 type="number"
+                disabled={loading}
                 {...HA_RANGES.startup_delay}
                 value={draft.startup_delay}
                 onChange={(e) => setDraft((p) => ({ ...p, startup_delay: e.target.value }))}
               />
             </div>
 
-            <div className="space-y-3">
-              <Label className="text-sm font-medium">{t("garp")}</Label>
-              <GarpFields value={draft.garp} onChange={(garp) => setDraft((p) => ({ ...p, garp }))} />
+            <div className="space-y-3" role="group" aria-labelledby="ha-globals-garp">
+              <p id="ha-globals-garp" className="text-sm font-medium leading-none">{t("garp")}</p>
+              <GarpFields value={draft.garp} onChange={(garp) => setDraft((p) => ({ ...p, garp }))} disabled={loading} />
             </div>
 
             <div className="flex items-center gap-3 rounded-lg border p-3">
               <Checkbox
                 id="snmp-dialog"
                 checked={draft.snmp}
+                disabled={loading}
                 onCheckedChange={(v) => setDraft((p) => ({ ...p, snmp: v === true }))}
               />
               <label htmlFor="snmp-dialog" className="text-sm font-medium cursor-pointer">
@@ -265,7 +270,7 @@ function GlobalSettingsPanel({ config, capabilities, onSaved }: { config: HAConf
                 <Checkbox
                   id="snmp-trap-dialog"
                   checked={draft.snmp && draft.snmp_trap}
-                  disabled={!draft.snmp}
+                  disabled={!draft.snmp || loading}
                   onCheckedChange={(v) => setDraft((p) => ({ ...p, snmp_trap: v === true }))}
                 />
                 <label htmlFor="snmp-trap-dialog" className="text-sm font-medium cursor-pointer">

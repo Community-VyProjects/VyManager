@@ -125,11 +125,12 @@ export function VirtualServerModal({
             <FormErrorLine message={error} />
 
             <div className="space-y-1.5">
-              <Label>{t("vsModal.serverName")} <span className="text-destructive">*</span></Label>
+              <Label htmlFor="vs-name">{t("vsModal.serverName")} <span className="text-destructive">*</span></Label>
               <Input
+                id="vs-name"
                 value={draft.name}
                 onChange={(e) => set("name")(e.target.value)}
-                disabled={isEdit}
+                disabled={isEdit || loading}
                 placeholder={t("example", { value: "web-lb" })}
                 className={isEdit ? "opacity-60" : ""}
               />
@@ -137,8 +138,10 @@ export function VirtualServerModal({
 
             <div className="grid grid-cols-3 gap-4">
               <div className="space-y-1.5">
-                <Label>{t("vsModal.virtualIpAddress")}</Label>
+                <Label htmlFor="vs-address">{t("vsModal.virtualIpAddress")}</Label>
                 <Input
+                  id="vs-address"
+                  disabled={loading}
                   value={draft.address}
                   onChange={(e) => set("address")(e.target.value)}
                   placeholder="10.0.0.100"
@@ -146,8 +149,10 @@ export function VirtualServerModal({
                 />
               </div>
               <div className="space-y-1.5">
-                <Label>{t("port")}</Label>
+                <Label htmlFor="vs-port">{t("port")}</Label>
                 <Input
+                  id="vs-port"
+                  disabled={loading}
                   type="number"
                   {...HA_RANGES.port}
                   value={draft.port}
@@ -155,8 +160,10 @@ export function VirtualServerModal({
                 />
               </div>
               <div className="space-y-1.5">
-                <Label>{t("vsModal.fwMark")}</Label>
+                <Label htmlFor="vs-fwmark">{t("vsModal.fwMark")}</Label>
                 <Input
+                  id="vs-fwmark"
+                  disabled={loading}
                   type="number"
                   {...HA_RANGES.fwmark}
                   value={draft.fwmark}
@@ -167,27 +174,33 @@ export function VirtualServerModal({
 
             <div className="grid grid-cols-3 gap-4">
               <div className="space-y-1.5">
-                <Label>{t("protocol")}</Label>
+                <Label htmlFor="vs-protocol">{t("protocol")}</Label>
                 <NamedListSelect
+                  id="vs-protocol"
                   value={draft.protocol}
+                  disabled={loading}
                   onValueChange={set("protocol")}
                   names={capabilities?.protocols || []}
                   noneLabel={tc("default")}
                 />
               </div>
               <div className="space-y-1.5">
-                <Label>{t("algorithm")}</Label>
+                <Label htmlFor="vs-algorithm">{t("algorithm")}</Label>
                 <NamedListSelect
+                  id="vs-algorithm"
                   value={draft.algorithm}
+                  disabled={loading}
                   onValueChange={set("algorithm")}
                   names={capabilities?.algorithms || []}
                   noneLabel={tc("default")}
                 />
               </div>
               <div className="space-y-1.5">
-                <Label>{t("vsModal.forwardMethod")}</Label>
+                <Label htmlFor="vs-forward-method">{t("vsModal.forwardMethod")}</Label>
                 <NamedListSelect
+                  id="vs-forward-method"
                   value={draft.forward_method}
+                  disabled={loading}
                   onValueChange={set("forward_method")}
                   names={capabilities?.forward_methods || []}
                   noneLabel={tc("default")}
@@ -197,8 +210,10 @@ export function VirtualServerModal({
 
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-1.5">
-                <Label>{t("vsModal.delayLoop")}</Label>
+                <Label htmlFor="vs-delay-loop">{t("vsModal.delayLoop")}</Label>
                 <Input
+                  id="vs-delay-loop"
+                  disabled={loading}
                   type="number"
                   {...HA_RANGES.delay_loop}
                   value={draft.delay_loop}
@@ -206,8 +221,10 @@ export function VirtualServerModal({
                 />
               </div>
               <div className="space-y-1.5">
-                <Label>{t("vsModal.persistenceTimeout")}</Label>
+                <Label htmlFor="vs-persistence-timeout">{t("vsModal.persistenceTimeout")}</Label>
                 <Input
+                  id="vs-persistence-timeout"
+                  disabled={loading}
                   type="number"
                   min={persistence.min}
                   max={persistence.max}
@@ -219,13 +236,14 @@ export function VirtualServerModal({
 
             <Separator />
 
-            <div className="space-y-3">
+            <div className="space-y-3" role="group" aria-labelledby="vs-real-servers">
               <div className="flex items-center justify-between">
-                <Label>{t("realServers")} <span className="text-destructive">*</span></Label>
+                <p id="vs-real-servers" className="text-sm font-medium leading-none">{t("realServers")} <span className="text-destructive">*</span></p>
                 <Button
                   type="button"
                   variant="outline"
                   size="sm"
+                  disabled={loading}
                   onClick={() => set("real_servers")([...draft.real_servers, emptyRealServer()])}
                 >
                   <Plus className="h-3.5 w-3.5 mr-1" /> {t("vsModal.addServer")}
@@ -249,6 +267,7 @@ export function VirtualServerModal({
                           variant="ghost"
                           size="icon"
                           className="h-7 w-7 text-destructive hover:text-destructive"
+                          disabled={loading}
                           onClick={() => set("real_servers")(draft.real_servers.filter((_, i) => i !== idx))}
                           aria-label={t("remove")}
                         >
@@ -257,10 +276,12 @@ export function VirtualServerModal({
                       </div>
                       <div className="grid grid-cols-2 gap-3">
                         <div className="space-y-1.5">
-                          <Label className="text-xs text-muted-foreground">
+                          <Label htmlFor={`vs-rs-${idx}-address`} className="text-xs text-muted-foreground">
                             {t("vsModal.ipAddress")} <span className="text-destructive">*</span>
                           </Label>
                           <Input
+                            id={`vs-rs-${idx}-address`}
+                            disabled={loading}
                             value={rs.address}
                             onChange={(e) => setRealServer(idx, "address", e.target.value)}
                             placeholder="10.0.0.10"
@@ -268,10 +289,12 @@ export function VirtualServerModal({
                           />
                         </div>
                         <div className="space-y-1.5">
-                          <Label className="text-xs text-muted-foreground">
+                          <Label htmlFor={`vs-rs-${idx}-port`} className="text-xs text-muted-foreground">
                             {t("port")} <span className="text-destructive">*</span>
                           </Label>
                           <Input
+                            id={`vs-rs-${idx}-port`}
+                            disabled={loading}
                             type="number"
                             {...HA_RANGES.port}
                             value={rs.port}
@@ -279,8 +302,10 @@ export function VirtualServerModal({
                           />
                         </div>
                         <div className="space-y-1.5">
-                          <Label className="text-xs text-muted-foreground">{t("vsModal.connectionTimeout")}</Label>
+                          <Label htmlFor={`vs-rs-${idx}-connection-timeout`} className="text-xs text-muted-foreground">{t("vsModal.connectionTimeout")}</Label>
                           <Input
+                            id={`vs-rs-${idx}-connection-timeout`}
+                            disabled={loading}
                             type="number"
                             {...HA_RANGES.connection_timeout}
                             value={rs.connection_timeout}
@@ -288,8 +313,10 @@ export function VirtualServerModal({
                           />
                         </div>
                         <div className="space-y-1.5">
-                          <Label className="text-xs text-muted-foreground">{t("vsModal.healthCheckScript")}</Label>
+                          <Label htmlFor={`vs-rs-${idx}-health-check-script`} className="text-xs text-muted-foreground">{t("vsModal.healthCheckScript")}</Label>
                           <Input
+                            id={`vs-rs-${idx}-health-check-script`}
+                            disabled={loading}
                             value={rs.health_check_script}
                             onChange={(e) => setRealServer(idx, "health_check_script", e.target.value)}
                             className="font-mono"

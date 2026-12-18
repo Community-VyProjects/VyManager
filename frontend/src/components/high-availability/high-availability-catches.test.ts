@@ -30,3 +30,30 @@ describe("the high availability screens' catches", () => {
     assert.deepEqual(lines(/bg-destructive\/10 border border-destructive\/20/g), []);
   });
 });
+
+describe("the high availability dialogs while a save runs", () => {
+  const read = (name: string) => readFileSync(`${DIR}/${name}`, "utf8");
+
+  it("pass the saving flag to the shared section fields", () => {
+    const sync = read("SyncGroupModal.tsx");
+    assert.match(sync, /<HealthCheckFields\b(?:(?!\/>)[\s\S])*disabled=\{loading\}/);
+    assert.match(sync, /<TransitionScriptFields\b(?:(?!\/>)[\s\S])*disabled=\{loading\}/);
+    assert.match(read("HighAvailabilityContent.tsx"), /<GarpFields\b(?:(?!\/>)[\s\S])*disabled=\{loading\} \/>/);
+  });
+
+  it("lock every input, select and checkbox of the sync group, virtual server and globals dialogs", () => {
+    for (const name of ["SyncGroupModal.tsx", "VirtualServerModal.tsx"]) {
+      const source = read(name);
+      for (const match of source.matchAll(/<(Input|NamedListSelect|Checkbox)\b[\s\S]*?\/>/g)) {
+        assert.match(match[0], /disabled=\{[^}]*loading[^}]*\}/, `${name}: ${match[0]}`);
+      }
+      assert.doesNotMatch(source, /<Label>/, name);
+    }
+    const page = read("HighAvailabilityContent.tsx");
+    const panel = page.slice(page.indexOf("function GlobalSettingsPanel"), page.indexOf("export function HighAvailabilityContent"));
+    for (const match of panel.matchAll(/<(Input|NamedListSelect|Checkbox)\b[\s\S]*?\/>/g)) {
+      assert.match(match[0], /disabled=\{[^}]*loading[^}]*\}/, match[0]);
+    }
+    assert.doesNotMatch(panel, /<Label>|<Label className/);
+  });
+});

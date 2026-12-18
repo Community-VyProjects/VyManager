@@ -29,6 +29,7 @@ import { HA_FIELD_LABELS } from "./ha-field-labels";
 import { HealthCheckFields, TransitionScriptFields } from "./HaSectionFields";
 import { caughtMessage } from "@/lib/api-error";
 import { FormErrorLine } from "@/components/ui/form-error-line";
+import { cn } from "@/lib/utils";
 
 interface SyncGroupModalProps {
   onOpenChange: (open: boolean) => void;
@@ -125,11 +126,12 @@ export function SyncGroupModal({
             <FormErrorLine message={error} />
 
             <div className="space-y-1.5">
-              <Label>{t("syncModal.name")} <span className="text-destructive">*</span></Label>
+              <Label htmlFor="sync-name">{t("syncModal.name")} <span className="text-destructive">*</span></Label>
               <Input
+                id="sync-name"
                 value={draft.name}
                 onChange={(e) => setDraft((p) => ({ ...p, name: e.target.value }))}
-                disabled={isEdit}
+                disabled={isEdit || loading}
                 placeholder={t("syncModal.namePlaceholder")}
                 className={isEdit ? "opacity-60" : ""}
               />
@@ -137,8 +139,8 @@ export function SyncGroupModal({
 
             <Separator />
 
-            <div className="space-y-3">
-              <Label>{t("syncModal.members")} <span className="text-destructive">*</span></Label>
+            <div className="space-y-3" role="group" aria-labelledby="sync-members">
+              <p id="sync-members" className="text-sm font-medium leading-none">{t("syncModal.members")} <span className="text-destructive">*</span></p>
 
               {vrrpGroups.length === 0 ? (
                 <div className="border border-dashed rounded-lg p-4 text-center text-sm text-muted-foreground">
@@ -149,12 +151,13 @@ export function SyncGroupModal({
                   {vrrpGroups.map((g) => (
                     <div
                       key={g.name}
-                      className="flex items-center gap-3 p-3 hover:bg-muted/40 cursor-pointer"
-                      onClick={() => toggleMember(g.name)}
+                      className={cn("flex items-center gap-3 p-3", !loading && "hover:bg-muted/40 cursor-pointer")}
+                      onClick={() => { if (!loading) toggleMember(g.name); }}
                     >
                       <Checkbox
                         id={`member-${g.name}`}
                         checked={draft.members.includes(g.name)}
+                        disabled={loading}
                         onCheckedChange={() => toggleMember(g.name)}
                         onClick={(e) => e.stopPropagation()}
                       />
@@ -179,20 +182,22 @@ export function SyncGroupModal({
 
             <Separator />
 
-            <div className="space-y-3">
-              <Label className="text-sm font-medium">{t("healthCheckOptional")}</Label>
+            <div className="space-y-3" role="group" aria-labelledby="sync-health-check">
+              <p id="sync-health-check" className="text-sm font-medium leading-none">{t("healthCheckOptional")}</p>
               <HealthCheckFields
                 value={draft.health_check}
                 onChange={(health_check) => setDraft((p) => ({ ...p, health_check }))}
                 timeoutSupported={timeoutSupported}
+                disabled={loading}
               />
             </div>
 
-            <div className="space-y-3">
-              <Label className="text-sm font-medium">{t("transitionScripts")}</Label>
+            <div className="space-y-3" role="group" aria-labelledby="sync-transition-scripts">
+              <p id="sync-transition-scripts" className="text-sm font-medium leading-none">{t("transitionScripts")}</p>
               <TransitionScriptFields
                 value={draft.transition_script}
                 onChange={(transition_script) => setDraft((p) => ({ ...p, transition_script }))}
+                disabled={loading}
               />
             </div>
           </div>
