@@ -360,19 +360,18 @@ class PPPoEServerService {
     });
   }
 
+  /** Clears one session; a refused reset (`success: false`) throws its error as an ApiError. */
   async resetSession(username: string): Promise<VyOSResponse> {
-    return apiClient.post<VyOSResponse>(
+    const result = await apiClient.post<VyOSResponse>(
       `/vyos/pppoe-server/sessions/${encodeURIComponent(username)}/reset`,
     );
-  }
-
-  private async refreshConfig(): Promise<VyOSResponse> {
-    return apiClient.post("/vyos/config/refresh");
+    return throwIfFailed(result);
   }
 
   /**
-   * Commit one batch; a rejected commit throws its error as an ApiError. A
-   * draft that changed nothing has nothing to send, so no POST is made.
+   * Commit one batch; a rejected commit throws its error as an ApiError. A draft that changed
+   * nothing has nothing to send, so no POST is made. The page reloads the config with
+   * `getConfig(true)` after every save, so no cache refresh here.
    */
   async batchConfigure(itemName: string, operations: BatchOperation[]): Promise<VyOSResponse> {
     if (operations.length === 0) return { success: true };
@@ -380,15 +379,7 @@ class PPPoEServerService {
       item_name: itemName,
       operations,
     });
-    throwIfFailed(result);
-    // The commit landed; a failed cache refresh must not report it as failed.
-    // The page reloads the config after every save anyway.
-    try {
-      await this.refreshConfig();
-    } catch {
-      // ignored on purpose
-    }
-    return result;
+    return throwIfFailed(result);
   }
 
   async updateGeneralSettings(current: PPPoEConfigResponse, draft: PPPoEGeneralDraft): Promise<VyOSResponse> {

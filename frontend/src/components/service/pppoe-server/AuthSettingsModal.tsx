@@ -13,11 +13,12 @@ import {
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
-import { AlertCircle, Key, Loader2 } from "lucide-react";
 import { NamedListSelect } from "@/components/ui/named-list-select";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { Key, Loader2 } from "lucide-react";
 import { pppoeServerService, PPPoEAuthentication, PPPoECapabilities } from "@/lib/api/pppoe-server";
 import { authProblem, type PPPoEAuthDraft } from "@/lib/api/pppoe-server-save-ops";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 
 interface AuthSettingsModalProps {
   open: boolean;
@@ -38,10 +39,10 @@ export function authModeLabels(
   };
 }
 
+/** Mounted with a fresh key on every open, so the fields start from the config on screen. */
 export function AuthSettingsModal({ open, onOpenChange, onSuccess, currentAuth, capabilities }: AuthSettingsModalProps) {
   const t = useTranslations("pppoeServerSettings");
   const tc = useTranslations("common");
-  // The page remounts this modal (key) on every open, so state seeds from props.
   // An empty mode is the unset leaf (the lab default); choosing it deletes the mode.
   const [draft, setDraft] = useState<PPPoEAuthDraft>(() => ({
     mode: currentAuth.mode || "",
@@ -80,7 +81,7 @@ export function AuthSettingsModal({ open, onOpenChange, onSuccess, currentAuth, 
       onOpenChange(false);
       onSuccess();
     } catch (err) {
-      setError((err as ApiError).message || t("auth.updateFailed"));
+      setError(caughtMessage(err, t("auth.updateFailed")));
     } finally {
       setLoading(false);
     }
@@ -97,7 +98,7 @@ export function AuthSettingsModal({ open, onOpenChange, onSuccess, currentAuth, 
           <DialogDescription>{t("auth.description")}</DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4">
+        <fieldset disabled={loading} className="space-y-4">
           <div className="space-y-2">
             <Label htmlFor="pppoe-auth-mode">{t("auth.mode")}</Label>
             <NamedListSelect
@@ -107,11 +108,12 @@ export function AuthSettingsModal({ open, onOpenChange, onSuccess, currentAuth, 
               labels={modeLabels}
               onValueChange={(mode) => setDraft((current) => ({ ...current, mode }))}
               noneLabel={tc("default")}
+              disabled={loading}
             />
           </div>
 
-          <div className="space-y-2">
-            <Label>{t("auth.protocols")}</Label>
+          <div role="group" aria-labelledby="pppoe-auth-protocols" className="space-y-2">
+            <p id="pppoe-auth-protocols" className="text-sm font-medium">{t("auth.protocols")}</p>
             <div className="space-y-1">
               {(capabilities?.values.auth_protocols || []).map((protocol) => (
                 <div key={protocol} className="flex items-center gap-2">
@@ -138,14 +140,9 @@ export function AuthSettingsModal({ open, onOpenChange, onSuccess, currentAuth, 
               </Label>
             </div>
           )}
-        </div>
+        </fieldset>
 
-        {error && (
-          <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-            <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-            <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
-          </div>
-        )}
+        <FormErrorLine message={error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={loading}>{tc("cancel")}</Button>

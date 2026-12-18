@@ -6,6 +6,8 @@
   "loadingConfig": "Loading PPPoE configuration...",
   "yes": "Yes",
   "no": "No",
+  "editRow": "Edit {name}",
+  "deleteRow": "Delete {name}",
   "errors": {
     "loadConfig": "Failed to load configuration",
     "loadSessions": "Failed to load active sessions",
@@ -18,18 +20,25 @@
     "labelFactor": "Label {label} ratio factor must be a number of 0 or more"
   },
   "deleteServer": {
-    "button": "Delete PPPoE Server",
-    "name": "entire PPPoE configuration",
-    "warning": "This will remove the entire PPPoE server configuration including all users, pools, and settings."
+    "button": "Delete PPPoE Server"
   },
-  "deleteTypes": {
-    "pppoeServer": "PPPoE Server",
-    "pppoeSession": "PPPoE session",
-    "interface": "Interface",
-    "localUser": "Local User",
-    "radiusServer": "RADIUS Server",
-    "ipPool": "IP Pool",
-    "ipv6Pool": "IPv6 Pool"
+  "confirm": {
+    "server": "Delete the PPPoE server configuration?",
+    "sessionReset": "Reset the sessions of <mono>{name}</mono>?",
+    "interface": "Delete interface <mono>{name}</mono>?",
+    "localUser": "Delete local user <mono>{name}</mono>?",
+    "radiusServer": "Delete RADIUS server <mono>{address}</mono>?",
+    "ipPool": "Delete IP pool <mono>{name}</mono>?",
+    "ipv6Pool": "Delete IPv6 pool <mono>{name}</mono>?"
+  },
+  "confirmFailed": {
+    "server": "Failed to delete the PPPoE server",
+    "sessionReset": "Failed to reset the sessions",
+    "interface": "Failed to delete the interface",
+    "localUser": "Failed to delete the local user",
+    "radiusServer": "Failed to delete the RADIUS server",
+    "ipPool": "Failed to delete the IP pool",
+    "ipv6Pool": "Failed to delete the IPv6 pool"
   },
   "stats": {
     "connectedClients": "Connected Clients",
@@ -118,8 +127,6 @@
     "graphTitle": "Graph statistics for {username}",
     "resetTitle": "Reset sessions for {username}",
     "resetLabel": "Reset",
-    "resetVerb": "reset",
-    "resetWarning": "This will terminate all active PPPoE sessions for this username and force the client to reconnect.",
     "pageOf": "Page {page} of {total}",
     "previousPage": "Previous page",
     "nextPage": "Next page"
@@ -229,13 +236,6 @@
     },
     "newLabel": "New label",
     "saveRegistry": "Save registry"
-  },
-  "deleteModal": {
-    "title": "Delete {type}: {name}",
-    "confirm": "Are you sure you want to {verb} this {type}? This action cannot be undone.",
-    "deleteVerb": "delete",
-    "failed": "Failed to delete {type}",
-    "button": "{action} {type}"
   },
   "statsChart": {
     "activeSessions": "Active sessions",

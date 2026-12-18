@@ -6,6 +6,8 @@
   "loadingConfig": "正在加载 PPPoE 配置...",
   "yes": "是",
   "no": "否",
+  "editRow": "编辑 {name}",
+  "deleteRow": "删除 {name}",
   "errors": {
     "loadConfig": "加载配置失败",
     "loadSessions": "加载在线会话失败",
@@ -18,18 +20,25 @@
     "labelFactor": "标签 {label} 的比例系数必须是大于或等于 0 的数字"
   },
   "deleteServer": {
-    "button": "删除 PPPoE 服务器",
-    "name": "全部 PPPoE 配置",
-    "warning": "这将删除整个 PPPoE 服务器配置，包括所有用户、地址池和设置。"
+    "button": "删除 PPPoE 服务器"
   },
-  "deleteTypes": {
-    "pppoeServer": "PPPoE 服务器",
-    "pppoeSession": "PPPoE 会话",
-    "interface": "接口",
-    "localUser": "本地用户",
-    "radiusServer": "RADIUS 服务器",
-    "ipPool": "IP 池",
-    "ipv6Pool": "IPv6 池"
+  "confirm": {
+    "server": "删除 PPPoE 服务器配置？",
+    "sessionReset": "重置 <mono>{name}</mono> 的会话？",
+    "interface": "删除接口 <mono>{name}</mono>？",
+    "localUser": "删除本地用户 <mono>{name}</mono>？",
+    "radiusServer": "删除 RADIUS 服务器 <mono>{address}</mono>？",
+    "ipPool": "删除 IP 池 <mono>{name}</mono>？",
+    "ipv6Pool": "删除 IPv6 池 <mono>{name}</mono>？"
+  },
+  "confirmFailed": {
+    "server": "删除 PPPoE 服务器失败",
+    "sessionReset": "重置会话失败",
+    "interface": "删除接口失败",
+    "localUser": "删除本地用户失败",
+    "radiusServer": "删除 RADIUS 服务器失败",
+    "ipPool": "删除 IP 池失败",
+    "ipv6Pool": "删除 IPv6 池失败"
   },
   "stats": {
     "connectedClients": "已连接客户端",
@@ -118,8 +127,6 @@
     "graphTitle": "{username} 的统计图表",
     "resetTitle": "重置 {username} 的会话",
     "resetLabel": "重置",
-    "resetVerb": "重置",
-    "resetWarning": "这将终止该用户名的所有 PPPoE 在线会话，并强制客户端重新连接。",
     "pageOf": "第 {page} / {total} 页",
     "previousPage": "上一页",
     "nextPage": "下一页"
@@ -229,13 +236,6 @@
     },
     "newLabel": "新建标签",
     "saveRegistry": "保存注册表"
-  },
-  "deleteModal": {
-    "title": "删除{type}：{name}",
-    "confirm": "确定要{verb}此{type}吗？此操作无法撤销。",
-    "deleteVerb": "删除",
-    "failed": "删除{type}失败",
-    "button": "{action}{type}"
   },
   "statsChart": {
     "activeSessions": "在线会话",

@@ -1,6 +1,6 @@
 "use client";
 
-import { Loader2, Plus, Save, Trash2, X } from "lucide-react";
+import { Loader2, Plus, Save, Trash2 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -16,11 +16,14 @@ import {
   Dialog,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { DEFAULT_LABEL_FACTOR, DEFAULT_LABEL_PRIORITY, PPPOE_LABEL_LIMITS } from "@/lib/api/pppoe-server";
-import type { PPPoESessionLabelDefinition, PPPoESessionLabelRule } from "@/lib/api/pppoe-server";
+import type { PPPoESessionLabelRule } from "@/lib/api/pppoe-server";
+import type { SessionLabelDraft } from "@/lib/pppoe/sessionLabels";
 
 const METRIC_OPTIONS: { value: NonNullable<PPPoESessionLabelRule["numerator"]>; label: "rxBytes" | "txBytes" | "rxRate" | "txRate" }[] = [
   { value: "rx_bytes", label: "rxBytes" },
@@ -32,8 +35,8 @@ const METRIC_OPTIONS: { value: NonNullable<PPPoESessionLabelRule["numerator"]>; 
 interface SessionLabelRegistryDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  draft: PPPoESessionLabelDefinition[];
-  onDraftChange: (next: PPPoESessionLabelDefinition[]) => void;
+  draft: SessionLabelDraft[];
+  onDraftChange: (next: SessionLabelDraft[]) => void;
   onSave: () => void;
   saving: boolean;
   /** False until the stored catalog loaded: saving replaces it whole. */
@@ -53,15 +56,15 @@ export function SessionLabelRegistryDialog({
 }: SessionLabelRegistryDialogProps) {
   const t = useTranslations("pppoeServer.labelRegistry");
   const tc = useTranslations("common");
-  const updateAt = (index: number, patch: Partial<PPPoESessionLabelDefinition>) => {
+  const updateAt = (index: number, patch: Partial<SessionLabelDraft>) => {
     onDraftChange(draft.map((item, i) => (i === index ? { ...item, ...patch } : item)));
   };
 
-  const updateRuleAt = (index: number, patch: Partial<PPPoESessionLabelRule>) => {
+  const updateRuleAt = (index: number, patch: Partial<SessionLabelDraft["rules"]>) => {
     onDraftChange(
       draft.map((item, i) =>
         i === index
-          ? { ...item, rules: { type: "ratio", ...(item.rules ?? {}), ...patch } }
+          ? { ...item, rules: { type: "ratio", ...item.rules, ...patch } }
           : item
       )
     );
@@ -75,14 +78,14 @@ export function SessionLabelRegistryDialog({
         name: t("newLabel"),
         description: "",
         severity: "info",
-        priority: DEFAULT_LABEL_PRIORITY,
+        priority: String(DEFAULT_LABEL_PRIORITY),
         enabled: true,
         rules: {
           type: "ratio",
           numerator: "rx_bytes",
           denominator: "tx_bytes",
           operator: ">",
-          factor: DEFAULT_LABEL_FACTOR,
+          factor: String(DEFAULT_LABEL_FACTOR),
         },
       },
     ]);
@@ -93,26 +96,21 @@ export function SessionLabelRegistryDialog({
   };
 
   const handleOpenChange = (next: boolean) => {
-    if (!saving) onOpenChange(next);
+    if (!next && saving) return;
+    onOpenChange(next);
   };
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="max-w-3xl max-h-[90vh] flex flex-col gap-0 p-0">
-        <DialogHeader className="px-6 py-4 border-b shrink-0">
+      <DialogContent className="max-w-3xl max-h-[85vh] overflow-y-auto">
+        <DialogHeader>
           <DialogTitle>{t("title")}</DialogTitle>
           <DialogDescription>
             {t("description")}
           </DialogDescription>
         </DialogHeader>
 
-        <div className="px-6 py-4 space-y-4 overflow-y-auto flex-1">
-          {error && (
-            <div className="rounded-md border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive whitespace-pre-wrap">
-              {error}
-            </div>
-          )}
-
+        <fieldset disabled={saving} className="space-y-4">
           {draft.length === 0 ? (
             <p className="text-sm text-muted-foreground py-6 text-center">
               {t("empty")}
@@ -154,15 +152,12 @@ export function SessionLabelRegistryDialog({
                     </div>
                     <div className="space-y-1.5">
                       <Label htmlFor={`label-priority-${index}`}>{t("priority")}</Label>
+                      {/* Text, so a minus sign can be typed; the save check reads it as a whole number. */}
                       <Input
                         id={`label-priority-${index}`}
-                        type="number"
-                        step={1}
-                        min={PPPOE_LABEL_LIMITS.priorityMin}
-                        max={PPPOE_LABEL_LIMITS.priorityMax}
-                        value={Number.isNaN(label.priority) ? "" : (label.priority ?? DEFAULT_LABEL_PRIORITY)}
-                        // A cleared box is NaN, which the save check rejects (never a silent 0).
-                        onChange={(e) => updateAt(index, { priority: e.target.value === "" ? NaN : Number(e.target.value) })}
+                        value={label.priority}
+                        onChange={(e) => updateAt(index, { priority: e.target.value })}
+                        placeholder={tc("rangePlaceholder", { min: PPPOE_LABEL_LIMITS.priorityMin, max: PPPOE_LABEL_LIMITS.priorityMax })}
                       />
                     </div>
                     <div className="grid grid-cols-2 gap-3">
@@ -171,6 +166,7 @@ export function SessionLabelRegistryDialog({
                         <Select
                           value={label.severity ?? "info"}
                           onValueChange={(value) => updateAt(index, { severity: value })}
+                          disabled={saving}
                         >
                           <SelectTrigger id={`label-severity-${index}`} className="w-full">
                             <SelectValue />
@@ -187,6 +183,7 @@ export function SessionLabelRegistryDialog({
                         <Select
                           value={label.enabled === false ? "false" : "true"}
                           onValueChange={(value) => updateAt(index, { enabled: value === "true" })}
+                          disabled={saving}
                         >
                           <SelectTrigger id={`label-enabled-${index}`} className="w-full">
                             <SelectValue />
@@ -200,13 +197,14 @@ export function SessionLabelRegistryDialog({
                     </div>
                   </div>
                   <Button
+                    type="button"
                     variant="ghost"
                     size="icon"
-                    className="shrink-0 hover:bg-destructive/10"
+                    className="shrink-0 text-destructive hover:text-destructive"
                     onClick={() => removeAt(index)}
-                    title={t("removeLabel")}
+                    aria-label={tc("removeValue", { value: label.code.trim() || label.name.trim() || t("removeLabel") })}
                   >
-                    <Trash2 className="h-4 w-4 text-destructive" />
+                    <Trash2 className="h-4 w-4" />
                   </Button>
                 </div>
 
@@ -218,12 +216,13 @@ export function SessionLabelRegistryDialog({
                     <div className="space-y-1.5">
                       <Label htmlFor={`label-numerator-${index}`}>{t("numerator")}</Label>
                       <Select
-                        value={label.rules?.numerator ?? "rx_bytes"}
+                        value={label.rules.numerator ?? "rx_bytes"}
                         onValueChange={(value) =>
                           updateRuleAt(index, {
                             numerator: value as PPPoESessionLabelRule["numerator"],
                           })
                         }
+                        disabled={saving}
                       >
                         <SelectTrigger id={`label-numerator-${index}`} className="w-full"><SelectValue /></SelectTrigger>
                         <SelectContent>
@@ -236,12 +235,13 @@ export function SessionLabelRegistryDialog({
                     <div className="space-y-1.5">
                       <Label htmlFor={`label-denominator-${index}`}>{t("denominator")}</Label>
                       <Select
-                        value={label.rules?.denominator ?? "tx_bytes"}
+                        value={label.rules.denominator ?? "tx_bytes"}
                         onValueChange={(value) =>
                           updateRuleAt(index, {
                             denominator: value as PPPoESessionLabelRule["denominator"],
                           })
                         }
+                        disabled={saving}
                       >
                         <SelectTrigger id={`label-denominator-${index}`} className="w-full"><SelectValue /></SelectTrigger>
                         <SelectContent>
@@ -254,12 +254,13 @@ export function SessionLabelRegistryDialog({
                     <div className="space-y-1.5">
                       <Label htmlFor={`label-operator-${index}`}>{t("operator")}</Label>
                       <Select
-                        value={label.rules?.operator ?? ">"}
+                        value={label.rules.operator ?? ">"}
                         onValueChange={(value) =>
                           updateRuleAt(index, {
                             operator: value as PPPoESessionLabelRule["operator"],
                           })
                         }
+                        disabled={saving}
                       >
                         <SelectTrigger id={`label-operator-${index}`} className="w-full"><SelectValue /></SelectTrigger>
                         <SelectContent>
@@ -274,12 +275,9 @@ export function SessionLabelRegistryDialog({
                       <Label htmlFor={`label-factor-${index}`}>{t("factor")}</Label>
                       <Input
                         id={`label-factor-${index}`}
-                        type="number"
-                        step="0.01"
-                        min={PPPOE_LABEL_LIMITS.factorMin}
-                        value={Number.isNaN(label.rules?.factor) ? "" : (label.rules?.factor ?? DEFAULT_LABEL_FACTOR)}
-                        // A cleared box is NaN, which the save check rejects (never a silent 0).
-                        onChange={(e) => updateRuleAt(index, { factor: e.target.value === "" ? NaN : Number(e.target.value) })}
+                        inputMode="decimal"
+                        value={label.rules.factor}
+                        onChange={(e) => updateRuleAt(index, { factor: e.target.value })}
                       />
                     </div>
                   </div>
@@ -287,15 +285,17 @@ export function SessionLabelRegistryDialog({
               </div>
             ))
           )}
-        </div>
+        </fieldset>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t px-6 py-4 shrink-0">
-          <Button variant="outline" size="sm" onClick={addLabel}>
+        <FormErrorLine message={error} />
+
+        <DialogFooter className="sm:justify-between">
+          <Button type="button" variant="outline" size="sm" onClick={addLabel} disabled={saving}>
             <Plus className="h-4 w-4 mr-2" /> {t("newLabel")}
           </Button>
           <div className="flex items-center gap-2">
-            <Button variant="outline" size="sm" onClick={() => onOpenChange(false)} disabled={saving}>
-              <X className="h-4 w-4 mr-2" /> {tc("cancel")}
+            <Button variant="outline" size="sm" onClick={() => handleOpenChange(false)} disabled={saving}>
+              {tc("cancel")}
             </Button>
             <Button size="sm" onClick={onSave} disabled={saving || !canSave}>
               {saving ? (
@@ -306,7 +306,7 @@ export function SessionLabelRegistryDialog({
               {saving ? tc("saving") : t("saveRegistry")}
             </Button>
           </div>
-        </div>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );
