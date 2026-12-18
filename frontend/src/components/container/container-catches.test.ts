@@ -43,6 +43,9 @@ describe("the container dialogs while a save runs", () => {
         assert.match(match[0], /disabled=\{saving\}/, `${name}: ${match[0].split("\n")[0]}`);
       }
     }
-    assert.match(readFileSync(`${DIR}/ContainerFilesModal.tsx`, "utf8"), /<textarea\n\s*value=\{content\}\n\s*disabled=\{saving\}/);
+    const files = readFileSync(`${DIR}/ContainerFilesModal.tsx`, "utf8");
+    assert.match(files, /<textarea\n\s*value=\{content\}\n\s*disabled=\{saving\}/);
+    // A read still running for one file must not land under another file's path.
+    assert.match(files, /onClick=\{backToList\}\n\s*disabled=\{saving \|\| loading\}/);
   });
 });

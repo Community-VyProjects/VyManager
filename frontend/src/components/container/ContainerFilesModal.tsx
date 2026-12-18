@@ -109,7 +109,7 @@ export function ContainerFilesModal({ open, onOpenChange, containerName, app }: 
             {view === "editor" && (
               <button
                 onClick={backToList}
-                disabled={saving}
+                disabled={saving || loading}
                 className="mr-1 rounded p-1 hover:bg-muted transition-colors"
                 aria-label={t("filesModal.backToList")}
               >
