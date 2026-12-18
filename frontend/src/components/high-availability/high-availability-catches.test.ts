@@ -27,7 +27,7 @@ describe("the high availability screens' catches", () => {
   });
 
   it("render errors through the shared error line", () => {
-    assert.deepEqual(lines(/bg-destructive\/10 border border-destructive\/20/g), []);
+    assert.deepEqual(lines(/bg-destructive\/10/g), []);
   });
 });
 

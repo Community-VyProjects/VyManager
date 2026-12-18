@@ -149,26 +149,25 @@ export function SyncGroupModal({
               ) : (
                 <div className="border rounded-lg divide-y">
                   {vrrpGroups.map((g) => (
-                    <div
+                    <label
                       key={g.name}
+                      htmlFor={`member-${g.name}`}
                       className={cn("flex items-center gap-3 p-3", !loading && "hover:bg-muted/40 cursor-pointer")}
-                      onClick={() => { if (!loading) toggleMember(g.name); }}
                     >
                       <Checkbox
                         id={`member-${g.name}`}
                         checked={draft.members.includes(g.name)}
                         disabled={loading}
                         onCheckedChange={() => toggleMember(g.name)}
-                        onClick={(e) => e.stopPropagation()}
                       />
-                      <div className="flex-1">
-                        <p className="text-sm font-medium">{g.name}</p>
-                        <p className="text-xs text-muted-foreground">
+                      <span className="flex-1">
+                        <span className="block text-sm font-medium">{g.name}</span>
+                        <span className="block text-xs text-muted-foreground">
                           {t("syncModal.memberSummary", { vrid: g.vrid ?? "?", iface: g.interface ?? "?", count: g.addresses.length })}
-                        </p>
-                      </div>
+                        </span>
+                      </span>
                       {g.disabled && <Badge variant="secondary" className="text-xs">{tc("disabled")}</Badge>}
-                    </div>
+                    </label>
                   ))}
                 </div>
               )}

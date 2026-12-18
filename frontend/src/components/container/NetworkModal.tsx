@@ -191,7 +191,7 @@ export function NetworkModal({ open, onOpenChange, network, capabilities, existi
             )}
 
             <div className="space-y-2">
-              <Label htmlFor="net-vrf">VRF</Label>
+              <Label htmlFor="net-vrf">{tc("vrf")}</Label>
               <VrfSelect id="net-vrf" value={draft.vrf ?? ""} onValueChange={(v) => set({ vrf: v || null })} className="font-mono" />
             </div>
 

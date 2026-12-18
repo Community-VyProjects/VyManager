@@ -27,6 +27,8 @@ import { FormErrorLine } from "@/components/ui/form-error-line";
 interface Props {
   config: ContainerConfig;
   hasWritePermission: boolean;
+  /** A post-save reload is running; the config shown may be stale. */
+  refreshing: boolean;
   /** Re-reads the config (container update badges) after a pull or update. */
   onReload: () => Promise<void>;
 }
@@ -55,7 +57,7 @@ function imagesMatch(pulled: string, configured: string): boolean {
   return false;
 }
 
-export function ImagesTab({ config, hasWritePermission, onReload }: Props) {
+export function ImagesTab({ config, hasWritePermission, refreshing, onReload }: Props) {
   const t = useTranslations("containerResources");
   const tm = useTranslations("containers");
   const tc = useTranslations("common");
@@ -67,6 +69,7 @@ export function ImagesTab({ config, hasWritePermission, onReload }: Props) {
   const [addModalKey, setAddModalKey] = useState(0);
   // The action stays set after close so the dialog text does not change while it animates out.
   const [confirm, setConfirm] = useState<PageConfirmAction | null>(null);
+  const [confirmImage, setConfirmImage] = useState<string | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [ssh, setSsh] = useState<SshState>({ open: false, title: "", loading: false, success: null });
 
@@ -107,23 +110,40 @@ export function ImagesTab({ config, hasWritePermission, onReload }: Props) {
     }
   };
 
+  const usedByContainers = (img: string): string[] =>
+    config.containers.filter((c) => c.image && imagesMatch(img, c.image)).map((c) => c.name);
+
+  /** Why the image cannot be deleted (a stack image, or one a container uses), or null. */
+  const deleteRefusal = (img: string): string | null => {
+    if (isProtectedStackImage(appliance, img)) return t("images.cannotDeleteStack");
+    const users = usedByContainers(img);
+    return users.length > 0 ? t("images.cannotDeleteInUse", { containers: users.join(", ") }) : null;
+  };
+
+  // A refresh that dropped the image, or now shows it in use or protected, closes the confirm.
+  if (confirmOpen && confirmImage !== null && (!pulledImages.includes(confirmImage) || deleteRefusal(confirmImage))) {
+    setConfirmOpen(false);
+  }
+
   /** The delete runs in the output dialog, which shows its result, so the confirm closes as it starts. */
   const openDelete = (img: string) => {
     if (!hasWritePermission) return;
     const mono = (chunks: ReactNode) => <span className="font-mono font-semibold">{chunks}</span>;
+    setConfirmImage(img);
     setConfirm({
       title: t("images.deleteImage"),
       description: t.rich("images.deleteConfirm", { image: img, mono }),
       confirmLabel: t("images.deleteImage"),
       failedMessage: tm("sshOutput.failed"),
       destructive: true,
-      run: async () => void runSsh(t("images.deleteImageTitle", { image: img }), () => containerService.deleteImageRef(img)),
+      run: async () => {
+        const refusal = deleteRefusal(img);
+        if (refusal) throw new Error(refusal);
+        void runSsh(t("images.deleteImageTitle", { image: img }), () => containerService.deleteImageRef(img));
+      },
     });
     setConfirmOpen(true);
   };
-
-  const usedByContainers = (img: string): string[] =>
-    config.containers.filter((c) => c.image && imagesMatch(img, c.image)).map((c) => c.name);
 
   return (
     <>
@@ -140,7 +160,7 @@ export function ImagesTab({ config, hasWritePermission, onReload }: Props) {
               {hasWritePermission && (
                 <Button
                   size="sm"
-                  disabled={ssh.loading}
+                  disabled={ssh.loading || refreshing}
                   onClick={() => {
                     setAddModalKey((k) => k + 1);
                     setAddModalOpen(true);
@@ -184,8 +204,7 @@ export function ImagesTab({ config, hasWritePermission, onReload }: Props) {
                   {pulledImages.map((img) => {
                     const users = usedByContainers(img);
                     const inUse = users.length > 0;
-                    const stackImage = isProtectedStackImage(appliance, img);
-                    const deleteBlocked = inUse || stackImage;
+                    const refusal = deleteRefusal(img);
                     return (
                       <TableRow key={img}>
                         <TableCell>
@@ -209,22 +228,16 @@ export function ImagesTab({ config, hasWritePermission, onReload }: Props) {
                                 variant="ghost" size="icon" className="h-8 w-8"
                                 title={t("images.updateImage")}
                                 aria-label={t("images.updateImage")}
-                                disabled={ssh.loading}
+                                disabled={ssh.loading || refreshing}
                                 onClick={() => runSsh(t("images.updateImageTitle", { image: img }), () => containerService.updateImageRef(img), true)}
                               >
                                 <RefreshCw className="h-4 w-4" />
                               </Button>
                               <Button
                                 variant="ghost" size="icon" className="h-8 w-8 text-destructive hover:text-destructive"
-                                title={
-                                  stackImage
-                                    ? t("images.cannotDeleteStack")
-                                    : inUse
-                                      ? t("images.cannotDeleteInUse", { containers: users.join(", ") })
-                                      : t("images.deleteImage")
-                                }
+                                title={refusal ?? t("images.deleteImage")}
                                 aria-label={t("images.deleteImage")}
-                                disabled={deleteBlocked || ssh.loading}
+                                disabled={refusal !== null || ssh.loading || refreshing}
                                 onClick={() => openDelete(img)}
                               >
                                 <Trash2 className="h-4 w-4" />

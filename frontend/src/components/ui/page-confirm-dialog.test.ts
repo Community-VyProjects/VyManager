@@ -107,9 +107,15 @@ describe("page confirm dialog", () => {
 
   it("closes the container and high availability confirms when a refresh drops their subject", () => {
     assert.match(read("src/components/container/ContainerContent.tsx"), /if \(confirmOpen && !config\.configured\) setConfirmOpen\(false\);/);
+    const containersTab = read("src/components/container/ContainersTab.tsx");
     assert.match(
-      read("src/components/container/ContainersTab.tsx"),
-      /if \(confirmOpen && confirmName !== null && !containers\.some\(\(c\) => c\.name === confirmName\)\) setConfirmOpen\(false\);/,
+      containersTab,
+      /\(c\) => c\.name === confirmSubject\.name && \(confirmSubject\.image === undefined \|\| c\.image === confirmSubject\.image\),/,
+    );
+    assert.match(containersTab, /if \(confirmOpen && !subjectPresent\) setConfirmOpen\(false\);/);
+    assert.match(
+      read("src/components/container/ImagesTab.tsx"),
+      /if \(confirmOpen && confirmImage !== null && \(!pulledImages\.includes\(confirmImage\) \|\| deleteRefusal\(confirmImage\)\)\) \{\n\s*setConfirmOpen\(false\);/,
     );
     assert.match(
       read("src/components/container/NetworksTab.tsx"),
@@ -124,7 +130,19 @@ describe("page confirm dialog", () => {
     assert.match(ha, /if \(subject\.kind === "ha"\) return config\.disabled === subject\.disabled;/);
   });
 
-  it("refuses a protected container or network in the confirm", () => {
+  it("refuses a protected container, network, image or container tree in the confirm", () => {
+    assert.match(
+      read("src/components/container/ContainerContent.tsx"),
+      /if \(appliance\) throw new Error\(t\("tab\.stackProtected"\)\);\n\s*await containerService\.deleteContainerRoot\(\);/,
+    );
+    assert.match(
+      read("src/components/container/ContainersTab.tsx"),
+      /if \(isProtectedStackContainer\(appliance, action\.name\)\) throw new Error\(t\("tab\.stackProtected"\)\);\n\s*void runSsh\(/,
+    );
+    assert.match(
+      read("src/components/container/ImagesTab.tsx"),
+      /const refusal = deleteRefusal\(img\);\n\s*if \(refusal\) throw new Error\(refusal\);\n\s*void runSsh\(/,
+    );
     assert.match(
       read("src/components/container/ContainersTab.tsx"),
       /if \(isProtectedStackContainer\(appliance, name\)\) throw new Error\(t\("tab\.stackProtected"\)\);\n\s*await containerService\.deleteContainer\(name\);/,

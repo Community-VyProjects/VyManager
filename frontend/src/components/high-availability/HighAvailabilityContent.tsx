@@ -425,7 +425,7 @@ export function HighAvailabilityContent() {
       {
         title: disable ? t("haConfirm.disableTitle") : t("haConfirm.enableTitle"),
         description: disable ? t("haConfirm.disableDescription") : t("haConfirm.enableDescription"),
-        confirmLabel: t("apply"),
+        confirmLabel: tc("apply"),
         failedMessage: tc("operationFailed"),
         destructive: disable,
         run: () => haService.setHaDisabled(disable),
@@ -442,7 +442,7 @@ export function HighAvailabilityContent() {
       {
         title: disable ? t("vrrp.disableTitle") : t("vrrp.enableTitle"),
         description: disable ? t("vrrp.disableDescription", { name }) : t("vrrp.enableDescription", { name }),
-        confirmLabel: t("apply"),
+        confirmLabel: tc("apply"),
         failedMessage: tc("operationFailed"),
         destructive: disable,
         run: () => haService.setVrrpGroupDisabled(name, disable),
@@ -483,7 +483,7 @@ export function HighAvailabilityContent() {
   if (error && !config) {
     return (
       <div className="flex flex-col items-center justify-center h-full gap-4">
-        <p className="text-destructive">{error}</p>
+        <FormErrorLine message={error} />
         <Button variant="outline" onClick={() => loadData()}>{tc("retry")}</Button>
       </div>
     );
@@ -525,8 +525,8 @@ export function HighAvailabilityContent() {
           </div>
 
           {error && (
-            <div className="mb-4 p-3 rounded-md bg-destructive/10 text-destructive text-sm">
-              {error}
+            <div className="mb-4">
+              <FormErrorLine message={error} />
             </div>
           )}
 
@@ -641,6 +641,7 @@ export function HighAvailabilityContent() {
                 <Input
                   className="pl-9"
                   placeholder={t("search")}
+                  aria-label={t("search")}
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                 />
@@ -749,6 +750,7 @@ export function HighAvailabilityContent() {
                                       size="icon"
                                       className="h-8 w-8"
                                       title={group.disabled ? t("vrrp.enable") : t("vrrp.disable")}
+                                      aria-label={group.disabled ? t("vrrp.enable") : t("vrrp.disable")}
                                       onClick={() => confirmToggleVrrpGroup(group)}
                                     >
                                       {group.disabled
@@ -760,6 +762,8 @@ export function HighAvailabilityContent() {
                                       variant="ghost"
                                       size="icon"
                                       className="h-8 w-8"
+                                      title={tc("edit")}
+                                      aria-label={tc("edit")}
                                       onClick={() => { setEditingVrrpGroup(group); setVrrpGroupModal(true); }}
                                     >
                                       <Pencil className="h-4 w-4" />
@@ -768,6 +772,8 @@ export function HighAvailabilityContent() {
                                       variant="ghost"
                                       size="icon"
                                       className="h-8 w-8 text-destructive hover:text-destructive"
+                                      title={tc("delete")}
+                                      aria-label={tc("delete")}
                                       onClick={() => confirmDelete("vrrp", group.name)}
                                     >
                                       <Trash2 className="h-4 w-4" />
@@ -865,6 +871,8 @@ export function HighAvailabilityContent() {
                                       variant="ghost"
                                       size="icon"
                                       className="h-8 w-8"
+                                      title={tc("edit")}
+                                      aria-label={tc("edit")}
                                       onClick={() => { setEditingSyncGroup(sg); setSyncGroupModal(true); }}
                                     >
                                       <Pencil className="h-4 w-4" />
@@ -873,6 +881,8 @@ export function HighAvailabilityContent() {
                                       variant="ghost"
                                       size="icon"
                                       className="h-8 w-8 text-destructive hover:text-destructive"
+                                      title={tc("delete")}
+                                      aria-label={tc("delete")}
                                       onClick={() => confirmDelete("sync", sg.name)}
                                     >
                                       <Trash2 className="h-4 w-4" />
@@ -981,6 +991,8 @@ export function HighAvailabilityContent() {
                                       variant="ghost"
                                       size="icon"
                                       className="h-8 w-8"
+                                      title={tc("edit")}
+                                      aria-label={tc("edit")}
                                       onClick={() => { setEditingVS(vs); setVsModal(true); }}
                                     >
                                       <Pencil className="h-4 w-4" />
@@ -989,6 +1001,8 @@ export function HighAvailabilityContent() {
                                       variant="ghost"
                                       size="icon"
                                       className="h-8 w-8 text-destructive hover:text-destructive"
+                                      title={tc("delete")}
+                                      aria-label={tc("delete")}
                                       onClick={() => confirmDelete("vs", vs.name)}
                                     >
                                       <Trash2 className="h-4 w-4" />

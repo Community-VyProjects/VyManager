@@ -166,6 +166,7 @@ export function ContainerFilesModal({ open, onOpenChange, containerName, app }: 
               ) : (
                 <textarea
                   value={content}
+                  disabled={saving}
                   aria-label={selectedFile?.label ?? t("filesModal.editFile")}
                   onChange={(e) => { setContent(e.target.value); setSaveSuccess(false); }}
                   className="flex-1 min-h-[320px] w-full rounded-md border bg-background px-3 py-2 text-sm font-mono resize-y focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"

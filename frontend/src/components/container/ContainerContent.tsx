@@ -8,6 +8,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { Box, Database, Network, RefreshCw, Trash2 } from "lucide-react";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
@@ -91,10 +92,14 @@ export function ContainerContent() {
     setConfirm({
       title: t("content.deleteAll"),
       description: t("content.deleteAllConfirm"),
-      confirmLabel: t("tab.apply"),
+      confirmLabel: tc("apply"),
       failedMessage: t("content.deleteAllFailed"),
       destructive: true,
-      run: () => containerService.deleteContainerRoot(),
+      run: async () => {
+        // The appliance runs VyManager itself in containers; the whole tree is never deleted there.
+        if (appliance) throw new Error(t("tab.stackProtected"));
+        await containerService.deleteContainerRoot();
+      },
       onSuccess: () => void reload(),
     });
     setConfirmOpen(true);
@@ -115,7 +120,7 @@ export function ContainerContent() {
   if (error && (!config || !capabilities)) {
     return (
       <div className="flex flex-col items-center justify-center h-full gap-4">
-        {error === SSH_KEY_NOT_CONFIGURED ? <SSHNotConfigured /> : <p className="text-destructive whitespace-pre-wrap">{error}</p>}
+        {error === SSH_KEY_NOT_CONFIGURED ? <SSHNotConfigured /> : <FormErrorLine message={error} />}
         {error !== SSH_KEY_NOT_CONFIGURED && <Button variant="outline" onClick={retry}>{tc("retry")}</Button>}
       </div>
     );
@@ -162,8 +167,8 @@ export function ContainerContent() {
         </div>
 
         {error && (
-          <div className="mb-4 p-3 rounded-md bg-destructive/10 text-destructive text-sm whitespace-pre-wrap">
-            {error}
+          <div className="mb-4">
+            <FormErrorLine message={error} />
           </div>
         )}
 
@@ -253,7 +258,12 @@ export function ContainerContent() {
           </TabsContent>
 
           <TabsContent value="images" className="mt-4">
-            <ImagesTab config={config} hasWritePermission={hasWritePermission} onReload={reload} />
+            <ImagesTab
+              config={config}
+              hasWritePermission={hasWritePermission}
+              refreshing={refreshing}
+              onReload={reload}
+            />
           </TabsContent>
 
           <TabsContent value="apps" className="mt-4">

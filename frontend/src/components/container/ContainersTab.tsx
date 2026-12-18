@@ -79,8 +79,8 @@ export function ContainersTab({ config, capabilities, hasWritePermission, refres
   const [editingContainer, setEditingContainer] = useState<ContainerInstance | null>(null);
   // The action stays set after close so the dialog text does not change while it animates out.
   const [confirm, setConfirm] = useState<PageConfirmAction | null>(null);
-  // The container the confirm was opened for; null for the stack update, which names none.
-  const [confirmName, setConfirmName] = useState<string | null>(null);
+  // The container (and, for an image delete, its image) the confirm was opened for; null for the stack update.
+  const [confirmSubject, setConfirmSubject] = useState<{ name: string; image?: string } | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [filesContainer, setFilesContainer] = useState<ContainerInstance | null>(null);
   const [ssh, setSsh] = useState<SshState>({ open: false, title: "", loading: false, success: null });
@@ -97,8 +97,13 @@ export function ContainersTab({ config, capabilities, hasWritePermission, refres
   const containers = config.containers;
   const stackContainers = containers.filter((c) => isProtectedStackContainer(appliance, c.name));
   const writeDisabled = refreshing || ssh.loading;
-  // A refresh that dropped the container the confirm was opened for closes it.
-  if (confirmOpen && confirmName !== null && !containers.some((c) => c.name === confirmName)) setConfirmOpen(false);
+  // A refresh that dropped the container, or changed the image a delete names, closes the confirm.
+  const subjectPresent =
+    confirmSubject === null ||
+    containers.some(
+      (c) => c.name === confirmSubject.name && (confirmSubject.image === undefined || c.image === confirmSubject.image),
+    );
+  if (confirmOpen && !subjectPresent) setConfirmOpen(false);
 
   const openModal = async (container: ContainerInstance | null) => {
     setEditingContainer(container);
@@ -144,7 +149,7 @@ export function ContainersTab({ config, capabilities, hasWritePermission, refres
     const image = container.image;
     const mono = (chunks: ReactNode) => <span className="font-mono font-semibold">{chunks}</span>;
     const monoImage = (chunks: ReactNode) => <span className="font-mono">{chunks}</span>;
-    setConfirmName(name);
+    setConfirmSubject({ name });
     setConfirm({
       title: t("deleteModal.title"),
       description: (
@@ -264,9 +269,18 @@ export function ContainersTab({ config, capabilities, hasWritePermission, refres
       action.kind === "restart"
         ? () => void runSsh(t("tab.restartTitle", { name: action.name }), () => containerService.restartContainer(action.name))
         : action.kind === "deleteImage"
-          ? () => void runSsh(tr("images.deleteImageTitle", { image: action.image }), () => containerService.deleteImage(action.name))
+          ? () => {
+              if (isProtectedStackContainer(appliance, action.name)) throw new Error(t("tab.stackProtected"));
+              void runSsh(tr("images.deleteImageTitle", { image: action.image }), () => containerService.deleteImage(action.name));
+            }
           : updateStack;
-    setConfirmName(action.kind === "updateStack" ? null : action.name);
+    setConfirmSubject(
+      action.kind === "updateStack"
+        ? null
+        : action.kind === "deleteImage"
+          ? { name: action.name, image: action.image }
+          : { name: action.name },
+    );
     setConfirm({
       title:
         action.kind === "restart"
@@ -280,7 +294,7 @@ export function ContainersTab({ config, capabilities, hasWritePermission, refres
           : action.kind === "deleteImage"
             ? t("tab.deleteImageConfirm", { name: action.name, image: action.image })
             : t("tab.updateStackConfirm"),
-      confirmLabel: t("tab.apply"),
+      confirmLabel: tc("apply"),
       failedMessage: t("sshOutput.failed"),
       destructive: action.kind === "deleteImage",
       run: async () => start(),
