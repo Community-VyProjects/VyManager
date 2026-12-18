@@ -167,7 +167,7 @@ export function ConsoleServerModal({
                 {t("modal.speed")}
               </Label>
               {/* Verify requires speed, so this pick has no unset item. */}
-              <Select value={draft.speed || undefined} onValueChange={(value) => update({ speed: value })} disabled={saving}>
+              <Select value={draft.speed} onValueChange={(value) => update({ speed: value })} disabled={saving}>
                 <SelectTrigger id="device-speed">
                   <SelectValue />
                 </SelectTrigger>
@@ -244,7 +244,7 @@ export function ConsoleServerModal({
 
         <FormErrorLine message={error} />
 
-        <DialogFooter className="shrink-0">
+        <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>
             {tc("cancel")}
           </Button>
