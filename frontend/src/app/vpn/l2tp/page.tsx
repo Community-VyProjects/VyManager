@@ -31,7 +31,12 @@ import {
   type L2TPClientIPPool,
   type L2TPClientIPv6Pool,
 } from "@/lib/api/l2tp";
-import { IPSEC_X509, MASKED_SECRET } from "@/lib/api/l2tp-save-ops";
+import {
+  deleteProblem,
+  IPSEC_X509,
+  MASKED_SECRET,
+  type L2TPDeleteSubject,
+} from "@/lib/api/l2tp-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
@@ -182,6 +187,20 @@ function L2TPPageInner() {
 
   const onSuccess = () => void reload();
 
+  if (!hasRead) {
+    return (
+      <AppLayout>
+        <div className="flex items-center justify-center h-[calc(100vh-200px)]">
+          <div className="text-center space-y-4">
+            <Lock className="h-12 w-12 text-muted-foreground mx-auto" />
+            <p className="text-lg font-medium">{t("page.accessDenied")}</p>
+            <p className="text-sm text-muted-foreground">{t("page.noPermission")}</p>
+          </div>
+        </div>
+      </AppLayout>
+    );
+  }
+
   if (!config) {
     return (
       <AppLayout>
@@ -203,6 +222,19 @@ function L2TPPageInner() {
       </AppLayout>
     );
   }
+
+  /**
+   * Sends a delete unless the lab verify would refuse it (the last user of local mode, a pool
+   * another leaf names, ...); then the dialog stays open with the keyed reason.
+   */
+  const checkedDelete = (subject: L2TPDeleteSubject, send: () => Promise<unknown>) => () => {
+    const issue = deleteProblem(config, subject);
+    if (!issue) return send();
+    const message = issue.problem === "poolIsDefault" || issue.problem === "poolIsNextPool"
+      ? t(`ipPool.${issue.problem}`, issue.params)
+      : t(`auth.${issue.problem}`);
+    return Promise.reject(new Error(message));
+  };
 
   /** The change the confirm runs, built each render from the config on screen. */
   const pageConfirm = (subject: ConfirmSubject): PageConfirmAction => {
@@ -231,7 +263,7 @@ function L2TPPageInner() {
           title: tc("delete"),
           description: t.rich("confirm.localUser", { name: subject.username, mono }),
           failedMessage: t("confirmFailed.localUser"),
-          run: () => l2tpService.deleteLocalUser(subject.username),
+          run: checkedDelete(subject, () => l2tpService.deleteLocalUser(subject.username)),
         };
       case "radiusServer":
         return {
@@ -239,7 +271,7 @@ function L2TPPageInner() {
           title: tc("delete"),
           description: t.rich("confirm.radiusServer", { address: subject.address, mono }),
           failedMessage: t("confirmFailed.radiusServer"),
-          run: () => l2tpService.deleteRadiusServer(subject.address),
+          run: checkedDelete(subject, () => l2tpService.deleteRadiusServer(subject.address)),
         };
       case "ipPool":
         return {
@@ -247,7 +279,7 @@ function L2TPPageInner() {
           title: tc("delete"),
           description: t.rich("confirm.ipPool", { name: subject.name, mono }),
           failedMessage: t("confirmFailed.ipPool"),
-          run: () => l2tpService.deleteIPPool(subject.name),
+          run: checkedDelete(subject, () => l2tpService.deleteIPPool(subject.name)),
         };
       case "ipv6Pool":
         return {
@@ -255,7 +287,7 @@ function L2TPPageInner() {
           title: tc("delete"),
           description: t.rich("confirm.ipv6Pool", { name: subject.name, mono }),
           failedMessage: t("confirmFailed.ipv6Pool"),
-          run: () => l2tpService.deleteIPv6Pool(subject.name),
+          run: checkedDelete(subject, () => l2tpService.deleteIPv6Pool(subject.name)),
         };
     }
   };

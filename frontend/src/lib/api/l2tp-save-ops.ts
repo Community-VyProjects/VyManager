@@ -396,6 +396,51 @@ export function authOps(current: L2TPAuthentication, draft: L2TPAuthDraft): Batc
   return ops;
 }
 
+/** A page-level delete the lab verify would refuse, checked before the confirm sends it. */
+export type L2TPDeleteSubject =
+  | { kind: "localUser"; username: string }
+  | { kind: "radiusServer"; address: string }
+  | { kind: "ipPool"; name: string }
+  | { kind: "ipv6Pool"; name: string };
+
+export type L2TPDeleteProblem =
+  | "localModeNeedsUser"
+  | "radiusModeNeedsServer"
+  | "localModeNeedsPool"
+  | "poolIsDefault"
+  | "poolIsNextPool";
+
+/**
+ * Lab verify (both labs): local mode (also unset) keeps at least one local user, radius mode one
+ * server, local and noauth modes one IPv4 or IPv6 pool; an IPv4 pool named by `default-pool` or by
+ * another pool's `next-pool` cannot go ("Pool ... not defined"). A default IPv6 pool may go.
+ */
+export function deleteProblem(
+  config: L2TPConfigResponse,
+  subject: L2TPDeleteSubject,
+): SaveIssue<L2TPDeleteProblem> | null {
+  const auth = config.authentication;
+  const mode = text(auth.mode) || "local";
+  const pools = config.client_ip_pools.length + config.client_ipv6_pools.length;
+  switch (subject.kind) {
+    case "localUser":
+      return mode === "local" && auth.local_users.length <= 1 ? saveIssue("localModeNeedsUser") : null;
+    case "radiusServer":
+      return mode === "radius" && auth.radius.servers.length <= 1 ? saveIssue("radiusModeNeedsServer") : null;
+    case "ipPool": {
+      if (text(config.default_pool) === subject.name) return saveIssue("poolIsDefault", { name: subject.name });
+      const parent = config.client_ip_pools.find(
+        (pool) => pool.name !== subject.name && text(pool.next_pool) === subject.name,
+      );
+      if (parent) return saveIssue("poolIsNextPool", { name: subject.name, pool: parent.name });
+      break;
+    }
+    case "ipv6Pool":
+      break;
+  }
+  return (mode === "local" || mode === "noauth") && pools <= 1 ? saveIssue("localModeNeedsPool") : null;
+}
+
 // ============================================================================
 // Local users
 // ============================================================================

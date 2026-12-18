@@ -31,6 +31,8 @@
     "ipv6Pool": "删除 IPv6 地址池失败"
   },
   "page": {
+    "accessDenied": "拒绝访问",
+    "noPermission": "你没有查看 L2TP 配置的权限。",
     "loadConfigFailed": "加载 L2TP 配置失败",
     "loadingConfig": "正在加载 L2TP 配置...",
     "title": "L2TP 远程访问",
@@ -279,7 +281,9 @@
     "nextPool": "下一个地址池",
     "rangeInvalid": "范围 {value} 必须是 IPv4 前缀或同一 /24 内的 起始-结束 范围",
     "nextPoolLoop": "下一个地址池形成循环，回到了本地址池：{pools}",
-    "nextPoolWithoutRange": "设置了下一个地址池的地址池至少需要一个范围"
+    "nextPoolWithoutRange": "设置了下一个地址池的地址池至少需要一个范围",
+    "poolIsDefault": "地址池 {name} 是默认地址池，请先选择其他默认地址池",
+    "poolIsNextPool": "地址池 {name} 是 {pool} 的下一个地址池，请先修改该地址池"
   },
   "ipv6Pool": {
     "saveFailed": "保存 IPv6 地址池失败",

@@ -6,6 +6,7 @@ import {
   authOps,
   authProblem,
   CALLING_SID,
+  deleteProblem,
   generalOps,
   generalProblem,
   GLOBAL_ITEM,
@@ -345,6 +346,58 @@ describe("authentication", () => {
 // ============================================================================
 // Local users
 // ============================================================================
+
+describe("page deletes the lab verify refuses", () => {
+  const user = (username: string): L2TPLocalUser => ({ username, password: MASKED_SECRET, disabled: false, rate_limit: {} });
+  const server = (address: string): L2TPRadiusServer => ({ address, key: MASKED_SECRET, disabled: false, backup: false, disable_accounting: false });
+  const withAuth = (mode: string | null, users: string[], servers: string[]): L2TPConfigResponse => {
+    const config = emptyConfig();
+    config.authentication = { ...config.authentication, mode, local_users: users.map(user) };
+    config.authentication.radius = { ...config.authentication.radius, servers: servers.map(server) };
+    config.client_ip_pools = [{ name: "P", ranges: ["10.0.0.0/24"] }, { name: "Q", ranges: ["10.0.1.0/24"] }];
+    return config;
+  };
+
+  it("keeps the last local user of local mode (also unset) and the last server of radius mode", () => {
+    assert.equal(deleteProblem(withAuth(null, ["u"], []), { kind: "localUser", username: "u" })?.problem, "localModeNeedsUser");
+    assert.equal(deleteProblem(withAuth("local", ["u"], []), { kind: "localUser", username: "u" })?.problem, "localModeNeedsUser");
+    assert.equal(deleteProblem(withAuth("local", ["u", "v"], []), { kind: "localUser", username: "u" }), null);
+    assert.equal(deleteProblem(withAuth("radius", ["u"], ["192.0.2.1"]), { kind: "localUser", username: "u" }), null);
+    assert.equal(
+      deleteProblem(withAuth("radius", [], ["192.0.2.1"]), { kind: "radiusServer", address: "192.0.2.1" })?.problem,
+      "radiusModeNeedsServer",
+    );
+    assert.equal(deleteProblem(withAuth("local", ["u"], ["192.0.2.1"]), { kind: "radiusServer", address: "192.0.2.1" }), null);
+  });
+
+  it("keeps the last pool of local and noauth mode, counting IPv4 and IPv6 pools together", () => {
+    const one = withAuth("noauth", [], []);
+    one.client_ip_pools = [{ name: "P", ranges: [] }];
+    assert.equal(deleteProblem(one, { kind: "ipPool", name: "P" })?.problem, "localModeNeedsPool");
+    one.client_ipv6_pools = [{ name: "V", prefixes: [], delegates: [] }];
+    assert.equal(deleteProblem(one, { kind: "ipPool", name: "P" }), null);
+    one.client_ip_pools = [];
+    assert.equal(deleteProblem(one, { kind: "ipv6Pool", name: "V" })?.problem, "localModeNeedsPool");
+    one.authentication.mode = "radius";
+    assert.equal(deleteProblem(one, { kind: "ipv6Pool", name: "V" }), null);
+  });
+
+  it("keeps an IPv4 pool another leaf names, but not a default IPv6 pool", () => {
+    const config = withAuth("radius", [], ["192.0.2.1"]);
+    config.default_pool = "P";
+    assert.deepEqual(deleteProblem(config, { kind: "ipPool", name: "P" }), { problem: "poolIsDefault", params: { name: "P" } });
+    config.default_pool = null;
+    config.client_ip_pools = [{ name: "P", ranges: ["10.0.0.0/24"] }, { name: "Q", ranges: ["10.0.1.0/24"], next_pool: "P" }];
+    assert.deepEqual(deleteProblem(config, { kind: "ipPool", name: "P" }), {
+      problem: "poolIsNextPool",
+      params: { name: "P", pool: "Q" },
+    });
+    assert.equal(deleteProblem(config, { kind: "ipPool", name: "Q" }), null);
+    config.client_ipv6_pools = [{ name: "V", prefixes: [], delegates: [] }];
+    config.default_ipv6_pool = "V";
+    assert.equal(deleteProblem(config, { kind: "ipv6Pool", name: "V" }), null);
+  });
+});
 
 describe("local users", () => {
   const stored: L2TPLocalUser = {

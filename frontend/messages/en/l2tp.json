@@ -31,6 +31,8 @@
     "ipv6Pool": "Failed to delete the IPv6 pool"
   },
   "page": {
+    "accessDenied": "Access Denied",
+    "noPermission": "You do not have permission to view L2TP configuration.",
     "loadConfigFailed": "Failed to load L2TP configuration",
     "loadingConfig": "Loading L2TP configuration...",
     "title": "L2TP Remote Access",
@@ -279,7 +281,9 @@
     "nextPool": "Next Pool",
     "rangeInvalid": "Range {value} must be an IPv4 prefix or a start-end range inside one /24",
     "nextPoolLoop": "The next-pool chain comes back to this pool: {pools}",
-    "nextPoolWithoutRange": "A pool with a next pool needs at least one range"
+    "nextPoolWithoutRange": "A pool with a next pool needs at least one range",
+    "poolIsDefault": "Pool {name} is the default pool; pick another default pool first",
+    "poolIsNextPool": "Pool {name} is the next pool of {pool}; change that pool first"
   },
   "ipv6Pool": {
     "saveFailed": "Failed to save IPv6 pool",
