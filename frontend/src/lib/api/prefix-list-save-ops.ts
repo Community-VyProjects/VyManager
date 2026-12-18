@@ -7,9 +7,9 @@ import type {
   PrefixListRule,
   PrefixListType,
 } from "./prefix-list";
-import { isIpv6Prefix } from "./ospfv3-save-ops";
-import { ipv6Key } from "./pim6-save-ops";
 import { isIPv4Prefix } from "../validators/ipv4-prefix";
+import { canonicalPrefix } from "../validators/ip-address";
+import { isIPv6Prefix } from "../validators/ipv6-prefix";
 
 /** Lab `description` bound (list and rule), used when capabilities have not loaded. */
 export const DESCRIPTION_MAX_LENGTH = 255;
@@ -200,7 +200,7 @@ function inRange(value: string, range: PrefixListRange | null): boolean {
  * rejected; the hex form ::ffff:a00:0/104 is valid).
  */
 export function prefixValid(listType: PrefixListType, value: string): boolean {
-  if (listType === "ipv6") return !value.split("/")[0].includes(".") && isIpv6Prefix(value);
+  if (listType === "ipv6") return !value.split("/")[0].includes(".") && isIPv6Prefix(value);
   return isIPv4Prefix(value);
 }
 
@@ -267,7 +267,7 @@ export function prefixListRuleProblem(
  */
 export function ruleCompareKey(listType: PrefixListType, form: PrefixListRuleForm): string {
   const f = normalizeRuleForm(form);
-  const prefix = listType === "ipv6" ? ipv6Key(f.prefix) : f.prefix.toLowerCase();
+  const prefix = listType === "ipv6" ? canonicalPrefix(f.prefix) : f.prefix.toLowerCase();
   const num = (value: string) => (/^\d+$/.test(value) ? String(Number(value)) : value);
   return JSON.stringify([f.action, f.description, prefix, num(f.ge), num(f.le)]);
 }

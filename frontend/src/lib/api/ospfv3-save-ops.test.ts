@@ -4,8 +4,6 @@ import { join } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
-  isIpv4,
-  isIpv6Prefix,
   ospfv3AreaOps,
   ospfv3AreaProblem,
   ospfv3DefaultInformationOps,
@@ -94,15 +92,6 @@ function config(partial: Partial<Ospfv3Config> = {}): Ospfv3Config {
     ...partial,
   };
 }
-
-describe("isIpv4", () => {
-  it("matches Python ipaddress, leading zeros included", () => {
-    for (const ok of ["0.0.0.0", "10.0.0.1", "192.168.1.1", "255.255.255.255"]) assert.ok(isIpv4(ok), ok);
-    for (const bad of ["010.0.0.1", "192.168.001.1", "00.0.0.0", "256.0.0.1", "1.2.3", "1.2.3.4.5", "a.b.c.d", ""]) {
-      assert.ok(!isIpv4(bad), bad);
-    }
-  });
-});
 
 describe("global parameters", () => {
   const loaded = config({
@@ -400,6 +389,9 @@ describe("areas", () => {
     assert.deepEqual(ospfv3RangesWithDraft(rows, "2001:db8::/32", "advertise"), {
       ranges: rows, problem: { key: "rangeDuplicate" },
     });
+    assert.deepEqual(ospfv3RangesWithDraft(rows, "2001:DB8:0::/32", "advertise"), {
+      ranges: rows, problem: { key: "rangeDuplicate" },
+    });
   });
 
   it("deletes a removed range only", () => {
@@ -423,34 +415,19 @@ describe("areas", () => {
       { prefix: "2001:db8::/32", advertise: false, not_advertise: false },
       { prefix: "2001:db8::/32", advertise: true, not_advertise: false },
     ] }), CAPS)?.key, "rangeDuplicate");
+    assert.equal(ospfv3AreaProblem(area({ ranges: [
+      { prefix: "2001:db8::/32", advertise: false, not_advertise: false },
+      { prefix: "2001:DB8:0::/32", advertise: true, not_advertise: false },
+    ] }), CAPS)?.key, "rangeDuplicate");
   });
 
   it("reads the range mode", () => {
     assert.equal(ospfv3RangeMode({ advertise: true, not_advertise: false }), "advertise");
     assert.equal(ospfv3RangeMode({ advertise: false, not_advertise: true }), "not-advertise");
     assert.equal(ospfv3RangeMode({ advertise: false, not_advertise: false }), "");
-    assert.ok(isIpv6Prefix("2001:db8::/32"));
-    assert.ok(!isIpv6Prefix("2001:db8::"));
-    assert.ok(!isIpv6Prefix("2001:db8::/129"));
   });
 
   it("rejects a range prefix with host bits set, as the lab does", () => {
-    assert.ok(!isIpv6Prefix("2001:db8::1/48"));
-    assert.ok(isIpv6Prefix("2001:db8::/48"));
-    assert.ok(isIpv6Prefix("::/0"));
-    assert.ok(isIpv6Prefix("2001:db8:0:1::/64"));
-    assert.ok(!isIpv6Prefix("2001:db8:0:1::/63"));
-    assert.ok(isIpv6Prefix("2001:db8:0:1:0:0:0:1/128"));
-    // The lab rejects a zone index and a prefix length with a leading zero.
-    assert.ok(!isIpv6Prefix("fe80::%eth0/64"));
-    assert.ok(!isIpv6Prefix("2001:db8::%1/32"));
-    assert.ok(!isIpv6Prefix("2001:db8::/032"));
-    assert.ok(!isIpv6Prefix("::/00"));
-    assert.ok(!isIpv6Prefix("2001:db8::/３２"));
-    assert.ok(isIpv6Prefix("2001:db8::/32"));
-    assert.ok(!isIpv6Prefix("1::2::3/64"));
-    assert.ok(!isIpv6Prefix("1:2:3:4:5:6:7:8:9/64"));
-    assert.ok(!isIpv6Prefix("12345::/16"));
     assert.equal(ospfv3AreaProblem(area({ ranges: [{ prefix: "2001:db8::1/48", advertise: false, not_advertise: false }] }), CAPS)?.key,
       "rangePrefixInvalid");
   });

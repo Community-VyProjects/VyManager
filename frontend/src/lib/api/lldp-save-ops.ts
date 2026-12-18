@@ -1,6 +1,5 @@
 import type { BatchOperation, LLDPCapabilities, LLDPConfig, LLDPInterface } from "./lldp";
-import { canonicalAddress } from "./bgp-ranges";
-import { isIPAddressLeaf } from "./ip-address-leaf";
+import { canonicalAddress, isIPAddress } from "../validators/ip-address";
 
 function text(value: string | null | undefined): string {
   return (value ?? "").trim();
@@ -65,7 +64,7 @@ export function normalizeSettings(draft: LLDPSettingsDraft): LLDPSettingsDraft {
 
 /** A `management-address` the lab `ip-address` validator takes. */
 export function isManagementAddress(value: string): boolean {
-  return isIPAddressLeaf(text(value));
+  return isIPAddress(text(value));
 }
 
 export type LLDPSettingsProblem =

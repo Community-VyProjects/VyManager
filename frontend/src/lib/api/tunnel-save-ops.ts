@@ -13,19 +13,18 @@
  * the encapsulation, a source and (except for gre) the remote in one batch.
  */
 import type { TunnelBatchOperation, TunnelCapabilities, TunnelInterface } from "./tunnel";
-import { canonicalPrefix } from "./bgp-ranges";
-import { isIPAddressLeaf } from "./ip-address-leaf";
-import { isIpv6Prefix } from "./ospfv3-save-ops";
-import { ipv6NetworkBelowHostRoute, isInterfaceAddress } from "../validators/interface-address";
-import { isEui64Prefix } from "../validators/eui64-prefix";
-import { isIPv4Prefix } from "../validators/ipv4-prefix";
-import { inRange, type NumberRange } from "../validators/number-range";
-import { IPV6_MIN_MTU, mtuBelowIpv6Minimum } from "../validators/ipv6-min-mtu";
-import { adjustMssProblem } from "../validators/adjust-mss";
-import { utf8Length } from "../validators/utf8-length";
-import { FLOWLABEL_INHERIT, isFlowlabel } from "../validators/flowlabel";
+import { ipv6NetworkBelowHostRoute, isInterfaceAddress } from "@/lib/validators/interface-address";
+import { isEui64Prefix } from "@/lib/validators/eui64-prefix";
+import { isIPv4Prefix } from "@/lib/validators/ipv4-prefix";
+import { inRange, type NumberRange } from "@/lib/validators/number-range";
+import { IPV6_MIN_MTU, mtuBelowIpv6Minimum } from "@/lib/validators/ipv6-min-mtu";
+import { adjustMssProblem } from "@/lib/validators/adjust-mss";
+import { utf8Length } from "@/lib/validators/utf8-length";
+import { FLOWLABEL_INHERIT, isFlowlabel } from "@/lib/validators/flowlabel";
 import { withPendingValue } from "../multi-value-pending";
 import { DAD_TRANSMITS_RANGE } from "@/lib/validators/ipv6-dad";
+import { canonicalPrefix, isIPAddress } from "@/lib/validators/ip-address";
+import { isIPv6Prefix } from "@/lib/validators/ipv6-prefix";
 
 // ============================================================================
 // Lab bounds (node.def val_help on 1.4 and 1.5)
@@ -660,7 +659,7 @@ function ipv6NetworkRefused(value: string, caps: Caps): boolean {
 
 /** One IP address of the family the encapsulation's endpoints take. */
 function endpointValid(value: string, ipv6: boolean): boolean {
-  return isIPAddressLeaf(value) && value.includes(":") === ipv6;
+  return isIPAddress(value) && value.includes(":") === ipv6;
 }
 
 /** The single-value leaves that hold an address or a prefix. */
@@ -782,7 +781,7 @@ export function tunnelProblem(
     touched("parameters_erspan_hw_id")
       ? rangeProblem(n.parameters_erspan_hw_id, ERSPAN_HW_ID_RANGE, "erspanHwIdRange")
       : null,
-    touched("sixrd_prefix") && n.sixrd_prefix && !isIpv6Prefix(n.sixrd_prefix) ? problem("sixrdPrefixInvalid") : null,
+    touched("sixrd_prefix") && n.sixrd_prefix && !isIPv6Prefix(n.sixrd_prefix) ? problem("sixrdPrefixInvalid") : null,
     touched("sixrd_relay_prefix") && n.sixrd_relay_prefix && !isIPv4Prefix(n.sixrd_relay_prefix)
       ? problem("sixrdRelayPrefixInvalid")
       : null,

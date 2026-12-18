@@ -15,10 +15,8 @@ import {
   afiFamily,
   asNumber,
   ASN_RANGE,
-  canonicalPrefix,
   DISTANCE_RANGE,
   isIbgpRemoteAs,
-  isIPAddress,
   isNetworkPrefix,
   NEIGHBOR_AF_RANGES,
   remoteAsWords,
@@ -26,6 +24,7 @@ import {
 } from "./bgp-ranges";
 import { inRange, type NumberRange } from "../validators/number-range";
 import { isIPv4Address } from "../validators/ipv4-address";
+import { canonicalPrefix, isIPAddress } from "../validators/ip-address";
 
 /** A save check result: a `bgp` message key and its values. */
 export interface BgpSaveProblem<K extends string> {

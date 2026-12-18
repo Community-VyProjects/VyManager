@@ -1,7 +1,7 @@
 import type { RpkiBatchOperation, RpkiCacheServer, RpkiCapabilities, RpkiConfig } from "./rpki";
-import { isIpv6Prefix } from "./ospfv3-save-ops";
 import { isIPv4Address } from "../validators/ipv4-address";
 import { inRange, type NumberRange } from "../validators/number-range";
+import { isIPv6Prefix } from "../validators/ipv6-prefix";
 
 // ============================================================================
 // Form fields. Every value the save check and the emit read goes through
@@ -96,7 +96,7 @@ function rangeProblem(caps: Caps, field: RpkiRangeKey, value: string): RpkiProbl
 /** Cache tag as the lab takes it: an IP address (no zone index, no dotted IPv6 tail) or the fqdn regex. */
 export function isRpkiCacheAddress(value: string): boolean {
   if (value.includes(":")) {
-    return !value.includes("%") && !value.includes(".") && !value.includes("/") && isIpv6Prefix(`${value}/128`);
+    return !value.includes("%") && !value.includes(".") && !value.includes("/") && isIPv6Prefix(`${value}/128`);
   }
   return /^[A-Za-z0-9][-.A-Za-z0-9]*$/.test(value);
 }

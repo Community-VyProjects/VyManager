@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   emptyIsisSrPrefix,
-  isIsisIpNetwork,
   isisCreateInterfaceOps,
   isisDefaultInfoForm,
   isisDefaultInfoFreeLevels,
@@ -709,13 +708,28 @@ describe("segment routing", () => {
     assert.equal(isisSegmentRoutingProblem({ ...empty, srv6_locator: "L" }, NO_SRV6), null);
   });
 
-  it("prefix SID prefix must be an IPv4 or IPv6 network", () => {
-    for (const ok of ["10.0.0.1/32", "0.0.0.0/0", "2001:db8::1/128", "::/0", "fe80::1:2:3:4/64", "::ffff:10.0.0.1/128"]) {
-      assert.equal(isIsisIpNetwork(ok), true, ok);
+  it("prefix SID prefix must be an IPv4 or IPv6 prefix with no host bits (lab ipv4-prefix / ipv6-prefix)", () => {
+    const withPrefix = (prefix: string) => ({
+      ...isisSegmentRoutingForm(sr()),
+      prefixes: [{ ...emptyIsisSrPrefix(), prefix, value: "1" }],
+    });
+    for (const ok of ["10.0.0.1/32", "0.0.0.0/0", "2001:db8::1/128", "::/0", "fe80::/64"]) {
+      assert.equal(isisSegmentRoutingProblem(withPrefix(ok), NO_SRV6), null, ok);
     }
-    for (const bad of ["10.0.0.1", "10.0.0.256/32", "10.0.0.1/33", "2001:db8::1/129", "2001:db8:::1/64", "1:2:3:4:5:6:7:8:9/64", "abc/8"]) {
-      assert.equal(isIsisIpNetwork(bad), false, bad);
+    for (const bad of [
+      "10.0.0.1/24", "fe80::1:2:3:4/64", "::ffff:10.0.0.1/128", "10.0.0.256/32", "10.0.0.1/33",
+      "2001:db8::1/129", "2001:db8:::1/64", "1:2:3:4:5:6:7:8:9/64", "abc/8",
+    ]) {
+      assert.deepEqual(isisSegmentRoutingProblem(withPrefix(bad), NO_SRV6), { key: "srPrefixInvalid", name: bad }, bad);
     }
+    const twice = {
+      ...isisSegmentRoutingForm(sr()),
+      prefixes: [
+        { ...emptyIsisSrPrefix(), prefix: "2001:db8::/32", value: "1" },
+        { ...emptyIsisSrPrefix(), prefix: "2001:DB8:0::/32", value: "2" },
+      ],
+    };
+    assert.deepEqual(isisSegmentRoutingProblem(twice, NO_SRV6), { key: "srPrefixDuplicate", name: "2001:DB8:0::/32" });
     const form = { ...isisSegmentRoutingForm(sr()), prefixes: [{ ...emptyIsisSrPrefix(), prefix: "10.0.0.1", value: "1" }] };
     assert.deepEqual(isisSegmentRoutingProblem(form, NO_SRV6), { key: "srPrefixInvalid", name: "10.0.0.1" });
   });

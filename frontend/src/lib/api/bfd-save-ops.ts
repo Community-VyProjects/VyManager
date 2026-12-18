@@ -1,7 +1,6 @@
 import type { BfdBatchOperation, BfdPeer, BfdProfile } from "./bfd";
-import { canonicalAddress } from "./bgp-ranges";
-import { isIPAddressLeaf } from "./ip-address-leaf";
 import { inRange, type NumberRange } from "../validators/number-range";
+import { canonicalAddress, isIPAddress } from "../validators/ip-address";
 
 // ============================================================================
 // Lab bounds (protocols bfd is the same on VyOS 1.4 and 1.5)
@@ -146,7 +145,7 @@ function normalizePeer(fields: BfdPeerFields): BfdPeerFields {
 // ============================================================================
 
 function isIpv6(value: string): boolean {
-  return isIPAddressLeaf(value) && value.includes(":");
+  return isIPAddress(value) && value.includes(":");
 }
 
 function isLinkLocal(value: string): boolean {
@@ -194,14 +193,14 @@ export function bfdPeerProblem(
   const fields = normalizePeer(updated);
   if (original === null) {
     if (!fields.address) return { key: "addressRequired" };
-    if (!isIPAddressLeaf(fields.address)) return { key: "addressInvalid" };
+    if (!isIPAddress(fields.address)) return { key: "addressInvalid" };
     const key = canonicalAddress(fields.address);
     const taken = existing.find((address) => canonicalAddress(address) === key);
     if (taken !== undefined) return { key: "addressExists", name: taken };
   }
   return first(
     timerProblem(fields),
-    fields.sourceAddress && !isIPAddressLeaf(fields.sourceAddress) ? { key: "sourceAddressInvalid" } : null,
+    fields.sourceAddress && !isIPAddress(fields.sourceAddress) ? { key: "sourceAddressInvalid" } : null,
     isLinkLocal(fields.address) && !(fields.sourceAddress && fields.sourceInterface)
       ? { key: "linkLocalSourceRequired" }
       : null,

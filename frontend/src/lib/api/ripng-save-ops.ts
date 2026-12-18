@@ -8,7 +8,7 @@ import type {
   RipNgRangeKey,
   RipNgRedistribute,
 } from "./ripng";
-import { isIpv6Prefix } from "./ospfv3-save-ops";
+import { isIPv6Prefix } from "../validators/ipv6-prefix";
 
 type Op = RipNgBatchOperation;
 type Scalar = string | number | null | undefined;
@@ -172,7 +172,7 @@ export function ripngListProblem(kind: RipNgListKind, items: string[], value: st
     if (!text) return { key: "selectInterface" };
     return stored.includes(text) ? { key: "interfaceExists" } : null;
   }
-  if (!isIpv6Prefix(text)) return { key: "prefixInvalid" };
+  if (!isIPv6Prefix(text)) return { key: "prefixInvalid" };
   return stored.includes(text) ? { key: "prefixExists" } : null;
 }
 

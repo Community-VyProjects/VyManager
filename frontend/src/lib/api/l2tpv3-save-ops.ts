@@ -10,16 +10,16 @@
  * extra argument, sent as `value`.
  */
 import type { L2TPv3BatchOperation, L2TPv3Capabilities, L2TPv3Interface } from "./l2tpv3";
-import { isIPAddressLeaf } from "./ip-address-leaf";
-import { ipv6Groups, ipv6NetworkBelowHostRoute, isInterfaceAddress } from "../validators/interface-address";
-import { isEui64Prefix } from "../validators/eui64-prefix";
-import { isInterfaceIdentifier } from "../validators/interface-identifier";
-import { inRange, type NumberRange } from "../validators/number-range";
-import { IPV6_MIN_MTU, mtuBelowIpv6Minimum } from "../validators/ipv6-min-mtu";
-import { adjustMssProblem } from "../validators/adjust-mss";
-import { utf8Length } from "../validators/utf8-length";
+import { ipv6NetworkBelowHostRoute, isInterfaceAddress } from "@/lib/validators/interface-address";
+import { isEui64Prefix } from "@/lib/validators/eui64-prefix";
+import { isInterfaceIdentifier } from "@/lib/validators/interface-identifier";
+import { inRange, type NumberRange } from "@/lib/validators/number-range";
+import { IPV6_MIN_MTU, mtuBelowIpv6Minimum } from "@/lib/validators/ipv6-min-mtu";
+import { adjustMssProblem } from "@/lib/validators/adjust-mss";
+import { utf8Length } from "@/lib/validators/utf8-length";
 import { withPendingValue } from "../multi-value-pending";
 import { DAD_TRANSMITS_RANGE } from "@/lib/validators/ipv6-dad";
+import { canonicalAddress, isIPAddress } from "@/lib/validators/ip-address";
 
 // ============================================================================
 // Lab bounds (node.def val_help on 1.4 and 1.5)
@@ -430,12 +430,6 @@ function first(...checks: (L2TPv3Problem | null)[]): L2TPv3Problem | null {
   return checks.find((c) => c !== null) ?? null;
 }
 
-/** One spelling per address, so `2001:DB8::1` and `2001:db8:0::1` compare equal. */
-function addressKey(address: string): string {
-  if (!address.includes(":") || !isIPAddressLeaf(address)) return address.toLowerCase();
-  return ipv6Groups(address).map((g) => g.toString(16)).join(":");
-}
-
 /** The leaves that decide which local UDP socket an interface binds. */
 interface SourceEndpoint {
   source_address: string | null;
@@ -454,7 +448,7 @@ function udpEndpoint(i: SourceEndpoint, caps: Caps): string | null {
   if (encapsulation !== UDP_ENCAPSULATION || !address) return null;
   const port = text(i.source_port) || l2tpv3Default(caps, "source_port");
   if (!port) return null;
-  return `${addressKey(address)} ${Number(port)}`;
+  return `${canonicalAddress(address)} ${Number(port)}`;
 }
 
 /** The device state a save is checked against, beyond the interface itself. */
@@ -489,9 +483,9 @@ function tunnelProblem(
   others: L2TPv3Interface[],
 ): L2TPv3Problem | null {
   if (!n.remote) return problem("remoteRequired");
-  if (!isIPAddressLeaf(n.remote)) return problem("remoteInvalid", { value: n.remote });
+  if (!isIPAddress(n.remote)) return problem("remoteInvalid", { value: n.remote });
   if (!n.source_address) return problem("sourceAddressRequired");
-  if (!isIPAddressLeaf(n.source_address)) return problem("sourceAddressInvalid", { value: n.source_address });
+  if (!isIPAddress(n.source_address)) return problem("sourceAddressInvalid", { value: n.source_address });
   // The tunnel is one family: an IPv4 source with an IPv6 remote fails at apply.
   if (n.source_address.includes(":") !== n.remote.includes(":")) return problem("addressFamilyMixed");
   // tunnel-id and session-id cannot change after create, so an edit neither checks nor sends them.

@@ -8,8 +8,7 @@
  * and $EXTERNAL_NET. This module keeps those facts out of the components.
  */
 
-import { isIPv4Address } from "../validators/ipv4-address";
-import { isIPv4Prefix } from "../validators/ipv4-prefix";
+import { isIPAddress, isIPPrefix } from "../validators/ip-address";
 
 export interface SuricataMember {
   value: string;
@@ -200,9 +199,8 @@ export function isGroupName(name: string): boolean {
 }
 
 export function isAddress(value: string): boolean {
-  if (!value || value.includes(",") || value.includes("%") || /\s/.test(value)) return false;
-  if (value.includes(":")) return isIPv6(value);
-  return value.includes("/") ? isIPv4Prefix(value) : isIPv4Address(value);
+  if (!value || value.includes(",") || /\s/.test(value)) return false;
+  return value.includes("/") ? isIPPrefix(value) : isIPAddress(value);
 }
 
 /** A port, a start-end range, or an /etc/services name, as the lab port-range validator takes. */
@@ -215,40 +213,6 @@ export function isPort(value: string): boolean {
   }
   if (/^[0-9]+$/.test(value)) return portNumber(value) !== null;
   return SERVICE_NAME.test(value);
-}
-
-function isIPv6(value: string): boolean {
-  const [addr, prefix, extra] = value.split("/");
-  if (extra !== undefined || !addr || !addr.includes(":")) return false;
-  const ip = ipv6ToBigInt(addr);
-  if (ip === null) return false;
-  if (prefix === undefined) return true;
-  if (!/^\d{1,3}$/.test(prefix) || (prefix.length > 1 && prefix.startsWith("0"))) return false;
-  const bits = Number(prefix);
-  if (bits > 128) return false;
-  const hostBits = 128 - bits;
-  if (hostBits === 0) return true;
-  const hostMask = (BigInt(1) << BigInt(hostBits)) - BigInt(1);
-  return (ip & hostMask) === BigInt(0);
-}
-
-function ipv6ToBigInt(addr: string): bigint | null {
-  const halves = addr.split("::");
-  if (halves.length > 2) return null;
-  const head = halves[0] ? halves[0].split(":") : [];
-  const tail = halves.length === 2 ? (halves[1] ? halves[1].split(":") : []) : [];
-  if (halves.length === 1 && head.length !== 8) return null;
-  if (halves.length === 2 && head.length + tail.length > 7) return null;
-  const groups = halves.length === 1
-    ? head
-    : [...head, ...Array(8 - head.length - tail.length).fill("0"), ...tail];
-  if (groups.length !== 8) return null;
-  let value = BigInt(0);
-  for (const group of groups) {
-    if (!/^[0-9a-fA-F]{1,4}$/.test(group)) return null;
-    value = (value << BigInt(16)) + BigInt(Number.parseInt(group, 16));
-  }
-  return value;
 }
 
 export function memberToken(item: SuricataMember): string {

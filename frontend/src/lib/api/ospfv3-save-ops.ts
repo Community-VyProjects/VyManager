@@ -11,6 +11,9 @@ import type {
   Ospfv3RangeKey,
   Ospfv3Redistribute,
 } from "./ospfv3";
+import { isIPv4Address } from "../validators/ipv4-address";
+import { isIPv6Prefix } from "../validators/ipv6-prefix";
+import { canonicalPrefix } from "../validators/ip-address";
 
 type Op = Ospfv3BatchOperation;
 type Scalar = string | number | null | undefined;
@@ -141,12 +144,6 @@ function first(...problems: (Ospfv3Problem | null)[]): Ospfv3Problem | null {
   return problems.find((p) => p !== null) ?? null;
 }
 
-/** Dotted IPv4 as Python ipaddress takes it: four 0-255 octets, no leading zeros. */
-export function isIpv4(value: string): boolean {
-  const parts = value.split(".");
-  return parts.length === 4 && parts.every((p) => /^(0|[1-9]\d{0,2})$/.test(p) && Number(p) <= 255);
-}
-
 /** The area ID problem with the served bounds, for the keyed message. */
 function areaIdProblem(caps: Caps, key: "areaIdInvalid" | "interfaceAreaInvalid"): Ospfv3Problem {
   const range = ospfv3Range(caps, "area_id");
@@ -159,44 +156,7 @@ function areaIdOk(caps: Caps, value: string): boolean {
     const range = ospfv3Range(caps, "area_id");
     return !range || (Number(value) >= range.min && Number(value) <= range.max);
   }
-  return isIpv4(value);
-}
-
-/** The eight 16-bit groups of an IPv6 address, or null when it is malformed. */
-export function ipv6Groups(addr: string): number[] | null {
-  if (!/^[0-9a-fA-F:]+$/.test(addr) || !addr.includes(":")) return null;
-  const halves = addr.split("::");
-  if (halves.length > 2) return null;
-  const parse = (part: string): string[] | null => {
-    if (part === "") return [];
-    const groups = part.split(":");
-    return groups.every((g) => /^[0-9a-fA-F]{1,4}$/.test(g)) ? groups : null;
-  };
-  const head = parse(halves[0]);
-  const tail = halves.length === 2 ? parse(halves[1]) : [];
-  if (!head || !tail) return null;
-  if (halves.length === 1 && head.length !== 8) return null;
-  if (halves.length === 2 && head.length + tail.length > 7) return null;
-  const zeros = Array<string>(8 - head.length - tail.length).fill("0");
-  return [...head, ...zeros, ...tail].map((g) => parseInt(g, 16));
-}
-
-/**
- * IPv6 prefix as the lab takes it: a valid address with no zone index, /0-128
- * with no leading zero (/032 is rejected), and every bit past the prefix
- * length zero (2001:db8::1/48 is rejected).
- */
-export function isIpv6Prefix(value: string): boolean {
-  const match = /^([^/%]+)\/(0|[1-9][0-9]{0,2})$/.exec(value);
-  if (!match) return false;
-  const length = Number(match[2]);
-  const groups = ipv6Groups(match[1]);
-  if (!groups || length > 128) return false;
-  return groups.every((group, i) => {
-    const kept = Math.min(16, Math.max(0, length - i * 16));
-    const hostMask = kept === 16 ? 0 : 0xffff >> kept;
-    return (group & hostMask) === 0;
-  });
+  return isIPv4Address(value);
 }
 
 // ============================================================================
@@ -212,7 +172,7 @@ export interface Ospfv3ParametersDraft {
 
 export function ospfv3ParametersProblem(draft: Ospfv3ParametersDraft, caps: Caps): Ospfv3Problem | null {
   const rid = ospfv3Text(draft.router_id);
-  if (rid && !isIpv4(rid)) return { key: "routerIdInvalid" };
+  if (rid && !isIPv4Address(rid)) return { key: "routerIdInvalid" };
   return rangeProblem(caps, "reference_bandwidth", "referenceBandwidthRange", draft.auto_cost_reference_bandwidth);
 }
 
@@ -292,7 +252,7 @@ export function ospfv3DistanceOps(original: Ospfv3Distance, updated: Ospfv3Dista
 export function ospfv3GracefulRestartProblem(updated: Ospfv3GracefulRestart, caps: Caps): Ospfv3Problem | null {
   if (!updated.enabled) return null;
   const ids = updated.helper.enable ? (updated.helper.router_ids || []).map(ospfv3Text) : [];
-  if (ids.some((id) => !isIpv4(id))) return { key: "helperRouterIdInvalid" };
+  if (ids.some((id) => !isIPv4Address(id))) return { key: "helperRouterIdInvalid" };
   if (new Set(ids).size !== ids.length) return { key: "helperRouterIdDuplicate" };
   return first(
     rangeProblem(caps, "grace_period", "gracePeriodRange", updated.grace_period),
@@ -310,7 +270,7 @@ export function ospfv3RouterIdsWithDraft(
 ): { ids: string[]; problem: Ospfv3Problem | null } {
   const id = draft.trim();
   if (!id) return { ids, problem: null };
-  if (!isIpv4(id)) return { ids, problem: { key: "helperRouterIdInvalid" } };
+  if (!isIPv4Address(id)) return { ids, problem: { key: "helperRouterIdInvalid" } };
   if (ids.includes(id)) return { ids, problem: { key: "helperRouterIdDuplicate" } };
   return { ids: [...ids, id], problem: null };
 }
@@ -381,9 +341,9 @@ export function ospfv3AreaProblem(
   const seen = new Set<string>();
   for (const range of updated.ranges) {
     const prefix = ospfv3Text(range.prefix);
-    if (!isIpv6Prefix(prefix)) return { key: "rangePrefixInvalid" };
-    if (seen.has(prefix)) return { key: "rangeDuplicate" };
-    seen.add(prefix);
+    if (!isIPv6Prefix(prefix)) return { key: "rangePrefixInvalid" };
+    if (seen.has(canonicalPrefix(prefix))) return { key: "rangeDuplicate" };
+    seen.add(canonicalPrefix(prefix));
   }
   return null;
 }
@@ -413,8 +373,10 @@ export function ospfv3RangesWithDraft(
 ): { ranges: Ospfv3AreaRange[]; problem: Ospfv3Problem | null } {
   const prefix = draft.trim();
   if (!prefix) return { ranges, problem: null };
-  if (!isIpv6Prefix(prefix)) return { ranges, problem: { key: "rangePrefixInvalid" } };
-  if (ranges.some((r) => ospfv3Text(r.prefix) === prefix)) return { ranges, problem: { key: "rangeDuplicate" } };
+  if (!isIPv6Prefix(prefix)) return { ranges, problem: { key: "rangePrefixInvalid" } };
+  if (ranges.some((r) => canonicalPrefix(ospfv3Text(r.prefix)) === canonicalPrefix(prefix))) {
+    return { ranges, problem: { key: "rangeDuplicate" } };
+  }
   return {
     ranges: [...ranges, { prefix, advertise: mode === "advertise", not_advertise: mode === "not-advertise" }],
     problem: null,

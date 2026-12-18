@@ -34,7 +34,6 @@ import {
   EBGP_MULTIHOP_RANGE,
   firstRangeProblem,
   HOLDTIME_RANGE,
-  isIPAddress,
   KEEPALIVE_RANGE,
   labeledUnicastConflict,
   NEIGHBOR_RANGES,
@@ -64,6 +63,7 @@ import {
   type BgpNeighborInterfaceMode,
 } from "@/lib/api/bgp-save-ops";
 import { BgpPeerAfFields, type BgpPolicyNames } from "./BgpPeerAfFields";
+import { isIPAddress } from "@/lib/validators/ip-address";
 
 // ============================================================================
 // Types

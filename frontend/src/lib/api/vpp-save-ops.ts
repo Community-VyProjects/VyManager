@@ -18,14 +18,13 @@ import type {
   VppSubType,
   VppVif,
 } from "./vpp";
-import { canonicalAddress, canonicalPrefix } from "./bgp-ranges";
-import { isIPAddressLeaf } from "./ip-address-leaf";
 import { isInterfaceAddress } from "../validators/interface-address";
 import { IPV6_MIN_MTU } from "../validators/ipv6-min-mtu";
-import { isValidMACAddress } from "../validators/firewall";
 import { inRange, type NumberRange } from "../validators/number-range";
 import { utf8Length } from "../validators/utf8-length";
 import { withPendingValue } from "../multi-value-pending";
+import { canonicalAddress, canonicalPrefix, isIPAddress } from "../validators/ip-address";
+import { isMacAddress } from "../validators/mac-address";
 
 // ============================================================================
 // Lab bounds (node.def on 1.5; 1.4 has no `interfaces vpp`)
@@ -227,11 +226,6 @@ function text(value: string | null | undefined): string {
   return (value ?? "").trim();
 }
 
-/** Diff and duplicate key of an address or keyword: IPv6 lowercased and expanded. */
-function addressKey(value: string): string {
-  return canonicalPrefix(value);
-}
-
 /** Trimmed, non-empty, de-duplicated (by `key`) list in input order. */
 function list(values: string[], key: (v: string) => string = (v) => v): string[] {
   const out: string[] = [];
@@ -256,7 +250,7 @@ function normalizeVif(v: VppVifForm): VppVifForm {
     vlan_id: vlanId(v.vlan_id),
     description: text(v.description),
     disable: v.disable,
-    addresses: list(v.addresses, addressKey),
+    addresses: list(v.addresses, canonicalPrefix),
     mtu: text(v.mtu),
   };
 }
@@ -287,7 +281,7 @@ function normalize(subType: VppSubType, f: VppForm): VppForm {
     tunnel_type: t("tunnel_type"),
     key: t("key"),
     vni: t("vni"),
-    addresses: has("addresses") ? list(f.addresses, addressKey) : [],
+    addresses: has("addresses") ? list(f.addresses, canonicalPrefix) : [],
     members: has("members") ? list(f.members) : [],
     bridge_members: bridgeMembers,
     // A row the user added and never filled is dropped; one with data but no id is a problem.
@@ -352,7 +346,7 @@ function vifLeafOps(t: VppSubType, before: VppVifForm, after: VppVifForm): VppBa
     { set: `set_${t}_vif_address`, delete: `delete_${t}_vif_address`, bulk: `delete_${t}_vif_addresses` },
     before.addresses,
     after.addresses,
-    addressKey,
+    canonicalPrefix,
     v,
   );
   return ops;
@@ -399,7 +393,7 @@ function diffOps(t: VppSubType, before: VppForm, after: VppForm): VppBatchOperat
   if (vppHas(t, "disable")) flag(ops, `set_${t}_disable`, `delete_${t}_disable`, before.disable, after.disable);
   if (vppHas(t, "addresses")) {
     multi(ops, { set: `set_${t}_address`, delete: `delete_${t}_address`, bulk: `delete_${t}_addresses` },
-      before.addresses, after.addresses, addressKey);
+      before.addresses, after.addresses, canonicalPrefix);
   }
   if (vppHas(t, "members")) {
     multi(ops, { set: `set_${t}_member`, delete: `delete_${t}_member`, bulk: `delete_${t}_members` },
@@ -622,9 +616,9 @@ function isUnicastMac(value: string): boolean {
 
 function endpointProblem(n: VppForm): VppProblem | null {
   if (!n.source_address) return problem("sourceRequired");
-  if (!isIPAddressLeaf(n.source_address)) return problem("sourceInvalid", { value: n.source_address });
+  if (!isIPAddress(n.source_address)) return problem("sourceInvalid", { value: n.source_address });
   if (!n.remote) return problem("remoteRequired");
-  if (!isIPAddressLeaf(n.remote)) return problem("remoteInvalid", { value: n.remote });
+  if (!isIPAddress(n.remote)) return problem("remoteInvalid", { value: n.remote });
   if (canonicalAddress(n.remote) === canonicalAddress(n.source_address)) return problem("remoteEqualsSource");
   return null;
 }
@@ -702,7 +696,7 @@ export function vppProblem(
   const mtuRange = vppMtuRange(subType);
   if (!inRange(n.mtu, mtuRange)) return problem("mtuRange", bounds(mtuRange));
   if (has("mac") && n.mac) {
-    if (!isValidMACAddress(n.mac)) return problem("macInvalid");
+    if (!isMacAddress(n.mac)) return problem("macInvalid");
     if (subType === "bonding" && !isUnicastMac(n.mac)) return problem("macMulticast");
   }
   if (has("remote")) {

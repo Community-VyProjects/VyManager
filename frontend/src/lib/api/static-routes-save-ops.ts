@@ -12,11 +12,6 @@
  * last argument may hold a comma (description, segments).
  */
 
-import {
-  isValidIPv6,
-  isValidIPv6CIDR,
-  isValidMACAddress,
-} from "@/lib/validators/firewall";
 import { isIPv4Address } from "@/lib/validators/ipv4-address";
 import { isIPv4Prefix } from "@/lib/validators/ipv4-prefix";
 import { inRange, type NumberRange } from "@/lib/validators/number-range";
@@ -26,6 +21,10 @@ import type {
   StaticRoute,
   StaticRoutesBatchOperation,
 } from "./static-routes";
+import { isIPv6Address } from "@/lib/validators/ipv6-address";
+import { isIPv6Prefix } from "@/lib/validators/ipv6-prefix";
+import { isIPAddress } from "@/lib/validators/ip-address";
+import { isMacAddress } from "@/lib/validators/mac-address";
 
 /** Lab `val_help` ranges under `protocols static` (1.4 and 1.5). */
 export const DISTANCE_RANGE = { min: 1, max: 255 } as const;
@@ -63,33 +62,13 @@ export function text(value: string | number | null | undefined): string {
   return value === null || value === undefined ? "" : String(value).trim();
 }
 
-function isIpv6(value: string): boolean {
-  return value.includes(":") && isValidIPv6(value);
-}
-
 function isAddress(value: string, family: RouteFamily): boolean {
-  return family === "ipv4" ? isIPv4Address(value) : isIpv6(value);
-}
-
-/** 128 address bits, most significant first. */
-function ipv6Bits(address: string): number[] | null {
-  if (address.includes(".")) return null;
-  const [head, tail] = address.split("::");
-  const left = head ? head.split(":") : [];
-  const right = tail ? tail.split(":") : [];
-  const groups = tail === undefined ? left : [...left, ...Array(8 - left.length - right.length).fill("0"), ...right];
-  if (groups.length !== 8) return null;
-  return groups.flatMap((g) => parseInt(g || "0", 16).toString(2).padStart(16, "0").split("").map(Number));
+  return family === "ipv4" ? isIPv4Address(value) : isIPv6Address(value);
 }
 
 /** A network in CIDR notation with no host bits (the lab `ipv4-prefix`/`ipv6-prefix` check). */
 function isPrefix(value: string, family: RouteFamily): boolean {
-  if (family === "ipv4") return isIPv4Prefix(value);
-  if (!value.includes("/") || !isValidIPv6CIDR(value)) return false;
-  const [address, length] = value.split("/");
-  if (!/^(0|[1-9]\d{0,2})$/.test(length)) return false;
-  const bits = ipv6Bits(address);
-  return bits !== null && bits.slice(Number(length)).every((bit) => bit === 0);
+  return family === "ipv4" ? isIPv4Prefix(value) : isIPv6Prefix(value);
 }
 
 type RangeField = "distance" | "tag";
@@ -361,7 +340,7 @@ export function staticRouteProblem(
         if (!src.address) return { key: "sourceRequired", name: nh.address };
         // 1.4 `source` takes either family; 1.5 `source-address` the route's.
         const valid = features.bfdSourceProfile
-          ? isIPv4Address(src.address) || isIpv6(src.address)
+          ? isIPAddress(src.address)
           : isAddress(src.address, family);
         if (!valid) return { key: "sourceInvalid", name: nh.address };
         if (sources.has(src.address)) return { key: "sourceDuplicate", name: nh.address };
@@ -678,7 +657,7 @@ export function arpProblem(original: ArpFields | null, updated: ArpFields, confi
     if (configured.includes(`${iface}|${address}`)) return { key: "arpEntryExists", name: address };
   }
   if (!mac) return { key: "macAddressRequired" };
-  if (!isValidMACAddress(mac)) return { key: "invalidMacAddress" };
+  if (!isMacAddress(mac)) return { key: "invalidMacAddress" };
   if (text(updated.description).length > DESCRIPTION_MAX) {
     return { key: "descriptionTooLong", max: DESCRIPTION_MAX };
   }
@@ -906,7 +885,7 @@ export function neighborProxyProblem(
   if (!original) {
     if (!address) return { key: "ipAddressRequired" };
     if (updated.kind === "arp" && !isIPv4Address(address)) return { key: "invalidIpv4Address" };
-    if (updated.kind === "nd" && !isIpv6(address)) return { key: "invalidIpv6Address" };
+    if (updated.kind === "nd" && !isIPv6Address(address)) return { key: "invalidIpv6Address" };
     if (configured.includes(`${updated.kind}|${address}`)) return { key: "neighborProxyExists", name: address };
   }
   // VyOS verify refuses an entry without an interface.

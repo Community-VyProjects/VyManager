@@ -15,9 +15,7 @@ import type {
   SNMPv3ViewOid,
 } from "./snmp";
 import { outOfRange } from "./ndp-proxy-save-ops";
-import { isIpv4, isIpv6Prefix } from "./ospfv3-save-ops";
-import { ipv6Key, isIpv6Address } from "./pim6-save-ops";
-import { isIPv4Prefix } from "@/lib/validators/ipv4-prefix";
+import { canonicalPrefix, isIPAddress, isIPPrefix } from "@/lib/validators/ip-address";
 
 /** What GET /config returns for a stored secret. Never sent back. */
 export const MASKED_SECRET = "***";
@@ -63,21 +61,6 @@ function whole(value: string): string | null {
   const trimmed = text(value);
   if (!trimmed) return null;
   return /^\d+$/.test(trimmed) ? String(Number(trimmed)) : trimmed;
-}
-
-/** A single IPv4 or IPv6 address as the lab takes it (no prefix, no zone, no leading-zero octet). */
-export function isSnmpAddress(value: string): boolean {
-  return isIpv4(value) || isIpv6Address(value);
-}
-
-/** An IPv4 or IPv6 prefix with no host bits (the lab `ip-prefix` validator). */
-export function isSnmpPrefix(value: string): boolean {
-  return isIPv4Prefix(value) || isIpv6Prefix(value);
-}
-
-/** Compare key for an address or prefix: IPv6 lowercased and compressed. */
-export function addressKey(value: string): string {
-  return ipv6Key(value);
 }
 
 /** Trimmed, blank-free values, de-duplicated by `key` (the first spelling wins). */
@@ -260,8 +243,8 @@ export function normalizeCommunityDraft(draft: SNMPCommunityDraft): SNMPCommunit
   return {
     name: text(draft.name),
     authorization: orNull(text(draft.authorization)),
-    clients: uniqueValues(draft.clients, addressKey),
-    networks: uniqueValues(draft.networks, addressKey),
+    clients: uniqueValues(draft.clients, canonicalPrefix),
+    networks: uniqueValues(draft.networks, canonicalPrefix),
   };
 }
 
@@ -562,7 +545,7 @@ export function snmpGeneralProblem(
   if (updated.description !== null && codePoints(updated.description) > max) {
     return { key: "descriptionTooLong", values: { max } };
   }
-  if (updated.trap_source !== null && !isSnmpAddress(updated.trap_source)) return { key: "trapSourceInvalid", values: {} };
+  if (updated.trap_source !== null && !isIPAddress(updated.trap_source)) return { key: "trapSourceInvalid", values: {} };
   if (updated.engineid !== null && !ENGINE_ID.test(updated.engineid)) return { key: "engineIdInvalid", values: {} };
   if (updated.engineid === null && original.v3.engineid !== null && original.v3.users.length > 0) {
     return { key: "engineIdInUse", values: {} };
@@ -602,8 +585,8 @@ export function snmpListenAddressProblem(
     return null;
   }
   if (!updated.address) return { key: "addressRequired", values: {} };
-  if (!isSnmpAddress(updated.address)) return { key: "addressInvalid", values: {} };
-  if (original === null && existing.some((address) => addressKey(address) === addressKey(updated.address))) {
+  if (!isIPAddress(updated.address)) return { key: "addressInvalid", values: {} };
+  if (original === null && existing.some((address) => canonicalPrefix(address) === canonicalPrefix(updated.address))) {
     return { key: "addressExists", values: { address: updated.address } };
   }
   const range = capabilities.features.listen_address.port_range;
@@ -632,9 +615,9 @@ export function snmpCommunityProblem(
   const max = capabilities.features.community.name_max_length;
   if (codePoints(updated.name) > max) return { key: "nameTooLong", values: { max } };
   if (original === null && existing.includes(updated.name)) return { key: "nameExists", values: { name: updated.name } };
-  const client = updated.clients.find((value) => !isSnmpAddress(value));
+  const client = updated.clients.find((value) => !isIPAddress(value));
   if (client !== undefined) return { key: "clientInvalid", values: { value: client } };
-  const network = updated.networks.find((value) => !isSnmpPrefix(value));
+  const network = updated.networks.find((value) => !isIPPrefix(value));
   if (network !== undefined) return { key: "networkInvalid", values: { value: network } };
   return null;
 }
@@ -658,8 +641,8 @@ export function snmpTrapTargetProblem(
   // A typed mask sends nothing but is still an edit to reject.
   if (updated.community !== MASKED_SECRET && untouched(original, updated, blank, snmpTrapTargetSaveOps)) return null;
   if (!updated.address) return { key: "addressRequired", values: {} };
-  if (!isSnmpAddress(updated.address)) return { key: "addressInvalid", values: {} };
-  if (original === null && existing.some((address) => addressKey(address) === addressKey(updated.address))) {
+  if (!isIPAddress(updated.address)) return { key: "addressInvalid", values: {} };
+  if (original === null && existing.some((address) => canonicalPrefix(address) === canonicalPrefix(updated.address))) {
     return { key: "addressExists", values: { address: updated.address } };
   }
   // The lab needs a community on every v1/v2c trap target.
@@ -831,8 +814,8 @@ export function snmpV3TrapTargetProblem(
   const edited = pending(updated.auth, original?.auth) || pending(updated.privacy, original?.privacy);
   if (!edited && untouched(original, updated, blank, snmpV3TrapTargetSaveOps)) return null;
   if (!updated.address) return { key: "addressRequired", values: {} };
-  if (!isSnmpAddress(updated.address)) return { key: "addressInvalid", values: {} };
-  if (original === null && existing.some((address) => addressKey(address) === addressKey(updated.address))) {
+  if (!isIPAddress(updated.address)) return { key: "addressInvalid", values: {} };
+  if (original === null && existing.some((address) => canonicalPrefix(address) === canonicalPrefix(updated.address))) {
     return { key: "addressExists", values: { address: updated.address } };
   }
   const v3 = capabilities.features.v3;
@@ -1001,7 +984,7 @@ export function snmpCommunitySaveOps(original: SNMPCommunity | null, updated: SN
     name,
     original?.clients ?? [],
     updated.clients,
-    addressKey,
+    canonicalPrefix,
   );
   listOps(
     ops,
@@ -1011,7 +994,7 @@ export function snmpCommunitySaveOps(original: SNMPCommunity | null, updated: SN
     name,
     original?.networks ?? [],
     updated.networks,
-    addressKey,
+    canonicalPrefix,
   );
   return ops;
 }

@@ -17,7 +17,7 @@ import {
   type DHCPStaticMapping,
 } from "@/lib/api/dhcp-server";
 import type { VyOSResponse } from "@/lib/types/api";
-import { isValidIPv4 } from "./dhcp-server-form";
+import { isIPv4Address } from "@/lib/validators/ipv4-address";
 
 const IP_PATTERN = /^(\d{1,3}\.){3}\d{1,3}$/;
 const MAC_PATTERN = /^([0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}$/;
@@ -89,7 +89,7 @@ export function validateRangeShared(draft: RangeDraft): DhcpFormError | null {
   if (!draft.startIp.trim()) {
     return "validation.startIpRequired";
   }
-  if (!isValidIPv4(draft.startIp.trim())) {
+  if (!isIPv4Address(draft.startIp.trim())) {
     return IP_PATTERN.test(draft.startIp.trim())
       ? "validation.startIpOctets"
       : "validation.startIpInvalid";
@@ -98,7 +98,7 @@ export function validateRangeShared(draft: RangeDraft): DhcpFormError | null {
   if (!draft.stopIp.trim()) {
     return "validation.stopIpRequired";
   }
-  if (!isValidIPv4(draft.stopIp.trim())) {
+  if (!isIPv4Address(draft.stopIp.trim())) {
     return IP_PATTERN.test(draft.stopIp.trim())
       ? "validation.stopIpOctets"
       : "validation.stopIpInvalid";
@@ -192,7 +192,7 @@ export function mappingDraftFrom(
 }
 
 export function validateMappingShared(draft: MappingDraft): DhcpFormError | null {
-  if (draft.ipAddress.trim() && !isValidIPv4(draft.ipAddress.trim())) {
+  if (draft.ipAddress.trim() && !isIPv4Address(draft.ipAddress.trim())) {
     return IP_PATTERN.test(draft.ipAddress.trim())
       ? "validation.ipOctets"
       : "validation.ipInvalid";

@@ -5,7 +5,7 @@
  * test file.
  *
  * Format: no IPv4 leading-zero octet, no IPv6 zone index or dotted IPv4 tail
- * (as `isIPAddressLeaf`; the lab refuses `::ffff:1.2.3.4` and `::1.2.3.4`),
+ * (as `isIPAddress`; the lab refuses `::ffff:1.2.3.4` and `::1.2.3.4`),
  * prefix length in decimal without leading zeros (IPv4 0-32, IPv6 0-128).
  * Then refused:
  * - IPv4 in 0.0.0.0/8, multicast 224.0.0.0/4, and 255.255.255.255/32;
@@ -15,7 +15,8 @@
  * Loopback 127.0.0.0/8, class E 240.0.0.0/4, link-local, `::/128`, other
  * `::` prefixes and the hex spelling `::ffff:102:304` pass.
  */
-import { isIPAddressLeaf } from "../api/ip-address-leaf";
+import { isIPv4Address } from "./ipv4-address";
+import { ipv6Groups } from "./ipv6-address";
 
 const PREFIX_RE = /^(0|[1-9]\d{0,2})$/;
 
@@ -33,18 +34,7 @@ function ipv4Allowed(ip: string, prefix: number): boolean {
   return host !== 0 && host !== hostBits - 1;
 }
 
-/** The eight 16-bit groups of a valid IPv6 address with no dotted tail. */
-export function ipv6Groups(ip: string): number[] {
-  const part = (s: string) => (s ? s.split(":").map((g) => parseInt(g, 16)) : []);
-  const [head, rest] = ip.includes("::") ? ip.split("::") : [ip, null];
-  const left = part(head);
-  const right = rest === null ? [] : part(rest);
-  const fill = rest === null ? 0 : 8 - left.length - right.length;
-  return [...left, ...Array<number>(Math.max(fill, 0)).fill(0), ...right];
-}
-
-function ipv6Allowed(ip: string, prefix: number): boolean {
-  const g = ipv6Groups(ip);
+function ipv6Allowed(g: number[], prefix: number): boolean {
   const zeroUpTo = (n: number) => g.slice(0, n).every((x) => x === 0);
   if (g[0] >= 0xff00) return false;
   if (zeroUpTo(8) && prefix === 0) return false;
@@ -57,19 +47,21 @@ export function isInterfaceAddress(value: string): boolean {
   if (slash < 0) return false;
   const ip = value.slice(0, slash);
   const prefixText = value.slice(slash + 1);
-  if (!PREFIX_RE.test(prefixText) || ip !== ip.trim() || !isIPAddressLeaf(ip)) return false;
+  if (!PREFIX_RE.test(prefixText)) return false;
   const prefix = Number(prefixText);
-  if (ip.includes(":")) return prefix <= 128 && ipv6Allowed(ip, prefix);
-  return prefix <= 32 && ipv4Allowed(ip, prefix);
+  if (ip.includes(":")) {
+    const groups = ipv6Groups(ip);
+    return groups !== null && prefix <= 128 && ipv6Allowed(groups, prefix);
+  }
+  return ip === ip.trim() && isIPv4Address(ip) && prefix <= 32 && ipv4Allowed(ip, prefix);
 }
 
 /** An IPv6 `address/prefix` whose host bits are all zero (a network address). */
 export function ipv6Network(value: string): { prefix: number } | null {
   const slash = value.lastIndexOf("/");
-  const ip = value.slice(0, slash);
-  if (slash < 0 || !ip.includes(":")) return null;
+  const groups = slash < 0 ? null : ipv6Groups(value.slice(0, slash));
+  if (!groups) return null;
   const prefix = Number(value.slice(slash + 1));
-  const groups = ipv6Groups(ip);
   for (let bit = prefix; bit < 128; bit += 1) {
     if ((groups[Math.floor(bit / 16)] >> (15 - (bit % 16))) & 1) return null;
   }

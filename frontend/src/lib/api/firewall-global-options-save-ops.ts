@@ -4,7 +4,7 @@ import type {
   GlobalOptionsBatchOperation,
   StatePolicyState,
 } from "./firewall-global-options";
-import { isValidIPv4, isValidIPv6 } from "../validators/firewall";
+import { isIPAddress } from "../validators/ip-address";
 
 /** A stored MaxMind license key loads as this mask; the save never sends it. */
 export const MASKED_SECRET = "***";
@@ -217,7 +217,7 @@ export function globalOptionsProblem(
     if (!geoip.maxmind_account_id) return { key: "maxmindAccountRequired" };
     if (!geoip.maxmind_license_key) return { key: "maxmindKeyRequired" };
   }
-  if (geoip.source_address && !(isValidIPv4(geoip.source_address) || isValidIPv6(geoip.source_address))) {
+  if (geoip.source_address && !isIPAddress(geoip.source_address)) {
     return { key: "sourceAddressInvalid" };
   }
   return null;

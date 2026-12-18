@@ -34,9 +34,10 @@ import type {
   NhrpShortcutTarget,
   NhrpTunnel,
 } from "./nhrp";
-import { isIpv4 } from "./ospfv3-save-ops";
 import { first, flag, leaf, pimRange, pimText, rangeProblem } from "./pim-save-ops";
-import { ipv6Key, isIpv6Address, keyed } from "./pim6-save-ops";
+import { keyed } from "./pim6-save-ops";
+import { canonicalPrefix, isIPAddress } from "../validators/ip-address";
+import { isIPv4Address } from "../validators/ipv4-address";
 
 type Op = NhrpBatchOperation;
 type Caps = NhrpCapabilities;
@@ -196,11 +197,7 @@ function normalizeShortcutTarget(draft: NhrpShortcutTargetDraft): NhrpShortcutTa
 /** A dotted IPv4 address with a prefix length of 0-32 (host bits allowed). */
 function isIpv4WithLength(value: string): boolean {
   const parts = value.split("/");
-  return parts.length === 2 && isIpv4(parts[0]) && /^(0|[1-9]\d?)$/.test(parts[1]) && Number(parts[1]) <= 32;
-}
-
-function isAddress(value: string): boolean {
-  return isIpv4(value) || isIpv6Address(value);
+  return parts.length === 2 && isIPv4Address(parts[0]) && /^(0|[1-9]\d?)$/.test(parts[1]) && Number(parts[1]) <= 32;
 }
 
 /** Free text the device takes as one word. */
@@ -286,7 +283,7 @@ function holdingTimeProblem(caps: Pick<Caps, "ranges">, value: string): NhrpProb
 function multicastProblem(values: string[], caps: Caps): NhrpProblem | null {
   if (!caps.multicast_address) return null;
   const keywords = caps.values.multicast;
-  const bad = values.find((value) => !keywords.includes(value) && !isAddress(value));
+  const bad = values.find((value) => !keywords.includes(value) && !isIPAddress(value));
   return bad === undefined ? null : problem("multicastAddressInvalid", { value: bad, keywords });
 }
 
@@ -313,7 +310,7 @@ export function nhrpTunnelProblem(
     caps.features.network_id.supported && d.networkId !== before.networkId
       ? rangeProblem<NhrpRangeKey, NhrpProblemKey>(caps, "network_id", "networkIdRange", d.networkId)
       : null,
-    multicastProblem(d.multicast.filter((value) => !stored.has(ipv6Key(value))), caps),
+    multicastProblem(d.multicast.filter((value) => !stored.has(canonicalPrefix(value))), caps),
   );
 }
 
@@ -323,7 +320,7 @@ function mapNbmaProblem(nbma: string, changed: boolean, caps: Caps): NhrpProblem
   if (!nbma) return caps.map_nbma_required ? problem("nbmaRequired") : null;
   if (!changed) return null;
   if (!caps.typed_addresses) return isWord(nbma) ? null : problem("nbmaWordInvalid");
-  return keywords.includes(nbma) || isIpv4(nbma) ? null : problem("nbmaInvalid", { keywords });
+  return keywords.includes(nbma) || isIPv4Address(nbma) ? null : problem("nbmaInvalid", { keywords });
 }
 
 /** Blocks a map save the device would reject; an Add also rejects a tunnel IP the tunnel already maps. */
@@ -337,8 +334,8 @@ export function nhrpMapProblem(
   if (!original) {
     if (!d.tunnelIp) return problem("tunnelIpRequired");
     if (caps.map_prefix_length) {
-      if (!isIpv4(d.tunnelIp) && !isIpv4WithLength(d.tunnelIp)) return problem("mapTunnelIpPrefixInvalid");
-    } else if (!isIpv4(d.tunnelIp)) {
+      if (!isIPv4Address(d.tunnelIp) && !isIpv4WithLength(d.tunnelIp)) return problem("mapTunnelIpPrefixInvalid");
+    } else if (!isIPv4Address(d.tunnelIp)) {
       return problem("mapTunnelIpInvalid");
     }
     if (tunnel.maps.some((map) => pimText(map.tunnel_ip) === d.tunnelIp)) return problem("mapExists");
@@ -357,12 +354,12 @@ export function nhrpNhsProblem(
   if (!original) {
     const keywords = caps.values.nhs_tunnel_ip;
     if (!d.tunnelIp) return problem("tunnelIpRequired");
-    if (!keywords.includes(d.tunnelIp) && !isIpv4(d.tunnelIp)) return problem("nhsTunnelIpInvalid", { keywords });
+    if (!keywords.includes(d.tunnelIp) && !isIPv4Address(d.tunnelIp)) return problem("nhsTunnelIpInvalid", { keywords });
     if (tunnel.nhs_entries.some((nhs) => pimText(nhs.tunnel_ip) === d.tunnelIp)) return problem("nhsExists");
   }
   // A stored address is not sent again, so it is not checked.
   const stored = keyed(original?.nbma_addresses ?? []);
-  const bad = d.nbmaAddresses.find((address) => !stored.has(ipv6Key(address)) && !isAddress(address));
+  const bad = d.nbmaAddresses.find((address) => !stored.has(canonicalPrefix(address)) && !isIPAddress(address));
   return bad === undefined ? null : problem("nhsNbmaInvalid", { value: bad });
 }
 
@@ -451,7 +448,7 @@ function multicastOps(ops: Op[], tunnel: string, before: string[], after: string
   const value = after[0] ?? "";
   if (!value) {
     if (before.length > 0) ops.push({ op: "delete_all_multicast", value: tunnel });
-  } else if (before.length !== 1 || ipv6Key(before[0]) !== ipv6Key(value)) {
+  } else if (before.length !== 1 || canonicalPrefix(before[0]) !== canonicalPrefix(value)) {
     ops.push({ op: "set_multicast", value: `${tunnel},${value}` });
   }
 }

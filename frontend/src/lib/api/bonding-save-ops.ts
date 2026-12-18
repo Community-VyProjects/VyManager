@@ -18,7 +18,6 @@ import {
   eapolForm,
   eapolOps,
   eapolProblem,
-  isMacAddress,
   mtuBelowVlanProblem,
   mtuNeedsIpv6OffProblem,
   normalizeEapol,
@@ -41,6 +40,7 @@ import { isIPv4Address } from "../validators/ipv4-address";
 import { withPendingValue } from "../multi-value-pending";
 import type { EthernetOp } from "./types/ethernet";
 import type { BondingCapabilities, BondingFeature, BondingInterface } from "./bonding";
+import { isMacAddress } from "../validators/mac-address";
 
 /** The lab tag regex of `interfaces bonding`. */
 const NAME_RE = /^bond[0-9]+$/;

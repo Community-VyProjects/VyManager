@@ -25,12 +25,12 @@ import {
   authenticationProblem,
   type AuthenticationProblemKey,
 } from "./authentication-save-ops";
-import { canonicalPrefix } from "./bgp-ranges";
 import { withPendingValue } from "../multi-value-pending";
 import { isEui64Prefix } from "../validators/eui64-prefix";
 import { isInterfaceIdentifier } from "../validators/interface-identifier";
 import { isIPv4Address } from "../validators/ipv4-address";
 import { inRange, type NumberRange } from "../validators/number-range";
+import { canonicalPrefix } from "../validators/ip-address";
 
 export { MASKED_SECRET } from "./authentication-save-ops";
 

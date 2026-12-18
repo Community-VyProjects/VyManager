@@ -113,6 +113,14 @@ describe("interface checks", () => {
     assert.deepEqual(prefixProblem({ ...row, prefix: " " }, []), { key: "prefixRequired", values: {} });
     assert.deepEqual(prefixProblem({ ...row, prefix: "2001:db8::/129" }, []), { key: "prefixInvalid", values: {} });
     assert.deepEqual(prefixProblem({ ...row, prefix: "10.0.0.0/8" }, []), { key: "prefixInvalid", values: {} });
+    // Lab `ipv6-prefix` / `ipv6-address`: no host bits, no zone, no dotted tail.
+    for (const bad of ["2001:db8::1/64", "fe80::1%eth0", "::ffff:10.0.0.1"]) {
+      assert.deepEqual(prefixProblem({ ...row, prefix: bad }, []), { key: "prefixInvalid", values: {} }, bad);
+    }
+    assert.deepEqual(prefixProblem({ ...row, prefix: "2001:DB8::/64" }, ["2001:db8:0::/64"]), {
+      key: "prefixDuplicate",
+      values: { prefix: "2001:DB8::/64" },
+    });
     assert.equal(prefixProblem({ ...row, prefix: "2001:db8::1" }, []), null);
     assert.deepEqual(prefixProblem({ ...row, prefix: " 2001:db8::/64 " }, ["2001:db8::/64"]), {
       key: "prefixDuplicate",

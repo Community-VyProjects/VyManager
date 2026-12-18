@@ -10,9 +10,10 @@ import type {
   MplsRanges,
 } from "./mpls";
 import { inRange, type NumberRange } from "../validators/number-range";
-import { isIpv4 } from "./ospfv3-save-ops";
 import { flag, leaf } from "./pim-save-ops";
-import { ipv6Key, isIpv6Address } from "./pim6-save-ops";
+import { canonicalPrefix } from "../validators/ip-address";
+import { isIPv4Address } from "../validators/ipv4-address";
+import { isIPv6Address } from "../validators/ipv6-address";
 
 /** What GET /config returns for a stored neighbor password. Never sent back. */
 export const MASKED_SECRET = "***";
@@ -65,11 +66,11 @@ function uniqueValues(values: readonly string[], key: (value: string) => string 
 
 /** Compare key for a targeted address: IPv6 lowercased and compressed. */
 function addressKey(family: MplsFamily): (value: string) => string {
-  return family === "ipv6" ? (value) => ipv6Key(value) : (value) => value;
+  return family === "ipv6" ? (value) => canonicalPrefix(value) : (value) => value;
 }
 
 function isFamilyAddress(family: MplsFamily, value: string): boolean {
-  return family === "ipv4" ? isIpv4(value) : isIpv6Address(value);
+  return family === "ipv4" ? isIPv4Address(value) : isIPv6Address(value);
 }
 
 // ---------------------------------------------------------------------------
@@ -362,15 +363,15 @@ export type MplsLdpGeneralProblem =
 
 function routerIdProblem(routerId: string | null): RouterIdProblem | null {
   if (routerId === null) return { key: "routerIdRequired", values: {} };
-  if (!isIpv4(routerId)) return { key: "routerIdInvalid", values: {} };
+  if (!isIPv4Address(routerId)) return { key: "routerIdInvalid", values: {} };
   return null;
 }
 
 /** LDP verify needs at least one transport address; each is a plain address. */
 function transportProblem(ipv4: string | null, ipv6: string | null): TransportProblem | null {
   if (ipv4 === null && ipv6 === null) return { key: "transportRequired", values: {} };
-  if (ipv4 !== null && !isIpv4(ipv4)) return { key: "transportIpv4Invalid", values: {} };
-  if (ipv6 !== null && !isIpv6Address(ipv6)) return { key: "transportIpv6Invalid", values: {} };
+  if (ipv4 !== null && !isIPv4Address(ipv4)) return { key: "transportIpv4Invalid", values: {} };
+  if (ipv6 !== null && !isIPv6Address(ipv6)) return { key: "transportIpv6Invalid", values: {} };
   return null;
 }
 
@@ -497,7 +498,7 @@ export function mplsLdpNeighborProblem(
   }
   const address = original?.address ?? updated.address;
   if (!address) return { key: "neighborAddressRequired", values: {} };
-  if (!isIpv4(address)) return { key: "neighborAddressInvalid", values: { address } };
+  if (!isIPv4Address(address)) return { key: "neighborAddressInvalid", values: { address } };
   if (original === null && existing.includes(address)) return { key: "neighborExists", values: { address } };
   const password = updated.password;
   if (password !== null) {

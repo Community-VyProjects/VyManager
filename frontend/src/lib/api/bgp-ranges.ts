@@ -1,7 +1,7 @@
-import { isValidIPv4, isValidIPv6 } from "../validators/firewall";
-import { isIPv4Address } from "../validators/ipv4-address";
 import { isIPv4Prefix } from "../validators/ipv4-prefix";
 import { type NumberRange } from "../validators/number-range";
+import { canonicalAddress, isIPAddress } from "../validators/ip-address";
+import { isIPv6Prefix } from "../validators/ipv6-prefix";
 
 // The shared first-out-of-range helper lives beside inRange; re-exported for the BGP screens.
 export { firstRangeProblem, type RangeProblem } from "../validators/number-range";
@@ -308,19 +308,10 @@ export function afiFamily(afi: string): "ipv4" | "ipv6" {
   return afi.startsWith("ipv6") ? "ipv6" : "ipv4";
 }
 
-/** A network prefix as the lab's ipaddrcheck `--is-ipv4-net` / `--is-ipv6-net` accepts it (host bits zero). */
+/** A network prefix of the address family as the lab's `ipv4-prefix` / `ipv6-prefix` validators accept it. */
 export function isNetworkPrefix(value: string, family: "ipv4" | "ipv6"): boolean {
-  if (family === "ipv4") return isIPv4Prefix(value.trim());
-  const parts = value.trim().split("/");
-  if (parts.length !== 2 || !/^(0|[1-9]\d{0,2})$/.test(parts[1])) return false;
-  const [address, lengthText] = parts;
-  const length = Number(lengthText);
-  if (!address || length > 128 || address.includes("%") || address.includes(".") || !isValidIPv6(address)) return false;
-  return hostBitsZero(canonicalAddress(address).split(":").map((group) => parseInt(group, 16).toString(2).padStart(16, "0")), length);
-}
-
-function hostBitsZero(groups: string[], length: number): boolean {
-  return !groups.join("").slice(length).includes("1");
+  const text = value.trim();
+  return family === "ipv4" ? isIPv4Prefix(text) : isIPv6Prefix(text);
 }
 
 export type NeighborAfRangeField = "maximumPrefix" | "maximumPrefixOut" | "allowasIn" | "weight";
@@ -331,31 +322,6 @@ export const NEIGHBOR_AF_RANGES: Record<NeighborAfRangeField, NumberRange> = {
   allowasIn: ALLOWAS_IN_RANGE,
   weight: WEIGHT_RANGE,
 };
-
-/** A single IPv4 or IPv6 address as the lab's ipaddrcheck accepts it (no leading-zero octet, no zone). */
-export function isIPAddress(value: string): boolean {
-  const text = value.trim();
-  if (text.includes("%")) return false;
-  if (isValidIPv4(text)) return isIPv4Address(text);
-  return isValidIPv6(text);
-}
-
-/** One spelling per address: IPv6 lowercased and fully expanded without leading zeros. */
-export function canonicalAddress(value: string): string {
-  const text = value.trim().toLowerCase();
-  if (!text.includes(":") || text.includes(".")) return text;
-  const [head, tail] = text.includes("::") ? text.split("::") : [text, null];
-  const left = head ? head.split(":") : [];
-  const right = tail ? tail.split(":") : [];
-  const groups = tail === null ? left : [...left, ...Array(Math.max(0, 8 - left.length - right.length)).fill("0"), ...right];
-  return groups.map((group) => group.replace(/^0+(?=.)/, "")).join(":");
-}
-
-/** One spelling per prefix: the canonical address plus the prefix length. */
-export function canonicalPrefix(value: string): string {
-  const [address, length] = value.trim().split("/");
-  return length === undefined ? canonicalAddress(address) : `${canonicalAddress(address)}/${length}`;
-}
 
 export function sameNeighborAddress(a: string, b: string): boolean {
   return canonicalAddress(a) === canonicalAddress(b);

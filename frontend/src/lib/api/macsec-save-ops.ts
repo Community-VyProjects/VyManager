@@ -16,18 +16,18 @@ import type {
   MacsecCapabilities,
   MacsecInterface,
 } from "./macsec";
-import { isIPv4Address } from "../validators/ipv4-address";
-import { isIPv4Prefix } from "../validators/ipv4-prefix";
-import { ipv6NetworkBelowHostRoute, isInterfaceAddress } from "../validators/interface-address";
-import { isEui64Prefix } from "../validators/eui64-prefix";
-import { isInterfaceIdentifier } from "../validators/interface-identifier";
-import { inRange, type NumberRange } from "../validators/number-range";
-import { adjustMssProblem } from "../validators/adjust-mss";
-import { IPV6_MIN_MTU, mtuBelowIpv6Minimum, type Ipv6MtuState } from "../validators/ipv6-min-mtu";
+import { isIPv4Address } from "@/lib/validators/ipv4-address";
+import { isIPv4Prefix } from "@/lib/validators/ipv4-prefix";
+import { ipv6NetworkBelowHostRoute, isInterfaceAddress } from "@/lib/validators/interface-address";
+import { isEui64Prefix } from "@/lib/validators/eui64-prefix";
+import { isInterfaceIdentifier } from "@/lib/validators/interface-identifier";
+import { inRange, type NumberRange } from "@/lib/validators/number-range";
+import { adjustMssProblem } from "@/lib/validators/adjust-mss";
+import { IPV6_MIN_MTU, mtuBelowIpv6Minimum, type Ipv6MtuState } from "@/lib/validators/ipv6-min-mtu";
 import { withPendingValue } from "../multi-value-pending";
-import { utf8Length } from "../validators/utf8-length";
-import { isMacAddress } from "./ethernet-save-ops";
+import { utf8Length } from "@/lib/validators/utf8-length";
 import { DAD_TRANSMITS_RANGE } from "@/lib/validators/ipv6-dad";
+import { isMacAddress } from "@/lib/validators/mac-address";
 
 /** Keys load from GET /config as this mask; the save never sends it. */
 export const MASKED_SECRET = "***";

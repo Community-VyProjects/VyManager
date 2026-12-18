@@ -4,7 +4,7 @@ import type {
   TFTPServerConfig,
   TFTPServerListenAddress,
 } from "./tftp-server";
-import { canonicalAddress, isIPAddress } from "./bgp-ranges";
+import { canonicalAddress, isIPAddress } from "../validators/ip-address";
 
 export interface TFTPServerPortRange {
   min: number;

@@ -12,8 +12,9 @@ import type {
 } from "./router-advert";
 import { outOfRange, parseWhole } from "./ndp-proxy-save-ops";
 import { flag, leaf } from "./pim-save-ops";
-import { ipv6Key, isIpv6Address } from "./pim6-save-ops";
-import { isIpv6Prefix } from "./ospfv3-save-ops";
+import { canonicalPrefix } from "../validators/ip-address";
+import { isIPv6Address } from "../validators/ipv6-address";
+import { isIPv6Prefix } from "../validators/ipv6-prefix";
 
 /** What `infinity` counts as when both labs compare lifetimes (the uint32 maximum). */
 export const INFINITY_SECONDS = 4294967295;
@@ -123,7 +124,7 @@ export function emptyPending(): PendingText {
 
 /** Compare key of a list value: IPv6 lists lowercased and compressed, DNSSL lowercased. */
 export function listKey(field: ListField, value: string): string {
-  return field === "dnssl" ? text(value).toLowerCase() : ipv6Key(value);
+  return field === "dnssl" ? text(value).toLowerCase() : canonicalPrefix(value);
 }
 
 /** The draft with every add box's typed text added to its list (trimmed; a value already listed is not added twice). */
@@ -347,8 +348,8 @@ function lifetimeCheck(
 export function prefixProblem(row: PrefixDraft, others: readonly string[], caps: Caps): RouterAdvertProblem | null {
   const p = normalizePrefixDraft(row);
   if (!p.prefix) return problem("prefixRequired");
-  if (!isIpv6Prefix(p.prefix)) return problem("prefixInvalid", { prefix: p.prefix });
-  if (others.some((o) => ipv6Key(o) === ipv6Key(p.prefix))) return problem("prefixDuplicate", { prefix: p.prefix });
+  if (!isIPv6Prefix(p.prefix)) return problem("prefixInvalid", { prefix: p.prefix });
+  if (others.some((o) => canonicalPrefix(o) === canonicalPrefix(p.prefix))) return problem("prefixDuplicate", { prefix: p.prefix });
   const extra = { prefix: p.prefix };
   const range =
     lifetimeCheck(caps, row.validLifetime, "prefix_valid_lifetime", "prefixValidLifetimeRange", extra) ??
@@ -368,8 +369,8 @@ export function prefixProblem(row: PrefixDraft, others: readonly string[], caps:
 export function routeProblem(row: RouteDraft, others: readonly string[], caps: Caps): RouterAdvertProblem | null {
   const r = normalizeRouteDraft(row);
   if (!r.route) return problem("routeRequired");
-  if (!isIpv6Prefix(r.route)) return problem("routeInvalid", { route: r.route });
-  if (others.some((o) => ipv6Key(o) === ipv6Key(r.route))) return problem("routeDuplicate", { route: r.route });
+  if (!isIPv6Prefix(r.route)) return problem("routeInvalid", { route: r.route });
+  if (others.some((o) => canonicalPrefix(o) === canonicalPrefix(r.route))) return problem("routeDuplicate", { route: r.route });
   return lifetimeCheck(caps, row.validLifetime, "route_valid_lifetime", "routeValidLifetimeRange", { route: r.route });
 }
 
@@ -386,12 +387,12 @@ export function nat64Problem(
 ): RouterAdvertProblem | null {
   const n = normalizeNat64Draft(row);
   if (!n.prefix) return problem("nat64Required");
-  if (!isIpv6Prefix(n.prefix)) return problem("nat64Invalid", { prefix: n.prefix });
+  if (!isIPv6Prefix(n.prefix)) return problem("nat64Invalid", { prefix: n.prefix });
   const lengths = caps.values.nat64_prefix_lengths;
   if (!lengths.includes(Number(n.prefix.split("/")[1]))) {
     return { key: "nat64Length", values: { prefix: n.prefix }, lists: { lengths } };
   }
-  if (others.some((o) => ipv6Key(o) === ipv6Key(n.prefix))) return problem("nat64Duplicate", { prefix: n.prefix });
+  if (others.some((o) => canonicalPrefix(o) === canonicalPrefix(n.prefix))) return problem("nat64Duplicate", { prefix: n.prefix });
   const range = rangeCheck(caps, row.validLifetime, "nat64prefix_valid_lifetime", "nat64ValidLifetimeRange", {
     prefix: n.prefix,
   });
@@ -449,8 +450,8 @@ export function interfaceProblem(draft: InterfaceDraft, caps: Caps): RouterAdver
   if (numeric) return numeric;
 
   const general =
-    listProblem("sourceAddress", draft.sourceAddress, isIpv6Address, "sourceAddressInvalid", "sourceAddressDuplicate") ??
-    listProblem("autoIgnore", draft.autoIgnore, isIpv6Prefix, "autoIgnoreInvalid", "autoIgnoreDuplicate");
+    listProblem("sourceAddress", draft.sourceAddress, isIPv6Address, "sourceAddressInvalid", "sourceAddressDuplicate") ??
+    listProblem("autoIgnore", draft.autoIgnore, isIPv6Prefix, "autoIgnoreInvalid", "autoIgnoreDuplicate");
   if (general) return general;
 
   for (let i = 0; i < draft.prefixes.length; i++) {
@@ -458,7 +459,7 @@ export function interfaceProblem(draft: InterfaceDraft, caps: Caps): RouterAdver
     if (p) return p;
   }
 
-  const dns = listProblem("nameServer", draft.nameServer, isIpv6Address, "nameServerInvalid", "nameServerDuplicate");
+  const dns = listProblem("nameServer", draft.nameServer, isIPv6Address, "nameServerInvalid", "nameServerDuplicate");
   if (dns) return dns;
   const max = caps.values.max_name_servers;
   if (dedupe("nameServer", draft.nameServer).length > max) return problem("nameServerLimit", { max });
@@ -607,13 +608,13 @@ function tagGroups<T>(
       : context === "route"
         ? { interface: name, route: tag, operations }
         : { interface: name, nat64prefix: tag, operations };
-  const stored = new Map(before.map((row) => [ipv6Key(id(row)), row]));
-  const kept = new Set(after.map((row) => ipv6Key(id(row))));
+  const stored = new Map(before.map((row) => [canonicalPrefix(id(row)), row]));
+  const kept = new Set(after.map((row) => canonicalPrefix(id(row))));
   for (const [key, row] of stored) {
     if (!kept.has(key)) groups.push(group(id(row), [{ op: deleteOp }]));
   }
   for (const row of after) {
-    const old = stored.get(ipv6Key(id(row))) ?? null;
+    const old = stored.get(canonicalPrefix(id(row))) ?? null;
     const rowOps = ops(old, row);
     if (rowOps.length) groups.push(group(id(old ?? row), rowOps));
   }

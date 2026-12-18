@@ -7,8 +7,10 @@ import type {
   DHCPv6UpstreamInterface,
   NumericRange,
 } from "./dhcpv6-relay";
-import { ipv6Key, isIpv6Address, keyed } from "./pim6-save-ops";
+import { keyed } from "./pim6-save-ops";
 import { outOfRange, parseWhole } from "./ndp-proxy-save-ops";
+import { canonicalPrefix } from "../validators/ip-address";
+import { isIPv6Address } from "../validators/ipv6-address";
 
 function text(value: string | null | undefined): string {
   return (value ?? "").trim();
@@ -95,16 +97,16 @@ export function dhcpv6RelayProblem(
   if (dhcpv6RelaySaveOps(original, updated).length === 0) return null;
 
   for (const row of updated.listen_interfaces) {
-    if (row.address !== null && !isIpv6Address(row.address)) {
+    if (row.address !== null && !isIPv6Address(row.address)) {
       return { key: "listenInvalid", values: { iface: row.interface, addr: row.address } };
     }
   }
   for (const row of updated.upstream_interfaces) {
     const seen = new Set<string>();
     for (const addr of row.addresses) {
-      if (!isIpv6Address(addr)) return { key: "upstreamInvalid", values: { iface: row.interface, addr } };
-      if (seen.has(ipv6Key(addr))) return { key: "duplicateAddress", values: { iface: row.interface, addr } };
-      seen.add(ipv6Key(addr));
+      if (!isIPv6Address(addr)) return { key: "upstreamInvalid", values: { iface: row.interface, addr } };
+      if (seen.has(canonicalPrefix(addr))) return { key: "duplicateAddress", values: { iface: row.interface, addr } };
+      seen.add(canonicalPrefix(addr));
     }
   }
   const range = capabilities.features.max_hop_count.range;
@@ -149,7 +151,7 @@ function listenOps(
     const old = stored.get(row.interface);
     if (!old) ops.push({ op: "set_listen_interface", value: row.interface });
     // One address per listen interface: a set replaces it, clearing deletes it.
-    if (ipv6Key(old?.address ?? null) === ipv6Key(row.address)) continue;
+    if (canonicalPrefix(old?.address ?? "") === canonicalPrefix(row.address ?? "")) continue;
     if (row.address !== null) {
       ops.push({ op: "set_listen_interface_address", value: pair(row.interface, row.address) });
     } else {

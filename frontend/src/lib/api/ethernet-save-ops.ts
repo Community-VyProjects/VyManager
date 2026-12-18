@@ -46,6 +46,7 @@ import { isIPv4Address } from "../validators/ipv4-address";
 import { isIPv4Prefix } from "../validators/ipv4-prefix";
 import { withPendingValue } from "../multi-value-pending";
 import { IPV6_MIN_MTU, mtuBelowIpv6Minimum } from "../validators/ipv6-min-mtu";
+import { isMacAddress } from "../validators/mac-address";
 
 // ============================================================================
 // Leaf lists
@@ -964,12 +965,6 @@ function rangeProblem(field: RangeField, area: ProblemArea, range: NumberRange):
   return { key: "range", area, field, values: { min: range.min, max: range.max } };
 }
 
-const MAC_RE = /^[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}$/;
-
-/** One MAC address as the `mac`, `hw-id` and other MAC leaves take it. */
-export function isMacAddress(value: string): boolean {
-  return MAC_RE.test(value);
-}
 const HOST_NAME_RE = /^[A-Za-z0-9][-.A-Za-z0-9]*[A-Za-z0-9]$/;
 const DHCP_TEXT_RE = /^[-_a-zA-Z0-9.\s]+$/;
 const DHCP_HEX_RE = /^([a-fA-F0-9]{2}:){2,}[a-fA-F0-9]{2}$/;

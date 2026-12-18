@@ -1,7 +1,6 @@
 import type { BatchOperation, NTPCapabilities, NTPConfig, NTPServer } from "./ntp";
-import { canonicalPrefix } from "./bgp-ranges";
-import { isIPAddressLeaf, isIPAddressOrFqdn } from "./ip-address-leaf";
 import { inRange, type NumberRange } from "@/lib/validators/number-range";
+import { canonicalPrefix, isIPAddress, isIPAddressOrFqdn } from "@/lib/validators/ip-address";
 
 type Caps = Pick<NTPCapabilities, "features" | "ranges">;
 type Features = NTPCapabilities["features"];
@@ -24,9 +23,9 @@ const ZONE = /^[A-Za-z0-9._-]+$/;
 export function isListenAddress(value: string): boolean {
   const v = text(value);
   const zone = v.indexOf("%");
-  if (zone < 0) return isIPAddressLeaf(v);
+  if (zone < 0) return isIPAddress(v);
   const ip = v.slice(0, zone);
-  if (!ip.includes(":") || !isIPAddressLeaf(ip) || !ZONE.test(v.slice(zone + 1))) return false;
+  if (!ip.includes(":") || !isIPAddress(ip) || !ZONE.test(v.slice(zone + 1))) return false;
   return /^fe[89ab][0-9a-f]$/.test(canonicalPrefix(ip).split(":")[0]);
 }
 
@@ -162,10 +161,10 @@ const PREFIX_LENGTH = /^(0|[1-9]\d{0,2})$/;
 export function isAllowClient(value: string): boolean {
   const v = text(value);
   const slash = v.indexOf("/");
-  if (slash < 0) return isIPAddressLeaf(v);
+  if (slash < 0) return isIPAddress(v);
   const ip = v.slice(0, slash);
   const length = v.slice(slash + 1);
-  if (!isIPAddressLeaf(ip) || !PREFIX_LENGTH.test(length)) return false;
+  if (!isIPAddress(ip) || !PREFIX_LENGTH.test(length)) return false;
   return Number(length) <= (ip.includes(":") ? 128 : 32);
 }
 
@@ -223,7 +222,7 @@ export function ntpSettingsProblem(
     listenFamilyProblem(d.listenAddresses) ??
     listProblem(d.allowClients, isAllowClient, "allowClientInvalid") ??
     (f.source_address.supported
-      ? listProblem(d.sourceAddresses, isIPAddressLeaf, "sourceAddressInvalid")
+      ? listProblem(d.sourceAddresses, isIPAddress, "sourceAddressInvalid")
       : null);
   if (problem) return problem;
 

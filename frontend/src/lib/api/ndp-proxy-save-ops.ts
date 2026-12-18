@@ -5,7 +5,9 @@ import type {
   NdpProxyPrefix,
   NumericRange,
 } from "./ndp-proxy";
-import { isValidIPv6, isValidIPv6CIDR } from "@/lib/validators/firewall";
+import { isIPv6Address } from "../validators/ipv6-address";
+import { isIPv6Prefix } from "../validators/ipv6-prefix";
+import { canonicalPrefix } from "../validators/ip-address";
 
 /** `prefix <p> mode` allowed: on both labs; static is the lab default. */
 export const PREFIX_MODES = ["static", "auto", "interface"] as const;
@@ -125,9 +127,9 @@ export type PrefixProblem =
 export function prefixProblem(draft: PrefixDraft, otherPrefixes: readonly string[]): PrefixProblem | null {
   const prefix = normalizePrefixDraft(draft);
   if (!prefix.prefix) return { key: "prefixRequired", values: {} };
-  const valid = prefix.prefix.includes("/") ? isValidIPv6CIDR(prefix.prefix) : isValidIPv6(prefix.prefix);
+  const valid = prefix.prefix.includes("/") ? isIPv6Prefix(prefix.prefix) : isIPv6Address(prefix.prefix);
   if (!valid) return { key: "prefixInvalid", values: {} };
-  if (otherPrefixes.some((other) => text(other) === prefix.prefix)) {
+  if (otherPrefixes.some((other) => canonicalPrefix(text(other)) === canonicalPrefix(prefix.prefix))) {
     return { key: "prefixDuplicate", values: { prefix: prefix.prefix } };
   }
   if (draft.mode === "interface" && !prefix.interface) {

@@ -8,8 +8,8 @@ import type {
   NameServerEntry,
   ZoneCache,
 } from "./dns-forwarding";
-import { canonicalAddress, canonicalPrefix } from "./bgp-ranges";
 import { inRange, type NumberRange } from "../validators/number-range";
+import { canonicalAddress, canonicalPrefix } from "../validators/ip-address";
 
 // ============================================================================
 // Core helpers

@@ -1,0 +1,31 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { ipv6Groups, isIPv6Address } from "./ipv6-address.ts";
+
+describe("ipv6Groups", () => {
+  it("expands an address to its eight groups", () => {
+    assert.deepEqual(ipv6Groups("2001:db8::1"), [0x2001, 0xdb8, 0, 0, 0, 0, 0, 1]);
+    assert.deepEqual(ipv6Groups("::"), [0, 0, 0, 0, 0, 0, 0, 0]);
+    assert.deepEqual(ipv6Groups("1:2:3:4:5:6:7:8"), [1, 2, 3, 4, 5, 6, 7, 8]);
+  });
+
+  it("is null for what the lab ipv6-address validator refuses", () => {
+    for (const bad of ["", "1.2.3.4", "::ffff:1.2.3.4", "fe80::1%eth0", "2001:db8::/32", "1::2::3", "1:2:3:4:5:6:7:8:9", "12345::", "1:2:3:4:5:6:7", " ::1"]) {
+      assert.equal(ipv6Groups(bad), null, bad);
+    }
+  });
+});
+
+describe("isIPv6Address", () => {
+  it("accepts one address the lab ipv6-address validator accepts", () => {
+    for (const ok of ["2001:db8::1", "::1", "::", "FE80::1", "1:2:3:4:5:6:7::", " 2001:db8::1 "]) {
+      assert.equal(isIPv6Address(ok), true, ok);
+    }
+  });
+
+  it("rejects a zone index, a dotted IPv4 tail, a prefix, IPv4 and blanks", () => {
+    for (const bad of ["", "  ", "fe80::1%eth0", "::ffff:1.2.3.4", "::1.2.3.4", "2001:db8::/32", "192.0.2.1", "2001:db8:::1"]) {
+      assert.equal(isIPv6Address(bad), false, bad);
+    }
+  });
+});

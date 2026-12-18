@@ -19,8 +19,9 @@ import {
   type UpdateSubnetConfig,
 } from "@/lib/api/dhcp-server";
 import type { VyOSResponse } from "@/lib/types/api";
+import { isIPv4Address } from "@/lib/validators/ipv4-address";
+import { isIPv4Prefix } from "@/lib/validators/ipv4-prefix";
 
-const IPV4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
 const DOMAIN = /^([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)*[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$/;
 
 export interface ServerDraft {
@@ -160,25 +161,6 @@ export function serverDraftFrom(network: string, subnet: DHCPSubnet): ServerDraf
   };
 }
 
-/** True for a dotted-quad IPv4 address with every octet 0-255. */
-export function isValidIPv4(ip: string): boolean {
-  const match = ip.match(IPV4);
-  if (!match) return false;
-  return match.slice(1).every((octet) => {
-    const num = parseInt(octet, 10);
-    return num >= 0 && num <= 255;
-  });
-}
-
-function isValidCIDR(cidr: string): boolean {
-  const parts = cidr.split("/");
-  if (parts.length !== 2) return false;
-  const [ip, prefix] = parts;
-  if (!isValidIPv4(ip)) return false;
-  const prefixNum = parseInt(prefix, 10);
-  return prefixNum >= 0 && prefixNum <= 32;
-}
-
 function isValidDomain(domain: string): boolean {
   return DOMAIN.test(domain) && domain.length <= 253;
 }
@@ -190,7 +172,7 @@ export function ipToNumber(ip: string): number {
 
 /** True when a valid IPv4 address falls inside a valid CIDR. */
 export function isIPInSubnet(ip: string, subnet: string): boolean {
-  if (!isValidIPv4(ip) || !isValidCIDR(subnet)) return false;
+  if (!isIPv4Address(ip) || !isIPv4Prefix(subnet)) return false;
   const [subnetIP, prefixStr] = subnet.split("/");
   const prefix = parseInt(prefixStr, 10);
   const mask = prefix === 0 ? 0 : (0xffffffff << (32 - prefix)) >>> 0;
@@ -198,7 +180,7 @@ export function isIPInSubnet(ip: string, subnet: string): boolean {
 }
 
 function isValidIPRange(start: string, stop: string, subnet: string): boolean {
-  if (!isValidIPv4(start) || !isValidIPv4(stop)) return false;
+  if (!isIPv4Address(start) || !isIPv4Address(stop)) return false;
   if (!isIPInSubnet(start, subnet) || !isIPInSubnet(stop, subnet)) return false;
   return ipToNumber(start) <= ipToNumber(stop);
 }
@@ -241,7 +223,7 @@ export function validateServerShared(draft: ServerDraft, subnetCidr: string): Se
   if (!draft.defaultRouter.trim()) {
     return serverError("subnetForm.errors.defaultRouterRequired");
   }
-  if (!isValidIPv4(draft.defaultRouter.trim())) {
+  if (!isIPv4Address(draft.defaultRouter.trim())) {
     return serverError("subnetForm.errors.defaultRouterInvalid");
   }
   if (!isIPInSubnet(draft.defaultRouter.trim(), subnetCidr)) {
@@ -253,7 +235,7 @@ export function validateServerShared(draft: ServerDraft, subnetCidr: string): Se
     return serverError("subnetForm.errors.nameServerRequired");
   }
   for (const ns of nameServers) {
-    if (!isValidIPv4(ns)) {
+    if (!isIPv4Address(ns)) {
       return { key: "subnetForm.errors.nameServerInvalid", values: { value: ns } };
     }
   }
@@ -292,7 +274,7 @@ export function validateServerShared(draft: ServerDraft, subnetCidr: string): Se
   }
 
   for (const exclude of filled(draft.excludes)) {
-    if (!isValidIPv4(exclude)) {
+    if (!isIPv4Address(exclude)) {
       return { key: "subnetForm.errors.excludeInvalid", values: { value: exclude } };
     }
     if (!isIPInSubnet(exclude, subnetCidr)) {
@@ -301,17 +283,17 @@ export function validateServerShared(draft: ServerDraft, subnetCidr: string): Se
   }
 
   for (const ts of filled(draft.timeServers)) {
-    if (!isValidIPv4(ts)) {
+    if (!isIPv4Address(ts)) {
       return { key: "subnetForm.errors.timeServerInvalid", values: { value: ts } };
     }
   }
   for (const ntp of filled(draft.ntpServers)) {
-    if (!isValidIPv4(ntp)) {
+    if (!isIPv4Address(ntp)) {
       return { key: "subnetForm.errors.ntpServerInvalid", values: { value: ntp } };
     }
   }
   for (const wins of filled(draft.winsServers)) {
-    if (!isValidIPv4(wins)) {
+    if (!isIPv4Address(wins)) {
       return { key: "subnetForm.errors.winsServerInvalid", values: { value: wins } };
     }
   }
@@ -331,7 +313,7 @@ export function validateServerCreate(draft: ServerDraft): ServerFormError | null
   if (!draft.subnet.trim()) {
     return serverError("subnetForm.errors.subnetRequired");
   }
-  if (!isValidCIDR(draft.subnet.trim())) {
+  if (!isIPv4Prefix(draft.subnet.trim())) {
     return serverError("subnetForm.errors.subnetInvalid");
   }
   return validateServerShared(draft, draft.subnet.trim());

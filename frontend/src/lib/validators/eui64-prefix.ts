@@ -1,5 +1,4 @@
-import { isValidIPv6CIDR } from "./firewall";
-import { ipv6Groups } from "./interface-address";
+import { isIPv6Prefix } from "./ipv6-prefix";
 
 /**
  * An `ipv6 address eui64` prefix as both labs take it: an IPv6 /64 with the
@@ -8,6 +7,5 @@ import { ipv6Groups } from "./interface-address";
  * stricter rule holds on both.
  */
 export function isEui64Prefix(value: string): boolean {
-  if (!value.endsWith("/64") || /[%.]/.test(value) || !isValidIPv6CIDR(value)) return false;
-  return ipv6Groups(value.slice(0, -3)).slice(4).every((g) => g === 0);
+  return value.endsWith("/64") && isIPv6Prefix(value);
 }

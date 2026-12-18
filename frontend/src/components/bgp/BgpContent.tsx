@@ -78,11 +78,9 @@ import {
   BMP_MIN_RETRY_RANGE,
   BMP_MIRROR_BUFFER_RANGE,
   BMP_TARGET_RANGES,
-  canonicalPrefix,
   DISTANCE_RANGE,
   firstRangeProblem,
   HOLDTIME_RANGE,
-  isIPAddress,
   isNetworkPrefix,
   KEEPALIVE_RANGE,
   LOCAL_PREF_RANGE,
@@ -104,6 +102,7 @@ import {
 } from "@/lib/api/bgp-ranges";
 import { isIPv4Address } from "@/lib/validators/ipv4-address";
 import { inRange } from "@/lib/validators/number-range";
+import { canonicalPrefix, isIPAddress } from "@/lib/validators/ip-address";
 
 /** null clears the leaf. undefined is not an integer inside MAXIMUM_PATHS_RANGE. */
 function maximumPathCount(raw: string): number | null | undefined {

@@ -3,8 +3,7 @@ import type {
   SaltMinionCapabilities,
   SaltMinionConfig,
 } from "./salt-minion";
-import { canonicalAddress, isIPAddress } from "./bgp-ranges";
-import { isIPAddressOrFqdn } from "./ip-address-leaf";
+import { canonicalAddress, isIPAddress, isIPAddressOrFqdn } from "../validators/ip-address";
 
 export interface SaltMinionIntervalRange {
   min: number;
