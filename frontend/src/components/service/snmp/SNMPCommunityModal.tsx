@@ -11,20 +11,22 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
-import { AlertCircle, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { snmpService, SNMPCapabilities, SNMPCommunity } from "@/lib/api/snmp";
 import {
   normalizeCommunityDraft,
   snmpCommunityDraft,
-  snmpCommunityProblem,
   snmpCommunitySaveOps,
+  snmpCommunityTypedCheck,
   type SNMPCommunityDraft,
+  type SNMPCommunityTyped,
 } from "@/lib/api/snmp-save-ops";
-import { thrownMessage } from "@/lib/api-error";
+import { caughtMessage } from "@/lib/api-error";
 
 interface Props {
   open: boolean;
@@ -44,6 +46,8 @@ export function SNMPCommunityModal({ open, onOpenChange, entry, existingNames, c
   const community = capabilities.features.community;
   const accessLabels: Record<string, string> = { ro: t("values.ro"), rw: t("values.rw") };
   const [draft, setDraft] = useState<SNMPCommunityDraft>(() => snmpCommunityDraft(entry));
+  // A client or network typed into its add box but not added is saved too.
+  const [pending, setPending] = useState<SNMPCommunityTyped>({ clients: "", networks: "" });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -52,8 +56,14 @@ export function SNMPCommunityModal({ open, onOpenChange, entry, existingNames, c
     setError(null);
   };
 
-  const problem = snmpCommunityProblem(entry, draft, existingNames, capabilities);
-  const hasChanges = snmpCommunitySaveOps(entry, normalizeCommunityDraft(draft)).length > 0;
+  const updatePending = (patch: Partial<SNMPCommunityTyped>) => {
+    setPending((prev) => ({ ...prev, ...patch }));
+    setError(null);
+  };
+
+  // An error only the unfinished add-box text causes waits for Save.
+  const { submitted, onSave, shown: problem } = snmpCommunityTypedCheck(entry, draft, pending, existingNames, capabilities);
+  const hasChanges = snmpCommunitySaveOps(entry, normalizeCommunityDraft(submitted)).length > 0;
 
   const handleOpenChange = (next: boolean) => {
     if (!next && saving) return;
@@ -62,14 +72,18 @@ export function SNMPCommunityModal({ open, onOpenChange, entry, existingNames, c
 
   const handleSubmit = async () => {
     if (problem || !hasChanges) return;
+    if (onSave) {
+      setError(t(`community.errors.${onSave.key}`, onSave.values));
+      return;
+    }
     setSaving(true);
     setError(null);
     try {
-      await snmpService.saveCommunity(entry, normalizeCommunityDraft(draft));
+      await snmpService.saveCommunity(entry, normalizeCommunityDraft(submitted));
       onSuccess();
       onOpenChange(false);
     } catch (err) {
-      setError(thrownMessage(err, t("community.saveFailed")));
+      setError(caughtMessage(err, t("community.saveFailed")));
     } finally {
       setSaving(false);
     }
@@ -83,7 +97,7 @@ export function SNMPCommunityModal({ open, onOpenChange, entry, existingNames, c
           <DialogDescription>{t("community.description")}</DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-5 py-1">
+        <fieldset disabled={saving} className="space-y-5 py-1 min-w-0">
           <div className="space-y-1.5">
             <Label htmlFor="community-name">{t("community.name")}</Label>
             <Input
@@ -107,6 +121,7 @@ export function SNMPCommunityModal({ open, onOpenChange, entry, existingNames, c
               noneLabel={t("general.defaultValue", {
                 value: accessLabels[community.default_authorization] ?? community.default_authorization,
               })}
+              disabled={saving}
             />
           </div>
 
@@ -114,25 +129,24 @@ export function SNMPCommunityModal({ open, onOpenChange, entry, existingNames, c
             label={t("community.allowedClients")}
             values={draft.clients}
             onChange={(clients) => update({ clients })}
+            draft={pending.clients}
+            onDraftChange={(clients) => updatePending({ clients })}
             placeholder={t("community.clientPlaceholder")}
+            disabled={saving}
           />
 
           <MultiValueInput
             label={t("community.allowedNetworks")}
             values={draft.networks}
             onChange={(networks) => update({ networks })}
+            draft={pending.networks}
+            onDraftChange={(networks) => updatePending({ networks })}
             placeholder={t("community.networkPlaceholder")}
+            disabled={saving}
           />
-        </div>
+        </fieldset>
 
-        {(problem || error) && (
-          <div className="flex items-start gap-2 rounded-md border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive">
-            <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-            <span className="whitespace-pre-wrap">
-              {problem ? t(`community.errors.${problem.key}`, problem.values) : error}
-            </span>
-          </div>
-        )}
+        <FormErrorLine message={problem ? t(`community.errors.${problem.key}`, problem.values) : error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>

@@ -11,10 +11,11 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
-import { AlertCircle, Loader2, Plus, Trash2 } from "lucide-react";
+import { Loader2, Plus, Trash2 } from "lucide-react";
 import { snmpService, SNMPv3View } from "@/lib/api/snmp";
 import {
   normalizeV3ViewDraft,
@@ -24,7 +25,7 @@ import {
   type SNMPv3ViewDraft,
   type SNMPv3ViewOidDraft,
 } from "@/lib/api/snmp-save-ops";
-import { thrownMessage } from "@/lib/api-error";
+import { caughtMessage } from "@/lib/api-error";
 
 interface Props {
   open: boolean;
@@ -94,7 +95,7 @@ export function SNMPv3ViewModal({ open, onOpenChange, entry, existingNames, onSu
       onSuccess();
       onOpenChange(false);
     } catch (err) {
-      setError(thrownMessage(err, t("view.saveFailed")));
+      setError(caughtMessage(err, t("view.saveFailed")));
     } finally {
       setSaving(false);
     }
@@ -108,7 +109,7 @@ export function SNMPv3ViewModal({ open, onOpenChange, entry, existingNames, onSu
           <DialogDescription>{t("view.description")}</DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-5 py-1">
+        <fieldset disabled={saving} className="space-y-5 py-1 min-w-0">
           <div className="space-y-1.5">
             <Label htmlFor="view-name">{t("view.name")}</Label>
             <Input
@@ -177,22 +178,18 @@ export function SNMPv3ViewModal({ open, onOpenChange, entry, existingNames, onSu
                     label={t("view.excludedOids")}
                     values={row.exclude}
                     onChange={(exclude) => updateRow(index, { exclude })}
+                    draft={row.pendingExclude ?? ""}
+                    onDraftChange={(pendingExclude) => updateRow(index, { pendingExclude })}
                     placeholder={t("view.excludedPlaceholder")}
+                    disabled={saving}
                   />
                 </div>
               );
             })}
           </div>
-        </div>
+        </fieldset>
 
-        {(problem || error) && (
-          <div className="flex items-start gap-2 rounded-md border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive">
-            <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-            <span className="whitespace-pre-wrap">
-              {problem ? t(`view.errors.${problem.key}`, problem.values) : error}
-            </span>
-          </div>
-        )}
+        <FormErrorLine message={problem ? t(`view.errors.${problem.key}`, problem.values) : error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>

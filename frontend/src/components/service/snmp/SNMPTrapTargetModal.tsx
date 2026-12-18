@@ -11,9 +11,11 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { NumberField } from "@/components/ui/number-field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { AlertCircle, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { snmpService, SNMPCapabilities, SNMPTrapTarget } from "@/lib/api/snmp";
 import {
   MASKED_SECRET,
@@ -23,7 +25,7 @@ import {
   snmpTrapTargetSaveOps,
   type SNMPTrapTargetDraft,
 } from "@/lib/api/snmp-save-ops";
-import { thrownMessage } from "@/lib/api-error";
+import { caughtMessage } from "@/lib/api-error";
 
 interface Props {
   open: boolean;
@@ -68,7 +70,7 @@ export function SNMPTrapTargetModal({ open, onOpenChange, entry, existingAddress
       onSuccess();
       onOpenChange(false);
     } catch (err) {
-      setError(thrownMessage(err, t("trap.saveFailed")));
+      setError(caughtMessage(err, t("trap.saveFailed")));
     } finally {
       setSaving(false);
     }
@@ -76,13 +78,13 @@ export function SNMPTrapTargetModal({ open, onOpenChange, entry, existingAddress
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="max-w-md">
+      <DialogContent className="max-w-md max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{isEdit ? t("trap.editTitle") : t("trap.addTitle")}</DialogTitle>
           <DialogDescription>{t("trap.description")}</DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4 py-1">
+        <fieldset disabled={saving} className="space-y-4 py-1 min-w-0">
           <div className="space-y-1.5">
             <Label htmlFor="trap-address">{t("trap.targetAddress")}</Label>
             <Input
@@ -105,29 +107,18 @@ export function SNMPTrapTargetModal({ open, onOpenChange, entry, existingAddress
               onChange={(e) => update({ community: e.target.value })}
             />
           </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="trap-port">{t("content.port")}</Label>
-            <Input
-              id="trap-port"
-              type="number"
-              inputMode="numeric"
-              min={port_range.min}
-              max={port_range.max}
-              placeholder={t("general.defaultValue", { value: default_port })}
-              value={draft.port}
-              onChange={(e) => update({ port: e.target.value })}
-            />
-          </div>
-        </div>
+          <NumberField
+            id="trap-port"
+            className="space-y-1.5"
+            label={tc("port")}
+            range={port_range}
+            placeholder={t("general.defaultValue", { value: default_port })}
+            value={draft.port}
+            onChange={(port) => update({ port })}
+          />
+        </fieldset>
 
-        {(problem || error) && (
-          <div className="flex items-start gap-2 rounded-md border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive">
-            <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-            <span className="whitespace-pre-wrap">
-              {problem ? t(`trap.errors.${problem.key}`, problem.values) : error}
-            </span>
-          </div>
-        )}
+        <FormErrorLine message={problem ? t(`trap.errors.${problem.key}`, problem.values) : error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>

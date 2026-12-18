@@ -13,6 +13,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NumberField } from "@/components/ui/number-field";
 import { Separator } from "@/components/ui/separator";
 import { Loader2 } from "lucide-react";
 import { FormErrorLine } from "@/components/ui/form-error-line";
@@ -28,16 +29,18 @@ import {
   draftFromConfig,
   saltMinionProblem,
   type SaltMinionDraft,
-  type SaltMinionIntervalRange,
 } from "@/lib/api/salt-minion-save-ops";
-import type { ApiError } from "@/lib/types/api";
+import type { NumberRange } from "@/lib/validators/number-range";
+import { canonicalAddress } from "@/lib/validators/ip-address";
+import { withPendingValue } from "@/lib/multi-value-pending";
+import { caughtMessage } from "@/lib/api-error";
 
 interface SaltMinionSettingsModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   config: SaltMinionConfig;
   capabilities: SaltMinionCapabilities;
-  intervalRange: SaltMinionIntervalRange;
+  intervalRange: NumberRange;
   onSuccess: () => void;
 }
 
@@ -52,6 +55,8 @@ export function SaltMinionSettingsModal({
   const t = useTranslations("saltMinion");
   const tc = useTranslations("common");
   const [draft, setDraft] = useState<SaltMinionDraft>(() => draftFromConfig(config));
+  // A master typed into the add box but not added is saved too.
+  const [pendingMaster, setPendingMaster] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -66,7 +71,12 @@ export function SaltMinionSettingsModal({
   };
 
   const handleSubmit = async () => {
-    const problem = saltMinionProblem(draft, intervalRange);
+    // Compared by the key the save check dedups masters by, so another spelling of a listed one adds nothing.
+    const submitted: SaltMinionDraft = {
+      ...draft,
+      masters: withPendingValue(draft.masters, pendingMaster, canonicalAddress),
+    };
+    const problem = saltMinionProblem(submitted, intervalRange);
     if (problem) {
       setError(t(`problem.${problem.key}`, problem.values));
       return;
@@ -74,11 +84,11 @@ export function SaltMinionSettingsModal({
     setSubmitting(true);
     setError(null);
     try {
-      await saltMinionService.updateSettings(config, draft);
+      await saltMinionService.updateSettings(config, submitted);
       onSuccess();
       onOpenChange(false);
     } catch (err) {
-      setError((err as ApiError).message || t("settings.saveFailed"));
+      setError(caughtMessage(err, t("settings.saveFailed")));
     } finally {
       setSubmitting(false);
     }
@@ -92,12 +102,18 @@ export function SaltMinionSettingsModal({
           <DialogDescription>{t("settings.description")}</DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-6 py-1">
+        <fieldset disabled={submitting} className="space-y-6 py-1 min-w-0">
           <MultiValueInput
             label={t("settings.masterServers")}
             placeholder={t("settings.masterServersPlaceholder")}
             values={draft.masters}
             onChange={(masters) => update({ masters })}
+            draft={pendingMaster}
+            onDraftChange={(text) => {
+              setPendingMaster(text);
+              setError(null);
+            }}
+            disabled={submitting}
           />
 
           <Separator />
@@ -116,25 +132,20 @@ export function SaltMinionSettingsModal({
 
           <Separator />
 
-          <div className="space-y-1.5">
-            <Label htmlFor="sm-interval" className="text-sm font-medium">
-              {t("settings.interval")}
-            </Label>
-            <div className="flex items-center gap-2">
-              <Input
-                id="sm-interval"
-                type="number"
-                min={intervalRange.min}
-                max={intervalRange.max}
-                placeholder={t("settings.intervalPlaceholder", {
-                  value: String(capabilities.features.interval.default),
-                })}
-                value={draft.interval}
-                onChange={(e) => update({ interval: e.target.value })}
-                className="w-40"
-              />
-              <span className="text-sm text-muted-foreground">{t("settings.minutes")}</span>
-            </div>
+          <div className="flex items-end gap-2">
+            <NumberField
+              id="sm-interval"
+              className="space-y-1.5"
+              label={t("settings.interval")}
+              range={intervalRange}
+              placeholder={t("settings.intervalPlaceholder", {
+                value: String(capabilities.features.interval.default),
+              })}
+              value={draft.interval}
+              onChange={(interval) => update({ interval })}
+              inputClassName="w-40"
+            />
+            <span className="pb-2 text-sm text-muted-foreground">{t("settings.minutes")}</span>
           </div>
 
           <Separator />
@@ -149,6 +160,7 @@ export function SaltMinionSettingsModal({
               names={capabilities.features.hash.values || []}
               onValueChange={(hash) => update({ hash })}
               noneLabel={t("hash.defaultLabel", { value: capabilities.features.hash.default })}
+              disabled={submitting}
             />
           </div>
 
@@ -170,16 +182,17 @@ export function SaltMinionSettingsModal({
 
           <div className="space-y-1.5">
             <Label htmlFor="sm-source-interface" className="text-sm font-medium">
-              {t("settings.sourceInterface")}
+              {tc("sourceInterface")}
             </Label>
             <InterfaceSelect
               id="sm-source-interface"
               value={draft.sourceInterface}
               onValueChange={(sourceInterface) => update({ sourceInterface })}
               noneOption={{ label: tc("none"), value: "" }}
+              disabled={submitting}
             />
           </div>
-        </div>
+        </fieldset>
 
         <FormErrorLine message={error} />
 

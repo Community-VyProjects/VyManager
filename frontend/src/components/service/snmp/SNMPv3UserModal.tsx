@@ -11,10 +11,11 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NamedListSelect } from "@/components/ui/named-list-select";
-import { AlertCircle, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { snmpService, SNMPCapabilities, SNMPv3User } from "@/lib/api/snmp";
 import {
   normalizeV3UserDraft,
@@ -25,7 +26,7 @@ import {
   storedSecretMode,
   type SNMPv3UserDraft,
 } from "@/lib/api/snmp-save-ops";
-import { thrownMessage } from "@/lib/api-error";
+import { caughtMessage } from "@/lib/api-error";
 import { SNMPv3CredentialFields } from "./SNMPv3CredentialFields";
 
 interface Props {
@@ -87,7 +88,7 @@ export function SNMPv3UserModal({
       onSuccess();
       onOpenChange(false);
     } catch (err) {
-      setError(thrownMessage(err, t("user.saveFailed")));
+      setError(caughtMessage(err, t("user.saveFailed")));
     } finally {
       setSaving(false);
     }
@@ -97,13 +98,13 @@ export function SNMPv3UserModal({
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="max-w-lg max-h-[85vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>{isEdit ? t("user.editTitle") : t("user.addTitle")}</DialogTitle>
+          <DialogTitle>{isEdit ? t("user.editTitle") : tc("addUser")}</DialogTitle>
           <DialogDescription>{t("user.description")}</DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-5 py-1">
+        <fieldset disabled={saving} className="space-y-5 py-1 min-w-0">
           <div className="space-y-1.5">
-            <Label htmlFor="user-name">{t("content.username")}</Label>
+            <Label htmlFor="user-name">{tc("username")}</Label>
             <Input
               id="user-name"
               placeholder={t("user.namePlaceholder")}
@@ -123,6 +124,7 @@ export function SNMPv3UserModal({
                 names={groupNames}
                 onValueChange={(group) => update({ group })}
                 noneLabel={t("user.selectGroup")}
+                disabled={saving}
               />
             </div>
             <div className="space-y-1.5">
@@ -134,6 +136,7 @@ export function SNMPv3UserModal({
                 labels={accessLabels}
                 onValueChange={(mode) => update({ mode })}
                 noneLabel={t("general.defaultValue", { value: accessLabels[v3.default_mode] ?? v3.default_mode })}
+                disabled={saving}
               />
             </div>
           </div>
@@ -147,6 +150,7 @@ export function SNMPv3UserModal({
             onChange={(auth) => update({ auth })}
             stored={!retyped && storedSecretMode(entry?.auth) !== null}
             minLength={v3.password_min_length}
+            disabled={saving}
           />
 
           <SNMPv3CredentialFields
@@ -158,17 +162,11 @@ export function SNMPv3UserModal({
             onChange={(privacy) => update({ privacy })}
             stored={!retyped && storedSecretMode(entry?.privacy) !== null}
             minLength={v3.password_min_length}
+            disabled={saving}
           />
-        </div>
+        </fieldset>
 
-        {(problem || error) && (
-          <div className="flex items-start gap-2 rounded-md border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive">
-            <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-            <span className="whitespace-pre-wrap">
-              {problem ? t(`user.errors.${problem.key}`, problem.values) : error}
-            </span>
-          </div>
-        )}
+        <FormErrorLine message={problem ? t(`user.errors.${problem.key}`, problem.values) : error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>

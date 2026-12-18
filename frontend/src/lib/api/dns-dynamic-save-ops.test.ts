@@ -8,6 +8,8 @@ import {
   dnsDynamicEntryDraft,
   dnsDynamicEntryProblem,
   dnsDynamicEntrySaveOps,
+  dnsDynamicEntryTypedCheck,
+  DESCRIPTION_MAX_BYTES,
   dnsDynamicGlobalDraft,
   dnsDynamicGlobalProblem,
   dnsDynamicGlobalSaveOps,
@@ -24,6 +26,7 @@ import {
   type DynamicNameEntry,
 } from "./dns-dynamic";
 import { apiClient } from "./client";
+import { withPendingValue } from "../multi-value-pending";
 
 const CAPS: Pick<DNSDynamicCapabilities, "ranges" | "values"> = {
   ranges: {
@@ -397,7 +400,131 @@ describe("global save", () => {
   });
 });
 
+describe("entry lab validators", () => {
+  it("takes only host-names in the lab pattern", () => {
+    for (const ok of ["ab", "a.example", "host-1.example.com", "@", "*", "*.example", "@-x.y", "A9"]) {
+      assert.equal(problem(null, { ...FULL, hostnames: [ok] }), null, ok);
+    }
+    for (const bad of ["a", "-a.example", "a.example.", "a_b.example", "a b", "x@y", "**", "@_"]) {
+      assert.deepEqual(problem(null, { ...FULL, hostnames: ["b.example", bad] }), { key: "hostnameInvalid", values: { value: bad } }, bad);
+    }
+  });
+
+  it("checks a typed host-name on Save only, and a listed one as it is shown", () => {
+    const check = (typed: string, hostnames = ["b.example"]) =>
+      dnsDynamicEntryTypedCheck(null, draft(null, { ...FULL, hostnames }), typed, ["home"], CAPS);
+    const typing = check("host.");
+    assert.deepEqual(typing.onSave, { key: "hostnameInvalid", values: { value: "host." } });
+    assert.equal(typing.shown, null);
+    assert.deepEqual(typing.submitted.hostnames, ["b.example", "host."]);
+    const good = check(" c.example ");
+    assert.equal(good.onSave, null);
+    assert.deepEqual(normalizeEntryDraft(good.submitted).hostnames, ["b.example", "c.example"]);
+    // Typed text equal to a listed bad value adds nothing, so the listed value is still shown.
+    const listedBad = check("-x", ["-x"]);
+    assert.deepEqual(listedBad.shown, { key: "hostnameInvalid", values: { value: "-x" } });
+    // Unrelated typed text does not hide a bad listed value.
+    assert.deepEqual(check("c.", ["-x"]).shown, { key: "hostnameInvalid", values: { value: "-x" } });
+    // Only typed text still counts as a host-name.
+    assert.equal(check("c.example", []).onSave, null);
+  });
+
+  it("takes an IP address or host name as the server", () => {
+    for (const ok of ["192.0.2.1", "2001:db8::1", "members.dyndns.org", "ns1"]) assert.equal(problem(null, { ...FULL, server: ok }), null, ok);
+    for (const bad of ["-ns.example", "ns_1.example", "http://ns.example", "192.0.2.1:53"]) {
+      assert.deepEqual(problem(null, { ...FULL, server: bad }), { key: "serverInvalid", values: { value: bad } }, bad);
+    }
+    // Blank stays unset outside nsupdate.
+    assert.equal(problem(null, { ...FULL, server: " " }), null);
+  });
+
+  it("takes a key file only under /config/auth", () => {
+    for (const ok of ["/config/auth/ddns.key", "/config/auth/sub/k.key", " /config/auth/k "]) {
+      assert.equal(problem(NSU, { key: ok }), null, ok);
+    }
+    for (const bad of ["ddns.key", "/config/ddns.key", "/config/auth", "/config/auth/", "/config/auth/sub/", "/config/auth/../x.key", "/config/auth/a/../../x", "/config/authx/k"]) {
+      assert.deepEqual(problem(NSU, { key: bad }), { key: "keyInvalid", values: { value: bad } }, bad);
+    }
+  });
+
+  it("takes a domain name as the zone", () => {
+    assert.equal(problem(null, { ...FULL, zone: "example.com" }), null);
+    for (const bad of ["-example.com", "exa mple.com", "example.com/x"]) {
+      assert.deepEqual(problem(null, { ...FULL, zone: bad }), { key: "zoneInvalid", values: { value: bad } }, bad);
+    }
+  });
+
+  it("takes only an http or https web URL", () => {
+    const web = { ...FULL, addressSource: "web" as const };
+    for (const ok of ["http://checkip.dyndns.org", "https://api.ipify.org/", " https://192.0.2.1:8080/ip "]) {
+      assert.equal(problem(null, { ...web, webUrl: ok }), null, ok);
+    }
+    for (const ok of ["https://[2001:db8::1]/ip", "http://checkip.dyndns.org:8245", "https://api.ipify.org/?format=text"]) {
+      assert.equal(problem(null, { ...web, webUrl: ok }), null, ok);
+    }
+    // Lab-checked on 1.4 and 1.5: the scheme is case-insensitive, user info and underscores are taken.
+    for (const ok of [
+      "HTTPS://x.example",
+      "Http://x.example",
+      "http://x_y.example/",
+      "http://user@x.example/",
+      "http://u:p@x.example/",
+      "http://a_b-c.d/",
+      "http://1/",
+      "http://1.2.3/",
+      "http://[::ffff:1.2.3.4]/",
+      "http://x.example:65535/",
+      `http://a_${"a".repeat(70)}.example/`,
+    ]) {
+      assert.equal(problem(null, { ...web, webUrl: ok }), null, ok);
+    }
+    for (const bad of [
+      "checkip.dyndns.org",
+      "ftp://checkip.dyndns.org",
+      "https://",
+      "http//x",
+      // `new URL` takes these; the lab does not.
+      "http:x.example",
+      "http:/x.example",
+      "http://-x/",
+      "http://[192.0.2.1]/",
+      "http://x.example:99999/",
+      "http://x.example:0/",
+      "http://@x.example/",
+      "https://api.ipify.org?format=text",
+      "http://x.example#f",
+      "http://x..example/",
+      "http://x.example./",
+      "http://a-.example/",
+      "http://a--b.example/",
+      "http://_x.example/",
+      "http://x_.example/",
+      "http://x-_y.example/",
+      "http://256.1.1.1/",
+    ]) {
+      assert.deepEqual(problem(null, { ...web, webUrl: bad }), { key: "webUrlInvalid", values: { value: bad } }, bad);
+    }
+  });
+
+  it("takes a description of at most 255 UTF-8 bytes", () => {
+    assert.equal(DESCRIPTION_MAX_BYTES, 255);
+    assert.equal(problem(null, { ...FULL, description: "d".repeat(255) }), null);
+    assert.deepEqual(problem(null, { ...FULL, description: "d".repeat(256) }), { key: "descriptionTooLong", values: { max: 255 } });
+    // The lab counts UTF-8 bytes: 85 CJK characters (255 bytes) pass, 86 are refused.
+    assert.equal(problem(null, { ...FULL, description: "描".repeat(85) }), null);
+    assert.deepEqual(problem(null, { ...FULL, description: "描".repeat(86) }), { key: "descriptionTooLong", values: { max: 255 } });
+  });
+});
+
 describe("entry save check", () => {
+  it("counts a host-name typed into the add box but not added", () => {
+    // The modal joins the add-box text before the check and the save.
+    const typed = (text: string) => ({ ...FULL, hostnames: withPendingValue([], text) });
+    assert.deepEqual(problem(null, typed(" ")), { key: "hostnameRequired", values: {} });
+    assert.equal(problem(null, typed(" host.example.com ")), null);
+    assert.deepEqual(normalizeEntryDraft(draft(null, typed(" host.example.com "))).hostnames, ["host.example.com"]);
+  });
+
   it("does not block an untouched edit or an empty Add", () => {
     assert.equal(problem(STORED, {}), null);
     assert.equal(problem(null, {}), null);
@@ -409,8 +536,8 @@ describe("entry save check", () => {
 
   it("checks the name", () => {
     assert.deepEqual(problem(null, { ...FULL, name: " " }), { key: "nameRequired", values: {} });
-    assert.deepEqual(problem(null, { ...FULL, name: "a b" }), { key: "nameInvalid", values: {} });
-    assert.deepEqual(problem(null, { ...FULL, name: "a.b" }), { key: "nameInvalid", values: {} });
+    assert.deepEqual(problem(null, { ...FULL, name: "a b" }), { key: "nameInvalid", values: { value: "a b" } });
+    assert.deepEqual(problem(null, { ...FULL, name: "a.b" }), { key: "nameInvalid", values: { value: "a.b" } });
     assert.deepEqual(problem(null, { ...FULL, name: " home " }), { key: "nameExists", values: { name: "home" } });
     assert.equal(problem(null, { ...FULL, name: "Home_1-x" }), null);
   });
@@ -432,7 +559,7 @@ describe("entry save check", () => {
   });
 
   it("checks the username is ASCII and at most 128 characters", () => {
-    assert.deepEqual(problem(STORED, { username: "usér" }), { key: "usernameNotAscii", values: {} });
+    assert.deepEqual(problem(STORED, { username: "usér" }), { key: "usernameNotAscii", values: { value: "usér" } });
     assert.deepEqual(problem(STORED, { username: "u".repeat(USERNAME_MAX_LENGTH + 1) }), {
       key: "usernameTooLong",
       values: { max: 128 },

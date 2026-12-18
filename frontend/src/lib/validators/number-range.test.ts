@@ -1,9 +1,18 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { decimalInRange, firstRangeProblem, inRange } from "./number-range.ts";
+import { decimalInRange, firstRangeProblem, inRange, parseWhole } from "./number-range.ts";
 
 const RANGE = { min: 1, max: 16 };
 const U32 = { min: 0, max: 4294967295 };
+
+describe("parseWhole", () => {
+  it("reads blank as unset and anything but digits as NaN", () => {
+    assert.equal(parseWhole(""), null);
+    assert.equal(parseWhole("  "), null);
+    assert.equal(parseWhole(" 0800 "), 800);
+    for (const bad of ["800ms", "1e3", "-1", "1.5", "0x10"]) assert.ok(Number.isNaN(parseWhole(bad) as number), bad);
+  });
+});
 
 describe("inRange", () => {
   it("accepts empty values and plain integers inside the range", () => {

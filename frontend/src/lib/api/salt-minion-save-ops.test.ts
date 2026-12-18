@@ -12,6 +12,8 @@ import {
 } from "./salt-minion-save-ops";
 import { saltMinionService, type BatchOperation, type SaltMinionConfig } from "./salt-minion";
 import { apiClient } from "./client";
+import { withPendingValue } from "../multi-value-pending";
+import { canonicalAddress } from "../validators/ip-address";
 
 const RANGE = { min: 1, max: 1440 };
 
@@ -115,6 +117,16 @@ describe("save check", () => {
     }
     assert.equal(saltMinionProblem(draft({ interval: " 1440 " }), RANGE), null);
     assert.equal(saltMinionProblem(draft({ interval: "" }), RANGE), null);
+  });
+
+  it("checks and saves a master typed into the add box but not added", () => {
+    // The modal merges the add-box text by the key the check dedups masters by.
+    const typed = (text: string) => draft({ masters: withPendingValue(draft().masters, text, canonicalAddress) });
+    assert.deepEqual(saltMinionProblem(typed(" -bad "), RANGE), { key: "masterInvalid", values: { master: "-bad" } });
+    assert.deepEqual(typed(" 192.0.2.10 ").masters, ["salt.example.com", "192.0.2.10"]);
+    assert.deepEqual(draft({ masters: withPendingValue(["2001:db8::1"], "2001:DB8:0::1", canonicalAddress) }).masters, ["2001:db8::1"]);
+    assert.equal(saltMinionProblem(typed("salt2.example.com"), RANGE), null);
+    assert.deepEqual(saltMinionOps(STORED, typed("salt2.example.com")), [{ op: "set_master", value: "salt2.example.com" }]);
   });
 });
 

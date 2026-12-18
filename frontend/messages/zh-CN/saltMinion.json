@@ -17,8 +17,6 @@
     "noMastersHint": "Minion 至少需要一个 Master 服务器才能连接",
     "configuration": "配置",
     "masterKeyUrl": "Master 密钥 URL",
-    "notConfigured": "未配置",
-    "sourceInterface": "源接口",
     "defaultRoute": "默认路由",
     "unsupportedTitle": "此设备不包含 Salt Minion",
     "unsupportedBody": "已连接的路由器不提供 Salt Minion。请切换到包含该功能的设备，以配置 Master 服务器和 Minion 设置。"
@@ -38,7 +36,6 @@
     "minutes": "分钟",
     "hash": "哈希算法",
     "masterKeyUrl": "Master 密钥 URL",
-    "sourceInterface": "源接口",
     "saveFailed": "保存 Salt Minion 设置失败"
   },
   "problem": {
@@ -49,7 +46,6 @@
   "remove": {
     "title": "移除 Salt Minion？",
     "description": "这将删除路由器上的 Salt Minion 服务及其所有设置，包括 Master 服务器。",
-    "apply": "移除",
     "failed": "移除 Salt Minion 失败"
   }
 }

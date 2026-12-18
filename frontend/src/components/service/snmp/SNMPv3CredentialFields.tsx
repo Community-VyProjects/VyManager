@@ -21,10 +21,12 @@ interface SecretFieldProps {
   stored: boolean;
   /** `v3.password_min_length` from capabilities. */
   minLength: number;
+  /** While a save runs: the Radix radio group is not stopped by a disabled fieldset. */
+  disabled?: boolean;
 }
 
 /** One SNMPv3 password: plaintext or encrypted (hex key), never shown back. */
-export function SNMPSecretField({ id, label, value, onChange, stored, minLength }: SecretFieldProps) {
+export function SNMPSecretField({ id, label, value, onChange, stored, minLength, disabled = false }: SecretFieldProps) {
   const t = useTranslations("snmp");
   const modeLabels: Record<SecretMode, string> = {
     plaintext: t("credential.plaintext"),
@@ -44,6 +46,7 @@ export function SNMPSecretField({ id, label, value, onChange, stored, minLength 
           onValueChange={(mode) => onChange({ ...value, mode: mode as SecretMode })}
           className="flex gap-4"
           aria-label={t("credential.passwordFormat")}
+          disabled={disabled}
         >
           {SECRET_MODES.map((mode) => (
             <div key={mode} className="flex items-center gap-1.5">
@@ -63,6 +66,7 @@ export function SNMPSecretField({ id, label, value, onChange, stored, minLength 
         onChange={(e) => onChange({ ...value, value: e.target.value })}
         placeholder={placeholder}
         className={value.mode === "encrypted" ? "font-mono" : ""}
+        disabled={disabled}
       />
     </div>
   );
@@ -80,6 +84,8 @@ interface CredentialFieldsProps {
   /** A password is stored: blank keeps it. */
   stored: boolean;
   minLength: number;
+  /** While a save runs: the Radix pickers are not stopped by a disabled fieldset. */
+  disabled?: boolean;
 }
 
 /** `auth` or `privacy` of an SNMPv3 user or trap target: the type and one password. */
@@ -92,8 +98,10 @@ export function SNMPv3CredentialFields({
   onChange,
   stored,
   minLength,
+  disabled = false,
 }: CredentialFieldsProps) {
   const t = useTranslations("snmp");
+  const tc = useTranslations("common");
   const labels = Object.fromEntries(types.map((type) => [type, type.toUpperCase()]));
   return (
     <fieldset className="space-y-3 rounded-md border border-border p-3">
@@ -107,15 +115,17 @@ export function SNMPv3CredentialFields({
           labels={labels}
           onValueChange={(type) => onChange({ ...value, type })}
           noneLabel={t("general.defaultValue", { value: defaultType.toUpperCase() })}
+          disabled={disabled}
         />
       </div>
       <SNMPSecretField
         id={`${idPrefix}-password`}
-        label={value.secret.mode === "plaintext" ? t("credential.password") : t("credential.encryptedKey")}
+        label={value.secret.mode === "plaintext" ? tc("password") : t("credential.encryptedKey")}
         value={value.secret}
         onChange={(secret) => onChange({ ...value, secret })}
         stored={stored}
         minLength={minLength}
+        disabled={disabled}
       />
     </fieldset>
   );

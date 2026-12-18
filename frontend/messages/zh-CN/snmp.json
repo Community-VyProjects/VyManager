@@ -5,7 +5,6 @@
     "generalSettings": "常规设置",
     "active": "已启用",
     "configured": "已配置",
-    "unconfigured": "未配置",
     "deleteService": "删除 SNMP",
     "removeV3": "移除 SNMPv3",
     "secretStored": "已设置",
@@ -29,7 +28,6 @@
     "listenAddresses": "监听地址",
     "listenAddressesEmpty": "正在监听所有地址。添加监听地址以限制绑定。",
     "address": "地址",
-    "port": "端口",
     "communitiesTitle": "团体名 (v1/v2c)",
     "communitiesEmpty": "尚未配置团体名。添加团体名以允许 v1/v2c 访问。",
     "authorization": "授权",
@@ -40,7 +38,6 @@
     "community": "团体名",
     "users": "用户",
     "usersEmpty": "尚未配置 SNMPv3 用户。",
-    "username": "用户名",
     "group": "组",
     "mode": "模式",
     "auth": "认证",
@@ -73,7 +70,6 @@
     "confirm": "确定移除 <item>{name}</item> 吗？此操作无法撤销。",
     "v3Confirm": "确定移除整个 SNMPv3 配置（引擎 ID、用户、组、视图和陷阱目标）吗？此操作无法撤销。",
     "serviceConfirm": "确定删除整个 SNMP 服务配置吗？此操作无法撤销。",
-    "remove": "移除",
     "failed": "移除失败"
   },
   "values": {
@@ -105,20 +101,20 @@
     "smuxPeersPlaceholder": "例如 1.3.6.1.4.1.3317.1.2.2",
     "saveFailed": "保存 SNMP 设置失败",
     "errors": {
-      "contactTooLong": "联系人最多 {max} 个字符",
-      "locationTooLong": "位置最多 {max} 个字符",
-      "descriptionTooLong": "描述最多 {max} 个字符",
-      "trapSourceInvalid": "陷阱源必须是 IPv4 或 IPv6 地址",
-      "engineIdInvalid": "引擎 ID 必须是偶数个（2 到 36 个）小写十六进制数字",
+      "contactTooLong": "联系人最多 {max} 个字节",
+      "locationTooLong": "位置最多 {max} 个字节",
+      "descriptionTooLong": "描述最多 {max} 个字节",
+      "trapSourceInvalid": "陷阱源 {value} 必须是 IPv4 或 IPv6 地址",
+      "engineIdInvalid": "引擎 ID {value} 必须是偶数个（2 到 36 个）小写十六进制数字",
       "engineIdInUse": "清除引擎 ID 前请先移除 SNMPv3 用户",
       "mibInterfaceMaxRange": "IF-MIB 最大接口数必须在 {min} 到 {max} 之间",
       "rekeyAuthRequired": "请为用户 {name} 输入新的认证密钥",
       "rekeyAuthMasked": "*** 不能用作用户 {name} 的认证密钥",
-      "rekeyAuthTooShort": "用户 {name} 的认证密码至少需要 {min} 个字符",
+      "rekeyAuthTooShort": "用户 {name} 的认证密码至少需要 {min} 个字节",
       "rekeyAuthKeyInvalid": "用户 {name} 的已加密认证密钥必须是小写十六进制数字",
       "rekeyPrivacyRequired": "请为用户 {name} 输入新的隐私密钥",
       "rekeyPrivacyMasked": "*** 不能用作用户 {name} 的隐私密钥",
-      "rekeyPrivacyTooShort": "用户 {name} 的隐私密码至少需要 {min} 个字符",
+      "rekeyPrivacyTooShort": "用户 {name} 的隐私密码至少需要 {min} 个字节",
       "rekeyPrivacyKeyInvalid": "用户 {name} 的已加密隐私密钥必须是小写十六进制数字"
     }
   },
@@ -131,7 +127,7 @@
     "saveFailed": "保存监听地址失败",
     "errors": {
       "addressRequired": "IP 地址不能为空",
-      "addressInvalid": "请输入有效的 IPv4 或 IPv6 地址",
+      "addressInvalid": "{value} 不是有效的 IPv4 或 IPv6 地址",
       "addressExists": "监听地址“{address}”已存在",
       "portRange": "端口必须在 {min} 到 {max} 之间"
     }
@@ -149,7 +145,7 @@
     "saveFailed": "保存团体名失败",
     "errors": {
       "nameRequired": "团体名不能为空",
-      "nameInvalid": "团体名只能包含字母、数字和 - _ ! @ * #",
+      "nameInvalid": "团体名 {value} 只能使用字母、数字和 - _ ! @ * #",
       "nameTooLong": "团体名最多 {max} 个字符",
       "nameExists": "团体名“{name}”已存在",
       "clientInvalid": "客户端 {value} 不是 IPv4 或 IPv6 地址",
@@ -167,7 +163,7 @@
     "saveFailed": "保存陷阱目标失败",
     "errors": {
       "addressRequired": "目标 IP 地址不能为空",
-      "addressInvalid": "请输入有效的 IPv4 或 IPv6 地址",
+      "addressInvalid": "{value} 不是有效的 IPv4 或 IPv6 地址",
       "addressExists": "陷阱目标“{address}”已存在",
       "communityRequired": "团体字符串不能为空",
       "communityMasked": "*** 不能用作团体字符串",
@@ -181,14 +177,13 @@
     "name": "扩展名称",
     "namePlaceholder": "例如 my-extension",
     "scriptPlaceholder": "例如 my-script.sh",
-    "scriptHelp": "<code>/config/user-data</code> 中的脚本文件名。",
     "saveFailed": "保存脚本扩展失败",
     "errors": {
       "nameRequired": "扩展名称不能为空",
-      "nameInvalid": "扩展名称只能包含小写字母、数字和 . - _",
+      "nameInvalid": "扩展名称 {value} 只能使用小写字母、数字和 . - _",
       "nameExists": "扩展“{name}”已存在",
       "scriptRequired": "脚本不能为空",
-      "scriptInvalid": "脚本必须是 /config/user-data 中的文件名：只能包含小写字母、数字和 . - _，且不能以点开头"
+      "scriptInvalid": "脚本 {value} 必须是 /config/user-data 中的文件名：小写字母、数字和 . - _，且不能以点开头"
     }
   },
   "credential": {
@@ -197,10 +192,9 @@
     "passwordFormat": "密码格式",
     "plaintext": "明文",
     "encrypted": "已加密",
-    "password": "密码",
     "encryptedKey": "已加密密钥",
     "keepCurrent": "留空以保留已保存的密钥",
-    "passwordPlaceholder": "至少 {min} 个字符",
+    "passwordPlaceholder": "至少 {min} 个字节",
     "hexKeyPlaceholder": "小写十六进制数字"
   },
   "group": {
@@ -214,32 +208,31 @@
     "saveFailed": "保存组失败",
     "errors": {
       "nameRequired": "组名不能为空",
-      "nameInvalid": "组名不能包含逗号",
+      "nameInvalid": "组名 {value} 不能包含逗号",
       "nameExists": "组“{name}”已存在",
       "viewRequired": "视图不能为空"
     }
   },
   "user": {
     "editTitle": "编辑用户",
-    "addTitle": "添加用户",
     "description": "带有认证和隐私凭据的 SNMPv3 用户",
     "namePlaceholder": "例如 monitor",
     "selectGroup": "选择组",
     "saveFailed": "保存用户失败",
     "errors": {
       "nameRequired": "用户名不能为空",
-      "nameInvalid": "用户名不能包含 ( ) | - 或逗号",
+      "nameInvalid": "用户名 {value} 不能包含 ( ) | - 或逗号",
       "nameExists": "用户“{name}”已存在",
       "engineIdRequired": "添加用户前请先在常规设置中设置 SNMPv3 引擎 ID",
       "groupRequired": "组不能为空",
       "authTypeNeedsKeys": "更改认证类型需要新的认证密钥和新的隐私密钥",
       "authRequired": "认证密钥不能为空",
       "authMasked": "*** 不能用作认证密钥",
-      "authTooShort": "认证密码至少需要 {min} 个字符",
+      "authTooShort": "认证密码至少需要 {min} 个字节",
       "authKeyInvalid": "已加密的认证密钥必须是小写十六进制数字",
       "privacyRequired": "隐私密钥不能为空",
       "privacyMasked": "*** 不能用作隐私密钥",
-      "privacyTooShort": "隐私密码至少需要 {min} 个字符",
+      "privacyTooShort": "隐私密码至少需要 {min} 个字节",
       "privacyKeyInvalid": "已加密的隐私密钥必须是小写十六进制数字"
     }
   },
@@ -250,16 +243,16 @@
     "saveFailed": "保存 SNMPv3 陷阱目标失败",
     "errors": {
       "addressRequired": "目标 IP 地址不能为空",
-      "addressInvalid": "请输入有效的 IPv4 或 IPv6 地址",
+      "addressInvalid": "{value} 不是有效的 IPv4 或 IPv6 地址",
       "addressExists": "SNMPv3 陷阱目标“{address}”已存在",
       "portRange": "端口必须在 {min} 到 {max} 之间",
       "authRequired": "认证密钥不能为空",
       "authMasked": "*** 不能用作认证密钥",
-      "authTooShort": "认证密码至少需要 {min} 个字符",
+      "authTooShort": "认证密码至少需要 {min} 个字节",
       "authKeyInvalid": "已加密的认证密钥必须是小写十六进制数字",
       "privacyRequired": "隐私密钥不能为空",
       "privacyMasked": "*** 不能用作隐私密钥",
-      "privacyTooShort": "隐私密码至少需要 {min} 个字符",
+      "privacyTooShort": "隐私密码至少需要 {min} 个字节",
       "privacyKeyInvalid": "已加密的隐私密钥必须是小写十六进制数字",
       "authRekeyRequired": "认证类型已更改：请重新输入 {address} 的已加密认证密钥",
       "privacyRekeyRequired": "认证类型已更改：请重新输入 {address} 的已加密隐私密钥"
@@ -282,13 +275,13 @@
     "saveFailed": "保存视图失败",
     "errors": {
       "nameRequired": "视图名称不能为空",
-      "nameInvalid": "视图名称不能包含 ( ) | - 或逗号",
+      "nameInvalid": "视图名 {value} 不能包含 ( ) | - 或逗号",
       "nameExists": "视图“{name}”已存在",
       "oidRequired": "视图至少需要一个 OID；要全部移除请删除该视图",
       "oidBlank": "第 {row} 行 OID 为空",
       "oidInvalid": "OID {oid} 必须是点分数字，例如 1.3.6.1",
       "oidDuplicate": "OID {oid} 重复",
-      "maskInvalid": "OID {oid} 的掩码必须是用 . 或 : 分隔的十六进制字节对"
+      "maskInvalid": "OID {oid} 的掩码 {mask} 必须是以 . 或 : 分隔的十六进制字节对"
     }
   }
 }

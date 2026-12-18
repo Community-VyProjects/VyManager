@@ -5,7 +5,6 @@
     "generalSettings": "General Settings",
     "active": "Active",
     "configured": "Configured",
-    "unconfigured": "Not configured",
     "deleteService": "Delete SNMP",
     "removeV3": "Remove SNMPv3",
     "secretStored": "Set",
@@ -29,7 +28,6 @@
     "listenAddresses": "Listen Addresses",
     "listenAddressesEmpty": "Listening on all addresses. Add one to restrict binding.",
     "address": "Address",
-    "port": "Port",
     "communitiesTitle": "Communities (v1/v2c)",
     "communitiesEmpty": "No communities configured. Add one to allow v1/v2c access.",
     "authorization": "Authorization",
@@ -40,7 +38,6 @@
     "community": "Community",
     "users": "Users",
     "usersEmpty": "No SNMPv3 users configured.",
-    "username": "Username",
     "group": "Group",
     "mode": "Mode",
     "auth": "Auth",
@@ -73,7 +70,6 @@
     "confirm": "Remove <item>{name}</item>? This cannot be undone.",
     "v3Confirm": "Remove the whole SNMPv3 configuration: engine ID, users, groups, views and trap targets? This cannot be undone.",
     "serviceConfirm": "Delete the whole SNMP service configuration? This cannot be undone.",
-    "remove": "Remove",
     "failed": "Failed to remove"
   },
   "values": {
@@ -105,20 +101,20 @@
     "smuxPeersPlaceholder": "e.g. 1.3.6.1.4.1.3317.1.2.2",
     "saveFailed": "Failed to save the SNMP settings",
     "errors": {
-      "contactTooLong": "Contact must be at most {max} characters",
-      "locationTooLong": "Location must be at most {max} characters",
-      "descriptionTooLong": "Description must be at most {max} characters",
-      "trapSourceInvalid": "Trap source must be an IPv4 or IPv6 address",
-      "engineIdInvalid": "Engine ID must be an even number (2 to 36) of lowercase hex digits",
+      "contactTooLong": "Contact can be at most {max} bytes (UTF-8)",
+      "locationTooLong": "Location can be at most {max} bytes (UTF-8)",
+      "descriptionTooLong": "The description can be at most {max} bytes (UTF-8)",
+      "trapSourceInvalid": "Trap source {value} must be an IPv4 or IPv6 address",
+      "engineIdInvalid": "Engine ID {value} must be an even number (2 to 36) of lowercase hex digits",
       "engineIdInUse": "Remove the SNMPv3 users before clearing the engine ID",
       "mibInterfaceMaxRange": "Max IF-MIB interfaces must be between {min} and {max}",
       "rekeyAuthRequired": "Enter a new authentication key for user {name}",
       "rekeyAuthMasked": "*** cannot be used as the authentication key of user {name}",
-      "rekeyAuthTooShort": "The authentication password of user {name} needs at least {min} characters",
+      "rekeyAuthTooShort": "The authentication password of user {name} needs at least {min} bytes (UTF-8)",
       "rekeyAuthKeyInvalid": "The encrypted authentication key of user {name} must be lowercase hex digits",
       "rekeyPrivacyRequired": "Enter a new privacy key for user {name}",
       "rekeyPrivacyMasked": "*** cannot be used as the privacy key of user {name}",
-      "rekeyPrivacyTooShort": "The privacy password of user {name} needs at least {min} characters",
+      "rekeyPrivacyTooShort": "The privacy password of user {name} needs at least {min} bytes (UTF-8)",
       "rekeyPrivacyKeyInvalid": "The encrypted privacy key of user {name} must be lowercase hex digits"
     }
   },
@@ -131,7 +127,7 @@
     "saveFailed": "Failed to save the listen address",
     "errors": {
       "addressRequired": "An IP address is required",
-      "addressInvalid": "Enter a valid IPv4 or IPv6 address",
+      "addressInvalid": "{value} is not a valid IPv4 or IPv6 address",
       "addressExists": "Listen address \"{address}\" already exists",
       "portRange": "Port must be between {min} and {max}"
     }
@@ -149,7 +145,7 @@
     "saveFailed": "Failed to save the community",
     "errors": {
       "nameRequired": "A community name is required",
-      "nameInvalid": "A community name may only use letters, digits and - _ ! @ * #",
+      "nameInvalid": "Community name {value} may only use letters, digits and - _ ! @ * #",
       "nameTooLong": "A community name must be at most {max} characters",
       "nameExists": "Community \"{name}\" already exists",
       "clientInvalid": "Client {value} is not an IPv4 or IPv6 address",
@@ -167,7 +163,7 @@
     "saveFailed": "Failed to save the trap target",
     "errors": {
       "addressRequired": "A target IP address is required",
-      "addressInvalid": "Enter a valid IPv4 or IPv6 address",
+      "addressInvalid": "{value} is not a valid IPv4 or IPv6 address",
       "addressExists": "Trap target \"{address}\" already exists",
       "communityRequired": "A community is required",
       "communityMasked": "*** cannot be used as the community",
@@ -181,14 +177,13 @@
     "name": "Extension Name",
     "namePlaceholder": "e.g. my-extension",
     "scriptPlaceholder": "e.g. my-script.sh",
-    "scriptHelp": "File name of a script in <code>/config/user-data</code>.",
     "saveFailed": "Failed to save the script extension",
     "errors": {
       "nameRequired": "An extension name is required",
-      "nameInvalid": "An extension name may only use lowercase letters, digits and . - _",
+      "nameInvalid": "Extension name {value} may only use lowercase letters, digits and . - _",
       "nameExists": "Extension \"{name}\" already exists",
       "scriptRequired": "A script is required",
-      "scriptInvalid": "A script must be a file name in /config/user-data: lowercase letters, digits and . - _, not starting with a dot"
+      "scriptInvalid": "Script {value} must be a file name in /config/user-data: lowercase letters, digits and . - _, not starting with a dot"
     }
   },
   "credential": {
@@ -197,10 +192,9 @@
     "passwordFormat": "Password Format",
     "plaintext": "Plaintext",
     "encrypted": "Encrypted",
-    "password": "Password",
     "encryptedKey": "Encrypted Key",
     "keepCurrent": "Leave blank to keep the stored key",
-    "passwordPlaceholder": "At least {min} characters",
+    "passwordPlaceholder": "At least {min} bytes (UTF-8)",
     "hexKeyPlaceholder": "Lowercase hex digits"
   },
   "group": {
@@ -214,32 +208,31 @@
     "saveFailed": "Failed to save the group",
     "errors": {
       "nameRequired": "A group name is required",
-      "nameInvalid": "A group name cannot contain a comma",
+      "nameInvalid": "Group name {value} cannot contain a comma",
       "nameExists": "Group \"{name}\" already exists",
       "viewRequired": "A view is required"
     }
   },
   "user": {
     "editTitle": "Edit User",
-    "addTitle": "Add User",
     "description": "An SNMPv3 user with authentication and privacy credentials",
     "namePlaceholder": "e.g. monitor",
     "selectGroup": "Select a group",
     "saveFailed": "Failed to save the user",
     "errors": {
       "nameRequired": "A username is required",
-      "nameInvalid": "A username cannot contain ( ) | - or a comma",
+      "nameInvalid": "Username {value} cannot contain ( ) | - or a comma",
       "nameExists": "User \"{name}\" already exists",
       "engineIdRequired": "Set the SNMPv3 engine ID in the general settings before adding users",
       "groupRequired": "A group is required",
       "authTypeNeedsKeys": "Changing the authentication type needs a new authentication key and a new privacy key",
       "authRequired": "An authentication key is required",
       "authMasked": "*** cannot be used as the authentication key",
-      "authTooShort": "The authentication password needs at least {min} characters",
+      "authTooShort": "The authentication password needs at least {min} bytes (UTF-8)",
       "authKeyInvalid": "The encrypted authentication key must be lowercase hex digits",
       "privacyRequired": "A privacy key is required",
       "privacyMasked": "*** cannot be used as the privacy key",
-      "privacyTooShort": "The privacy password needs at least {min} characters",
+      "privacyTooShort": "The privacy password needs at least {min} bytes (UTF-8)",
       "privacyKeyInvalid": "The encrypted privacy key must be lowercase hex digits"
     }
   },
@@ -250,16 +243,16 @@
     "saveFailed": "Failed to save the SNMPv3 trap target",
     "errors": {
       "addressRequired": "A target IP address is required",
-      "addressInvalid": "Enter a valid IPv4 or IPv6 address",
+      "addressInvalid": "{value} is not a valid IPv4 or IPv6 address",
       "addressExists": "SNMPv3 trap target \"{address}\" already exists",
       "portRange": "Port must be between {min} and {max}",
       "authRequired": "An authentication key is required",
       "authMasked": "*** cannot be used as the authentication key",
-      "authTooShort": "The authentication password needs at least {min} characters",
+      "authTooShort": "The authentication password needs at least {min} bytes (UTF-8)",
       "authKeyInvalid": "The encrypted authentication key must be lowercase hex digits",
       "privacyRequired": "A privacy key is required",
       "privacyMasked": "*** cannot be used as the privacy key",
-      "privacyTooShort": "The privacy password needs at least {min} characters",
+      "privacyTooShort": "The privacy password needs at least {min} bytes (UTF-8)",
       "privacyKeyInvalid": "The encrypted privacy key must be lowercase hex digits",
       "authRekeyRequired": "The authentication type changed: enter the encrypted authentication key of {address} again",
       "privacyRekeyRequired": "The authentication type changed: enter the encrypted privacy key of {address} again"
@@ -282,13 +275,13 @@
     "saveFailed": "Failed to save the view",
     "errors": {
       "nameRequired": "A view name is required",
-      "nameInvalid": "A view name cannot contain ( ) | - or a comma",
+      "nameInvalid": "View name {value} cannot contain ( ) | - or a comma",
       "nameExists": "View \"{name}\" already exists",
       "oidRequired": "A view needs at least one OID; delete the view to remove them all",
       "oidBlank": "OID row {row} has no OID",
       "oidInvalid": "OID {oid} must be dotted numbers, e.g. 1.3.6.1",
       "oidDuplicate": "OID {oid} is listed twice",
-      "maskInvalid": "The mask of OID {oid} must be hex byte pairs separated by . or :"
+      "maskInvalid": "Mask {mask} of OID {oid} must be hex byte pairs separated by . or :"
     }
   }
 }

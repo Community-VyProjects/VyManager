@@ -14,6 +14,7 @@ import {
   snmpCommunityDraft,
   snmpCommunityProblem,
   snmpCommunitySaveOps,
+  snmpCommunityTypedCheck,
   snmpDeleteCommunityOps,
   snmpDeleteListenAddressOps,
   snmpDeleteOps,
@@ -507,6 +508,11 @@ describe("general save", () => {
     });
     const short = [{ ...rekeys[0], auth: { mode: "plaintext" as const, value: "short" } }];
     assert.equal(generalProblem(CONFIG, { engineid: "0a0b", rekeys: short })?.key, "rekeyAuthTooShort");
+    const cjk = (value: string) => [
+      { name: "mon", auth: { mode: "plaintext" as const, value }, privacy: { mode: "plaintext" as const, value } },
+    ];
+    assert.equal(generalProblem(CONFIG, { engineid: "0a0b", rekeys: cjk("密码字") }), null);
+    assert.equal(generalProblem(CONFIG, { engineid: "0a0b", rekeys: cjk("密码") })?.key, "rekeyAuthTooShort");
     const masked = [{ ...rekeys[0], privacy: { mode: "encrypted" as const, value: MASKED_SECRET } }];
     assert.equal(generalProblem(CONFIG, { engineid: "0a0b", rekeys: masked })?.key, "rekeyPrivacyMasked");
     const upper = [{ ...rekeys[0], privacy: { mode: "encrypted" as const, value: "ABCD" } }];
@@ -552,6 +558,17 @@ describe("general save", () => {
       values: { max: 255 },
     });
     assert.equal(generalProblem(CONFIG, { contact: "x".repeat(255) }), null);
+    // The lab counts UTF-8 bytes: 85 CJK characters (255 bytes) pass, 86 are refused.
+    const cjk85 = "联".repeat(85);
+    const cjk86 = "联".repeat(86);
+    for (const [field, key] of [
+      ["contact", "contactTooLong"],
+      ["location", "locationTooLong"],
+      ["description", "descriptionTooLong"],
+    ] as const) {
+      assert.equal(generalProblem(CONFIG, { [field]: cjk85 }), null, field);
+      assert.deepEqual(generalProblem(CONFIG, { [field]: cjk86 }), { key, values: { max: 255 } }, field);
+    }
     assert.equal(generalProblem(CONFIG, { trapSource: "192.0.2.01" })?.key, "trapSourceInvalid");
     assert.equal(generalProblem(CONFIG, { trapSource: "192.0.2.0/24" })?.key, "trapSourceInvalid");
     assert.equal(generalProblem(NO_USERS, { engineid: "abc" })?.key, "engineIdInvalid");
@@ -662,6 +679,32 @@ describe("community", () => {
     });
     assert.equal(communityProblem(COMMUNITY, { networks: ["2001:db8::1/64"] })?.key, "networkInvalid");
     assert.equal(communityProblem(COMMUNITY, { networks: ["0.0.0.0/0", "::/0"] }), null);
+  });
+
+  it("saves a client or network typed into the add box, and checks it on Save only", () => {
+    const check = (clients: string, networks = "", patch: Partial<SNMPCommunityDraft> = {}) =>
+      snmpCommunityTypedCheck(COMMUNITY, communityDraft(COMMUNITY, patch), { clients, networks }, [COMMUNITY.name], CAPS);
+    // A valid typed client is saved.
+    const good = check(" 192.0.2.11 ");
+    assert.deepEqual(good.submitted.clients, ["192.0.2.10", "2001:db8::10", "192.0.2.11"]);
+    assert.equal(good.onSave, null);
+    assert.deepEqual(snmpCommunitySaveOps(COMMUNITY, normalizeCommunityDraft(good.submitted)), [
+      { op: "set_community_client", value: "public,192.0.2.11" },
+    ]);
+    // Unfinished text is refused on Save but not shown while it is typed.
+    const typing = check("192.0.2.");
+    assert.deepEqual(typing.onSave, { key: "clientInvalid", values: { value: "192.0.2." } });
+    assert.equal(typing.shown, null);
+    const network = check("", "10.0.0.1/8");
+    assert.deepEqual(network.onSave, { key: "networkInvalid", values: { value: "10.0.0.1/8" } });
+    assert.equal(network.shown, null);
+    // Another spelling of a listed client adds nothing, so nothing is left unchecked.
+    const spelled = check("2001:DB8:0::10");
+    assert.deepEqual(spelled.submitted.clients, COMMUNITY.clients);
+    assert.equal(spelled.onSave, null);
+    // A bad listed value is still shown while unrelated text is typed.
+    const listedBad = check("192.0.2.", "", { clients: ["192.0.2.0/24"] });
+    assert.deepEqual(listedBad.shown, { key: "clientInvalid", values: { value: "192.0.2.0/24" } });
   });
 });
 
@@ -782,6 +825,16 @@ describe("v3 group", () => {
 // ---------------------------------------------------------------------------
 
 describe("v3 view", () => {
+  it("saves an exclude typed into a row's add box but not added", () => {
+    const rows = [{ oid: "1.3.6.1", mask: "ff", exclude: ["1.3.6.1.2", "1.3.6.1.3"], pendingExclude: " 1.3.6.1.4 " }];
+    assert.deepEqual(normalizeV3ViewDraft({ name: "all", oids: rows }).oids[0].exclude, ["1.3.6.1.2", "1.3.6.1.3", "1.3.6.1.4"]);
+    assert.deepEqual(saveView(VIEW, { oids: [...viewDraft(VIEW, {}).oids.slice(0, 1).map((row) => ({ ...row, pendingExclude: "1.3.6.1.4" })), ...viewDraft(VIEW, {}).oids.slice(1)] }), [
+      { op: "set_v3_view_oid_exclude", value: "all,1.3.6.1,1.3.6.1.4" },
+    ]);
+    // A row with only typed text is not a blank row.
+    assert.equal(viewProblem(null, { name: "v", oids: [{ oid: "", mask: "", exclude: [], pendingExclude: "1.3" }] })?.key, "oidBlank");
+  });
+
   it("creates with an OID, its mask and excludes", () => {
     assert.deepEqual(
       saveView(null, { name: "v", oids: [{ oid: " 1.3.6.1 ", mask: " ff.a0 ", exclude: ["1.3.6.1.2"] }] }),
@@ -843,7 +896,7 @@ describe("v3 view", () => {
     );
     assert.deepEqual(viewProblem(null, { name: "x", oids: [{ oid: "1.3", mask: "FF", exclude: [] }] }), {
       key: "maskInvalid",
-      values: { oid: "1.3" },
+      values: { oid: "1.3", mask: "FF" },
     });
     assert.equal(viewProblem(null, { name: "T-u", oids: [{ oid: "1.3", ...row }] })?.key, "nameInvalid");
     assert.equal(viewProblem(null, { name: "all", oids: [{ oid: "1.3", ...row }] })?.key, "nameExists");
@@ -943,6 +996,11 @@ describe("v3 user", () => {
     assert.equal(userProblem(USER, { auth: cred("sha", "plaintext", MASKED_SECRET) })?.key, "authMasked");
     assert.equal(userProblem(USER, { privacy: cred("aes", "encrypted", "xyz") })?.key, "privacyKeyInvalid");
     assert.equal(userProblem(USER, { privacy: cred("aes", "plaintext", "1234567") })?.key, "privacyTooShort");
+    // The lab `.{8,}` counts UTF-8 bytes: 3 CJK characters (9 bytes) pass, 2 (6 bytes) are refused.
+    assert.equal(userProblem(USER, { auth: cred("sha", "plaintext", "密码字") }), null);
+    assert.equal(userProblem(USER, { privacy: cred("aes", "plaintext", "密码字") }), null);
+    assert.equal(userProblem(USER, { auth: cred("sha", "plaintext", "密码") })?.key, "authTooShort");
+    assert.equal(userProblem(USER, { privacy: cred("aes", "plaintext", "密码") })?.key, "privacyTooShort");
   });
 
   it("checks the name like the lab (no -, no comma) and a taken one", () => {
@@ -959,6 +1017,13 @@ describe("v3 user", () => {
 // ---------------------------------------------------------------------------
 
 describe("v3 trap target", () => {
+  it("counts a trap target's plaintext passwords in UTF-8 bytes", () => {
+    assert.equal(v3TrapProblem(V3TRAP, { auth: cred("sha", "plaintext", "密码字") }), null);
+    assert.equal(v3TrapProblem(V3TRAP, { privacy: cred("aes", "plaintext", "密码字") }), null);
+    assert.equal(v3TrapProblem(V3TRAP, { auth: cred("sha", "plaintext", "密码") })?.key, "authTooShort");
+    assert.equal(v3TrapProblem(V3TRAP, { privacy: cred("aes", "plaintext", "密码") })?.key, "privacyTooShort");
+  });
+
   it("creates with every leaf", () => {
     assert.deepEqual(
       saveV3Trap(null, {
@@ -1190,5 +1255,38 @@ describe("op coverage", () => {
   it("never emits the unreachable ops from a save the check allows", () => {
     const neverEmitted = ALL_OPS.filter((op) => !emitted.has(op));
     assert.deepEqual(neverEmitted.sort(), [...UNREACHABLE].sort());
+  });
+});
+
+describe("validator errors", () => {
+  it("name the refused value", () => {
+    assert.deepEqual(generalProblem(CONFIG, { trapSource: "192.0.2.0/24" }), {
+      key: "trapSourceInvalid",
+      values: { value: "192.0.2.0/24" },
+    });
+    assert.deepEqual(generalProblem(NO_USERS, { engineid: "ABCD" }), { key: "engineIdInvalid", values: { value: "ABCD" } });
+    assert.deepEqual(listenProblem(null, { address: "192.0.2.300" }), { key: "addressInvalid", values: { value: "192.0.2.300" } });
+    assert.deepEqual(communityProblem(null, { name: "pub lic" }), { key: "nameInvalid", values: { value: "pub lic" } });
+    assert.deepEqual(trapProblem(null, { address: "trap.example", community: "public" }), {
+      key: "addressInvalid",
+      values: { value: "trap.example" },
+    });
+    assert.deepEqual(extensionProblem(null, { name: "Ext", script: "run.sh" }), { key: "nameInvalid", values: { value: "Ext" } });
+    assert.deepEqual(extensionProblem(null, { name: "ext", script: "Run.sh" }), { key: "scriptInvalid", values: { value: "Run.sh" } });
+    assert.deepEqual(groupProblem(null, { name: "a,b", view: "all" }), { key: "nameInvalid", values: { value: "a,b" } });
+    const user = { group: "readers", auth: cred("", "plaintext", "authpass"), privacy: cred("", "plaintext", "privpass") };
+    assert.deepEqual(userProblem(null, { ...user, name: "a-b" }), { key: "nameInvalid", values: { value: "a-b" } });
+    assert.deepEqual(v3TrapProblem(null, { ...user, address: "192.0.2.1/32" }), {
+      key: "addressInvalid",
+      values: { value: "192.0.2.1/32" },
+    });
+    assert.deepEqual(viewProblem(null, { name: "a|b", oids: [{ oid: "1.3", mask: "", exclude: [] }] }), {
+      key: "nameInvalid",
+      values: { value: "a|b" },
+    });
+    assert.deepEqual(viewProblem(null, { name: "v", oids: [{ oid: "1.3", mask: "FF", exclude: [] }] }), {
+      key: "maskInvalid",
+      values: { oid: "1.3", mask: "FF" },
+    });
   });
 });

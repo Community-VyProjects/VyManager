@@ -4,6 +4,13 @@ export type NumberRange = {
   max: number;
 };
 
+/** A typed whole number: blank is null, anything that is not digits is NaN. */
+export function parseWhole(value: string): number | null {
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  return /^\d+$/.test(trimmed) ? Number(trimmed) : NaN;
+}
+
 /**
  * True for an empty value or a plain decimal integer inside the range. At most 10 digits (the lab
  * u32 leaves), so a sign, point, exponent or overlong value never passes; surrounding spaces are ignored.

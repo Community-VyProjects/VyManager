@@ -13,7 +13,6 @@ const LEFTOVERS: Record<string, string> = {
   "dhcp-server.ts": "#1625",
   "ipsec.ts": "#2068",
   "load-balancing.ts": "#1340",
-  "webproxy.ts": "#1499",
   "wireguard.ts": "#2068",
 };
 

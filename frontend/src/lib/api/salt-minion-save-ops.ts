@@ -4,16 +4,12 @@ import type {
   SaltMinionConfig,
 } from "./salt-minion";
 import { canonicalAddress, isIPAddressOrFqdn } from "../validators/ip-address";
-
-export interface SaltMinionIntervalRange {
-  min: number;
-  max: number;
-}
+import { inRange, type NumberRange } from "../validators/number-range";
 
 /** The interval bounds from capabilities, or null when they are missing. */
 export function saltMinionIntervalRange(
   capabilities: Pick<SaltMinionCapabilities, "features"> | null | undefined,
-): SaltMinionIntervalRange | null {
+): NumberRange | null {
   const range = capabilities?.features?.interval?.range;
   return typeof range?.min === "number" && typeof range?.max === "number"
     ? { min: range.min, max: range.max }
@@ -70,7 +66,7 @@ export type SaltMinionProblem =
 /** Blocks a save the lab validators would reject. */
 export function saltMinionProblem(
   draft: SaltMinionDraft,
-  range: SaltMinionIntervalRange,
+  range: NumberRange,
 ): SaltMinionProblem | null {
   const normalized = normalizeDraft(draft);
   const seen = new Set<string>();
@@ -80,11 +76,8 @@ export function saltMinionProblem(
     if (seen.has(key)) return { key: "masterDuplicate", values: { master } };
     seen.add(key);
   }
-  if (normalized.interval) {
-    const interval = /^\d{1,9}$/.test(normalized.interval) ? Number(normalized.interval) : null;
-    if (interval === null || interval < range.min || interval > range.max) {
-      return { key: "intervalRange", values: { min: range.min, max: range.max } };
-    }
+  if (!inRange(normalized.interval, range)) {
+    return { key: "intervalRange", values: { min: range.min, max: range.max } };
   }
   return null;
 }

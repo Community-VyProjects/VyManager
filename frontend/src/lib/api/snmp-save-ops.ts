@@ -14,8 +14,10 @@ import type {
   SNMPv3View,
   SNMPv3ViewOid,
 } from "./snmp";
-import { outOfRange } from "./ndp-proxy-save-ops";
 import { canonicalPrefix, isIPAddress, isIPPrefix } from "@/lib/validators/ip-address";
+import { inRange } from "@/lib/validators/number-range";
+import { utf8Length } from "@/lib/validators/utf8-length";
+import { withPendingValue } from "@/lib/multi-value-pending";
 
 /** What GET /config returns for a stored secret. Never sent back. */
 export const MASKED_SECRET = "***";
@@ -308,6 +310,8 @@ export interface SNMPv3ViewOidDraft {
   oid: string;
   mask: string;
   exclude: string[];
+  /** The row's exclude add-box text: saved too when it was typed but not added. */
+  pendingExclude?: string;
 }
 
 export interface SNMPv3ViewDraft {
@@ -322,8 +326,13 @@ export function snmpV3ViewDraft(entry: SNMPv3View | null): SNMPv3ViewDraft {
   };
 }
 
+/** A row's excluded OIDs with the text still in its add box. */
+function viewRowExcludes(row: SNMPv3ViewOidDraft): string[] {
+  return uniqueValues(withPendingValue(row.exclude, row.pendingExclude ?? ""));
+}
+
 function viewRowBlank(row: SNMPv3ViewOidDraft): boolean {
-  return !text(row.oid) && !text(row.mask) && uniqueValues(row.exclude).length === 0;
+  return !text(row.oid) && !text(row.mask) && viewRowExcludes(row).length === 0;
 }
 
 /** Fully blank rows (just added, never filled) are dropped; a row with data keeps a blank OID for the check. */
@@ -332,7 +341,7 @@ export function normalizeV3ViewDraft(draft: SNMPv3ViewDraft): SNMPv3View {
     name: text(draft.name),
     oids: draft.oids
       .filter((row) => !viewRowBlank(row))
-      .map((row) => ({ oid: text(row.oid), mask: orNull(text(row.mask)), exclude: uniqueValues(row.exclude) })),
+      .map((row) => ({ oid: text(row.oid), mask: orNull(text(row.mask)), exclude: viewRowExcludes(row) })),
   };
 }
 
@@ -467,14 +476,14 @@ export type SecretIssue = "Required" | "Masked" | "TooShort" | "KeyInvalid";
 
 /**
  * `required`: a value must be typed (nothing stored, or the stored leaf no
- * longer fits). The lab takes `plaintext-password` `.{min,}` and
- * `encrypted-password` as lowercase hex.
+ * longer fits). The lab takes `plaintext-password` `.{min,}`, which counts UTF-8
+ * bytes, and `encrypted-password` as lowercase hex.
  */
 function secretIssue(setting: SecretSetting, required: boolean, min: number): SecretIssue | null {
   const value = setting.value;
   if (value === null) return required ? "Required" : null;
   if (value === MASKED_SECRET) return "Masked";
-  if (setting.mode === "plaintext") return codePoints(value) < min ? "TooShort" : null;
+  if (setting.mode === "plaintext") return utf8Length(value) < min ? "TooShort" : null;
   return ENCRYPTED_KEY.test(value) ? null : "KeyInvalid";
 }
 
@@ -524,8 +533,8 @@ export type SNMPGeneralProblem =
   | { key: "contactTooLong"; values: { max: number } }
   | { key: "locationTooLong"; values: { max: number } }
   | { key: "descriptionTooLong"; values: { max: number } }
-  | { key: "trapSourceInvalid"; values: NoValues }
-  | { key: "engineIdInvalid"; values: NoValues }
+  | { key: "trapSourceInvalid"; values: { value: string } }
+  | { key: "engineIdInvalid"; values: { value: string } }
   | { key: "engineIdInUse"; values: NoValues }
   | { key: "mibInterfaceMaxRange"; values: NumericRange }
   | { key: `rekeyAuth${SecretIssue}`; values: { name: string; min: number } }
@@ -540,18 +549,23 @@ export function snmpGeneralProblem(
   const updated = normalizeGeneralDraft(draft);
   if (snmpGeneralSaveOps(original, updated).length === 0) return null;
   const max = capabilities.features.snmp.text_max_length;
-  if (updated.contact !== null && codePoints(updated.contact) > max) return { key: "contactTooLong", values: { max } };
-  if (updated.location !== null && codePoints(updated.location) > max) return { key: "locationTooLong", values: { max } };
-  if (updated.description !== null && codePoints(updated.description) > max) {
+  // `.{1,255}` / `.{0,255}` on the lab count UTF-8 bytes.
+  if (updated.contact !== null && utf8Length(updated.contact) > max) return { key: "contactTooLong", values: { max } };
+  if (updated.location !== null && utf8Length(updated.location) > max) return { key: "locationTooLong", values: { max } };
+  if (updated.description !== null && utf8Length(updated.description) > max) {
     return { key: "descriptionTooLong", values: { max } };
   }
-  if (updated.trap_source !== null && !isIPAddress(updated.trap_source)) return { key: "trapSourceInvalid", values: {} };
-  if (updated.engineid !== null && !ENGINE_ID.test(updated.engineid)) return { key: "engineIdInvalid", values: {} };
+  if (updated.trap_source !== null && !isIPAddress(updated.trap_source)) {
+    return { key: "trapSourceInvalid", values: { value: updated.trap_source } };
+  }
+  if (updated.engineid !== null && !ENGINE_ID.test(updated.engineid)) {
+    return { key: "engineIdInvalid", values: { value: updated.engineid } };
+  }
   if (updated.engineid === null && original.v3.engineid !== null && original.v3.users.length > 0) {
     return { key: "engineIdInUse", values: {} };
   }
   const range = capabilities.features.mib.interface_max_range;
-  if (outOfRange(draft.mibInterfaceMax, range)) {
+  if (!inRange(draft.mibInterfaceMax, range)) {
     return { key: "mibInterfaceMaxRange", values: { min: range.min, max: range.max } };
   }
   if (snmpEngineIdRekeyed(original, updated.engineid)) {
@@ -569,7 +583,7 @@ export function snmpGeneralProblem(
 
 export type SNMPListenAddressProblem =
   | { key: "addressRequired"; values: NoValues }
-  | { key: "addressInvalid"; values: NoValues }
+  | { key: "addressInvalid"; values: { value: string } }
   | { key: "addressExists"; values: { address: string } }
   | { key: "portRange"; values: NumericRange };
 
@@ -585,46 +599,95 @@ export function snmpListenAddressProblem(
     return null;
   }
   if (!updated.address) return { key: "addressRequired", values: {} };
-  if (!isIPAddress(updated.address)) return { key: "addressInvalid", values: {} };
+  if (!isIPAddress(updated.address)) return { key: "addressInvalid", values: { value: updated.address } };
   if (original === null && existing.some((address) => canonicalPrefix(address) === canonicalPrefix(updated.address))) {
     return { key: "addressExists", values: { address: updated.address } };
   }
   const range = capabilities.features.listen_address.port_range;
-  if (outOfRange(draft.port, range)) return { key: "portRange", values: { min: range.min, max: range.max } };
+  if (!inRange(draft.port, range)) return { key: "portRange", values: { min: range.min, max: range.max } };
   return null;
 }
 
 export type SNMPCommunityProblem =
   | { key: "nameRequired"; values: NoValues }
-  | { key: "nameInvalid"; values: NoValues }
+  | { key: "nameInvalid"; values: { value: string } }
   | { key: "nameTooLong"; values: { max: number } }
   | { key: "nameExists"; values: { name: string } }
   | { key: "clientInvalid"; values: { value: string } }
   | { key: "networkInvalid"; values: { value: string } };
 
+/** The text still in the community's add boxes. */
+export interface SNMPCommunityTyped {
+  clients: string;
+  networks: string;
+}
+
+/**
+ * The first reason the lab would reject this community, or null. A client or network equal to its
+ * `unchecked` text (still being typed) counts as present, but its own address check waits for Save.
+ */
 export function snmpCommunityProblem(
   original: SNMPCommunity | null,
   draft: SNMPCommunityDraft,
   existing: readonly string[],
   capabilities: SNMPCapabilities,
+  unchecked: Partial<SNMPCommunityTyped> = {},
 ): SNMPCommunityProblem | null {
   const updated = normalizeCommunityDraft(draft);
   if (untouched(original, updated, normalizeCommunityDraft(snmpCommunityDraft(null)), snmpCommunitySaveOps)) return null;
   if (!updated.name) return { key: "nameRequired", values: {} };
-  if (!COMMUNITY_NAME.test(updated.name)) return { key: "nameInvalid", values: {} };
+  if (!COMMUNITY_NAME.test(updated.name)) return { key: "nameInvalid", values: { value: updated.name } };
   const max = capabilities.features.community.name_max_length;
   if (codePoints(updated.name) > max) return { key: "nameTooLong", values: { max } };
   if (original === null && existing.includes(updated.name)) return { key: "nameExists", values: { name: updated.name } };
-  const client = updated.clients.find((value) => !isIPAddress(value));
+  const client = updated.clients.find((value) => value !== unchecked.clients && !isIPAddress(value));
   if (client !== undefined) return { key: "clientInvalid", values: { value: client } };
-  const network = updated.networks.find((value) => !isIPPrefix(value));
+  const network = updated.networks.find((value) => value !== unchecked.networks && !isIPPrefix(value));
   if (network !== undefined) return { key: "networkInvalid", values: { value: network } };
   return null;
 }
 
+/** The community modal's check with the text still in its add boxes (`typed`), which is saved too. */
+interface SNMPCommunityTypedCheck {
+  /** The draft with the typed client and network joined, as Save sends it. */
+  submitted: SNMPCommunityDraft;
+  /** What Save refuses. */
+  onSave: SNMPCommunityProblem | null;
+  /** What the dialog shows while editing: an error caused only by unfinished typed text waits for Save. */
+  shown: SNMPCommunityProblem | null;
+}
+
+export function snmpCommunityTypedCheck(
+  original: SNMPCommunity | null,
+  draft: SNMPCommunityDraft,
+  typed: SNMPCommunityTyped,
+  existing: readonly string[],
+  capabilities: SNMPCapabilities,
+): SNMPCommunityTypedCheck {
+  // Both lists are de-duplicated by canonicalPrefix, so typed text is compared by it too.
+  const submitted: SNMPCommunityDraft = {
+    ...draft,
+    clients: withPendingValue(draft.clients, typed.clients, canonicalPrefix),
+    networks: withPendingValue(draft.networks, typed.networks, canonicalPrefix),
+  };
+  // Text equal to a value already in the list adds nothing, so that value is checked as usual.
+  const unfinished = (listed: readonly string[], value: string) => {
+    const trimmed = value.trim();
+    return listed.some((item) => canonicalPrefix(text(item)) === canonicalPrefix(trimmed)) ? "" : trimmed;
+  };
+  return {
+    submitted,
+    onSave: snmpCommunityProblem(original, submitted, existing, capabilities),
+    shown: snmpCommunityProblem(original, submitted, existing, capabilities, {
+      clients: unfinished(draft.clients, typed.clients),
+      networks: unfinished(draft.networks, typed.networks),
+    }),
+  };
+}
+
 export type SNMPTrapTargetProblem =
   | { key: "addressRequired"; values: NoValues }
-  | { key: "addressInvalid"; values: NoValues }
+  | { key: "addressInvalid"; values: { value: string } }
   | { key: "addressExists"; values: { address: string } }
   | { key: "communityRequired"; values: NoValues }
   | { key: "communityMasked"; values: NoValues }
@@ -641,7 +704,7 @@ export function snmpTrapTargetProblem(
   // A typed mask sends nothing but is still an edit to reject.
   if (updated.community !== MASKED_SECRET && untouched(original, updated, blank, snmpTrapTargetSaveOps)) return null;
   if (!updated.address) return { key: "addressRequired", values: {} };
-  if (!isIPAddress(updated.address)) return { key: "addressInvalid", values: {} };
+  if (!isIPAddress(updated.address)) return { key: "addressInvalid", values: { value: updated.address } };
   if (original === null && existing.some((address) => canonicalPrefix(address) === canonicalPrefix(updated.address))) {
     return { key: "addressExists", values: { address: updated.address } };
   }
@@ -649,16 +712,16 @@ export function snmpTrapTargetProblem(
   if (updated.community === null && original?.community !== MASKED_SECRET) return { key: "communityRequired", values: {} };
   if (updated.community === MASKED_SECRET) return { key: "communityMasked", values: {} };
   const range = capabilities.features.trap_target.port_range;
-  if (outOfRange(draft.port, range)) return { key: "portRange", values: { min: range.min, max: range.max } };
+  if (!inRange(draft.port, range)) return { key: "portRange", values: { min: range.min, max: range.max } };
   return null;
 }
 
 export type SNMPScriptExtensionProblem =
   | { key: "nameRequired"; values: NoValues }
-  | { key: "nameInvalid"; values: NoValues }
+  | { key: "nameInvalid"; values: { value: string } }
   | { key: "nameExists"; values: { name: string } }
   | { key: "scriptRequired"; values: NoValues }
-  | { key: "scriptInvalid"; values: NoValues };
+  | { key: "scriptInvalid"; values: { value: string } };
 
 export function snmpScriptExtensionProblem(
   original: SNMPScriptExtension | null,
@@ -669,17 +732,17 @@ export function snmpScriptExtensionProblem(
   const blank = normalizeScriptExtensionDraft(snmpScriptExtensionDraft(null));
   if (untouched(original, updated, blank, snmpScriptExtensionSaveOps)) return null;
   if (!updated.name) return { key: "nameRequired", values: {} };
-  if (!EXTENSION_NAME.test(updated.name)) return { key: "nameInvalid", values: {} };
+  if (!EXTENSION_NAME.test(updated.name)) return { key: "nameInvalid", values: { value: updated.name } };
   if (original === null && existing.includes(updated.name)) return { key: "nameExists", values: { name: updated.name } };
   // The lab needs a script on every extension.
   if (updated.script === null) return { key: "scriptRequired", values: {} };
-  if (!EXTENSION_SCRIPT.test(updated.script)) return { key: "scriptInvalid", values: {} };
+  if (!EXTENSION_SCRIPT.test(updated.script)) return { key: "scriptInvalid", values: { value: updated.script } };
   return null;
 }
 
 export type SNMPv3GroupProblem =
   | { key: "nameRequired"; values: NoValues }
-  | { key: "nameInvalid"; values: NoValues }
+  | { key: "nameInvalid"; values: { value: string } }
   | { key: "nameExists"; values: { name: string } }
   | { key: "viewRequired"; values: NoValues };
 
@@ -691,7 +754,7 @@ export function snmpV3GroupProblem(
   const updated = normalizeV3GroupDraft(draft);
   if (untouched(original, updated, normalizeV3GroupDraft(snmpV3GroupDraft(null)), snmpV3GroupSaveOps)) return null;
   if (!updated.name) return { key: "nameRequired", values: {} };
-  if (!V3_GROUP_NAME.test(updated.name)) return { key: "nameInvalid", values: {} };
+  if (!V3_GROUP_NAME.test(updated.name)) return { key: "nameInvalid", values: { value: updated.name } };
   if (original === null && existing.includes(updated.name)) return { key: "nameExists", values: { name: updated.name } };
   // The lab needs a view on every group.
   if (updated.view === null) return { key: "viewRequired", values: {} };
@@ -700,13 +763,13 @@ export function snmpV3GroupProblem(
 
 export type SNMPv3ViewProblem =
   | { key: "nameRequired"; values: NoValues }
-  | { key: "nameInvalid"; values: NoValues }
+  | { key: "nameInvalid"; values: { value: string } }
   | { key: "nameExists"; values: { name: string } }
   | { key: "oidRequired"; values: NoValues }
   | { key: "oidBlank"; values: { row: number } }
   | { key: "oidInvalid"; values: { oid: string } }
   | { key: "oidDuplicate"; values: { oid: string } }
-  | { key: "maskInvalid"; values: { oid: string } };
+  | { key: "maskInvalid"; values: { oid: string; mask: string } };
 
 export function snmpV3ViewProblem(
   original: SNMPv3View | null,
@@ -720,7 +783,7 @@ export function snmpV3ViewProblem(
     return null;
   }
   if (!updated.name) return { key: "nameRequired", values: {} };
-  if (!V3_USER_VIEW_NAME.test(updated.name)) return { key: "nameInvalid", values: {} };
+  if (!V3_USER_VIEW_NAME.test(updated.name)) return { key: "nameInvalid", values: { value: updated.name } };
   if (original === null && existing.includes(updated.name)) return { key: "nameExists", values: { name: updated.name } };
   // The lab needs at least one OID per view; to remove them all, delete the view.
   if (updated.oids.length === 0) return { key: "oidRequired", values: {} };
@@ -731,7 +794,7 @@ export function snmpV3ViewProblem(
     if (!OID.test(row.oid)) return { key: "oidInvalid", values: { oid: row.oid } };
     if (seen.has(row.oid)) return { key: "oidDuplicate", values: { oid: row.oid } };
     seen.add(row.oid);
-    if (row.mask !== null && !OID_MASK.test(row.mask)) return { key: "maskInvalid", values: { oid: row.oid } };
+    if (row.mask !== null && !OID_MASK.test(row.mask)) return { key: "maskInvalid", values: { oid: row.oid, mask: row.mask } };
   }
   return null;
 }
@@ -742,7 +805,7 @@ export type CredentialProblem =
 
 export type SNMPv3UserProblem =
   | { key: "nameRequired"; values: NoValues }
-  | { key: "nameInvalid"; values: NoValues }
+  | { key: "nameInvalid"; values: { value: string } }
   | { key: "nameExists"; values: { name: string } }
   | { key: "engineIdRequired"; values: NoValues }
   | { key: "groupRequired"; values: NoValues }
@@ -768,7 +831,7 @@ export function snmpV3UserProblem(
   const masked = updated.auth.secret.value === MASKED_SECRET || updated.privacy.secret.value === MASKED_SECRET;
   if (!masked && untouched(original, updated, blank, snmpV3UserSaveOps)) return null;
   if (!updated.name) return { key: "nameRequired", values: {} };
-  if (!V3_USER_VIEW_NAME.test(updated.name)) return { key: "nameInvalid", values: {} };
+  if (!V3_USER_VIEW_NAME.test(updated.name)) return { key: "nameInvalid", values: { value: updated.name } };
   if (original === null && existing.includes(updated.name)) return { key: "nameExists", values: { name: updated.name } };
   if (!engineid) return { key: "engineIdRequired", values: {} };
   if (updated.group === null) return { key: "groupRequired", values: {} };
@@ -787,7 +850,7 @@ export function snmpV3UserProblem(
 
 export type SNMPv3TrapTargetProblem =
   | { key: "addressRequired"; values: NoValues }
-  | { key: "addressInvalid"; values: NoValues }
+  | { key: "addressInvalid"; values: { value: string } }
   | { key: "addressExists"; values: { address: string } }
   | { key: "portRange"; values: NumericRange }
   | { key: "authRekeyRequired"; values: { address: string } }
@@ -814,12 +877,12 @@ export function snmpV3TrapTargetProblem(
   const edited = pending(updated.auth, original?.auth) || pending(updated.privacy, original?.privacy);
   if (!edited && untouched(original, updated, blank, snmpV3TrapTargetSaveOps)) return null;
   if (!updated.address) return { key: "addressRequired", values: {} };
-  if (!isIPAddress(updated.address)) return { key: "addressInvalid", values: {} };
+  if (!isIPAddress(updated.address)) return { key: "addressInvalid", values: { value: updated.address } };
   if (original === null && existing.some((address) => canonicalPrefix(address) === canonicalPrefix(updated.address))) {
     return { key: "addressExists", values: { address: updated.address } };
   }
   const v3 = capabilities.features.v3;
-  if (outOfRange(draft.port, v3.port_range)) {
+  if (!inRange(draft.port, v3.port_range)) {
     return { key: "portRange", values: { min: v3.port_range.min, max: v3.port_range.max } };
   }
   const min = v3.password_min_length;
