@@ -11,14 +11,15 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Separator } from "@/components/ui/separator";
-import { AlertTriangle, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { NumberField } from "@/components/ui/number-field";
 import { slaService, SLACapabilities, SLAConfig } from "@/lib/api/sla";
 import { normalizeSlaDraft, portProblem, slaDraft, type SLADraft } from "@/lib/api/sla-save-ops";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 
 interface SLASettingsModalProps {
   open: boolean;
@@ -67,7 +68,7 @@ export function SLASettingsModal({
       onSuccess();
       onOpenChange(false);
     } catch (err) {
-      setApiError((err as ApiError).message || tc("operationFailed"));
+      setApiError(caughtMessage(err, tc("operationFailed")));
     } finally {
       setSubmitting(false);
     }
@@ -83,7 +84,7 @@ export function SLASettingsModal({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-6 py-1">
+        <fieldset disabled={submitting} className="space-y-6 py-1 min-w-0">
           {/* OWAMP Server */}
           <div className="space-y-4">
             <div className="flex items-center gap-3">
@@ -100,20 +101,15 @@ export function SLASettingsModal({
             </div>
 
             <div className="space-y-1.5 pl-7">
-              <Label
-                htmlFor="owamp-port"
-                className={!draft.owampEnabled ? "text-muted-foreground" : ""}
-              >
-                {t("settings.port")}
-              </Label>
-              <Input
+              <NumberField
                 id="owamp-port"
-                type="number"
-                min={owamp.range.min}
-                max={owamp.range.max}
+                className="space-y-1.5"
+                labelClassName={!draft.owampEnabled ? "text-muted-foreground" : undefined}
+                label={tc("port")}
+                range={owamp.range}
                 placeholder={t("settings.portPlaceholder", { port: String(owamp.default) })}
                 value={draft.owampPort}
-                onChange={(e) => update({ owampPort: e.target.value })}
+                onChange={(value) => update({ owampPort: value })}
                 disabled={!draft.owampEnabled}
               />
               {owampProblem && (
@@ -142,20 +138,15 @@ export function SLASettingsModal({
             </div>
 
             <div className="space-y-1.5 pl-7">
-              <Label
-                htmlFor="twamp-port"
-                className={!draft.twampEnabled ? "text-muted-foreground" : ""}
-              >
-                {t("settings.port")}
-              </Label>
-              <Input
+              <NumberField
                 id="twamp-port"
-                type="number"
-                min={twamp.range.min}
-                max={twamp.range.max}
+                className="space-y-1.5"
+                labelClassName={!draft.twampEnabled ? "text-muted-foreground" : undefined}
+                label={tc("port")}
+                range={twamp.range}
                 placeholder={t("settings.portPlaceholder", { port: String(twamp.default) })}
                 value={draft.twampPort}
-                onChange={(e) => update({ twampPort: e.target.value })}
+                onChange={(value) => update({ twampPort: value })}
                 disabled={!draft.twampEnabled}
               />
               {twampProblem && (
@@ -165,14 +156,9 @@ export function SLASettingsModal({
               )}
             </div>
           </div>
-        </div>
+        </fieldset>
 
-        {apiError && (
-          <div className="flex items-start gap-2 rounded-md border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive">
-            <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
-            <span className="whitespace-pre-wrap">{apiError}</span>
-          </div>
-        )}
+        <FormErrorLine message={apiError} />
 
         <DialogFooter>
           <Button

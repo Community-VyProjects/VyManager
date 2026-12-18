@@ -17,13 +17,12 @@
   },
   "delete": {
     "title": "Delete Event",
-    "description": "Remove event <mono>{name}</mono>? This action cannot be undone.",
+    "description": "Remove event <mono>{name}</mono>?",
     "failed": "Failed to delete the event"
   },
   "remove": {
     "title": "Remove Event Handler",
     "description": "Delete service event-handler and every event under it?",
-    "apply": "Apply",
     "failed": "Failed to remove the event handler"
   },
   "modal": {

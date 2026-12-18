@@ -9,7 +9,6 @@
     "notConfigured": "The TFTP server is not configured.",
     "settings": "Settings",
     "directory": "Directory",
-    "port": "Port",
     "defaultPort": "Default ({value})",
     "uploads": "Uploads",
     "allowed": "Allowed",
@@ -20,14 +19,13 @@
   },
   "delete": {
     "title": "Remove Listen Address",
-    "description": "Remove listen address <mono>{address}</mono> from the TFTP server? This cannot be undone.",
-    "remove": "Remove",
-    "failed": "Failed to remove the listen address"
+    "description": "Remove listen address <mono>{address}</mono> from the TFTP server?",
+    "failed": "Failed to remove the listen address",
+    "lastAddress": "Listen address \"{address}\" is the only one, and the TFTP server needs at least one. Remove the TFTP server instead."
   },
   "remove": {
     "title": "Remove TFTP Server",
     "description": "Delete service tftp-server with its settings and every listen address?",
-    "apply": "Apply",
     "failed": "Failed to remove the TFTP server"
   },
   "general": {
@@ -38,7 +36,6 @@
     "description": "Configure the served directory, listening port, and upload behaviour",
     "directory": "Directory",
     "directoryPlaceholder": "e.g. /config/tftpboot",
-    "port": "Port",
     "allowUploads": "Allow uploads"
   },
   "listen": {

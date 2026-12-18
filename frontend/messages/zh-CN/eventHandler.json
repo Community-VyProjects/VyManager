@@ -17,13 +17,12 @@
   },
   "delete": {
     "title": "删除事件",
-    "description": "要移除事件 <mono>{name}</mono> 吗？此操作无法撤销。",
+    "description": "要移除事件 <mono>{name}</mono> 吗？",
     "failed": "删除事件失败"
   },
   "remove": {
     "title": "移除事件处理",
     "description": "要删除 service event-handler 及其下的所有事件吗？",
-    "apply": "应用",
     "failed": "移除事件处理失败"
   },
   "modal": {

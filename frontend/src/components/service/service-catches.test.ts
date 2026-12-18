@@ -7,9 +7,14 @@ import { describe, it } from "node:test";
 // error lines are the shared FormErrorLine, not a hand-copied block.
 const DIRS = [
   "src/components/service/broadcast-relay",
+  "src/components/service/conntrack-sync",
   "src/components/service/dhcp-relay",
   "src/components/service/dhcpv6-relay",
+  "src/components/service/event-handler",
   "src/components/service/monitoring",
+  "src/components/service/ndp-proxy",
+  "src/components/service/sla",
+  "src/components/service/tftp-server",
 ];
 const sources = DIRS.flatMap((dir) =>
   readdirSync(dir)
@@ -28,7 +33,7 @@ const lines = (pattern: RegExp) => {
   return found;
 };
 
-describe("the monitoring and relay screens' catches", () => {
+describe("the service screens' catches", () => {
   it("do not read the thrown message themselves", () => {
     assert.deepEqual(lines(/\binstanceof\s+Error\b|\bthrownMessage\(|as ApiError\)\.message/g), []);
   });
@@ -38,14 +43,14 @@ describe("the monitoring and relay screens' catches", () => {
   });
 });
 
-describe("the monitoring and relay dialogs while a save runs", () => {
+describe("the service dialogs while a save runs", () => {
   const modals = sources.filter((path) => /Modal\.tsx$/.test(path));
   const FIELD_LOCKED = "src/components/service/broadcast-relay/BroadcastRelayInstanceModal.tsx";
 
   it("lock their fields", () => {
-    assert.equal(modals.length, 13);
+    assert.equal(modals.length, 20);
     for (const path of modals.filter((path) => path !== FIELD_LOCKED)) {
-      assert.match(readFileSync(path, "utf8"), /<fieldset disabled=\{(saving|submitting)\} className="[^"]*">/, path);
+      assert.match(readFileSync(path, "utf8"), /<fieldset disabled=\{(saving|submitting|loading)\} className="[^"]*">/, path);
     }
     // The broadcast relay instance dialog locks each control by itself.
     const instance = readFileSync(FIELD_LOCKED, "utf8");
@@ -63,6 +68,21 @@ describe("the monitoring and relay dialogs while a save runs", () => {
         assert.match(match[0], /disabled=\{(saving|submitting|loading)\}/, `${path}: ${match[0].split("\n")[0]}`);
       }
     }
+  });
+});
+
+describe("the conntrack sync, event handler, NDP proxy, SLA and TFTP server screens", () => {
+  const swept = sources.filter((path) => /\/(conntrack-sync|event-handler|ndp-proxy|sla|tftp-server)\//.test(path));
+
+  it("take numbers as text and show errors through the shared error line", () => {
+    assert.equal(swept.length, 12);
+    const found = swept.flatMap((path) => {
+      const source = readFileSync(path, "utf8");
+      return [...source.matchAll(/type="number"|\bAlertCircle\b|\bAlertTriangle\b|className="text-destructive">/g)].map(
+        (match) => `${path}:${source.slice(0, match.index).split("\n").length}`,
+      );
+    });
+    assert.deepEqual(found, []);
   });
 });
 

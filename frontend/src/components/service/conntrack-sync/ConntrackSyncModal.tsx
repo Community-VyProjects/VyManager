@@ -138,7 +138,7 @@ export function ConntrackSyncModal({ config, features, onClose, onSubmit }: Conn
           {/* ── Tab 1: Interfaces ── */}
           <TabsContent value="interfaces" className="flex-1 overflow-hidden flex flex-col min-h-0">
             <div className="flex-1 min-h-0 overflow-y-auto pr-4">
-              <div className="space-y-3 py-2">
+              <fieldset disabled={saving} className="space-y-3 py-2 min-w-0">
                 {draft.interfaces.length === 0 && (
                   <div className="border border-dashed rounded-md p-6 text-center text-sm text-muted-foreground">
                     {t("modal.noInterfaces")}
@@ -159,6 +159,7 @@ export function ConntrackSyncModal({ config, features, onClose, onSubmit }: Conn
                         }
                         placeholder={tc("selectInterface")}
                         emptyText={t("modal.noInterfacesFound")}
+                        disabled={saving}
                       />
                     </div>
                     <div className="space-y-1">
@@ -196,14 +197,14 @@ export function ConntrackSyncModal({ config, features, onClose, onSubmit }: Conn
                   <Plus className="h-4 w-4 mr-1.5" />
                   {tc("addInterface")}
                 </Button>
-              </div>
+              </fieldset>
             </div>
           </TabsContent>
 
           {/* ── Tab 2: Protocols & Failover ── */}
           <TabsContent value="protocols" className="flex-1 overflow-hidden flex flex-col min-h-0">
             <div className="flex-1 min-h-0 overflow-y-auto pr-4">
-              <div className="space-y-6 py-2">
+              <fieldset disabled={saving} className="space-y-6 py-2 min-w-0">
                 <div className="space-y-3">
                   <Label className="text-sm font-medium">{t("modal.acceptProtocols")}</Label>
                   <div className="grid grid-cols-3 gap-3">
@@ -249,16 +250,17 @@ export function ConntrackSyncModal({ config, features, onClose, onSubmit }: Conn
                     value={draft.sync_group}
                     names={config.vrrp_sync_groups}
                     onValueChange={(value) => update("sync_group", value)}
+                    disabled={saving}
                   />
                 </div>
-              </div>
+              </fieldset>
             </div>
           </TabsContent>
 
           {/* ── Tab 3: Advanced ── */}
           <TabsContent value="advanced" className="flex-1 overflow-hidden flex flex-col min-h-0">
             <div className="flex-1 min-h-0 overflow-y-auto pr-4">
-              <div className="space-y-6 py-2">
+              <fieldset disabled={saving} className="space-y-6 py-2 min-w-0">
                 <div className="space-y-3">
                   <Label className="text-sm font-medium">{t("modal.queueSizes")}</Label>
                   <div className="grid grid-cols-2 gap-4">
@@ -365,7 +367,7 @@ export function ConntrackSyncModal({ config, features, onClose, onSubmit }: Conn
                     </div>
                   </div>
                 </div>
-              </div>
+              </fieldset>
             </div>
           </TabsContent>
         </Tabs>

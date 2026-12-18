@@ -14,7 +14,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { AlertCircle, Loader2, Plus, X } from "lucide-react";
+import { Loader2, Plus, X } from "lucide-react";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import type { EventHandlerEntry } from "@/lib/api/event-handler";
 import {
   draftFromEvent,
@@ -23,7 +24,7 @@ import {
   normalizeEventDraft,
   type EventDraft,
 } from "@/lib/api/event-handler-save-ops";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 
 interface Props {
   open: boolean;
@@ -90,7 +91,7 @@ export function EventHandlerEventModal({ open, onOpenChange, event, existingName
       await onSubmit(normalizeEventDraft(draft));
       onOpenChange(false);
     } catch (err: unknown) {
-      setError((err as ApiError).message || tc("operationFailed"));
+      setError(caughtMessage(err, tc("operationFailed")));
     } finally {
       setLoading(false);
     }
@@ -103,154 +104,151 @@ export function EventHandlerEventModal({ open, onOpenChange, event, existingName
           <DialogTitle>{isEdit ? t("modal.editTitle") : t("content.addEvent")}</DialogTitle>
         </DialogHeader>
 
-        <div className="space-y-2">
-          <Label htmlFor="event-name">{tc("name")}</Label>
-          <Input
-            id="event-name"
-            value={draft.name}
-            onChange={(e) => update({ name: e.target.value })}
-            placeholder={t("modal.namePlaceholder")}
-            disabled={isEdit || loading}
-            className={isEdit ? "bg-muted font-mono" : "font-mono"}
-          />
-        </div>
-
-        <Tabs defaultValue="filter">
-          <TabsList className="w-full">
-            <TabsTrigger value="filter" className="flex-1">{t("modal.tabFilter")}</TabsTrigger>
-            <TabsTrigger value="script" className="flex-1">{t("modal.tabScript")}</TabsTrigger>
-            <TabsTrigger value="environment" className="flex-1">{t("modal.tabEnvironment")}</TabsTrigger>
-          </TabsList>
-
-          <TabsContent value="filter">
-            <ScrollArea className="h-64 pr-4">
-              <div className="space-y-4 py-2">
-                <div className="space-y-2">
-                  <Label htmlFor="filter-pattern">{t("modal.pattern")}</Label>
-                  <Input
-                    id="filter-pattern"
-                    value={draft.pattern}
-                    onChange={(e) => update({ pattern: e.target.value })}
-                    placeholder={t("modal.patternPlaceholder")}
-                    disabled={loading}
-                    className="font-mono"
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="filter-syslog-id">{t("modal.syslogId")}</Label>
-                  <Input
-                    id="filter-syslog-id"
-                    value={draft.syslogIdentifier}
-                    onChange={(e) => update({ syslogIdentifier: e.target.value })}
-                    placeholder={t("modal.syslogIdPlaceholder")}
-                    disabled={loading}
-                    className="font-mono"
-                  />
-                </div>
-              </div>
-            </ScrollArea>
-          </TabsContent>
-
-          <TabsContent value="script">
-            <ScrollArea className="h-64 pr-4">
-              <div className="space-y-4 py-2">
-                <div className="space-y-2">
-                  <Label htmlFor="script-path">{t("modal.path")}</Label>
-                  <Input
-                    id="script-path"
-                    value={draft.path}
-                    onChange={(e) => update({ path: e.target.value })}
-                    placeholder="/config/scripts/handler.sh"
-                    disabled={loading}
-                    className="font-mono"
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="script-args">{t("modal.arguments")}</Label>
-                  <Input
-                    id="script-args"
-                    value={draft.arguments}
-                    onChange={(e) => update({ arguments: e.target.value })}
-                    placeholder={t("modal.argumentsPlaceholder")}
-                    disabled={loading}
-                    className="font-mono"
-                  />
-                </div>
-              </div>
-            </ScrollArea>
-          </TabsContent>
-
-          <TabsContent value="environment">
-            <ScrollArea className="h-64 pr-4">
-              <div className="space-y-4 py-2">
-                {draft.environment.length > 0 && (
-                  <div className="space-y-2">
-                    {draft.environment.map((env) => (
-                      <div key={env.name} className="flex items-center gap-2 rounded-md border px-3 py-2 text-sm">
-                        <span className="font-mono font-medium flex-shrink-0">{env.name}</span>
-                        <span className="text-muted-foreground">→</span>
-                        <span className="font-mono flex-1 truncate">{env.value}</span>
-                        <button
-                          type="button"
-                          onClick={() => removeEnvVar(env.name)}
-                          disabled={loading}
-                          aria-label={tc("delete")}
-                          className="text-muted-foreground hover:text-destructive flex-shrink-0"
-                        >
-                          <X className="h-4 w-4" />
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-                <div className="space-y-2">
-                  <Label>{t("modal.addVariable")}</Label>
-                  <div className="flex gap-2">
-                    <Input
-                      value={newEnvName}
-                      onChange={(e) => {
-                        setNewEnvName(e.target.value);
-                        setError(null);
-                      }}
-                      placeholder={tc("shown.name")}
-                      disabled={loading}
-                      className="font-mono flex-1"
-                      onKeyDown={(e) => e.key === "Enter" && addEnvVar()}
-                    />
-                    <Input
-                      value={newEnvValue}
-                      onChange={(e) => {
-                        setNewEnvValue(e.target.value);
-                        setError(null);
-                      }}
-                      placeholder={t("modal.valuePlaceholder")}
-                      disabled={loading}
-                      className="font-mono flex-1"
-                      onKeyDown={(e) => e.key === "Enter" && addEnvVar()}
-                    />
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="icon"
-                      onClick={addEnvVar}
-                      disabled={loading || !newEnvName.trim()}
-                      aria-label={t("modal.addVariable")}
-                    >
-                      <Plus className="h-4 w-4" />
-                    </Button>
-                  </div>
-                </div>
-              </div>
-            </ScrollArea>
-          </TabsContent>
-        </Tabs>
-
-        {error && (
-          <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-            <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-            <pre className="text-sm text-destructive whitespace-pre-wrap font-mono">{error}</pre>
+        <fieldset disabled={loading} className="space-y-4 min-w-0">
+          <div className="space-y-2">
+            <Label htmlFor="event-name">{tc("name")}</Label>
+            <Input
+              id="event-name"
+              value={draft.name}
+              onChange={(e) => update({ name: e.target.value })}
+              placeholder={t("modal.namePlaceholder")}
+              disabled={isEdit || loading}
+              className={isEdit ? "bg-muted font-mono" : "font-mono"}
+            />
           </div>
-        )}
+
+          <Tabs defaultValue="filter">
+            <TabsList className="w-full">
+              <TabsTrigger value="filter" className="flex-1">{t("modal.tabFilter")}</TabsTrigger>
+              <TabsTrigger value="script" className="flex-1">{t("modal.tabScript")}</TabsTrigger>
+              <TabsTrigger value="environment" className="flex-1">{t("modal.tabEnvironment")}</TabsTrigger>
+            </TabsList>
+
+            <TabsContent value="filter">
+              <ScrollArea className="h-64 pr-4">
+                <div className="space-y-4 py-2">
+                  <div className="space-y-2">
+                    <Label htmlFor="filter-pattern">{t("modal.pattern")}</Label>
+                    <Input
+                      id="filter-pattern"
+                      value={draft.pattern}
+                      onChange={(e) => update({ pattern: e.target.value })}
+                      placeholder={t("modal.patternPlaceholder")}
+                      disabled={loading}
+                      className="font-mono"
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="filter-syslog-id">{t("modal.syslogId")}</Label>
+                    <Input
+                      id="filter-syslog-id"
+                      value={draft.syslogIdentifier}
+                      onChange={(e) => update({ syslogIdentifier: e.target.value })}
+                      placeholder={t("modal.syslogIdPlaceholder")}
+                      disabled={loading}
+                      className="font-mono"
+                    />
+                  </div>
+                </div>
+              </ScrollArea>
+            </TabsContent>
+
+            <TabsContent value="script">
+              <ScrollArea className="h-64 pr-4">
+                <div className="space-y-4 py-2">
+                  <div className="space-y-2">
+                    <Label htmlFor="script-path">{t("modal.path")}</Label>
+                    <Input
+                      id="script-path"
+                      value={draft.path}
+                      onChange={(e) => update({ path: e.target.value })}
+                      placeholder="/config/scripts/handler.sh"
+                      disabled={loading}
+                      className="font-mono"
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="script-args">{t("modal.arguments")}</Label>
+                    <Input
+                      id="script-args"
+                      value={draft.arguments}
+                      onChange={(e) => update({ arguments: e.target.value })}
+                      placeholder={t("modal.argumentsPlaceholder")}
+                      disabled={loading}
+                      className="font-mono"
+                    />
+                  </div>
+                </div>
+              </ScrollArea>
+            </TabsContent>
+
+            <TabsContent value="environment">
+              <ScrollArea className="h-64 pr-4">
+                <div className="space-y-4 py-2">
+                  {draft.environment.length > 0 && (
+                    <div className="space-y-2">
+                      {draft.environment.map((env) => (
+                        <div key={env.name} className="flex items-center gap-2 rounded-md border px-3 py-2 text-sm">
+                          <span className="font-mono font-medium flex-shrink-0">{env.name}</span>
+                          <span className="text-muted-foreground">→</span>
+                          <span className="font-mono flex-1 truncate">{env.value}</span>
+                          <button
+                            type="button"
+                            onClick={() => removeEnvVar(env.name)}
+                            disabled={loading}
+                            aria-label={tc("delete")}
+                            className="text-muted-foreground hover:text-destructive flex-shrink-0"
+                          >
+                            <X className="h-4 w-4" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  <div className="space-y-2">
+                    <Label>{t("modal.addVariable")}</Label>
+                    <div className="flex gap-2">
+                      <Input
+                        value={newEnvName}
+                        onChange={(e) => {
+                          setNewEnvName(e.target.value);
+                          setError(null);
+                        }}
+                        placeholder={tc("shown.name")}
+                        disabled={loading}
+                        className="font-mono flex-1"
+                        onKeyDown={(e) => e.key === "Enter" && addEnvVar()}
+                      />
+                      <Input
+                        value={newEnvValue}
+                        onChange={(e) => {
+                          setNewEnvValue(e.target.value);
+                          setError(null);
+                        }}
+                        placeholder={t("modal.valuePlaceholder")}
+                        disabled={loading}
+                        className="font-mono flex-1"
+                        onKeyDown={(e) => e.key === "Enter" && addEnvVar()}
+                      />
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="icon"
+                        onClick={addEnvVar}
+                        disabled={loading || !newEnvName.trim()}
+                        aria-label={t("modal.addVariable")}
+                      >
+                        <Plus className="h-4 w-4" />
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              </ScrollArea>
+            </TabsContent>
+          </Tabs>
+        </fieldset>
+
+        <FormErrorLine message={error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>

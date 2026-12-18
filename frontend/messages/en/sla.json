@@ -5,7 +5,6 @@
     "unconfigured": "Unconfigured",
     "portCustom": "{port} (custom)",
     "portDefault": "{port} (default)",
-    "port": "Port",
     "loadFailed": "Failed to load SLA configuration",
     "subtitle": "Service Level Agreement — OWAMP and TWAMP measurement servers",
     "editSettings": "Edit Settings",
@@ -21,7 +20,6 @@
   "remove": {
     "title": "Remove SLA",
     "description": "Delete service sla and both measurement servers under it?",
-    "apply": "Apply",
     "failed": "Failed to remove the SLA service"
   },
   "settings": {
@@ -29,7 +27,6 @@
     "title": "SLA Settings",
     "description": "Configure OWAMP and TWAMP measurement server settings",
     "enableOwamp": "Enable OWAMP Server",
-    "port": "Port",
     "portPlaceholder": "{port} (default)",
     "enableTwamp": "Enable TWAMP Server"
   }
