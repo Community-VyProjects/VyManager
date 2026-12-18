@@ -122,7 +122,6 @@
     "ipv6": "IPv6"
   },
   "placeholders": {
-    "range": "{min}–{max}",
     "nameOrNumber": "Name or {min}–{max}"
   },
   "where": {

@@ -30,6 +30,17 @@ const FIELD_CALLERS = [
   "src/components/service/dhcpv6-server/DHCPv6ServerGlobalModal.tsx",
   "src/components/service/dhcpv6-server/DHCPv6ServerOptionsEditor.tsx",
   "src/components/service/dhcpv6-server/DHCPv6ServerPrefixDelegationModal.tsx",
+  "src/components/bfd/BfdTimerInputs.tsx",
+  "src/components/service/router-advert/RouterAdvertInterfaceModal.tsx",
+  "src/components/high-availability/HaSectionFields.tsx",
+  "src/components/network/EthernetSubInterfaceFields.tsx",
+  "src/components/policies/RouteRuleModal.tsx",
+  "src/components/policies/RouteMapRuleFields.tsx",
+  "src/components/policies/RouteMapEvpnSections.tsx",
+  "src/components/failover/FailoverRouteModal.tsx",
+  "src/components/service/broadcast-relay/BroadcastRelayInstanceModal.tsx",
+  "src/components/rpki/RpkiContent.tsx",
+  "src/components/service/conntrack-sync/ConntrackSyncModal.tsx",
 ];
 
 const FORMER_COPIES = [
@@ -37,6 +48,8 @@ const FORMER_COPIES = [
   "src/components/mpls/MplsFields.tsx",
   "src/components/service/dns-forwarding/DNSForwardingFields.tsx",
   "src/components/service/dhcpv6-server/DHCPv6ServerFields.tsx",
+  "src/components/service/router-advert/RouterAdvertInterfaceModal.tsx",
+  "src/components/high-availability/HaSectionFields.tsx",
 ];
 
 const SAVE_OPS = [
@@ -59,18 +72,43 @@ describe("shared NumberField", () => {
     assert.doesNotMatch(read("src/components/nhrp/NhrpTunnelModal.tsx"), /rangeHint|rangePlaceholder/);
   });
 
-  it("reads its placeholder from the common catalog only", () => {
+  it("has no numeric input or range hint left beside it in these screens", () => {
+    for (const file of FIELD_CALLERS) assert.doesNotMatch(read(file), /type="number"/, file);
+    for (const file of [
+      "src/components/qos/QoSClassEditor.tsx",
+      "src/components/qos/QoSFieldForm.tsx",
+      "src/components/qos/QoSPolicyModal.tsx",
+    ]) {
+      assert.doesNotMatch(read(file), /type="number"/, file);
+    }
+    assert.doesNotMatch(read("src/components/failover/FailoverRouteModal.tsx"), /rangeText/);
+  });
+
+  it("reads its range and default placeholders from the common catalog only", () => {
     for (const locale of ["en", "zh-CN"]) {
       const common = JSON.parse(read(`messages/${locale}/common.json`)) as Record<string, unknown>;
       assert.equal(typeof common.rangePlaceholder, "string");
-      for (const [namespace, key] of [
+      assert.equal(typeof common.defaultPlaceholder, "string");
+      for (const [namespace, path] of [
         ["openfabric", "rangePlaceholder"],
         ["nhrp", "rangePlaceholder"],
         ["dnsForwarding", "range"],
         ["dhcpv6Server", "range"],
+        ["broadcastRelay", "modal.rangePlaceholder"],
+        ["failover", "modal.rangePlaceholder"],
+        ["routeMapRuleModal", "rangePlaceholder"],
+        ["routeRuleModal", "rangePlaceholder"],
+        ["routerAdvert", "modal.rangePlaceholder"],
+        ["qos", "placeholders.range"],
+        ["bfd", "form.defaultPlaceholder"],
+        ["rpki", "settings.defaultPlaceholder"],
+        ["conntrackSync", "modal.defaultValue"],
       ]) {
-        const catalog = JSON.parse(read(`messages/${locale}/${namespace}.json`)) as Record<string, unknown>;
-        assert.equal(key in catalog, false, `${locale}/${namespace}.json ${key}`);
+        const keys = path.split(".");
+        const leaf = keys.pop() as string;
+        let node = JSON.parse(read(`messages/${locale}/${namespace}.json`)) as Record<string, unknown>;
+        for (const key of keys) node = node[key] as Record<string, unknown>;
+        assert.equal(leaf in node, false, `${locale}/${namespace}.json ${path}`);
       }
     }
   });

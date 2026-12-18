@@ -4,6 +4,7 @@ import { useId } from "react";
 import { useTranslations } from "next-intl";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NumberField } from "@/components/ui/number-field";
 import {
   HA_RANGES,
   type HAGarpDraft,
@@ -11,40 +12,8 @@ import {
   type HATransitionScriptDraft,
 } from "@/lib/api/high-availability-save-ops";
 
-function NumberField({
-  label,
-  value,
-  onChange,
-  min,
-  max,
-  step,
-  disabled,
-}: {
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-  min: number;
-  max: number;
-  step?: string;
-  disabled?: boolean;
-}) {
-  const id = useId();
-  return (
-    <div className="space-y-1.5">
-      <Label htmlFor={id} className="text-xs text-muted-foreground">{label}</Label>
-      <Input
-        id={id}
-        type="number"
-        min={min}
-        max={max}
-        step={step}
-        value={value}
-        disabled={disabled}
-        onChange={(e) => onChange(e.target.value)}
-      />
-    </div>
-  );
-}
+/** HA field layout: compact muted labels. */
+const FIELD_STYLE = { className: "space-y-1.5", labelClassName: "text-xs text-muted-foreground" } as const;
 
 export function HealthCheckFields({
   value,
@@ -84,26 +53,32 @@ export function HealthCheckFields({
         />
       </div>
       <NumberField
+        id={`${id}-interval`}
+        {...FIELD_STYLE}
         disabled={disabled}
         label={t("intervalSeconds")}
         value={value.interval}
         onChange={set("interval")}
-        {...HA_RANGES.health_check_interval}
+        range={HA_RANGES.health_check_interval}
       />
       <NumberField
+        id={`${id}-failure-count`}
+        {...FIELD_STYLE}
         disabled={disabled}
         label={t("failureCount")}
         value={value.failure_count}
         onChange={set("failure_count")}
-        {...HA_RANGES.health_check_failure_count}
+        range={HA_RANGES.health_check_failure_count}
       />
       {timeoutSupported && (
         <NumberField
+          id={`${id}-timeout`}
+          {...FIELD_STYLE}
           disabled={disabled}
           label={t("scriptTimeout")}
           value={value.timeout}
           onChange={set("timeout")}
-          {...HA_RANGES.health_check_timeout}
+          range={HA_RANGES.health_check_timeout}
         />
       )}
     </div>
@@ -120,44 +95,55 @@ export function GarpFields({
   disabled?: boolean;
 }) {
   const t = useTranslations("highAvailability");
+  const id = useId();
   const set = (key: keyof HAGarpDraft) => (next: string) => onChange({ ...value, [key]: next });
   return (
     <div className="grid grid-cols-2 gap-3">
       <NumberField
+        id={`${id}-interval`}
+        {...FIELD_STYLE}
         disabled={disabled}
         label={t("intervalSeconds")}
         value={value.interval}
         onChange={set("interval")}
-        step="0.001"
-        {...HA_RANGES.garp_interval}
+        range={HA_RANGES.garp_interval}
+        decimal
       />
       <NumberField
+        id={`${id}-master-delay`}
+        {...FIELD_STYLE}
         disabled={disabled}
         label={t("garpMasterDelay")}
         value={value.master_delay}
         onChange={set("master_delay")}
-        {...HA_RANGES.garp_master_delay}
+        range={HA_RANGES.garp_master_delay}
       />
       <NumberField
+        id={`${id}-master-refresh`}
+        {...FIELD_STYLE}
         disabled={disabled}
         label={t("garpMasterRefresh")}
         value={value.master_refresh}
         onChange={set("master_refresh")}
-        {...HA_RANGES.garp_master_refresh}
+        range={HA_RANGES.garp_master_refresh}
       />
       <NumberField
+        id={`${id}-master-refresh-repeat`}
+        {...FIELD_STYLE}
         disabled={disabled}
         label={t("garpMasterRefreshRepeat")}
         value={value.master_refresh_repeat}
         onChange={set("master_refresh_repeat")}
-        {...HA_RANGES.garp_master_refresh_repeat}
+        range={HA_RANGES.garp_master_refresh_repeat}
       />
       <NumberField
+        id={`${id}-master-repeat`}
+        {...FIELD_STYLE}
         disabled={disabled}
         label={t("garpMasterRepeat")}
         value={value.master_repeat}
         onChange={set("master_repeat")}
-        {...HA_RANGES.garp_master_repeat}
+        range={HA_RANGES.garp_master_repeat}
       />
     </div>
   );

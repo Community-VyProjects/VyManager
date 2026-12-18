@@ -35,7 +35,7 @@ import {
   type QoSClassDraft,
   type QoSPolicyDraft,
 } from "@/lib/api/qos-save-ops";
-import { thrownMessage } from "@/lib/api-error";
+import { caughtMessage } from "@/lib/api-error";
 import { qosOrderedLeaves } from "./qos-form";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { QoSFieldForm, useQoSText, withLeaf } from "./QoSFieldForm";
@@ -101,7 +101,7 @@ export function QoSPolicyModal({
       onSuccess();
       onOpenChange(false);
     } catch (err) {
-      setError(thrownMessage(err, t("errors.savePolicy")));
+      setError(caughtMessage(err, t("errors.savePolicy")));
     } finally {
       setSaving(false);
     }
@@ -313,11 +313,8 @@ export function QoSPolicyModal({
                         </Label>
                         <Input
                           id={`qos-prec-${i}`}
-                          type="number"
                           inputMode="numeric"
-                          min={precedenceRange.min}
-                          max={precedenceRange.max}
-                          placeholder={t("placeholders.range", { min: precedenceRange.min, max: precedenceRange.max })}
+                          placeholder={tc("rangePlaceholder", { min: precedenceRange.min, max: precedenceRange.max })}
                           value={p.id}
                           onChange={(e) =>
                             update((d) => ({

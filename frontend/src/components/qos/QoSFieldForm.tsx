@@ -118,13 +118,10 @@ export function QoSFieldForm({ leaves, table, values, onChange, capabilities, id
           control = (
             <Input
               id={id}
-              type="number"
               inputMode="numeric"
-              min={range.min}
-              max={range.max}
               value={value}
               onChange={(e) => onChange(leaf, e.target.value)}
-              placeholder={t("placeholders.range", { min: range.min, max: range.max })}
+              placeholder={tc("rangePlaceholder", { min: range.min, max: range.max })}
               disabled={disabled}
             />
           );

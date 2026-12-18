@@ -50,7 +50,6 @@
     "editDescription": "修改中继实例 #{id}。",
     "addDescription": "配置新的 UDP 广播中继实例。",
     "instanceId": "实例 ID",
-    "rangePlaceholder": "{min}–{max}",
     "udpPort": "UDP 端口",
     "udpPortPlaceholder": "例如 67",
     "interfaces": "接口",

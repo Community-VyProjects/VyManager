@@ -75,8 +75,7 @@
     "receiveInterval": "接收间隔（毫秒）",
     "echoInterval": "回显间隔（毫秒）",
     "advanced": "高级",
-    "minimumTtl": "最小 TTL",
-    "defaultPlaceholder": "默认：{value}"
+    "minimumTtl": "最小 TTL"
   },
   "validation": {
     "addressRequired": "对等体地址为必填项",

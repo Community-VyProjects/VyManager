@@ -1,6 +1,5 @@
 {
   "example": "例如：{value}",
-  "rangePlaceholder": "{min}-{max}",
   "titleAdd": "向 {name} 添加规则",
   "titleEdit": "编辑规则 #{number}",
   "descriptionAdd": "向此路由映射添加一条包含匹配条件和设置动作的规则",

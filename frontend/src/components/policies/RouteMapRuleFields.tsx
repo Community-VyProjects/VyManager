@@ -13,6 +13,7 @@ import { NamedListSelect } from "@/components/ui/named-list-select";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { VrfSelect } from "@/components/ui/vrf-select";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
+import { NumberField } from "@/components/ui/number-field";
 import type { RouteMapCapabilities, RouteMapRangeKey } from "@/lib/api/route-map";
 import {
   descriptionMaxLength,
@@ -84,7 +85,7 @@ export function RouteMapRuleFields({
 
   const rangeHint = (key: RouteMapRangeKey): string | undefined => {
     const range = routeMapRange(caps, key);
-    return range ? t("rangePlaceholder", { min: range.min, max: range.max }) : undefined;
+    return range ? tc("rangePlaceholder", { min: range.min, max: range.max }) : undefined;
   };
 
   const textField = (key: SingleKey, label: string, placeholder?: string) => (
@@ -100,21 +101,16 @@ export function RouteMapRuleFields({
     </div>
   );
 
-  const numberField = (key: SingleKey, label: string, rangeKey: RouteMapRangeKey) => {
-    return (
-      <div className="space-y-2">
-        <Label htmlFor={id(key)}>{label}</Label>
-        <Input
-          id={id(key)}
-          value={form[key]}
-          inputMode="numeric"
-          onChange={(e) => set(key, e.target.value)}
-          placeholder={rangeHint(rangeKey)}
-          className="font-mono"
-        />
-      </div>
-    );
-  };
+  const numberField = (key: SingleKey, label: string, rangeKey: RouteMapRangeKey) => (
+    <NumberField
+      id={id(key)}
+      label={label}
+      value={form[key]}
+      onChange={(value) => set(key, value)}
+      range={routeMapRange(caps, rangeKey)}
+      mono
+    />
+  );
 
   const pick = (key: SingleKey, label: string, names: string[], labels?: Record<string, string>) => (
     <div className="space-y-2">

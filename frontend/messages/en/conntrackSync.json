@@ -71,7 +71,6 @@
     "vrrpSyncGroup": "VRRP Sync Group",
     "queueSizes": "Queue Sizes",
     "eventQueue": "Event Listen Queue (MB)",
-    "defaultValue": "Default: {value}",
     "syncQueue": "Sync Queue (MB)",
     "purgeTimeout": "Purge Timeout (seconds)",
     "multicastGroup": "Multicast Group",

@@ -8,7 +8,6 @@
     "create": "向 {family} 策略添加新规则"
   },
   "examplePlaceholder": "例如 {example}",
-  "rangePlaceholder": "{min}-{max}",
   "errors": {
     "updateFailed": "更新规则失败",
     "createFailed": "创建规则失败",

@@ -71,7 +71,6 @@
     "vrrpSyncGroup": "VRRP 同步组",
     "queueSizes": "队列大小",
     "eventQueue": "事件监听队列 (MB)",
-    "defaultValue": "默认：{value}",
     "syncQueue": "同步队列 (MB)",
     "purgeTimeout": "清除超时（秒）",
     "multicastGroup": "组播组",

@@ -18,6 +18,7 @@ import { Label } from "@/components/ui/label";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { NamedListSelect } from "@/components/ui/named-list-select";
+import { NumberField } from "@/components/ui/number-field";
 import { Plus, Trash2, X } from "lucide-react";
 import type { NumberRange } from "@/lib/validators/number-range";
 import { pkiService, type PKIConfigResponse } from "@/lib/api/pki";
@@ -107,7 +108,7 @@ export function CheckField({
   );
 }
 
-/** A text leaf; `range` makes it a numeric field with the served bounds as placeholder. */
+/** A text leaf; `range` makes it the shared numeric field with the served bounds as placeholder. */
 export function TextField({
   id,
   label,
@@ -129,7 +130,20 @@ export function TextField({
   mono?: boolean;
   maxLength?: number;
 }) {
-  const tc = useTranslations("common");
+  if (range) {
+    return (
+      <NumberField
+        id={id}
+        label={label}
+        value={value}
+        onChange={onChange}
+        range={range}
+        placeholder={placeholder}
+        disabled={disabled}
+        mono={mono}
+      />
+    );
+  }
   return (
     <div className="space-y-2">
       <Label htmlFor={id}>{label}</Label>
@@ -137,8 +151,7 @@ export function TextField({
         id={id}
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        placeholder={placeholder ?? (range ? tc("rangePlaceholder", { min: range.min, max: range.max }) : undefined)}
-        inputMode={range ? "numeric" : undefined}
+        placeholder={placeholder}
         maxLength={maxLength}
         disabled={disabled}
         className={mono ? "font-mono" : undefined}

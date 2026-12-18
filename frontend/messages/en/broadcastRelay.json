@@ -50,7 +50,6 @@
     "editDescription": "Modify relay instance #{id}.",
     "addDescription": "Configure a new UDP broadcast relay instance.",
     "instanceId": "Instance ID",
-    "rangePlaceholder": "{min}–{max}",
     "udpPort": "UDP Port",
     "udpPortPlaceholder": "e.g. 67",
     "interfaces": "Interfaces",

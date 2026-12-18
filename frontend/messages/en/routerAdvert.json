@@ -107,7 +107,6 @@
     "interfaceName": "Interface Name",
     "timingBehavior": "Timing & Behavior",
     "examplePlaceholder": "e.g. {example}",
-    "rangePlaceholder": "{min}–{max}",
     "rangeDefaultPlaceholder": "{min}–{max} (default {value})",
     "lifetimePlaceholder": "{min}–{max} or {keywords} (default {value})",
     "defaultLifetime": "Default Lifetime (s)",

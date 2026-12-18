@@ -84,7 +84,6 @@
     "onlink": "Onlink",
     "vrf": "VRF",
     "defaultValue": "Default ({value})",
-    "rangePlaceholder": "{min}-{max}",
     "createFailed": "Failed to create the failover route",
     "updateFailed": "Failed to update the failover route",
     "dhcpInterfaces": "DHCP Interfaces",

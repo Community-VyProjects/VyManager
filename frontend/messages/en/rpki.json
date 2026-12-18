@@ -58,7 +58,6 @@
     "expireInterval": "Expire Interval",
     "pollingPeriod": "Polling Period",
     "retryInterval": "Retry Interval",
-    "defaultPlaceholder": "Default: {value}",
     "defaultValue": "(default: {value}s)"
   },
   "modal": {

@@ -84,7 +84,6 @@
     "onlink": "Onlink（直连）",
     "vrf": "VRF",
     "defaultValue": "默认（{value}）",
-    "rangePlaceholder": "{min}-{max}",
     "createFailed": "创建故障转移路由失败",
     "updateFailed": "更新故障转移路由失败",
     "dhcpInterfaces": "DHCP 接口",

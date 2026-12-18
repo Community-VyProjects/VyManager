@@ -60,11 +60,8 @@ export function QoSClassEditor({
             </Label>
             <Input
               id={`${idPrefix}-id`}
-              type="number"
               inputMode="numeric"
-              min={idRange?.min}
-              max={idRange?.max}
-              placeholder={idRange ? t("placeholders.range", { min: idRange.min, max: idRange.max }) : undefined}
+              placeholder={idRange ? tc("rangePlaceholder", { min: idRange.min, max: idRange.max }) : undefined}
               value={draft.id}
               onChange={(e) => onChange({ ...draft, id: e.target.value })}
               className="font-mono max-w-[160px]"

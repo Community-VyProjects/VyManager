@@ -5,8 +5,6 @@ import { useTranslations } from "next-intl";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import {
   Table,
   TableBody,
@@ -24,9 +22,10 @@ import {
   RefreshCw,
   Pencil,
   Trash2,
-  AlertCircle,
 } from "lucide-react";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { NumberField } from "@/components/ui/number-field";
 import {
   rpkiService,
   RpkiConfig,
@@ -44,6 +43,7 @@ import {
 } from "@/lib/api/rpki-save-ops";
 import { pkiService } from "@/lib/api/pki";
 import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 import { RpkiCacheServerModal } from "./RpkiCacheServerModal";
 import { DeleteRpkiItemModal, type RpkiDeleteKind } from "./DeleteRpkiItemModal";
 import { useRpkiProblemText } from "./useRpkiProblemText";
@@ -126,7 +126,7 @@ export function RpkiContent() {
   /** Full-page load: the spinner shows until the first read settles. */
   const load = useCallback((refresh: boolean) => {
     return fetchData(refresh)
-      .catch((err) => setError((err as ApiError).message || t("errors.loadConfig")))
+      .catch((err) => setError(caughtMessage(err, t("errors.loadConfig"))))
       .finally(() => setLoading(false));
   }, [fetchData, t]);
 
@@ -149,7 +149,7 @@ export function RpkiContent() {
     try {
       await Promise.all([fetchData(true), loadSshKeys()]);
     } catch (err) {
-      setError((err as ApiError).message || t("errors.loadConfig"));
+      setError(caughtMessage(err, t("errors.loadConfig")));
     } finally {
       setRefreshing(false);
     }
@@ -228,7 +228,7 @@ export function RpkiContent() {
       await reload();
       setSettingsEditing(false);
     } catch (err) {
-      setSettingsError((err as ApiError).message || t("errors.saveSettings"));
+      setSettingsError(caughtMessage(err, t("errors.saveSettings")));
     } finally {
       setSettingsSaving(false);
     }
@@ -263,22 +263,19 @@ export function RpkiContent() {
   }
 
   const timerInput = (key: RpkiTimerKey) => {
-    const range = rpkiRange(capabilities, key);
     const fallback = capabilities?.defaults?.[key];
     return (
-      <div key={key} className="space-y-1.5">
-        <Label htmlFor={`rpki-${key}`}>{t(TIMER_LABELS[key])}</Label>
-        <Input
-          id={`rpki-${key}`}
-          type="number"
-          min={range?.min}
-          max={range?.max}
-          value={timers[key]}
-          onChange={(e) => setTimers((prev) => ({ ...prev, [key]: e.target.value }))}
-          placeholder={fallback != null ? t("settings.defaultPlaceholder", { value: String(fallback) }) : undefined}
-          disabled={settingsSaving}
-        />
-      </div>
+      <NumberField
+        key={key}
+        id={`rpki-${key}`}
+        className="space-y-1.5"
+        label={t(TIMER_LABELS[key])}
+        value={timers[key]}
+        onChange={(value) => setTimers((prev) => ({ ...prev, [key]: value }))}
+        range={rpkiRange(capabilities, key)}
+        placeholder={fallback != null ? tc("defaultPlaceholder", { value: String(fallback) }) : undefined}
+        disabled={settingsSaving}
+      />
     );
   };
 
@@ -321,9 +318,8 @@ export function RpkiContent() {
           </div>
 
           {error && (
-            <div className="mb-4 flex items-start gap-2 rounded-md bg-destructive/10 p-3">
-              <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-              <p className="text-sm text-destructive">{error}</p>
+            <div className="mb-4">
+              <FormErrorLine message={error} />
             </div>
           )}
 
@@ -533,12 +529,7 @@ export function RpkiContent() {
                   <>
                     {RPKI_TIMER_KEYS.map((key) => timerInput(key))}
 
-                    {settingsError && (
-                      <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-                        <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-                        <p className="text-sm text-destructive whitespace-pre-wrap">{settingsError}</p>
-                      </div>
-                    )}
+                    <FormErrorLine message={settingsError} />
 
                     <div className="flex gap-2 pt-1">
                       <Button

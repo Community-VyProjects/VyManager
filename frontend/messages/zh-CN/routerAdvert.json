@@ -107,7 +107,6 @@
     "interfaceName": "接口名称",
     "timingBehavior": "时间与行为",
     "examplePlaceholder": "例如 {example}",
-    "rangePlaceholder": "{min}–{max}",
     "rangeDefaultPlaceholder": "{min}–{max}（默认 {value}）",
     "lifetimePlaceholder": "{min}–{max} 或 {keywords}（默认 {value}）",
     "defaultLifetime": "默认生存时间（秒）",

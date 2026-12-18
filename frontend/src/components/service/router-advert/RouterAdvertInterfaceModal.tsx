@@ -22,6 +22,7 @@ import { FormErrorLine } from "@/components/ui/form-error-line";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
+import { NumberField } from "@/components/ui/number-field";
 import {
   routerAdvertService,
   type NumericRange,
@@ -50,7 +51,7 @@ import {
   type RouteDraft,
   type RouterAdvertProblem,
 } from "@/lib/api/router-advert-save-ops";
-import { thrownMessage } from "@/lib/api-error";
+import { caughtMessage } from "@/lib/api-error";
 import { problemTab, type RouterAdvertTab } from "./router-advert-form";
 
 interface RouterAdvertInterfaceModalProps {
@@ -203,7 +204,7 @@ export function RouterAdvertInterfaceModal({
       onSuccess();
       onOpenChange(false);
     } catch (err) {
-      setError(thrownMessage(err, tc("operationFailed")));
+      setError(caughtMessage(err, tc("operationFailed")));
     } finally {
       setLoading(false);
     }
@@ -212,10 +213,8 @@ export function RouterAdvertInterfaceModal({
   // ---- Field helpers ----
 
   const defaultLabel = (value: string) => t("shared.defaultValue", { value });
-  const rangePlaceholder = (range: NumericRange, fallback?: string) =>
-    fallback === undefined
-      ? t("modal.rangePlaceholder", range)
-      : t("modal.rangeDefaultPlaceholder", { ...range, value: fallback });
+  const rangeDefaultPlaceholder = (range: NumericRange, fallback: string) =>
+    t("modal.rangeDefaultPlaceholder", { ...range, value: fallback });
   const lifetimePlaceholder = (range: NumericRange, fallback: string) =>
     t("modal.lifetimePlaceholder", { ...range, keywords: values.lifetime_keywords.join(separator), value: fallback });
 
@@ -416,18 +415,16 @@ export function RouterAdvertInterfaceModal({
           className="font-mono"
         />
       </div>
-      <div className="space-y-1.5">
-        <Label htmlFor="ra-nat64-valid" className="text-xs">{t("modal.validLifetime")}</Label>
-        <Input
-          id="ra-nat64-valid"
-          inputMode="numeric"
-          placeholder={rangePlaceholder(ranges.nat64prefix_valid_lifetime, defaults.nat64prefix_valid_lifetime)}
-          value={nat64Editor.row.validLifetime}
-          onChange={(e) =>
-            setNat64Editor({ ...nat64Editor, row: { ...nat64Editor.row, validLifetime: e.target.value } })
-          }
-        />
-      </div>
+      <NumberField
+        id="ra-nat64-valid"
+        className="space-y-1.5"
+        labelClassName="text-xs"
+        label={t("modal.validLifetime")}
+        value={nat64Editor.row.validLifetime}
+        onChange={(validLifetime) => setNat64Editor({ ...nat64Editor, row: { ...nat64Editor.row, validLifetime } })}
+        range={ranges.nat64prefix_valid_lifetime}
+        placeholder={rangeDefaultPlaceholder(ranges.nat64prefix_valid_lifetime, defaults.nat64prefix_valid_lifetime)}
+      />
     </RowForm>
   );
 
@@ -486,9 +483,11 @@ export function RouterAdvertInterfaceModal({
                 <div className="grid grid-cols-2 gap-4">
                   <NumberField
                     id="ra-default-lifetime"
+                    className="space-y-1.5"
                     label={t("modal.defaultLifetime")}
                     value={draft.defaultLifetime}
                     onChange={(defaultLifetime) => update({ defaultLifetime })}
+                    range={ranges.default_lifetime}
                     placeholder={t("modal.defaultLifetimePlaceholder", ranges.default_lifetime)}
                   />
                   <div className="space-y-1.5">
@@ -503,45 +502,55 @@ export function RouterAdvertInterfaceModal({
                   </div>
                   <NumberField
                     id="ra-hop-limit"
+                    className="space-y-1.5"
                     label={t("modal.hopLimit")}
                     value={draft.hopLimit}
                     onChange={(hopLimit) => update({ hopLimit })}
-                    placeholder={rangePlaceholder(ranges.hop_limit, defaults.hop_limit)}
+                    range={ranges.hop_limit}
+                    placeholder={rangeDefaultPlaceholder(ranges.hop_limit, defaults.hop_limit)}
                   />
                   <NumberField
                     id="ra-link-mtu"
+                    className="space-y-1.5"
                     label={t("modal.linkMtu")}
                     value={draft.linkMtu}
                     onChange={(linkMtu) => update({ linkMtu })}
-                    placeholder={rangePlaceholder(ranges.link_mtu)}
+                    range={ranges.link_mtu}
                   />
                   <NumberField
                     id="ra-reachable-time"
+                    className="space-y-1.5"
                     label={t("modal.reachableTime")}
                     value={draft.reachableTime}
                     onChange={(reachableTime) => update({ reachableTime })}
-                    placeholder={rangePlaceholder(ranges.reachable_time, defaults.reachable_time)}
+                    range={ranges.reachable_time}
+                    placeholder={rangeDefaultPlaceholder(ranges.reachable_time, defaults.reachable_time)}
                   />
                   <NumberField
                     id="ra-retrans-timer"
+                    className="space-y-1.5"
                     label={t("modal.retransTimer")}
                     value={draft.retransTimer}
                     onChange={(retransTimer) => update({ retransTimer })}
-                    placeholder={rangePlaceholder(ranges.retrans_timer, defaults.retrans_timer)}
+                    range={ranges.retrans_timer}
+                    placeholder={rangeDefaultPlaceholder(ranges.retrans_timer, defaults.retrans_timer)}
                   />
                   <NumberField
                     id="ra-interval-max"
+                    className="space-y-1.5"
                     label={t("modal.intervalMax")}
                     value={draft.intervalMax}
                     onChange={(intervalMax) => update({ intervalMax })}
-                    placeholder={rangePlaceholder(ranges.interval_max, defaults.interval_max)}
+                    range={ranges.interval_max}
+                    placeholder={rangeDefaultPlaceholder(ranges.interval_max, defaults.interval_max)}
                   />
                   <NumberField
                     id="ra-interval-min"
+                    className="space-y-1.5"
                     label={t("modal.intervalMin")}
                     value={draft.intervalMin}
                     onChange={(intervalMin) => update({ intervalMin })}
-                    placeholder={rangePlaceholder(ranges.interval_min)}
+                    range={ranges.interval_min}
                   />
                   {features.captive_portal && (
                     <div className="col-span-2 space-y-1.5">
@@ -643,10 +652,11 @@ export function RouterAdvertInterfaceModal({
               {listField("nameServer", "ra-name-server", t("modal.nameServers"), "2001:db8::53")}
               <NumberField
                 id="ra-name-server-lifetime"
+                className="space-y-1.5"
                 label={t("modal.nameServerLifetime")}
                 value={draft.nameServerLifetime}
                 onChange={(nameServerLifetime) => update({ nameServerLifetime })}
-                placeholder={rangePlaceholder(ranges.name_server_lifetime)}
+                range={ranges.name_server_lifetime}
               />
               <Separator />
               {listField("dnssl", "ra-dnssl", t("modal.dnssl"), "example.com")}
@@ -766,34 +776,6 @@ export function RouterAdvertInterfaceModal({
 }
 
 // ---- Module-level pieces (declared outside the component so inputs keep focus) ----
-
-interface NumberFieldProps {
-  id: string;
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-  placeholder: string;
-}
-
-/**
- * A whole-number field kept as text: a number input reports "" for text it
- * cannot parse (`64e`), which the save would read as a cleared leaf. The save
- * check rejects anything that is not a whole number in range.
- */
-function NumberField({ id, label, value, onChange, placeholder }: NumberFieldProps) {
-  return (
-    <div className="space-y-1.5">
-      <Label htmlFor={id}>{label}</Label>
-      <Input
-        id={id}
-        inputMode="numeric"
-        placeholder={placeholder}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-      />
-    </div>
-  );
-}
 
 interface RowFormProps {
   children: ReactNode;

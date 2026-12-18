@@ -8,7 +8,6 @@
     "create": "Add a new rule to the {family} policy"
   },
   "examplePlaceholder": "e.g. {example}",
-  "rangePlaceholder": "{min}-{max}",
   "errors": {
     "updateFailed": "Failed to update rule",
     "createFailed": "Failed to create rule",

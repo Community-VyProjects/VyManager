@@ -58,7 +58,6 @@
     "expireInterval": "过期间隔",
     "pollingPeriod": "轮询周期",
     "retryInterval": "重试间隔",
-    "defaultPlaceholder": "默认：{value}",
     "defaultValue": "（默认：{value}s）"
   },
   "modal": {

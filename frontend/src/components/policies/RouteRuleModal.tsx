@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
-import { AlertCircle } from "lucide-react";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -14,6 +14,7 @@ import { NamedListSelect } from "@/components/ui/named-list-select";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { VrfSelect } from "@/components/ui/vrf-select";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
+import { NumberField } from "@/components/ui/number-field";
 import { CountryMultiSelect } from "@/components/firewall/CountryMultiSelect";
 import { lockedIdentity, modalIsEdit, modalWriteKind } from "@/lib/modal-mode";
 import {
@@ -36,7 +37,7 @@ import {
 } from "@/lib/api/route-save-ops";
 import { firewallGroupsService } from "@/lib/api/firewall-groups";
 import type { GroupsConfigResponse } from "@/lib/api/types/firewall-groups";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 import {
   groupKindOf,
   groupNames,
@@ -139,7 +140,7 @@ export function RouteRuleModal({
         if (active) setGroups(config);
       })
       .catch((err) => {
-        if (active) setGroupsError((err as ApiError).message || t("errors.groupsLoadFailed"));
+        if (active) setGroupsError(caughtMessage(err, t("errors.groupsLoadFailed")));
       });
     return () => {
       active = false;
@@ -183,7 +184,7 @@ export function RouteRuleModal({
       onOpenChange(false);
       onSuccess();
     } catch (err) {
-      setError((err as ApiError).message || (isEdit ? t("errors.updateFailed") : t("errors.createFailed")));
+      setError(caughtMessage(err, isEdit ? t("errors.updateFailed") : t("errors.createFailed")));
     } finally {
       setLoading(false);
     }
@@ -196,17 +197,11 @@ export function RouteRuleModal({
 
   const rangeHint = (key: RouteRangeKey): string | undefined => {
     const range = routeRange(caps, key);
-    return range ? t("rangePlaceholder", { min: range.min, max: range.max }) : undefined;
+    return range ? tc("rangePlaceholder", { min: range.min, max: range.max }) : undefined;
   };
 
-  // `numeric` is false for leaves that also take a range or a `!` (match mark, tcp mss).
-  const textField = (
-    key: SingleKey,
-    label: string,
-    placeholder?: string,
-    rangeKey?: RouteRangeKey,
-    numeric: boolean = rangeKey !== undefined,
-  ) => (
+  // A text leaf; `rangeKey` shows the bounds of a leaf that also takes a range or a `!` (match mark, tcp mss).
+  const textField = (key: SingleKey, label: string, placeholder?: string, rangeKey?: RouteRangeKey) => (
     <div className="space-y-2">
       <Label htmlFor={`rr-${key}`}>{label}</Label>
       <Input
@@ -214,11 +209,22 @@ export function RouteRuleModal({
         value={form[key]}
         onChange={(e) => set(key, e.target.value)}
         placeholder={placeholder ?? (rangeKey ? rangeHint(rangeKey) : undefined)}
-        inputMode={numeric ? "numeric" : undefined}
         disabled={loading}
         className="font-mono"
       />
     </div>
+  );
+
+  const numberField = (key: SingleKey, label: string, rangeKey: RouteRangeKey) => (
+    <NumberField
+      id={`rr-${key}`}
+      label={label}
+      value={form[key]}
+      onChange={(value) => set(key, value)}
+      range={routeRange(caps, rangeKey)}
+      disabled={loading}
+      mono
+    />
   );
 
   const listField = (key: ListKey, label: string, rangeKey?: RouteRangeKey) => (
@@ -397,7 +403,7 @@ export function RouteRuleModal({
       <div className="grid grid-cols-3 gap-4">
         {(values?.compare_ops || []).map((cmp) =>
           cmp === "eq" || cmp === "gt" || cmp === "lt" ? (
-            <div key={cmp}>{textField(`${prefix}_${cmp}`, t(`compare.${cmp}`), undefined, "ttl")}</div>
+            <div key={cmp}>{numberField(`${prefix}_${cmp}`, t(`compare.${cmp}`), "ttl")}</div>
           ) : null,
         )}
       </div>
@@ -430,12 +436,7 @@ export function RouteRuleModal({
           </DialogDescription>
         </DialogHeader>
 
-        {(error || groupsError) && (
-          <div className="bg-destructive/10 border border-destructive/20 rounded-lg p-3 flex items-start gap-3">
-            <AlertCircle className="h-5 w-5 text-destructive mt-0.5 flex-shrink-0" />
-            <p className="text-sm text-destructive whitespace-pre-wrap">{error || groupsError}</p>
-          </div>
-        )}
+        <FormErrorLine message={error || groupsError} />
 
         <fieldset disabled={loading} className="contents">
         <Tabs defaultValue="basic" className="w-full">
@@ -449,18 +450,14 @@ export function RouteRuleModal({
           {/* Basic */}
           <TabsContent value="basic" className="space-y-4">
             <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label htmlFor="rr-rule-number">{t("basic.ruleNumber")}</Label>
-                <Input
-                  id="rr-rule-number"
-                  type="number"
-                  min={routeRange(caps, "rule")?.min}
-                  max={routeRange(caps, "rule")?.max}
-                  value={lockedRule.value}
-                  onChange={(e) => set("rule_number", e.target.value)}
-                  disabled={loading || lockedRule.disabled}
-                />
-              </div>
+              <NumberField
+                id="rr-rule-number"
+                label={t("basic.ruleNumber")}
+                value={lockedRule.value}
+                onChange={(value) => set("rule_number", value)}
+                range={routeRange(caps, "rule")}
+                disabled={loading || lockedRule.disabled}
+              />
               <div className="space-y-2">
                 <Label htmlFor="rr-description">{tc("description")}</Label>
                 <Input
@@ -520,7 +517,7 @@ export function RouteRuleModal({
               <h3 className="font-semibold text-sm">{t("protocol.title")}</h3>
               <div className="grid grid-cols-2 gap-4">
                 {protocolField()}
-                {tcpMssOn && textField("tcp_mss", t("protocol.tcpMss"), undefined, "tcp_mss", false)}
+                {tcpMssOn && textField("tcp_mss", t("protocol.tcpMss"), undefined, "tcp_mss")}
               </div>
               <div className="space-y-2">
                 <Label>{t("protocol.tcpFlags")}</Label>
@@ -548,8 +545,8 @@ export function RouteRuleModal({
               <div className="space-y-4">
                 <h3 className="font-semibold text-sm">{t("icmp.title")}</h3>
                 <div className="grid grid-cols-3 gap-4">
-                  {textField("icmp_type", t("icmp.type"), undefined, "icmp_type")}
-                  {textField("icmp_code", t("icmp.code"), undefined, "icmp_code")}
+                  {numberField("icmp_type", t("icmp.type"), "icmp_type")}
+                  {numberField("icmp_code", t("icmp.code"), "icmp_code")}
                   <div className="space-y-2">
                     <Label htmlFor="rr-icmp-type-name">{t("icmp.typeName")}</Label>
                     <NamedListSelect
@@ -666,7 +663,7 @@ export function RouteRuleModal({
                 />
               </div>
               <div className="grid grid-cols-2 gap-4">
-                {textField("mark", t("state.mark"), undefined, "mark", false)}
+                {textField("mark", t("state.mark"), undefined, "mark")}
                 {listField("connection_mark", t("state.connectionMark"), "connection_mark")}
               </div>
             </div>
@@ -708,7 +705,7 @@ export function RouteRuleModal({
             <div className="space-y-4">
               <h3 className="font-semibold text-sm">{t("limit.title")}</h3>
               <div className="grid grid-cols-2 gap-4">
-                {textField("limit_burst", t("limit.burst"), undefined, "limit_burst")}
+                {numberField("limit_burst", t("limit.burst"), "limit_burst")}
                 {rateUnits.length > 0 && (
                   <div className="space-y-2">
                     <Label htmlFor="rr-limit-rate">{t("limit.rate")}</Label>
@@ -793,10 +790,10 @@ export function RouteRuleModal({
           {/* Set actions */}
           <TabsContent value="set" className="space-y-6">
             <div className="grid grid-cols-2 gap-4">
-              {textField("set_connection_mark", t("actions.connectionMark"), undefined, "set_connection_mark")}
-              {textField("set_mark", t("actions.mark"), undefined, "set_mark")}
-              {textField("set_dscp", t("actions.dscp"), undefined, "set_dscp")}
-              {textField("set_tcp_mss", t("actions.tcpMss"), undefined, "set_tcp_mss")}
+              {numberField("set_connection_mark", t("actions.connectionMark"), "set_connection_mark")}
+              {numberField("set_mark", t("actions.mark"), "set_mark")}
+              {numberField("set_dscp", t("actions.dscp"), "set_dscp")}
+              {numberField("set_tcp_mss", t("actions.tcpMss"), "set_tcp_mss")}
             </div>
 
             <div className="space-y-2">
