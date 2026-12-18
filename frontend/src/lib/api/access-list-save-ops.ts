@@ -433,15 +433,6 @@ export function isExtendedList(caps: Caps, listType: AccessListType, name: strin
   return extendedRanges(caps).some((range) => n >= range.min && n <= range.max);
 }
 
-/**
- * An IPv6 prefix the lab validator takes: no host bits, no zone index, no
- * dotted IPv4 tail, no leading zero in the length (isIPv6Prefix takes only
- * hex groups, so a dotted tail already fails).
- */
-export function ipv6NetworkValid(value: string): boolean {
-  return isIPv6Prefix(value);
-}
-
 function endpointProblem(
   f: AccessListRuleForm,
   endpoint: "source" | "destination",
@@ -453,7 +444,8 @@ function endpointProblem(
   const mask = endpoint === "source" ? f.source_inverse_mask : f.destination_inverse_mask;
   if (choice === "host" && !isIPv4Address(host)) return { key: `${endpoint}HostInvalid` };
   if (choice === "network") {
-    if (listType === "ipv6") return ipv6NetworkValid(network) ? null : { key: "sourceNetworkInvalidIpv6" };
+    // The lab `ipv6-prefix`: no host bits, no zone index, no dotted IPv4 tail.
+    if (listType === "ipv6") return isIPv6Prefix(network) ? null : { key: "sourceNetworkInvalidIpv6" };
     // The lab takes an address plus an inverse-mask, not a CIDR prefix.
     if (!isIPv4Address(network)) return { key: `${endpoint}NetworkInvalid` };
     if (!isIPv4Address(mask)) return { key: `${endpoint}InverseMaskInvalid` };

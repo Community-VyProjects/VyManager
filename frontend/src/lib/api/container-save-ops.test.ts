@@ -295,6 +295,9 @@ describe("containerProblem", () => {
   it("checks the attachment addresses, MAC and name servers", () => {
     const net = (addresses: string[], mac = "") => [{ name: "net1", addresses, mac }];
     assert.equal(containerProblem(null, web({ networks: net(["10.0.0.300"]) }), ctx())?.key, "networkAddressInvalid");
+    for (const address of ["::ffff:10.0.0.2", "fd00::10.0.0.2", "fe80::1%eth0", "010.0.0.2"]) {
+      assert.equal(containerProblem(null, web({ networks: net([address]) }), ctx())?.key, "networkAddressInvalid", address);
+    }
     assert.equal(containerProblem(null, web({ networks: net(["10.0.0.2", "10.0.0.3"]) }), ctx())?.key, "networkAddressFamily");
     const dual = [{ ...NET, prefixes: ["10.0.0.0/24", "fd00::/64"] }];
     assert.equal(containerProblem(null, web({ networks: net(["10.0.0.2", "fd00::2"]) }), ctx({ networks: dual })), null);
@@ -460,6 +463,9 @@ describe("networkOps / networkProblem", () => {
     assert.equal(p({ prefixes: [] }), "prefixRequired");
     assert.equal(p({ prefixes: ["10.0.0.1/24"] }), "prefixInvalid");
     assert.equal(p({ prefixes: ["fd00::1/64"] }), "prefixInvalid");
+    for (const prefix of ["::ffff:10.0.0.0/120", "fd00::10.0.0.0/120", "fd00::/064", "10.0.0.0/024"]) {
+      assert.equal(p({ prefixes: [prefix] }), "prefixInvalid", prefix);
+    }
     assert.equal(p({ prefixes: ["10.0.0.0/24", "10.1.0.0/24"] }), "prefixFamily");
     assert.equal(p({ gateways: ["10.1.0.1"] }), "gatewayNotInPrefix");
     assert.equal(p({ gateways: ["fd00::1"] }), "gatewayNotInPrefix");
@@ -543,6 +549,10 @@ describe("registryOps / registryProblem", () => {
     assert.equal(m({ host_name: "m-1.example." }), null);
     assert.equal(m({ host_name: "-mirror" }), "mirrorHostNameInvalid");
     assert.equal(m({ host_name: "mirror_1" }), "mirrorHostNameInvalid");
+    assert.equal(m({ address: "fe80::9%eth0" }), null);
+    for (const address of ["fe8::9%eth0", "fe80::9%", "::ffff:10.0.0.9", "fe80::9%e th0"]) {
+      assert.equal(m({ address }), "mirrorAddressInvalid", address);
+    }
     assert.deepEqual(registryDeleteOps("docker.io"), [{ op: "delete_registry", value: "docker.io" }]);
   });
 });

@@ -191,6 +191,15 @@ describe("validateRangeCreate", () => {
     assert.equal(validateRangeCreate(draft), "validation.startIpRequired");
     assert.equal(validateRangeShared(draft), "validation.startIpRequired");
   });
+
+  it("names the octets only for an octet above 255; a leading zero is invalid", () => {
+    const draft = { subnet: "10.0.0.0/24", startIp: "10.0.0.300", stopIp: "10.0.0.20" };
+    assert.equal(validateRangeShared(draft), "validation.startIpOctets");
+    assert.equal(validateRangeShared({ ...draft, startIp: "010.0.0.1" }), "validation.startIpInvalid");
+    assert.equal(validateRangeShared({ ...draft, startIp: "10.0.0.1", stopIp: "10.0.0.256" }), "validation.stopIpOctets");
+    assert.equal(validateRangeShared({ ...draft, startIp: "10.0.0.1", stopIp: "10.0.0.020" }), "validation.stopIpInvalid");
+    assert.equal(validateRangeShared({ ...draft, startIp: " 10.0.0.1 ", stopIp: "10.0.0.20" }), null);
+  });
 });
 
 describe("nextRangeId", () => {
@@ -349,6 +358,21 @@ describe("validateMappingCreate", () => {
     draft.macAddress = "AA:BB:CC:DD:EE:FF";
     assert.equal(validateMappingCreate(draft, false), "validation.ipRequired");
     assert.equal(validateMappingShared(draft), null);
+  });
+
+  it("names the octets only for an octet above 255; a leading zero is invalid", () => {
+    const draft = { ...emptyMappingDraft(), subnet: "192.168.1.0/24", name: "printer", macAddress: "AA:BB:CC:DD:EE:FF" };
+    assert.equal(validateMappingShared({ ...draft, ipAddress: "192.168.1.256" }), "validation.ipOctets");
+    assert.equal(validateMappingShared({ ...draft, ipAddress: "010.0.0.1" }), "validation.ipInvalid");
+    assert.equal(validateMappingShared({ ...draft, ipAddress: "192.168.1.050" }), "validation.ipInvalid");
+    assert.equal(validateMappingShared({ ...draft, ipAddress: "192.168.1.50" }), null);
+  });
+
+  it("takes a colon-separated MAC only (the lab mac-address leaf)", () => {
+    const draft = { ...emptyMappingDraft(), subnet: "192.168.1.0/24", name: "printer", ipAddress: "192.168.1.50" };
+    assert.equal(validateMappingShared({ ...draft, macAddress: "00-11-22-33-44-55" }), "validation.macInvalid");
+    assert.equal(validateMappingShared({ ...draft, macAddress: "0011.2233.4455" }), "validation.macInvalid");
+    assert.equal(validateMappingShared({ ...draft, macAddress: " 00:11:22:33:44:55 " }), null);
   });
 });
 

@@ -23,7 +23,7 @@ import type {
 } from "./static-routes";
 import { isIPv6Address } from "@/lib/validators/ipv6-address";
 import { isIPv6Prefix } from "@/lib/validators/ipv6-prefix";
-import { isIPAddress } from "@/lib/validators/ip-address";
+import { canonicalAddress, canonicalPrefix, isIPAddress } from "@/lib/validators/ip-address";
 import { isMacAddress } from "@/lib/validators/mac-address";
 
 /** Lab `val_help` ranges under `protocols static` (1.4 and 1.5). */
@@ -322,7 +322,8 @@ export function staticRouteProblem(
   if (!original) {
     if (!r.destination) return { key: "destinationRequired" };
     if (!isPrefix(r.destination, family)) return { key: "destinationInvalid" };
-    if (configured.includes(r.destination)) return { key: "destinationExists", name: r.destination };
+    const taken = configured.find((destination) => canonicalPrefix(destination) === canonicalPrefix(r.destination));
+    if (taken !== undefined) return { key: "destinationExists", name: taken };
   }
   if (r.description.length > DESCRIPTION_MAX) return { key: "descriptionTooLong", max: DESCRIPTION_MAX };
 
@@ -330,8 +331,8 @@ export function staticRouteProblem(
   for (const nh of r.nextHops) {
     if (!nh.address) return { key: "nextHopAddressRequired" };
     if (!isAddress(nh.address, family)) return { key: "nextHopAddressInvalid", name: nh.address };
-    if (hops.has(nh.address)) return { key: "nextHopDuplicate", name: nh.address };
-    hops.add(nh.address);
+    if (hops.has(canonicalAddress(nh.address))) return { key: "nextHopDuplicate", name: nh.address };
+    hops.add(canonicalAddress(nh.address));
     const range = rangeProblem(nh.distance, "distance", nh.address);
     if (range) return range;
     if (nh.bfd && nh.multiHop) {
@@ -343,8 +344,8 @@ export function staticRouteProblem(
           ? isIPAddress(src.address)
           : isAddress(src.address, family);
         if (!valid) return { key: "sourceInvalid", name: nh.address };
-        if (sources.has(src.address)) return { key: "sourceDuplicate", name: nh.address };
-        sources.add(src.address);
+        if (sources.has(canonicalAddress(src.address))) return { key: "sourceDuplicate", name: nh.address };
+        sources.add(canonicalAddress(src.address));
       }
     }
   }
@@ -381,18 +382,19 @@ function bfdSourceOps(
     // 1.5: one `source-address` leaf; a set replaces it.
     const was = before[0]?.address ?? "";
     const now = after[0]?.address ?? "";
-    if (was === now) return;
+    if (canonicalAddress(was) === canonicalAddress(now)) return;
     ops.push(now ? set("next_hop_bfd_multi_hop_source", key, now) : del("next_hop_bfd_multi_hop_source", key, was));
     return;
   }
-  // 1.4: each source is a tag with its own profile.
-  const oldSources = byName(before, (src) => src.address);
-  const newSources = byName(after, (src) => src.address);
-  for (const address of oldSources.keys()) {
-    if (!newSources.has(address)) ops.push(del("next_hop_bfd_multi_hop_source", key, address));
+  // 1.4: each source is a tag with its own profile; a kept one keeps its stored spelling.
+  const oldSources = byName(before, (src) => canonicalAddress(src.address));
+  const newSources = byName(after, (src) => canonicalAddress(src.address));
+  for (const [k, src] of oldSources) {
+    if (!newSources.has(k)) ops.push(del("next_hop_bfd_multi_hop_source", key, src.address));
   }
-  for (const [address, src] of newSources) {
-    const was = oldSources.get(address);
+  for (const [k, src] of newSources) {
+    const was = oldSources.get(k);
+    const address = was ? was.address : src.address;
     if (!was) ops.push(set("next_hop_bfd_multi_hop_source", key, address));
     leaf(ops, "next_hop_bfd_multi_hop_source_profile", [key, address], was?.profile ?? "", src.profile);
   }
@@ -485,10 +487,14 @@ function staticRouteLeafOps(
   if (!before) ops.push(set(""));
   leaf(ops, "description", [], before?.description ?? "", after.description);
 
-  const oldHops = byName(before?.nextHops ?? [], (nh) => nh.address);
-  const newHops = byName(after.nextHops, (nh) => nh.address);
-  for (const address of oldHops.keys()) if (!newHops.has(address)) ops.push(del("next_hop", address));
-  for (const [address, nh] of newHops) nextHopOps(ops, oldHops.get(address) ?? null, nh, family, features);
+  // Next-hops compare on their address key; a kept one keeps its stored spelling in the ops.
+  const oldHops = byName(before?.nextHops ?? [], (nh) => canonicalAddress(nh.address));
+  const newHops = byName(after.nextHops, (nh) => canonicalAddress(nh.address));
+  for (const [k, nh] of oldHops) if (!newHops.has(k)) ops.push(del("next_hop", nh.address));
+  for (const [k, nh] of newHops) {
+    const was = oldHops.get(k) ?? null;
+    nextHopOps(ops, was, was ? { ...nh, address: was.address } : nh, family, features);
+  }
 
   const oldIfaces = byName(before?.interfaces ?? [], (i) => i.interface);
   const newIfaces = byName(after.interfaces, (i) => i.interface);
@@ -886,7 +892,12 @@ export function neighborProxyProblem(
     if (!address) return { key: "ipAddressRequired" };
     if (updated.kind === "arp" && !isIPv4Address(address)) return { key: "invalidIpv4Address" };
     if (updated.kind === "nd" && !isIPv6Address(address)) return { key: "invalidIpv6Address" };
-    if (configured.includes(`${updated.kind}|${address}`)) return { key: "neighborProxyExists", name: address };
+    const key = canonicalAddress(address);
+    const taken = configured.some((entry) => {
+      const bar = entry.indexOf("|");
+      return entry.slice(0, bar) === updated.kind && canonicalAddress(entry.slice(bar + 1)) === key;
+    });
+    if (taken) return { key: "neighborProxyExists", name: address };
   }
   // VyOS verify refuses an entry without an interface.
   if (updated.interfaces.map(text).filter(Boolean).length === 0) return { key: "interfaceRequired" };

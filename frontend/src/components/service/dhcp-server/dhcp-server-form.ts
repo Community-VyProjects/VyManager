@@ -19,7 +19,7 @@ import {
   type UpdateSubnetConfig,
 } from "@/lib/api/dhcp-server";
 import type { VyOSResponse } from "@/lib/types/api";
-import { isIPv4Address } from "@/lib/validators/ipv4-address";
+import { ipv4ToNumber, isIPv4Address } from "@/lib/validators/ipv4-address";
 import { isIPv4Prefix } from "@/lib/validators/ipv4-prefix";
 
 const DOMAIN = /^([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)*[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$/;
@@ -165,24 +165,19 @@ function isValidDomain(domain: string): boolean {
   return DOMAIN.test(domain) && domain.length <= 253;
 }
 
-/** IPv4 address as an unsigned 32-bit number. */
-export function ipToNumber(ip: string): number {
-  return ip.split(".").reduce((acc, octet) => (acc << 8) + parseInt(octet, 10), 0) >>> 0;
-}
-
 /** True when a valid IPv4 address falls inside a valid CIDR. */
 export function isIPInSubnet(ip: string, subnet: string): boolean {
   if (!isIPv4Address(ip) || !isIPv4Prefix(subnet)) return false;
   const [subnetIP, prefixStr] = subnet.split("/");
   const prefix = parseInt(prefixStr, 10);
   const mask = prefix === 0 ? 0 : (0xffffffff << (32 - prefix)) >>> 0;
-  return (ipToNumber(ip) & mask) === (ipToNumber(subnetIP) & mask);
+  return (ipv4ToNumber(ip) & mask) === (ipv4ToNumber(subnetIP) & mask);
 }
 
 function isValidIPRange(start: string, stop: string, subnet: string): boolean {
   if (!isIPv4Address(start) || !isIPv4Address(stop)) return false;
   if (!isIPInSubnet(start, subnet) || !isIPInSubnet(stop, subnet)) return false;
-  return ipToNumber(start) <= ipToNumber(stop);
+  return ipv4ToNumber(start) <= ipv4ToNumber(stop);
 }
 
 /** Message key (in the dhcpServer namespace) for a server-modal validation error. */

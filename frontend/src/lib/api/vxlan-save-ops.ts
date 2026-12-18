@@ -20,8 +20,7 @@ import { utf8Length } from "@/lib/validators/utf8-length";
 import { isFlowlabel } from "@/lib/validators/flowlabel";
 import { DAD_TRANSMITS_RANGE } from "@/lib/validators/ipv6-dad";
 import { withPendingValue } from "../multi-value-pending";
-import { isIpv4Multicast } from "./pim-save-ops";
-import { isIpv6Multicast } from "./pim6-save-ops";
+import { isIPv4Multicast, isIPv6Multicast } from "../validators/multicast-address";
 import { isIPAddress } from "@/lib/validators/ip-address";
 import { isMacAddress } from "@/lib/validators/mac-address";
 
@@ -591,7 +590,7 @@ function ipv6NetworkRefused(value: string, caps: Caps): boolean {
 
 /** A multicast `group`: an IPv4 224.0.0.0/4 or IPv6 ff00::/8 address. */
 function isMulticast(value: string): boolean {
-  return value.includes(":") ? isIpv6Multicast(value) : isIpv4Multicast(value);
+  return value.includes(":") ? isIPv6Multicast(value) : isIPv4Multicast(value);
 }
 
 /** First number two inclusive ranges share, or null when they are apart. */

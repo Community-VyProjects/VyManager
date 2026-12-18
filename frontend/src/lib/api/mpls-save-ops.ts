@@ -64,11 +64,6 @@ function uniqueValues(values: readonly string[], key: (value: string) => string 
   return out;
 }
 
-/** Compare key for a targeted address: IPv6 lowercased and compressed. */
-function addressKey(family: MplsFamily): (value: string) => string {
-  return family === "ipv6" ? (value) => canonicalPrefix(value) : (value) => value;
-}
-
 function isFamilyAddress(family: MplsFamily, value: string): boolean {
   return family === "ipv4" ? isIPv4Address(value) : isIPv6Address(value);
 }
@@ -250,7 +245,7 @@ export function mplsLdpTargetedDraft(ldp: MplsLdpConfig): MplsLdpTargetedDraft {
 export function normalizeLdpTargetedDraft(draft: MplsLdpTargetedDraft): MplsLdpTargetedSettings {
   const family = (f: MplsFamily): MplsTargetedSettings => ({
     enable: draft[f].enable,
-    addresses: uniqueValues(draft[f].addresses, addressKey(f)),
+    addresses: uniqueValues(draft[f].addresses, canonicalPrefix),
     hello_holdtime: whole(draft[f].hello_holdtime),
     hello_interval: whole(draft[f].hello_interval),
   });
@@ -449,7 +444,6 @@ export function mplsLdpTargetedProblem(
   const bounds = ranges.hello_timer;
   for (const family of MPLS_FAMILIES) {
     const label = FAMILY_LABELS[family];
-    const key = addressKey(family);
     const seen = new Set<string>();
     for (const raw of draft[family].addresses) {
       const address = text(raw);
@@ -457,8 +451,8 @@ export function mplsLdpTargetedProblem(
       if (!isFamilyAddress(family, address)) {
         return { key: "targetedAddressInvalid", values: { family: label, address } };
       }
-      if (seen.has(key(address))) return { key: "targetedAddressDuplicate", values: { family: label, address } };
-      seen.add(key(address));
+      if (seen.has(canonicalPrefix(address))) return { key: "targetedAddressDuplicate", values: { family: label, address } };
+      seen.add(canonicalPrefix(address));
     }
     const values = updated[family];
     if (badCount(values.hello_holdtime, bounds)) {
@@ -705,14 +699,13 @@ export function mplsLdpTargetedSaveOps(original: MplsLdpConfig, updated: MplsLdp
         const prefix = `ldp_targeted_neighbor_${family}`;
         section(ops, `delete_${prefix}`, targetedFilled(b), targetedFilled(a), () => {
           flag(ops, `set_${prefix}_enable`, `delete_${prefix}_enable`, undefined, b.enable, a.enable);
-          const key = addressKey(family);
-          const kept = new Set(a.addresses.map(key));
-          const had = new Set(b.addresses.map(key));
+          const kept = new Set(a.addresses.map(canonicalPrefix));
+          const had = new Set(b.addresses.map(canonicalPrefix));
           for (const address of b.addresses) {
-            if (!kept.has(key(address))) ops.push({ op: `delete_${prefix}_address`, value: address });
+            if (!kept.has(canonicalPrefix(address))) ops.push({ op: `delete_${prefix}_address`, value: address });
           }
           for (const address of a.addresses) {
-            if (!had.has(key(address))) ops.push({ op: `set_${prefix}_address`, value: address });
+            if (!had.has(canonicalPrefix(address))) ops.push({ op: `set_${prefix}_address`, value: address });
           }
           leaf(ops, `set_${prefix}_hello_holdtime`, `delete_${prefix}_hello_holdtime`, undefined, b.hello_holdtime, a.hello_holdtime);
           leaf(ops, `set_${prefix}_hello_interval`, `delete_${prefix}_hello_interval`, undefined, b.hello_interval, a.hello_interval);

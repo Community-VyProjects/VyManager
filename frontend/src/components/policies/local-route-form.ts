@@ -13,6 +13,10 @@ import {
   type LocalRouteRule,
 } from "@/lib/api/local-route";
 import type { VyOSResponse } from "@/lib/types/api";
+import { isIPv4Address } from "@/lib/validators/ipv4-address";
+import { isIPv4Prefix } from "@/lib/validators/ipv4-prefix";
+import { isIPv6Address } from "@/lib/validators/ipv6-address";
+import { isIPv6Prefix } from "@/lib/validators/ipv6-prefix";
 
 export interface LocalRouteDraft {
   ruleNumber: number;
@@ -70,39 +74,16 @@ export function nextRuleNumber(rules: { rule_number: number }[]): number {
   return Math.max(...rules.map((r) => r.rule_number)) + 1;
 }
 
-const validateIPv4 = (value: string): boolean => {
-  if (!value) return true;
-  if (value.includes("/")) {
-    const parts = value.split("/");
-    if (parts.length !== 2) return false;
-    const prefixNum = parseInt(parts[1], 10);
-    if (isNaN(prefixNum) || prefixNum < 0 || prefixNum > 32) return false;
-    const ipParts = parts[0].split(".");
-    if (ipParts.length !== 4) return false;
-    return ipParts.every((part) => {
-      const num = parseInt(part, 10);
-      return num >= 0 && num <= 255;
-    });
-  }
-  const ipParts = value.split(".");
-  if (ipParts.length !== 4) return false;
-  return ipParts.every((part) => {
-    const num = parseInt(part, 10);
-    return num >= 0 && num <= 255;
-  });
-};
-
-const validateIPv6 = (value: string): boolean => {
-  if (!value) return true;
-  if (value.includes("/")) {
-    const parts = value.split("/");
-    if (parts.length !== 2) return false;
-    const prefixNum = parseInt(parts[1], 10);
-    if (isNaN(prefixNum) || prefixNum < 0 || prefixNum > 128) return false;
-    return parts[0].includes(":");
-  }
-  return value.includes(":");
-};
+/**
+ * A `source address` / `destination address` the lab takes: an address or a prefix with no host
+ * bits of the rule's family (`ipv4-address | ipv4-prefix`, `ipv6-address | ipv6-prefix`). The
+ * value is checked trimmed, as the emit sends it.
+ */
+function isRuleAddress(value: string, ruleType: "ipv4" | "ipv6"): boolean {
+  const text = value.trim();
+  if (ruleType === "ipv4") return text.includes("/") ? isIPv4Prefix(text) : isIPv4Address(text);
+  return text.includes("/") ? isIPv6Prefix(text) : isIPv6Address(text);
+}
 
 /** Message key (under `localRoute.validation`) plus its values. */
 export type LocalRouteError =
@@ -149,13 +130,11 @@ export function validateLocalRoute(
     return { key: "matchRequired" };
   }
 
-  if (draft.source) {
-    const isValid = ruleType === "ipv4" ? validateIPv4(draft.source) : validateIPv6(draft.source);
-    if (!isValid) return { key: "invalidSource", values: { type: ruleType.toUpperCase() } };
+  if (draft.source.trim() && !isRuleAddress(draft.source, ruleType)) {
+    return { key: "invalidSource", values: { type: ruleType.toUpperCase() } };
   }
-  if (draft.destination) {
-    const isValid = ruleType === "ipv4" ? validateIPv4(draft.destination) : validateIPv6(draft.destination);
-    if (!isValid) return { key: "invalidDestination", values: { type: ruleType.toUpperCase() } };
+  if (draft.destination.trim() && !isRuleAddress(draft.destination, ruleType)) {
+    return { key: "invalidDestination", values: { type: ruleType.toUpperCase() } };
   }
   if (draft.fwmark) {
     const mark = parseInt(draft.fwmark, 10);

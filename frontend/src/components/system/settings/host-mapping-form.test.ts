@@ -47,6 +47,13 @@ describe("hostMappingProblem", () => {
     assert.equal(hostMappingProblem(draft({ inet: ["2001:db8::1"] })), null);
   });
 
+  it("refuses a leading-zero octet, a zone and a dotted IPv6 tail (lab ip-address)", () => {
+    for (const ip of ["010.0.0.1", "fe80::1%eth0", "::ffff:1.2.3.4"]) {
+      assert.equal(hostMappingProblem(draft({ inet: [ip] })), "ipInvalid", ip);
+      assert.equal(invalidHostAddress(draft({ inetInput: ip })), ip);
+    }
+  });
+
   it("names the first address that is not an IP, the typed value included", () => {
     assert.equal(invalidHostAddress(draft({ inet: ["10.0.0.1", "300.1.1.1"] })), "300.1.1.1");
     assert.equal(invalidHostAddress(draft({ inet: ["10.0.0.1"], inetInput: " srv " })), "srv");

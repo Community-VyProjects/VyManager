@@ -229,8 +229,6 @@ export function normalizeMapForm(form: RouteMapForm): RouteMapForm {
 // ============================================================================
 
 const same = (value: string) => value;
-/** IPv6 text compares compressed and lowercased; ops still carry the typed or loaded text. */
-const ipKey = (value: string) => (value.includes(":") ? canonicalPrefix(value) : value);
 
 /** Single-value leaf: change = one set (replaces), clear = delete with no value. */
 function leaf(setOp: string, deleteOp: string, before: string, after: string, key: (v: string) => string = same): Op[] {
@@ -378,10 +376,10 @@ function ruleTree(caps: Caps): Node[] {
       m("local_preference"),
       m("metric"),
       m("origin"),
-      m("peer", ipKey),
+      m("peer", canonicalPrefix),
       m("rpki"),
       gate(features?.match_rpki_extcommunity?.supported === true, m("rpki_extcommunity")),
-      gate(features?.match_source_peer?.supported === true, m("source_peer", ipKey)),
+      gate(features?.match_source_peer?.supported === true, m("source_peer", canonicalPrefix)),
       gate(
         features?.match_evpn?.supported === true,
         section("delete_match_evpn", [
@@ -472,7 +470,7 @@ function ruleTree(caps: Caps): Node[] {
       s("distance"),
       s("metric"),
       s("metric_type"),
-      s("src", ipKey),
+      s("src", canonicalPrefix),
       s("table"),
       s("tag"),
     ]),

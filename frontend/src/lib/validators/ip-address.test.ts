@@ -1,10 +1,18 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { canonicalAddress, canonicalPrefix, isIPAddress, isIPAddressOrFqdn, isIPPrefix } from "./ip-address.ts";
+import {
+  canonicalAddress,
+  canonicalPrefix,
+  isFqdn,
+  isIPAddress,
+  isIPAddressOrFqdn,
+  isIPPrefix,
+  keyed,
+} from "./ip-address.ts";
 
 describe("isIPAddress", () => {
   it("accepts one address the lab ip-address validator accepts", () => {
-    for (const ok of ["192.0.2.1", "2001:db8::1", "2001:DB8::1", "::", " 192.0.2.1 "]) {
+    for (const ok of ["192.0.2.1", "2001:db8::1", "2001:DB8::1", "::"]) {
       assert.equal(isIPAddress(ok), true, ok);
     }
   });
@@ -14,12 +22,21 @@ describe("isIPAddress", () => {
       assert.equal(isIPAddress(bad), false, bad);
     }
   });
+
+  it("refuses a leading or trailing space (the caller passes the normalized value)", () => {
+    for (const bad of [" 192.0.2.1", "192.0.2.1 ", " 2001:db8::1", "2001:db8::1 "]) {
+      assert.equal(isIPAddress(bad), false, bad);
+    }
+  });
 });
 
 describe("isIPPrefix", () => {
   it("takes an IPv4 or IPv6 prefix with no host bits (lab ip-prefix)", () => {
     for (const ok of ["10.0.0.0/8", "0.0.0.0/0", "2001:db8::/32", "::/0"]) assert.equal(isIPPrefix(ok), true, ok);
-    for (const bad of ["10.0.0.1/8", "2001:db8::1/32", "10.0.0.1", "2001:db8::1", "::ffff:1.2.3.0/120", ""]) {
+    for (const bad of [
+      "10.0.0.1/8", "2001:db8::1/32", "10.0.0.1", "2001:db8::1", "::ffff:1.2.3.0/120", "",
+      "10.0.0.0 /24", " 10.0.0.0/24", "2001:db8:: /32",
+    ]) {
       assert.equal(isIPPrefix(bad), false, bad);
     }
   });
@@ -27,8 +44,17 @@ describe("isIPPrefix", () => {
 
 describe("isIPAddressOrFqdn", () => {
   it("takes an address or a host name", () => {
-    for (const ok of ["192.0.2.1", "2001:db8::1", "salt.example.com", " master "]) assert.equal(isIPAddressOrFqdn(ok), true, ok);
-    for (const bad of ["", "-bad", "a b", "fe80::1%eth0"]) assert.equal(isIPAddressOrFqdn(bad), false, bad);
+    for (const ok of ["192.0.2.1", "2001:db8::1", "salt.example.com", "master"]) assert.equal(isIPAddressOrFqdn(ok), true, ok);
+    for (const bad of ["", "-bad", "a b", "fe80::1%eth0", " master ", " 192.0.2.1"]) {
+      assert.equal(isIPAddressOrFqdn(bad), false, bad);
+    }
+  });
+});
+
+describe("isFqdn", () => {
+  it("takes a letter or digit, then letters, digits, - and .", () => {
+    for (const ok of ["a", "mirror.example.com", "host-1", "10.0.0.1"]) assert.equal(isFqdn(ok), true, ok);
+    for (const bad of ["", "-a", ".a", "a b", "a_b", " a"]) assert.equal(isFqdn(bad), false, bad);
   });
 });
 
@@ -43,11 +69,34 @@ describe("canonical keys", () => {
     assert.equal(canonicalAddress("::"), "0:0:0:0:0:0:0:0");
   });
 
+  it("keys malformed IPv6 text as itself, never as a valid address", () => {
+    assert.equal(canonicalAddress("2001:db8::1::2"), "2001:db8::1::2");
+    assert.notEqual(canonicalAddress("2001:db8::1::2"), canonicalAddress("2001:db8::1"));
+    assert.equal(canonicalAddress(" FE80::1%eth0 "), "fe80::1%eth0");
+    assert.equal(canonicalAddress("::ffff:1.2.3.4"), "::ffff:1.2.3.4");
+    assert.equal(canonicalAddress("1:2:3:4:5:6:7:8:9"), "1:2:3:4:5:6:7:8:9");
+  });
+
   it("keeps the prefix length and keys malformed text as itself", () => {
     assert.equal(canonicalPrefix("FF0E::/16"), canonicalPrefix("ff0e:0::/16"));
     assert.equal(canonicalPrefix("2001:DB8::/32"), "2001:db8:0:0:0:0:0:0/32");
     assert.notEqual(canonicalPrefix("2001:db8::/32"), canonicalPrefix("2001:db8::/48"));
     assert.equal(canonicalPrefix(" 10.0.0.0/8 "), "10.0.0.0/8");
     assert.equal(canonicalPrefix(" Bad "), "bad");
+    assert.equal(canonicalPrefix("2001:db8::1::2/64"), "2001:db8::1::2/64");
+  });
+
+  it("keys a value with more than one / as itself", () => {
+    assert.equal(canonicalPrefix("2001:DB8::1/64/7"), "2001:db8::1/64/7");
+    assert.notEqual(canonicalPrefix("2001:db8::1/64/7"), canonicalPrefix("2001:db8::1/64"));
+    assert.equal(canonicalPrefix("10.0.0.0/8/8"), "10.0.0.0/8/8");
+  });
+});
+
+describe("keyed", () => {
+  it("maps each compare key to the first trimmed text, skipping blanks", () => {
+    const map = keyed([" 2001:DB8::1 ", "2001:db8:0::1", "", null, "10.0.0.1", "2001:db8::1::2"]);
+    assert.deepEqual([...map.values()], ["2001:DB8::1", "10.0.0.1", "2001:db8::1::2"]);
+    assert.equal(map.has(canonicalPrefix("2001:db8::1")), true);
   });
 });

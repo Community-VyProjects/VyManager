@@ -22,9 +22,10 @@ export function ipv6Groups(addr: string): number[] | null {
 }
 
 /**
- * One IPv6 address the VyOS `ipv6-address` validator accepts (see `ipv6Groups`). Surrounding
- * spaces are ignored, as in `isIPv4Address`; an empty value is not an address.
+ * One IPv6 address the VyOS `ipv6-address` validator accepts (see `ipv6Groups`). The value is
+ * checked as given: a surrounding space is refused, as in `isIPv4Address`, so the caller passes
+ * the same normalized text its emit sends. An empty value is not an address.
  */
 export function isIPv6Address(value: string): boolean {
-  return ipv6Groups(value.trim()) !== null;
+  return ipv6Groups(value) !== null;
 }

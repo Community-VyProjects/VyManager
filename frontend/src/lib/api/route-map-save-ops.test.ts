@@ -369,7 +369,7 @@ describe("rule ops", () => {
     ]);
   });
 
-  it("IPv6 values compare compressed and lowercased, and send the typed text", () => {
+  it("IPv6 values compare by their expanded, lowercased key, and send the typed text", () => {
     const loaded = rule({ ipv6_nexthop_address: "2001:DB8::1" }, { ipv6_nexthop_global: "2001:db8:0::1" });
     assert.deepEqual(edit(loaded, { match_ipv6_nexthop_address: "2001:db8::1", set_ipv6_nexthop_global: "2001:DB8::1" }), []);
     assert.deepEqual(edit(loaded, { set_ipv6_nexthop_global: "2001:db8::2" }), [

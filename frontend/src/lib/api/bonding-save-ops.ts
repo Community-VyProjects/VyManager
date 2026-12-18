@@ -40,7 +40,7 @@ import { isIPv4Address } from "../validators/ipv4-address";
 import { withPendingValue } from "../multi-value-pending";
 import type { EthernetOp } from "./types/ethernet";
 import type { BondingCapabilities, BondingFeature, BondingInterface } from "./bonding";
-import { isMacAddress } from "../validators/mac-address";
+import { isMacAddress, isMulticastMac } from "../validators/mac-address";
 
 /** The lab tag regex of `interfaces bonding`. */
 const NAME_RE = /^bond[0-9]+$/;
@@ -335,11 +335,6 @@ export interface BondingContext {
   others: string[];
   /** The ethernet interfaces as the page loaded them; a member they hold an address or VRF on is refused. */
   ethernet: { name: string; addresses: string[]; vrf: string | null }[];
-}
-
-/** A multicast MAC address: the low bit of the first octet is set. */
-function isMulticastMac(mac: string): boolean {
-  return (parseInt(mac.slice(0, 2), 16) & 1) === 1;
 }
 
 /**

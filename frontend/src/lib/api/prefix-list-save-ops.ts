@@ -200,8 +200,7 @@ function inRange(value: string, range: PrefixListRange | null): boolean {
  * rejected; the hex form ::ffff:a00:0/104 is valid).
  */
 export function prefixValid(listType: PrefixListType, value: string): boolean {
-  if (listType === "ipv6") return !value.split("/")[0].includes(".") && isIPv6Prefix(value);
-  return isIPv4Prefix(value);
+  return listType === "ipv6" ? isIPv6Prefix(value) : isIPv4Prefix(value);
 }
 
 /** The length of a `<address>/<length>` prefix, or null when it has none. */
@@ -263,7 +262,7 @@ export function prefixListRuleProblem(
 
 /**
  * Compare key of a rule's whole config (action, description, prefix, ge, le):
- * IPv6 prefix text lowercased and compressed, ge/le numeric.
+ * IPv6 prefix keyed by `canonicalPrefix` (lowercased and expanded), ge/le numeric.
  */
 export function ruleCompareKey(listType: PrefixListType, form: PrefixListRuleForm): string {
   const f = normalizeRuleForm(form);

@@ -15,17 +15,13 @@
  * Loopback 127.0.0.0/8, class E 240.0.0.0/4, link-local, `::/128`, other
  * `::` prefixes and the hex spelling `::ffff:102:304` pass.
  */
-import { isIPv4Address } from "./ipv4-address";
+import { ipv4ToNumber, isIPv4Address } from "./ipv4-address";
 import { ipv6Groups } from "./ipv6-address";
 
 const PREFIX_RE = /^(0|[1-9]\d{0,2})$/;
 
-function ipv4Number(ip: string): number {
-  return ip.split(".").reduce((acc, octet) => acc * 256 + Number(octet), 0);
-}
-
 function ipv4Allowed(ip: string, prefix: number): boolean {
-  const n = ipv4Number(ip);
+  const n = ipv4ToNumber(ip);
   const first = Math.floor(n / 2 ** 24);
   if (first === 0 || (first >= 224 && first <= 239) || (n === 2 ** 32 - 1 && prefix === 32)) return false;
   if (prefix >= 31) return true;
@@ -53,7 +49,7 @@ export function isInterfaceAddress(value: string): boolean {
     const groups = ipv6Groups(ip);
     return groups !== null && prefix <= 128 && ipv6Allowed(groups, prefix);
   }
-  return ip === ip.trim() && isIPv4Address(ip) && prefix <= 32 && ipv4Allowed(ip, prefix);
+  return isIPv4Address(ip) && prefix <= 32 && ipv4Allowed(ip, prefix);
 }
 
 /** An IPv6 `address/prefix` whose host bits are all zero (a network address). */

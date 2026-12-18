@@ -122,7 +122,7 @@ export function emptyPending(): PendingText {
   return { sourceAddress: "", autoIgnore: "", nameServer: "", dnssl: "" };
 }
 
-/** Compare key of a list value: IPv6 lists lowercased and compressed, DNSSL lowercased. */
+/** Compare key of a list value: IPv6 lists by `canonicalPrefix` (lowercased and expanded), DNSSL lowercased. */
 export function listKey(field: ListField, value: string): string {
   return field === "dnssl" ? text(value).toLowerCase() : canonicalPrefix(value);
 }

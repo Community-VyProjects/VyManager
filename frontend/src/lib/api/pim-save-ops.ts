@@ -8,6 +8,7 @@ import type {
 } from "./pim";
 import { isIPv4Prefix } from "../validators/ipv4-prefix";
 import { isIPv4Address } from "../validators/ipv4-address";
+import { isIPv4Multicast } from "../validators/multicast-address";
 
 type Op = PimBatchOperation;
 type Scalar = string | number | null | undefined;
@@ -133,18 +134,11 @@ export function isReservedJoinGroup(value: string): boolean {
   return isIPv4Address(value) && /^224\.0\.0\.\d+$/.test(value);
 }
 
-/** An IPv4 multicast group address (224.0.0.0/4). */
-export function isIpv4Multicast(value: string): boolean {
-  if (!isIPv4Address(value)) return false;
-  const octet = Number(value.split(".")[0]);
-  return octet >= 224 && octet <= 239;
-}
-
 /** An IPv4 multicast group range: a prefix with no host bits inside 224.0.0.0/4. */
 export function isIpv4MulticastPrefix(value: string): boolean {
   if (!isIPv4Prefix(value)) return false;
   const [address, length] = value.split("/");
-  return Number(length) >= 4 && isIpv4Multicast(address);
+  return Number(length) >= 4 && isIPv4Multicast(address);
 }
 
 // ============================================================================

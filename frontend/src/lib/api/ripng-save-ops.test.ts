@@ -132,6 +132,7 @@ describe("lists", () => {
       { op: "set_passive_interface", value: "eth1" },
     ]);
     assert.deepEqual(ripngListOps("network", ["2001:db8::/32"], ["2001:db8::/32"]), []);
+    assert.deepEqual(ripngListOps("network", ["2001:DB8::/32"], ["2001:db8:0::/32"]), []);
   });
 
   it("rejects host bits, IPv4 and duplicates with keyed errors", () => {
@@ -142,6 +143,7 @@ describe("lists", () => {
     assert.deepEqual(ripngListProblem("network", [], "2001:db8::/032"), { key: "prefixInvalid" });
     assert.deepEqual(ripngListProblem("route", [], "fe80::%eth0/64"), { key: "prefixInvalid" });
     assert.deepEqual(ripngListProblem("network", ["2001:db8::/32"], " 2001:db8::/32"), { key: "prefixExists" });
+    assert.deepEqual(ripngListProblem("network", ["2001:db8::/32"], "2001:DB8:0::/32"), { key: "prefixExists" });
     assert.deepEqual(ripngListProblem("passiveInterface", [], ""), { key: "selectInterface" });
     assert.deepEqual(ripngListProblem("passiveInterface", ["eth0"], "eth0"), { key: "interfaceExists" });
   });

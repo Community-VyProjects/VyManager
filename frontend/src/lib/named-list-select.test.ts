@@ -194,7 +194,7 @@ describe("named list select", () => {
     assert.doesNotMatch(page, /<Input type="number" value=\{afRedistTable\}/);
     assert.match(page, /setPickedAfi\(afi\);\n\s*setAfRedistProto\(""\);\n\s*setAfRedistTable\(""\);/);
     assert.match(page, /content\.bmpTargetExists/);
-    assert.match(page, /const bmpTargetOk = [^\n]*\n\s*if \(!isIPAddress\(address\)\) \{/);
+    assert.match(page, /const bmpTargetOk = [^\n]*\n\s*if \(!isIPAddress\(address\.trim\(\)\)\) \{/);
     assert.equal(page.match(/isNetworkPrefix\(prefix, afiFamily\(selectedAfi\)\)/g)?.length, 2);
     assert.match(page, /content\.systemAsRequired/);
     assert.match(page, /\.filter\(\(p\) => !currentAf\?\.redistribute\.some\(\(r\) => r\.protocol === p\)\)/);

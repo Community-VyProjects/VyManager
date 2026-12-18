@@ -1,6 +1,7 @@
 import type { BatchOperation, NTPCapabilities, NTPConfig, NTPServer } from "./ntp";
 import { inRange, type NumberRange } from "@/lib/validators/number-range";
 import { canonicalPrefix, isIPAddress, isIPAddressOrFqdn } from "@/lib/validators/ip-address";
+import { isIPv6LinkLocal } from "@/lib/validators/ipv6-link-local";
 
 type Caps = Pick<NTPCapabilities, "features" | "ranges">;
 type Features = NTPCapabilities["features"];
@@ -16,17 +17,10 @@ function addressKey(value: string): string {
   return zone < 0 ? canonicalPrefix(value) : `${canonicalPrefix(value.slice(0, zone))}${value.slice(zone)}`;
 }
 
-/** Lab `ipv6-link-local` form: an fe80::/10 address with a `%<interface>` zone. */
-const ZONE = /^[A-Za-z0-9._-]+$/;
-
-/** A `listen-address`: an IPv4/IPv6 address, or a link-local IPv6 address with a zone (both labs commit `fe80::1%eth2`). */
+/** A `listen-address`: `ip-address | ipv6-link-local` (both labs commit `fe80::1%eth2`). */
 export function isListenAddress(value: string): boolean {
   const v = text(value);
-  const zone = v.indexOf("%");
-  if (zone < 0) return isIPAddress(v);
-  const ip = v.slice(0, zone);
-  if (!ip.includes(":") || !isIPAddress(ip) || !ZONE.test(v.slice(zone + 1))) return false;
-  return /^fe[89ab][0-9a-f]$/.test(canonicalPrefix(ip).split(":")[0]);
+  return isIPAddress(v) || isIPv6LinkLocal(v);
 }
 
 /** A single-value leaf: set when changed to a value (a set replaces), delete when cleared. */

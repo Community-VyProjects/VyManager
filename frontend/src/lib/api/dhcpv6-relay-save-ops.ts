@@ -7,9 +7,8 @@ import type {
   DHCPv6UpstreamInterface,
   NumericRange,
 } from "./dhcpv6-relay";
-import { keyed } from "./pim6-save-ops";
 import { outOfRange, parseWhole } from "./ndp-proxy-save-ops";
-import { canonicalPrefix } from "../validators/ip-address";
+import { canonicalPrefix, keyed } from "../validators/ip-address";
 import { isIPv6Address } from "../validators/ipv6-address";
 
 function text(value: string | null | undefined): string {

@@ -23,7 +23,9 @@ import type {
 import { isIPv4Prefix } from "../validators/ipv4-prefix";
 import { isIPv4Address } from "../validators/ipv4-address";
 import { ipv6Groups } from "../validators/ipv6-address";
+import { isIPv6LinkLocal } from "../validators/ipv6-link-local";
 import { isIPv6Prefix } from "../validators/ipv6-prefix";
+import { isFqdn } from "../validators/ip-address";
 import { isMacAddress } from "../validators/mac-address";
 import { inRange, type NumberRange } from "../validators/number-range";
 
@@ -50,8 +52,6 @@ export const MACVLAN_PARENT_RE = /^(bond|br|eth)[0-9]+(\.[0-9]+)?$/;
  * keeps only eth/bond/br parents and one VLAN level.
  */
 export const MACVLAN_PARENT_TYPES = ["ethernet", "bonding", "bridge", "vif"];
-/** registry mirror host-name validator. */
-const MIRROR_HOST_NAME_RE = /^[A-Za-z0-9][-.A-Za-z0-9]*$/;
 /** A service name the port-range validator looks up in /etc/services; the commit decides. */
 const SERVICE_NAME_RE = /^[A-Za-z][-A-Za-z0-9_.+]*$/;
 
@@ -185,9 +185,9 @@ interface IpValue {
   bytes: number[];
 }
 
-/** The four octets of an address the lab `ipv4-address` validator takes, with no surrounding space. */
+/** The four octets of an address the lab `ipv4-address` validator takes. */
 function ipv4Bytes(value: string): number[] | null {
-  return value === value.trim() && isIPv4Address(value) ? value.split(".").map(Number) : null;
+  return isIPv4Address(value) ? value.split(".").map(Number) : null;
 }
 
 /** The sixteen bytes of an address the lab `ipv6-address` validator takes. */
@@ -220,13 +220,10 @@ function bitsMatch(a: number[], b: number[], length: number): boolean {
 function parsePrefix(value: string): IpPrefix | null {
   const slash = value.indexOf("/");
   if (slash < 0) return null;
-  const lengthText = value.slice(slash + 1);
-  if (!/^(0|[1-9]\d{0,2})$/.test(lengthText)) return null;
   const ip = parseIp(value.slice(0, slash));
   if (!ip) return null;
-  const length = Number(lengthText);
   const valid = ip.family === 4 ? isIPv4Prefix(value) : isIPv6Prefix(value);
-  return valid ? { ...ip, length } : null;
+  return valid ? { ...ip, length: Number(value.slice(slash + 1)) } : null;
 }
 
 function prefixContains(prefix: IpPrefix, ip: IpValue): boolean {
@@ -272,14 +269,9 @@ function attachmentAddressIssue(address: string, ip: IpValue, net: ContainerNetw
   return null;
 }
 
-/** ip-address, plus a link-local IPv6 address with a zone (listen-address, mirror address). */
-function parseListenIp(value: string): IpValue | null {
-  const zone = value.indexOf("%");
-  if (zone < 0) return parseIp(value);
-  const ip = parseIp(value.slice(0, zone));
-  return ip && ip.family === 6 && ip.bytes[0] === 0xfe && (ip.bytes[1] & 0xc0) === 0x80 && zone < value.length - 1
-    ? ip
-    : null;
+/** `ip-address | ipv6-link-local` (link-local with an optional zone): listen-address, mirror address. */
+function isListenIp(value: string): boolean {
+  return parseIp(value) !== null || isIPv6LinkLocal(value);
 }
 
 /** port-range: one port, start-end, or a service name. */
@@ -892,7 +884,7 @@ function entryProblem(c: NormalizedContainer, features: ContainerFeatures): Cont
     if (!p.destination) return problem("portDestinationRequired", { name });
     if (!isPortRange(p.destination)) return problem("portDestinationInvalid", { name, ...PORT_RANGE });
     for (const address of p.listen) {
-      if (!parseListenIp(address)) return problem("listenAddressInvalid", { name, address });
+      if (!isListenIp(address)) return problem("listenAddressInvalid", { name, address });
     }
   }
   if (c.allowHostNetworks) {
@@ -1223,8 +1215,8 @@ export function registryProblem(
   if (context.features.registry_mirror && reg.mirror) {
     const m = reg.mirror;
     if (m.address && m.hostName) return problem("mirrorExclusive");
-    if (m.address && !parseListenIp(m.address)) return problem("mirrorAddressInvalid");
-    if (m.hostName && !MIRROR_HOST_NAME_RE.test(m.hostName)) return problem("mirrorHostNameInvalid");
+    if (m.address && !isListenIp(m.address)) return problem("mirrorAddressInvalid");
+    if (m.hostName && !isFqdn(m.hostName)) return problem("mirrorHostNameInvalid");
     if (m.path && !m.path.startsWith("/")) return problem("mirrorPathInvalid");
     if (m.port && !inRange(m.port, MIRROR_PORT_RANGE)) return problem("mirrorPortRange", { ...MIRROR_PORT_RANGE });
   }

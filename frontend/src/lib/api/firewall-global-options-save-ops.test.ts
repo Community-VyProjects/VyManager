@@ -314,6 +314,9 @@ describe("globalOptionsProblem", () => {
   it("checks the geoip source address", () => {
     assert.equal(check(emptyConfig(), (d) => (d.geoip.source_address = "10.0.0.256")), "sourceAddressInvalid");
     assert.equal(check(emptyConfig(), (d) => (d.geoip.source_address = "2001:db8::1")), null);
+    for (const address of ["010.0.0.1", "fe80::1%eth0", "::ffff:1.2.3.4"]) {
+      assert.equal(check(emptyConfig(), (d) => (d.geoip.source_address = address)), "sourceAddressInvalid", address);
+    }
   });
 });
 

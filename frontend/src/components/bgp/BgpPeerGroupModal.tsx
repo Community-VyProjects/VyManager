@@ -29,7 +29,6 @@ import {
   ASN_RANGE,
   BFD_HOLD_TIME_RANGE,
   EBGP_MULTIHOP_RANGE,
-  firstRangeProblem,
   labeledUnicastConflict,
   PEER_GROUP_RANGES,
   peerProblem,
@@ -40,6 +39,7 @@ import {
   type PeerGroupMember,
   type PeerGroupRangeField,
 } from "@/lib/api/bgp-ranges";
+import { firstRangeProblem } from "@/lib/validators/number-range";
 import { AlertCircle, Loader2 } from "lucide-react";
 import type {
   BgpPeerGroup,

@@ -8,7 +8,8 @@ import type {
 import { first, flag, leaf, pimText, pimValue, rangeProblem } from "./pim-save-ops";
 import { isIPv6Prefix } from "../validators/ipv6-prefix";
 import { isIPv6Address } from "../validators/ipv6-address";
-import { canonicalPrefix } from "../validators/ip-address";
+import { canonicalPrefix, keyed } from "../validators/ip-address";
+import { isIPv6Multicast } from "../validators/multicast-address";
 
 type Op = Pim6BatchOperation;
 type Scalar = string | number | null | undefined;
@@ -54,29 +55,11 @@ export interface Pim6Problem {
 
 type Caps = Pick<Pim6Capabilities, "ranges"> | null | undefined;
 
-/** Map of compare key to the first text seen for it, for blank-free IPv6 lists. */
-export function keyed(values: Scalar[]): Map<string, string> {
-  const map = new Map<string, string>();
-  for (const value of values) {
-    const text = pimText(value);
-    if (text && !map.has(canonicalPrefix(text))) map.set(canonicalPrefix(text), text);
-  }
-  return map;
-}
-
-// The first group is four hex digits starting ff (ff00::/8); "ff::" is 0x00ff.
-const MULTICAST_HEAD = /^ff[0-9a-f]{2}:/i;
-
-/** An IPv6 multicast address (inside ff00::/8): the lab rejects any other `mld join` group. */
-export function isIpv6Multicast(value: string): boolean {
-  return isIPv6Address(value) && MULTICAST_HEAD.test(value);
-}
-
 /** An IPv6 multicast group range: a prefix with no host bits inside ff00::/8. */
 export function isIpv6MulticastPrefix(value: string): boolean {
   if (!isIPv6Prefix(value)) return false;
   const [address, length] = value.split("/");
-  return Number(length) >= 8 && MULTICAST_HEAD.test(address);
+  return Number(length) >= 8 && isIPv6Multicast(address);
 }
 
 /** A `policy prefix-list6` name as the lab takes it. */
@@ -176,7 +159,7 @@ function joinProblem(joins: Pim6MldJoin[]): Pim6Problem | null {
   const groups = new Set<string>();
   for (const join of joins) {
     const group = pimText(join.group);
-    if (!isIpv6Multicast(group)) return { key: "joinGroupInvalid" };
+    if (!isIPv6Multicast(group)) return { key: "joinGroupInvalid" };
     if (groups.has(canonicalPrefix(group))) return { key: "joinExists" };
     groups.add(canonicalPrefix(group));
     const sources = new Set<string>();

@@ -18,8 +18,14 @@ describe("ipv6Groups", () => {
 
 describe("isIPv6Address", () => {
   it("accepts one address the lab ipv6-address validator accepts", () => {
-    for (const ok of ["2001:db8::1", "::1", "::", "FE80::1", "1:2:3:4:5:6:7::", " 2001:db8::1 "]) {
+    for (const ok of ["2001:db8::1", "::1", "::", "FE80::1", "1:2:3:4:5:6:7::"]) {
       assert.equal(isIPv6Address(ok), true, ok);
+    }
+  });
+
+  it("refuses a leading or trailing space (the caller passes the normalized value)", () => {
+    for (const bad of [" 2001:db8::1", "2001:db8::1 ", " 2001:db8::1 ", "2001:db8:: 1"]) {
+      assert.equal(isIPv6Address(bad), false, bad);
     }
   });
 

@@ -4,7 +4,6 @@ import {
   afiFamily,
   BMP_MIRROR_BUFFER_RANGE,
   BMP_TARGET_RANGES,
-  firstRangeProblem,
   isIbgpRemoteAs,
   isNetworkPrefix,
   MAXIMUM_PATHS_RANGE,
@@ -22,7 +21,7 @@ import {
   remoteAsNumber,
   sameNeighborAddress,
 } from "./bgp-ranges.ts";
-import { inRange } from "../validators/number-range.ts";
+import { firstRangeProblem, inRange } from "../validators/number-range.ts";
 
 const EMPTY = {
   ebgpMultihop: "",

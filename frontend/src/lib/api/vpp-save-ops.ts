@@ -24,7 +24,7 @@ import { inRange, type NumberRange } from "../validators/number-range";
 import { utf8Length } from "../validators/utf8-length";
 import { withPendingValue } from "../multi-value-pending";
 import { canonicalAddress, canonicalPrefix, isIPAddress } from "../validators/ip-address";
-import { isMacAddress } from "../validators/mac-address";
+import { isMacAddress, isMulticastMac } from "../validators/mac-address";
 
 // ============================================================================
 // Lab bounds (node.def on 1.5; 1.4 has no `interfaces vpp`)
@@ -609,11 +609,6 @@ function problem(key: VppProblemKey, values?: Record<string, string | number>): 
 
 const bounds = (range: NumberRange) => ({ min: range.min, max: range.max });
 
-/** A unicast MAC: the group bit of the first octet is clear. */
-function isUnicastMac(value: string): boolean {
-  return (parseInt(value.slice(0, 2), 16) & 1) === 0;
-}
-
 function endpointProblem(n: VppForm): VppProblem | null {
   if (!n.source_address) return problem("sourceRequired");
   if (!isIPAddress(n.source_address)) return problem("sourceInvalid", { value: n.source_address });
@@ -697,7 +692,7 @@ export function vppProblem(
   if (!inRange(n.mtu, mtuRange)) return problem("mtuRange", bounds(mtuRange));
   if (has("mac") && n.mac) {
     if (!isMacAddress(n.mac)) return problem("macInvalid");
-    if (subType === "bonding" && !isUnicastMac(n.mac)) return problem("macMulticast");
+    if (subType === "bonding" && isMulticastMac(n.mac)) return problem("macMulticast");
   }
   if (has("remote")) {
     const endpoints = endpointProblem(n);

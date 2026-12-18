@@ -35,8 +35,7 @@ import type {
   NhrpTunnel,
 } from "./nhrp";
 import { first, flag, leaf, pimRange, pimText, rangeProblem } from "./pim-save-ops";
-import { keyed } from "./pim6-save-ops";
-import { canonicalPrefix, isIPAddress } from "../validators/ip-address";
+import { canonicalPrefix, isIPAddress, keyed } from "../validators/ip-address";
 import { isIPv4Address } from "../validators/ipv4-address";
 
 type Op = NhrpBatchOperation;
@@ -413,8 +412,8 @@ function passPhraseOps(ops: Op[], tunnel: string, original: NhrpTunnel | null, v
 
 /**
  * A multi-value leaf: set what was added, delete what was removed, and send
- * `deleteAllOp` when the list was emptied. Values compare on a lowercase,
- * compressed key; a delete names the stored text.
+ * `deleteAllOp` when the list was emptied. Values compare on their
+ * `canonicalPrefix` key (lowercased, IPv6 expanded); a delete names the stored text.
  */
 function listOps(
   ops: Op[],

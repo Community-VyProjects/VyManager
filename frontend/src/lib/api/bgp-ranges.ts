@@ -3,9 +3,6 @@ import { type NumberRange } from "../validators/number-range";
 import { canonicalAddress, isIPAddress } from "../validators/ip-address";
 import { isIPv6Prefix } from "../validators/ipv6-prefix";
 
-// The shared first-out-of-range helper lives beside inRange; re-exported for the BGP screens.
-export { firstRangeProblem, type RangeProblem } from "../validators/number-range";
-
 // Lab val_help bounds for BGP numeric leaves (the same on VyOS 1.4 and 1.5).
 export const EBGP_MULTIHOP_RANGE: NumberRange = { min: 1, max: 255 };
 export const TTL_SECURITY_RANGE: NumberRange = { min: 1, max: 254 };

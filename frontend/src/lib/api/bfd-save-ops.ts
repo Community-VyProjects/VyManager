@@ -1,6 +1,8 @@
 import type { BfdBatchOperation, BfdPeer, BfdProfile } from "./bfd";
 import { inRange, type NumberRange } from "../validators/number-range";
 import { canonicalAddress, isIPAddress } from "../validators/ip-address";
+import { isIPv6Address } from "../validators/ipv6-address";
+import { isIPv6LinkLocal } from "../validators/ipv6-link-local";
 
 // ============================================================================
 // Lab bounds (protocols bfd is the same on VyOS 1.4 and 1.5)
@@ -141,19 +143,8 @@ function normalizePeer(fields: BfdPeerFields): BfdPeerFields {
 }
 
 // ============================================================================
-// Addresses (the peer tag and `source address` are VyOS `ip-address` leaves)
-// ============================================================================
-
-function isIpv6(value: string): boolean {
-  return isIPAddress(value) && value.includes(":");
-}
-
-function isLinkLocal(value: string): boolean {
-  return isIpv6(value) && (parseInt(canonicalAddress(value).split(":")[0] || "0", 16) & 0xffc0) === 0xfe80;
-}
-
-// ============================================================================
-// Save checks: what the lab commit rejects (proven on 1.4 and 1.5)
+// Save checks: what the lab commit rejects (proven on 1.4 and 1.5). The peer
+// tag and `source address` are VyOS `ip-address` leaves.
 // ============================================================================
 
 function first(...problems: (BfdProblem | null)[]): BfdProblem | null {
@@ -201,10 +192,10 @@ export function bfdPeerProblem(
   return first(
     timerProblem(fields),
     fields.sourceAddress && !isIPAddress(fields.sourceAddress) ? { key: "sourceAddressInvalid" } : null,
-    isLinkLocal(fields.address) && !(fields.sourceAddress && fields.sourceInterface)
+    isIPv6LinkLocal(fields.address) && !(fields.sourceAddress && fields.sourceInterface)
       ? { key: "linkLocalSourceRequired" }
       : null,
-    isIpv6(fields.address) && !fields.sourceAddress ? { key: "ipv6SourceAddressRequired" } : null,
+    isIPv6Address(fields.address) && !fields.sourceAddress ? { key: "ipv6SourceAddressRequired" } : null,
     fields.multihop && !fields.sourceAddress ? { key: "multihopSourceAddressRequired" } : null,
     fields.multihop && fields.echoMode ? { key: "multihopEchoMode" } : null,
     fields.multihop && fields.sourceInterface ? { key: "multihopSourceInterface" } : null,

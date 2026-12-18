@@ -4,7 +4,6 @@ import { join } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
-  isIpv6Multicast,
   isIpv6MulticastPrefix,
   pim6DeleteOps,
   pim6GlobalDraft,
@@ -376,8 +375,6 @@ describe("rp addresses", () => {
   });
 
   it("address helpers follow the lab", () => {
-    assert.ok(isIpv6Multicast("ff02::1") && isIpv6Multicast("FF0E::1:3"));
-    assert.ok(!isIpv6Multicast("ff::1") && !isIpv6Multicast("2001:db8::1"));
     assert.ok(isIpv6MulticastPrefix("ff00::/8") && isIpv6MulticastPrefix("ff0e::/16"));
     assert.ok(!isIpv6MulticastPrefix("fe00::/7") && !isIpv6MulticastPrefix("ff0e::1/16") && !isIpv6MulticastPrefix("ff0e::/016"));
   });

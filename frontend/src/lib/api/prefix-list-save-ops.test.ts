@@ -212,7 +212,7 @@ describe("duplicate rule save check", () => {
     assert.deepEqual(prefixListRuleProblem("ipv4", null, padded, CAPS, [RULE]), { key: "ruleDuplicate", rule: 10 });
   });
 
-  it("IPv6 prefix text is lowercased and compressed", () => {
+  it("IPv6 prefix text compares lowercased and expanded", () => {
     for (const prefix of ["2001:DB8::/32", "2001:db8:0:0::/32", "2001:0db8:0000:0000:0000:0000:0000:0000/32"]) {
       const f = { rule_number: "6", action: "permit", description: "", prefix, ge: "48", le: "" };
       assert.deepEqual(prefixListRuleProblem("ipv6", null, f, CAPS, [V6]), { key: "ruleDuplicate", rule: 5 }, prefix);

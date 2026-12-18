@@ -79,7 +79,6 @@ import {
   BMP_MIRROR_BUFFER_RANGE,
   BMP_TARGET_RANGES,
   DISTANCE_RANGE,
-  firstRangeProblem,
   HOLDTIME_RANGE,
   isNetworkPrefix,
   KEEPALIVE_RANGE,
@@ -101,7 +100,7 @@ import {
   type ParametersRangeField,
 } from "@/lib/api/bgp-ranges";
 import { isIPv4Address } from "@/lib/validators/ipv4-address";
-import { inRange } from "@/lib/validators/number-range";
+import { firstRangeProblem, inRange } from "@/lib/validators/number-range";
 import { canonicalPrefix, isIPAddress } from "@/lib/validators/ip-address";
 
 /** null clears the leaf. undefined is not an integer inside MAXIMUM_PATHS_RANGE. */
@@ -340,7 +339,7 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
       }));
       return;
     }
-    if (routerId.trim() && !isIPv4Address(routerId)) {
+    if (routerId.trim() && !isIPv4Address(routerId.trim())) {
       setOverviewError(t("form.ipv4Invalid", { field: t("content.overview.routerId") }));
       return;
     }
@@ -521,7 +520,7 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
 
   /** Shows the error and returns false when a BMP target address (required by the lab) or number is not one it accepts. */
   const bmpTargetOk = (address: string, values: Record<BmpTargetRangeField, string>): boolean => {
-    if (!isIPAddress(address)) {
+    if (!isIPAddress(address.trim())) {
       setBmpError(t("form.ipAddressInvalid", { field: t("content.address") }));
       return false;
     }
@@ -658,7 +657,7 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
       }));
       return;
     }
-    if (editParams.cluster_id?.trim() && !isIPv4Address(editParams.cluster_id)) {
+    if (editParams.cluster_id?.trim() && !isIPv4Address(editParams.cluster_id.trim())) {
       setParamsError(t("form.ipv4Invalid", { field: t("content.params.clusterId") }));
       return;
     }
