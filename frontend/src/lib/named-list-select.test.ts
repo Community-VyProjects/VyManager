@@ -195,7 +195,7 @@ describe("named list select", () => {
     assert.match(page, /setPickedAfi\(afi\);\n\s*setAfRedistProto\(""\);\n\s*setAfRedistTable\(""\);/);
     assert.match(page, /content\.bmpTargetExists/);
     assert.match(page, /const bmpTargetOk = [^\n]*\n\s*if \(!isIPAddress\(address\.trim\(\)\)\) \{/);
-    assert.equal(page.match(/isNetworkPrefix\(prefix, afiFamily\(selectedAfi\)\)/g)?.length, 2);
+    assert.equal(page.match(/isFamilyPrefix\(prefix, afiFamily\(selectedAfi\)\)/g)?.length, 2);
     assert.match(page, /content\.systemAsRequired/);
     assert.match(page, /\.filter\(\(p\) => !currentAf\?\.redistribute\.some\(\(r\) => r\.protocol === p\)\)/);
     const neighbor = readFileSync(join(FRONTEND, "src/components/bgp/BgpNeighborModal.tsx"), "utf8");

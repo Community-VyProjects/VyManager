@@ -13,7 +13,6 @@
  */
 
 import { isIPv4Address } from "@/lib/validators/ipv4-address";
-import { isIPv4Prefix } from "@/lib/validators/ipv4-prefix";
 import { inRange, type NumberRange } from "@/lib/validators/number-range";
 import type {
   ArpEntry,
@@ -22,8 +21,7 @@ import type {
   StaticRoutesBatchOperation,
 } from "./static-routes";
 import { isIPv6Address } from "@/lib/validators/ipv6-address";
-import { isIPv6Prefix } from "@/lib/validators/ipv6-prefix";
-import { canonicalAddress, canonicalPrefix, isIPAddress } from "@/lib/validators/ip-address";
+import { canonicalAddress, canonicalPrefix, isFamilyAddress, isFamilyPrefix, isIPAddress } from "@/lib/validators/ip-address";
 import { isMacAddress } from "@/lib/validators/mac-address";
 
 /** Lab `val_help` ranges under `protocols static` (1.4 and 1.5). */
@@ -60,15 +58,6 @@ export type StaticRouteScope =
 /** Every value as both the save check and the emit read it. */
 export function text(value: string | number | null | undefined): string {
   return value === null || value === undefined ? "" : String(value).trim();
-}
-
-function isAddress(value: string, family: RouteFamily): boolean {
-  return family === "ipv4" ? isIPv4Address(value) : isIPv6Address(value);
-}
-
-/** A network in CIDR notation with no host bits (the lab `ipv4-prefix`/`ipv6-prefix` check). */
-function isPrefix(value: string, family: RouteFamily): boolean {
-  return family === "ipv4" ? isIPv4Prefix(value) : isIPv6Prefix(value);
 }
 
 type RangeField = "distance" | "tag";
@@ -321,7 +310,7 @@ export function staticRouteProblem(
   const r = normalizeRoute(route);
   if (!original) {
     if (!r.destination) return { key: "destinationRequired" };
-    if (!isPrefix(r.destination, family)) return { key: "destinationInvalid" };
+    if (!isFamilyPrefix(r.destination, family)) return { key: "destinationInvalid" };
     const taken = configured.find((destination) => canonicalPrefix(destination) === canonicalPrefix(r.destination));
     if (taken !== undefined) return { key: "destinationExists", name: taken };
   }
@@ -330,7 +319,7 @@ export function staticRouteProblem(
   const hops = new Set<string>();
   for (const nh of r.nextHops) {
     if (!nh.address) return { key: "nextHopAddressRequired" };
-    if (!isAddress(nh.address, family)) return { key: "nextHopAddressInvalid", name: nh.address };
+    if (!isFamilyAddress(nh.address, family)) return { key: "nextHopAddressInvalid", name: nh.address };
     if (hops.has(canonicalAddress(nh.address))) return { key: "nextHopDuplicate", name: nh.address };
     hops.add(canonicalAddress(nh.address));
     const range = rangeProblem(nh.distance, "distance", nh.address);
@@ -342,7 +331,7 @@ export function staticRouteProblem(
         // 1.4 `source` takes either family; 1.5 `source-address` the route's.
         const valid = features.bfdSourceProfile
           ? isIPAddress(src.address)
-          : isAddress(src.address, family);
+          : isFamilyAddress(src.address, family);
         if (!valid) return { key: "sourceInvalid", name: nh.address };
         if (sources.has(canonicalAddress(src.address))) return { key: "sourceDuplicate", name: nh.address };
         sources.add(canonicalAddress(src.address));
@@ -768,7 +757,7 @@ export function mrouteProblem(
   const ifaces = normalizeTargets(updated.interfaces);
   if (!original) {
     if (!prefix) return { key: "prefixRequired" };
-    if (!isPrefix(prefix, "ipv4")) return { key: "prefixInvalid" };
+    if (!isFamilyPrefix(prefix, "ipv4")) return { key: "prefixInvalid" };
     if (configured.includes(prefix)) return { key: "mrouteExists", name: prefix };
   }
   // 1.4 has no node for the prefix itself; it exists only through a target,

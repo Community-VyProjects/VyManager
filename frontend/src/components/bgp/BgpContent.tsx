@@ -80,7 +80,6 @@ import {
   BMP_TARGET_RANGES,
   DISTANCE_RANGE,
   HOLDTIME_RANGE,
-  isNetworkPrefix,
   KEEPALIVE_RANGE,
   LOCAL_PREF_RANGE,
   MAXIMUM_PATHS_RANGE,
@@ -101,7 +100,7 @@ import {
 } from "@/lib/api/bgp-ranges";
 import { isIPv4Address } from "@/lib/validators/ipv4-address";
 import { firstRangeProblem, inRange } from "@/lib/validators/number-range";
-import { canonicalPrefix, isIPAddress } from "@/lib/validators/ip-address";
+import { canonicalPrefix, isFamilyPrefix, isIPAddress } from "@/lib/validators/ip-address";
 
 /** null clears the leaf. undefined is not an integer inside MAXIMUM_PATHS_RANGE. */
 function maximumPathCount(raw: string): number | null | undefined {
@@ -474,7 +473,7 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
   const handleAddNetwork = async () => {
     const prefix = afNetworkPrefix.trim();
     if (!prefix) return;
-    if (!isNetworkPrefix(prefix, afiFamily(selectedAfi))) {
+    if (!isFamilyPrefix(prefix, afiFamily(selectedAfi))) {
       setAfError(t("content.prefixInvalid", { prefix, afi: selectedAfi }));
       return;
     }
@@ -560,7 +559,7 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
   const handleAddAggregate = async () => {
     const prefix = afAggPrefix.trim();
     if (!prefix) return;
-    if (!isNetworkPrefix(prefix, afiFamily(selectedAfi))) {
+    if (!isFamilyPrefix(prefix, afiFamily(selectedAfi))) {
       setAfError(t("content.prefixInvalid", { prefix, afi: selectedAfi }));
       return;
     }

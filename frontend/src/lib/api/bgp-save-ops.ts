@@ -17,14 +17,13 @@ import {
   ASN_RANGE,
   DISTANCE_RANGE,
   isIbgpRemoteAs,
-  isNetworkPrefix,
   NEIGHBOR_AF_RANGES,
   remoteAsWords,
   type NeighborAfRangeField,
 } from "./bgp-ranges";
 import { inRange, type NumberRange } from "../validators/number-range";
 import { isIPv4Address } from "../validators/ipv4-address";
-import { canonicalPrefix, isIPAddress } from "../validators/ip-address";
+import { canonicalPrefix, isFamilyPrefix, isIPAddress } from "../validators/ip-address";
 
 /** A save check result: a `bgp` message key and its values. */
 export interface BgpSaveProblem<K extends string> {
@@ -115,7 +114,7 @@ export function bgpAfDistanceProblem(afi: string, form: BgpAfDistanceForm): BgpS
   const rows = distanceRows(form);
   for (const row of rows) {
     if (!row.prefix) return { key: "content.af.distancePrefixRequired" };
-    if (!isNetworkPrefix(row.prefix, family)) {
+    if (!isFamilyPrefix(row.prefix, family)) {
       return { key: "content.af.distancePrefixInvalid", values: { prefix: row.prefix, family: family === "ipv6" ? "IPv6" : "IPv4" } };
     }
     const key = canonicalPrefix(row.prefix);

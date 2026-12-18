@@ -5,7 +5,6 @@ import {
   BMP_MIRROR_BUFFER_RANGE,
   BMP_TARGET_RANGES,
   isIbgpRemoteAs,
-  isNetworkPrefix,
   MAXIMUM_PATHS_RANGE,
   labeledUnicastConflict,
   NEIGHBOR_AF_RANGES,
@@ -212,23 +211,7 @@ describe("BGP ranges", () => {
     assert.equal(firstRangeProblem({ ...EMPTY, remoteAs: remoteAsNumber("external") }, NEIGHBOR_RANGES), null);
   });
 
-  it("accepts only network prefixes the lab ipaddrcheck accepts", () => {
-    assert.equal(isNetworkPrefix("10.0.0.0/24", "ipv4"), true);
-    assert.equal(isNetworkPrefix("0.0.0.0/0", "ipv4"), true);
-    assert.equal(isNetworkPrefix("10.0.0.1/24", "ipv4"), false);
-    assert.equal(isNetworkPrefix("010.0.0.0/24", "ipv4"), false);
-    assert.equal(isNetworkPrefix("10.0.0.0", "ipv4"), false);
-    assert.equal(isNetworkPrefix("10.0.0.0/33", "ipv4"), false);
-    assert.equal(isNetworkPrefix("10.0.0.0/08", "ipv4"), false);
-    assert.equal(isNetworkPrefix(" 10.0.0.0/8 ", "ipv4"), true);
-    assert.equal(isNetworkPrefix("2001:db8::/32", "ipv4"), false);
-    assert.equal(isNetworkPrefix("2001:db8::/32", "ipv6"), true);
-    assert.equal(isNetworkPrefix("2001:db8::/032", "ipv6"), false);
-    assert.equal(isNetworkPrefix("::/0", "ipv6"), true);
-    assert.equal(isNetworkPrefix("2001:db8::1/32", "ipv6"), false);
-    assert.equal(isNetworkPrefix("2001:db8::/129", "ipv6"), false);
-    assert.equal(isNetworkPrefix("2001:db8::", "ipv6"), false);
-    assert.equal(isNetworkPrefix("10.0.0.0/24", "ipv6"), false);
+  it("maps an AFI to its address family", () => {
     assert.equal(afiFamily("ipv6-unicast"), "ipv6");
     assert.equal(afiFamily("ipv4-multicast"), "ipv4");
   });

@@ -11,7 +11,7 @@ import type {
 } from "./mpls";
 import { inRange, type NumberRange } from "../validators/number-range";
 import { flag, leaf } from "./pim-save-ops";
-import { canonicalPrefix } from "../validators/ip-address";
+import { canonicalPrefix, isFamilyAddress } from "../validators/ip-address";
 import { isIPv4Address } from "../validators/ipv4-address";
 import { isIPv6Address } from "../validators/ipv6-address";
 
@@ -62,10 +62,6 @@ function uniqueValues(values: readonly string[], key: (value: string) => string 
     out.push(value);
   }
   return out;
-}
-
-function isFamilyAddress(family: MplsFamily, value: string): boolean {
-  return family === "ipv4" ? isIPv4Address(value) : isIPv6Address(value);
 }
 
 // ---------------------------------------------------------------------------
@@ -448,7 +444,7 @@ export function mplsLdpTargetedProblem(
     for (const raw of draft[family].addresses) {
       const address = text(raw);
       if (!address) continue;
-      if (!isFamilyAddress(family, address)) {
+      if (!isFamilyAddress(address, family)) {
         return { key: "targetedAddressInvalid", values: { family: label, address } };
       }
       if (seen.has(canonicalPrefix(address))) return { key: "targetedAddressDuplicate", values: { family: label, address } };

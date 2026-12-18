@@ -16,6 +16,19 @@ export function isIPPrefix(value: string): boolean {
   return isIPv4Prefix(value) || isIPv6Prefix(value);
 }
 
+/** An address family the family-scoped checks take. */
+export type IPFamily = "ipv4" | "ipv6";
+
+/** An `ipv4-address` or `ipv6-address` value of the given family. A surrounding space is refused. */
+export function isFamilyAddress(value: string, family: IPFamily): boolean {
+  return family === "ipv4" ? isIPv4Address(value) : isIPv6Address(value);
+}
+
+/** An `ipv4-prefix` or `ipv6-prefix` value (no host bits) of the given family. A surrounding space is refused. */
+export function isFamilyPrefix(value: string, family: IPFamily): boolean {
+  return family === "ipv4" ? isIPv4Prefix(value) : isIPv6Prefix(value);
+}
+
 const FQDN = /^[A-Za-z0-9][-.A-Za-z0-9]*$/;
 
 /** Lab `fqdn` validator: a letter or digit, then letters, digits, `-` and `.`. */

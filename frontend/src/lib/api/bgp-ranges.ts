@@ -1,7 +1,5 @@
-import { isIPv4Prefix } from "../validators/ipv4-prefix";
 import { type NumberRange } from "../validators/number-range";
 import { canonicalAddress, isIPAddress } from "../validators/ip-address";
-import { isIPv6Prefix } from "../validators/ipv6-prefix";
 
 // Lab val_help bounds for BGP numeric leaves (the same on VyOS 1.4 and 1.5).
 export const EBGP_MULTIHOP_RANGE: NumberRange = { min: 1, max: 255 };
@@ -303,12 +301,6 @@ export function labeledUnicastConflict(afis: Iterable<string>): "IPv4" | "IPv6" 
 /** Address family of an AFI name (every `ipv6-*` AFI is ipv6; every other network AFI is ipv4). */
 export function afiFamily(afi: string): "ipv4" | "ipv6" {
   return afi.startsWith("ipv6") ? "ipv6" : "ipv4";
-}
-
-/** A network prefix of the address family as the lab's `ipv4-prefix` / `ipv6-prefix` validators accept it. */
-export function isNetworkPrefix(value: string, family: "ipv4" | "ipv6"): boolean {
-  const text = value.trim();
-  return family === "ipv4" ? isIPv4Prefix(text) : isIPv6Prefix(text);
 }
 
 export type NeighborAfRangeField = "maximumPrefix" | "maximumPrefixOut" | "allowasIn" | "weight";

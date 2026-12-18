@@ -3,6 +3,8 @@ import { describe, it } from "node:test";
 import {
   canonicalAddress,
   canonicalPrefix,
+  isFamilyAddress,
+  isFamilyPrefix,
   isFqdn,
   isIPAddress,
   isIPAddressOrFqdn,
@@ -100,5 +102,34 @@ describe("keyed", () => {
     const map = keyed([" 2001:DB8::1 ", "2001:db8:0::1", "", null, "10.0.0.1", "2001:db8::1::2"]);
     assert.deepEqual([...map.values()], ["2001:DB8::1", "10.0.0.1", "2001:db8::1::2"]);
     assert.equal(map.has(canonicalPrefix("2001:db8::1")), true);
+  });
+});
+
+describe("isFamilyPrefix / isFamilyAddress", () => {
+  it("accepts only network prefixes of the family the lab ipaddrcheck accepts", () => {
+    assert.equal(isFamilyPrefix("10.0.0.0/24", "ipv4"), true);
+    assert.equal(isFamilyPrefix("0.0.0.0/0", "ipv4"), true);
+    assert.equal(isFamilyPrefix("10.0.0.1/24", "ipv4"), false);
+    assert.equal(isFamilyPrefix("010.0.0.0/24", "ipv4"), false);
+    assert.equal(isFamilyPrefix("10.0.0.0", "ipv4"), false);
+    assert.equal(isFamilyPrefix("10.0.0.0/33", "ipv4"), false);
+    assert.equal(isFamilyPrefix("10.0.0.0/08", "ipv4"), false);
+    assert.equal(isFamilyPrefix(" 10.0.0.0/8 ", "ipv4"), false);
+    assert.equal(isFamilyPrefix("2001:db8::/32", "ipv4"), false);
+    assert.equal(isFamilyPrefix("2001:db8::/32", "ipv6"), true);
+    assert.equal(isFamilyPrefix("2001:db8::/032", "ipv6"), false);
+    assert.equal(isFamilyPrefix("::/0", "ipv6"), true);
+    assert.equal(isFamilyPrefix("2001:db8::1/32", "ipv6"), false);
+    assert.equal(isFamilyPrefix("2001:db8::/129", "ipv6"), false);
+    assert.equal(isFamilyPrefix("2001:db8::", "ipv6"), false);
+    assert.equal(isFamilyPrefix("10.0.0.0/24", "ipv6"), false);
+  });
+
+  it("accepts only addresses of the family", () => {
+    assert.equal(isFamilyAddress("192.0.2.1", "ipv4"), true);
+    assert.equal(isFamilyAddress("192.0.2.1", "ipv6"), false);
+    assert.equal(isFamilyAddress("2001:db8::1", "ipv6"), true);
+    assert.equal(isFamilyAddress("2001:db8::1", "ipv4"), false);
+    assert.equal(isFamilyAddress(" 192.0.2.1", "ipv4"), false);
   });
 });

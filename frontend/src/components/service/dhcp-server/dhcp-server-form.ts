@@ -21,8 +21,7 @@ import {
 import type { VyOSResponse } from "@/lib/types/api";
 import { ipv4ToNumber, isIPv4Address } from "@/lib/validators/ipv4-address";
 import { isIPv4Prefix } from "@/lib/validators/ipv4-prefix";
-
-const DOMAIN = /^([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)*[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$/;
+import { isFqdn } from "@/lib/validators/ip-address";
 
 export interface ServerDraft {
   mode: "new" | "existing";
@@ -161,10 +160,6 @@ export function serverDraftFrom(network: string, subnet: DHCPSubnet): ServerDraf
   };
 }
 
-function isValidDomain(domain: string): boolean {
-  return DOMAIN.test(domain) && domain.length <= 253;
-}
-
 /** True when a valid IPv4 address falls inside a valid CIDR. */
 export function isIPInSubnet(ip: string, subnet: string): boolean {
   if (!isIPv4Address(ip) || !isIPv4Prefix(subnet)) return false;
@@ -238,12 +233,12 @@ export function validateServerShared(draft: ServerDraft, subnetCidr: string): Se
   if (!draft.domainName.trim()) {
     return serverError("subnetForm.errors.domainNameRequired");
   }
-  if (!isValidDomain(draft.domainName.trim())) {
+  if (!isFqdn(draft.domainName.trim())) {
     return serverError("subnetForm.errors.domainNameInvalid");
   }
 
   for (const ds of filled(draft.domainSearch)) {
-    if (!isValidDomain(ds)) {
+    if (!isFqdn(ds)) {
       return { key: "subnetForm.errors.domainSearchInvalid", values: { value: ds } };
     }
   }
