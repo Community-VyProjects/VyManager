@@ -336,7 +336,7 @@ function PluginCard({ icon, title, configured, summary, hasWrite, onEdit, onRemo
               )}
             </Button>
             {configured && (
-              <Button size="sm" variant="outline" className="text-destructive hover:text-destructive" onClick={onRemove}>
+              <Button size="sm" variant="outline" className="text-destructive hover:text-destructive" aria-label={t("common.remove")} onClick={onRemove}>
                 <Trash2 className="h-3.5 w-3.5" />
               </Button>
             )}

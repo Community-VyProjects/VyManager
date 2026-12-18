@@ -67,6 +67,7 @@ export function DHCPv6RelayModal({ open, onOpenChange, config, capabilities, onS
   const listenNames = draft.listen.map((row) => row.interface);
   const upstreamNames = draft.upstream.map((row) => row.interface);
 
+  // The add-box text joins the check only on Save, so a half-typed address shows no error.
   const submitted: DHCPv6RelayDraft = {
     ...draft,
     upstream: draft.upstream.map((row) => ({
@@ -74,7 +75,7 @@ export function DHCPv6RelayModal({ open, onOpenChange, config, capabilities, onS
       addresses: withPendingValue(row.addresses, pendingServers[row.interface] ?? ""),
     })),
   };
-  const problem = dhcpv6RelayProblem(config, submitted, capabilities);
+  const problem = dhcpv6RelayProblem(config, draft, capabilities);
   const hasChanges = dhcpv6RelaySaveOps(config, normalizeDhcpv6RelayDraft(submitted)).length > 0;
 
   const handleOpenChange = (next: boolean) => {
@@ -84,6 +85,11 @@ export function DHCPv6RelayModal({ open, onOpenChange, config, capabilities, onS
 
   const handleSubmit = async () => {
     if (problem || !hasChanges) return;
+    const submittedProblem = dhcpv6RelayProblem(config, submitted, capabilities);
+    if (submittedProblem) {
+      setError(t(`modal.errors.${submittedProblem.key}`, submittedProblem.values));
+      return;
+    }
     setSaving(true);
     setError(null);
     try {
@@ -178,7 +184,15 @@ export function DHCPv6RelayModal({ open, onOpenChange, config, capabilities, onS
                     variant="ghost"
                     size="icon"
                     className="h-7 w-7 text-muted-foreground hover:text-destructive"
-                    onClick={() => update({ upstream: draft.upstream.filter((r) => r.interface !== row.interface) })}
+                    onClick={() => {
+                      update({ upstream: draft.upstream.filter((r) => r.interface !== row.interface) });
+                      // Text typed for a removed row must not come back when the interface is added again.
+                      setPendingServers((prev) => {
+                        const rest = { ...prev };
+                        delete rest[row.interface];
+                        return rest;
+                      });
+                    }}
                     aria-label={tc("removeValue", { value: row.interface })}
                   >
                     <X className="h-4 w-4" />

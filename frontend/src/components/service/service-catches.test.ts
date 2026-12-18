@@ -39,12 +39,20 @@ describe("the monitoring and relay screens' catches", () => {
 });
 
 describe("the monitoring and relay dialogs while a save runs", () => {
-  const modals = sources.filter((path) => /Modal\.tsx$/.test(path) && !path.endsWith("BroadcastRelayInstanceModal.tsx"));
+  const modals = sources.filter((path) => /Modal\.tsx$/.test(path));
+  const FIELD_LOCKED = "src/components/service/broadcast-relay/BroadcastRelayInstanceModal.tsx";
 
   it("lock their fields", () => {
-    assert.equal(modals.length, 12);
-    for (const path of modals) {
+    assert.equal(modals.length, 13);
+    for (const path of modals.filter((path) => path !== FIELD_LOCKED)) {
       assert.match(readFileSync(path, "utf8"), /<fieldset disabled=\{(saving|submitting)\} className="[^"]*">/, path);
+    }
+    // The broadcast relay instance dialog locks each control by itself.
+    const instance = readFileSync(FIELD_LOCKED, "utf8");
+    const controls = [...instance.matchAll(/<(NumberField|Input|Checkbox|InterfaceMultiSelect)\b(?:(?!\/>)[\s\S])*\/>/g)];
+    assert.equal(controls.length, 6);
+    for (const [control] of controls) {
+      assert.match(control, /disabled=\{(isEditMode \|\| )?loading\}/, control.split("\n")[0]);
     }
   });
 
@@ -52,7 +60,7 @@ describe("the monitoring and relay dialogs while a save runs", () => {
     for (const path of modals) {
       const source = readFileSync(path, "utf8");
       for (const match of source.matchAll(/<(NamedListSelect|Select|InterfaceSelect|InterfaceMultiSelect|VrfSelect)\b(?:(?!\/>|\n\s*>)[\s\S])*/g)) {
-        assert.match(match[0], /disabled=\{(saving|submitting)\}/, `${path}: ${match[0].split("\n")[0]}`);
+        assert.match(match[0], /disabled=\{(saving|submitting|loading)\}/, `${path}: ${match[0].split("\n")[0]}`);
       }
     }
   });
@@ -62,13 +70,18 @@ describe("the DHCP relay dialogs", () => {
   it("save a server typed into the add box but not added", () => {
     const v4 = readFileSync("src/components/service/dhcp-relay/DHCPRelayModal.tsx", "utf8");
     assert.match(v4, /const submitted: DHCPRelayDraft = \{ \.\.\.draft, servers: withPendingValue\(draft\.servers, pendingServer\) \};/);
-    assert.match(v4, /dhcpRelayProblem\(config, submitted, capabilities\)/);
+    // The add-box text is checked on Save only, so a half-typed address shows no error.
+    assert.match(v4, /const problem = dhcpRelayProblem\(config, draft, capabilities\);/);
+    assert.match(v4, /const submittedProblem = dhcpRelayProblem\(config, submitted, capabilities\);/);
     assert.match(v4, /updateConfig\(config, normalizeDhcpRelayDraft\(submitted\)\)/);
     assert.match(v4, /draft=\{pendingServer\}/);
 
     const v6 = readFileSync("src/components/service/dhcpv6-relay/DHCPv6RelayModal.tsx", "utf8");
     assert.match(v6, /addresses: withPendingValue\(row\.addresses, pendingServers\[row\.interface\] \?\? ""\),/);
-    assert.match(v6, /dhcpv6RelayProblem\(config, submitted, capabilities\)/);
+    assert.match(v6, /const problem = dhcpv6RelayProblem\(config, draft, capabilities\);/);
+    assert.match(v6, /const submittedProblem = dhcpv6RelayProblem\(config, submitted, capabilities\);/);
+    // Text typed for a removed upstream row does not come back with the interface.
+    assert.match(v6, /const rest = \{ \.\.\.prev \};\n\s*delete rest\[row\.interface\];/);
     assert.match(v6, /updateConfig\(config, normalizeDhcpv6RelayDraft\(submitted\)\)/);
     assert.match(v6, /draft=\{pendingServers\[row\.interface\] \?\? ""\}/);
   });

@@ -55,8 +55,9 @@ export function DHCPRelayModal({ open, onOpenChange, config, capabilities, onSuc
     setError(null);
   };
 
+  // The add-box text joins the check only on Save, so a half-typed address shows no error.
   const submitted: DHCPRelayDraft = { ...draft, servers: withPendingValue(draft.servers, pendingServer) };
-  const problem = dhcpRelayProblem(config, submitted, capabilities);
+  const problem = dhcpRelayProblem(config, draft, capabilities);
   const hasChanges = dhcpRelaySaveOps(config, normalizeDhcpRelayDraft(submitted)).length > 0;
 
   const handleOpenChange = (next: boolean) => {
@@ -66,6 +67,11 @@ export function DHCPRelayModal({ open, onOpenChange, config, capabilities, onSuc
 
   const handleSubmit = async () => {
     if (problem || !hasChanges) return;
+    const submittedProblem = dhcpRelayProblem(config, submitted, capabilities);
+    if (submittedProblem) {
+      setError(t(`modal.errors.${submittedProblem.key}`, submittedProblem.values));
+      return;
+    }
     setSaving(true);
     setError(null);
     try {
