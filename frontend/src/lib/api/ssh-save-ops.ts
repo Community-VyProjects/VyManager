@@ -95,9 +95,9 @@ function inRange(value: string, range: SSHRange): boolean {
   return n >= range.min && n <= range.max;
 }
 
-/** The compare key of a port: its number, so `022` and `22` are the same port. */
+/** The compare key of a port: the number of a digit string (`022` and `22` are one port); other text keys as itself. */
 export function sshPortKey(value: string): string {
-  return String(Number(value));
+  return /^[0-9]+$/.test(value) ? String(Number(value)) : value;
 }
 
 /** A `listen-address`: `ip-address`, or an `ipv6-link-local` address (optional zone). */

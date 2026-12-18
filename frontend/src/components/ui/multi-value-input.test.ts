@@ -350,6 +350,8 @@ describe("multi-value input", () => {
     assert.deepEqual(withPendingValue(["example.com"], " ", lower), ["example.com"]);
     // The keys the SSH and LLDP save checks compare by.
     assert.deepEqual(withPendingValue(["22"], " 022 ", sshPortKey), ["22"]);
+    // Text that is no digit string stays, so the save check rejects it instead of it being dropped.
+    assert.deepEqual(withPendingValue(["22"], "0x16", sshPortKey), ["22", "0x16"]);
     assert.deepEqual(withPendingValue(["2001:db8::1"], "2001:DB8:0::1", canonicalAddress), ["2001:db8::1"]);
     assert.deepEqual(withPendingValue(["2001:db8::/64"], "2001:DB8:0::/64", canonicalPrefix), ["2001:db8::/64"]);
     assert.deepEqual(withPendingValue(["2001:db8::/64"], "2001:db8:1::/64", canonicalPrefix), ["2001:db8::/64", "2001:db8:1::/64"]);
