@@ -40,7 +40,6 @@
     "deviceNamePlaceholder": "例如 ttyS1",
     "deviceNameInvalid": "设备名称必须是 ttyS 端口或 USB 串口总线路径。",
     "alias": "别名",
-    "optionalSuffix": "（可选）",
     "aliasPlaceholder": "例如 Router-OOB",
     "descriptionPlaceholder": "例如 主路由器带外控制台",
     "serialParameters": "串口参数",

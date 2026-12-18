@@ -30,8 +30,9 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/vyos/console-server", tags=["console-server"])
 
 # The device tag regex of service console-server (both labs). It allows a comma
-# and a pipe, so the name never shares a field with the value.
-_DEVICE_NAME = re.compile(r"ttyS\d+|usb\d+b.*p.*")
+# and a pipe, so the name never shares a field with the value. ASCII digits only,
+# as the lab validator takes.
+_DEVICE_NAME = re.compile(r"ttyS\d+|usb\d+b.*p.*", re.ASCII)
 
 
 # ============================================================================

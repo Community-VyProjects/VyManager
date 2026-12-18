@@ -133,7 +133,7 @@ export function ConsoleServerContent() {
         : {
             title: t("deleteAll.title"),
             description: t("deleteAll.description"),
-            confirmLabel: tc("apply"),
+            confirmLabel: t("content.removeAll"),
             failedMessage: t("content.removeAllFailed"),
             destructive: true,
             run: () => consoleServerService.deleteConsoleServer(),

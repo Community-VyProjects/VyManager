@@ -124,6 +124,7 @@ def test_batch_keeps_a_device_name_with_a_separator_whole(client, device):
     {"op": "set_device_speed", "device": "eth0", "value": "9600"},
     {"op": "set_device_speed", "device": "ttyS0\n", "value": "9600"},
     {"op": "set_device_speed", "device": "ttyS0 x", "value": "9600"},
+    {"op": "set_device_speed", "device": "ttyS\u0661", "value": "9600"},
 ])
 def test_batch_missing_or_invalid_device_is_400(client, operation):
     """A device op without a device the tag regex takes is 400, never a path from the value."""
@@ -211,7 +212,7 @@ def test_batch_device_on_zero_arg_op_is_400(client):
 
 
 def test_batch_value_on_device_only_op_is_400(client):
-    """A value on delete_device is 400, not a delete that drops the value and runs."""
+    """A value on delete_device_alias is 400, not a delete that drops the value and runs."""
     resp = _post(client, [{"op": "delete_device_alias", "device": "ttyS0", "value": "T-a"}])
     assert resp.status_code == 400, resp.text
     assert resp.json()["detail"] == "Operation delete_device_alias takes no value"

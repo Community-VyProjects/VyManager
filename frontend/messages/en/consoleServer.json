@@ -40,7 +40,6 @@
     "deviceNamePlaceholder": "e.g. ttyS1",
     "deviceNameInvalid": "Device name must be a ttyS port or a USB serial bus path.",
     "alias": "Alias",
-    "optionalSuffix": "(optional)",
     "aliasPlaceholder": "e.g. Router-OOB",
     "descriptionPlaceholder": "e.g. Main router out-of-band console",
     "serialParameters": "Serial Parameters",

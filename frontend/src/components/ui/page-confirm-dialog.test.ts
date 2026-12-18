@@ -157,8 +157,9 @@ describe("page confirm dialog", () => {
     assert.match(broadcast, /run: \(\) => broadcastRelayService\.deleteInstance\(config, action\.id\),/);
   });
 
-  it("closes the event handler, NDP proxy, SLA and TFTP server confirms when a refresh drops their subject", () => {
+  it("closes the console server, event handler, NDP proxy, SLA and TFTP server confirms when a refresh drops their subject", () => {
     for (const file of [
+      "service/console-server/ConsoleServerContent.tsx",
       "service/event-handler/EventHandlerContent.tsx",
       "service/ndp-proxy/NdpProxyContent.tsx",
       "service/sla/SLAContent.tsx",
@@ -166,6 +167,10 @@ describe("page confirm dialog", () => {
     ]) {
       assert.match(read(`src/components/${file}`), /if \(confirmOpen && !subjectPresent\) setConfirmOpen\(false\);/, file);
     }
+    assert.match(
+      read("src/components/service/console-server/ConsoleServerContent.tsx"),
+      /\? config\.devices\.some\(\(device\) => device\.name === confirmSubject\.name\)\n\s*: config\.configured;/,
+    );
     assert.match(read("src/components/service/event-handler/EventHandlerContent.tsx"), /\? events\.some\(\(ev\) => ev\.name === confirmSubject\.name\)\n\s*: config\.configured;/);
     assert.match(read("src/components/service/ndp-proxy/NdpProxyContent.tsx"), /\? existingNames\.includes\(confirmSubject\.name\)\n\s*: config\.configured;/);
     assert.match(read("src/components/service/sla/SLAContent.tsx"), /const subjectPresent = config\.configured;/);

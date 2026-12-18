@@ -77,13 +77,13 @@ describe("the service dialogs while a save runs", () => {
   });
 });
 
-describe("the conntrack sync, event handler, IPoE server, LLDP, NDP proxy, router advertisement, SLA, SSH and TFTP server screens", () => {
+describe("the conntrack sync, console server, event handler, IPoE server, LLDP, NDP proxy, router advertisement, SLA, SSH and TFTP server screens", () => {
   const swept = sources.filter((path) =>
-    /\/(conntrack-sync|event-handler|ipoe-server|lldp|ndp-proxy|router-advert|sla|ssh|tftp-server)\//.test(path),
+    /\/(conntrack-sync|console-server|event-handler|ipoe-server|lldp|ndp-proxy|router-advert|sla|ssh|tftp-server)\//.test(path),
   );
 
   it("take numbers as text and show errors through the shared error line", () => {
-    assert.equal(swept.length, 33);
+    assert.equal(swept.length, 35);
     const found = swept.flatMap((path) => {
       const source = readFileSync(path, "utf8");
       // A hand-styled error element (`<p className="text-xs text-destructive">`) counts; a red icon button does not.
