@@ -41,7 +41,7 @@ describe("system settings confirms", () => {
     assert.match(helper, /export function useSettingsSave\(onRefresh: \(\) => Promise<void>\)/);
     assert.match(helper, /if \(staged\(\)\) toast\.staged\(done\);\n\s*await onRefresh\(\);\n\s*return true;/);
     for (const file of screens) {
-      assert.doesNotMatch(read(file), /^  (onRefresh|onSuccess|onChanged): \(\) => void;/m, file);
+      assert.doesNotMatch(read(file), /^  (onRefresh|onSuccess|onChanged|onRestored): \(\) => void;/m, file);
     }
   });
 
@@ -68,6 +68,16 @@ describe("system settings confirms", () => {
     const modal = read("ArchiveRestoreModal.tsx");
     assert.match(modal, /if \(refused\) throw new Error\(refused\);/);
     assert.match(modal, /throw new Error\(caughtMessage\(err, t\("archive\.restoreUnexpected"\)\)\);/);
+  });
+
+  it("keeps the restore confirm running until the page reload landed", () => {
+    assert.match(read("ArchiveRestoreModal.tsx"), /await restore\(archive, filename\);\n\s*await onRestored\(\);/);
+  });
+
+  it("reloads a partly renumbered conntrack reorder before the rules leave busy", () => {
+    const panel = read("ConntrackPanel.tsx");
+    assert.match(panel, /if \(renumbered\) await onRefresh\(\);/);
+    assert.doesNotMatch(panel, /void onRefresh\(\)/);
   });
 
   it("shows the restore button only to users who may restore", () => {

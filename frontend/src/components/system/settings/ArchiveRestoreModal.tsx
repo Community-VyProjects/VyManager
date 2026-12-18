@@ -31,7 +31,8 @@ const DIFF_LOAD_FAILED = "__diff_load_failed__";
 interface ArchiveRestoreModalProps {
   location: string | null;
   onClose: () => void;
-  onRestored: () => void;
+  /** The page reload; the restore confirm stays running until it landed. */
+  onRestored: () => Promise<void>;
   isReadOnly?: boolean;
 }
 
@@ -170,11 +171,11 @@ export function ArchiveRestoreModal({
       confirmLabel: t("archive.confirmRestore"),
       failedMessage: t("archive.restoreFailedDetail"),
       destructive: true,
-      run: () => restore(archive, filename),
-      onSuccess: () => {
-        onClose();
-        onRestored();
+      run: async () => {
+        await restore(archive, filename);
+        await onRestored();
       },
+      onSuccess: onClose,
     });
     setConfirmOpen(true);
   };

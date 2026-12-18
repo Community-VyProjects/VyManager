@@ -449,7 +449,7 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
   const { busy, run, confirmRun } = useSettingsSave(onRefresh);
   const { toast } = useToast();
 
-  // Confirm before removing or turning off; the action outlives close so the text does not flip during the animation.
+  // Confirm before removing, turning on or turning off; the action outlives close so the text does not flip during the animation.
   const [confirm, setConfirm] = useState<PageConfirmAction | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const ask = ({ title, message, send, done, turnsOn = false }: Pending) => {
@@ -656,6 +656,9 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
         }
         const refused = failedSaveMessage(result, tc("saveFailed"));
         if (refused) {
+          // An earlier family is already renumbered on the device: reload before reporting, so the
+          // rules stay busy until the device order is on screen.
+          if (renumbered) await onRefresh();
           return { ...result, error: tc("rowError", { name: family, error: refused }) };
         }
         renumbered = true;
@@ -667,12 +670,11 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
         setReorderError(message);
         return;
       }
-      // An earlier family is already renumbered on the device: drop the draft and reload, so a
-      // retry starts from the device order instead of re-sending that family's permutation.
+      // An earlier family is already renumbered on the device (`send` reloaded it): drop the draft,
+      // so a retry starts from the device order instead of re-sending that family's permutation.
       toast.error(tc("saveFailed"), message);
       setReorderKind(null);
       setReorderError(null);
-      void onRefresh();
     };
     if (await run(send, t("orderSaved"), fail)) setReorderKind(null);
   };
