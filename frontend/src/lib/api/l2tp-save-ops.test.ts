@@ -343,10 +343,6 @@ describe("authentication", () => {
   });
 });
 
-// ============================================================================
-// Local users
-// ============================================================================
-
 describe("page deletes the lab verify refuses", () => {
   const user = (username: string): L2TPLocalUser => ({ username, password: MASKED_SECRET, disabled: false, rate_limit: {} });
   const server = (address: string): L2TPRadiusServer => ({ address, key: MASKED_SECRET, disabled: false, backup: false, disable_accounting: false });
@@ -398,6 +394,10 @@ describe("page deletes the lab verify refuses", () => {
     assert.equal(deleteProblem(config, { kind: "ipv6Pool", name: "V" }), null);
   });
 });
+
+// ============================================================================
+// Local users
+// ============================================================================
 
 describe("local users", () => {
   const stored: L2TPLocalUser = {

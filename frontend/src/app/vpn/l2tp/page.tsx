@@ -84,7 +84,7 @@ function L2TPPageInner() {
   const t = useTranslations("l2tp");
   const tc = useTranslations("common");
   const searchParams = useSearchParams();
-  const { canRead, canWrite } = usePermissions();
+  const { canRead, canWrite, isLoading: permissionsLoading } = usePermissions();
   const hasRead = canRead(FeatureGroup.L2TP);
   const hasWrite = canWrite(FeatureGroup.L2TP);
 
@@ -187,7 +187,8 @@ function L2TPPageInner() {
 
   const onSuccess = () => void reload();
 
-  if (!hasRead) {
+  // While permissions load, `!config` below shows the loading spinner.
+  if (!hasRead && !permissionsLoading) {
     return (
       <AppLayout>
         <div className="flex items-center justify-center h-[calc(100vh-200px)]">
