@@ -81,7 +81,7 @@ export function IPPoolModal({ open, onOpenChange, onSuccess, existingPool, pools
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Network className="h-5 w-5 text-primary" />
-            {isEdit ? t("ipPool.titleEdit") : t("ipPool.titleCreate")}
+            {isEdit ? t("ipPool.titleEdit") : t("ipPool.titleAdd")}
           </DialogTitle>
           <DialogDescription>{t("ipPool.description")}</DialogDescription>
         </DialogHeader>
@@ -132,7 +132,7 @@ export function IPPoolModal({ open, onOpenChange, onSuccess, existingPool, pools
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>{tc("cancel")}</Button>
           <Button onClick={handleSubmit} disabled={loading}>
-            {loading ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />{isEdit ? tc("saving") : tc("creating")}</> : isEdit ? tc("saveChanges") : t("createPool")}
+            {loading ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />{isEdit ? tc("saving") : t("adding")}</> : isEdit ? tc("saveChanges") : t("page.addPool")}
           </Button>
         </DialogFooter>
       </DialogContent>

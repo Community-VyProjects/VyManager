@@ -7,7 +7,6 @@
   "poolNameRequired": "Pool name is required",
   "poolExists": "Pool {name} already exists",
   "poolNameInvalid": "Pool name {name} must start with a letter, digit, - or _ and contain only letters, digits and _ - . +",
-  "createPool": "Create Pool",
   "timeout": "Timeout",
   "priority": "Priority",
   "adding": "Adding...",
@@ -273,7 +272,7 @@
   "ipPool": {
     "saveFailed": "Failed to save pool",
     "titleEdit": "Edit IP Pool",
-    "titleCreate": "Create IP Pool",
+    "titleAdd": "Add IP Pool",
     "description": "Configure an IPv4 client address pool.",
     "ranges": "Ranges",
     "rangePlaceholder": "192.168.100.0/24 or 192.168.1.1-192.168.1.254",
@@ -285,7 +284,7 @@
   "ipv6Pool": {
     "saveFailed": "Failed to save IPv6 pool",
     "titleEdit": "Edit IPv6 Pool",
-    "titleCreate": "Create IPv6 Pool",
+    "titleAdd": "Add IPv6 Pool",
     "description": "Configure an IPv6 client address pool.",
     "prefixes": "Prefixes",
     "delegatePrefixes": "Delegate Prefixes",
