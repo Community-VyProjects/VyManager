@@ -67,7 +67,11 @@ export function WebProxyCachePeerModal({ open, onOpenChange, peer, existingNames
   const handleSubmit = async () => {
     const problem = cachePeerProblem(draft, existingNames, isEdit);
     if (problem) {
-      setError(t(`errors.${problem.key}`, { ...problem.values, field: fieldLabels[problem.field] }));
+      setError(
+        problem.key === "range"
+          ? tc("rangeError", { ...problem.values, field: fieldLabels[problem.field] })
+          : t(`errors.${problem.key}`, { ...problem.values, field: fieldLabels[problem.field] }),
+      );
       return;
     }
     setLoading(true);

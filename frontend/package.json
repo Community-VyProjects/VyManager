@@ -73,7 +73,7 @@
     "test:sla-save": "tsx --test src/lib/api/sla-save-ops.test.ts",
     "test:dhcp-relay-save": "tsx --test src/lib/api/dhcp-relay-save-ops.test.ts",
     "test:dhcpv6-relay-save": "tsx --test src/lib/api/dhcpv6-relay-save-ops.test.ts",
-    "test:dns-dynamic-save": "tsx --test src/lib/api/dns-dynamic-save-ops.test.ts",
+    "test:dns-dynamic-save": "tsx --test src/lib/api/dns-dynamic-save-ops.test.ts src/lib/dns-dynamic-status.test.ts",
     "test:snmp-save": "tsx --test src/lib/api/snmp-save-ops.test.ts",
     "test:webproxy-save": "tsx --test src/lib/api/webproxy-save-ops.test.ts",
     "test:mpls-save": "tsx --test src/lib/api/mpls-save-ops.test.ts src/components/mpls/mpls-error-lines.test.ts",

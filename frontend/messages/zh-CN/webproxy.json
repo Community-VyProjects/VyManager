@@ -3,7 +3,6 @@
     "loadFailed": "加载 Web 代理配置失败",
     "title": "Web 代理",
     "configured": "已配置",
-    "unconfigured": "未配置",
     "subtitle": "Squid 缓存代理，配合 SquidGuard URL 过滤",
     "editSettings": "编辑设置",
     "defaultPort": "默认端口",
@@ -56,7 +55,6 @@
     "addAddress": "添加地址",
     "noListenAddresses": "尚未配置监听地址",
     "transparentMode": "透明模式",
-    "defaultLower": "默认",
     "enable": "启用",
     "disable": "禁用",
     "editFiltering": "编辑过滤",
@@ -150,7 +148,7 @@
   "squidguard": {
     "title": "SquidGuard 过滤",
     "description": "应用于所有流量的默认策略及全局允许/阻止列表。",
-    "autoUpdateHour": "自动更新时间（0-23 时）",
+    "autoUpdateHour": "自动更新时间（小时）",
     "save": "保存过滤设置"
   },
   "settings": {
@@ -158,7 +156,6 @@
     "description": "Squid 代理的全局端口、缓存大小和内容控制。",
     "outgoingPlaceholder": "例如 203.0.113.1",
     "diskCacheSizeMb": "磁盘缓存大小 (MB)",
-    "diskCachePlaceholder": "{min}-{max}（0 表示禁用）",
     "memCacheSizeMb": "内存缓存大小 (MB)",
     "maxObjectSizeKb": "最大对象大小 (KB)",
     "minObjectSizeKb": "最小对象大小 (KB)",
@@ -208,7 +205,6 @@
     "comma": "{field}不能包含逗号",
     "namePattern": "{field} {value} 须以非数字开头，第二个字符为字母或下划线，第三个为字母或数字，其后只能是字母、数字、_、- 或 .",
     "exists": "{field} {value} 已存在",
-    "range": "{field}必须在 {min} 到 {max} 之间",
     "listRange": "{field}：{value} 必须在 {min} 到 {max} 之间",
     "portDefault": "{field}：端口 {value} 默认已允许",
     "timeFormat": "{day} 的{field}必须为 HH:MM-HH:MM 格式，例如 08:00-17:00（当前为 {value}）"

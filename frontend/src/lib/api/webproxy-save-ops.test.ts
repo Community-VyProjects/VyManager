@@ -29,7 +29,6 @@ import {
   webProxySettingsDraft,
   webProxySettingsFromDraft,
   webProxySettingsProblem,
-  wholeOrNull,
   withTypedTimes,
 } from "./webproxy-save-ops";
 import { withPendingValue } from "../multi-value-pending";
@@ -310,8 +309,6 @@ describe("save checks", () => {
       assert.deepEqual(webProxySettingsProblem({ ...webProxySettingsDraft(config()), cacheSize: bad })?.field, "cacheSize");
     }
     assert.equal(cachePeerProblem({ ...cachePeerDraft(null), name: "up", address: "a", httpPort: " 3128 ", icpPort: "" }, [], false), null);
-    assert.equal(wholeOrNull(" 3128 "), 3128);
-    assert.equal(wholeOrNull(" "), null);
     assert.deepEqual(cachePeerFromDraft({ ...cachePeerDraft(null), name: " up ", address: " a ", httpPort: "08", icpPort: "" }), {
       name: "up",
       address: "a",

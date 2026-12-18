@@ -25,10 +25,8 @@ import {
   type SaltMinionCapabilities,
   type SaltMinionConfig,
 } from "@/lib/api/salt-minion";
-import {
-  saltMinionIntervalRange,
-  type SaltMinionIntervalRange,
-} from "@/lib/api/salt-minion-save-ops";
+import { saltMinionIntervalRange } from "@/lib/api/salt-minion-save-ops";
+import type { NumberRange } from "@/lib/validators/number-range";
 import { caughtMessage } from "@/lib/api-error";
 import { SaltMinionSettingsModal } from "./SaltMinionSettingsModal";
 import { usePermissions } from "@/hooks/usePermissions";
@@ -43,7 +41,7 @@ export function SaltMinionContent() {
 
   const [config, setConfig] = useState<SaltMinionConfig | null>(null);
   const [capabilities, setCapabilities] = useState<SaltMinionCapabilities | null>(null);
-  const [intervalRange, setIntervalRange] = useState<SaltMinionIntervalRange | null>(null);
+  const [intervalRange, setIntervalRange] = useState<NumberRange | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);

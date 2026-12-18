@@ -642,7 +642,7 @@ export function snmpCommunityProblem(
 }
 
 /** The community modal's check with the text still in its add boxes (`typed`), which is saved too. */
-export interface SNMPCommunityTypedCheck {
+interface SNMPCommunityTypedCheck {
   /** The draft with the typed client and network joined, as Save sends it. */
   submitted: SNMPCommunityDraft;
   /** What Save refuses. */

@@ -6,8 +6,9 @@ import type {
   DynamicNameEntry,
   NumericRange,
 } from "./dns-dynamic";
-import { parseWhole } from "./ndp-proxy-save-ops";
-import { inRange } from "../validators/number-range";
+import { inRange, parseWhole } from "../validators/number-range";
+import { isFqdn, isIPAddressOrFqdn } from "../validators/ip-address";
+import { withPendingValue } from "../multi-value-pending";
 
 /** What GET /config returns for a stored password. Never sent back. */
 export const MASKED_SECRET = "***";
@@ -26,6 +27,22 @@ export const USERNAME_MAX_LENGTH = 128;
 
 /** `[[:ascii:]]`: the lab regex for `username` and `password`. */
 const ASCII_PATTERN = /^[\x00-\x7F]*$/;
+
+/** `host-name` regex on both labs, matched whole: a host-name, or `@`/`*` and an optional suffix. */
+const HOSTNAME_PATTERN = /^(?:[A-Za-z0-9][-.A-Za-z0-9]*[A-Za-z0-9]|[@*][-.A-Za-z0-9]*)$/;
+
+/** `description` is at most 255 characters on both labs. */
+export const DESCRIPTION_MAX_LENGTH = 255;
+
+/** `address web url`: the lab takes an http or https URL. */
+function isWebUrl(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return (url.protocol === "http:" || url.protocol === "https:") && url.hostname !== "";
+  } catch {
+    return false;
+  }
+}
 
 export type AddressSource = "interface" | "web";
 
@@ -165,8 +182,10 @@ export type DNSDynamicEntryProblem =
   | { key: "nameExists"; values: { name: string } }
   | { key: "protocolRequired"; values: NoValues }
   | { key: "hostnameRequired"; values: NoValues }
+  | { key: "hostnameInvalid"; values: { value: string } }
   | { key: "addressRequired"; values: NoValues }
   | { key: "skipNeedsUrl"; values: NoValues }
+  | { key: "webUrlInvalid"; values: { value: string } }
   | { key: "usernameNotAscii"; values: NoValues }
   | { key: "usernameTooLong"; values: { max: number } }
   | { key: "passwordRequired"; values: NoValues }
@@ -174,7 +193,10 @@ export type DNSDynamicEntryProblem =
   | { key: "passwordNotAscii"; values: NoValues }
   | { key: "passwordTooLong"; values: { max: number } }
   | { key: "serverRequired"; values: NoValues }
+  | { key: "serverInvalid"; values: { value: string } }
   | { key: "keyRequired"; values: NoValues }
+  | { key: "zoneInvalid"; values: { value: string } }
+  | { key: "descriptionTooLong"; values: { max: number } }
   | { key: "ttlRange"; values: NumericRange }
   | { key: "expiryTimeRange"; values: NumericRange }
   | { key: "waitTimeRange"; values: NumericRange }
@@ -183,13 +205,16 @@ export type DNSDynamicEntryProblem =
 /**
  * The first reason the lab would reject this entry, or null. An untouched
  * edit (or an Add with nothing typed) sends nothing and is never blocked.
- * `existingNames` are the configured entries (for Add).
+ * `existingNames` are the configured entries (for Add). `unchecked` is a
+ * host-name still being typed: it counts as present but its own validity is
+ * not checked (see `dnsDynamicEntryTypedCheck`).
  */
 export function dnsDynamicEntryProblem(
   original: DynamicNameEntry | null,
   draft: DNSDynamicEntryDraft,
   existingNames: readonly string[],
   capabilities: Pick<DNSDynamicCapabilities, "ranges" | "values">,
+  unchecked = "",
 ): DNSDynamicEntryProblem | null {
   const updated = normalizeEntryDraft(draft);
   // A blank name emits nothing, so diff the leaves under a stand-in name to tell an empty Add.
@@ -203,9 +228,14 @@ export function dnsDynamicEntryProblem(
   }
   if (!updated.protocol) return { key: "protocolRequired", values: {} };
   if (updated.hostnames.length === 0) return { key: "hostnameRequired", values: {} };
+  const hostname = updated.hostnames.find((value) => value !== unchecked && !HOSTNAME_PATTERN.test(value));
+  if (hostname !== undefined) return { key: "hostnameInvalid", values: { value: hostname } };
   // A web source with no URL is a bare `address web` (ddclient's default lookup).
   if (!updated.address.web && !updated.address.interface) return { key: "addressRequired", values: {} };
   if (updated.address.web_skip && !updated.address.web_url) return { key: "skipNeedsUrl", values: {} };
+  if (updated.address.web_url && !isWebUrl(updated.address.web_url)) {
+    return { key: "webUrlInvalid", values: { value: updated.address.web_url } };
+  }
   if (updated.username !== null) {
     if (!ASCII_PATTERN.test(updated.username)) return { key: "usernameNotAscii", values: {} };
     if (updated.username.length > USERNAME_MAX_LENGTH) {
@@ -227,6 +257,11 @@ export function dnsDynamicEntryProblem(
     if (!updated.server) return { key: "serverRequired", values: {} };
     if (!updated.key) return { key: "keyRequired", values: {} };
   }
+  if (updated.server && !isIPAddressOrFqdn(updated.server)) return { key: "serverInvalid", values: { value: updated.server } };
+  if (updated.zone && !isFqdn(updated.zone)) return { key: "zoneInvalid", values: { value: updated.zone } };
+  if (updated.description && updated.description.length > DESCRIPTION_MAX_LENGTH) {
+    return { key: "descriptionTooLong", values: { max: DESCRIPTION_MAX_LENGTH } };
+  }
 
   const { ttl, expiry_time, wait_time } = capabilities.ranges;
   if (!inRange(draft.ttl, ttl)) return { key: "ttlRange", values: { min: ttl.min, max: ttl.max } };
@@ -240,6 +275,34 @@ export function dnsDynamicEntryProblem(
     return { key: "expiryBeforeWait", values: {} };
   }
   return null;
+}
+
+interface DNSDynamicEntryTypedCheck {
+  /** The draft with the typed host-name joined, as Save sends it. */
+  submitted: DNSDynamicEntryDraft;
+  /** What Save refuses. */
+  onSave: DNSDynamicEntryProblem | null;
+  /** What the dialog shows while editing: an error caused only by unfinished typed text waits for Save. */
+  shown: DNSDynamicEntryProblem | null;
+}
+
+/** The entry check with the host-name still in the add box (`typed`), which is saved too. */
+export function dnsDynamicEntryTypedCheck(
+  original: DynamicNameEntry | null,
+  draft: DNSDynamicEntryDraft,
+  typed: string,
+  existingNames: readonly string[],
+  capabilities: Pick<DNSDynamicCapabilities, "ranges" | "values">,
+): DNSDynamicEntryTypedCheck {
+  const submitted: DNSDynamicEntryDraft = { ...draft, hostnames: withPendingValue(draft.hostnames, typed) };
+  // Text equal to a host-name already listed adds nothing, so that value is checked as usual.
+  const trimmed = typed.trim();
+  const unchecked = draft.hostnames.some((value) => text(value) === trimmed) ? "" : trimmed;
+  return {
+    submitted,
+    onSave: dnsDynamicEntryProblem(original, submitted, existingNames, capabilities),
+    shown: dnsDynamicEntryProblem(original, submitted, existingNames, capabilities, unchecked),
+  };
 }
 
 // ---------------------------------------------------------------------------

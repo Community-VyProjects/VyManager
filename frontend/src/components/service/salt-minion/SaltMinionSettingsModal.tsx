@@ -28,8 +28,8 @@ import {
   draftFromConfig,
   saltMinionProblem,
   type SaltMinionDraft,
-  type SaltMinionIntervalRange,
 } from "@/lib/api/salt-minion-save-ops";
+import type { NumberRange } from "@/lib/validators/number-range";
 import { canonicalAddress } from "@/lib/validators/ip-address";
 import { withPendingValue } from "@/lib/multi-value-pending";
 import { caughtMessage } from "@/lib/api-error";
@@ -39,7 +39,7 @@ interface SaltMinionSettingsModalProps {
   onOpenChange: (open: boolean) => void;
   config: SaltMinionConfig;
   capabilities: SaltMinionCapabilities;
-  intervalRange: SaltMinionIntervalRange;
+  intervalRange: NumberRange;
   onSuccess: () => void;
 }
 

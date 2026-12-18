@@ -8,6 +8,10 @@ import type {
 import { isIPv6Address } from "../validators/ipv6-address";
 import { isIPv6Prefix } from "../validators/ipv6-prefix";
 import { canonicalPrefix } from "../validators/ip-address";
+import { parseWhole } from "../validators/number-range";
+
+// Re-exported for the screens and save ops that read it from here.
+export { parseWhole };
 
 /** `prefix <p> mode` allowed: on both labs; static is the lab default. */
 export const PREFIX_MODES = ["static", "auto", "interface"] as const;
@@ -19,13 +23,6 @@ function isPrefixMode(value: string | null): value is PrefixMode {
 
 function text(value: string | null | undefined): string {
   return (value ?? "").trim();
-}
-
-/** A typed whole number: blank is null, anything that is not digits is NaN. */
-export function parseWhole(value: string): number | null {
-  const trimmed = text(value);
-  if (!trimmed) return null;
-  return /^\d+$/.test(trimmed) ? Number(trimmed) : NaN;
 }
 
 /** A typed whole number outside the range (blank is unset and never out of range). */

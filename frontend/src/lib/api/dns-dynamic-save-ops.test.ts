@@ -8,6 +8,8 @@ import {
   dnsDynamicEntryDraft,
   dnsDynamicEntryProblem,
   dnsDynamicEntrySaveOps,
+  dnsDynamicEntryTypedCheck,
+  DESCRIPTION_MAX_LENGTH,
   dnsDynamicGlobalDraft,
   dnsDynamicGlobalProblem,
   dnsDynamicGlobalSaveOps,
@@ -395,6 +397,68 @@ describe("global save", () => {
     assert.deepEqual(dnsDynamicGlobalProblem({ interval: "6e1", vrf: "" }, CAPS), range);
     assert.equal(dnsDynamicGlobalProblem({ interval: "60", vrf: "" }, CAPS), null);
     assert.equal(dnsDynamicGlobalProblem({ interval: "", vrf: "" }, CAPS), null);
+  });
+});
+
+describe("entry lab validators", () => {
+  it("takes only host-names in the lab pattern", () => {
+    for (const ok of ["ab", "a.example", "host-1.example.com", "@", "*", "*.example", "@-x.y", "A9"]) {
+      assert.equal(problem(null, { ...FULL, hostnames: [ok] }), null, ok);
+    }
+    for (const bad of ["a", "-a.example", "a.example.", "a_b.example", "a b", "x@y", "**", "@_"]) {
+      assert.deepEqual(problem(null, { ...FULL, hostnames: ["b.example", bad] }), { key: "hostnameInvalid", values: { value: bad } }, bad);
+    }
+  });
+
+  it("checks a typed host-name on Save only, and a listed one as it is shown", () => {
+    const check = (typed: string, hostnames = ["b.example"]) =>
+      dnsDynamicEntryTypedCheck(null, draft(null, { ...FULL, hostnames }), typed, ["home"], CAPS);
+    const typing = check("host.");
+    assert.deepEqual(typing.onSave, { key: "hostnameInvalid", values: { value: "host." } });
+    assert.equal(typing.shown, null);
+    assert.deepEqual(typing.submitted.hostnames, ["b.example", "host."]);
+    const good = check(" c.example ");
+    assert.equal(good.onSave, null);
+    assert.deepEqual(normalizeEntryDraft(good.submitted).hostnames, ["b.example", "c.example"]);
+    // Typed text equal to a listed bad value adds nothing, so the listed value is still shown.
+    const listedBad = check("-x", ["-x"]);
+    assert.deepEqual(listedBad.shown, { key: "hostnameInvalid", values: { value: "-x" } });
+    // Unrelated typed text does not hide a bad listed value.
+    assert.deepEqual(check("c.", ["-x"]).shown, { key: "hostnameInvalid", values: { value: "-x" } });
+    // Only typed text still counts as a host-name.
+    assert.equal(check("c.example", []).onSave, null);
+  });
+
+  it("takes an IP address or host name as the server", () => {
+    for (const ok of ["192.0.2.1", "2001:db8::1", "members.dyndns.org", "ns1"]) assert.equal(problem(null, { ...FULL, server: ok }), null, ok);
+    for (const bad of ["-ns.example", "ns_1.example", "http://ns.example", "192.0.2.1:53"]) {
+      assert.deepEqual(problem(null, { ...FULL, server: bad }), { key: "serverInvalid", values: { value: bad } }, bad);
+    }
+    // Blank stays unset outside nsupdate.
+    assert.equal(problem(null, { ...FULL, server: " " }), null);
+  });
+
+  it("takes a domain name as the zone", () => {
+    assert.equal(problem(null, { ...FULL, zone: "example.com" }), null);
+    for (const bad of ["-example.com", "exa mple.com", "example.com/x"]) {
+      assert.deepEqual(problem(null, { ...FULL, zone: bad }), { key: "zoneInvalid", values: { value: bad } }, bad);
+    }
+  });
+
+  it("takes only an http or https web URL", () => {
+    const web = { ...FULL, addressSource: "web" as const };
+    for (const ok of ["http://checkip.dyndns.org", "https://api.ipify.org/", " https://192.0.2.1:8080/ip "]) {
+      assert.equal(problem(null, { ...web, webUrl: ok }), null, ok);
+    }
+    for (const bad of ["checkip.dyndns.org", "ftp://checkip.dyndns.org", "https://", "http//x"]) {
+      assert.deepEqual(problem(null, { ...web, webUrl: bad }), { key: "webUrlInvalid", values: { value: bad } }, bad);
+    }
+  });
+
+  it("takes a description of at most 255 characters", () => {
+    assert.equal(DESCRIPTION_MAX_LENGTH, 255);
+    assert.equal(problem(null, { ...FULL, description: "d".repeat(255) }), null);
+    assert.deepEqual(problem(null, { ...FULL, description: "d".repeat(256) }), { key: "descriptionTooLong", values: { max: 255 } });
   });
 });
 

@@ -155,10 +155,13 @@ describe("the dynamic DNS, Salt minion, SNMP and web proxy dialogs", () => {
 
   it("let the web proxy pick blocked MIME types only from the served list", () => {
     const settings = readFileSync("src/components/service/webproxy/WebProxySettingsModal.tsx", "utf8");
-    assert.match(settings, /const mimeOptions = caps\.options\.reply_block_mime;/);
-    // A loaded type missing from the list stays listed, so it can be removed.
-    assert.match(settings, /const mimeListed = \[\.\.\.mimeOptions, \.\.\.draft\.replyBlockMime\.filter\(\(mime\) => !mimeOptions\.includes\(mime\)\)\];/);
-    assert.doesNotMatch(settings, /suggestions=|mimeHint|safePortsHint|sslSafePortsHint|\?\? \[/);
+    // The shared ValueChecks keeps a loaded type missing from the served list, so it can be removed.
+    assert.match(settings, /import \{ ValueChecks \} from "@\/components\/network\/ValueFieldControls";/);
+    assert.match(
+      settings,
+      /<ValueChecks\n\s*id="wp-mime"\n\s*label=\{t\("content\.blockedMimeTypes"\)\}\n\s*values=\{caps\.options\.reply_block_mime\}\n\s*selected=\{draft\.replyBlockMime\}\n\s*onChange=\{\(replyBlockMime\) => update\(\{ replyBlockMime \}\)\}\n\s*disabled=\{loading\}/,
+    );
+    assert.doesNotMatch(settings, /mimeListed|toggleMime|suggestions=|mimeHint|safePortsHint|sslSafePortsHint|\?\? \[/);
   });
 
   it("save the time typed into each web proxy time-period day row", () => {
@@ -179,6 +182,10 @@ describe("the dynamic DNS, Salt minion, SNMP and web proxy dialogs", () => {
       for (const [field] of source.matchAll(/<NumberField\b(?:(?!\/>)[\s\S])*\/>/g)) {
         assert.match(field, /range=\{WEBPROXY_RANGES\.\w+\}/, `${file}: ${field.split("\n")[1]}`);
         assert.doesNotMatch(field, /placeholder="/, file);
+      }
+      // A range problem reads the shared message; the feature catalog has no copy of it.
+      if (source.includes("<NumberField")) {
+        assert.match(source, /problem\.key === "range"\n\s*\? tc\("rangeError", \{ \.\.\.problem\.values, field: /, file);
       }
     }
   });

@@ -407,7 +407,12 @@ describe("multi-value input", () => {
       [
         "src/components/service/dns-dynamic/DNSDynamicEntryModal.tsx",
         ["values={draft.hostnames}", "draft={pendingHostname}"],
-        ["withPendingValue(draft.hostnames, pendingHostname)"],
+        ["dnsDynamicEntryTypedCheck(\n    entry,\n    draft,\n    pendingHostname,"],
+      ],
+      [
+        "src/lib/api/dns-dynamic-save-ops.ts",
+        [],
+        ["withPendingValue(draft.hostnames, typed)"],
       ],
       [
         "src/components/service/salt-minion/SaltMinionSettingsModal.tsx",

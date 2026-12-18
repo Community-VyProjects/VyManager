@@ -64,7 +64,11 @@ export function WebProxyListenAddressModal({ open, onOpenChange, listenAddress, 
   const handleSubmit = async () => {
     const problem = listenAddressProblem(draft, existingAddresses, isEdit);
     if (problem) {
-      setError(t(`errors.${problem.key}`, { ...problem.values, field: fieldLabels[problem.field] }));
+      setError(
+        problem.key === "range"
+          ? tc("rangeError", { ...problem.values, field: fieldLabels[problem.field] })
+          : t(`errors.${problem.key}`, { ...problem.values, field: fieldLabels[problem.field] }),
+      );
       return;
     }
     setLoading(true);

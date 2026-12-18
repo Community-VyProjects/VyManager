@@ -231,8 +231,17 @@ describe("page confirm dialog", () => {
     assert.match(page, /const openConfirm = \(subject: ConfirmSubject\) => \{\n\s*if \(!hasWritePermission\) return;/);
     assert.equal(page.match(/openConfirm\(\{ kind:/g)?.length, 10);
     assert.match(page, /run: \(\) => webProxyService\.setUrlFilteringDisabled\(subject\.disable\),/);
-    // Every reload swaps the page for the spinner, so its confirm never outlives the subject.
-    assert.match(page, /const loadData = useCallback\(async \(refresh = false\) => \{\n\s*try \{\n\s*setLoading\(true\);/);
+    // A reload keeps the page mounted behind a refreshing flag, so a refresh that drops the subject closes the confirm.
+    assert.match(page, /const reload = \(\) => \{\n\s*setRefreshing\(true\);\n\s*return loadData\(true\);/);
+    assert.doesNotMatch(page.slice(page.indexOf("const loadData")), /^\s*setLoading\(true\);\n\s*(setError|const \[configData)/m);
+    assert.match(page, /const writeBusy = refreshing;/);
+    assert.match(page, /onClick=\{\(\) => openConfirm\(\{ kind: "deletePeer", name: p\.name \}\)\} disabled=\{writeBusy\}>/);
+    assert.match(page, /setConfirmSubject\(subject\);\n\s*setConfirm\(pageConfirm\(subject\)\);/);
+    assert.match(page, /if \(confirmOpen && \(confirmSubject === null \|\| !subjectPresent\(confirmSubject\)\)\) setConfirmOpen\(false\);/);
+    assert.match(page, /case "deletePeer":\n\s*return config\.cache_peers\.some\(\(p\) => p\.name === subject\.name\);/);
+    assert.match(page, /case "urlFiltering":\n\s*return config\.url_filtering\.disable !== subject\.disable;/);
+    // Clearing a section is labelled Clear; only deleting the service is Delete.
+    assert.match(page, /const label = subject\.target === "webproxy" \? tc\("delete"\) : tc\("clear"\);/);
   });
 
   it("builds the IPoE server deletes each render and closes the confirm when a reload drops its subject", () => {

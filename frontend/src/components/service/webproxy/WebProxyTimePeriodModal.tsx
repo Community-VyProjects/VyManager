@@ -143,7 +143,10 @@ export function WebProxyTimePeriodModal({ open, onOpenChange, timePeriod, caps, 
             <Input
               id="tp-desc"
               value={description}
-              onChange={(e) => setDescription(e.target.value)}
+              onChange={(e) => {
+                setDescription(e.target.value);
+                setError(null);
+              }}
               placeholder={tc("optionalDescription")}
             />
           </div>
@@ -181,7 +184,14 @@ export function WebProxyTimePeriodModal({ open, onOpenChange, timePeriod, caps, 
               </div>
             )}
             <div className="flex gap-2">
-              <Select value={newDay} onValueChange={setNewDay} disabled={loading}>
+              <Select
+                value={newDay}
+                onValueChange={(day) => {
+                  setNewDay(day);
+                  setError(null);
+                }}
+                disabled={loading}
+              >
                 <SelectTrigger className="w-32" aria-label={t("content.days")}>
                   <SelectValue />
                 </SelectTrigger>
@@ -191,12 +201,7 @@ export function WebProxyTimePeriodModal({ open, onOpenChange, timePeriod, caps, 
                   ))}
                 </SelectContent>
               </Select>
-              <Button
-                type="button"
-                variant="outline"
-                aria-label={tc("addValue", { label: t("content.days") })}
-                onClick={addDay}
-              >
+              <Button type="button" variant="outline" onClick={addDay}>
                 <Plus className="mr-2 h-4 w-4" />
                 {t("period.addDay")}
               </Button>

@@ -123,7 +123,11 @@ export function WebProxyRuleModal({
     };
     const problem = ruleProblem(submitted, existingNumbers, isEdit);
     if (problem) {
-      setError(t(`errors.${problem.key}`, { ...problem.values, field: t("rule.number") }));
+      setError(
+        problem.key === "range"
+          ? tc("rangeError", { ...problem.values, field: t("rule.number") })
+          : t(`errors.${problem.key}`, { ...problem.values, field: t("rule.number") }),
+      );
       return;
     }
     setLoading(true);

@@ -100,7 +100,11 @@ export function WebProxySquidGuardModal({ open, onOpenChange, squidguard, caps, 
     };
     const problem = squidGuardProblem(submitted);
     if (problem) {
-      setError(t(`errors.${problem.key}`, { ...problem.values, field: t("squidguard.autoUpdateHour") }));
+      setError(
+        problem.key === "range"
+          ? tc("rangeError", { ...problem.values, field: t("squidguard.autoUpdateHour") })
+          : t(`errors.${problem.key}`, { ...problem.values, field: t("squidguard.autoUpdateHour") }),
+      );
       return;
     }
     setLoading(true);

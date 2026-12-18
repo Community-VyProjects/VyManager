@@ -18,6 +18,7 @@ import { Loader2 } from "lucide-react";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { NumberField } from "@/components/ui/number-field";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
+import { ValueChecks } from "@/components/network/ValueFieldControls";
 import type { WebProxyConfig, WebProxyCapabilities } from "@/lib/api/webproxy";
 import {
   WEBPROXY_RANGES,
@@ -72,16 +73,6 @@ export function WebProxySettingsModal({ open, onOpenChange, config, caps, onSubm
     sslSafePorts: t("content.sslSafePorts"),
   };
 
-  // The lab takes only the fixed MIME list; a loaded type missing from it stays listed so it can be removed.
-  const mimeOptions = caps.options.reply_block_mime;
-  const mimeListed = [...mimeOptions, ...draft.replyBlockMime.filter((mime) => !mimeOptions.includes(mime))];
-  const toggleMime = (mime: string, checked: boolean) =>
-    update({
-      replyBlockMime: checked
-        ? [...draft.replyBlockMime, mime]
-        : draft.replyBlockMime.filter((value) => value !== mime),
-    });
-
   const handleOpenChange = (next: boolean) => {
     if (!next && loading) return;
     onOpenChange(next);
@@ -98,7 +89,11 @@ export function WebProxySettingsModal({ open, onOpenChange, config, caps, onSubm
     };
     const problem = webProxySettingsProblem(submitted);
     if (problem) {
-      setError(t(`errors.${problem.key}`, { ...problem.values, field: fieldLabels[problem.field] }));
+      setError(
+        problem.key === "range"
+          ? tc("rangeError", { ...problem.values, field: fieldLabels[problem.field] })
+          : t(`errors.${problem.key}`, { ...problem.values, field: fieldLabels[problem.field] }),
+      );
       return;
     }
     setLoading(true);
@@ -147,7 +142,6 @@ export function WebProxySettingsModal({ open, onOpenChange, config, caps, onSubm
               range={WEBPROXY_RANGES.cacheSize}
               value={draft.cacheSize}
               onChange={(cacheSize) => update({ cacheSize })}
-              placeholder={t("settings.diskCachePlaceholder", { ...WEBPROXY_RANGES.cacheSize })}
               mono
             />
             <NumberField
@@ -240,23 +234,17 @@ export function WebProxySettingsModal({ open, onOpenChange, config, caps, onSubm
             disabled={loading}
           />
 
-          <fieldset className="space-y-2 min-w-0">
-            <legend className="text-sm font-medium">{t("content.blockedMimeTypes")}</legend>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-60 overflow-y-auto rounded-md border border-border p-3">
-              {mimeListed.map((mime, index) => (
-                <div key={mime} className="flex items-center gap-2">
-                  <Checkbox
-                    id={`wp-mime-${index}`}
-                    checked={draft.replyBlockMime.includes(mime)}
-                    onCheckedChange={(checked) => toggleMime(mime, checked === true)}
-                  />
-                  <Label htmlFor={`wp-mime-${index}`} className="cursor-pointer font-mono text-xs">
-                    {mime}
-                  </Label>
-                </div>
-              ))}
-            </div>
-          </fieldset>
+          {/* The lab takes only the served MIME list; ValueChecks keeps a loaded type missing from it so it can be removed. */}
+          <div className="max-h-60 overflow-y-auto rounded-md border border-border p-3">
+            <ValueChecks
+              id="wp-mime"
+              label={t("content.blockedMimeTypes")}
+              values={caps.options.reply_block_mime}
+              selected={draft.replyBlockMime}
+              onChange={(replyBlockMime) => update({ replyBlockMime })}
+              disabled={loading}
+            />
+          </div>
         </fieldset>
 
         <FormErrorLine message={error} />

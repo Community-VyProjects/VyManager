@@ -145,7 +145,7 @@ export function DNSDynamicContent() {
             mono: (chunks) => <span className="font-mono">{chunks}</span>,
           }),
           confirmLabel: tc("delete"),
-          failedMessage: t("content.deleteFailed"),
+          failedMessage: tc("deleteFailed"),
           destructive: true,
           run: () => dnsDynamicService.deleteEntry(subject.name),
           onSuccess: () => void reload(),
@@ -154,7 +154,7 @@ export function DNSDynamicContent() {
           title: t("content.deleteServiceTitle"),
           description: t("content.deleteServiceConfirm"),
           confirmLabel: tc("delete"),
-          failedMessage: t("content.deleteFailed"),
+          failedMessage: tc("deleteFailed"),
           destructive: true,
           run: () => dnsDynamicService.deleteService(),
           onSuccess: () => void reload(),
@@ -245,7 +245,7 @@ export function DNSDynamicContent() {
                   <h1 className="text-2xl font-bold text-foreground">{t("content.title")}</h1>
                   {!hasWritePermission && <Badge variant="secondary">{tc("readOnly")}</Badge>}
                   <Badge variant={configured ? "default" : "secondary"} className={configured ? "bg-green-500/10 text-green-600 border-green-500/20" : ""}>
-                    {configured ? t("content.configured") : t("content.unconfigured")}
+                    {configured ? t("content.configured") : tc("notConfigured")}
                   </Badge>
                 </div>
                 <p className="text-sm text-muted-foreground mt-0.5">

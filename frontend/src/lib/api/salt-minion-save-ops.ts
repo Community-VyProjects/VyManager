@@ -6,12 +6,10 @@ import type {
 import { canonicalAddress, isIPAddressOrFqdn } from "../validators/ip-address";
 import { inRange, type NumberRange } from "../validators/number-range";
 
-export type SaltMinionIntervalRange = NumberRange;
-
 /** The interval bounds from capabilities, or null when they are missing. */
 export function saltMinionIntervalRange(
   capabilities: Pick<SaltMinionCapabilities, "features"> | null | undefined,
-): SaltMinionIntervalRange | null {
+): NumberRange | null {
   const range = capabilities?.features?.interval?.range;
   return typeof range?.min === "number" && typeof range?.max === "number"
     ? { min: range.min, max: range.max }
@@ -68,7 +66,7 @@ export type SaltMinionProblem =
 /** Blocks a save the lab validators would reject. */
 export function saltMinionProblem(
   draft: SaltMinionDraft,
-  range: SaltMinionIntervalRange,
+  range: NumberRange,
 ): SaltMinionProblem | null {
   const normalized = normalizeDraft(draft);
   const seen = new Set<string>();

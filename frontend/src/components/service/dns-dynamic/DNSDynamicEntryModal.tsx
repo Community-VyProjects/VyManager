@@ -32,13 +32,12 @@ import {
   IP_VERSION_DEFAULT,
   NSUPDATE,
   dnsDynamicEntryDraft,
-  dnsDynamicEntryProblem,
+  dnsDynamicEntryTypedCheck,
   dnsDynamicEntrySaveOps,
   normalizeEntryDraft,
   type AddressSource,
   type DNSDynamicEntryDraft,
 } from "@/lib/api/dns-dynamic-save-ops";
-import { withPendingValue } from "@/lib/multi-value-pending";
 import { caughtMessage } from "@/lib/api-error";
 
 interface Props {
@@ -68,9 +67,15 @@ export function DNSDynamicEntryModal({ open, onOpenChange, entry, existingNames,
     setError(null);
   };
 
-  // The check and the save read the host-names with the add-box text joined.
-  const submitted: DNSDynamicEntryDraft = { ...draft, hostnames: withPendingValue(draft.hostnames, pendingHostname) };
-  const problem = dnsDynamicEntryProblem(entry, submitted, existingNames, capabilities);
+  // The check and the save read the host-names with the add-box text joined; an error only the
+  // unfinished add-box text causes waits for Save.
+  const { submitted, onSave, shown: problem } = dnsDynamicEntryTypedCheck(
+    entry,
+    draft,
+    pendingHostname,
+    existingNames,
+    capabilities,
+  );
   const hasChanges = dnsDynamicEntrySaveOps(entry, normalizeEntryDraft(submitted)).length > 0;
   const nsupdate = draft.protocol.trim() === NSUPDATE;
   const ipVersionLabels: Record<string, string> = { ipv4: "IPv4", ipv6: "IPv6", both: t("entry.both") };
@@ -82,6 +87,10 @@ export function DNSDynamicEntryModal({ open, onOpenChange, entry, existingNames,
 
   const handleSubmit = async () => {
     if (problem || !hasChanges) return;
+    if (onSave) {
+      setError(t(`entry.errors.${onSave.key}`, onSave.values));
+      return;
+    }
     setSaving(true);
     setError(null);
     try {

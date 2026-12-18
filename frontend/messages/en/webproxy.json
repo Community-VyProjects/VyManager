@@ -3,7 +3,6 @@
     "loadFailed": "Failed to load web proxy configuration",
     "title": "Web Proxy",
     "configured": "Configured",
-    "unconfigured": "Unconfigured",
     "subtitle": "Squid caching proxy with squidGuard URL filtering",
     "editSettings": "Edit Settings",
     "defaultPort": "Default Port",
@@ -56,7 +55,6 @@
     "addAddress": "Add Address",
     "noListenAddresses": "No listen addresses configured",
     "transparentMode": "Transparent Mode",
-    "defaultLower": "default",
     "enable": "Enable",
     "disable": "Disable",
     "editFiltering": "Edit Filtering",
@@ -150,7 +148,7 @@
   "squidguard": {
     "title": "squidGuard Filtering",
     "description": "Default policy and global allow/block lists applied to all traffic.",
-    "autoUpdateHour": "Auto-update Hour (0-23)",
+    "autoUpdateHour": "Auto-update Hour",
     "save": "Save Filtering"
   },
   "settings": {
@@ -158,7 +156,6 @@
     "description": "Global Squid proxy ports, cache sizing and content controls.",
     "outgoingPlaceholder": "e.g. 203.0.113.1",
     "diskCacheSizeMb": "Disk Cache Size (MB)",
-    "diskCachePlaceholder": "{min}-{max} (0 disables)",
     "memCacheSizeMb": "Memory Cache Size (MB)",
     "maxObjectSizeKb": "Max Object Size (KB)",
     "minObjectSizeKb": "Min Object Size (KB)",
@@ -208,7 +205,6 @@
     "comma": "{field} cannot contain a comma",
     "namePattern": "{field} {value} must start with a non-digit, then a letter or underscore, then a letter or digit, then letters, digits, _, - or .",
     "exists": "{field} {value} already exists",
-    "range": "{field} must be between {min} and {max}",
     "listRange": "{field}: {value} must be between {min} and {max}",
     "portDefault": "{field}: port {value} is already allowed by default",
     "timeFormat": "{field} for {day} must be HH:MM-HH:MM, such as 08:00-17:00 (got {value})"
