@@ -16,6 +16,12 @@ import type {
   PPPoERadiusServer,
   PPPoERadiusSettings,
 } from "./pppoe-server";
+import { decimalInRange, inRange, type NumberRange } from "../validators/number-range";
+import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
+import { isIPv4Address, isIPv4Range } from "../validators/ipv4-address";
+import { isIPv6Prefix } from "../validators/ipv6-prefix";
+import { isIPAddress } from "../validators/ip-address";
+import { utf8Length } from "../validators/utf8-length";
 
 /** Request item for global ops; the builder ignores it. */
 export const GLOBAL_ITEM = "pppoe";
@@ -23,24 +29,9 @@ export const GLOBAL_ITEM = "pppoe";
 /** What the config response returns for a stored secret. */
 export const MASKED_SECRET = "***";
 
-/** A failed save check: a message key and the values its text names. */
-export interface SaveIssue<K extends string> {
-  problem: K;
-  params: Record<string, string | number>;
-}
-
-function issue<K extends string>(problem: K, params: Record<string, string | number> = {}): SaveIssue<K> {
-  return { problem, params };
-}
-
 // ============================================================================
 // Lab ranges (val_help) the capabilities do not carry
 // ============================================================================
-
-export interface NumberRange {
-  min: number;
-  max: number;
-}
 
 export const PPPOE_RANGES = {
   mtu: { min: 128, max: 16384 },
@@ -64,6 +55,8 @@ export const PPPOE_RANGES = {
   port: { min: 1, max: 65535 },
   radiusFailTime: { min: 0, max: 600 },
   radiusPriority: { min: 1, max: 255 },
+  /** authentication local-users username <u> rate-limit download / upload (probed on both labs). */
+  rateLimit: { min: 1, max: 10000000 },
   /** ppp-options ipv6-peer-interface-id-secret length (1.5). */
   peerInterfaceIdSecret: { min: 16, max: 128 },
 } as const satisfies Record<string, NumberRange>;
@@ -84,6 +77,37 @@ export const PADO_DISABLE = "disable";
 
 /** The peer-interface-id keyword that needs the secret on 1.5. */
 export const CALLING_SID = "calling-sid";
+
+// ============================================================================
+// Lab formats of the free-text leaves (the same on 1.4 and 1.5)
+// ============================================================================
+
+/** description: `.{0,255}`, counted in UTF-8 bytes. */
+export const DESCRIPTION_MAX = 255;
+/** access-concentrator: `[-_a-zA-Z0-9]+`. */
+const ACCESS_CONCENTRATOR = /^[-_a-zA-Z0-9]+$/;
+/** service-name: `[a-zA-Z0-9-]{1,100}`. */
+export const SERVICE_NAME_MAX = 100;
+const SERVICE_NAME = /^[a-zA-Z0-9-]{1,100}$/;
+/** client-ip-pool / client-ipv6-pool name: `[-_a-zA-Z0-9][\w\-.+]*`. */
+const POOL_NAME = /^[-_a-zA-Z0-9][\w\-.+]*$/;
+/** radius server key: `[[:ascii:]]{1,128}`. */
+export const RADIUS_KEY_MAX = 128;
+const RADIUS_KEY = /^[\x00-\x7f]{1,128}$/;
+/** ppp-options ipv6-interface-id and ipv6-peer-interface-id: four colon-separated digit groups. */
+const INTERFACE_ID = /^\d+(:\d+){3}$/;
+
+/**
+ * A client-ip-pool range: `a.b.c.d/len` (length 0-32, host bits allowed, no bare address) or a
+ * `start-end` range of two IPv4 addresses, start not above end, both in one /24 (probed on both labs).
+ */
+export function isPoolRange(value: string): boolean {
+  const slash = value.split("/");
+  if (slash.length === 2) return isIPv4Address(slash[0]) && /^(0|[1-9]\d?)$/.test(slash[1]) && Number(slash[1]) <= 32;
+  if (!isIPv4Range(value)) return false;
+  const [start, end] = value.split("-");
+  return start.split(".").slice(0, 3).join(".") === end.split(".").slice(0, 3).join(".");
+}
 
 // ============================================================================
 // Normalizers and emit helpers
@@ -113,37 +137,14 @@ function list(values: (string | null | undefined)[] | null | undefined): string[
   return out;
 }
 
-/** Whole number (no sign, exponent or fraction) inside the range. */
-function wholeInRange(value: string, range: NumberRange): boolean {
-  if (!/^\d+$/.test(value)) return false;
-  const n = Number(value);
-  return n >= range.min && n <= range.max;
-}
-
-/** Plain decimal (no sign or exponent) inside the range. */
-function decimalInRange(value: string, range: NumberRange): boolean {
-  if (!/^\d+(\.\d+)?$/.test(value)) return false;
-  const n = Number(value);
-  return n >= range.min && n <= range.max;
-}
-
-/** A filled value outside the range, as a keyed issue naming the bounds. */
-function rangeIssue<K extends string>(
-  problem: K,
-  value: string | null | undefined,
-  range: NumberRange,
-  extra: Record<string, string | number> = {},
-): SaveIssue<K> | null {
-  const v = text(value);
-  if (!v || wholeInRange(v, range)) return null;
-  return issue(problem, { min: range.min, max: range.max, ...extra });
-}
-
-/** A filled value that is not a whole number of at least `min`, as a keyed issue. */
+/**
+ * A filled value that is not a whole number of at least `min`, as a keyed issue. For the
+ * `numeric --positive` leaves, which have no upper bound, so the shared `rangeIssue` does not fit.
+ */
 function minimumIssue<K extends string>(problem: K, value: string | null | undefined, min: number): SaveIssue<K> | null {
   const v = text(value);
   if (!v || (/^\d+$/.test(v) && Number(v) >= min)) return null;
-  return issue(problem, { min });
+  return saveIssue(problem, { min });
 }
 
 /** Single-value leaf: set when changed, delete when cleared. */
@@ -237,6 +238,21 @@ function typedMask(stored: string | null | undefined, draft: string): boolean {
   return !stored && draft === MASKED_SECRET;
 }
 
+/**
+ * A leaf value the save adds or changes. Format checks read only these: a stored value a newer
+ * check would refuse must not block an unrelated edit.
+ */
+function changedValue(before: string | null | undefined, after: string | null | undefined): string | null {
+  const a = text(after);
+  return a && a !== text(before) ? a : null;
+}
+
+/** The trimmed entries of a `multi:` leaf the save adds (not stored before). */
+function addedValues(before: string[] | null | undefined, after: string[]): string[] {
+  const stored = list(before);
+  return list(after).filter((value) => !stored.includes(value));
+}
+
 /** First trimmed value that appears twice, or null. */
 function firstDuplicate(values: string[]): string | null {
   return values.find((value, index) => values.indexOf(value) !== index) ?? null;
@@ -264,6 +280,12 @@ export interface PPPoEGeneralDraft {
 }
 
 export type PPPoEGeneralProblem =
+  | "descriptionTooLong"
+  | "accessConcentratorInvalid"
+  | "serviceNameInvalid"
+  | "gatewayAddressInvalid"
+  | "nameServerInvalid"
+  | "winsServerInvalid"
   | "mtuRange"
   | "maxSessionsRange"
   | "threadCountInvalid"
@@ -274,26 +296,46 @@ export type PPPoEGeneralProblem =
 /** Lab verify limits on resolver lists (accel_ppp_util). */
 export const NAME_SERVER_LIMITS = { ipv4: 2, ipv6: 3, wins: 2 } as const;
 
+/** Format checks read only the values the save adds or changes (see `changedValue`). */
 export function generalProblem(
+  current: PPPoEConfigResponse,
   draft: PPPoEGeneralDraft,
   threadCountKeywords: string[],
 ): SaveIssue<PPPoEGeneralProblem> | null {
+  const description = changedValue(current.description, draft.description);
+  if (description && utf8Length(description) > DESCRIPTION_MAX) {
+    return saveIssue("descriptionTooLong", { max: DESCRIPTION_MAX });
+  }
+  const concentrator = changedValue(current.access_concentrator, draft.access_concentrator);
+  if (concentrator && !ACCESS_CONCENTRATOR.test(concentrator)) {
+    return saveIssue("accessConcentratorInvalid", { value: concentrator });
+  }
+  const serviceName = addedValues(current.service_names, draft.service_names).find((name) => !SERVICE_NAME.test(name));
+  if (serviceName) return saveIssue("serviceNameInvalid", { value: serviceName, max: SERVICE_NAME_MAX });
+  const gateway = changedValue(current.gateway_address, draft.gateway_address);
+  if (gateway && !isIPv4Address(gateway)) return saveIssue("gatewayAddressInvalid", { value: gateway });
+  const nameServer = addedValues(current.name_servers, draft.name_servers).find((server) => !isIPAddress(server));
+  if (nameServer) return saveIssue("nameServerInvalid", { value: nameServer });
+  const winsServer = addedValues(current.wins_servers, draft.wins_servers).find((server) => !isIPv4Address(server));
+  if (winsServer) return saveIssue("winsServerInvalid", { value: winsServer });
+  // The lab leaf also takes a range (`numeric --allow-range`): a stored one is not rechecked.
   const ranged = rangeIssue("mtuRange", draft.mtu, PPPOE_RANGES.mtu)
-    ?? rangeIssue("maxSessionsRange", draft.max_concurrent_sessions, PPPOE_RANGES.maxConcurrentSessions);
+    ?? rangeIssue("maxSessionsRange", changedValue(current.max_concurrent_sessions, draft.max_concurrent_sessions),
+      PPPOE_RANGES.maxConcurrentSessions);
   if (ranged) return ranged;
   const threads = text(draft.thread_count);
-  if (threads && !threadCountKeywords.includes(threads) && !wholeInRange(threads, PPPOE_RANGES.threadCount)) {
-    return issue("threadCountInvalid", { ...PPPOE_RANGES.threadCount });
+  if (threads && !threadCountKeywords.includes(threads) && !inRange(threads, PPPOE_RANGES.threadCount)) {
+    return saveIssue("threadCountInvalid", { ...PPPOE_RANGES.threadCount });
   }
   const servers = list(draft.name_servers);
   if (servers.filter((s) => !s.includes(":")).length > NAME_SERVER_LIMITS.ipv4) {
-    return issue("tooManyIpv4NameServers", { max: NAME_SERVER_LIMITS.ipv4 });
+    return saveIssue("tooManyIpv4NameServers", { max: NAME_SERVER_LIMITS.ipv4 });
   }
   if (servers.filter((s) => s.includes(":")).length > NAME_SERVER_LIMITS.ipv6) {
-    return issue("tooManyIpv6NameServers", { max: NAME_SERVER_LIMITS.ipv6 });
+    return saveIssue("tooManyIpv6NameServers", { max: NAME_SERVER_LIMITS.ipv6 });
   }
   if (list(draft.wins_servers).length > NAME_SERVER_LIMITS.wins) {
-    return issue("tooManyWinsServers", { max: NAME_SERVER_LIMITS.wins });
+    return saveIssue("tooManyWinsServers", { max: NAME_SERVER_LIMITS.wins });
   }
   return null;
 }
@@ -339,8 +381,8 @@ export type PPPoEAuthProblem = "localModeNeedsUser" | "radiusModeNeedsServer";
  */
 export function authProblem(current: PPPoEAuthentication, draft: PPPoEAuthDraft): SaveIssue<PPPoEAuthProblem> | null {
   const mode = text(draft.mode) || "local";
-  if (mode === "local" && current.local_users.length === 0) return issue("localModeNeedsUser");
-  if (mode === "radius" && current.radius.servers.length === 0) return issue("radiusModeNeedsServer");
+  if (mode === "local" && current.local_users.length === 0) return saveIssue("localModeNeedsUser");
+  if (mode === "radius" && current.radius.servers.length === 0) return saveIssue("radiusModeNeedsServer");
   return null;
 }
 
@@ -373,6 +415,9 @@ export type PPPoELocalUserProblem =
   | "userExists"
   | "passwordRequired"
   | "passwordIsMask"
+  | "staticIpInvalid"
+  | "rateDownloadRange"
+  | "rateUploadRange"
   | "rateLimitBothDirections";
 
 export function localUserProblem(
@@ -381,12 +426,18 @@ export function localUserProblem(
   configured: string[],
 ): SaveIssue<PPPoELocalUserProblem> | null {
   const username = text(draft.username);
-  if (!username) return issue("usernameRequired");
-  if (!current && configured.includes(username)) return issue("userExists", { username });
-  if (typedMask(null, draft.password)) return issue("passwordIsMask");
-  if (!current?.password && !secret(draft.password)) return issue("passwordRequired");
+  if (!username) return saveIssue("usernameRequired");
+  if (!current && configured.includes(username)) return saveIssue("userExists", { username });
+  if (typedMask(null, draft.password)) return saveIssue("passwordIsMask");
+  if (!current?.password && !secret(draft.password)) return saveIssue("passwordRequired");
+  const staticIp = changedValue(current?.static_ip, draft.static_ip);
+  if (staticIp && !isIPv4Address(staticIp)) return saveIssue("staticIpInvalid", { value: staticIp });
+  const rate = rangeIssue("rateDownloadRange", changedValue(current?.rate_limit.download, draft.rate_download),
+    PPPOE_RANGES.rateLimit)
+    ?? rangeIssue("rateUploadRange", changedValue(current?.rate_limit.upload, draft.rate_upload), PPPOE_RANGES.rateLimit);
+  if (rate) return rate;
   // Lab verify: a rate limit needs both directions.
-  if (!text(draft.rate_download) !== !text(draft.rate_upload)) return issue("rateLimitBothDirections");
+  if (!text(draft.rate_download) !== !text(draft.rate_upload)) return saveIssue("rateLimitBothDirections");
   return null;
 }
 
@@ -431,8 +482,10 @@ export interface PPPoERadiusServerDraft {
 export type PPPoERadiusServerProblem =
   | "addressRequired"
   | "addressExists"
+  | "addressInvalid"
   | "keyRequired"
   | "keyIsMask"
+  | "keyInvalid"
   | "portRange"
   | "acctPortRange"
   | "priorityRange"
@@ -444,10 +497,14 @@ export function radiusServerProblem(
   configured: string[],
 ): SaveIssue<PPPoERadiusServerProblem> | null {
   const address = text(draft.address);
-  if (!address) return issue("addressRequired");
-  if (!current && configured.includes(address)) return issue("addressExists", { address });
-  if (typedMask(null, draft.key)) return issue("keyIsMask");
-  if (!current?.key && !secret(draft.key)) return issue("keyRequired");
+  if (!address) return saveIssue("addressRequired");
+  if (!current && configured.includes(address)) return saveIssue("addressExists", { address });
+  // The address names an existing server and is not editable, so only Add checks its format.
+  if (!current && !isIPv4Address(address)) return saveIssue("addressInvalid", { address });
+  if (typedMask(null, draft.key)) return saveIssue("keyIsMask");
+  if (!current?.key && !secret(draft.key)) return saveIssue("keyRequired");
+  const key = secret(draft.key);
+  if (key && !RADIUS_KEY.test(key)) return saveIssue("keyInvalid", { max: RADIUS_KEY_MAX });
   return rangeIssue("portRange", draft.port, PPPOE_RANGES.port)
     ?? rangeIssue("acctPortRange", draft.acct_port, PPPOE_RANGES.port)
     ?? rangeIssue("priorityRange", draft.priority, PPPOE_RANGES.radiusPriority)
@@ -497,12 +554,16 @@ export interface PPPoERadiusSettingsDraft {
 }
 
 export type PPPoERadiusSettingsProblem =
+  | "sourceAddressInvalid"
+  | "nasIpAddressInvalid"
+  | "daeServerInvalid"
   | "timeoutRange"
   | "maxTryRange"
   | "interimIntervalRange"
   | "interimJitterRange"
   | "acctTimeoutRange"
   | "daePortRange"
+  | "daeNeedsServer"
   | "daeKeyIsMask"
   | "daeKeyRequired"
   | "multiplierRange";
@@ -511,24 +572,37 @@ export function radiusSettingsProblem(
   current: PPPoERadiusSettings,
   draft: PPPoERadiusSettingsDraft,
 ): SaveIssue<PPPoERadiusSettingsProblem> | null {
+  const source = changedValue(current.source_address, draft.source_address);
+  if (source && !isIPv4Address(source)) return saveIssue("sourceAddressInvalid", { value: source });
+  const nasIp = changedValue(current.nas_ip_address, draft.nas_ip_address);
+  if (nasIp && !isIPv4Address(nasIp)) return saveIssue("nasIpAddressInvalid", { value: nasIp });
   const ranged = rangeIssue("timeoutRange", draft.timeout, PPPOE_RANGES.radiusTimeout)
     ?? rangeIssue("maxTryRange", draft.max_try, PPPOE_RANGES.radiusMaxTry)
     ?? rangeIssue("interimIntervalRange", draft.accounting_interim_interval, PPPOE_RANGES.radiusAcctInterimInterval)
     ?? rangeIssue("interimJitterRange", draft.acct_interim_jitter, PPPOE_RANGES.radiusAcctInterimJitter)
     ?? rangeIssue("acctTimeoutRange", draft.acct_timeout, PPPOE_RANGES.radiusAcctTimeout);
   if (ranged) return ranged;
-  // Without a server the port and key are deleted (see radiusSettingsOps), so
-  // only a DAE server's port and key are checked.
+  // Without a server the port and key are never set (see radiusSettingsOps; a stored one may
+  // only be cleared), so only a DAE server's port and key are checked.
   if (text(draft.dae_server)) {
+    const daeServer = changedValue(current.dynamic_author.server, draft.dae_server);
+    if (daeServer && !isIPv4Address(daeServer)) return saveIssue("daeServerInvalid", { value: daeServer });
     const port = rangeIssue("daePortRange", draft.dae_port, PPPOE_RANGES.port);
     if (port) return port;
-    if (typedMask(current.dynamic_author.key, draft.dae_key)) return issue("daeKeyIsMask");
+    if (typedMask(current.dynamic_author.key, draft.dae_key)) return saveIssue("daeKeyIsMask");
     // Lab verify: a DAE server needs a key.
-    if (!secret(draft.dae_key)) return issue("daeKeyRequired");
+    if (!secret(draft.dae_key)) return saveIssue("daeKeyRequired");
+  } else if (!text(current.dynamic_author.server)) {
+    // A port or key stored without a server can only be kept or cleared here. (Clearing a stored
+    // server deletes all three, so what is typed beside it is not sent either.)
+    const dae = current.dynamic_author;
+    const portChanged = !!changedValue(dae.port, draft.dae_port);
+    const keyTyped = !!secret(draft.dae_key) && !(dae.key && draft.dae_key === MASKED_SECRET);
+    if (portChanged || keyTyped) return saveIssue("daeNeedsServer");
   }
   const multiplier = text(draft.rate_limit_multiplier);
   if (multiplier && !decimalInRange(multiplier, PPPOE_RANGES.radiusRateLimitMultiplier)) {
-    return issue("multiplierRange", { ...PPPOE_RANGES.radiusRateLimitMultiplier });
+    return saveIssue("multiplierRange", { ...PPPOE_RANGES.radiusRateLimitMultiplier });
   }
   return null;
 }
@@ -554,12 +628,18 @@ export function radiusSettingsOps(current: PPPoERadiusSettings, draft: PPPoERadi
     leaf(ops, "set_radius_dynamic_author_server", "delete_radius_dynamic_author_server", dae.server, draft.dae_server);
     leaf(ops, "set_radius_dynamic_author_port", "delete_radius_dynamic_author_port", dae.port, draft.dae_port);
     optionalSecret(ops, "set_radius_dynamic_author_key", "delete_radius_dynamic_author_key", dae.key, draft.dae_key);
-  } else {
-    // Lab: deleting the server alone commits but leaves port and key behind,
-    // so a cleared server deletes whichever of the three is stored.
-    if (text(dae.server)) ops.push({ op: "delete_radius_dynamic_author_server" });
+  } else if (text(dae.server)) {
+    // Lab: deleting the server alone commits but leaves port and key behind, so clearing a
+    // stored server deletes whichever of the three is stored.
+    ops.push({ op: "delete_radius_dynamic_author_server" });
     if (text(dae.port)) ops.push({ op: "delete_radius_dynamic_author_port" });
     if (dae.key) ops.push({ op: "delete_radius_dynamic_author_key" });
+  } else {
+    // A port or key stored without a server (left by a server-only delete) keeps its field
+    // enabled: an untouched one is left alone, a cleared one is deleted. Without a stored
+    // value the field is disabled, so nothing new is sent without a server.
+    if (text(dae.port) && !text(draft.dae_port)) ops.push({ op: "delete_radius_dynamic_author_port" });
+    if (dae.key && !secret(draft.dae_key)) ops.push({ op: "delete_radius_dynamic_author_key" });
   }
 
   const rl = current.rate_limit;
@@ -589,7 +669,12 @@ export interface PPPoEIPPoolDraft {
   next_pool: string;
 }
 
-export type PPPoEIPPoolProblem = "poolNameRequired" | "poolExists" | "nextPoolWithoutRange";
+export type PPPoEIPPoolProblem =
+  | "poolNameRequired"
+  | "poolExists"
+  | "poolNameInvalid"
+  | "rangeInvalid"
+  | "nextPoolWithoutRange";
 
 export function ipPoolProblem(
   current: PPPoEIPv4Pool | null,
@@ -597,10 +682,13 @@ export function ipPoolProblem(
   configured: string[],
 ): SaveIssue<PPPoEIPPoolProblem> | null {
   const name = text(draft.name);
-  if (!name) return issue("poolNameRequired");
-  if (!current && configured.includes(name)) return issue("poolExists", { name });
+  if (!name) return saveIssue("poolNameRequired");
+  if (!current && configured.includes(name)) return saveIssue("poolExists", { name });
+  if (!current && !POOL_NAME.test(name)) return saveIssue("poolNameInvalid", { name });
+  const range = addedValues(current?.ranges, draft.ranges).find((value) => !isPoolRange(value));
+  if (range) return saveIssue("rangeInvalid", { value: range });
   // Lab verify: a pool with next-pool must contain a range.
-  if (text(draft.next_pool) && list(draft.ranges).length === 0) return issue("nextPoolWithoutRange");
+  if (text(draft.next_pool) && list(draft.ranges).length === 0) return saveIssue("nextPoolWithoutRange");
   return null;
 }
 
@@ -636,13 +724,14 @@ export interface PPPoEIPv6PoolDraft {
 export type PPPoEIPv6PoolProblem =
   | "poolNameRequired"
   | "poolExists"
+  | "poolNameInvalid"
   | "prefixRequired"
-  | "prefixHasPipe"
+  | "prefixInvalid"
   | "duplicatePrefix"
   | "maskRange"
   | "delegateWithoutPrefix"
   | "delegatePrefixRequired"
-  | "delegatePrefixHasPipe"
+  | "delegatePrefixInvalid"
   | "delegationPrefixRequired"
   | "delegationPrefixRange"
   | "duplicateDelegate";
@@ -658,33 +747,39 @@ export function ipv6PoolProblem(
   configured: string[],
 ): SaveIssue<PPPoEIPv6PoolProblem> | null {
   const name = text(draft.name);
-  if (!name) return issue("poolNameRequired");
-  if (!current && configured.includes(name)) return issue("poolExists", { name });
+  if (!name) return saveIssue("poolNameRequired");
+  if (!current && configured.includes(name)) return saveIssue("poolExists", { name });
+  if (!current && !POOL_NAME.test(name)) return saveIssue("poolNameInvalid", { name });
   const prefixes = draft.prefixes.filter((row) => filled(row.prefix, row.mask));
-  if (prefixes.some((row) => !text(row.prefix))) return issue("prefixRequired");
-  // `|` separates the op's value parameters, so a prefix may not carry one.
-  const pipedPrefix = prefixes.find((row) => text(row.prefix).includes("|"));
-  if (pipedPrefix) return issue("prefixHasPipe", { prefix: text(pipedPrefix.prefix) });
+  if (prefixes.some((row) => !text(row.prefix))) return saveIssue("prefixRequired");
+  // `isIPv6Prefix` also refuses the `|` that separates the op's value parameters; a kept stored
+  // prefix passed the lab, so it carries none either.
+  const storedPrefixes = (current?.prefixes ?? []).map((row) => text(row.prefix));
+  const badPrefix = prefixes.map((row) => text(row.prefix))
+    .find((prefix) => !storedPrefixes.includes(prefix) && !isIPv6Prefix(prefix));
+  if (badPrefix) return saveIssue("prefixInvalid", { prefix: badPrefix });
   const duplicatePrefix = firstDuplicate(prefixes.map((row) => text(row.prefix)));
-  if (duplicatePrefix) return issue("duplicatePrefix", { prefix: duplicatePrefix });
+  if (duplicatePrefix) return saveIssue("duplicatePrefix", { prefix: duplicatePrefix });
   for (const row of prefixes) {
     const bad = rangeIssue("maskRange", row.mask, PPPOE_RANGES.ipv6PrefixMask, { prefix: text(row.prefix) });
     if (bad) return bad;
   }
   const delegates = draft.delegates.filter((row) => filled(row.prefix, row.delegation_prefix));
   // Lab verify: a delegate needs at least one prefix in the same pool.
-  if (delegates.length > 0 && prefixes.length === 0) return issue("delegateWithoutPrefix");
-  if (delegates.some((row) => !text(row.prefix))) return issue("delegatePrefixRequired");
-  const pipedDelegate = delegates.find((row) => text(row.prefix).includes("|"));
-  if (pipedDelegate) return issue("delegatePrefixHasPipe", { prefix: text(pipedDelegate.prefix) });
+  if (delegates.length > 0 && prefixes.length === 0) return saveIssue("delegateWithoutPrefix");
+  if (delegates.some((row) => !text(row.prefix))) return saveIssue("delegatePrefixRequired");
+  const storedDelegates = (current?.delegates ?? []).map((row) => text(row.prefix));
+  const badDelegate = delegates.map((row) => text(row.prefix))
+    .find((prefix) => !storedDelegates.includes(prefix) && !isIPv6Prefix(prefix));
+  if (badDelegate) return saveIssue("delegatePrefixInvalid", { prefix: badDelegate });
   for (const row of delegates) {
     const prefix = text(row.prefix);
-    if (!text(row.delegation_prefix)) return issue("delegationPrefixRequired", { prefix });
+    if (!text(row.delegation_prefix)) return saveIssue("delegationPrefixRequired", { prefix });
     const bad = rangeIssue("delegationPrefixRange", row.delegation_prefix, PPPOE_RANGES.ipv6DelegationPrefix, { prefix });
     if (bad) return bad;
   }
   const duplicateDelegate = firstDuplicate(delegates.map((row) => text(row.prefix)));
-  if (duplicateDelegate) return issue("duplicateDelegate", { prefix: duplicateDelegate });
+  if (duplicateDelegate) return saveIssue("duplicateDelegate", { prefix: duplicateDelegate });
   return null;
 }
 
@@ -745,19 +840,21 @@ export type PPPoEInterfaceProblem = "interfaceRequired" | "vlanInvalid" | "vlanM
 export function isVlanValue(value: string): boolean {
   const v = text(value);
   const parts = v.split("-");
-  if (parts.length > 2 || !parts.every((part) => wholeInRange(part, PPPOE_RANGES.vlan))) return false;
+  if (parts.length > 2 || !parts.every((part) => /^\d+$/.test(part) && inRange(part, PPPOE_RANGES.vlan))) return false;
   return parts.length === 1 || Number(parts[0]) < Number(parts[1]);
 }
 
+/** VLAN values are checked only when this save adds them (a stored one is not rechecked). */
 export function interfaceProblem(
+  current: PPPoEInterface | null,
   draft: PPPoEInterfaceDraft,
   vlanMonSupported: boolean,
 ): SaveIssue<PPPoEInterfaceProblem> | null {
-  if (!text(draft.interface)) return issue("interfaceRequired");
+  if (!text(draft.interface)) return saveIssue("interfaceRequired");
   const vlans = list(draft.vlans);
-  const bad = vlans.find((vlan) => !isVlanValue(vlan));
-  if (bad) return issue("vlanInvalid", { vlan: bad, ...PPPOE_RANGES.vlan });
-  if (vlanMonSupported && draft.vlan_mon && vlans.length === 0) return issue("vlanMonWithoutVlan");
+  const bad = addedValues(current?.vlans, draft.vlans).find((vlan) => !isVlanValue(vlan));
+  if (bad) return saveIssue("vlanInvalid", { vlan: bad, ...PPPOE_RANGES.vlan });
+  if (vlanMonSupported && draft.vlan_mon && vlans.length === 0) return saveIssue("vlanMonWithoutVlan");
   return null;
 }
 
@@ -806,9 +903,16 @@ export type PPPoEPppOptionsProblem =
   | "lcpEchoFailureMin"
   | "lcpEchoIntervalMin"
   | "lcpEchoTimeoutMin"
+  | "interfaceIdInvalid"
+  | "peerInterfaceIdInvalid"
   | "peerSecretRequired"
   | "peerSecretIsMask"
   | "peerSecretInvalid";
+
+/** An interface id: one of the leaf's keywords or four colon-separated digit groups. */
+function isInterfaceId(value: string, keywords: readonly string[]): boolean {
+  return keywords.includes(value) || INTERFACE_ID.test(value);
+}
 
 /** 16-128 printable ASCII characters without whitespace (lab constraint). */
 function validPeerSecret(value: string): boolean {
@@ -816,10 +920,17 @@ function validPeerSecret(value: string): boolean {
   return value.length >= min && value.length <= max && /^[\x21-\x7e]+$/.test(value);
 }
 
+/** The keywords the two interface-id leaves take besides the digit groups (served capabilities). */
+export interface PPPoEInterfaceIdKeywords {
+  interfaceId: string[];
+  peerInterfaceId: string[];
+}
+
 export function pppOptionsProblem(
   current: PPPoEPppOptions,
   draft: PPPoEPppOptionsDraft,
   secretSupported: boolean,
+  keywords: PPPoEInterfaceIdKeywords,
 ): SaveIssue<PPPoEPppOptionsProblem> | null {
   const bounded = rangeIssue("minMtuRange", draft.min_mtu, PPPOE_RANGES.pppMinMtu)
     ?? rangeIssue("mruRange", draft.mru, PPPOE_RANGES.pppMru)
@@ -828,14 +939,22 @@ export function pppOptionsProblem(
     ?? minimumIssue("lcpEchoIntervalMin", draft.lcp_echo_interval, PPPOE_MINIMUMS.lcpEcho)
     ?? minimumIssue("lcpEchoTimeoutMin", draft.lcp_echo_timeout, PPPOE_MINIMUMS.lcpEcho);
   if (bounded) return bounded;
+  const interfaceId = changedValue(current.ipv6_interface_id, draft.ipv6_interface_id);
+  if (interfaceId && !isInterfaceId(interfaceId, keywords.interfaceId)) {
+    return saveIssue("interfaceIdInvalid", { value: interfaceId });
+  }
+  const peerId = changedValue(current.ipv6_peer_interface_id, draft.ipv6_peer_interface_id);
+  if (peerId && !isInterfaceId(peerId, keywords.peerInterfaceId)) {
+    return saveIssue("peerInterfaceIdInvalid", { value: peerId });
+  }
   if (!secretSupported || text(draft.ipv6_peer_interface_id) !== CALLING_SID) return null;
   const stored = current.ipv6_peer_interface_id_secret;
   const value = draft.ipv6_peer_interface_id_secret;
-  if (typedMask(stored, value)) return issue("peerSecretIsMask");
+  if (typedMask(stored, value)) return saveIssue("peerSecretIsMask");
   if (stored && value === MASKED_SECRET) return null;
   // Lab verify (1.5): calling-sid needs the secret.
-  if (!value) return issue("peerSecretRequired");
-  if (!validPeerSecret(value)) return issue("peerSecretInvalid", { ...PPPOE_RANGES.peerInterfaceIdSecret });
+  if (!value) return saveIssue("peerSecretRequired");
+  if (!validPeerSecret(value)) return saveIssue("peerSecretInvalid", { ...PPPOE_RANGES.peerInterfaceIdSecret });
   return null;
 }
 
@@ -859,10 +978,19 @@ export function pppOptionsOps(
   secretSupported: boolean,
 ): BatchOperation[] {
   const ops: BatchOperation[] = [];
-  const draftSecret = secretSupported && text(draft.ipv6_peer_interface_id) === CALLING_SID
-    ? draft.ipv6_peer_interface_id_secret
-    : "";
-  if (pppOptionsSet(current) && !pppOptionsSet({ ...draft, ipv6_peer_interface_id_secret: draftSecret })) {
+  // Lab verify (1.5) needs the secret only for calling-sid and does not forbid it otherwise. The
+  // screen edits it only on calling-sid: leaving calling-sid deletes it; any other stored secret
+  // is left alone, so it stays in the node after the save.
+  const storedSecret = current.ipv6_peer_interface_id_secret;
+  const onCallingSid = secretSupported && text(draft.ipv6_peer_interface_id) === CALLING_SID;
+  const leavesCallingSid = secretSupported && !onCallingSid && text(current.ipv6_peer_interface_id) === CALLING_SID;
+  const secretAfter = onCallingSid ? draft.ipv6_peer_interface_id_secret : leavesCallingSid ? "" : storedSecret;
+  // The secret is hidden off calling-sid: a save that clears every leaf the screen shows would
+  // leave a node only the secret holds, which the screen cannot clear, so the node goes too.
+  const shownBefore = pppOptionsSet({ ...current, ipv6_peer_interface_id_secret: "" });
+  const shownAfter = pppOptionsSet({ ...draft, ipv6_peer_interface_id_secret: onCallingSid ? secretAfter : "" });
+  const clearsShown = shownBefore && !shownAfter;
+  if (clearsShown || (pppOptionsSet(current) && !pppOptionsSet({ ...draft, ipv6_peer_interface_id_secret: secretAfter }))) {
     // Everything cleared: drop the node instead of leaving it empty.
     ops.push({ op: "delete_ppp_options" });
     return ops;
@@ -882,10 +1010,11 @@ export function pppOptionsOps(
     current.ipv6_interface_id, draft.ipv6_interface_id);
   leaf(ops, "set_ppp_ipv6_peer_interface_id", "delete_ppp_ipv6_peer_interface_id",
     current.ipv6_peer_interface_id, draft.ipv6_peer_interface_id);
-  if (secretSupported) {
-    // The secret only serves calling-sid: leaving it deletes the stored one.
+  if (onCallingSid) {
     optionalSecret(ops, "set_ppp_ipv6_peer_interface_id_secret", "delete_ppp_ipv6_peer_interface_id_secret",
-      current.ipv6_peer_interface_id_secret, draftSecret);
+      storedSecret, draft.ipv6_peer_interface_id_secret);
+  } else if (leavesCallingSid && storedSecret) {
+    ops.push({ op: "delete_ppp_ipv6_peer_interface_id_secret" });
   }
   flag(ops, "set_ppp_ipv6_accept_peer_interface_id", "delete_ppp_ipv6_accept_peer_interface_id",
     current.ipv6_accept_peer_interface_id, draft.ipv6_accept_peer_interface_id);
@@ -931,34 +1060,34 @@ export type PPPoEAdvancedProblem =
   | "fwmarkRange";
 
 function validPadoDelay(delay: string): boolean {
-  return delay === PADO_DISABLE || wholeInRange(delay, PPPOE_RANGES.padoDelay);
+  return delay === PADO_DISABLE || (delay !== "" && inRange(delay, PPPOE_RANGES.padoDelay));
 }
 
 export function advancedProblem(draft: PPPoEAdvancedDraft): SaveIssue<PPPoEAdvancedProblem> | null {
   const rows = draft.pado_delays.filter((row) => filled(row.delay, row.sessions));
-  if (rows.some((row) => !text(row.delay))) return issue("padoDelayRequired");
+  if (rows.some((row) => !text(row.delay))) return saveIssue("padoDelayRequired");
   for (const row of rows) {
     const delay = text(row.delay);
-    if (!validPadoDelay(delay)) return issue("padoDelayInvalid", { delay, ...PPPOE_RANGES.padoDelay });
+    if (!validPadoDelay(delay)) return saveIssue("padoDelayInvalid", { delay, ...PPPOE_RANGES.padoDelay });
     const bad = rangeIssue("padoSessionsRange", row.sessions, PPPOE_RANGES.padoSessions, { delay });
     if (bad) return bad;
   }
   const duplicate = firstDuplicate(rows.map((row) => text(row.delay)));
-  if (duplicate) return issue("duplicatePadoDelay", { delay: duplicate });
+  if (duplicate) return saveIssue("duplicatePadoDelay", { delay: duplicate });
   // Lab verify (verify_pado_delay).
   const withoutSessions = rows.filter((row) => !text(row.sessions)).map((row) => text(row.delay));
-  if (withoutSessions.includes(PADO_DISABLE)) return issue("padoDisableNeedsSessions");
-  if (withoutSessions.length > 1) return issue("padoOneWithoutSessions");
+  if (withoutSessions.includes(PADO_DISABLE)) return saveIssue("padoDisableNeedsSessions");
+  if (withoutSessions.length > 1) return saveIssue("padoOneWithoutSessions");
   const disable = rows.find((row) => text(row.delay) === PADO_DISABLE);
   if (disable) {
     const limit = Number(text(disable.sessions));
     const after = rows.find((row) => text(row.sessions) && Number(text(row.sessions)) > limit);
-    if (after) return issue("padoAfterDisable", { delay: text(after.delay) });
+    if (after) return saveIssue("padoAfterDisable", { delay: text(after.delay) });
   }
   // Burst and timeout have no lab validator; the connection limit is a rate.
   const connectionLimit = text(draft.limits_connection_limit);
   if (draft.limits_enabled && connectionLimit && !CONNECTION_LIMIT_PATTERN.test(connectionLimit)) {
-    return issue("connectionLimitFormat", { value: connectionLimit });
+    return saveIssue("connectionLimitFormat", { value: connectionLimit });
   }
   if (draft.shaper_enabled) {
     const fwmark = rangeIssue("fwmarkRange", draft.shaper_fwmark, PPPOE_RANGES.shaperFwmark);

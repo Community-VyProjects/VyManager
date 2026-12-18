@@ -13,6 +13,7 @@ const read = (file: string) => readFileSync(join(FRONTEND, file), "utf8");
 const SHARED = "src/components/ui/page-confirm-dialog.tsx";
 const CALLERS = [
   "src/app/service/ipoe-server/page.tsx",
+  "src/app/service/pppoe-server/page.tsx",
   "src/components/bgp/BgpContent.tsx",
   "src/components/container/ContainerContent.tsx",
   "src/components/container/ContainersTab.tsx",
@@ -78,6 +79,7 @@ const REMOVED_COPIES = [
   "src/components/service/ipoe-server/DeleteConfirmModal.tsx",
   "src/components/service/lldp/DeleteLLDPInterfaceModal.tsx",
   "src/components/service/ndp-proxy/DeleteNdpProxyInterfaceModal.tsx",
+  "src/components/service/pppoe-server/DeleteConfirmModal.tsx",
   "src/components/service/router-advert/DeleteRouterAdvertInterfaceModal.tsx",
   "src/components/service/tftp-server/DeleteListenAddressModal.tsx",
   "src/components/system/settings/SettingsConfirmDialog.tsx",
@@ -257,6 +259,25 @@ describe("page confirm dialog", () => {
     assert.equal(page.match(/ipoeServerService\.delete/g)?.length, 7);
     assert.equal(page.match(/openConfirm\(\{ kind:/g)?.length, 7);
     assert.doesNotMatch(read("src/components/service/ipoe-server/index.ts"), /DeleteConfirmModal/);
+  });
+
+  it("builds the PPPoE server deletes and session reset each render and closes the confirm when its subject goes", () => {
+    const page = read("src/app/service/pppoe-server/page.tsx");
+    assert.match(page, /<PageConfirmDialog\n\s*open=\{confirmOpen\}\n\s*onOpenChange=\{setConfirmOpen\}\n\s*action=\{confirmSubject && pageConfirm\(confirmSubject\)\}\n\s*\/>/);
+    assert.equal(page.match(/setConfirmSubject\(/g)?.length, 1);
+    assert.match(page, /const openConfirm = \(subject: ConfirmSubject\) => \{\n\s*if \(!hasWrite\) return;\n\s*setConfirmSubject\(subject\);/);
+    assert.match(page, /if \(confirmOpen && !subjectPresent\) setConfirmOpen\(false\);/);
+    // A reset reloads the sessions it changed. A stream update that drops the session does not close
+    // the confirm, so a failed reset's error stays; the config subjects still close when they go.
+    assert.match(page, /case "sessionReset": return true;/);
+    assert.match(page, /case "interface": return config\.interfaces\.some\(/);
+    assert.match(page, /run: \(\) => pppoeServerService\.resetSession\(subject\.username\),\n(\s*\/\/[^\n]*\n)?\s*onSuccess: \(\) => void fetchSessions\(\),/);
+    assert.match(page, /\} from "@\/components\/service\/pppoe-server";/);
+    // Every delete and the session reset go through the confirm: seven calls, seven confirm openers.
+    assert.equal(page.match(/pppoeServerService\.(delete\w*|resetSession)\(/g)?.length, 7);
+    assert.equal(page.match(/openConfirm\(\{ kind:/g)?.length, 7);
+    assert.doesNotMatch(page, /setDeleteTarget|deleteTarget/);
+    assert.doesNotMatch(read("src/components/service/pppoe-server/index.ts"), /DeleteConfirmModal/);
   });
 
   it("closes the NHRP and OpenFabric confirm when a refresh drops its subject", () => {

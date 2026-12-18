@@ -7,6 +7,7 @@ import { describe, it } from "node:test";
 // error lines are the shared FormErrorLine, not a hand-copied block.
 const DIRS = [
   "src/app/service/ipoe-server",
+  "src/app/service/pppoe-server",
   "src/components/service/broadcast-relay",
   "src/components/service/conntrack-sync",
   "src/components/service/console-server",
@@ -18,6 +19,7 @@ const DIRS = [
   "src/components/service/lldp",
   "src/components/service/monitoring",
   "src/components/service/ndp-proxy",
+  "src/components/service/pppoe-server",
   "src/components/service/router-advert",
   "src/components/service/salt-minion",
   "src/components/service/sla",
@@ -58,7 +60,7 @@ describe("the service dialogs while a save runs", () => {
   const FIELD_LOCKED = "src/components/service/broadcast-relay/BroadcastRelayInstanceModal.tsx";
 
   it("lock their fields", () => {
-    assert.equal(modals.length, 57);
+    assert.equal(modals.length, 67);
     for (const path of modals.filter((path) => path !== FIELD_LOCKED)) {
       assert.match(readFileSync(path, "utf8"), /<fieldset disabled=\{(saving|submitting|loading)\} className="[^"]*">/, path);
     }
@@ -81,13 +83,13 @@ describe("the service dialogs while a save runs", () => {
   });
 });
 
-describe("the conntrack sync, console server, dynamic DNS, event handler, IPoE server, LLDP, NDP proxy, router advertisement, Salt minion, SLA, SNMP, SSH, TFTP server and web proxy screens", () => {
+describe("the conntrack sync, console server, dynamic DNS, event handler, IPoE server, LLDP, NDP proxy, PPPoE server, router advertisement, Salt minion, SLA, SNMP, SSH, TFTP server and web proxy screens", () => {
   const swept = sources.filter((path) =>
-    /\/(conntrack-sync|console-server|dns-dynamic|event-handler|ipoe-server|lldp|ndp-proxy|router-advert|salt-minion|sla|snmp|ssh|tftp-server|webproxy)\//.test(path),
+    /\/(conntrack-sync|console-server|dns-dynamic|event-handler|ipoe-server|lldp|ndp-proxy|pppoe-server|router-advert|salt-minion|sla|snmp|ssh|tftp-server|webproxy)\//.test(path),
   );
 
   it("take numbers as text and show errors through the shared error line", () => {
-    assert.equal(swept.length, 60);
+    assert.equal(swept.length, 73);
     const found = swept.flatMap((path) => {
       const source = readFileSync(path, "utf8");
       // A hand-styled error element (`<p className="text-xs text-destructive">`) counts; a red icon button does not.

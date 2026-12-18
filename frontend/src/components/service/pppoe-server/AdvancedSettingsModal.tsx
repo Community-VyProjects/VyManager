@@ -15,7 +15,10 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Separator } from "@/components/ui/separator";
-import { AlertCircle, Loader2, Plus, Settings, Trash2 } from "lucide-react";
+import { NamedListSelect } from "@/components/ui/named-list-select";
+import { NumberField } from "@/components/ui/number-field";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { Loader2, Plus, Settings, Trash2 } from "lucide-react";
 import { pppoeServerService, PPPoECapabilities, PPPoEConfigResponse } from "@/lib/api/pppoe-server";
 import {
   advancedProblem,
@@ -24,8 +27,7 @@ import {
   type PPPoEAdvancedDraft,
   type PPPoEPadoDelayRow,
 } from "@/lib/api/pppoe-server-save-ops";
-import type { ApiError } from "@/lib/types/api";
-import { NamedListSelect } from "@/components/ui/named-list-select";
+import { caughtMessage } from "@/lib/api-error";
 
 interface AdvancedSettingsModalProps {
   open: boolean;
@@ -35,10 +37,30 @@ interface AdvancedSettingsModalProps {
   capabilities: PPPoECapabilities | null;
 }
 
+type LogLevelKey =
+  | "advanced.logLevel0"
+  | "advanced.logLevel1"
+  | "advanced.logLevel2"
+  | "advanced.logLevel3"
+  | "advanced.logLevel4"
+  | "advanced.logLevel5";
+
+/** Labels for the `log level` values (0-5); the page's advanced card reads the same map. */
+export function logLevelLabels(t: (key: LogLevelKey) => string): Record<string, string> {
+  return {
+    "0": t("advanced.logLevel0"),
+    "1": t("advanced.logLevel1"),
+    "2": t("advanced.logLevel2"),
+    "3": t("advanced.logLevel3"),
+    "4": t("advanced.logLevel4"),
+    "5": t("advanced.logLevel5"),
+  };
+}
+
+/** Mounted with a fresh key on every open, so the fields start from the config on screen. */
 export function AdvancedSettingsModal({ open, onOpenChange, onSuccess, config, capabilities }: AdvancedSettingsModalProps) {
   const t = useTranslations("pppoeServerSettings");
   const tc = useTranslations("common");
-  // The page remounts this modal (key) on every open, so state seeds from props.
   const [draft, setDraft] = useState<PPPoEAdvancedDraft>(() => ({
     log_level: config.log.level || "",
     pado_delays: config.pado_delays.map((d) => ({ delay: d.delay, sessions: d.sessions || "" })),
@@ -59,14 +81,7 @@ export function AdvancedSettingsModal({ open, onOpenChange, onSuccess, config, c
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const logLabels: Record<string, string> = {
-    "0": t("advanced.logLevel0"),
-    "1": t("advanced.logLevel1"),
-    "2": t("advanced.logLevel2"),
-    "3": t("advanced.logLevel3"),
-    "4": t("advanced.logLevel4"),
-    "5": t("advanced.logLevel5"),
-  };
+  const logLabels = logLevelLabels(t);
   const update = (patch: Partial<PPPoEAdvancedDraft>) => setDraft((current) => ({ ...current, ...patch }));
   const updateDelay = (index: number, patch: Partial<PPPoEPadoDelayRow>) => {
     update({ pado_delays: draft.pado_delays.map((row, i) => (i === index ? { ...row, ...patch } : row)) });
@@ -89,13 +104,13 @@ export function AdvancedSettingsModal({ open, onOpenChange, onSuccess, config, c
       onOpenChange(false);
       onSuccess();
     } catch (err) {
-      setError((err as ApiError).message || t("advanced.updateFailed"));
+      setError(caughtMessage(err, t("advanced.updateFailed")));
     } finally {
       setLoading(false);
     }
   };
 
-  const { padoDelay, padoSessions, shaperFwmark } = PPPOE_RANGES;
+  const { padoDelay, padoSessions } = PPPOE_RANGES;
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
@@ -108,7 +123,7 @@ export function AdvancedSettingsModal({ open, onOpenChange, onSuccess, config, c
           <DialogDescription>{t("advanced.description")}</DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4">
+        <fieldset disabled={loading} className="space-y-4">
           <div className="space-y-2">
             <Label htmlFor="pppoe-log-level">{t("advanced.logLevel")}</Label>
             <NamedListSelect
@@ -118,6 +133,7 @@ export function AdvancedSettingsModal({ open, onOpenChange, onSuccess, config, c
               labels={logLabels}
               noneLabel={t("advanced.defaultUnset")}
               onValueChange={(log_level) => update({ log_level })}
+              disabled={loading}
             />
           </div>
 
@@ -139,19 +155,21 @@ export function AdvancedSettingsModal({ open, onOpenChange, onSuccess, config, c
           {draft.pado_delays.map((row, i) => (
             <div key={i} className="flex gap-2 items-center">
               <Input
+                id={`pppoe-pado-delay-${i}`}
+                aria-label={t("advanced.delayRow", { n: i + 1 })}
                 list="pppoe-pado-delay-keywords"
                 value={row.delay}
                 onChange={(e) => updateDelay(i, { delay: e.target.value })}
-                placeholder={t("advanced.delayPlaceholder", { min: padoDelay.min, max: padoDelay.max })}
+                placeholder={tc("rangePlaceholder", { ...padoDelay })}
                 className="flex-1 font-mono text-sm"
               />
               <Input
-                type="number"
-                min={padoSessions.min}
-                max={padoSessions.max}
+                id={`pppoe-pado-sessions-${i}`}
+                aria-label={t("advanced.sessionsRow", { n: i + 1 })}
+                inputMode="numeric"
                 value={row.sessions}
                 onChange={(e) => updateDelay(i, { sessions: e.target.value })}
-                placeholder={t("advanced.sessionsPlaceholder")}
+                placeholder={tc("rangePlaceholder", { ...padoSessions })}
                 className="w-32 text-sm"
               />
               <Button
@@ -159,6 +177,7 @@ export function AdvancedSettingsModal({ open, onOpenChange, onSuccess, config, c
                 variant="ghost"
                 size="icon"
                 className="h-9 w-9 shrink-0"
+                aria-label={tc("removeValue", { value: row.delay.trim() || t("advanced.delayRow", { n: i + 1 }) })}
                 onClick={() => update({ pado_delays: draft.pado_delays.filter((_, j) => j !== i) })}
               >
                 <Trash2 className="h-4 w-4 text-destructive" />
@@ -181,7 +200,7 @@ export function AdvancedSettingsModal({ open, onOpenChange, onSuccess, config, c
                 id="pppoe-limits-burst"
                 value={draft.limits_burst}
                 onChange={(e) => update({ limits_burst: e.target.value })}
-                placeholder="10"
+                placeholder={t("examplePlaceholder", { example: "10" })}
                 disabled={!draft.limits_enabled}
               />
             </div>
@@ -191,12 +210,12 @@ export function AdvancedSettingsModal({ open, onOpenChange, onSuccess, config, c
                 id="pppoe-limits-conn"
                 value={draft.limits_connection_limit}
                 onChange={(e) => update({ limits_connection_limit: e.target.value })}
-                placeholder="60/sec"
+                placeholder={t("examplePlaceholder", { example: "60/sec" })}
                 disabled={!draft.limits_enabled}
               />
             </div>
             <div className="space-y-2">
-              <Label htmlFor="pppoe-limits-timeout">{t("advanced.timeout")}</Label>
+              <Label htmlFor="pppoe-limits-timeout">{t("timeout")}</Label>
               <Input
                 id="pppoe-limits-timeout"
                 value={draft.limits_timeout}
@@ -212,19 +231,14 @@ export function AdvancedSettingsModal({ open, onOpenChange, onSuccess, config, c
             <Checkbox id="pppoe-shaper" checked={draft.shaper_enabled} onCheckedChange={(v) => update({ shaper_enabled: !!v })} />
             <Label htmlFor="pppoe-shaper" className="cursor-pointer font-medium">{t("advanced.shaper")}</Label>
           </div>
-          <div className="space-y-2">
-            <Label htmlFor="pppoe-shaper-fwmark">FWMark</Label>
-            <Input
-              id="pppoe-shaper-fwmark"
-              type="number"
-              min={shaperFwmark.min}
-              max={shaperFwmark.max}
-              value={draft.shaper_fwmark}
-              onChange={(e) => update({ shaper_fwmark: e.target.value })}
-              placeholder={`${shaperFwmark.min}-${shaperFwmark.max}`}
-              disabled={!draft.shaper_enabled}
-            />
-          </div>
+          <NumberField
+            id="pppoe-shaper-fwmark"
+            label={t("advanced.fwmark")}
+            value={draft.shaper_fwmark}
+            onChange={(shaper_fwmark) => update({ shaper_fwmark })}
+            range={PPPOE_RANGES.shaperFwmark}
+            disabled={!draft.shaper_enabled}
+          />
 
           <Separator />
           <div className="flex items-center gap-2">
@@ -253,7 +267,7 @@ export function AdvancedSettingsModal({ open, onOpenChange, onSuccess, config, c
                 id="pppoe-script-change"
                 value={draft.scripts_on_change}
                 onChange={(e) => update({ scripts_on_change: e.target.value })}
-                placeholder="/path/to/script"
+                placeholder={t("examplePlaceholder", { example: "/config/scripts/on-change.sh" })}
                 disabled={!draft.scripts_enabled}
               />
             </div>
@@ -263,7 +277,7 @@ export function AdvancedSettingsModal({ open, onOpenChange, onSuccess, config, c
                 id="pppoe-script-down"
                 value={draft.scripts_on_down}
                 onChange={(e) => update({ scripts_on_down: e.target.value })}
-                placeholder="/path/to/script"
+                placeholder={t("examplePlaceholder", { example: "/config/scripts/on-down.sh" })}
                 disabled={!draft.scripts_enabled}
               />
             </div>
@@ -275,7 +289,7 @@ export function AdvancedSettingsModal({ open, onOpenChange, onSuccess, config, c
                 id="pppoe-script-pre-up"
                 value={draft.scripts_on_pre_up}
                 onChange={(e) => update({ scripts_on_pre_up: e.target.value })}
-                placeholder="/path/to/script"
+                placeholder={t("examplePlaceholder", { example: "/config/scripts/on-pre-up.sh" })}
                 disabled={!draft.scripts_enabled}
               />
             </div>
@@ -285,19 +299,14 @@ export function AdvancedSettingsModal({ open, onOpenChange, onSuccess, config, c
                 id="pppoe-script-up"
                 value={draft.scripts_on_up}
                 onChange={(e) => update({ scripts_on_up: e.target.value })}
-                placeholder="/path/to/script"
+                placeholder={t("examplePlaceholder", { example: "/config/scripts/on-up.sh" })}
                 disabled={!draft.scripts_enabled}
               />
             </div>
           </div>
-        </div>
+        </fieldset>
 
-        {error && (
-          <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-            <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-            <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
-          </div>
-        )}
+        <FormErrorLine message={error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={loading}>{tc("cancel")}</Button>

@@ -2,10 +2,15 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { PPPoESessionLabelDefinition, PPPoESessionLabelRule } from "@/lib/api/pppoe-server";
 import {
+  plainNumber,
   sessionKey,
+  sessionLabelDefinitions,
+  sessionLabelDraft,
   sessionLabelMatches,
+  sessionLabelsProblem,
   sessionMetricValue,
   sessionRecognizedLabels,
+  type SessionLabelDraft,
   type SessionWithRates,
 } from "./sessionLabels";
 
@@ -80,5 +85,59 @@ describe("PPPoE session labels", () => {
   it("keys a session by interface, username and calling station id", () => {
     assert.equal(sessionKey(session({ calling_sid: "aa:bb" })), "ppp0:u1:aa:bb");
     assert.equal(sessionKey(session()), "ppp0:u1:");
+  });
+});
+
+describe("the session label editor", () => {
+  const draft = (overrides: Partial<SessionLabelDraft> = {}, rules: Partial<SessionLabelDraft["rules"]> = {}): SessionLabelDraft => {
+    const base = sessionLabelDraft(ratioLabel({ priority: 5 }, 0.2));
+    return { ...base, ...overrides, rules: { ...base.rules, ...rules } };
+  };
+
+  it("edits priority and factor as text, with the defaults a stored label uses", () => {
+    assert.equal(draft().priority, "5");
+    assert.equal(draft().rules.factor, "0.2");
+    const bare = sessionLabelDraft({ code: "c", name: "n", rules: null });
+    assert.equal(bare.priority, "10");
+    assert.equal(bare.rules.factor, "0.1");
+  });
+
+  it("writes a stored factor without an exponent, so it round-trips through the save check", () => {
+    for (const factor of [0.0000001, 1e22, 1.5e-10, 2.5e21, 0.1, 3, 0]) {
+      const text = sessionLabelDraft(ratioLabel({}, factor)).rules.factor;
+      assert.doesNotMatch(text, /e/i, text);
+      assert.equal(Number(text), factor, text);
+      assert.equal(sessionLabelsProblem([{ ...draft(), rules: { ...draft().rules, factor: text } }]), null, text);
+      assert.equal(sessionLabelDefinitions([{ ...draft(), rules: { ...draft().rules, factor: text } }])[0].rules?.factor, factor);
+    }
+    assert.equal(plainNumber(0.0000001), "0.0000001");
+    assert.equal(plainNumber(1e22), "10000000000000000000000");
+    assert.equal(plainNumber(1.5e-10), "0.00000000015");
+    assert.equal(plainNumber(-1.25e21), "-1250000000000000000000");
+  });
+
+  it("names the label a check fails on", () => {
+    assert.equal(sessionLabelsProblem([draft()]), null);
+    assert.deepEqual(sessionLabelsProblem([draft({ name: " " })]), { problem: "labelIncomplete", params: { label: "traffic-skew" } });
+    assert.deepEqual(sessionLabelsProblem([draft({ code: "", name: "" })]), { problem: "labelUnnamed", params: {} });
+    assert.deepEqual(sessionLabelsProblem([draft(), draft({ code: " traffic-skew " })]),
+      { problem: "labelDuplicateCode", params: { code: "traffic-skew" } });
+    for (const factor of ["", "-1", "1e3", "abc", "."]) {
+      assert.deepEqual(sessionLabelsProblem([draft({}, { factor })]), { problem: "labelFactor", params: { label: "traffic-skew" } }, factor);
+    }
+    for (const priority of ["", "1.5", "2147483648", "-2147483649", "x"]) {
+      assert.deepEqual(sessionLabelsProblem([draft({ priority })]),
+        { problem: "labelPriority", params: { label: "traffic-skew", min: "-2147483648", max: "2147483647" } }, priority);
+    }
+    assert.equal(sessionLabelsProblem([draft({ priority: "-2147483648" }, { factor: "0" })]), null);
+  });
+
+  it("saves trimmed text and the typed numbers", () => {
+    const [saved] = sessionLabelDefinitions([draft({ code: " c ", name: " n ", priority: " -3 " }, { factor: "1.25" })]);
+    assert.equal(saved.code, "c");
+    assert.equal(saved.name, "n");
+    assert.equal(saved.priority, -3);
+    assert.equal(saved.rules?.factor, 1.25);
+    assert.equal(saved.severity, "info");
   });
 });

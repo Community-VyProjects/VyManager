@@ -2,10 +2,11 @@
   "title": "PPPoE Server",
   "subtitle": "Manage Point-to-Point over Ethernet broadband access server",
   "configured": "Configured",
-  "notConfigured": "Not Configured",
   "loadingConfig": "Loading PPPoE configuration...",
   "yes": "Yes",
   "no": "No",
+  "editRow": "Edit {name}",
+  "deleteRow": "Delete {name}",
   "errors": {
     "loadConfig": "Failed to load configuration",
     "loadSessions": "Failed to load active sessions",
@@ -18,26 +19,28 @@
     "labelFactor": "Label {label} ratio factor must be a number of 0 or more"
   },
   "deleteServer": {
-    "button": "Delete PPPoE Server",
-    "name": "entire PPPoE configuration",
-    "warning": "This will remove the entire PPPoE server configuration including all users, pools, and settings."
+    "button": "Delete PPPoE Server"
   },
-  "deleteTypes": {
-    "pppoeServer": "PPPoE Server",
-    "pppoeSession": "PPPoE session",
-    "interface": "Interface",
-    "localUser": "Local User",
-    "radiusServer": "RADIUS Server",
-    "ipPool": "IP Pool",
-    "ipv6Pool": "IPv6 Pool"
+  "confirm": {
+    "server": "Delete the PPPoE server configuration?",
+    "sessionReset": "Reset the sessions of <mono>{name}</mono>?",
+    "interface": "Delete interface <mono>{name}</mono>?",
+    "localUser": "Delete local user <mono>{name}</mono>?",
+    "radiusServer": "Delete RADIUS server <mono>{address}</mono>?",
+    "ipPool": "Delete IP pool <mono>{name}</mono>?",
+    "ipv6Pool": "Delete IPv6 pool <mono>{name}</mono>?"
+  },
+  "confirmFailed": {
+    "server": "Failed to delete the PPPoE server",
+    "sessionReset": "Failed to reset the sessions",
+    "interface": "Failed to delete the interface",
+    "localUser": "Failed to delete the local user",
+    "radiusServer": "Failed to delete the RADIUS server",
+    "ipPool": "Failed to delete the IP pool",
+    "ipv6Pool": "Failed to delete the IPv6 pool"
   },
   "stats": {
-    "connectedClients": "Connected Clients",
-    "localUsers": "Local Users",
-    "radiusServers": "RADIUS Servers",
-    "ipPools": "IP Pools",
-    "ipv6Pools": "IPv6 Pools",
-    "interfaces": "Interfaces"
+    "connectedClients": "Connected Clients"
   },
   "tabs": {
     "overview": "Overview",
@@ -46,43 +49,20 @@
     "authentication": "Authentication",
     "ipPools": "IP Pools",
     "ipv6Pools": "IPv6 Pools",
-    "pppOptions": "PPP Options",
     "advanced": "Advanced"
   },
   "overview": {
-    "generalSettings": "General Settings",
-    "accessConcentrator": "Access Concentrator",
-    "nameServers": "Name Servers",
-    "winsServers": "WINS Servers",
-    "maxSessions": "Max Sessions",
-    "threads": "Threads",
-    "defaultPool": "Default Pool",
-    "defaultIpv6Pool": "Default IPv6 Pool",
-    "sessionControl": "Session Control"
+    "threads": "Threads"
   },
   "pppOptions": {
-    "title": "PPP Options",
-    "minMtu": "Min MTU",
     "lcpFailure": "LCP Failure",
     "lcpInterval": "LCP Interval",
-    "disableCcp": "Disable CCP",
-    "ipNegotiation": "IP Negotiation",
-    "encryption": "Encryption",
-    "interfaceCache": "Interface Cache",
     "lcpEcho": "LCP Echo",
-    "failure": "Failure",
-    "interval": "Interval",
-    "timeout": "Timeout",
-    "ipv6InterfaceIds": "IPv6 Interface IDs",
-    "interfaceId": "Interface ID",
-    "peerInterfaceId": "Peer Interface ID",
     "acceptPeerId": "Accept Peer ID"
   },
   "sessionColumns": {
     "username": "User",
-    "interface": "Interface",
     "ip": "IP address",
-    "mtu": "MTU",
     "callingSid": "Calling SID",
     "uptime": "Uptime",
     "rxRate": "RX rate (upload)",
@@ -99,9 +79,9 @@
     "resume": "Resume",
     "pause": "Pause",
     "searchPlaceholder": "Search user, IP, interface",
-    "labels": "Labels",
     "minPps": "Min PPS",
     "maxPps": "Max PPS",
+    "ipv6Filter": "IPv6 filter",
     "ipv6All": "IPv6: All",
     "ipv6Present": "IPv6: Present",
     "ipv6Absent": "IPv6: Absent",
@@ -109,8 +89,8 @@
     "maxRxBytes": "Max RX upload bytes",
     "minTxBytes": "Min TX download bytes",
     "maxTxBytes": "Max TX download bytes",
+    "labelFilter": "Label filter",
     "labelsAll": "Labels: All",
-    "clear": "Clear",
     "matching": "{count} matching",
     "loading": "Loading active sessions...",
     "empty": "No active PPPoE sessions",
@@ -118,11 +98,12 @@
     "graphTitle": "Graph statistics for {username}",
     "resetTitle": "Reset sessions for {username}",
     "resetLabel": "Reset",
-    "resetVerb": "reset",
-    "resetWarning": "This will terminate all active PPPoE sessions for this username and force the client to reconnect.",
     "pageOf": "Page {page} of {total}",
     "previousPage": "Previous page",
-    "nextPage": "Next page"
+    "nextPage": "Next page",
+    "delegatedValue": "PD: {value}",
+    "rxValue": "{value} RX",
+    "txValue": "{value} TX"
   },
   "interfaces": {
     "title": "Server Interfaces",
@@ -132,11 +113,8 @@
     "combined": "Combined"
   },
   "auth": {
-    "mode": "Authentication Mode",
     "localUsers": "Local Users",
-    "addUser": "Add User",
     "noLocalUsers": "No local users configured",
-    "username": "Username",
     "staticIp": "Static IP",
     "rateDown": "Rate Down",
     "rateUp": "Rate Up",
@@ -145,26 +123,12 @@
   "radius": {
     "settingsTitle": "RADIUS Settings",
     "editSettings": "Edit Settings",
-    "general": "General",
-    "sourceAddress": "Source Address",
-    "timeout": "Timeout",
-    "maxTry": "Max Try",
-    "nasIdentifier": "NAS Identifier",
-    "calledSidFormat": "Called SID Format",
-    "preallocateVif": "Preallocate VIF",
     "daeRateLimit": "DAE & Rate Limit",
-    "daeServer": "DAE Server",
-    "daePort": "DAE Port",
     "rateLimit": "Rate Limit",
-    "attribute": "Attribute",
-    "multiplier": "Multiplier",
     "serversTitle": "RADIUS Servers",
-    "addServer": "Add Server",
     "noServers": "No RADIUS servers configured",
     "address": "Address",
-    "port": "Port",
     "acctPort": "Acct Port",
-    "priority": "Priority",
     "backup": "Backup"
   },
   "pools": {
@@ -173,30 +137,16 @@
     "addPool": "Add Pool",
     "noIpv4Pools": "No IPv4 pools configured",
     "noIpv6Pools": "No IPv6 pools configured",
-    "ranges": "Ranges",
     "nextPool": "Next Pool",
-    "prefixes": "Prefixes",
     "delegates": "Delegates"
   },
   "advanced": {
-    "title": "Advanced Settings",
-    "padoDelays": "PADO Delays",
     "noPadoDelays": "No PADO delays configured",
     "delay": "Delay",
     "sessions": "Sessions",
     "limits": "Limits",
-    "burst": "Burst",
-    "connLimit": "Conn. Limit",
-    "timeout": "Timeout",
     "logShaper": "Log & Shaper",
-    "logLevel": "Log Level",
-    "shaperFwmark": "Shaper FWMark",
-    "snmpMasterAgent": "SNMP Master Agent",
-    "extendedScripts": "Extended Scripts",
-    "onChange": "On Change",
-    "onDown": "On Down",
-    "onPreUp": "On Pre-Up",
-    "onUp": "On Up"
+    "shaperFwmark": "Shaper FWMark"
   },
   "statsDialog": {
     "title": "Session traffic history",
@@ -208,14 +158,10 @@
     "empty": "No labels yet. Add one or save to restore the default traffic-skew rule.",
     "code": "Code",
     "displayName": "Display name",
-    "priority": "Priority",
     "severity": "Severity",
     "severityInfo": "Info",
     "severityWarning": "Warning",
     "severityDanger": "Danger",
-    "yes": "Yes",
-    "no": "No",
-    "removeLabel": "Remove label",
     "ratioRule": "Ratio rule",
     "numerator": "Numerator",
     "denominator": "Denominator",
@@ -228,14 +174,8 @@
       "txRate": "Download rate (TX)"
     },
     "newLabel": "New label",
+    "labelRow": "Label {n}",
     "saveRegistry": "Save registry"
-  },
-  "deleteModal": {
-    "title": "Delete {type}: {name}",
-    "confirm": "Are you sure you want to {verb} this {type}? This action cannot be undone.",
-    "deleteVerb": "delete",
-    "failed": "Failed to delete {type}",
-    "button": "{action} {type}"
   },
   "statsChart": {
     "activeSessions": "Active sessions",
@@ -249,11 +189,9 @@
     "editTitle": "Edit Interface",
     "description": "Configure a PPPoE server interface.",
     "saveFailed": "Failed to save interface",
-    "interface": "Interface",
     "selectInterface": "Select an interface",
     "vlanPlaceholder": "100 or 100-200",
     "vlanMonitoring": "VLAN Monitoring",
-    "adding": "Adding...",
     "vlanInvalid": "VLAN {vlan} must be an id or a start-end range between {min} and {max}",
     "vlanMonWithoutVlan": "VLAN monitoring needs at least one VLAN"
   }

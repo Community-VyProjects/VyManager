@@ -14,10 +14,12 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
-import { AlertCircle, Loader2, User } from "lucide-react";
+import { NumberField } from "@/components/ui/number-field";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { Loader2, User } from "lucide-react";
 import { pppoeServerService, PPPoELocalUser } from "@/lib/api/pppoe-server";
-import { localUserProblem, type PPPoELocalUserDraft } from "@/lib/api/pppoe-server-save-ops";
-import type { ApiError } from "@/lib/types/api";
+import { localUserProblem, PPPOE_RANGES, type PPPoELocalUserDraft } from "@/lib/api/pppoe-server-save-ops";
+import { caughtMessage } from "@/lib/api-error";
 
 interface LocalUserModalProps {
   open: boolean;
@@ -28,11 +30,11 @@ interface LocalUserModalProps {
   configuredUsers: string[];
 }
 
+/** Mounted with a fresh key on every open, so the fields start from the user on screen. */
 export function LocalUserModal({ open, onOpenChange, onSuccess, existingUser, configuredUsers }: LocalUserModalProps) {
   const t = useTranslations("pppoeServerSettings");
   const tc = useTranslations("common");
   const isEdit = !!existingUser;
-  // The page remounts this modal (key) on every open, so state seeds from props.
   // The password is required, so it loads blank: blank keeps the stored one.
   const [draft, setDraft] = useState<PPPoELocalUserDraft>(() => ({
     username: existingUser?.username || "",
@@ -64,7 +66,7 @@ export function LocalUserModal({ open, onOpenChange, onSuccess, existingUser, co
       onOpenChange(false);
       onSuccess();
     } catch (err) {
-      setError((err as ApiError).message || t("localUser.saveFailed"));
+      setError(caughtMessage(err, t("localUser.saveFailed")));
     } finally {
       setLoading(false);
     }
@@ -72,7 +74,7 @@ export function LocalUserModal({ open, onOpenChange, onSuccess, existingUser, co
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="max-w-md">
+      <DialogContent className="max-w-md max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <User className="h-5 w-5 text-primary" />
@@ -81,19 +83,19 @@ export function LocalUserModal({ open, onOpenChange, onSuccess, existingUser, co
           <DialogDescription>{t("localUser.description")}</DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4">
+        <fieldset disabled={loading} className="space-y-4">
           <div className="space-y-2">
-            <Label htmlFor="pppoe-user-name">{t("localUser.username")}</Label>
+            <Label htmlFor="pppoe-user-name">{tc("username")}</Label>
             <Input
               id="pppoe-user-name"
               value={draft.username}
               onChange={(e) => update({ username: e.target.value })}
-              placeholder="user@example.com"
+              placeholder={t("examplePlaceholder", { example: "user@example.com" })}
               disabled={isEdit}
             />
           </div>
           <div className="space-y-2">
-            <Label htmlFor="pppoe-user-password">{t("localUser.password")}</Label>
+            <Label htmlFor="pppoe-user-password">{tc("password")}</Label>
             <Input
               id="pppoe-user-password"
               type="password"
@@ -109,46 +111,37 @@ export function LocalUserModal({ open, onOpenChange, onSuccess, existingUser, co
               id="pppoe-user-ip"
               value={draft.static_ip}
               onChange={(e) => update({ static_ip: e.target.value })}
-              placeholder="192.168.100.10"
+              placeholder={t("examplePlaceholder", { example: "192.168.100.10" })}
             />
           </div>
           <div className="grid grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <Label htmlFor="pppoe-user-down">{t("localUser.rateDownload")}</Label>
-              <Input
-                id="pppoe-user-down"
-                value={draft.rate_download}
-                onChange={(e) => update({ rate_download: e.target.value })}
-                placeholder="10m"
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="pppoe-user-up">{t("localUser.rateUpload")}</Label>
-              <Input
-                id="pppoe-user-up"
-                value={draft.rate_upload}
-                onChange={(e) => update({ rate_upload: e.target.value })}
-                placeholder="5m"
-              />
-            </div>
+            <NumberField
+              id="pppoe-user-down"
+              label={t("localUser.rateDownload")}
+              value={draft.rate_download}
+              onChange={(rate_download) => update({ rate_download })}
+              range={PPPOE_RANGES.rateLimit}
+            />
+            <NumberField
+              id="pppoe-user-up"
+              label={t("localUser.rateUpload")}
+              value={draft.rate_upload}
+              onChange={(rate_upload) => update({ rate_upload })}
+              range={PPPOE_RANGES.rateLimit}
+            />
           </div>
           <div className="flex items-center gap-2">
             <Checkbox id="user-disabled" checked={draft.disabled} onCheckedChange={(v) => update({ disabled: !!v })} />
             <Label htmlFor="user-disabled" className="cursor-pointer">{tc("disabled")}</Label>
           </div>
-        </div>
+        </fieldset>
 
-        {error && (
-          <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-            <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-            <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
-          </div>
-        )}
+        <FormErrorLine message={error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={loading}>{tc("cancel")}</Button>
           <Button onClick={handleSubmit} disabled={loading}>
-            {loading ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />{isEdit ? tc("saving") : t("adding")}</> : isEdit ? tc("saveChanges") : t("localUser.addUser")}
+            {loading ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />{isEdit ? tc("saving") : t("adding")}</> : isEdit ? tc("saveChanges") : tc("addUser")}
           </Button>
         </DialogFooter>
       </DialogContent>

@@ -22,6 +22,9 @@ const CALLERS = [
   "src/components/service/ipoe-server/GeneralSettingsModal.tsx",
   "src/components/service/ipoe-server/IPPoolModal.tsx",
   "src/components/service/ipoe-server/InterfaceModal.tsx",
+  "src/components/service/pppoe-server/GeneralSettingsModal.tsx",
+  "src/components/service/pppoe-server/IPPoolModal.tsx",
+  "src/components/service/pppoe-server/InterfaceModal.tsx",
   "src/components/service/monitoring/ZabbixModal.tsx",
   "src/components/service/monitoring/TelegrafPrometheusClientModal.tsx",
   "src/components/service/monitoring/PrometheusExporterModal.tsx",
@@ -116,6 +119,11 @@ describe("multi-value input", () => {
       ["src/components/service/ipoe-server/GeneralSettingsModal.tsx", "nameServers", "pendingNameServer"],
       ["src/components/service/ipoe-server/IPPoolModal.tsx", "ranges", "pendingRange"],
       ["src/components/service/ipoe-server/InterfaceModal.tsx", "vlans", "pendingVlan"],
+      ["src/components/service/pppoe-server/GeneralSettingsModal.tsx", "draft.service_names", "pendingServiceName"],
+      ["src/components/service/pppoe-server/GeneralSettingsModal.tsx", "draft.name_servers", "pendingNameServer"],
+      ["src/components/service/pppoe-server/GeneralSettingsModal.tsx", "draft.wins_servers", "pendingWinsServer"],
+      ["src/components/service/pppoe-server/IPPoolModal.tsx", "draft.ranges", "pendingRange"],
+      ["src/components/service/pppoe-server/InterfaceModal.tsx", "draft.vlans", "pendingVlan"],
       ["src/components/service/monitoring/ZabbixModal.tsx", "listenAddresses", "pendingListen"],
       ["src/components/service/monitoring/ZabbixModal.tsx", "servers", "pendingServer"],
       ["src/components/service/monitoring/TelegrafPrometheusClientModal.tsx", "allowFrom", "pendingAllowFrom"],
@@ -327,7 +335,7 @@ describe("multi-value input", () => {
     assert.ok(src.includes("max={max}"));
   });
 
-  it("lets the monitoring and IPoE list dialogs scroll instead of capping an inner body", () => {
+  it("lets the monitoring, IPoE and PPPoE list dialogs scroll instead of capping an inner body", () => {
     for (const file of [
       "monitoring/ZabbixModal",
       "monitoring/TelegrafPrometheusClientModal",
@@ -337,6 +345,7 @@ describe("multi-value input", () => {
       "monitoring/TelegrafSourcesModal",
       "monitoring/PrometheusExporterModal",
       "ipoe-server/IPPoolModal",
+      "pppoe-server/IPPoolModal",
     ]) {
       const src = read(`src/components/service/${file}.tsx`);
       assert.ok(!src.includes("ScrollArea"), file);
