@@ -17,11 +17,30 @@ class ConsoleServerMapper(BaseFeatureMapper):
         return parse_console_server_config(self, full_config)
 
     # ========================================================================
+    # Allowed values (lab ``allowed:`` lists and ``val_help`` ranges)
+    # ========================================================================
+
+    def speed_values(self) -> List[str]:
+        return ["300", "1200", "2400", "4800", "9600", "19200", "38400", "57600", "115200"]
+
+    def data_bits_values(self) -> List[str]:
+        return ["7", "8"]
+
+    def parity_values(self) -> List[str]:
+        return ["even", "odd", "none"]
+
+    def stop_bits_values(self) -> List[str]:
+        return ["1", "2"]
+
+    def ssh_port_range(self) -> Dict[str, int]:
+        return {"min": 1, "max": 65535}
+
+    # ========================================================================
     # Top-level
     # ========================================================================
 
     def get_console_server_delete(self) -> List[str]:
-        return BASE
+        return list(BASE)
 
     # ========================================================================
     # device/<name>

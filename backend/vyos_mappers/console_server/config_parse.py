@@ -49,9 +49,15 @@ def parse_devices(raw) -> List[Dict[str, Any]]:
 
 
 def parse_config(_mapper, full_config: Dict[str, Any]) -> Dict[str, Any]:
-    """Normalise full VyOS config into the GET /vyos/console-server/config payload."""
-    cs_raw = full_config.get("service", {}).get("console-server", {})
-    if not cs_raw:
-        return {"devices": []}
+    """Normalise full VyOS config into the GET /vyos/console-server/config payload.
 
-    return {"devices": parse_devices(cs_raw.get("device"))}
+    ``configured`` is key membership: deleting the last device leaves a bare
+    ``service console-server`` node (both labs), which parses as ``{}``.
+    """
+    service = full_config.get("service") or {}
+    if "console-server" not in service:
+        return {"configured": False, "devices": []}
+
+    cs_raw = service.get("console-server")
+    devices = parse_devices(cs_raw.get("device")) if isinstance(cs_raw, dict) else []
+    return {"configured": True, "devices": devices}

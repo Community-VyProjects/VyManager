@@ -47,15 +47,27 @@ def test_devices_sorted_and_ssh_port_coerced():
         ConsoleServerMapper("1.5").parse_config(
             {"service": {"console-server": {"device": "ttyS0"}}}
         )
-        == {"devices": []}
+        == {"configured": True, "devices": []}
     )
+    assert parsed["configured"] is True
 
 
 def test_empty_tree():
-    assert ConsoleServerMapper("1.4").parse_config({}) == {"devices": []}
-    assert ConsoleServerMapper("1.5").parse_config(
-        {"service": {"console-server": {}}}
-    ) == {"devices": []}
+    assert ConsoleServerMapper("1.4").parse_config({}) == {"configured": False, "devices": []}
+    assert ConsoleServerMapper("1.4").parse_config({"service": {"ssh": {}}}) == {
+        "configured": False,
+        "devices": [],
+    }
+
+
+def test_bare_root_is_configured():
+    """Deleting the last device leaves `service console-server` (both labs); Remove All still needs it."""
+    from routers.console_server.console_server import ConsoleServerConfig
+
+    for raw in ({}, None):
+        parsed = ConsoleServerMapper("1.5").parse_config({"service": {"console-server": raw}})
+        assert parsed == {"configured": True, "devices": []}
+        assert ConsoleServerConfig(**parsed).model_dump() == {"configured": True, "devices": []}
 
 
 def test_registry_returns_shared_mapper():

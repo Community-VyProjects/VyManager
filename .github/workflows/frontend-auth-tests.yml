@@ -351,6 +351,10 @@ jobs:
         working-directory: frontend
         run: npm run test:tftp-server-save
 
+      - name: Run console server save-op tests
+        working-directory: frontend
+        run: npm run test:console-server-save
+
       - name: Run NDP proxy save-op tests
         working-directory: frontend
         run: npm run test:ndp-proxy-save

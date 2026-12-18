@@ -16,24 +16,22 @@
   },
   "deleteDevice": {
     "title": "Remove Console Device",
-    "description": "This will remove the console device <mono>{name}</mono> and stop all associated SSH access. This action cannot be undone.",
-    "remove": "Remove"
+    "description": "Remove console device <mono>{name}</mono> and its SSH access?"
   },
   "deleteAll": {
     "title": "Remove All Console Server Configuration",
-    "description": "This will delete all console server devices and their configurations. All serial console access will stop immediately. This action cannot be undone."
+    "description": "Delete service console-server with every console device?"
   },
   "modal": {
     "nameRequired": "Device name is required.",
     "deviceExists": "A device with this name already exists.",
-    "aliasTooLong": "Alias must be 128 characters or fewer.",
+    "aliasTooLong": "Alias must be {max} characters or fewer.",
     "aliasInvalid": "Alias may contain only letters, digits, dot, underscore, and hyphen.",
     "aliasInUse": "Another device already uses this alias.",
-    "descriptionTooLong": "Description must be 255 characters or fewer.",
+    "descriptionTooLong": "Description must be {max} characters or fewer.",
     "speedRequired": "Speed is required.",
-    "sshPortRange": "SSH port must be a number between 1 and 65535.",
+    "sshPortRange": "SSH port must be a whole number from {min} to {max}.",
     "sshPortInUse": "Another device already uses this SSH port.",
-    "unexpectedError": "An unexpected error occurred.",
     "editTitle": "Edit Console Device",
     "addTitle": "Add Console Device",
     "description": "Configure a serial console device for remote out-of-band access.",
@@ -42,7 +40,6 @@
     "deviceNamePlaceholder": "e.g. ttyS1",
     "deviceNameInvalid": "Device name must be a ttyS port or a USB serial bus path.",
     "alias": "Alias",
-    "optionalSuffix": "(optional)",
     "aliasPlaceholder": "e.g. Router-OOB",
     "descriptionPlaceholder": "e.g. Main router out-of-band console",
     "serialParameters": "Serial Parameters",
@@ -51,7 +48,6 @@
     "parity": "Parity",
     "stopBits": "Stop Bits",
     "remoteAccess": "Remote Access",
-    "sshPort": "SSH Port",
-    "sshPortPlaceholder": "e.g. 2300"
+    "sshPort": "SSH Port"
   }
 }

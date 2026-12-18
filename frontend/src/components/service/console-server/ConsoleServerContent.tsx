@@ -1,11 +1,12 @@
 "use client";
 
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { useTranslations } from "next-intl";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import {
   Table,
   TableBody,
@@ -14,44 +15,39 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import {
-  RefreshCw,
-  Plus,
-  Pencil,
-  Trash2,
-  MonitorSpeaker,
-  AlertCircle,
-  Loader2,
-} from "lucide-react";
+import { RefreshCw, Plus, Pencil, Trash2, MonitorSpeaker } from "lucide-react";
+import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import {
   consoleServerService,
   ConsoleDevice,
   ConsoleServerCapabilities,
   ConsoleServerConfig,
 } from "@/lib/api/console-server";
-import { ConsoleServerModal } from "./ConsoleServerModal";
-import { thrownMessage } from "@/lib/api-error";
+import { consoleSshPortRange } from "@/lib/api/console-server-save-ops";
+import type { NumberRange } from "@/lib/validators/number-range";
+import { caughtMessage } from "@/lib/api-error";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
+import { ConsoleServerModal } from "./ConsoleServerModal";
 
-const EMPTY_CONFIG: ConsoleServerConfig = { devices: [] };
+/** What a page confirm was opened for. */
+type ConfirmSubject = { kind: "deleteDevice"; name: string } | { kind: "removeAll" };
 
-/** Formats serial config as compact industry-standard notation, e.g. "8N1". */
-function formatSerialConfig(device: ConsoleDevice): string {
-  const bits = device.data_bits ?? "8";
-  const stopBits = device.stop_bits ?? "1";
-  const parityChar = device.parity === "even" ? "E" : device.parity === "odd" ? "O" : "N";
-  return `${bits}${parityChar}${stopBits}`;
+/**
+ * Serial settings in the compact notation (8N1). An unset leaf shows the value the device uses
+ * without it, from capabilities.
+ */
+function formatSerialConfig(device: ConsoleDevice, capabilities: ConsoleServerCapabilities): string {
+  const { data_bits: dataBits, parity, stop_bits: stopBits } = capabilities.features;
+  const bits = device.data_bits ?? dataBits?.default ?? "";
+  const parityValue = device.parity ?? parity?.default ?? "";
+  const stop = device.stop_bits ?? stopBits?.default ?? "";
+  const parityChar = parityValue === "even" ? "E" : parityValue === "odd" ? "O" : parityValue === "none" ? "N" : "";
+  return `${bits}${parityChar}${stop}`;
+}
+
+function Dash() {
+  return <span className="text-muted-foreground text-xs">—</span>;
 }
 
 export function ConsoleServerContent() {
@@ -60,100 +56,92 @@ export function ConsoleServerContent() {
   const { canWrite } = usePermissions();
   const hasWritePermission = canWrite(FeatureGroup.CONSOLE_SERVER);
 
-  const [config, setConfig] = useState<ConsoleServerConfig>(EMPTY_CONFIG);
+  const [config, setConfig] = useState<ConsoleServerConfig | null>(null);
   const [capabilities, setCapabilities] = useState<ConsoleServerCapabilities | null>(null);
-  const capabilitiesRef = useRef<ConsoleServerCapabilities | null>(null);
+  const [portRange, setPortRange] = useState<NumberRange | null>(null);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Add/Edit modal
-  const [modalOpen, setModalOpen] = useState(false);
-  const [editingDevice, setEditingDevice] = useState<ConsoleDevice | null>(null);
+  const [deviceModal, setDeviceModal] = useState<{ open: boolean; edit: ConsoleDevice | null }>({
+    open: false,
+    edit: null,
+  });
 
-  // Per-device delete dialog
-  const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
-  const [deleteDeviceError, setDeleteDeviceError] = useState<string | null>(null);
-  const [deleteDeviceLoading, setDeleteDeviceLoading] = useState(false);
+  // The action stays set after close so the dialog text does not change while it animates out.
+  const [confirm, setConfirm] = useState<PageConfirmAction | null>(null);
+  const [confirmSubject, setConfirmSubject] = useState<ConfirmSubject | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
 
-  // Remove-all dialog
-  const [deleteAllOpen, setDeleteAllOpen] = useState(false);
-  const [deleteAllError, setDeleteAllError] = useState<string | null>(null);
-  const [deleteAllLoading, setDeleteAllLoading] = useState(false);
-
-  const loadData = useCallback(async (refresh = false) => {
-    try {
-      setLoading(true);
-      setError(null);
-      const cached = capabilitiesRef.current;
-      const [data, caps] = await Promise.all([
-        consoleServerService.getConfig(refresh),
-        cached ? Promise.resolve(cached) : consoleServerService.getCapabilities(),
-      ]);
-      capabilitiesRef.current = caps;
-      setConfig(data);
-      setCapabilities(caps);
-    } catch (err) {
-      setError(thrownMessage(err, t("content.loadFailed")));
-    } finally {
-      setLoading(false);
-    }
-  }, [t]);
+  const loadData = useCallback(
+    async (refreshData: boolean) => {
+      try {
+        const [data, caps] = await Promise.all([
+          consoleServerService.getConfig(refreshData),
+          consoleServerService.getCapabilities(),
+        ]);
+        const range = consoleSshPortRange(caps);
+        if (!range) {
+          setError(t("content.loadFailed"));
+          return;
+        }
+        setConfig(data);
+        setCapabilities(caps);
+        setPortRange(range);
+        setError(null);
+      } catch (err) {
+        setError(caughtMessage(err, t("content.loadFailed")));
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [t],
+  );
 
   useEffect(() => {
-    loadData();
+    void loadData(false);
   }, [loadData]);
 
-  function openAddModal() {
-    setEditingDevice(null);
-    setModalOpen(true);
-  }
-
-  function openEditModal(device: ConsoleDevice) {
-    setEditingDevice(device);
-    setModalOpen(true);
-  }
-
-  const handleSave = async (updated: ConsoleDevice) => {
-    await consoleServerService.saveDevice(editingDevice, updated);
-    setModalOpen(false);
-    await loadData(true);
+  const refresh = () => {
+    setRefreshing(true);
+    return loadData(true);
   };
 
-  function openDeleteDevice(deviceName: string) {
-    setDeleteTarget(deviceName);
-    setDeleteDeviceError(null);
-  }
+  const retry = () => {
+    setLoading(true);
+    void loadData(false);
+  };
 
-  async function handleDeleteDevice() {
-    if (!deleteTarget) return;
-    setDeleteDeviceLoading(true);
-    setDeleteDeviceError(null);
-    try {
-      await consoleServerService.deleteDevice(deleteTarget);
-      setDeleteTarget(null);
-      await loadData(true);
-    } catch (err) {
-      setDeleteDeviceError(thrownMessage(err, t("content.deleteDeviceFailed")));
-    } finally {
-      setDeleteDeviceLoading(false);
-    }
-  }
-
-  async function handleDeleteAll() {
-    setDeleteAllLoading(true);
-    setDeleteAllError(null);
-    try {
-      await consoleServerService.deleteConsoleServer();
-      setDeleteAllOpen(false);
-      await loadData(true);
-    } catch (err) {
-      setDeleteAllError(thrownMessage(err, t("content.removeAllFailed")));
-    } finally {
-      setDeleteAllLoading(false);
-    }
-  }
-
-  const hasDevices = config.devices.length > 0;
+  const openConfirm = (subject: ConfirmSubject) => {
+    if (!hasWritePermission) return;
+    setConfirmSubject(subject);
+    setConfirm(
+      subject.kind === "deleteDevice"
+        ? {
+            title: t("deleteDevice.title"),
+            description: t.rich("deleteDevice.description", {
+              name: subject.name,
+              mono: (chunks) => <span className="font-mono font-medium text-foreground">{chunks}</span>,
+            }),
+            confirmLabel: tc("remove"),
+            failedMessage: t("content.deleteDeviceFailed"),
+            destructive: true,
+            run: () => consoleServerService.deleteDevice(subject.name),
+            onSuccess: () => void refresh(),
+          }
+        : {
+            title: t("deleteAll.title"),
+            description: t("deleteAll.description"),
+            confirmLabel: t("content.removeAll"),
+            failedMessage: t("content.removeAllFailed"),
+            destructive: true,
+            run: () => consoleServerService.deleteConsoleServer(),
+            onSuccess: () => void refresh(),
+          },
+    );
+    setConfirmOpen(true);
+  };
 
   if (loading) {
     return (
@@ -163,18 +151,25 @@ export function ConsoleServerContent() {
     );
   }
 
-  if (error && !hasDevices) {
+  if (!config || !capabilities || !portRange) {
     return (
       <div className="flex flex-col items-center justify-center h-full gap-4">
-        <p className="text-destructive">{error}</p>
-        <Button variant="outline" onClick={() => loadData()}>
+        <FormErrorLine message={error ?? t("content.loadFailed")} />
+        <Button variant="outline" onClick={retry}>
           {tc("retry")}
         </Button>
       </div>
     );
   }
 
-  if (!capabilities) return null;
+  const hasDevices = config.devices.length > 0;
+
+  // A refresh that no longer shows the subject the confirm was opened for closes it.
+  const subjectPresent =
+    confirmSubject?.kind === "deleteDevice"
+      ? config.devices.some((device) => device.name === confirmSubject.name)
+      : config.configured;
+  if (confirmOpen && !subjectPresent) setConfirmOpen(false);
 
   return (
     <>
@@ -199,24 +194,22 @@ export function ConsoleServerContent() {
               </div>
             </div>
             <div className="flex items-center gap-2">
-              <Button variant="outline" size="sm" onClick={() => loadData(true)}>
-                <RefreshCw className="h-4 w-4 mr-2" />
+              <Button variant="outline" size="sm" onClick={() => void refresh()} disabled={refreshing}>
+                <RefreshCw className={`h-4 w-4 mr-2 ${refreshing ? "animate-spin" : ""}`} />
                 {tc("refresh")}
               </Button>
               {hasWritePermission && (
                 <>
-                  <Button size="sm" onClick={openAddModal}>
+                  <Button size="sm" onClick={() => setDeviceModal({ open: true, edit: null })} disabled={refreshing}>
                     <Plus className="h-4 w-4 mr-2" />
                     {t("content.addDevice")}
                   </Button>
-                  {hasDevices && (
+                  {config.configured && (
                     <Button
                       size="sm"
                       variant="destructive"
-                      onClick={() => {
-                        setDeleteAllError(null);
-                        setDeleteAllOpen(true);
-                      }}
+                      onClick={() => openConfirm({ kind: "removeAll" })}
+                      disabled={refreshing}
                     >
                       <Trash2 className="h-4 w-4 mr-2" />
                       {t("content.removeAll")}
@@ -228,8 +221,8 @@ export function ConsoleServerContent() {
           </div>
 
           {error && (
-            <div className="mt-4 p-3 rounded-md bg-destructive/10 text-destructive text-sm whitespace-pre-wrap">
-              {error}
+            <div className="mt-4">
+              <FormErrorLine message={error} />
             </div>
           )}
         </div>
@@ -244,7 +237,7 @@ export function ConsoleServerContent() {
                   {t("content.empty")}
                 </p>
                 {hasWritePermission && (
-                  <Button size="sm" onClick={openAddModal}>
+                  <Button size="sm" onClick={() => setDeviceModal({ open: true, edit: null })} disabled={refreshing}>
                     <Plus className="h-4 w-4 mr-2" />
                     {t("content.addDevice")}
                   </Button>
@@ -274,20 +267,14 @@ export function ConsoleServerContent() {
                         {device.name}
                       </TableCell>
                       <TableCell>
-                        {device.alias ? (
-                          <span className="text-sm">{device.alias}</span>
-                        ) : (
-                          <span className="text-muted-foreground text-xs">—</span>
-                        )}
+                        {device.alias ? <span className="text-sm">{device.alias}</span> : <Dash />}
                       </TableCell>
                       <TableCell>
-                        <span className="font-mono text-sm">
-                          {device.speed ?? <span className="text-muted-foreground text-xs">—</span>}
-                        </span>
+                        <span className="font-mono text-sm">{device.speed ?? <Dash />}</span>
                       </TableCell>
                       <TableCell>
                         <Badge variant="secondary" className="font-mono text-xs">
-                          {formatSerialConfig(device)}
+                          {formatSerialConfig(device, capabilities)}
                         </Badge>
                       </TableCell>
                       <TableCell>
@@ -296,7 +283,7 @@ export function ConsoleServerContent() {
                             {device.ssh.port}
                           </Badge>
                         ) : (
-                          <span className="text-muted-foreground text-xs">—</span>
+                          <Dash />
                         )}
                       </TableCell>
                       <TableCell className="text-sm text-muted-foreground">
@@ -309,7 +296,9 @@ export function ConsoleServerContent() {
                               variant="ghost"
                               size="icon"
                               className="h-7 w-7"
-                              onClick={() => openEditModal(device)}
+                              aria-label={tc("edit")}
+                              onClick={() => setDeviceModal({ open: true, edit: device })}
+                              disabled={refreshing}
                             >
                               <Pencil className="h-3.5 w-3.5" />
                             </Button>
@@ -317,7 +306,9 @@ export function ConsoleServerContent() {
                               variant="ghost"
                               size="icon"
                               className="h-7 w-7 text-destructive hover:text-destructive"
-                              onClick={() => openDeleteDevice(device.name)}
+                              aria-label={tc("delete")}
+                              onClick={() => openConfirm({ kind: "deleteDevice", name: device.name })}
+                              disabled={refreshing}
                             >
                               <Trash2 className="h-3.5 w-3.5" />
                             </Button>
@@ -333,89 +324,19 @@ export function ConsoleServerContent() {
         </div>
       </div>
 
-      {/* Add / Edit modal */}
-      <ConsoleServerModal
-        open={modalOpen}
-        device={editingDevice}
-        devices={config.devices}
-        capabilities={capabilities}
-        onClose={() => setModalOpen(false)}
-        onSubmit={handleSave}
-      />
+      {deviceModal.open && (
+        <ConsoleServerModal
+          open={deviceModal.open}
+          onOpenChange={(open) => setDeviceModal((current) => ({ ...current, open }))}
+          device={deviceModal.edit}
+          devices={config.devices}
+          capabilities={capabilities}
+          portRange={portRange}
+          onSuccess={() => void refresh()}
+        />
+      )}
 
-      {/* Per-device delete dialog */}
-      <AlertDialog
-        open={deleteTarget !== null}
-        onOpenChange={(o) => !o && setDeleteTarget(null)}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t("deleteDevice.title")}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {t.rich("deleteDevice.description", {
-                name: deleteTarget ?? "",
-                mono: (chunks) => <span className="font-mono font-medium">{chunks}</span>,
-              })}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          {deleteDeviceError && (
-            <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-              <AlertCircle className="h-4 w-4 text-destructive shrink-0 mt-0.5" />
-              <p className="text-xs text-destructive whitespace-pre-wrap font-mono">
-                {deleteDeviceError}
-              </p>
-            </div>
-          )}
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={deleteDeviceLoading}>{tc("cancel")}</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={(e) => {
-                e.preventDefault();
-                handleDeleteDevice();
-              }}
-              disabled={deleteDeviceLoading}
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-            >
-              {deleteDeviceLoading && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
-              {t("deleteDevice.remove")}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-
-      {/* Remove-all dialog */}
-      <AlertDialog open={deleteAllOpen} onOpenChange={setDeleteAllOpen}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t("deleteAll.title")}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {t("deleteAll.description")}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          {deleteAllError && (
-            <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-              <AlertCircle className="h-4 w-4 text-destructive shrink-0 mt-0.5" />
-              <p className="text-xs text-destructive whitespace-pre-wrap font-mono">
-                {deleteAllError}
-              </p>
-            </div>
-          )}
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={deleteAllLoading}>{tc("cancel")}</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={(e) => {
-                e.preventDefault();
-                handleDeleteAll();
-              }}
-              disabled={deleteAllLoading}
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-            >
-              {deleteAllLoading && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
-              {t("content.removeAll")}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <PageConfirmDialog open={confirmOpen} onOpenChange={setConfirmOpen} action={confirm} />
     </>
   );
 }
