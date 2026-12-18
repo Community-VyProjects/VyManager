@@ -449,7 +449,10 @@ function numberText(value: number | null | undefined): string {
 }
 
 /** The shared range check as a keyed problem: the first field outside its lab range (blank passes). */
-function rangeProblem<F extends string>(values: Record<F, string>, ranges: Record<F, NumberRange>): WebProxyProblem<F> | null {
+function rangeProblem<F extends string>(
+  values: Record<F, string>,
+  ranges: Record<F, NumberRange>,
+): WebProxyProblem<F, "range"> | null {
   const out = firstRangeProblem(values, ranges);
   return out && problem("range", out.field, { ...out.range });
 }
@@ -632,7 +635,7 @@ export function webProxyAuthDraft(auth: WebProxyAuthentication): WebProxyAuthDra
   };
 }
 
-export function webProxyAuthProblem(draft: WebProxyAuthDraft): WebProxyProblem<WebProxyAuthNumberField> | null {
+export function webProxyAuthProblem(draft: WebProxyAuthDraft): WebProxyProblem<WebProxyAuthNumberField, "range"> | null {
   return rangeProblem<WebProxyAuthNumberField>(draft, {
     children: WEBPROXY_RANGES.authChildren,
     credentialsTtl: WEBPROXY_RANGES.authCredentialsTtl,
@@ -786,7 +789,9 @@ function localSitesProblem(lists: Pick<SquidGuard, LocalSiteField>): WebProxyPro
 }
 
 /** `draft` is the one the save sends (add-box text merged). */
-export function squidGuardProblem(draft: SquidGuardDraft): WebProxyProblem<"autoUpdateHour" | LocalSiteField> | null {
+export function squidGuardProblem(
+  draft: SquidGuardDraft,
+): WebProxyProblem<"autoUpdateHour", "range"> | WebProxyProblem<LocalSiteField, "listIpv4OrFqdn"> | null {
   return rangeProblem<"autoUpdateHour">(draft, { autoUpdateHour: WEBPROXY_RANGES.autoUpdateHour }) ?? localSitesProblem(draft);
 }
 

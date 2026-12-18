@@ -185,7 +185,8 @@ describe("the dynamic DNS, Salt minion, SNMP and web proxy dialogs", () => {
       }
       // A range problem reads the shared message; the feature catalog has no copy of it.
       if (source.includes("<NumberField")) {
-        assert.match(source, /problem\.key === "range"\n\s*\? tc\("rangeError", \{ \.\.\.problem\.values, field: /, file);
+        assert.match(source, /tc\("rangeError", \{ \.\.\.problem\.values, field: /, file);
+        assert.doesNotMatch(source, /t\("errors\.range"/, file);
       }
     }
   });

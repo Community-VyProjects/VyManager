@@ -101,7 +101,6 @@ export function WebProxySquidGuardModal({ open, onOpenChange, squidguard, caps, 
     const problem = squidGuardProblem(submitted);
     if (problem) {
       const fieldLabels = {
-        autoUpdateHour: t("squidguard.autoUpdateHour"),
         local_block: t("filter.localBlockSites"),
         local_ok: t("filter.localAllowSites"),
       };
