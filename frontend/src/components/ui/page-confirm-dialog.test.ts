@@ -267,8 +267,10 @@ describe("page confirm dialog", () => {
     assert.equal(page.match(/setConfirmSubject\(/g)?.length, 1);
     assert.match(page, /const openConfirm = \(subject: ConfirmSubject\) => \{\n\s*if \(!hasWrite\) return;\n\s*setConfirmSubject\(subject\);/);
     assert.match(page, /if \(confirmOpen && !subjectPresent\) setConfirmOpen\(false\);/);
-    // A reset reloads the sessions it changed, and closes once the session is gone from them.
-    assert.match(page, /case "sessionReset": return sessions\.some\(\(session\) => session\.username === subject\.username\);/);
+    // A reset reloads the sessions it changed. A stream update that drops the session does not close
+    // the confirm, so a failed reset's error stays; the config subjects still close when they go.
+    assert.match(page, /case "sessionReset": return true;/);
+    assert.match(page, /case "interface": return config\.interfaces\.some\(/);
     assert.match(page, /run: \(\) => pppoeServerService\.resetSession\(subject\.username\),\n(\s*\/\/[^\n]*\n)?\s*onSuccess: \(\) => void fetchSessions\(\),/);
     assert.match(page, /\} from "@\/components\/service\/pppoe-server";/);
     // Every delete and the session reset go through the confirm: seven calls, seven confirm openers.

@@ -63,13 +63,29 @@ export interface SessionLabelDraft extends Omit<PPPoESessionLabelDefinition, "pr
   rules: Omit<PPPoESessionLabelRule, "factor"> & { factor: string };
 }
 
+/**
+ * A number as plain decimal text: `String()` writes 1e-7 and 1e+22 in exponent form, which the
+ * editor's decimal check refuses, so a stored factor would block every later save.
+ */
+export function plainNumber(value: number): string {
+  const shown = String(value);
+  const match = /^(-?)(\d+)(?:\.(\d+))?e([+-]\d+)$/.exec(shown);
+  if (!match) return shown;
+  const [, sign, whole, fraction = "", exponent] = match;
+  const digits = whole + fraction;
+  const point = whole.length + Number(exponent);
+  if (point <= 0) return `${sign}0.${"0".repeat(-point)}${digits}`;
+  if (point >= digits.length) return `${sign}${digits}${"0".repeat(point - digits.length)}`;
+  return `${sign}${digits.slice(0, point)}.${digits.slice(point)}`;
+}
+
 /** The editor row of a stored label; a label without a priority or factor shows the default it uses. */
 export function sessionLabelDraft(label: PPPoESessionLabelDefinition): SessionLabelDraft {
   const rules = label.rules ?? {};
   return {
     ...label,
     priority: String(label.priority ?? DEFAULT_LABEL_PRIORITY),
-    rules: { ...rules, factor: String(rules.factor ?? DEFAULT_LABEL_FACTOR) },
+    rules: { ...rules, factor: plainNumber(rules.factor ?? DEFAULT_LABEL_FACTOR) },
   };
 }
 

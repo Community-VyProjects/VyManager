@@ -74,7 +74,7 @@ export function LocalUserModal({ open, onOpenChange, onSuccess, existingUser, co
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="max-w-md">
+      <DialogContent className="max-w-md max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <User className="h-5 w-5 text-primary" />
@@ -85,7 +85,7 @@ export function LocalUserModal({ open, onOpenChange, onSuccess, existingUser, co
 
         <fieldset disabled={loading} className="space-y-4">
           <div className="space-y-2">
-            <Label htmlFor="pppoe-user-name">{t("localUser.username")}</Label>
+            <Label htmlFor="pppoe-user-name">{tc("username")}</Label>
             <Input
               id="pppoe-user-name"
               value={draft.username}
@@ -95,7 +95,7 @@ export function LocalUserModal({ open, onOpenChange, onSuccess, existingUser, co
             />
           </div>
           <div className="space-y-2">
-            <Label htmlFor="pppoe-user-password">{t("localUser.password")}</Label>
+            <Label htmlFor="pppoe-user-password">{tc("password")}</Label>
             <Input
               id="pppoe-user-password"
               type="password"
@@ -141,7 +141,7 @@ export function LocalUserModal({ open, onOpenChange, onSuccess, existingUser, co
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={loading}>{tc("cancel")}</Button>
           <Button onClick={handleSubmit} disabled={loading}>
-            {loading ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />{isEdit ? tc("saving") : t("adding")}</> : isEdit ? tc("saveChanges") : t("localUser.addUser")}
+            {loading ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />{isEdit ? tc("saving") : t("adding")}</> : isEdit ? tc("saveChanges") : tc("addUser")}
           </Button>
         </DialogFooter>
       </DialogContent>

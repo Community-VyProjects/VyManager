@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { PPPoESessionLabelDefinition, PPPoESessionLabelRule } from "@/lib/api/pppoe-server";
 import {
+  plainNumber,
   sessionKey,
   sessionLabelDefinitions,
   sessionLabelDraft,
@@ -99,6 +100,20 @@ describe("the session label editor", () => {
     const bare = sessionLabelDraft({ code: "c", name: "n", rules: null });
     assert.equal(bare.priority, "10");
     assert.equal(bare.rules.factor, "0.1");
+  });
+
+  it("writes a stored factor without an exponent, so it round-trips through the save check", () => {
+    for (const factor of [0.0000001, 1e22, 1.5e-10, 2.5e21, 0.1, 3, 0]) {
+      const text = sessionLabelDraft(ratioLabel({}, factor)).rules.factor;
+      assert.doesNotMatch(text, /e/i, text);
+      assert.equal(Number(text), factor, text);
+      assert.equal(sessionLabelsProblem([{ ...draft(), rules: { ...draft().rules, factor: text } }]), null, text);
+      assert.equal(sessionLabelDefinitions([{ ...draft(), rules: { ...draft().rules, factor: text } }])[0].rules?.factor, factor);
+    }
+    assert.equal(plainNumber(0.0000001), "0.0000001");
+    assert.equal(plainNumber(1e22), "10000000000000000000000");
+    assert.equal(plainNumber(1.5e-10), "0.00000000015");
+    assert.equal(plainNumber(-1.25e21), "-1250000000000000000000");
   });
 
   it("names the label a check fails on", () => {

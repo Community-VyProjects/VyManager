@@ -203,6 +203,13 @@ function capture() {
   return { service, sent };
 }
 
+/** The keywords the served capabilities list for the two interface-id leaves. */
+const ID_KEYWORDS = { interfaceId: ["random"], peerInterfaceId: ["random", "calling-sid", "ipv4-addr"] };
+
+function pppProblem(current: PPPoEPppOptions, draft: PPPoEPppOptionsDraft, secretSupported: boolean) {
+  return pppOptionsProblem(current, draft, secretSupported, ID_KEYWORDS);
+}
+
 describe("generalOps", () => {
   const current = config({
     description: "isp",
@@ -252,6 +259,12 @@ describe("generalOps", () => {
     const base = generalDraft(current);
     assert.equal(generalProblem(current, base, THREAD_KEYWORDS), null);
     assert.deepEqual(generalProblem(current, { ...base, max_concurrent_sessions: "70000" }, THREAD_KEYWORDS),
+      { problem: "maxSessionsRange", params: { min: 0, max: 65535 } });
+    // The lab leaf takes a range too: a stored one never blocks an unrelated save.
+    const ranged = config({ max_concurrent_sessions: "100-200" });
+    assert.equal(generalProblem(ranged, generalDraft(ranged), THREAD_KEYWORDS), null);
+    assert.equal(generalProblem(ranged, generalDraft(ranged, { description: "lab" }), THREAD_KEYWORDS), null);
+    assert.deepEqual(generalProblem(ranged, generalDraft(ranged, { max_concurrent_sessions: "70000" }), THREAD_KEYWORDS),
       { problem: "maxSessionsRange", params: { min: 0, max: 65535 } });
     assert.equal(generalProblem(current, { ...base, thread_count: "1e1" }, THREAD_KEYWORDS)?.problem, "threadCountInvalid");
     assert.equal(generalProblem(current, { ...base, thread_count: "all" }, THREAD_KEYWORDS), null);
@@ -440,12 +453,11 @@ describe("radiusSettingsOps", () => {
       { op: "delete_radius_dynamic_author_port" },
       { op: "delete_radius_dynamic_author_key" },
     ]);
-    // Leftovers of a server-only delete are cleaned with no server stored.
+    // Port and key stored without a server are left alone: the save clears no server.
     const leftover = radius({ dynamic_author: { server: "", port: "3799", key: MASKED_SECRET } });
-    assert.deepEqual(radiusSettingsOps(leftover, radiusDraft(leftover)), [
-      { op: "delete_radius_dynamic_author_port" },
-      { op: "delete_radius_dynamic_author_key" },
-    ]);
+    assert.deepEqual(radiusSettingsOps(leftover, radiusDraft(leftover)), []);
+    assert.deepEqual(radiusSettingsOps(leftover, radiusDraft(leftover, { timeout: "5" })),
+      [{ op: "set_radius_timeout", value: "5" }]);
     // Only what is stored is deleted, and port/key typed without a server are discarded.
     const serverOnly = radius({ dynamic_author: { server: "192.0.2.2", port: "", key: "" } });
     const typed = radiusDraft(serverOnly, { dae_server: "", dae_port: "99999", dae_key: "k" });
@@ -540,15 +552,15 @@ describe("pools", () => {
     }, [])?.problem, "delegateWithoutPrefix");
   });
 
-  it("rejects a | in a prefix or a delegate prefix, naming it", () => {
+  it("rejects a | in a prefix or a delegate prefix through the IPv6 prefix check, naming it", () => {
     assert.deepEqual(ipv6PoolProblem(null, {
       name: "v6", prefixes: [{ prefix: "2001:db8::/48|64", mask: "" }], delegates: [],
-    }, []), { problem: "prefixHasPipe", params: { prefix: "2001:db8::/48|64" } });
+    }, []), { problem: "prefixInvalid", params: { prefix: "2001:db8::/48|64" } });
     assert.deepEqual(ipv6PoolProblem(null, {
       name: "v6",
       prefixes: [{ prefix: "2001:db8::/48", mask: "" }],
       delegates: [{ prefix: "2001:db8:f::/48|56", delegation_prefix: "56" }],
-    }, []), { problem: "delegatePrefixHasPipe", params: { prefix: "2001:db8:f::/48|56" } });
+    }, []), { problem: "delegatePrefixInvalid", params: { prefix: "2001:db8:f::/48|56" } });
   });
 });
 
@@ -585,9 +597,16 @@ describe("interfaceOps", () => {
   it("checks VLAN ids and ranges", () => {
     assert.ok(isVlanValue("1") && isVlanValue("4094") && isVlanValue("100-200"));
     assert.ok(!isVlanValue("0") && !isVlanValue("4095") && !isVlanValue("200-100") && !isVlanValue("1e2"));
-    assert.equal(interfaceProblem({ ...eth1, vlans: ["5000"] }, true)?.problem, "vlanInvalid");
-    assert.equal(interfaceProblem({ ...eth1, vlans: [] }, true)?.problem, "vlanMonWithoutVlan");
-    assert.equal(interfaceProblem({ ...eth1, vlans: [] }, false), null);
+    assert.equal(interfaceProblem(null, { ...eth1, vlans: ["5000"] }, true)?.problem, "vlanInvalid");
+    assert.equal(interfaceProblem(eth1, { ...eth1, vlans: ["10", "5000"] }, true)?.problem, "vlanInvalid");
+    assert.equal(interfaceProblem(null, { ...eth1, vlans: [] }, true)?.problem, "vlanMonWithoutVlan");
+    assert.equal(interfaceProblem(null, { ...eth1, vlans: [] }, false), null);
+  });
+
+  it("does not recheck a stored VLAN on an untouched save", () => {
+    const stored = { ...eth1, vlans: ["10", "0100"] };
+    assert.equal(interfaceProblem(stored, { ...stored }, true), null);
+    assert.equal(interfaceProblem(stored, { ...stored, combined: false }, true), null);
   });
 });
 
@@ -601,7 +620,23 @@ describe("pppOptionsOps", () => {
 
   it("keeps the stored peer secret on an untouched save", () => {
     assert.deepEqual(pppOptionsOps(current, pppDraft(current), true), []);
-    assert.equal(pppOptionsProblem(current, pppDraft(current), true), null);
+    assert.equal(pppProblem(current, pppDraft(current), true), null);
+  });
+
+  it("leaves a stored secret next to another peer id alone, even when it is the only leaf", () => {
+    const random = pppOptions({ ipv6_peer_interface_id: "random", ipv6_peer_interface_id_secret: MASKED_SECRET });
+    assert.deepEqual(pppOptionsOps(random, pppDraft(random), true), []);
+    assert.deepEqual(pppOptionsOps(random, pppDraft(random, { mru: "1492" }), true), [{ op: "set_ppp_mru", value: "1492" }]);
+    const secretOnly = pppOptions({ ipv6_peer_interface_id_secret: MASKED_SECRET });
+    assert.deepEqual(pppOptionsOps(secretOnly, pppDraft(secretOnly), true), []);
+    // Clearing the peer id leaves the secret, so the node is not deleted.
+    assert.deepEqual(pppOptionsOps(random, pppDraft(random, { ipv6_peer_interface_id: "" }), true),
+      [{ op: "delete_ppp_ipv6_peer_interface_id" }]);
+  });
+
+  it("clears the secret on calling-sid when the field is emptied", () => {
+    assert.deepEqual(pppOptionsOps(current, pppDraft(current, { ipv6_peer_interface_id_secret: "" }), true),
+      [{ op: "delete_ppp_ipv6_peer_interface_id_secret" }]);
   });
 
   it("deletes the secret by leaf when calling-sid is left", () => {
@@ -613,7 +648,7 @@ describe("pppOptionsOps", () => {
 
   it("bounds min-mtu and mru, and requires positive LCP echo values", () => {
     const empty = pppOptions();
-    const check = (overrides: Partial<PPPoEPppOptionsDraft>) => pppOptionsProblem(empty, pppDraft(empty, overrides), true);
+    const check = (overrides: Partial<PPPoEPppOptionsDraft>) => pppProblem(empty, pppDraft(empty, overrides), true);
     assert.deepEqual(check({ min_mtu: "67" }), { problem: "minMtuRange", params: { min: 68, max: 65535 } });
     assert.equal(check({ min_mtu: "68" }), null);
     assert.deepEqual(check({ mru: "65536" }), { problem: "mruRange", params: { min: 68, max: 65535 } });
@@ -628,13 +663,13 @@ describe("pppOptionsOps", () => {
   it("checks the 1.5 secret and sets a typed one", () => {
     const empty = pppOptions();
     const draft = pppDraft(empty, { ipv6_peer_interface_id: "calling-sid" });
-    assert.equal(pppOptionsProblem(empty, draft, true)?.problem, "peerSecretRequired");
-    assert.equal(pppOptionsProblem(empty, draft, false), null);
-    assert.equal(pppOptionsProblem(empty, { ...draft, ipv6_peer_interface_id_secret: MASKED_SECRET }, true)?.problem,
+    assert.equal(pppProblem(empty, draft, true)?.problem, "peerSecretRequired");
+    assert.equal(pppProblem(empty, draft, false), null);
+    assert.equal(pppProblem(empty, { ...draft, ipv6_peer_interface_id_secret: MASKED_SECRET }, true)?.problem,
       "peerSecretIsMask");
-    assert.deepEqual(pppOptionsProblem(empty, { ...draft, ipv6_peer_interface_id_secret: "short" }, true),
+    assert.deepEqual(pppProblem(empty, { ...draft, ipv6_peer_interface_id_secret: "short" }, true),
       { problem: "peerSecretInvalid", params: { min: 16, max: 128 } });
-    assert.equal(pppOptionsProblem(empty, { ...draft, ipv6_peer_interface_id_secret: "has a space in it!!" }, true)?.problem,
+    assert.equal(pppProblem(empty, { ...draft, ipv6_peer_interface_id_secret: "has a space in it!!" }, true)?.problem,
       "peerSecretInvalid");
     const secret = "0123456789abcdef";
     assert.deepEqual(pppOptionsOps(empty, { ...draft, ipv6_peer_interface_id_secret: secret }, true), [
@@ -658,7 +693,7 @@ describe("pppOptionsOps", () => {
       { op: "delete_ppp_mru" },
     ]);
     assert.deepEqual(pppOptionsOps(full, pppDraft(pppOptions()), true), [{ op: "delete_ppp_options" }]);
-    assert.equal(pppOptionsProblem(full, pppDraft(full, { interface_cache: "0" }), true)?.problem, "interfaceCacheRange");
+    assert.equal(pppProblem(full, pppDraft(full, { interface_cache: "0" }), true)?.problem, "interfaceCacheRange");
   });
 });
 
@@ -1003,7 +1038,7 @@ describe("lab formats of the free-text leaves", () => {
 
   it("checks the IPv6 interface ids", () => {
     const empty = pppOptions();
-    const check = (overrides: Partial<PPPoEPppOptionsDraft>) => pppOptionsProblem(empty, pppDraft(empty, overrides), true);
+    const check = (overrides: Partial<PPPoEPppOptionsDraft>) => pppProblem(empty, pppDraft(empty, overrides), true);
     for (const id of ["1:2:3:4", "12345:1:1:1", "random", ""]) assert.equal(check({ ipv6_interface_id: id }), null, id);
     for (const id of ["a:b:c:d", "1:2:3", "calling-sid", "1:2:3:4:5"]) {
       assert.deepEqual(check({ ipv6_interface_id: id }), { problem: "interfaceIdInvalid", params: { value: id } }, id);
@@ -1013,6 +1048,6 @@ describe("lab formats of the free-text leaves", () => {
     assert.deepEqual(check({ ipv6_peer_interface_id: "a:b:c:d" }), { problem: "peerInterfaceIdInvalid", params: { value: "a:b:c:d" } });
     // A stored id is not rechecked.
     const stored = pppOptions({ ipv6_interface_id: "bad" });
-    assert.equal(pppOptionsProblem(stored, pppDraft(stored, { mru: "1492" }), true), null);
+    assert.equal(pppProblem(stored, pppDraft(stored, { mru: "1492" }), true), null);
   });
 });

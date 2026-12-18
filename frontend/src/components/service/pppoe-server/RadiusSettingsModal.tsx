@@ -101,7 +101,7 @@ export function RadiusSettingsModal({ open, onOpenChange, onSuccess, currentSett
           <h4 className="text-sm font-medium">{t("radiusSettings.general")}</h4>
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
-              <Label htmlFor="pppoe-radius-source">{t("radiusSettings.sourceAddress")}</Label>
+              <Label htmlFor="pppoe-radius-source">{tc("sourceAddress")}</Label>
               <Input
                 id="pppoe-radius-source"
                 value={draft.source_address}

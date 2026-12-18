@@ -210,7 +210,6 @@ function PPPoEPageInner() {
   const [error, setError] = useState<string | null>(null);
   const [config, setConfig] = useState<PPPoEConfigResponse | null>(null);
   const [capabilities, setCapabilities] = useState<PPPoECapabilities | null>(null);
-  const [sessionData, setSessionData] = useState<SessionData>(NO_SESSION_DATA);
   const [sessionLabels, setSessionLabels] = useState<PPPoESessionLabelDefinition[]>([]);
   const [showLabelEditor, setShowLabelEditor] = useState(false);
   const [labelDraft, setLabelDraft] = useState<SessionLabelDraft[]>([]);
@@ -225,9 +224,11 @@ function PPPoEPageInner() {
   /**
    * Session feed bookkeeping. Every new stream error event or payload gets
    * the next sequence number, so an error is shown only while nothing newer
-   * (a stream payload or a successful manual fetch) has arrived since.
+   * (a stream payload or a successful manual fetch) has arrived since. `data` holds the sessions
+   * on screen, so a fetch result and a stream payload are ordered by the same sequence.
    */
   const [sessionFeed, setSessionFeed] = useState<{
+    data: SessionData;
     streamErrorId: number;
     streamPayload: PPPoESessionsResponse | null;
     seq: number;
@@ -238,6 +239,7 @@ function PPPoEPageInner() {
     fetchErrorSeq: number;
     fetchStartSeq: number;
   }>({
+    data: NO_SESSION_DATA,
     streamErrorId: 0,
     streamPayload: null,
     seq: 0,
@@ -276,7 +278,7 @@ function PPPoEPageInner() {
     username: t("sessionColumns.username"),
     interface: t("sessionColumns.interface"),
     ip: t("sessionColumns.ip"),
-    mtu: t("sessionColumns.mtu"),
+    mtu: ts("general.mtu"),
     calling_sid: t("sessionColumns.callingSid"),
     uptime: t("sessionColumns.uptime"),
     rxRate: t("sessionColumns.rxRate"),
@@ -373,10 +375,6 @@ function PPPoEPageInner() {
     void loadData(true);
   };
 
-  const applySessions = (response: PPPoESessionsResponse) => {
-    setSessionData((previous) => nextSessionData(previous, response, Date.now()));
-  };
-
   const fetchSessions = async () => {
     // Only the newest request applies its result: an older response that lands
     // later (a refresh overlapping the reset dialog's re-read) is dropped.
@@ -389,8 +387,15 @@ function PPPoEPageInner() {
     try {
       const response = await pppoeServerService.getSessions();
       if (token !== fetchToken.current) return;
-      applySessions(response);
-      setSessionFeed((feed) => ({ ...feed, fetchError: null, fetchedSeq: feed.fetchStartSeq }));
+      const now = Date.now();
+      // A stream payload that landed while the request ran is newer: its counters stay, and
+      // the fetched sessions are dropped (older counters would clamp rates and dip the chart).
+      setSessionFeed((feed) => ({
+        ...feed,
+        data: feed.payloadSeq > feed.fetchStartSeq ? feed.data : nextSessionData(feed.data, response, now),
+        fetchError: null,
+        fetchedSeq: feed.fetchStartSeq,
+      }));
     } catch (err) {
       if (token !== fetchToken.current) return;
       const message = caughtMessage(err, t("errors.loadSessions"));
@@ -436,18 +441,22 @@ function PPPoEPageInner() {
   const streamErrorChanged = sessionFeed.streamErrorId !== sessionStreamErrorId;
   const streamPayloadChanged = sessionFeed.streamPayload !== sessionStream.pppoeSessions;
   if (streamErrorChanged || streamPayloadChanged) {
-    const seq = sessionFeed.seq + 1;
-    setSessionFeed({
-      ...sessionFeed,
-      streamErrorId: sessionStreamErrorId,
-      streamPayload: sessionStream.pppoeSessions,
-      seq,
-      streamErrorSeq: streamErrorChanged ? seq : sessionFeed.streamErrorSeq,
-      payloadSeq: streamPayloadChanged && sessionStream.pppoeSessions ? seq : sessionFeed.payloadSeq,
+    const payload = sessionStream.pppoeSessions;
+    setSessionFeed((feed) => {
+      const seq = feed.seq + 1;
+      const newPayload = streamPayloadChanged && !!payload;
+      return {
+        ...feed,
+        data: streamPayloadChanged && payload ? nextSessionData(feed.data, payload, Date.now()) : feed.data,
+        streamErrorId: sessionStreamErrorId,
+        streamPayload: payload,
+        seq,
+        streamErrorSeq: streamErrorChanged ? seq : feed.streamErrorSeq,
+        payloadSeq: newPayload ? seq : feed.payloadSeq,
+      };
     });
-    if (streamPayloadChanged && sessionStream.pppoeSessions) applySessions(sessionStream.pppoeSessions);
   }
-  const { sessions, total: sessionTotal, history: statsHistory } = sessionData;
+  const { sessions, total: sessionTotal, history: statsHistory } = sessionFeed.data;
   const newestData = Math.max(sessionFeed.payloadSeq, sessionFeed.fetchedSeq);
   // Session counts are known once a stream payload or a fetch has landed.
   const hasSessionData = sessionFeed.payloadSeq > 0 || sessionFeed.fetchedSeq >= 0;
@@ -544,8 +553,10 @@ function PPPoEPageInner() {
   }, [filteredSessions, sessionSortDirection, sessionSortField]);
 
   const filteredPageCount = Math.max(1, Math.ceil(filteredSessions.length / sessionPageSize));
-  // A page past the end (the list shrank) shows the last one.
+  // A page past the end (the list or a filter shrank it) becomes the last one and is stored, so
+  // the table does not jump back to the old page when the list grows again.
   const currentPage = Math.min(sessionPage, filteredPageCount);
+  if (sessionPage !== currentPage) setSessionPage(currentPage);
 
   const handleSessionSort = (field: SessionSortField) => {
     if (sessionSortField === field) {
@@ -660,7 +671,9 @@ function PPPoEPageInner() {
   const present = (subject: ConfirmSubject): boolean => {
     switch (subject.kind) {
       case "server": return config.configured;
-      case "sessionReset": return sessions.some((session) => session.username === subject.username);
+      // A stream update may drop the session while its reset runs; closing then would hide a
+      // failed reset's error, so a reset confirm stays until the user closes it.
+      case "sessionReset": return true;
       case "interface": return config.interfaces.some((iface) => iface.interface === subject.name);
       case "localUser": return config.authentication.local_users.some((user) => user.username === subject.username);
       case "radiusServer": return config.authentication.radius.servers.some((srv) => srv.address === subject.address);
@@ -789,7 +802,7 @@ function PPPoEPageInner() {
                 <TabsTrigger value="auth">{t("tabs.authentication")}</TabsTrigger>
                 <TabsTrigger value="pools">{t("tabs.ipPools")}</TabsTrigger>
                 <TabsTrigger value="ipv6pools">{t("tabs.ipv6Pools")}</TabsTrigger>
-                <TabsTrigger value="ppp-options">{t("tabs.pppOptions")}</TabsTrigger>
+                <TabsTrigger value="ppp-options">{ts("pppOptions.title")}</TabsTrigger>
                 <TabsTrigger value="advanced">{t("tabs.advanced")}</TabsTrigger>
               </TabsList>
             </div>
@@ -802,7 +815,7 @@ function PPPoEPageInner() {
                   <div className="grid grid-cols-2 gap-6">
                     <Card className="p-4 space-y-3">
                       <div className="flex items-center justify-between">
-                        <h4 className="text-sm font-medium">{t("overview.generalSettings")}</h4>
+                        <h4 className="text-sm font-medium">{ts("general.title")}</h4>
                         {hasWrite && (
                           <Button variant="ghost" size="sm" disabled={writeBusy} onClick={() => openModal("general", setShowGeneralModal)}>
                             <Pencil className="h-3 w-3 mr-1" /> {tc("edit")}
@@ -811,23 +824,23 @@ function PPPoEPageInner() {
                       </div>
                       <div className="space-y-2 text-sm">
                         <InfoRow label={tc("description")} value={config.description} />
-                        <InfoRow label={t("overview.accessConcentrator")} value={config.access_concentrator} />
+                        <InfoRow label={ts("general.accessConcentrator")} value={config.access_concentrator} />
                         <InfoRow label={ts("general.serviceNames")} value={config.service_names.join(", ")} />
                         <InfoRow label={ts("general.gatewayAddress")} value={config.gateway_address} />
-                        <InfoRow label={t("overview.nameServers")} value={config.name_servers.join(", ")} />
-                        <InfoRow label={t("overview.winsServers")} value={config.wins_servers.join(", ")} />
+                        <InfoRow label={ts("general.nameServers")} value={config.name_servers.join(", ")} />
+                        <InfoRow label={ts("general.winsServers")} value={config.wins_servers.join(", ")} />
                         <InfoRow label={ts("general.mtu")} value={config.mtu} />
-                        <InfoRow label={t("overview.maxSessions")} value={config.max_concurrent_sessions} />
+                        <InfoRow label={ts("general.maxSessions")} value={config.max_concurrent_sessions} />
                         <InfoRow label={t("overview.threads")} value={config.thread_count} />
-                        <InfoRow label={t("overview.defaultPool")} value={config.default_pool} />
-                        <InfoRow label={t("overview.defaultIpv6Pool")} value={config.default_ipv6_pool} />
-                        <InfoRow label={t("overview.sessionControl")} value={config.session_control} />
+                        <InfoRow label={ts("general.defaultPool")} value={config.default_pool} />
+                        <InfoRow label={ts("general.defaultIpv6Pool")} value={config.default_ipv6_pool} />
+                        <InfoRow label={ts("general.sessionControl")} value={config.session_control} />
                       </div>
                     </Card>
 
                     <Card className="p-4 space-y-3">
                       <div className="flex items-center justify-between">
-                        <h4 className="text-sm font-medium">{t("pppOptions.title")}</h4>
+                        <h4 className="text-sm font-medium">{ts("pppOptions.title")}</h4>
                         {hasWrite && (
                           <Button variant="ghost" size="sm" disabled={writeBusy} onClick={() => openModal("pppOptions", setShowPPPOptionsModal)}>
                             <Pencil className="h-3 w-3 mr-1" /> {tc("edit")}
@@ -838,11 +851,11 @@ function PPPoEPageInner() {
                         <InfoRow label={ts("pppOptions.ipv4")} value={config.ppp_options.ipv4} />
                         <InfoRow label={ts("pppOptions.ipv6")} value={config.ppp_options.ipv6} />
                         <InfoRow label={ts("pppOptions.mppe")} value={config.ppp_options.mppe} />
-                        <InfoRow label={t("pppOptions.minMtu")} value={config.ppp_options.min_mtu} />
+                        <InfoRow label={ts("pppOptions.minMtu")} value={config.ppp_options.min_mtu} />
                         <InfoRow label={ts("pppOptions.mru")} value={config.ppp_options.mru} />
                         <InfoRow label={t("pppOptions.lcpFailure")} value={config.ppp_options.lcp_echo_failure} />
                         <InfoRow label={t("pppOptions.lcpInterval")} value={config.ppp_options.lcp_echo_interval} />
-                        <YesNoRow label={t("pppOptions.disableCcp")} value={config.ppp_options.disable_ccp} yes={t("yes")} no={t("no")} />
+                        <YesNoRow label={ts("pppOptions.disableCcp")} value={config.ppp_options.disable_ccp} yes={t("yes")} no={t("no")} />
                       </div>
                     </Card>
                   </div>
@@ -889,7 +902,7 @@ function PPPoEPageInner() {
                     <Input value={minPps} onChange={(event) => setMinPps(event.target.value)} inputMode="numeric" aria-label={t("sessions.minPps")} placeholder={t("sessions.minPps")} className="h-8 w-24 text-xs" />
                     <Input value={maxPps} onChange={(event) => setMaxPps(event.target.value)} inputMode="numeric" aria-label={t("sessions.maxPps")} placeholder={t("sessions.maxPps")} className="h-8 w-24 text-xs" />
                     <Select value={ipv6Filter} onValueChange={(value) => setIpv6Filter(value as "all" | "yes" | "no")}>
-                      <SelectTrigger aria-label={t("sessions.ipv6All")} className="h-8 w-36 text-xs">
+                      <SelectTrigger aria-label={t("sessions.ipv6Filter")} className="h-8 w-36 text-xs">
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
@@ -898,13 +911,13 @@ function PPPoEPageInner() {
                         <SelectItem value="no">{t("sessions.ipv6Absent")}</SelectItem>
                       </SelectContent>
                     </Select>
-                    <Input value={mtuFilter} onChange={(event) => setMtuFilter(event.target.value)} inputMode="numeric" aria-label={t("sessionColumns.mtu")} placeholder={t("sessionColumns.mtu")} className="h-8 w-20 text-xs" />
+                    <Input value={mtuFilter} onChange={(event) => setMtuFilter(event.target.value)} inputMode="numeric" aria-label={ts("general.mtu")} placeholder={ts("general.mtu")} className="h-8 w-20 text-xs" />
                     <Input value={minRxBytes} onChange={(event) => setMinRxBytes(event.target.value)} inputMode="numeric" aria-label={t("sessions.minRxBytes")} placeholder={t("sessions.minRxBytes")} className="h-8 w-32 text-xs" />
                     <Input value={maxRxBytes} onChange={(event) => setMaxRxBytes(event.target.value)} inputMode="numeric" aria-label={t("sessions.maxRxBytes")} placeholder={t("sessions.maxRxBytes")} className="h-8 w-32 text-xs" />
                     <Input value={minTxBytes} onChange={(event) => setMinTxBytes(event.target.value)} inputMode="numeric" aria-label={t("sessions.minTxBytes")} placeholder={t("sessions.minTxBytes")} className="h-8 w-32 text-xs" />
                     <Input value={maxTxBytes} onChange={(event) => setMaxTxBytes(event.target.value)} inputMode="numeric" aria-label={t("sessions.maxTxBytes")} placeholder={t("sessions.maxTxBytes")} className="h-8 w-32 text-xs" />
                     <Select value={toNamedListValue(sessionLabelFilter)} onValueChange={(value) => setSessionLabelFilter(fromNamedListValue(value))}>
-                      <SelectTrigger aria-label={t("sessions.labelsAll")} className="h-8 w-36 text-xs">
+                      <SelectTrigger aria-label={t("sessions.labelFilter")} className="h-8 w-36 text-xs">
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
@@ -915,7 +928,7 @@ function PPPoEPageInner() {
                     <ColumnToggleButton columns={translatedColumns} visibleColumns={visibleColumns} onToggle={toggleColumn} onReorder={reorderColumns} onReset={resetToDefault} />
                     {filtersSet && (
                       <Button variant="ghost" size="sm" className="h-8 px-2" onClick={() => { setSessionSearch(""); setMinPps(""); setMaxPps(""); setIpv6Filter("all"); setMtuFilter(""); setMinRxBytes(""); setMaxRxBytes(""); setMinTxBytes(""); setMaxTxBytes(""); setSessionLabelFilter(""); }}>
-                        <X className="h-3.5 w-3.5 mr-1" /> {t("sessions.clear")}
+                        <X className="h-3.5 w-3.5 mr-1" /> {tc("clear")}
                       </Button>
                     )}
                     {showSessionCounts && (
@@ -958,14 +971,14 @@ function PPPoEPageInner() {
                                 const labels = sessionRecognizedLabels(session, sessionLabels);
                                 if (column.id === "username") return <TableCell key={column.id} className="font-medium">{session.username}</TableCell>;
                                 if (column.id === "interface") return <TableCell key={column.id} className="font-mono">{session.interface}</TableCell>;
-                                if (column.id === "ip") return <TableCell key={column.id} className="font-mono"><div>{session.ip || "-"}</div>{session.ipv6 && <div className="text-xs text-muted-foreground">{session.ipv6}</div>}{session.ipv6_delegated && <div className="text-xs text-muted-foreground">PD: {session.ipv6_delegated}</div>}</TableCell>;
+                                if (column.id === "ip") return <TableCell key={column.id} className="font-mono"><div>{session.ip || "-"}</div>{session.ipv6 && <div className="text-xs text-muted-foreground">{session.ipv6}</div>}{session.ipv6_delegated && <div className="text-xs text-muted-foreground">{t("sessions.delegatedValue", { value: session.ipv6_delegated })}</div>}</TableCell>;
                                 if (column.id === "mtu") return <TableCell key={column.id}>{session.mtu || "-"}</TableCell>;
                                 if (column.id === "calling_sid") return <TableCell key={column.id} className="font-mono text-xs">{session.calling_sid || "-"}</TableCell>;
                                 if (column.id === "uptime") return <TableCell key={column.id}>{session.uptime || "-"}</TableCell>;
                                 if (column.id === "rxRate") return <TableCell key={column.id}>{formatRate(session.rxRate)} <span className="text-xs text-muted-foreground">/ {formatPps(session.rxPps)}</span></TableCell>;
                                 if (column.id === "txRate") return <TableCell key={column.id}>{formatRate(session.txRate)} <span className="text-xs text-muted-foreground">/ {formatPps(session.txPps)}</span></TableCell>;
-                                if (column.id === "rx_bytes") return <TableCell key={column.id} className="text-right whitespace-nowrap">{formatBytes(session.rx_bytes)} RX</TableCell>;
-                                if (column.id === "tx_bytes") return <TableCell key={column.id} className="text-right whitespace-nowrap">{formatBytes(session.tx_bytes)} TX</TableCell>;
+                                if (column.id === "rx_bytes") return <TableCell key={column.id} className="text-right whitespace-nowrap">{t("sessions.rxValue", { value: formatBytes(session.rx_bytes) })}</TableCell>;
+                                if (column.id === "tx_bytes") return <TableCell key={column.id} className="text-right whitespace-nowrap">{t("sessions.txValue", { value: formatBytes(session.tx_bytes) })}</TableCell>;
                                 return (
                                   <TableCell key={column.id}>
                                     {labels.length > 0 ? (
@@ -1134,7 +1147,7 @@ function PPPoEPageInner() {
                   <div className="mb-6">
                     <Card className="p-4">
                       <div className="flex items-center justify-between mb-3">
-                        <h4 className="text-sm font-medium">{t("auth.mode")}</h4>
+                        <h4 className="text-sm font-medium">{ts("auth.mode")}</h4>
                         {hasWrite && (
                           <Button variant="ghost" size="sm" disabled={writeBusy} onClick={() => openModal("auth", setShowAuthModal)}>
                             <Pencil className="h-3 w-3 mr-1" /> {tc("edit")}
@@ -1165,7 +1178,7 @@ function PPPoEPageInner() {
                     <h3 className="font-semibold">{t("auth.localUsers")}</h3>
                     {hasWrite && (
                       <Button size="sm" disabled={writeBusy} onClick={() => { setEditingLocalUser(null); openModal("localUser", setShowLocalUserModal); }}>
-                        <Plus className="h-4 w-4 mr-1" /> {t("auth.addUser")}
+                        <Plus className="h-4 w-4 mr-1" /> {tc("addUser")}
                       </Button>
                     )}
                   </div>
@@ -1175,7 +1188,7 @@ function PPPoEPageInner() {
                     <Table>
                       <TableHeader>
                         <TableRow>
-                          <TableHead>{t("auth.username")}</TableHead>
+                          <TableHead>{tc("username")}</TableHead>
                           <TableHead>{t("auth.staticIp")}</TableHead>
                           <TableHead>{t("auth.rateDown")}</TableHead>
                           <TableHead>{t("auth.rateUp")}</TableHead>
@@ -1244,28 +1257,28 @@ function PPPoEPageInner() {
                     </div>
                     <div className="grid grid-cols-2 gap-6">
                       <Card className="p-4 space-y-2 text-sm">
-                        <h4 className="text-sm font-medium mb-2">{t("radius.general")}</h4>
-                        <InfoRow label={t("radius.sourceAddress")} value={config.authentication.radius.source_address} />
-                        <InfoRow label={t("radius.timeout")} value={config.authentication.radius.timeout} />
-                        <InfoRow label={t("radius.maxTry")} value={config.authentication.radius.max_try} />
-                        <InfoRow label={t("radius.nasIdentifier")} value={config.authentication.radius.nas_identifier} />
+                        <h4 className="text-sm font-medium mb-2">{ts("radiusSettings.general")}</h4>
+                        <InfoRow label={tc("sourceAddress")} value={config.authentication.radius.source_address} />
+                        <InfoRow label={ts("radiusSettings.timeout")} value={config.authentication.radius.timeout} />
+                        <InfoRow label={ts("radiusSettings.maxTry")} value={config.authentication.radius.max_try} />
+                        <InfoRow label={ts("radiusSettings.nasIdentifier")} value={config.authentication.radius.nas_identifier} />
                         <InfoRow label={ts("radiusSettings.nasIpAddress")} value={config.authentication.radius.nas_ip_address} />
-                        <InfoRow label={t("radius.calledSidFormat")} value={config.authentication.radius.called_sid_format} />
-                        <YesNoRow label={t("radius.preallocateVif")} value={config.authentication.radius.preallocate_vif} yes={t("yes")} no={t("no")} />
+                        <InfoRow label={ts("radiusSettings.calledSidFormat")} value={config.authentication.radius.called_sid_format} />
+                        <YesNoRow label={ts("radiusSettings.preallocateVif")} value={config.authentication.radius.preallocate_vif} yes={t("yes")} no={t("no")} />
                       </Card>
                       <Card className="p-4 space-y-2 text-sm">
                         <h4 className="text-sm font-medium mb-2">{t("radius.daeRateLimit")}</h4>
-                        <InfoRow label={t("radius.daeServer")} value={config.authentication.radius.dynamic_author.server} />
-                        <InfoRow label={t("radius.daePort")} value={config.authentication.radius.dynamic_author.port} />
+                        <InfoRow label={ts("radiusSettings.daeServer")} value={config.authentication.radius.dynamic_author.server} />
+                        <InfoRow label={ts("radiusSettings.daePort")} value={config.authentication.radius.dynamic_author.port} />
                         <div className="flex justify-between">
                           <span className="text-muted-foreground">{t("radius.rateLimit")}</span>
                           <Badge variant={config.authentication.radius.rate_limit.enable ? "default" : "secondary"}>
                             {config.authentication.radius.rate_limit.enable ? tc("enabled") : tc("disabled")}
                           </Badge>
                         </div>
-                        <InfoRow label={t("radius.attribute")} value={config.authentication.radius.rate_limit.attribute} />
+                        <InfoRow label={ts("radiusSettings.attribute")} value={config.authentication.radius.rate_limit.attribute} />
                         <InfoRow label={ts("radiusSettings.vendor")} value={config.authentication.radius.rate_limit.vendor} />
-                        <InfoRow label={t("radius.multiplier")} value={config.authentication.radius.rate_limit.multiplier} />
+                        <InfoRow label={ts("radiusSettings.multiplier")} value={config.authentication.radius.rate_limit.multiplier} />
                       </Card>
                     </div>
                   </div>
@@ -1274,7 +1287,7 @@ function PPPoEPageInner() {
                     <h3 className="font-semibold">{t("radius.serversTitle")}</h3>
                     {hasWrite && (
                       <Button size="sm" disabled={writeBusy} onClick={() => { setEditingRadiusServer(null); openModal("radiusServer", setShowRadiusServerModal); }}>
-                        <Plus className="h-4 w-4 mr-1" /> {t("radius.addServer")}
+                        <Plus className="h-4 w-4 mr-1" /> {tc("addServer")}
                       </Button>
                     )}
                   </div>
@@ -1285,9 +1298,9 @@ function PPPoEPageInner() {
                       <TableHeader>
                         <TableRow>
                           <TableHead>{t("radius.address")}</TableHead>
-                          <TableHead>{t("radius.port")}</TableHead>
+                          <TableHead>{tc("port")}</TableHead>
                           <TableHead>{t("radius.acctPort")}</TableHead>
-                          <TableHead>{t("radius.priority")}</TableHead>
+                          <TableHead>{ts("radiusServer.priority")}</TableHead>
                           <TableHead>{tc("status")}</TableHead>
                           {hasWrite && <TableHead className="text-right">{tc("actions")}</TableHead>}
                         </TableRow>
@@ -1361,7 +1374,7 @@ function PPPoEPageInner() {
                       <TableHeader>
                         <TableRow>
                           <TableHead>{tc("name")}</TableHead>
-                          <TableHead>{t("pools.ranges")}</TableHead>
+                          <TableHead>{ts("ipPool.ranges")}</TableHead>
                           <TableHead>{t("pools.nextPool")}</TableHead>
                           {hasWrite && <TableHead className="text-right">{tc("actions")}</TableHead>}
                         </TableRow>
@@ -1429,7 +1442,7 @@ function PPPoEPageInner() {
                       <TableHeader>
                         <TableRow>
                           <TableHead>{tc("name")}</TableHead>
-                          <TableHead>{t("pools.prefixes")}</TableHead>
+                          <TableHead>{ts("ipv6Pool.prefixes")}</TableHead>
                           <TableHead>{t("pools.delegates")}</TableHead>
                           {hasWrite && <TableHead className="text-right">{tc("actions")}</TableHead>}
                         </TableRow>
@@ -1495,7 +1508,7 @@ function PPPoEPageInner() {
                 <TabsContent value="ppp-options" className="mt-0">
                   <Card className="p-4 space-y-3">
                     <div className="flex items-center justify-between">
-                      <h4 className="text-sm font-medium">{t("pppOptions.title")}</h4>
+                      <h4 className="text-sm font-medium">{ts("pppOptions.title")}</h4>
                       {hasWrite && (
                         <Button variant="ghost" size="sm" disabled={writeBusy} onClick={() => openModal("pppOptions", setShowPPPOptionsModal)}>
                           <Pencil className="h-3 w-3 mr-1" /> {tc("edit")}
@@ -1504,25 +1517,25 @@ function PPPoEPageInner() {
                     </div>
                     <div className="grid grid-cols-2 gap-6 text-sm">
                       <div className="space-y-2">
-                        <h5 className="text-xs font-medium text-muted-foreground uppercase tracking-wide">{t("pppOptions.ipNegotiation")}</h5>
+                        <h5 className="text-xs font-medium text-muted-foreground uppercase tracking-wide">{ts("pppOptions.ipNegotiation")}</h5>
                         <InfoRow label={ts("pppOptions.ipv4")} value={config.ppp_options.ipv4} />
                         <InfoRow label={ts("pppOptions.ipv6")} value={config.ppp_options.ipv6} />
-                        <h5 className="text-xs font-medium text-muted-foreground uppercase tracking-wide pt-2">{t("pppOptions.encryption")}</h5>
+                        <h5 className="text-xs font-medium text-muted-foreground uppercase tracking-wide pt-2">{ts("pppOptions.encryption")}</h5>
                         <InfoRow label={ts("pppOptions.mppe")} value={config.ppp_options.mppe} />
-                        <YesNoRow label={t("pppOptions.disableCcp")} value={config.ppp_options.disable_ccp} yes={t("yes")} no={t("no")} />
+                        <YesNoRow label={ts("pppOptions.disableCcp")} value={config.ppp_options.disable_ccp} yes={t("yes")} no={t("no")} />
                         <h5 className="text-xs font-medium text-muted-foreground uppercase tracking-wide pt-2">{ts("pppOptions.mtuMru")}</h5>
-                        <InfoRow label={t("pppOptions.minMtu")} value={config.ppp_options.min_mtu} />
+                        <InfoRow label={ts("pppOptions.minMtu")} value={config.ppp_options.min_mtu} />
                         <InfoRow label={ts("pppOptions.mru")} value={config.ppp_options.mru} />
-                        <InfoRow label={t("pppOptions.interfaceCache")} value={config.ppp_options.interface_cache} />
+                        <InfoRow label={ts("pppOptions.interfaceCache")} value={config.ppp_options.interface_cache} />
                       </div>
                       <div className="space-y-2">
                         <h5 className="text-xs font-medium text-muted-foreground uppercase tracking-wide">{t("pppOptions.lcpEcho")}</h5>
-                        <InfoRow label={t("pppOptions.failure")} value={config.ppp_options.lcp_echo_failure} />
-                        <InfoRow label={t("pppOptions.interval")} value={config.ppp_options.lcp_echo_interval} />
-                        <InfoRow label={t("pppOptions.timeout")} value={config.ppp_options.lcp_echo_timeout} />
-                        <h5 className="text-xs font-medium text-muted-foreground uppercase tracking-wide pt-2">{t("pppOptions.ipv6InterfaceIds")}</h5>
-                        <InfoRow label={t("pppOptions.interfaceId")} value={config.ppp_options.ipv6_interface_id} />
-                        <InfoRow label={t("pppOptions.peerInterfaceId")} value={config.ppp_options.ipv6_peer_interface_id} />
+                        <InfoRow label={ts("pppOptions.failure")} value={config.ppp_options.lcp_echo_failure} />
+                        <InfoRow label={ts("pppOptions.interval")} value={config.ppp_options.lcp_echo_interval} />
+                        <InfoRow label={ts("pppOptions.timeout")} value={config.ppp_options.lcp_echo_timeout} />
+                        <h5 className="text-xs font-medium text-muted-foreground uppercase tracking-wide pt-2">{ts("pppOptions.ipv6InterfaceIds")}</h5>
+                        <InfoRow label={ts("pppOptions.interfaceId")} value={config.ppp_options.ipv6_interface_id} />
+                        <InfoRow label={ts("pppOptions.peerInterfaceId")} value={config.ppp_options.ipv6_peer_interface_id} />
                         <YesNoRow label={t("pppOptions.acceptPeerId")} value={config.ppp_options.ipv6_accept_peer_interface_id} yes={t("yes")} no={t("no")} />
                       </div>
                     </div>
@@ -1533,7 +1546,7 @@ function PPPoEPageInner() {
                 <TabsContent value="advanced" className="mt-0">
                   <Card className="p-4 space-y-4">
                     <div className="flex items-center justify-between">
-                      <h4 className="text-sm font-medium">{t("advanced.title")}</h4>
+                      <h4 className="text-sm font-medium">{ts("advanced.title")}</h4>
                       {hasWrite && (
                         <Button variant="ghost" size="sm" disabled={writeBusy} onClick={() => openModal("advanced", setShowAdvancedModal)}>
                           <Pencil className="h-3 w-3 mr-1" /> {tc("edit")}
@@ -1543,7 +1556,7 @@ function PPPoEPageInner() {
 
                     {/* PADO Delays */}
                     <div className="space-y-2">
-                      <h5 className="text-xs font-medium text-muted-foreground uppercase tracking-wide">{t("advanced.padoDelays")}</h5>
+                      <h5 className="text-xs font-medium text-muted-foreground uppercase tracking-wide">{ts("advanced.padoDelays")}</h5>
                       {config.pado_delays.length === 0 ? (
                         <p className="text-sm text-muted-foreground">{t("advanced.noPadoDelays")}</p>
                       ) : (
@@ -1570,23 +1583,23 @@ function PPPoEPageInner() {
                       <div className="space-y-2">
                         <h5 className="text-xs font-medium text-muted-foreground uppercase tracking-wide">{t("advanced.limits")}</h5>
                         <YesNoRow label={ts("advanced.connectionLimits")} value={config.limits.enabled} yes={t("yes")} no={t("no")} />
-                        <InfoRow label={t("advanced.burst")} value={config.limits.burst} />
-                        <InfoRow label={t("advanced.connLimit")} value={config.limits.connection_limit} />
-                        <InfoRow label={t("advanced.timeout")} value={config.limits.timeout} />
+                        <InfoRow label={ts("advanced.burst")} value={config.limits.burst} />
+                        <InfoRow label={ts("advanced.connLimit")} value={config.limits.connection_limit} />
+                        <InfoRow label={ts("advanced.timeout")} value={config.limits.timeout} />
                         <h5 className="text-xs font-medium text-muted-foreground uppercase tracking-wide pt-2">{t("advanced.logShaper")}</h5>
-                        <InfoRow label={t("advanced.logLevel")} value={config.log.level} />
+                        <InfoRow label={ts("advanced.logLevel")} value={config.log.level} />
                         <YesNoRow label={ts("advanced.shaper")} value={config.shaper.enabled} yes={t("yes")} no={t("no")} />
                         <InfoRow label={t("advanced.shaperFwmark")} value={config.shaper.fwmark} />
                         <YesNoRow label={ts("advanced.snmp")} value={config.snmp.enabled} yes={t("yes")} no={t("no")} />
-                        <YesNoRow label={t("advanced.snmpMasterAgent")} value={config.snmp.master_agent} yes={t("yes")} no={t("no")} />
+                        <YesNoRow label={ts("advanced.snmpMasterAgent")} value={config.snmp.master_agent} yes={t("yes")} no={t("no")} />
                       </div>
                       <div className="space-y-2">
-                        <h5 className="text-xs font-medium text-muted-foreground uppercase tracking-wide">{t("advanced.extendedScripts")}</h5>
+                        <h5 className="text-xs font-medium text-muted-foreground uppercase tracking-wide">{ts("advanced.extendedScripts")}</h5>
                         <YesNoRow label={tc("enabled")} value={config.extended_scripts.enabled} yes={t("yes")} no={t("no")} />
-                        <InfoRow label={t("advanced.onChange")} value={config.extended_scripts.on_change} />
-                        <InfoRow label={t("advanced.onDown")} value={config.extended_scripts.on_down} />
-                        <InfoRow label={t("advanced.onPreUp")} value={config.extended_scripts.on_pre_up} />
-                        <InfoRow label={t("advanced.onUp")} value={config.extended_scripts.on_up} />
+                        <InfoRow label={ts("advanced.onChange")} value={config.extended_scripts.on_change} />
+                        <InfoRow label={ts("advanced.onDown")} value={config.extended_scripts.on_down} />
+                        <InfoRow label={ts("advanced.onPreUp")} value={config.extended_scripts.on_pre_up} />
+                        <InfoRow label={ts("advanced.onUp")} value={config.extended_scripts.on_up} />
                       </div>
                     </div>
                   </Card>

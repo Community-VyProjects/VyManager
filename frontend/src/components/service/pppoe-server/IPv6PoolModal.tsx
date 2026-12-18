@@ -131,7 +131,7 @@ export function IPv6PoolModal({ open, onOpenChange, onSuccess, existingPool, poo
                   inputMode="numeric"
                   value={p.mask}
                   onChange={(e) => updatePrefix(i, { mask: e.target.value })}
-                  placeholder={t("ipv6Pool.maskPlaceholder", { min: mask.min, max: mask.max })}
+                  placeholder={tc("rangePlaceholder", { ...mask })}
                   className="w-32"
                 />
                 <Button
@@ -171,7 +171,7 @@ export function IPv6PoolModal({ open, onOpenChange, onSuccess, existingPool, poo
                   inputMode="numeric"
                   value={d.delegation_prefix}
                   onChange={(e) => updateDelegate(i, { delegation_prefix: e.target.value })}
-                  placeholder={t("ipv6Pool.delegationPlaceholder", { min: delegation.min, max: delegation.max })}
+                  placeholder={tc("rangePlaceholder", { ...delegation })}
                   className="w-36"
                 />
                 <Button

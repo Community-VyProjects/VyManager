@@ -96,10 +96,6 @@ export const RADIUS_KEY_MAX = 128;
 const RADIUS_KEY = /^[\x00-\x7f]{1,128}$/;
 /** ppp-options ipv6-interface-id and ipv6-peer-interface-id: four colon-separated digit groups. */
 const INTERFACE_ID = /^\d+(:\d+){3}$/;
-/** ppp-options ipv6-interface-id keywords besides the digit groups. */
-export const IPV6_INTERFACE_ID_KEYWORDS = ["random"] as const;
-/** ppp-options ipv6-peer-interface-id keywords besides the digit groups. */
-export const IPV6_PEER_INTERFACE_ID_KEYWORDS = ["random", CALLING_SID, "ipv4-addr"] as const;
 
 /**
  * A client-ip-pool range: `a.b.c.d/len` (length 0-32, host bits allowed, no bare address) or a
@@ -322,8 +318,10 @@ export function generalProblem(
   if (nameServer) return saveIssue("nameServerInvalid", { value: nameServer });
   const winsServer = addedValues(current.wins_servers, draft.wins_servers).find((server) => !isIPv4Address(server));
   if (winsServer) return saveIssue("winsServerInvalid", { value: winsServer });
+  // The lab leaf also takes a range (`numeric --allow-range`): a stored one is not rechecked.
   const ranged = rangeIssue("mtuRange", draft.mtu, PPPOE_RANGES.mtu)
-    ?? rangeIssue("maxSessionsRange", draft.max_concurrent_sessions, PPPOE_RANGES.maxConcurrentSessions);
+    ?? rangeIssue("maxSessionsRange", changedValue(current.max_concurrent_sessions, draft.max_concurrent_sessions),
+      PPPOE_RANGES.maxConcurrentSessions);
   if (ranged) return ranged;
   const threads = text(draft.thread_count);
   if (threads && !threadCountKeywords.includes(threads) && !inRange(threads, PPPOE_RANGES.threadCount)) {
@@ -583,7 +581,7 @@ export function radiusSettingsProblem(
     ?? rangeIssue("interimJitterRange", draft.acct_interim_jitter, PPPOE_RANGES.radiusAcctInterimJitter)
     ?? rangeIssue("acctTimeoutRange", draft.acct_timeout, PPPOE_RANGES.radiusAcctTimeout);
   if (ranged) return ranged;
-  // Without a server the port and key are deleted (see radiusSettingsOps), so
+  // Without a server the port and key are not sent (see radiusSettingsOps), so
   // only a DAE server's port and key are checked.
   if (text(draft.dae_server)) {
     const daeServer = changedValue(current.dynamic_author.server, draft.dae_server);
@@ -622,10 +620,11 @@ export function radiusSettingsOps(current: PPPoERadiusSettings, draft: PPPoERadi
     leaf(ops, "set_radius_dynamic_author_server", "delete_radius_dynamic_author_server", dae.server, draft.dae_server);
     leaf(ops, "set_radius_dynamic_author_port", "delete_radius_dynamic_author_port", dae.port, draft.dae_port);
     optionalSecret(ops, "set_radius_dynamic_author_key", "delete_radius_dynamic_author_key", dae.key, draft.dae_key);
-  } else {
-    // Lab: deleting the server alone commits but leaves port and key behind,
-    // so a cleared server deletes whichever of the three is stored.
-    if (text(dae.server)) ops.push({ op: "delete_radius_dynamic_author_server" });
+  } else if (text(dae.server)) {
+    // Lab: deleting the server alone commits but leaves port and key behind, so clearing a
+    // stored server deletes whichever of the three is stored. Without a stored server nothing
+    // is cleared, so port and key are left alone.
+    ops.push({ op: "delete_radius_dynamic_author_server" });
     if (text(dae.port)) ops.push({ op: "delete_radius_dynamic_author_port" });
     if (dae.key) ops.push({ op: "delete_radius_dynamic_author_key" });
   }
@@ -714,13 +713,11 @@ export type PPPoEIPv6PoolProblem =
   | "poolExists"
   | "poolNameInvalid"
   | "prefixRequired"
-  | "prefixHasPipe"
   | "prefixInvalid"
   | "duplicatePrefix"
   | "maskRange"
   | "delegateWithoutPrefix"
   | "delegatePrefixRequired"
-  | "delegatePrefixHasPipe"
   | "delegatePrefixInvalid"
   | "delegationPrefixRequired"
   | "delegationPrefixRange"
@@ -742,9 +739,8 @@ export function ipv6PoolProblem(
   if (!current && !POOL_NAME.test(name)) return saveIssue("poolNameInvalid", { name });
   const prefixes = draft.prefixes.filter((row) => filled(row.prefix, row.mask));
   if (prefixes.some((row) => !text(row.prefix))) return saveIssue("prefixRequired");
-  // `|` separates the op's value parameters, so a prefix may not carry one.
-  const pipedPrefix = prefixes.find((row) => text(row.prefix).includes("|"));
-  if (pipedPrefix) return saveIssue("prefixHasPipe", { prefix: text(pipedPrefix.prefix) });
+  // `isIPv6Prefix` also refuses the `|` that separates the op's value parameters; a kept stored
+  // prefix passed the lab, so it carries none either.
   const storedPrefixes = (current?.prefixes ?? []).map((row) => text(row.prefix));
   const badPrefix = prefixes.map((row) => text(row.prefix))
     .find((prefix) => !storedPrefixes.includes(prefix) && !isIPv6Prefix(prefix));
@@ -759,8 +755,6 @@ export function ipv6PoolProblem(
   // Lab verify: a delegate needs at least one prefix in the same pool.
   if (delegates.length > 0 && prefixes.length === 0) return saveIssue("delegateWithoutPrefix");
   if (delegates.some((row) => !text(row.prefix))) return saveIssue("delegatePrefixRequired");
-  const pipedDelegate = delegates.find((row) => text(row.prefix).includes("|"));
-  if (pipedDelegate) return saveIssue("delegatePrefixHasPipe", { prefix: text(pipedDelegate.prefix) });
   const storedDelegates = (current?.delegates ?? []).map((row) => text(row.prefix));
   const badDelegate = delegates.map((row) => text(row.prefix))
     .find((prefix) => !storedDelegates.includes(prefix) && !isIPv6Prefix(prefix));
@@ -837,13 +831,15 @@ export function isVlanValue(value: string): boolean {
   return parts.length === 1 || Number(parts[0]) < Number(parts[1]);
 }
 
+/** VLAN values are checked only when this save adds them (a stored one is not rechecked). */
 export function interfaceProblem(
+  current: PPPoEInterface | null,
   draft: PPPoEInterfaceDraft,
   vlanMonSupported: boolean,
 ): SaveIssue<PPPoEInterfaceProblem> | null {
   if (!text(draft.interface)) return saveIssue("interfaceRequired");
   const vlans = list(draft.vlans);
-  const bad = vlans.find((vlan) => !isVlanValue(vlan));
+  const bad = addedValues(current?.vlans, draft.vlans).find((vlan) => !isVlanValue(vlan));
   if (bad) return saveIssue("vlanInvalid", { vlan: bad, ...PPPOE_RANGES.vlan });
   if (vlanMonSupported && draft.vlan_mon && vlans.length === 0) return saveIssue("vlanMonWithoutVlan");
   return null;
@@ -911,10 +907,17 @@ function validPeerSecret(value: string): boolean {
   return value.length >= min && value.length <= max && /^[\x21-\x7e]+$/.test(value);
 }
 
+/** The keywords the two interface-id leaves take besides the digit groups (served capabilities). */
+export interface PPPoEInterfaceIdKeywords {
+  interfaceId: string[];
+  peerInterfaceId: string[];
+}
+
 export function pppOptionsProblem(
   current: PPPoEPppOptions,
   draft: PPPoEPppOptionsDraft,
   secretSupported: boolean,
+  keywords: PPPoEInterfaceIdKeywords,
 ): SaveIssue<PPPoEPppOptionsProblem> | null {
   const bounded = rangeIssue("minMtuRange", draft.min_mtu, PPPOE_RANGES.pppMinMtu)
     ?? rangeIssue("mruRange", draft.mru, PPPOE_RANGES.pppMru)
@@ -924,11 +927,11 @@ export function pppOptionsProblem(
     ?? minimumIssue("lcpEchoTimeoutMin", draft.lcp_echo_timeout, PPPOE_MINIMUMS.lcpEcho);
   if (bounded) return bounded;
   const interfaceId = changedValue(current.ipv6_interface_id, draft.ipv6_interface_id);
-  if (interfaceId && !isInterfaceId(interfaceId, IPV6_INTERFACE_ID_KEYWORDS)) {
+  if (interfaceId && !isInterfaceId(interfaceId, keywords.interfaceId)) {
     return saveIssue("interfaceIdInvalid", { value: interfaceId });
   }
   const peerId = changedValue(current.ipv6_peer_interface_id, draft.ipv6_peer_interface_id);
-  if (peerId && !isInterfaceId(peerId, IPV6_PEER_INTERFACE_ID_KEYWORDS)) {
+  if (peerId && !isInterfaceId(peerId, keywords.peerInterfaceId)) {
     return saveIssue("peerInterfaceIdInvalid", { value: peerId });
   }
   if (!secretSupported || text(draft.ipv6_peer_interface_id) !== CALLING_SID) return null;
@@ -962,10 +965,14 @@ export function pppOptionsOps(
   secretSupported: boolean,
 ): BatchOperation[] {
   const ops: BatchOperation[] = [];
-  const draftSecret = secretSupported && text(draft.ipv6_peer_interface_id) === CALLING_SID
-    ? draft.ipv6_peer_interface_id_secret
-    : "";
-  if (pppOptionsSet(current) && !pppOptionsSet({ ...draft, ipv6_peer_interface_id_secret: draftSecret })) {
+  // Lab verify (1.5) needs the secret only for calling-sid and does not forbid it otherwise. The
+  // screen edits it only on calling-sid: leaving calling-sid deletes it; any other stored secret
+  // is left alone, so it stays in the node after the save.
+  const storedSecret = current.ipv6_peer_interface_id_secret;
+  const onCallingSid = secretSupported && text(draft.ipv6_peer_interface_id) === CALLING_SID;
+  const leavesCallingSid = secretSupported && !onCallingSid && text(current.ipv6_peer_interface_id) === CALLING_SID;
+  const secretAfter = onCallingSid ? draft.ipv6_peer_interface_id_secret : leavesCallingSid ? "" : storedSecret;
+  if (pppOptionsSet(current) && !pppOptionsSet({ ...draft, ipv6_peer_interface_id_secret: secretAfter })) {
     // Everything cleared: drop the node instead of leaving it empty.
     ops.push({ op: "delete_ppp_options" });
     return ops;
@@ -985,10 +992,11 @@ export function pppOptionsOps(
     current.ipv6_interface_id, draft.ipv6_interface_id);
   leaf(ops, "set_ppp_ipv6_peer_interface_id", "delete_ppp_ipv6_peer_interface_id",
     current.ipv6_peer_interface_id, draft.ipv6_peer_interface_id);
-  if (secretSupported) {
-    // The secret only serves calling-sid: leaving it deletes the stored one.
+  if (onCallingSid) {
     optionalSecret(ops, "set_ppp_ipv6_peer_interface_id_secret", "delete_ppp_ipv6_peer_interface_id_secret",
-      current.ipv6_peer_interface_id_secret, draftSecret);
+      storedSecret, draft.ipv6_peer_interface_id_secret);
+  } else if (leavesCallingSid && storedSecret) {
+    ops.push({ op: "delete_ppp_ipv6_peer_interface_id_secret" });
   }
   flag(ops, "set_ppp_ipv6_accept_peer_interface_id", "delete_ppp_ipv6_accept_peer_interface_id",
     current.ipv6_accept_peer_interface_id, draft.ipv6_accept_peer_interface_id);

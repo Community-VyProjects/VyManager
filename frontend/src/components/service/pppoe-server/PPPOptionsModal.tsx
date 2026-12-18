@@ -29,6 +29,9 @@ import {
 } from "@/lib/api/pppoe-server-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 
+/** The lab takes four colon-separated decimal digit groups for both interface ids. */
+const INTERFACE_ID_EXAMPLE = "1:2:3:4";
+
 interface PPPOptionsModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -78,7 +81,10 @@ export function PPPOptionsModal({ open, onOpenChange, onSuccess, current, capabi
   };
 
   const handleSubmit = async () => {
-    const issue = pppOptionsProblem(current, draft, secretSupported);
+    const issue = pppOptionsProblem(current, draft, secretSupported, {
+      interfaceId: values?.ipv6_interface_id_keywords || [],
+      peerInterfaceId: values?.ipv6_peer_interface_id_keywords || [],
+    });
     if (issue) {
       setError(t(`pppOptions.${issue.problem}`, issue.params));
       return;
@@ -218,7 +224,7 @@ export function PPPOptionsModal({ open, onOpenChange, onSuccess, current, capabi
                 list="pppoe-ipv6-intf-id-keywords"
                 value={draft.ipv6_interface_id}
                 onChange={(e) => update({ ipv6_interface_id: e.target.value })}
-                placeholder={t("pppOptions.interfaceIdPlaceholder")}
+                placeholder={t("examplePlaceholder", { example: INTERFACE_ID_EXAMPLE })}
               />
               <datalist id="pppoe-ipv6-intf-id-keywords">
                 {(values?.ipv6_interface_id_keywords || []).map((k) => <option key={k} value={k} />)}
@@ -231,7 +237,7 @@ export function PPPOptionsModal({ open, onOpenChange, onSuccess, current, capabi
                 list="pppoe-ipv6-peer-id-keywords"
                 value={draft.ipv6_peer_interface_id}
                 onChange={(e) => update({ ipv6_peer_interface_id: e.target.value })}
-                placeholder="x:x:x:x"
+                placeholder={t("examplePlaceholder", { example: INTERFACE_ID_EXAMPLE })}
               />
               <datalist id="pppoe-ipv6-peer-id-keywords">
                 {(values?.ipv6_peer_interface_id_keywords || []).map((k) => <option key={k} value={k} />)}

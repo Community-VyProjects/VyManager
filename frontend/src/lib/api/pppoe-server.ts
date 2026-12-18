@@ -247,11 +247,10 @@ export function labelFactorValid(factor: number | undefined): boolean {
 }
 
 /** A label priority the table accepts: an integer inside the column range. */
-export function labelPriorityValid(priority: number | undefined): boolean {
-  const value = priority ?? DEFAULT_LABEL_PRIORITY;
-  return Number.isInteger(value)
-    && value >= PPPOE_LABEL_LIMITS.priorityMin
-    && value <= PPPOE_LABEL_LIMITS.priorityMax;
+export function labelPriorityValid(priority: number): boolean {
+  return Number.isInteger(priority)
+    && priority >= PPPOE_LABEL_LIMITS.priorityMin
+    && priority <= PPPOE_LABEL_LIMITS.priorityMax;
 }
 
 export interface PPPoESessionLabelDefinition {

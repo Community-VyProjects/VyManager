@@ -43,6 +43,7 @@ export function InterfaceModal({
   configuredInterfaces,
 }: InterfaceModalProps) {
   const t = useTranslations("pppoeServer");
+  const ts = useTranslations("pppoeServerSettings");
   const tc = useTranslations("common");
   const isEdit = !!existingInterface;
   const [draft, setDraft] = useState<PPPoEInterfaceDraft>(() => ({
@@ -65,7 +66,7 @@ export function InterfaceModal({
 
   const handleSubmit = async () => {
     const saved: PPPoEInterfaceDraft = { ...draft, vlans: withPendingValue(draft.vlans, pendingVlan) };
-    const issue = interfaceProblem(saved, vlanMonSupported);
+    const issue = interfaceProblem(existingInterface, saved, vlanMonSupported);
     if (issue) {
       // "Interface name is required" is the shared common text.
       setError(issue.problem === "interfaceRequired"
@@ -149,7 +150,7 @@ export function InterfaceModal({
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={loading}>{tc("cancel")}</Button>
           <Button onClick={handleSubmit} disabled={loading}>
-            {loading ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />{isEdit ? tc("saving") : t("interfaceModal.adding")}</> : isEdit ? tc("saveChanges") : tc("addInterface")}
+            {loading ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />{isEdit ? tc("saving") : ts("adding")}</> : isEdit ? tc("saveChanges") : tc("addInterface")}
           </Button>
         </DialogFooter>
       </DialogContent>

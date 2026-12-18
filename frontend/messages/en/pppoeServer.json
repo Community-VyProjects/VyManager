@@ -55,43 +55,21 @@
     "authentication": "Authentication",
     "ipPools": "IP Pools",
     "ipv6Pools": "IPv6 Pools",
-    "pppOptions": "PPP Options",
     "advanced": "Advanced"
   },
   "overview": {
-    "generalSettings": "General Settings",
-    "accessConcentrator": "Access Concentrator",
-    "nameServers": "Name Servers",
-    "winsServers": "WINS Servers",
-    "maxSessions": "Max Sessions",
-    "threads": "Threads",
-    "defaultPool": "Default Pool",
-    "defaultIpv6Pool": "Default IPv6 Pool",
-    "sessionControl": "Session Control"
+    "threads": "Threads"
   },
   "pppOptions": {
-    "title": "PPP Options",
-    "minMtu": "Min MTU",
     "lcpFailure": "LCP Failure",
     "lcpInterval": "LCP Interval",
-    "disableCcp": "Disable CCP",
-    "ipNegotiation": "IP Negotiation",
-    "encryption": "Encryption",
-    "interfaceCache": "Interface Cache",
     "lcpEcho": "LCP Echo",
-    "failure": "Failure",
-    "interval": "Interval",
-    "timeout": "Timeout",
-    "ipv6InterfaceIds": "IPv6 Interface IDs",
-    "interfaceId": "Interface ID",
-    "peerInterfaceId": "Peer Interface ID",
     "acceptPeerId": "Accept Peer ID"
   },
   "sessionColumns": {
     "username": "User",
     "interface": "Interface",
     "ip": "IP address",
-    "mtu": "MTU",
     "callingSid": "Calling SID",
     "uptime": "Uptime",
     "rxRate": "RX rate (upload)",
@@ -111,6 +89,7 @@
     "labels": "Labels",
     "minPps": "Min PPS",
     "maxPps": "Max PPS",
+    "ipv6Filter": "IPv6 filter",
     "ipv6All": "IPv6: All",
     "ipv6Present": "IPv6: Present",
     "ipv6Absent": "IPv6: Absent",
@@ -118,8 +97,8 @@
     "maxRxBytes": "Max RX upload bytes",
     "minTxBytes": "Min TX download bytes",
     "maxTxBytes": "Max TX download bytes",
+    "labelFilter": "Label filter",
     "labelsAll": "Labels: All",
-    "clear": "Clear",
     "matching": "{count} matching",
     "loading": "Loading active sessions...",
     "empty": "No active PPPoE sessions",
@@ -129,7 +108,10 @@
     "resetLabel": "Reset",
     "pageOf": "Page {page} of {total}",
     "previousPage": "Previous page",
-    "nextPage": "Next page"
+    "nextPage": "Next page",
+    "delegatedValue": "PD: {value}",
+    "rxValue": "{value} RX",
+    "txValue": "{value} TX"
   },
   "interfaces": {
     "title": "Server Interfaces",
@@ -139,11 +121,8 @@
     "combined": "Combined"
   },
   "auth": {
-    "mode": "Authentication Mode",
     "localUsers": "Local Users",
-    "addUser": "Add User",
     "noLocalUsers": "No local users configured",
-    "username": "Username",
     "staticIp": "Static IP",
     "rateDown": "Rate Down",
     "rateUp": "Rate Up",
@@ -152,26 +131,12 @@
   "radius": {
     "settingsTitle": "RADIUS Settings",
     "editSettings": "Edit Settings",
-    "general": "General",
-    "sourceAddress": "Source Address",
-    "timeout": "Timeout",
-    "maxTry": "Max Try",
-    "nasIdentifier": "NAS Identifier",
-    "calledSidFormat": "Called SID Format",
-    "preallocateVif": "Preallocate VIF",
     "daeRateLimit": "DAE & Rate Limit",
-    "daeServer": "DAE Server",
-    "daePort": "DAE Port",
     "rateLimit": "Rate Limit",
-    "attribute": "Attribute",
-    "multiplier": "Multiplier",
     "serversTitle": "RADIUS Servers",
-    "addServer": "Add Server",
     "noServers": "No RADIUS servers configured",
     "address": "Address",
-    "port": "Port",
     "acctPort": "Acct Port",
-    "priority": "Priority",
     "backup": "Backup"
   },
   "pools": {
@@ -180,30 +145,16 @@
     "addPool": "Add Pool",
     "noIpv4Pools": "No IPv4 pools configured",
     "noIpv6Pools": "No IPv6 pools configured",
-    "ranges": "Ranges",
     "nextPool": "Next Pool",
-    "prefixes": "Prefixes",
     "delegates": "Delegates"
   },
   "advanced": {
-    "title": "Advanced Settings",
-    "padoDelays": "PADO Delays",
     "noPadoDelays": "No PADO delays configured",
     "delay": "Delay",
     "sessions": "Sessions",
     "limits": "Limits",
-    "burst": "Burst",
-    "connLimit": "Conn. Limit",
-    "timeout": "Timeout",
     "logShaper": "Log & Shaper",
-    "logLevel": "Log Level",
-    "shaperFwmark": "Shaper FWMark",
-    "snmpMasterAgent": "SNMP Master Agent",
-    "extendedScripts": "Extended Scripts",
-    "onChange": "On Change",
-    "onDown": "On Down",
-    "onPreUp": "On Pre-Up",
-    "onUp": "On Up"
+    "shaperFwmark": "Shaper FWMark"
   },
   "statsDialog": {
     "title": "Session traffic history",
@@ -222,7 +173,6 @@
     "severityDanger": "Danger",
     "yes": "Yes",
     "no": "No",
-    "removeLabel": "Remove label",
     "ratioRule": "Ratio rule",
     "numerator": "Numerator",
     "denominator": "Denominator",
@@ -235,6 +185,7 @@
       "txRate": "Download rate (TX)"
     },
     "newLabel": "New label",
+    "labelRow": "Label {n}",
     "saveRegistry": "Save registry"
   },
   "statsChart": {
@@ -253,7 +204,6 @@
     "selectInterface": "Select an interface",
     "vlanPlaceholder": "100 or 100-200",
     "vlanMonitoring": "VLAN Monitoring",
-    "adding": "Adding...",
     "vlanInvalid": "VLAN {vlan} must be an id or a start-end range between {min} and {max}",
     "vlanMonWithoutVlan": "VLAN monitoring needs at least one VLAN"
   }

@@ -21,6 +21,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { FormErrorLine } from "@/components/ui/form-error-line";
+import { NumberField } from "@/components/ui/number-field";
 import { DEFAULT_LABEL_FACTOR, DEFAULT_LABEL_PRIORITY, PPPOE_LABEL_LIMITS } from "@/lib/api/pppoe-server";
 import type { PPPoESessionLabelRule } from "@/lib/api/pppoe-server";
 import type { SessionLabelDraft } from "@/lib/pppoe/sessionLabels";
@@ -202,7 +203,7 @@ export function SessionLabelRegistryDialog({
                     size="icon"
                     className="shrink-0 text-destructive hover:text-destructive"
                     onClick={() => removeAt(index)}
-                    aria-label={tc("removeValue", { value: label.code.trim() || label.name.trim() || t("removeLabel") })}
+                    aria-label={tc("removeValue", { value: label.code.trim() || label.name.trim() || t("labelRow", { n: index + 1 }) })}
                   >
                     <Trash2 className="h-4 w-4" />
                   </Button>
@@ -271,15 +272,15 @@ export function SessionLabelRegistryDialog({
                         </SelectContent>
                       </Select>
                     </div>
-                    <div className="space-y-1.5">
-                      <Label htmlFor={`label-factor-${index}`}>{t("factor")}</Label>
-                      <Input
-                        id={`label-factor-${index}`}
-                        inputMode="decimal"
-                        value={label.rules.factor}
-                        onChange={(e) => updateRuleAt(index, { factor: e.target.value })}
-                      />
-                    </div>
+                    <NumberField
+                      id={`label-factor-${index}`}
+                      label={t("factor")}
+                      value={label.rules.factor}
+                      onChange={(factor) => updateRuleAt(index, { factor })}
+                      range={null}
+                      decimal
+                      className="space-y-1.5"
+                    />
                   </div>
                 </div>
               </div>

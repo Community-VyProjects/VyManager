@@ -147,7 +147,7 @@ export function AdvancedSettingsModal({ open, onOpenChange, onSuccess, config, c
                 list="pppoe-pado-delay-keywords"
                 value={row.delay}
                 onChange={(e) => updateDelay(i, { delay: e.target.value })}
-                placeholder={t("advanced.delayPlaceholder", { min: padoDelay.min, max: padoDelay.max })}
+                placeholder={tc("rangePlaceholder", { ...padoDelay })}
                 className="flex-1 font-mono text-sm"
               />
               <Input
