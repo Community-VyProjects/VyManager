@@ -31,8 +31,8 @@ import {
   type OpenfabricDomainDraft,
   type OpenfabricInterfaceDraft,
 } from "@/lib/api/openfabric-save-ops";
+import { caughtMessage } from "@/lib/api-error";
 import { pimProblemArgs } from "@/lib/api/pim-save-ops";
-import type { ApiError } from "@/lib/types/api";
 import {
   OpenfabricInterfacePick,
   OpenfabricPasswordFields,
@@ -102,7 +102,7 @@ export function OpenfabricDomainModal({
       onSuccess();
       onOpenChange(false);
     } catch (err) {
-      setError((err as ApiError).message || t("domainModal.saveFailed"));
+      setError(caughtMessage(err, t("domainModal.saveFailed")));
     } finally {
       setSubmitting(false);
     }

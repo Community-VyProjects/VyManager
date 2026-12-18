@@ -16,7 +16,7 @@ import {
   normalizeParametersDraft,
   type MplsParametersDraft,
 } from "@/lib/api/mpls-save-ops";
-import { thrownMessage } from "@/lib/api-error";
+import { caughtMessage } from "@/lib/api-error";
 import { NumberField } from "@/components/ui/number-field";
 import { MplsEditFooter } from "./MplsFields";
 
@@ -56,7 +56,7 @@ export function MplsParametersCard({ parameters, ranges, hasWrite, busy, onSavin
       setDraft(null);
       onSaved();
     } catch (err) {
-      setError(thrownMessage(err, t("errors.saveParameters")));
+      setError(caughtMessage(err, t("errors.saveParameters")));
     } finally {
       setSaving(false);
       onSavingChange(false);

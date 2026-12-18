@@ -13,13 +13,13 @@ import {
 import { Button } from "@/components/ui/button";
 import { Loader2 } from "lucide-react";
 import { FormErrorLine } from "@/components/ui/form-error-line";
+import { caughtMessage } from "@/lib/api-error";
 import { nhrpService, type NhrpCapabilities, type NhrpDynamicMap, type NhrpTunnel } from "@/lib/api/nhrp";
 import {
   nhrpDynamicMapDraft,
   nhrpDynamicMapProblem,
   type NhrpDynamicMapDraft,
 } from "@/lib/api/nhrp-save-ops";
-import type { ApiError } from "@/lib/types/api";
 import { NhrpTextField } from "./NhrpFormFields";
 import { nhrpProblemArgs } from "./nhrp-form";
 
@@ -74,7 +74,7 @@ export function NhrpDynamicMapModal({
       onSuccess();
       onOpenChange(false);
     } catch (err) {
-      setError((err as ApiError).message || t("dynamicMapModal.saveFailed"));
+      setError(caughtMessage(err, t("dynamicMapModal.saveFailed")));
     } finally {
       setSubmitting(false);
     }

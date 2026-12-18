@@ -21,7 +21,7 @@ import {
   type MplsFilterDraft,
   type MplsLdpFiltersDraft,
 } from "@/lib/api/mpls-save-ops";
-import { thrownMessage } from "@/lib/api-error";
+import { caughtMessage } from "@/lib/api-error";
 import { MplsEditFooter } from "./MplsFields";
 
 /** Access-list names offered per family (`policy access-list` / `access-list6`). */
@@ -77,7 +77,7 @@ export function MplsLdpFiltersSection({ ldp, ranges, accessLists, hasWrite, busy
       setDraft(null);
       onSaved();
     } catch (err) {
-      setError(thrownMessage(err, t("errors.saveLdpFilters")));
+      setError(caughtMessage(err, t("errors.saveLdpFilters")));
     } finally {
       setSaving(false);
       onSavingChange(false);

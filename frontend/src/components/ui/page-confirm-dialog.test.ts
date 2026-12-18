@@ -15,6 +15,9 @@ const CALLERS = [
   "src/components/bgp/BgpContent.tsx",
   "src/components/igmp-proxy/IgmpProxyContent.tsx",
   "src/components/isis/IsisContent.tsx",
+  "src/components/mpls/MplsContent.tsx",
+  "src/components/nhrp/NhrpContent.tsx",
+  "src/components/openfabric/OpenfabricContent.tsx",
   "src/components/pim/PimContent.tsx",
   "src/components/pim6/Pim6Content.tsx",
   "src/components/service/dhcpv6-server/DHCPv6ServerContent.tsx",
@@ -39,6 +42,8 @@ const REMOVED_COPIES = [
   "src/components/bgp/DeleteBgpNeighborModal.tsx",
   "src/components/bgp/DeleteBgpPeerGroupModal.tsx",
   "src/components/igmp-proxy/DeleteIgmpProxyInterfaceModal.tsx",
+  "src/components/nhrp/NhrpDeleteDialog.tsx",
+  "src/components/openfabric/OpenfabricDeleteDialog.tsx",
   "src/components/pim/DeletePimItemModal.tsx",
   "src/components/pim6/DeletePim6ItemModal.tsx",
   "src/components/system/settings/SettingsConfirmDialog.tsx",
@@ -64,7 +69,7 @@ describe("page confirm dialog", () => {
       const src = read(file);
       assert.match(src, /import \{ PageConfirmDialog(, type PageConfirmAction)? \} from "@\/components\/ui\/page-confirm-dialog";/, file);
       assert.doesNotMatch(src, /<AlertDialog\b/, file);
-      assert.doesNotMatch(src, /ConfirmDialog"|Delete\w*Modal/, file);
+      assert.doesNotMatch(src, /ConfirmDialog"|Delete\w*Modal|Delete\w*Dialog\b/, file);
     }
     assert.match(read("src/components/isis/IsisFrrCard.tsx"), /import type \{ PageConfirmAction \} from "@\/components\/ui\/page-confirm-dialog";/);
   });

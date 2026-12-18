@@ -26,7 +26,7 @@ import {
   type MplsLdpTargetedDraft,
   type MplsTargetedDraft,
 } from "@/lib/api/mpls-save-ops";
-import { thrownMessage } from "@/lib/api-error";
+import { caughtMessage } from "@/lib/api-error";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { NumberField } from "@/components/ui/number-field";
 
@@ -68,7 +68,7 @@ export function MplsLdpTargetedModal({ open, onOpenChange, ldp, ranges, onSucces
       onSuccess();
       onOpenChange(false);
     } catch (err) {
-      setError(thrownMessage(err, t("errors.saveLdpTargeted")));
+      setError(caughtMessage(err, t("errors.saveLdpTargeted")));
     } finally {
       setSaving(false);
     }

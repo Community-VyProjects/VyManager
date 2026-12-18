@@ -14,13 +14,13 @@ import { Button } from "@/components/ui/button";
 import { Loader2 } from "lucide-react";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { NumberField } from "@/components/ui/number-field";
+import { caughtMessage } from "@/lib/api-error";
 import { nhrpService, type NhrpCapabilities, type NhrpShortcutTarget, type NhrpTunnel } from "@/lib/api/nhrp";
 import {
   nhrpShortcutTargetDraft,
   nhrpShortcutTargetProblem,
   type NhrpShortcutTargetDraft,
 } from "@/lib/api/nhrp-save-ops";
-import type { ApiError } from "@/lib/types/api";
 import { NhrpTextField } from "./NhrpFormFields";
 import { nhrpProblemArgs } from "./nhrp-form";
 
@@ -75,7 +75,7 @@ export function NhrpShortcutTargetModal({
       onSuccess();
       onOpenChange(false);
     } catch (err) {
-      setError((err as ApiError).message || t("shortcutTargetModal.saveFailed"));
+      setError(caughtMessage(err, t("shortcutTargetModal.saveFailed")));
     } finally {
       setSubmitting(false);
     }

@@ -28,8 +28,8 @@ import {
   openfabricInterfaceProblem,
   type OpenfabricInterfaceDraft,
 } from "@/lib/api/openfabric-save-ops";
+import { caughtMessage } from "@/lib/api-error";
 import { pimProblemArgs } from "@/lib/api/pim-save-ops";
-import type { ApiError } from "@/lib/types/api";
 import {
   OpenfabricInterfacePick,
   OpenfabricPasswordFields,
@@ -97,7 +97,7 @@ export function OpenfabricInterfaceModal({
       onSuccess();
       onOpenChange(false);
     } catch (err) {
-      setError((err as ApiError).message || t("interfaceModal.saveFailed"));
+      setError(caughtMessage(err, t("interfaceModal.saveFailed")));
     } finally {
       setSubmitting(false);
     }

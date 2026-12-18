@@ -15,15 +15,11 @@ describe("MPLS error lines", () => {
     });
   }
 
-  it("the page's load banners render the shared error line", () => {
-    assert.match(read("MplsContent.tsx"), /<div key=\{index\} className="mb-4">\s*<FormErrorLine message=\{message\} \/>/);
-  });
-
-  it("the delete confirm renders the shared error line", () => {
-    assert.match(
-      read("MplsContent.tsx"),
-      /<FormErrorLine message=\{deleteProblem \? t\(`problems\.\$\{deleteProblem\.key\}`, deleteProblem\.values\) : deleteError\} \/>/,
-    );
+  it("the page's load banners and refused deletes render the shared error line", () => {
+    const page = read("MplsContent.tsx");
+    assert.match(page, /\[error, actionError, interfacesError, accessListsError\]\.map\(/);
+    assert.match(page, /<div key=\{index\} className="mb-4">\s*<FormErrorLine message=\{message\} \/>/);
+    assert.match(page, /setActionError\(t\(`problems\.\$\{problem\.key\}`, problem\.values\)\);\n\s*return;/);
   });
 
   it("the inline Edit footer renders the shared error line", () => {
