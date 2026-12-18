@@ -1608,6 +1608,7 @@ MACSEC_TREE = {
     "source-interface": "eth1",
     "vrf": "blue",
     "redirect": "ifb0",
+    "mirror": {"ingress": "eth2", "egress": "eth3"},
     "security": {
         "cipher": "gcm-aes-128",
         "encrypt": {},
@@ -1664,8 +1665,9 @@ MACSEC_TREE = {
 }
 
 
-def test_macsec_config_parses_every_leaf_through_the_response_model(monkeypatch, commit):
-    commit["version"] = ROLLING
+@pytest.mark.parametrize("version", ["1.4.3", ROLLING])
+def test_macsec_config_parses_every_leaf_through_the_response_model(monkeypatch, commit, version):
+    commit["version"] = version
     row = ROUTERS[IDS.index("macsec")]
     app, _state = _client(monkeypatch, commit, row, iface=MACSEC_TREE)
     with TestClient(app) as http:
@@ -1733,16 +1735,19 @@ def test_macsec_config_parses_every_leaf_through_the_response_model(monkeypatch,
                 "temporary": True,
                 "pd": {"0": {"length": "56", "interfaces": {"eth2": {"address": "1", "sla_id": "2"}}}},
             },
-            "mirror_configured": False,
-            "mirror_ingress": None,
-            "mirror_egress": None,
+            "mirror_configured": True,
+            "mirror_ingress": "eth2",
+            "mirror_egress": "eth3",
             "redirect": "ifb0",
         }],
         "total": 1,
     }
 
 
-@pytest.mark.parametrize("full_config", [{}, {"interfaces": {}}, {"interfaces": {"macsec": {}}}])
+@pytest.mark.parametrize("full_config", [
+    {}, {"interfaces": {}}, {"interfaces": {"macsec": {}}}, {"interfaces": {"macsec": None}},
+    {"interfaces": {"macsec": {"macsec0": None}}},
+])
 def test_macsec_parse_config_without_interfaces(full_config):
     mapper = cast(MacsecInterfaceMapper, CommandMapperRegistry.get_mapper("interface_macsec", "1.4.3"))
     assert mapper.parse_config(full_config) == {"interfaces": [], "total": 0}
@@ -1804,7 +1809,25 @@ def test_sstpc_config_leaves_unset_flags_false(monkeypatch, commit):
         assert iface[key] is None, key
 
 
-@pytest.mark.parametrize("full_config", [{}, {"interfaces": {}}, {"interfaces": {"sstpc": {}}}])
+@pytest.mark.parametrize("full_config", [
+    {}, {"interfaces": {}}, {"interfaces": {"sstpc": {}}}, {"interfaces": {"sstpc": None}},
+    {"interfaces": {"sstpc": {"sstpc0": None}}},
+])
 def test_sstpc_parse_config_without_interfaces(full_config):
     mapper = cast(SstpcInterfaceMapper, CommandMapperRegistry.get_mapper("interface_sstpc", "1.4.3"))
     assert mapper.parse_config(full_config) == {"interfaces": [], "total": 0}
+
+
+@pytest.mark.parametrize("module, mapper_cls", [
+    ("macsec", MacsecInterfaceMapper),
+    ("sstpc", SstpcInterfaceMapper),
+])
+def test_macsec_and_sstpc_mappers_keep_only_the_delegating_parse(module, mapper_cls):
+    """The walk lives in `<type>_config_parse`; the mask comes from the shared ethernet walk."""
+    for gone in ("parse_single_interface", "parse_interfaces_of_type", "_values", "_secret"):
+        assert not hasattr(mapper_cls, gone), gone
+    source = (BACKEND / "vyos_mappers" / "interfaces" / f"{module}.py").read_text()
+    assert "MASKED_SECRET" not in source
+    parse_source = (BACKEND / "vyos_mappers" / "interfaces" / f"{module}_config_parse.py").read_text()
+    assert "from .ethernet_config_parse import" in parse_source
+    assert 'MASKED_SECRET = "***"' not in parse_source
