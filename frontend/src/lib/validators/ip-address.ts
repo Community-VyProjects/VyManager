@@ -30,14 +30,17 @@ export function isIPAddressOrFqdn(value: string): boolean {
 
 /**
  * The compare key of an address: trimmed, lowercased, and an IPv6 address (as `ipv6Groups` takes
- * it) fully expanded without leading zeros, so `2001:DB8::1` and `2001:db8:0::1` are one address.
+ * it) fully expanded without leading zeros, so `2001:DB8::1` and `2001:db8:0::1` are one address;
+ * a `%zone` after it is kept, so `FE80::1%eth0` and `fe80:0::1%eth0` are one link-local address.
  * Text that is not such an IPv6 address keys as its lowercased trimmed self. Only duplicate checks
  * and diff maps use it; the emit sends the text the user typed.
  */
 export function canonicalAddress(value: string): string {
   const text = value.trim().toLowerCase();
-  const groups = text.includes(":") ? ipv6Groups(text) : null;
-  return groups ? groups.map((group) => group.toString(16)).join(":") : text;
+  const at = text.indexOf("%");
+  const address = at < 0 ? text : text.slice(0, at);
+  const groups = address.includes(":") ? ipv6Groups(address) : null;
+  return groups ? groups.map((group) => group.toString(16)).join(":") + (at < 0 ? "" : text.slice(at)) : text;
 }
 
 /**

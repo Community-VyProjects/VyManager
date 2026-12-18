@@ -10,13 +10,6 @@ function text(value: string | null | undefined): string {
   return (value ?? "").trim();
 }
 
-/** One key per address: IPv6 lowercased and expanded (zone kept), everything else as typed. */
-function addressKey(value: string): string {
-  if (!value.includes(":")) return value;
-  const zone = value.indexOf("%");
-  return zone < 0 ? canonicalPrefix(value) : `${canonicalPrefix(value.slice(0, zone))}${value.slice(zone)}`;
-}
-
 /** A `listen-address`: `ip-address | ipv6-link-local` (both labs commit `fe80::1%eth2`). */
 export function isListenAddress(value: string): boolean {
   const v = text(value);
@@ -62,9 +55,9 @@ function multi(
   stored: string[],
   wanted: string[],
 ): void {
-  const before = new Map(stored.map((value) => [addressKey(value), value]));
+  const before = new Map(stored.map((value) => [canonicalPrefix(value), value]));
   const after = new Map<string, string>();
-  for (const value of wanted) if (!after.has(addressKey(value))) after.set(addressKey(value), value);
+  for (const value of wanted) if (!after.has(canonicalPrefix(value))) after.set(canonicalPrefix(value), value);
   if (after.size === 0) {
     if (before.size > 0) ops.push({ op: deleteAllOp });
     return;
@@ -179,7 +172,7 @@ function listProblem(
   const seen = new Set<string>();
   for (const address of values) {
     if (!valid(address)) return { key: invalidKey, values: { address } };
-    const key = addressKey(address);
+    const key = canonicalPrefix(address);
     if (seen.has(key)) return { key: "addressDuplicate", values: { address } };
     seen.add(key);
   }
@@ -391,8 +384,8 @@ export function ntpServerProblem(
   if (!original) {
     if (!d.name) return { key: "nameRequired" };
     if (!isIPAddressOrFqdn(d.name)) return { key: "nameInvalid", values: { name: d.name } };
-    const key = addressKey(d.name);
-    if (config.servers.some((server) => addressKey(server.name) === key)) {
+    const key = canonicalPrefix(d.name);
+    if (config.servers.some((server) => canonicalPrefix(server.name) === key)) {
       return { key: "nameExists", values: { name: d.name } };
     }
   }

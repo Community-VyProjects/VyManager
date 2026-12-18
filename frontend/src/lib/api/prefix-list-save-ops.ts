@@ -252,9 +252,9 @@ export function prefixListRuleProblem(
   if (f.ge && f.le && Number(f.ge) > Number(f.le)) return { key: "geAboveLe" };
   // Both 1.4 and 1.5 reject a rule whose whole config equals another rule's
   // in the same list.
-  const key = ruleCompareKey(listType, f);
+  const key = ruleCompareKey(f);
   const twin = existingRules.find(
-    (r) => r.rule_number !== original?.rule_number && ruleCompareKey(listType, ruleFormFrom(r)) === key,
+    (r) => r.rule_number !== original?.rule_number && ruleCompareKey(ruleFormFrom(r)) === key,
   );
   if (twin) return { key: "ruleDuplicate", rule: twin.rule_number };
   return null;
@@ -262,11 +262,11 @@ export function prefixListRuleProblem(
 
 /**
  * Compare key of a rule's whole config (action, description, prefix, ge, le):
- * IPv6 prefix keyed by `canonicalPrefix` (lowercased and expanded), ge/le numeric.
+ * prefix keyed by `canonicalPrefix` (lowercased, IPv6 expanded), ge/le numeric.
  */
-export function ruleCompareKey(listType: PrefixListType, form: PrefixListRuleForm): string {
+export function ruleCompareKey(form: PrefixListRuleForm): string {
   const f = normalizeRuleForm(form);
-  const prefix = listType === "ipv6" ? canonicalPrefix(f.prefix) : f.prefix.toLowerCase();
+  const prefix = canonicalPrefix(f.prefix);
   const num = (value: string) => (/^\d+$/.test(value) ? String(Number(value)) : value);
   return JSON.stringify([f.action, f.description, prefix, num(f.ge), num(f.le)]);
 }

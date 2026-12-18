@@ -72,7 +72,9 @@ describe("canonical keys", () => {
   it("keys malformed IPv6 text as itself, never as a valid address", () => {
     assert.equal(canonicalAddress("2001:db8::1::2"), "2001:db8::1::2");
     assert.notEqual(canonicalAddress("2001:db8::1::2"), canonicalAddress("2001:db8::1"));
-    assert.equal(canonicalAddress(" FE80::1%eth0 "), "fe80::1%eth0");
+    assert.equal(canonicalAddress(" FE80::1%eth0 "), "fe80:0:0:0:0:0:0:1%eth0");
+    assert.equal(canonicalAddress("fe80:0::1%eth0"), canonicalAddress("FE80::1%eth0"));
+    assert.equal(canonicalAddress("fe80::1::2%eth0"), "fe80::1::2%eth0");
     assert.equal(canonicalAddress("::ffff:1.2.3.4"), "::ffff:1.2.3.4");
     assert.equal(canonicalAddress("1:2:3:4:5:6:7:8:9"), "1:2:3:4:5:6:7:8:9");
   });
