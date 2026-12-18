@@ -36,7 +36,7 @@
     "loadingConfig": "Loading L2TP configuration...",
     "title": "L2TP Remote Access",
     "configured": "Configured",
-    "subtitle": "Manage L2TP/IPSec remote access VPN server",
+    "subtitle": "Manage L2TP/IPsec remote access VPN server",
     "deleteL2tp": "Delete L2TP",
     "removeIpsec": "Remove IPsec",
     "localUsers": "Local Users",
@@ -44,7 +44,6 @@
     "ipPools": "IP Pools",
     "ipv6Pools": "IPv6 Pools",
     "overview": "Overview",
-    "radius": "RADIUS",
     "authentication": "Authentication",
     "lcpEchoInterval": "LCP Echo Interval",
     "lnsHostName": "LNS Host Name",
@@ -84,14 +83,15 @@
     "winsServerInvalid": "WINS server {value} is not a valid IPv4 address",
     "mtuRange": "MTU must be between {min} and {max}",
     "maxSessionsRange": "Max sessions must be a number or a start-end range between {min} and {max}",
-    "threadCountInvalid": "Thread count must be all, half or a number between {min} and {max}",
-    "tooManyIpv4NameServers": "At most {max} IPv4 name servers",
-    "tooManyWinsServers": "At most {max} WINS servers"
+    "threadCountInvalid": "Thread count must be one of {keywords} or a whole number between {min} and {max}",
+    "tooManyIpv4NameServers": "At most {max} IPv4 name servers can be configured",
+    "tooManyIpv6NameServers": "At most {max} IPv6 name servers can be configured",
+    "tooManyWinsServers": "At most {max} WINS servers can be configured"
   },
   "ipsec": {
-    "updateFailed": "Failed to update IPSec settings",
-    "title": "IPSec Settings",
-    "description": "Configure IPSec transport encryption for L2TP.",
+    "updateFailed": "Failed to update IPsec settings",
+    "title": "IPsec Settings",
+    "description": "Configure IPsec transport encryption for L2TP.",
     "authMode": "Authentication Mode",
     "modePsk": "Pre-shared secret (PSK)",
     "modeX509": "X.509 certificate",
@@ -146,8 +146,8 @@
     "lcpEchoFailureMin": "LCP echo failure must be a whole number of at least {min}",
     "lcpEchoIntervalMin": "LCP echo interval must be a whole number of at least {min}",
     "lcpEchoTimeoutMin": "LCP echo timeout must be a whole number of at least {min}",
-    "interfaceIdInvalid": "Interface ID {value} must be random or four colon-separated numbers",
-    "peerInterfaceIdInvalid": "Peer interface ID {value} must be random, calling-sid, ipv4-addr or four colon-separated numbers",
+    "interfaceIdInvalid": "Interface ID {value} must be one of {keywords} or four colon-separated numbers",
+    "peerInterfaceIdInvalid": "Peer interface ID {value} must be one of {keywords} or four colon-separated numbers",
     "peerSecretRequired": "calling-sid needs a peer interface ID secret",
     "peerSecretInvalid": "The secret must be {min} to {max} printable ASCII characters with no spaces"
   },
@@ -191,6 +191,7 @@
     "modeNoauth": "No authentication",
     "protocols": "Authentication Protocols",
     "localModeNeedsUser": "Local mode needs at least one local user",
+    "localModeNeedsPool": "Local and no-authentication modes need at least one client IPv4 or IPv6 pool",
     "radiusModeNeedsServer": "RADIUS mode needs at least one RADIUS server"
   },
   "radiusSettings": {
@@ -254,7 +255,7 @@
   "user": {
     "saveFailed": "Failed to save user",
     "titleEdit": "Edit Local User",
-    "titleCreate": "Create Local User",
+    "titleAdd": "Add Local User",
     "description": "Configure an L2TP local user.",
     "enterPassword": "Enter password",
     "staticIp": "Static IP",
@@ -278,7 +279,7 @@
     "rangePlaceholder": "192.168.100.0/24 or 192.168.1.1-192.168.1.254",
     "nextPool": "Next Pool",
     "rangeInvalid": "Range {value} must be an IPv4 prefix or a start-end range inside one /24",
-    "nextPoolSelf": "A pool cannot be its own next pool",
+    "nextPoolLoop": "The next-pool chain comes back to this pool: {pools}",
     "nextPoolWithoutRange": "A pool with a next pool needs at least one range"
   },
   "ipv6Pool": {

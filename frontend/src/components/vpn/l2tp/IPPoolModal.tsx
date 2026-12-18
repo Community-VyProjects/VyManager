@@ -27,12 +27,12 @@ interface IPPoolModalProps {
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
   existingPool: L2TPClientIPPool | null;
-  /** Every configured IPv4 pool name: next-pool picks one, Add rejects them. */
-  poolNames: string[];
+  /** Every configured IPv4 pool: next-pool picks one, Add rejects their names, the loop check walks them. */
+  pools: L2TPClientIPPool[];
 }
 
 /** Mounted with a fresh key on every open, so the fields start from the pool on screen. */
-export function IPPoolModal({ open, onOpenChange, onSuccess, existingPool, poolNames }: IPPoolModalProps) {
+export function IPPoolModal({ open, onOpenChange, onSuccess, existingPool, pools }: IPPoolModalProps) {
   const t = useTranslations("l2tp");
   const tc = useTranslations("common");
   const isEdit = !!existingPool;
@@ -54,7 +54,7 @@ export function IPPoolModal({ open, onOpenChange, onSuccess, existingPool, poolN
 
   const handleSubmit = async () => {
     const saved: L2TPIPPoolDraft = { ...draft, ranges: withPendingValue(draft.ranges, pendingRange) };
-    const issue = ipPoolProblem(existingPool, saved, poolNames);
+    const issue = ipPoolProblem(existingPool, saved, pools);
     if (issue) {
       const { problem, params } = issue;
       setError(problem === "poolNameRequired" || problem === "poolExists" || problem === "poolNameInvalid"
@@ -120,7 +120,7 @@ export function IPPoolModal({ open, onOpenChange, onSuccess, existingPool, poolN
             <NamedListSelect
               id="l2tp-pool-next"
               value={draft.next_pool}
-              names={poolNames.filter((name) => name !== (existingPool?.name ?? draft.name.trim()))}
+              names={pools.map((pool) => pool.name).filter((name) => name !== (existingPool?.name ?? draft.name.trim()))}
               onValueChange={(next_pool) => update({ next_pool })}
               disabled={loading}
             />

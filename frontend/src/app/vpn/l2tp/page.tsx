@@ -31,7 +31,7 @@ import {
   type L2TPClientIPPool,
   type L2TPClientIPv6Pool,
 } from "@/lib/api/l2tp";
-import { MASKED_SECRET } from "@/lib/api/l2tp-save-ops";
+import { IPSEC_X509, MASKED_SECRET } from "@/lib/api/l2tp-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
@@ -381,7 +381,7 @@ function L2TPPageInner() {
               <TabsList>
                 <TabsTrigger value="overview">{t("page.overview")}</TabsTrigger>
                 <TabsTrigger value="users">{t("page.localUsers")}</TabsTrigger>
-                <TabsTrigger value="radius">{t("page.radius")}</TabsTrigger>
+                <TabsTrigger value="radius">{t("auth.modeRadius")}</TabsTrigger>
                 <TabsTrigger value="pools">{t("page.ipPools")}</TabsTrigger>
                 <TabsTrigger value="ipv6pools">{t("page.ipv6Pools")}</TabsTrigger>
                 <TabsTrigger value="auth">{t("page.authentication")}</TabsTrigger>
@@ -446,7 +446,7 @@ function L2TPPageInner() {
                         <InfoRow label={t("ipsec.espGroup")} value={ipsec.esp_group} />
                         <InfoRow label={t("ipsec.ikeLifetime")} value={ipsec.ike_lifetime} />
                         <InfoRow label={t("ipsec.lifetime")} value={ipsec.lifetime} />
-                        {ipsec.authentication.mode === "x509" && (
+                        {ipsec.authentication.mode === IPSEC_X509 && (
                           <>
                             <InfoRow label={t("ipsec.caCertificates")} value={ipsec.authentication.x509.ca_certificates.join(", ")} />
                             <InfoRow label={t("ipsec.certificate")} value={ipsec.authentication.x509.certificate} />
@@ -855,6 +855,7 @@ function L2TPPageInner() {
         onOpenChange={setShowAuthModal}
         onSuccess={onSuccess}
         currentAuth={config.authentication}
+        poolCount={config.client_ip_pools.length + config.client_ipv6_pools.length}
         capabilities={capabilities}
       />
       <RadiusSettingsModal
@@ -886,7 +887,7 @@ function L2TPPageInner() {
         onOpenChange={setShowIPPoolModal}
         onSuccess={onSuccess}
         existingPool={editingIPPool}
-        poolNames={config.client_ip_pools.map((pool) => pool.name)}
+        pools={config.client_ip_pools}
       />
       <IPv6PoolModal
         key={`pool6-${modalKeys.ipv6Pool}`}

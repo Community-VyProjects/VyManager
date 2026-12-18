@@ -78,7 +78,7 @@ export function LocalUserModal({ open, onOpenChange, onSuccess, existingUser, co
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Users className="h-5 w-5 text-primary" />
-            {isEdit ? t("user.titleEdit") : t("user.titleCreate")}
+            {isEdit ? t("user.titleEdit") : t("user.titleAdd")}
           </DialogTitle>
           <DialogDescription>{t("user.description")}</DialogDescription>
         </DialogHeader>

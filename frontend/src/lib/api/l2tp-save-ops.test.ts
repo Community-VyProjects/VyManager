@@ -240,6 +240,17 @@ describe("general settings", () => {
     }
     // Without the capability the keyword is not taken.
     assert.equal(generalProblem(current, generalDraft({ thread_count: "all" }), [])?.problem, "threadCountInvalid");
+    // The message lists the served keywords.
+    assert.deepEqual(generalProblem(current, generalDraft({ thread_count: "most" }), ["all", "half"]), {
+      problem: "threadCountInvalid", params: { keywords: "all, half", min: 1, max: 512 },
+    });
+  });
+
+  it("does not recheck a stored thread count or MTU on an unrelated edit", () => {
+    const current = { ...emptyConfig(), thread_count: "0", mtu: "100" };
+    assert.equal(generalProblem(current, generalDraft({ thread_count: "0", mtu: "100", description: "x" }), ["all"]), null);
+    assert.equal(generalProblem(current, generalDraft({ thread_count: "600", mtu: "100" }), ["all"])?.problem, "threadCountInvalid");
+    assert.equal(generalProblem(current, generalDraft({ thread_count: "0", mtu: "99" }), ["all"])?.problem, "mtuRange");
   });
 
   it("takes a max-sessions range and checks only a changed value", () => {
@@ -272,6 +283,12 @@ describe("general settings", () => {
       generalProblem(emptyConfig(), generalDraft({ wins_servers: ["1.1.1.1", "2.2.2.2", "3.3.3.3"] }), [])?.problem,
       "tooManyWinsServers",
     );
+    // Lab: three IPv6 name servers commit, a fourth fails.
+    const v6 = ["2001:db8::1", "2001:db8::2", "2001:db8::3"];
+    assert.equal(generalProblem(emptyConfig(), generalDraft({ name_servers: [...v6, "1.1.1.1", "2.2.2.2"] }), []), null);
+    assert.deepEqual(generalProblem(emptyConfig(), generalDraft({ name_servers: [...v6, "2001:db8::4"] }), []), {
+      problem: "tooManyIpv6NameServers", params: { max: 3 },
+    });
     assert.equal(generalProblem(emptyConfig(), generalDraft({ mtu: "127" }), [])?.problem, "mtuRange");
     assert.equal(generalProblem(emptyConfig(), generalDraft({ description: "é".repeat(128) }), [])?.problem, "descriptionTooLong");
   });
@@ -299,9 +316,29 @@ describe("authentication", () => {
 
   it("needs a user for local mode (also unset) and a server for radius mode", () => {
     const current = { protocols: [], local_users: [], radius: emptyRadius() };
-    assert.equal(authProblem(current, { mode: "", protocols: [] })?.problem, "localModeNeedsUser");
-    assert.equal(authProblem(current, { mode: "radius", protocols: [] })?.problem, "radiusModeNeedsServer");
-    assert.equal(authProblem(current, { mode: "noauth", protocols: [] }), null);
+    assert.equal(authProblem(current, { mode: "", protocols: [] }, 1)?.problem, "localModeNeedsUser");
+    assert.equal(authProblem(current, { mode: "radius", protocols: [] }, 0)?.problem, "radiusModeNeedsServer");
+    assert.equal(authProblem(current, { mode: "noauth", protocols: [] }, 1), null);
+  });
+
+  it("needs a client IPv4 or IPv6 pool for local (also unset) and noauth mode", () => {
+    const withUser = {
+      protocols: [],
+      local_users: [{ username: "u", password: MASKED_SECRET, disabled: false, rate_limit: {} }],
+      radius: emptyRadius(),
+    };
+    assert.equal(authProblem(withUser, { mode: "local", protocols: [] }, 0)?.problem, "localModeNeedsPool");
+    assert.equal(authProblem(withUser, { mode: "", protocols: [] }, 0)?.problem, "localModeNeedsPool");
+    assert.equal(authProblem(withUser, { mode: "noauth", protocols: [] }, 0)?.problem, "localModeNeedsPool");
+    // One IPv6 pool alone is enough (the page passes both pool counts together).
+    const config = { ...emptyConfig(), client_ipv6_pools: [{ name: "v6", prefixes: [], delegates: [] }] };
+    const pools = config.client_ip_pools.length + config.client_ipv6_pools.length;
+    assert.equal(authProblem(withUser, { mode: "local", protocols: [] }, pools), null);
+    assert.equal(authProblem(withUser, { mode: "noauth", protocols: [] }, pools), null);
+    // RADIUS mode does not need a pool.
+    const server = { address: "10.0.0.1", disabled: false, backup: false, disable_accounting: false };
+    const withServer = { ...withUser, radius: { ...emptyRadius(), servers: [server] } };
+    assert.equal(authProblem(withServer, { mode: "radius", protocols: [] }, 0), null);
   });
 });
 
@@ -612,13 +649,35 @@ describe("client IPv4 pools", () => {
 
   it("checks the name, a new range, self next-pool and next-pool without a range", () => {
     assert.equal(ipPoolProblem(null, { name: "", ranges: [], next_pool: "" }, [])?.problem, "poolNameRequired");
-    assert.equal(ipPoolProblem(null, { name: "p1", ranges: [], next_pool: "" }, ["p1"])?.problem, "poolExists");
+    assert.equal(ipPoolProblem(null, { name: "p1", ranges: [], next_pool: "" }, [{ name: "p1", ranges: [] }])?.problem, "poolExists");
     assert.equal(ipPoolProblem(null, { name: ".bad", ranges: [], next_pool: "" }, [])?.problem, "poolNameInvalid");
     assert.equal(ipPoolProblem(null, { name: "p1", ranges: ["10.0.0.1"], next_pool: "" }, [])?.problem, "rangeInvalid");
-    assert.equal(ipPoolProblem(null, { name: "p1", ranges: ["10.0.0.1-10.0.0.9"], next_pool: "p1" }, [])?.problem, "nextPoolSelf");
+    assert.equal(ipPoolProblem(null, { name: "p1", ranges: ["10.0.0.1-10.0.0.9"], next_pool: "p1" }, [])?.problem, "nextPoolLoop");
     assert.equal(ipPoolProblem(null, { name: "p1", ranges: [], next_pool: "p2" }, [])?.problem, "nextPoolWithoutRange");
     // A stored range a newer check would refuse does not block the save.
-    assert.equal(ipPoolProblem({ name: "p1", ranges: ["odd"] }, { name: "p1", ranges: ["odd"], next_pool: "" }, ["p1"]), null);
+    const odd = { name: "p1", ranges: ["odd"] };
+    assert.equal(ipPoolProblem(odd, { name: "p1", ranges: ["odd"], next_pool: "" }, [odd]), null);
+  });
+
+  it("refuses a next-pool chain that comes back to the pool (lab: circular reference)", () => {
+    const r = ["10.0.0.0/24"];
+    // Two pools: A -> B -> A.
+    const two = [{ name: "A", ranges: r }, { name: "B", ranges: r, next_pool: "A" }];
+    assert.deepEqual(ipPoolProblem(two[0], { name: "A", ranges: r, next_pool: "B" }, two), {
+      problem: "nextPoolLoop", params: { pools: "A → B → A" },
+    });
+    // Three pools: a new C -> A -> B -> C.
+    const three = [{ name: "A", ranges: r, next_pool: "B" }, { name: "B", ranges: r, next_pool: "C" }];
+    assert.deepEqual(ipPoolProblem(null, { name: "C", ranges: r, next_pool: "A" }, three), {
+      problem: "nextPoolLoop", params: { pools: "C → A → B → C" },
+    });
+    // A chain that ends, or loops without reaching this pool, is not this pool's loop.
+    const chain = [{ name: "A", ranges: r, next_pool: "B" }, { name: "B", ranges: r, next_pool: "C" }, { name: "C", ranges: r }];
+    assert.equal(ipPoolProblem(null, { name: "D", ranges: r, next_pool: "A" }, chain), null);
+    const otherLoop = [{ name: "A", ranges: r, next_pool: "B" }, { name: "B", ranges: r, next_pool: "A" }];
+    assert.equal(ipPoolProblem(null, { name: "D", ranges: r, next_pool: "A" }, otherLoop), null);
+    // Clearing the stored next-pool of a looped pool breaks the loop.
+    assert.equal(ipPoolProblem(two[0], { name: "A", ranges: r, next_pool: "" }, [{ ...two[0], next_pool: "B" }, two[1]]), null);
   });
 });
 
@@ -747,6 +806,13 @@ describe("PPP options", () => {
     assert.equal(pppOptionsProblem(emptyPpp(), pppDraft({ ipv6_interface_id: "a:b:c:d" }), true, KEYWORDS)?.problem, "interfaceIdInvalid");
     assert.equal(pppOptionsProblem(emptyPpp(), pppDraft({ ipv6_peer_interface_id: "ipv4-addr" }), true, KEYWORDS), null);
     assert.equal(pppOptionsProblem(emptyPpp(), pppDraft({ ipv6_interface_id: "ipv4-addr" }), true, KEYWORDS)?.problem, "interfaceIdInvalid");
+    // The messages list the served keywords.
+    assert.deepEqual(pppOptionsProblem(emptyPpp(), pppDraft({ ipv6_interface_id: "x" }), true, KEYWORDS)?.params, {
+      value: "x", keywords: "random",
+    });
+    assert.deepEqual(pppOptionsProblem(emptyPpp(), pppDraft({ ipv6_peer_interface_id: "x" }), true, KEYWORDS)?.params, {
+      value: "x", keywords: "random, calling-sid, ipv4-addr",
+    });
     // A stored id is not rechecked.
     assert.equal(pppOptionsProblem({ ...emptyPpp(), ipv6_interface_id: "odd" }, pppDraft({ ipv6_interface_id: "odd" }), true, KEYWORDS), null);
   });

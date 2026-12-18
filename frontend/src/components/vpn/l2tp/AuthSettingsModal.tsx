@@ -25,6 +25,8 @@ interface AuthSettingsModalProps {
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
   currentAuth: L2TPAuthentication;
+  /** Configured client IPv4 and IPv6 pools together: local and noauth mode need one. */
+  poolCount: number;
   capabilities: L2TPCapabilities | null;
 }
 
@@ -40,7 +42,7 @@ export function authModeLabels(
 }
 
 /** Mounted with a fresh key on every open, so the fields start from the config on screen. */
-export function AuthSettingsModal({ open, onOpenChange, onSuccess, currentAuth, capabilities }: AuthSettingsModalProps) {
+export function AuthSettingsModal({ open, onOpenChange, onSuccess, currentAuth, poolCount, capabilities }: AuthSettingsModalProps) {
   const t = useTranslations("l2tp");
   const tc = useTranslations("common");
   // An empty mode is the unset leaf (the lab default, local); choosing it deletes the mode.
@@ -67,7 +69,7 @@ export function AuthSettingsModal({ open, onOpenChange, onSuccess, currentAuth, 
   };
 
   const handleSubmit = async () => {
-    const issue = authProblem(currentAuth, draft);
+    const issue = authProblem(currentAuth, draft, poolCount);
     if (issue) {
       setError(t(`auth.${issue.problem}`));
       return;

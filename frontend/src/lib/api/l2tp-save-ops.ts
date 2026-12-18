@@ -283,10 +283,14 @@ export type L2TPGeneralProblem =
   | "maxSessionsRange"
   | "threadCountInvalid"
   | "tooManyIpv4NameServers"
+  | "tooManyIpv6NameServers"
   | "tooManyWinsServers";
 
-/** Lab verify: at most two IPv4 name-servers and two wins-servers. */
-export const NAME_SERVER_LIMITS = { ipv4: 2, wins: 2 } as const;
+/** Lab verify: at most two IPv4 and three IPv6 name-servers, and two wins-servers. */
+export const NAME_SERVER_LIMITS = { ipv4: 2, ipv6: 3, wins: 2 } as const;
+
+/** Joins the served keywords a save-check message lists. */
+const KEYWORD_SEPARATOR = ", ";
 
 /** max-concurrent-sessions (`numeric --allow-range`): a number or a `start-end` pair inside the range. */
 export function isSessionLimit(value: string): boolean {
@@ -314,19 +318,26 @@ export function generalProblem(
   if (nameServer) return saveIssue("nameServerInvalid", { value: nameServer });
   const winsServer = addedValues(current.wins_servers, draft.wins_servers).find((server) => !isIPv4Address(server));
   if (winsServer) return saveIssue("winsServerInvalid", { value: winsServer });
-  const mtu = rangeIssue("mtuRange", draft.mtu, L2TP_RANGES.mtu);
+  const mtu = rangeIssue("mtuRange", changedValue(current.mtu, draft.mtu), L2TP_RANGES.mtu);
   if (mtu) return mtu;
   // The lab leaf also takes a `start-end` range (`numeric --allow-range`); a stored value is not rechecked.
   const sessions = changedValue(current.max_concurrent_sessions, draft.max_concurrent_sessions);
   if (sessions && !isSessionLimit(sessions)) {
     return saveIssue("maxSessionsRange", { ...L2TP_RANGES.maxConcurrentSessions });
   }
-  const threads = text(draft.thread_count);
+  const threads = changedValue(current.thread_count, draft.thread_count);
   if (threads && !threadCountKeywords.includes(threads) && !inRange(threads, L2TP_RANGES.threadCount)) {
-    return saveIssue("threadCountInvalid", { ...L2TP_RANGES.threadCount });
+    return saveIssue("threadCountInvalid", {
+      keywords: threadCountKeywords.join(KEYWORD_SEPARATOR),
+      ...L2TP_RANGES.threadCount,
+    });
   }
-  if (list(draft.name_servers).filter((s) => !s.includes(":")).length > NAME_SERVER_LIMITS.ipv4) {
+  const servers = list(draft.name_servers);
+  if (servers.filter((s) => !s.includes(":")).length > NAME_SERVER_LIMITS.ipv4) {
     return saveIssue("tooManyIpv4NameServers", { max: NAME_SERVER_LIMITS.ipv4 });
+  }
+  if (servers.filter((s) => s.includes(":")).length > NAME_SERVER_LIMITS.ipv6) {
+    return saveIssue("tooManyIpv6NameServers", { max: NAME_SERVER_LIMITS.ipv6 });
   }
   if (list(draft.wins_servers).length > NAME_SERVER_LIMITS.wins) {
     return saveIssue("tooManyWinsServers", { max: NAME_SERVER_LIMITS.wins });
@@ -360,12 +371,20 @@ export interface L2TPAuthDraft {
   protocols: string[];
 }
 
-export type L2TPAuthProblem = "localModeNeedsUser" | "radiusModeNeedsServer";
+export type L2TPAuthProblem = "localModeNeedsUser" | "localModeNeedsPool" | "radiusModeNeedsServer";
 
-/** Lab verify: local mode needs a local user, radius mode a server. An unset mode is local. */
-export function authProblem(current: L2TPAuthentication, draft: L2TPAuthDraft): SaveIssue<L2TPAuthProblem> | null {
+/**
+ * Lab verify: local mode needs a local user, radius mode a server, and local or noauth mode a
+ * client IPv4 or IPv6 pool. An unset mode is local. `poolCount` counts both pool kinds.
+ */
+export function authProblem(
+  current: L2TPAuthentication,
+  draft: L2TPAuthDraft,
+  poolCount: number,
+): SaveIssue<L2TPAuthProblem> | null {
   const mode = text(draft.mode) || "local";
   if (mode === "local" && current.local_users.length === 0) return saveIssue("localModeNeedsUser");
+  if ((mode === "local" || mode === "noauth") && poolCount === 0) return saveIssue("localModeNeedsPool");
   if (mode === "radius" && current.radius.servers.length === 0) return saveIssue("radiusModeNeedsServer");
   return null;
 }
@@ -778,22 +797,45 @@ export type L2TPIPPoolProblem =
   | "poolExists"
   | "poolNameInvalid"
   | "rangeInvalid"
-  | "nextPoolSelf"
+  | "nextPoolLoop"
   | "nextPoolWithoutRange";
 
+/** Separates the pool names of a next-pool loop in its message. */
+const POOL_CHAIN_SEPARATOR = " → ";
+
+/**
+ * The next-pool chain from `start` that comes back to `name`, as the pool names in order
+ * (`name`, `start`, ..., `name`), or null. A loop among the other pools that never reaches `name`
+ * is not this pool's to report.
+ */
+function nextPoolLoop(name: string, start: string, pools: L2TPClientIPPool[]): string[] | null {
+  const next = new Map(pools.map((pool) => [pool.name, text(pool.next_pool)]));
+  const chain = [name];
+  let at = start;
+  while (at) {
+    chain.push(at);
+    if (at === name) return chain;
+    if (chain.indexOf(at) !== chain.length - 1) return null;
+    at = next.get(at) ?? "";
+  }
+  return null;
+}
+
+/** `pools` is every configured IPv4 pool (the edited one included): Add rejects their names. */
 export function ipPoolProblem(
   current: L2TPClientIPPool | null,
   draft: L2TPIPPoolDraft,
-  configured: string[],
+  pools: L2TPClientIPPool[],
 ): SaveIssue<L2TPIPPoolProblem> | null {
   const name = text(draft.name);
   if (!name) return saveIssue("poolNameRequired");
-  if (!current && configured.includes(name)) return saveIssue("poolExists", { name });
+  if (!current && pools.some((pool) => pool.name === name)) return saveIssue("poolExists", { name });
   if (!current && !POOL_NAME.test(name)) return saveIssue("poolNameInvalid", { name });
   const range = addedValues(current?.ranges, draft.ranges).find((value) => !isPoolRange(value));
   if (range) return saveIssue("rangeInvalid", { value: range });
-  // Lab verify: a pool that names itself is a circular reference.
-  if (text(draft.next_pool) === name) return saveIssue("nextPoolSelf");
+  // Lab verify: a next-pool chain that comes back to this pool (itself included) is a circular reference.
+  const loop = nextPoolLoop(name, text(draft.next_pool), pools);
+  if (loop) return saveIssue("nextPoolLoop", { pools: loop.join(POOL_CHAIN_SEPARATOR) });
   // Lab verify: a pool with next-pool must contain a range.
   if (text(draft.next_pool) && list(draft.ranges).length === 0) return saveIssue("nextPoolWithoutRange");
   return null;
@@ -1018,11 +1060,14 @@ export function pppOptionsProblem(
   if (bounded) return bounded;
   const interfaceId = changedValue(current.ipv6_interface_id, draft.ipv6_interface_id);
   if (interfaceId && !isInterfaceId(interfaceId, keywords.interfaceId)) {
-    return saveIssue("interfaceIdInvalid", { value: interfaceId });
+    return saveIssue("interfaceIdInvalid", { value: interfaceId, keywords: keywords.interfaceId.join(KEYWORD_SEPARATOR) });
   }
   const peerId = changedValue(current.ipv6_peer_interface_id, draft.ipv6_peer_interface_id);
   if (peerId && !isInterfaceId(peerId, keywords.peerInterfaceId)) {
-    return saveIssue("peerInterfaceIdInvalid", { value: peerId });
+    return saveIssue("peerInterfaceIdInvalid", {
+      value: peerId,
+      keywords: keywords.peerInterfaceId.join(KEYWORD_SEPARATOR),
+    });
   }
   if (!secretSupported || text(draft.ipv6_peer_interface_id) !== CALLING_SID) return null;
   const stored = current.ipv6_peer_interface_id_secret;

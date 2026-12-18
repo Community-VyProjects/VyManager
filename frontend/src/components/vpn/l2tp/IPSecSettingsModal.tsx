@@ -55,13 +55,15 @@ export function ipsecModeLabels(
 
 /** The names the IPsec pickers offer: PKI CAs and certificates, IPsec IKE and ESP groups. */
 interface IpsecPickLists {
+  /** The PKI read succeeded, so an empty CA list means the PKI has none. */
+  pkiLoaded: boolean;
   cas: string[];
   certificates: string[];
   ikeGroups: string[];
   espGroups: string[];
 }
 
-const NO_LISTS: IpsecPickLists = { cas: [], certificates: [], ikeGroups: [], espGroups: [] };
+const NO_LISTS: IpsecPickLists = { pkiLoaded: false, cas: [], certificates: [], ikeGroups: [], espGroups: [] };
 
 /**
  * Reads the pick lists while the dialog is open. Each list comes from a feature with its own
@@ -79,13 +81,14 @@ function useIpsecPickLists(open: boolean): { lists: IpsecPickLists; listErrors: 
     const failed: string[] = [];
     const pki = pkiService.getConfig().then(
       (config) => ({
+        pkiLoaded: true,
         cas: config.ca.map((item) => item.name),
         // x509 needs a certificate with its private key.
         certificates: config.certificates.filter((item) => !!item.private_key).map((item) => item.name),
       }),
       (err: unknown) => {
-        if (!isRefused(err)) failed.push(t("ipsec.loadPkiFailed"));
-        return { cas: [], certificates: [] };
+        if (!isRefused(err)) failed.push(caughtMessage(err, t("ipsec.loadPkiFailed")));
+        return { pkiLoaded: false, cas: [], certificates: [] };
       },
     );
     const ipsec = ipsecService.getConfig().then(
@@ -94,7 +97,7 @@ function useIpsecPickLists(open: boolean): { lists: IpsecPickLists; listErrors: 
         espGroups: config.esp_groups.map((group) => group.name),
       }),
       (err: unknown) => {
-        if (!isRefused(err)) failed.push(t("ipsec.loadGroupsFailed"));
+        if (!isRefused(err)) failed.push(caughtMessage(err, t("ipsec.loadGroupsFailed")));
         return { ikeGroups: [], espGroups: [] };
       },
     );
@@ -188,7 +191,7 @@ export function IPSecSettingsModal({
           <DialogDescription>{t("ipsec.description")}</DialogDescription>
         </DialogHeader>
 
-        {listErrors.map((message) => <FormErrorLine key={message} message={message} />)}
+        {listErrors.map((message, i) => <FormErrorLine key={i} message={message} />)}
 
         <fieldset disabled={loading} className="space-y-4">
           <div className="space-y-2">
@@ -222,7 +225,7 @@ export function IPSecSettingsModal({
               <div role="group" aria-labelledby="l2tp-ipsec-cas" className="space-y-2">
                 <p id="l2tp-ipsec-cas" className="text-sm font-medium">{t("ipsec.caCertificates")}</p>
                 {caNames.length === 0 ? (
-                  <p className="text-xs text-muted-foreground">{t("ipsec.noCas")}</p>
+                  lists.pkiLoaded && <p className="text-xs text-muted-foreground">{t("ipsec.noCas")}</p>
                 ) : (
                   <div className="grid grid-cols-2 gap-2 rounded-md border p-3">
                     {caNames.map((name, i) => (
