@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback, type MouseEvent, type ReactNode } from "react";
+import { useState, useEffect, useCallback, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -14,16 +14,6 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
-import {
   Globe,
   Plus,
   RefreshCw,
@@ -34,10 +24,10 @@ import {
   Map as MapIcon,
   Server,
   Radio,
-  Loader2,
 } from "lucide-react";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { FormErrorLine } from "@/components/ui/form-error-line";
+import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import {
   nhrpService,
   type NhrpConfig,
@@ -53,10 +43,9 @@ import { NhrpMapModal } from "./NhrpMapModal";
 import { NhrpNhsModal } from "./NhrpNhsModal";
 import { NhrpDynamicMapModal } from "./NhrpDynamicMapModal";
 import { NhrpShortcutTargetModal } from "./NhrpShortcutTargetModal";
-import { NhrpDeleteDialog, type NhrpDeleteTarget } from "./NhrpDeleteDialog";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 
 type RowKind = "map" | "nhs" | "dynamicMap" | "shortcutTarget";
 
@@ -68,8 +57,11 @@ type Editor =
   | { kind: "dynamicMap"; tunnel: NhrpTunnel; row: NhrpDynamicMap | null }
   | { kind: "shortcutTarget"; tunnel: NhrpTunnel; row: NhrpShortcutTarget | null };
 
-/** What the delete dialog was opened for, by name, so a refresh re-reads the stored row. */
-type DeleteRequest = { kind: "tunnel"; tunnel: string } | { kind: RowKind; tunnel: string; id: string };
+/** What the page confirm was opened for, by name, so a refresh that drops it closes the confirm. */
+type ConfirmSubject =
+  | { kind: "remove" }
+  | { kind: "tunnel"; tunnel: string }
+  | { kind: RowKind; tunnel: string; id: string };
 
 function rowIds(tunnel: NhrpTunnel, kind: RowKind): string[] {
   if (kind === "map") return tunnel.maps.map((row) => row.tunnel_ip);
@@ -152,13 +144,10 @@ export function NhrpContent() {
   const [editor, setEditor] = useState<Editor | null>(null);
   const [editorOpen, setEditorOpen] = useState(false);
   const [modalKey, setModalKey] = useState(0);
-  const [deleteRequest, setDeleteRequest] = useState<DeleteRequest | null>(null);
-  const [deleteOpen, setDeleteOpen] = useState(false);
-
-  // Remove NHRP: the `configured` state the confirm was opened for; a refresh that changes it closes it.
-  const [removeOpenFor, setRemoveOpenFor] = useState<boolean | null>(null);
-  const [removing, setRemoving] = useState(false);
-  const [removeError, setRemoveError] = useState<string | null>(null);
+  // The action stays set after close so the dialog text does not change while it animates out.
+  const [confirm, setConfirm] = useState<PageConfirmAction | null>(null);
+  const [confirmSubject, setConfirmSubject] = useState<ConfirmSubject | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
 
   // -------------------------------------------------------------------------
   // Load data
@@ -175,7 +164,7 @@ export function NhrpContent() {
         setCapabilities(capsData);
         setError(null);
       } catch (err) {
-        setError((err as ApiError).message || t("content.loadFailed"));
+        setError(caughtMessage(err, t("content.loadFailed")));
       } finally {
         setLoading(false);
         setRefreshing(false);
@@ -221,11 +210,19 @@ export function NhrpContent() {
     );
   }
 
-  if (removeOpenFor !== null && removeOpenFor !== config.configured && !removing) {
-    setRemoveOpenFor(null);
-  }
-  const removeOpen = removeOpenFor !== null && removeOpenFor === config.configured;
-  const writeBusy = refreshing || removing;
+  const subjectTunnel =
+    confirmSubject && confirmSubject.kind !== "remove"
+      ? config.tunnels.find((tunnel) => tunnel.name === confirmSubject.tunnel)
+      : undefined;
+  const subjectPresent =
+    confirmSubject?.kind === "remove"
+      ? config.configured
+      : confirmSubject?.kind === "tunnel"
+        ? subjectTunnel !== undefined
+        : confirmSubject !== null && subjectTunnel !== undefined && rowIds(subjectTunnel, confirmSubject.kind).includes(confirmSubject.id);
+  // A refresh that dropped what the confirm was opened for closes it.
+  if (confirmOpen && !subjectPresent) setConfirmOpen(false);
+  const writeBusy = refreshing;
   const features = capabilities.features;
 
   // -------------------------------------------------------------------------
@@ -247,37 +244,72 @@ export function NhrpContent() {
     setEditorOpen(true);
   };
 
-  const openDelete = (request: DeleteRequest) => {
-    setDeleteRequest(request);
-    setModalKey((k) => k + 1);
-    setDeleteOpen(true);
-  };
+  const afterSave = () => void refresh();
+  const mono = (chunks: ReactNode) => <span className="font-mono font-semibold">{chunks}</span>;
 
-  const openRemove = () => {
-    setRemoveError(null);
-    setRemoveOpenFor(config.configured);
-  };
-
-  const handleRemoveOpenChange = (next: boolean) => {
-    if (!next && removing) return;
-    if (!next) setRemoveOpenFor(null);
-  };
-
-  const handleRemove = async (event: MouseEvent) => {
-    event.preventDefault();
+  const openConfirm = (subject: ConfirmSubject, action: PageConfirmAction) => {
     if (!hasWritePermission) return;
-    setRemoving(true);
-    setRemoveError(null);
-    try {
-      await nhrpService.removeNhrp();
-      setRemoveOpenFor(null);
-      void refresh();
-    } catch (err) {
-      setRemoveError((err as ApiError).message || t("content.removeFailed"));
-    } finally {
-      setRemoving(false);
-    }
+    setConfirmSubject(subject);
+    setConfirm(action);
+    setConfirmOpen(true);
   };
+
+  const openRemove = () =>
+    openConfirm(
+      { kind: "remove" },
+      {
+        title: t("shared.removeNhrp"),
+        description: t("content.removeDescription"),
+        confirmLabel: tc("remove"),
+        failedMessage: t("content.removeFailed"),
+        destructive: true,
+        run: () => nhrpService.removeNhrp(),
+        onSuccess: afterSave,
+      },
+    );
+
+  const openDeleteTunnel = (tunnel: NhrpTunnel) => {
+    const name = tunnel.name;
+    const lastTunnel = !config.tunnels.some((other) => other.name !== name);
+    openConfirm(
+      { kind: "tunnel", tunnel: name },
+      {
+        title: t("deleteDialog.tunnelTitle"),
+        description: (
+          <>
+            {t.rich("deleteDialog.tunnelDescription", { name, mono })}
+            {lastTunnel && <span className="block mt-2">{t("deleteDialog.lastTunnel")}</span>}
+          </>
+        ),
+        confirmLabel: tc("delete"),
+        failedMessage: t("deleteDialog.tunnelFailed"),
+        destructive: true,
+        run: () => nhrpService.deleteTunnel(config, name),
+        onSuccess: afterSave,
+      },
+    );
+  };
+
+  const deleteRow = (tunnel: NhrpTunnel, kind: RowKind, id: string) => {
+    if (kind === "map") return nhrpService.deleteMap(tunnel, id);
+    if (kind === "nhs") return nhrpService.deleteNhs(tunnel, id);
+    if (kind === "dynamicMap") return nhrpService.deleteDynamicMap(tunnel.name, id);
+    return nhrpService.deleteShortcutTarget(tunnel.name, id);
+  };
+
+  const openDeleteRow = (tunnel: NhrpTunnel, kind: RowKind, id: string) =>
+    openConfirm(
+      { kind, tunnel: tunnel.name, id },
+      {
+        title: t(`deleteDialog.${kind}Title`),
+        description: t.rich(`deleteDialog.${kind}Description`, { name: id, tunnel: tunnel.name, mono }),
+        confirmLabel: tc("delete"),
+        failedMessage: t(`deleteDialog.${kind}Failed`),
+        destructive: true,
+        run: () => deleteRow(tunnel, kind, id),
+        onSuccess: afterSave,
+      },
+    );
 
   // -------------------------------------------------------------------------
   // Derived data
@@ -289,19 +321,6 @@ export function NhrpContent() {
   const dynamicMapCount = config.tunnels.reduce((sum, tunnel) => sum + tunnel.dynamic_maps.length, 0);
   const multicastCount = config.tunnels.reduce((sum, tunnel) => sum + tunnel.multicast.length, 0);
 
-  const deleteTunnel = deleteRequest ? config.tunnels.find((tunnel) => tunnel.name === deleteRequest.tunnel) : undefined;
-  const deleteTarget: NhrpDeleteTarget | null =
-    deleteRequest && deleteTunnel
-      ? deleteRequest.kind === "tunnel"
-        ? { kind: "tunnel", tunnel: deleteTunnel }
-        : rowIds(deleteTunnel, deleteRequest.kind).includes(deleteRequest.id)
-          ? { kind: deleteRequest.kind, tunnel: deleteTunnel, id: deleteRequest.id }
-          : null
-      : null;
-  // A refresh that dropped the tunnel or the row closes the confirm.
-  if (deleteOpen && !deleteTarget) setDeleteOpen(false);
-
-  const afterSave = () => void refresh();
   const none = <span className="text-muted-foreground">—</span>;
   const yesNo = (value: boolean) => (value ? t("content.yes") : t("content.no"));
 
@@ -311,7 +330,7 @@ export function NhrpContent() {
       deleteLabel={t("content.deleteItem", { name: id })}
       disabled={writeBusy}
       onEdit={onEdit}
-      onDelete={() => openDelete({ kind, tunnel: tunnel.name, id })}
+      onDelete={() => openDeleteRow(tunnel, kind, id)}
     />
   );
 
@@ -460,7 +479,7 @@ export function NhrpContent() {
                             deleteLabel={t("content.deleteItem", { name: tunnel.name })}
                             disabled={writeBusy}
                             onEdit={() => openEditor({ kind: "tunnel", tunnel })}
-                            onDelete={() => openDelete({ kind: "tunnel", tunnel: tunnel.name })}
+                            onDelete={() => openDeleteTunnel(tunnel)}
                           />
                         )}
                       </div>
@@ -748,39 +767,7 @@ export function NhrpContent() {
         />
       )}
 
-      {deleteOpen && deleteTarget && (
-        <NhrpDeleteDialog
-          key={`delete-${modalKey}`}
-          open={deleteOpen}
-          onOpenChange={setDeleteOpen}
-          target={deleteTarget}
-          config={config}
-          onSuccess={afterSave}
-        />
-      )}
-
-      <AlertDialog open={removeOpen} onOpenChange={handleRemoveOpenChange}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t("shared.removeNhrp")}</AlertDialogTitle>
-            <AlertDialogDescription>{t("content.removeDescription")}</AlertDialogDescription>
-          </AlertDialogHeader>
-
-          <FormErrorLine message={removeError} />
-
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={removing}>{tc("cancel")}</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={handleRemove}
-              disabled={removing}
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-            >
-              {removing && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
-              {tc("remove")}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <PageConfirmDialog open={confirmOpen} onOpenChange={setConfirmOpen} action={confirm} />
     </>
   );
 }

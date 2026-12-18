@@ -20,7 +20,7 @@ import {
   normalizeLdpGeneralDraft,
   type MplsLdpGeneralDraft,
 } from "@/lib/api/mpls-save-ops";
-import { thrownMessage } from "@/lib/api-error";
+import { caughtMessage } from "@/lib/api-error";
 import { NumberField } from "@/components/ui/number-field";
 import { MplsEditFooter } from "./MplsFields";
 
@@ -62,7 +62,7 @@ export function MplsLdpGeneralSection({ ldp, ranges, hasWrite, busy, onSavingCha
       setDraft(null);
       onSaved();
     } catch (err) {
-      setError(thrownMessage(err, t("errors.saveLdpGeneral")));
+      setError(caughtMessage(err, t("errors.saveLdpGeneral")));
     } finally {
       setSaving(false);
       onSavingChange(false);

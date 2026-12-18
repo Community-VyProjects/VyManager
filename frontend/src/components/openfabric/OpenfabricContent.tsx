@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback, type MouseEvent } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { useTranslations } from "next-intl";
 import { Card, CardContent } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -23,16 +23,6 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
-import {
   Network,
   Plus,
   RefreshCw,
@@ -47,6 +37,7 @@ import {
 } from "lucide-react";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { FormErrorLine } from "@/components/ui/form-error-line";
+import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import {
   openfabricService,
   type OpenfabricConfig,
@@ -55,17 +46,23 @@ import {
   type OpenfabricInterfaceConfig,
   type OpenfabricPasswordType,
 } from "@/lib/api/openfabric";
-import { openfabricNetProblem } from "@/lib/api/openfabric-save-ops";
+import { caughtMessage } from "@/lib/api-error";
+import {
+  openfabricDeleteDomainProblem,
+  openfabricDeleteInterfaceProblem,
+  openfabricNetProblem,
+} from "@/lib/api/openfabric-save-ops";
 import { pimProblemArgs } from "@/lib/api/pim-save-ops";
 import { OpenfabricDomainModal } from "./OpenfabricDomainModal";
 import { OpenfabricInterfaceModal } from "./OpenfabricInterfaceModal";
-import { OpenfabricDeleteDialog } from "./OpenfabricDeleteDialog";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
-import type { ApiError } from "@/lib/types/api";
 
-/** What the delete dialog was opened for, by name, so a refresh re-reads the stored row. */
-type DeleteRequest = { kind: "domain"; domain: string } | { kind: "interface"; domain: string; iface: string };
+/** What the page confirm was opened for, by name, so a refresh that drops it closes the confirm. */
+type ConfirmSubject =
+  | { kind: "remove" }
+  | { kind: "domain"; domain: string }
+  | { kind: "interface"; domain: string; iface: string };
 
 export function OpenfabricContent() {
   const t = useTranslations("openfabric");
@@ -87,8 +84,10 @@ export function OpenfabricContent() {
   const [ifaceModalDomain, setIfaceModalDomain] = useState("");
   const [editingIface, setEditingIface] = useState<OpenfabricInterfaceConfig | null>(null);
   const [modalKey, setModalKey] = useState(0);
-  const [deleteRequest, setDeleteRequest] = useState<DeleteRequest | null>(null);
-  const [deleteOpen, setDeleteOpen] = useState(false);
+  // The action stays set after close so the dialog text does not change while it animates out.
+  const [confirm, setConfirm] = useState<PageConfirmAction | null>(null);
+  const [confirmSubject, setConfirmSubject] = useState<ConfirmSubject | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
 
   const [domainSearch, setDomainSearch] = useState("");
   const [selectedDomain, setSelectedDomain] = useState("");
@@ -98,11 +97,6 @@ export function OpenfabricContent() {
   const [netValue, setNetValue] = useState("");
   const [netSaving, setNetSaving] = useState(false);
   const [netError, setNetError] = useState<string | null>(null);
-
-  // Remove OpenFabric: the `enabled` state the confirm was opened for; a refresh that changes it closes it.
-  const [removeOpenFor, setRemoveOpenFor] = useState<boolean | null>(null);
-  const [removing, setRemoving] = useState(false);
-  const [removeError, setRemoveError] = useState<string | null>(null);
 
   // -------------------------------------------------------------------------
   // Load data
@@ -119,7 +113,7 @@ export function OpenfabricContent() {
         setCapabilities(capsData);
         setError(null);
       } catch (err) {
-        setError((err as ApiError).message || t("content.loadFailed"));
+        setError(caughtMessage(err, t("content.loadFailed")));
       } finally {
         setLoading(false);
         setRefreshing(false);
@@ -157,7 +151,7 @@ export function OpenfabricContent() {
   if (!config || !capabilities) {
     return (
       <div className="flex flex-col items-center justify-center h-full gap-4">
-        <p className="text-destructive whitespace-pre-wrap">{error ?? t("content.loadFailed")}</p>
+        <FormErrorLine message={error ?? t("content.loadFailed")} />
         <Button variant="outline" onClick={retry}>
           {tc("retry")}
         </Button>
@@ -174,11 +168,21 @@ export function OpenfabricContent() {
     );
   }
 
-  if (removeOpenFor !== null && removeOpenFor !== config.enabled && !removing) {
-    setRemoveOpenFor(null);
-  }
-  const removeOpen = removeOpenFor !== null && removeOpenFor === config.enabled;
-  const writeBusy = refreshing || removing || netSaving;
+  const subjectDomain =
+    confirmSubject && confirmSubject.kind !== "remove"
+      ? config.domains.find((d) => d.name === confirmSubject.domain)
+      : undefined;
+  const subjectPresent =
+    confirmSubject?.kind === "remove"
+      ? config.enabled
+      : confirmSubject?.kind === "domain"
+        ? subjectDomain !== undefined
+        : confirmSubject?.kind === "interface" &&
+          subjectDomain !== undefined &&
+          subjectDomain.interfaces.some((i) => i.name === confirmSubject.iface);
+  // A refresh that dropped what the confirm was opened for closes it.
+  if (confirmOpen && !subjectPresent) setConfirmOpen(false);
+  const writeBusy = refreshing || netSaving;
 
   // -------------------------------------------------------------------------
   // Handlers
@@ -203,7 +207,7 @@ export function OpenfabricContent() {
       setNetEditing(false);
       void refresh();
     } catch (err) {
-      setNetError((err as ApiError).message || t("content.saveNetFailed"));
+      setNetError(caughtMessage(err, t("content.saveNetFailed")));
     } finally {
       setNetSaving(false);
     }
@@ -222,37 +226,66 @@ export function OpenfabricContent() {
     setIfaceModalOpen(true);
   };
 
-  const openDelete = (request: DeleteRequest) => {
-    setDeleteRequest(request);
-    setModalKey((k) => k + 1);
-    setDeleteOpen(true);
-  };
+  const afterSave = () => void refresh();
 
-  const openRemove = () => {
-    setRemoveError(null);
-    setRemoveOpenFor(config.enabled);
-  };
-
-  const handleRemoveOpenChange = (next: boolean) => {
-    if (!next && removing) return;
-    if (!next) setRemoveOpenFor(null);
-  };
-
-  const handleRemove = async (event: MouseEvent) => {
-    event.preventDefault();
+  const openConfirm = (subject: ConfirmSubject, action: PageConfirmAction) => {
     if (!hasWritePermission) return;
-    setRemoving(true);
-    setRemoveError(null);
-    try {
-      await openfabricService.removeOpenfabric();
-      setRemoveOpenFor(null);
-      void refresh();
-    } catch (err) {
-      setRemoveError((err as ApiError).message || t("content.removeFailed"));
-    } finally {
-      setRemoving(false);
-    }
+    setConfirmSubject(subject);
+    setConfirm(action);
+    setConfirmOpen(true);
   };
+
+  const openRemove = () =>
+    openConfirm(
+      { kind: "remove" },
+      {
+        title: t("shared.removeOpenfabric"),
+        description: t("content.removeDescription"),
+        confirmLabel: tc("remove"),
+        failedMessage: t("content.removeFailed"),
+        destructive: true,
+        run: () => openfabricService.removeOpenfabric(),
+        onSuccess: afterSave,
+      },
+    );
+
+  const openDeleteDomain = (name: string) =>
+    openConfirm(
+      { kind: "domain", domain: name },
+      {
+        title: t("shared.deleteDomain"),
+        description: t("deleteDialog.domainDescription", { name }),
+        confirmLabel: tc("delete"),
+        failedMessage: t("deleteDialog.domainFailed"),
+        destructive: true,
+        run: async () => {
+          // verify needs a domain while OpenFabric exists; "Remove OpenFabric" removes the whole protocol.
+          if (openfabricDeleteDomainProblem(config)) throw new Error(t("deleteDialog.lastDomain", { name }));
+          await openfabricService.deleteDomain(name);
+        },
+        onSuccess: afterSave,
+      },
+    );
+
+  const openDeleteInterface = (domain: OpenfabricDomainConfig, iface: string) =>
+    openConfirm(
+      { kind: "interface", domain: domain.name, iface },
+      {
+        title: tc("deleteInterface"),
+        description: t("deleteDialog.interfaceDescription", { name: iface, domain: domain.name }),
+        confirmLabel: tc("delete"),
+        failedMessage: t("deleteDialog.interfaceFailed"),
+        destructive: true,
+        run: async () => {
+          // verify needs an interface while the domain exists; deleting the domain removes it.
+          if (openfabricDeleteInterfaceProblem(domain)) {
+            throw new Error(t("deleteDialog.lastInterface", { name: iface, domain: domain.name }));
+          }
+          await openfabricService.deleteInterface(domain.name, iface);
+        },
+        onSuccess: afterSave,
+      },
+    );
 
   // -------------------------------------------------------------------------
   // Derived data
@@ -270,18 +303,6 @@ export function OpenfabricContent() {
     ? selectedDomain
     : (config.domains[0]?.name ?? "");
   const currentDomain = config.domains.find((d) => d.name === activeDomain);
-
-  const deleteDomain = deleteRequest ? config.domains.find((d) => d.name === deleteRequest.domain) : undefined;
-  const deleteTarget =
-    deleteRequest && deleteDomain
-      ? deleteRequest.kind === "domain"
-        ? { kind: "domain" as const, domain: deleteDomain }
-        : deleteDomain.interfaces.some((i) => i.name === deleteRequest.iface)
-          ? { kind: "interface" as const, domain: deleteDomain, iface: deleteRequest.iface }
-          : null
-      : null;
-  // A refresh that dropped the domain or interface closes the confirm.
-  if (deleteOpen && !deleteTarget) setDeleteOpen(false);
 
   const domainActions = (domain: OpenfabricDomainConfig) => (
     <div className="flex gap-1">
@@ -301,7 +322,7 @@ export function OpenfabricContent() {
         className="h-8 w-8 text-destructive hover:text-destructive"
         aria-label={t("content.deleteDomainLabel", { name: domain.name })}
         disabled={writeBusy}
-        onClick={() => openDelete({ kind: "domain", domain: domain.name })}
+        onClick={() => openDeleteDomain(domain.name)}
       >
         <Trash2 className="h-4 w-4" />
       </Button>
@@ -703,7 +724,7 @@ export function OpenfabricContent() {
                                     className="h-8 w-8 text-destructive hover:text-destructive"
                                     aria-label={t("content.deleteInterfaceLabel", { name: iface.name })}
                                     disabled={writeBusy}
-                                    onClick={() => openDelete({ kind: "interface", domain: activeDomain, iface: iface.name })}
+                                    onClick={() => openDeleteInterface(currentDomain, iface.name)}
                                   >
                                     <Trash2 className="h-4 w-4" />
                                   </Button>
@@ -730,7 +751,7 @@ export function OpenfabricContent() {
           existing={editingDomain}
           config={config}
           capabilities={capabilities}
-          onSuccess={() => void refresh()}
+          onSuccess={afterSave}
         />
       )}
 
@@ -743,43 +764,11 @@ export function OpenfabricContent() {
           existing={editingIface}
           config={config}
           capabilities={capabilities}
-          onSuccess={() => void refresh()}
+          onSuccess={afterSave}
         />
       )}
 
-      {deleteOpen && deleteTarget && (
-        <OpenfabricDeleteDialog
-          key={`delete-${modalKey}`}
-          open={deleteOpen}
-          onOpenChange={setDeleteOpen}
-          target={deleteTarget}
-          config={config}
-          onSuccess={() => void refresh()}
-        />
-      )}
-
-      <AlertDialog open={removeOpen} onOpenChange={handleRemoveOpenChange}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t("shared.removeOpenfabric")}</AlertDialogTitle>
-            <AlertDialogDescription>{t("content.removeDescription")}</AlertDialogDescription>
-          </AlertDialogHeader>
-
-          <FormErrorLine message={removeError} />
-
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={removing}>{tc("cancel")}</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={handleRemove}
-              disabled={removing}
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-            >
-              {removing && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
-              {tc("remove")}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <PageConfirmDialog open={confirmOpen} onOpenChange={setConfirmOpen} action={confirm} />
     </>
   );
 }

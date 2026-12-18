@@ -23,7 +23,7 @@ import {
   type MplsLdpSetupDraft,
 } from "@/lib/api/mpls-save-ops";
 import type { InterfaceName } from "@/lib/api/show";
-import { thrownMessage } from "@/lib/api-error";
+import { caughtMessage } from "@/lib/api-error";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { InterfaceListStatus } from "./MplsFields";
 
@@ -72,7 +72,7 @@ export function MplsLdpSetupModal({ open, onOpenChange, interfaces, interfacesLo
       onSuccess();
       onOpenChange(false);
     } catch (err) {
-      setError(thrownMessage(err, t("errors.setupLdp")));
+      setError(caughtMessage(err, t("errors.setupLdp")));
     } finally {
       setSaving(false);
     }

@@ -21,7 +21,7 @@ import {
   normalizeLdpNeighborDraft,
   type MplsLdpNeighborDraft,
 } from "@/lib/api/mpls-save-ops";
-import { thrownMessage } from "@/lib/api-error";
+import { caughtMessage } from "@/lib/api-error";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { NumberField } from "@/components/ui/number-field";
 import { MplsReadOnlyValue } from "./MplsFields";
@@ -67,7 +67,7 @@ export function MplsLdpNeighborModal({ open, onOpenChange, entry, existingAddres
       onSuccess();
       onOpenChange(false);
     } catch (err) {
-      setError(thrownMessage(err, t("errors.saveLdpNeighbor")));
+      setError(caughtMessage(err, t("errors.saveLdpNeighbor")));
     } finally {
       setSaving(false);
     }

@@ -17,7 +17,7 @@ import { InterfaceSelect } from "@/components/ui/interface-select";
 import { mplsService, type MplsLdpInterface } from "@/lib/api/mpls";
 import { mplsLdpInterfaceSaveOps } from "@/lib/api/mpls-save-ops";
 import type { InterfaceName } from "@/lib/api/show";
-import { thrownMessage } from "@/lib/api-error";
+import { caughtMessage } from "@/lib/api-error";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { interfaceListEmptyText, MplsReadOnlyValue } from "./MplsFields";
 
@@ -79,7 +79,7 @@ export function MplsLdpInterfaceModal({
       onSuccess();
       onOpenChange(false);
     } catch (err) {
-      setError(thrownMessage(err, t("errors.saveLdpInterface")));
+      setError(caughtMessage(err, t("errors.saveLdpInterface")));
     } finally {
       setSaving(false);
     }

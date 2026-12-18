@@ -15,7 +15,7 @@ import { Loader2 } from "lucide-react";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { mplsService } from "@/lib/api/mpls";
 import type { InterfaceName } from "@/lib/api/show";
-import { thrownMessage } from "@/lib/api-error";
+import { caughtMessage } from "@/lib/api-error";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { interfaceListEmptyText } from "./MplsFields";
 
@@ -64,7 +64,7 @@ export function MplsInterfaceModal({
       onSuccess();
       onOpenChange(false);
     } catch (err) {
-      setError(thrownMessage(err, t("errors.addInterface")));
+      setError(caughtMessage(err, t("errors.addInterface")));
     } finally {
       setSaving(false);
     }

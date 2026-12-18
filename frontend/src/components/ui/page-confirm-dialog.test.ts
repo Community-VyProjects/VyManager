@@ -15,6 +15,9 @@ const CALLERS = [
   "src/components/bgp/BgpContent.tsx",
   "src/components/igmp-proxy/IgmpProxyContent.tsx",
   "src/components/isis/IsisContent.tsx",
+  "src/components/mpls/MplsContent.tsx",
+  "src/components/nhrp/NhrpContent.tsx",
+  "src/components/openfabric/OpenfabricContent.tsx",
   "src/components/pim/PimContent.tsx",
   "src/components/pim6/Pim6Content.tsx",
   "src/components/service/dhcpv6-server/DHCPv6ServerContent.tsx",
@@ -39,6 +42,8 @@ const REMOVED_COPIES = [
   "src/components/bgp/DeleteBgpNeighborModal.tsx",
   "src/components/bgp/DeleteBgpPeerGroupModal.tsx",
   "src/components/igmp-proxy/DeleteIgmpProxyInterfaceModal.tsx",
+  "src/components/nhrp/NhrpDeleteDialog.tsx",
+  "src/components/openfabric/OpenfabricDeleteDialog.tsx",
   "src/components/pim/DeletePimItemModal.tsx",
   "src/components/pim6/DeletePim6ItemModal.tsx",
   "src/components/system/settings/SettingsConfirmDialog.tsx",
@@ -64,9 +69,26 @@ describe("page confirm dialog", () => {
       const src = read(file);
       assert.match(src, /import \{ PageConfirmDialog(, type PageConfirmAction)? \} from "@\/components\/ui\/page-confirm-dialog";/, file);
       assert.doesNotMatch(src, /<AlertDialog\b/, file);
-      assert.doesNotMatch(src, /ConfirmDialog"|Delete\w*Modal/, file);
+      assert.doesNotMatch(src, /ConfirmDialog"|Delete\w*Modal|Delete\w*Dialog\b/, file);
+    }
+    for (const file of ["mpls/MplsContent.tsx", "nhrp/NhrpContent.tsx", "openfabric/OpenfabricContent.tsx"]) {
+      const src = read(`src/components/${file}`);
+      assert.match(src, /<PageConfirmDialog open=\{confirmOpen\} onOpenChange=\{setConfirmOpen\} action=\{confirm\} \/>/, file);
+      assert.equal(src.match(/setConfirm\(/g)?.length, 1, file);
     }
     assert.match(read("src/components/isis/IsisFrrCard.tsx"), /import type \{ PageConfirmAction \} from "@\/components\/ui\/page-confirm-dialog";/);
+  });
+
+  it("closes the NHRP and OpenFabric confirm when a refresh drops its subject", () => {
+    for (const file of ["nhrp/NhrpContent.tsx", "openfabric/OpenfabricContent.tsx"]) {
+      assert.match(read(`src/components/${file}`), /if \(confirmOpen && !subjectPresent\) setConfirmOpen\(false\);/, file);
+    }
+  });
+
+  it("refuses the last OpenFabric domain or interface in the confirm", () => {
+    const page = read("src/components/openfabric/OpenfabricContent.tsx");
+    assert.match(page, /if \(openfabricDeleteDomainProblem\(config\)\) throw new Error\(t\("deleteDialog\.lastDomain", \{ name \}\)\);\n\s*await openfabricService\.deleteDomain\(name\);/);
+    assert.match(page, /if \(openfabricDeleteInterfaceProblem\(domain\)\) \{\n\s*throw new Error\(t\("deleteDialog\.lastInterface", \{ name: iface, domain: domain\.name \}\)\);\n\s*\}\n\s*await openfabricService\.deleteInterface\(domain\.name, iface\);/);
   });
 
   it("keeps the BGP page confirm open on a refused commit", () => {

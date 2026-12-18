@@ -19,6 +19,7 @@ import { Loader2 } from "lucide-react";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { NumberField } from "@/components/ui/number-field";
+import { caughtMessage } from "@/lib/api-error";
 import { nhrpService, type NhrpCapabilities, type NhrpConfig, type NhrpTunnel } from "@/lib/api/nhrp";
 import { showService, type InterfaceName } from "@/lib/api/show";
 import {
@@ -27,7 +28,6 @@ import {
   nhrpTunnelProblem,
   type NhrpTunnelDraft,
 } from "@/lib/api/nhrp-save-ops";
-import type { ApiError } from "@/lib/types/api";
 import { nhrpProblemArgs } from "./nhrp-form";
 
 type FlagKey = "redirect" | "shortcut" | "nonCaching" | "shortcutDestination" | "registrationNoUnique";
@@ -75,7 +75,7 @@ export function NhrpTunnelModal({
         if (active) setInterfaces(res.interfaces);
       })
       .catch((err) => {
-        if (active) setInterfacesError((err as ApiError).message || t("tunnelModal.interfacesFailed"));
+        if (active) setInterfacesError(caughtMessage(err, t("tunnelModal.interfacesFailed")));
       });
     return () => {
       active = false;
@@ -106,7 +106,7 @@ export function NhrpTunnelModal({
       onSuccess();
       onOpenChange(false);
     } catch (err) {
-      setError((err as ApiError).message || t("tunnelModal.saveFailed"));
+      setError(caughtMessage(err, t("tunnelModal.saveFailed")));
     } finally {
       setSubmitting(false);
     }

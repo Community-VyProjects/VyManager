@@ -19,10 +19,10 @@ describe("MPLS error lines", () => {
     assert.match(read("MplsContent.tsx"), /<div key=\{index\} className="mb-4">\s*<FormErrorLine message=\{message\} \/>/);
   });
 
-  it("the delete confirm renders the shared error line", () => {
+  it("the delete confirm refuses the last LDP interface with its save check", () => {
     assert.match(
       read("MplsContent.tsx"),
-      /<FormErrorLine message=\{deleteProblem \? t\(`problems\.\$\{deleteProblem\.key\}`, deleteProblem\.values\) : deleteError\} \/>/,
+      /if \(problem\) throw new Error\(t\(`problems\.\$\{problem\.key\}`, problem\.values\)\);\n\s*await runDelete\(target\);/,
     );
   });
 

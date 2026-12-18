@@ -15,9 +15,9 @@ import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Loader2 } from "lucide-react";
 import { FormErrorLine } from "@/components/ui/form-error-line";
+import { caughtMessage } from "@/lib/api-error";
 import { nhrpService, type NhrpCapabilities, type NhrpMapEntry, type NhrpTunnel } from "@/lib/api/nhrp";
 import { nhrpMapDraft, nhrpMapProblem, type NhrpMapDraft } from "@/lib/api/nhrp-save-ops";
-import type { ApiError } from "@/lib/types/api";
 import { NhrpTextField } from "./NhrpFormFields";
 import { nhrpProblemArgs } from "./nhrp-form";
 
@@ -65,7 +65,7 @@ export function NhrpMapModal({ open, onOpenChange, tunnel, existing, capabilitie
       onSuccess();
       onOpenChange(false);
     } catch (err) {
-      setError((err as ApiError).message || t("mapModal.saveFailed"));
+      setError(caughtMessage(err, t("mapModal.saveFailed")));
     } finally {
       setSubmitting(false);
     }

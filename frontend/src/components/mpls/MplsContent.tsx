@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback, type MouseEvent, type ReactNode } from "react";
+import { useState, useEffect, useCallback, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -15,18 +15,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
-import {
   Box,
-  Loader2,
   Network,
   Pencil,
   Plus,
@@ -49,12 +38,13 @@ import {
 import { FAMILY_LABELS, MPLS_FAMILIES, mplsLdpInterfaceDeleteProblem } from "@/lib/api/mpls-save-ops";
 import { accessListService } from "@/lib/api/access-list";
 import { inRange } from "@/lib/validators/number-range";
-import { thrownMessage } from "@/lib/api-error";
+import { caughtMessage } from "@/lib/api-error";
 import { isRefused } from "@/lib/refused-reads";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { showService, type InterfaceName } from "@/lib/api/show";
 import { FormErrorLine } from "@/components/ui/form-error-line";
+import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { MplsInterfaceModal } from "./MplsInterfaceModal";
 import { MplsLdpFiltersSection, type MplsAccessListNames } from "./MplsLdpFiltersSection";
 import { MplsLdpGeneralSection } from "./MplsLdpGeneralSection";
@@ -107,10 +97,9 @@ export function MplsContent() {
   const [modalOpen, setModalOpen] = useState(false);
   const [modalKey, setModalKey] = useState(0);
 
-  const [deleteTarget, setDeleteTarget] = useState<DeleteTarget>({ kind: "mpls" });
-  const [deleteOpen, setDeleteOpen] = useState(false);
-  const [deleteSaving, setDeleteSaving] = useState(false);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
+  // The action stays set after close so the dialog text does not change while it animates out.
+  const [confirm, setConfirm] = useState<PageConfirmAction | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
 
   // Inline section saves running (parameters, LDP general, filters).
   const [sectionSaves, setSectionSaves] = useState(0);
@@ -123,7 +112,7 @@ export function MplsContent() {
         setConfig(cfg);
         setError(null);
       } catch (err) {
-        setError(thrownMessage(err, t("errors.loadConfig")));
+        setError(caughtMessage(err, t("errors.loadConfig")));
       } finally {
         setLoading(false);
         setRefreshing(false);
@@ -146,7 +135,7 @@ export function MplsContent() {
         setInterfacesError(null);
       })
       .catch((err) => {
-        if (active) setInterfacesError(thrownMessage(err, t("errors.loadInterfaces")));
+        if (active) setInterfacesError(caughtMessage(err, t("errors.loadInterfaces")));
       })
       .finally(() => {
         if (active) setInterfacesLoading(false);
@@ -169,7 +158,7 @@ export function MplsContent() {
         setAccessListsError(null);
       })
       .catch((err) => {
-        if (active && !isRefused(err)) setAccessListsError(thrownMessage(err, t("errors.loadAccessLists")));
+        if (active && !isRefused(err)) setAccessListsError(caughtMessage(err, t("errors.loadAccessLists")));
       });
     return () => {
       active = false;
@@ -186,7 +175,7 @@ export function MplsContent() {
     void loadData(false);
   };
 
-  const writeBusy = refreshing || deleteSaving || sectionSaves > 0;
+  const writeBusy = refreshing || sectionSaves > 0;
 
   const onSectionSaving = (saving: boolean) => setSectionSaves((count) => count + (saving ? 1 : -1));
 
@@ -195,22 +184,6 @@ export function MplsContent() {
     setModalKey((key) => key + 1);
     setModalOpen(true);
   };
-
-  const openDelete = (target: DeleteTarget) => {
-    setDeleteTarget(target);
-    setDeleteError(null);
-    setDeleteOpen(true);
-  };
-
-  const handleDeleteOpenChange = (next: boolean) => {
-    if (!next && deleteSaving) return;
-    setDeleteOpen(next);
-  };
-
-  const deleteProblem =
-    deleteTarget.kind === "ldpInterface" && config?.ldp
-      ? mplsLdpInterfaceDeleteProblem(deleteTarget.name, config.ldp)
-      : null;
 
   const runDelete = (target: DeleteTarget) => {
     switch (target.kind) {
@@ -235,22 +208,6 @@ export function MplsContent() {
     mpls: "errors.deleteMpls",
   } as const;
 
-  const handleDelete = async (event: MouseEvent) => {
-    event.preventDefault();
-    if (!hasWrite || deleteProblem) return;
-    setDeleteSaving(true);
-    setDeleteError(null);
-    try {
-      await runDelete(deleteTarget);
-      setDeleteOpen(false);
-      void reload();
-    } catch (err) {
-      setDeleteError(thrownMessage(err, t(deleteFailedKeys[deleteTarget.kind])));
-    } finally {
-      setDeleteSaving(false);
-    }
-  };
-
   if (loading) {
     return (
       <div className="flex items-center justify-center h-full">
@@ -262,7 +219,7 @@ export function MplsContent() {
   if (!config || !capabilities) {
     return (
       <div className="flex flex-col items-center justify-center h-full gap-4">
-        <p className="text-destructive whitespace-pre-wrap">{error}</p>
+        <FormErrorLine message={error} />
         <Button variant="outline" onClick={retry}>
           {tc("retry")}
         </Button>
@@ -316,6 +273,25 @@ export function MplsContent() {
       case "neighbor":
         return t.rich("delete.confirm", { name: target.name, item: confirmItem });
     }
+  };
+
+  const openDelete = (target: DeleteTarget) => {
+    if (!hasWrite) return;
+    setConfirm({
+      title: deleteTitles[target.kind],
+      description: deleteText(target),
+      confirmLabel: deleteActions[target.kind],
+      failedMessage: t(deleteFailedKeys[target.kind]),
+      destructive: true,
+      run: async () => {
+        // verify needs an LDP interface while LDP exists; "Remove LDP" removes the whole section.
+        const problem = target.kind === "ldpInterface" && ldp ? mplsLdpInterfaceDeleteProblem(target.name, ldp) : null;
+        if (problem) throw new Error(t(`problems.${problem.key}`, problem.values));
+        await runDelete(target);
+      },
+      onSuccess: onSaved,
+    });
+    setConfirmOpen(true);
   };
 
   const notSet = <span className="text-muted-foreground font-sans font-normal">{tc("notSet")}</span>;
@@ -807,30 +783,7 @@ export function MplsContent() {
         />
       )}
 
-      <AlertDialog open={deleteOpen} onOpenChange={handleDeleteOpenChange}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{deleteTitles[deleteTarget.kind]}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {deleteText(deleteTarget)}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-
-          <FormErrorLine message={deleteProblem ? t(`problems.${deleteProblem.key}`, deleteProblem.values) : deleteError} />
-
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={deleteSaving}>{tc("cancel")}</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={handleDelete}
-              disabled={deleteSaving || !!deleteProblem}
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-            >
-              {deleteSaving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              {deleteActions[deleteTarget.kind]}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <PageConfirmDialog open={confirmOpen} onOpenChange={setConfirmOpen} action={confirm} />
     </>
   );
 }

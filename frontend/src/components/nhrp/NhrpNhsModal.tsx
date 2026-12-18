@@ -14,9 +14,9 @@ import { Button } from "@/components/ui/button";
 import { Loader2 } from "lucide-react";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
+import { caughtMessage } from "@/lib/api-error";
 import { nhrpService, type NhrpCapabilities, type NhrpNhsEntry, type NhrpTunnel } from "@/lib/api/nhrp";
 import { nhrpNhsDraft, nhrpNhsProblem, type NhrpNhsDraft } from "@/lib/api/nhrp-save-ops";
-import type { ApiError } from "@/lib/types/api";
 import { NhrpTextField } from "./NhrpFormFields";
 import { nhrpProblemArgs } from "./nhrp-form";
 
@@ -64,7 +64,7 @@ export function NhrpNhsModal({ open, onOpenChange, tunnel, existing, capabilitie
       onSuccess();
       onOpenChange(false);
     } catch (err) {
-      setError((err as ApiError).message || t("nhsModal.saveFailed"));
+      setError(caughtMessage(err, t("nhsModal.saveFailed")));
     } finally {
       setSubmitting(false);
     }
