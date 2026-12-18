@@ -195,7 +195,7 @@
     "encrypted": "Encrypted",
     "encryptedKey": "Encrypted Key",
     "keepCurrent": "Leave blank to keep the stored key",
-    "passwordPlaceholder": "At least {min} characters",
+    "passwordPlaceholder": "At least {min} bytes (UTF-8)",
     "hexKeyPlaceholder": "Lowercase hex digits"
   },
   "group": {

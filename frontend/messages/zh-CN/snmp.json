@@ -195,7 +195,7 @@
     "encrypted": "已加密",
     "encryptedKey": "已加密密钥",
     "keepCurrent": "留空以保留已保存的密钥",
-    "passwordPlaceholder": "至少 {min} 个字符",
+    "passwordPlaceholder": "至少 {min} 个字节",
     "hexKeyPlaceholder": "小写十六进制数字"
   },
   "group": {

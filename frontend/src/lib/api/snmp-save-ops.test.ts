@@ -1003,13 +1003,6 @@ describe("v3 user", () => {
     assert.equal(userProblem(USER, { privacy: cred("aes", "plaintext", "密码") })?.key, "privacyTooShort");
   });
 
-  it("counts a trap target's plaintext passwords in UTF-8 bytes", () => {
-    assert.equal(v3TrapProblem(V3TRAP, { auth: cred("sha", "plaintext", "密码字") }), null);
-    assert.equal(v3TrapProblem(V3TRAP, { privacy: cred("aes", "plaintext", "密码字") }), null);
-    assert.equal(v3TrapProblem(V3TRAP, { auth: cred("sha", "plaintext", "密码") })?.key, "authTooShort");
-    assert.equal(v3TrapProblem(V3TRAP, { privacy: cred("aes", "plaintext", "密码") })?.key, "privacyTooShort");
-  });
-
   it("checks the name like the lab (no -, no comma) and a taken one", () => {
     const full = { group: "readers", auth: cred("", "plaintext", "authpass"), privacy: cred("", "plaintext", "privpass") };
     assert.equal(userProblem(null, { ...full, name: "T-u" })?.key, "nameInvalid");
@@ -1024,6 +1017,13 @@ describe("v3 user", () => {
 // ---------------------------------------------------------------------------
 
 describe("v3 trap target", () => {
+  it("counts a trap target's plaintext passwords in UTF-8 bytes", () => {
+    assert.equal(v3TrapProblem(V3TRAP, { auth: cred("sha", "plaintext", "密码字") }), null);
+    assert.equal(v3TrapProblem(V3TRAP, { privacy: cred("aes", "plaintext", "密码字") }), null);
+    assert.equal(v3TrapProblem(V3TRAP, { auth: cred("sha", "plaintext", "密码") })?.key, "authTooShort");
+    assert.equal(v3TrapProblem(V3TRAP, { privacy: cred("aes", "plaintext", "密码") })?.key, "privacyTooShort");
+  });
+
   it("creates with every leaf", () => {
     assert.deepEqual(
       saveV3Trap(null, {
