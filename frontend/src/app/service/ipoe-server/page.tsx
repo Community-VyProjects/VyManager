@@ -319,7 +319,7 @@ function IPoEPageInner() {
                   {config.configured ? (
                     <Badge variant="secondary" className="bg-green-500/10 text-green-600">{t("configured")}</Badge>
                   ) : (
-                    <Badge variant="secondary">{t("notConfigured")}</Badge>
+                    <Badge variant="secondary">{tc("notConfigured")}</Badge>
                   )}
                 </div>
                 <p className="text-muted-foreground">{t("subtitle")}</p>

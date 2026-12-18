@@ -766,7 +766,7 @@ describe("the IPoE client", () => {
   });
 });
 
-describe("checks the review added", () => {
+describe("MAC format and IPv6 pool mask and delegation ranges", () => {
   it("rejects a MAC the lab mac-address validator refuses, which also keeps a bar out of the batch value", () => {
     const mac = (value: string): IPoEAuthMacDraft => ({
       interface: "eth1", mac: value, ip_address: "", vlan: "", rate_download: "", rate_upload: "",

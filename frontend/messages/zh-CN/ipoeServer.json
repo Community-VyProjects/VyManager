@@ -2,7 +2,6 @@
   "title": "IPoE 服务器",
   "subtitle": "管理 IPoE（以太网 IP）宽带接入服务器",
   "configured": "已配置",
-  "notConfigured": "未配置",
   "loadingConfig": "正在加载 IPoE 配置...",
   "yes": "是",
   "no": "否",
@@ -290,7 +289,7 @@
     "delegatePrefixRequired": "每个委派行都需要填写前缀",
     "delegatePipe": "委派前缀 {prefix} 不能包含 |",
     "delegationPrefixRequired": "委派前缀 {prefix} 需要委派长度",
-    "delegationPrefixRange": "委派 {prefix}：委派长度必须是 {min} 到 {max} 之间的整数",
+    "delegationPrefixRange": "委派前缀 {prefix}：委派长度必须是 {min} 到 {max} 之间的整数",
     "duplicateDelegate": "委派前缀 {prefix} 重复"
   },
   "ipPoolModal": {
