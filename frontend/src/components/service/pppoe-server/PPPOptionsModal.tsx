@@ -40,6 +40,17 @@ interface PPPOptionsModalProps {
   capabilities: PPPoECapabilities | null;
 }
 
+/** Labels for the `ppp-options mppe` values; the page's PPP option rows read the same map. */
+export function mppeModeLabels(
+  t: (key: "pppOptions.mppeRequire" | "pppOptions.mppePrefer" | "deny") => string,
+): Record<string, string> {
+  return {
+    require: t("pppOptions.mppeRequire"),
+    prefer: t("pppOptions.mppePrefer"),
+    deny: t("deny"),
+  };
+}
+
 /** Mounted with a fresh key on every open, so the fields start from the options on screen. */
 export function PPPOptionsModal({ open, onOpenChange, onSuccess, current, capabilities }: PPPOptionsModalProps) {
   const t = useTranslations("pppoeServerSettings");
@@ -67,11 +78,7 @@ export function PPPOptionsModal({ open, onOpenChange, onSuccess, current, capabi
   const values = capabilities?.values;
   const secretSupported = capabilities?.features.ipv6_peer_interface_id_secret ?? false;
   const showSecret = secretSupported && draft.ipv6_peer_interface_id.trim() === CALLING_SID;
-  const mppeLabels: Record<string, string> = {
-    require: t("pppOptions.mppeRequire"),
-    prefer: t("pppOptions.mppePrefer"),
-    deny: t("deny"),
-  };
+  const mppeLabels = mppeModeLabels(t);
   // The LCP echo leaves are `numeric --positive`: a lower bound and no upper one.
   const atLeast = t("pppOptions.atLeastPlaceholder", { min: PPPOE_MINIMUMS.lcpEcho });
   const update = (patch: Partial<PPPoEPppOptionsDraft>) => setDraft((d) => ({ ...d, ...patch }));

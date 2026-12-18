@@ -32,6 +32,17 @@ interface GeneralSettingsModalProps {
   capabilities: PPPoECapabilities | null;
 }
 
+/** Labels for the `session-control` values; the page's overview reads the same map. */
+export function sessionControlLabels(
+  t: (key: "deny" | "general.sessionDisable" | "general.sessionReplace") => string,
+): Record<string, string> {
+  return {
+    deny: t("deny"),
+    disable: t("general.sessionDisable"),
+    replace: t("general.sessionReplace"),
+  };
+}
+
 /** Mounted with a fresh key on every open, so the fields start from the config on screen. */
 export function GeneralSettingsModal({ open, onOpenChange, onSuccess, config, capabilities }: GeneralSettingsModalProps) {
   const t = useTranslations("pppoeServerSettings");
@@ -61,11 +72,7 @@ export function GeneralSettingsModal({ open, onOpenChange, onSuccess, config, ca
 
   const values = capabilities?.values;
   const threadKeywords = values?.thread_count_keywords || [];
-  const sessionLabels: Record<string, string> = {
-    deny: t("deny"),
-    disable: t("general.sessionDisable"),
-    replace: t("general.sessionReplace"),
-  };
+  const sessionLabels = sessionControlLabels(t);
   const update = (patch: Partial<PPPoEGeneralDraft>) => setDraft((current) => ({ ...current, ...patch }));
   /** A list edit drops the last save check, which may have been about that list. */
   const editList = (patch: Partial<PPPoEGeneralDraft>) => {

@@ -2,7 +2,6 @@
   "title": "PPPoE 服务器",
   "subtitle": "管理 PPPoE（以太网点对点协议）宽带接入服务器",
   "configured": "已配置",
-  "notConfigured": "未配置",
   "loadingConfig": "正在加载 PPPoE 配置...",
   "yes": "是",
   "no": "否",

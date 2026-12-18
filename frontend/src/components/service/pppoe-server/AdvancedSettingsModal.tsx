@@ -37,6 +37,26 @@ interface AdvancedSettingsModalProps {
   capabilities: PPPoECapabilities | null;
 }
 
+type LogLevelKey =
+  | "advanced.logLevel0"
+  | "advanced.logLevel1"
+  | "advanced.logLevel2"
+  | "advanced.logLevel3"
+  | "advanced.logLevel4"
+  | "advanced.logLevel5";
+
+/** Labels for the `log level` values (0-5); the page's advanced card reads the same map. */
+export function logLevelLabels(t: (key: LogLevelKey) => string): Record<string, string> {
+  return {
+    "0": t("advanced.logLevel0"),
+    "1": t("advanced.logLevel1"),
+    "2": t("advanced.logLevel2"),
+    "3": t("advanced.logLevel3"),
+    "4": t("advanced.logLevel4"),
+    "5": t("advanced.logLevel5"),
+  };
+}
+
 /** Mounted with a fresh key on every open, so the fields start from the config on screen. */
 export function AdvancedSettingsModal({ open, onOpenChange, onSuccess, config, capabilities }: AdvancedSettingsModalProps) {
   const t = useTranslations("pppoeServerSettings");
@@ -61,14 +81,7 @@ export function AdvancedSettingsModal({ open, onOpenChange, onSuccess, config, c
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const logLabels: Record<string, string> = {
-    "0": t("advanced.logLevel0"),
-    "1": t("advanced.logLevel1"),
-    "2": t("advanced.logLevel2"),
-    "3": t("advanced.logLevel3"),
-    "4": t("advanced.logLevel4"),
-    "5": t("advanced.logLevel5"),
-  };
+  const logLabels = logLevelLabels(t);
   const update = (patch: Partial<PPPoEAdvancedDraft>) => setDraft((current) => ({ ...current, ...patch }));
   const updateDelay = (index: number, patch: Partial<PPPoEPadoDelayRow>) => {
     update({ pado_delays: draft.pado_delays.map((row, i) => (i === index ? { ...row, ...patch } : row)) });

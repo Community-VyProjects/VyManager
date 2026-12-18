@@ -79,6 +79,9 @@ import {
   GeneralSettingsModal,
   AuthSettingsModal,
   authModeLabels,
+  sessionControlLabels,
+  mppeModeLabels,
+  logLevelLabels,
   LocalUserModal,
   RadiusServerModal,
   RadiusSettingsModal,
@@ -577,6 +580,12 @@ function PPPoEPageInner() {
   const modeLabels = authModeLabels(ts);
   const authModeLabel = (mode: string | null | undefined) =>
     mode ? modeLabels[mode] ?? mode : tc("default");
+  // The dialogs' value labels; a value without one (a newer lab keyword) shows as stored.
+  const sessionControlText = sessionControlLabels(ts);
+  const mppeText = mppeModeLabels(ts);
+  const logLevelText = logLevelLabels(ts);
+  const labelOf = (labels: Record<string, string>, value: string | null | undefined) =>
+    value ? labels[value] ?? value : value;
   const vlanMonSupported = capabilities?.features.vlan_mon ?? false;
 
   if (!config) {
@@ -705,7 +714,7 @@ function PPPoEPageInner() {
                   {config.configured ? (
                     <Badge variant="secondary" className="bg-green-500/10 text-green-600">{t("configured")}</Badge>
                   ) : (
-                    <Badge variant="secondary">{t("notConfigured")}</Badge>
+                    <Badge variant="secondary">{tc("notConfigured")}</Badge>
                   )}
                 </div>
                 <p className="text-muted-foreground">{t("subtitle")}</p>
@@ -834,7 +843,7 @@ function PPPoEPageInner() {
                         <InfoRow label={t("overview.threads")} value={config.thread_count} />
                         <InfoRow label={ts("general.defaultPool")} value={config.default_pool} />
                         <InfoRow label={ts("general.defaultIpv6Pool")} value={config.default_ipv6_pool} />
-                        <InfoRow label={ts("general.sessionControl")} value={config.session_control} />
+                        <InfoRow label={ts("general.sessionControl")} value={labelOf(sessionControlText, config.session_control)} />
                       </div>
                     </Card>
 
@@ -850,7 +859,7 @@ function PPPoEPageInner() {
                       <div className="space-y-2 text-sm">
                         <InfoRow label={ts("pppOptions.ipv4")} value={config.ppp_options.ipv4} />
                         <InfoRow label={ts("pppOptions.ipv6")} value={config.ppp_options.ipv6} />
-                        <InfoRow label={ts("pppOptions.mppe")} value={config.ppp_options.mppe} />
+                        <InfoRow label={ts("pppOptions.mppe")} value={labelOf(mppeText, config.ppp_options.mppe)} />
                         <InfoRow label={ts("pppOptions.minMtu")} value={config.ppp_options.min_mtu} />
                         <InfoRow label={ts("pppOptions.mru")} value={config.ppp_options.mru} />
                         <InfoRow label={t("pppOptions.lcpFailure")} value={config.ppp_options.lcp_echo_failure} />
@@ -1521,7 +1530,7 @@ function PPPoEPageInner() {
                         <InfoRow label={ts("pppOptions.ipv4")} value={config.ppp_options.ipv4} />
                         <InfoRow label={ts("pppOptions.ipv6")} value={config.ppp_options.ipv6} />
                         <h5 className="text-xs font-medium text-muted-foreground uppercase tracking-wide pt-2">{ts("pppOptions.encryption")}</h5>
-                        <InfoRow label={ts("pppOptions.mppe")} value={config.ppp_options.mppe} />
+                        <InfoRow label={ts("pppOptions.mppe")} value={labelOf(mppeText, config.ppp_options.mppe)} />
                         <YesNoRow label={ts("pppOptions.disableCcp")} value={config.ppp_options.disable_ccp} yes={t("yes")} no={t("no")} />
                         <h5 className="text-xs font-medium text-muted-foreground uppercase tracking-wide pt-2">{ts("pppOptions.mtuMru")}</h5>
                         <InfoRow label={ts("pppOptions.minMtu")} value={config.ppp_options.min_mtu} />
@@ -1587,7 +1596,7 @@ function PPPoEPageInner() {
                         <InfoRow label={ts("advanced.connLimit")} value={config.limits.connection_limit} />
                         <InfoRow label={ts("timeout")} value={config.limits.timeout} />
                         <h5 className="text-xs font-medium text-muted-foreground uppercase tracking-wide pt-2">{t("advanced.logShaper")}</h5>
-                        <InfoRow label={ts("advanced.logLevel")} value={config.log.level} />
+                        <InfoRow label={ts("advanced.logLevel")} value={labelOf(logLevelText, config.log.level)} />
                         <YesNoRow label={ts("advanced.shaper")} value={config.shaper.enabled} yes={t("yes")} no={t("no")} />
                         <InfoRow label={t("advanced.shaperFwmark")} value={config.shaper.fwmark} />
                         <YesNoRow label={ts("advanced.snmp")} value={config.snmp.enabled} yes={t("yes")} no={t("no")} />
