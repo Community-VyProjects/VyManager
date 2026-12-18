@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useState, useEffect, useCallback, type MouseEvent } from "react";
+import { Fragment, useState, useEffect, useCallback } from "react";
 import { useTranslations } from "next-intl";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -14,16 +14,6 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
-import {
   Network,
   RefreshCw,
   Pencil,
@@ -31,11 +21,10 @@ import {
   Plus,
   ChevronDown,
   ChevronRight,
-  AlertTriangle,
-  AlertCircle,
-  Loader2,
 } from "lucide-react";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import {
   ndpProxyService,
   NdpProxyCapabilities,
@@ -43,12 +32,14 @@ import {
   NdpProxyInterface,
 } from "@/lib/api/ndp-proxy";
 import { prefixDraft } from "@/lib/api/ndp-proxy-save-ops";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 import { NdpProxyGlobalModal } from "./NdpProxyGlobalModal";
 import { NdpProxyInterfaceModal } from "./NdpProxyInterfaceModal";
-import { DeleteNdpProxyInterfaceModal } from "./DeleteNdpProxyInterfaceModal";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
+
+/** What a page confirm was opened for. */
+type ConfirmSubject = { kind: "deleteInterface"; name: string } | { kind: "removeService" };
 
 export function NdpProxyContent() {
   const t = useTranslations("ndpProxy");
@@ -66,11 +57,11 @@ export function NdpProxyContent() {
   const [globalModalOpen, setGlobalModalOpen] = useState(false);
   const [interfaceModalOpen, setInterfaceModalOpen] = useState(false);
   const [editingInterface, setEditingInterface] = useState<NdpProxyInterface | null>(null);
-  const [deleteTarget, setDeleteTarget] = useState<NdpProxyInterface | null>(null);
 
-  const [removeOpen, setRemoveOpen] = useState(false);
-  const [removeSaving, setRemoveSaving] = useState(false);
-  const [removeError, setRemoveError] = useState<string | null>(null);
+  // The action stays set after close so the dialog text does not change while it animates out.
+  const [confirm, setConfirm] = useState<PageConfirmAction | null>(null);
+  const [confirmSubject, setConfirmSubject] = useState<ConfirmSubject | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
 
   const loadData = useCallback(
     async (refresh: boolean) => {
@@ -83,7 +74,7 @@ export function NdpProxyContent() {
         setConfig(cfg);
         setError(null);
       } catch (err) {
-        setError((err as ApiError).message || t("content.loadFailed"));
+        setError(caughtMessage(err, t("content.loadFailed")));
       } finally {
         setLoading(false);
         setRefreshing(false);
@@ -106,32 +97,36 @@ export function NdpProxyContent() {
     void loadData(false);
   };
 
-  const writeBusy = refreshing || removeSaving;
+  const writeBusy = refreshing;
 
-  const openRemove = () => {
-    setRemoveError(null);
-    setRemoveOpen(true);
-  };
-
-  const handleRemoveOpenChange = (next: boolean) => {
-    if (!next && removeSaving) return;
-    setRemoveOpen(next);
-  };
-
-  const handleRemove = async (event: MouseEvent) => {
-    event.preventDefault();
+  const openConfirm = (subject: ConfirmSubject) => {
     if (!hasWrite) return;
-    setRemoveSaving(true);
-    setRemoveError(null);
-    try {
-      await ndpProxyService.deleteService();
-      setRemoveOpen(false);
-      void reload();
-    } catch (err) {
-      setRemoveError((err as ApiError).message || t("remove.failed"));
-    } finally {
-      setRemoveSaving(false);
-    }
+    setConfirmSubject(subject);
+    setConfirm(
+      subject.kind === "deleteInterface"
+        ? {
+            title: t("delete.title"),
+            description: t.rich("delete.description", {
+              name: subject.name,
+              mono: (chunks) => <span className="font-mono font-semibold">{chunks}</span>,
+            }),
+            confirmLabel: tc("remove"),
+            failedMessage: tc("operationFailed"),
+            destructive: true,
+            run: () => ndpProxyService.deleteInterface(subject.name),
+            onSuccess: () => void reload(),
+          }
+        : {
+            title: t("remove.title"),
+            description: t("remove.description"),
+            confirmLabel: tc("apply"),
+            failedMessage: t("remove.failed"),
+            destructive: true,
+            run: () => ndpProxyService.deleteService(),
+            onSuccess: () => void reload(),
+          },
+    );
+    setConfirmOpen(true);
   };
 
   if (loading) {
@@ -145,7 +140,7 @@ export function NdpProxyContent() {
   if (!config || !capabilities) {
     return (
       <div className="flex flex-col items-center justify-center h-full gap-4">
-        <p className="text-destructive whitespace-pre-wrap">{error}</p>
+        <FormErrorLine message={error} />
         <Button variant="outline" onClick={retry}>
           {tc("retry")}
         </Button>
@@ -161,6 +156,13 @@ export function NdpProxyContent() {
     value !== null
       ? t("content.msValue", { value })
       : t("content.defaultValue", { value: t("content.msValue", { value: fallback }) });
+
+  // A refresh that no longer shows the subject the confirm was opened for closes it.
+  const subjectPresent =
+    confirmSubject?.kind === "deleteInterface"
+      ? existingNames.includes(confirmSubject.name)
+      : config.configured;
+  if (confirmOpen && !subjectPresent) setConfirmOpen(false);
 
   const openInterfaceModal = (iface: NdpProxyInterface | null) => {
     setEditingInterface(iface);
@@ -208,7 +210,7 @@ export function NdpProxyContent() {
                   variant="outline"
                   size="sm"
                   className="text-destructive hover:text-destructive"
-                  onClick={openRemove}
+                  onClick={() => openConfirm({ kind: "removeService" })}
                   disabled={writeBusy}
                 >
                   <Trash2 className="h-4 w-4 mr-2" />
@@ -223,9 +225,8 @@ export function NdpProxyContent() {
           </div>
 
           {error && (
-            <div className="mt-3 flex items-start gap-2 rounded-md border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive">
-              <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
-              <span className="whitespace-pre-wrap">{error}</span>
+            <div className="mt-3">
+              <FormErrorLine message={error} />
             </div>
           )}
         </div>
@@ -318,12 +319,23 @@ export function NdpProxyContent() {
                             )
                           }
                         >
-                          <TableCell className="text-muted-foreground">
-                            {expandedInterface === iface.name ? (
-                              <ChevronDown className="h-4 w-4" />
-                            ) : (
-                              <ChevronRight className="h-4 w-4" />
-                            )}
+                          <TableCell className="text-muted-foreground" onClick={(e) => e.stopPropagation()}>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="h-7 w-7"
+                              aria-expanded={expandedInterface === iface.name}
+                              aria-label={t("content.prefixesOf", { name: iface.name })}
+                              onClick={() =>
+                                setExpandedInterface(expandedInterface === iface.name ? null : iface.name)
+                              }
+                            >
+                              {expandedInterface === iface.name ? (
+                                <ChevronDown className="h-4 w-4" />
+                              ) : (
+                                <ChevronRight className="h-4 w-4" />
+                              )}
+                            </Button>
                           </TableCell>
                           <TableCell className="font-mono font-medium">
                             {iface.name}
@@ -359,6 +371,7 @@ export function NdpProxyContent() {
                                   variant="ghost"
                                   size="icon"
                                   className="h-7 w-7"
+                                  aria-label={tc("edit")}
                                   onClick={() => openInterfaceModal(iface)}
                                   disabled={writeBusy}
                                 >
@@ -368,7 +381,8 @@ export function NdpProxyContent() {
                                   variant="ghost"
                                   size="icon"
                                   className="h-7 w-7 text-destructive hover:text-destructive"
-                                  onClick={() => setDeleteTarget(iface)}
+                                  aria-label={tc("delete")}
+                                  onClick={() => openConfirm({ kind: "deleteInterface", name: iface.name })}
                                   disabled={writeBusy}
                                 >
                                   <Trash2 className="h-3.5 w-3.5" />
@@ -485,43 +499,7 @@ export function NdpProxyContent() {
         />
       )}
 
-      {deleteTarget && (
-        <DeleteNdpProxyInterfaceModal
-          open={!!deleteTarget}
-          onOpenChange={(open) => { if (!open) setDeleteTarget(null); }}
-          interfaceName={deleteTarget.name}
-          prefixCount={deleteTarget.prefixes.length}
-          onSuccess={() => void reload()}
-        />
-      )}
-
-      <AlertDialog open={removeOpen} onOpenChange={handleRemoveOpenChange}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t("remove.title")}</AlertDialogTitle>
-            <AlertDialogDescription>{t("remove.description")}</AlertDialogDescription>
-          </AlertDialogHeader>
-
-          {removeError && (
-            <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-              <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-              <p className="text-sm text-destructive whitespace-pre-wrap">{removeError}</p>
-            </div>
-          )}
-
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={removeSaving}>{tc("cancel")}</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={handleRemove}
-              disabled={removeSaving}
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-            >
-              {removeSaving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              {t("remove.apply")}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <PageConfirmDialog open={confirmOpen} onOpenChange={setConfirmOpen} action={confirm} />
     </>
   );
 }

@@ -34,7 +34,7 @@
   },
   "delete": {
     "title": "移除连接跟踪同步配置",
-    "description": "这将删除整个 conntrack-sync 配置。连接跟踪同步将立即停止。此操作无法撤销。"
+    "description": "要删除 service conntrack-sync 及其所有设置吗？"
   },
   "validation": {
     "interfaceRequired": "请至少添加一个接口。",

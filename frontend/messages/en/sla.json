@@ -5,23 +5,19 @@
     "unconfigured": "Unconfigured",
     "portCustom": "{port} (custom)",
     "portDefault": "{port} (default)",
-    "port": "Port",
     "loadFailed": "Failed to load SLA configuration",
     "subtitle": "Service Level Agreement — OWAMP and TWAMP measurement servers",
     "editSettings": "Edit Settings",
     "removeService": "Remove SLA",
     "enabledCount": "{count, plural, =0 {No measurement servers enabled} one {# measurement server enabled} other {# measurement servers enabled}}",
     "owampServer": "OWAMP Server",
-    "owampDescription": "Measures one-way network delay, jitter, and packet loss between endpoints. Used for asymmetric path analysis and SLA verification.",
     "twampServer": "TWAMP Server",
-    "twampDescription": "Measures round-trip network delay, jitter, and packet loss between endpoints. Extends OWAMP with bidirectional measurement capability.",
     "owampFullName": "One-Way Active Measurement Protocol",
     "twampFullName": "Two-Way Active Measurement Protocol"
   },
   "remove": {
     "title": "Remove SLA",
     "description": "Delete service sla and both measurement servers under it?",
-    "apply": "Apply",
     "failed": "Failed to remove the SLA service"
   },
   "settings": {
@@ -29,7 +25,6 @@
     "title": "SLA Settings",
     "description": "Configure OWAMP and TWAMP measurement server settings",
     "enableOwamp": "Enable OWAMP Server",
-    "port": "Port",
     "portPlaceholder": "{port} (default)",
     "enableTwamp": "Enable TWAMP Server"
   }

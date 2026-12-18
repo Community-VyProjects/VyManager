@@ -34,7 +34,7 @@
   },
   "delete": {
     "title": "Remove Conntrack Sync Configuration",
-    "description": "This will delete the entire conntrack-sync configuration. Connection tracking synchronization will stop immediately. This action cannot be undone."
+    "description": "Delete service conntrack-sync and all its settings?"
   },
   "validation": {
     "interfaceRequired": "Add at least one interface.",

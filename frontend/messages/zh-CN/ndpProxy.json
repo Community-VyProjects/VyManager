@@ -17,6 +17,7 @@
     "colTimeout": "超时",
     "colTtl": "TTL",
     "colPrefixes": "前缀",
+    "prefixesOf": "{name} 的前缀",
     "routerBitBadge": "R",
     "msValue": "{value} ms",
     "defaultValue": "{value}（默认）",
@@ -30,14 +31,11 @@
   "remove": {
     "title": "移除 NDP 代理",
     "description": "要删除 service ndp-proxy、其全局设置及其下的所有接口吗？",
-    "apply": "应用",
     "failed": "移除 NDP 代理失败"
   },
   "delete": {
     "title": "移除 NDP 代理接口",
-    "description": "要移除 <mono>{name}</mono> 的 NDP 代理配置吗？",
-    "alsoRemove": "{count, plural, one {这也将移除 <b>#</b> 个前缀。} other {这也将移除 <b>#</b> 个前缀。}}",
-    "remove": "移除"
+    "description": "要移除 <mono>{name}</mono> 的 NDP 代理配置吗？"
   },
   "global": {
     "outOfRange": "路由刷新间隔必须是介于 {min} 和 {max} ms 之间的整数",

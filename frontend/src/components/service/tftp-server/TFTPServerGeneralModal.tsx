@@ -16,7 +16,9 @@ import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Separator } from "@/components/ui/separator";
 import { VrfSelect } from "@/components/ui/vrf-select";
-import { AlertCircle, Loader2 } from "lucide-react";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { NumberField } from "@/components/ui/number-field";
+import { Loader2 } from "lucide-react";
 import { tftpServerService, TFTPServerConfig, TFTPServerCapabilities } from "@/lib/api/tftp-server";
 import {
   generalDraftFromConfig,
@@ -29,7 +31,7 @@ import {
   type TFTPServerListenDraft,
   type TFTPServerPortRange,
 } from "@/lib/api/tftp-server-save-ops";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 
 interface TFTPServerGeneralModalProps {
   open: boolean;
@@ -98,7 +100,7 @@ export function TFTPServerGeneralModal({
       onSuccess();
       onOpenChange(false);
     } catch (err: unknown) {
-      setError((err as ApiError).message || tc("operationFailed"));
+      setError(caughtMessage(err, tc("operationFailed")));
     } finally {
       setSubmitting(false);
     }
@@ -116,7 +118,7 @@ export function TFTPServerGeneralModal({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-5 py-1">
+        <fieldset disabled={submitting} className="space-y-5 py-1 min-w-0">
           <div className="space-y-1.5">
             <Label htmlFor="tftp-directory">{t("general.directory")}</Label>
             <Input
@@ -124,24 +126,19 @@ export function TFTPServerGeneralModal({
               placeholder={t("general.directoryPlaceholder")}
               value={draft.directory}
               onChange={(e) => update({ directory: e.target.value })}
-              disabled={submitting}
               className="font-mono"
             />
           </div>
 
-          <div className="space-y-1.5">
-            <Label htmlFor="tftp-port">{t("general.port")}</Label>
-            <Input
-              id="tftp-port"
-              type="number"
-              min={portRange.min}
-              max={portRange.max}
-              placeholder={t("content.defaultPort", { value: defaultPort })}
-              value={draft.port}
-              onChange={(e) => update({ port: e.target.value })}
-              disabled={submitting}
-            />
-          </div>
+          <NumberField
+            id="tftp-port"
+            className="space-y-1.5"
+            label={tc("port")}
+            range={portRange}
+            placeholder={t("content.defaultPort", { value: defaultPort })}
+            value={draft.port}
+            onChange={(value) => update({ port: value })}
+          />
 
           {isSetup && (
             <>
@@ -152,12 +149,11 @@ export function TFTPServerGeneralModal({
                   placeholder={t("listen.ipAddressPlaceholder")}
                   value={listen.address}
                   onChange={(e) => updateListen({ address: e.target.value })}
-                  disabled={submitting}
                   className="font-mono"
                 />
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="tftp-setup-vrf">VRF</Label>
+                <Label htmlFor="tftp-setup-vrf">{tc("vrf")}</Label>
                 <VrfSelect
                   id="tftp-setup-vrf"
                   value={listen.vrf}
@@ -176,20 +172,14 @@ export function TFTPServerGeneralModal({
               id="tftp-allow-upload"
               checked={draft.allowUpload}
               onCheckedChange={(c) => update({ allowUpload: !!c })}
-              disabled={submitting}
             />
             <Label htmlFor="tftp-allow-upload" className="cursor-pointer font-medium">
               {t("general.allowUploads")}
             </Label>
           </div>
-        </div>
+        </fieldset>
 
-        {error && (
-          <div className="flex items-start gap-2 rounded-md border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive">
-            <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-            <span className="whitespace-pre-wrap">{error}</span>
-          </div>
-        )}
+        <FormErrorLine message={error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={submitting}>

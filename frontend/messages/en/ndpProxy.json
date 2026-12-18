@@ -17,6 +17,7 @@
     "colTimeout": "Timeout",
     "colTtl": "TTL",
     "colPrefixes": "Prefixes",
+    "prefixesOf": "Prefixes of {name}",
     "routerBitBadge": "R",
     "msValue": "{value} ms",
     "defaultValue": "{value} (default)",
@@ -30,14 +31,11 @@
   "remove": {
     "title": "Remove NDP Proxy",
     "description": "Delete service ndp-proxy, its global settings, and every interface under it?",
-    "apply": "Apply",
     "failed": "Failed to remove the NDP proxy"
   },
   "delete": {
     "title": "Remove NDP Proxy Interface",
-    "description": "Remove NDP proxy configuration for <mono>{name}</mono>?",
-    "alsoRemove": "{count, plural, one {This will also remove <b>#</b> prefix.} other {This will also remove <b>#</b> prefixes.}}",
-    "remove": "Remove"
+    "description": "Remove NDP proxy configuration for <mono>{name}</mono>?"
   },
   "global": {
     "outOfRange": "Route refresh must be a whole number between {min} and {max} ms",

@@ -27,13 +27,18 @@ const CALLERS = [
   "src/components/pim/PimContent.tsx",
   "src/components/pim6/Pim6Content.tsx",
   "src/components/service/broadcast-relay/BroadcastRelayContent.tsx",
+  "src/components/service/conntrack-sync/ConntrackSyncContent.tsx",
   "src/components/service/dhcp-relay/DHCPRelayContent.tsx",
   "src/components/service/dhcpv6-relay/DHCPv6RelayContent.tsx",
   "src/components/service/dhcpv6-server/DHCPv6ServerContent.tsx",
   "src/components/service/dns-forwarding/DNSForwardingContent.tsx",
+  "src/components/service/event-handler/EventHandlerContent.tsx",
   "src/components/service/monitoring/ServiceMonitoringContent.tsx",
+  "src/components/service/ndp-proxy/NdpProxyContent.tsx",
+  "src/components/service/sla/SLAContent.tsx",
   "src/components/service/suricata/SuricataContent.tsx",
   "src/components/service/suricata/SuricataEditor.tsx",
+  "src/components/service/tftp-server/TFTPServerContent.tsx",
   "src/components/system/settings/ArchiveRestoreModal.tsx",
   "src/components/system/settings/ConfigManagementCard.tsx",
   "src/components/system/settings/ConntrackPanel.tsx",
@@ -60,6 +65,9 @@ const REMOVED_COPIES = [
   "src/components/pim/DeletePimItemModal.tsx",
   "src/components/pim6/DeletePim6ItemModal.tsx",
   "src/components/service/broadcast-relay/DeleteBroadcastRelayInstanceModal.tsx",
+  "src/components/service/event-handler/DeleteEventModal.tsx",
+  "src/components/service/ndp-proxy/DeleteNdpProxyInterfaceModal.tsx",
+  "src/components/service/tftp-server/DeleteListenAddressModal.tsx",
   "src/components/system/settings/SettingsConfirmDialog.tsx",
 ];
 
@@ -95,9 +103,14 @@ describe("page confirm dialog", () => {
       "mpls/MplsContent.tsx",
       "nhrp/NhrpContent.tsx",
       "openfabric/OpenfabricContent.tsx",
+      "service/conntrack-sync/ConntrackSyncContent.tsx",
       "service/dhcp-relay/DHCPRelayContent.tsx",
       "service/dhcpv6-relay/DHCPv6RelayContent.tsx",
+      "service/event-handler/EventHandlerContent.tsx",
       "service/monitoring/ServiceMonitoringContent.tsx",
+      "service/ndp-proxy/NdpProxyContent.tsx",
+      "service/sla/SLAContent.tsx",
+      "service/tftp-server/TFTPServerContent.tsx",
     ]) {
       const src = read(`src/components/${file}`);
       assert.match(src, /<PageConfirmDialog open=\{confirmOpen\} onOpenChange=\{setConfirmOpen\} action=\{confirm\} \/>/, file);
@@ -131,6 +144,33 @@ describe("page confirm dialog", () => {
     // The instance delete reads the config on screen, so the action is built each render.
     assert.match(broadcast, /action=\{confirmSubject && pageConfirm\(confirmSubject\)\}/);
     assert.match(broadcast, /run: \(\) => broadcastRelayService\.deleteInstance\(config, action\.id\),/);
+  });
+
+  it("closes the event handler, NDP proxy, SLA and TFTP server confirms when a refresh drops their subject", () => {
+    for (const file of [
+      "service/event-handler/EventHandlerContent.tsx",
+      "service/ndp-proxy/NdpProxyContent.tsx",
+      "service/sla/SLAContent.tsx",
+      "service/tftp-server/TFTPServerContent.tsx",
+    ]) {
+      assert.match(read(`src/components/${file}`), /if \(confirmOpen && !subjectPresent\) setConfirmOpen\(false\);/, file);
+    }
+    assert.match(read("src/components/service/event-handler/EventHandlerContent.tsx"), /\? events\.some\(\(ev\) => ev\.name === confirmSubject\.name\)\n\s*: config\.configured;/);
+    assert.match(read("src/components/service/ndp-proxy/NdpProxyContent.tsx"), /\? existingNames\.includes\(confirmSubject\.name\)\n\s*: config\.configured;/);
+    assert.match(read("src/components/service/sla/SLAContent.tsx"), /const subjectPresent = config\.configured;/);
+    const tftp = read("src/components/service/tftp-server/TFTPServerContent.tsx");
+    assert.match(tftp, /\? config\.listen_addresses\.some\(\(a\) => a\.address === confirmSubject\.address\)\n\s*: config\.configured;/);
+    // Verify keeps the last listen address, so its Delete stays off; the service removal takes it.
+    assert.match(tftp, /const canDeleteListen = tftpCanDeleteListen\(config\);/);
+    assert.match(
+      tftp,
+      /onClick=\{\(\) => openConfirm\(\{ kind: "deleteListen", address: a\.address \}\)\}\n\s*disabled=\{writeBusy \|\| !canDeleteListen\}/,
+    );
+    // Conntrack sync swaps to the spinner on every reload, so its confirm never outlives the subject.
+    assert.match(
+      read("src/components/service/conntrack-sync/ConntrackSyncContent.tsx"),
+      /const loadData = useCallback\(async \(refresh = false\) => \{\n\s*try \{\n\s*setLoading\(true\);/,
+    );
   });
 
   it("closes the NHRP and OpenFabric confirm when a refresh drops its subject", () => {

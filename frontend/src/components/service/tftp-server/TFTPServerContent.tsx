@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback, type MouseEvent } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { useTranslations } from "next-intl";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -14,30 +14,19 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
-import {
   FolderUp,
   RefreshCw,
   Pencil,
   Trash2,
   Plus,
-  AlertTriangle,
-  AlertCircle,
   Settings2,
   Radio,
   Check,
   X,
-  Loader2,
 } from "lucide-react";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import {
   tftpServerService,
   TFTPServerConfig,
@@ -49,12 +38,14 @@ import {
   tftpPortRange,
   type TFTPServerPortRange,
 } from "@/lib/api/tftp-server-save-ops";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { TFTPServerGeneralModal } from "./TFTPServerGeneralModal";
 import { TFTPServerListenAddressModal } from "./TFTPServerListenAddressModal";
-import { DeleteListenAddressModal } from "./DeleteListenAddressModal";
+
+/** What a page confirm was opened for. */
+type ConfirmSubject = { kind: "deleteListen"; address: string } | { kind: "removeService" };
 
 function Dash() {
   return <span className="text-muted-foreground">—</span>;
@@ -75,11 +66,11 @@ export function TFTPServerContent() {
 
   const [generalOpen, setGeneralOpen] = useState(false);
   const [listenModal, setListenModal] = useState<{ open: boolean; edit: TFTPServerListenAddress | null }>({ open: false, edit: null });
-  const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
 
-  const [removeOpen, setRemoveOpen] = useState(false);
-  const [removeSaving, setRemoveSaving] = useState(false);
-  const [removeError, setRemoveError] = useState<string | null>(null);
+  // The action stays set after close so the dialog text does not change while it animates out.
+  const [confirm, setConfirm] = useState<PageConfirmAction | null>(null);
+  const [confirmSubject, setConfirmSubject] = useState<ConfirmSubject | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
 
   const loadData = useCallback(
     async (refreshData: boolean) => {
@@ -98,7 +89,7 @@ export function TFTPServerContent() {
         setPortRange(range);
         setError(null);
       } catch (err) {
-        setError((err as ApiError).message || t("content.loadFailed"));
+        setError(caughtMessage(err, t("content.loadFailed")));
       } finally {
         setLoading(false);
         setRefreshing(false);
@@ -121,30 +112,34 @@ export function TFTPServerContent() {
     void loadData(false);
   };
 
-  const openRemove = () => {
-    setRemoveError(null);
-    setRemoveOpen(true);
-  };
-
-  const handleRemoveOpenChange = (next: boolean) => {
-    if (!next && removeSaving) return;
-    setRemoveOpen(next);
-  };
-
-  const handleRemove = async (event: MouseEvent) => {
-    event.preventDefault();
+  const openConfirm = (subject: ConfirmSubject) => {
     if (!hasWrite) return;
-    setRemoveSaving(true);
-    setRemoveError(null);
-    try {
-      await tftpServerService.deleteService();
-      setRemoveOpen(false);
-      void refresh();
-    } catch (err) {
-      setRemoveError((err as ApiError).message || t("remove.failed"));
-    } finally {
-      setRemoveSaving(false);
-    }
+    setConfirmSubject(subject);
+    setConfirm(
+      subject.kind === "deleteListen"
+        ? {
+            title: t("delete.title"),
+            description: t.rich("delete.description", {
+              address: subject.address,
+              mono: (chunks) => <span className="font-mono font-medium text-foreground">{chunks}</span>,
+            }),
+            confirmLabel: tc("remove"),
+            failedMessage: t("delete.failed"),
+            destructive: true,
+            run: () => tftpServerService.deleteListenAddress(subject.address),
+            onSuccess: () => void refresh(),
+          }
+        : {
+            title: t("remove.title"),
+            description: t("remove.description"),
+            confirmLabel: tc("apply"),
+            failedMessage: t("remove.failed"),
+            destructive: true,
+            run: () => tftpServerService.deleteService(),
+            onSuccess: () => void refresh(),
+          },
+    );
+    setConfirmOpen(true);
   };
 
   if (loading) {
@@ -158,7 +153,7 @@ export function TFTPServerContent() {
   if (!config || !capabilities || !portRange) {
     return (
       <div className="flex flex-col items-center justify-center h-full gap-4">
-        <p className="text-destructive whitespace-pre-wrap">{error ?? t("content.loadFailed")}</p>
+        <FormErrorLine message={error ?? t("content.loadFailed")} />
         <Button variant="outline" onClick={retry}>
           {tc("retry")}
         </Button>
@@ -166,9 +161,16 @@ export function TFTPServerContent() {
     );
   }
 
-  const writeBusy = refreshing || removeSaving;
+  const writeBusy = refreshing;
   // Verify keeps the last listen address; the service delete removes it.
   const canDeleteListen = tftpCanDeleteListen(config);
+
+  // A refresh that no longer shows the subject the confirm was opened for closes it.
+  const subjectPresent =
+    confirmSubject?.kind === "deleteListen"
+      ? config.listen_addresses.some((a) => a.address === confirmSubject.address)
+      : config.configured;
+  if (confirmOpen && !subjectPresent) setConfirmOpen(false);
 
   return (
     <>
@@ -202,7 +204,7 @@ export function TFTPServerContent() {
                   variant="outline"
                   size="sm"
                   className="text-destructive hover:text-destructive"
-                  onClick={openRemove}
+                  onClick={() => openConfirm({ kind: "removeService" })}
                   disabled={writeBusy}
                 >
                   <Trash2 className="h-4 w-4 mr-2" />
@@ -217,9 +219,8 @@ export function TFTPServerContent() {
           </div>
 
           {error && (
-            <div className="mt-3 flex items-start gap-2 rounded-md border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive">
-              <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
-              <span className="whitespace-pre-wrap">{error}</span>
+            <div className="mt-3">
+              <FormErrorLine message={error} />
             </div>
           )}
         </div>
@@ -258,7 +259,7 @@ export function TFTPServerContent() {
                       </dd>
                     </div>
                     <div className="flex flex-col">
-                      <dt className="text-xs text-muted-foreground">{t("content.port")}</dt>
+                      <dt className="text-xs text-muted-foreground">{tc("port")}</dt>
                       <dd className="text-sm">
                         {config.port ?? t("content.defaultPort", { value: String(capabilities.features.port.default) })}
                       </dd>
@@ -319,7 +320,7 @@ export function TFTPServerContent() {
                       <TableHeader>
                         <TableRow>
                           <TableHead>{t("content.colAddress")}</TableHead>
-                          <TableHead>VRF</TableHead>
+                          <TableHead>{tc("vrf")}</TableHead>
                           {hasWrite && <TableHead className="w-[80px]" />}
                         </TableRow>
                       </TableHeader>
@@ -346,7 +347,7 @@ export function TFTPServerContent() {
                                     size="icon"
                                     className="h-7 w-7 text-destructive hover:text-destructive"
                                     aria-label={tc("delete")}
-                                    onClick={() => setDeleteTarget(a.address)}
+                                    onClick={() => openConfirm({ kind: "deleteListen", address: a.address })}
                                     disabled={writeBusy || !canDeleteListen}
                                   >
                                     <Trash2 className="h-3.5 w-3.5" />
@@ -386,44 +387,8 @@ export function TFTPServerContent() {
           onSuccess={() => void refresh()}
         />
       )}
-      {deleteTarget && (
-        <DeleteListenAddressModal
-          open={!!deleteTarget}
-          onOpenChange={(o) => {
-            if (!o) setDeleteTarget(null);
-          }}
-          address={deleteTarget}
-          onSuccess={() => void refresh()}
-        />
-      )}
 
-      <AlertDialog open={removeOpen} onOpenChange={handleRemoveOpenChange}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t("remove.title")}</AlertDialogTitle>
-            <AlertDialogDescription>{t("remove.description")}</AlertDialogDescription>
-          </AlertDialogHeader>
-
-          {removeError && (
-            <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-              <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-              <p className="text-sm text-destructive whitespace-pre-wrap">{removeError}</p>
-            </div>
-          )}
-
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={removeSaving}>{tc("cancel")}</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={handleRemove}
-              disabled={removeSaving}
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-            >
-              {removeSaving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              {t("remove.apply")}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <PageConfirmDialog open={confirmOpen} onOpenChange={setConfirmOpen} action={confirm} />
     </>
   );
 }

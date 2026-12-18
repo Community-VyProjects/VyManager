@@ -23,7 +23,9 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
-import { AlertCircle, Loader2, Pencil, Plus, Trash2, X } from "lucide-react";
+import { Loader2, Pencil, Plus, Trash2, X } from "lucide-react";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { NumberField } from "@/components/ui/number-field";
 import {
   ndpProxyService,
   NdpProxyInterface,
@@ -41,7 +43,7 @@ import {
   type PrefixDraft,
   type PrefixMode,
 } from "@/lib/api/ndp-proxy-save-ops";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 
 interface NdpProxyInterfaceModalProps {
@@ -180,7 +182,7 @@ export function NdpProxyInterfaceModal({
       onSuccess();
       onOpenChange(false);
     } catch (err) {
-      setError((err as ApiError).message || tc("operationFailed"));
+      setError(caughtMessage(err, tc("operationFailed")));
     } finally {
       setSubmitting(false);
     }
@@ -198,7 +200,7 @@ export function NdpProxyInterfaceModal({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-5 py-1">
+        <fieldset disabled={submitting} className="space-y-5 py-1 min-w-0">
           {/* Interface name */}
           <div className="space-y-1.5">
             <Label htmlFor="iface-name">{t("modal.interfaceName")}</Label>
@@ -211,6 +213,7 @@ export function NdpProxyInterfaceModal({
                 id="iface-name"
                 filter={(i) => !existingNames.includes(i.name)}
                 placeholder={tc("selectInterface")}
+                disabled={submitting}
               />
             )}
           </div>
@@ -240,39 +243,33 @@ export function NdpProxyInterfaceModal({
           </div>
 
           {/* Timeout */}
-          <div className="space-y-1.5">
-            <Label htmlFor="iface-timeout">{t("modal.timeout")}</Label>
-            <Input
-              id="iface-timeout"
-              type="number"
-              min={timeoutFlag.range.min}
-              max={timeoutFlag.range.max}
-              placeholder={t("content.defaultValue", { value: String(timeoutFlag.default) })}
-              value={draft.timeout}
-              onChange={(e) => update({ timeout: e.target.value })}
-            />
-          </div>
+          <NumberField
+            id="iface-timeout"
+            className="space-y-1.5"
+            label={t("modal.timeout")}
+            range={timeoutFlag.range}
+            placeholder={t("content.defaultValue", { value: String(timeoutFlag.default) })}
+            value={draft.timeout}
+            onChange={(value) => update({ timeout: value })}
+          />
 
           {/* TTL */}
-          <div className="space-y-1.5">
-            <Label htmlFor="iface-ttl">{t("modal.ttl")}</Label>
-            <Input
-              id="iface-ttl"
-              type="number"
-              min={ttlFlag.range.min}
-              max={ttlFlag.range.max}
-              placeholder={t("content.defaultValue", { value: String(ttlFlag.default) })}
-              value={draft.ttl}
-              onChange={(e) => update({ ttl: e.target.value })}
-            />
-          </div>
+          <NumberField
+            id="iface-ttl"
+            className="space-y-1.5"
+            label={t("modal.ttl")}
+            range={ttlFlag.range}
+            placeholder={t("content.defaultValue", { value: String(ttlFlag.default) })}
+            value={draft.ttl}
+            onChange={(value) => update({ ttl: value })}
+          />
 
           <Separator />
 
           {/* Prefixes */}
           <div className="space-y-3">
             <div className="flex items-center justify-between">
-              <Label className="text-sm font-medium">{t("modal.prefixes")}</Label>
+              <p className="text-sm font-medium">{t("modal.prefixes")}</p>
               {!prefixFormOpen && (
                 <Button
                   type="button"
@@ -303,6 +300,7 @@ export function NdpProxyInterfaceModal({
                       onSave={saveEditPrefix}
                       onCancel={cancelEditPrefix}
                       error={prefixError}
+                      submitting={submitting}
                     />
                   ) : (
                     <div className="flex items-center gap-2 rounded-md border px-3 py-2 text-sm">
@@ -327,6 +325,7 @@ export function NdpProxyInterfaceModal({
                             variant="ghost"
                             size="icon"
                             className="h-6 w-6"
+                            aria-label={tc("edit")}
                             onClick={() => startEditPrefix(idx)}
                           >
                             <Pencil className="h-3 w-3" />
@@ -336,6 +335,7 @@ export function NdpProxyInterfaceModal({
                             variant="ghost"
                             size="icon"
                             className="h-6 w-6 text-destructive hover:text-destructive"
+                            aria-label={tc("delete")}
                             onClick={() => deletePrefix(idx)}
                           >
                             <Trash2 className="h-3 w-3" />
@@ -355,19 +355,15 @@ export function NdpProxyInterfaceModal({
                   onSave={confirmAddPrefix}
                   onCancel={cancelAddPrefix}
                   error={prefixError}
+                  submitting={submitting}
                   isNew
                 />
               )}
             </div>
           </div>
-        </div>
+        </fieldset>
 
-        {error && (
-          <div className="flex items-start gap-2 rounded-md border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive">
-            <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-            <span className="whitespace-pre-wrap">{error}</span>
-          </div>
-        )}
+        <FormErrorLine message={error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={submitting}>
@@ -389,6 +385,8 @@ interface PrefixInlineFormProps {
   onSave: () => void;
   onCancel: () => void;
   error: string | null;
+  /** The dialog's save flag. Save is refused while this form is open, but every Radix select in the dialog takes the flag. */
+  submitting: boolean;
   isNew?: boolean;
 }
 
@@ -398,15 +396,18 @@ function PrefixInlineForm({
   onSave,
   onCancel,
   error,
+  submitting,
   isNew = false,
 }: PrefixInlineFormProps) {
   const t = useTranslations("ndpProxy");
   const tc = useTranslations("common");
+  const idBase = `prefix-${isNew ? "new" : form.prefix}`;
   return (
     <div className="rounded-md border bg-muted/30 p-3 space-y-3">
       <div className="space-y-1.5">
-        <Label className="text-xs">{t("modal.ipv6Prefix")}</Label>
+        <Label htmlFor={`${idBase}-prefix`} className="text-xs">{t("modal.ipv6Prefix")}</Label>
         <Input
+          id={`${idBase}-prefix`}
           placeholder={t("modal.ipv6PrefixPlaceholder")}
           value={form.prefix}
           onChange={(e) => onChange({ ...form, prefix: e.target.value })}
@@ -417,12 +418,12 @@ function PrefixInlineForm({
 
       <div className="flex items-center gap-2">
         <Checkbox
-          id={`prefix-disable-${isNew ? "new" : form.prefix}`}
+          id={`${idBase}-disable`}
           checked={form.disabled}
           onCheckedChange={(checked) => onChange({ ...form, disabled: !!checked })}
         />
         <Label
-          htmlFor={`prefix-disable-${isNew ? "new" : form.prefix}`}
+          htmlFor={`${idBase}-disable`}
           className="text-xs cursor-pointer"
         >
           {t("modal.disablePrefix")}
@@ -430,12 +431,13 @@ function PrefixInlineForm({
       </div>
 
       <div className="space-y-1.5">
-        <Label className="text-xs">{t("modal.mode")}</Label>
+        <Label htmlFor={`${idBase}-mode`} className="text-xs">{t("modal.mode")}</Label>
         <Select
           value={form.mode}
           onValueChange={(v) => onChange(withPrefixMode(form, v as PrefixMode))}
+          disabled={submitting}
         >
-          <SelectTrigger className="h-8 text-sm">
+          <SelectTrigger id={`${idBase}-mode`} className="h-8 text-sm">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -450,21 +452,18 @@ function PrefixInlineForm({
 
       {form.mode === "interface" && (
         <div className="space-y-1.5">
-          <Label className="text-xs">{t("modal.fwdInterface")}</Label>
+          <Label htmlFor={`${idBase}-interface`} className="text-xs">{t("modal.fwdInterface")}</Label>
           <InterfaceSelect
+            id={`${idBase}-interface`}
             value={form.interface}
             onValueChange={(v) => onChange({ ...form, interface: v })}
             placeholder={tc("selectInterface")}
+            disabled={submitting}
           />
         </div>
       )}
 
-      {error && (
-        <p className="text-xs text-destructive flex items-center gap-1">
-          <AlertCircle className="h-3 w-3 shrink-0" />
-          {error}
-        </p>
-      )}
+      <FormErrorLine message={error} />
 
       <div className="flex items-center gap-2 pt-1">
         <Button type="button" size="sm" onClick={onSave}>

@@ -9,7 +9,6 @@
     "notConfigured": "尚未配置 TFTP 服务器。",
     "settings": "设置",
     "directory": "根目录",
-    "port": "端口",
     "defaultPort": "默认 ({value})",
     "uploads": "上传",
     "allowed": "允许",
@@ -20,14 +19,12 @@
   },
   "delete": {
     "title": "移除监听地址",
-    "description": "要从 TFTP 服务器中移除监听地址 <mono>{address}</mono> 吗？此操作无法撤销。",
-    "remove": "移除",
+    "description": "要从 TFTP 服务器中移除监听地址 <mono>{address}</mono> 吗？",
     "failed": "移除监听地址失败"
   },
   "remove": {
     "title": "移除 TFTP 服务器",
     "description": "要删除 service tftp-server 及其设置和所有监听地址吗？",
-    "apply": "应用",
     "failed": "移除 TFTP 服务器失败"
   },
   "general": {
@@ -38,7 +35,6 @@
     "description": "配置提供服务的根目录、监听端口和上传行为",
     "directory": "根目录",
     "directoryPlaceholder": "例如 /config/tftpboot",
-    "port": "端口",
     "allowUploads": "允许上传"
   },
   "listen": {
