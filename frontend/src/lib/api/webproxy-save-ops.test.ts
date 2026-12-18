@@ -532,6 +532,20 @@ describe("lab text validators", () => {
   });
 });
 
+describe("IPv4 address leaves", () => {
+  it("takes only an IPv4 address as the listen address and the outgoing address", () => {
+    const listen = (address: string) => listenAddressProblem({ ...listenAddressDraft(null), address }, [], false);
+    const outgoing = (outgoingAddress: string) => webProxySettingsProblem({ ...webProxySettingsDraft(config()), outgoingAddress });
+    assert.equal(listen("192.0.2.1"), null);
+    assert.equal(outgoing(" 192.0.2.1 "), null);
+    assert.equal(outgoing(""), null);
+    for (const bad of ["2001:db8::1", "host.example", "192.0.2.1/24"]) {
+      assert.deepEqual(listen(bad), { key: "ipv4", field: "address", values: { value: bad } }, bad);
+      assert.deepEqual(outgoing(bad), { key: "ipv4", field: "outgoingAddress", values: { value: bad } }, bad);
+    }
+  });
+});
+
 describe("time-period day times", () => {
   const days = [
     { day: "Mon", time: "08:00-17:00" },

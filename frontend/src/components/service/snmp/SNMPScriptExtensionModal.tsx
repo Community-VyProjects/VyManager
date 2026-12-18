@@ -100,11 +100,6 @@ export function SNMPScriptExtensionModal({ open, onOpenChange, entry, existingNa
               onChange={(e) => update({ script: e.target.value })}
               className="font-mono"
             />
-            <p className="text-xs text-muted-foreground">
-              {t.rich("extension.scriptHelp", {
-                code: (chunks) => <span className="font-mono">{chunks}</span>,
-              })}
-            </p>
           </div>
         </fieldset>
 

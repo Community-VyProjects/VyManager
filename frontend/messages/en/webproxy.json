@@ -212,6 +212,7 @@
     "domainSuffix": "{field} {value} must be a dot followed by a domain name, such as .example.com",
     "ipOrFqdn": "{field} {value} must be an IP address or a host name",
     "listIpv4OrFqdn": "{field}: {value} must be an IPv4 address or a host name",
-    "listIpv4Source": "{field}: {value} must be an IPv4 address, prefix (such as 192.0.2.0/24) or range (such as 192.0.2.10-192.0.2.20)"
+    "listIpv4Source": "{field}: {value} must be an IPv4 address, prefix (such as 192.0.2.0/24) or range (such as 192.0.2.10-192.0.2.20)",
+    "ipv4": "{field} {value} must be an IPv4 address"
   }
 }

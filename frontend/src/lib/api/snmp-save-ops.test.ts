@@ -896,7 +896,7 @@ describe("v3 view", () => {
     );
     assert.deepEqual(viewProblem(null, { name: "x", oids: [{ oid: "1.3", mask: "FF", exclude: [] }] }), {
       key: "maskInvalid",
-      values: { oid: "1.3" },
+      values: { oid: "1.3", mask: "FF" },
     });
     assert.equal(viewProblem(null, { name: "T-u", oids: [{ oid: "1.3", ...row }] })?.key, "nameInvalid");
     assert.equal(viewProblem(null, { name: "all", oids: [{ oid: "1.3", ...row }] })?.key, "nameExists");
@@ -1255,5 +1255,38 @@ describe("op coverage", () => {
   it("never emits the unreachable ops from a save the check allows", () => {
     const neverEmitted = ALL_OPS.filter((op) => !emitted.has(op));
     assert.deepEqual(neverEmitted.sort(), [...UNREACHABLE].sort());
+  });
+});
+
+describe("validator errors", () => {
+  it("name the refused value", () => {
+    assert.deepEqual(generalProblem(CONFIG, { trapSource: "192.0.2.0/24" }), {
+      key: "trapSourceInvalid",
+      values: { value: "192.0.2.0/24" },
+    });
+    assert.deepEqual(generalProblem(NO_USERS, { engineid: "ABCD" }), { key: "engineIdInvalid", values: { value: "ABCD" } });
+    assert.deepEqual(listenProblem(null, { address: "192.0.2.300" }), { key: "addressInvalid", values: { value: "192.0.2.300" } });
+    assert.deepEqual(communityProblem(null, { name: "pub lic" }), { key: "nameInvalid", values: { value: "pub lic" } });
+    assert.deepEqual(trapProblem(null, { address: "trap.example", community: "public" }), {
+      key: "addressInvalid",
+      values: { value: "trap.example" },
+    });
+    assert.deepEqual(extensionProblem(null, { name: "Ext", script: "run.sh" }), { key: "nameInvalid", values: { value: "Ext" } });
+    assert.deepEqual(extensionProblem(null, { name: "ext", script: "Run.sh" }), { key: "scriptInvalid", values: { value: "Run.sh" } });
+    assert.deepEqual(groupProblem(null, { name: "a,b", view: "all" }), { key: "nameInvalid", values: { value: "a,b" } });
+    const user = { group: "readers", auth: cred("", "plaintext", "authpass"), privacy: cred("", "plaintext", "privpass") };
+    assert.deepEqual(userProblem(null, { ...user, name: "a-b" }), { key: "nameInvalid", values: { value: "a-b" } });
+    assert.deepEqual(v3TrapProblem(null, { ...user, address: "192.0.2.1/32" }), {
+      key: "addressInvalid",
+      values: { value: "192.0.2.1/32" },
+    });
+    assert.deepEqual(viewProblem(null, { name: "a|b", oids: [{ oid: "1.3", mask: "", exclude: [] }] }), {
+      key: "nameInvalid",
+      values: { value: "a|b" },
+    });
+    assert.deepEqual(viewProblem(null, { name: "v", oids: [{ oid: "1.3", mask: "FF", exclude: [] }] }), {
+      key: "maskInvalid",
+      values: { oid: "1.3", mask: "FF" },
+    });
   });
 });

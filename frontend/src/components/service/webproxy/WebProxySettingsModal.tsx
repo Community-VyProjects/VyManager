@@ -72,6 +72,7 @@ export function WebProxySettingsModal({ open, onOpenChange, config, caps, onSubm
     safePorts: t("content.safePorts"),
     sslSafePorts: t("content.sslSafePorts"),
     appendDomain: t("content.appendDomain"),
+    outgoingAddress: t("content.outgoingAddress"),
   };
 
   const handleOpenChange = (next: boolean) => {

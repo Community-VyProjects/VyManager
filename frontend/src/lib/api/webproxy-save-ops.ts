@@ -340,7 +340,8 @@ type ProblemKey =
   | "domainSuffix"
   | "ipOrFqdn"
   | "listIpv4OrFqdn"
-  | "listIpv4Source";
+  | "listIpv4Source"
+  | "ipv4";
 
 /** The keys `nameProblem` returns. */
 type NameProblemKey = "required" | "comma" | "exists";
@@ -510,7 +511,12 @@ type WebProxySettingsNumberField =
   | "minObjectSize"
   | "replyBodyMaxSize";
 
-export type WebProxySettingsField = WebProxySettingsNumberField | "safePorts" | "sslSafePorts" | "appendDomain";
+export type WebProxySettingsField =
+  | WebProxySettingsNumberField
+  | "safePorts"
+  | "sslSafePorts"
+  | "appendDomain"
+  | "outgoingAddress";
 
 export function webProxySettingsDraft(config: WebProxyConfig): WebProxySettingsDraft {
   return {
@@ -543,8 +549,14 @@ export function webProxySettingsProblem(draft: WebProxySettingsDraft): WebProxyP
     }) ??
     portListProblem<WebProxySettingsField>("safePorts", draft.safePorts, WEBPROXY_RANGES.safePort, SAFE_PORT_DEFAULTS) ??
     portListProblem<WebProxySettingsField>("sslSafePorts", draft.sslSafePorts, WEBPROXY_RANGES.sslSafePort, SSL_SAFE_PORT_DEFAULTS) ??
-    appendDomainProblem(draft.appendDomain.trim())
+    appendDomainProblem(draft.appendDomain.trim()) ??
+    ipv4Problem("outgoingAddress", draft.outgoingAddress.trim())
   );
+}
+
+/** `outgoing-address` and `listen-address`: squid needs an IPv4 address (blank is unset). */
+function ipv4Problem<F extends string>(field: F, value: string): WebProxyProblem<F, "ipv4"> | null {
+  return value && !isIPv4Address(value) ? problem("ipv4", field, { value }) : null;
 }
 
 function appendDomainProblem(value: string): WebProxyProblem<"appendDomain"> | null {
@@ -719,6 +731,8 @@ export function listenAddressProblem(
 ): WebProxyProblem<ListenAddressField> | null {
   const address = nameProblem<ListenAddressField>("address", draft.address.trim(), existing, isEdit);
   if (address) return address;
+  const ipv4 = ipv4Problem<ListenAddressField>("address", draft.address.trim());
+  if (ipv4) return ipv4;
   return rangeProblem<"port">(draft, { port: WEBPROXY_RANGES.listenPort });
 }
 

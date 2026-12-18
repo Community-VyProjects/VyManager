@@ -104,8 +104,8 @@
       "contactTooLong": "联系人最多 {max} 个字节",
       "locationTooLong": "位置最多 {max} 个字节",
       "descriptionTooLong": "描述最多 {max} 个字节",
-      "trapSourceInvalid": "陷阱源必须是 IPv4 或 IPv6 地址",
-      "engineIdInvalid": "引擎 ID 必须是偶数个（2 到 36 个）小写十六进制数字",
+      "trapSourceInvalid": "Trap 源 {value} 必须是 IPv4 或 IPv6 地址",
+      "engineIdInvalid": "引擎 ID {value} 必须是偶数个（2 到 36 个）小写十六进制数字",
       "engineIdInUse": "清除引擎 ID 前请先移除 SNMPv3 用户",
       "mibInterfaceMaxRange": "IF-MIB 最大接口数必须在 {min} 到 {max} 之间",
       "rekeyAuthRequired": "请为用户 {name} 输入新的认证密钥",
@@ -127,7 +127,7 @@
     "saveFailed": "保存监听地址失败",
     "errors": {
       "addressRequired": "IP 地址不能为空",
-      "addressInvalid": "请输入有效的 IPv4 或 IPv6 地址",
+      "addressInvalid": "{value} 不是有效的 IPv4 或 IPv6 地址",
       "addressExists": "监听地址“{address}”已存在",
       "portRange": "端口必须在 {min} 到 {max} 之间"
     }
@@ -145,7 +145,7 @@
     "saveFailed": "保存团体名失败",
     "errors": {
       "nameRequired": "团体名不能为空",
-      "nameInvalid": "团体名只能包含字母、数字和 - _ ! @ * #",
+      "nameInvalid": "团体名 {value} 只能使用字母、数字和 - _ ! @ * #",
       "nameTooLong": "团体名最多 {max} 个字符",
       "nameExists": "团体名“{name}”已存在",
       "clientInvalid": "客户端 {value} 不是 IPv4 或 IPv6 地址",
@@ -163,7 +163,7 @@
     "saveFailed": "保存陷阱目标失败",
     "errors": {
       "addressRequired": "目标 IP 地址不能为空",
-      "addressInvalid": "请输入有效的 IPv4 或 IPv6 地址",
+      "addressInvalid": "{value} 不是有效的 IPv4 或 IPv6 地址",
       "addressExists": "陷阱目标“{address}”已存在",
       "communityRequired": "团体字符串不能为空",
       "communityMasked": "*** 不能用作团体字符串",
@@ -177,14 +177,13 @@
     "name": "扩展名称",
     "namePlaceholder": "例如 my-extension",
     "scriptPlaceholder": "例如 my-script.sh",
-    "scriptHelp": "<code>/config/user-data</code> 中的脚本文件名。",
     "saveFailed": "保存脚本扩展失败",
     "errors": {
       "nameRequired": "扩展名称不能为空",
-      "nameInvalid": "扩展名称只能包含小写字母、数字和 . - _",
+      "nameInvalid": "扩展名 {value} 只能使用小写字母、数字和 . - _",
       "nameExists": "扩展“{name}”已存在",
       "scriptRequired": "脚本不能为空",
-      "scriptInvalid": "脚本必须是 /config/user-data 中的文件名：只能包含小写字母、数字和 . - _，且不能以点开头"
+      "scriptInvalid": "脚本 {value} 必须是 /config/user-data 中的文件名：小写字母、数字和 . - _，且不能以点开头"
     }
   },
   "credential": {
@@ -209,7 +208,7 @@
     "saveFailed": "保存组失败",
     "errors": {
       "nameRequired": "组名不能为空",
-      "nameInvalid": "组名不能包含逗号",
+      "nameInvalid": "组名 {value} 不能包含逗号",
       "nameExists": "组“{name}”已存在",
       "viewRequired": "视图不能为空"
     }
@@ -222,7 +221,7 @@
     "saveFailed": "保存用户失败",
     "errors": {
       "nameRequired": "用户名不能为空",
-      "nameInvalid": "用户名不能包含 ( ) | - 或逗号",
+      "nameInvalid": "用户名 {value} 不能包含 ( ) | - 或逗号",
       "nameExists": "用户“{name}”已存在",
       "engineIdRequired": "添加用户前请先在常规设置中设置 SNMPv3 引擎 ID",
       "groupRequired": "组不能为空",
@@ -244,7 +243,7 @@
     "saveFailed": "保存 SNMPv3 陷阱目标失败",
     "errors": {
       "addressRequired": "目标 IP 地址不能为空",
-      "addressInvalid": "请输入有效的 IPv4 或 IPv6 地址",
+      "addressInvalid": "{value} 不是有效的 IPv4 或 IPv6 地址",
       "addressExists": "SNMPv3 陷阱目标“{address}”已存在",
       "portRange": "端口必须在 {min} 到 {max} 之间",
       "authRequired": "认证密钥不能为空",
@@ -276,13 +275,13 @@
     "saveFailed": "保存视图失败",
     "errors": {
       "nameRequired": "视图名称不能为空",
-      "nameInvalid": "视图名称不能包含 ( ) | - 或逗号",
+      "nameInvalid": "视图名 {value} 不能包含 ( ) | - 或逗号",
       "nameExists": "视图“{name}”已存在",
       "oidRequired": "视图至少需要一个 OID；要全部移除请删除该视图",
       "oidBlank": "第 {row} 行 OID 为空",
       "oidInvalid": "OID {oid} 必须是点分数字，例如 1.3.6.1",
       "oidDuplicate": "OID {oid} 重复",
-      "maskInvalid": "OID {oid} 的掩码必须是用 . 或 : 分隔的十六进制字节对"
+      "maskInvalid": "OID {oid} 的掩码 {mask} 必须是以 . 或 : 分隔的十六进制字节对"
     }
   }
 }
