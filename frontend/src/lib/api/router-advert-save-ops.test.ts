@@ -408,6 +408,11 @@ describe("pending add-box text", () => {
     ]);
   });
 
+  it("does not add typed text that lists an address already there in another spelling", () => {
+    const merged = interfaceWithPending(draft(), { ...emptyPending(), nameServer: " 2001:DB8:0::53 " });
+    assert.deepEqual(merged.nameServer, ["2001:db8::53"]);
+  });
+
   it("checks typed text like an added value", () => {
     const merged = interfaceWithPending(draft(), { ...emptyPending(), autoIgnore: "not-a-prefix" });
     assert.deepEqual(interfaceProblem(merged, CAPS_15), { key: "autoIgnoreInvalid", values: { value: "not-a-prefix" } });

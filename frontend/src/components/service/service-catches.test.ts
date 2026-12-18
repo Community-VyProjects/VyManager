@@ -95,6 +95,18 @@ describe("the conntrack sync, event handler, LLDP, NDP proxy, router advertiseme
   });
 });
 
+describe("the SSH algorithms dialog", () => {
+  it("locks its badge pickers while it saves, which a disabled fieldset does not stop", () => {
+    const modal = readFileSync("src/components/service/ssh/SSHAlgorithmsModal.tsx", "utf8");
+    const pickers = [...modal.matchAll(/<SSHAlgorithmSelect\b(?:(?!\/>)[\s\S])*\/>/g)];
+    assert.equal(pickers.length, 5);
+    for (const [picker] of pickers) assert.match(picker, /disabled=\{submitting\}/);
+    const select = readFileSync("src/components/service/ssh/SSHAlgorithmSelect.tsx", "utf8");
+    assert.match(select, /const toggle = \(value: string\) => \{\n\s*if \(disabled\) return;/);
+    assert.match(select, /tabIndex=\{disabled \? -1 : 0\}/);
+  });
+});
+
 describe("the DHCP relay dialogs", () => {
   // dhcpRelayTypedCheck / dhcpv6RelayTypedCheck are tested in the save-ops tests; these lock their use.
   it("save a server typed into the add box but not added, and check it on Save", () => {

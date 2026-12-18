@@ -25,6 +25,7 @@ import {
 } from "@/lib/api/lldp-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 import { withPendingValue } from "@/lib/multi-value-pending";
+import { canonicalAddress } from "@/lib/validators/ip-address";
 
 interface LLDPSettingsModalProps {
   open: boolean;
@@ -66,7 +67,11 @@ export function LLDPSettingsModal({
   };
 
   const handleSubmit = async () => {
-    const next = { ...draft, managementAddresses: withPendingValue(draft.managementAddresses, addressDraft) };
+    const next = {
+      ...draft,
+      // Compared by the key the save check's duplicate test uses.
+      managementAddresses: withPendingValue(draft.managementAddresses, addressDraft, canonicalAddress),
+    };
     const problem = lldpSettingsProblem(next);
     if (problem) {
       setError(t(`settings.${problem.key}`, problem.values));

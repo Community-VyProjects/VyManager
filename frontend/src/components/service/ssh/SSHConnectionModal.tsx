@@ -20,9 +20,10 @@ import { VrfMultiSelect } from "@/components/ui/vrf-multi-select";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { NumberField } from "@/components/ui/number-field";
 import { sshService, type SSHCapabilities, type SSHConfig } from "@/lib/api/ssh";
-import { sshProblem, type SSHRanges } from "@/lib/api/ssh-save-ops";
+import { sshPortKey, sshProblem, type SSHRanges } from "@/lib/api/ssh-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 import { withPendingValue } from "@/lib/multi-value-pending";
+import { canonicalAddress } from "@/lib/validators/ip-address";
 import { useSSHProblemMessage } from "./ssh-form";
 
 interface SSHConnectionModalProps {
@@ -73,8 +74,9 @@ export function SSHConnectionModal({
   const handleSubmit = async () => {
     const next: SSHConfig = {
       ...config,
-      ports: withPendingValue(ports, portDraft),
-      listen_addresses: withPendingValue(listenAddresses, listenDraft),
+      // Compared by the keys the save check's duplicate test uses.
+      ports: withPendingValue(ports, portDraft, sshPortKey),
+      listen_addresses: withPendingValue(listenAddresses, listenDraft, canonicalAddress),
       vrfs,
       loglevel: loglevel || null,
       client_keepalive_interval: keepalive,

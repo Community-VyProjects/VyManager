@@ -22,6 +22,7 @@ import { sshService, type SSHCapabilities, type SSHConfig } from "@/lib/api/ssh"
 import { sshProblem, type SSHRangeField, type SSHRanges } from "@/lib/api/ssh-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 import { withPendingValue } from "@/lib/multi-value-pending";
+import { canonicalPrefix } from "@/lib/validators/ip-address";
 import { useSSHProblemMessage } from "./ssh-form";
 
 interface SSHProtectionModalProps {
@@ -73,7 +74,7 @@ export function SSHProtectionModal({
       disable_host_validation: disableHostValidation,
       dynamic_protection: {
         enabled: dpEnabled,
-        allow_from: withPendingValue(allowFrom, allowFromDraft),
+        allow_from: withPendingValue(allowFrom, allowFromDraft, canonicalPrefix),
         block_time: blockTime,
         detect_time: detectTime,
         threshold,

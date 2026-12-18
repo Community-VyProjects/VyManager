@@ -19,6 +19,7 @@ import { Loader2 } from "lucide-react";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { InterfaceSelect } from "@/components/ui/interface-select";
+import { NumberField } from "@/components/ui/number-field";
 import { lldpService, type LLDPCapabilities, type LLDPInterface } from "@/lib/api/lldp";
 import {
   interfaceDraftFromConfig,
@@ -195,18 +196,16 @@ export function LLDPInterfaceModal({
                   onChange={(e) => update({ longitude: e.target.value })}
                 />
               </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="lldp-altitude" className="text-xs">
-                  {t("modal.altitude")}
-                </Label>
-                <Input
-                  id="lldp-altitude"
-                  inputMode="numeric"
-                  placeholder={defaults.altitude ?? ""}
-                  value={draft.altitude}
-                  onChange={(e) => update({ altitude: e.target.value })}
-                />
-              </div>
+              <NumberField
+                id="lldp-altitude"
+                className="space-y-1.5"
+                labelClassName="text-xs"
+                label={t("modal.altitude")}
+                range={null}
+                placeholder={defaults.altitude ?? ""}
+                value={draft.altitude}
+                onChange={(altitude) => update({ altitude })}
+              />
               <div className="space-y-1.5">
                 <Label htmlFor="lldp-datum" className="text-xs">
                   {t("modal.datum")}

@@ -25,7 +25,7 @@ import { sshService, type SSHConfig, type SSHCapabilities } from "@/lib/api/ssh"
 import { sshRanges, type SSHRanges } from "@/lib/api/ssh-save-ops";
 import { pkiService } from "@/lib/api/pki";
 import { caughtMessage } from "@/lib/api-error";
-import type { ApiError } from "@/lib/types/api";
+import { isRefused } from "@/lib/refused-reads";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { SSHConnectionModal } from "./SSHConnectionModal";
@@ -109,7 +109,7 @@ export function SSHContent() {
       } catch (err) {
         setOpenSSHKeyNames([]);
         // A 403 stays silent: the user may not read PKI.
-        if ((err as ApiError).status !== 403) {
+        if (!isRefused(err)) {
           setError(caughtMessage(err, t("content.loadKeysFailed")));
         }
       }
