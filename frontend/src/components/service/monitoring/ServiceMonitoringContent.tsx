@@ -5,24 +5,16 @@ import { useTranslations } from "next-intl";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Activity, AlertCircle, RefreshCw, AlertTriangle, Trash2 } from "lucide-react";
+import { Activity, RefreshCw, Trash2 } from "lucide-react";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import {
   serviceMonitoringService,
   ServiceMonitoringConfig,
   ServiceMonitoringCapabilities,
 } from "@/lib/api/service-monitoring";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { TelegrafTab } from "./TelegrafTab";
@@ -40,9 +32,9 @@ export function ServiceMonitoringContent() {
   const [caps, setCaps] = useState<ServiceMonitoringCapabilities | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [removeAllOpen, setRemoveAllOpen] = useState(false);
-  const [removingAll, setRemovingAll] = useState(false);
-  const [removeAllError, setRemoveAllError] = useState<string | null>(null);
+  // The action stays set after close so the dialog text does not change while it animates out.
+  const [confirm, setConfirm] = useState<PageConfirmAction | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
   // Held here so the reload after a save, which swaps the page for the spinner, keeps the tab.
   const [activeTab, setActiveTab] = useState("telegraf");
 
@@ -57,31 +49,29 @@ export function ServiceMonitoringContent() {
       setConfig(cfg);
       setCaps(c);
     } catch (err) {
-      setError((err as ApiError).message || t("content.loadFailed"));
+      setError(caughtMessage(err, t("content.loadFailed")));
     } finally {
       setLoading(false);
     }
   }, [t]);
 
-  const openRemoveAll = () => {
-    setRemoveAllError(null);
-    setRemoveAllOpen(true);
+  /** Opens the page Cancel / Apply confirm; the tabs' remove buttons open it the same way. */
+  const openConfirm = (action: PageConfirmAction) => {
+    if (!hasWrite) return;
+    setConfirm(action);
+    setConfirmOpen(true);
   };
 
-  const handleRemoveAll = async (e: React.MouseEvent) => {
-    // AlertDialogAction closes on click; stay open until the commit succeeds.
-    e.preventDefault();
-    setRemovingAll(true);
-    setRemoveAllError(null);
-    try {
-      await serviceMonitoringService.deleteServiceMonitoring();
-      setRemoveAllOpen(false);
-      loadData(true);
-    } catch (err) {
-      setRemoveAllError((err as ApiError).message || tc("operationFailed"));
-    } finally {
-      setRemovingAll(false);
-    }
+  const openRemoveAll = () => {
+    openConfirm({
+      title: t("content.removeAllTitle"),
+      description: t("content.removeAllDescription"),
+      confirmLabel: t("common.remove"),
+      failedMessage: tc("operationFailed"),
+      destructive: true,
+      run: () => serviceMonitoringService.deleteServiceMonitoring(),
+      onSuccess: () => void loadData(true),
+    });
   };
 
   useEffect(() => {
@@ -99,7 +89,7 @@ export function ServiceMonitoringContent() {
   if (error && !config) {
     return (
       <div className="flex flex-col items-center justify-center h-full gap-4">
-        <p className="text-destructive">{error}</p>
+        <FormErrorLine message={error} />
         <Button variant="outline" onClick={() => loadData()}>
           {tc("retry")}
         </Button>
@@ -149,9 +139,8 @@ export function ServiceMonitoringContent() {
         </div>
 
         {error && config && (
-          <div className="mt-3 flex items-start gap-2 rounded-md border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive">
-            <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
-            <span className="whitespace-pre-wrap">{error}</span>
+          <div className="mt-3">
+            <FormErrorLine message={error} />
           </div>
         )}
       </div>
@@ -173,6 +162,7 @@ export function ServiceMonitoringContent() {
                 frrExporter={config.prometheus?.frr_exporter ?? null}
                 caps={caps}
                 hasWrite={hasWrite}
+                onConfirm={openConfirm}
                 onSuccess={() => loadData(true)}
               />
             )}
@@ -184,6 +174,7 @@ export function ServiceMonitoringContent() {
                 config={config.zabbix_agent ?? null}
                 caps={caps}
                 hasWrite={hasWrite}
+                onConfirm={openConfirm}
                 onSuccess={() => loadData(true)}
               />
             )}
@@ -197,6 +188,7 @@ export function ServiceMonitoringContent() {
                   telegraf={config.telegraf ?? null}
                   caps={caps}
                   hasWrite={hasWrite}
+                  onConfirm={openConfirm}
                   onSuccess={() => loadData(true)}
                 />
               )}
@@ -210,6 +202,7 @@ export function ServiceMonitoringContent() {
                   config={config.network_event ?? null}
                   caps={caps}
                   hasWrite={hasWrite}
+                  onConfirm={openConfirm}
                   onSuccess={() => loadData(true)}
                 />
               )}
@@ -218,33 +211,7 @@ export function ServiceMonitoringContent() {
         </Tabs>
       </div>
 
-      <AlertDialog
-        open={removeAllOpen}
-        onOpenChange={(open) => { if (!open && !removingAll) setRemoveAllOpen(false); }}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t("content.removeAllTitle")}</AlertDialogTitle>
-            <AlertDialogDescription>{t("content.removeAllDescription")}</AlertDialogDescription>
-          </AlertDialogHeader>
-          {removeAllError && (
-            <div className="flex items-start gap-2 rounded-md border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive">
-              <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-              <span className="whitespace-pre-wrap">{removeAllError}</span>
-            </div>
-          )}
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={removingAll}>{tc("cancel")}</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={handleRemoveAll}
-              disabled={removingAll}
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-            >
-              {t("common.remove")}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <PageConfirmDialog open={confirmOpen} onOpenChange={setConfirmOpen} action={confirm} />
     </div>
   );
 }

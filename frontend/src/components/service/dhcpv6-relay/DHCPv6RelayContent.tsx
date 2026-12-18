@@ -1,29 +1,17 @@
 "use client";
 
-import { useState, useEffect, useCallback, type MouseEvent } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { useTranslations } from "next-intl";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import {
   Network,
   RefreshCw,
   Pencil,
   CheckCircle2,
   Ban,
-  Loader2,
   AlertTriangle,
-  AlertCircle,
   ArrowDownToLine,
   ArrowUpFromLine,
   Settings2,
@@ -31,7 +19,9 @@ import {
 } from "lucide-react";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { dhcpv6RelayService, DHCPv6RelayCapabilities, DHCPv6RelayConfig } from "@/lib/api/dhcpv6-relay";
-import { thrownMessage } from "@/lib/api-error";
+import { caughtMessage } from "@/lib/api-error";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { DHCPv6RelayModal } from "./DHCPv6RelayModal";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
@@ -52,11 +42,10 @@ export function DHCPv6RelayContent() {
   const [modalOpen, setModalOpen] = useState(false);
   const [modalKey, setModalKey] = useState(0);
 
-  // The pending action outlives the close so the dialog text does not flip while it animates out.
-  const [confirmKind, setConfirmKind] = useState<ConfirmKind>("disable");
+  // The action stays set after close so the dialog text does not change while it animates out.
+  const [confirm, setConfirm] = useState<PageConfirmAction | null>(null);
+  const [confirmKind, setConfirmKind] = useState<ConfirmKind | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
-  const [confirmSaving, setConfirmSaving] = useState(false);
-  const [confirmError, setConfirmError] = useState<string | null>(null);
 
   const loadData = useCallback(
     async (refresh: boolean) => {
@@ -69,7 +58,7 @@ export function DHCPv6RelayContent() {
         setConfig(cfg);
         setError(null);
       } catch (err) {
-        setError(thrownMessage(err, t("content.loadFailed")));
+        setError(caughtMessage(err, t("content.loadFailed")));
       } finally {
         setLoading(false);
         setRefreshing(false);
@@ -92,7 +81,7 @@ export function DHCPv6RelayContent() {
     void loadData(false);
   };
 
-  const writeBusy = refreshing || confirmSaving;
+  const writeBusy = refreshing;
 
   const openModal = () => {
     setModalKey((key) => key + 1);
@@ -100,33 +89,19 @@ export function DHCPv6RelayContent() {
   };
 
   const openConfirm = (kind: ConfirmKind) => {
-    setConfirmKind(kind);
-    setConfirmError(null);
-    setConfirmOpen(true);
-  };
-
-  const handleConfirmOpenChange = (next: boolean) => {
-    if (!next && confirmSaving) return;
-    setConfirmOpen(next);
-  };
-
-  const handleConfirm = async (event: MouseEvent) => {
-    event.preventDefault();
     if (!hasWritePermission) return;
-    setConfirmSaving(true);
-    setConfirmError(null);
-    try {
-      if (confirmKind === "delete") await dhcpv6RelayService.deleteRelay();
-      else await dhcpv6RelayService.setDisabled(confirmKind === "disable");
-      setConfirmOpen(false);
-      void reload();
-    } catch (err) {
-      setConfirmError(
-        thrownMessage(err, confirmKind === "delete" ? t("content.deleteFailed") : t("content.statusFailed")),
-      );
-    } finally {
-      setConfirmSaving(false);
-    }
+    setConfirmKind(kind);
+    setConfirm({
+      title: t(`confirm.${kind}Title`),
+      description: t(`confirm.${kind}Description`),
+      confirmLabel:
+        kind === "delete" ? tc("delete") : kind === "disable" ? t("content.disableService") : t("content.enableService"),
+      failedMessage: kind === "delete" ? t("content.deleteFailed") : t("content.statusFailed"),
+      destructive: kind === "delete",
+      run: () => (kind === "delete" ? dhcpv6RelayService.deleteRelay() : dhcpv6RelayService.setDisabled(kind === "disable")),
+      onSuccess: () => void reload(),
+    });
+    setConfirmOpen(true);
   };
 
   if (loading) {
@@ -140,7 +115,7 @@ export function DHCPv6RelayContent() {
   if (!config || !capabilities) {
     return (
       <div className="flex flex-col items-center justify-center h-full gap-4">
-        <p className="text-destructive whitespace-pre-wrap">{error}</p>
+        <FormErrorLine message={error} />
         <Button variant="outline" onClick={retry}>
           {tc("retry")}
         </Button>
@@ -154,12 +129,10 @@ export function DHCPv6RelayContent() {
       ? String(config.max_hop_count)
       : t("defaultValue", { value: String(capabilities.features.max_hop_count.default) });
   const toggleKind: ConfirmKind = config.disabled ? "enable" : "disable";
-  const confirmApply =
-    confirmKind === "delete"
-      ? tc("delete")
-      : confirmKind === "disable"
-        ? t("content.disableService")
-        : t("content.enableService");
+  // A refresh that no longer shows the state the confirm was opened for closes it.
+  const confirmSubjectPresent =
+    configured && (confirmKind === "delete" || (confirmKind === "enable") === config.disabled);
+  if (confirmOpen && !confirmSubjectPresent) setConfirmOpen(false);
 
   const statusBadge = !configured ? (
     <Badge variant="secondary" className="bg-muted text-muted-foreground">{t("content.unconfigured")}</Badge>
@@ -252,9 +225,8 @@ export function DHCPv6RelayContent() {
 
           {/* Refresh error while a loaded config is shown */}
           {error && (
-            <div className="mb-4 flex items-start gap-2 rounded-md border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive">
-              <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
-              <span className="whitespace-pre-wrap">{error}</span>
+            <div className="mb-4">
+              <FormErrorLine message={error} />
             </div>
           )}
         </div>
@@ -406,37 +378,7 @@ export function DHCPv6RelayContent() {
         onSuccess={() => void reload()}
       />
 
-      <AlertDialog open={confirmOpen} onOpenChange={handleConfirmOpenChange}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t(`confirm.${confirmKind}Title`)}</AlertDialogTitle>
-            <AlertDialogDescription>{t(`confirm.${confirmKind}Description`)}</AlertDialogDescription>
-          </AlertDialogHeader>
-
-          {confirmError && (
-            <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-              <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-              <p className="text-sm text-destructive whitespace-pre-wrap">{confirmError}</p>
-            </div>
-          )}
-
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={confirmSaving}>{tc("cancel")}</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={handleConfirm}
-              disabled={confirmSaving}
-              className={
-                confirmKind === "delete"
-                  ? "bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                  : undefined
-              }
-            >
-              {confirmSaving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              {confirmApply}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <PageConfirmDialog open={confirmOpen} onOpenChange={setConfirmOpen} action={confirm} />
     </>
   );
 }

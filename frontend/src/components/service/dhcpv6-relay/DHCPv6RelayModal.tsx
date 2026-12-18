@@ -18,7 +18,8 @@ import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
-import { AlertCircle, Loader2, X } from "lucide-react";
+import { Loader2, X } from "lucide-react";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { dhcpv6RelayService, DHCPv6RelayCapabilities, DHCPv6RelayConfig } from "@/lib/api/dhcpv6-relay";
 import {
   dhcpv6RelayDraft,
@@ -29,7 +30,8 @@ import {
   type DHCPv6RelayDraft,
   type DHCPv6UpstreamDraft,
 } from "@/lib/api/dhcpv6-relay-save-ops";
-import { thrownMessage } from "@/lib/api-error";
+import { caughtMessage } from "@/lib/api-error";
+import { withPendingValue } from "@/lib/multi-value-pending";
 
 interface DHCPv6RelayModalProps {
   open: boolean;
@@ -46,6 +48,8 @@ export function DHCPv6RelayModal({ open, onOpenChange, config, capabilities, onS
   const tc = useTranslations("common");
   const maxHopCount = capabilities.features.max_hop_count;
   const [draft, setDraft] = useState<DHCPv6RelayDraft>(() => dhcpv6RelayDraft(config));
+  // Server addresses typed into an upstream row's add box but not added, by interface; saved too.
+  const [pendingServers, setPendingServers] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -63,8 +67,15 @@ export function DHCPv6RelayModal({ open, onOpenChange, config, capabilities, onS
   const listenNames = draft.listen.map((row) => row.interface);
   const upstreamNames = draft.upstream.map((row) => row.interface);
 
-  const problem = dhcpv6RelayProblem(config, draft, capabilities);
-  const hasChanges = dhcpv6RelaySaveOps(config, normalizeDhcpv6RelayDraft(draft)).length > 0;
+  const submitted: DHCPv6RelayDraft = {
+    ...draft,
+    upstream: draft.upstream.map((row) => ({
+      ...row,
+      addresses: withPendingValue(row.addresses, pendingServers[row.interface] ?? ""),
+    })),
+  };
+  const problem = dhcpv6RelayProblem(config, submitted, capabilities);
+  const hasChanges = dhcpv6RelaySaveOps(config, normalizeDhcpv6RelayDraft(submitted)).length > 0;
 
   const handleOpenChange = (next: boolean) => {
     if (!next && saving) return;
@@ -76,11 +87,11 @@ export function DHCPv6RelayModal({ open, onOpenChange, config, capabilities, onS
     setSaving(true);
     setError(null);
     try {
-      await dhcpv6RelayService.updateConfig(config, normalizeDhcpv6RelayDraft(draft));
+      await dhcpv6RelayService.updateConfig(config, normalizeDhcpv6RelayDraft(submitted));
       onSuccess();
       onOpenChange(false);
     } catch (err) {
-      setError(thrownMessage(err, t("modal.errors.updateFailed")));
+      setError(caughtMessage(err, t("modal.errors.updateFailed")));
     } finally {
       setSaving(false);
     }
@@ -96,7 +107,7 @@ export function DHCPv6RelayModal({ open, onOpenChange, config, capabilities, onS
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-6 py-1">
+        <fieldset disabled={saving} className="space-y-6 py-1 min-w-0">
           <div className="flex items-center gap-3">
             <Checkbox
               id="dhcpv6r-disabled"
@@ -147,6 +158,7 @@ export function DHCPv6RelayModal({ open, onOpenChange, config, capabilities, onS
               }}
               filter={(iface) => !listenNames.includes(iface.name)}
               placeholder={t("modal.selectListenInterface")}
+              disabled={saving}
             />
           </div>
 
@@ -176,6 +188,11 @@ export function DHCPv6RelayModal({ open, onOpenChange, config, capabilities, onS
                   label={t("modal.serverIpv6Address")}
                   values={row.addresses}
                   onChange={(addresses) => updateUpstream(row.interface, { addresses })}
+                  draft={pendingServers[row.interface] ?? ""}
+                  onDraftChange={(text) => {
+                    setPendingServers((prev) => ({ ...prev, [row.interface]: text }));
+                    setError(null);
+                  }}
                   placeholder={t("modal.examplePlaceholder", { example: EXAMPLE_ADDRESS })}
                 />
               </div>
@@ -190,6 +207,7 @@ export function DHCPv6RelayModal({ open, onOpenChange, config, capabilities, onS
               }}
               filter={(iface) => !upstreamNames.includes(iface.name)}
               placeholder={t("modal.selectUpstreamInterface")}
+              disabled={saving}
             />
           </div>
 
@@ -224,16 +242,9 @@ export function DHCPv6RelayModal({ open, onOpenChange, config, capabilities, onS
               </Label>
             </div>
           </div>
-        </div>
+        </fieldset>
 
-        {(problem || error) && (
-          <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-            <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-            <p className="text-sm text-destructive whitespace-pre-wrap">
-              {problem ? t(`modal.errors.${problem.key}`, problem.values) : error}
-            </p>
-          </div>
-        )}
+        <FormErrorLine message={problem ? t(`modal.errors.${problem.key}`, problem.values) : error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>

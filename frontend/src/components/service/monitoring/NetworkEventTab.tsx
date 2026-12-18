@@ -5,29 +5,21 @@ import { useTranslations } from "next-intl";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
-import { AlertCircle, Network, Pencil, Plus, Trash2 } from "lucide-react";
+import type { PageConfirmAction } from "@/components/ui/page-confirm-dialog";
+import { Network, Pencil, Plus, Trash2 } from "lucide-react";
 import {
   NetworkEventConfig,
   ServiceMonitoringCapabilities,
   serviceMonitoringService,
 } from "@/lib/api/service-monitoring";
-import type { ApiError } from "@/lib/types/api";
 import { NetworkEventModal } from "./NetworkEventModal";
 
 interface NetworkEventTabProps {
   config: NetworkEventConfig | null;
   caps: ServiceMonitoringCapabilities;
   hasWrite: boolean;
+  /** Opens the page's Cancel / Apply confirm. */
+  onConfirm: (action: PageConfirmAction) => void;
   onSuccess: () => void;
 }
 
@@ -39,33 +31,21 @@ const EVENT_LABELS: Record<string, "networkEvent.events.addr" | "networkEvent.ev
   rule: "networkEvent.events.rule",
 };
 
-export function NetworkEventTab({ config, caps, hasWrite, onSuccess }: NetworkEventTabProps) {
+export function NetworkEventTab({ config, caps, hasWrite, onConfirm, onSuccess }: NetworkEventTabProps) {
   const t = useTranslations("serviceMonitoring");
   const tc = useTranslations("common");
   const [modalOpen, setModalOpen] = useState(false);
-  const [deleteOpen, setDeleteOpen] = useState(false);
-  const [deleting, setDeleting] = useState(false);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const openDelete = () => {
-    setDeleteError(null);
-    setDeleteOpen(true);
-  };
-
-  const handleDelete = async (e: React.MouseEvent) => {
-    // AlertDialogAction closes on click; stay open until the commit succeeds.
-    e.preventDefault();
-    setDeleting(true);
-    setDeleteError(null);
-    try {
-      await serviceMonitoringService.deleteNetworkEvent();
-      setDeleteOpen(false);
-      onSuccess();
-    } catch (err) {
-      setDeleteError((err as ApiError).message || tc("operationFailed"));
-    } finally {
-      setDeleting(false);
-    }
+    onConfirm({
+      title: t("networkEvent.removeTitle"),
+      description: t("networkEvent.removeDescription"),
+      confirmLabel: t("common.remove"),
+      failedMessage: tc("operationFailed"),
+      destructive: true,
+      run: () => serviceMonitoringService.deleteNetworkEvent(),
+      onSuccess,
+    });
   };
 
   if (!config) {
@@ -166,35 +146,6 @@ export function NetworkEventTab({ config, caps, hasWrite, onSuccess }: NetworkEv
         />
       )}
 
-      <AlertDialog
-        open={deleteOpen}
-        onOpenChange={(open) => { if (!open && !deleting) setDeleteOpen(false); }}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t("networkEvent.removeTitle")}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {t("networkEvent.removeDescription")}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          {deleteError && (
-            <div className="flex items-start gap-2 rounded-md border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive">
-              <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-              <span className="whitespace-pre-wrap">{deleteError}</span>
-            </div>
-          )}
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={deleting}>{tc("cancel")}</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={handleDelete}
-              disabled={deleting}
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-            >
-              {t("common.remove")}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
     </div>
   );
 }

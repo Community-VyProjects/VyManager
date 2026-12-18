@@ -10,17 +10,18 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NamedListSelect } from "@/components/ui/named-list-select";
-import { AlertCircle, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import {
   MASKED_SECRET,
   TelegrafAzure,
   ServiceMonitoringCapabilities,
   serviceMonitoringService,
 } from "@/lib/api/service-monitoring";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 
 interface TelegrafAzureModalProps {
   open: boolean;
@@ -93,7 +94,7 @@ export function TelegrafAzureModal({ open, onOpenChange, original, caps, onSucce
       });
       onSuccess();
     } catch (err) {
-      setError((err as ApiError).message || tc("operationFailed"));
+      setError(caughtMessage(err, tc("operationFailed")));
     } finally {
       setSubmitting(false);
     }
@@ -106,7 +107,7 @@ export function TelegrafAzureModal({ open, onOpenChange, original, caps, onSucce
           <DialogTitle>{t("telegraf.configureOutput", { name: "Azure Data Explorer" })}</DialogTitle>
         </DialogHeader>
 
-        <div className="space-y-4 py-1">
+        <fieldset disabled={submitting} className="space-y-4 py-1 min-w-0">
           <div className="space-y-2">
             <Label htmlFor="azure-url">{t("telegraf.azure.endpointUrl")}</Label>
             <Input
@@ -135,6 +136,7 @@ export function TelegrafAzureModal({ open, onOpenChange, original, caps, onSucce
           <div className="space-y-2">
             <Label htmlFor="azure-group-metrics">{t("telegraf.azure.groupMetrics")}</Label>
             <NamedListSelect
+              disabled={submitting}
               id="azure-group-metrics"
               value={groupMetrics}
               names={groupMetricsValues}
@@ -169,14 +171,9 @@ export function TelegrafAzureModal({ open, onOpenChange, original, caps, onSucce
               onChange={(e) => setTenantId(e.target.value)}
             />
           </div>
-        </div>
+        </fieldset>
 
-        {error && (
-          <div className="flex items-start gap-2 rounded-md border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive">
-            <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-            <span className="whitespace-pre-wrap">{error}</span>
-          </div>
-        )}
+        <FormErrorLine message={error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={submitting}>

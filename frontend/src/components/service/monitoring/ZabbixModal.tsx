@@ -11,13 +11,14 @@ import {
 } from "@/components/ui/dialog";
 import { VrfSelect } from "@/components/ui/vrf-select";
 import { Button } from "@/components/ui/button";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Separator } from "@/components/ui/separator";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { NamedListSelect } from "@/components/ui/named-list-select";
-import { AlertCircle, Loader2, Plus, Trash2 } from "lucide-react";
+import { Loader2, Plus, Trash2 } from "lucide-react";
 import {
   MASKED_SECRET,
   ZabbixConfig,
@@ -25,7 +26,7 @@ import {
   ServiceMonitoringCapabilities,
   serviceMonitoringService,
 } from "@/lib/api/service-monitoring";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 import { firstRangeProblem, type NumberRange } from "@/lib/validators/number-range";
 import { withPendingValue } from "@/lib/multi-value-pending";
 import { MONITORING_PORT_RANGE, ZABBIX_LOG_SIZE_RANGE } from "@/lib/api/service-monitoring-ranges";
@@ -196,7 +197,7 @@ export function ZabbixModal({ open, onOpenChange, original, caps, onSuccess }: Z
       });
       onSuccess();
     } catch (err) {
-      setError((err as ApiError).message || tc("operationFailed"));
+      setError(caughtMessage(err, tc("operationFailed")));
     } finally {
       setSubmitting(false);
     }
@@ -209,7 +210,7 @@ export function ZabbixModal({ open, onOpenChange, original, caps, onSuccess }: Z
           <DialogTitle>{original ? t("zabbix.editTitle") : t("zabbix.configureTitle")}</DialogTitle>
         </DialogHeader>
 
-        <div className="space-y-6 py-1">
+        <fieldset disabled={submitting} className="space-y-6 py-1 min-w-0">
           {/* Identity */}
           <div className="space-y-3">
             <p className="text-sm font-semibold">{t("zabbix.identity")}</p>
@@ -238,7 +239,7 @@ export function ZabbixModal({ open, onOpenChange, original, caps, onSuccess }: Z
             {caps.features.zabbix_agent.vrf.supported && (
               <div className="space-y-2">
                 <Label htmlFor="z-vrf">{tc("vrf")}</Label>
-                <VrfSelect id="z-vrf" value={vrf} onValueChange={setVrf} />
+                <VrfSelect id="z-vrf" value={vrf} onValueChange={setVrf} disabled={submitting} />
               </div>
             )}
           </div>
@@ -356,7 +357,7 @@ export function ZabbixModal({ open, onOpenChange, original, caps, onSuccess }: Z
                 <p className="text-sm font-semibold">{t("zabbix.authentication")}</p>
                 <div className="space-y-2">
                   <Label htmlFor="z-auth-mode">{t("zabbix.mode")}</Label>
-                  <NamedListSelect id="z-auth-mode" value={authMode} names={authModes} onValueChange={setAuthMode} />
+                  <NamedListSelect id="z-auth-mode" value={authMode} names={authModes} onValueChange={setAuthMode} disabled={submitting} />
                 </div>
                 <div className="grid grid-cols-2 gap-3">
                   <div className="space-y-2">
@@ -420,6 +421,7 @@ export function ZabbixModal({ open, onOpenChange, original, caps, onSuccess }: Z
               <div className="space-y-2">
                 <Label htmlFor="z-debug-level">{t("zabbix.debugLevel")}</Label>
                 <NamedListSelect
+                  disabled={submitting}
                   id="z-debug-level"
                   value={debugLevel}
                   names={debugLevels}
@@ -450,14 +452,9 @@ export function ZabbixModal({ open, onOpenChange, original, caps, onSuccess }: Z
               </Label>
             </div>
           </div>
-        </div>
+        </fieldset>
 
-        {error && (
-          <div className="flex items-start gap-2 rounded-md border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive">
-            <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-            <span className="whitespace-pre-wrap">{error}</span>
-          </div>
-        )}
+        <FormErrorLine message={error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={submitting}>

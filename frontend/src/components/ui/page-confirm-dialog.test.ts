@@ -26,8 +26,12 @@ const CALLERS = [
   "src/components/openfabric/OpenfabricContent.tsx",
   "src/components/pim/PimContent.tsx",
   "src/components/pim6/Pim6Content.tsx",
+  "src/components/service/broadcast-relay/BroadcastRelayContent.tsx",
+  "src/components/service/dhcp-relay/DHCPRelayContent.tsx",
+  "src/components/service/dhcpv6-relay/DHCPv6RelayContent.tsx",
   "src/components/service/dhcpv6-server/DHCPv6ServerContent.tsx",
   "src/components/service/dns-forwarding/DNSForwardingContent.tsx",
+  "src/components/service/monitoring/ServiceMonitoringContent.tsx",
   "src/components/service/suricata/SuricataContent.tsx",
   "src/components/service/suricata/SuricataEditor.tsx",
   "src/components/system/settings/ArchiveRestoreModal.tsx",
@@ -55,6 +59,7 @@ const REMOVED_COPIES = [
   "src/components/openfabric/OpenfabricDeleteDialog.tsx",
   "src/components/pim/DeletePimItemModal.tsx",
   "src/components/pim6/DeletePim6ItemModal.tsx",
+  "src/components/service/broadcast-relay/DeleteBroadcastRelayInstanceModal.tsx",
   "src/components/system/settings/SettingsConfirmDialog.tsx",
 ];
 
@@ -90,6 +95,9 @@ describe("page confirm dialog", () => {
       "mpls/MplsContent.tsx",
       "nhrp/NhrpContent.tsx",
       "openfabric/OpenfabricContent.tsx",
+      "service/dhcp-relay/DHCPRelayContent.tsx",
+      "service/dhcpv6-relay/DHCPv6RelayContent.tsx",
+      "service/monitoring/ServiceMonitoringContent.tsx",
     ]) {
       const src = read(`src/components/${file}`);
       assert.match(src, /<PageConfirmDialog open=\{confirmOpen\} onOpenChange=\{setConfirmOpen\} action=\{confirm\} \/>/, file);
@@ -97,6 +105,32 @@ describe("page confirm dialog", () => {
     }
     assert.doesNotMatch(read("src/components/high-availability/HighAvailabilityContent.tsx"), /function ConfirmDialog\b/);
     assert.match(read("src/components/isis/IsisFrrCard.tsx"), /import type \{ PageConfirmAction \} from "@\/components\/ui\/page-confirm-dialog";/);
+  });
+
+  it("opens the monitoring tabs' removals through the page confirm", () => {
+    for (const tab of ["TelegrafTab", "ZabbixTab", "PrometheusTab", "NetworkEventTab"]) {
+      const src = read(`src/components/service/monitoring/${tab}.tsx`);
+      assert.match(src, /import type \{ PageConfirmAction \} from "@\/components\/ui\/page-confirm-dialog";/, tab);
+      assert.match(src, /onConfirm: \(action: PageConfirmAction\) => void;/, tab);
+      assert.doesNotMatch(src, /<AlertDialog\b|setDeleteError|setDeleting/, tab);
+      assert.equal(src.match(/onConfirm\(\{/g)?.length, 1, tab);
+    }
+    const page = read("src/components/service/monitoring/ServiceMonitoringContent.tsx");
+    assert.equal(page.match(/onConfirm=\{openConfirm\}/g)?.length, 4);
+  });
+
+  it("closes the relay confirms when a refresh drops their subject", () => {
+    for (const file of ["service/dhcp-relay/DHCPRelayContent.tsx", "service/dhcpv6-relay/DHCPv6RelayContent.tsx"]) {
+      const src = read(`src/components/${file}`);
+      assert.match(src, /configured && \(confirmKind === "delete" \|\| \(confirmKind === "enable"\) === config\.disabled\);/, file);
+      assert.match(src, /if \(confirmOpen && !confirmSubjectPresent\) setConfirmOpen\(false\);/, file);
+    }
+    const broadcast = read("src/components/service/broadcast-relay/BroadcastRelayContent.tsx");
+    assert.match(broadcast, /case "deleteInstance": return config\.instances\.some\(\(inst\) => inst\.id === action\.id\);/);
+    assert.match(broadcast, /if \(confirmOpen && confirmSubject && !subjectPresent\(confirmSubject\)\) setConfirmOpen\(false\);/);
+    // The instance delete reads the config on screen, so the action is built each render.
+    assert.match(broadcast, /action=\{confirmSubject && pageConfirm\(confirmSubject\)\}/);
+    assert.match(broadcast, /run: \(\) => broadcastRelayService\.deleteInstance\(config, action\.id\),/);
   });
 
   it("closes the NHRP and OpenFabric confirm when a refresh drops its subject", () => {

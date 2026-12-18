@@ -13,59 +13,39 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
-import { AlertCircle, Monitor, Pencil, Plus, Trash2 } from "lucide-react";
+import type { PageConfirmAction } from "@/components/ui/page-confirm-dialog";
+import { Monitor, Pencil, Plus, Trash2 } from "lucide-react";
 import {
   ZabbixConfig,
   ServiceMonitoringCapabilities,
   serviceMonitoringService,
 } from "@/lib/api/service-monitoring";
-import type { ApiError } from "@/lib/types/api";
 import { ZabbixModal } from "./ZabbixModal";
 
 interface ZabbixTabProps {
   config: ZabbixConfig | null;
   caps: ServiceMonitoringCapabilities;
   hasWrite: boolean;
+  /** Opens the page's Cancel / Apply confirm. */
+  onConfirm: (action: PageConfirmAction) => void;
   onSuccess: () => void;
 }
 
-export function ZabbixTab({ config, caps, hasWrite, onSuccess }: ZabbixTabProps) {
+export function ZabbixTab({ config, caps, hasWrite, onConfirm, onSuccess }: ZabbixTabProps) {
   const t = useTranslations("serviceMonitoring");
   const tc = useTranslations("common");
   const [modalOpen, setModalOpen] = useState(false);
-  const [deleteOpen, setDeleteOpen] = useState(false);
-  const [deleting, setDeleting] = useState(false);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const openDelete = () => {
-    setDeleteError(null);
-    setDeleteOpen(true);
-  };
-
-  const handleDelete = async (e: React.MouseEvent) => {
-    // AlertDialogAction closes on click; stay open until the commit succeeds.
-    e.preventDefault();
-    setDeleting(true);
-    setDeleteError(null);
-    try {
-      await serviceMonitoringService.deleteZabbix();
-      setDeleteOpen(false);
-      onSuccess();
-    } catch (err) {
-      setDeleteError((err as ApiError).message || tc("operationFailed"));
-    } finally {
-      setDeleting(false);
-    }
+    onConfirm({
+      title: t("zabbix.removeTitle"),
+      description: t("zabbix.removeDescription"),
+      confirmLabel: t("common.remove"),
+      failedMessage: tc("operationFailed"),
+      destructive: true,
+      run: () => serviceMonitoringService.deleteZabbix(),
+      onSuccess,
+    });
   };
 
   if (!config) {
@@ -254,35 +234,6 @@ export function ZabbixTab({ config, caps, hasWrite, onSuccess }: ZabbixTabProps)
         />
       )}
 
-      <AlertDialog
-        open={deleteOpen}
-        onOpenChange={(open) => { if (!open && !deleting) setDeleteOpen(false); }}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t("zabbix.removeTitle")}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {t("zabbix.removeDescription")}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          {deleteError && (
-            <div className="flex items-start gap-2 rounded-md border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive">
-              <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-              <span className="whitespace-pre-wrap">{deleteError}</span>
-            </div>
-          )}
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={deleting}>{tc("cancel")}</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={handleDelete}
-              disabled={deleting}
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-            >
-              {t("common.remove")}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
     </div>
   );
 }
