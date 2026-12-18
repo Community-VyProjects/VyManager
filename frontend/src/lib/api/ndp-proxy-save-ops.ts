@@ -8,7 +8,7 @@ import type {
 import { isIPv6Address } from "../validators/ipv6-address";
 import { isIPv6Prefix } from "../validators/ipv6-prefix";
 import { canonicalPrefix } from "../validators/ip-address";
-import { parseWhole } from "../validators/number-range";
+import { inRange, parseWhole } from "../validators/number-range";
 
 // Re-exported for the screens and save ops that read it from here.
 export { parseWhole };
@@ -27,8 +27,7 @@ function text(value: string | null | undefined): string {
 
 /** A typed whole number outside the range (blank is unset and never out of range). */
 export function outOfRange(value: string, range: NumericRange): boolean {
-  const n = parseWhole(value);
-  return n !== null && (Number.isNaN(n) || n < range.min || n > range.max);
+  return !inRange(value, range);
 }
 
 // ---------------------------------------------------------------------------

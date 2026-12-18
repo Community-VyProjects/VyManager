@@ -63,7 +63,7 @@
       "serverInvalid": "服务器 {value} 必须是 IP 地址或主机名",
       "keyRequired": "nsupdate 需要密钥文件",
       "zoneInvalid": "区域 {value} 必须是域名（字母、数字、- 和 .）",
-      "descriptionTooLong": "描述最多 {max} 个字符",
+      "descriptionTooLong": "描述最多 {max} 个字节",
       "ttlRange": "TTL 必须在 {min} 到 {max} 之间",
       "expiryTimeRange": "过期时间必须在 {min} 到 {max} 秒之间",
       "waitTimeRange": "等待时间必须在 {min} 到 {max} 秒之间",

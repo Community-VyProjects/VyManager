@@ -63,7 +63,7 @@
       "serverInvalid": "Server {value} must be an IP address or a host name",
       "keyRequired": "nsupdate requires a key file",
       "zoneInvalid": "Zone {value} must be a domain name (letters, digits, - and .)",
-      "descriptionTooLong": "Description must be at most {max} characters",
+      "descriptionTooLong": "The description can be at most {max} bytes (UTF-8)",
       "ttlRange": "TTL must be between {min} and {max}",
       "expiryTimeRange": "Expiry time must be between {min} and {max} seconds",
       "waitTimeRange": "Wait time must be between {min} and {max} seconds",

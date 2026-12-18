@@ -450,15 +450,36 @@ describe("entry lab validators", () => {
     for (const ok of ["http://checkip.dyndns.org", "https://api.ipify.org/", " https://192.0.2.1:8080/ip "]) {
       assert.equal(problem(null, { ...web, webUrl: ok }), null, ok);
     }
-    for (const bad of ["checkip.dyndns.org", "ftp://checkip.dyndns.org", "https://", "http//x"]) {
+    for (const ok of ["https://[2001:db8::1]/ip", "http://checkip.dyndns.org:8245", "https://api.ipify.org?format=text"]) {
+      assert.equal(problem(null, { ...web, webUrl: ok }), null, ok);
+    }
+    // Lab-checked on 1.4 and 1.5: the scheme is case-insensitive, user info and underscores are taken.
+    for (const ok of ["HTTPS://x.example", "Http://x.example", "http://x_y.example/", "http://user@x.example/"]) {
+      assert.equal(problem(null, { ...web, webUrl: ok }), null, ok);
+    }
+    for (const bad of [
+      "checkip.dyndns.org",
+      "ftp://checkip.dyndns.org",
+      "https://",
+      "http//x",
+      // `new URL` takes these; the lab does not.
+      "http:x.example",
+      "http:/x.example",
+      "http://-x/",
+      "http://[192.0.2.1]/",
+      "http://x.example:99999/",
+    ]) {
       assert.deepEqual(problem(null, { ...web, webUrl: bad }), { key: "webUrlInvalid", values: { value: bad } }, bad);
     }
   });
 
-  it("takes a description of at most 255 characters", () => {
+  it("takes a description of at most 255 UTF-8 bytes", () => {
     assert.equal(DESCRIPTION_MAX_LENGTH, 255);
     assert.equal(problem(null, { ...FULL, description: "d".repeat(255) }), null);
     assert.deepEqual(problem(null, { ...FULL, description: "d".repeat(256) }), { key: "descriptionTooLong", values: { max: 255 } });
+    // The lab counts UTF-8 bytes: 85 CJK characters (255 bytes) pass, 86 are refused.
+    assert.equal(problem(null, { ...FULL, description: "描".repeat(85) }), null);
+    assert.deepEqual(problem(null, { ...FULL, description: "描".repeat(86) }), { key: "descriptionTooLong", values: { max: 255 } });
   });
 });
 

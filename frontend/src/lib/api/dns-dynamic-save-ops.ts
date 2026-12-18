@@ -8,6 +8,8 @@ import type {
 } from "./dns-dynamic";
 import { inRange, parseWhole } from "../validators/number-range";
 import { isFqdn, isIPAddressOrFqdn } from "../validators/ip-address";
+import { isIPv6Address } from "../validators/ipv6-address";
+import { utf8Length } from "../validators/utf8-length";
 import { withPendingValue } from "../multi-value-pending";
 
 /** What GET /config returns for a stored password. Never sent back. */
@@ -31,17 +33,29 @@ const ASCII_PATTERN = /^[\x00-\x7F]*$/;
 /** `host-name` regex on both labs, matched whole: a host-name, or `@`/`*` and an optional suffix. */
 const HOSTNAME_PATTERN = /^(?:[A-Za-z0-9][-.A-Za-z0-9]*[A-Za-z0-9]|[@*][-.A-Za-z0-9]*)$/;
 
-/** `description` is at most 255 characters on both labs. */
+/** `description` is `.{0,255}` on both labs, which counts UTF-8 bytes. */
 export const DESCRIPTION_MAX_LENGTH = 255;
 
-/** `address web url`: the lab takes an http or https URL. */
+/**
+ * `http://` or `https://` in any case, optional user info, a host (bracketed IPv6, or text up to
+ * `:`, `/`, `?`, `#`), then an optional port and the rest.
+ */
+const WEB_URL = /^https?:\/\/(?:[^@/?#[\]]*@)?(\[[^\]]*\]|[^:/?#[\]@]+)(?::(\d{1,5}))?(?:[/?#].*)?$/i;
+
+/** One host name label as the lab's URL check takes it: underscores allowed, no leading or trailing hyphen. */
+const HOST_LABEL = /^(?!-)[A-Za-z0-9_-]{1,63}(?<!-)$/;
+
+/**
+ * `address web url`: the lab takes an `http://` or `https://` URL whose host is an IP address or a
+ * host name. `new URL` alone also takes `http:x.example` and `http://-x/`, which the lab refuses.
+ */
 function isWebUrl(value: string): boolean {
-  try {
-    const url = new URL(value);
-    return (url.protocol === "http:" || url.protocol === "https:") && url.hostname !== "";
-  } catch {
-    return false;
-  }
+  const m = WEB_URL.exec(value);
+  if (!m) return false;
+  const [, host, port] = m;
+  if (port !== undefined && Number(port) > 65535) return false;
+  if (host.startsWith("[")) return isIPv6Address(host.slice(1, -1));
+  return isIPAddressOrFqdn(host) || host.split(".").every((label) => HOST_LABEL.test(label));
 }
 
 export type AddressSource = "interface" | "web";
@@ -259,7 +273,7 @@ export function dnsDynamicEntryProblem(
   }
   if (updated.server && !isIPAddressOrFqdn(updated.server)) return { key: "serverInvalid", values: { value: updated.server } };
   if (updated.zone && !isFqdn(updated.zone)) return { key: "zoneInvalid", values: { value: updated.zone } };
-  if (updated.description && updated.description.length > DESCRIPTION_MAX_LENGTH) {
+  if (updated.description && utf8Length(updated.description) > DESCRIPTION_MAX_LENGTH) {
     return { key: "descriptionTooLong", values: { max: DESCRIPTION_MAX_LENGTH } };
   }
 

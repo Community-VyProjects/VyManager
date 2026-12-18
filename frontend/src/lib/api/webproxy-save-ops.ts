@@ -319,13 +319,14 @@ export function timePeriodOps(period: SquidGuardTimePeriod, original: SquidGuard
 // ----- Drafts and save checks ----------------------------------------------
 
 /**
- * Why a save is refused, as a `errors.<key>` message: `field` names the field (the modal shows its
- * label) and `values` the rest of the text.
+ * Why a save is refused: `field` names the field (the modal shows its label) and `values` the rest
+ * of the text. `range` is shown with the shared `common.rangeError`; every other key is a
+ * `webproxy.errors.<key>` message.
  */
 type ProblemKey = "required" | "comma" | "namePattern" | "exists" | "range" | "listRange" | "portDefault" | "timeFormat";
 
-/** The keys a name check returns; a dialog with no number field never sees `range`. */
-type NameProblemKey = "required" | "comma" | "namePattern" | "exists" | "timeFormat";
+/** The keys `nameProblem` returns. */
+type NameProblemKey = "required" | "comma" | "exists";
 
 interface WebProxyProblem<F extends string, K extends ProblemKey = ProblemKey> {
   key: K;
@@ -729,7 +730,7 @@ export function sourceGroupProblem(
   group: SquidGuardSourceGroup,
   existing: readonly string[],
   isEdit: boolean,
-): WebProxyProblem<"name", NameProblemKey> | null {
+): WebProxyProblem<"name", NameProblemKey | "namePattern"> | null {
   const name = group.name.trim();
   const taken = nameProblem("name", name, existing, isEdit);
   if (taken) return taken;
@@ -746,7 +747,7 @@ export function timePeriodProblem(
   period: SquidGuardTimePeriod,
   existing: readonly string[],
   isEdit: boolean,
-): WebProxyProblem<"name" | "time", NameProblemKey> | null {
+): WebProxyProblem<"name" | "time", NameProblemKey | "timeFormat"> | null {
   const name = nameProblem<"name" | "time">("name", period.name.trim(), existing, isEdit);
   if (name) return name;
   for (const { day, time } of period.days) {
