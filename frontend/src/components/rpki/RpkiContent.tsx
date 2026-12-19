@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -33,19 +33,22 @@ import {
   RpkiCacheServer,
 } from "@/lib/api/rpki";
 import {
+  rpkiDeleteSubjectPresent,
   rpkiRange,
   rpkiTimerFields,
   rpkiTimerProblem,
   RPKI_TIMER_KEYS,
   type RpkiCacheFields,
+  type RpkiDeleteKind,
+  type RpkiDeleteSubject,
   type RpkiTimerFields,
   type RpkiTimerKey,
 } from "@/lib/api/rpki-save-ops";
 import { pkiService } from "@/lib/api/pki";
-import type { ApiError } from "@/lib/types/api";
 import { caughtMessage } from "@/lib/api-error";
+import { isRefused } from "@/lib/refused-reads";
+import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { RpkiCacheServerModal } from "./RpkiCacheServerModal";
-import { DeleteRpkiItemModal, type RpkiDeleteKind } from "./DeleteRpkiItemModal";
 import { useRpkiProblemText } from "./useRpkiProblemText";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
@@ -82,11 +85,9 @@ export function RpkiContent() {
   const [modalKey, setModalKey] = useState(0);
   const [cacheModalOpen, setCacheModalOpen] = useState(false);
   const [editingServer, setEditingServer] = useState<RpkiCacheServer | null>(null);
-  const [deleteOpen, setDeleteOpen] = useState(false);
-  const [deleteTarget, setDeleteTarget] = useState<{ kind: RpkiDeleteKind; address: string }>({
-    kind: "cache",
-    address: "",
-  });
+  // Page confirm. The subject stays set after close so the text does not change while it animates out.
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [confirmSubject, setConfirmSubject] = useState<RpkiDeleteSubject | null>(null);
 
   // Settings inline-edit
   const [settingsEditing, setSettingsEditing] = useState(false);
@@ -119,7 +120,7 @@ export function RpkiContent() {
     } catch (err: unknown) {
       setSshKeyNames([]);
       // A 403 stays silent: the user may not read PKI.
-      setListErrors((err as ApiError).status !== 403 ? [t("errors.loadSshKeys")] : []);
+      setListErrors(isRefused(err) ? [] : [t("errors.loadSshKeys")]);
     }
   }, [hasWritePermission, t]);
 
@@ -189,19 +190,39 @@ export function RpkiContent() {
     await reload();
   };
 
-  const openDelete = (kind: RpkiDeleteKind, address: string) => {
-    setDeleteTarget({ kind, address });
-    setModalKey((k) => k + 1);
-    setDeleteOpen(true);
+  const openDelete = (kind: RpkiDeleteKind, name: string) => {
+    if (!hasWritePermission) return;
+    setConfirmSubject({ kind, name });
+    setConfirmOpen(true);
   };
 
-  const confirmDelete = async () => {
-    if (deleteTarget.kind === "all") await rpkiService.deleteRpki();
-    else await rpkiService.deleteCacheServer(deleteTarget.address);
-    // The commit runs before the close, so a failed commit leaves the dialog open.
-    setDeleteOpen(false);
-    void reload();
-  };
+  const mono = (chunks: ReactNode) => <span className="font-mono font-semibold">{chunks}</span>;
+
+  /** The confirm for a page delete; a refused commit keeps it open with the device error. */
+  const pageConfirm = (subject: RpkiDeleteSubject): PageConfirmAction =>
+    subject.kind === "all"
+      ? {
+          title: t("deleteAll.title"),
+          description: t("deleteAll.description"),
+          confirmLabel: t("deleteAll.title"),
+          failedMessage: t("errors.deleteRpki"),
+          destructive: true,
+          run: () => rpkiService.deleteRpki(),
+          onSuccess: () => void reload(),
+        }
+      : {
+          title: t("delete.title"),
+          description: t.rich("delete.description", { address: subject.name, mono }),
+          confirmLabel: t("delete.confirm"),
+          failedMessage: t("errors.deleteCache"),
+          destructive: true,
+          run: () => rpkiService.deleteCacheServer(subject.name),
+          onSuccess: () => void reload(),
+        };
+
+  // A refresh that drops the subject closes its confirm instead of offering a delete the device would refuse.
+  const subjectPresent = !!config && !!confirmSubject && rpkiDeleteSubjectPresent(config, confirmSubject);
+  if (confirmOpen && !subjectPresent) setConfirmOpen(false);
 
   // ============================================================================
   // Settings Handler
@@ -254,7 +275,7 @@ export function RpkiContent() {
   if (error && !config) {
     return (
       <div className="flex flex-col items-center justify-center h-full gap-4">
-        <p className="text-destructive">{error}</p>
+        <FormErrorLine message={error} />
         <Button variant="outline" onClick={retry}>
           {tc("retry")}
         </Button>
@@ -324,10 +345,8 @@ export function RpkiContent() {
           )}
 
           {listErrors.length > 0 && (
-            <div className="mb-4 p-3 rounded-md bg-destructive/10 text-destructive text-sm">
-              {listErrors.map((message) => (
-                <p key={message}>{message}</p>
-              ))}
+            <div className="mb-4">
+              <FormErrorLine message={listErrors.join("\n")} />
             </div>
           )}
 
@@ -484,6 +503,7 @@ export function RpkiContent() {
                                   className="h-7 w-7"
                                   onClick={() => openCache(server)}
                                   disabled={writeBusy}
+                                  aria-label={tc("edit")}
                                 >
                                   <Pencil className="h-3.5 w-3.5" />
                                 </Button>
@@ -493,6 +513,7 @@ export function RpkiContent() {
                                   className="h-7 w-7 text-destructive hover:text-destructive"
                                   onClick={() => openDelete("cache", server.address)}
                                   disabled={writeBusy}
+                                  aria-label={tc("delete")}
                                 >
                                   <Trash2 className="h-3.5 w-3.5" />
                                 </Button>
@@ -582,13 +603,10 @@ export function RpkiContent() {
         sshKeyNames={sshKeyNames}
       />
 
-      <DeleteRpkiItemModal
-        key={`delete-${modalKey}`}
-        open={deleteOpen}
-        onOpenChange={setDeleteOpen}
-        kind={deleteTarget.kind}
-        serverAddress={deleteTarget.address}
-        onConfirm={confirmDelete}
+      <PageConfirmDialog
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        action={confirmSubject && pageConfirm(confirmSubject)}
       />
     </>
   );

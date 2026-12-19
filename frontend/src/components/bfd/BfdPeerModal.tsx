@@ -18,7 +18,7 @@ import { NamedListSelect } from "@/components/ui/named-list-select";
 import { VrfSelect } from "@/components/ui/vrf-select";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Loader2 } from "lucide-react";
-import { thrownMessage } from "@/lib/api-error";
+import { caughtMessage } from "@/lib/api-error";
 import type { BfdCapabilities, BfdPeer } from "@/lib/api/bfd";
 import {
   bfdPeerFields,
@@ -84,7 +84,7 @@ export function BfdPeerModal({
       await onSubmit(fields);
       onOpenChange(false);
     } catch (err) {
-      setError(thrownMessage(err, t("errors.savePeer")));
+      setError(caughtMessage(err, t("errors.savePeer")));
     } finally {
       setLoading(false);
     }

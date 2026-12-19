@@ -1,4 +1,4 @@
-import type { BfdBatchOperation, BfdPeer, BfdProfile } from "./bfd";
+import type { BfdBatchOperation, BfdConfig, BfdPeer, BfdProfile } from "./bfd";
 import { inRange, type NumberRange } from "../validators/number-range";
 import { canonicalAddress, isIPAddress } from "../validators/ip-address";
 import { isIPv6Address } from "../validators/ipv6-address";
@@ -263,4 +263,25 @@ export const bfdDeleteOps = {
 /** Peers that name the profile; both labs reject deleting a profile a peer still uses. */
 export function bfdProfileUsers(name: string, peers: BfdPeer[]): string[] {
   return peers.filter((peer) => peer.profile === name).map((peer) => peer.address);
+}
+
+// ============================================================================
+// Page deletes
+// ============================================================================
+
+export type BfdDeleteKind = "peer" | "profile";
+
+/** What a page delete removes: a peer address or a profile name. */
+export interface BfdDeleteSubject {
+  kind: BfdDeleteKind;
+  name: string;
+}
+
+/** True while the loaded config still holds the subject, so its confirm may stay open. */
+export function bfdDeleteSubjectPresent(config: BfdConfig, subject: BfdDeleteSubject): boolean {
+  const { name } = subject;
+  switch (subject.kind) {
+    case "peer": return config.peers.some((peer) => peer.address === name);
+    case "profile": return config.profiles.some((profile) => profile.name === name);
+  }
 }

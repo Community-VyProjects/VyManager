@@ -5,6 +5,7 @@ import {
   rpkiCacheOps,
   rpkiCacheProblem,
   rpkiDeleteOps,
+  rpkiDeleteSubjectPresent,
   rpkiTimerFields,
   rpkiTimerOps,
   rpkiTimerProblem,
@@ -339,5 +340,14 @@ describe("batchConfigure", () => {
     } finally {
       apiClient.post = original;
     }
+  });
+});
+
+describe("rpki page deletes", () => {
+  it("keep the confirm only while the loaded config holds the subject", () => {
+    assert.equal(rpkiDeleteSubjectPresent(config(), { kind: "cache", name: PLAIN.address }), true);
+    assert.equal(rpkiDeleteSubjectPresent(config(), { kind: "cache", name: "gone" }), false);
+    assert.equal(rpkiDeleteSubjectPresent(config(), { kind: "all", name: "" }), true);
+    assert.equal(rpkiDeleteSubjectPresent(config({ configured: false, cache_servers: [] }), { kind: "all", name: "" }), false);
   });
 });

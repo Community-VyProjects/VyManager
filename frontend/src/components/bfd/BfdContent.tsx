@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, type ReactNode } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { Card, CardContent } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -28,7 +28,7 @@ import {
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { usePermissions } from "@/hooks/usePermissions";
-import { thrownMessage } from "@/lib/api-error";
+import { caughtMessage } from "@/lib/api-error";
 import { FeatureGroup } from "@/lib/api/user-management";
 import {
   bfdService,
@@ -38,11 +38,18 @@ import {
   type BfdProfile,
   type BfdPeerStatus,
 } from "@/lib/api/bfd";
-import { bfdProfileUsers, type BfdPeerFields, type BfdProfileFields } from "@/lib/api/bfd-save-ops";
+import {
+  bfdDeleteSubjectPresent,
+  bfdProfileUsers,
+  type BfdDeleteKind,
+  type BfdDeleteSubject,
+  type BfdPeerFields,
+  type BfdProfileFields,
+} from "@/lib/api/bfd-save-ops";
 import { bfdDiagnosticKey, bfdDurationParts } from "./bfd-live";
 import { BfdPeerModal } from "./BfdPeerModal";
 import { BfdProfileModal } from "./BfdProfileModal";
-import { DeleteBfdItemModal, type BfdDeleteKind } from "./DeleteBfdItemModal";
+import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 
 export function BfdContent() {
   const t = useTranslations("bfd");
@@ -61,7 +68,8 @@ export function BfdContent() {
 
   // Live (operational) BFD sessions — includes dynamic peers from routing protocols
   const [liveSessions, setLiveSessions] = useState<BfdPeerStatus[]>([]);
-  const [liveLoading, setLiveLoading] = useState(false);
+  // True from mount: the first read starts in the mount effect.
+  const [liveLoading, setLiveLoading] = useState(true);
   const [liveError, setLiveError] = useState<string | null>(null);
 
   // Modal state. The subject stays set after close so the dialog keeps its
@@ -71,11 +79,9 @@ export function BfdContent() {
   const [editingPeer, setEditingPeer] = useState<BfdPeer | null>(null);
   const [profileModalOpen, setProfileModalOpen] = useState(false);
   const [editingProfile, setEditingProfile] = useState<BfdProfile | null>(null);
-  const [deleteOpen, setDeleteOpen] = useState(false);
-  const [deleteTarget, setDeleteTarget] = useState<{ kind: BfdDeleteKind; name: string }>({
-    kind: "peer",
-    name: "",
-  });
+  // Page confirm. The subject stays set after close so the text does not change while it animates out.
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [confirmSubject, setConfirmSubject] = useState<BfdDeleteSubject | null>(null);
 
   // ==========================================================================
   // Data loading
@@ -94,32 +100,37 @@ export function BfdContent() {
   /** Full-page load: the spinner shows until the first read settles. */
   const load = useCallback((refresh: boolean) => {
     return fetchData(refresh)
-      .catch((err) => setError(thrownMessage(err, t("content.loadConfigFailed"))))
+      .catch((err) => setError(caughtMessage(err, t("content.loadConfigFailed"))))
       .finally(() => setLoading(false));
   }, [fetchData, t]);
 
-  const loadLiveSessions = useCallback(async () => {
-    setLiveLoading(true);
+  /** Reads the live sessions; the caller sets `liveLoading` first (the mount state already has it set). */
+  const fetchLiveSessions = useCallback(async () => {
     try {
       const status = await bfdService.getStatus();
       setLiveSessions(status.peers);
       setLiveError(null);
     } catch (err) {
-      setLiveError(thrownMessage(err, t("content.loadLiveFailed")));
+      setLiveError(caughtMessage(err, t("content.loadLiveFailed")));
     } finally {
       setLiveLoading(false);
     }
   }, [t]);
 
+  const loadLiveSessions = () => {
+    setLiveLoading(true);
+    void fetchLiveSessions();
+  };
+
   useEffect(() => {
     void load(false);
-    void loadLiveSessions();
-  }, [load, loadLiveSessions]);
+    void fetchLiveSessions();
+  }, [load, fetchLiveSessions]);
 
   const retry = () => {
     setLoading(true);
     void load(true);
-    void loadLiveSessions();
+    loadLiveSessions();
   };
 
   const reload = async () => {
@@ -127,7 +138,7 @@ export function BfdContent() {
     try {
       await fetchData(true);
     } catch (err) {
-      setError(thrownMessage(err, t("content.loadConfigFailed")));
+      setError(caughtMessage(err, t("content.loadConfigFailed")));
     } finally {
       setRefreshing(false);
     }
@@ -209,18 +220,42 @@ export function BfdContent() {
   };
 
   const openDelete = (kind: BfdDeleteKind, name: string) => {
-    setDeleteTarget({ kind, name });
-    setModalKey((k) => k + 1);
-    setDeleteOpen(true);
+    if (!hasWritePermission) return;
+    setConfirmSubject({ kind, name });
+    setConfirmOpen(true);
   };
 
-  const confirmDelete = async () => {
-    if (deleteTarget.kind === "peer") await bfdService.deletePeer(deleteTarget.name);
-    else await bfdService.deleteProfile(deleteTarget.name);
-    // The commit runs before the close, so a failed commit leaves the dialog open.
-    setDeleteOpen(false);
-    void reload();
+  const mono = (chunks: ReactNode) => <span className="font-mono font-semibold">{chunks}</span>;
+
+  /** The confirm for a page delete; a refused commit keeps it open with the device error. */
+  const pageConfirm = (subject: BfdDeleteSubject): PageConfirmAction => {
+    const section = subject.kind === "peer" ? "deletePeer" : "deleteProfile";
+    return {
+      title: t(`${section}.title`),
+      description: t.rich(`${section}.description`, { name: subject.name, mono }),
+      confirmLabel: t(`${section}.confirm`),
+      failedMessage: tc("deleteFailed"),
+      destructive: true,
+      run: async () => {
+        if (subject.kind === "peer") {
+          await bfdService.deletePeer(subject.name);
+          return;
+        }
+        // Both labs refuse deleting a profile a peer still names.
+        const users = bfdProfileUsers(subject.name, config?.peers ?? []);
+        if (users.length > 0) {
+          const peers = new Intl.ListFormat(locale, { type: "conjunction" }).format(users);
+          throw new Error(t("deleteProfile.inUse", { name: subject.name, peers }));
+        }
+        await bfdService.deleteProfile(subject.name);
+      },
+      onSuccess: () => void reload(),
+    };
   };
+
+  // A refresh that drops the subject closes its confirm instead of offering a delete the device would refuse.
+  const subjectPresent = !!config && !!confirmSubject && bfdDeleteSubjectPresent(config, confirmSubject);
+  if (confirmOpen && !subjectPresent) setConfirmOpen(false);
 
   // ==========================================================================
   // Render
@@ -304,7 +339,7 @@ export function BfdContent() {
             <Button
               variant="outline"
               size="sm"
-              onClick={() => { void reload(); void loadLiveSessions(); }}
+              onClick={() => { void reload(); loadLiveSessions(); }}
               disabled={refreshing}
             >
               <RefreshCw className={`h-4 w-4 mr-2${refreshing ? " animate-spin" : ""}`} />
@@ -517,7 +552,7 @@ export function BfdContent() {
                 <p className="text-sm text-muted-foreground">
                   {t("content.liveDescription")}
                 </p>
-                <Button variant="outline" size="sm" onClick={() => void loadLiveSessions()} disabled={liveLoading}>
+                <Button variant="outline" size="sm" onClick={loadLiveSessions} disabled={liveLoading}>
                   <RefreshCw className={`h-4 w-4 mr-2 ${liveLoading ? "animate-spin" : ""}`} />
                   {tc("refresh")}
                 </Button>
@@ -739,14 +774,10 @@ export function BfdContent() {
         capabilities={capabilities}
       />
 
-      <DeleteBfdItemModal
-        key={`delete-${modalKey}`}
-        open={deleteOpen}
-        onOpenChange={setDeleteOpen}
-        kind={deleteTarget.kind}
-        name={deleteTarget.name}
-        users={deleteTarget.kind === "profile" ? bfdProfileUsers(deleteTarget.name, peers) : []}
-        onConfirm={confirmDelete}
+      <PageConfirmDialog
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        action={confirmSubject && pageConfirm(confirmSubject)}
       />
     </>
   );
