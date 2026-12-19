@@ -1,5 +1,5 @@
 {
-  "example": "e.g. {value}",
+  "example": "e.g., {value}",
   "addRoute": "Add Route",
   "destination": "Destination",
   "nextHops": "Next-Hops",

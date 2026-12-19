@@ -19,7 +19,6 @@
   "shared": {
     "interface": "接口",
     "interfaces": "接口",
-    "selectInterface": "选择接口...",
     "descriptionOptional": "描述（可选）",
     "nextHops": "下一跳",
     "nextHopAddress": "下一跳地址",

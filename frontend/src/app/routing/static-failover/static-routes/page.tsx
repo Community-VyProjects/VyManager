@@ -693,7 +693,7 @@ function StaticRoutesPageInner() {
                               </TableCell>
                               {hasWrite && (
                                 <TableCell className="text-right">
-                                  <div className="flex items-center justify-end gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
+                                  <div className="flex items-center justify-end gap-2 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
                                     <Button
                                       variant="ghost"
                                       size="sm"
@@ -793,7 +793,7 @@ function StaticRoutesPageInner() {
                               </TableCell>
                               {hasWrite && (
                                 <TableCell className="text-right">
-                                  <div className="flex items-center justify-end gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
+                                  <div className="flex items-center justify-end gap-2 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
                                     <Button
                                       variant="ghost"
                                       size="sm"
@@ -935,7 +935,7 @@ function StaticRoutesPageInner() {
                             </TableCell>
                             {hasWrite && (
                               <TableCell className="text-right">
-                                <div className="flex items-center justify-end gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
+                                <div className="flex items-center justify-end gap-2 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
                                   <Button
                                     variant="ghost"
                                     size="sm"
@@ -1009,7 +1009,7 @@ function StaticRoutesPageInner() {
                         <TableRow className="hover:bg-transparent">
                           <TableHead>{tr("accordion.type")}</TableHead>
                           <TableHead>{tr("arpModal.ipAddress")}</TableHead>
-                          <TableHead>{tr("shared.interface")}</TableHead>
+                          <TableHead>{tr("shared.interfaces")}</TableHead>
                           {hasWrite && <TableHead className="text-right">{tc("actions")}</TableHead>}
                         </TableRow>
                       </TableHeader>
@@ -1034,7 +1034,7 @@ function StaticRoutesPageInner() {
                             </TableCell>
                             {hasWrite && (
                               <TableCell className="text-right">
-                                <div className="flex items-center justify-end gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
+                                <div className="flex items-center justify-end gap-2 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
                                   <Button
                                     variant="ghost"
                                     size="sm"
@@ -1078,7 +1078,7 @@ function StaticRoutesPageInner() {
                             </TableCell>
                             {hasWrite && (
                               <TableCell className="text-right">
-                                <div className="flex items-center justify-end gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
+                                <div className="flex items-center justify-end gap-2 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
                                   <Button
                                     variant="ghost"
                                     size="sm"

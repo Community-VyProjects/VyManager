@@ -229,7 +229,7 @@ export function CreateMrouteModal({
                     value={iface.name}
                     onValueChange={(value) => updateTarget("interfaces", index, { name: value })}
                     className="flex-1"
-                    placeholder={t("shared.selectInterface")}
+                    placeholder={tc("selectInterface")}
                   />
                   {distanceInput("interfaces", index, iface)}
                   <Button

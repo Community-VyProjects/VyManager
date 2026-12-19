@@ -132,7 +132,7 @@ export function ArpEntryModal({
                 id="interface"
                 value={draft.interface}
                 onValueChange={(value) => patch({ interface: value })}
-                placeholder={t("shared.selectInterface")}
+                placeholder={tc("selectInterface")}
               />
             )}
           </div>

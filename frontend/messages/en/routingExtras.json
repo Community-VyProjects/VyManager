@@ -19,7 +19,6 @@
   "shared": {
     "interface": "Interface",
     "interfaces": "Interfaces",
-    "selectInterface": "Select interface...",
     "descriptionOptional": "Description (optional)",
     "nextHops": "Next-Hops",
     "nextHopAddress": "Next-hop address",
@@ -108,7 +107,7 @@
     "deleteTable": "Delete Routing Table {id}",
     "type": "Type",
     "destination": "Destination",
-    "nextHopInterface": "Next Hop / Interface",
+    "nextHopInterface": "Next-Hop / Interface",
     "addIpv4Route": "Add IPv4 Route",
     "addIpv6Route": "Add IPv6 Route",
     "ipv4Count": "{count} IPv4",
