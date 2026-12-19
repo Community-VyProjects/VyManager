@@ -140,6 +140,10 @@ class L2TPBatchBuilder(BatchBuilder):
     def delete_local_user_rate_limit_upload(self, username: str) -> "L2TPBatchBuilder":
         return self.add_delete(self._m().get_local_user_rate_limit_upload_delete_path(username))
 
+    def delete_local_user_rate_limit(self, username: str) -> "L2TPBatchBuilder":
+        """Clear both directions: verify rejects a rate-limit with only one."""
+        return self.add_delete(self._m().get_local_user_rate_limit_delete_path(username))
+
     def delete_local_user(self, username: str) -> "L2TPBatchBuilder":
         return self.add_delete(self._m().get_local_user_delete_path(username))
 
@@ -268,7 +272,15 @@ class L2TPBatchBuilder(BatchBuilder):
     def delete_radius_dae_key(self, _unused: str) -> "L2TPBatchBuilder":
         return self.add_delete(self._m().get_radius_dae_key_delete_path())
 
+    def delete_radius_dae(self, _unused: str) -> "L2TPBatchBuilder":
+        """Clear dynamic-author: deleting its leaves leaves ``dynamic-author {}``."""
+        return self.add_delete(self._m().get_radius_dae_delete_path())
+
     # RADIUS rate limit
+    def delete_radius_rate_limit(self, _unused: str) -> "L2TPBatchBuilder":
+        """Clear rate-limit: deleting its leaves leaves ``rate-limit {}``."""
+        return self.add_delete(self._m().get_radius_rate_limit_delete_path())
+
     def set_radius_rate_limit_enable(self, _unused: str) -> "L2TPBatchBuilder":
         return self.add_set(self._m().get_radius_rate_limit_enable_path())
 
@@ -297,6 +309,10 @@ class L2TPBatchBuilder(BatchBuilder):
     # IPSec Settings
     # ========================================================================
 
+    def delete_ipsec_settings(self, _unused: str) -> "L2TPBatchBuilder":
+        """Drop IPsec: a present ``ipsec-settings`` needs an authentication mode."""
+        return self.add_delete(self._m().get_ipsec_settings_delete_path())
+
     def set_ipsec_auth_mode(self, _unused: str, mode: str) -> "L2TPBatchBuilder":
         return self.add_set(self._m().get_ipsec_auth_mode_path(mode))
 
@@ -314,6 +330,13 @@ class L2TPBatchBuilder(BatchBuilder):
 
     def delete_ipsec_x509_ca_certificate(self, _unused: str) -> "L2TPBatchBuilder":
         return self.add_delete(self._m().get_ipsec_x509_ca_certificate_delete_path())
+
+    def delete_ipsec_x509_ca_certificate_value(self, _unused: str, cert: str) -> "L2TPBatchBuilder":
+        """Remove one CA: ``ca-certificate`` is ``multi:``."""
+        return self.add_delete(self._m().get_ipsec_x509_ca_certificate_value_delete_path(cert))
+
+    def delete_ipsec_x509(self, _unused: str) -> "L2TPBatchBuilder":
+        return self.add_delete(self._m().get_ipsec_x509_delete_path())
 
     def set_ipsec_x509_certificate(self, _unused: str, cert: str) -> "L2TPBatchBuilder":
         return self.add_set(self._m().get_ipsec_x509_certificate_path(cert))
@@ -413,6 +436,9 @@ class L2TPBatchBuilder(BatchBuilder):
     # PPP Options
     # ========================================================================
 
+    def delete_ppp_options(self, _unused: str) -> "L2TPBatchBuilder":
+        return self.add_delete(self._m().get_ppp_options_delete_path())
+
     def set_ppp_disable_ccp(self, _unused: str) -> "L2TPBatchBuilder":
         return self.add_set(self._m().get_ppp_disable_ccp_path())
 
@@ -505,6 +531,10 @@ class L2TPBatchBuilder(BatchBuilder):
     # LNS Settings
     # ========================================================================
 
+    def delete_lns(self, _unused: str) -> "L2TPBatchBuilder":
+        """Clear LNS: deleting both leaves leaves ``lns {}``."""
+        return self.add_delete(self._m().get_lns_delete_path())
+
     def set_lns_host_name(self, _unused: str, name: str) -> "L2TPBatchBuilder":
         return self.add_set(self._m().get_lns_host_name_path(name))
 
@@ -520,6 +550,13 @@ class L2TPBatchBuilder(BatchBuilder):
     # ========================================================================
     # Limits
     # ========================================================================
+
+    def set_limits(self, _unused: str) -> "L2TPBatchBuilder":
+        """Turn limits on without a leaf (a bare node commits)."""
+        return self.add_set(self._m().get_limits_path())
+
+    def delete_limits(self, _unused: str) -> "L2TPBatchBuilder":
+        return self.add_delete(self._m().get_limits_path())
 
     def set_limits_connection_limit(self, _unused: str, value: str) -> "L2TPBatchBuilder":
         return self.add_set(self._m().get_limits_connection_limit_path(value))
@@ -547,11 +584,19 @@ class L2TPBatchBuilder(BatchBuilder):
         return self.add_set(self._m().get_log_level_path(level))
 
     def delete_log_level(self, _unused: str) -> "L2TPBatchBuilder":
-        return self.add_delete(self._m().get_log_level_delete_path())
+        """Delete ``log``: level is its only child, and a leaf delete leaves ``log {}``."""
+        return self.add_delete(self._m().get_log_delete_path())
 
     # ========================================================================
     # Extended Scripts
     # ========================================================================
+
+    def set_extended_scripts(self, _unused: str) -> "L2TPBatchBuilder":
+        """Turn extended scripts on without a script (a bare node commits)."""
+        return self.add_set(self._m().get_extended_scripts_path())
+
+    def delete_extended_scripts(self, _unused: str) -> "L2TPBatchBuilder":
+        return self.add_delete(self._m().get_extended_scripts_path())
 
     def set_extended_scripts_on_change(self, _unused: str, script: str) -> "L2TPBatchBuilder":
         return self.add_set(self._m().get_extended_scripts_on_change_path(script))
@@ -581,6 +626,13 @@ class L2TPBatchBuilder(BatchBuilder):
     # Shaper
     # ========================================================================
 
+    def set_shaper(self, _unused: str) -> "L2TPBatchBuilder":
+        """Turn the shaper on without a fwmark (a bare node commits)."""
+        return self.add_set(self._m().get_shaper_path())
+
+    def delete_shaper(self, _unused: str) -> "L2TPBatchBuilder":
+        return self.add_delete(self._m().get_shaper_path())
+
     def set_shaper_fwmark(self, _unused: str, value: str) -> "L2TPBatchBuilder":
         return self.add_set(self._m().get_shaper_fwmark_path(value))
 
@@ -590,6 +642,13 @@ class L2TPBatchBuilder(BatchBuilder):
     # ========================================================================
     # SNMP
     # ========================================================================
+
+    def set_snmp(self, _unused: str) -> "L2TPBatchBuilder":
+        """Turn SNMP on without master-agent (a bare node commits)."""
+        return self.add_set(self._m().get_snmp_path())
+
+    def delete_snmp(self, _unused: str) -> "L2TPBatchBuilder":
+        return self.add_delete(self._m().get_snmp_path())
 
     def set_snmp_master_agent(self, _unused: str) -> "L2TPBatchBuilder":
         return self.add_set(self._m().get_snmp_master_agent_path())
@@ -609,79 +668,23 @@ class L2TPBatchBuilder(BatchBuilder):
     # ========================================================================
 
     def get_capabilities(self) -> Dict[str, Any]:
+        """The version-only leaf flag and value lists, read from the mapper."""
         m = self._m()
         nodes = m.versioned_nodes()
         return {
             "version": self.version,
             "features": {
-                "general": {
-                    "supported": True,
-                    "description": "L2TP remote-access VPN server",
-                    "settings": ["description", "outside_address", "gateway_address", "mtu",
-                                 "name_server", "wins_server", "default_pool", "default_ipv6_pool",
-                                 "max_concurrent_sessions", "thread_count"],
-                },
-                "authentication": {
-                    "supported": True,
-                    "description": "User authentication (local, RADIUS, noauth)",
-                    "modes": m.auth_modes(),
-                    "protocols": m.auth_protocols(),
-                },
-                "local_users": {
-                    "supported": True,
-                    "description": "Local user management with rate limits",
-                },
-                "radius": {
-                    "supported": True,
-                    "description": "RADIUS server configuration",
-                    "features": ["dynamic_author", "rate_limit", "preallocate_vif"],
-                },
-                "ipsec_settings": {
-                    "supported": True,
-                    "description": "IPSec transport encryption for L2TP",
-                    "auth_modes": m.ipsec_auth_modes(),
-                },
-                "client_ip_pools": {
-                    "supported": True,
-                    "description": "IPv4 client address pools with chaining",
-                },
-                "client_ipv6_pools": {
-                    "supported": True,
-                    "description": "IPv6 client address pools with prefix delegation",
-                },
-                "ppp_options": {
-                    "supported": True,
-                    "description": "PPP protocol options",
-                    "ipv4_modes": m.ppp_ipv4_modes(),
-                    "ipv6_modes": m.ppp_ipv6_modes(),
-                    "mppe_modes": m.ppp_mppe_modes(),
-                    "ipv6_peer_interface_id_secret": "ppp_ipv6_peer_interface_id_secret" in nodes,
-                },
-                "lns": {
-                    "supported": True,
-                    "description": "L2TP Network Server settings",
-                },
-                "limits": {
-                    "supported": True,
-                    "description": "Connection rate limiting",
-                },
-                "log": {
-                    "supported": True,
-                    "description": "Logging configuration",
-                    "levels": m.log_levels(),
-                },
-                "extended_scripts": {
-                    "supported": True,
-                    "description": "Lifecycle event scripts",
-                    "events": ["on-change", "on-down", "on-pre-up", "on-up"],
-                },
-                "shaper": {
-                    "supported": True,
-                    "description": "Traffic shaping exclusion via fwmark",
-                },
-                "snmp": {
-                    "supported": True,
-                    "description": "SNMP master agent integration",
-                },
+                "ipv6_peer_interface_id_secret": "ppp_ipv6_peer_interface_id_secret" in nodes,
+            },
+            "values": {
+                "auth_modes": m.auth_modes(),
+                "auth_protocols": m.auth_protocols(),
+                "ipsec_auth_modes": m.ipsec_auth_modes(),
+                "ppp_negotiation_modes": m.ppp_negotiation_modes(),
+                "mppe_modes": m.mppe_modes(),
+                "ipv6_interface_id_keywords": m.ipv6_interface_id_keywords(),
+                "ipv6_peer_interface_id_keywords": m.ipv6_peer_interface_id_keywords(),
+                "thread_count_keywords": m.thread_count_keywords(),
+                "log_levels": m.log_levels(),
             },
         }

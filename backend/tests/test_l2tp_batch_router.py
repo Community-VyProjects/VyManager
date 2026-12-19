@@ -369,6 +369,38 @@ def test_config_route_returns_the_mapper_parse_with_secrets_masked(monkeypatch):
         assert secret not in resp.text
 
 
+def test_config_route_reads_sections_by_presence_and_cas_as_a_list(monkeypatch):
+    """Bare shaper/snmp/limits/extended-scripts commit; ca-certificate is ``multi:``."""
+    bare = Service(config={"vpn": {"l2tp": {"remote-access": {
+        "shaper": {}, "snmp": {}, "limits": {}, "extended-scripts": {},
+        "ipsec-settings": {"authentication": {"x509": {"ca-certificate": "T-CA1"}}},
+    }}}})
+    test_client, _ = _app(monkeypatch, bare)
+    body = test_client.get("/vyos/vpn/l2tp/config").json()
+    assert body["shaper"] == {"enabled": True, "fwmark": None}
+    assert body["snmp"] == {"enabled": True, "master_agent": False}
+    assert body["limits"]["enabled"] is True
+    assert body["extended_scripts"]["enabled"] is True
+    assert body["ipsec_settings"]["configured"] is True
+    assert body["ipsec_settings"]["authentication"]["x509"]["ca_certificates"] == ["T-CA1"]
+
+    several = Service(config={"vpn": {"l2tp": {"remote-access": {
+        "ipsec-settings": {"authentication": {"x509": {"ca-certificate": ["T-CA1", "T-CA2"]}}},
+    }}}})
+    test_client, _ = _app(monkeypatch, several)
+    body = test_client.get("/vyos/vpn/l2tp/config").json()
+    assert body["ipsec_settings"]["authentication"]["x509"]["ca_certificates"] == ["T-CA1", "T-CA2"]
+    for section in ("shaper", "snmp", "limits", "extended_scripts"):
+        assert body[section]["enabled"] is False
+    assert body["ipsec_settings"]["configured"] is True
+
+    absent = Service(config={"vpn": {"l2tp": {"remote-access": {}}}})
+    test_client, _ = _app(monkeypatch, absent)
+    body = test_client.get("/vyos/vpn/l2tp/config").json()
+    assert body["ipsec_settings"]["configured"] is False
+    assert body["ipsec_settings"]["authentication"]["x509"]["ca_certificates"] == []
+
+
 def test_config_route_unconfigured_keeps_the_same_shape(monkeypatch):
     service = Service(config={"vpn": {"ipsec": {}}})
     test_client, _ = _app(monkeypatch, service)

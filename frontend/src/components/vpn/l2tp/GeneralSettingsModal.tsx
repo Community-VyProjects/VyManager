@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import {
   Dialog,
@@ -13,88 +13,88 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { AlertCircle, Loader2, Settings } from "lucide-react";
-import { l2tpService, L2TPConfigResponse } from "@/lib/api/l2tp";
-import { ApiError } from "@/lib/types/api";
+import { NamedListSelect } from "@/components/ui/named-list-select";
+import { MultiValueInput } from "@/components/ui/multi-value-input";
+import { NumberField } from "@/components/ui/number-field";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { Loader2, Settings } from "lucide-react";
+import { l2tpService, L2TPCapabilities, L2TPConfigResponse } from "@/lib/api/l2tp";
+import { generalProblem, L2TP_RANGES, type L2TPGeneralDraft } from "@/lib/api/l2tp-save-ops";
+import { withPendingValue } from "@/lib/multi-value-pending";
+import { caughtMessage } from "@/lib/api-error";
 
 interface GeneralSettingsModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
   config: L2TPConfigResponse;
+  capabilities: L2TPCapabilities | null;
 }
 
-export function GeneralSettingsModal({
-  open,
-  onOpenChange,
-  onSuccess,
-  config,
-}: GeneralSettingsModalProps) {
+/** Mounted with a fresh key on every open, so the fields start from the config on screen. */
+export function GeneralSettingsModal({ open, onOpenChange, onSuccess, config, capabilities }: GeneralSettingsModalProps) {
   const t = useTranslations("l2tp");
   const tc = useTranslations("common");
-  const [description, setDescription] = useState("");
-  const [outsideAddress, setOutsideAddress] = useState("");
-  const [gatewayAddress, setGatewayAddress] = useState("");
-  const [mtu, setMtu] = useState("");
-  const [nameServers, setNameServers] = useState("");
-  const [winsServers, setWinsServers] = useState("");
-  const [defaultPool, setDefaultPool] = useState("");
-  const [defaultIpv6Pool, setDefaultIpv6Pool] = useState("");
-  const [maxSessions, setMaxSessions] = useState("");
-  const [threadCount, setThreadCount] = useState("");
-
+  const [draft, setDraft] = useState<L2TPGeneralDraft>(() => ({
+    description: config.description || "",
+    outside_address: config.outside_address || "",
+    gateway_address: config.gateway_address || "",
+    name_servers: config.name_servers,
+    wins_servers: config.wins_servers,
+    mtu: config.mtu || "",
+    max_concurrent_sessions: config.max_concurrent_sessions || "",
+    thread_count: config.thread_count || "",
+    default_pool: config.default_pool || "",
+    default_ipv6_pool: config.default_ipv6_pool || "",
+  }));
+  // Text still in the add boxes; saved with the lists so a typed value is not lost.
+  const [pendingNameServer, setPendingNameServer] = useState("");
+  const [pendingWinsServer, setPendingWinsServer] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (open) {
-      setDescription(config.description || "");
-      setOutsideAddress(config.outside_address || "");
-      setGatewayAddress(config.gateway_address || "");
-      setMtu(config.mtu || "");
-      setNameServers((config.name_servers || []).join(", "));
-      setWinsServers((config.wins_servers || []).join(", "));
-      setDefaultPool(config.default_pool || "");
-      setDefaultIpv6Pool(config.default_ipv6_pool || "");
-      setMaxSessions(config.max_concurrent_sessions || "");
-      setThreadCount(config.thread_count || "");
-      setError(null);
-    }
-  }, [open, config]);
+  const threadKeywords = capabilities?.values.thread_count_keywords || [];
+  const update = (patch: Partial<L2TPGeneralDraft>) => setDraft((current) => ({ ...current, ...patch }));
+  /** A list edit drops the last save check, which may have been about that list. */
+  const editList = (patch: Partial<L2TPGeneralDraft>) => {
+    update(patch);
+    setError(null);
+  };
+  const typeList = (setPending: (text: string) => void) => (text: string) => {
+    setPending(text);
+    setError(null);
+  };
 
-  const splitValues = (str: string) => str.split(",").map((s) => s.trim()).filter(Boolean);
+  const handleOpenChange = (next: boolean) => {
+    if (!loading) onOpenChange(next);
+  };
 
   const handleSubmit = async () => {
+    const saved: L2TPGeneralDraft = {
+      ...draft,
+      name_servers: withPendingValue(draft.name_servers, pendingNameServer),
+      wins_servers: withPendingValue(draft.wins_servers, pendingWinsServer),
+    };
+    const issue = generalProblem(config, saved, threadKeywords);
+    if (issue) {
+      setError(t(`general.${issue.problem}`, issue.params));
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
-      const result = await l2tpService.updateGeneralSettings(config, {
-        description,
-        outside_address: outsideAddress,
-        gateway_address: gatewayAddress,
-        mtu,
-        name_servers: splitValues(nameServers),
-        wins_servers: splitValues(winsServers),
-        default_pool: defaultPool,
-        default_ipv6_pool: defaultIpv6Pool,
-        max_concurrent_sessions: maxSessions,
-        thread_count: threadCount,
-      });
-      if (result.success) {
-        onOpenChange(false);
-        onSuccess();
-      } else {
-        setError(result.error || t("general.updateFailed"));
-      }
+      await l2tpService.updateGeneralSettings(config, saved);
+      onOpenChange(false);
+      onSuccess();
     } catch (err) {
-      setError((err as ApiError).message || t("general.updateFailed"));
+      setError(caughtMessage(err, t("general.updateFailed")));
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="max-w-lg max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
@@ -104,66 +104,113 @@ export function GeneralSettingsModal({
           <DialogDescription>{t("general.description")}</DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4">
+        <fieldset disabled={loading} className="space-y-4">
           <div className="space-y-2">
-            <Label>{tc("description")}</Label>
-            <Input value={description} onChange={(e) => setDescription(e.target.value)} placeholder={t("general.descriptionPlaceholder")} />
-          </div>
-          <div className="space-y-2">
-            <Label>{t("general.outsideAddress")}</Label>
-            <Input value={outsideAddress} onChange={(e) => setOutsideAddress(e.target.value)} placeholder="203.0.113.1" />
-            <p className="text-xs text-muted-foreground">{t("general.outsideAddressHelp")}</p>
-          </div>
-          <div className="space-y-2">
-            <Label>{t("general.gatewayAddress")}</Label>
-            <Input value={gatewayAddress} onChange={(e) => setGatewayAddress(e.target.value)} placeholder="10.255.0.1" />
-            <p className="text-xs text-muted-foreground">{t("general.gatewayAddressHelp")}</p>
-          </div>
-          <div className="space-y-2">
-            <Label>MTU</Label>
-            <Input value={mtu} onChange={(e) => setMtu(e.target.value)} placeholder="1460" />
-          </div>
-          <div className="space-y-2">
-            <Label>{t("general.nameServers")}</Label>
-            <Input value={nameServers} onChange={(e) => setNameServers(e.target.value)} placeholder="8.8.8.8, 8.8.4.4" />
-            <p className="text-xs text-muted-foreground">{t("general.nameServersHelp")}</p>
-          </div>
-          <div className="space-y-2">
-            <Label>{t("general.winsServers")}</Label>
-            <Input value={winsServers} onChange={(e) => setWinsServers(e.target.value)} placeholder="10.0.0.10" />
-            <p className="text-xs text-muted-foreground">{t("general.winsServersHelp")}</p>
+            <Label htmlFor="l2tp-description">{tc("description")}</Label>
+            <Input
+              id="l2tp-description"
+              value={draft.description}
+              onChange={(e) => update({ description: e.target.value })}
+              placeholder={t("general.descriptionPlaceholder")}
+            />
           </div>
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
-              <Label>{t("general.defaultPool")}</Label>
-              <Input value={defaultPool} onChange={(e) => setDefaultPool(e.target.value)} placeholder="pool-name" />
+              <Label htmlFor="l2tp-outside-address">{t("general.outsideAddress")}</Label>
+              <Input
+                id="l2tp-outside-address"
+                value={draft.outside_address}
+                onChange={(e) => update({ outside_address: e.target.value })}
+                placeholder={t("examplePlaceholder", { example: "203.0.113.1" })}
+              />
             </div>
             <div className="space-y-2">
-              <Label>{t("general.defaultIpv6Pool")}</Label>
-              <Input value={defaultIpv6Pool} onChange={(e) => setDefaultIpv6Pool(e.target.value)} placeholder="ipv6-pool" />
+              <Label htmlFor="l2tp-gateway-address">{t("general.gatewayAddress")}</Label>
+              <Input
+                id="l2tp-gateway-address"
+                value={draft.gateway_address}
+                onChange={(e) => update({ gateway_address: e.target.value })}
+                placeholder={t("examplePlaceholder", { example: "10.255.0.1" })}
+              />
             </div>
           </div>
+          <MultiValueInput
+            id="l2tp-name-servers"
+            label={t("general.nameServers")}
+            values={draft.name_servers}
+            placeholder={t("examplePlaceholder", { example: "8.8.8.8" })}
+            onChange={(name_servers) => editList({ name_servers })}
+            draft={pendingNameServer}
+            onDraftChange={typeList(setPendingNameServer)}
+            disabled={loading}
+          />
+          <MultiValueInput
+            id="l2tp-wins-servers"
+            label={t("general.winsServers")}
+            values={draft.wins_servers}
+            placeholder={t("examplePlaceholder", { example: "10.0.0.10" })}
+            onChange={(wins_servers) => editList({ wins_servers })}
+            draft={pendingWinsServer}
+            onDraftChange={typeList(setPendingWinsServer)}
+            disabled={loading}
+          />
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
-              <Label>{t("general.maxSessions")}</Label>
-              <Input value={maxSessions} onChange={(e) => setMaxSessions(e.target.value)} placeholder="128" />
+              <Label htmlFor="l2tp-default-pool">{t("general.defaultPool")}</Label>
+              <NamedListSelect
+                id="l2tp-default-pool"
+                value={draft.default_pool}
+                names={config.client_ip_pools.map((pool) => pool.name)}
+                onValueChange={(default_pool) => update({ default_pool })}
+                disabled={loading}
+              />
             </div>
             <div className="space-y-2">
-              <Label>{t("general.threadCount")}</Label>
-              <Input value={threadCount} onChange={(e) => setThreadCount(e.target.value)} placeholder="4" />
+              <Label htmlFor="l2tp-default-ipv6-pool">{t("general.defaultIpv6Pool")}</Label>
+              <NamedListSelect
+                id="l2tp-default-ipv6-pool"
+                value={draft.default_ipv6_pool}
+                names={config.client_ipv6_pools.map((pool) => pool.name)}
+                onValueChange={(default_ipv6_pool) => update({ default_ipv6_pool })}
+                disabled={loading}
+              />
             </div>
           </div>
-        </div>
+          <div className="grid grid-cols-3 gap-4">
+            <NumberField
+              id="l2tp-mtu"
+              label={t("general.mtu")}
+              value={draft.mtu}
+              onChange={(mtu) => update({ mtu })}
+              range={L2TP_RANGES.mtu}
+            />
+            <NumberField
+              id="l2tp-max-sessions"
+              label={t("general.maxSessions")}
+              value={draft.max_concurrent_sessions}
+              onChange={(max_concurrent_sessions) => update({ max_concurrent_sessions })}
+              range={L2TP_RANGES.maxConcurrentSessions}
+            />
+            <div className="space-y-2">
+              <Label htmlFor="l2tp-thread-count">{t("general.threadCount")}</Label>
+              <Input
+                id="l2tp-thread-count"
+                list="l2tp-thread-count-keywords"
+                value={draft.thread_count}
+                onChange={(e) => update({ thread_count: e.target.value })}
+                placeholder={tc("rangePlaceholder", { ...L2TP_RANGES.threadCount })}
+              />
+              <datalist id="l2tp-thread-count-keywords">
+                {threadKeywords.map((keyword) => <option key={keyword} value={keyword} />)}
+              </datalist>
+            </div>
+          </div>
+        </fieldset>
 
-        {error && (
-          <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-            <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-            <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
-          </div>
-        )}
+        <FormErrorLine message={error} />
 
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={loading}>{tc("cancel")}</Button>
+          <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>{tc("cancel")}</Button>
           <Button onClick={handleSubmit} disabled={loading}>
             {loading ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />{tc("saving")}</> : tc("saveChanges")}
           </Button>
