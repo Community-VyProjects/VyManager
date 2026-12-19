@@ -10,6 +10,7 @@ import type {
 } from "./ripng";
 import { isIPv6Prefix } from "../validators/ipv6-prefix";
 import { canonicalPrefix, keyed } from "../validators/ip-address";
+import { inRange, parseWhole, type NumberRange } from "../validators/number-range";
 
 type Op = RipNgBatchOperation;
 type Scalar = string | number | null | undefined;
@@ -78,7 +79,7 @@ export function ripngProblemArgs(problem: RipNgProblem): { min: string; max: str
 
 type Caps = Pick<RipNgCapabilities, "ranges"> | null | undefined;
 
-export function ripngRange(caps: Caps, key: RipNgRangeKey): { min: number; max: number } | null {
+export function ripngRange(caps: Caps, key: RipNgRangeKey): NumberRange | null {
   const range = caps?.ranges?.[key];
   return range && typeof range.min === "number" && typeof range.max === "number" ? range : null;
 }
@@ -88,11 +89,9 @@ function rangeProblem(caps: Caps, key: RipNgRangeKey, problem: RipNgProblemKey, 
   const text = ripngValue(value);
   if (text === null) return null;
   const range = ripngRange(caps, key);
-  const n = Number(text);
-  if (!/^\d{1,10}$/.test(text) || (range && (n < range.min || n > range.max))) {
-    return { key: problem, min: range?.min, max: range?.max };
-  }
-  return null;
+  // Without capabilities only the digits are checked; the device answers for the bounds.
+  const bad = range ? !inRange(text, range) : Number.isNaN(parseWhole(text));
+  return bad ? { key: problem, min: range?.min, max: range?.max } : null;
 }
 
 function first(...problems: (RipNgProblem | null)[]): RipNgProblem | null {
@@ -336,3 +335,34 @@ export const ripngDeleteOps = {
   interfaceFilter: (iface: string): Op[] => [{ op: "delete_distribute_list_interface", value: iface }],
   all: (): Op[] => [{ op: "delete_ripng" }],
 };
+
+// ============================================================================
+// Page deletes
+// ============================================================================
+
+export type RipNgDeleteKind = RipNgListKind | "interface" | "redistribution" | "interfaceFilter" | "ripng";
+
+/** What a page delete removes; `name` is empty for the whole-protocol delete. */
+export interface RipNgDeleteSubject {
+  kind: RipNgDeleteKind;
+  name: string;
+}
+
+const LIST_ITEMS: Record<RipNgListKind, (config: RipNgConfig) => string[]> = {
+  network: (config) => config.networks,
+  aggregateAddress: (config) => config.aggregate_addresses,
+  route: (config) => config.routes,
+  passiveInterface: (config) => config.passive_interfaces,
+};
+
+/** True while the loaded config still holds the subject, so its confirm may stay open. */
+export function ripngDeleteSubjectPresent(config: RipNgConfig, subject: RipNgDeleteSubject): boolean {
+  const { name } = subject;
+  switch (subject.kind) {
+    case "interface": return config.interfaces.some((iface) => iface.name === name);
+    case "redistribution": return config.redistribute.some((entry) => entry.protocol === name);
+    case "interfaceFilter": return config.distribute_list.interface_filters.some((entry) => entry.interface === name);
+    case "ripng": return config.configured;
+    default: return LIST_ITEMS[subject.kind](config).includes(name);
+  }
+}

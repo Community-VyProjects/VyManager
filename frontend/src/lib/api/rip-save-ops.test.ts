@@ -4,6 +4,7 @@ import {
   MASKED_SECRET,
   ripDistributeListGlobalOps,
   ripDistributeListInterfaceEmpty,
+  ripDeleteSubjectPresent,
   ripDistributeListInterfaceOps,
   ripInterfaceOps,
   ripInterfaceProblem,
@@ -231,7 +232,7 @@ describe("interface save check", () => {
     assert.equal(ripInterfaceProblem(null, md5([])), "md5KeyRequired");
     assert.equal(ripInterfaceProblem(null, md5([{ key_id: "", password: "" }])), "md5KeyRequired");
     assert.equal(ripInterfaceProblem(null, md5([{ key_id: "", password: "K" }])), "md5KeyIdRequired");
-    for (const id of ["0", "256", "01", "1.5", "1e1"]) {
+    for (const id of ["0", "256", "01", "1.5", "1e1", "-1", "0x1", "99999999999"]) {
       assert.equal(ripInterfaceProblem(null, md5([{ key_id: id, password: "K" }])), "md5KeyIdRange", id);
     }
     assert.equal(
@@ -399,5 +400,38 @@ describe("service", () => {
     } finally {
       apiClient.post = original;
     }
+  });
+});
+
+describe("page delete subjects", () => {
+  const loaded: RipConfig = {
+    ...CONFIG,
+    networks: ["10.0.0.0/8"],
+    neighbors: ["192.0.2.1"],
+    routes: ["198.51.100.0/24"],
+    passive_interfaces: ["eth1"],
+    interfaces: [iface()],
+    network_distances: [{ prefix: "10.1.0.0/16", distance: 90 }],
+    redistribute: [{ protocol: "ospf" }],
+    distribute_list: { global_filters: {}, interface_filters: [{ interface: "eth2", access_list_in: "10" }] },
+  };
+
+  it("finds every kind in the loaded config and loses it once a refresh drops it", () => {
+    const present = [
+      { kind: "interface", name: "eth0" },
+      { kind: "redistribution", name: "ospf" },
+      { kind: "networkDistance", name: "10.1.0.0/16" },
+      { kind: "interfaceFilter", name: "eth2" },
+      { kind: "network", name: "10.0.0.0/8" },
+      { kind: "neighbor", name: "192.0.2.1" },
+      { kind: "route", name: "198.51.100.0/24" },
+      { kind: "passiveInterface", name: "eth1" },
+      { kind: "rip", name: "" },
+    ] as const;
+    for (const subject of present) {
+      assert.equal(ripDeleteSubjectPresent(loaded, subject), true, subject.kind);
+      assert.equal(ripDeleteSubjectPresent(loaded, { ...subject, name: "gone" }), subject.kind === "rip", subject.kind);
+    }
+    assert.equal(ripDeleteSubjectPresent({ ...loaded, configured: false }, { kind: "rip", name: "" }), false);
   });
 });

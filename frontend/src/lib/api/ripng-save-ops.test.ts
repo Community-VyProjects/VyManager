@@ -5,6 +5,7 @@ import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
   ripngDeleteOps,
+  ripngDeleteSubjectPresent,
   ripngDistributeListGlobalOps,
   ripngDistributeListInterfaceEmpty,
   ripngDistributeListInterfaceOps,
@@ -115,6 +116,13 @@ describe("settings", () => {
       "timerRange",
     );
     assert.deepEqual(ripngProblemArgs({ key: "metricRange", min: 1, max: 16 }), { min: "1", max: "16" });
+  });
+
+  it("checks only the digits when capabilities are missing", () => {
+    assert.equal(ripngSettingsProblem(draft({ default_metric: "17" }), null), null);
+    for (const bad of ["1.5", "-1", "1e1"]) {
+      assert.deepEqual(ripngSettingsProblem(draft({ default_metric: bad }), null), { key: "metricRange", min: undefined, max: undefined }, bad);
+    }
   });
 });
 
@@ -361,15 +369,12 @@ describe("screens", () => {
   });
 
   it("dialogs cannot close mid-save and scroll inside an 85vh frame", () => {
-    for (const file of ["RipngInterfaceModal.tsx", "RipngRedistributeModal.tsx", "RipngDistributeListInterfaceModal.tsx", "DeleteRipngModal.tsx"]) {
-      const src = read(file);
-      assert.match(src, /onOpenChange=\{handleOpenChange\}/, file);
-      assert.match(src, /if \((!next && )?loading\) return;/, file);
-    }
     for (const file of ["RipngInterfaceModal.tsx", "RipngRedistributeModal.tsx", "RipngDistributeListInterfaceModal.tsx"]) {
       const src = read(file);
-      assert.match(src, /DialogContent className="[^"]*max-h-\[85vh\] flex flex-col overflow-hidden"/, file);
-      assert.match(src, /ScrollArea className="flex-1 min-h-0/, file);
+      assert.match(src, /onOpenChange=\{handleOpenChange\}/, file);
+      assert.match(src, /if \(!next && loading\) return;/, file);
+      assert.match(src, /DialogContent className="[^"]*max-h-\[85vh\] overflow-y-auto"/, file);
+      assert.doesNotMatch(src, /ScrollArea/, file);
     }
   });
 
@@ -380,13 +385,10 @@ describe("screens", () => {
     assert.match(client, /deleteDistributeListInterface\(iface: string\)[^}]*ripngDeleteOps\.interfaceFilter\(iface\)/);
   });
 
-  it("the delete dialog stays open with the device error", () => {
-    const src = read("DeleteRipngModal.tsx");
-    assert.match(src, /event\.preventDefault\(\)/);
-    assert.match(src, /setError\(\(err as ApiError\)\.message \|\| tc\("operationFailed"\)\)/);
+  it("the delete confirm commits before it closes, so a refused commit keeps it open", () => {
     const page = read("RipngContent.tsx");
-    // The commit runs before the close, so a failed commit leaves the dialog open.
-    assert.match(page, /await DELETE_ACTIONS\[deleteTarget\.kind\]\(deleteTarget\.name\);\n[^\n]*\n\s*setDeleteOpen\(false\);/);
+    assert.match(page, /run: async \(\) => \{\n\s*await DELETE_ACTIONS\[subject\.kind\]\(subject\.name\);/);
+    assert.match(page, /onSuccess: \(\) => void reload\(\),/);
   });
 
   it("list removes go through the confirm dialog and wait while a commit runs", () => {
@@ -416,7 +418,7 @@ describe("screens", () => {
   it("clears a list section error when its draft changes or one of its items is deleted", () => {
     const page = read("RipngContent.tsx");
     assert.match(page, /setListDrafts\(\(prev\) => \(\{ \.\.\.prev, \[kind\]: v \}\)\);\n\s*setListError\(kind, null\);/);
-    assert.match(page, /if \(isListKind\(deleteTarget\.kind\)\) setListError\(deleteTarget\.kind, null\);/);
+    assert.match(page, /if \(isListKind\(subject\.kind\)\) setListError\(subject\.kind, null\);/);
   });
 
   it("labels the passive-interface default option from the shared catalog", () => {
@@ -453,5 +455,35 @@ describe("screens", () => {
     for (const file of ["RipngContent.tsx", "RipngRedistributeModal.tsx"]) {
       assert.doesNotMatch(read(file), /parseInt/, file);
     }
+  });
+});
+
+describe("page delete subjects", () => {
+  const loaded = config({
+    networks: ["2001:db8::/32"],
+    aggregate_addresses: ["2001:db8:1::/48"],
+    routes: ["2001:db8:2::/48"],
+    passive_interfaces: ["eth1"],
+    interfaces: [{ name: "eth0" }],
+    redistribute: [{ protocol: "ospfv3" }],
+    distribute_list: { global_filters: {}, interface_filters: [{ interface: "eth2", access_list_in: "A6" }] },
+  });
+
+  it("finds every kind in the loaded config and loses it once a refresh drops it", () => {
+    const present = [
+      { kind: "interface", name: "eth0" },
+      { kind: "redistribution", name: "ospfv3" },
+      { kind: "interfaceFilter", name: "eth2" },
+      { kind: "network", name: "2001:db8::/32" },
+      { kind: "aggregateAddress", name: "2001:db8:1::/48" },
+      { kind: "route", name: "2001:db8:2::/48" },
+      { kind: "passiveInterface", name: "eth1" },
+      { kind: "ripng", name: "" },
+    ] as const;
+    for (const subject of present) {
+      assert.equal(ripngDeleteSubjectPresent(loaded, subject), true, subject.kind);
+      assert.equal(ripngDeleteSubjectPresent(loaded, { ...subject, name: "gone" }), subject.kind === "ripng", subject.kind);
+    }
+    assert.equal(ripngDeleteSubjectPresent(config({ configured: false }), { kind: "ripng", name: "" }), false);
   });
 });

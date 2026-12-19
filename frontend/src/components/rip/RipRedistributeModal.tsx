@@ -21,9 +21,10 @@ import {
 } from "@/components/ui/select";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { useTranslations } from "next-intl";
-import { AlertCircle, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import type { RipRedistribute } from "@/lib/api/rip";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { METRIC_RANGE } from "@/lib/api/rip-ranges";
 import { inRange } from "@/lib/validators/number-range";
 
@@ -93,7 +94,7 @@ export function RipRedistributeModal({
       await onSubmit(entry);
       onOpenChange(false);
     } catch (err) {
-      setError((err as ApiError).message || tc("operationFailed"));
+      setError(caughtMessage(err, tc("operationFailed")));
     } finally {
       setLoading(false);
     }
@@ -101,7 +102,7 @@ export function RipRedistributeModal({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="max-w-md">
+      <DialogContent className="max-w-md max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>
             {isEditMode ? t("redistModal.editTitle") : t("redistModal.addTitle")}
@@ -150,12 +151,7 @@ export function RipRedistributeModal({
           </div>
         </div>
 
-        {error && (
-          <div className="bg-destructive/10 border border-destructive/20 rounded-lg p-3 flex items-start gap-2">
-            <AlertCircle className="h-4 w-4 text-destructive mt-0.5 flex-shrink-0" />
-            <pre className="text-sm text-destructive whitespace-pre-wrap flex-1">{error}</pre>
-          </div>
-        )}
+        <FormErrorLine message={error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>

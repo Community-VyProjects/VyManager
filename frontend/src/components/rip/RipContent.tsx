@@ -62,11 +62,17 @@ import { RipInterfaceModal } from "./RipInterfaceModal";
 import { RipRedistributeModal } from "./RipRedistributeModal";
 import { RipNetworkDistanceModal } from "./RipNetworkDistanceModal";
 import { RipDistributeListInterfaceModal } from "./RipDistributeListInterfaceModal";
-import { DeleteRipModal, type RipDeleteKind } from "./DeleteRipModal";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
-import { answeredMessage } from "@/lib/api-error";
+import { answeredMessage, caughtMessage } from "@/lib/api-error";
 import type { ApiError } from "@/lib/types/api";
+import {
+  ripDeleteSubjectPresent,
+  type RipDeleteKind,
+  type RipDeleteSubject,
+} from "@/lib/api/rip-save-ops";
 import {
   DISTANCE_RANGE,
   METRIC_RANGE,
@@ -107,6 +113,8 @@ export function RipContent() {
   // A re-read after a save; the page stays mounted and every write control waits.
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Picker lists that failed to load (a 403 stays silent: the user may not read that feature).
+  const [listErrors, setListErrors] = useState<string[]>([]);
   const [activeTab, setActiveTab] = useState("overview");
 
   const [routeMapNames, setRouteMapNames] = useState<string[]>([]);
@@ -155,8 +163,9 @@ export function RipContent() {
   const [editingNd, setEditingNd] = useState<RipNetworkDistance | null>(null);
   const [dlIfaceModalOpen, setDlIfaceModalOpen] = useState(false);
   const [editingDlIface, setEditingDlIface] = useState<RipDistributeListInterface | null>(null);
-  const [deleteOpen, setDeleteOpen] = useState(false);
-  const [deleteTarget, setDeleteTarget] = useState<{ kind: RipDeleteKind; name: string } | null>(null);
+  // Page confirm. The subject stays set after close so the text does not change while it animates out.
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [confirmSubject, setConfirmSubject] = useState<RipDeleteSubject | null>(null);
 
   // ============================================================
   // Distribute list global editing
@@ -171,21 +180,29 @@ export function RipContent() {
   // ============================================================
 
   const fetchData = useCallback(async (refresh: boolean) => {
-    const [configData, capData, routeMaps, accessLists, prefixLists] =
-      await Promise.all([
-        ripService.getConfig(refresh),
-        ripService.getCapabilities(),
-        routeMapService.getConfig().then((c) => c.route_maps.map((rm) => rm.name)).catch(() => [] as string[]),
-        accessListService.getConfig().then((c) => c.ipv4_lists.map((al) => al.number)).catch(() => [] as string[]),
-        prefixListService.getConfig().then((c) => c.ipv4_lists.map((pl) => pl.name)).catch(() => [] as string[]),
-      ]);
+    // Picker names come from features with their own permissions. A 403
+    // leaves the picker empty without a message; any other failure says so.
+    const failed: string[] = [];
+    const names = (load: Promise<string[]>, message: string) =>
+      load.catch((err: unknown) => {
+        if ((err as ApiError).status !== 403) failed.push(message);
+        return [] as string[];
+      });
+    const [configData, capData, routeMaps, accessLists, prefixLists] = await Promise.all([
+      ripService.getConfig(refresh),
+      ripService.getCapabilities(),
+      names(routeMapService.getConfig().then((c) => c.route_maps.map((rm) => rm.name)), t("errors.loadRouteMapsFailed")),
+      names(accessListService.getConfig().then((c) => c.ipv4_lists.map((al) => al.number)), t("errors.loadAccessListsFailed")),
+      names(prefixListService.getConfig().then((c) => c.ipv4_lists.map((pl) => pl.name)), t("errors.loadPrefixListsFailed")),
+    ]);
     setConfig(configData);
     setCapabilities(capData);
     setRouteMapNames(routeMaps);
     setAccessListNames(accessLists);
     setPrefixListNames(prefixLists);
+    setListErrors(failed);
     setError(null);
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     fetchData(false)
@@ -260,7 +277,7 @@ export function RipContent() {
       await reload();
       setOverviewEditing(false);
     } catch (err) {
-      setOverviewError((err as ApiError).message || t("errors.saveSettingsFailed"));
+      setOverviewError(caughtMessage(err, t("errors.saveSettingsFailed")));
     } finally {
       setOverviewSaving(false);
     }
@@ -282,7 +299,7 @@ export function RipContent() {
       setNewNetwork("");
       await reload();
     } catch (err) {
-      setNetworksError((err as ApiError).message || t("errors.addNetworkFailed"));
+      setNetworksError(caughtMessage(err, t("errors.addNetworkFailed")));
     }
   };
 
@@ -298,7 +315,7 @@ export function RipContent() {
       setNewNeighbor("");
       await reload();
     } catch (err) {
-      setNeighborsError((err as ApiError).message || t("errors.addNeighborFailed"));
+      setNeighborsError(caughtMessage(err, t("errors.addNeighborFailed")));
     }
   };
 
@@ -314,7 +331,7 @@ export function RipContent() {
       setNewRoute("");
       await reload();
     } catch (err) {
-      setRoutesError((err as ApiError).message || t("errors.addRouteFailed"));
+      setRoutesError(caughtMessage(err, t("errors.addRouteFailed")));
     }
   };
 
@@ -325,7 +342,7 @@ export function RipContent() {
       setNewPassiveIface("");
       await reload();
     } catch (err) {
-      setPassiveIfaceError((err as ApiError).message || t("errors.addPassiveIfaceFailed"));
+      setPassiveIfaceError(caughtMessage(err, t("errors.addPassiveIfaceFailed")));
     }
   };
 
@@ -382,17 +399,32 @@ export function RipContent() {
   };
 
   const openDelete = (kind: RipDeleteKind, name: string) => {
-    setDeleteTarget({ kind, name });
-    setModalKey((k) => k + 1);
-    setDeleteOpen(true);
+    if (!hasWritePermission) return;
+    setConfirmSubject({ kind, name });
+    setConfirmOpen(true);
   };
 
-  const confirmDelete = async () => {
-    if (!deleteTarget) return;
-    await DELETE_ACTIONS[deleteTarget.kind](deleteTarget.name);
-    setDeleteOpen(false);
-    void reload();
-  };
+  /** The confirm for a page delete; a refused commit keeps it open with the device error. */
+  const pageConfirm = (subject: RipDeleteSubject): PageConfirmAction => ({
+    title: t("deleteModal.title", { type: subject.kind }),
+    description:
+      subject.kind === "rip"
+        ? t("deleteModal.ripDescription")
+        : t.rich("deleteModal.description", {
+            type: subject.kind,
+            name: subject.name,
+            mono: (chunks) => <span className="font-mono font-semibold">{chunks}</span>,
+          }),
+    confirmLabel: t("deleteModal.confirm", { type: subject.kind }),
+    failedMessage: tc("deleteFailed"),
+    destructive: true,
+    run: () => DELETE_ACTIONS[subject.kind](subject.name),
+    onSuccess: () => void reload(),
+  });
+
+  // A refresh that drops the subject closes its confirm instead of offering a delete the device would refuse.
+  const subjectPresent = !!config && !!confirmSubject && ripDeleteSubjectPresent(config, confirmSubject);
+  if (confirmOpen && !subjectPresent) setConfirmOpen(false);
 
   // ============================================================
   // Distribute List Global handlers
@@ -422,7 +454,7 @@ export function RipContent() {
       await reload();
       setDlGlobalEditing(false);
     } catch (err) {
-      setDlGlobalError((err as ApiError).message || t("errors.saveFiltersFailed"));
+      setDlGlobalError(caughtMessage(err, t("errors.saveFiltersFailed")));
     } finally {
       setDlGlobalSaving(false);
     }
@@ -515,7 +547,9 @@ export function RipContent() {
           </div>
         )}
         {err && (
-          <p className="text-sm text-destructive mb-2 whitespace-pre-wrap">{err}</p>
+          <div className="mb-2">
+            <FormErrorLine message={err} />
+          </div>
         )}
         {items.length === 0 ? (
           <p className="text-xs text-muted-foreground">{t("networks.noneConfigured")}</p>
@@ -560,7 +594,7 @@ export function RipContent() {
   if (error && !config) {
     return (
       <div className="flex flex-col items-center justify-center h-full gap-4">
-        <p className="text-destructive">{error}</p>
+        <FormErrorLine message={error} />
         <Button variant="outline" onClick={retry}>{tc("retry")}</Button>
       </div>
     );
@@ -611,8 +645,14 @@ export function RipContent() {
           </div>
 
           {error && (
-            <div className="mb-4 p-3 rounded-md bg-destructive/10 text-destructive text-sm">
-              {error}
+            <div className="mb-4">
+              <FormErrorLine message={error} />
+            </div>
+          )}
+
+          {listErrors.length > 0 && (
+            <div className="mb-4">
+              <FormErrorLine message={listErrors.join("\n")} />
             </div>
           )}
 
@@ -720,8 +760,8 @@ export function RipContent() {
               </div>
 
               {overviewError && (
-                <div className="mb-4 p-3 rounded-md bg-destructive/10 text-destructive text-sm">
-                  <pre className="whitespace-pre-wrap">{overviewError}</pre>
+                <div className="mb-4">
+                  <FormErrorLine message={overviewError} />
                 </div>
               )}
 
@@ -1136,8 +1176,8 @@ export function RipContent() {
                     </div>
 
                     {dlGlobalError && (
-                      <div className="mb-3 p-3 rounded-md bg-destructive/10 text-destructive text-sm">
-                        <pre className="whitespace-pre-wrap">{dlGlobalError}</pre>
+                      <div className="mb-3">
+                        <FormErrorLine message={dlGlobalError} />
                       </div>
                     )}
 
@@ -1367,13 +1407,10 @@ export function RipContent() {
         onSubmit={submitDlIface}
       />
 
-      <DeleteRipModal
-        key={`delete-${modalKey}`}
-        open={deleteOpen}
-        onOpenChange={setDeleteOpen}
-        itemType={deleteTarget?.kind ?? "interface"}
-        itemName={deleteTarget?.name ?? ""}
-        onConfirm={confirmDelete}
+      <PageConfirmDialog
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        action={confirmSubject && pageConfirm(confirmSubject)}
       />
     </>
   );

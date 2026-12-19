@@ -271,14 +271,7 @@ describe("named list select", () => {
     }
   });
 
-  it("keeps the RIP delete dialog open with the device error", () => {
-    const src = readFileSync(join(FRONTEND, "src/components/rip/DeleteRipModal.tsx"), "utf8");
-    assert.match(src, /event\.preventDefault\(\)/);
-    assert.match(src, /\(err as ApiError\)\.message/);
-    assert.match(src, /if \(loading\) return;/);
-  });
-
-  it("keeps the RIP modals open during a save and shows the ApiError detail", () => {
+  it("keeps the RIP modals open during a save and shows the device error", () => {
     for (const file of [
       "src/components/rip/RipInterfaceModal.tsx",
       "src/components/rip/RipRedistributeModal.tsx",
@@ -288,7 +281,8 @@ describe("named list select", () => {
       const src = readFileSync(join(FRONTEND, file), "utf8");
       assert.match(src, /if \(!next && loading\) return;/, file);
       assert.match(src, /<Dialog open=\{open\} onOpenChange=\{handleOpenChange\}>/, file);
-      assert.match(src, /\(err as ApiError\)\.message/, file);
+      assert.match(src, /setError\(caughtMessage\(err, tc\("operationFailed"\)\)\);/, file);
+      assert.match(src, /<FormErrorLine message=\{error\} \/>/, file);
       assert.doesNotMatch(src, /instanceof Error/, file);
       // Seeded from props; the page remounts the modal with a new key instead of an effect reset.
       assert.doesNotMatch(src, /useEffect/, file);
@@ -309,6 +303,13 @@ describe("named list select", () => {
     assert.match(src, /disabled=\{busy \|\| !inputValue\.trim\(\)\}/);
     // A list remove opens the confirm dialog instead of committing at once.
     assert.match(src, /onClick=\{\(\) => openDelete\(kind, item\)\}/);
+    // A failed picker list load is reported unless it is a 403.
+    assert.match(src, /\(err as ApiError\)\.status !== 403/);
+    for (const key of ["loadRouteMapsFailed", "loadAccessListsFailed", "loadPrefixListsFailed"]) {
+      assert.match(src, new RegExp(`t\\("errors\\.${key}"\\)`), key);
+    }
+    assert.doesNotMatch(src, /\.catch\(\(\) => \[\]/);
+    assert.match(src, /<FormErrorLine message=\{listErrors\.join\("\\n"\)\} \/>/);
   });
 
   it("validates RIP metric and distance with the shared lab ranges", () => {

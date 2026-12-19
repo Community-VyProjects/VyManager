@@ -45,20 +45,25 @@ import {
   RipNgDistributeListInterface,
 } from "@/lib/api/ripng";
 import {
+  ripngDeleteSubjectPresent,
   ripngListWithDraft,
   ripngProblemArgs,
   ripngRange,
   ripngSettingsProblem,
+  type RipNgDeleteKind,
+  type RipNgDeleteSubject,
   type RipNgListKind,
 } from "@/lib/api/ripng-save-ops";
 import { routeMapService } from "@/lib/api/route-map";
 import { accessListService } from "@/lib/api/access-list";
 import { prefixListService } from "@/lib/api/prefix-list";
 import type { ApiError } from "@/lib/types/api";
+import { answeredMessage, caughtMessage } from "@/lib/api-error";
 import { RipngInterfaceModal } from "./RipngInterfaceModal";
 import { RipngRedistributeModal } from "./RipngRedistributeModal";
 import { RipngDistributeListInterfaceModal } from "./RipngDistributeListInterfaceModal";
-import { DeleteRipngModal, type RipNgDeleteKind } from "./DeleteRipngModal";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 
@@ -135,8 +140,9 @@ export function RipngContent() {
   const [editingRedist, setEditingRedist] = useState<RipNgRedistribute | null>(null);
   const [dlIfaceModalOpen, setDlIfaceModalOpen] = useState(false);
   const [editingDlIface, setEditingDlIface] = useState<RipNgDistributeListInterface | null>(null);
-  const [deleteOpen, setDeleteOpen] = useState(false);
-  const [deleteTarget, setDeleteTarget] = useState<{ kind: RipNgDeleteKind; name: string } | null>(null);
+  // Page confirm. The subject stays set after close so the text does not change while it animates out.
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [confirmSubject, setConfirmSubject] = useState<RipNgDeleteSubject | null>(null);
 
   // ============================================================
   // Distribute list global editing
@@ -179,14 +185,14 @@ export function RipngContent() {
 
   useEffect(() => {
     fetchData(false)
-      .catch((err) => setError((err as ApiError).message || t("errors.loadFailed")))
+      .catch((err) => setError(answeredMessage(err, t("errors.loadFailed"))))
       .finally(() => setLoading(false));
   }, [fetchData, t]);
 
   const retry = () => {
     setLoading(true);
     fetchData(true)
-      .catch((err) => setError((err as ApiError).message || t("errors.loadFailed")))
+      .catch((err) => setError(answeredMessage(err, t("errors.loadFailed"))))
       .finally(() => setLoading(false));
   };
 
@@ -195,7 +201,7 @@ export function RipngContent() {
     try {
       await fetchData(true);
     } catch (err) {
-      setError((err as ApiError).message || t("errors.loadFailed"));
+      setError(answeredMessage(err, t("errors.loadFailed")));
     } finally {
       setRefreshing(false);
     }
@@ -243,7 +249,7 @@ export function RipngContent() {
       await reload();
       setOverviewEditing(false);
     } catch (err) {
-      setOverviewError((err as ApiError).message || t("errors.saveSettingsFailed"));
+      setOverviewError(caughtMessage(err, t("errors.saveSettingsFailed")));
     } finally {
       setOverviewSaving(false);
     }
@@ -276,7 +282,7 @@ export function RipngContent() {
       setListDrafts((prev) => ({ ...prev, [kind]: "" }));
       await reload();
     } catch (err) {
-      setListError(kind, (err as ApiError).message || LIST_ADD_FAILED[kind]);
+      setListError(kind, caughtMessage(err, LIST_ADD_FAILED[kind]));
     }
   };
 
@@ -321,18 +327,35 @@ export function RipngContent() {
   };
 
   const openDelete = (kind: RipNgDeleteKind, name: string) => {
-    setDeleteTarget({ kind, name });
-    setModalKey((k) => k + 1);
-    setDeleteOpen(true);
+    if (!hasWritePermission) return;
+    setConfirmSubject({ kind, name });
+    setConfirmOpen(true);
   };
 
-  const confirmDelete = async () => {
-    if (!deleteTarget) return;
-    await DELETE_ACTIONS[deleteTarget.kind](deleteTarget.name);
-    if (isListKind(deleteTarget.kind)) setListError(deleteTarget.kind, null);
-    setDeleteOpen(false);
-    void reload();
-  };
+  /** The confirm for a page delete; a refused commit keeps it open with the device error. */
+  const pageConfirm = (subject: RipNgDeleteSubject): PageConfirmAction => ({
+    title: t("deleteModal.title", { type: subject.kind }),
+    description:
+      subject.kind === "ripng"
+        ? t("deleteModal.ripngDescription")
+        : t.rich("deleteModal.description", {
+            type: subject.kind,
+            name: subject.name,
+            mono: (chunks) => <span className="font-mono font-semibold">{chunks}</span>,
+          }),
+    confirmLabel: t("deleteModal.confirm", { type: subject.kind }),
+    failedMessage: tc("deleteFailed"),
+    destructive: true,
+    run: async () => {
+      await DELETE_ACTIONS[subject.kind](subject.name);
+      if (isListKind(subject.kind)) setListError(subject.kind, null);
+    },
+    onSuccess: () => void reload(),
+  });
+
+  // A refresh that drops the subject closes its confirm instead of offering a delete the device would refuse.
+  const subjectPresent = !!config && !!confirmSubject && ripngDeleteSubjectPresent(config, confirmSubject);
+  if (confirmOpen && !subjectPresent) setConfirmOpen(false);
 
   // ============================================================
   // Distribute List Global handlers
@@ -362,7 +385,7 @@ export function RipngContent() {
       await reload();
       setDlGlobalEditing(false);
     } catch (err) {
-      setDlGlobalError((err as ApiError).message || t("errors.saveFiltersFailed"));
+      setDlGlobalError(caughtMessage(err, t("errors.saveFiltersFailed")));
     } finally {
       setDlGlobalSaving(false);
     }
@@ -460,7 +483,9 @@ export function RipngContent() {
           </div>
         )}
         {err && (
-          <p className="text-sm text-destructive mb-2 whitespace-pre-wrap">{err}</p>
+          <div className="mb-2">
+            <FormErrorLine message={err} />
+          </div>
         )}
         {items.length === 0 ? (
           <p className="text-xs text-muted-foreground">{t("networks.noneConfigured")}</p>
@@ -505,7 +530,7 @@ export function RipngContent() {
   if (error && !config) {
     return (
       <div className="flex flex-col items-center justify-center h-full gap-4">
-        <p className="text-destructive">{error}</p>
+        <FormErrorLine message={error} />
         <Button variant="outline" onClick={retry}>{tc("retry")}</Button>
       </div>
     );
@@ -556,16 +581,14 @@ export function RipngContent() {
           </div>
 
           {error && (
-            <div className="mb-4 p-3 rounded-md bg-destructive/10 text-destructive text-sm">
-              {error}
+            <div className="mb-4">
+              <FormErrorLine message={error} />
             </div>
           )}
 
           {listErrors.length > 0 && (
-            <div className="mb-4 p-3 rounded-md bg-destructive/10 text-destructive text-sm">
-              {listErrors.map((message) => (
-                <p key={message}>{message}</p>
-              ))}
+            <div className="mb-4">
+              <FormErrorLine message={listErrors.join("\n")} />
             </div>
           )}
 
@@ -673,8 +696,8 @@ export function RipngContent() {
               </div>
 
               {overviewError && (
-                <div className="mb-4 p-3 rounded-md bg-destructive/10 text-destructive text-sm">
-                  <pre className="whitespace-pre-wrap">{overviewError}</pre>
+                <div className="mb-4">
+                  <FormErrorLine message={overviewError} />
                 </div>
               )}
 
@@ -1009,8 +1032,8 @@ export function RipngContent() {
                     </div>
 
                     {dlGlobalError && (
-                      <div className="mb-3 p-3 rounded-md bg-destructive/10 text-destructive text-sm">
-                        <pre className="whitespace-pre-wrap">{dlGlobalError}</pre>
+                      <div className="mb-3">
+                        <FormErrorLine message={dlGlobalError} />
                       </div>
                     )}
 
@@ -1154,13 +1177,10 @@ export function RipngContent() {
         onSubmit={submitDlIface}
       />
 
-      <DeleteRipngModal
-        key={`delete-${modalKey}`}
-        open={deleteOpen}
-        onOpenChange={setDeleteOpen}
-        itemType={deleteTarget?.kind ?? "interface"}
-        itemName={deleteTarget?.name ?? ""}
-        onConfirm={confirmDelete}
+      <PageConfirmDialog
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        action={confirmSubject && pageConfirm(confirmSubject)}
       />
     </>
   );

@@ -1,5 +1,6 @@
 import { apiClient } from "./client";
 import { throwIfFailed } from "@/lib/api-error";
+import type { NumberRange } from "@/lib/validators/number-range";
 import {
   ripngDeleteOps,
   ripngDistributeListGlobalOps,
@@ -90,7 +91,7 @@ export interface RipNgCapabilities {
     redistribute: RipNgFeature & { protocols: string[] };
     timers: RipNgFeature;
   };
-  ranges: Partial<Record<RipNgRangeKey, { min: number; max: number }>>;
+  ranges: Partial<Record<RipNgRangeKey, NumberRange>>;
   instance_name?: string;
   instance_id?: string;
 }
