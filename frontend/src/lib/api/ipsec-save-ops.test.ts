@@ -494,7 +494,7 @@ describe("site-to-site peers", () => {
     assert.equal(s2sPeerProblem(storedPeer(), peerDraft({ tunnels: [gre] }), s2sContext()), null);
   });
 
-  it("refuses prefixes, and a protocol without a fixed local address, on a transport-mode tunnel", () => {
+  it("refuses prefixes, and a protocol without a fixed peer and local address, on a transport-mode tunnel", () => {
     const stored = storedPeer();
     // Tunnel 0 has prefixes; its effective group is the peer default.
     assert.deepEqual(s2sPeerProblem(stored, peerDraft({ default_esp_group: "TR" }), s2sContext()),

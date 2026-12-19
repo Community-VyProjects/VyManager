@@ -62,11 +62,11 @@ const RA_CLIENT_X509_MODES = ["x509", "eap-tls"];
 /** The IKE key exchange the 1.5-only leaves (any `authentication ppk`, childless) and every remote-access connection need. */
 const IKEV2 = "ikev2";
 
-/** The ESP group mode that refuses tunnel prefixes and a protocol without a fixed local address. */
+/** The ESP group mode that refuses tunnel prefixes and a protocol without a fixed peer and local address. */
 const ESP_TRANSPORT = "transport";
 
-/** The local addresses that are not fixed. */
-const UNFIXED_LOCAL = ["any", "0.0.0.0"];
+/** The peer names and local addresses that are not fixed. */
+const UNFIXED_ADDRESS = ["any", "0.0.0.0"];
 
 // ============================================================================
 // Lab ranges (val_help) the capabilities do not carry
@@ -534,7 +534,7 @@ function transportRefuses(
 ): "prefix" | "protocol" | null {
   if (list(localPrefixes).length > 0 || list(remotePrefixes).length > 0) return "prefix";
   const local = text(localAddress);
-  if (text(protocol) && (UNFIXED_LOCAL.includes(text(peerName)) || !local || UNFIXED_LOCAL.includes(local))) {
+  if (text(protocol) && (UNFIXED_ADDRESS.includes(text(peerName)) || !local || UNFIXED_ADDRESS.includes(local))) {
     return "protocol";
   }
   return null;
