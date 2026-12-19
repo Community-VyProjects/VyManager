@@ -760,6 +760,7 @@ export function DHCPServerContent() {
                         <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                         <Input
                           placeholder={t("page.searchSubnets")}
+                          aria-label={t("page.searchSubnets")}
                           value={searchQuery}
                           onChange={(e) => setSearchQuery(e.target.value)}
                           className="pl-10"
@@ -1093,6 +1094,7 @@ export function DHCPServerContent() {
                         <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                         <Input
                           placeholder={t("page.searchMappings")}
+                          aria-label={t("page.searchMappings")}
                           value={searchQuery}
                           onChange={(e) => setSearchQuery(e.target.value)}
                           className="pl-10"
@@ -1240,6 +1242,7 @@ export function DHCPServerContent() {
                         <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                         <Input
                           placeholder={t("page.searchLeases")}
+                          aria-label={t("page.searchLeases")}
                           value={searchQuery}
                           onChange={(e) => setSearchQuery(e.target.value)}
                           className="pl-10"
