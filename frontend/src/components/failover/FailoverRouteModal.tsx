@@ -309,7 +309,7 @@ export function FailoverRouteModal({
 
         <div className="space-y-6 pb-2">
           <div className="space-y-2">
-            <Label htmlFor="failover-destination">{t("modal.destination")}</Label>
+            <Label htmlFor="failover-destination">{t("destination")}</Label>
             <Input
               id="failover-destination"
               value={destination.value}
@@ -324,7 +324,7 @@ export function FailoverRouteModal({
 
           <div className="space-y-3">
             <div className="flex items-center justify-between">
-              <h4 className="text-sm font-medium">{t("modal.nextHops")}</h4>
+              <h4 className="text-sm font-medium">{t("nextHops")}</h4>
               <Button
                 type="button"
                 variant="outline"
@@ -388,7 +388,7 @@ export function FailoverRouteModal({
               <Separator />
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
-                  <h4 className="text-sm font-medium">{t("modal.dhcpInterfaces")}</h4>
+                  <h4 className="text-sm font-medium">{t("dhcpInterfaces")}</h4>
                   <Button
                     type="button"
                     variant="outline"

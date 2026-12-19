@@ -1,6 +1,9 @@
 {
-  "example": "e.g. {value}",
+  "example": "e.g., {value}",
   "addRoute": "Add Route",
+  "destination": "Destination",
+  "nextHops": "Next-Hops",
+  "dhcpInterfaces": "DHCP Interfaces",
   "errors": {
     "loadFailed": "Failed to load failover configuration"
   },
@@ -9,30 +12,21 @@
     "subtitle": "Health-checked failover routes with automatic path switching"
   },
   "stats": {
-    "routes": "Routes",
-    "nextHops": "Next-Hops",
-    "checkTargets": "Check Targets",
-    "dhcpInterfaces": "DHCP Interfaces"
+    "routes": "Routes"
   },
   "content": {
     "searchPlaceholder": "Search by destination, next-hop...",
     "empty": "No failover routes configured",
-    "emptyHint": "Add a failover route to enable health-checked path switching",
     "noMatch": "No routes match \"{query}\""
   },
   "table": {
-    "destination": "Destination",
-    "nextHops": "Next-Hops",
-    "healthCheck": "Health Check",
     "metrics": "Metrics",
-    "dhcpInterfaces": "DHCP Interfaces",
     "more": "+{count} more",
     "targetCount": "({count, plural, one {# target} other {# targets}})"
   },
   "deleteModal": {
     "title": "Delete Failover Route",
-    "description": "Are you sure you want to delete the failover route for <mono>{destination}</mono>? This will remove all next-hops, DHCP interfaces, and health checks associated with this route.",
-    "deleteRoute": "Delete Route",
+    "description": "Delete the failover route for {destination}?",
     "failed": "Failed to delete the failover route"
   },
   "validation": {
@@ -72,8 +66,6 @@
     "addTitle": "Add Failover Route",
     "editDescription": "Modify failover route configuration for {destination}.",
     "addDescription": "Configure a new failover route with health-checked next-hops.",
-    "destination": "Destination",
-    "nextHops": "Next-Hops",
     "addNextHop": "Add Next-Hop",
     "nextHopN": "Next-Hop #{n}",
     "addressRequired": "Address *",
@@ -84,7 +76,6 @@
     "defaultValue": "Default ({value})",
     "createFailed": "Failed to create the failover route",
     "updateFailed": "Failed to update the failover route",
-    "dhcpInterfaces": "DHCP Interfaces",
     "addDhcpInterface": "Add DHCP Interface",
     "dhcpInterfaceN": "DHCP Interface #{n}",
     "nameRequired": "Name *"

@@ -19,10 +19,10 @@ import { Label } from "@/components/ui/label";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { VrfSelect } from "@/components/ui/vrf-select";
-import { AlertCircle, Plus, Trash2 } from "lucide-react";
+import { Plus, Trash2 } from "lucide-react";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { bfdService } from "@/lib/api/bfd";
-import { showService, type InterfaceName } from "@/lib/api/show";
-import { staticRoutesService, type StaticRoute, type VyOSResponse } from "@/lib/api/static-routes";
+import type { StaticRoute } from "@/lib/api/static-routes";
 import {
   DISTANCE_RANGE,
   TAG_RANGE,
@@ -40,9 +40,10 @@ import {
   type StaticRouteProblem,
   type StaticRouteScope,
 } from "@/lib/api/static-routes-save-ops";
-import { vrfService } from "@/lib/api/vrf";
+import { caughtMessage } from "@/lib/api-error";
 import { lockedIdentity, modalIsEdit } from "@/lib/modal-mode";
-import type { ApiError } from "@/lib/types/api";
+import { isRefused } from "@/lib/refused-reads";
+import { saveStaticRoute } from "./static-route-actions";
 
 interface StaticRouteModalProps {
   open: boolean;
@@ -55,20 +56,6 @@ interface StaticRouteModalProps {
   features: StaticRouteFeatures;
   /** Destinations this scope and family already have. */
   configured: string[];
-}
-
-function saveRoute(
-  scope: StaticRouteScope,
-  family: RouteFamily,
-  original: StaticRouteFields | null,
-  updated: StaticRouteFields,
-  features: StaticRouteFeatures,
-): Promise<VyOSResponse | null> {
-  if (scope.kind === "vrf") {
-    return vrfService.saveStaticRoute(scope.vrf, family, original, updated, features);
-  }
-  const tableId = scope.kind === "table" ? scope.tableId : null;
-  return staticRoutesService.saveRoute(tableId, family, original, updated, features);
 }
 
 export function StaticRouteModal({
@@ -91,8 +78,8 @@ export function StaticRouteModal({
   const [draft, setDraft] = useState<StaticRouteFields>(initial);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [interfaces, setInterfaces] = useState<InterfaceName[]>([]);
   const [bfdProfiles, setBfdProfiles] = useState<string[]>([]);
+  const [bfdLoadError, setBfdLoadError] = useState<string | null>(null);
 
   const seedKey = open ? JSON.stringify(initial) : "";
   const [seed, setSeed] = useState(seedKey);
@@ -100,31 +87,29 @@ export function StaticRouteModal({
     setSeed(seedKey);
     setDraft(initial);
     setError(null);
+    setBfdLoadError(null);
   }
 
   useEffect(() => {
     if (!open) return;
     let live = true;
-    showService
-      .getAllInterfaces()
-      .then((res) => {
-        if (live) setInterfaces(res.interfaces);
-      })
-      .catch(() => {
-        if (live) setInterfaces([]);
-      });
+    // The BFD profiles are their own feature: a 403 leaves the picker empty, any other failure says so.
     bfdService
       .getConfig()
       .then((bfd) => {
-        if (live) setBfdProfiles(bfd.profiles.map((profile) => profile.name));
+        if (!live) return;
+        setBfdProfiles(bfd.profiles.map((profile) => profile.name));
+        setBfdLoadError(null);
       })
-      .catch(() => {
-        if (live) setBfdProfiles([]);
+      .catch((err: unknown) => {
+        if (!live) return;
+        setBfdProfiles([]);
+        setBfdLoadError(isRefused(err) ? null : t("modal.loadBfdProfilesFailed"));
       });
     return () => {
       live = false;
     };
-  }, [open]);
+  }, [open, t]);
 
   // A save in flight keeps the modal open so its result is shown.
   const handleOpenChange = (next: boolean) => {
@@ -179,15 +164,11 @@ export function StaticRouteModal({
     setSaving(true);
     setError(null);
     try {
-      const result = await saveRoute(scope, effectiveFamily, isEdit ? initial : null, draft, features);
-      if (result && !result.success) {
-        setError(result.error || (isEdit ? t("modal.updateFailed") : t("modal.createFailed")));
-        return;
-      }
-      if (result) onSuccess();
+      await saveStaticRoute(scope, effectiveFamily, isEdit ? initial : null, draft, features);
       onOpenChange(false);
+      onSuccess();
     } catch (err) {
-      setError((err as ApiError).message || (isEdit ? t("modal.updateFailed") : t("modal.createFailed")));
+      setError(caughtMessage(err, isEdit ? t("modal.updateFailed") : t("modal.createFailed")));
     } finally {
       setSaving(false);
     }
@@ -257,14 +238,12 @@ export function StaticRouteModal({
                     id="dhcp-interfaces"
                     values={draft.dhcpInterfaces}
                     onChange={(values) => patch({ dhcpInterfaces: values })}
-                    interfaces={interfaces}
                   />
                 ) : (
                   <InterfaceSelect
                     id="dhcp-interfaces"
                     value={draft.dhcpInterfaces[0] ?? ""}
                     onValueChange={(value) => patch({ dhcpInterfaces: value ? [value] : [] })}
-                    interfaces={interfaces}
                     noneOption={{ label: tc("none"), value: "" }}
                     placeholder={tc("none")}
                   />
@@ -276,7 +255,7 @@ export function StaticRouteModal({
           <TabsContent value="routing" className="space-y-6">
             <div className="space-y-4">
               <div className="flex items-center justify-between">
-                <Label className="text-base font-semibold">{t("modal.nextHops")}</Label>
+                <p className="text-base font-semibold">{tr("shared.nextHops")}</p>
                 <Button
                   type="button"
                   variant="outline"
@@ -306,18 +285,20 @@ export function StaticRouteModal({
 
                     <div className="grid grid-cols-2 gap-3">
                       <div className="space-y-2">
-                        <Label>
+                        <Label htmlFor={`nh-${index}-address`}>
                           {t("modal.address")} <span className="text-destructive">*</span>
                         </Label>
                         <Input
+                          id={`nh-${index}-address`}
                           placeholder={t("modal.example", { value: effectiveFamily === "ipv4" ? "192.168.1.1" : "2001:db8::1" })}
                           value={nh.address}
                           onChange={(e) => updateNextHop(index, { address: e.target.value })}
                         />
                       </div>
                       <div className="space-y-2">
-                        <Label>{t("modal.distanceMetric")}</Label>
+                        <Label htmlFor={`nh-${index}-distance`}>{t("modal.distanceMetric")}</Label>
                         <Input
+                          id={`nh-${index}-distance`}
                           type="number"
                           min={DISTANCE_RANGE.min}
                           max={DISTANCE_RANGE.max}
@@ -327,18 +308,19 @@ export function StaticRouteModal({
                         />
                       </div>
                       <div className="space-y-2">
-                        <Label>{t("modal.nextHopInterface")}</Label>
+                        <Label htmlFor={`nh-${index}-interface`}>{t("modal.nextHopInterface")}</Label>
                         <InterfaceSelect
+                          id={`nh-${index}-interface`}
                           value={nh.interface}
                           onValueChange={(value) => updateNextHop(index, { interface: value })}
-                          interfaces={interfaces}
                           noneOption={{ label: tc("none"), value: "" }}
                           placeholder={tc("none")}
                         />
                       </div>
                       <div className="space-y-2">
-                        <Label>{t("modal.vrf")}</Label>
+                        <Label htmlFor={`nh-${index}-vrf`}>{tc("vrf")}</Label>
                         <VrfSelect
+                          id={`nh-${index}-vrf`}
                           value={nh.vrf}
                           onValueChange={(value) => updateNextHop(index, { vrf: value })}
                           extraOptions={[{ label: tc("default"), value: "default" }]}
@@ -346,8 +328,9 @@ export function StaticRouteModal({
                       </div>
                       {segments && (
                         <div className="space-y-2 col-span-2">
-                          <Label>{t("modal.segments")}</Label>
+                          <Label htmlFor={`nh-${index}-segments`}>{t("modal.segments")}</Label>
                           <Input
+                            id={`nh-${index}-segments`}
                             className="font-mono"
                             value={nh.segments}
                             onChange={(e) => updateNextHop(index, { segments: e.target.value })}
@@ -376,8 +359,9 @@ export function StaticRouteModal({
                       </div>
                       <div className="ml-6 grid grid-cols-2 gap-3">
                         <div className="space-y-2">
-                          <Label>{t("modal.bfdProfile")}</Label>
+                          <Label htmlFor={`nh-${index}-bfd-profile`}>{t("modal.bfdProfile")}</Label>
                           <NamedListSelect
+                            id={`nh-${index}-bfd-profile`}
                             value={nh.bfdProfile}
                             names={bfdProfiles}
                             onValueChange={(value) => updateNextHop(index, { bfdProfile: value })}
@@ -397,7 +381,7 @@ export function StaticRouteModal({
                       {features.bfdSourceProfile ? (
                         <div className="ml-6 space-y-2">
                           <div className="flex items-center justify-between">
-                            <Label>{t("modal.multiHopSources")}</Label>
+                            <p className="text-sm font-medium">{t("modal.multiHopSources")}</p>
                             <Button
                               type="button"
                               variant="outline"
@@ -412,8 +396,9 @@ export function StaticRouteModal({
                           {nh.sources.map((src, srcIndex) => (
                             <div key={srcIndex} className="grid grid-cols-[1fr_1fr_auto] gap-2 items-end">
                               <div className="space-y-2">
-                                <Label>{t("modal.multiHopSource")}</Label>
+                                <Label htmlFor={`nh-${index}-source-${srcIndex}`}>{t("modal.multiHopSource")}</Label>
                                 <Input
+                                  id={`nh-${index}-source-${srcIndex}`}
                                   className="font-mono"
                                   value={src.address}
                                   disabled={!nh.bfd || !nh.multiHop}
@@ -421,8 +406,9 @@ export function StaticRouteModal({
                                 />
                               </div>
                               <div className="space-y-2">
-                                <Label>{t("modal.multiHopSourceProfile")}</Label>
+                                <Label htmlFor={`nh-${index}-source-${srcIndex}-profile`}>{t("modal.multiHopSourceProfile")}</Label>
                                 <NamedListSelect
+                                  id={`nh-${index}-source-${srcIndex}-profile`}
                                   value={src.profile}
                                   names={bfdProfiles}
                                   onValueChange={(value) => updateSource(index, srcIndex, { profile: value })}
@@ -446,8 +432,9 @@ export function StaticRouteModal({
                         </div>
                       ) : (
                         <div className="ml-6 space-y-2">
-                          <Label>{t("modal.multiHopSource")}</Label>
+                          <Label htmlFor={`nh-${index}-source`}>{t("modal.multiHopSource")}</Label>
                           <Input
+                            id={`nh-${index}-source`}
                             className="font-mono"
                             value={nh.sources[0]?.address ?? ""}
                             disabled={!nh.bfd || !nh.multiHop}
@@ -469,7 +456,7 @@ export function StaticRouteModal({
 
             <div className="space-y-4 border-t pt-4">
               <div className="flex items-center justify-between">
-                <Label className="text-base font-semibold">{t("modal.interfaceRoutes")}</Label>
+                <p className="text-base font-semibold">{t("modal.interfaceRoutes")}</p>
                 <Button
                   type="button"
                   variant="outline"
@@ -498,19 +485,20 @@ export function StaticRouteModal({
                     </div>
                     <div className="grid grid-cols-2 gap-3">
                       <div className="space-y-2">
-                        <Label>
-                          {t("modal.interface")} <span className="text-destructive">*</span>
+                        <Label htmlFor={`iface-${index}-interface`}>
+                          {tr("shared.interface")} <span className="text-destructive">*</span>
                         </Label>
                         <InterfaceSelect
+                          id={`iface-${index}-interface`}
                           value={row.interface}
                           onValueChange={(value) => updateInterface(index, { interface: value })}
-                          interfaces={interfaces}
                           placeholder={tc("selectInterface")}
                         />
                       </div>
                       <div className="space-y-2">
-                        <Label>{t("modal.distanceMetric")}</Label>
+                        <Label htmlFor={`iface-${index}-distance`}>{t("modal.distanceMetric")}</Label>
                         <Input
+                          id={`iface-${index}-distance`}
                           type="number"
                           min={DISTANCE_RANGE.min}
                           max={DISTANCE_RANGE.max}
@@ -520,8 +508,9 @@ export function StaticRouteModal({
                         />
                       </div>
                       <div className="space-y-2">
-                        <Label>{t("modal.vrf")}</Label>
+                        <Label htmlFor={`iface-${index}-vrf`}>{tc("vrf")}</Label>
                         <VrfSelect
+                          id={`iface-${index}-vrf`}
                           value={row.vrf}
                           onValueChange={(value) => updateInterface(index, { vrf: value })}
                           extraOptions={[{ label: tc("default"), value: "default" }]}
@@ -529,8 +518,9 @@ export function StaticRouteModal({
                       </div>
                       {segments && (
                         <div className="space-y-2">
-                          <Label>{t("modal.segments")}</Label>
+                          <Label htmlFor={`iface-${index}-segments`}>{t("modal.segments")}</Label>
                           <Input
+                            id={`iface-${index}-segments`}
                             className="font-mono"
                             value={row.segments}
                             onChange={(e) => updateInterface(index, { segments: e.target.value })}
@@ -568,8 +558,9 @@ export function StaticRouteModal({
               </div>
               <div className="ml-6 grid grid-cols-2 gap-3">
                 <div className="space-y-2">
-                  <Label>{t("modal.distanceMetric")}</Label>
+                  <Label htmlFor="blackhole-distance">{t("modal.distanceMetric")}</Label>
                   <Input
+                    id="blackhole-distance"
                     type="number"
                     min={DISTANCE_RANGE.min}
                     max={DISTANCE_RANGE.max}
@@ -580,8 +571,9 @@ export function StaticRouteModal({
                   />
                 </div>
                 <div className="space-y-2">
-                  <Label>{t("modal.tag")}</Label>
+                  <Label htmlFor="blackhole-tag">{t("modal.tag")}</Label>
                   <Input
+                    id="blackhole-tag"
                     type="number"
                     min={TAG_RANGE.min}
                     max={TAG_RANGE.max}
@@ -609,8 +601,9 @@ export function StaticRouteModal({
               </div>
               <div className="ml-6 grid grid-cols-2 gap-3">
                 <div className="space-y-2">
-                  <Label>{t("modal.distanceMetric")}</Label>
+                  <Label htmlFor="reject-distance">{t("modal.distanceMetric")}</Label>
                   <Input
+                    id="reject-distance"
                     type="number"
                     min={DISTANCE_RANGE.min}
                     max={DISTANCE_RANGE.max}
@@ -621,8 +614,9 @@ export function StaticRouteModal({
                   />
                 </div>
                 <div className="space-y-2">
-                  <Label>{t("modal.tag")}</Label>
+                  <Label htmlFor="reject-tag">{t("modal.tag")}</Label>
                   <Input
+                    id="reject-tag"
                     type="number"
                     min={TAG_RANGE.min}
                     max={TAG_RANGE.max}
@@ -637,19 +631,15 @@ export function StaticRouteModal({
           </TabsContent>
         </Tabs>
 
-        {error && (
-          <div className="bg-destructive/10 border border-destructive/20 rounded-lg p-3 flex items-start gap-3">
-            <AlertCircle className="h-5 w-5 text-destructive flex-shrink-0 mt-0.5" />
-            <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
-          </div>
-        )}
+        <FormErrorLine message={bfdLoadError} />
+        <FormErrorLine message={error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>
             {tc("cancel")}
           </Button>
           <Button onClick={handleSubmit} disabled={saving}>
-            {saving ? (isEdit ? t("modal.updating") : tc("creating")) : isEdit ? t("modal.updateRoute") : t("modal.createRoute")}
+            {saving ? (isEdit ? t("modal.updating") : tc("creating")) : isEdit ? t("modal.updateRoute") : tr("shared.createRoute")}
           </Button>
         </DialogFooter>
       </DialogContent>

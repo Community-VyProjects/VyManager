@@ -252,11 +252,13 @@ export const configSources: ConfigSourceDefinition[] = [
     fetch: () => staticRoutesService.getConfig(),
     hrefParams: (path) => {
       const j = path.join(".").toLowerCase();
+      // neighbor_proxy.arp_entries holds "arp" too: the proxy tab is checked first.
+      if (j.includes("neighbor")) return { section: "neighbor-proxy" };
       if (j.includes("arp")) return { section: "arp" };
       if (j.includes("mroute") || j.includes("multicast")) return { section: "mroute" };
+      // A table lists both families together; the global list shows one family at a time.
       if (j.includes("table")) return { section: "tables" };
-      if (j.includes("neighbor")) return { section: "neighbor-proxy" };
-      return { section: "routes" };
+      return { section: "routes", family: j.startsWith("ipv6_routes") ? "ipv6" : "ipv4" };
     },
   },
   {

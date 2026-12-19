@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -34,11 +34,12 @@ import {
   type FailoverRoute,
 } from "@/lib/api/failover";
 import { failoverEffectiveCheckType, failoverSupports } from "@/lib/api/failover-save-ops";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { FailoverRouteModal } from "./FailoverRouteModal";
-import { DeleteFailoverRouteModal } from "./DeleteFailoverRouteModal";
 
 /** True when any of the values contains the trimmed, lowercased query. */
 function matches(query: string, ...values: (string | null | undefined)[]): boolean {
@@ -50,6 +51,7 @@ function matches(query: string, ...values: (string | null | undefined)[]): boole
 export function FailoverContent() {
   const t = useTranslations("failover");
   const tc = useTranslations("common");
+  const locale = useLocale();
   const [config, setConfig] = useState<FailoverConfig | null>(null);
   const [capabilities, setCapabilities] = useState<FailoverCapabilities | null>(null);
   const [loading, setLoading] = useState(true);
@@ -63,8 +65,9 @@ export function FailoverContent() {
   const [routeModalOpen, setRouteModalOpen] = useState(false);
   const [routeModalKey, setRouteModalKey] = useState(0);
   const [editingRoute, setEditingRoute] = useState<FailoverRoute | null>(null);
-  const [deleteOpen, setDeleteOpen] = useState(false);
-  const [deletingRoute, setDeletingRoute] = useState("");
+  // Page confirm: the destination it was opened for stays set after close so the text does not flip.
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [confirmSubject, setConfirmSubject] = useState<{ destination: string } | null>(null);
 
   /** Read config and capabilities; state is only set after the await. */
   const fetchData = useCallback(async (refresh: boolean) => {
@@ -77,7 +80,7 @@ export function FailoverContent() {
       setCapabilities(capData);
       setError(null);
     } catch (err) {
-      setError((err as ApiError).message || t("errors.loadFailed"));
+      setError(caughtMessage(err, t("errors.loadFailed")));
     } finally {
       setLoading(false);
     }
@@ -99,22 +102,44 @@ export function FailoverContent() {
     setRefreshing(false);
   };
 
+  // Writes need the capability lists the route dialog reads.
+  const canEdit = hasWrite && capabilities !== null;
+
   const openCreate = () => {
+    if (!canEdit) return;
     setEditingRoute(null);
     setRouteModalKey((k) => k + 1);
     setRouteModalOpen(true);
   };
 
   const openEdit = (route: FailoverRoute) => {
+    if (!canEdit) return;
     setEditingRoute(route);
     setRouteModalKey((k) => k + 1);
     setRouteModalOpen(true);
   };
 
   const openDelete = (destination: string) => {
-    setDeletingRoute(destination);
-    setDeleteOpen(true);
+    if (!canEdit) return;
+    setConfirmSubject({ destination });
+    setConfirmOpen(true);
   };
+
+  /** The confirm for a route delete; a refused commit keeps it open with the device error. */
+  const pageConfirm = ({ destination }: { destination: string }): PageConfirmAction => ({
+    title: t("deleteModal.title"),
+    description: t("deleteModal.description", { destination }),
+    confirmLabel: tc("delete"),
+    failedMessage: t("deleteModal.failed"),
+    destructive: true,
+    run: () => failoverService.deleteRoute(destination),
+    onSuccess: () => void reload(),
+  });
+
+  // A reload keeps the page mounted, so a refresh that drops the route closes its confirm.
+  const subjectPresent =
+    !!config && !!confirmSubject && config.routes.some((route) => route.destination === confirmSubject.destination);
+  if (confirmOpen && !subjectPresent) setConfirmOpen(false);
 
   // Stats
   const routeCount = config?.routes.length ?? 0;
@@ -131,8 +156,6 @@ export function FailoverContent() {
     config?.routes.reduce((sum, r) => sum + r.dhcp_interfaces.length, 0) ?? 0;
 
   const showDhcp = failoverSupports(capabilities, "dhcp_interface");
-  // Writes need the capability lists the route dialog reads.
-  const canEdit = hasWrite && capabilities !== null;
 
   const filteredRoutes = config?.routes.filter((route) =>
     matches(
@@ -158,7 +181,7 @@ export function FailoverContent() {
   if (error && !config) {
     return (
       <div className="flex flex-col items-center justify-center h-full gap-4">
-        <p className="text-destructive whitespace-pre-wrap">{error}</p>
+        <FormErrorLine message={error} />
         <Button variant="outline" onClick={() => void retry()}>
           {tc("retry")}
         </Button>
@@ -190,8 +213,8 @@ export function FailoverContent() {
           </div>
 
           {error && (
-            <div className="mb-4 p-3 rounded-md bg-destructive/10 text-destructive text-sm whitespace-pre-wrap">
-              {error}
+            <div className="mb-4">
+              <FormErrorLine message={error} />
             </div>
           )}
 
@@ -218,7 +241,7 @@ export function FailoverContent() {
                   </div>
                   <div>
                     <p className="text-2xl font-bold">{totalNextHops}</p>
-                    <p className="text-xs text-muted-foreground">{t("stats.nextHops")}</p>
+                    <p className="text-xs text-muted-foreground">{t("nextHops")}</p>
                   </div>
                 </div>
               </CardContent>
@@ -231,7 +254,7 @@ export function FailoverContent() {
                   </div>
                   <div>
                     <p className="text-2xl font-bold">{totalTargets}</p>
-                    <p className="text-xs text-muted-foreground">{t("stats.checkTargets")}</p>
+                    <p className="text-xs text-muted-foreground">{t("healthCheck.checkTargets")}</p>
                   </div>
                 </div>
               </CardContent>
@@ -245,7 +268,7 @@ export function FailoverContent() {
                     </div>
                     <div>
                       <p className="text-2xl font-bold">{totalDhcpInterfaces}</p>
-                      <p className="text-xs text-muted-foreground">{t("stats.dhcpInterfaces")}</p>
+                      <p className="text-xs text-muted-foreground">{t("dhcpInterfaces")}</p>
                     </div>
                   </div>
                 </CardContent>
@@ -281,11 +304,8 @@ export function FailoverContent() {
             <Card>
               <CardContent className="flex flex-col items-center justify-center py-12">
                 <Network className="h-12 w-12 text-muted-foreground/30 mb-4" />
-                <p className="text-sm text-muted-foreground mb-2">
+                <p className="text-sm text-muted-foreground mb-4">
                   {t("content.empty")}
-                </p>
-                <p className="text-xs text-muted-foreground mb-4">
-                  {t("content.emptyHint")}
                 </p>
                 {canEdit && (
                   <Button size="sm" onClick={openCreate} disabled={refreshing}>
@@ -301,11 +321,11 @@ export function FailoverContent() {
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>{t("table.destination")}</TableHead>
-                      <TableHead>{t("table.nextHops")}</TableHead>
-                      <TableHead>{t("table.healthCheck")}</TableHead>
+                      <TableHead>{t("destination")}</TableHead>
+                      <TableHead>{t("nextHops")}</TableHead>
+                      <TableHead>{t("healthCheck.title")}</TableHead>
                       <TableHead>{t("table.metrics")}</TableHead>
-                      {showDhcp && <TableHead>{t("table.dhcpInterfaces")}</TableHead>}
+                      {showDhcp && <TableHead>{t("dhcpInterfaces")}</TableHead>}
                       {canEdit && <TableHead className="text-right">{tc("actions")}</TableHead>}
                     </TableRow>
                   </TableHeader>
@@ -364,7 +384,7 @@ export function FailoverContent() {
                           </TableCell>
                           <TableCell className="font-mono text-sm">
                             {metrics.length > 0 ? (
-                              metrics.join(", ")
+                              new Intl.ListFormat(locale, { style: "narrow", type: "conjunction" }).format(metrics.map(String))
                             ) : (
                               <span className="text-muted-foreground">-</span>
                             )}
@@ -431,7 +451,7 @@ export function FailoverContent() {
       </div>
 
       {/* Modals */}
-      {capabilities && (
+      {canEdit && capabilities && (
         <FailoverRouteModal
           key={routeModalKey}
           open={routeModalOpen}
@@ -443,11 +463,10 @@ export function FailoverContent() {
         />
       )}
 
-      <DeleteFailoverRouteModal
-        open={deleteOpen}
-        onOpenChange={setDeleteOpen}
-        destination={deletingRoute}
-        onSuccess={() => void reload()}
+      <PageConfirmDialog
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        action={confirmSubject && pageConfirm(confirmSubject)}
       />
     </>
   );

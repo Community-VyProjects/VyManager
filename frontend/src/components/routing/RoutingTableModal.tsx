@@ -12,7 +12,8 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { AlertCircle, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { useTranslations } from "next-intl";
 import { staticRoutesService, type RoutingTable } from "@/lib/api/static-routes";
 import {
@@ -21,8 +22,8 @@ import {
   type RoutingTableFields,
   type RoutingTableProblem,
 } from "@/lib/api/static-routes-save-ops";
+import { caughtMessage } from "@/lib/api-error";
 import { lockedIdentity, modalIsEdit } from "@/lib/modal-mode";
-import type { ApiError } from "@/lib/types/api";
 
 interface RoutingTableModalProps {
   open: boolean;
@@ -45,6 +46,7 @@ export function RoutingTableModal({
   configured,
 }: RoutingTableModalProps) {
   const t = useTranslations("routingExtras");
+  const ts = useTranslations("staticRoutes");
   const tc = useTranslations("common");
   const isEdit = modalIsEdit(existing);
   const initial = useMemo(() => tableFields(existing), [existing]);
@@ -92,15 +94,11 @@ export function RoutingTableModal({
     setSaving(true);
     setError(null);
     try {
-      const result = await staticRoutesService.saveRoutingTable(original, draft);
-      if (result && !result.success) {
-        setError(result.error || failed);
-        return;
-      }
-      if (result) onSuccess();
+      await staticRoutesService.saveRoutingTable(original, draft);
       onOpenChange(false);
+      onSuccess();
     } catch (err) {
-      setError((err as ApiError).message || failed);
+      setError(caughtMessage(err, failed));
     } finally {
       setSaving(false);
     }
@@ -121,12 +119,7 @@ export function RoutingTableModal({
         </DialogHeader>
 
         <div className="space-y-4 py-4">
-          {error && (
-            <div className="bg-destructive/10 border border-destructive/20 rounded-lg p-3 flex items-start gap-2">
-              <AlertCircle className="h-4 w-4 text-destructive flex-shrink-0 mt-0.5" />
-              <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
-            </div>
-          )}
+          <FormErrorLine message={error} />
 
           <div className="space-y-2">
             <Label htmlFor="table-id">{t("routingTableModal.tableId", { min: TABLE_RANGE.min, max: TABLE_RANGE.max })}</Label>
@@ -135,7 +128,7 @@ export function RoutingTableModal({
               type="number"
               min={TABLE_RANGE.min}
               max={TABLE_RANGE.max}
-              placeholder="100"
+              placeholder={ts("modal.example", { value: "100" })}
               value={lockedTableId.value}
               disabled={lockedTableId.disabled}
               className={lockedTableId.disabled ? "bg-muted" : undefined}

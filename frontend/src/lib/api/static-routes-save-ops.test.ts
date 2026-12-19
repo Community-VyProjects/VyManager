@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import {
   arpProblem,
@@ -25,6 +26,8 @@ import {
   type StaticRouteFields,
 } from "./static-routes-save-ops";
 import { StaticRoutesService, type MulticastRoute, type StaticRoute } from "./static-routes";
+import { apiClient } from "./client";
+import { caughtMessage } from "../api-error";
 
 const V14: StaticRouteFeatures = { ipv4Segments: false, bfdSourceProfile: true, dhcpInterfaceMulti: false };
 const V15: StaticRouteFeatures = { ipv4Segments: true, bfdSourceProfile: false, dhcpInterfaceMulti: true };
@@ -298,6 +301,22 @@ describe("routing table, route-map, ARP and neighbor proxy ops", () => {
     assert.deepEqual(deleteRoutingTableOps(10), [{ op: "delete_table", value: "10" }]);
   });
 
+  it("route, table and ARP descriptions count UTF-8 bytes (85 CJK characters commit, 86 do not)", () => {
+    const fits = "中".repeat(85);
+    const over = "中".repeat(86);
+    const tooLong = { key: "descriptionTooLong", max: 255 };
+    const r = { ...staticRouteFields(null), destination: "198.51.100.0/24" };
+    assert.equal(staticRouteProblem(null, { ...r, description: fits }, "ipv4", [], V15), null);
+    assert.deepEqual(staticRouteProblem(null, { ...r, description: over }, "ipv4", [], V15), tooLong);
+    assert.equal(staticRouteProblem(null, { ...r, description: "a".repeat(255) }, "ipv4", [], V15), null);
+    assert.deepEqual(staticRouteProblem(null, { ...r, description: "a".repeat(256) }, "ipv4", [], V15), tooLong);
+    assert.equal(routingTableProblem(null, { tableId: "10", description: fits }, []), null);
+    assert.deepEqual(routingTableProblem(null, { tableId: "10", description: over }, []), tooLong);
+    const arp = { interface: "eth1", address: "192.0.2.5", mac: "00:11:22:33:44:55" };
+    assert.equal(arpProblem(null, { ...arp, description: fits }, []), null);
+    assert.deepEqual(arpProblem(null, { ...arp, description: over }, []), tooLong);
+  });
+
   it("route-map set and clear", () => {
     assert.deepEqual(routeMapSaveOps("", "T-RM"), [{ op: "set_route_map", value: "T-RM" }]);
     assert.deepEqual(routeMapSaveOps("T-RM", ""), [{ op: "delete_route_map" }]);
@@ -404,9 +423,36 @@ describe("service", () => {
       return { success: true };
     };
     const original = staticRouteFields(route({ description: "a" }));
-    assert.equal(await service.saveRoute(null, "ipv4", original, structuredClone(original), V15), null);
-    assert.equal(sent.length, 0);
+    await service.saveRoute(null, "ipv4", original, structuredClone(original), V15);
+    assert.deepEqual(sent, [[]]);
     await service.saveRoute(7, "ipv4", original, { ...original, description: " b " }, V15);
-    assert.deepEqual(sent, [[{ op: "set_table_ipv4_route_description", value: "7,198.51.100.0/24,b" }]]);
+    assert.deepEqual(sent[1], [{ op: "set_table_ipv4_route_description", value: "7,198.51.100.0/24,b" }]);
+  });
+
+  it("batchConfigure skips an empty batch, throws a refused commit and does not refresh the config", async () => {
+    const posts: unknown[] = [];
+    const originalPost = apiClient.post;
+    let error: string | null = "Commit failed";
+    apiClient.post = (async (endpoint: string, body?: unknown) => {
+      posts.push([endpoint, body]);
+      return { success: false, error };
+    }) as typeof apiClient.post;
+    try {
+      const service = new StaticRoutesService();
+      assert.deepEqual(await service.batchConfigure([]), { success: true, data: null });
+      assert.equal(posts.length, 0);
+      const refused = await service.deleteRoutingTable(10).then(() => null, (err: unknown) => err);
+      assert.equal(caughtMessage(refused, "fallback"), "Commit failed");
+      assert.deepEqual(posts, [["/vyos/static-routes/batch", { operations: [{ op: "delete_table", value: "10" }] }]]);
+      error = null;
+      const silent = await service.deleteRoutingTable(10).then(() => null, (err: unknown) => err);
+      assert.equal(caughtMessage(silent, "fallback"), "fallback");
+      assert.equal(posts.length, 2, "no config refresh after the batch");
+    } finally {
+      apiClient.post = originalPost;
+    }
+    const client = readFileSync(new URL("./static-routes.ts", import.meta.url), "utf8");
+    assert.doesNotMatch(client, /config\/refresh|refreshConfig/);
+    assert.match(client, /return throwIfFailed\(result\);/);
   });
 });
