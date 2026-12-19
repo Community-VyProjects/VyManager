@@ -244,7 +244,8 @@ export function BfdContent() {
         // Both labs refuse deleting a profile a peer still names.
         const users = bfdProfileUsers(subject.name, config?.peers ?? []);
         if (users.length > 0) {
-          throw new Error(t("deleteProfile.inUse", { name: subject.name, peers: users.join(", ") }));
+          const peers = new Intl.ListFormat(locale, { type: "conjunction" }).format(users);
+          throw new Error(t("deleteProfile.inUse", { name: subject.name, peers }));
         }
         await bfdService.deleteProfile(subject.name);
       },

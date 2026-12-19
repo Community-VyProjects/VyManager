@@ -63,7 +63,7 @@
     "description": "配置用于 BGP 路由起源验证的 RPKI 缓存服务器。",
     "address": "缓存服务器地址",
     "addressPlaceholder": "例如 192.0.2.1 或 rpki.example.com",
-    "sourceAddressPlaceholder": "可选的 IPv4 源地址",
+    "sourceAddressPlaceholder": "例如 192.0.2.10",
     "useSsh": "使用 SSH 传输",
     "sshKey": "SSH 密钥",
     "sshUsername": "SSH 用户名",

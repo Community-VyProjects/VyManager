@@ -437,6 +437,6 @@ describe("page confirm dialog", () => {
 
   it("refuses a BFD profile a peer still names in the confirm", () => {
     const page = read("src/components/bfd/BfdContent.tsx");
-    assert.match(page, /const users = bfdProfileUsers\(subject\.name, config\?\.peers \?\? \[\]\);\n\s*if \(users\.length > 0\) \{\n\s*throw new Error\(t\("deleteProfile\.inUse", \{ name: subject\.name, peers: users\.join\(", "\) \}\)\);\n\s*\}\n\s*await bfdService\.deleteProfile\(subject\.name\);/);
+    assert.match(page, /const users = bfdProfileUsers\(subject\.name, config\?\.peers \?\? \[\]\);\n\s*if \(users\.length > 0\) \{\n\s*const peers = new Intl\.ListFormat\(locale, \{ type: "conjunction" \}\)\.format\(users\);\n\s*throw new Error\(t\("deleteProfile\.inUse", \{ name: subject\.name, peers \}\)\);\n\s*\}\n\s*await bfdService\.deleteProfile\(subject\.name\);/);
   });
 });
