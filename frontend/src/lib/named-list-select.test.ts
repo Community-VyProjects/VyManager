@@ -283,6 +283,10 @@ describe("named list select", () => {
       assert.match(src, /<Dialog open=\{open\} onOpenChange=\{handleOpenChange\}>/, file);
       assert.match(src, /setError\(caughtMessage\(err, tc\("operationFailed"\)\)\);/, file);
       assert.match(src, /<FormErrorLine message=\{error\} \/>/, file);
+      assert.match(src, /DialogContent className="[^"]*max-h-\[85vh\] overflow-y-auto"/, file);
+      assert.doesNotMatch(src, /ScrollArea/, file);
+      // Every field waits while the commit runs.
+      assert.match(src, /disabled=\{isEditMode \|\| loading\}/, file);
       assert.doesNotMatch(src, /instanceof Error/, file);
       // Seeded from props; the page remounts the modal with a new key instead of an effect reset.
       assert.doesNotMatch(src, /useEffect/, file);
@@ -304,12 +308,22 @@ describe("named list select", () => {
     // A list remove opens the confirm dialog instead of committing at once.
     assert.match(src, /onClick=\{\(\) => openDelete\(kind, item\)\}/);
     // A failed picker list load is reported unless it is a 403.
-    assert.match(src, /\(err as ApiError\)\.status !== 403/);
+    assert.match(src, /if \(!isRefused\(err\)\) failed\.push\(message\);/);
     for (const key of ["loadRouteMapsFailed", "loadAccessListsFailed", "loadPrefixListsFailed"]) {
       assert.match(src, new RegExp(`t\\("errors\\.${key}"\\)`), key);
     }
     assert.doesNotMatch(src, /\.catch\(\(\) => \[\]/);
     assert.match(src, /<FormErrorLine message=\{listErrors\.join\("\\n"\)\} \/>/);
+    // Every write control waits for any running commit, so two commits never run at once.
+    assert.match(src, /const writeBusy = refreshing \|\| listBusy !== null \|\| overviewSaving \|\| dlGlobalSaving;/);
+    assert.match(src, /const busy = writeBusy;/);
+    assert.doesNotMatch(src.replace(/onClick=\{\(\) => void reload\(\)\} disabled=\{refreshing\}/, ""), /disabled=\{refreshing\}/);
+    assert.match(src, /onClick=\{saveOverview\} disabled=\{overviewSaving \|\| writeBusy\}/);
+    assert.match(src, /onClick=\{saveDlGlobal\} disabled=\{dlGlobalSaving \|\| writeBusy\}/);
+    assert.doesNotMatch(src, /disabled=\{!overviewEditing\}|disabled=\{!dlGlobalEditing\}/);
+    // A section's add error goes when its draft changes or one of its items is deleted.
+    assert.match(src, /const change = \(v: string\) => \{\n\s*onInputChange\(v\);\n\s*clearListError\(kind\);/);
+    assert.match(src, /await DELETE_ACTIONS\[subject\.kind\]\(subject\.name\);\n\s*clearListError\(subject\.kind\);/);
   });
 
   it("validates RIP metric and distance with the shared lab ranges", () => {

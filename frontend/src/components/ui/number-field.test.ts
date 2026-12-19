@@ -164,8 +164,8 @@ describe("shared range check", () => {
     assert.match(rip, /import \{ inRange, type NumberRange \} from "\.\.\/validators\/number-range";/);
     assert.match(rip, /if \(!inRange\(row\.key_id, MD5_KEY_ID_RANGE\) \|\| row\.key_id\.startsWith\("0"\)\) return "md5KeyIdRange";/);
     const ripng = read("src/lib/api/ripng-save-ops.ts");
-    assert.match(ripng, /import \{ inRange, parseWhole, type NumberRange \} from "\.\.\/validators\/number-range";/);
-    assert.match(ripng, /const bad = range \? !inRange\(text, range\) : Number\.isNaN\(parseWhole\(text\)\);/);
+    assert.match(ripng, /import \{ inRange, type NumberRange \} from "\.\.\/validators\/number-range";/);
+    assert.match(ripng, /if \(text === null \|\| !range \|\| inRange\(text, range\)\) return null;/);
     for (const [file, source] of [["rip-save-ops.ts", rip], ["ripng-save-ops.ts", ripng]]) {
       assert.doesNotMatch(source, /\\d\{|n < range\.min|id < MD5_KEY_ID_RANGE|\{ min: number; max: number \}/, file);
     }

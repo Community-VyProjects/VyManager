@@ -114,7 +114,7 @@ export function RipNetworkDistanceModal({
               placeholder={t("example", { value: "10.0.0.0/8" })}
               value={prefix}
               onChange={(e) => setPrefix(e.target.value)}
-              disabled={isEditMode}
+              disabled={isEditMode || loading}
               className={isEditMode ? "bg-muted font-mono" : "font-mono"}
             />
           </div>
@@ -127,9 +127,10 @@ export function RipNetworkDistanceModal({
               type="number"
               min={DISTANCE_RANGE.min}
               max={DISTANCE_RANGE.max}
-              placeholder={`${DISTANCE_RANGE.min}-${DISTANCE_RANGE.max}`}
+              placeholder={tc("rangePlaceholder", DISTANCE_RANGE)}
               value={distance}
               onChange={(e) => setDistance(e.target.value)}
+              disabled={loading}
             />
           </div>
 
@@ -141,6 +142,7 @@ export function RipNetworkDistanceModal({
               value={accessList}
               names={accessListNames}
               onValueChange={setAccessList}
+              disabled={loading}
             />
           </div>
         </div>

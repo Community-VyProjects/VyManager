@@ -92,43 +92,40 @@ export function RipngInterfaceModal({
           </DialogDescription>
         </DialogHeader>
 
-        <div>
-          <div className="space-y-4">
-            {/* Interface */}
-            <div className="space-y-2">
-              <Label htmlFor="ripng-iface-name">{t("interfaces.interface")}</Label>
-              <InterfaceSelect
-                id="ripng-iface-name"
-                value={name}
-                onValueChange={setName}
-                disabled={isEditMode || loading}
-                className={isEditMode ? "bg-muted" : ""}
-                placeholder={tc("selectInterface")}
-                filter={(item) => isEditMode || !configuredInterfaces.includes(item.name)}
-              />
-            </div>
+        <div className="space-y-4">
+          {/* Interface */}
+          <div className="space-y-2">
+            <Label htmlFor="ripng-iface-name">{t("interfaces.interface")}</Label>
+            <InterfaceSelect
+              id="ripng-iface-name"
+              value={name}
+              onValueChange={setName}
+              disabled={isEditMode || loading}
+              className={isEditMode ? "bg-muted" : ""}
+              placeholder={tc("selectInterface")}
+              filter={(item) => isEditMode || !configuredInterfaces.includes(item.name)}
+            />
+          </div>
 
-            {/* Split Horizon */}
-            <div className="space-y-2">
-              <Label htmlFor="ripng-iface-split-horizon">{t("interfaces.splitHorizon")}</Label>
-              <Select
-                value={splitHorizon || NONE_SENTINEL}
-                onValueChange={(v) => setSplitHorizon(v === NONE_SENTINEL ? "" : v)}
-                disabled={loading}
-              >
-                <SelectTrigger id="ripng-iface-split-horizon">
-                  <SelectValue placeholder={tc("default")} />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={NONE_SENTINEL}>{tc("default")}</SelectItem>
-                  <SelectItem value="disable">{t("interfaceModal.disable")}</SelectItem>
-                  <SelectItem value="poison-reverse">{t("interfaceModal.poisonReverse")}</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
+          {/* Split Horizon */}
+          <div className="space-y-2">
+            <Label htmlFor="ripng-iface-split-horizon">{t("interfaces.splitHorizon")}</Label>
+            <Select
+              value={splitHorizon || NONE_SENTINEL}
+              onValueChange={(v) => setSplitHorizon(v === NONE_SENTINEL ? "" : v)}
+              disabled={loading}
+            >
+              <SelectTrigger id="ripng-iface-split-horizon">
+                <SelectValue placeholder={tc("default")} />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={NONE_SENTINEL}>{tc("default")}</SelectItem>
+                <SelectItem value="disable">{t("interfaceModal.disable")}</SelectItem>
+                <SelectItem value="poison-reverse">{t("interfaceModal.poisonReverse")}</SelectItem>
+              </SelectContent>
+            </Select>
           </div>
         </div>
-
         <FormErrorLine message={error} />
 
         <DialogFooter>

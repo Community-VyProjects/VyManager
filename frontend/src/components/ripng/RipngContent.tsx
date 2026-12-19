@@ -57,7 +57,7 @@ import {
 import { routeMapService } from "@/lib/api/route-map";
 import { accessListService } from "@/lib/api/access-list";
 import { prefixListService } from "@/lib/api/prefix-list";
-import type { ApiError } from "@/lib/types/api";
+import { isRefused } from "@/lib/refused-reads";
 import { answeredMessage, caughtMessage } from "@/lib/api-error";
 import { RipngInterfaceModal } from "./RipngInterfaceModal";
 import { RipngRedistributeModal } from "./RipngRedistributeModal";
@@ -157,19 +157,17 @@ export function RipngContent() {
   // ============================================================
 
   const fetchData = useCallback(async (refresh: boolean) => {
-    const [configData, capData] = await Promise.all([
-      ripNgService.getConfig(refresh),
-      ripNgService.getCapabilities(),
-    ]);
     // Picker names come from features with their own permissions. A 403
     // leaves the picker empty without a message; any other failure says so.
     const failed: string[] = [];
     const names = (load: Promise<string[]>, message: string) =>
       load.catch((err: unknown) => {
-        if ((err as ApiError).status !== 403) failed.push(message);
+        if (!isRefused(err)) failed.push(message);
         return [] as string[];
       });
-    const [routeMaps, accessLists, prefixLists] = await Promise.all([
+    const [configData, capData, routeMaps, accessLists, prefixLists] = await Promise.all([
+      ripNgService.getConfig(refresh),
+      ripNgService.getCapabilities(),
       names(routeMapService.getConfig().then((c) => c.route_maps.map((rm) => rm.name)), t("errors.loadRouteMapsFailed")),
       names(accessListService.getConfig().then((c) => c.ipv6_lists.map((al) => al.number)), t("errors.loadAccessListsFailed")),
       names(prefixListService.getConfig().then((c) => c.ipv6_lists.map((pl) => pl.name)), t("errors.loadPrefixListsFailed")),
@@ -714,7 +712,7 @@ export function RipngContent() {
                           type="number"
                           min={metricRange?.min}
                           max={metricRange?.max}
-                          placeholder={metricRange ? `${metricRange.min}–${metricRange.max}` : ""}
+                          placeholder={metricRange ? tc("rangePlaceholder", metricRange) : ""}
                           value={overviewEditing ? ovDefaultMetric : (config?.default_metric ?? "")}
                           disabled={!overviewEditing || overviewSaving}
                           onChange={(e) => setOvDefaultMetric(e.target.value)}

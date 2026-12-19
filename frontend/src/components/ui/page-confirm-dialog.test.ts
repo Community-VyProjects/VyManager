@@ -404,6 +404,9 @@ describe("page confirm dialog", () => {
       assert.match(page, new RegExp(`const subjectPresent = !!config && !!confirmSubject && ${present}\\(config, confirmSubject\\);`), file);
       assert.match(page, /if \(confirmOpen && !subjectPresent\) setConfirmOpen\(false\);/, file);
       assert.match(page, /failedMessage: tc\("deleteFailed"\),\n\s*destructive: true,/, file);
+      // The commit runs inside the confirm, so a refused commit keeps it open; the reload follows the close.
+      assert.match(page, /run: async \(\) => \{\n\s*await DELETE_ACTIONS\[subject\.kind\]\(subject\.name\);/, file);
+      assert.match(page, /onSuccess: \(\) => void reload\(\),/, file);
     }
   });
 });

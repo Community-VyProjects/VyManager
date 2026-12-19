@@ -60,8 +60,7 @@
     "authType": "认证类型",
     "sendVersion": "发送版本",
     "recvVersion": "接收版本",
-    "splitHorizon": "水平分割",
-    "default": "默认"
+    "splitHorizon": "水平分割"
   },
   "redistribute": {
     "description": "将其他协议的路由重分发到 RIP",
@@ -129,7 +128,6 @@
     "md5": "MD5",
     "plaintext": "明文",
     "keyId": "密钥 ID",
-    "password": "密码",
     "addKey": "添加密钥",
     "plaintextPlaceholder": "密码（最多 {max} 个字符）",
     "sendVersion": "发送版本",
@@ -154,6 +152,6 @@
     "editDescription": "修改 {protocol} 的重分发设置。",
     "addDescription": "配置一个要重分发到 RIP 的新协议。",
     "selectProtocol": "选择协议",
-    "metricHint": "（可选，{min}-{max}）"
+    "metricHint": "（可选，{min}–{max}）"
   }
 }

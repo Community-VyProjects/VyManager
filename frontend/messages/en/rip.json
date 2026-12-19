@@ -60,8 +60,7 @@
     "authType": "Auth Type",
     "sendVersion": "Send Version",
     "recvVersion": "Recv Version",
-    "splitHorizon": "Split Horizon",
-    "default": "default"
+    "splitHorizon": "Split Horizon"
   },
   "redistribute": {
     "description": "Redistribute routes from other protocols into RIP",
@@ -129,7 +128,6 @@
     "md5": "MD5",
     "plaintext": "Plaintext",
     "keyId": "Key ID",
-    "password": "Password",
     "addKey": "Add Key",
     "plaintextPlaceholder": "Password (up to {max} characters)",
     "sendVersion": "Send Version",
@@ -154,6 +152,6 @@
     "editDescription": "Modify redistribution settings for {protocol}.",
     "addDescription": "Configure a new protocol to redistribute into RIP.",
     "selectProtocol": "Select protocol",
-    "metricHint": "(optional, {min}-{max})"
+    "metricHint": "(optional, {min}–{max})"
   }
 }

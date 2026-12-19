@@ -107,7 +107,7 @@ export function RipDistributeListInterfaceModal({
               id="rip-dl-iface"
               value={iface}
               onValueChange={setIface}
-              disabled={isEditMode}
+              disabled={isEditMode || loading}
               className={isEditMode ? "bg-muted" : ""}
               placeholder={tc("selectInterface")}
               filter={(item) => isEditMode || !existingInterfaces.includes(item.name)}
@@ -117,19 +117,19 @@ export function RipDistributeListInterfaceModal({
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
               <Label htmlFor="rip-dl-acl-in">{t("filters.accessListIn")}</Label>
-              <NamedListSelect id="rip-dl-acl-in" value={aclIn} names={accessListNames} onValueChange={setAclIn} />
+              <NamedListSelect id="rip-dl-acl-in" value={aclIn} names={accessListNames} onValueChange={setAclIn} disabled={loading} />
             </div>
             <div className="space-y-2">
               <Label htmlFor="rip-dl-acl-out">{t("filters.accessListOut")}</Label>
-              <NamedListSelect id="rip-dl-acl-out" value={aclOut} names={accessListNames} onValueChange={setAclOut} />
+              <NamedListSelect id="rip-dl-acl-out" value={aclOut} names={accessListNames} onValueChange={setAclOut} disabled={loading} />
             </div>
             <div className="space-y-2">
               <Label htmlFor="rip-dl-pl-in">{t("filters.prefixListIn")}</Label>
-              <NamedListSelect id="rip-dl-pl-in" value={plIn} names={prefixListNames} onValueChange={setPlIn} />
+              <NamedListSelect id="rip-dl-pl-in" value={plIn} names={prefixListNames} onValueChange={setPlIn} disabled={loading} />
             </div>
             <div className="space-y-2">
               <Label htmlFor="rip-dl-pl-out">{t("filters.prefixListOut")}</Label>
-              <NamedListSelect id="rip-dl-pl-out" value={plOut} names={prefixListNames} onValueChange={setPlOut} />
+              <NamedListSelect id="rip-dl-pl-out" value={plOut} names={prefixListNames} onValueChange={setPlOut} disabled={loading} />
             </div>
           </div>
         </div>

@@ -118,11 +118,11 @@ describe("settings", () => {
     assert.deepEqual(ripngProblemArgs({ key: "metricRange", min: 1, max: 16 }), { min: "1", max: "16" });
   });
 
-  it("checks only the digits when capabilities are missing", () => {
-    assert.equal(ripngSettingsProblem(draft({ default_metric: "17" }), null), null);
-    for (const bad of ["1.5", "-1", "1e1"]) {
-      assert.deepEqual(ripngSettingsProblem(draft({ default_metric: bad }), null), { key: "metricRange", min: undefined, max: undefined }, bad);
+  it("leaves the bounds to the builder when capabilities are missing", () => {
+    for (const value of ["17", "1.5", "99999999999"]) {
+      assert.equal(ripngSettingsProblem(draft({ default_metric: value }), null), null, value);
     }
+    assert.equal(ripngRedistributeProblem({ protocol: "bgp", metric: "17" }, null), null);
   });
 });
 
@@ -428,7 +428,7 @@ describe("screens", () => {
 
   it("reports a failed picker list load unless it is a 403", () => {
     const page = read("RipngContent.tsx");
-    assert.match(page, /\(err as ApiError\)\.status !== 403/);
+    assert.match(page, /if \(!isRefused\(err\)\) failed\.push\(message\);/);
     for (const key of ["loadRouteMapsFailed", "loadAccessListsFailed", "loadPrefixListsFailed"]) {
       assert.match(page, new RegExp(`t\\("errors\\.${key}"\\)`), key);
     }

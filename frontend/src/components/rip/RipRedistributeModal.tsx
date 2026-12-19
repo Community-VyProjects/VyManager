@@ -118,7 +118,7 @@ export function RipRedistributeModal({
           {/* Protocol */}
           <div className="space-y-2">
             <Label htmlFor="rip-redist-protocol">{t("redistribute.protocol")}</Label>
-            <Select value={protocol} onValueChange={setProtocol} disabled={isEditMode}>
+            <Select value={protocol} onValueChange={setProtocol} disabled={isEditMode || loading}>
               <SelectTrigger id="rip-redist-protocol" className={isEditMode ? "bg-muted" : ""}>
                 <SelectValue placeholder={t("redistModal.selectProtocol")} />
               </SelectTrigger>
@@ -141,13 +141,14 @@ export function RipRedistributeModal({
               placeholder={tc("default")}
               value={metric}
               onChange={(e) => setMetric(e.target.value)}
+              disabled={loading}
             />
           </div>
 
           {/* Route Map */}
           <div className="space-y-2">
             <Label htmlFor="rip-redist-route-map">{t("redistribute.routeMap")} <span className="text-muted-foreground text-xs">{t("modal.optionalHint")}</span></Label>
-            <NamedListSelect id="rip-redist-route-map" value={routeMap} names={routeMapNames} onValueChange={setRouteMap} />
+            <NamedListSelect id="rip-redist-route-map" value={routeMap} names={routeMapNames} onValueChange={setRouteMap} disabled={loading} />
           </div>
         </div>
 

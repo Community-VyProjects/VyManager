@@ -10,7 +10,7 @@ import type {
 } from "./ripng";
 import { isIPv6Prefix } from "../validators/ipv6-prefix";
 import { canonicalPrefix, keyed } from "../validators/ip-address";
-import { inRange, parseWhole, type NumberRange } from "../validators/number-range";
+import { inRange, type NumberRange } from "../validators/number-range";
 
 type Op = RipNgBatchOperation;
 type Scalar = string | number | null | undefined;
@@ -84,14 +84,12 @@ export function ripngRange(caps: Caps, key: RipNgRangeKey): NumberRange | null {
   return range && typeof range.min === "number" && typeof range.max === "number" ? range : null;
 }
 
-/** A blank value passes; otherwise a plain decimal inside the served range (no parseInt). */
+/** A blank value passes; otherwise a plain decimal inside the served range. Without capabilities the builder's own check answers. */
 function rangeProblem(caps: Caps, key: RipNgRangeKey, problem: RipNgProblemKey, value: Scalar): RipNgProblem | null {
   const text = ripngValue(value);
-  if (text === null) return null;
   const range = ripngRange(caps, key);
-  // Without capabilities only the digits are checked; the device answers for the bounds.
-  const bad = range ? !inRange(text, range) : Number.isNaN(parseWhole(text));
-  return bad ? { key: problem, min: range?.min, max: range?.max } : null;
+  if (text === null || !range || inRange(text, range)) return null;
+  return { key: problem, min: range.min, max: range.max };
 }
 
 function first(...problems: (RipNgProblem | null)[]): RipNgProblem | null {

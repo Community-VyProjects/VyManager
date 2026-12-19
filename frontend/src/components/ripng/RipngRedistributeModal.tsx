@@ -108,59 +108,56 @@ export function RipngRedistributeModal({
           </DialogDescription>
         </DialogHeader>
 
-        <div>
-          <div className="space-y-4">
-            {/* Protocol */}
-            <div className="space-y-2">
-              <Label htmlFor="ripng-redist-protocol">{t("redistribute.protocol")}</Label>
-              <Select value={protocol} onValueChange={setProtocol} disabled={isEditMode || loading}>
-                <SelectTrigger id="ripng-redist-protocol" className={isEditMode ? "bg-muted" : ""}>
-                  <SelectValue placeholder={t("redistModal.selectProtocol")} />
-                </SelectTrigger>
-                <SelectContent>
-                  {availableProtocols.map((p) => (
-                    <SelectItem key={p} value={p} className="font-mono">{p}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+        <div className="space-y-4">
+          {/* Protocol */}
+          <div className="space-y-2">
+            <Label htmlFor="ripng-redist-protocol">{t("redistribute.protocol")}</Label>
+            <Select value={protocol} onValueChange={setProtocol} disabled={isEditMode || loading}>
+              <SelectTrigger id="ripng-redist-protocol" className={isEditMode ? "bg-muted" : ""}>
+                <SelectValue placeholder={t("redistModal.selectProtocol")} />
+              </SelectTrigger>
+              <SelectContent>
+                {availableProtocols.map((p) => (
+                  <SelectItem key={p} value={p} className="font-mono">{p}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
 
-            {/* Metric */}
-            <div className="space-y-2">
-              <Label htmlFor="ripng-redist-metric">
-                {t("redistribute.metric")}{" "}
-                <span className="text-muted-foreground text-xs">
-                  {t("redistModal.metricHint", { min: String(metricRange?.min ?? ""), max: String(metricRange?.max ?? "") })}
-                </span>
-              </Label>
-              <Input
-                id="ripng-redist-metric"
-                type="number"
-                min={metricRange?.min}
-                max={metricRange?.max}
-                placeholder={tc("default")}
-                value={metric}
-                disabled={loading}
-                onChange={(e) => setMetric(e.target.value)}
-              />
-            </div>
+          {/* Metric */}
+          <div className="space-y-2">
+            <Label htmlFor="ripng-redist-metric">
+              {t("redistribute.metric")}{" "}
+              <span className="text-muted-foreground text-xs">
+                {metricRange ? t("redistModal.metricHint", metricRange) : t("modal.optionalHint")}
+              </span>
+            </Label>
+            <Input
+              id="ripng-redist-metric"
+              type="number"
+              min={metricRange?.min}
+              max={metricRange?.max}
+              placeholder={tc("default")}
+              value={metric}
+              disabled={loading}
+              onChange={(e) => setMetric(e.target.value)}
+            />
+          </div>
 
-            {/* Route Map */}
-            <div className="space-y-2">
-              <Label htmlFor="ripng-redist-route-map">
-                {t("redistribute.routeMap")} <span className="text-muted-foreground text-xs">{t("modal.optionalHint")}</span>
-              </Label>
-              <NamedListSelect
-                id="ripng-redist-route-map"
-                value={routeMap}
-                names={routeMapNames}
-                disabled={loading}
-                onValueChange={setRouteMap}
-              />
-            </div>
+          {/* Route Map */}
+          <div className="space-y-2">
+            <Label htmlFor="ripng-redist-route-map">
+              {t("redistribute.routeMap")} <span className="text-muted-foreground text-xs">{t("modal.optionalHint")}</span>
+            </Label>
+            <NamedListSelect
+              id="ripng-redist-route-map"
+              value={routeMap}
+              names={routeMapNames}
+              disabled={loading}
+              onValueChange={setRouteMap}
+            />
           </div>
         </div>
-
         <FormErrorLine message={error} />
 
         <DialogFooter>

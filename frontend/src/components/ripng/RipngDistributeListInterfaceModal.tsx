@@ -95,43 +95,40 @@ export function RipngDistributeListInterfaceModal({
           </DialogDescription>
         </DialogHeader>
 
-        <div>
-          <div className="space-y-4">
-            {/* Interface */}
-            <div className="space-y-2">
-              <Label htmlFor="ripng-dl-iface">{t("interfaces.interface")}</Label>
-              <InterfaceSelect
-                id="ripng-dl-iface"
-                value={iface}
-                onValueChange={setIface}
-                disabled={isEditMode || loading}
-                className={isEditMode ? "bg-muted" : ""}
-                placeholder={tc("selectInterface")}
-                filter={(item) => isEditMode || !existingInterfaces.includes(item.name)}
-              />
-            </div>
+        <div className="space-y-4">
+          {/* Interface */}
+          <div className="space-y-2">
+            <Label htmlFor="ripng-dl-iface">{t("interfaces.interface")}</Label>
+            <InterfaceSelect
+              id="ripng-dl-iface"
+              value={iface}
+              onValueChange={setIface}
+              disabled={isEditMode || loading}
+              className={isEditMode ? "bg-muted" : ""}
+              placeholder={tc("selectInterface")}
+              filter={(item) => isEditMode || !existingInterfaces.includes(item.name)}
+            />
+          </div>
 
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label htmlFor="ripng-dl-acl-in">{t("filters.accessListIn")}</Label>
-                <NamedListSelect id="ripng-dl-acl-in" value={aclIn} names={accessListNames} disabled={loading} onValueChange={setAclIn} />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="ripng-dl-acl-out">{t("filters.accessListOut")}</Label>
-                <NamedListSelect id="ripng-dl-acl-out" value={aclOut} names={accessListNames} disabled={loading} onValueChange={setAclOut} />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="ripng-dl-pl-in">{t("filters.prefixListIn")}</Label>
-                <NamedListSelect id="ripng-dl-pl-in" value={plIn} names={prefixListNames} disabled={loading} onValueChange={setPlIn} />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="ripng-dl-pl-out">{t("filters.prefixListOut")}</Label>
-                <NamedListSelect id="ripng-dl-pl-out" value={plOut} names={prefixListNames} disabled={loading} onValueChange={setPlOut} />
-              </div>
+          <div className="grid grid-cols-2 gap-4">
+            <div className="space-y-2">
+              <Label htmlFor="ripng-dl-acl-in">{t("filters.accessListIn")}</Label>
+              <NamedListSelect id="ripng-dl-acl-in" value={aclIn} names={accessListNames} disabled={loading} onValueChange={setAclIn} />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="ripng-dl-acl-out">{t("filters.accessListOut")}</Label>
+              <NamedListSelect id="ripng-dl-acl-out" value={aclOut} names={accessListNames} disabled={loading} onValueChange={setAclOut} />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="ripng-dl-pl-in">{t("filters.prefixListIn")}</Label>
+              <NamedListSelect id="ripng-dl-pl-in" value={plIn} names={prefixListNames} disabled={loading} onValueChange={setPlIn} />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="ripng-dl-pl-out">{t("filters.prefixListOut")}</Label>
+              <NamedListSelect id="ripng-dl-pl-out" value={plOut} names={prefixListNames} disabled={loading} onValueChange={setPlOut} />
             </div>
           </div>
         </div>
-
         <FormErrorLine message={error} />
 
         <DialogFooter>
