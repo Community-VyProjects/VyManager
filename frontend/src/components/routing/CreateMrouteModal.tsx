@@ -52,6 +52,7 @@ export function CreateMrouteModal({
   configured,
 }: CreateMrouteModalProps) {
   const t = useTranslations("routingExtras");
+  const ts = useTranslations("staticRoutes");
   const tc = useTranslations("common");
   const isEdit = modalIsEdit(existing);
   const initial = useMemo(() => mrouteFields(existing), [existing]);
@@ -141,7 +142,6 @@ export function CreateMrouteModal({
   const distanceInput = (list: TargetList, index: number, row: MrouteTargetFields) => (
     <Input
       aria-label={t("shared.distance")}
-      placeholder={t("shared.distance")}
       type="number"
       min={DISTANCE_RANGE.min}
       max={DISTANCE_RANGE.max}
@@ -168,7 +168,7 @@ export function CreateMrouteModal({
             <Label htmlFor="prefix">{t("mrouteModal.prefixCidr")}</Label>
             <Input
               id="prefix"
-              placeholder="224.0.0.0/4"
+              placeholder={ts("modal.example", { value: "224.0.0.0/4" })}
               value={lockedPrefix.value}
               disabled={lockedPrefix.disabled}
               className={lockedPrefix.disabled ? "bg-muted" : undefined}
@@ -189,7 +189,7 @@ export function CreateMrouteModal({
                 <div className="flex items-center gap-2">
                   <Input
                     aria-label={t("shared.nextHopAddress")}
-                    placeholder="192.0.2.1"
+                    placeholder={ts("modal.example", { value: "192.0.2.1" })}
                     value={nh.name}
                     onChange={(e) => updateTarget("nextHops", index, { name: e.target.value })}
                     className="flex-1"
@@ -221,7 +221,11 @@ export function CreateMrouteModal({
             {draft.interfaces.map((iface, index) => (
               <div key={index} className="border rounded-lg p-3 space-y-2">
                 <div className="flex items-center gap-2">
+                  <Label htmlFor={`mroute-iface-${index}`} className="sr-only">
+                    {t("shared.interface")}
+                  </Label>
                   <InterfaceSelect
+                    id={`mroute-iface-${index}`}
                     value={iface.name}
                     onValueChange={(value) => updateTarget("interfaces", index, { name: value })}
                     className="flex-1"

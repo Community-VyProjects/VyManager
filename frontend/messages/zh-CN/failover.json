@@ -17,7 +17,6 @@
   "content": {
     "searchPlaceholder": "按目标、下一跳搜索...",
     "empty": "未配置故障转移路由",
-    "emptyHint": "添加故障转移路由，以启用基于健康检查的路径切换",
     "noMatch": "没有与“{query}”匹配的路由"
   },
   "table": {

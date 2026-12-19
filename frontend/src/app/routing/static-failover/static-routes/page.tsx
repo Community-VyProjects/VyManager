@@ -22,7 +22,6 @@ import {
   Plus,
   Search,
   RefreshCw,
-  AlertCircle,
   Route,
   Pencil,
   Trash2,
@@ -46,8 +45,9 @@ import {
   type MulticastRoute,
 } from "@/lib/api/static-routes";
 import { cn } from "@/lib/utils";
-import { staticRouteTabFromSearch } from "@/lib/query-tabs";
+import { staticRouteFamilyFromSearch, staticRouteTabFromSearch } from "@/lib/query-tabs";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { StaticRouteModal } from "@/components/routing/StaticRouteModal";
 import { ArpEntryModal } from "@/components/routing/ArpEntryModal";
@@ -57,7 +57,7 @@ import { RoutingTableModal } from "@/components/routing/RoutingTableModal";
 import { RoutingTablesAccordion, type RoutingTableDeleteSubject } from "@/components/routing/RoutingTablesAccordion";
 import { StaticRouteMapModal } from "@/components/routing/StaticRouteMapModal";
 import { staticRouteDeleteAction } from "@/components/routing/static-route-actions";
-import type { NeighborProxyFields, NeighborProxyKind } from "@/lib/api/static-routes-save-ops";
+import type { NeighborProxyFields, NeighborProxyKind, RouteFamily } from "@/lib/api/static-routes-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
@@ -82,27 +82,30 @@ function StaticRoutesPageInner() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
-  const [selectedType, setSelectedType] = useState<"ipv4" | "ipv6">("ipv4");
-  const [activeTab, setActiveTab] = useState("routes");
 
-  // Modal states for routes
-  const [createModalOpen, setCreateModalOpen] = useState(false);
+  // The section and family come from the URL (a search hit sets them). The user's own pick
+  // wins until the URL changes again, so the next search navigation opens its section.
+  const url = searchParams.toString();
+  const get = (key: string) => searchParams.get(key);
+  const [tabPick, setTabPick] = useState<{ value: string; url: string } | null>(null);
+  const [familyPick, setFamilyPick] = useState<{ value: RouteFamily; url: string } | null>(null);
+  const activeTab = tabPick?.url === url ? tabPick.value : (staticRouteTabFromSearch(get) ?? "routes");
+  const selectedType = familyPick?.url === url ? familyPick.value : (staticRouteFamilyFromSearch(get) ?? "ipv4");
+  const setActiveTab = (value: string) => setTabPick({ value, url });
+  const setSelectedType = (value: RouteFamily) => setFamilyPick({ value, url });
+
+  // Edit dialogs. The subject stays set after close so the title and locked fields do not
+  // flip while the dialog animates out; modalKey remounts the dialog on every open.
+  const [modalKey, setModalKey] = useState(0);
+  const [routeModalOpen, setRouteModalOpen] = useState(false);
   const [editingRoute, setEditingRoute] = useState<StaticRoute | null>(null);
-
-  // Modal states for ARP
-  const [createArpModalOpen, setCreateArpModalOpen] = useState(false);
+  const [arpModalOpen, setArpModalOpen] = useState(false);
   const [editingArpEntry, setEditingArpEntry] = useState<{ entry: ArpEntry; interface: string } | null>(null);
-
-  // Modal states for Multicast Routes
-  const [createMrouteModalOpen, setCreateMrouteModalOpen] = useState(false);
+  const [mrouteModalOpen, setMrouteModalOpen] = useState(false);
   const [editingMroute, setEditingMroute] = useState<MulticastRoute | null>(null);
-
-  // Modal states for Neighbor Proxy
-  const [createNeighborProxyModalOpen, setCreateNeighborProxyModalOpen] = useState(false);
+  const [proxyModalOpen, setProxyModalOpen] = useState(false);
   const [editingNeighborProxy, setEditingNeighborProxy] = useState<NeighborProxyFields | null>(null);
-
-  // Modal states for Routing Tables
-  const [createTableModalOpen, setCreateTableModalOpen] = useState(false);
+  const [tableModalOpen, setTableModalOpen] = useState(false);
   const [routeMapModalOpen, setRouteMapModalOpen] = useState(false);
 
   // Page confirm. The subject stays set after close so the text does not change while it animates out.
@@ -110,16 +113,16 @@ function StaticRoutesPageInner() {
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [confirmSubject, setConfirmSubject] = useState<ConfirmSubject | null>(null);
 
-  const fetchConfig = async (refresh: boolean = false) => {
+  /** Read config and capabilities; state is only set after the await. */
+  const fetchConfig = async (refresh: boolean) => {
     try {
-      setLoading(true);
-      setError(null);
       const [configData, caps] = await Promise.all([
         staticRoutesService.getConfig(refresh),
         staticRoutesService.getCapabilities(),
       ]);
       setConfig(configData);
       setCapabilities(caps);
+      setError(null);
     } catch (err) {
       setError(caughtMessage(err, t("errors.loadFailed")));
     } finally {
@@ -128,16 +131,56 @@ function StaticRoutesPageInner() {
   };
 
   useEffect(() => {
-    fetchConfig();
+    void fetchConfig(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- load once on mount; a language switch re-renders via router.refresh()
   }, []);
 
-  useEffect(() => {
-    const section = staticRouteTabFromSearch((key) => searchParams.get(key));
-    if (section) {
-      setActiveTab(section);
-    }
-  }, [searchParams]);
+  /** Re-read the device; the spinner replaces the page (and its dialogs) until it answers. */
+  const reload = () => {
+    setLoading(true);
+    setError(null);
+    void fetchConfig(true);
+  };
+
+  const openRoute = (route: StaticRoute | null) => {
+    if (!hasWrite) return;
+    setEditingRoute(route);
+    setModalKey((k) => k + 1);
+    setRouteModalOpen(true);
+  };
+
+  const openArp = (entry: { entry: ArpEntry; interface: string } | null) => {
+    if (!hasWrite) return;
+    setEditingArpEntry(entry);
+    setModalKey((k) => k + 1);
+    setArpModalOpen(true);
+  };
+
+  const openMroute = (route: MulticastRoute | null) => {
+    if (!hasWrite) return;
+    setEditingMroute(route);
+    setModalKey((k) => k + 1);
+    setMrouteModalOpen(true);
+  };
+
+  const openProxy = (entry: NeighborProxyFields | null) => {
+    if (!hasWrite) return;
+    setEditingNeighborProxy(entry);
+    setModalKey((k) => k + 1);
+    setProxyModalOpen(true);
+  };
+
+  const openTable = () => {
+    if (!hasWrite) return;
+    setModalKey((k) => k + 1);
+    setTableModalOpen(true);
+  };
+
+  const openRouteMap = () => {
+    if (!hasWrite) return;
+    setModalKey((k) => k + 1);
+    setRouteMapModalOpen(true);
+  };
 
   // Get current routes based on selected type
   const currentRoutes = selectedType === "ipv4"
@@ -196,7 +239,7 @@ function StaticRoutesPageInner() {
 
   /** The confirm for a page delete; a refused commit keeps it open with the device error. */
   const pageConfirm = (subject: ConfirmSubject): PageConfirmAction => {
-    const onSuccess = () => void fetchConfig(true);
+    const onSuccess = reload;
     const shared = { confirmLabel: tc("delete"), destructive: true, onSuccess };
     switch (subject.kind) {
       case "route":
@@ -263,11 +306,10 @@ function StaticRoutesPageInner() {
   if (error) {
     return (
       <div className="flex items-center justify-center h-full">
-        <div className="text-center space-y-4">
-          <AlertCircle className="h-12 w-12 text-destructive mx-auto" />
+        <div className="flex flex-col items-center gap-4 max-w-md">
           <h2 className="text-xl font-semibold text-foreground">{t("page.errorTitle")}</h2>
-          <p className="text-muted-foreground max-w-md">{error}</p>
-          <Button onClick={() => fetchConfig(true)} variant="outline">
+          <FormErrorLine message={error} />
+          <Button onClick={reload} variant="outline">
             <RefreshCw className="h-4 w-4 mr-2" />
             {tc("retry")}
           </Button>
@@ -290,7 +332,7 @@ function StaticRoutesPageInner() {
             </div>
             <div className="flex items-center gap-3">
               {hasWrite ? (
-                <Button onClick={() => setRouteMapModalOpen(true)} variant="outline" size="sm">
+                <Button onClick={openRouteMap} variant="outline" size="sm">
                   {config?.route_map
                     ? t("routeMap.buttonSet", { name: config.route_map })
                     : t("routeMap.label")}
@@ -300,7 +342,7 @@ function StaticRoutesPageInner() {
                   <Badge variant="outline">{t("routeMap.buttonSet", { name: config.route_map })}</Badge>
                 )
               )}
-              <Button onClick={() => fetchConfig(true)} variant="outline" size="sm">
+              <Button onClick={reload} variant="outline" size="sm">
                 <RefreshCw className="h-4 w-4 mr-2" />
                 {tc("refresh")}
               </Button>
@@ -474,7 +516,7 @@ function StaticRoutesPageInner() {
                 </div>
 
                 {hasWrite && (
-                  <Button onClick={() => setCreateModalOpen(true)} size="sm">
+                  <Button onClick={() => openRoute(null)} size="sm">
                     <Plus className="h-4 w-4 mr-2" />
                     {t("routes.createRoute", { type: familyLabel })}
                   </Button>
@@ -496,7 +538,7 @@ function StaticRoutesPageInner() {
                           : t("routes.emptyType", { type: familyLabel })}
                       </p>
                       {!query && hasWrite && (
-                        <Button onClick={() => setCreateModalOpen(true)}>
+                        <Button onClick={() => openRoute(null)}>
                           <Plus className="h-4 w-4 mr-2" />
                           {t("routes.createRoute", { type: familyLabel })}
                         </Button>
@@ -506,12 +548,12 @@ function StaticRoutesPageInner() {
                     <Table>
                       <TableHeader>
                         <TableRow className="hover:bg-transparent">
-                          <TableHead>{t("routes.destination")}</TableHead>
+                          <TableHead>{tr("accordion.destination")}</TableHead>
                           <TableHead>{tc("description")}</TableHead>
-                          <TableHead>{t("routes.nextHops")}</TableHead>
-                          <TableHead>{t("routes.interfaces")}</TableHead>
-                          <TableHead>{t("routes.distance")}</TableHead>
-                          <TableHead>{t("routes.type")}</TableHead>
+                          <TableHead>{tr("shared.nextHops")}</TableHead>
+                          <TableHead>{tr("shared.interfaces")}</TableHead>
+                          <TableHead>{tr("shared.distance")}</TableHead>
+                          <TableHead>{tr("accordion.type")}</TableHead>
                           <TableHead>{tc("status")}</TableHead>
                           {hasWrite && <TableHead className="text-right">{tc("actions")}</TableHead>}
                         </TableRow>
@@ -656,7 +698,7 @@ function StaticRoutesPageInner() {
                                       variant="ghost"
                                       size="sm"
                                       aria-label={tc("edit")}
-                                      onClick={() => setEditingRoute(route)}
+                                      onClick={() => openRoute(route)}
                                     >
                                       <Pencil className="h-4 w-4" />
                                     </Button>
@@ -695,7 +737,7 @@ function StaticRoutesPageInner() {
                   />
                 </div>
                 {hasWrite && (
-                  <Button onClick={() => setCreateArpModalOpen(true)} size="sm">
+                  <Button onClick={() => openArp(null)} size="sm">
                     <Plus className="h-4 w-4 mr-2" />
                     {t("arp.create")}
                   </Button>
@@ -714,7 +756,7 @@ function StaticRoutesPageInner() {
                         {query ? t("arp.noMatch") : t("arp.emptyDescription")}
                       </p>
                       {hasWrite && (
-                        <Button onClick={() => setCreateArpModalOpen(true)}>
+                        <Button onClick={() => openArp(null)}>
                           <Plus className="h-4 w-4 mr-2" />
                           {t("arp.create")}
                         </Button>
@@ -724,9 +766,9 @@ function StaticRoutesPageInner() {
                     <Table>
                       <TableHeader>
                         <TableRow className="hover:bg-transparent">
-                          <TableHead>{t("shared.interface")}</TableHead>
-                          <TableHead>{t("arp.ipAddress")}</TableHead>
-                          <TableHead>{t("arp.macAddress")}</TableHead>
+                          <TableHead>{tr("shared.interface")}</TableHead>
+                          <TableHead>{tr("arpModal.ipAddress")}</TableHead>
+                          <TableHead>{tr("arpModal.macAddress")}</TableHead>
                           <TableHead>{tc("description")}</TableHead>
                           {hasWrite && <TableHead className="text-right">{tc("actions")}</TableHead>}
                         </TableRow>
@@ -756,7 +798,7 @@ function StaticRoutesPageInner() {
                                       variant="ghost"
                                       size="sm"
                                       aria-label={tc("edit")}
-                                      onClick={() => setEditingArpEntry({ entry, interface: iface.interface })}
+                                      onClick={() => openArp({ entry, interface: iface.interface })}
                                     >
                                       <Pencil className="h-4 w-4" />
                                     </Button>
@@ -795,9 +837,9 @@ function StaticRoutesPageInner() {
                   />
                 </div>
                 {hasWrite && (
-                  <Button onClick={() => setCreateMrouteModalOpen(true)} size="sm">
+                  <Button onClick={() => openMroute(null)} size="sm">
                     <Plus className="h-4 w-4 mr-2" />
-                    {t("mroute.create")}
+                    {tr("mrouteModal.title")}
                   </Button>
                 )}
               </div>
@@ -814,9 +856,9 @@ function StaticRoutesPageInner() {
                         {query ? t("mroute.noMatch") : t("mroute.emptyDescription")}
                       </p>
                       {hasWrite && (
-                        <Button onClick={() => setCreateMrouteModalOpen(true)}>
+                        <Button onClick={() => openMroute(null)}>
                           <Plus className="h-4 w-4 mr-2" />
-                          {t("mroute.create")}
+                          {tr("mrouteModal.title")}
                         </Button>
                       )}
                     </CardContent>
@@ -825,8 +867,8 @@ function StaticRoutesPageInner() {
                       <TableHeader>
                         <TableRow className="hover:bg-transparent">
                           <TableHead>{t("mroute.prefix")}</TableHead>
-                          <TableHead>{t("routes.nextHops")}</TableHead>
-                          <TableHead>{t("routes.interfaces")}</TableHead>
+                          <TableHead>{tr("shared.nextHops")}</TableHead>
+                          <TableHead>{tr("shared.interfaces")}</TableHead>
                           {hasWrite && <TableHead className="text-right">{tc("actions")}</TableHead>}
                         </TableRow>
                       </TableHeader>
@@ -898,7 +940,7 @@ function StaticRoutesPageInner() {
                                     variant="ghost"
                                     size="sm"
                                     aria-label={tc("edit")}
-                                    onClick={() => setEditingMroute(route)}
+                                    onClick={() => openMroute(route)}
                                   >
                                     <Pencil className="h-4 w-4" />
                                   </Button>
@@ -936,7 +978,7 @@ function StaticRoutesPageInner() {
                   />
                 </div>
                 {hasWrite && (
-                  <Button onClick={() => setCreateNeighborProxyModalOpen(true)} size="sm">
+                  <Button onClick={() => openProxy(null)} size="sm">
                     <Plus className="h-4 w-4 mr-2" />
                     {t("neighborProxy.create")}
                   </Button>
@@ -955,7 +997,7 @@ function StaticRoutesPageInner() {
                         {query ? t("neighborProxy.noMatch") : t("neighborProxy.emptyDescription")}
                       </p>
                       {hasWrite && (
-                        <Button onClick={() => setCreateNeighborProxyModalOpen(true)}>
+                        <Button onClick={() => openProxy(null)}>
                           <Plus className="h-4 w-4 mr-2" />
                           {t("neighborProxy.create")}
                         </Button>
@@ -965,9 +1007,9 @@ function StaticRoutesPageInner() {
                     <Table>
                       <TableHeader>
                         <TableRow className="hover:bg-transparent">
-                          <TableHead>{t("routes.type")}</TableHead>
-                          <TableHead>{t("arp.ipAddress")}</TableHead>
-                          <TableHead>{t("shared.interface")}</TableHead>
+                          <TableHead>{tr("accordion.type")}</TableHead>
+                          <TableHead>{tr("arpModal.ipAddress")}</TableHead>
+                          <TableHead>{tr("shared.interface")}</TableHead>
                           {hasWrite && <TableHead className="text-right">{tc("actions")}</TableHead>}
                         </TableRow>
                       </TableHeader>
@@ -998,7 +1040,7 @@ function StaticRoutesPageInner() {
                                     size="sm"
                                     aria-label={tc("edit")}
                                     onClick={() =>
-                                      setEditingNeighborProxy({ kind: "arp", address: entry.ip_address, interfaces: entry.interfaces })
+                                      openProxy({ kind: "arp", address: entry.ip_address, interfaces: entry.interfaces })
                                     }
                                   >
                                     <Pencil className="h-4 w-4" />
@@ -1042,7 +1084,7 @@ function StaticRoutesPageInner() {
                                     size="sm"
                                     aria-label={tc("edit")}
                                     onClick={() =>
-                                      setEditingNeighborProxy({ kind: "nd", address: entry.ipv6_address, interfaces: entry.interfaces })
+                                      openProxy({ kind: "nd", address: entry.ipv6_address, interfaces: entry.interfaces })
                                     }
                                   >
                                     <Pencil className="h-4 w-4" />
@@ -1071,9 +1113,9 @@ function StaticRoutesPageInner() {
             <TabsContent value="tables">
               <div className="flex items-center justify-end mb-4">
                 {hasWrite && (
-                  <Button onClick={() => setCreateTableModalOpen(true)} size="sm">
+                  <Button onClick={() => openTable()} size="sm">
                     <Plus className="h-4 w-4 mr-2" />
-                    {t("tables.create")}
+                    {tr("routingTableModal.createTitle")}
                   </Button>
                 )}
               </div>
@@ -1082,7 +1124,7 @@ function StaticRoutesPageInner() {
                 tables={config?.routing_tables || []}
                 features={routeFeatures}
                 canWrite={hasWrite}
-                onRefresh={() => fetchConfig(true)}
+                onRefresh={reload}
                 onConfirm={openConfirm}
               />
             </TabsContent>
@@ -1092,16 +1134,11 @@ function StaticRoutesPageInner() {
 
       {hasWrite && (
         <>
-          {/* Modals for Static Routes */}
           <StaticRouteModal
-            open={createModalOpen || !!editingRoute}
-            onOpenChange={(open) => {
-              if (!open) {
-                setCreateModalOpen(false);
-                setEditingRoute(null);
-              }
-            }}
-            onSuccess={() => fetchConfig(true)}
+            key={`route-${modalKey}`}
+            open={routeModalOpen}
+            onOpenChange={setRouteModalOpen}
+            onSuccess={reload}
             scope={{ kind: "global" }}
             family={selectedType}
             existing={editingRoute}
@@ -1109,61 +1146,47 @@ function StaticRoutesPageInner() {
             configured={currentRoutes.map((route) => route.destination)}
           />
 
-          {/* Modals for Static ARP */}
           <ArpEntryModal
-            open={createArpModalOpen || !!editingArpEntry}
-            onOpenChange={(open) => {
-              if (!open) {
-                setCreateArpModalOpen(false);
-                setEditingArpEntry(null);
-              }
-            }}
-            onSuccess={() => fetchConfig(true)}
+            key={`arp-${modalKey}`}
+            open={arpModalOpen}
+            onOpenChange={setArpModalOpen}
+            onSuccess={reload}
             existing={editingArpEntry}
             configured={arpConfigured}
           />
 
-          {/* Modals for Multicast Routes */}
           <CreateMrouteModal
-            open={createMrouteModalOpen || editingMroute !== null}
-            onOpenChange={(open) => {
-              if (!open) {
-                setCreateMrouteModalOpen(false);
-                setEditingMroute(null);
-              }
-            }}
-            onSuccess={() => fetchConfig(true)}
+            key={`mroute-${modalKey}`}
+            open={mrouteModalOpen}
+            onOpenChange={setMrouteModalOpen}
+            onSuccess={reload}
             existing={editingMroute}
             features={multicastFeatures}
             configured={(config?.multicast_routes ?? []).map((route) => route.prefix)}
           />
 
-          {/* Modals for Neighbor Proxy */}
           <CreateNeighborProxyModal
-            open={createNeighborProxyModalOpen || editingNeighborProxy !== null}
-            onOpenChange={(open) => {
-              if (!open) {
-                setCreateNeighborProxyModalOpen(false);
-                setEditingNeighborProxy(null);
-              }
-            }}
-            onSuccess={() => fetchConfig(true)}
+            key={`proxy-${modalKey}`}
+            open={proxyModalOpen}
+            onOpenChange={setProxyModalOpen}
+            onSuccess={reload}
             existing={editingNeighborProxy}
             configured={proxyConfigured}
           />
 
-          {/* Modals for Routing Tables */}
           <RoutingTableModal
-            open={createTableModalOpen}
-            onOpenChange={setCreateTableModalOpen}
-            onSuccess={() => fetchConfig(true)}
+            key={`table-${modalKey}`}
+            open={tableModalOpen}
+            onOpenChange={setTableModalOpen}
+            onSuccess={reload}
             configured={(config?.routing_tables ?? []).map((table) => table.table_id)}
           />
 
           <StaticRouteMapModal
+            key={`route-map-${modalKey}`}
             open={routeMapModalOpen}
             onOpenChange={setRouteMapModalOpen}
-            onSuccess={() => fetchConfig(true)}
+            onSuccess={reload}
             current={config?.route_map ?? ""}
           />
         </>

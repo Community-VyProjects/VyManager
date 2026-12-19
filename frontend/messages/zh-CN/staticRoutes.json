@@ -40,11 +40,6 @@
     "emptyTitle": "未找到路由",
     "noMatch": "没有符合搜索条件的路由",
     "emptyType": "未配置 {type} 静态路由",
-    "destination": "目标",
-    "nextHops": "下一跳",
-    "interfaces": "接口",
-    "distance": "距离",
-    "type": "类型",
     "disabledSuffix": "（已禁用）",
     "active": "生效中",
     "partial": "部分"
@@ -54,13 +49,10 @@
     "create": "创建 ARP 条目",
     "emptyTitle": "没有静态 ARP 条目",
     "emptyDescription": "未配置静态 ARP 条目",
-    "ipAddress": "IP 地址",
-    "macAddress": "MAC 地址",
     "noMatch": "没有与搜索匹配的 ARP 条目"
   },
   "mroute": {
     "searchPlaceholder": "搜索组播路由...",
-    "create": "创建组播路由",
     "emptyTitle": "没有组播路由",
     "emptyDescription": "未配置静态组播路由",
     "prefix": "前缀",
@@ -75,9 +67,6 @@
     "arpType": "ARP (IPv4)",
     "ndType": "ND (IPv6)",
     "noMatch": "没有与搜索匹配的邻居代理条目"
-  },
-  "tables": {
-    "create": "创建路由表"
   },
   "validation": {
     "destinationRequired": "目标为必填项",
@@ -104,8 +93,7 @@
     },
     "destinationNetwork": "目标网络",
     "example": "例如 {value}",
-    "descriptionPlaceholder": "例如：经 ISP 的默认路由",
-    "nextHops": "下一跳",
+    "descriptionPlaceholder": "例如 经 ISP 的默认路由",
     "addNextHop": "添加下一跳",
     "nextHopN": "下一跳 #{n}",
     "address": "地址",
@@ -124,7 +112,6 @@
     "rejectRoute": "拒绝路由（ICMP 不可达）",
     "updating": "正在更新...",
     "updateRoute": "更新路由",
-    "createRoute": "创建路由",
     "createTitleTable": "在路由表 {id} 中创建 {type} 路由",
     "editTitleTable": "编辑路由表 {id} 中的路由",
     "createTitleVrf": "在 VRF {vrf} 中创建 {type} 路由",
@@ -152,13 +139,10 @@
     "description": "应用于安装到内核的静态路由的路由映射",
     "label": "路由映射",
     "saveFailed": "保存路由映射失败",
-    "loadFailed": "加载路由映射失败"
+    "loadRouteMapsFailed": "加载路由映射失败"
   },
   "family": {
     "ipv4": "IPv4",
     "ipv6": "IPv6"
-  },
-  "shared": {
-    "interface": "接口"
   }
 }

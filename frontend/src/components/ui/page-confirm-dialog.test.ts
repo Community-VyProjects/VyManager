@@ -484,10 +484,11 @@ describe("page confirm dialog", () => {
       assert.equal(src.match(/setConfirmSubject\(/g)?.length, 1, file);
     }
     assert.match(page, /const openConfirm = \(subject: ConfirmSubject\) => \{\n\s*if \(!hasWrite\) return;/);
-    assert.match(failover, /const openDelete = \(destination: string\) => \{\n\s*if \(!hasWrite\) return;/);
+    assert.match(failover, /const openDelete = \(destination: string\) => \{\n\s*if \(!canEdit\) return;/);
     assert.match(vrfTab, /const openConfirm = \(subject: ConfirmSubject\) => \{\n\s*if \(!canWrite\) return;/);
     // The static routes page swaps to the spinner on every reload, so its confirm never outlives the subject.
-    assert.match(page, /const fetchConfig = async \(refresh: boolean = false\) => \{\n\s*try \{\n\s*setLoading\(true\);/);
+    assert.match(page, /const reload = \(\) => \{\n\s*setLoading\(true\);\n\s*setError\(null\);\n\s*void fetchConfig\(true\);/);
+    assert.match(page, /const onSuccess = reload;/);
     // Failover and the VRF page stay mounted across a reload: a dropped subject closes the confirm.
     for (const src of [failover, vrfTab]) assert.match(src, /if \(confirmOpen && !subjectPresent\) setConfirmOpen\(false\);/);
     assert.match(vrfTab, /confirmSubject\.vrf === vrf\.name &&/);
@@ -496,7 +497,7 @@ describe("page confirm dialog", () => {
     // The routing table deletes are handed up from the accordion to the page's one confirm.
     const accordion = read("src/components/routing/RoutingTablesAccordion.tsx");
     assert.doesNotMatch(accordion, /PageConfirmDialog|AlertDialog|Delete\w*Modal|setRouteDelete|setTableDelete/);
-    assert.equal(accordion.match(/onConfirm\(\{ kind: "table", table \}\)/g)?.length, 2);
+    assert.equal(accordion.match(/onConfirm\(\{ kind: "table", table \}\)/g)?.length, 1);
     assert.equal(accordion.match(/onConfirm\(\{ kind: "tableRoute"/g)?.length, 1);
     assert.match(page, /onConfirm=\{openConfirm\}/);
     // One shared helper builds the static route delete for the page, the routing tables and the VRF tab.

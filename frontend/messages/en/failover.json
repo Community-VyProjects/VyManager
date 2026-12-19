@@ -17,7 +17,6 @@
   "content": {
     "searchPlaceholder": "Search by destination, next-hop...",
     "empty": "No failover routes configured",
-    "emptyHint": "Add a failover route to enable health-checked path switching",
     "noMatch": "No routes match \"{query}\""
   },
   "table": {

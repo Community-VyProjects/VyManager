@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -51,6 +51,7 @@ function matches(query: string, ...values: (string | null | undefined)[]): boole
 export function FailoverContent() {
   const t = useTranslations("failover");
   const tc = useTranslations("common");
+  const locale = useLocale();
   const [config, setConfig] = useState<FailoverConfig | null>(null);
   const [capabilities, setCapabilities] = useState<FailoverCapabilities | null>(null);
   const [loading, setLoading] = useState(true);
@@ -101,20 +102,25 @@ export function FailoverContent() {
     setRefreshing(false);
   };
 
+  // Writes need the capability lists the route dialog reads.
+  const canEdit = hasWrite && capabilities !== null;
+
   const openCreate = () => {
+    if (!canEdit) return;
     setEditingRoute(null);
     setRouteModalKey((k) => k + 1);
     setRouteModalOpen(true);
   };
 
   const openEdit = (route: FailoverRoute) => {
+    if (!canEdit) return;
     setEditingRoute(route);
     setRouteModalKey((k) => k + 1);
     setRouteModalOpen(true);
   };
 
   const openDelete = (destination: string) => {
-    if (!hasWrite) return;
+    if (!canEdit) return;
     setConfirmSubject({ destination });
     setConfirmOpen(true);
   };
@@ -150,8 +156,6 @@ export function FailoverContent() {
     config?.routes.reduce((sum, r) => sum + r.dhcp_interfaces.length, 0) ?? 0;
 
   const showDhcp = failoverSupports(capabilities, "dhcp_interface");
-  // Writes need the capability lists the route dialog reads.
-  const canEdit = hasWrite && capabilities !== null;
 
   const filteredRoutes = config?.routes.filter((route) =>
     matches(
@@ -300,11 +304,8 @@ export function FailoverContent() {
             <Card>
               <CardContent className="flex flex-col items-center justify-center py-12">
                 <Network className="h-12 w-12 text-muted-foreground/30 mb-4" />
-                <p className="text-sm text-muted-foreground mb-2">
+                <p className="text-sm text-muted-foreground mb-4">
                   {t("content.empty")}
-                </p>
-                <p className="text-xs text-muted-foreground mb-4">
-                  {t("content.emptyHint")}
                 </p>
                 {canEdit && (
                   <Button size="sm" onClick={openCreate} disabled={refreshing}>
@@ -383,7 +384,7 @@ export function FailoverContent() {
                           </TableCell>
                           <TableCell className="font-mono text-sm">
                             {metrics.length > 0 ? (
-                              metrics.join(", ")
+                              new Intl.ListFormat(locale, { style: "narrow", type: "conjunction" }).format(metrics.map(String))
                             ) : (
                               <span className="text-muted-foreground">-</span>
                             )}
@@ -450,7 +451,7 @@ export function FailoverContent() {
       </div>
 
       {/* Modals */}
-      {capabilities && (
+      {canEdit && capabilities && (
         <FailoverRouteModal
           key={routeModalKey}
           open={routeModalOpen}

@@ -48,6 +48,7 @@ export function ArpEntryModal({
   configured,
 }: ArpEntryModalProps) {
   const t = useTranslations("routingExtras");
+  const ts = useTranslations("staticRoutes");
   const tc = useTranslations("common");
   const isEdit = modalIsEdit(existing);
   const initial = useMemo(
@@ -140,7 +141,7 @@ export function ArpEntryModal({
             <Label htmlFor="ip-address">{t("arpModal.ipAddress")}</Label>
             <Input
               id="ip-address"
-              placeholder="192.168.1.100"
+              placeholder={ts("modal.example", { value: "192.168.1.100" })}
               value={lockedIp.value}
               disabled={lockedIp.disabled}
               className={lockedIp.disabled ? "bg-muted" : undefined}
@@ -152,7 +153,7 @@ export function ArpEntryModal({
             <Label htmlFor="mac-address">{t("arpModal.macAddress")}</Label>
             <Input
               id="mac-address"
-              placeholder="00:11:22:33:44:55"
+              placeholder={ts("modal.example", { value: "00:11:22:33:44:55" })}
               value={draft.mac}
               onChange={(e) => patch({ mac: e.target.value })}
             />

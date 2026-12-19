@@ -43,6 +43,7 @@ export function StaticRouteMapModal({ open, onOpenChange, onSuccess, current }: 
     setSeed(seedKey);
     setValue(current);
     setError(null);
+    setNamesError(null);
   }
 
   useEffect(() => {
@@ -59,7 +60,7 @@ export function StaticRouteMapModal({ open, onOpenChange, onSuccess, current }: 
       .catch((err: unknown) => {
         if (!live) return;
         setNames([]);
-        setNamesError(isRefused(err) ? null : t("routeMap.loadFailed"));
+        setNamesError(isRefused(err) ? null : t("routeMap.loadRouteMapsFailed"));
       });
     return () => {
       live = false;

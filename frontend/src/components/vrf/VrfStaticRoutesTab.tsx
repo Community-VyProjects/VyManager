@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -43,10 +43,21 @@ export function VrfStaticRoutesTab({
   const t = useTranslations("vrf");
   const ts = useTranslations("staticRoutes");
   const tc = useTranslations("common");
+  const locale = useLocale();
   const [family, setFamily] = useState<RouteFamily>("ipv4");
   const [search, setSearch] = useState("");
-  const [createOpen, setCreateOpen] = useState(false);
+  // The edited route stays set after close so the title and locked destination do not flip
+  // while the dialog animates out; modalKey remounts the dialog on every open.
+  const [modalKey, setModalKey] = useState(0);
+  const [routeModalOpen, setRouteModalOpen] = useState(false);
   const [editRoute, setEditRoute] = useState<StaticRoute | null>(null);
+
+  const openRoute = (route: StaticRoute | null) => {
+    if (!canWrite) return;
+    setEditRoute(route);
+    setModalKey((k) => k + 1);
+    setRouteModalOpen(true);
+  };
   // Page confirm. The subject stays set after close so the text does not change while it animates out.
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [confirmSubject, setConfirmSubject] = useState<ConfirmSubject | null>(null);
@@ -113,7 +124,9 @@ export function VrfStaticRoutesTab({
     if (route.dhcp_interfaces.length > 0) {
       types.push(t("staticRoutes.dhcpInterfaceCount", { count: route.dhcp_interfaces.length }));
     }
-    return types.join(", ") || t("staticRoutes.typeEmpty");
+    return types.length > 0
+      ? new Intl.ListFormat(locale, { type: "conjunction" }).format(types)
+      : t("staticRoutes.typeEmpty");
   };
 
   const getRouteTargets = (route: StaticRoute): string => {
@@ -128,7 +141,7 @@ export function VrfStaticRoutesTab({
     targets.push(...route.dhcp_interfaces);
     if (route.blackhole) targets.push(t("staticRoutes.typeBlackhole"));
     if (route.reject) targets.push(t("staticRoutes.typeReject"));
-    return targets.join("; ") || "—";
+    return targets.length > 0 ? new Intl.ListFormat(locale, { style: "narrow", type: "conjunction" }).format(targets) : "—";
   };
 
   return (
@@ -174,7 +187,7 @@ export function VrfStaticRoutesTab({
                 {t("staticRoutes.clear")}
               </Button>
             )}
-            <Button size="sm" onClick={() => setCreateOpen(true)}>
+            <Button size="sm" onClick={() => openRoute(null)}>
               <Plus className="h-4 w-4 mr-1.5" />
               {t("addRoute")}
             </Button>
@@ -241,7 +254,7 @@ export function VrfStaticRoutesTab({
                               variant="ghost"
                               size="sm"
                               aria-label={tc("edit")}
-                              onClick={() => setEditRoute(route)}
+                              onClick={() => openRoute(route)}
                             >
                               <Pencil className="h-3.5 w-3.5" />
                             </Button>
@@ -265,21 +278,19 @@ export function VrfStaticRoutesTab({
         </CardContent>
       </Card>
 
-      <StaticRouteModal
-        open={canWrite && (createOpen || editRoute !== null)}
-        onOpenChange={(open) => {
-          if (!open) {
-            setCreateOpen(false);
-            setEditRoute(null);
-          }
-        }}
-        onSuccess={onRefresh}
-        scope={{ kind: "vrf", vrf: vrf.name }}
-        family={family}
-        existing={editRoute}
-        features={features}
-        configured={routes.map((route) => route.destination)}
-      />
+      {canWrite && (
+        <StaticRouteModal
+          key={modalKey}
+          open={routeModalOpen}
+          onOpenChange={setRouteModalOpen}
+          onSuccess={onRefresh}
+          scope={{ kind: "vrf", vrf: vrf.name }}
+          family={family}
+          existing={editRoute}
+          features={features}
+          configured={routes.map((route) => route.destination)}
+        />
+      )}
 
       <PageConfirmDialog
         open={confirmOpen}

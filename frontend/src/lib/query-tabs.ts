@@ -20,6 +20,14 @@ export function staticRouteTabFromSearch(
     : null;
 }
 
+/** The route family a search hit opens on the static routes list (`family=ipv6` for an IPv6 route). */
+export function staticRouteFamilyFromSearch(
+  get: (key: string) => string | null,
+): "ipv4" | "ipv6" | null {
+  const value = get("family");
+  return value === "ipv4" || value === "ipv6" ? value : null;
+}
+
 export const BGP_TABS = [
   "overview",
   "neighbors",

@@ -48,6 +48,7 @@ export function CreateNeighborProxyModal({
   configured,
 }: CreateNeighborProxyModalProps) {
   const t = useTranslations("routingExtras");
+  const ts = useTranslations("staticRoutes");
   const tc = useTranslations("common");
   const isEdit = modalIsEdit(existing);
   const initial = useMemo(() => existing ?? emptyProxy(), [existing]);
@@ -137,7 +138,7 @@ export function CreateNeighborProxyModal({
             </Label>
             <Input
               id="proxy-address"
-              placeholder={draft.kind === "arp" ? "192.168.1.100" : "2001:db8::1"}
+              placeholder={ts("modal.example", { value: draft.kind === "arp" ? "192.168.1.100" : "2001:db8::1" })}
               value={lockedAddress.value}
               disabled={lockedAddress.disabled}
               className={lockedAddress.disabled ? "bg-muted" : undefined}

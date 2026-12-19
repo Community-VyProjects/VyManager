@@ -41,7 +41,7 @@
     "createDescription": "添加静态 ARP 条目，将 IP 地址映射到 MAC 地址",
     "ipAddress": "IP 地址",
     "macAddress": "MAC 地址",
-    "descriptionPlaceholder": "例如：办公室打印机",
+    "descriptionPlaceholder": "例如 办公室打印机",
     "updateEntry": "更新条目"
   },
   "deleteArp": {
@@ -95,20 +95,20 @@
     "editDescription": "更新此路由表的描述",
     "createDescription": "创建用于策略路由的自定义路由表",
     "tableId": "路由表 ID（{min}-{max}）",
-    "descriptionPlaceholder": "例如：VPN 流量",
+    "descriptionPlaceholder": "例如 VPN 流量",
     "ipv4Routes": "IPv4 路由：",
     "ipv6Routes": "IPv6 路由：",
     "createTable": "创建路由表"
   },
   "accordion": {
     "emptyTitle": "没有路由表",
-    "emptyDescription": "未配置自定义路由表。创建一个即可开始使用。",
+    "emptyDescription": "未配置自定义路由表。",
     "noDescription": "无描述",
     "noRoutes": "此路由表中没有路由",
+    "deleteTable": "删除路由表 {id}",
     "type": "类型",
     "destination": "目标",
     "nextHopInterface": "下一跳 / 接口",
-    "action": "操作",
     "addIpv4Route": "添加 IPv4 路由",
     "addIpv6Route": "添加 IPv6 路由",
     "ipv4Count": "{count} 条 IPv4",

@@ -87,6 +87,7 @@ export function StaticRouteModal({
     setSeed(seedKey);
     setDraft(initial);
     setError(null);
+    setBfdLoadError(null);
   }
 
   useEffect(() => {
@@ -254,7 +255,7 @@ export function StaticRouteModal({
           <TabsContent value="routing" className="space-y-6">
             <div className="space-y-4">
               <div className="flex items-center justify-between">
-                <p className="text-base font-semibold">{t("modal.nextHops")}</p>
+                <p className="text-base font-semibold">{tr("shared.nextHops")}</p>
                 <Button
                   type="button"
                   variant="outline"
@@ -485,7 +486,7 @@ export function StaticRouteModal({
                     <div className="grid grid-cols-2 gap-3">
                       <div className="space-y-2">
                         <Label htmlFor={`iface-${index}-interface`}>
-                          {t("shared.interface")} <span className="text-destructive">*</span>
+                          {tr("shared.interface")} <span className="text-destructive">*</span>
                         </Label>
                         <InterfaceSelect
                           id={`iface-${index}-interface`}
@@ -638,7 +639,7 @@ export function StaticRouteModal({
             {tc("cancel")}
           </Button>
           <Button onClick={handleSubmit} disabled={saving}>
-            {saving ? (isEdit ? t("modal.updating") : tc("creating")) : isEdit ? t("modal.updateRoute") : t("modal.createRoute")}
+            {saving ? (isEdit ? t("modal.updating") : tc("creating")) : isEdit ? t("modal.updateRoute") : tr("shared.createRoute")}
           </Button>
         </DialogFooter>
       </DialogContent>

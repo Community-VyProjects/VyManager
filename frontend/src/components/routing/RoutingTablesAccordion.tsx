@@ -51,8 +51,27 @@ type RouteEdit = { tableId: number; family: RouteFamily; route: StaticRoute | nu
 export function RoutingTablesAccordion({ tables, features, canWrite, onRefresh, onConfirm }: RoutingTablesAccordionProps) {
   const t = useTranslations("routingExtras");
   const tc = useTranslations("common");
+  // The subjects stay set after close so the title, scope and locked fields do not flip
+  // while a dialog animates out; modalKey remounts the dialog on every open.
+  const [modalKey, setModalKey] = useState(0);
+  const [routeModalOpen, setRouteModalOpen] = useState(false);
   const [routeEdit, setRouteEdit] = useState<RouteEdit | null>(null);
+  const [tableModalOpen, setTableModalOpen] = useState(false);
   const [tableEdit, setTableEdit] = useState<RoutingTable | null>(null);
+
+  const openRoute = (edit: RouteEdit) => {
+    if (!canWrite) return;
+    setRouteEdit(edit);
+    setModalKey((k) => k + 1);
+    setRouteModalOpen(true);
+  };
+
+  const openTable = (table: RoutingTable) => {
+    if (!canWrite) return;
+    setTableEdit(table);
+    setModalKey((k) => k + 1);
+    setTableModalOpen(true);
+  };
 
   if (tables.length === 0) {
     return (
@@ -88,75 +107,60 @@ export function RoutingTablesAccordion({ tables, features, canWrite, onRefresh, 
               value={`table-${table.table_id}`}
               className="border rounded-lg px-4 bg-card"
             >
-              <AccordionTrigger className="hover:no-underline py-4">
-                <div className="flex items-center gap-4 flex-1 mr-4">
-                  <div className="flex items-center gap-2 min-w-[80px]">
-                    <TableProperties className="h-5 w-5 text-primary" />
-                    <span className="font-mono font-bold text-xl">{table.table_id}</span>
-                  </div>
+              {/* The table's own controls sit beside the trigger, not inside its button. */}
+              <div className="flex items-center gap-2">
+                <div className="flex-1 min-w-0">
+                  <AccordionTrigger className="hover:no-underline py-4">
+                    <div className="flex items-center gap-4 flex-1 mr-4">
+                      <div className="flex items-center gap-2 min-w-[80px]">
+                        <TableProperties className="h-5 w-5 text-primary" />
+                        <span className="font-mono font-bold text-xl">{table.table_id}</span>
+                      </div>
 
-                  <div className="flex-1 text-left">
-                    <span className={cn(
-                      "text-sm",
-                      table.description ? "text-foreground" : "text-muted-foreground italic"
-                    )}>
-                      {table.description || t("accordion.noDescription")}
-                    </span>
-                  </div>
+                      <div className="flex-1 text-left">
+                        <span className={cn(
+                          "text-sm",
+                          table.description ? "text-foreground" : "text-muted-foreground italic"
+                        )}>
+                          {table.description || t("accordion.noDescription")}
+                        </span>
+                      </div>
 
-                  <div className="flex items-center gap-2">
-                    <Badge variant="outline" className="bg-green-500/10 text-green-600 border-green-500/20">
-                      {t("accordion.ipv4Count", { count: table.ipv4_routes.length })}
-                    </Badge>
-                    <Badge variant="outline" className="bg-purple-500/10 text-purple-600 border-purple-500/20">
-                      {t("accordion.ipv6Count", { count: table.ipv6_routes.length })}
-                    </Badge>
-                  </div>
-
-                  {canWrite && (
-                    <div className="flex items-center gap-1">
-                      <span
-                        role="button"
-                        tabIndex={0}
-                        aria-label={tc("edit")}
-                        className="h-8 w-8 inline-flex items-center justify-center rounded-md hover:bg-accent"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setTableEdit(table);
-                        }}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter" || e.key === " ") {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            setTableEdit(table);
-                          }
-                        }}
-                      >
-                        <Pencil className="h-4 w-4" />
-                      </span>
-                      <span
-                        role="button"
-                        tabIndex={0}
-                        aria-label={tc("delete")}
-                        className="h-8 w-8 inline-flex items-center justify-center rounded-md hover:bg-accent"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onConfirm({ kind: "table", table });
-                        }}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter" || e.key === " ") {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            onConfirm({ kind: "table", table });
-                          }
-                        }}
-                      >
-                        <Trash2 className="h-4 w-4 text-destructive" />
-                      </span>
+                      <div className="flex items-center gap-2">
+                        <Badge variant="outline" className="bg-green-500/10 text-green-600 border-green-500/20">
+                          {t("accordion.ipv4Count", { count: table.ipv4_routes.length })}
+                        </Badge>
+                        <Badge variant="outline" className="bg-purple-500/10 text-purple-600 border-purple-500/20">
+                          {t("accordion.ipv6Count", { count: table.ipv6_routes.length })}
+                        </Badge>
+                      </div>
                     </div>
-                  )}
+                  </AccordionTrigger>
                 </div>
-              </AccordionTrigger>
+
+                {canWrite && (
+                  <div className="flex items-center gap-1">
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="h-8 w-8 p-0"
+                      aria-label={t("routingTableModal.editTitle", { id: String(table.table_id) })}
+                      onClick={() => openTable(table)}
+                    >
+                      <Pencil className="h-4 w-4" />
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="h-8 w-8 p-0"
+                      aria-label={t("accordion.deleteTable", { id: String(table.table_id) })}
+                      onClick={() => onConfirm({ kind: "table", table })}
+                    >
+                      <Trash2 className="h-4 w-4 text-destructive" />
+                    </Button>
+                  </div>
+                )}
+              </div>
 
               <AccordionContent className="pb-4">
                 <div className="space-y-4">
@@ -165,7 +169,7 @@ export function RoutingTablesAccordion({ tables, features, canWrite, onRefresh, 
                       <Button
                         size="sm"
                         variant="outline"
-                        onClick={() => setRouteEdit({ tableId: table.table_id, family: "ipv4", route: null })}
+                        onClick={() => openRoute({ tableId: table.table_id, family: "ipv4", route: null })}
                       >
                         <Plus className="h-4 w-4 mr-2" />
                         {t("accordion.addIpv4Route")}
@@ -173,7 +177,7 @@ export function RoutingTablesAccordion({ tables, features, canWrite, onRefresh, 
                       <Button
                         size="sm"
                         variant="outline"
-                        onClick={() => setRouteEdit({ tableId: table.table_id, family: "ipv6", route: null })}
+                        onClick={() => openRoute({ tableId: table.table_id, family: "ipv6", route: null })}
                       >
                         <Plus className="h-4 w-4 mr-2" />
                         {t("accordion.addIpv6Route")}
@@ -195,7 +199,7 @@ export function RoutingTablesAccordion({ tables, features, canWrite, onRefresh, 
                             <TableHead>{t("accordion.destination")}</TableHead>
                             <TableHead>{t("accordion.nextHopInterface")}</TableHead>
                             <TableHead>{tc("description")}</TableHead>
-                            {canWrite && <TableHead className="w-20 text-right">{t("accordion.action")}</TableHead>}
+                            {canWrite && <TableHead className="w-20 text-right">{tc("actions")}</TableHead>}
                           </TableRow>
                         </TableHeader>
                         <TableBody>
@@ -204,9 +208,7 @@ export function RoutingTablesAccordion({ tables, features, canWrite, onRefresh, 
                               key={`${route.route_type}-${route.destination}`}
                               route={route}
                               canWrite={canWrite}
-                              onEdit={() =>
-                                setRouteEdit({ tableId: table.table_id, family: route.route_type, route })
-                              }
+                              onEdit={() => openRoute({ tableId: table.table_id, family: route.route_type, route })}
                               onDelete={() => onConfirm({ kind: "tableRoute", tableId: table.table_id, route })}
                             />
                           ))}
@@ -223,24 +225,24 @@ export function RoutingTablesAccordion({ tables, features, canWrite, onRefresh, 
 
       {canWrite && (
         <>
-          <StaticRouteModal
-            open={routeEdit !== null}
-            onOpenChange={(open) => {
-              if (!open) setRouteEdit(null);
-            }}
-            onSuccess={onRefresh}
-            scope={{ kind: "table", tableId: routeEdit?.tableId ?? 0 }}
-            family={routeEdit?.family ?? "ipv4"}
-            existing={routeEdit?.route ?? null}
-            features={features}
-            configured={configured}
-          />
+          {routeEdit && (
+            <StaticRouteModal
+              key={`route-${modalKey}`}
+              open={routeModalOpen}
+              onOpenChange={setRouteModalOpen}
+              onSuccess={onRefresh}
+              scope={{ kind: "table", tableId: routeEdit.tableId }}
+              family={routeEdit.family}
+              existing={routeEdit.route}
+              features={features}
+              configured={configured}
+            />
+          )}
 
           <RoutingTableModal
-            open={tableEdit !== null}
-            onOpenChange={(open) => {
-              if (!open) setTableEdit(null);
-            }}
+            key={`table-${modalKey}`}
+            open={tableModalOpen}
+            onOpenChange={setTableModalOpen}
             onSuccess={onRefresh}
             existing={tableEdit}
             configured={tables.map((table) => table.table_id)}

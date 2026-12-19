@@ -46,6 +46,7 @@ export function RoutingTableModal({
   configured,
 }: RoutingTableModalProps) {
   const t = useTranslations("routingExtras");
+  const ts = useTranslations("staticRoutes");
   const tc = useTranslations("common");
   const isEdit = modalIsEdit(existing);
   const initial = useMemo(() => tableFields(existing), [existing]);
@@ -127,7 +128,7 @@ export function RoutingTableModal({
               type="number"
               min={TABLE_RANGE.min}
               max={TABLE_RANGE.max}
-              placeholder="100"
+              placeholder={ts("modal.example", { value: "100" })}
               value={lockedTableId.value}
               disabled={lockedTableId.disabled}
               className={lockedTableId.disabled ? "bg-muted" : undefined}

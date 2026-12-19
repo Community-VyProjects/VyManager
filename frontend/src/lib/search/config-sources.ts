@@ -256,8 +256,9 @@ export const configSources: ConfigSourceDefinition[] = [
       if (j.includes("neighbor")) return { section: "neighbor-proxy" };
       if (j.includes("arp")) return { section: "arp" };
       if (j.includes("mroute") || j.includes("multicast")) return { section: "mroute" };
+      // A table lists both families together; the global list shows one family at a time.
       if (j.includes("table")) return { section: "tables" };
-      return { section: "routes" };
+      return { section: "routes", family: j.startsWith("ipv6_routes") ? "ipv6" : "ipv4" };
     },
   },
   {
