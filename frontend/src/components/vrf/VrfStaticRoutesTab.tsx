@@ -215,7 +215,7 @@ export function VrfStaticRoutesTab({
                   <TableHead>{t("staticRoutes.targets")}</TableHead>
                   <TableHead>{tc("description")}</TableHead>
                   <TableHead>{tc("status")}</TableHead>
-                  {canWrite && <TableHead className="w-[90px]" />}
+                  {canWrite && <TableHead className="w-[90px] text-right">{tc("actions")}</TableHead>}
                 </TableRow>
               </TableHeader>
               <TableBody>

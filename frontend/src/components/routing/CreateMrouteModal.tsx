@@ -140,15 +140,21 @@ export function CreateMrouteModal({
     );
 
   const distanceInput = (list: TargetList, index: number, row: MrouteTargetFields) => (
-    <Input
-      aria-label={t("shared.distance")}
-      type="number"
-      min={DISTANCE_RANGE.min}
-      max={DISTANCE_RANGE.max}
-      value={row.distance}
-      onChange={(e) => updateTarget(list, index, { distance: e.target.value })}
-      className="w-24"
-    />
+    <div className="flex items-center gap-1">
+      <Label htmlFor={`${list}-distance-${index}`} className="text-xs text-muted-foreground">
+        {t("shared.distance")}
+      </Label>
+      <Input
+        id={`${list}-distance-${index}`}
+        type="number"
+        min={DISTANCE_RANGE.min}
+        max={DISTANCE_RANGE.max}
+        placeholder={`${DISTANCE_RANGE.min}-${DISTANCE_RANGE.max}`}
+        value={row.distance}
+        onChange={(e) => updateTarget(list, index, { distance: e.target.value })}
+        className="w-20"
+      />
+    </div>
   );
 
   return (
