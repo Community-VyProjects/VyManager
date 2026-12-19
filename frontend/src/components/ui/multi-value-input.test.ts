@@ -45,6 +45,10 @@ const CALLERS = [
   "src/components/pim6/Pim6InterfaceModal.tsx",
   "src/components/vpn/l2tp/GeneralSettingsModal.tsx",
   "src/components/vpn/l2tp/IPPoolModal.tsx",
+  "src/components/vpn/ipsec/AuthPSKModal.tsx",
+  "src/components/vpn/ipsec/PoolModal.tsx",
+  "src/components/vpn/ipsec/RemoteAccessModal.tsx",
+  "src/components/vpn/ipsec/SiteToSiteModal.tsx",
   "src/components/high-availability/VrrpGroupModal.tsx",
   "src/components/load-balancing/HAProxyRuleModal.tsx",
 ];
@@ -142,6 +146,14 @@ describe("multi-value input", () => {
       ["src/components/vpn/l2tp/GeneralSettingsModal.tsx", "draft.name_servers", "pendingNameServer"],
       ["src/components/vpn/l2tp/GeneralSettingsModal.tsx", "draft.wins_servers", "pendingWinsServer"],
       ["src/components/vpn/l2tp/IPPoolModal.tsx", "draft.ranges", "pendingRange"],
+      ["src/components/vpn/ipsec/AuthPSKModal.tsx", "draft.ids", "pendingId"],
+      ["src/components/vpn/ipsec/PoolModal.tsx", "draft.name_servers", "pendingNameServer"],
+      ["src/components/vpn/ipsec/PoolModal.tsx", "draft.exclude", "pendingExclude"],
+      ["src/components/vpn/ipsec/RemoteAccessModal.tsx", "draft.local_prefixes", "pendingPrefix"],
+      ["src/components/vpn/ipsec/SiteToSiteModal.tsx", "draft.remote_addresses", "pendingRemote"],
+      ["src/components/vpn/ipsec/SiteToSiteModal.tsx", "draft.virtual_addresses", "pendingVirtual"],
+      ["src/components/vpn/ipsec/SiteToSiteModal.tsx", "draft.vti_local_prefixes", "pendingTsLocal"],
+      ["src/components/vpn/ipsec/SiteToSiteModal.tsx", "draft.vti_remote_prefixes", "pendingTsRemote"],
       ["src/components/high-availability/VrrpGroupModal.tsx", "draft.peer_addresses", "pendingPeer"],
       ["src/components/load-balancing/HAProxyRuleModal.tsx", "form.domain_names", "pending.domain"],
       ["src/components/load-balancing/HAProxyRuleModal.tsx", "form.url_path_begin", "pending.begin"],
@@ -158,6 +170,14 @@ describe("multi-value input", () => {
       assert.match(src, new RegExp(`withPendingValue\\(${values.replace(".", "\\.")}, (\\w+\\()?${pending}\\)?\\)`), `${file} ${pending} saved`);
       assert.ok(!/addToList|removeFromList|addAddress|addGateway|addNameServer|addRange|addVlan|addListenAddress|addServer\b|addAllowFrom|addOspfInstance|handleAdd|handleRemove|withPendingEntry|WithDraft|foldJoinDrafts|addPeer|addItem|removeItem|addCert|addMime|addDhcpReject|addEui64|BadgeArray|splitList/.test(src), file);
     }
+  });
+
+  it("saves the pending prefix text of every IPsec tunnel row", () => {
+    const src = read("src/components/vpn/ipsec/SiteToSiteModal.tsx");
+    assert.ok(src.includes("values={tun.local_prefixes}") && src.includes("draft={tun.pendingLocal}"));
+    assert.ok(src.includes("values={tun.remote_prefixes}") && src.includes("draft={tun.pendingRemote}"));
+    assert.ok(src.includes("local_prefixes: withPendingValue(row.local_prefixes, pendingLocal),"));
+    assert.ok(src.includes("remote_prefixes: withPendingValue(row.remote_prefixes, typedRemote),"));
   });
 
   it("merges the add-box text of an address chip list with one shared helper", () => {

@@ -8,7 +8,6 @@
     "resetRaDone": "Reset all remote-access sessions.",
     "resetSessionsFailed": "Failed to reset sessions",
     "loadingConfig": "Loading IPSec configuration...",
-    "loadFailed": "Failed to load configuration",
     "subtitle": "Manage site-to-site and remote access IPSec tunnels",
     "na": "N/A",
     "ikeGroup": "IKE Group",
@@ -17,7 +16,6 @@
     "espGroups": "ESP Groups",
     "pools": "Pools",
     "lifetime": "Lifetime",
-    "proposals": "Proposals",
     "stats": {
       "s2sPeers": "S2S Peers",
       "raConns": "RA Conns"
@@ -29,11 +27,7 @@
       "settings": "Settings"
     },
     "types": {
-      "s2sPeer": "Site-to-Site Peer",
-      "connection": "Connection",
-      "pool": "Pool",
-      "radiusServer": "RADIUS Server",
-      "profile": "Profile"
+      "connection": "Connection"
     },
     "s2s": {
       "title": "Site-to-Site Peers",
@@ -48,7 +42,9 @@
       "liveStatus": "Live tunnel status",
       "tunnelsUp": "{up}/{total} up",
       "bounceTitle": "Bounce tunnel (reset peer)",
-      "deleteWarning": "{count, plural, one {This peer has # tunnel that will also be removed.} other {This peer has # tunnels that will also be removed.}}"
+      "vti": "VTI",
+      "bounceRow": "Bounce {name}",
+      "bounce": "Reset"
     },
     "ra": {
       "title": "Remote Access Connections",
@@ -63,20 +59,18 @@
       "add": "Add IKE Group",
       "empty": "No IKE groups configured",
       "keyExchange": "Key Exchange",
-      "deleteWarning": "Deleting this IKE group may affect peers that reference it."
+      "dpd": "DPD"
     },
     "esp": {
       "add": "Add ESP Group",
       "empty": "No ESP groups configured",
-      "mode": "Mode",
-      "deleteWarning": "Deleting this ESP group may affect peers/tunnels that reference it."
+      "pfs": "PFS"
     },
     "psk": {
       "title": "Pre-Shared Keys",
       "add": "Add PSK",
       "empty": "No pre-shared keys configured",
       "identities": "Identities",
-      "secret": "Secret",
       "type": "Type"
     },
     "pool": {
@@ -86,8 +80,7 @@
       "prefix": "Prefix",
       "dnsServers": "DNS Servers",
       "exclude": "Exclude",
-      "range": "Range",
-      "deleteWarning": "Connections using this pool may be affected."
+      "range": "Range"
     },
     "settings": {
       "title": "Global Settings",
@@ -111,7 +104,8 @@
       "dhcpInterface": "DHCP Interface",
       "dhcpServer": "DHCP Server",
       "nasIdentifier": "NAS Identifier",
-      "radiusTimeout": "RADIUS Timeout"
+      "radiusTimeout": "RADIUS Timeout",
+      "flexvpn": "FlexVPN"
     },
     "profiles": "Profiles",
     "ppk": {
@@ -121,58 +115,70 @@
     },
     "radius": {
       "title": "RADIUS Servers",
-      "add": "Add Server",
       "empty": "No RADIUS servers configured"
     },
     "profile": {
       "add": "Add Profile",
       "empty": "No profiles configured"
-    }
-  },
-  "deleteModal": {
-    "failed": "Failed to delete {type}",
-    "title": "Delete {type}: {name}",
-    "confirm": "Are you sure you want to delete this {type}? This action cannot be undone.",
-    "deleteButton": "Delete {type}"
+    },
+    "title": "IPsec VPN",
+    "accessDenied": "Access Denied",
+    "noPermission": "You do not have permission to view IPsec configuration.",
+    "editRow": "Edit {name}",
+    "deleteRow": "Delete {name}",
+    "seconds": "{value}s"
   },
   "modal": {
-    "select": "Select...",
     "localId": "Local ID",
     "caCertificate": "CA Certificate",
-    "certificate": "Certificate"
+    "certificate": "Certificate",
+    "examplePlaceholder": "e.g. {example}",
+    "leaveBlankToKeep": "Leave blank to keep current",
+    "secretIsMask": "Enter the actual secret, not the mask",
+    "passphraseIsMask": "Enter the actual passphrase, not the mask",
+    "loadPkiFailed": "Failed to load the PKI certificates and keys",
+    "noCas": "The PKI has no CA certificates.",
+    "authMode": "Authentication Mode",
+    "preSharedKey": "Pre-Shared Key",
+    "passphrase": "Passphrase (optional)",
+    "caRequired": "Select at least one CA certificate",
+    "certificateRequired": "Select a certificate",
+    "localAddressPlaceholder": "any or IP address",
+    "localAddressInvalid": "{value} is not an IP address or any",
+    "localAddressRequired": "Set a local address or a DHCP interface",
+    "descriptionTooLong": "Description must be at most {max} bytes",
+    "replayWindow": "Replay window",
+    "localPort": "Local port",
+    "localPrefix": "Local Prefix",
+    "prefixInvalid": "{value} is not an IP prefix",
+    "unique": "Unique",
+    "childless": "Childless",
+    "ppk": "PPK",
+    "ppkRequired": "Require PPK",
+    "boundInterface": "Bound Interface",
+    "ikeGroupRequired": "IKE group is required",
+    "espGroupRequired": "ESP group is required",
+    "connectionNameInvalid": "{name} must start with a letter and use letters, digits, - and _ only",
+    "addressInvalid": "{value} is not an IP address",
+    "ipv4Invalid": "{value} is not an IPv4 address"
   },
   "s2sModal": {
-    "peerNameRequired": "Peer name is required",
-    "ikeGroupRequired": "IKE group is required",
-    "createFailed": "Failed to create peer",
     "saveFailed": "Failed to save peer",
     "titleEdit": "Edit Site-to-Site Peer",
     "titleCreate": "Create Site-to-Site Peer",
     "description": "Configure an IPSec site-to-site VPN peer connection.",
     "general": "General",
     "peerName": "Peer Name",
-    "descriptionPlaceholder": "Remote office VPN",
-    "ikeGroupLabel": "IKE Group *",
     "defaultEspGroup": "Default ESP Group",
-    "localAddressPlaceholder": "any or IP address",
     "remoteAddresses": "Remote Addresses",
     "connectionType": "Connection Type",
     "ikev2Reauth": "IKEv2 reauth",
-    "ppk": "PPK",
-    "ppkRequired": "Require PPK",
-    "replayWindow": "Replay window",
     "virtualAddress": "Virtual address",
     "useX509Id": "Use X.509 ID",
-    "unique": "Unique",
-    "childless": "Childless",
-    "localPort": "Local port",
     "remotePort": "Remote port",
     "priority": "Priority",
-    "dhcpInterface": "DHCP Interface (optional)",
     "forceUdp": "Force UDP Encapsulation",
-    "authMode": "Authentication Mode",
     "remoteId": "Remote ID",
-    "passphraseOptional": "Passphrase (optional)",
     "localKey": "Local Key",
     "remoteKey": "Remote Key",
     "addTunnel": "Add Tunnel",
@@ -180,12 +186,24 @@
     "tunnelN": "Tunnel {number}",
     "protocol": "Protocol",
     "any": "Any",
-    "localPrefix": "Local Prefix",
     "remotePrefix": "Remote Prefix",
-    "boundInterface": "Bound Interface",
     "tsLocalPrefix": "Traffic Selector — Local Prefix",
     "tsRemotePrefix": "Traffic Selector — Remote Prefix",
-    "createPeer": "Create Peer"
+    "createPeer": "Create Peer",
+    "descriptionExample": "Remote office VPN",
+    "tunnelNumber": "Tunnel number",
+    "nameRequired": "Peer name is required",
+    "nameInvalid": "{name} may use letters, digits, - _ | @ only",
+    "remoteAddressRequired": "Add at least one remote address",
+    "remoteAddressInvalid": "{value} is not an IP address, hostname or any",
+    "vtiSingleLocal": "A VTI peer takes a local address or a DHCP interface, not both",
+    "authModeRequired": "Select an authentication mode",
+    "localKeyRequired": "Select a local key",
+    "remoteKeyRequired": "Select a remote key",
+    "tunnelOrVtiRequired": "Add a tunnel or bind a VTI",
+    "tunnelNumberRequired": "Every tunnel needs a number",
+    "tunnelDuplicate": "Tunnel {number} is listed twice",
+    "tunnelEspGroupRequired": "Tunnel {number} needs an ESP group (or set a default ESP group)"
   },
   "raModal": {
     "nameRequired": "Connection name is required",
@@ -193,21 +211,29 @@
     "titleEdit": "Edit Remote Access Connection",
     "titleCreate": "Create Remote Access Connection",
     "description": "Configure a remote access IPSec VPN connection.",
-    "descriptionPlaceholder": "Remote access VPN",
-    "localAddressPlaceholder": "any or IP",
-    "noPools": "No pools configured",
     "serverMode": "Server Mode",
     "clientMode": "Client Mode",
-    "preSharedKey": "Pre-Shared Key",
-    "enterPsk": "Enter PSK",
     "alwaysSendCert": "Always send certificate",
     "localUsers": "Local Users",
-    "addUser": "Add User",
     "noLocalUsers": "No local users configured",
-    "usernamePlaceholder": "username",
-    "passwordPlaceholder": "password",
     "createConnection": "Create Connection",
-    "eapId": "EAP ID"
+    "eapId": "EAP ID",
+    "eapIdInvalid": "EAP ID must be 1 to 64 ASCII characters",
+    "pskRequired": "Pre-shared key mode needs a pre-shared key",
+    "poolDhcpAndRadius": "Pick dhcp or radius, not both",
+    "poolDhcpAlone": "The dhcp pool cannot be combined with other pools",
+    "poolRadiusAlone": "The radius pool cannot be combined with other pools",
+    "dhcpPoolNeedsServer": "The dhcp pool needs a remote-access DHCP server (Settings)",
+    "radiusPoolNeedsServer": "The radius pool needs a RADIUS server (Settings)",
+    "radiusPoolNeedsEapRadius": "The radius pool needs client mode eap-radius",
+    "eapRadiusNeedsServer": "Client mode eap-radius needs a RADIUS server (Settings)",
+    "userNameRequired": "Every local user needs a username",
+    "userNameInvalid": "{name} is not a valid username",
+    "userDuplicate": "User {name} is listed twice",
+    "userPasswordIsMask": "Enter the actual password, not the mask",
+    "userN": "user {n}",
+    "usernameRow": "Username of user {n}",
+    "passwordRow": "Password of {name}"
   },
   "profileModal": {
     "nameRequired": "Profile name is required",
@@ -215,7 +241,8 @@
     "titleEdit": "Edit Profile",
     "titleCreate": "Create Profile",
     "description": "Configure an IPSec profile for DMVPN tunnels.",
-    "bindTunnels": "Bound Tunnels"
+    "bindTunnels": "Bound Tunnels",
+    "authModeRequired": "Authentication mode is required"
   },
   "radiusModal": {
     "addressRequired": "Server address is required",
@@ -226,7 +253,37 @@
     "description": "Configure a RADIUS server for remote-access authentication.",
     "address": "Server Address",
     "key": "Shared Key",
-    "port": "Port",
-    "disableAccounting": "Disable accounting"
+    "disableAccounting": "Disable accounting",
+    "keyInvalid": "The key must be 1 to {max} ASCII characters"
+  },
+  "confirm": {
+    "s2sPeer": "Delete site-to-site peer <mono>{name}</mono>?",
+    "raConnection": "Delete remote-access connection <mono>{name}</mono>?",
+    "ikeGroup": "Delete IKE group <mono>{name}</mono>?",
+    "espGroup": "Delete ESP group <mono>{name}</mono>?",
+    "psk": "Delete pre-shared key <mono>{name}</mono>?",
+    "ppk": "Delete post-quantum key <mono>{name}</mono>?",
+    "pool": "Delete address pool <mono>{name}</mono>?",
+    "radiusServer": "Delete RADIUS server <mono>{address}</mono>?",
+    "profile": "Delete profile <mono>{name}</mono>?",
+    "peerReset": "Reset peer <mono>{name}</mono>? Its tunnels go down and re-establish.",
+    "allPeersReset": "Reset every site-to-site peer? All tunnels go down and re-establish.",
+    "raReset": "Reset every remote-access session? Connected clients are dropped."
+  },
+  "confirmFailed": {
+    "s2sPeer": "Failed to delete the peer",
+    "raConnection": "Failed to delete the connection",
+    "ikeGroup": "Failed to delete the IKE group",
+    "espGroup": "Failed to delete the ESP group",
+    "psk": "Failed to delete the pre-shared key",
+    "ppk": "Failed to delete the post-quantum key",
+    "pool": "Failed to delete the pool",
+    "radiusServer": "Failed to delete the RADIUS server",
+    "profile": "Failed to delete the profile"
+  },
+  "deleteProblem": {
+    "groupInUse": "{user} uses {name}; change it first.",
+    "poolInUse": "Connection {user} uses pool {name}; remove it there first.",
+    "radiusInUse": "Connection {user} needs a RADIUS server (eap-radius or a radius pool); {name} is the last one."
   }
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import {
   Dialog,
@@ -13,128 +13,100 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { AlertCircle, Loader2, Key, Eye, EyeOff, RefreshCw } from "lucide-react";
-import { ipsecService, AuthPSK, AuthPPK, IPSecCapabilities } from "@/lib/api/ipsec";
-import { showService, InterfaceName } from "@/lib/api/show";
+import { NamedListSelect } from "@/components/ui/named-list-select";
+import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { InterfaceMultiSelect } from "@/components/ui/interface-multi-select";
-import { ApiError } from "@/lib/types/api";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { Eye, EyeOff, Key, Loader2, RefreshCw } from "lucide-react";
+import { ipsecService, AuthPPK, AuthPSK, IPSecCapabilities } from "@/lib/api/ipsec";
+import { ppkProblem, pskProblem, type AuthKeyDraft } from "@/lib/api/ipsec-save-ops";
+import { withPendingValue } from "@/lib/multi-value-pending";
+import { caughtMessage } from "@/lib/api-error";
 
-interface AuthPSKModalProps {
+type AuthPSKModalProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
-  existingPSK: AuthPSK | AuthPPK | null;
   capabilities: IPSecCapabilities | null;
-  kind?: "psk" | "ppk";
+} & (
+  | {
+    kind: "psk";
+    existingKey: AuthPSK | null;
+    /** Every configured PSK; Add rejects their names. */
+    keys: AuthPSK[];
+  }
+  | {
+    kind: "ppk";
+    existingKey: AuthPPK | null;
+    /** Every configured PPK; Add rejects their names, and an id names one PPK only. */
+    keys: AuthPPK[];
+  }
+);
+
+/** 32 random bytes as hex. */
+function randomSecret(): string {
+  const bytes = new Uint8Array(32);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-export function AuthPSKModal({
-  open,
-  onOpenChange,
-  onSuccess,
-  existingPSK,
-  capabilities,
-  kind = "psk",
-}: AuthPSKModalProps) {
+/** A pre-shared key or a post-quantum key. Mounted with a fresh key on every open. */
+export function AuthPSKModal(props: AuthPSKModalProps) {
+  const { open, onOpenChange, onSuccess, capabilities } = props;
   const t = useTranslations("ipsecSettings");
+  const tm = useTranslations("ipsec");
   const tc = useTranslations("common");
-  const isEdit = !!existingPSK;
-  const isPpk = kind === "ppk";
-
-  const [name, setName] = useState("");
-  const [secret, setSecret] = useState("");
+  const isPpk = props.kind === "ppk";
+  const existing = props.existingKey;
+  const isEdit = !!existing;
+  // The secret is required, so it loads blank: blank keeps the stored one.
+  const [draft, setDraft] = useState<AuthKeyDraft>(() => ({
+    name: existing?.name || "",
+    secret: "",
+    secret_type: existing?.secret_type || "",
+    ids: existing?.identities || [],
+    dhcp_interfaces: props.kind === "psk" ? props.existingKey?.dhcp_interface || [] : [],
+  }));
+  const [pendingId, setPendingId] = useState("");
   const [showSecret, setShowSecret] = useState(false);
-  const [identities, setIdentities] = useState("");
-  const [secretType, setSecretType] = useState("");
-  const [dhcpInterfaces, setDhcpInterfaces] = useState<string[]>([]);
-
-  const [allInterfaces, setAllInterfaces] = useState<InterfaceName[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    showService.getAllInterfaces().then((res) => setAllInterfaces(res.interfaces)).catch(() => {});
-  }, []);
+  const update = (patch: Partial<AuthKeyDraft>) => setDraft((current) => ({ ...current, ...patch }));
 
-  const generatePsk = () => {
-    const bytes = new Uint8Array(32);
-    crypto.getRandomValues(bytes);
-    setSecret(Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join(""));
-    setShowSecret(true);
+  const handleOpenChange = (next: boolean) => {
+    if (!loading) onOpenChange(next);
   };
 
-  useEffect(() => {
-    if (open) {
-      if (existingPSK) {
-        setName(existingPSK.name);
-        setSecret("");
-        setIdentities((existingPSK.identities || []).join("\n"));
-        setSecretType(existingPSK.secret_type || "");
-        setDhcpInterfaces(isPpk ? [] : (existingPSK as AuthPSK).dhcp_interface || []);
-      } else {
-        setName("");
-        setSecret("");
-        setIdentities("");
-        setSecretType("");
-        setDhcpInterfaces([]);
-      }
-      setShowSecret(false);
-      setError(null);
-    }
-  }, [open, existingPSK, isPpk]);
-
   const handleSubmit = async () => {
-    if (!name.trim()) { setError(isPpk ? t("shared.nameRequired") : t("psk.nameRequired")); return; }
-    if (!isEdit && !secret.trim()) { setError(t("psk.secretRequired")); return; }
-
+    const saved: AuthKeyDraft = { ...draft, ids: withPendingValue(draft.ids, pendingId) };
+    const issue = props.kind === "ppk"
+      ? ppkProblem(props.existingKey, saved, props.keys.filter((key) => key.name !== props.existingKey?.name))
+      : pskProblem(props.existingKey, saved, props.keys.map((key) => key.name));
+    if (issue) {
+      const { problem, params } = issue;
+      setError(problem === "nameRequired" ? (isPpk ? t("shared.nameRequired") : t("psk.nameRequired"))
+        : problem === "nameExists" ? tc("alreadyConfigured", { name: params.name })
+        : problem === "secretIsMask" ? tm("modal.secretIsMask") : t(`psk.${problem}`, params));
+      return;
+    }
     setLoading(true);
     setError(null);
-
     try {
-      const ids = identities.split("\n").map((i) => i.trim()).filter(Boolean);
-      const payload = {
-        identities: ids.length > 0 ? ids : undefined,
-        secret: secret || undefined,
-        secret_type: secretType || undefined,
-      };
-      let result;
-      if (isPpk) {
-        const existingPPK = existingPSK as AuthPPK | null;
-        result = isEdit && existingPPK
-          ? await ipsecService.updateAuthPPK(existingPPK.name, payload, existingPPK)
-          : await ipsecService.createAuthPPK(name.trim(), payload);
-      } else {
-        const pskPayload = { ...payload, dhcp_interfaces: dhcpInterfaces };
-        const existing = existingPSK as AuthPSK | null;
-        result = isEdit && existing
-          ? await ipsecService.updateAuthPSK(existing.name, pskPayload, existing)
-          : await ipsecService.createAuthPSK(name.trim(), pskPayload);
-      }
-
-      if (result.success) {
-        onOpenChange(false);
-        onSuccess();
-      } else {
-        setError(result.error || (isPpk ? t("ppk.saveFailed") : t("psk.saveFailed")));
-      }
+      if (props.kind === "ppk") await ipsecService.savePPK(props.existingKey, saved);
+      else await ipsecService.savePSK(props.existingKey, saved);
+      onOpenChange(false);
+      onSuccess();
     } catch (err) {
-      setError((err as ApiError).message || (isPpk ? t("ppk.saveFailed") : t("psk.saveFailed")));
+      setError(caughtMessage(err, isPpk ? t("ppk.saveFailed") : t("psk.saveFailed")));
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg">
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogContent className="max-w-lg max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Key className="h-5 w-5 text-primary" />
@@ -145,75 +117,96 @@ export function AuthPSKModal({
           <DialogDescription>{isPpk ? t("ppk.description") : t("psk.description")}</DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4">
-          <div className="space-y-2">
-            <Label>{tc("name")}</Label>
-            <Input value={name} onChange={(e) => setName(e.target.value)} placeholder={isPpk ? "ppk-1" : "psk-1"} disabled={isEdit} />
-          </div>
-          <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <Label>{t("psk.secret")} {isEdit && t("psk.keepCurrent")}</Label>
-              <Button type="button" variant="outline" size="sm" onClick={generatePsk}>
-                <RefreshCw className="h-3.5 w-3.5 mr-1.5" /> {t("psk.generate")}
-              </Button>
-            </div>
-            <div className="relative">
-              <Input
-                type={showSecret ? "text" : "password"}
-                value={secret}
-                onChange={(e) => setSecret(e.target.value)}
-                placeholder={isEdit ? t("psk.newSecretPlaceholder") : t("psk.secretPlaceholder")}
-                className="pr-10"
-              />
-              <Button type="button" variant="ghost" size="icon" className="absolute right-0 top-0 h-full px-3" onClick={() => setShowSecret(!showSecret)}>
-                {showSecret ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-              </Button>
-            </div>
-          </div>
-          <div className="space-y-2">
-            <Label>{t("psk.identities")}</Label>
-            <Textarea
-              value={identities}
-              onChange={(e) => setIdentities(e.target.value)}
-              placeholder={"@local-id\n@remote-id\n192.168.1.1"}
-              rows={4}
-            />
-          </div>
-          <div className="grid grid-cols-2 gap-4">
+        <form noValidate onSubmit={(e) => e.preventDefault()}>
+          <fieldset disabled={loading} className="space-y-4">
             <div className="space-y-2">
-              <Label>{t("psk.secretType")}</Label>
-              <Select value={secretType || "_none"} onValueChange={(v) => setSecretType(v === "_none" ? "" : v)}>
-                <SelectTrigger><SelectValue placeholder={tc("default")} /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="_none">{tc("default")}</SelectItem>
-                  {(capabilities?.features.ipsec.psk_secret_types || []).map((value) => (
-                    <SelectItem key={value} value={value}>{value}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <Label htmlFor="auth-key-name">{tc("name")}</Label>
+              <Input
+                id="auth-key-name"
+                value={draft.name}
+                onChange={(e) => update({ name: e.target.value })}
+                placeholder={tm("modal.examplePlaceholder", { example: isPpk ? "ppk-1" : "psk-1" })}
+                disabled={isEdit}
+              />
             </div>
-            {!isPpk && (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <Label htmlFor="auth-key-secret">{t("psk.secret")}</Label>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    update({ secret: randomSecret() });
+                    setShowSecret(true);
+                  }}
+                >
+                  <RefreshCw className="h-3.5 w-3.5 mr-1.5" /> {t("psk.generate")}
+                </Button>
+              </div>
+              <div className="relative">
+                <Input
+                  id="auth-key-secret"
+                  type={showSecret ? "text" : "password"}
+                  autoComplete="new-password"
+                  value={draft.secret}
+                  onChange={(e) => update({ secret: e.target.value })}
+                  placeholder={existing?.secret ? tm("modal.leaveBlankToKeep") : undefined}
+                  className="pr-10"
+                />
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="absolute right-0 top-0 h-full px-3"
+                  aria-label={showSecret ? t("psk.hideSecret") : t("psk.showSecret")}
+                  onClick={() => setShowSecret(!showSecret)}
+                >
+                  {showSecret ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </Button>
+              </div>
+            </div>
+            <MultiValueInput
+              id="auth-key-ids"
+              label={tm("page.psk.identities")}
+              values={draft.ids}
+              onChange={(ids) => update({ ids })}
+              draft={pendingId}
+              onDraftChange={setPendingId}
+              placeholder={tm("modal.examplePlaceholder", { example: "@remote-id" })}
+              disabled={loading}
+            />
+            <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
-                <Label>{t("psk.dhcpInterface")}</Label>
-                <InterfaceMultiSelect
-                  values={dhcpInterfaces}
-                  onChange={setDhcpInterfaces}
-                  interfaces={allInterfaces}
+                <Label htmlFor="auth-key-secret-type">{t("psk.secretType")}</Label>
+                <NamedListSelect
+                  id="auth-key-secret-type"
+                  value={draft.secret_type}
+                  names={capabilities?.features.ipsec.psk_secret_types || []}
+                  onValueChange={(secret_type) => update({ secret_type })}
+                  noneLabel={tc("default")}
+                  disabled={loading}
                 />
               </div>
-            )}
-          </div>
-        </div>
+              {!isPpk && (
+                <div className="space-y-2">
+                  <Label htmlFor="auth-key-dhcp">{t("psk.dhcpInterface")}</Label>
+                  <InterfaceMultiSelect
+                    id="auth-key-dhcp"
+                    values={draft.dhcp_interfaces}
+                    onChange={(dhcp_interfaces) => update({ dhcp_interfaces })}
+                    disabled={loading}
+                  />
+                </div>
+              )}
+            </div>
+          </fieldset>
+        </form>
 
-        {error && (
-          <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-            <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-            <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
-          </div>
-        )}
+        <FormErrorLine message={error} />
 
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={loading}>{tc("cancel")}</Button>
+          <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>{tc("cancel")}</Button>
           <Button onClick={handleSubmit} disabled={loading}>
             {loading ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />{isEdit ? tc("saving") : tc("creating")}</> : isEdit ? tc("saveChanges") : isPpk ? t("ppk.create") : t("psk.create")}
           </Button>

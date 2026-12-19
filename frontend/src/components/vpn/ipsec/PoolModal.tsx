@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import {
   Dialog,
@@ -13,9 +13,13 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { AlertCircle, Loader2, Database } from "lucide-react";
+import { MultiValueInput } from "@/components/ui/multi-value-input";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { Database, Loader2 } from "lucide-react";
 import { ipsecService, RAPool, IPSecCapabilities } from "@/lib/api/ipsec";
-import { ApiError } from "@/lib/types/api";
+import { raPoolProblem, type RAPoolDraft } from "@/lib/api/ipsec-save-ops";
+import { withPendingValue } from "@/lib/multi-value-pending";
+import { caughtMessage } from "@/lib/api-error";
 
 interface PoolModalProps {
   open: boolean;
@@ -23,87 +27,68 @@ interface PoolModalProps {
   onSuccess: () => void;
   capabilities: IPSecCapabilities | null;
   existingPool: RAPool | null;
+  /** Configured pool names; Add rejects them. */
+  poolNames: string[];
 }
 
-export function PoolModal({
-  open,
-  onOpenChange,
-  onSuccess,
-  capabilities,
-  existingPool,
-}: PoolModalProps) {
+/** Mounted with a fresh key on every open, so the fields start from the pool on screen. */
+export function PoolModal({ open, onOpenChange, onSuccess, capabilities, existingPool, poolNames }: PoolModalProps) {
   const t = useTranslations("ipsecSettings");
-  const tp = useTranslations("ipsec");
+  const tm = useTranslations("ipsec");
   const tc = useTranslations("common");
   const isEdit = !!existingPool;
-
-  const [name, setName] = useState("");
-  const [prefix, setPrefix] = useState("");
-  const [nameServers, setNameServers] = useState("");
-  const [exclude, setExclude] = useState("");
-  const [rangeStart, setRangeStart] = useState("");
-  const [rangeStop, setRangeStop] = useState("");
-
+  const rangeSupported = !!capabilities?.features.pool_range.supported;
+  const [draft, setDraft] = useState<RAPoolDraft>(() => ({
+    name: existingPool?.name || "",
+    prefix: existingPool?.prefix || "",
+    name_servers: existingPool?.name_servers || [],
+    exclude: existingPool?.exclude || [],
+    range_start: existingPool?.range_start || "",
+    range_stop: existingPool?.range_stop || "",
+  }));
+  const [pendingNameServer, setPendingNameServer] = useState("");
+  const [pendingExclude, setPendingExclude] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (open) {
-      if (existingPool) {
-        setName(existingPool.name);
-        setPrefix(existingPool.prefix || "");
-        setNameServers((existingPool.name_servers || []).join(", "));
-        setExclude((existingPool.exclude || []).join(", "));
-        setRangeStart(existingPool.range_start || "");
-        setRangeStop(existingPool.range_stop || "");
-      } else {
-        setName("");
-        setPrefix("");
-        setNameServers("");
-        setExclude("");
-        setRangeStart("");
-        setRangeStop("");
-      }
-      setError(null);
-    }
-  }, [open, existingPool]);
+  const update = (patch: Partial<RAPoolDraft>) => setDraft((current) => ({ ...current, ...patch }));
 
-  const splitValues = (str: string) => str.split(",").map((s) => s.trim()).filter(Boolean);
+  const handleOpenChange = (next: boolean) => {
+    if (!loading) onOpenChange(next);
+  };
 
   const handleSubmit = async () => {
-    if (!name.trim()) { setError(t("pool.nameRequired")); return; }
-
+    const saved: RAPoolDraft = {
+      ...draft,
+      name_servers: withPendingValue(draft.name_servers, pendingNameServer),
+      exclude: withPendingValue(draft.exclude, pendingExclude),
+    };
+    const issue = raPoolProblem(existingPool, saved, poolNames, rangeSupported);
+    if (issue) {
+      const { problem, params } = issue;
+      setError(problem === "nameRequired" ? t("pool.nameRequired")
+        : problem === "nameExists" ? tc("alreadyConfigured", { name: params.name })
+          : problem === "prefixInvalid" || problem === "excludeInvalid" ? tm("modal.prefixInvalid", params)
+            : problem === "rangeAddressInvalid" || problem === "nameServerInvalid" ? tm("modal.addressInvalid", params)
+          : t(`pool.${problem}`, params));
+      return;
+    }
     setLoading(true);
     setError(null);
-
     try {
-      const payload = {
-        prefix: prefix || undefined,
-        name_servers: nameServers ? splitValues(nameServers) : undefined,
-        exclude: exclude ? splitValues(exclude) : undefined,
-        range_start: rangeStart || undefined,
-        range_stop: rangeStop || undefined,
-      };
-      const result = isEdit && existingPool
-        ? await ipsecService.updateRAPool(name.trim(), payload, existingPool)
-        : await ipsecService.createRAPool(name.trim(), payload);
-
-      if (result.success) {
-        onOpenChange(false);
-        onSuccess();
-      } else {
-        setError(result.error || t("pool.saveFailed"));
-      }
+      await ipsecService.saveRAPool(existingPool, saved);
+      onOpenChange(false);
+      onSuccess();
     } catch (err) {
-      setError((err as ApiError).message || t("pool.saveFailed"));
+      setError(caughtMessage(err, t("pool.saveFailed")));
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg">
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogContent className="max-w-lg max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Database className="h-5 w-5 text-primary" />
@@ -112,46 +97,79 @@ export function PoolModal({
           <DialogDescription>{t("pool.description")}</DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4">
-          <div className="space-y-2">
-            <Label>{tc("name")}</Label>
-            <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="ra-pool" disabled={isEdit} />
-          </div>
-          <div className="space-y-2">
-            <Label>{tp("page.pool.prefix")}</Label>
-            <Input value={prefix} onChange={(e) => setPrefix(e.target.value)} placeholder="10.10.0.0/24" />
-          </div>
-          <div className="space-y-2">
-            <Label>{t("pool.dnsServers")}</Label>
-            <Input value={nameServers} onChange={(e) => setNameServers(e.target.value)} placeholder="8.8.8.8, 8.8.4.4" />
-          </div>
-          <div className="space-y-2">
-            <Label>{t("pool.exclude")}</Label>
-            <Input value={exclude} onChange={(e) => setExclude(e.target.value)} placeholder="10.10.0.1, 10.10.0.254" />
-          </div>
-          {capabilities?.features.pool_range.supported && (
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label>{t("pool.rangeStart")}</Label>
-                <Input value={rangeStart} onChange={(e) => setRangeStart(e.target.value)} placeholder="10.10.0.10" />
-              </div>
-              <div className="space-y-2">
-                <Label>{t("pool.rangeStop")}</Label>
-                <Input value={rangeStop} onChange={(e) => setRangeStop(e.target.value)} placeholder="10.10.0.250" />
-              </div>
+        <form noValidate onSubmit={(e) => e.preventDefault()}>
+          <fieldset disabled={loading} className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="pool-name">{tc("name")}</Label>
+              <Input
+                id="pool-name"
+                value={draft.name}
+                onChange={(e) => update({ name: e.target.value })}
+                placeholder={tm("modal.examplePlaceholder", { example: "ra-pool" })}
+                disabled={isEdit}
+              />
             </div>
-          )}
-        </div>
+            <div className="space-y-2">
+              <Label htmlFor="pool-prefix">{tm("page.pool.prefix")}</Label>
+              <Input
+                id="pool-prefix"
+                value={draft.prefix}
+                onChange={(e) => update({ prefix: e.target.value })}
+                placeholder={tm("modal.examplePlaceholder", { example: "10.10.0.0/24" })}
+                className="font-mono"
+              />
+            </div>
+            {rangeSupported && (
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <Label htmlFor="pool-range-start">{t("pool.rangeStart")}</Label>
+                  <Input
+                    id="pool-range-start"
+                    value={draft.range_start}
+                    onChange={(e) => update({ range_start: e.target.value })}
+                    placeholder={tm("modal.examplePlaceholder", { example: "10.10.0.10" })}
+                    className="font-mono"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="pool-range-stop">{t("pool.rangeStop")}</Label>
+                  <Input
+                    id="pool-range-stop"
+                    value={draft.range_stop}
+                    onChange={(e) => update({ range_stop: e.target.value })}
+                    placeholder={tm("modal.examplePlaceholder", { example: "10.10.0.250" })}
+                    className="font-mono"
+                  />
+                </div>
+              </div>
+            )}
+            <MultiValueInput
+              id="pool-name-servers"
+              label={tm("page.pool.dnsServers")}
+              values={draft.name_servers}
+              onChange={(name_servers) => update({ name_servers })}
+              draft={pendingNameServer}
+              onDraftChange={setPendingNameServer}
+              placeholder={tm("modal.examplePlaceholder", { example: "10.10.0.1" })}
+              disabled={loading}
+            />
+            <MultiValueInput
+              id="pool-exclude"
+              label={tm("page.pool.exclude")}
+              values={draft.exclude}
+              onChange={(exclude) => update({ exclude })}
+              draft={pendingExclude}
+              onDraftChange={setPendingExclude}
+              placeholder={tm("modal.examplePlaceholder", { example: "10.10.0.1/32" })}
+              disabled={loading}
+            />
+          </fieldset>
+        </form>
 
-        {error && (
-          <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-            <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-            <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
-          </div>
-        )}
+        <FormErrorLine message={error} />
 
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={loading}>{tc("cancel")}</Button>
+          <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>{tc("cancel")}</Button>
           <Button onClick={handleSubmit} disabled={loading}>
             {loading ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />{isEdit ? tc("saving") : tc("creating")}</> : isEdit ? tc("saveChanges") : t("pool.create")}
           </Button>
