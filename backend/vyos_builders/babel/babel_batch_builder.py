@@ -27,6 +27,13 @@ class BabelBatchBuilder(BatchBuilder):
         return cast(BabelMapper, self.mappers[self.mapper_key])
 
     # ========================================================================
+    # Root Operations
+    # ========================================================================
+
+    def delete_babel(self) -> "BabelBatchBuilder":
+        return self.add_delete(self.m.get_babel_delete())
+
+    # ========================================================================
     # Interface Operations
     # ========================================================================
 

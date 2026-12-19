@@ -85,6 +85,7 @@ class BabelDistributeList(BaseModel):
 
 class BabelConfig(BaseModel):
     """Complete Babel configuration."""
+    configured: bool = False
     interfaces: List[BabelInterface] = []
     parameters: BabelParameters = BabelParameters()
     redistribute: BabelRedistribute = BabelRedistribute()

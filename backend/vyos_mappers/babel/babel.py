@@ -110,6 +110,13 @@ class BabelMapper(BaseFeatureMapper):
             raise ValueError("prefix-list name may only contain letters, digits, hyphen and underscore")
 
     # ========================================================================
+    # Root Path
+    # ========================================================================
+
+    def get_babel_delete(self) -> List[str]:
+        return ["protocols", "babel"]
+
+    # ========================================================================
     # Interface Paths
     # ========================================================================
 

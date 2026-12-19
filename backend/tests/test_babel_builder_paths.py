@@ -20,6 +20,7 @@ DL6I = DL6 + ["interface", "eth0"]
 
 # method, args, op, path after protocols babel
 CASES = [
+    ("delete_babel", (), "delete", []),
     # interfaces
     ("set_interface", ("eth0",), "set", I),
     ("delete_interface", ("eth0",), "delete", I),
