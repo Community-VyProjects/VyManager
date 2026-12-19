@@ -108,7 +108,7 @@ export const IPSEC_RANGES = {
 // ============================================================================
 
 /** peer and connection description: `.{0,255}`, counted in UTF-8 bytes. */
-export const DESCRIPTION_MAX = 255;
+const DESCRIPTION_MAX = 255;
 /** site-to-site peer name: `[-_a-zA-Z0-9|@]+` (verify also refuses `.` and `:`). */
 const PEER_NAME = /^[-_a-zA-Z0-9|@]+$/;
 /** remote-access connection and profile name: `[a-zA-Z][0-9a-zA-Z_-]+`. */
@@ -116,7 +116,7 @@ const CONNECTION_NAME = /^[a-zA-Z][0-9a-zA-Z_-]+$/;
 /** remote-access eap-id: `[[:ascii:]]{1,64}`. */
 const EAP_ID = /^[\x00-\x7f]{1,64}$/;
 /** RADIUS server key: `[[:ascii:]]{1,128}`. */
-export const RADIUS_KEY_MAX = 128;
+const RADIUS_KEY_MAX = 128;
 const RADIUS_KEY = /^[\x00-\x7f]{1,128}$/;
 /** Lab verify: at most two name-servers per remote-access pool. */
 const POOL_NAME_SERVER_MAX = 2;
