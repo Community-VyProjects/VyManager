@@ -15,21 +15,17 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { AlertCircle, Loader2, Pencil, Plus, Route, Search, Trash2 } from "lucide-react";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { Pencil, Plus, Route, Search, Trash2 } from "lucide-react";
+import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { StaticRouteModal } from "@/components/routing/StaticRouteModal";
-import { DeleteStaticRouteModal } from "@/components/routing/DeleteStaticRouteModal";
+import { staticRouteDeleteAction } from "@/components/routing/static-route-actions";
 import type { StaticRoute } from "@/lib/api/static-routes";
 import type { RouteFamily } from "@/lib/api/static-routes-save-ops";
 import { VrfInstance, VrfCapabilities, vrfService, vrfStaticRouteFeatures } from "@/lib/api/vrf";
-import { caughtMessage } from "@/lib/api-error";
+import { throwIfFailed } from "@/lib/api-error";
+
+/** A delete the tab confirms, with the VRF it was opened for. */
+type ConfirmSubject = { kind: "route"; vrf: string; route: StaticRoute } | { kind: "clear"; vrf: string };
 
 interface VrfStaticRoutesTabProps {
   vrf: VrfInstance;
@@ -51,36 +47,44 @@ export function VrfStaticRoutesTab({
   const [search, setSearch] = useState("");
   const [createOpen, setCreateOpen] = useState(false);
   const [editRoute, setEditRoute] = useState<StaticRoute | null>(null);
-  const [deleteRoute, setDeleteRoute] = useState<StaticRoute | null>(null);
-  // VRF the "remove static routing" dialog was opened for.
-  const [clearFor, setClearFor] = useState<string | null>(null);
-  const [clearing, setClearing] = useState(false);
-  const [clearError, setClearError] = useState<string | null>(null);
-  const clearOpen = clearFor === vrf.name && vrf.static !== null;
+  // Page confirm. The subject stays set after close so the text does not change while it animates out.
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [confirmSubject, setConfirmSubject] = useState<ConfirmSubject | null>(null);
 
-  const closeClear = (open: boolean) => {
-    if (open || clearing) return;
-    setClearFor(null);
-    setClearError(null);
+  const openConfirm = (subject: ConfirmSubject) => {
+    if (!canWrite) return;
+    setConfirmSubject(subject);
+    setConfirmOpen(true);
   };
 
-  const handleClear = async () => {
-    setClearing(true);
-    setClearError(null);
-    try {
-      const result = await vrfService.deleteStatic(vrf.name);
-      if (!result.success) {
-        setClearError(result.error || t("staticRoutes.clearFailed"));
-        return;
-      }
-      setClearFor(null);
-      onRefresh();
-    } catch (err) {
-      setClearError(caughtMessage(err, t("staticRoutes.clearFailed")));
-    } finally {
-      setClearing(false);
+  /** The confirm for a route delete or the static routing removal; a refused commit keeps it open. */
+  const pageConfirm = (subject: ConfirmSubject): PageConfirmAction => {
+    if (subject.kind === "route") {
+      return { ...staticRouteDeleteAction({ kind: "vrf", vrf: subject.vrf }, subject.route, ts, tc), onSuccess: onRefresh };
     }
+    return {
+      title: t("staticRoutes.clear"),
+      description: t("staticRoutes.clearConfirm", { name: subject.vrf }),
+      confirmLabel: tc("delete"),
+      failedMessage: t("staticRoutes.clearFailed"),
+      destructive: true,
+      run: async () => {
+        throwIfFailed(await vrfService.deleteStatic(subject.vrf));
+      },
+      onSuccess: onRefresh,
+    };
   };
+
+  // The VRF page stays mounted across a reload and a VRF switch, so a subject that is gone closes its confirm.
+  const subjectPresent =
+    !!confirmSubject &&
+    confirmSubject.vrf === vrf.name &&
+    (confirmSubject.kind === "clear"
+      ? vrf.static !== null
+      : (confirmSubject.route.route_type === "ipv4" ? vrf.static?.routes : vrf.static?.routes6)?.some(
+          (route) => route.destination === confirmSubject.route.destination,
+        ) === true);
+  if (confirmOpen && !subjectPresent) setConfirmOpen(false);
 
   const features = vrfStaticRouteFeatures(capabilities);
 
@@ -154,6 +158,7 @@ export function VrfStaticRoutesTab({
           <div className="relative">
             <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
             <Input
+              aria-label={t("staticRoutes.searchPlaceholder")}
               placeholder={t("staticRoutes.searchPlaceholder")}
               className="pl-9 w-64"
               value={search}
@@ -164,7 +169,7 @@ export function VrfStaticRoutesTab({
         {canWrite && (
           <div className="flex items-center gap-2">
             {vrf.static !== null && (
-              <Button size="sm" variant="outline" onClick={() => setClearFor(vrf.name)}>
+              <Button size="sm" variant="outline" onClick={() => openConfirm({ kind: "clear", vrf: vrf.name })}>
                 <Trash2 className="h-4 w-4 mr-1.5 text-destructive" />
                 {t("staticRoutes.clear")}
               </Button>
@@ -244,7 +249,7 @@ export function VrfStaticRoutesTab({
                               variant="ghost"
                               size="sm"
                               aria-label={tc("delete")}
-                              onClick={() => setDeleteRoute(route)}
+                              onClick={() => openConfirm({ kind: "route", vrf: vrf.name, route })}
                             >
                               <Trash2 className="h-3.5 w-3.5 text-destructive" />
                             </Button>
@@ -261,7 +266,7 @@ export function VrfStaticRoutesTab({
       </Card>
 
       <StaticRouteModal
-        open={createOpen || editRoute !== null}
+        open={canWrite && (createOpen || editRoute !== null)}
         onOpenChange={(open) => {
           if (!open) {
             setCreateOpen(false);
@@ -276,39 +281,11 @@ export function VrfStaticRoutesTab({
         configured={routes.map((route) => route.destination)}
       />
 
-      <DeleteStaticRouteModal
-        open={deleteRoute !== null}
-        onOpenChange={(open) => {
-          if (!open) setDeleteRoute(null);
-        }}
-        onSuccess={onRefresh}
-        scope={{ kind: "vrf", vrf: vrf.name }}
-        route={deleteRoute}
+      <PageConfirmDialog
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        action={confirmSubject && pageConfirm(confirmSubject)}
       />
-
-      <Dialog open={clearOpen} onOpenChange={closeClear}>
-        <DialogContent className="max-w-md">
-          <DialogHeader>
-            <DialogTitle className="text-destructive">{t("staticRoutes.clear")}</DialogTitle>
-            <DialogDescription>{t("staticRoutes.clearConfirm", { name: vrf.name })}</DialogDescription>
-          </DialogHeader>
-          {clearError && (
-            <div className="flex items-start gap-2 p-3 bg-destructive/10 text-destructive rounded-lg text-sm">
-              <AlertCircle className="h-4 w-4 flex-shrink-0 mt-0.5" />
-              <p className="whitespace-pre-wrap">{clearError}</p>
-            </div>
-          )}
-          <DialogFooter>
-            <Button variant="outline" onClick={() => closeClear(false)} disabled={clearing}>
-              {tc("cancel")}
-            </Button>
-            <Button variant="destructive" onClick={handleClear} disabled={clearing}>
-              {clearing && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
-              {tc("delete")}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </div>
   );
 }

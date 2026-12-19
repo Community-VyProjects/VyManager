@@ -8,7 +8,7 @@
     "tableIdRequired": "路由表 ID 为必填项",
     "tableIdRange": "路由表 ID 必须是 {min} 到 {max} 之间的数字",
     "arpEntryExists": "此接口上已存在 {name} 的 ARP 条目",
-    "descriptionTooLong": "描述最多 {max} 个字符",
+    "descriptionTooLong": "描述最多 {max} 个字节",
     "tableExists": "路由表 {name} 已存在",
     "nextHopAddressRequired": "每个下一跳都需要地址",
     "nextHopDuplicate": "下一跳 {name} 重复",
@@ -21,8 +21,6 @@
     "interfaces": "接口",
     "selectInterface": "选择接口...",
     "descriptionOptional": "描述（可选）",
-    "interfaceColon": "接口：",
-    "ipAddressColon": "IP 地址：",
     "nextHops": "下一跳",
     "nextHopAddress": "下一跳地址",
     "distance": "距离",
@@ -43,15 +41,13 @@
     "createDescription": "添加静态 ARP 条目，将 IP 地址映射到 MAC 地址",
     "ipAddress": "IP 地址",
     "macAddress": "MAC 地址",
-    "descriptionPlaceholder": "此 ARP 条目的描述",
+    "descriptionPlaceholder": "例如：办公室打印机",
     "updateEntry": "更新条目"
   },
   "deleteArp": {
     "failed": "删除 ARP 条目失败",
     "title": "删除 ARP 条目",
-    "description": "确定要删除此静态 ARP 条目吗？",
-    "macAddress": "MAC 地址：",
-    "descriptionColon": "描述："
+    "description": "删除接口 {interface} 上 {address} 的 ARP 条目？"
   },
   "mrouteModal": {
     "prefixRequired": "前缀为必填项",
@@ -71,10 +67,7 @@
   "deleteMroute": {
     "failed": "删除组播路由失败",
     "title": "删除组播路由",
-    "description": "确定要删除此组播路由吗？",
-    "prefix": "前缀：",
-    "nextHops": "下一跳：",
-    "interfaces": "接口："
+    "description": "删除组播路由 {prefix}？"
   },
   "neighborProxyModal": {
     "invalidIpv6": "IPv6 地址格式无效",
@@ -90,12 +83,9 @@
   },
   "deleteNeighborProxy": {
     "failed": "删除邻居代理条目失败",
-    "title": "删除 {type} 代理条目",
-    "description": "确定要删除此邻居代理条目吗？",
-    "type": "类型：",
-    "ipv4AddressColon": "IPv4 地址：",
-    "ipv6AddressColon": "IPv6 地址：",
-    "interfacesColon": "接口："
+    "titleArp": "删除 ARP 代理条目",
+    "titleNd": "删除 ND 代理条目",
+    "description": "删除 {address} 的代理条目？"
   },
   "routingTableModal": {
     "updateFailed": "更新路由表失败",
@@ -105,7 +95,7 @@
     "editDescription": "更新此路由表的描述",
     "createDescription": "创建用于策略路由的自定义路由表",
     "tableId": "路由表 ID（{min}-{max}）",
-    "descriptionPlaceholder": "此路由表的描述",
+    "descriptionPlaceholder": "例如：VPN 流量",
     "ipv4Routes": "IPv4 路由：",
     "ipv6Routes": "IPv6 路由：",
     "createTable": "创建路由表"
@@ -130,8 +120,7 @@
   },
   "deleteTable": {
     "title": "删除路由表",
-    "description": "确定要删除此路由表吗？",
-    "failed": "删除路由表失败",
-    "tableId": "路由表 ID："
+    "description": "{count, plural, =0 {删除路由表 {id}？} other {删除路由表 {id} 及其中的 # 条路由？}}",
+    "failed": "删除路由表失败"
   }
 }

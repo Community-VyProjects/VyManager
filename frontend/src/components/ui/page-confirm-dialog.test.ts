@@ -12,6 +12,7 @@ const read = (file: string) => readFileSync(join(FRONTEND, file), "utf8");
 
 const SHARED = "src/components/ui/page-confirm-dialog.tsx";
 const CALLERS = [
+  "src/app/routing/static-failover/static-routes/page.tsx",
   "src/app/service/ipoe-server/page.tsx",
   "src/app/service/pppoe-server/page.tsx",
   "src/app/vpn/ipsec/page.tsx",
@@ -24,6 +25,7 @@ const CALLERS = [
   "src/components/container/ImagesTab.tsx",
   "src/components/container/NetworksTab.tsx",
   "src/components/container/RegistriesTab.tsx",
+  "src/components/failover/FailoverContent.tsx",
   "src/components/high-availability/HighAvailabilityContent.tsx",
   "src/components/igmp-proxy/IgmpProxyContent.tsx",
   "src/components/isis/IsisContent.tsx",
@@ -69,6 +71,7 @@ const CALLERS = [
   "src/components/system/settings/TaskSchedulerPanel.tsx",
   "src/components/system/settings/UserManagementPanel.tsx",
   "src/components/traffic-engineering/TrafficEngineeringContent.tsx",
+  "src/components/vrf/VrfStaticRoutesTab.tsx",
 ];
 const REMOVED_COPIES = [
   "src/components/isis/IsisConfirmDialog.tsx",
@@ -81,6 +84,7 @@ const REMOVED_COPIES = [
   "src/components/container/DeleteContainerModal.tsx",
   "src/components/container/DeleteNetworkModal.tsx",
   "src/components/container/DeleteRegistryModal.tsx",
+  "src/components/failover/DeleteFailoverRouteModal.tsx",
   "src/components/igmp-proxy/DeleteIgmpProxyInterfaceModal.tsx",
   "src/components/nhrp/NhrpDeleteDialog.tsx",
   "src/components/openfabric/OpenfabricDeleteDialog.tsx",
@@ -90,6 +94,11 @@ const REMOVED_COPIES = [
   "src/components/pim6/DeletePim6ItemModal.tsx",
   "src/components/rip/DeleteRipModal.tsx",
   "src/components/ripng/DeleteRipngModal.tsx",
+  "src/components/routing/DeleteArpEntryModal.tsx",
+  "src/components/routing/DeleteMrouteModal.tsx",
+  "src/components/routing/DeleteNeighborProxyModal.tsx",
+  "src/components/routing/DeleteRoutingTableModal.tsx",
+  "src/components/routing/DeleteStaticRouteModal.tsx",
   "src/components/rpki/DeleteRpkiItemModal.tsx",
   "src/components/service/broadcast-relay/DeleteBroadcastRelayInstanceModal.tsx",
   "src/components/service/event-handler/DeleteEventModal.tsx",
@@ -461,5 +470,41 @@ describe("page confirm dialog", () => {
       assert.match(page, new RegExp(`run: \\(\\) => service\\.${whole}\\(\\),`), file);
       assert.doesNotMatch(page, /setDeleting|handleDelete/, file);
     }
+  });
+
+  it("builds the static route, failover and VRF static route deletes each render and keeps one confirm per host", () => {
+    const multiline =
+      /<PageConfirmDialog\n\s*open=\{confirmOpen\}\n\s*onOpenChange=\{setConfirmOpen\}\n\s*action=\{confirmSubject && pageConfirm\(confirmSubject\)\}\n\s*\/>/;
+    const page = read("src/app/routing/static-failover/static-routes/page.tsx");
+    const failover = read("src/components/failover/FailoverContent.tsx");
+    const vrfTab = read("src/components/vrf/VrfStaticRoutesTab.tsx");
+    for (const [file, src] of [["page", page], ["failover", failover], ["vrfTab", vrfTab]] as const) {
+      assert.match(src, multiline, file);
+      assert.equal(src.match(/<PageConfirmDialog\b/g)?.length, 1, file);
+      assert.equal(src.match(/setConfirmSubject\(/g)?.length, 1, file);
+    }
+    assert.match(page, /const openConfirm = \(subject: ConfirmSubject\) => \{\n\s*if \(!hasWrite\) return;/);
+    assert.match(failover, /const openDelete = \(destination: string\) => \{\n\s*if \(!hasWrite\) return;/);
+    assert.match(vrfTab, /const openConfirm = \(subject: ConfirmSubject\) => \{\n\s*if \(!canWrite\) return;/);
+    // The static routes page swaps to the spinner on every reload, so its confirm never outlives the subject.
+    assert.match(page, /const fetchConfig = async \(refresh: boolean = false\) => \{\n\s*try \{\n\s*setLoading\(true\);/);
+    // Failover and the VRF page stay mounted across a reload: a dropped subject closes the confirm.
+    for (const src of [failover, vrfTab]) assert.match(src, /if \(confirmOpen && !subjectPresent\) setConfirmOpen\(false\);/);
+    assert.match(vrfTab, /confirmSubject\.vrf === vrf\.name &&/);
+    // The ARP delete reads the entry count on screen, so the action is built each render.
+    assert.match(page, /staticRoutesService\.deleteArpEntry\(subject\.interface, subject\.address, entriesOnArpInterface\(subject\.interface\)\)/);
+    // The routing table deletes are handed up from the accordion to the page's one confirm.
+    const accordion = read("src/components/routing/RoutingTablesAccordion.tsx");
+    assert.doesNotMatch(accordion, /PageConfirmDialog|AlertDialog|Delete\w*Modal|setRouteDelete|setTableDelete/);
+    assert.equal(accordion.match(/onConfirm\(\{ kind: "table", table \}\)/g)?.length, 2);
+    assert.equal(accordion.match(/onConfirm\(\{ kind: "tableRoute"/g)?.length, 1);
+    assert.match(page, /onConfirm=\{openConfirm\}/);
+    // One shared helper builds the static route delete for the page, the routing tables and the VRF tab.
+    assert.equal(page.match(/staticRouteDeleteAction\(/g)?.length, 2);
+    assert.equal(vrfTab.match(/staticRouteDeleteAction\(/g)?.length, 1);
+    for (const src of [page, vrfTab, accordion]) assert.doesNotMatch(src, /\.deleteRoute\(|deleteStaticRoute\(/);
+    // The VRF client still answers a refused commit with success:false.
+    assert.match(vrfTab, /throwIfFailed\(await vrfService\.deleteStatic\(subject\.vrf\)\);/);
+    assert.match(failover, /run: \(\) => failoverService\.deleteRoute\(destination\),/);
   });
 });

@@ -24,9 +24,7 @@ import type { RouteFamily, StaticRouteFeatures } from "@/lib/api/static-routes-s
 import { cn } from "@/lib/utils";
 import { useTranslations } from "next-intl";
 import { StaticRouteModal } from "./StaticRouteModal";
-import { DeleteStaticRouteModal } from "./DeleteStaticRouteModal";
 import { RoutingTableModal } from "./RoutingTableModal";
-import { DeleteRoutingTableModal } from "./DeleteRoutingTableModal";
 import {
   Tooltip,
   TooltipContent,
@@ -34,21 +32,27 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 
+/** A delete the accordion offers; the page confirms it in its one dialog. */
+export type RoutingTableDeleteSubject =
+  | { kind: "tableRoute"; tableId: number; route: StaticRoute }
+  | { kind: "table"; table: RoutingTable };
+
 interface RoutingTablesAccordionProps {
   tables: RoutingTable[];
   features: StaticRouteFeatures;
+  /** The user may change static routes; without it the accordion only shows them. */
+  canWrite: boolean;
   onRefresh: () => void;
+  onConfirm: (subject: RoutingTableDeleteSubject) => void;
 }
 
 type RouteEdit = { tableId: number; family: RouteFamily; route: StaticRoute | null };
 
-export function RoutingTablesAccordion({ tables, features, onRefresh }: RoutingTablesAccordionProps) {
+export function RoutingTablesAccordion({ tables, features, canWrite, onRefresh, onConfirm }: RoutingTablesAccordionProps) {
   const t = useTranslations("routingExtras");
   const tc = useTranslations("common");
   const [routeEdit, setRouteEdit] = useState<RouteEdit | null>(null);
-  const [routeDelete, setRouteDelete] = useState<{ tableId: number; route: StaticRoute } | null>(null);
   const [tableEdit, setTableEdit] = useState<RoutingTable | null>(null);
-  const [tableDelete, setTableDelete] = useState<RoutingTable | null>(null);
 
   if (tables.length === 0) {
     return (
@@ -109,7 +113,8 @@ export function RoutingTablesAccordion({ tables, features, onRefresh }: RoutingT
                     </Badge>
                   </div>
 
-                  <div className="flex items-center gap-1">
+                  {canWrite && (
+                    <div className="flex items-center gap-1">
                       <span
                         role="button"
                         tabIndex={0}
@@ -136,24 +141,26 @@ export function RoutingTablesAccordion({ tables, features, onRefresh }: RoutingT
                         className="h-8 w-8 inline-flex items-center justify-center rounded-md hover:bg-accent"
                         onClick={(e) => {
                           e.stopPropagation();
-                          setTableDelete(table);
+                          onConfirm({ kind: "table", table });
                         }}
                         onKeyDown={(e) => {
                           if (e.key === "Enter" || e.key === " ") {
                             e.preventDefault();
                             e.stopPropagation();
-                            setTableDelete(table);
+                            onConfirm({ kind: "table", table });
                           }
                         }}
                       >
                         <Trash2 className="h-4 w-4 text-destructive" />
                       </span>
                     </div>
+                  )}
                 </div>
               </AccordionTrigger>
 
               <AccordionContent className="pb-4">
                 <div className="space-y-4">
+                  {canWrite && (
                     <div className="flex justify-end gap-2">
                       <Button
                         size="sm"
@@ -172,6 +179,7 @@ export function RoutingTablesAccordion({ tables, features, onRefresh }: RoutingT
                         {t("accordion.addIpv6Route")}
                       </Button>
                     </div>
+                  )}
 
                   {totalRoutes === 0 ? (
                     <div className="text-center py-8 text-muted-foreground border rounded-lg bg-muted/30">
@@ -187,7 +195,7 @@ export function RoutingTablesAccordion({ tables, features, onRefresh }: RoutingT
                             <TableHead>{t("accordion.destination")}</TableHead>
                             <TableHead>{t("accordion.nextHopInterface")}</TableHead>
                             <TableHead>{tc("description")}</TableHead>
-                            <TableHead className="w-20 text-right">{t("accordion.action")}</TableHead>
+                            {canWrite && <TableHead className="w-20 text-right">{t("accordion.action")}</TableHead>}
                           </TableRow>
                         </TableHeader>
                         <TableBody>
@@ -195,10 +203,11 @@ export function RoutingTablesAccordion({ tables, features, onRefresh }: RoutingT
                             <RouteRow
                               key={`${route.route_type}-${route.destination}`}
                               route={route}
+                              canWrite={canWrite}
                               onEdit={() =>
                                 setRouteEdit({ tableId: table.table_id, family: route.route_type, route })
                               }
-                              onDelete={() => setRouteDelete({ tableId: table.table_id, route })}
+                              onDelete={() => onConfirm({ kind: "tableRoute", tableId: table.table_id, route })}
                             />
                           ))}
                         </TableBody>
@@ -212,58 +221,44 @@ export function RoutingTablesAccordion({ tables, features, onRefresh }: RoutingT
         })}
       </Accordion>
 
-      <StaticRouteModal
-        open={routeEdit !== null}
-        onOpenChange={(open) => {
-          if (!open) setRouteEdit(null);
-        }}
-        onSuccess={onRefresh}
-        scope={{ kind: "table", tableId: routeEdit?.tableId ?? 0 }}
-        family={routeEdit?.family ?? "ipv4"}
-        existing={routeEdit?.route ?? null}
-        features={features}
-        configured={configured}
-      />
+      {canWrite && (
+        <>
+          <StaticRouteModal
+            open={routeEdit !== null}
+            onOpenChange={(open) => {
+              if (!open) setRouteEdit(null);
+            }}
+            onSuccess={onRefresh}
+            scope={{ kind: "table", tableId: routeEdit?.tableId ?? 0 }}
+            family={routeEdit?.family ?? "ipv4"}
+            existing={routeEdit?.route ?? null}
+            features={features}
+            configured={configured}
+          />
 
-      <DeleteStaticRouteModal
-        open={routeDelete !== null}
-        onOpenChange={(open) => {
-          if (!open) setRouteDelete(null);
-        }}
-        onSuccess={onRefresh}
-        scope={{ kind: "table", tableId: routeDelete?.tableId ?? 0 }}
-        route={routeDelete?.route ?? null}
-      />
-
-      <RoutingTableModal
-        open={tableEdit !== null}
-        onOpenChange={(open) => {
-          if (!open) setTableEdit(null);
-        }}
-        onSuccess={onRefresh}
-        existing={tableEdit}
-        configured={tables.map((table) => table.table_id)}
-      />
-
-      <DeleteRoutingTableModal
-        open={tableDelete !== null}
-        onOpenChange={(open) => {
-          if (!open) setTableDelete(null);
-        }}
-        onSuccess={onRefresh}
-        table={tableDelete}
-      />
+          <RoutingTableModal
+            open={tableEdit !== null}
+            onOpenChange={(open) => {
+              if (!open) setTableEdit(null);
+            }}
+            onSuccess={onRefresh}
+            existing={tableEdit}
+            configured={tables.map((table) => table.table_id)}
+          />
+        </>
+      )}
     </>
   );
 }
 
 interface RouteRowProps {
   route: StaticRoute;
+  canWrite: boolean;
   onEdit: () => void;
   onDelete: () => void;
 }
 
-function RouteRow({ route, onEdit, onDelete }: RouteRowProps) {
+function RouteRow({ route, canWrite, onEdit, onDelete }: RouteRowProps) {
   const t = useTranslations("routingExtras");
   const tc = useTranslations("common");
   const isIPv4 = route.route_type === "ipv4";
@@ -355,6 +350,7 @@ function RouteRow({ route, onEdit, onDelete }: RouteRowProps) {
       <TableCell className="text-sm text-muted-foreground">
         {route.description || "—"}
       </TableCell>
+      {canWrite && (
         <TableCell className="text-right">
           <div className="flex items-center justify-end gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
             <Button size="sm" variant="ghost" className="h-8 w-8 p-0" aria-label={tc("edit")} onClick={onEdit}>
@@ -365,6 +361,7 @@ function RouteRow({ route, onEdit, onDelete }: RouteRowProps) {
             </Button>
           </div>
         </TableCell>
+      )}
     </TableRow>
   );
 }

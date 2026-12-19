@@ -1,6 +1,9 @@
 {
   "example": "例如 {value}",
   "addRoute": "添加路由",
+  "destination": "目标",
+  "nextHops": "下一跳",
+  "dhcpInterfaces": "DHCP 接口",
   "errors": {
     "loadFailed": "加载故障转移配置失败"
   },
@@ -9,10 +12,7 @@
     "subtitle": "带健康检查、可自动切换路径的故障转移路由"
   },
   "stats": {
-    "routes": "路由",
-    "nextHops": "下一跳",
-    "checkTargets": "检查目标",
-    "dhcpInterfaces": "DHCP 接口"
+    "routes": "路由"
   },
   "content": {
     "searchPlaceholder": "按目标、下一跳搜索...",
@@ -21,18 +21,13 @@
     "noMatch": "没有与“{query}”匹配的路由"
   },
   "table": {
-    "destination": "目标",
-    "nextHops": "下一跳",
-    "healthCheck": "健康检查",
     "metrics": "度量值",
-    "dhcpInterfaces": "DHCP 接口",
     "more": "另外 {count} 个",
     "targetCount": "（{count} 个目标）"
   },
   "deleteModal": {
     "title": "删除故障转移路由",
-    "description": "确定要删除 <mono>{destination}</mono> 的故障转移路由吗？这将移除与此路由关联的所有下一跳、DHCP 接口和健康检查。",
-    "deleteRoute": "删除路由",
+    "description": "删除 {destination} 的故障转移路由？",
     "failed": "删除故障转移路由失败"
   },
   "validation": {
@@ -72,8 +67,6 @@
     "addTitle": "添加故障转移路由",
     "editDescription": "修改 {destination} 的故障转移路由配置。",
     "addDescription": "配置带健康检查下一跳的新故障转移路由。",
-    "destination": "目标",
-    "nextHops": "下一跳",
     "addNextHop": "添加下一跳",
     "nextHopN": "下一跳 #{n}",
     "addressRequired": "地址 *",
@@ -84,7 +77,6 @@
     "defaultValue": "默认（{value}）",
     "createFailed": "创建故障转移路由失败",
     "updateFailed": "更新故障转移路由失败",
-    "dhcpInterfaces": "DHCP 接口",
     "addDhcpInterface": "添加 DHCP 接口",
     "dhcpInterfaceN": "DHCP 接口 #{n}",
     "nameRequired": "名称 *"

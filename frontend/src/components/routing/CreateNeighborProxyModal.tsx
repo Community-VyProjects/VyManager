@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   Dialog,
   DialogContent,
@@ -13,7 +13,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { AlertCircle, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { useTranslations } from "next-intl";
 import { staticRoutesService } from "@/lib/api/static-routes";
 import {
@@ -22,10 +23,9 @@ import {
   type NeighborProxyKind,
   type NeighborProxyProblem,
 } from "@/lib/api/static-routes-save-ops";
-import { showService, type InterfaceName } from "@/lib/api/show";
 import { InterfaceMultiSelect } from "@/components/ui/interface-multi-select";
+import { caughtMessage } from "@/lib/api-error";
 import { lockedIdentity, modalIsEdit } from "@/lib/modal-mode";
-import type { ApiError } from "@/lib/types/api";
 
 interface CreateNeighborProxyModalProps {
   open: boolean;
@@ -53,7 +53,6 @@ export function CreateNeighborProxyModal({
   const initial = useMemo(() => existing ?? emptyProxy(), [existing]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [availableInterfaces, setAvailableInterfaces] = useState<InterfaceName[]>([]);
   const [draft, setDraft] = useState<NeighborProxyFields>(initial);
 
   const seedKey = open ? JSON.stringify(initial) : "";
@@ -63,22 +62,6 @@ export function CreateNeighborProxyModal({
     setDraft(initial);
     setError(null);
   }
-
-  useEffect(() => {
-    if (!open) return;
-    let live = true;
-    showService
-      .getAllInterfaces()
-      .then((response) => {
-        if (live) setAvailableInterfaces(response.interfaces);
-      })
-      .catch(() => {
-        if (live) setAvailableInterfaces([]);
-      });
-    return () => {
-      live = false;
-    };
-  }, [open]);
 
   const handleOpenChange = (next: boolean) => {
     if (!next && loading) return;
@@ -111,15 +94,11 @@ export function CreateNeighborProxyModal({
     setError(null);
     setLoading(true);
     try {
-      const result = await staticRoutesService.saveNeighborProxy(original, draft);
-      if (result && !result.success) {
-        setError(result.error || failed);
-        return;
-      }
-      if (result) onSuccess();
+      await staticRoutesService.saveNeighborProxy(original, draft);
       onOpenChange(false);
+      onSuccess();
     } catch (err) {
-      setError((err as ApiError).message || failed);
+      setError(caughtMessage(err, failed));
     } finally {
       setLoading(false);
     }
@@ -138,12 +117,7 @@ export function CreateNeighborProxyModal({
         </DialogHeader>
 
         <div className="space-y-4 py-4">
-          {error && (
-            <div className="bg-destructive/10 border border-destructive/20 rounded-lg p-3 flex items-start gap-2">
-              <AlertCircle className="h-4 w-4 text-destructive flex-shrink-0 mt-0.5" />
-              <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
-            </div>
-          )}
+          <FormErrorLine message={error} />
 
           {!isEdit && (
             <Tabs
@@ -177,7 +151,6 @@ export function CreateNeighborProxyModal({
               id="proxy-interfaces"
               values={draft.interfaces}
               onChange={(values) => setDraft((d) => ({ ...d, interfaces: values }))}
-              interfaces={availableInterfaces}
             />
           </div>
         </div>

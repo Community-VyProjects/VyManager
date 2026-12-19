@@ -26,11 +26,9 @@
     "ipv4Routes": "IPv4 路由",
     "ipv6Routes": "IPv6 路由",
     "arpEntries": "ARP 条目",
-    "multicast": "组播",
-    "neighborProxy": "邻居代理"
+    "multicast": "组播"
   },
   "tabs": {
-    "routes": "静态路由",
     "arp": "静态 ARP",
     "mroute": "组播路由",
     "neighborProxy": "邻居代理",
@@ -56,7 +54,6 @@
     "create": "创建 ARP 条目",
     "emptyTitle": "没有静态 ARP 条目",
     "emptyDescription": "未配置静态 ARP 条目",
-    "interface": "接口",
     "ipAddress": "IP 地址",
     "macAddress": "MAC 地址",
     "noMatch": "没有与搜索匹配的 ARP 条目"
@@ -107,7 +104,7 @@
     },
     "destinationNetwork": "目标网络",
     "example": "例如 {value}",
-    "descriptionPlaceholder": "此路由的可选描述",
+    "descriptionPlaceholder": "例如：经 ISP 的默认路由",
     "nextHops": "下一跳",
     "addNextHop": "添加下一跳",
     "nextHopN": "下一跳 #{n}",
@@ -120,7 +117,6 @@
     "noNextHops": "未配置下一跳。点击“添加下一跳”进行添加。",
     "interfaceRoutes": "接口路由",
     "interfaceN": "接口 #{n}",
-    "interface": "接口",
     "disableInterface": "禁用此接口路由",
     "noInterfaces": "未配置接口路由。点击“添加接口”进行添加。",
     "blackholeRoute": "黑洞路由（静默丢弃）",
@@ -135,30 +131,19 @@
     "editTitleVrf": "编辑 VRF {vrf} 中的路由",
     "dhcpInterfaces": "DHCP 接口",
     "nextHopInterface": "出接口",
-    "vrf": "VRF",
     "segments": "SRv6 段",
     "multiHop": "多跳",
     "multiHopSource": "多跳源地址",
     "multiHopSourceProfile": "源 BFD 配置文件",
     "multiHopSources": "多跳源",
+    "loadBfdProfilesFailed": "加载 BFD 配置文件失败",
     "addSource": "添加源"
   },
   "deleteModal": {
     "failed": "删除路由失败",
     "title": "删除静态路由",
-    "description": "确定要删除此路由吗？此操作无法撤销。",
-    "blackholeRoute": "黑洞路由",
-    "distance": "距离：{distance}",
-    "nextHops": "下一跳：",
-    "interfaces": "接口：",
-    "distSuffix": "（距离：{distance}）",
-    "dhcpInterfaces": "DHCP 接口：",
-    "warningTitle": "这将永久删除该路由",
-    "warningBody": "发往 {destination} 的流量将不再使用此路由。如有需要，请确保已配置备用路由。",
-    "deleteRoute": "删除路由",
-    "tableContainsRoutes": "{count, plural, one {此路由表包含 # 条路由。删除该表也会移除其中的全部路由。} other {此路由表包含 # 条路由。删除该表也会移除其中的全部路由。}}",
+    "description": "删除到 {destination} 的路由？",
     "titleTable": "从路由表 {id} 删除路由",
-    "rejectRoute": "拒绝路由",
     "titleVrf": "从 VRF {vrf} 删除路由"
   },
   "routeMap": {
@@ -166,10 +151,14 @@
     "title": "静态路由映射",
     "description": "应用于安装到内核的静态路由的路由映射",
     "label": "路由映射",
-    "saveFailed": "保存路由映射失败"
+    "saveFailed": "保存路由映射失败",
+    "loadFailed": "加载路由映射失败"
   },
   "family": {
     "ipv4": "IPv4",
     "ipv6": "IPv6"
+  },
+  "shared": {
+    "interface": "接口"
   }
 }

@@ -24,6 +24,7 @@ import type {
 import { isIPv6Address } from "@/lib/validators/ipv6-address";
 import { canonicalAddress, canonicalPrefix, isFamilyAddress, isFamilyPrefix, isIPAddress } from "@/lib/validators/ip-address";
 import { isMacAddress } from "@/lib/validators/mac-address";
+import { utf8Length } from "@/lib/validators/utf8-length";
 
 /** Lab `val_help` ranges under `protocols static` (1.4 and 1.5). */
 export const DISTANCE_RANGE = { min: 1, max: 255 } as const;
@@ -315,7 +316,7 @@ export function staticRouteProblem(
     const taken = configured.find((destination) => canonicalPrefix(destination) === canonicalPrefix(r.destination));
     if (taken !== undefined) return { key: "destinationExists", name: taken };
   }
-  if (r.description.length > DESCRIPTION_MAX) return { key: "descriptionTooLong", max: DESCRIPTION_MAX };
+  if (utf8Length(r.description) > DESCRIPTION_MAX) return { key: "descriptionTooLong", max: DESCRIPTION_MAX };
 
   const hops = new Set<string>();
   for (const nh of r.nextHops) {
@@ -578,7 +579,7 @@ export function routingTableProblem(
     if (!inRange(id, TABLE_RANGE)) return { key: "tableIdRange", ...TABLE_RANGE };
     if (configured.includes(Number(id))) return { key: "tableExists", name: id };
   }
-  if (text(updated.description).length > DESCRIPTION_MAX) {
+  if (utf8Length(text(updated.description)) > DESCRIPTION_MAX) {
     return { key: "descriptionTooLong", max: DESCRIPTION_MAX };
   }
   return null;
@@ -654,7 +655,7 @@ export function arpProblem(original: ArpFields | null, updated: ArpFields, confi
   }
   if (!mac) return { key: "macAddressRequired" };
   if (!isMacAddress(mac)) return { key: "invalidMacAddress" };
-  if (text(updated.description).length > DESCRIPTION_MAX) {
+  if (utf8Length(text(updated.description)) > DESCRIPTION_MAX) {
     return { key: "descriptionTooLong", max: DESCRIPTION_MAX };
   }
   return null;

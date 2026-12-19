@@ -44,31 +44,39 @@ import {
   type StaticRoutesConfig,
   type ArpEntry,
   type MulticastRoute,
-  type NeighborProxyArp,
-  type NeighborProxyNd,
 } from "@/lib/api/static-routes";
 import { cn } from "@/lib/utils";
 import { staticRouteTabFromSearch } from "@/lib/query-tabs";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
+import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { StaticRouteModal } from "@/components/routing/StaticRouteModal";
-import { DeleteStaticRouteModal } from "@/components/routing/DeleteStaticRouteModal";
 import { ArpEntryModal } from "@/components/routing/ArpEntryModal";
-import { DeleteArpEntryModal } from "@/components/routing/DeleteArpEntryModal";
 import { CreateMrouteModal } from "@/components/routing/CreateMrouteModal";
-import { DeleteMrouteModal } from "@/components/routing/DeleteMrouteModal";
 import { CreateNeighborProxyModal } from "@/components/routing/CreateNeighborProxyModal";
-import { DeleteNeighborProxyModal } from "@/components/routing/DeleteNeighborProxyModal";
 import { RoutingTableModal } from "@/components/routing/RoutingTableModal";
-import { RoutingTablesAccordion } from "@/components/routing/RoutingTablesAccordion";
+import { RoutingTablesAccordion, type RoutingTableDeleteSubject } from "@/components/routing/RoutingTablesAccordion";
 import { StaticRouteMapModal } from "@/components/routing/StaticRouteMapModal";
-import type { NeighborProxyFields } from "@/lib/api/static-routes-save-ops";
-import type { ApiError } from "@/lib/types/api";
+import { staticRouteDeleteAction } from "@/components/routing/static-route-actions";
+import type { NeighborProxyFields, NeighborProxyKind } from "@/lib/api/static-routes-save-ops";
+import { caughtMessage } from "@/lib/api-error";
+import { usePermissions } from "@/hooks/usePermissions";
+import { FeatureGroup } from "@/lib/api/user-management";
+
+/** A delete the page confirms; the accordion hands up its table and table-route deletes. */
+type ConfirmSubject =
+  | { kind: "route"; route: StaticRoute }
+  | { kind: "arp"; interface: string; address: string }
+  | { kind: "mroute"; route: MulticastRoute }
+  | { kind: "proxy"; proxyKind: NeighborProxyKind; address: string }
+  | RoutingTableDeleteSubject;
 
 function StaticRoutesPageInner() {
   const t = useTranslations("staticRoutes");
   const tr = useTranslations("routingExtras");
   const tc = useTranslations("common");
   const searchParams = useSearchParams();
+  const { canWrite } = usePermissions();
+  const hasWrite = canWrite(FeatureGroup.STATIC_ROUTES);
   const [config, setConfig] = useState<StaticRoutesConfig | null>(null);
   const [capabilities, setCapabilities] = useState<StaticRoutesCapabilities | null>(null);
   const [loading, setLoading] = useState(true);
@@ -80,29 +88,27 @@ function StaticRoutesPageInner() {
   // Modal states for routes
   const [createModalOpen, setCreateModalOpen] = useState(false);
   const [editingRoute, setEditingRoute] = useState<StaticRoute | null>(null);
-  const [deletingRoute, setDeletingRoute] = useState<StaticRoute | null>(null);
 
   // Modal states for ARP
   const [createArpModalOpen, setCreateArpModalOpen] = useState(false);
   const [editingArpEntry, setEditingArpEntry] = useState<{ entry: ArpEntry; interface: string } | null>(null);
-  const [deletingArpEntry, setDeletingArpEntry] = useState<{ entry: ArpEntry; interface: string } | null>(null);
 
   // Modal states for Multicast Routes
   const [createMrouteModalOpen, setCreateMrouteModalOpen] = useState(false);
   const [editingMroute, setEditingMroute] = useState<MulticastRoute | null>(null);
-  const [deletingMroute, setDeletingMroute] = useState<MulticastRoute | null>(null);
 
   // Modal states for Neighbor Proxy
   const [createNeighborProxyModalOpen, setCreateNeighborProxyModalOpen] = useState(false);
   const [editingNeighborProxy, setEditingNeighborProxy] = useState<NeighborProxyFields | null>(null);
-  const [deletingNeighborProxy, setDeletingNeighborProxy] = useState<{
-    entry: NeighborProxyArp | NeighborProxyNd;
-    type: "arp" | "nd";
-  } | null>(null);
 
   // Modal states for Routing Tables
   const [createTableModalOpen, setCreateTableModalOpen] = useState(false);
   const [routeMapModalOpen, setRouteMapModalOpen] = useState(false);
+
+  // Page confirm. The subject stays set after close so the text does not change while it animates out.
+  // A reload swaps the page for the spinner, so the confirm never outlives its subject.
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [confirmSubject, setConfirmSubject] = useState<ConfirmSubject | null>(null);
 
   const fetchConfig = async (refresh: boolean = false) => {
     try {
@@ -115,7 +121,7 @@ function StaticRoutesPageInner() {
       setConfig(configData);
       setCapabilities(caps);
     } catch (err) {
-      setError((err as ApiError).message || t("errors.loadFailed"));
+      setError(caughtMessage(err, t("errors.loadFailed")));
     } finally {
       setLoading(false);
     }
@@ -182,6 +188,61 @@ function StaticRoutesPageInner() {
   const entriesOnArpInterface = (name: string) =>
     config?.arp_interfaces.find((iface) => iface.interface === name)?.entries.length ?? 0;
 
+  const openConfirm = (subject: ConfirmSubject) => {
+    if (!hasWrite) return;
+    setConfirmSubject(subject);
+    setConfirmOpen(true);
+  };
+
+  /** The confirm for a page delete; a refused commit keeps it open with the device error. */
+  const pageConfirm = (subject: ConfirmSubject): PageConfirmAction => {
+    const onSuccess = () => void fetchConfig(true);
+    const shared = { confirmLabel: tc("delete"), destructive: true, onSuccess };
+    switch (subject.kind) {
+      case "route":
+        return { ...staticRouteDeleteAction({ kind: "global" }, subject.route, t, tc), onSuccess };
+      case "tableRoute":
+        return { ...staticRouteDeleteAction({ kind: "table", tableId: subject.tableId }, subject.route, t, tc), onSuccess };
+      case "table":
+        return {
+          ...shared,
+          title: tr("deleteTable.title"),
+          description: tr("deleteTable.description", {
+            id: String(subject.table.table_id),
+            count: subject.table.ipv4_routes.length + subject.table.ipv6_routes.length,
+          }),
+          failedMessage: tr("deleteTable.failed"),
+          run: () => staticRoutesService.deleteRoutingTable(subject.table.table_id),
+        };
+      case "arp":
+        return {
+          ...shared,
+          title: tr("deleteArp.title"),
+          description: tr("deleteArp.description", { address: subject.address, interface: subject.interface }),
+          failedMessage: tr("deleteArp.failed"),
+          // The last entry on an interface deletes the interface node; the count is the config on screen.
+          run: () =>
+            staticRoutesService.deleteArpEntry(subject.interface, subject.address, entriesOnArpInterface(subject.interface)),
+        };
+      case "mroute":
+        return {
+          ...shared,
+          title: tr("deleteMroute.title"),
+          description: tr("deleteMroute.description", { prefix: subject.route.prefix }),
+          failedMessage: tr("deleteMroute.failed"),
+          run: () => staticRoutesService.deleteMroute(subject.route, multicastFeatures),
+        };
+      case "proxy":
+        return {
+          ...shared,
+          title: subject.proxyKind === "arp" ? tr("deleteNeighborProxy.titleArp") : tr("deleteNeighborProxy.titleNd"),
+          description: tr("deleteNeighborProxy.description", { address: subject.address }),
+          failedMessage: tr("deleteNeighborProxy.failed"),
+          run: () => staticRoutesService.deleteNeighborProxy(subject.proxyKind, subject.address),
+        };
+    }
+  };
+
   // Calculate stats
   const totalIPv4Routes = config?.ipv4_routes.length || 0;
   const totalIPv6Routes = config?.ipv6_routes.length || 0;
@@ -228,11 +289,17 @@ function StaticRoutesPageInner() {
               </p>
             </div>
             <div className="flex items-center gap-3">
-              <Button onClick={() => setRouteMapModalOpen(true)} variant="outline" size="sm">
-                {config?.route_map
-                  ? t("routeMap.buttonSet", { name: config.route_map })
-                  : t("routeMap.label")}
-              </Button>
+              {hasWrite ? (
+                <Button onClick={() => setRouteMapModalOpen(true)} variant="outline" size="sm">
+                  {config?.route_map
+                    ? t("routeMap.buttonSet", { name: config.route_map })
+                    : t("routeMap.label")}
+                </Button>
+              ) : (
+                config?.route_map && (
+                  <Badge variant="outline">{t("routeMap.buttonSet", { name: config.route_map })}</Badge>
+                )
+              )}
               <Button onClick={() => fetchConfig(true)} variant="outline" size="sm">
                 <RefreshCw className="h-4 w-4 mr-2" />
                 {tc("refresh")}
@@ -316,7 +383,7 @@ function StaticRoutesPageInner() {
               <CardContent className="p-4">
                 <div className="flex items-center justify-between">
                   <div>
-                    <p className="text-sm text-muted-foreground">{t("stats.neighborProxy")}</p>
+                    <p className="text-sm text-muted-foreground">{t("tabs.neighborProxy")}</p>
                     <p className="text-2xl font-bold text-foreground mt-1">
                       {totalNeighborProxies}
                     </p>
@@ -333,7 +400,7 @@ function StaticRoutesPageInner() {
           <Tabs value={activeTab} onValueChange={setActiveTab}>
             <TabsList className="mb-4">
               <TabsTrigger value="routes">
-                {t("tabs.routes")}
+                {t("page.title")}
                 {totalRoutes > 0 && (
                   <Badge variant="secondary" className="ml-2">{totalRoutes}</Badge>
                 )}
@@ -398,6 +465,7 @@ function StaticRoutesPageInner() {
                 <div className="flex-1 relative">
                   <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                   <Input
+                    aria-label={t("routes.searchPlaceholder")}
                     placeholder={t("routes.searchPlaceholder")}
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
@@ -405,10 +473,12 @@ function StaticRoutesPageInner() {
                   />
                 </div>
 
-                <Button onClick={() => setCreateModalOpen(true)} size="sm">
-                  <Plus className="h-4 w-4 mr-2" />
-                  {t("routes.createRoute", { type: familyLabel })}
-                </Button>
+                {hasWrite && (
+                  <Button onClick={() => setCreateModalOpen(true)} size="sm">
+                    <Plus className="h-4 w-4 mr-2" />
+                    {t("routes.createRoute", { type: familyLabel })}
+                  </Button>
+                )}
               </div>
 
               {/* Routes Table */}
@@ -425,7 +495,7 @@ function StaticRoutesPageInner() {
                           ? t("routes.noMatch")
                           : t("routes.emptyType", { type: familyLabel })}
                       </p>
-                      {!query && (
+                      {!query && hasWrite && (
                         <Button onClick={() => setCreateModalOpen(true)}>
                           <Plus className="h-4 w-4 mr-2" />
                           {t("routes.createRoute", { type: familyLabel })}
@@ -443,7 +513,7 @@ function StaticRoutesPageInner() {
                           <TableHead>{t("routes.distance")}</TableHead>
                           <TableHead>{t("routes.type")}</TableHead>
                           <TableHead>{tc("status")}</TableHead>
-                          <TableHead className="text-right">{tc("actions")}</TableHead>
+                          {hasWrite && <TableHead className="text-right">{tc("actions")}</TableHead>}
                         </TableRow>
                       </TableHeader>
                       <TableBody>
@@ -579,26 +649,28 @@ function StaticRoutesPageInner() {
                                   </Badge>
                                 )}
                               </TableCell>
-                              <TableCell className="text-right">
-                                <div className="flex items-center justify-end gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
-                                  <Button
-                                    variant="ghost"
-                                    size="sm"
-                                    aria-label={tc("edit")}
-                                    onClick={() => setEditingRoute(route)}
-                                  >
-                                    <Pencil className="h-4 w-4" />
-                                  </Button>
-                                  <Button
-                                    variant="ghost"
-                                    size="sm"
-                                    aria-label={tc("delete")}
-                                    onClick={() => setDeletingRoute(route)}
-                                  >
-                                    <Trash2 className="h-4 w-4 text-destructive" />
-                                  </Button>
-                                </div>
-                              </TableCell>
+                              {hasWrite && (
+                                <TableCell className="text-right">
+                                  <div className="flex items-center justify-end gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
+                                    <Button
+                                      variant="ghost"
+                                      size="sm"
+                                      aria-label={tc("edit")}
+                                      onClick={() => setEditingRoute(route)}
+                                    >
+                                      <Pencil className="h-4 w-4" />
+                                    </Button>
+                                    <Button
+                                      variant="ghost"
+                                      size="sm"
+                                      aria-label={tc("delete")}
+                                      onClick={() => openConfirm({ kind: "route", route })}
+                                    >
+                                      <Trash2 className="h-4 w-4 text-destructive" />
+                                    </Button>
+                                  </div>
+                                </TableCell>
+                              )}
                             </TableRow>
                           );
                         })}
@@ -615,16 +687,19 @@ function StaticRoutesPageInner() {
                 <div className="flex-1 relative max-w-md">
                   <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                   <Input
+                    aria-label={t("arp.searchPlaceholder")}
                     placeholder={t("arp.searchPlaceholder")}
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     className="pl-10"
                   />
                 </div>
-                <Button onClick={() => setCreateArpModalOpen(true)} size="sm">
-                  <Plus className="h-4 w-4 mr-2" />
-                  {t("arp.create")}
-                </Button>
+                {hasWrite && (
+                  <Button onClick={() => setCreateArpModalOpen(true)} size="sm">
+                    <Plus className="h-4 w-4 mr-2" />
+                    {t("arp.create")}
+                  </Button>
+                )}
               </div>
 
               <Card>
@@ -638,20 +713,22 @@ function StaticRoutesPageInner() {
                       <p className="text-sm text-muted-foreground mb-4 text-center max-w-sm">
                         {query ? t("arp.noMatch") : t("arp.emptyDescription")}
                       </p>
-                      <Button onClick={() => setCreateArpModalOpen(true)}>
-                        <Plus className="h-4 w-4 mr-2" />
-                        {t("arp.create")}
-                      </Button>
+                      {hasWrite && (
+                        <Button onClick={() => setCreateArpModalOpen(true)}>
+                          <Plus className="h-4 w-4 mr-2" />
+                          {t("arp.create")}
+                        </Button>
+                      )}
                     </CardContent>
                   ) : (
                     <Table>
                       <TableHeader>
                         <TableRow className="hover:bg-transparent">
-                          <TableHead>{t("arp.interface")}</TableHead>
+                          <TableHead>{t("shared.interface")}</TableHead>
                           <TableHead>{t("arp.ipAddress")}</TableHead>
                           <TableHead>{t("arp.macAddress")}</TableHead>
                           <TableHead>{tc("description")}</TableHead>
-                          <TableHead className="text-right">{tc("actions")}</TableHead>
+                          {hasWrite && <TableHead className="text-right">{tc("actions")}</TableHead>}
                         </TableRow>
                       </TableHeader>
                       <TableBody>
@@ -672,26 +749,28 @@ function StaticRoutesPageInner() {
                                   <span className="text-muted-foreground">—</span>
                                 )}
                               </TableCell>
-                              <TableCell className="text-right">
-                                <div className="flex items-center justify-end gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
-                                  <Button
-                                    variant="ghost"
-                                    size="sm"
-                                    aria-label={tc("edit")}
-                                    onClick={() => setEditingArpEntry({ entry, interface: iface.interface })}
-                                  >
-                                    <Pencil className="h-4 w-4" />
-                                  </Button>
-                                  <Button
-                                    variant="ghost"
-                                    size="sm"
-                                    aria-label={tc("delete")}
-                                    onClick={() => setDeletingArpEntry({ entry, interface: iface.interface })}
-                                  >
-                                    <Trash2 className="h-4 w-4 text-destructive" />
-                                  </Button>
-                                </div>
-                              </TableCell>
+                              {hasWrite && (
+                                <TableCell className="text-right">
+                                  <div className="flex items-center justify-end gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
+                                    <Button
+                                      variant="ghost"
+                                      size="sm"
+                                      aria-label={tc("edit")}
+                                      onClick={() => setEditingArpEntry({ entry, interface: iface.interface })}
+                                    >
+                                      <Pencil className="h-4 w-4" />
+                                    </Button>
+                                    <Button
+                                      variant="ghost"
+                                      size="sm"
+                                      aria-label={tc("delete")}
+                                      onClick={() => openConfirm({ kind: "arp", interface: iface.interface, address: entry.ip_address })}
+                                    >
+                                      <Trash2 className="h-4 w-4 text-destructive" />
+                                    </Button>
+                                  </div>
+                                </TableCell>
+                              )}
                             </TableRow>
                           ))
                         )}
@@ -708,16 +787,19 @@ function StaticRoutesPageInner() {
                 <div className="flex-1 relative max-w-md">
                   <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                   <Input
+                    aria-label={t("mroute.searchPlaceholder")}
                     placeholder={t("mroute.searchPlaceholder")}
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     className="pl-10"
                   />
                 </div>
-                <Button onClick={() => setCreateMrouteModalOpen(true)} size="sm">
-                  <Plus className="h-4 w-4 mr-2" />
-                  {t("mroute.create")}
-                </Button>
+                {hasWrite && (
+                  <Button onClick={() => setCreateMrouteModalOpen(true)} size="sm">
+                    <Plus className="h-4 w-4 mr-2" />
+                    {t("mroute.create")}
+                  </Button>
+                )}
               </div>
 
               <Card>
@@ -731,10 +813,12 @@ function StaticRoutesPageInner() {
                       <p className="text-sm text-muted-foreground mb-4 text-center max-w-sm">
                         {query ? t("mroute.noMatch") : t("mroute.emptyDescription")}
                       </p>
-                      <Button onClick={() => setCreateMrouteModalOpen(true)}>
-                        <Plus className="h-4 w-4 mr-2" />
-                        {t("mroute.create")}
-                      </Button>
+                      {hasWrite && (
+                        <Button onClick={() => setCreateMrouteModalOpen(true)}>
+                          <Plus className="h-4 w-4 mr-2" />
+                          {t("mroute.create")}
+                        </Button>
+                      )}
                     </CardContent>
                   ) : (
                     <Table>
@@ -743,7 +827,7 @@ function StaticRoutesPageInner() {
                           <TableHead>{t("mroute.prefix")}</TableHead>
                           <TableHead>{t("routes.nextHops")}</TableHead>
                           <TableHead>{t("routes.interfaces")}</TableHead>
-                          <TableHead className="text-right">{tc("actions")}</TableHead>
+                          {hasWrite && <TableHead className="text-right">{tc("actions")}</TableHead>}
                         </TableRow>
                       </TableHeader>
                       <TableBody>
@@ -807,26 +891,28 @@ function StaticRoutesPageInner() {
                                 <span className="text-muted-foreground">—</span>
                               )}
                             </TableCell>
-                            <TableCell className="text-right">
-                              <div className="flex items-center justify-end gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
-                                <Button
-                                  variant="ghost"
-                                  size="sm"
-                                  aria-label={tc("edit")}
-                                  onClick={() => setEditingMroute(route)}
-                                >
-                                  <Pencil className="h-4 w-4" />
-                                </Button>
-                                <Button
-                                  variant="ghost"
-                                  size="sm"
-                                  aria-label={tc("delete")}
-                                  onClick={() => setDeletingMroute(route)}
-                                >
-                                  <Trash2 className="h-4 w-4 text-destructive" />
-                                </Button>
-                              </div>
-                            </TableCell>
+                            {hasWrite && (
+                              <TableCell className="text-right">
+                                <div className="flex items-center justify-end gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
+                                  <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    aria-label={tc("edit")}
+                                    onClick={() => setEditingMroute(route)}
+                                  >
+                                    <Pencil className="h-4 w-4" />
+                                  </Button>
+                                  <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    aria-label={tc("delete")}
+                                    onClick={() => openConfirm({ kind: "mroute", route })}
+                                  >
+                                    <Trash2 className="h-4 w-4 text-destructive" />
+                                  </Button>
+                                </div>
+                              </TableCell>
+                            )}
                           </TableRow>
                         ))}
                       </TableBody>
@@ -842,16 +928,19 @@ function StaticRoutesPageInner() {
                 <div className="flex-1 relative max-w-md">
                   <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                   <Input
+                    aria-label={t("neighborProxy.searchPlaceholder")}
                     placeholder={t("neighborProxy.searchPlaceholder")}
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     className="pl-10"
                   />
                 </div>
-                <Button onClick={() => setCreateNeighborProxyModalOpen(true)} size="sm">
-                  <Plus className="h-4 w-4 mr-2" />
-                  {t("neighborProxy.create")}
-                </Button>
+                {hasWrite && (
+                  <Button onClick={() => setCreateNeighborProxyModalOpen(true)} size="sm">
+                    <Plus className="h-4 w-4 mr-2" />
+                    {t("neighborProxy.create")}
+                  </Button>
+                )}
               </div>
 
               <Card>
@@ -865,10 +954,12 @@ function StaticRoutesPageInner() {
                       <p className="text-sm text-muted-foreground mb-4 text-center max-w-sm">
                         {query ? t("neighborProxy.noMatch") : t("neighborProxy.emptyDescription")}
                       </p>
-                      <Button onClick={() => setCreateNeighborProxyModalOpen(true)}>
-                        <Plus className="h-4 w-4 mr-2" />
-                        {t("neighborProxy.create")}
-                      </Button>
+                      {hasWrite && (
+                        <Button onClick={() => setCreateNeighborProxyModalOpen(true)}>
+                          <Plus className="h-4 w-4 mr-2" />
+                          {t("neighborProxy.create")}
+                        </Button>
+                      )}
                     </CardContent>
                   ) : (
                     <Table>
@@ -876,8 +967,8 @@ function StaticRoutesPageInner() {
                         <TableRow className="hover:bg-transparent">
                           <TableHead>{t("routes.type")}</TableHead>
                           <TableHead>{t("arp.ipAddress")}</TableHead>
-                          <TableHead>{t("arp.interface")}</TableHead>
-                          <TableHead className="text-right">{tc("actions")}</TableHead>
+                          <TableHead>{t("shared.interface")}</TableHead>
+                          {hasWrite && <TableHead className="text-right">{tc("actions")}</TableHead>}
                         </TableRow>
                       </TableHeader>
                       <TableBody>
@@ -899,28 +990,30 @@ function StaticRoutesPageInner() {
                                 ))}
                               </div>
                             </TableCell>
-                            <TableCell className="text-right">
-                              <div className="flex items-center justify-end gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
-                                <Button
-                                  variant="ghost"
-                                  size="sm"
-                                  aria-label={tc("edit")}
-                                  onClick={() =>
-                                    setEditingNeighborProxy({ kind: "arp", address: entry.ip_address, interfaces: entry.interfaces })
-                                  }
-                                >
-                                  <Pencil className="h-4 w-4" />
-                                </Button>
-                                <Button
-                                  variant="ghost"
-                                  size="sm"
-                                  aria-label={tc("delete")}
-                                  onClick={() => setDeletingNeighborProxy({ entry, type: "arp" })}
-                                >
-                                  <Trash2 className="h-4 w-4 text-destructive" />
-                                </Button>
-                              </div>
-                            </TableCell>
+                            {hasWrite && (
+                              <TableCell className="text-right">
+                                <div className="flex items-center justify-end gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
+                                  <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    aria-label={tc("edit")}
+                                    onClick={() =>
+                                      setEditingNeighborProxy({ kind: "arp", address: entry.ip_address, interfaces: entry.interfaces })
+                                    }
+                                  >
+                                    <Pencil className="h-4 w-4" />
+                                  </Button>
+                                  <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    aria-label={tc("delete")}
+                                    onClick={() => openConfirm({ kind: "proxy", proxyKind: "arp", address: entry.ip_address })}
+                                  >
+                                    <Trash2 className="h-4 w-4 text-destructive" />
+                                  </Button>
+                                </div>
+                              </TableCell>
+                            )}
                           </TableRow>
                         ))}
                         {/* ND Proxy entries */}
@@ -941,28 +1034,30 @@ function StaticRoutesPageInner() {
                                 ))}
                               </div>
                             </TableCell>
-                            <TableCell className="text-right">
-                              <div className="flex items-center justify-end gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
-                                <Button
-                                  variant="ghost"
-                                  size="sm"
-                                  aria-label={tc("edit")}
-                                  onClick={() =>
-                                    setEditingNeighborProxy({ kind: "nd", address: entry.ipv6_address, interfaces: entry.interfaces })
-                                  }
-                                >
-                                  <Pencil className="h-4 w-4" />
-                                </Button>
-                                <Button
-                                  variant="ghost"
-                                  size="sm"
-                                  aria-label={tc("delete")}
-                                  onClick={() => setDeletingNeighborProxy({ entry, type: "nd" })}
-                                >
-                                  <Trash2 className="h-4 w-4 text-destructive" />
-                                </Button>
-                              </div>
-                            </TableCell>
+                            {hasWrite && (
+                              <TableCell className="text-right">
+                                <div className="flex items-center justify-end gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
+                                  <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    aria-label={tc("edit")}
+                                    onClick={() =>
+                                      setEditingNeighborProxy({ kind: "nd", address: entry.ipv6_address, interfaces: entry.interfaces })
+                                    }
+                                  >
+                                    <Pencil className="h-4 w-4" />
+                                  </Button>
+                                  <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    aria-label={tc("delete")}
+                                    onClick={() => openConfirm({ kind: "proxy", proxyKind: "nd", address: entry.ipv6_address })}
+                                  >
+                                    <Trash2 className="h-4 w-4 text-destructive" />
+                                  </Button>
+                                </div>
+                              </TableCell>
+                            )}
                           </TableRow>
                         ))}
                       </TableBody>
@@ -975,128 +1070,109 @@ function StaticRoutesPageInner() {
             {/* Routing Tables Tab */}
             <TabsContent value="tables">
               <div className="flex items-center justify-end mb-4">
-                <Button onClick={() => setCreateTableModalOpen(true)} size="sm">
-                  <Plus className="h-4 w-4 mr-2" />
-                  {t("tables.create")}
-                </Button>
+                {hasWrite && (
+                  <Button onClick={() => setCreateTableModalOpen(true)} size="sm">
+                    <Plus className="h-4 w-4 mr-2" />
+                    {t("tables.create")}
+                  </Button>
+                )}
               </div>
 
               <RoutingTablesAccordion
                 tables={config?.routing_tables || []}
                 features={routeFeatures}
+                canWrite={hasWrite}
                 onRefresh={() => fetchConfig(true)}
+                onConfirm={openConfirm}
               />
             </TabsContent>
           </Tabs>
         </div>
       </div>
 
-      {/* Modals for Static Routes */}
-      <StaticRouteModal
-        open={createModalOpen || !!editingRoute}
-        onOpenChange={(open) => {
-          if (!open) {
-            setCreateModalOpen(false);
-            setEditingRoute(null);
-          }
-        }}
-        onSuccess={() => fetchConfig(true)}
-        scope={{ kind: "global" }}
-        family={selectedType}
-        existing={editingRoute}
-        features={routeFeatures}
-        configured={currentRoutes.map((route) => route.destination)}
-      />
+      {hasWrite && (
+        <>
+          {/* Modals for Static Routes */}
+          <StaticRouteModal
+            open={createModalOpen || !!editingRoute}
+            onOpenChange={(open) => {
+              if (!open) {
+                setCreateModalOpen(false);
+                setEditingRoute(null);
+              }
+            }}
+            onSuccess={() => fetchConfig(true)}
+            scope={{ kind: "global" }}
+            family={selectedType}
+            existing={editingRoute}
+            features={routeFeatures}
+            configured={currentRoutes.map((route) => route.destination)}
+          />
 
-      <DeleteStaticRouteModal
-        open={deletingRoute !== null}
-        onOpenChange={(open) => !open && setDeletingRoute(null)}
-        onSuccess={() => fetchConfig(true)}
-        scope={{ kind: "global" }}
-        route={deletingRoute}
-      />
+          {/* Modals for Static ARP */}
+          <ArpEntryModal
+            open={createArpModalOpen || !!editingArpEntry}
+            onOpenChange={(open) => {
+              if (!open) {
+                setCreateArpModalOpen(false);
+                setEditingArpEntry(null);
+              }
+            }}
+            onSuccess={() => fetchConfig(true)}
+            existing={editingArpEntry}
+            configured={arpConfigured}
+          />
 
-      {/* Modals for Static ARP */}
-      <ArpEntryModal
-        open={createArpModalOpen || !!editingArpEntry}
-        onOpenChange={(open) => {
-          if (!open) {
-            setCreateArpModalOpen(false);
-            setEditingArpEntry(null);
-          }
-        }}
-        onSuccess={() => fetchConfig(true)}
-        existing={editingArpEntry}
-        configured={arpConfigured}
-      />
+          {/* Modals for Multicast Routes */}
+          <CreateMrouteModal
+            open={createMrouteModalOpen || editingMroute !== null}
+            onOpenChange={(open) => {
+              if (!open) {
+                setCreateMrouteModalOpen(false);
+                setEditingMroute(null);
+              }
+            }}
+            onSuccess={() => fetchConfig(true)}
+            existing={editingMroute}
+            features={multicastFeatures}
+            configured={(config?.multicast_routes ?? []).map((route) => route.prefix)}
+          />
 
-      <DeleteArpEntryModal
-        open={deletingArpEntry !== null}
-        onOpenChange={(open) => !open && setDeletingArpEntry(null)}
-        onSuccess={() => fetchConfig(true)}
-        interfaceName={deletingArpEntry?.interface || ""}
-        entry={deletingArpEntry?.entry || null}
-        entriesOnInterface={entriesOnArpInterface(deletingArpEntry?.interface || "")}
-      />
+          {/* Modals for Neighbor Proxy */}
+          <CreateNeighborProxyModal
+            open={createNeighborProxyModalOpen || editingNeighborProxy !== null}
+            onOpenChange={(open) => {
+              if (!open) {
+                setCreateNeighborProxyModalOpen(false);
+                setEditingNeighborProxy(null);
+              }
+            }}
+            onSuccess={() => fetchConfig(true)}
+            existing={editingNeighborProxy}
+            configured={proxyConfigured}
+          />
 
-      {/* Modals for Multicast Routes */}
-      <CreateMrouteModal
-        open={createMrouteModalOpen || editingMroute !== null}
-        onOpenChange={(open) => {
-          if (!open) {
-            setCreateMrouteModalOpen(false);
-            setEditingMroute(null);
-          }
-        }}
-        onSuccess={() => fetchConfig(true)}
-        existing={editingMroute}
-        features={multicastFeatures}
-        configured={(config?.multicast_routes ?? []).map((route) => route.prefix)}
-      />
+          {/* Modals for Routing Tables */}
+          <RoutingTableModal
+            open={createTableModalOpen}
+            onOpenChange={setCreateTableModalOpen}
+            onSuccess={() => fetchConfig(true)}
+            configured={(config?.routing_tables ?? []).map((table) => table.table_id)}
+          />
 
-      <DeleteMrouteModal
-        open={deletingMroute !== null}
-        onOpenChange={(open) => !open && setDeletingMroute(null)}
-        onSuccess={() => fetchConfig(true)}
-        route={deletingMroute}
-        features={multicastFeatures}
-      />
+          <StaticRouteMapModal
+            open={routeMapModalOpen}
+            onOpenChange={setRouteMapModalOpen}
+            onSuccess={() => fetchConfig(true)}
+            current={config?.route_map ?? ""}
+          />
+        </>
+      )}
 
-      {/* Modals for Neighbor Proxy */}
-      <CreateNeighborProxyModal
-        open={createNeighborProxyModalOpen || editingNeighborProxy !== null}
-        onOpenChange={(open) => {
-          if (!open) {
-            setCreateNeighborProxyModalOpen(false);
-            setEditingNeighborProxy(null);
-          }
-        }}
-        onSuccess={() => fetchConfig(true)}
-        existing={editingNeighborProxy}
-        configured={proxyConfigured}
-      />
-
-      <DeleteNeighborProxyModal
-        open={deletingNeighborProxy !== null}
-        onOpenChange={(open) => !open && setDeletingNeighborProxy(null)}
-        onSuccess={() => fetchConfig(true)}
-        entry={deletingNeighborProxy?.entry || null}
-        proxyType={deletingNeighborProxy?.type || "arp"}
-      />
-
-      {/* Modals for Routing Tables */}
-      <RoutingTableModal
-        open={createTableModalOpen}
-        onOpenChange={setCreateTableModalOpen}
-        onSuccess={() => fetchConfig(true)}
-        configured={(config?.routing_tables ?? []).map((table) => table.table_id)}
-      />
-
-      <StaticRouteMapModal
-        open={routeMapModalOpen}
-        onOpenChange={setRouteMapModalOpen}
-        onSuccess={() => fetchConfig(true)}
-        current={config?.route_map ?? ""}
+      <PageConfirmDialog
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        action={confirmSubject && pageConfirm(confirmSubject)}
       />
     </>
   );

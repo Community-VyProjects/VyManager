@@ -1,4 +1,5 @@
 import { apiClient } from "./client";
+import { throwIfFailed } from "@/lib/api-error";
 import {
   arpSaveOps,
   deleteArpEntryOps,
@@ -174,6 +175,8 @@ export function mrouteFeatures(caps: StaticRoutesCapabilities | null): MrouteFea
   return { mroute: caps?.features.multicast_mroute.supported ?? false };
 }
 
+const NO_CHANGES: VyOSResponse = { success: true, data: null };
+
 // ============================================================================
 // API Service
 // ============================================================================
@@ -189,20 +192,11 @@ export class StaticRoutesService {
     });
   }
 
-  async refreshConfig(): Promise<VyOSResponse> {
-    return apiClient.post("/vyos/config/refresh");
-  }
-
-  /** One commit. Callers skip the request when there is nothing to send. */
+  /** POST one batch. An unchanged form sends nothing; a rejected commit throws the device error. */
   async batchConfigure(operations: StaticRoutesBatchOperation[]): Promise<VyOSResponse> {
+    if (operations.length === 0) return NO_CHANGES;
     const result = await apiClient.post<VyOSResponse>("/vyos/static-routes/batch", { operations });
-    await this.refreshConfig();
-    return result;
-  }
-
-  private async send(operations: StaticRoutesBatchOperation[]): Promise<VyOSResponse | null> {
-    if (operations.length === 0) return null;
-    return this.batchConfigure(operations);
+    return throwIfFailed(result);
   }
 
   /** Create (original null) or diff-save a global or routing-table route. */
@@ -212,9 +206,9 @@ export class StaticRoutesService {
     original: StaticRouteFields | null,
     updated: StaticRouteFields,
     features: StaticRouteFeatures,
-  ): Promise<VyOSResponse | null> {
+  ): Promise<VyOSResponse> {
     const scope = tableId === null ? { kind: "global" as const } : { kind: "table" as const, tableId };
-    return this.send(staticRouteSaveOps(scope, family, original, updated, features));
+    return this.batchConfigure(staticRouteSaveOps(scope, family, original, updated, features));
   }
 
   async deleteRoute(tableId: number | null, family: RouteFamily, destination: string): Promise<VyOSResponse> {
@@ -225,20 +219,20 @@ export class StaticRoutesService {
   async saveRoutingTable(
     original: RoutingTableFields | null,
     updated: RoutingTableFields,
-  ): Promise<VyOSResponse | null> {
-    return this.send(routingTableSaveOps(original, updated));
+  ): Promise<VyOSResponse> {
+    return this.batchConfigure(routingTableSaveOps(original, updated));
   }
 
   async deleteRoutingTable(tableId: number): Promise<VyOSResponse> {
     return this.batchConfigure(deleteRoutingTableOps(tableId));
   }
 
-  async saveRouteMap(before: string, after: string): Promise<VyOSResponse | null> {
-    return this.send(routeMapSaveOps(before, after));
+  async saveRouteMap(before: string, after: string): Promise<VyOSResponse> {
+    return this.batchConfigure(routeMapSaveOps(before, after));
   }
 
-  async saveArpEntry(original: ArpFields | null, updated: ArpFields): Promise<VyOSResponse | null> {
-    return this.send(arpSaveOps(original, updated));
+  async saveArpEntry(original: ArpFields | null, updated: ArpFields): Promise<VyOSResponse> {
+    return this.batchConfigure(arpSaveOps(original, updated));
   }
 
   async deleteArpEntry(
@@ -253,8 +247,8 @@ export class StaticRoutesService {
     original: MulticastRoute | null,
     updated: MrouteFields,
     features: MrouteFeatures,
-  ): Promise<VyOSResponse | null> {
-    return this.send(mrouteSaveOps(original, updated, features));
+  ): Promise<VyOSResponse> {
+    return this.batchConfigure(mrouteSaveOps(original, updated, features));
   }
 
   async deleteMroute(route: MulticastRoute, features: MrouteFeatures): Promise<VyOSResponse> {
@@ -264,8 +258,8 @@ export class StaticRoutesService {
   async saveNeighborProxy(
     original: NeighborProxyFields | null,
     updated: NeighborProxyFields,
-  ): Promise<VyOSResponse | null> {
-    return this.send(neighborProxySaveOps(original, updated));
+  ): Promise<VyOSResponse> {
+    return this.batchConfigure(neighborProxySaveOps(original, updated));
   }
 
   async deleteNeighborProxy(kind: NeighborProxyKind, address: string): Promise<VyOSResponse> {

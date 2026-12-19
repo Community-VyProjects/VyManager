@@ -252,10 +252,11 @@ export const configSources: ConfigSourceDefinition[] = [
     fetch: () => staticRoutesService.getConfig(),
     hrefParams: (path) => {
       const j = path.join(".").toLowerCase();
+      // neighbor_proxy.arp_entries holds "arp" too: the proxy tab is checked first.
+      if (j.includes("neighbor")) return { section: "neighbor-proxy" };
       if (j.includes("arp")) return { section: "arp" };
       if (j.includes("mroute") || j.includes("multicast")) return { section: "mroute" };
       if (j.includes("table")) return { section: "tables" };
-      if (j.includes("neighbor")) return { section: "neighbor-proxy" };
       return { section: "routes" };
     },
   },
