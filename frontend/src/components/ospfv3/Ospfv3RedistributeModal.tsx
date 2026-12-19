@@ -1,7 +1,7 @@
 "use client";
 
 import { NONE_SENTINEL } from "@/lib/named-list-select-options";
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import {
   Dialog,
   DialogContent,
@@ -38,6 +38,7 @@ interface Ospfv3RedistributeModalProps {
   routeMapNames?: string[];
 }
 
+/** Seeded from props on mount; the page remounts it with a new key on every open. */
 export function Ospfv3RedistributeModal({
   open,
   onOpenChange,
@@ -50,10 +51,10 @@ export function Ospfv3RedistributeModal({
   const t = useTranslations("ospfv3");
   const tc = useTranslations("common");
   const isEditMode = !!existingEntry;
-  const [protocol, setProtocol] = useState("");
-  const [metric, setMetric] = useState("");
-  const [metricType, setMetricType] = useState("");
-  const [routeMap, setRouteMap] = useState("");
+  const [protocol, setProtocol] = useState(existingEntry?.protocol ?? "");
+  const [metric, setMetric] = useState(existingEntry?.metric ?? "");
+  const [metricType, setMetricType] = useState(existingEntry?.metric_type ?? "");
+  const [routeMap, setRouteMap] = useState(existingEntry?.route_map ?? "");
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -62,15 +63,6 @@ export function Ospfv3RedistributeModal({
   const metricTypes = capabilities?.features?.redistribute?.metric_types || [];
   const availableProtocols = allProtocols.filter((p) => !existingProtocols.includes(p));
   const metricRange = ospfv3Range(capabilities, "metric");
-
-  useEffect(() => {
-    if (!open) return;
-    setProtocol(existingEntry?.protocol ?? "");
-    setMetric(existingEntry?.metric ?? "");
-    setMetricType(existingEntry?.metric_type ?? "");
-    setRouteMap(existingEntry?.route_map ?? "");
-    setError(null);
-  }, [open, existingEntry]);
 
   const handleClose = () => onOpenChange(false);
 

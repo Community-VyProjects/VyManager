@@ -133,6 +133,8 @@ export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
   // Redistribute modal state
   const [redistModalOpen, setRedistModalOpen] = useState(false);
   const [editingRedist, setEditingRedist] = useState<Ospfv3Redistribute | null>(null);
+  // The modals seed their fields from props on mount; a new key on every open remounts them.
+  const [modalKey, setModalKey] = useState(0);
 
   // Page confirm. The subject stays set after close so the text does not change while it animates out.
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -281,6 +283,28 @@ export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
       await service.addRedistribute(entry);
     }
     await reload();
+  };
+
+  // ==========================================================================
+  // Modal opens
+  // ==========================================================================
+
+  const openAreaModal = (area: Ospfv3Area | null) => {
+    setEditingArea(area);
+    setModalKey((k) => k + 1);
+    setAreaModalOpen(true);
+  };
+
+  const openIfaceModal = (iface: Ospfv3Interface | null) => {
+    setEditingIface(iface);
+    setModalKey((k) => k + 1);
+    setIfaceModalOpen(true);
+  };
+
+  const openRedistModal = (entry: Ospfv3Redistribute | null) => {
+    setEditingRedist(entry);
+    setModalKey((k) => k + 1);
+    setRedistModalOpen(true);
   };
 
   // ==========================================================================
@@ -857,7 +881,7 @@ export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
                   )}
                 </div>
                 {hasWritePermission && (
-                  <Button size="sm" onClick={() => { setEditingArea(null); setAreaModalOpen(true); }} disabled={loading}>
+                  <Button size="sm" onClick={() => openAreaModal(null)} disabled={loading}>
                     <Plus className="h-4 w-4 mr-2" />
                     {t("fields.addArea")}
                   </Button>
@@ -873,7 +897,7 @@ export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
                       {t("areas.emptyHint")}
                     </p>
                     {hasWritePermission && (
-                      <Button size="sm" onClick={() => { setEditingArea(null); setAreaModalOpen(true); }} disabled={loading}>
+                      <Button size="sm" onClick={() => openAreaModal(null)} disabled={loading}>
                         <Plus className="h-4 w-4 mr-2" />
                         {t("fields.addArea")}
                       </Button>
@@ -944,10 +968,7 @@ export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
                                     className="h-8 w-8"
                                     aria-label={tc("edit")}
                                     disabled={loading}
-                                    onClick={() => {
-                                      setEditingArea(area);
-                                      setAreaModalOpen(true);
-                                    }}
+                                    onClick={() => openAreaModal(area)}
                                   >
                                     <Pencil className="h-4 w-4" />
                                   </Button>
@@ -998,7 +1019,7 @@ export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
                   )}
                 </div>
                 {hasWritePermission && (
-                  <Button size="sm" onClick={() => { setEditingIface(null); setIfaceModalOpen(true); }} disabled={loading}>
+                  <Button size="sm" onClick={() => openIfaceModal(null)} disabled={loading}>
                     <Plus className="h-4 w-4 mr-2" />
                     {tc("addInterface")}
                   </Button>
@@ -1014,7 +1035,7 @@ export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
                       {t("interfaces.emptyHint")}
                     </p>
                     {hasWritePermission && (
-                      <Button size="sm" onClick={() => { setEditingIface(null); setIfaceModalOpen(true); }} disabled={loading}>
+                      <Button size="sm" onClick={() => openIfaceModal(null)} disabled={loading}>
                         <Plus className="h-4 w-4 mr-2" />
                         {tc("addInterface")}
                       </Button>
@@ -1090,10 +1111,7 @@ export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
                                     className="h-8 w-8"
                                     aria-label={tc("edit")}
                                     disabled={loading}
-                                    onClick={() => {
-                                      setEditingIface(iface);
-                                      setIfaceModalOpen(true);
-                                    }}
+                                    onClick={() => openIfaceModal(iface)}
                                   >
                                     <Pencil className="h-4 w-4" />
                                   </Button>
@@ -1127,7 +1145,7 @@ export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
                   {t("redistribute.description")}
                 </p>
                 {hasWritePermission && (
-                  <Button size="sm" onClick={() => { setEditingRedist(null); setRedistModalOpen(true); }} disabled={loading}>
+                  <Button size="sm" onClick={() => openRedistModal(null)} disabled={loading}>
                     <Plus className="h-4 w-4 mr-2" />
                     {t("fields.addRedistribute")}
                   </Button>
@@ -1143,7 +1161,7 @@ export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
                       {t("redistribute.emptyHint")}
                     </p>
                     {hasWritePermission && (
-                      <Button size="sm" onClick={() => { setEditingRedist(null); setRedistModalOpen(true); }} disabled={loading}>
+                      <Button size="sm" onClick={() => openRedistModal(null)} disabled={loading}>
                         <Plus className="h-4 w-4 mr-2" />
                         {t("fields.addRedistribute")}
                       </Button>
@@ -1193,10 +1211,7 @@ export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
                                     className="h-8 w-8"
                                     aria-label={tc("edit")}
                                     disabled={loading}
-                                    onClick={() => {
-                                      setEditingRedist(entry);
-                                      setRedistModalOpen(true);
-                                    }}
+                                    onClick={() => openRedistModal(entry)}
                                   >
                                     <Pencil className="h-4 w-4" />
                                   </Button>
@@ -1441,6 +1456,7 @@ export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
 
       {/* Modals */}
       <Ospfv3AreaModal
+        key={`area-${modalKey}`}
         open={areaModalOpen}
         onOpenChange={setAreaModalOpen}
         onSubmit={editingArea ? handleUpdateArea : handleCreateArea}
@@ -1451,6 +1467,7 @@ export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
       />
 
       <Ospfv3InterfaceModal
+        key={`iface-${modalKey}`}
         open={ifaceModalOpen}
         onOpenChange={setIfaceModalOpen}
         onSubmit={editingIface ? handleUpdateInterface : handleCreateInterface}
@@ -1463,6 +1480,7 @@ export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
       />
 
       <Ospfv3RedistributeModal
+        key={`redist-${modalKey}`}
         open={redistModalOpen}
         onOpenChange={setRedistModalOpen}
         onSubmit={handleSubmitRedistribute}

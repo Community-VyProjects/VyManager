@@ -1,7 +1,7 @@
 "use client";
 
 import { NONE_SENTINEL } from "@/lib/named-list-select-options";
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import {
   Dialog,
   DialogContent,
@@ -80,6 +80,7 @@ function emptyLink(): LinkRow {
   };
 }
 
+/** Seeded from props on mount; the page remounts it with a new key on every open. */
 export function OspfAreaModal({
   open,
   onOpenChange,
@@ -98,41 +99,24 @@ export function OspfAreaModal({
   const linkCaps = capabilities?.features?.virtual_links;
   const showLinkRetransmitWindow = linkCaps?.retransmit_window === true;
 
-  const [areaId, setAreaId] = useState("");
-  const [areaType, setAreaType] = useState("");
-  const [noSummary, setNoSummary] = useState(false);
-  const [defaultCost, setDefaultCost] = useState("");
-  const [translate, setTranslate] = useState("");
-  const [networks, setNetworks] = useState<string[]>([]);
+  const [areaId, setAreaId] = useState(existingArea?.area_id ?? "");
+  const [areaType, setAreaType] = useState(existingArea?.area_type ?? "");
+  const [noSummary, setNoSummary] = useState(existingArea?.area_type_no_summary ?? false);
+  const [defaultCost, setDefaultCost] = useState(toText(existingArea?.area_type_default_cost));
+  const [translate, setTranslate] = useState(existingArea?.area_type_translate ?? "");
+  const [networks, setNetworks] = useState<string[]>([...(existingArea?.networks ?? [])]);
   const [newNetwork, setNewNetwork] = useState("");
-  const [authentication, setAuthentication] = useState("");
-  const [shortcut, setShortcut] = useState("");
-  const [exportList, setExportList] = useState("");
-  const [importList, setImportList] = useState("");
-  const [ranges, setRanges] = useState<RangeRow[]>([]);
-  const [links, setLinks] = useState<LinkRow[]>([]);
-
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const src = existingArea;
-    setAreaId(src?.area_id ?? "");
-    setAreaType(src?.area_type ?? "");
-    setNoSummary(src?.area_type_no_summary ?? false);
-    setDefaultCost(toText(src?.area_type_default_cost));
-    setTranslate(src?.area_type_translate ?? "");
-    setNetworks([...(src?.networks ?? [])]);
-    setNewNetwork("");
-    setAuthentication(src?.authentication ?? "");
-    setShortcut(src?.shortcut ?? "");
-    setExportList(src?.export_list ?? "");
-    setImportList(src?.import_list ?? "");
-    setRanges((src?.ranges ?? []).map((r) => ({
+  const [authentication, setAuthentication] = useState(existingArea?.authentication ?? "");
+  const [shortcut, setShortcut] = useState(existingArea?.shortcut ?? "");
+  const [exportList, setExportList] = useState(existingArea?.export_list ?? "");
+  const [importList, setImportList] = useState(existingArea?.import_list ?? "");
+  const [ranges, setRanges] = useState<RangeRow[]>(() =>
+    (existingArea?.ranges ?? []).map((r) => ({
       prefix: r.prefix, cost: toText(r.cost), notAdvertise: r.not_advertise, substitute: r.substitute ?? "",
-    })));
-    setLinks((src?.virtual_links ?? []).map((v) => ({
+    })),
+  );
+  const [links, setLinks] = useState<LinkRow[]>(() =>
+    (existingArea?.virtual_links ?? []).map((v) => ({
       address: v.address,
       deadInterval: toText(v.dead_interval),
       helloInterval: toText(v.hello_interval),
@@ -140,9 +124,11 @@ export function OspfAreaModal({
       retransmitWindow: toText(v.retransmit_window),
       transmitDelay: toText(v.transmit_delay),
       auth: ospfAuthDraft(v.authentication),
-    })));
-    setError(null);
-  }, [open, existingArea]);
+    })),
+  );
+
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const handleClose = () => onOpenChange(false);
 

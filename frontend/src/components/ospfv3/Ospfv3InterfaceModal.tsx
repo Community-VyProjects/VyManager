@@ -49,6 +49,7 @@ interface Ospfv3InterfaceModalProps {
 
 const toText = (value: number | string | null | undefined) => (value == null ? "" : String(value));
 
+/** Seeded from props on mount; the page remounts it with a new key on every open. */
 export function Ospfv3InterfaceModal({
   open,
   onOpenChange,
@@ -65,26 +66,27 @@ export function Ospfv3InterfaceModal({
   const isEditMode = !!existingInterface;
   const networkTypes = capabilities?.features?.interfaces?.network_types || [];
 
-  const [name, setName] = useState("");
-  const [area, setArea] = useState("");
-  const [cost, setCost] = useState("");
-  const [priority, setPriority] = useState("");
-  const [helloInterval, setHelloInterval] = useState("");
-  const [deadInterval, setDeadInterval] = useState("");
-  const [retransmitInterval, setRetransmitInterval] = useState("");
-  const [transmitDelay, setTransmitDelay] = useState("");
-  const [network, setNetwork] = useState("");
-  const [passive, setPassive] = useState(false);
-  const [bfd, setBfd] = useState(false);
-  const [bfdProfile, setBfdProfile] = useState("");
-  const [mtuIgnore, setMtuIgnore] = useState(false);
-  const [ifmtu, setIfmtu] = useState("");
-  const [instanceId, setInstanceId] = useState("");
+  const [name, setName] = useState(existingInterface?.name ?? "");
+  const [area, setArea] = useState(existingInterface?.area ?? "");
+  const [cost, setCost] = useState(toText(existingInterface?.cost));
+  const [priority, setPriority] = useState(toText(existingInterface?.priority));
+  const [helloInterval, setHelloInterval] = useState(toText(existingInterface?.hello_interval));
+  const [deadInterval, setDeadInterval] = useState(toText(existingInterface?.dead_interval));
+  const [retransmitInterval, setRetransmitInterval] = useState(toText(existingInterface?.retransmit_interval));
+  const [transmitDelay, setTransmitDelay] = useState(toText(existingInterface?.transmit_delay));
+  const [network, setNetwork] = useState(existingInterface?.network ?? "");
+  const [passive, setPassive] = useState(existingInterface?.passive ?? false);
+  const [bfd, setBfd] = useState(existingInterface?.bfd ?? false);
+  const [bfdProfile, setBfdProfile] = useState(existingInterface?.bfd_profile ?? "");
+  const [mtuIgnore, setMtuIgnore] = useState(existingInterface?.mtu_ignore ?? false);
+  const [ifmtu, setIfmtu] = useState(toText(existingInterface?.ifmtu));
+  const [instanceId, setInstanceId] = useState(toText(existingInterface?.instance_id));
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [availableInterfaces, setAvailableInterfaces] = useState<InterfaceName[]>([]);
 
+  // The interface list loads once per open; the form fields are seeded from props above.
   useEffect(() => {
     if (!open) return;
     showService.getAllInterfaces()
@@ -94,24 +96,7 @@ export function Ospfv3InterfaceModal({
         // A 403 leaves the picker empty: the user may not read the interface list.
         if (!isRefused(err)) setError(t("interfaceModal.loadInterfacesFailed"));
       });
-    const src = existingInterface;
-    setName(src?.name ?? "");
-    setArea(src?.area ?? "");
-    setCost(toText(src?.cost));
-    setPriority(toText(src?.priority));
-    setHelloInterval(toText(src?.hello_interval));
-    setDeadInterval(toText(src?.dead_interval));
-    setRetransmitInterval(toText(src?.retransmit_interval));
-    setTransmitDelay(toText(src?.transmit_delay));
-    setNetwork(src?.network ?? "");
-    setPassive(src?.passive ?? false);
-    setBfd(src?.bfd ?? false);
-    setBfdProfile(src?.bfd_profile ?? "");
-    setMtuIgnore(src?.mtu_ignore ?? false);
-    setIfmtu(toText(src?.ifmtu));
-    setInstanceId(toText(src?.instance_id));
-    setError(null);
-  }, [open, existingInterface, t]);
+  }, [open, t]);
 
   const handleClose = () => onOpenChange(false);
 

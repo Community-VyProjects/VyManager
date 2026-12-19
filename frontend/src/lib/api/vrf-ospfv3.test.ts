@@ -293,6 +293,21 @@ describe("OSPFv3 screen as the VRF tab", () => {
 describe("OSPFv3 dialogs", () => {
   const files = readdirSync(OSPFV3_DIR).filter((f) => f.endsWith(".tsx"));
 
+  it("seed their fields from props and are remounted with a new key on every open", () => {
+    for (const file of ["Ospfv3AreaModal.tsx", "Ospfv3RedistributeModal.tsx"]) {
+      assert.doesNotMatch(readFileSync(join(OSPFV3_DIR, file), "utf8"), /useEffect/, file);
+    }
+    // The interface modal's effect only loads the interface list.
+    const ifaceSrc = readFileSync(join(OSPFV3_DIR, "Ospfv3InterfaceModal.tsx"), "utf8");
+    assert.match(ifaceSrc, /\}, \[open, t\]\);/);
+    assert.doesNotMatch(ifaceSrc, /\}, \[open, existingInterface/);
+    const page = readFileSync(join(OSPFV3_DIR, "Ospfv3Content.tsx"), "utf8");
+    for (const [modal, key] of [["Ospfv3AreaModal", "area"], ["Ospfv3InterfaceModal", "iface"], ["Ospfv3RedistributeModal", "redist"]]) {
+      assert.match(page, new RegExp(`<${modal}\\n\\s*key=\\{\`${key}-\\$\\{modalKey\\}\`\\}`), modal);
+    }
+    assert.equal(page.match(/setModalKey\(\(k\) => k \+ 1\);/g)?.length, 3);
+  });
+
   it("ignore a close while the commit runs and keep the device error", () => {
     const dialogs = files.filter((f) => /<(Alert)?Dialog\b/.test(readFileSync(join(OSPFV3_DIR, f), "utf8")));
     assert.deepEqual(dialogs.sort(), [

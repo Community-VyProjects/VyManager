@@ -1,7 +1,7 @@
 "use client";
 
 import { NONE_SENTINEL } from "@/lib/named-list-select-options";
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import {
   Dialog,
   DialogContent,
@@ -55,6 +55,7 @@ function toRange(row: RangeRow): Ospfv3AreaRange {
   return { prefix: row.prefix, advertise: row.mode === "advertise", not_advertise: row.mode === "not-advertise" };
 }
 
+/** Seeded from props on mount; the page remounts it with a new key on every open. */
 export function Ospfv3AreaModal({
   open,
   onOpenChange,
@@ -68,35 +69,22 @@ export function Ospfv3AreaModal({
   const tc = useTranslations("common");
   const isEditMode = !!existingArea;
 
-  const [areaId, setAreaId] = useState("");
-  const [areaType, setAreaType] = useState("");
-  const [noSummary, setNoSummary] = useState(false);
-  const [nssaDefaultOriginate, setNssaDefaultOriginate] = useState(false);
-  const [ranges, setRanges] = useState<RangeRow[]>([]);
+  const [areaId, setAreaId] = useState(existingArea?.area_id ?? "");
+  const [areaType, setAreaType] = useState(existingArea?.area_type ?? "");
+  const [noSummary, setNoSummary] = useState(existingArea?.area_type_no_summary ?? false);
+  const [nssaDefaultOriginate, setNssaDefaultOriginate] = useState(existingArea?.nssa_default_information_originate ?? false);
+  const [ranges, setRanges] = useState<RangeRow[]>(() =>
+    (existingArea?.ranges || []).map((r) => ({ prefix: r.prefix, mode: ospfv3RangeMode(r) })),
+  );
   const [newRangePrefix, setNewRangePrefix] = useState("");
   const [newRangeMode, setNewRangeMode] = useState<Ospfv3RangeMode>("advertise");
-  const [exportList, setExportList] = useState("");
-  const [importList, setImportList] = useState("");
+  const [exportList, setExportList] = useState(existingArea?.export_list ?? "");
+  const [importList, setImportList] = useState(existingArea?.import_list ?? "");
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const areaTypes = capabilities?.features?.areas?.area_types || [];
-
-  useEffect(() => {
-    if (!open) return;
-    const src = existingArea;
-    setAreaId(src?.area_id ?? "");
-    setAreaType(src?.area_type ?? "");
-    setNoSummary(src?.area_type_no_summary ?? false);
-    setNssaDefaultOriginate(src?.nssa_default_information_originate ?? false);
-    setRanges((src?.ranges || []).map((r) => ({ prefix: r.prefix, mode: ospfv3RangeMode(r) })));
-    setExportList(src?.export_list ?? "");
-    setImportList(src?.import_list ?? "");
-    setNewRangePrefix("");
-    setNewRangeMode("advertise");
-    setError(null);
-  }, [open, existingArea]);
 
   const handleClose = () => onOpenChange(false);
 
