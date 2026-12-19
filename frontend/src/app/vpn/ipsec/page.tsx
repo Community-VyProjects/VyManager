@@ -2,8 +2,7 @@
 
 export const dynamic = 'force-dynamic';
 
-import { useState, useEffect } from "react";
-import { Suspense } from "react";
+import { useCallback, useEffect, useRef, useState, Suspense, type ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { AppLayout } from "@/components/layout/AppLayout";
@@ -25,7 +24,6 @@ import {
   Plus,
   RefreshCw,
   Loader2,
-  AlertCircle,
   Pencil,
   Trash2,
   Network,
@@ -36,6 +34,8 @@ import {
   Server,
   Lock,
 } from "lucide-react";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { cn } from "@/lib/utils";
 import {
   ipsecService,
@@ -52,6 +52,15 @@ import {
   type RARadiusServer,
   type IPSecStatus,
 } from "@/lib/api/ipsec";
+import {
+  deleteProblem,
+  espModes,
+  ikeKeyExchanges,
+  RA_DEFAULT_SERVER_MODE,
+  settingsCurrent,
+  type IPSecDeleteSubject,
+} from "@/lib/api/ipsec-save-ops";
+import { caughtMessage } from "@/lib/api-error";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 import {
@@ -61,27 +70,58 @@ import {
   RemoteAccessModal,
   PoolModal,
   AuthPSKModal,
-  DeleteConfirmModal,
   SettingsModal,
   ProfileModal,
   RadiusServerModal,
 } from "@/components/vpn/ipsec";
 
+/** What a page confirm was opened for. */
+type ConfirmSubject =
+  | { kind: "s2sPeer"; name: string }
+  | { kind: "raConnection"; name: string }
+  | { kind: "ikeGroup"; name: string }
+  | { kind: "espGroup"; name: string }
+  | { kind: "psk"; name: string }
+  | { kind: "ppk"; name: string }
+  | { kind: "pool"; name: string }
+  | { kind: "radiusServer"; address: string }
+  | { kind: "profile"; name: string }
+  | { kind: "peerReset"; name: string }
+  | { kind: "allPeersReset" }
+  | { kind: "raReset" };
+
+type ModalName = "ike" | "esp" | "s2s" | "ra" | "pool" | "psk" | "ppk" | "profile" | "radius" | "settings";
+
+const mono = (chunks: ReactNode) => <span className="font-mono font-semibold">{chunks}</span>;
+
 function IPSecPageInner() {
   const t = useTranslations("ipsec");
+  const ts = useTranslations("ipsecSettings");
   const tc = useTranslations("common");
   const searchParams = useSearchParams();
-  const { canRead, canWrite } = usePermissions();
+  const { canRead, canWrite, isLoading: permissionsLoading } = usePermissions();
   const hasRead = canRead(FeatureGroup.IPSEC);
   const hasWrite = canWrite(FeatureGroup.IPSEC);
 
+  // `loading` covers the first load and Retry; `refreshing` covers the reload
+  // after a save, so open dialogs stay mounted while it runs.
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [config, setConfig] = useState<IPSecConfigResponse | null>(null);
   const [capabilities, setCapabilities] = useState<IPSecCapabilities | null>(null);
-  const [activeTab, setActiveTab] = useState("s2s");
 
-  // Modal state
+  const tabParam = searchParams.get("tab") ?? "s2s";
+  // A hand-picked tab holds until the link changes: any other query (or none) starts from its tab again.
+  const linkKey = searchParams.toString();
+  const [tabChoice, setTabChoice] = useState<{ link: string; tab: string } | null>(null);
+  const activeTab = tabChoice && tabChoice.link === linkKey ? tabChoice.tab : tabParam;
+
+  // Modal state. Each open bumps the modal's key, so it mounts with the values on screen; the
+  // edited row stays set after close so an Edit dialog does not turn into Add while it animates out.
+  const [modalKeys, setModalKeys] = useState<Record<ModalName, number>>({
+    ike: 0, esp: 0, s2s: 0, ra: 0, pool: 0, psk: 0, ppk: 0, profile: 0, radius: 0, settings: 0,
+  });
   const [showIKEModal, setShowIKEModal] = useState(false);
   const [editingIKE, setEditingIKE] = useState<IKEGroup | null>(null);
   const [showESPModal, setShowESPModal] = useState(false);
@@ -102,143 +142,298 @@ function IPSecPageInner() {
   const [editingRadius, setEditingRadius] = useState<RARadiusServer | null>(null);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
 
-  // Delete modal
-  const [deleteTarget, setDeleteTarget] = useState<{
-    type: string;
-    name: string;
-    onDelete: () => Promise<import("@/lib/api/ipsec").VyOSResponse>;
-    warning?: string;
-  } | null>(null);
+  // The subject stays set after close, so the dialog text does not change while it animates out.
+  const [confirmSubject, setConfirmSubject] = useState<ConfirmSubject | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
 
-  const fetchConfig = async (refresh = false) => {
-    try {
-      setLoading(true);
-      setError(null);
-      const [configData, capsData] = await Promise.all([
-        ipsecService.getConfig(refresh),
-        ipsecService.getCapabilities(),
-      ]);
-      setConfig(configData);
-      setCapabilities(capsData);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : t("page.loadConfigFailed"));
-    } finally {
-      setLoading(false);
-    }
+  const openModal = (name: ModalName, setOpen: (open: boolean) => void) => {
+    setModalKeys((keys) => ({ ...keys, [name]: keys[name] + 1 }));
+    setOpen(true);
+  };
+
+  const openConfirm = (subject: ConfirmSubject) => {
+    if (!hasWrite) return;
+    setConfirmSubject(subject);
+    setConfirmOpen(true);
+  };
+
+  /** Read config and capabilities; state is set only after the await. */
+  const loadData = useCallback(
+    async (refresh: boolean) => {
+      try {
+        const [configData, capsData] = await Promise.all([
+          ipsecService.getConfig(refresh),
+          ipsecService.getCapabilities(),
+        ]);
+        setConfig(configData);
+        setCapabilities(capsData);
+        setError(null);
+      } catch (err) {
+        setError(caughtMessage(err, t("page.loadConfigFailed")));
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [t],
+  );
+
+  /** Re-reads the device after a save or on Refresh; the page stays on screen meanwhile. */
+  const reload = () => {
+    setRefreshing(true);
+    return loadData(true);
+  };
+
+  const retry = () => {
+    setLoading(true);
+    void loadData(true);
   };
 
   // ---- Live tunnel status (operational, separate from config) ----
   const [tunnelStatus, setTunnelStatus] = useState<IPSecStatus | null>(null);
   const [statusLoading, setStatusLoading] = useState(false);
-  const [bouncing, setBouncing] = useState<string | null>(null);
-  const [statusMsg, setStatusMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
+  const [statusError, setStatusError] = useState<string | null>(null);
+  // The success notice of the last reset, shown on the tab that holds its button.
+  const [notice, setNotice] = useState<{ tab: "s2s" | "ra"; text: string } | null>(null);
+  // The status re-read after a reset; cleared on unmount.
+  const recheckTimer = useRef<number | null>(null);
 
-  const refreshStatus = async () => {
+  /** Reads the live status. State is set only after the await, so the mount effect may call it. */
+  const loadStatus = useCallback(async () => {
     try {
-      setStatusLoading(true);
-      setTunnelStatus(await ipsecService.getStatus());
-    } catch {
-      // Status is best-effort; leave the last snapshot in place on failure.
+      const status = await ipsecService.getStatus();
+      setTunnelStatus(status);
+      setStatusError(null);
+    } catch (err) {
+      // The last snapshot stays on screen; the failure shows on the site-to-site tab.
+      setStatusError(caughtMessage(err, t("page.s2s.statusFailed")));
     } finally {
       setStatusLoading(false);
     }
+  }, [t]);
+
+  /** The Refresh Status button and the re-read after a reset. */
+  const refreshStatus = () => {
+    setStatusLoading(true);
+    void loadStatus();
+  };
+
+  useEffect(() => () => {
+    if (recheckTimer.current !== null) window.clearTimeout(recheckTimer.current);
+  }, []);
+
+  /** Shows a reset's notice and re-reads the live status once strongSwan had a moment to re-establish. */
+  const resetDone = (tab: "s2s" | "ra", text: string, recheck: boolean) => {
+    setNotice({ tab, text });
+    if (!recheck) return;
+    if (recheckTimer.current !== null) window.clearTimeout(recheckTimer.current);
+    recheckTimer.current = window.setTimeout(() => {
+      recheckTimer.current = null;
+      refreshStatus();
+    }, 2000);
+  };
+
+  /** Runs a reset; the notice of an earlier one goes first. */
+  const resetRun = (reset: () => Promise<unknown>) => () => {
+    setNotice(null);
+    return reset();
   };
 
   /** Live tunnels belonging to a peer (names look like "<peer>-tunnel-<n>"). */
   const peerTunnels = (peerName: string) =>
-    (tunnelStatus?.tunnels ?? []).filter((t) => (t.name ?? "").startsWith(`${peerName}-tunnel-`));
-
-  const bouncePeer = async (peerName: string) => {
-    setBouncing(peerName);
-    setStatusMsg(null);
-    try {
-      await ipsecService.resetPeer(peerName);
-      setStatusMsg({ type: "ok", text: t("page.bouncedPeer", { name: peerName }) });
-      // Give strongSwan a moment to re-establish before re-reading state.
-      await new Promise((r) => setTimeout(r, 2000));
-      await refreshStatus();
-    } catch (err) {
-      setStatusMsg({ type: "err", text: err instanceof Error ? err.message : t("page.bouncePeerFailed") });
-    } finally {
-      setBouncing(null);
-    }
-  };
-
-  const resetAllPeers = async () => {
-    setBouncing("__all__");
-    setStatusMsg(null);
-    try {
-      await ipsecService.resetAllPeers();
-      setStatusMsg({ type: "ok", text: t("page.bouncedAll") });
-      await new Promise((r) => setTimeout(r, 2000));
-      await refreshStatus();
-    } catch (err) {
-      setStatusMsg({ type: "err", text: err instanceof Error ? err.message : t("page.bouncePeersFailed") });
-    } finally {
-      setBouncing(null);
-    }
-  };
-
-  const resetRemoteAccess = async () => {
-    setBouncing("__ra__");
-    setStatusMsg(null);
-    try {
-      await ipsecService.resetRemoteAccess();
-      setStatusMsg({ type: "ok", text: t("page.resetRaDone") });
-    } catch (err) {
-      setStatusMsg({ type: "err", text: err instanceof Error ? err.message : t("page.resetSessionsFailed") });
-    } finally {
-      setBouncing(null);
-    }
-  };
+    (tunnelStatus?.tunnels ?? []).filter((tunnel) => (tunnel.name ?? "").startsWith(`${peerName}-tunnel-`));
 
   useEffect(() => {
-    if (hasRead) {
-      fetchConfig();
-      refreshStatus();
-    }
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- load once on mount; a language switch re-renders via router.refresh()
-  }, [hasRead]);
+    if (!hasRead) return;
+    void loadData(false);
+    void loadStatus();
+  }, [hasRead, loadData, loadStatus]);
 
-  useEffect(() => {
-    setActiveTab(searchParams.get("tab") ?? "s2s");
-  }, [searchParams]);
+  const onSuccess = () => void reload();
 
-  const onSuccess = () => fetchConfig(true);
-
-  // Loading state
-  if (loading && !config) {
+  // While permissions load, `!config` below shows the loading spinner.
+  if (!hasRead && !permissionsLoading) {
     return (
       <AppLayout>
         <div className="flex items-center justify-center h-[calc(100vh-200px)]">
           <div className="text-center space-y-4">
-            <Loader2 className="h-12 w-12 animate-spin text-primary mx-auto" />
-            <p className="text-muted-foreground">{t("page.loadingConfig")}</p>
+            <Lock className="h-12 w-12 text-muted-foreground mx-auto" />
+            <p className="text-lg font-medium">{t("page.accessDenied")}</p>
+            <p className="text-sm text-muted-foreground">{t("page.noPermission")}</p>
           </div>
         </div>
       </AppLayout>
     );
   }
 
-  // Error state
-  if (error && !config) {
+  if (!config) {
     return (
       <AppLayout>
         <div className="flex items-center justify-center h-[calc(100vh-200px)]">
-          <div className="text-center space-y-4">
-            <AlertCircle className="h-12 w-12 text-destructive mx-auto" />
-            <p className="text-destructive font-medium">{t("page.loadFailed")}</p>
-            <p className="text-sm text-muted-foreground">{error}</p>
-            <Button onClick={() => fetchConfig(true)}>
-              <RefreshCw className="h-4 w-4 mr-2" /> {tc("retry")}
-            </Button>
-          </div>
+          {loading ? (
+            <div className="text-center space-y-4">
+              <Loader2 className="h-12 w-12 animate-spin text-primary mx-auto" />
+              <p className="text-muted-foreground">{t("page.loadingConfig")}</p>
+            </div>
+          ) : (
+            <div className="flex flex-col items-center gap-4">
+              <FormErrorLine message={error} />
+              <Button onClick={retry}>
+                <RefreshCw className="h-4 w-4 mr-2" /> {tc("retry")}
+              </Button>
+            </div>
+          )}
         </div>
       </AppLayout>
     );
   }
 
-  const totals = config?.totals;
+  /**
+   * Sends a delete unless the lab verify would refuse it (a group or pool another leaf names, the
+   * last RADIUS server a connection needs); then the dialog stays open with the keyed reason.
+   */
+  const checkedDelete = (subject: IPSecDeleteSubject, send: () => Promise<unknown>) => () => {
+    const issue = deleteProblem(config, subject);
+    if (!issue) return send();
+    return Promise.reject(new Error(t(`deleteProblem.${issue.problem}`, issue.params)));
+  };
+
+  /** The change the confirm runs, built each render from the config on screen. */
+  const pageConfirm = (subject: ConfirmSubject): PageConfirmAction => {
+    const shared = { title: tc("delete"), confirmLabel: tc("delete"), destructive: true, onSuccess: () => void reload() };
+    switch (subject.kind) {
+      case "s2sPeer":
+        return {
+          ...shared,
+          description: t.rich("confirm.s2sPeer", { name: subject.name, mono }),
+          failedMessage: t("confirmFailed.s2sPeer"),
+          run: () => ipsecService.deleteS2SPeer(subject.name),
+        };
+      case "raConnection":
+        return {
+          ...shared,
+          description: t.rich("confirm.raConnection", { name: subject.name, mono }),
+          failedMessage: t("confirmFailed.raConnection"),
+          run: () => ipsecService.deleteRAConnection(subject.name),
+        };
+      case "ikeGroup":
+        return {
+          ...shared,
+          description: t.rich("confirm.ikeGroup", { name: subject.name, mono }),
+          failedMessage: t("confirmFailed.ikeGroup"),
+          run: checkedDelete(subject, () => ipsecService.deleteIKEGroup(subject.name)),
+        };
+      case "espGroup":
+        return {
+          ...shared,
+          description: t.rich("confirm.espGroup", { name: subject.name, mono }),
+          failedMessage: t("confirmFailed.espGroup"),
+          run: checkedDelete(subject, () => ipsecService.deleteESPGroup(subject.name)),
+        };
+      case "psk":
+        return {
+          ...shared,
+          description: t.rich("confirm.psk", { name: subject.name, mono }),
+          failedMessage: t("confirmFailed.psk"),
+          run: () => ipsecService.deleteAuthPSK(subject.name),
+        };
+      case "ppk":
+        return {
+          ...shared,
+          description: t.rich("confirm.ppk", { name: subject.name, mono }),
+          failedMessage: t("confirmFailed.ppk"),
+          run: () => ipsecService.deleteAuthPPK(subject.name),
+        };
+      case "pool":
+        return {
+          ...shared,
+          description: t.rich("confirm.pool", { name: subject.name, mono }),
+          failedMessage: t("confirmFailed.pool"),
+          run: checkedDelete(subject, () => ipsecService.deleteRAPool(subject.name)),
+        };
+      case "radiusServer":
+        return {
+          ...shared,
+          description: t.rich("confirm.radiusServer", { address: subject.address, mono }),
+          failedMessage: t("confirmFailed.radiusServer"),
+          run: checkedDelete(subject, () => ipsecService.deleteRARadiusServer(subject.address)),
+        };
+      case "profile":
+        return {
+          ...shared,
+          description: t.rich("confirm.profile", { name: subject.name, mono }),
+          failedMessage: t("confirmFailed.profile"),
+          run: () => ipsecService.deleteProfile(subject.name),
+        };
+      // A reset changes the live tunnels, not the config; its Apply is the button's own label.
+      case "peerReset":
+        return {
+          title: t("page.s2s.bounceTitle"),
+          description: t.rich("confirm.peerReset", { name: subject.name, mono }),
+          confirmLabel: t("page.s2s.bounce"),
+          failedMessage: t("page.bouncePeerFailed"),
+          run: resetRun(() => ipsecService.resetPeer(subject.name)),
+          onSuccess: () => resetDone("s2s", t("page.bouncedPeer", { name: subject.name }), true),
+        };
+      case "allPeersReset":
+        return {
+          title: t("page.s2s.resetAllTitle"),
+          description: t("confirm.allPeersReset"),
+          confirmLabel: t("page.s2s.resetAll"),
+          failedMessage: t("page.bouncePeersFailed"),
+          run: resetRun(() => ipsecService.resetAllPeers()),
+          onSuccess: () => resetDone("s2s", t("page.bouncedAll"), true),
+        };
+      case "raReset":
+        return {
+          title: t("page.ra.resetSessionsTitle"),
+          description: t("confirm.raReset"),
+          confirmLabel: t("page.ra.resetSessions"),
+          failedMessage: t("page.resetSessionsFailed"),
+          run: resetRun(() => ipsecService.resetRemoteAccess()),
+          onSuccess: () => resetDone("ra", t("page.resetRaDone"), false),
+        };
+    }
+  };
+
+  const radiusServers = config.remote_access.radius.servers ?? [];
+
+  /** The confirm's subject is still there (a reload may have dropped it). */
+  const present = (subject: ConfirmSubject): boolean => {
+    switch (subject.kind) {
+      case "s2sPeer": return config.site_to_site_peers.some((peer) => peer.name === subject.name);
+      case "raConnection": return config.remote_access.connections.some((conn) => conn.name === subject.name);
+      case "ikeGroup": return config.ike_groups.some((group) => group.name === subject.name);
+      case "espGroup": return config.esp_groups.some((group) => group.name === subject.name);
+      case "psk": return config.authentication.psk.some((psk) => psk.name === subject.name);
+      case "ppk": return config.authentication.ppk.some((ppk) => ppk.name === subject.name);
+      case "pool": return config.remote_access.pools.some((pool) => pool.name === subject.name);
+      case "radiusServer": return radiusServers.some((srv) => srv.address === subject.address);
+      case "profile": return config.profiles.some((profile) => profile.name === subject.name);
+      case "peerReset": return config.site_to_site_peers.some((peer) => peer.name === subject.name);
+      case "allPeersReset": return config.site_to_site_peers.length > 0;
+      case "raReset": return config.remote_access.connections.length > 0;
+    }
+  };
+  const subjectPresent = confirmSubject !== null && present(confirmSubject);
+  if (confirmOpen && !subjectPresent) setConfirmOpen(false);
+
+  const writeBusy = refreshing;
+  const totals = config.totals;
+  const ikeGroupNames = config.ike_groups.map((group) => group.name);
+  const ikeKeyExchange = ikeKeyExchanges(config.ike_groups);
+  const espGroupNames = config.esp_groups.map((group) => group.name);
+  const ppkIds = config.authentication.ppk.flatMap((ppk) => ppk.identities ?? []);
+  const rangeSupported = !!capabilities?.features.pool_range.supported;
+  const retransmissionSupported = !!capabilities?.features.retransmission_options.supported;
+  const yes = t("page.settings.yes");
+  const no = t("page.settings.no");
+
+  const noticeLine = (tab: "s2s" | "ra") => notice?.tab === tab && (
+    <div role="status" className="mb-4 rounded-md border border-green-500/30 bg-green-500/10 px-3 py-2 text-sm text-green-700 dark:text-green-400">
+      {notice.text}
+    </div>
+  );
 
   return (
     <AppLayout>
@@ -251,80 +446,35 @@ function IPSecPageInner() {
                 <Shield className="h-8 w-8 text-primary" />
               </div>
               <div>
-                <h1 className="text-2xl font-bold">IPSec VPN</h1>
-                <p className="text-muted-foreground">
-                  {t("page.subtitle")}
-                </p>
+                <h1 className="text-2xl font-bold">{t("page.title")}</h1>
+                <p className="text-muted-foreground">{t("page.subtitle")}</p>
               </div>
             </div>
-            <Button variant="outline" size="sm" onClick={() => fetchConfig(true)} disabled={loading}>
-              <RefreshCw className={cn("h-4 w-4 mr-2", loading && "animate-spin")} />
+            <Button variant="outline" size="sm" onClick={() => void reload()} disabled={refreshing}>
+              <RefreshCw className={cn("h-4 w-4 mr-2", refreshing && "animate-spin")} />
               {tc("refresh")}
             </Button>
           </div>
+          {error && <div className="mt-3"><FormErrorLine message={error} /></div>}
 
           {/* Stats */}
           <div className="grid grid-cols-6 gap-3 mt-4">
-            <Card className="p-3">
-              <div className="flex items-center gap-2">
-                <Network className="h-4 w-4 text-blue-500" />
-                <div>
-                  <p className="text-xs text-muted-foreground">{t("page.stats.s2sPeers")}</p>
-                  <p className="font-semibold">{totals?.site_to_site_peers ?? 0}</p>
-                </div>
-              </div>
-            </Card>
-            <Card className="p-3">
-              <div className="flex items-center gap-2">
-                <Wifi className="h-4 w-4 text-green-500" />
-                <div>
-                  <p className="text-xs text-muted-foreground">{t("page.stats.raConns")}</p>
-                  <p className="font-semibold">{totals?.remote_access_connections ?? 0}</p>
-                </div>
-              </div>
-            </Card>
-            <Card className="p-3">
-              <div className="flex items-center gap-2">
-                <Shield className="h-4 w-4 text-purple-500" />
-                <div>
-                  <p className="text-xs text-muted-foreground">{t("page.ikeGroups")}</p>
-                  <p className="font-semibold">{totals?.ike_groups ?? 0}</p>
-                </div>
-              </div>
-            </Card>
-            <Card className="p-3">
-              <div className="flex items-center gap-2">
-                <Lock className="h-4 w-4 text-amber-500" />
-                <div>
-                  <p className="text-xs text-muted-foreground">{t("page.espGroups")}</p>
-                  <p className="font-semibold">{totals?.esp_groups ?? 0}</p>
-                </div>
-              </div>
-            </Card>
-            <Card className="p-3">
-              <div className="flex items-center gap-2">
-                <Database className="h-4 w-4 text-cyan-500" />
-                <div>
-                  <p className="text-xs text-muted-foreground">{t("page.pools")}</p>
-                  <p className="font-semibold">{totals?.remote_access_pools ?? 0}</p>
-                </div>
-              </div>
-            </Card>
-            <Card className="p-3">
-              <div className="flex items-center gap-2">
-                <Settings className="h-4 w-4 text-gray-500" />
-                <div>
-                  <p className="text-xs text-muted-foreground">{t("page.profiles")}</p>
-                  <p className="font-semibold">{totals?.profiles ?? 0}</p>
-                </div>
-              </div>
-            </Card>
+            <StatCard icon={Network} color="text-blue-500" label={t("page.stats.s2sPeers")} value={totals?.site_to_site_peers} />
+            <StatCard icon={Wifi} color="text-green-500" label={t("page.stats.raConns")} value={totals?.remote_access_connections} />
+            <StatCard icon={Shield} color="text-purple-500" label={t("page.ikeGroups")} value={totals?.ike_groups} />
+            <StatCard icon={Lock} color="text-amber-500" label={t("page.espGroups")} value={totals?.esp_groups} />
+            <StatCard icon={Database} color="text-cyan-500" label={t("page.pools")} value={totals?.remote_access_pools} />
+            <StatCard icon={Settings} color="text-gray-500" label={t("page.profiles")} value={totals?.profiles} />
           </div>
         </div>
 
         {/* Tabs */}
         <div className="flex-1 overflow-hidden">
-          <Tabs value={activeTab} onValueChange={setActiveTab} className="flex flex-col h-full">
+          <Tabs
+            value={activeTab}
+            onValueChange={(tab) => setTabChoice({ link: linkKey, tab })}
+            className="flex flex-col h-full"
+          >
             <div className="px-6 pt-4 border-b">
               <TabsList>
                 <TabsTrigger value="s2s">{t("page.tabs.siteToSite")}</TabsTrigger>
@@ -347,36 +497,28 @@ function IPSecPageInner() {
                       <Button variant="outline" size="sm" onClick={refreshStatus} disabled={statusLoading}>
                         <RefreshCw className={cn("h-4 w-4 mr-1", statusLoading && "animate-spin")} /> {t("page.s2s.refreshStatus")}
                       </Button>
-                      {hasWrite && (config?.site_to_site_peers.length ?? 0) > 0 && (
+                      {hasWrite && config.site_to_site_peers.length > 0 && (
                         <Button
                           variant="outline"
                           size="sm"
-                          onClick={resetAllPeers}
-                          disabled={bouncing !== null}
+                          onClick={() => openConfirm({ kind: "allPeersReset" })}
+                          disabled={writeBusy}
                           title={t("page.s2s.resetAllTitle")}
                         >
-                          {bouncing === "__all__" ? <Loader2 className="h-4 w-4 mr-1 animate-spin" /> : <Lock className="h-4 w-4 mr-1" />}
+                          <Lock className="h-4 w-4 mr-1" />
                           {t("page.s2s.resetAll")}
                         </Button>
                       )}
                       {hasWrite && (
-                        <Button size="sm" onClick={() => { setEditingS2S(null); setShowS2SModal(true); }}>
+                        <Button size="sm" disabled={writeBusy} onClick={() => { setEditingS2S(null); openModal("s2s", setShowS2SModal); }}>
                           <Plus className="h-4 w-4 mr-1" /> {t("page.s2s.addPeer")}
                         </Button>
                       )}
                     </div>
                   </div>
-                  {statusMsg && (
-                    <div className={cn(
-                      "mb-4 rounded-md border px-3 py-2 text-sm",
-                      statusMsg.type === "ok"
-                        ? "border-green-500/30 bg-green-500/10 text-green-700 dark:text-green-400"
-                        : "border-destructive/30 bg-destructive/10 text-destructive",
-                    )}>
-                      {statusMsg.text}
-                    </div>
-                  )}
-                  {(config?.site_to_site_peers.length ?? 0) === 0 ? (
+                  {noticeLine("s2s")}
+                  {statusError && <div className="mb-4"><FormErrorLine message={statusError} /></div>}
+                  {config.site_to_site_peers.length === 0 ? (
                     <EmptyState icon={Network} label={t("page.s2s.empty")} />
                   ) : (
                     <Table>
@@ -386,49 +528,48 @@ function IPSecPageInner() {
                           <TableHead>{t("page.s2s.remoteAddress")}</TableHead>
                           <TableHead>{t("page.ikeGroup")}</TableHead>
                           <TableHead>{t("page.espGroup")}</TableHead>
-                          <TableHead>VTI</TableHead>
+                          <TableHead>{t("page.s2s.vti")}</TableHead>
                           <TableHead>{t("page.s2s.tunnels")}</TableHead>
                           <TableHead>{tc("status")}</TableHead>
                           {hasWrite && <TableHead className="text-right">{tc("actions")}</TableHead>}
                         </TableRow>
                       </TableHeader>
                       <TableBody>
-                        {config?.site_to_site_peers.map((peer) => (
-                          <TableRow key={peer.name} className="group">
-                            <TableCell>
-                              <div>
-                                <span className="font-medium">{peer.name}</span>
-                                {peer.description && <p className="text-xs text-muted-foreground">{peer.description}</p>}
-                              </div>
-                            </TableCell>
-                            <TableCell>
-                              <code className="text-xs bg-muted px-1.5 py-0.5 rounded">
-                                {(peer.remote_address || []).join(", ") || t("page.na")}
-                              </code>
-                            </TableCell>
-                            <TableCell>{peer.ike_group || "-"}</TableCell>
-                            <TableCell>{peer.default_esp_group || "-"}</TableCell>
-                            <TableCell>
-                              {peer.vti?.bind ? (
-                                <Badge variant="secondary" className="font-mono text-xs">{peer.vti.bind}</Badge>
-                              ) : (
-                                <span className="text-muted-foreground">-</span>
-                              )}
-                            </TableCell>
-                            <TableCell><Badge variant="outline">{peer.tunnels.length}</Badge></TableCell>
-                            <TableCell>
-                              <div className="flex flex-col gap-1">
-                                {peer.disabled ? (
-                                  <Badge variant="secondary" className="bg-red-500/10 text-red-600 w-fit">{tc("disabled")}</Badge>
+                        {config.site_to_site_peers.map((peer) => {
+                          const live = peerTunnels(peer.name);
+                          const up = live.filter((tunnel) => (tunnel.state ?? "").toLowerCase() === "up").length;
+                          const allUp = up === live.length;
+                          return (
+                            <TableRow key={peer.name} className="group">
+                              <TableCell>
+                                <div>
+                                  <span className="font-medium">{peer.name}</span>
+                                  {peer.description && <p className="text-xs text-muted-foreground">{peer.description}</p>}
+                                </div>
+                              </TableCell>
+                              <TableCell>
+                                <code className="text-xs bg-muted px-1.5 py-0.5 rounded">
+                                  {(peer.remote_address || []).join(", ") || t("page.na")}
+                                </code>
+                              </TableCell>
+                              <TableCell>{peer.ike_group || "-"}</TableCell>
+                              <TableCell>{peer.default_esp_group || "-"}</TableCell>
+                              <TableCell>
+                                {peer.vti?.bind ? (
+                                  <Badge variant="secondary" className="font-mono text-xs">{peer.vti.bind}</Badge>
                                 ) : (
-                                  <Badge variant="secondary" className="bg-green-500/10 text-green-600 w-fit">{tc("enabled")}</Badge>
+                                  <span className="text-muted-foreground">-</span>
                                 )}
-                                {(() => {
-                                  const lts = peerTunnels(peer.name);
-                                  if (lts.length === 0) return null;
-                                  const up = lts.filter((t) => (t.state ?? "").toLowerCase() === "up").length;
-                                  const allUp = up === lts.length;
-                                  return (
+                              </TableCell>
+                              <TableCell><Badge variant="outline">{peer.tunnels.length}</Badge></TableCell>
+                              <TableCell>
+                                <div className="flex flex-col gap-1">
+                                  {peer.disabled ? (
+                                    <Badge variant="secondary" className="bg-red-500/10 text-red-600 w-fit">{tc("disabled")}</Badge>
+                                  ) : (
+                                    <Badge variant="secondary" className="bg-green-500/10 text-green-600 w-fit">{tc("enabled")}</Badge>
+                                  )}
+                                  {live.length > 0 && (
                                     <Badge
                                       variant="outline"
                                       className={cn(
@@ -438,41 +579,37 @@ function IPSecPageInner() {
                                       title={t("page.s2s.liveStatus")}
                                     >
                                       <span className={cn("inline-block h-1.5 w-1.5 rounded-full", allUp ? "bg-green-500" : "bg-amber-500")} />
-                                      {t("page.s2s.tunnelsUp", { up, total: lts.length })}
+                                      {t("page.s2s.tunnelsUp", { up, total: live.length })}
                                     </Badge>
-                                  );
-                                })()}
-                              </div>
-                            </TableCell>
-                            {hasWrite && (
-                              <TableCell className="text-right">
-                                <div className="flex items-center justify-end gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                  <Button
-                                    variant="ghost"
-                                    size="icon"
-                                    className="h-8 w-8"
-                                    disabled={bouncing !== null}
-                                    onClick={() => bouncePeer(peer.name)}
-                                    title={t("page.s2s.bounceTitle")}
-                                  >
-                                    {bouncing === peer.name ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
-                                  </Button>
-                                  <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => { setEditingS2S(peer); setShowS2SModal(true); }}>
-                                    <Pencil className="h-4 w-4" />
-                                  </Button>
-                                  <Button variant="ghost" size="icon" className="h-8 w-8 hover:bg-destructive/10" onClick={() => setDeleteTarget({
-                                    type: t("page.types.s2sPeer"),
-                                    name: peer.name,
-                                    onDelete: () => ipsecService.deleteS2SPeer(peer.name),
-                                    warning: peer.tunnels.length > 0 ? t("page.s2s.deleteWarning", { count: peer.tunnels.length }) : undefined,
-                                  })}>
-                                    <Trash2 className="h-4 w-4 text-destructive" />
-                                  </Button>
+                                  )}
                                 </div>
                               </TableCell>
-                            )}
-                          </TableRow>
-                        ))}
+                              {hasWrite && (
+                                <TableCell className="text-right">
+                                  <RowActions
+                                    editLabel={t("page.editRow", { name: peer.name })}
+                                    deleteLabel={t("page.deleteRow", { name: peer.name })}
+                                    onEdit={() => { setEditingS2S(peer); openModal("s2s", setShowS2SModal); }}
+                                    onDelete={() => openConfirm({ kind: "s2sPeer", name: peer.name })}
+                                    disabled={writeBusy}
+                                  >
+                                    <Button
+                                      variant="ghost"
+                                      size="icon"
+                                      className="h-8 w-8"
+                                      disabled={writeBusy}
+                                      onClick={() => openConfirm({ kind: "peerReset", name: peer.name })}
+                                      title={t("page.s2s.bounceTitle")}
+                                      aria-label={t("page.s2s.bounceRow", { name: peer.name })}
+                                    >
+                                      <RefreshCw className="h-4 w-4" />
+                                    </Button>
+                                  </RowActions>
+                                </TableCell>
+                              )}
+                            </TableRow>
+                          );
+                        })}
                       </TableBody>
                     </Table>
                   )}
@@ -483,36 +620,27 @@ function IPSecPageInner() {
                   <div className="flex items-center justify-between mb-4">
                     <h3 className="font-semibold">{t("page.ra.title")}</h3>
                     <div className="flex items-center gap-2">
-                      {hasWrite && (config?.remote_access.connections.length ?? 0) > 0 && (
+                      {hasWrite && config.remote_access.connections.length > 0 && (
                         <Button
                           variant="outline"
                           size="sm"
-                          onClick={resetRemoteAccess}
-                          disabled={bouncing !== null}
+                          onClick={() => openConfirm({ kind: "raReset" })}
+                          disabled={writeBusy}
                           title={t("page.ra.resetSessionsTitle")}
                         >
-                          {bouncing === "__ra__" ? <Loader2 className="h-4 w-4 mr-1 animate-spin" /> : <RefreshCw className="h-4 w-4 mr-1" />}
+                          <RefreshCw className="h-4 w-4 mr-1" />
                           {t("page.ra.resetSessions")}
                         </Button>
                       )}
                       {hasWrite && (
-                        <Button size="sm" onClick={() => { setEditingRA(null); setShowRAModal(true); }}>
+                        <Button size="sm" disabled={writeBusy} onClick={() => { setEditingRA(null); openModal("ra", setShowRAModal); }}>
                           <Plus className="h-4 w-4 mr-1" /> {t("page.ra.addConnection")}
                         </Button>
                       )}
                     </div>
                   </div>
-                  {statusMsg && activeTab === "ra" && (
-                    <div className={cn(
-                      "mb-4 rounded-md border px-3 py-2 text-sm",
-                      statusMsg.type === "ok"
-                        ? "border-green-500/30 bg-green-500/10 text-green-700 dark:text-green-400"
-                        : "border-destructive/30 bg-destructive/10 text-destructive",
-                    )}>
-                      {statusMsg.text}
-                    </div>
-                  )}
-                  {(config?.remote_access.connections.length ?? 0) === 0 ? (
+                  {noticeLine("ra")}
+                  {config.remote_access.connections.length === 0 ? (
                     <EmptyState icon={Wifi} label={t("page.ra.empty")} />
                   ) : (
                     <Table>
@@ -528,32 +656,31 @@ function IPSecPageInner() {
                         </TableRow>
                       </TableHeader>
                       <TableBody>
-                        {config?.remote_access.connections.map((conn) => (
+                        {config.remote_access.connections.map((conn) => (
                           <TableRow key={conn.name} className="group">
                             <TableCell>
-                              <div>
+                              <div className="flex items-center gap-2">
                                 <span className="font-medium">{conn.name}</span>
-                                {conn.description && <p className="text-xs text-muted-foreground">{conn.description}</p>}
+                                {conn.disabled && <Badge variant="secondary" className="text-xs bg-red-500/10 text-red-600">{tc("disabled")}</Badge>}
                               </div>
+                              {conn.description && <p className="text-xs text-muted-foreground">{conn.description}</p>}
                             </TableCell>
-                            <TableCell><code className="text-xs bg-muted px-1.5 py-0.5 rounded">{conn.local_address || tc("shown.any")}</code></TableCell>
+                            <TableCell><code className="text-xs bg-muted px-1.5 py-0.5 rounded">{conn.local_address || "-"}</code></TableCell>
                             <TableCell>{conn.ike_group || "-"}</TableCell>
                             <TableCell>{conn.esp_group || "-"}</TableCell>
                             <TableCell>{(conn.pools || []).join(", ") || "-"}</TableCell>
-                            <TableCell><Badge variant="outline" className="text-xs">{conn.auth_server_mode || "x509"}</Badge></TableCell>
+                            <TableCell>
+                              <Badge variant="outline" className="text-xs">{conn.auth_server_mode || RA_DEFAULT_SERVER_MODE}</Badge>
+                            </TableCell>
                             {hasWrite && (
                               <TableCell className="text-right">
-                                <div className="flex items-center justify-end gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                  <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => { setEditingRA(conn); setShowRAModal(true); }}>
-                                    <Pencil className="h-4 w-4" />
-                                  </Button>
-                                  <Button variant="ghost" size="icon" className="h-8 w-8 hover:bg-destructive/10" onClick={() => setDeleteTarget({
-                                    type: t("page.types.connection"), name: conn.name,
-                                    onDelete: () => ipsecService.deleteRAConnection(conn.name),
-                                  })}>
-                                    <Trash2 className="h-4 w-4 text-destructive" />
-                                  </Button>
-                                </div>
+                                <RowActions
+                                  editLabel={t("page.editRow", { name: conn.name })}
+                                  deleteLabel={t("page.deleteRow", { name: conn.name })}
+                                  onEdit={() => { setEditingRA(conn); openModal("ra", setShowRAModal); }}
+                                  onDelete={() => openConfirm({ kind: "raConnection", name: conn.name })}
+                                  disabled={writeBusy}
+                                />
                               </TableCell>
                             )}
                           </TableRow>
@@ -568,12 +695,12 @@ function IPSecPageInner() {
                   <div className="flex items-center justify-between mb-4">
                     <h3 className="font-semibold">{t("page.ikeGroups")}</h3>
                     {hasWrite && (
-                      <Button size="sm" onClick={() => { setEditingIKE(null); setShowIKEModal(true); }}>
+                      <Button size="sm" disabled={writeBusy} onClick={() => { setEditingIKE(null); openModal("ike", setShowIKEModal); }}>
                         <Plus className="h-4 w-4 mr-1" /> {t("page.ike.add")}
                       </Button>
                     )}
                   </div>
-                  {(config?.ike_groups.length ?? 0) === 0 ? (
+                  {config.ike_groups.length === 0 ? (
                     <EmptyState icon={Shield} label={t("page.ike.empty")} />
                   ) : (
                     <Table>
@@ -582,33 +709,28 @@ function IPSecPageInner() {
                           <TableHead>{tc("name")}</TableHead>
                           <TableHead>{t("page.ike.keyExchange")}</TableHead>
                           <TableHead>{t("page.lifetime")}</TableHead>
-                          <TableHead>DPD</TableHead>
-                          <TableHead>{t("page.proposals")}</TableHead>
+                          <TableHead>{t("page.ike.dpd")}</TableHead>
+                          <TableHead>{ts("shared.proposals")}</TableHead>
                           {hasWrite && <TableHead className="text-right">{tc("actions")}</TableHead>}
                         </TableRow>
                       </TableHeader>
                       <TableBody>
-                        {config?.ike_groups.map((g) => (
+                        {config.ike_groups.map((g) => (
                           <TableRow key={g.name} className="group">
                             <TableCell className="font-medium">{g.name}</TableCell>
-                            <TableCell><Badge variant="outline">{g.key_exchange || "ikev2"}</Badge></TableCell>
-                            <TableCell>{g.lifetime ? `${g.lifetime}s` : "-"}</TableCell>
-                            <TableCell>{g.dpd_action || tc("shown.none")}</TableCell>
+                            <TableCell>{g.key_exchange ? <Badge variant="outline">{g.key_exchange}</Badge> : "-"}</TableCell>
+                            <TableCell>{g.lifetime ? t("page.seconds", { value: g.lifetime }) : "-"}</TableCell>
+                            <TableCell>{g.dpd_action || "-"}</TableCell>
                             <TableCell>{g.proposals.length}</TableCell>
                             {hasWrite && (
                               <TableCell className="text-right">
-                                <div className="flex items-center justify-end gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                  <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => { setEditingIKE(g); setShowIKEModal(true); }}>
-                                    <Pencil className="h-4 w-4" />
-                                  </Button>
-                                  <Button variant="ghost" size="icon" className="h-8 w-8 hover:bg-destructive/10" onClick={() => setDeleteTarget({
-                                    type: t("page.ikeGroup"), name: g.name,
-                                    onDelete: () => ipsecService.deleteIKEGroup(g.name),
-                                    warning: t("page.ike.deleteWarning"),
-                                  })}>
-                                    <Trash2 className="h-4 w-4 text-destructive" />
-                                  </Button>
-                                </div>
+                                <RowActions
+                                  editLabel={t("page.editRow", { name: g.name })}
+                                  deleteLabel={t("page.deleteRow", { name: g.name })}
+                                  onEdit={() => { setEditingIKE(g); openModal("ike", setShowIKEModal); }}
+                                  onDelete={() => openConfirm({ kind: "ikeGroup", name: g.name })}
+                                  disabled={writeBusy}
+                                />
                               </TableCell>
                             )}
                           </TableRow>
@@ -623,47 +745,42 @@ function IPSecPageInner() {
                   <div className="flex items-center justify-between mb-4">
                     <h3 className="font-semibold">{t("page.espGroups")}</h3>
                     {hasWrite && (
-                      <Button size="sm" onClick={() => { setEditingESP(null); setShowESPModal(true); }}>
+                      <Button size="sm" disabled={writeBusy} onClick={() => { setEditingESP(null); openModal("esp", setShowESPModal); }}>
                         <Plus className="h-4 w-4 mr-1" /> {t("page.esp.add")}
                       </Button>
                     )}
                   </div>
-                  {(config?.esp_groups.length ?? 0) === 0 ? (
+                  {config.esp_groups.length === 0 ? (
                     <EmptyState icon={Lock} label={t("page.esp.empty")} />
                   ) : (
                     <Table>
                       <TableHeader>
                         <TableRow>
                           <TableHead>{tc("name")}</TableHead>
-                          <TableHead>{t("page.esp.mode")}</TableHead>
-                          <TableHead>PFS</TableHead>
+                          <TableHead>{ts("shared.mode")}</TableHead>
+                          <TableHead>{t("page.esp.pfs")}</TableHead>
                           <TableHead>{t("page.lifetime")}</TableHead>
-                          <TableHead>{t("page.proposals")}</TableHead>
+                          <TableHead>{ts("shared.proposals")}</TableHead>
                           {hasWrite && <TableHead className="text-right">{tc("actions")}</TableHead>}
                         </TableRow>
                       </TableHeader>
                       <TableBody>
-                        {config?.esp_groups.map((g) => (
+                        {config.esp_groups.map((g) => (
                           <TableRow key={g.name} className="group">
                             <TableCell className="font-medium">{g.name}</TableCell>
-                            <TableCell>{g.mode || tc("shown.tunnel")}</TableCell>
+                            <TableCell>{g.mode || "-"}</TableCell>
                             <TableCell>{g.pfs || "-"}</TableCell>
-                            <TableCell>{g.lifetime ? `${g.lifetime}s` : "-"}</TableCell>
+                            <TableCell>{g.lifetime ? t("page.seconds", { value: g.lifetime }) : "-"}</TableCell>
                             <TableCell>{g.proposals.length}</TableCell>
                             {hasWrite && (
                               <TableCell className="text-right">
-                                <div className="flex items-center justify-end gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                  <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => { setEditingESP(g); setShowESPModal(true); }}>
-                                    <Pencil className="h-4 w-4" />
-                                  </Button>
-                                  <Button variant="ghost" size="icon" className="h-8 w-8 hover:bg-destructive/10" onClick={() => setDeleteTarget({
-                                    type: t("page.espGroup"), name: g.name,
-                                    onDelete: () => ipsecService.deleteESPGroup(g.name),
-                                    warning: t("page.esp.deleteWarning"),
-                                  })}>
-                                    <Trash2 className="h-4 w-4 text-destructive" />
-                                  </Button>
-                                </div>
+                                <RowActions
+                                  editLabel={t("page.editRow", { name: g.name })}
+                                  deleteLabel={t("page.deleteRow", { name: g.name })}
+                                  onEdit={() => { setEditingESP(g); openModal("esp", setShowESPModal); }}
+                                  onDelete={() => openConfirm({ kind: "espGroup", name: g.name })}
+                                  disabled={writeBusy}
+                                />
                               </TableCell>
                             )}
                           </TableRow>
@@ -678,115 +795,42 @@ function IPSecPageInner() {
                   <div className="flex items-center justify-between mb-4">
                     <h3 className="font-semibold">{t("page.psk.title")}</h3>
                     {hasWrite && (
-                      <Button size="sm" onClick={() => { setEditingPSK(null); setShowPSKModal(true); }}>
+                      <Button size="sm" disabled={writeBusy} onClick={() => { setEditingPSK(null); openModal("psk", setShowPSKModal); }}>
                         <Plus className="h-4 w-4 mr-1" /> {t("page.psk.add")}
                       </Button>
                     )}
                   </div>
-                  {(config?.authentication.psk.length ?? 0) === 0 ? (
+                  {config.authentication.psk.length === 0 ? (
                     <EmptyState icon={Key} label={t("page.psk.empty")} />
                   ) : (
-                    <Table>
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead>{tc("name")}</TableHead>
-                          <TableHead>{t("page.psk.identities")}</TableHead>
-                          <TableHead>{t("page.psk.secret")}</TableHead>
-                          <TableHead>{t("page.psk.type")}</TableHead>
-                          {hasWrite && <TableHead className="text-right">{tc("actions")}</TableHead>}
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {config?.authentication.psk.map((psk) => (
-                          <TableRow key={psk.name} className="group">
-                            <TableCell className="font-medium">{psk.name}</TableCell>
-                            <TableCell>
-                              <div className="flex flex-wrap gap-1">
-                                {(psk.identities || []).slice(0, 3).map((id, i) => (
-                                  <Badge key={i} variant="outline" className="text-xs font-mono">{id}</Badge>
-                                ))}
-                                {(psk.identities || []).length > 3 && (
-                                  <Badge variant="secondary" className="text-xs">+{(psk.identities || []).length - 3}</Badge>
-                                )}
-                              </div>
-                            </TableCell>
-                            <TableCell><span className="text-muted-foreground">***</span></TableCell>
-                            <TableCell>{psk.secret_type || tc("shown.default")}</TableCell>
-                            {hasWrite && (
-                              <TableCell className="text-right">
-                                <div className="flex items-center justify-end gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                  <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => { setEditingPSK(psk); setShowPSKModal(true); }}>
-                                    <Pencil className="h-4 w-4" />
-                                  </Button>
-                                  <Button variant="ghost" size="icon" className="h-8 w-8 hover:bg-destructive/10" onClick={() => setDeleteTarget({
-                                    type: "PSK", name: psk.name,
-                                    onDelete: () => ipsecService.deleteAuthPSK(psk.name),
-                                  })}>
-                                    <Trash2 className="h-4 w-4 text-destructive" />
-                                  </Button>
-                                </div>
-                              </TableCell>
-                            )}
-                          </TableRow>
-                        ))}
-                      </TableBody>
-                    </Table>
+                    <AuthKeyTable
+                      keys={config.authentication.psk}
+                      hasWrite={hasWrite}
+                      disabled={writeBusy}
+                      onEdit={(psk) => { setEditingPSK(psk); openModal("psk", setShowPSKModal); }}
+                      onDelete={(name) => openConfirm({ kind: "psk", name })}
+                    />
                   )}
                   {capabilities?.features.ipsec.ppk && (
                     <div className="mt-8">
                       <div className="flex items-center justify-between mb-4">
                         <h3 className="font-semibold">{t("page.ppk.title")}</h3>
                         {hasWrite && (
-                          <Button size="sm" onClick={() => { setEditingPPK(null); setShowPPKModal(true); }}>
+                          <Button size="sm" disabled={writeBusy} onClick={() => { setEditingPPK(null); openModal("ppk", setShowPPKModal); }}>
                             <Plus className="h-4 w-4 mr-1" /> {t("page.ppk.add")}
                           </Button>
                         )}
                       </div>
-                      {(config?.authentication.ppk.length ?? 0) === 0 ? (
+                      {config.authentication.ppk.length === 0 ? (
                         <EmptyState icon={Key} label={t("page.ppk.empty")} />
                       ) : (
-                        <Table>
-                          <TableHeader>
-                            <TableRow>
-                              <TableHead>{tc("name")}</TableHead>
-                              <TableHead>{t("page.psk.identities")}</TableHead>
-                              <TableHead>{t("page.psk.secret")}</TableHead>
-                              <TableHead>{t("page.psk.type")}</TableHead>
-                              {hasWrite && <TableHead className="text-right">{tc("actions")}</TableHead>}
-                            </TableRow>
-                          </TableHeader>
-                          <TableBody>
-                            {config?.authentication.ppk.map((ppk) => (
-                              <TableRow key={ppk.name} className="group">
-                                <TableCell className="font-medium">{ppk.name}</TableCell>
-                                <TableCell>
-                                  <div className="flex flex-wrap gap-1">
-                                    {(ppk.identities || []).map((id) => (
-                                      <Badge key={id} variant="outline" className="text-xs font-mono">{id}</Badge>
-                                    ))}
-                                  </div>
-                                </TableCell>
-                                <TableCell><span className="text-muted-foreground">***</span></TableCell>
-                                <TableCell>{ppk.secret_type || tc("shown.default")}</TableCell>
-                                {hasWrite && (
-                                  <TableCell className="text-right">
-                                    <div className="flex items-center justify-end gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                      <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => { setEditingPPK(ppk); setShowPPKModal(true); }}>
-                                        <Pencil className="h-4 w-4" />
-                                      </Button>
-                                      <Button variant="ghost" size="icon" className="h-8 w-8 hover:bg-destructive/10" onClick={() => setDeleteTarget({
-                                        type: t("s2sModal.ppk"), name: ppk.name,
-                                        onDelete: () => ipsecService.deleteAuthPPK(ppk.name),
-                                      })}>
-                                        <Trash2 className="h-4 w-4 text-destructive" />
-                                      </Button>
-                                    </div>
-                                  </TableCell>
-                                )}
-                              </TableRow>
-                            ))}
-                          </TableBody>
-                        </Table>
+                        <AuthKeyTable
+                          keys={config.authentication.ppk}
+                          hasWrite={hasWrite}
+                          disabled={writeBusy}
+                          onEdit={(ppk) => { setEditingPPK(ppk); openModal("ppk", setShowPPKModal); }}
+                          onDelete={(name) => openConfirm({ kind: "ppk", name })}
+                        />
                       )}
                     </div>
                   )}
@@ -797,12 +841,12 @@ function IPSecPageInner() {
                   <div className="flex items-center justify-between mb-4">
                     <h3 className="font-semibold">{t("page.pool.title")}</h3>
                     {hasWrite && (
-                      <Button size="sm" onClick={() => { setEditingPool(null); setShowPoolModal(true); }}>
+                      <Button size="sm" disabled={writeBusy} onClick={() => { setEditingPool(null); openModal("pool", setShowPoolModal); }}>
                         <Plus className="h-4 w-4 mr-1" /> {t("page.pool.add")}
                       </Button>
                     )}
                   </div>
-                  {(config?.remote_access.pools.length ?? 0) === 0 ? (
+                  {config.remote_access.pools.length === 0 ? (
                     <EmptyState icon={Database} label={t("page.pool.empty")} />
                   ) : (
                     <Table>
@@ -810,40 +854,35 @@ function IPSecPageInner() {
                         <TableRow>
                           <TableHead>{tc("name")}</TableHead>
                           <TableHead>{t("page.pool.prefix")}</TableHead>
+                          {rangeSupported && <TableHead>{t("page.pool.range")}</TableHead>}
                           <TableHead>{t("page.pool.dnsServers")}</TableHead>
                           <TableHead>{t("page.pool.exclude")}</TableHead>
-                          {capabilities?.features.pool_range.supported && <TableHead>{t("page.pool.range")}</TableHead>}
                           {hasWrite && <TableHead className="text-right">{tc("actions")}</TableHead>}
                         </TableRow>
                       </TableHeader>
                       <TableBody>
-                        {config?.remote_access.pools.map((pool) => (
+                        {config.remote_access.pools.map((pool) => (
                           <TableRow key={pool.name} className="group">
                             <TableCell className="font-medium">{pool.name}</TableCell>
                             <TableCell className="font-mono text-xs">{pool.prefix || "-"}</TableCell>
-                            <TableCell>{(pool.name_servers || []).join(", ") || "-"}</TableCell>
-                            <TableCell>{(pool.exclude || []).join(", ") || "-"}</TableCell>
-                            {capabilities?.features.pool_range.supported && (
-                              <TableCell>
-                                {pool.range_start && pool.range_stop
-                                  ? `${pool.range_start} - ${pool.range_stop}`
+                            {rangeSupported && (
+                              <TableCell className="font-mono text-xs">
+                                {pool.range_start || pool.range_stop
+                                  ? `${pool.range_start || "?"} - ${pool.range_stop || "?"}`
                                   : "-"}
                               </TableCell>
                             )}
+                            <TableCell className="font-mono text-xs">{(pool.name_servers || []).join(", ") || "-"}</TableCell>
+                            <TableCell className="font-mono text-xs">{(pool.exclude || []).join(", ") || "-"}</TableCell>
                             {hasWrite && (
                               <TableCell className="text-right">
-                                <div className="flex items-center justify-end gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                  <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => { setEditingPool(pool); setShowPoolModal(true); }}>
-                                    <Pencil className="h-4 w-4" />
-                                  </Button>
-                                  <Button variant="ghost" size="icon" className="h-8 w-8 hover:bg-destructive/10" onClick={() => setDeleteTarget({
-                                    type: t("page.types.pool"), name: pool.name,
-                                    onDelete: () => ipsecService.deleteRAPool(pool.name),
-                                    warning: t("page.pool.deleteWarning"),
-                                  })}>
-                                    <Trash2 className="h-4 w-4 text-destructive" />
-                                  </Button>
-                                </div>
+                                <RowActions
+                                  editLabel={t("page.editRow", { name: pool.name })}
+                                  deleteLabel={t("page.deleteRow", { name: pool.name })}
+                                  onEdit={() => { setEditingPool(pool); openModal("pool", setShowPoolModal); }}
+                                  onDelete={() => openConfirm({ kind: "pool", name: pool.name })}
+                                  disabled={writeBusy}
+                                />
                               </TableCell>
                             )}
                           </TableRow>
@@ -858,7 +897,7 @@ function IPSecPageInner() {
                   <div className="flex items-center justify-between mb-4">
                     <h3 className="font-semibold">{t("page.settings.title")}</h3>
                     {hasWrite && (
-                      <Button size="sm" onClick={() => setShowSettingsModal(true)}>
+                      <Button size="sm" disabled={writeBusy} onClick={() => openModal("settings", setShowSettingsModal)}>
                         <Pencil className="h-4 w-4 mr-1" /> {t("page.settings.edit")}
                       </Button>
                     )}
@@ -867,71 +906,33 @@ function IPSecPageInner() {
                     <Card className="p-4 space-y-3">
                       <h4 className="text-sm font-medium">{t("page.settings.options")}</h4>
                       <div className="space-y-2 text-sm">
-                        <div className="flex justify-between">
-                          <span className="text-muted-foreground">{t("page.settings.disableRouteAutoinstall")}</span>
-                          <Badge variant={config?.options.disable_route_autoinstall ? "default" : "secondary"}>
-                            {config?.options.disable_route_autoinstall ? t("page.settings.yes") : t("page.settings.no")}
-                          </Badge>
-                        </div>
-                        <div className="flex justify-between">
-                          <span className="text-muted-foreground">FlexVPN</span>
-                          <Badge variant={config?.options.flexvpn ? "default" : "secondary"}>
-                            {config?.options.flexvpn ? tc("enabled") : tc("disabled")}
-                          </Badge>
-                        </div>
-                        <div className="flex justify-between">
-                          <span className="text-muted-foreground">{t("page.settings.virtualIp")}</span>
-                          <Badge variant={config?.options.virtual_ip ? "default" : "secondary"}>
-                            {config?.options.virtual_ip ? tc("enabled") : tc("disabled")}
-                          </Badge>
-                        </div>
-                        <div className="flex justify-between">
-                          <span className="text-muted-foreground">{t("page.settings.disableUniqReqIds")}</span>
-                          <Badge variant={config?.disable_uniqreqids ? "default" : "secondary"}>
-                            {config?.disable_uniqreqids ? t("page.settings.yes") : t("page.settings.no")}
-                          </Badge>
-                        </div>
-                        <div className="flex justify-between">
-                          <span className="text-muted-foreground">{t("page.settings.optionsInterface")}</span>
-                          <span className="font-mono">{config?.options.interface || tc("shown.none")}</span>
-                        </div>
+                        <YesNoRow label={t("page.settings.disableRouteAutoinstall")} value={config.options.disable_route_autoinstall} yes={yes} no={no} />
+                        <YesNoRow label={t("page.settings.flexvpn")} value={config.options.flexvpn} yes={yes} no={no} />
+                        <YesNoRow label={t("page.settings.virtualIp")} value={config.options.virtual_ip} yes={yes} no={no} />
+                        <YesNoRow label={t("page.settings.disableUniqReqIds")} value={config.disable_uniqreqids} yes={yes} no={no} />
+                        <InfoRow label={t("page.settings.optionsInterface")} value={config.options.interface} />
                       </div>
                     </Card>
                     <Card className="p-4 space-y-3">
                       <h4 className="text-sm font-medium">{t("page.settings.logging")}</h4>
                       <div className="space-y-2 text-sm">
-                        <div className="flex justify-between">
-                          <span className="text-muted-foreground">{t("page.settings.level")}</span>
-                          <span>{config?.log.level || tc("shown.default")}</span>
-                        </div>
-                        <div className="flex justify-between">
-                          <span className="text-muted-foreground">{t("page.settings.subsystems")}</span>
-                          <span>{(config?.log.subsystems || []).join(", ") || tc("shown.none")}</span>
-                        </div>
+                        <InfoRow label={t("page.settings.level")} value={config.log.level} />
+                        <InfoRow label={t("page.settings.subsystems")} value={(config.log.subsystems || []).join(", ")} />
                       </div>
-                      {capabilities?.features.retransmission_options.supported && (
+                      {retransmissionSupported && (
                         <>
                           <h4 className="text-sm font-medium pt-2">{t("page.settings.retransmission")}</h4>
                           <div className="space-y-2 text-sm">
-                            <div className="flex justify-between">
-                              <span className="text-muted-foreground">{t("page.settings.attempts")}</span>
-                              <span>{config?.options.retransmission_attempts || tc("shown.default")}</span>
-                            </div>
-                            <div className="flex justify-between">
-                              <span className="text-muted-foreground">{t("page.settings.base")}</span>
-                              <span>{config?.options.retransmission_base || tc("shown.default")}</span>
-                            </div>
-                            <div className="flex justify-between">
-                              <span className="text-muted-foreground">{t("page.settings.timeout")}</span>
-                              <span>{config?.options.retransmission_timeout || tc("shown.default")}</span>
-                            </div>
+                            <InfoRow label={t("page.settings.attempts")} value={config.options.retransmission_attempts} />
+                            <InfoRow label={t("page.settings.base")} value={config.options.retransmission_base} />
+                            <InfoRow label={t("page.settings.timeout")} value={config.options.retransmission_timeout} />
                           </div>
                         </>
                       )}
                     </Card>
                     <Card className="p-4 space-y-3">
                       <h4 className="text-sm font-medium">{t("page.settings.interfaces")}</h4>
-                      {config?.interfaces && config.interfaces.length > 0 ? (
+                      {config.interfaces.length > 0 ? (
                         <div className="flex flex-wrap gap-2">
                           {config.interfaces.map((iface) => (
                             <Badge key={iface} variant="outline" className="font-mono">{iface}</Badge>
@@ -944,22 +945,10 @@ function IPSecPageInner() {
                     <Card className="p-4 space-y-3">
                       <h4 className="text-sm font-medium">{t("page.tabs.remoteAccess")}</h4>
                       <div className="space-y-2 text-sm">
-                        <div className="flex justify-between">
-                          <span className="text-muted-foreground">{t("page.settings.dhcpInterface")}</span>
-                          <span className="font-mono">{config?.remote_access.dhcp.interface || tc("shown.none")}</span>
-                        </div>
-                        <div className="flex justify-between">
-                          <span className="text-muted-foreground">{t("page.settings.dhcpServer")}</span>
-                          <span className="font-mono">{config?.remote_access.dhcp.server || tc("shown.none")}</span>
-                        </div>
-                        <div className="flex justify-between">
-                          <span className="text-muted-foreground">{t("page.settings.nasIdentifier")}</span>
-                          <span>{config?.remote_access.radius.nas_identifier || tc("shown.none")}</span>
-                        </div>
-                        <div className="flex justify-between">
-                          <span className="text-muted-foreground">{t("page.settings.radiusTimeout")}</span>
-                          <span>{config?.remote_access.radius.timeout || tc("shown.default")}</span>
-                        </div>
+                        <InfoRow label={t("page.settings.dhcpInterface")} value={config.remote_access.dhcp.interface} />
+                        <InfoRow label={t("page.settings.dhcpServer")} value={config.remote_access.dhcp.server} />
+                        <InfoRow label={t("page.settings.nasIdentifier")} value={config.remote_access.radius.nas_identifier} />
+                        <InfoRow label={t("page.settings.radiusTimeout")} value={config.remote_access.radius.timeout} />
                       </div>
                     </Card>
                   </div>
@@ -967,28 +956,28 @@ function IPSecPageInner() {
                   <div className="flex items-center justify-between mt-8 mb-4">
                     <h3 className="font-semibold">{t("page.radius.title")}</h3>
                     {hasWrite && (
-                      <Button size="sm" onClick={() => { setEditingRadius(null); setShowRadiusModal(true); }}>
-                        <Plus className="h-4 w-4 mr-1" /> {t("page.radius.add")}
+                      <Button size="sm" disabled={writeBusy} onClick={() => { setEditingRadius(null); openModal("radius", setShowRadiusModal); }}>
+                        <Plus className="h-4 w-4 mr-1" /> {tc("addServer")}
                       </Button>
                     )}
                   </div>
-                  {(config?.remote_access.radius.servers?.length ?? 0) === 0 ? (
+                  {radiusServers.length === 0 ? (
                     <EmptyState icon={Server} label={t("page.radius.empty")} />
                   ) : (
                     <Table>
                       <TableHeader>
                         <TableRow>
                           <TableHead>{t("radiusModal.address")}</TableHead>
-                          <TableHead>{t("radiusModal.port")}</TableHead>
+                          <TableHead>{tc("port")}</TableHead>
                           <TableHead>{tc("status")}</TableHead>
                           {hasWrite && <TableHead className="text-right">{tc("actions")}</TableHead>}
                         </TableRow>
                       </TableHeader>
                       <TableBody>
-                        {config?.remote_access.radius.servers?.map((server) => (
+                        {radiusServers.map((server) => (
                           <TableRow key={server.address} className="group">
                             <TableCell className="font-mono">{server.address}</TableCell>
-                            <TableCell>{server.port || tc("shown.default")}</TableCell>
+                            <TableCell>{server.port || "-"}</TableCell>
                             <TableCell>
                               <div className="flex gap-1">
                                 <Badge variant={server.disabled ? "secondary" : "default"}>{server.disabled ? tc("disabled") : tc("enabled")}</Badge>
@@ -997,17 +986,13 @@ function IPSecPageInner() {
                             </TableCell>
                             {hasWrite && (
                               <TableCell className="text-right">
-                                <div className="flex items-center justify-end gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                  <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => { setEditingRadius(server); setShowRadiusModal(true); }}>
-                                    <Pencil className="h-4 w-4" />
-                                  </Button>
-                                  <Button variant="ghost" size="icon" className="h-8 w-8 hover:bg-destructive/10" onClick={() => setDeleteTarget({
-                                    type: t("page.types.radiusServer"), name: server.address,
-                                    onDelete: () => ipsecService.deleteRARadiusServer(server.address),
-                                  })}>
-                                    <Trash2 className="h-4 w-4 text-destructive" />
-                                  </Button>
-                                </div>
+                                <RowActions
+                                  editLabel={t("page.editRow", { name: server.address })}
+                                  deleteLabel={t("page.deleteRow", { name: server.address })}
+                                  onEdit={() => { setEditingRadius(server); openModal("radius", setShowRadiusModal); }}
+                                  onDelete={() => openConfirm({ kind: "radiusServer", address: server.address })}
+                                  disabled={writeBusy}
+                                />
                               </TableCell>
                             )}
                           </TableRow>
@@ -1019,12 +1004,12 @@ function IPSecPageInner() {
                   <div className="flex items-center justify-between mt-8 mb-4">
                     <h3 className="font-semibold">{t("page.profiles")}</h3>
                     {hasWrite && (
-                      <Button size="sm" onClick={() => { setEditingProfile(null); setShowProfileModal(true); }}>
+                      <Button size="sm" disabled={writeBusy} onClick={() => { setEditingProfile(null); openModal("profile", setShowProfileModal); }}>
                         <Plus className="h-4 w-4 mr-1" /> {t("page.profile.add")}
                       </Button>
                     )}
                   </div>
-                  {(config?.profiles.length ?? 0) === 0 ? (
+                  {config.profiles.length === 0 ? (
                     <EmptyState icon={Settings} label={t("page.profile.empty")} />
                   ) : (
                     <Table>
@@ -1038,7 +1023,7 @@ function IPSecPageInner() {
                         </TableRow>
                       </TableHeader>
                       <TableBody>
-                        {config?.profiles.map((profile) => (
+                        {config.profiles.map((profile) => (
                           <TableRow key={profile.name} className="group">
                             <TableCell className="font-medium">
                               <div className="flex items-center gap-2">
@@ -1051,17 +1036,13 @@ function IPSecPageInner() {
                             <TableCell className="font-mono text-xs">{(profile.bind_tunnels || []).join(", ") || "-"}</TableCell>
                             {hasWrite && (
                               <TableCell className="text-right">
-                                <div className="flex items-center justify-end gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                  <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => { setEditingProfile(profile); setShowProfileModal(true); }}>
-                                    <Pencil className="h-4 w-4" />
-                                  </Button>
-                                  <Button variant="ghost" size="icon" className="h-8 w-8 hover:bg-destructive/10" onClick={() => setDeleteTarget({
-                                    type: t("page.types.profile"), name: profile.name,
-                                    onDelete: () => ipsecService.deleteProfile(profile.name),
-                                  })}>
-                                    <Trash2 className="h-4 w-4 text-destructive" />
-                                  </Button>
-                                </div>
+                                <RowActions
+                                  editLabel={t("page.editRow", { name: profile.name })}
+                                  deleteLabel={t("page.deleteRow", { name: profile.name })}
+                                  onEdit={() => { setEditingProfile(profile); openModal("profile", setShowProfileModal); }}
+                                  onDelete={() => openConfirm({ kind: "profile", name: profile.name })}
+                                  disabled={writeBusy}
+                                />
                               </TableCell>
                             )}
                           </TableRow>
@@ -1078,101 +1059,255 @@ function IPSecPageInner() {
 
       {/* Modals */}
       <IKEGroupModal
+        key={`ike-${modalKeys.ike}`}
         open={showIKEModal}
-        onOpenChange={(open) => { setShowIKEModal(open); if (!open) setEditingIKE(null); }}
+        onOpenChange={setShowIKEModal}
         onSuccess={onSuccess}
         capabilities={capabilities}
         existingGroup={editingIKE}
+        groupNames={ikeGroupNames}
+        users={{ peers: config.site_to_site_peers, connections: config.remote_access.connections }}
       />
       <ESPGroupModal
+        key={`esp-${modalKeys.esp}`}
         open={showESPModal}
-        onOpenChange={(open) => { setShowESPModal(open); if (!open) setEditingESP(null); }}
+        onOpenChange={setShowESPModal}
         onSuccess={onSuccess}
         capabilities={capabilities}
         existingGroup={editingESP}
+        groupNames={espGroupNames}
+        peers={config.site_to_site_peers}
       />
       <SiteToSiteModal
+        key={`s2s-${modalKeys.s2s}`}
         open={showS2SModal}
-        onOpenChange={(open) => { setShowS2SModal(open); if (!open) setEditingS2S(null); }}
+        onOpenChange={setShowS2SModal}
         onSuccess={onSuccess}
         capabilities={capabilities}
-        ikeGroups={config?.ike_groups || []}
-        espGroups={config?.esp_groups || []}
-        ppkIds={(config?.authentication.ppk || []).flatMap((ppk) => ppk.identities || [])}
+        ikeGroups={ikeGroupNames}
+        espGroups={espGroupNames}
+        ppkIds={ppkIds}
         existingPeer={editingS2S}
+        context={{
+          peers: config.site_to_site_peers.map((peer) => peer.name),
+          ikeKeyExchange,
+          espMode: espModes(config.esp_groups),
+        }}
       />
       <RemoteAccessModal
+        key={`ra-${modalKeys.ra}`}
         open={showRAModal}
-        onOpenChange={(open) => { setShowRAModal(open); if (!open) setEditingRA(null); }}
+        onOpenChange={setShowRAModal}
         onSuccess={onSuccess}
         capabilities={capabilities}
-        ikeGroups={config?.ike_groups || []}
-        espGroups={config?.esp_groups || []}
-        pools={config?.remote_access.pools || []}
-        ppkIds={(config?.authentication.ppk || []).flatMap((ppk) => ppk.identities || [])}
+        ikeGroups={ikeGroupNames}
+        espGroups={espGroupNames}
+        poolNames={config.remote_access.pools.map((pool) => pool.name)}
+        ppkIds={ppkIds}
         existingConnection={editingRA}
+        context={{
+          connections: config.remote_access.connections.map((conn) => conn.name),
+          dhcpServer: config.remote_access.dhcp.server,
+          radiusServers: radiusServers.length,
+          ikeKeyExchange,
+        }}
       />
       <PoolModal
+        key={`pool-${modalKeys.pool}`}
         open={showPoolModal}
-        onOpenChange={(open) => { setShowPoolModal(open); if (!open) setEditingPool(null); }}
+        onOpenChange={setShowPoolModal}
         onSuccess={onSuccess}
         capabilities={capabilities}
         existingPool={editingPool}
+        poolNames={config.remote_access.pools.map((pool) => pool.name)}
       />
       <AuthPSKModal
+        key={`psk-${modalKeys.psk}`}
+        kind="psk"
         open={showPSKModal}
-        onOpenChange={(open) => { setShowPSKModal(open); if (!open) setEditingPSK(null); }}
+        onOpenChange={setShowPSKModal}
         onSuccess={onSuccess}
-        existingPSK={editingPSK}
         capabilities={capabilities}
+        existingKey={editingPSK}
+        keys={config.authentication.psk}
       />
       <AuthPSKModal
-        open={showPPKModal}
-        onOpenChange={(open) => { setShowPPKModal(open); if (!open) setEditingPPK(null); }}
-        onSuccess={onSuccess}
-        existingPSK={editingPPK}
-        capabilities={capabilities}
+        key={`ppk-${modalKeys.ppk}`}
         kind="ppk"
+        open={showPPKModal}
+        onOpenChange={setShowPPKModal}
+        onSuccess={onSuccess}
+        capabilities={capabilities}
+        existingKey={editingPPK}
+        keys={config.authentication.ppk}
       />
       <ProfileModal
+        key={`profile-${modalKeys.profile}`}
         open={showProfileModal}
-        onOpenChange={(open) => { setShowProfileModal(open); if (!open) setEditingProfile(null); }}
+        onOpenChange={setShowProfileModal}
         onSuccess={onSuccess}
         capabilities={capabilities}
-        ikeGroups={config?.ike_groups || []}
-        espGroups={config?.esp_groups || []}
+        ikeGroups={ikeGroupNames}
+        espGroups={espGroupNames}
         existingProfile={editingProfile}
+        profileNames={config.profiles.map((profile) => profile.name)}
       />
       <RadiusServerModal
+        key={`radius-${modalKeys.radius}`}
         open={showRadiusModal}
-        onOpenChange={(open) => { setShowRadiusModal(open); if (!open) setEditingRadius(null); }}
+        onOpenChange={setShowRadiusModal}
         onSuccess={onSuccess}
         existingServer={editingRadius}
+        configuredServers={radiusServers.map((srv) => srv.address)}
       />
-      {deleteTarget && (
-        <DeleteConfirmModal
-          open={!!deleteTarget}
-          onOpenChange={(open) => { if (!open) setDeleteTarget(null); }}
-          onSuccess={onSuccess}
-          itemType={deleteTarget.type}
-          itemName={deleteTarget.name}
-          onDelete={deleteTarget.onDelete}
-          warning={deleteTarget.warning}
-        />
-      )}
       <SettingsModal
+        key={`settings-${modalKeys.settings}`}
         open={showSettingsModal}
         onOpenChange={setShowSettingsModal}
         onSuccess={onSuccess}
         capabilities={capabilities}
-        currentOptions={config?.options || {}}
-        currentLog={config?.log || {}}
-        currentInterfaces={config?.interfaces || []}
-        disableUniqreqids={config?.disable_uniqreqids || false}
-        currentDhcp={config?.remote_access.dhcp || {}}
-        currentRadius={config?.remote_access.radius || {}}
+        current={settingsCurrent(config)}
+        connections={config.remote_access.connections}
+      />
+      <PageConfirmDialog
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        action={confirmSubject && pageConfirm(confirmSubject)}
       />
     </AppLayout>
+  );
+}
+
+function StatCard({
+  icon: Icon,
+  color,
+  label,
+  value,
+}: {
+  icon: React.ComponentType<{ className?: string }>;
+  color: string;
+  label: string;
+  value: number | undefined;
+}) {
+  return (
+    <Card className="p-3">
+      <div className="flex items-center gap-2">
+        <Icon className={cn("h-4 w-4", color)} />
+        <div>
+          <p className="text-xs text-muted-foreground">{label}</p>
+          <p className="font-semibold">{value ?? 0}</p>
+        </div>
+      </div>
+    </Card>
+  );
+}
+
+/** The PSK and PPK tables: the secret is never shown. */
+function AuthKeyTable<K extends AuthPPK | AuthPSK>({
+  keys,
+  hasWrite,
+  disabled,
+  onEdit,
+  onDelete,
+}: {
+  keys: K[];
+  hasWrite: boolean;
+  disabled: boolean;
+  onEdit: (key: K) => void;
+  onDelete: (name: string) => void;
+}) {
+  const t = useTranslations("ipsec");
+  const tc = useTranslations("common");
+  return (
+    <Table>
+      <TableHeader>
+        <TableRow>
+          <TableHead>{tc("name")}</TableHead>
+          <TableHead>{t("page.psk.identities")}</TableHead>
+          <TableHead>{t("page.psk.type")}</TableHead>
+          {hasWrite && <TableHead className="text-right">{tc("actions")}</TableHead>}
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {keys.map((key) => (
+          <TableRow key={key.name} className="group">
+            <TableCell className="font-medium">{key.name}</TableCell>
+            <TableCell>
+              <div className="flex flex-wrap gap-1">
+                {(key.identities || []).map((id) => (
+                  <Badge key={id} variant="outline" className="text-xs font-mono">{id}</Badge>
+                ))}
+              </div>
+            </TableCell>
+            <TableCell>{key.secret_type || "-"}</TableCell>
+            {hasWrite && (
+              <TableCell className="text-right">
+                <RowActions
+                  editLabel={t("page.editRow", { name: key.name })}
+                  deleteLabel={t("page.deleteRow", { name: key.name })}
+                  onEdit={() => onEdit(key)}
+                  onDelete={() => onDelete(key.name)}
+                  disabled={disabled}
+                />
+              </TableCell>
+            )}
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
+  );
+}
+
+function RowActions({
+  editLabel,
+  deleteLabel,
+  onEdit,
+  onDelete,
+  disabled,
+  children,
+}: {
+  editLabel: string;
+  deleteLabel: string;
+  onEdit: () => void;
+  onDelete: () => void;
+  disabled: boolean;
+  children?: ReactNode;
+}) {
+  return (
+    <div className="flex items-center justify-end gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+      {children}
+      <Button variant="ghost" size="icon" className="h-8 w-8" aria-label={editLabel} onClick={onEdit} disabled={disabled}>
+        <Pencil className="h-4 w-4" />
+      </Button>
+      <Button
+        variant="ghost"
+        size="icon"
+        className="h-8 w-8 text-destructive hover:text-destructive"
+        aria-label={deleteLabel}
+        onClick={onDelete}
+        disabled={disabled}
+      >
+        <Trash2 className="h-4 w-4" />
+      </Button>
+    </div>
+  );
+}
+
+function YesNoRow({ label, value, yes, no }: { label: string; value?: boolean; yes: string; no: string }) {
+  return (
+    <div className="flex justify-between">
+      <span className="text-muted-foreground">{label}</span>
+      <Badge variant={value ? "default" : "secondary"}>{value ? yes : no}</Badge>
+    </div>
+  );
+}
+
+function InfoRow({ label, value }: { label: string; value?: string | null }) {
+  return (
+    <div className="flex justify-between">
+      <span className="text-muted-foreground">{label}</span>
+      <span className="font-mono">{value || "-"}</span>
+    </div>
   );
 }
 

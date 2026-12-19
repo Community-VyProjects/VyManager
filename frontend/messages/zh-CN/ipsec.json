@@ -8,7 +8,6 @@
     "resetRaDone": "已重置所有远程访问会话。",
     "resetSessionsFailed": "重置会话失败",
     "loadingConfig": "正在加载 IPSec 配置...",
-    "loadFailed": "加载配置失败",
     "subtitle": "管理站点到站点和远程访问 IPSec 隧道",
     "na": "无",
     "ikeGroup": "IKE 组",
@@ -17,7 +16,6 @@
     "espGroups": "ESP 组",
     "pools": "地址池",
     "lifetime": "生存时间",
-    "proposals": "提议",
     "stats": {
       "s2sPeers": "站点到站点对端",
       "raConns": "远程访问连接"
@@ -29,15 +27,12 @@
       "settings": "设置"
     },
     "types": {
-      "s2sPeer": "站点到站点对端",
-      "connection": "连接",
-      "pool": "地址池",
-      "radiusServer": "RADIUS 服务器",
-      "profile": "配置文件"
+      "connection": "连接"
     },
     "s2s": {
       "title": "站点到站点对端",
       "refreshStatus": "刷新状态",
+      "statusFailed": "加载隧道状态失败",
       "resetAllTitle": "重置所有站点到站点对端",
       "resetAll": "全部重置",
       "addPeer": "添加对端",
@@ -47,8 +42,10 @@
       "tunnels": "隧道",
       "liveStatus": "实时隧道状态",
       "tunnelsUp": "{up}/{total} 已建立",
-      "bounceTitle": "重置隧道（重置对端）",
-      "deleteWarning": "{count, plural, one {该对端有 # 条隧道，也将一并删除。} other {该对端有 # 条隧道，也将一并删除。}}"
+      "bounceTitle": "重置对端",
+      "vti": "VTI",
+      "bounceRow": "重置 {name}",
+      "bounce": "重置"
     },
     "ra": {
       "title": "远程访问连接",
@@ -63,20 +60,18 @@
       "add": "添加 IKE 组",
       "empty": "尚未配置 IKE 组",
       "keyExchange": "密钥交换",
-      "deleteWarning": "删除此 IKE 组可能会影响引用它的对端。"
+      "dpd": "DPD"
     },
     "esp": {
       "add": "添加 ESP 组",
       "empty": "尚未配置 ESP 组",
-      "mode": "模式",
-      "deleteWarning": "删除此 ESP 组可能会影响引用它的对端/隧道。"
+      "pfs": "PFS"
     },
     "psk": {
       "title": "预共享密钥",
       "add": "添加 PSK",
       "empty": "尚未配置预共享密钥",
       "identities": "身份标识",
-      "secret": "密钥",
       "type": "类型"
     },
     "pool": {
@@ -86,8 +81,7 @@
       "prefix": "前缀",
       "dnsServers": "DNS 服务器",
       "exclude": "排除",
-      "range": "范围",
-      "deleteWarning": "使用此地址池的连接可能会受到影响。"
+      "range": "范围"
     },
     "settings": {
       "title": "全局设置",
@@ -99,7 +93,7 @@
       "yes": "是",
       "no": "否",
       "logging": "日志",
-      "level": "级别",
+      "level": "日志级别",
       "subsystems": "子系统",
       "retransmission": "重传",
       "attempts": "尝试次数",
@@ -111,7 +105,8 @@
       "dhcpInterface": "DHCP 接口",
       "dhcpServer": "DHCP 服务器",
       "nasIdentifier": "NAS 标识符",
-      "radiusTimeout": "RADIUS 超时"
+      "radiusTimeout": "RADIUS 超时",
+      "flexvpn": "FlexVPN"
     },
     "profiles": "配置文件",
     "ppk": {
@@ -121,71 +116,99 @@
     },
     "radius": {
       "title": "RADIUS 服务器",
-      "add": "添加服务器",
       "empty": "未配置 RADIUS 服务器"
     },
     "profile": {
       "add": "添加配置文件",
       "empty": "未配置配置文件"
-    }
-  },
-  "deleteModal": {
-    "failed": "删除 {type} 失败",
-    "title": "删除 {type}：{name}",
-    "confirm": "确定要删除此 {type} 吗？此操作无法撤销。",
-    "deleteButton": "删除 {type}"
+    },
+    "title": "IPSec VPN",
+    "accessDenied": "拒绝访问",
+    "noPermission": "你没有查看 IPSec 配置的权限。",
+    "editRow": "编辑 {name}",
+    "deleteRow": "删除 {name}",
+    "seconds": "{value} 秒"
   },
   "modal": {
-    "select": "请选择...",
     "localId": "本地 ID",
     "caCertificate": "CA 证书",
-    "certificate": "证书"
+    "certificate": "证书",
+    "examplePlaceholder": "例如 {example}",
+    "leaveBlankToKeep": "留空以保留当前值",
+    "secretIsMask": "请输入真实密钥，而不是掩码",
+    "passphraseIsMask": "请输入真实口令，而不是掩码",
+    "loadPkiFailed": "加载 PKI 证书和密钥失败",
+    "noCas": "PKI 中没有 CA 证书。",
+    "authMode": "认证模式",
+    "preSharedKey": "预共享密钥",
+    "pskRequired": "预共享密钥模式需要预共享密钥",
+    "passphrase": "口令（可选）",
+    "caRequired": "请至少选择一个 CA 证书",
+    "certificateRequired": "请选择证书",
+    "localAddressPlaceholder": "any 或 IP 地址",
+    "localAddressInvalid": "{value} 不是 IP 地址或 any",
+    "localAddressRequired": "请设置本地地址或 DHCP 接口",
+    "descriptionTooLong": "描述最多 {max} 字节",
+    "replayWindow": "重放窗口",
+    "localPort": "本地端口",
+    "localPrefix": "本地前缀",
+    "prefixInvalid": "{value} 不是 IP 前缀",
+    "unique": "唯一性",
+    "childless": "无子 SA",
+    "ppk": "PPK",
+    "ppkRequired": "要求 PPK",
+    "boundInterface": "绑定接口",
+    "ikeGroupRequired": "IKE 组为必填项",
+    "ikev2Required": "IKE 组 {name} 的密钥交换必须设为 ikev2：远程访问、PPK 和 childless 都需要 IKEv2",
+    "ikev2InUse": "{user} 需要 {name} 使用 ikev2 密钥交换，请先修改 {user}",
+    "transportInUse": "对端 {user} 的隧道 {number} 不能使用传输模式（它有前缀，或在没有固定对端和本地地址时设置了协议），请先修改该隧道",
+    "dhcpServerInUse": "连接 {user} 使用 dhcp 地址池，需要保留 DHCP 服务器",
+    "espGroupRequired": "ESP 组为必填项",
+    "connectionNameInvalid": "{name} 至少两个字符，必须以字母开头，且只能包含字母、数字、- 和 _",
+    "addressInvalid": "{value} 不是 IP 地址",
+    "ipv4Invalid": "{value} 不是 IPv4 地址"
   },
   "s2sModal": {
-    "peerNameRequired": "对端名称为必填项",
-    "ikeGroupRequired": "IKE 组为必填项",
-    "createFailed": "创建对端失败",
     "saveFailed": "保存对端失败",
     "titleEdit": "编辑站点到站点对端",
     "titleCreate": "创建站点到站点对端",
     "description": "配置 IPSec 站点到站点 VPN 对端连接。",
     "general": "常规",
     "peerName": "对端名称",
-    "descriptionPlaceholder": "远程办公室 VPN",
-    "ikeGroupLabel": "IKE 组 *",
     "defaultEspGroup": "默认 ESP 组",
-    "localAddressPlaceholder": "any 或 IP 地址",
     "remoteAddresses": "远端地址",
     "connectionType": "连接类型",
     "ikev2Reauth": "IKEv2 重新认证",
-    "ppk": "PPK",
-    "ppkRequired": "要求 PPK",
-    "replayWindow": "重放窗口",
     "virtualAddress": "虚拟地址",
     "useX509Id": "使用 X.509 ID",
-    "unique": "唯一性",
-    "childless": "无子 SA",
-    "localPort": "本地端口",
     "remotePort": "远端端口",
     "priority": "优先级",
-    "dhcpInterface": "DHCP 接口（可选）",
     "forceUdp": "强制 UDP 封装",
-    "authMode": "认证方式",
     "remoteId": "远端 ID",
-    "passphraseOptional": "密码短语（可选）",
     "localKey": "本地密钥",
     "remoteKey": "远端密钥",
     "addTunnel": "添加隧道",
-    "noTunnels": "尚未配置隧道。请添加隧道，或改用 VTI 绑定（见 VTI 选项卡）。",
+    "noTunnels": "尚未配置隧道",
     "tunnelN": "隧道 {number}",
     "protocol": "协议",
     "any": "任意",
-    "localPrefix": "本地子网",
     "remotePrefix": "远端子网",
-    "boundInterface": "绑定接口",
     "tsLocalPrefix": "流量选择器 — 本地子网",
     "tsRemotePrefix": "流量选择器 — 远端子网",
-    "createPeer": "创建对端"
+    "createPeer": "创建对端",
+    "descriptionExample": "分支机构 VPN",
+    "tunnelNumber": "隧道编号",
+    "nameRequired": "对端名称为必填项",
+    "nameInvalid": "{name} 只能包含字母、数字及 - _ | @",
+    "remoteAddressInvalid": "{value} 不是 IP 地址、主机名或 any",
+    "vtiSingleLocal": "VTI 对端只能设置本地地址或 DHCP 接口之一",
+    "authModeRequired": "请选择认证模式",
+    "localKeyRequired": "请选择本地密钥",
+    "remoteKeyRequired": "请选择远端密钥",
+    "tunnelOrVtiRequired": "请添加隧道或绑定 VTI",
+    "tunnelEspGroupRequired": "隧道 {number} 需要 ESP 组（或设置默认 ESP 组）",
+    "tunnelTransportPrefix": "隧道 {number}：ESP 组 {name} 为传输模式，不能设置本地或远端前缀",
+    "tunnelTransportProtocol": "隧道 {number}：ESP 组 {name} 为传输模式，设置协议时需要固定的对端和本地地址（不能为 any 或 0.0.0.0）"
   },
   "raModal": {
     "nameRequired": "连接名称为必填项",
@@ -193,21 +216,29 @@
     "titleEdit": "编辑远程访问连接",
     "titleCreate": "创建远程访问连接",
     "description": "配置远程访问 IPSec VPN 连接。",
-    "descriptionPlaceholder": "远程访问 VPN",
-    "localAddressPlaceholder": "any 或 IP",
-    "noPools": "尚未配置地址池",
     "serverMode": "服务器模式",
     "clientMode": "客户端模式",
-    "preSharedKey": "预共享密钥",
-    "enterPsk": "输入 PSK",
     "alwaysSendCert": "始终发送证书",
     "localUsers": "本地用户",
-    "addUser": "添加用户",
     "noLocalUsers": "尚未配置本地用户",
-    "usernamePlaceholder": "用户名",
-    "passwordPlaceholder": "密码",
     "createConnection": "创建连接",
-    "eapId": "EAP ID"
+    "eapId": "EAP ID",
+    "eapIdInvalid": "EAP ID 必须为 1 到 64 个 ASCII 字符",
+    "poolDhcpAndRadius": "dhcp 和 radius 只能选一个",
+    "poolDhcpAlone": "dhcp 地址池不能与其他地址池同时使用",
+    "poolRadiusAlone": "radius 地址池不能与其他地址池同时使用",
+    "dhcpPoolNeedsServer": "dhcp 地址池需要远程访问 DHCP 服务器（设置）",
+    "radiusPoolNeedsServer": "radius 地址池需要 RADIUS 服务器（设置）",
+    "radiusPoolNeedsEapRadius": "radius 地址池需要客户端模式 eap-radius",
+    "eapRadiusNeedsServer": "客户端模式 eap-radius 需要 RADIUS 服务器（设置）",
+    "userNameRequired": "每个本地用户都需要用户名",
+    "userNameInvalid": "{name} 不是有效的用户名",
+    "userDuplicate": "用户 {name} 重复",
+    "userPasswordRequired": "用户 {name} 需要密码",
+    "userPasswordIsMask": "请输入真实密码，而不是掩码",
+    "userN": "用户 {n}",
+    "usernameRow": "用户 {n} 的用户名",
+    "passwordRow": "{name} 的密码"
   },
   "profileModal": {
     "nameRequired": "配置文件名称为必填项",
@@ -215,7 +246,8 @@
     "titleEdit": "编辑配置文件",
     "titleCreate": "创建配置文件",
     "description": "为 DMVPN 隧道配置 IPSec 配置文件。",
-    "bindTunnels": "绑定的隧道"
+    "bindTunnels": "绑定的隧道",
+    "authModeRequired": "认证模式为必填项"
   },
   "radiusModal": {
     "addressRequired": "服务器地址为必填项",
@@ -226,7 +258,37 @@
     "description": "配置用于远程访问认证的 RADIUS 服务器。",
     "address": "服务器地址",
     "key": "共享密钥",
-    "port": "端口",
-    "disableAccounting": "禁用计费"
+    "disableAccounting": "禁用计费",
+    "keyInvalid": "密钥必须为 1 到 {max} 个 ASCII 字符"
+  },
+  "confirm": {
+    "s2sPeer": "删除站点到站点对端 <mono>{name}</mono>？",
+    "raConnection": "删除远程访问连接 <mono>{name}</mono>？",
+    "ikeGroup": "删除 IKE 组 <mono>{name}</mono>？",
+    "espGroup": "删除 ESP 组 <mono>{name}</mono>？",
+    "psk": "删除预共享密钥 <mono>{name}</mono>？",
+    "ppk": "删除后量子密钥 <mono>{name}</mono>？",
+    "pool": "删除地址池 <mono>{name}</mono>？",
+    "radiusServer": "删除 RADIUS 服务器 <mono>{address}</mono>？",
+    "profile": "删除配置文件 <mono>{name}</mono>？",
+    "peerReset": "重置对端 <mono>{name}</mono>？其隧道将断开并重新建立。",
+    "allPeersReset": "重置所有站点到站点对端？所有隧道将断开并重新建立。",
+    "raReset": "重置所有远程访问会话？已连接的客户端将断开。"
+  },
+  "confirmFailed": {
+    "s2sPeer": "删除对端失败",
+    "raConnection": "删除连接失败",
+    "ikeGroup": "删除 IKE 组失败",
+    "espGroup": "删除 ESP 组失败",
+    "psk": "删除预共享密钥失败",
+    "ppk": "删除后量子密钥失败",
+    "pool": "删除地址池失败",
+    "radiusServer": "删除 RADIUS 服务器失败",
+    "profile": "删除配置文件失败"
+  },
+  "deleteProblem": {
+    "groupInUse": "{user} 正在使用 {name}，请先修改。",
+    "poolInUse": "连接 {user} 正在使用地址池 {name}，请先在其中移除。",
+    "radiusInUse": "连接 {user} 需要 RADIUS 服务器（eap-radius 或 radius 地址池），{name} 是最后一台。"
   }
 }

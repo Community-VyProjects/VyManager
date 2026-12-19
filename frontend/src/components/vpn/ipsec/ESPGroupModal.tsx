@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import {
   Dialog,
@@ -14,17 +14,19 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
+import { NamedListSelect } from "@/components/ui/named-list-select";
+import { NumberField } from "@/components/ui/number-field";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { Loader2, Shield } from "lucide-react";
+import { ipsecService, ESPGroup, IPSecCapabilities, SiteToSitePeer } from "@/lib/api/ipsec";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { AlertCircle, Loader2, Plus, Trash2, Shield } from "lucide-react";
-import { ipsecService, ESPGroup, IPSecCapabilities } from "@/lib/api/ipsec";
-import { ApiError } from "@/lib/types/api";
-import { cn } from "@/lib/utils";
+  espGroupProblem,
+  IPSEC_RANGES,
+  proposalRow,
+  type ESPGroupDraft,
+} from "@/lib/api/ipsec-save-ops";
+import { caughtMessage } from "@/lib/api-error";
+import { ProposalRows, useProposalMessage } from "./ProposalRows";
 
 interface ESPGroupModalProps {
   open: boolean;
@@ -32,260 +34,193 @@ interface ESPGroupModalProps {
   onSuccess: () => void;
   capabilities: IPSecCapabilities | null;
   existingGroup: ESPGroup | null;
+  /** Configured ESP group names; Add rejects them. */
+  groupNames: string[];
+  /** The site-to-site peers: a group a tunnel cannot run in transport mode stays out of it. */
+  peers: SiteToSitePeer[];
 }
 
-interface ProposalRow {
-  id: string;
-  encryption: string;
-  hash: string;
-  esn: string;
-}
+/** Add's starting values: tunnel mode, PFS group 14, one AES-256 / SHA-256 proposal. */
+const ADD_DEFAULTS = {
+  lifetime: "3600",
+  mode: "tunnel",
+  pfs: "dh-group14",
+  proposal: { number: "1", encryption: "aes256", hash: "sha256", dh_group: "", prf: "", esn: "" },
+};
 
+/** Mounted with a fresh key on every open, so the fields start from the group on screen. */
 export function ESPGroupModal({
   open,
   onOpenChange,
   onSuccess,
   capabilities,
   existingGroup,
+  groupNames,
+  peers,
 }: ESPGroupModalProps) {
   const t = useTranslations("ipsecSettings");
+  const tm = useTranslations("ipsec");
   const tc = useTranslations("common");
+  const proposalMessage = useProposalMessage();
   const isEdit = !!existingGroup;
   const esp = capabilities?.features.esp_groups;
-  const esnValues = esp?.esn || [];
-  const pick = (value: string) => (value === "_none" ? "" : value);
-
-  const [name, setName] = useState("");
-  const [lifetime, setLifetime] = useState("3600");
-  const [mode, setMode] = useState("tunnel");
-  const [pfs, setPfs] = useState("dh-group14");
-  const [compression, setCompression] = useState(false);
-  const [disableRekey, setDisableRekey] = useState(false);
-  const [lifeBytes, setLifeBytes] = useState("");
-  const [lifePackets, setLifePackets] = useState("");
-  const [proposals, setProposals] = useState<ProposalRow[]>([
-    { id: "1", encryption: "aes256", hash: "sha256", esn: "" },
-  ]);
-
+  const [draft, setDraft] = useState<ESPGroupDraft>(() => ({
+    name: existingGroup?.name || "",
+    lifetime: existingGroup ? existingGroup.lifetime || "" : ADD_DEFAULTS.lifetime,
+    mode: existingGroup ? existingGroup.mode || "" : ADD_DEFAULTS.mode,
+    pfs: existingGroup ? existingGroup.pfs || "" : ADD_DEFAULTS.pfs,
+    compression: !!existingGroup?.compression,
+    disable_rekey: !!existingGroup?.disable_rekey,
+    life_bytes: existingGroup?.life_bytes || "",
+    life_packets: existingGroup?.life_packets || "",
+    proposals: existingGroup ? existingGroup.proposals.map(proposalRow) : [ADD_DEFAULTS.proposal],
+  }));
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (open) {
-      if (existingGroup) {
-        setName(existingGroup.name);
-        setLifetime(existingGroup.lifetime || "");
-        setMode(existingGroup.mode || "");
-        setPfs(existingGroup.pfs || "");
-        setCompression(existingGroup.compression || false);
-        setDisableRekey(existingGroup.disable_rekey || false);
-        setLifeBytes(existingGroup.life_bytes || "");
-        setLifePackets(existingGroup.life_packets || "");
-        setProposals(
-          (existingGroup.proposals || []).map((p) => ({
-            id: p.number,
-            encryption: p.encryption || "",
-            hash: p.hash || "",
-            esn: p.esn || "",
-          }))
-        );
-      } else {
-        setName("");
-        setLifetime("3600");
-        setMode("tunnel");
-        setPfs("dh-group14");
-        setCompression(false);
-        setDisableRekey(false);
-        setLifeBytes("");
-        setLifePackets("");
-        setProposals([{ id: "1", encryption: "aes256", hash: "sha256", esn: "" }]);
-      }
-      setError(null);
-    }
-  }, [open, existingGroup]);
+  const update = (patch: Partial<ESPGroupDraft>) => setDraft((current) => ({ ...current, ...patch }));
 
-  const addProposal = () => {
-    const nextNum = String(Math.max(0, ...proposals.map((p) => parseInt(p.id) || 0)) + 1);
-    setProposals([...proposals, { id: nextNum, encryption: "", hash: "", esn: "" }]);
-  };
-
-  const removeProposal = (id: string) => {
-    setProposals(proposals.filter((p) => p.id !== id));
-  };
-
-  const updateProposal = (id: string, field: keyof ProposalRow, value: string) => {
-    setProposals(proposals.map((p) => (p.id === id ? { ...p, [field]: value } : p)));
+  const handleOpenChange = (next: boolean) => {
+    if (!loading) onOpenChange(next);
   };
 
   const handleSubmit = async () => {
-    if (!name.trim()) { setError(t("shared.nameRequired")); return; }
-
+    const issue = espGroupProblem(existingGroup, draft, groupNames, peers);
+    if (issue) {
+      const { problem, params } = issue;
+      switch (problem) {
+        case "nameRequired": setError(t("shared.nameRequired")); break;
+        case "nameExists": setError(tc("alreadyConfigured", { name: params.name })); break;
+        case "lifetimeRange": setError(tc("rangeError", { field: t("shared.lifetimeSeconds"), ...params })); break;
+        case "lifeBytesRange": setError(tc("rangeError", { field: t("esp.lifeBytes"), ...params })); break;
+        case "lifePacketsRange": setError(tc("rangeError", { field: t("esp.lifePackets"), ...params })); break;
+        case "transportInUse": setError(tm("modal.transportInUse", params)); break;
+        default: setError(proposalMessage(problem, params));
+      }
+      return;
+    }
     setLoading(true);
     setError(null);
-
     try {
-      const payload = {
-        lifetime: lifetime || undefined,
-        mode: mode || undefined,
-        pfs: pfs || undefined,
-        compression: compression || undefined,
-        disable_rekey: disableRekey || undefined,
-        life_bytes: lifeBytes || undefined,
-        life_packets: lifePackets || undefined,
-        proposals: proposals.map((p) => ({
-          number: p.id,
-          encryption: p.encryption || undefined,
-          hash: p.hash || undefined,
-          esn: p.esn || undefined,
-        })),
-      };
-      const result = isEdit && existingGroup
-        ? await ipsecService.updateESPGroup(name.trim(), payload, existingGroup)
-        : await ipsecService.createESPGroup(name.trim(), payload);
-
-      if (result.success) {
-        onOpenChange(false);
-        onSuccess();
-      } else {
-        setError(result.error || t("esp.saveFailed"));
-      }
+      await ipsecService.saveESPGroup(existingGroup, draft);
+      onOpenChange(false);
+      onSuccess();
     } catch (err) {
-      setError((err as ApiError).message || t("esp.saveFailed"));
+      setError(caughtMessage(err, t("esp.saveFailed")));
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Shield className="h-5 w-5 text-primary" />
             {isEdit ? t("esp.titleEdit") : t("esp.titleCreate")}
           </DialogTitle>
-          <DialogDescription>
-            {t("esp.description")}
-          </DialogDescription>
+          <DialogDescription>{t("esp.description")}</DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4">
-          <div className="space-y-2">
-            <Label>{tc("name")}</Label>
-            <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="ESP-GROUP-1" disabled={isEdit} />
-          </div>
+        <form noValidate onSubmit={(e) => e.preventDefault()}>
+          <fieldset disabled={loading} className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="esp-name">{tc("name")}</Label>
+              <Input
+                id="esp-name"
+                value={draft.name}
+                onChange={(e) => update({ name: e.target.value })}
+                placeholder={tm("modal.examplePlaceholder", { example: "ESP-GROUP-1" })}
+                disabled={isEdit}
+              />
+            </div>
 
-          <div className="grid grid-cols-3 gap-4">
-            <div className="space-y-2">
-              <Label>{t("shared.lifetimeSeconds")}</Label>
-              <Input value={lifetime} onChange={(e) => setLifetime(e.target.value)} placeholder="3600" />
-            </div>
-            <div className="space-y-2">
-              <Label>{t("shared.mode")}</Label>
-              <Select value={mode || "_none"} onValueChange={(v) => setMode(pick(v))}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="_none">{tc("default")}</SelectItem>
-                  {(esp?.mode || []).map((value) => <SelectItem key={value} value={value}>{value}</SelectItem>)}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-2">
-              <Label>PFS</Label>
-              <Select value={pfs || "_none"} onValueChange={(v) => setPfs(pick(v))}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="_none">{tc("default")}</SelectItem>
-                  {(esp?.pfs || []).map((value) => <SelectItem key={value} value={value}>{value}</SelectItem>)}
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <Label>{t("esp.lifeBytes")}</Label>
-              <Input value={lifeBytes} onChange={(e) => setLifeBytes(e.target.value)} placeholder={t("esp.lifeBytesPlaceholder")} />
-            </div>
-            <div className="space-y-2">
-              <Label>{t("esp.lifePackets")}</Label>
-              <Input value={lifePackets} onChange={(e) => setLifePackets(e.target.value)} placeholder={t("esp.lifePacketsPlaceholder")} />
-            </div>
-          </div>
-
-          <div className="flex gap-6">
-            <div className="flex items-center gap-2">
-              <Checkbox id="compression" checked={compression} onCheckedChange={(c) => setCompression(c === true)} />
-              <Label htmlFor="compression" className="cursor-pointer text-sm">{t("esp.compression")}</Label>
-            </div>
-            <div className="flex items-center gap-2">
-              <Checkbox id="disableRekey" checked={disableRekey} onCheckedChange={(c) => setDisableRekey(c === true)} />
-              <Label htmlFor="disableRekey" className="cursor-pointer text-sm">{t("esp.disableRekey")}</Label>
-            </div>
-          </div>
-
-          {/* Proposals */}
-          <div className="space-y-3">
-            <div className="flex items-center justify-between">
-              <Label className="text-sm font-medium">{t("shared.proposals")}</Label>
-              <Button type="button" variant="outline" size="sm" onClick={addProposal}>
-                <Plus className="h-4 w-4 mr-1" /> {tc("add")}
-              </Button>
-            </div>
-            {proposals.map((p) => (
-              <div key={p.id} className={cn("grid gap-2 items-end rounded-lg border p-3", esnValues.length > 0 ? "grid-cols-[auto_1fr_1fr_1fr_auto]" : "grid-cols-[auto_1fr_1fr_auto]")}>
-                <div className="text-xs text-muted-foreground font-mono w-6 text-center pt-5">#{p.id}</div>
-                <div className="space-y-1">
-                  <Label className="text-xs text-muted-foreground">{t("shared.encryption")}</Label>
-                  <Select value={p.encryption || "_none"} onValueChange={(v) => updateProposal(p.id, "encryption", pick(v))}>
-                    <SelectTrigger className="h-9"><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="_none">{tc("default")}</SelectItem>
-                      {(esp?.encryption || []).map((value) => <SelectItem key={value} value={value}>{value}</SelectItem>)}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="space-y-1">
-                  <Label className="text-xs text-muted-foreground">{t("shared.hash")}</Label>
-                  <Select value={p.hash || "_none"} onValueChange={(v) => updateProposal(p.id, "hash", pick(v))}>
-                    <SelectTrigger className="h-9"><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="_none">{tc("default")}</SelectItem>
-                      {(esp?.hash || []).map((value) => <SelectItem key={value} value={value}>{value}</SelectItem>)}
-                    </SelectContent>
-                  </Select>
-                </div>
-                {esnValues.length > 0 && (
-                  <div className="space-y-1">
-                    <Label className="text-xs text-muted-foreground">{t("shared.esn")}</Label>
-                    <Select value={p.esn || "_none"} onValueChange={(v) => updateProposal(p.id, "esn", pick(v))}>
-                      <SelectTrigger className="h-9"><SelectValue /></SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="_none">{tc("default")}</SelectItem>
-                        {esnValues.map((value) => <SelectItem key={value} value={value}>{value}</SelectItem>)}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                )}
-                <Button type="button" variant="ghost" size="icon" className="h-9 w-9 text-destructive hover:bg-destructive/10" onClick={() => removeProposal(p.id)}>
-                  <Trash2 className="h-4 w-4" />
-                </Button>
+            <div className="grid grid-cols-3 gap-4">
+              <NumberField
+                id="esp-lifetime"
+                label={t("shared.lifetimeSeconds")}
+                value={draft.lifetime}
+                onChange={(lifetime) => update({ lifetime })}
+                range={IPSEC_RANGES.espLifetime}
+              />
+              <div className="space-y-2">
+                <Label htmlFor="esp-mode">{t("shared.mode")}</Label>
+                <NamedListSelect
+                  id="esp-mode"
+                  value={draft.mode}
+                  names={esp?.mode || []}
+                  onValueChange={(mode) => update({ mode })}
+                  noneLabel={tc("default")}
+                  disabled={loading}
+                />
               </div>
-            ))}
-          </div>
-        </div>
+              <div className="space-y-2">
+                <Label htmlFor="esp-pfs">{tm("page.esp.pfs")}</Label>
+                <NamedListSelect
+                  id="esp-pfs"
+                  value={draft.pfs}
+                  names={esp?.pfs || []}
+                  onValueChange={(pfs) => update({ pfs })}
+                  noneLabel={tc("default")}
+                  disabled={loading}
+                />
+              </div>
+            </div>
 
-        {error && (
-          <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-            <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-            <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
-          </div>
-        )}
+            <div className="grid grid-cols-2 gap-4">
+              <NumberField
+                id="esp-life-bytes"
+                label={t("esp.lifeBytes")}
+                value={draft.life_bytes}
+                onChange={(life_bytes) => update({ life_bytes })}
+                range={IPSEC_RANGES.lifeBytes}
+              />
+              <NumberField
+                id="esp-life-packets"
+                label={t("esp.lifePackets")}
+                value={draft.life_packets}
+                onChange={(life_packets) => update({ life_packets })}
+                range={IPSEC_RANGES.lifePackets}
+              />
+            </div>
+
+            <div className="flex gap-6">
+              <div className="flex items-center gap-2">
+                <Checkbox
+                  id="esp-compression"
+                  checked={draft.compression}
+                  onCheckedChange={(c) => update({ compression: c === true })}
+                />
+                <Label htmlFor="esp-compression" className="cursor-pointer text-sm">{t("esp.compression")}</Label>
+              </div>
+              <div className="flex items-center gap-2">
+                <Checkbox
+                  id="esp-disable-rekey"
+                  checked={draft.disable_rekey}
+                  onCheckedChange={(c) => update({ disable_rekey: c === true })}
+                />
+                <Label htmlFor="esp-disable-rekey" className="cursor-pointer text-sm">{t("esp.disableRekey")}</Label>
+              </div>
+            </div>
+
+            <ProposalRows
+              idPrefix="esp-proposal"
+              rows={draft.proposals}
+              onChange={(proposals) => update({ proposals })}
+              storedNumbers={(existingGroup?.proposals ?? []).map((p) => p.number)}
+              values={{ encryption: esp?.encryption, hash: esp?.hash, esn: esp?.esn }}
+              disabled={loading}
+            />
+          </fieldset>
+        </form>
+
+        <FormErrorLine message={error} />
 
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={loading}>{tc("cancel")}</Button>
+          <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>{tc("cancel")}</Button>
           <Button onClick={handleSubmit} disabled={loading}>
-            {loading ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />{isEdit ? tc("saving") : tc("creating")}</> : isEdit ? tc("saveChanges") : t("esp.create")}
+            {loading ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />{isEdit ? tc("saving") : tc("creating")}</> : isEdit ? tc("saveChanges") : t("esp.titleCreate")}
           </Button>
         </DialogFooter>
       </DialogContent>

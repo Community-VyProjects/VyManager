@@ -11,7 +11,6 @@ const clients = readdirSync(dir).filter((name) => name.endsWith(".ts") && !name.
 const LEFTOVERS: Record<string, string> = {
   "babel.ts": "#1273",
   "dhcp-server.ts": "#1625",
-  "ipsec.ts": "#2068",
   "load-balancing.ts": "#1340",
   "wireguard.ts": "#2068",
 };

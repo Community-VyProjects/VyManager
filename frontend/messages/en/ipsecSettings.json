@@ -6,7 +6,10 @@
     "proposals": "Proposals",
     "encryption": "Encryption",
     "hash": "Hash",
-    "esn": "ESN"
+    "esn": "ESN",
+    "prf": "PRF",
+    "proposalN": "Proposal {number}",
+    "proposalRange": "Proposal number must be a whole number from {min} to {max}"
   },
   "psk": {
     "nameRequired": "PSK name is required",
@@ -16,14 +19,14 @@
     "titleCreate": "Create Pre-Shared Key",
     "description": "Configure a pre-shared key for IPSec authentication.",
     "secret": "Secret",
-    "keepCurrent": "(leave blank to keep current)",
     "generate": "Generate",
-    "newSecretPlaceholder": "Enter new secret or leave blank",
-    "secretPlaceholder": "Enter secret",
-    "identities": "Identities",
     "secretType": "Secret Type (optional)",
     "dhcpInterface": "DHCP Interface (optional)",
-    "create": "Create PSK"
+    "create": "Create PSK",
+    "idRequired": "Add at least one identity",
+    "ppkIdTaken": "Identity {id} already belongs to {name}",
+    "showSecret": "Show secret",
+    "hideSecret": "Hide secret"
   },
   "esp": {
     "saveFailed": "Failed to save ESP group",
@@ -31,28 +34,22 @@
     "titleCreate": "Create ESP Group",
     "description": "Configure Encapsulating Security Payload group parameters.",
     "lifeBytes": "Life Bytes (optional)",
-    "lifeBytesPlaceholder": "e.g. 1000000",
     "lifePackets": "Life Packets (optional)",
-    "lifePacketsPlaceholder": "e.g. 100000",
     "compression": "Compression",
-    "disableRekey": "Disable Rekey",
-    "create": "Create ESP Group"
+    "disableRekey": "Disable Rekey"
   },
   "ike": {
     "saveFailed": "Failed to save IKE group",
     "titleEdit": "Edit IKE Group",
     "titleCreate": "Create IKE Group",
     "description": "Configure Internet Key Exchange group parameters and proposals.",
-    "keyExchange": "Key Exchange",
     "closeAction": "Close Action",
     "dpd": "Dead Peer Detection",
     "dpdAction": "Action",
     "dpdInterval": "Interval (s)",
-    "dpdTimeout": "Timeout (s)",
     "disableMobike": "Disable MOBIKE",
     "ikev2Reauth": "IKEv2 Re-authentication",
-    "dhGroup": "DH Group",
-    "create": "Create IKE Group"
+    "dhGroup": "DH Group"
   },
   "pool": {
     "nameRequired": "Pool name is required",
@@ -60,29 +57,24 @@
     "titleEdit": "Edit Address Pool",
     "titleCreate": "Create Address Pool",
     "description": "Configure an IP address pool for remote access clients.",
-    "dnsServers": "DNS Servers",
-    "exclude": "Exclude",
     "rangeStart": "Range Start",
     "rangeStop": "Range Stop",
-    "create": "Create Pool"
+    "create": "Create Pool",
+    "prefixRequired": "Prefix is required",
+    "prefixOrRangeRequired": "Enter a prefix or a range",
+    "prefixAndRange": "Enter a prefix or a range, not both",
+    "rangeIncomplete": "A range needs both a start and a stop",
+    "rangeFamily": "Range start and stop must be the same address family",
+    "rangeOrder": "Range stop must not be lower than range start",
+    "tooManyNameServers": "A pool takes at most {max} DNS servers",
+    "nameServerFamily": "DNS server {value} is not in the pool's address family",
+    "excludeFamily": "Exclude {value} is not in the pool's address family"
   },
   "settings": {
     "updateFailed": "Failed to update settings",
     "title": "IPSec Global Settings",
     "description": "Configure global IPSec options, logging, and interfaces.",
-    "options": "Options",
-    "disableRouteAutoinstall": "Disable Route Auto-install",
-    "virtualIp": "Virtual IP",
-    "disableUniqReqIds": "Disable Unique Request IDs",
-    "interfaces": "Interfaces",
-    "logging": "Logging",
-    "logLevel": "Log Level",
-    "subsystems": "Subsystems",
-    "retransmission": "Retransmission",
-    "attempts": "Attempts",
-    "base": "Base",
-    "timeout": "Timeout",
-    "save": "Save Settings"
+    "baseRange": "Base must be a number from {min} to {max}"
   },
   "ppk": {
     "titleEdit": "Edit Post-Quantum Key",

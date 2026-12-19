@@ -14,6 +14,7 @@ const SHARED = "src/components/ui/page-confirm-dialog.tsx";
 const CALLERS = [
   "src/app/service/ipoe-server/page.tsx",
   "src/app/service/pppoe-server/page.tsx",
+  "src/app/vpn/ipsec/page.tsx",
   "src/app/vpn/l2tp/page.tsx",
   "src/components/bgp/BgpContent.tsx",
   "src/components/container/ContainerContent.tsx",
@@ -84,6 +85,7 @@ const REMOVED_COPIES = [
   "src/components/service/router-advert/DeleteRouterAdvertInterfaceModal.tsx",
   "src/components/service/tftp-server/DeleteListenAddressModal.tsx",
   "src/components/system/settings/SettingsConfirmDialog.tsx",
+  "src/components/vpn/ipsec/DeleteConfirmModal.tsx",
   "src/components/vpn/l2tp/DeleteConfirmModal.tsx",
 ];
 
@@ -296,6 +298,25 @@ describe("page confirm dialog", () => {
     assert.equal(page.match(/openConfirm\(\{ kind:/g)?.length, 6);
     assert.doesNotMatch(page, /setDeleteTarget|deleteTarget/);
     assert.doesNotMatch(read("src/components/vpn/l2tp/index.ts"), /DeleteConfirmModal/);
+  });
+
+  it("builds the IPsec deletes and resets each render and closes the confirm when a reload drops its subject", () => {
+    const page = read("src/app/vpn/ipsec/page.tsx");
+    assert.match(page, /<PageConfirmDialog\n\s*open=\{confirmOpen\}\n\s*onOpenChange=\{setConfirmOpen\}\n\s*action=\{confirmSubject && pageConfirm\(confirmSubject\)\}\n\s*\/>/);
+    assert.equal(page.match(/setConfirmSubject\(/g)?.length, 1);
+    assert.match(page, /const openConfirm = \(subject: ConfirmSubject\) => \{\n\s*if \(!hasWrite\) return;\n\s*setConfirmSubject\(subject\);/);
+    assert.match(page, /if \(confirmOpen && !subjectPresent\) setConfirmOpen\(false\);/);
+    assert.match(page, /onSuccess: \(\) => void reload\(\)/);
+    // A reset changes the live tunnels, not the config: its confirm goes with the last peer or connection.
+    assert.match(page, /case "peerReset": return config\.site_to_site_peers\.some\(/);
+    assert.match(page, /case "allPeersReset": return config\.site_to_site_peers\.length > 0;/);
+    assert.match(page, /case "raReset": return config\.remote_access\.connections\.length > 0;/);
+    assert.match(page, /\} from "@\/components\/vpn\/ipsec";/);
+    // Every delete (peers, connections, groups, keys, pools, servers, profiles) and the three resets go through the confirm.
+    assert.equal(page.match(/ipsecService\.(delete\w*|reset\w*)\(/g)?.length, 12);
+    assert.equal(page.match(/openConfirm\(\{ kind:/g)?.length, 12);
+    assert.doesNotMatch(page, /setDeleteTarget|deleteTarget|bouncing/);
+    assert.doesNotMatch(read("src/components/vpn/ipsec/index.ts"), /DeleteConfirmModal/);
   });
 
   it("closes the NHRP and OpenFabric confirm when a refresh drops its subject", () => {
