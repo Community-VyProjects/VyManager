@@ -509,3 +509,23 @@ export const ospfv3DeleteOps = {
   redistribute: (protocol: string): Op[] => [{ op: "delete_redistribute", value: protocol }],
   all: (): Op[] => [{ op: "delete_ospfv3" }],
 };
+
+// ============================================================================
+// Page deletes
+// ============================================================================
+
+/** What a page delete removes: the whole protocol, an area, an interface or one redistributed protocol. */
+export type Ospfv3DeleteSubject =
+  | { kind: "ospfv3" }
+  | { kind: "area" | "interface" | "redistribute"; name: string };
+
+/** True while the loaded config still holds the subject, so its confirm may stay open. */
+export function ospfv3DeleteSubjectPresent(config: Ospfv3Config, subject: Ospfv3DeleteSubject): boolean {
+  switch (subject.kind) {
+    case "ospfv3": return config.configured;
+    // An area only an interface names is not a node the delete could remove.
+    case "area": return config.areas.some((area) => area.area_id === subject.name && area.configured !== false);
+    case "interface": return config.interfaces.some((iface) => iface.name === subject.name);
+    case "redistribute": return config.redistribute.some((entry) => entry.protocol === subject.name);
+  }
+}

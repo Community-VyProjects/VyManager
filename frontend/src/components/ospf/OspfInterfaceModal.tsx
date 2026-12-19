@@ -22,7 +22,8 @@ import {
 } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
 import { NamedListSelect } from "@/components/ui/named-list-select";
-import { AlertCircle, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import type { OspfArea, OspfInterface, OspfCapabilities } from "@/lib/api/ospf";
 import {
   ospfAreaModeProblem,
@@ -35,7 +36,7 @@ import {
   type OspfAuthDraft,
   type OspfPassiveMode,
 } from "@/lib/api/ospf-save-ops";
-import type { ApiError } from "@/lib/types/api";
+import { isRefused } from "@/lib/refused-reads";
 import { caughtMessage } from "@/lib/api-error";
 import { showService, InterfaceName } from "@/lib/api/show";
 import { InterfaceSelect } from "@/components/ui/interface-select";
@@ -60,6 +61,7 @@ interface OspfInterfaceModalProps {
 const toText = (value: number | string | null | undefined) => (value == null ? "" : String(value));
 const toInt = (value: string) => (value.trim() ? parseInt(value.trim(), 10) : null);
 
+/** Seeded from props on mount; the page remounts it with a new key on every open. */
 export function OspfInterfaceModal({
   open,
   onOpenChange,
@@ -82,31 +84,32 @@ export function OspfInterfaceModal({
   const networkTypes = capabilities?.features?.interfaces?.network_types || [];
   const authModes = capabilities?.features?.interfaces?.authentication_modes || [];
 
-  const [name, setName] = useState("");
-  const [area, setArea] = useState("");
-  const [cost, setCost] = useState("");
-  const [priority, setPriority] = useState("");
-  const [helloInterval, setHelloInterval] = useState("");
-  const [deadInterval, setDeadInterval] = useState("");
-  const [helloMultiplier, setHelloMultiplier] = useState("");
-  const [retransmitInterval, setRetransmitInterval] = useState("");
-  const [retransmitWindow, setRetransmitWindow] = useState("");
-  const [transmitDelay, setTransmitDelay] = useState("");
-  const [network, setNetwork] = useState("");
-  const [passive, setPassive] = useState<OspfPassiveMode>("");
-  const [bfd, setBfd] = useState(false);
-  const [bfdProfile, setBfdProfile] = useState("");
-  const [mtuIgnore, setMtuIgnore] = useState(false);
-  const [ldpSync, setLdpSync] = useState(false);
-  const [ldpSyncDisable, setLdpSyncDisable] = useState(false);
-  const [ldpSyncHolddown, setLdpSyncHolddown] = useState("");
-  const [bandwidth, setBandwidth] = useState("");
-  const [auth, setAuth] = useState<OspfAuthDraft>(ospfAuthDraft(null));
+  const [name, setName] = useState(existingInterface?.name ?? "");
+  const [area, setArea] = useState(existingInterface?.area ?? "");
+  const [cost, setCost] = useState(toText(existingInterface?.cost));
+  const [priority, setPriority] = useState(toText(existingInterface?.priority));
+  const [helloInterval, setHelloInterval] = useState(toText(existingInterface?.hello_interval));
+  const [deadInterval, setDeadInterval] = useState(toText(existingInterface?.dead_interval));
+  const [helloMultiplier, setHelloMultiplier] = useState(toText(existingInterface?.hello_multiplier));
+  const [retransmitInterval, setRetransmitInterval] = useState(toText(existingInterface?.retransmit_interval));
+  const [retransmitWindow, setRetransmitWindow] = useState(toText(existingInterface?.retransmit_window));
+  const [transmitDelay, setTransmitDelay] = useState(toText(existingInterface?.transmit_delay));
+  const [network, setNetwork] = useState(existingInterface?.network ?? "");
+  const [passive, setPassive] = useState<OspfPassiveMode>(ospfPassiveMode(existingInterface));
+  const [bfd, setBfd] = useState(existingInterface?.bfd ?? false);
+  const [bfdProfile, setBfdProfile] = useState(existingInterface?.bfd_profile ?? "");
+  const [mtuIgnore, setMtuIgnore] = useState(existingInterface?.mtu_ignore ?? false);
+  const [ldpSync, setLdpSync] = useState(existingInterface?.ldp_sync ?? false);
+  const [ldpSyncDisable, setLdpSyncDisable] = useState(existingInterface?.ldp_sync_disable ?? false);
+  const [ldpSyncHolddown, setLdpSyncHolddown] = useState(toText(existingInterface?.ldp_sync_holddown));
+  const [bandwidth, setBandwidth] = useState(toText(existingInterface?.bandwidth));
+  const [auth, setAuth] = useState<OspfAuthDraft>(ospfAuthDraft(existingInterface?.authentication));
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [availableInterfaces, setAvailableInterfaces] = useState<InterfaceName[]>([]);
 
+  // The interface list loads once per open; the form fields are seeded from props above.
   useEffect(() => {
     if (!open) return;
     showService.getAllInterfaces()
@@ -114,31 +117,9 @@ export function OspfInterfaceModal({
       .catch((err: unknown) => {
         setAvailableInterfaces([]);
         // A 403 leaves the picker empty: the user may not read the interface list.
-        if ((err as ApiError).status !== 403) setError(t("interfaceModal.loadInterfacesFailed"));
+        if (!isRefused(err)) setError(t("interfaceModal.loadInterfacesFailed"));
       });
-    const src = existingInterface;
-    setName(src?.name ?? "");
-    setArea(src?.area ?? "");
-    setCost(toText(src?.cost));
-    setPriority(toText(src?.priority));
-    setHelloInterval(toText(src?.hello_interval));
-    setDeadInterval(toText(src?.dead_interval));
-    setHelloMultiplier(toText(src?.hello_multiplier));
-    setRetransmitInterval(toText(src?.retransmit_interval));
-    setRetransmitWindow(toText(src?.retransmit_window));
-    setTransmitDelay(toText(src?.transmit_delay));
-    setNetwork(src?.network ?? "");
-    setPassive(ospfPassiveMode(src));
-    setBfd(src?.bfd ?? false);
-    setBfdProfile(src?.bfd_profile ?? "");
-    setMtuIgnore(src?.mtu_ignore ?? false);
-    setLdpSync(src?.ldp_sync ?? false);
-    setLdpSyncDisable(src?.ldp_sync_disable ?? false);
-    setLdpSyncHolddown(toText(src?.ldp_sync_holddown));
-    setBandwidth(toText(src?.bandwidth));
-    setAuth(ospfAuthDraft(src?.authentication));
-    setError(null);
-  }, [open, existingInterface, t]);
+  }, [open, t]);
 
   const handleClose = () => onOpenChange(false);
 
@@ -394,12 +375,7 @@ export function OspfInterfaceModal({
           </div>
         </div>
 
-        {error && (
-          <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-            <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-            <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
-          </div>
-        )}
+        <FormErrorLine message={error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={handleClose} disabled={loading}>

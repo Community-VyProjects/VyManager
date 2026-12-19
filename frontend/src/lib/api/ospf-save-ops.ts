@@ -879,3 +879,27 @@ export function ospfAdvancedProblem(draft: {
   if (ospfNum(sr.local_block_low) !== null && ospfNum(sr.global_block_low) === null) return "srLocalNeedsGlobal";
   return null;
 }
+
+// ============================================================================
+// Page deletes
+// ============================================================================
+
+/** What a page delete removes: the whole protocol, an area, an interface or one redistribution. */
+export type OspfDeleteSubject =
+  | { kind: "ospf" }
+  | { kind: "area" | "interface"; name: string }
+  | { kind: "redistribute"; entry: OspfRedistribute };
+
+/** True while the loaded config still holds the subject, so its confirm may stay open. */
+export function ospfDeleteSubjectPresent(config: OspfConfig, subject: OspfDeleteSubject): boolean {
+  switch (subject.kind) {
+    case "ospf": return config.configured;
+    // An area only an interface names is not a node the delete could remove.
+    case "area": return config.areas.some((area) => area.area_id === subject.name && area.configured !== false);
+    case "interface": return config.interfaces.some((iface) => iface.name === subject.name);
+    case "redistribute": {
+      const { protocol, table } = subject.entry;
+      return config.redistribute.some((entry) => entry.protocol === protocol && (entry.table ?? null) === (table ?? null));
+    }
+  }
+}

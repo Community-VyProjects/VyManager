@@ -1,7 +1,7 @@
 "use client";
 
 import { NONE_SENTINEL } from "@/lib/named-list-select-options";
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import {
   Dialog,
   DialogContent,
@@ -21,7 +21,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { NamedListSelect } from "@/components/ui/named-list-select";
-import { AlertCircle, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import type { Ospfv3Redistribute, Ospfv3Capabilities } from "@/lib/api/ospfv3";
 import { ospfv3ProblemArgs, ospfv3Range, ospfv3RedistributeProblem } from "@/lib/api/ospfv3-save-ops";
 import { caughtMessage } from "@/lib/api-error";
@@ -37,6 +38,7 @@ interface Ospfv3RedistributeModalProps {
   routeMapNames?: string[];
 }
 
+/** Seeded from props on mount; the page remounts it with a new key on every open. */
 export function Ospfv3RedistributeModal({
   open,
   onOpenChange,
@@ -49,10 +51,10 @@ export function Ospfv3RedistributeModal({
   const t = useTranslations("ospfv3");
   const tc = useTranslations("common");
   const isEditMode = !!existingEntry;
-  const [protocol, setProtocol] = useState("");
-  const [metric, setMetric] = useState("");
-  const [metricType, setMetricType] = useState("");
-  const [routeMap, setRouteMap] = useState("");
+  const [protocol, setProtocol] = useState(existingEntry?.protocol ?? "");
+  const [metric, setMetric] = useState(existingEntry?.metric ?? "");
+  const [metricType, setMetricType] = useState(existingEntry?.metric_type ?? "");
+  const [routeMap, setRouteMap] = useState(existingEntry?.route_map ?? "");
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -61,15 +63,6 @@ export function Ospfv3RedistributeModal({
   const metricTypes = capabilities?.features?.redistribute?.metric_types || [];
   const availableProtocols = allProtocols.filter((p) => !existingProtocols.includes(p));
   const metricRange = ospfv3Range(capabilities, "metric");
-
-  useEffect(() => {
-    if (!open) return;
-    setProtocol(existingEntry?.protocol ?? "");
-    setMetric(existingEntry?.metric ?? "");
-    setMetricType(existingEntry?.metric_type ?? "");
-    setRouteMap(existingEntry?.route_map ?? "");
-    setError(null);
-  }, [open, existingEntry]);
 
   const handleClose = () => onOpenChange(false);
 
@@ -168,12 +161,7 @@ export function Ospfv3RedistributeModal({
           </div>
         </div>
 
-        {error && (
-          <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-            <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-            <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
-          </div>
-        )}
+        <FormErrorLine message={error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={handleClose} disabled={loading}>

@@ -30,6 +30,8 @@ const CALLERS = [
   "src/components/mpls/MplsContent.tsx",
   "src/components/nhrp/NhrpContent.tsx",
   "src/components/openfabric/OpenfabricContent.tsx",
+  "src/components/ospf/OspfContent.tsx",
+  "src/components/ospfv3/Ospfv3Content.tsx",
   "src/components/pim/PimContent.tsx",
   "src/components/pim6/Pim6Content.tsx",
   "src/components/rip/RipContent.tsx",
@@ -82,6 +84,8 @@ const REMOVED_COPIES = [
   "src/components/igmp-proxy/DeleteIgmpProxyInterfaceModal.tsx",
   "src/components/nhrp/NhrpDeleteDialog.tsx",
   "src/components/openfabric/OpenfabricDeleteDialog.tsx",
+  "src/components/ospf/DeleteOspfModal.tsx",
+  "src/components/ospfv3/DeleteOspfv3Modal.tsx",
   "src/components/pim/DeletePimItemModal.tsx",
   "src/components/pim6/DeletePim6ItemModal.tsx",
   "src/components/rip/DeleteRipModal.tsx",
@@ -438,5 +442,24 @@ describe("page confirm dialog", () => {
   it("refuses a BFD profile a peer still names in the confirm", () => {
     const page = read("src/components/bfd/BfdContent.tsx");
     assert.match(page, /const users = bfdProfileUsers\(subject\.name, config\?\.peers \?\? \[\]\);\n\s*if \(users\.length > 0\) \{\n\s*const peers = new Intl\.ListFormat\(locale, \{ type: "conjunction" \}\)\.format\(users\);\n\s*throw new Error\(t\("deleteProfile\.inUse", \{ name: subject\.name, peers \}\)\);\n\s*\}\n\s*await bfdService\.deleteProfile\(subject\.name\);/);
+  });
+
+  it("builds the OSPF and OSPFv3 deletes each render and closes the confirm when a refresh drops its subject", () => {
+    for (const [file, present, subject, whole] of [
+      ["ospf/OspfContent.tsx", "ospfDeleteSubjectPresent", "OspfDeleteSubject", "deleteOspf"],
+      ["ospfv3/Ospfv3Content.tsx", "ospfv3DeleteSubjectPresent", "Ospfv3DeleteSubject", "deleteOspfv3"],
+    ]) {
+      const page = read(`src/components/${file}`);
+      assert.match(page, /<PageConfirmDialog\n\s*open=\{confirmOpen\}\n\s*onOpenChange=\{setConfirmOpen\}\n\s*action=\{confirmSubject && pageConfirm\(confirmSubject\)\}\n\s*\/>/, file);
+      assert.equal(page.match(/setConfirmSubject\(/g)?.length, 1, file);
+      assert.match(page, new RegExp(`const openDelete = \\(subject: ${subject}\\) => \\{\\n\\s*if \\(!hasWritePermission\\) return;`), file);
+      assert.match(page, new RegExp(`const subjectPresent = !!config && !!confirmSubject && ${present}\\(config, confirmSubject\\);`), file);
+      assert.match(page, /if \(confirmOpen && !subjectPresent\) setConfirmOpen\(false\);/, file);
+      assert.match(page, /const shared = \{ failedMessage: tc\("deleteFailed"\), destructive: true, onSuccess: \(\) => void reload\(\) \};/, file);
+      // A VRF host names itself in the whole-protocol delete.
+      assert.match(page, /description: scope \? scope\.text\.deleteDescription : t\("delete\.allDescription"\),/, file);
+      assert.match(page, new RegExp(`run: \\(\\) => service\\.${whole}\\(\\),`), file);
+      assert.doesNotMatch(page, /setDeleting|handleDelete/, file);
+    }
   });
 });

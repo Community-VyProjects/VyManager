@@ -1,7 +1,7 @@
 "use client";
 
 import { NONE_SENTINEL } from "@/lib/named-list-select-options";
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import {
   Dialog,
   DialogContent,
@@ -21,7 +21,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { NamedListSelect } from "@/components/ui/named-list-select";
-import { AlertCircle, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import type { OspfRedistribute, OspfCapabilities } from "@/lib/api/ospf";
 import { caughtMessage } from "@/lib/api-error";
 import { useTranslations } from "next-intl";
@@ -38,6 +39,7 @@ interface OspfRedistributeModalProps {
   tableIds: string[];
 }
 
+/** Seeded from props on mount; the page remounts it with a new key on every open. */
 export function OspfRedistributeModal({
   open,
   onOpenChange,
@@ -51,11 +53,11 @@ export function OspfRedistributeModal({
   const t = useTranslations("ospf");
   const tc = useTranslations("common");
   const isEditMode = !!existingEntry;
-  const [protocol, setProtocol] = useState("");
-  const [metric, setMetric] = useState("");
-  const [metricType, setMetricType] = useState("");
-  const [routeMap, setRouteMap] = useState("");
-  const [tableId, setTableId] = useState("");
+  const [protocol, setProtocol] = useState(existingEntry?.protocol ?? "");
+  const [metric, setMetric] = useState(existingEntry?.metric ?? "");
+  const [metricType, setMetricType] = useState(existingEntry?.metric_type ?? "");
+  const [routeMap, setRouteMap] = useState(existingEntry?.route_map ?? "");
+  const [tableId, setTableId] = useState(existingEntry?.table ?? "");
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -63,16 +65,6 @@ export function OspfRedistributeModal({
   const allProtocols = capabilities?.features?.redistribute?.protocols || [];
   const metricTypes = capabilities?.features?.redistribute?.metric_types || [];
   const availableProtocols = allProtocols.filter((p) => !existingProtocols.includes(p));
-
-  useEffect(() => {
-    if (!open) return;
-    setProtocol(existingEntry?.protocol ?? "");
-    setMetric(existingEntry?.metric ?? "");
-    setMetricType(existingEntry?.metric_type ?? "");
-    setRouteMap(existingEntry?.route_map ?? "");
-    setTableId(existingEntry?.table ?? "");
-    setError(null);
-  }, [open, existingEntry]);
 
   const handleClose = () => onOpenChange(false);
 
@@ -188,12 +180,7 @@ export function OspfRedistributeModal({
           </div>
         </div>
 
-        {error && (
-          <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-            <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-            <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
-          </div>
-        )}
+        <FormErrorLine message={error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={handleClose} disabled={loading}>

@@ -103,13 +103,9 @@
     "supportedGraceTime": "Supported Grace Time (seconds)"
   },
   "delete": {
-    "title": "Delete OSPFv3 {itemType}",
-    "description": "Are you sure you want to delete the OSPFv3 {itemType} <mono>{name}</mono>? This action cannot be undone.",
-    "confirm": "Delete {itemType}",
-    "failed": "Delete failed",
-    "itemArea": "Area",
-    "itemInterface": "Interface",
-    "itemRedistribute": "Redistribute",
+    "title": "Delete OSPFv3 {type, select, area {Area} interface {Interface} other {Redistribute}}",
+    "description": "Are you sure you want to delete the OSPFv3 {type, select, area {area} interface {interface} other {redistribute}} <mono>{name}</mono>? This action cannot be undone.",
+    "confirm": "Delete {type, select, area {Area} interface {Interface} other {Redistribute}}",
     "allDescription": "This removes all OSPFv3 configuration from the router."
   },
   "areaModal": {

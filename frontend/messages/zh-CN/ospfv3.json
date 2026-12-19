@@ -103,13 +103,9 @@
     "supportedGraceTime": "支持的宽限时间（秒）"
   },
   "delete": {
-    "title": "删除 OSPFv3 {itemType}",
-    "description": "确定要删除 OSPFv3 {itemType} <mono>{name}</mono> 吗？此操作无法撤销。",
-    "confirm": "删除{itemType}",
-    "failed": "删除失败",
-    "itemArea": "区域",
-    "itemInterface": "接口",
-    "itemRedistribute": "重分发",
+    "title": "删除 OSPFv3 {type, select, area {区域} interface {接口} other {重分发}}",
+    "description": "确定要删除 OSPFv3 {type, select, area {区域} interface {接口} other {重分发}} <mono>{name}</mono> 吗？此操作无法撤销。",
+    "confirm": "删除{type, select, area {区域} interface {接口} other {重分发}}",
     "allDescription": "这将从路由器中删除全部 OSPFv3 配置。"
   },
   "areaModal": {

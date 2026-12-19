@@ -160,12 +160,9 @@
     "routerIdDuplicate": "This router ID is already listed"
   },
   "delete": {
-    "title": "Delete OSPF {itemType}",
-    "description": "Are you sure you want to delete the OSPF {itemType} <mono>{name}</mono>? This action cannot be undone.",
-    "confirm": "Delete {itemType}",
-    "itemArea": "Area",
-    "itemInterface": "Interface",
-    "itemRedistribute": "Redistribute",
+    "title": "Delete OSPF {type, select, area {Area} interface {Interface} other {Redistribute}}",
+    "description": "Are you sure you want to delete the OSPF {type, select, area {area} interface {interface} other {redistribute}} <mono>{name}</mono>? This action cannot be undone.",
+    "confirm": "Delete {type, select, area {Area} interface {Interface} other {Redistribute}}",
     "tableSuffix": " (table {table})",
     "allDescription": "This removes all OSPF configuration from the router."
   },

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, type ReactNode } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
@@ -38,7 +38,6 @@ import {
   Save,
   Loader2,
   Search,
-  AlertCircle,
 } from "lucide-react";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import {
@@ -52,6 +51,7 @@ import {
 } from "@/lib/api/ospfv3";
 import {
   ospfv3DefaultInformationProblem,
+  ospfv3DeleteSubjectPresent,
   ospfv3DistanceProblem,
   ospfv3GracefulRestartProblem,
   ospfv3Int,
@@ -59,17 +59,19 @@ import {
   ospfv3ProblemArgs,
   ospfv3Range,
   ospfv3RouterIdsWithDraft,
+  type Ospfv3DeleteSubject,
   type Ospfv3Problem,
 } from "@/lib/api/ospfv3-save-ops";
 import { routeMapService } from "@/lib/api/route-map";
 import { bfdService } from "@/lib/api/bfd";
 import { accessListService } from "@/lib/api/access-list";
-import type { ApiError } from "@/lib/types/api";
-import { caughtMessage } from "@/lib/api-error";
+import { isRefused } from "@/lib/refused-reads";
+import { answeredMessage, caughtMessage } from "@/lib/api-error";
 import { Ospfv3AreaModal } from "./Ospfv3AreaModal";
 import { Ospfv3InterfaceModal } from "./Ospfv3InterfaceModal";
 import { Ospfv3RedistributeModal } from "./Ospfv3RedistributeModal";
-import { DeleteOspfv3Modal } from "./DeleteOspfv3Modal";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { useTranslations } from "next-intl";
@@ -123,18 +125,20 @@ export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
   // Area modal state
   const [areaModalOpen, setAreaModalOpen] = useState(false);
   const [editingArea, setEditingArea] = useState<Ospfv3Area | null>(null);
-  const [deletingArea, setDeletingArea] = useState<string | null>(null);
 
   // Interface modal state
   const [ifaceModalOpen, setIfaceModalOpen] = useState(false);
   const [editingIface, setEditingIface] = useState<Ospfv3Interface | null>(null);
-  const [deletingIface, setDeletingIface] = useState<string | null>(null);
 
   // Redistribute modal state
   const [redistModalOpen, setRedistModalOpen] = useState(false);
   const [editingRedist, setEditingRedist] = useState<Ospfv3Redistribute | null>(null);
-  const [deletingRedist, setDeletingRedist] = useState<Ospfv3Redistribute | null>(null);
-  const [deletingOspfv3, setDeletingOspfv3] = useState(false);
+  // The modals seed their fields from props on mount; a new key on every open remounts them.
+  const [modalKey, setModalKey] = useState(0);
+
+  // Page confirm. The subject stays set after close so the text does not change while it animates out.
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [confirmSubject, setConfirmSubject] = useState<Ospfv3DeleteSubject | null>(null);
 
   // Overview edit state
   const [overviewEditing, setOverviewEditing] = useState(false);
@@ -192,7 +196,7 @@ export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
       const failed: string[] = [];
       const names = (load: Promise<string[]>, message: string) =>
         load.catch((err: unknown) => {
-          if ((err as ApiError).status !== 403) failed.push(message);
+          if (!isRefused(err)) failed.push(message);
           return [] as string[];
         });
       const [rmNames, aclNames, bfdNames] = await Promise.all([
@@ -205,7 +209,7 @@ export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
       setBfdProfileNames(bfdNames);
       setListErrors(failed);
     } catch (err) {
-      setError(caughtMessage(err, t("page.loadFailed")));
+      setError(answeredMessage(err, t("page.loadFailed")));
     } finally {
       setLoading(false);
     }
@@ -253,13 +257,6 @@ export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
     await reload();
   };
 
-  const handleDeleteArea = async () => {
-    if (!deletingArea) return;
-    await service.deleteArea(deletingArea);
-    setDeletingArea(null);
-    await reload();
-  };
-
   // ==========================================================================
   // Interface handlers
   // ==========================================================================
@@ -272,13 +269,6 @@ export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
   const handleUpdateInterface = async (iface: Ospfv3Interface) => {
     if (!editingIface) return;
     await service.updateInterface(editingIface, iface);
-    await reload();
-  };
-
-  const handleDeleteInterface = async () => {
-    if (!deletingIface) return;
-    await service.deleteInterface(deletingIface);
-    setDeletingIface(null);
     await reload();
   };
 
@@ -295,18 +285,71 @@ export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
     await reload();
   };
 
-  const handleDeleteRedistribute = async () => {
-    if (!deletingRedist) return;
-    await service.removeRedistribute(deletingRedist.protocol);
-    setDeletingRedist(null);
-    await reload();
+  // ==========================================================================
+  // Modal opens
+  // ==========================================================================
+
+  const openAreaModal = (area: Ospfv3Area | null) => {
+    setEditingArea(area);
+    setModalKey((k) => k + 1);
+    setAreaModalOpen(true);
   };
 
-  const handleDeleteOspfv3 = async () => {
-    await service.deleteOspfv3();
-    setDeletingOspfv3(false);
-    await reload();
+  const openIfaceModal = (iface: Ospfv3Interface | null) => {
+    setEditingIface(iface);
+    setModalKey((k) => k + 1);
+    setIfaceModalOpen(true);
   };
+
+  const openRedistModal = (entry: Ospfv3Redistribute | null) => {
+    setEditingRedist(entry);
+    setModalKey((k) => k + 1);
+    setRedistModalOpen(true);
+  };
+
+  // ==========================================================================
+  // Page deletes
+  // ==========================================================================
+
+  const openDelete = (subject: Ospfv3DeleteSubject) => {
+    if (!hasWritePermission) return;
+    setConfirmSubject(subject);
+    setConfirmOpen(true);
+  };
+
+  const mono = (chunks: ReactNode) => <span className="font-mono font-semibold">{chunks}</span>;
+
+  /** Each named-object delete; the whole-protocol delete is its own branch below. */
+  const DELETE_ACTIONS = {
+    area: (name: string) => service.deleteArea(name),
+    interface: (name: string) => service.deleteInterface(name),
+    redistribute: (protocol: string) => service.removeRedistribute(protocol),
+  };
+
+  /** The confirm for a page delete; a refused commit keeps it open with the device error. */
+  const pageConfirm = (subject: Ospfv3DeleteSubject): PageConfirmAction => {
+    const shared = { failedMessage: tc("deleteFailed"), destructive: true, onSuccess: () => void reload() };
+    if (subject.kind === "ospfv3") {
+      return {
+        ...shared,
+        title: t("overview.deleteOspfv3"),
+        description: scope ? scope.text.deleteDescription : t("delete.allDescription"),
+        confirmLabel: t("overview.deleteOspfv3"),
+        run: () => service.deleteOspfv3(),
+      };
+    }
+    return {
+      ...shared,
+      title: t("delete.title", { type: subject.kind }),
+      description: t.rich("delete.description", { type: subject.kind, name: subject.name, mono }),
+      confirmLabel: t("delete.confirm", { type: subject.kind }),
+      run: () => DELETE_ACTIONS[subject.kind](subject.name),
+    };
+  };
+
+  // A refresh that drops the subject closes its confirm instead of offering a delete the device would refuse.
+  const subjectPresent = !!config && !!confirmSubject && ospfv3DeleteSubjectPresent(config, confirmSubject);
+  if (confirmOpen && !subjectPresent) setConfirmOpen(false);
 
   // ==========================================================================
   // Overview save
@@ -479,7 +522,7 @@ export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
   if (error && !config) {
     return (
       <div className="flex flex-col items-center justify-center h-full gap-4">
-        <p className="text-destructive">{error}</p>
+        <FormErrorLine message={error} />
         <Button variant="outline" onClick={() => loadData()}>
           {tc("retry")}
         </Button>
@@ -517,19 +560,14 @@ export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
           </div>
 
           {error && (
-            <div className="mb-4 p-3 rounded-md bg-destructive/10 text-destructive text-sm whitespace-pre-wrap">
-              {error}
+            <div className="mb-4">
+              <FormErrorLine message={error} />
             </div>
           )}
 
           {listErrors.length > 0 && (
-            <div className="mb-4 p-3 rounded-md bg-destructive/10 text-destructive text-sm space-y-1">
-              {listErrors.map((message) => (
-                <p key={message} className="flex items-start gap-2">
-                  <AlertCircle className="h-4 w-4 mt-0.5 flex-shrink-0" />
-                  {message}
-                </p>
-              ))}
+            <div className="mb-4">
+              <FormErrorLine message={listErrors.join("\n")} />
             </div>
           )}
 
@@ -634,7 +672,7 @@ export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
                           size="sm"
                           variant="outline"
                           className="text-destructive hover:text-destructive"
-                          onClick={() => setDeletingOspfv3(true)} disabled={loading}
+                          onClick={() => openDelete({ kind: "ospfv3" })} disabled={loading}
                         >
                           <Trash2 className="h-4 w-4 mr-2" />
                           {t("overview.deleteOspfv3")}
@@ -660,8 +698,8 @@ export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
               </div>
 
               {overviewError && (
-                <div className="mb-4 p-3 rounded-md bg-destructive/10 text-destructive text-sm whitespace-pre-wrap">
-                  {overviewError}
+                <div className="mb-4">
+                  <FormErrorLine message={overviewError} />
                 </div>
               )}
 
@@ -750,8 +788,8 @@ export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
                     </div>
 
                     {diError && (
-                      <div className="mb-4 p-3 rounded-md bg-destructive/10 text-destructive text-sm whitespace-pre-wrap">
-                        {diError}
+                      <div className="mb-4">
+                        <FormErrorLine message={diError} />
                       </div>
                     )}
 
@@ -843,7 +881,7 @@ export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
                   )}
                 </div>
                 {hasWritePermission && (
-                  <Button size="sm" onClick={() => { setEditingArea(null); setAreaModalOpen(true); }} disabled={loading}>
+                  <Button size="sm" onClick={() => openAreaModal(null)} disabled={loading}>
                     <Plus className="h-4 w-4 mr-2" />
                     {t("fields.addArea")}
                   </Button>
@@ -859,7 +897,7 @@ export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
                       {t("areas.emptyHint")}
                     </p>
                     {hasWritePermission && (
-                      <Button size="sm" onClick={() => { setEditingArea(null); setAreaModalOpen(true); }} disabled={loading}>
+                      <Button size="sm" onClick={() => openAreaModal(null)} disabled={loading}>
                         <Plus className="h-4 w-4 mr-2" />
                         {t("fields.addArea")}
                       </Button>
@@ -930,10 +968,7 @@ export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
                                     className="h-8 w-8"
                                     aria-label={tc("edit")}
                                     disabled={loading}
-                                    onClick={() => {
-                                      setEditingArea(area);
-                                      setAreaModalOpen(true);
-                                    }}
+                                    onClick={() => openAreaModal(area)}
                                   >
                                     <Pencil className="h-4 w-4" />
                                   </Button>
@@ -944,7 +979,7 @@ export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
                                       size="icon"
                                       className="h-8 w-8 text-destructive hover:text-destructive"
                                       aria-label={tc("delete")}
-                                      onClick={() => setDeletingArea(area.area_id)} disabled={loading}
+                                      onClick={() => openDelete({ kind: "area", name: area.area_id })} disabled={loading}
                                     >
                                       <Trash2 className="h-4 w-4" />
                                     </Button>
@@ -984,7 +1019,7 @@ export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
                   )}
                 </div>
                 {hasWritePermission && (
-                  <Button size="sm" onClick={() => { setEditingIface(null); setIfaceModalOpen(true); }} disabled={loading}>
+                  <Button size="sm" onClick={() => openIfaceModal(null)} disabled={loading}>
                     <Plus className="h-4 w-4 mr-2" />
                     {tc("addInterface")}
                   </Button>
@@ -1000,7 +1035,7 @@ export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
                       {t("interfaces.emptyHint")}
                     </p>
                     {hasWritePermission && (
-                      <Button size="sm" onClick={() => { setEditingIface(null); setIfaceModalOpen(true); }} disabled={loading}>
+                      <Button size="sm" onClick={() => openIfaceModal(null)} disabled={loading}>
                         <Plus className="h-4 w-4 mr-2" />
                         {tc("addInterface")}
                       </Button>
@@ -1076,10 +1111,7 @@ export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
                                     className="h-8 w-8"
                                     aria-label={tc("edit")}
                                     disabled={loading}
-                                    onClick={() => {
-                                      setEditingIface(iface);
-                                      setIfaceModalOpen(true);
-                                    }}
+                                    onClick={() => openIfaceModal(iface)}
                                   >
                                     <Pencil className="h-4 w-4" />
                                   </Button>
@@ -1088,7 +1120,7 @@ export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
                                     size="icon"
                                     className="h-8 w-8 text-destructive hover:text-destructive"
                                     aria-label={tc("delete")}
-                                    onClick={() => setDeletingIface(iface.name)} disabled={loading}
+                                    onClick={() => openDelete({ kind: "interface", name: iface.name })} disabled={loading}
                                   >
                                     <Trash2 className="h-4 w-4" />
                                   </Button>
@@ -1113,7 +1145,7 @@ export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
                   {t("redistribute.description")}
                 </p>
                 {hasWritePermission && (
-                  <Button size="sm" onClick={() => { setEditingRedist(null); setRedistModalOpen(true); }} disabled={loading}>
+                  <Button size="sm" onClick={() => openRedistModal(null)} disabled={loading}>
                     <Plus className="h-4 w-4 mr-2" />
                     {t("fields.addRedistribute")}
                   </Button>
@@ -1129,7 +1161,7 @@ export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
                       {t("redistribute.emptyHint")}
                     </p>
                     {hasWritePermission && (
-                      <Button size="sm" onClick={() => { setEditingRedist(null); setRedistModalOpen(true); }} disabled={loading}>
+                      <Button size="sm" onClick={() => openRedistModal(null)} disabled={loading}>
                         <Plus className="h-4 w-4 mr-2" />
                         {t("fields.addRedistribute")}
                       </Button>
@@ -1179,10 +1211,7 @@ export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
                                     className="h-8 w-8"
                                     aria-label={tc("edit")}
                                     disabled={loading}
-                                    onClick={() => {
-                                      setEditingRedist(entry);
-                                      setRedistModalOpen(true);
-                                    }}
+                                    onClick={() => openRedistModal(entry)}
                                   >
                                     <Pencil className="h-4 w-4" />
                                   </Button>
@@ -1191,7 +1220,7 @@ export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
                                     size="icon"
                                     className="h-8 w-8 text-destructive hover:text-destructive"
                                     aria-label={tc("delete")}
-                                    onClick={() => setDeletingRedist(entry)} disabled={loading}
+                                    onClick={() => openDelete({ kind: "redistribute", name: entry.protocol })} disabled={loading}
                                   >
                                     <Trash2 className="h-4 w-4" />
                                   </Button>
@@ -1236,8 +1265,8 @@ export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
               </div>
 
               {advancedError && (
-                <div className="mb-4 p-3 rounded-md bg-destructive/10 text-destructive text-sm whitespace-pre-wrap">
-                  {advancedError}
+                <div className="mb-4">
+                  <FormErrorLine message={advancedError} />
                 </div>
               )}
 
@@ -1382,7 +1411,7 @@ export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
                             </div>
                           )}
                           {advancedEditing && grHelperRouterIdError && (
-                            <p className="text-sm text-destructive">{grHelperRouterIdError}</p>
+                            <FormErrorLine message={grHelperRouterIdError} />
                           )}
                         </div>
                       </div>
@@ -1427,6 +1456,7 @@ export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
 
       {/* Modals */}
       <Ospfv3AreaModal
+        key={`area-${modalKey}`}
         open={areaModalOpen}
         onOpenChange={setAreaModalOpen}
         onSubmit={editingArea ? handleUpdateArea : handleCreateArea}
@@ -1437,6 +1467,7 @@ export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
       />
 
       <Ospfv3InterfaceModal
+        key={`iface-${modalKey}`}
         open={ifaceModalOpen}
         onOpenChange={setIfaceModalOpen}
         onSubmit={editingIface ? handleUpdateInterface : handleCreateInterface}
@@ -1449,6 +1480,7 @@ export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
       />
 
       <Ospfv3RedistributeModal
+        key={`redist-${modalKey}`}
         open={redistModalOpen}
         onOpenChange={setRedistModalOpen}
         onSubmit={handleSubmitRedistribute}
@@ -1458,47 +1490,11 @@ export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
         routeMapNames={routeMapNames}
       />
 
-      {deletingOspfv3 && (
-        <DeleteOspfv3Modal
-          open={deletingOspfv3}
-          onOpenChange={(open) => !open && setDeletingOspfv3(false)}
-          itemType=""
-          itemName=""
-          wholeProtocol
-          wholeProtocolDescription={scope?.text.deleteDescription}
-          onConfirm={handleDeleteOspfv3}
-        />
-      )}
-
-      {deletingArea && (
-        <DeleteOspfv3Modal
-          open={!!deletingArea}
-          onOpenChange={(open) => !open && setDeletingArea(null)}
-          itemType={t("delete.itemArea")}
-          itemName={deletingArea}
-          onConfirm={handleDeleteArea}
-        />
-      )}
-
-      {deletingIface && (
-        <DeleteOspfv3Modal
-          open={!!deletingIface}
-          onOpenChange={(open) => !open && setDeletingIface(null)}
-          itemType={t("delete.itemInterface")}
-          itemName={deletingIface}
-          onConfirm={handleDeleteInterface}
-        />
-      )}
-
-      {deletingRedist && (
-        <DeleteOspfv3Modal
-          open={!!deletingRedist}
-          onOpenChange={(open) => !open && setDeletingRedist(null)}
-          itemType={t("delete.itemRedistribute")}
-          itemName={deletingRedist.protocol}
-          onConfirm={handleDeleteRedistribute}
-        />
-      )}
+      <PageConfirmDialog
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        action={confirmSubject && pageConfirm(confirmSubject)}
+      />
     </>
   );
 }
