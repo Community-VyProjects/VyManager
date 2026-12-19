@@ -7,7 +7,6 @@
     "editParameters": "Edit Parameters"
   },
   "values": {
-    "default": "default",
     "on": "On",
     "off": "Off",
     "active": "Active"
@@ -15,7 +14,10 @@
   "page": {
     "title": "Babel Protocol",
     "subtitle": "Distance-vector routing protocol for mesh networks",
+    "deleteBabel": "Delete Babel",
     "loadFailed": "Failed to load Babel configuration",
+    "loadAccessListsFailed": "Failed to load access lists",
+    "loadPrefixListsFailed": "Failed to load prefix lists",
     "saveParametersFailed": "Failed to save parameters",
     "saveRedistributionFailed": "Failed to save redistribution",
     "saveDistributeListFailed": "Failed to save distribute list"
@@ -73,24 +75,24 @@
   "dlModal": {
     "editTitle": "Edit Interface Filter",
     "addTitle": "Add Interface Filter",
+    "description": "Filter the routes Babel accepts or announces on one interface.",
     "addFilter": "Add Filter",
-    "selectList": "Select a list",
     "ipv4": "IPv4",
     "ipv6": "IPv6"
   },
   "delete": {
     "title": "Delete Babel Interface",
-    "description": "Are you sure you want to delete the Babel interface <mono>{name}</mono>? This action cannot be undone.",
+    "description": "Are you sure you want to delete the Babel interface <mono>{name}</mono>?",
     "filterTitle": "Delete Interface Filter",
-    "filterDescription": "Are you sure you want to delete the filter on <mono>{name}</mono>? This action cannot be undone.",
-    "filterConfirm": "Delete Filter"
+    "filterDescription": "Are you sure you want to delete the {family} filter on <mono>{name}</mono>?",
+    "filterConfirm": "Delete Filter",
+    "babelDescription": "Are you sure you want to delete the whole Babel configuration from this router?"
   },
   "interfaceModal": {
     "titleEdit": "Edit Babel Interface",
     "titleAdd": "Add Babel Interface",
     "descriptionEdit": "Modify the Babel protocol configuration for {name}.",
     "descriptionAdd": "Configure a new interface for the Babel routing protocol.",
-    "channelPlaceholder": "1-254",
     "channelNumber": "Channel number",
     "enableTimestamps": "Enable Timestamps",
     "timingCost": "Timing & Cost",
@@ -100,15 +102,27 @@
     "maxRttPenalty": "Max RTT Penalty (ms)",
     "rttDecay": "RTT Decay",
     "rttMin": "RTT Min (ms)",
-    "rttMax": "RTT Max (ms)",
+    "rttMax": "RTT Max (ms)"
+  },
+  "validation": {
     "selectInterface": "Please select an interface",
-    "channelInvalid": "Channel number must be between 1 and 254",
-    "helloIntervalRange": "Hello interval must be between 20 and 655340 ms",
-    "updateIntervalRange": "Update interval must be between 20 and 655340 ms",
-    "rxCostRange": "RX cost must be between 1 and 65534",
-    "maxRttPenaltyRange": "Max RTT penalty must be between 0 and 65535 ms",
-    "rttDecayRange": "RTT decay must be between 1 and 256",
-    "rttMinRange": "RTT min must be between 1 and 65535 ms",
-    "rttMaxRange": "RTT max must be between 1 and 65535 ms"
+    "selectList": "Select at least one access list or prefix list",
+    "typeInvalid": "Type {value} is not supported on this device",
+    "splitHorizonInvalid": "Split horizon {value} is not supported on this device",
+    "channelRange": "Channel number must be between {min} and {max}",
+    "helloIntervalRange": "Hello interval must be between {min} and {max} ms",
+    "updateIntervalRange": "Update interval must be between {min} and {max} ms",
+    "rxcostRange": "RX cost must be between {min} and {max}",
+    "maxRttPenaltyRange": "Max RTT penalty must be between {min} and {max} ms",
+    "rttDecayRange": "RTT decay must be between {min} and {max}",
+    "rttMinRange": "RTT min must be between {min} and {max} ms",
+    "rttMaxRange": "RTT max must be between {min} and {max} ms",
+    "diversityFactorRange": "Diversity factor must be between {min} and {max}",
+    "resendDelayRange": "Resend delay must be between {min} and {max} ms",
+    "smoothingHalfLifeRange": "Smoothing half-life must be between {min} and {max} seconds",
+    "protocolInvalid": "Redistributing {value} is not supported on this device",
+    "accessListInvalid": "IPv4 access list {value} must be a number between {min} and {max}",
+    "accessList6Invalid": "IPv6 access list {value} must not contain spaces or control characters",
+    "prefixListInvalid": "Prefix list {value} may only contain letters, digits, hyphens and underscores"
   }
 }

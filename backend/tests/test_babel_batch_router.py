@@ -88,6 +88,7 @@ def test_batch_missing_value_is_400(client, operation):
     {"op": "set_parameters_diversity", "value": "true"},
     {"op": "delete_parameters_diversity_factor", "value": "128"},
     {"op": "delete_distribute_list_ipv4_access_list_in", "value": "ACL4"},
+    {"op": "delete_babel", "value": "eth0"},
 ])
 def test_batch_value_on_zero_arg_op_is_400(client, operation):
     """A value on a zero-arg op is 400, not the op run with the value dropped."""
@@ -126,6 +127,18 @@ def test_batch_unsupported_redistribute_is_400(client):
     resp = _post(test_client, [{"op": "set_redistribute_ipv4", "value": "ripng"}])
     assert resp.status_code == 400, resp.text
     assert "not supported" in resp.json()["detail"]
+    assert executed == []
+
+
+def test_batch_value_outside_the_lab_range_is_400(client):
+    """The mapper raises ValueError for a number outside the lab range; no op runs."""
+    test_client, executed = client
+    resp = _post(test_client, [
+        {"op": "set_interface", "value": "eth0"},
+        {"op": "set_interface_rxcost", "value": "eth0,65535"},
+    ])
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["detail"] == "rxcost must be a number from 1 to 65534"
     assert executed == []
 
 

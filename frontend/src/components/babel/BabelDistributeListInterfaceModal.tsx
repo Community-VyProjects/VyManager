@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState, type FormEvent } from "react";
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -20,10 +21,15 @@ import {
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { useTranslations } from "next-intl";
-import { AlertCircle, Loader2 } from "lucide-react";
-import type { DistributeListInterfaceFilter } from "@/lib/api/babel";
-
-export type BabelAddressFamily = "ipv4" | "ipv6";
+import { Loader2 } from "lucide-react";
+import type { BabelCapabilities, DistributeListInterfaceFilter } from "@/lib/api/babel";
+import {
+  babelDistributeListInterfaceProblem,
+  type BabelAddressFamily,
+} from "@/lib/api/babel-save-ops";
+import { caughtMessage } from "@/lib/api-error";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { useBabelProblemText } from "./useBabelProblemText";
 
 export interface BabelDistributeListInterfaceDraft extends DistributeListInterfaceFilter {
   addressFamily: BabelAddressFamily;
@@ -32,138 +38,104 @@ export interface BabelDistributeListInterfaceDraft extends DistributeListInterfa
 interface BabelDistributeListInterfaceModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onSubmit: (entry: BabelDistributeListInterfaceDraft) => Promise<void>;
+  onSubmit: (family: BabelAddressFamily, entry: DistributeListInterfaceFilter) => Promise<void>;
   existingEntry?: BabelDistributeListInterfaceDraft | null;
-  existingIpv4: string[];
-  existingIpv6: string[];
-  accessListNames: { ipv4: string[]; ipv6: string[] };
-  prefixListNames: { ipv4: string[]; ipv6: string[] };
+  /** Interfaces that already have a filter, per family; Add offers only the others. */
+  configured: Record<BabelAddressFamily, string[]>;
+  accessListNames: Record<BabelAddressFamily, string[]>;
+  prefixListNames: Record<BabelAddressFamily, string[]>;
+  capabilities?: BabelCapabilities | null;
 }
 
+/** Seeded from props on mount; the page remounts it with a new key on every open. */
 export function BabelDistributeListInterfaceModal({
   open,
   onOpenChange,
   onSubmit,
   existingEntry,
-  existingIpv4,
-  existingIpv6,
+  configured,
   accessListNames,
   prefixListNames,
+  capabilities,
 }: BabelDistributeListInterfaceModalProps) {
   const t = useTranslations("babel");
   const tc = useTranslations("common");
+  const problemText = useBabelProblemText();
   const isEditMode = !!existingEntry;
 
-  const [family, setFamily] = useState<BabelAddressFamily>("ipv4");
-  const [iface, setIface] = useState("");
-  const [aclIn, setAclIn] = useState("");
-  const [aclOut, setAclOut] = useState("");
-  const [plIn, setPlIn] = useState("");
-  const [plOut, setPlOut] = useState("");
+  const [family, setFamily] = useState<BabelAddressFamily>(existingEntry?.addressFamily ?? "ipv4");
+  const [iface, setIface] = useState(existingEntry?.interface ?? "");
+  const [aclIn, setAclIn] = useState(existingEntry?.access_list_in ?? "");
+  const [aclOut, setAclOut] = useState(existingEntry?.access_list_out ?? "");
+  const [plIn, setPlIn] = useState(existingEntry?.prefix_list_in ?? "");
+  const [plOut, setPlOut] = useState(existingEntry?.prefix_list_out ?? "");
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const existingForFamily = family === "ipv4" ? existingIpv4 : existingIpv6;
-
-  useEffect(() => {
-    if (!open) return;
-    if (existingEntry) {
-      setFamily(existingEntry.addressFamily);
-      setIface(existingEntry.interface);
-      setAclIn(existingEntry.access_list_in || "");
-      setAclOut(existingEntry.access_list_out || "");
-      setPlIn(existingEntry.prefix_list_in || "");
-      setPlOut(existingEntry.prefix_list_out || "");
-      setError(null);
-    } else {
-      setFamily("ipv4");
-      setIface("");
-      setAclIn("");
-      setAclOut("");
-      setPlIn("");
-      setPlOut("");
-      setError(null);
-    }
-  }, [open, existingEntry]);
-
-  const handleClose = () => {
-    setFamily("ipv4");
-    setIface("");
-    setAclIn("");
-    setAclOut("");
-    setPlIn("");
-    setPlOut("");
-    setError(null);
-    onOpenChange(false);
+  const handleOpenChange = (next: boolean) => {
+    if (!next && loading) return;
+    onOpenChange(next);
   };
 
+  // Lists are per family, so a switch clears the picks and an interface that family already filters.
   const handleFamilyChange = (next: BabelAddressFamily) => {
     setFamily(next);
     setAclIn("");
     setAclOut("");
     setPlIn("");
     setPlOut("");
-    if (!isEditMode && (next === "ipv4" ? existingIpv4 : existingIpv6).includes(iface)) {
-      setIface("");
-    }
+    if (configured[next].includes(iface)) setIface("");
   };
 
-  const handleSubmit = async () => {
-    if (!iface) {
-      setError(t("interfaceModal.selectInterface"));
-      return;
-    }
-    if (!isEditMode && !aclIn && !aclOut && !plIn && !plOut) {
-      setError(t("dlModal.selectList"));
-      return;
-    }
-
-    const entry: BabelDistributeListInterfaceDraft = {
-      addressFamily: family,
+  const handleSubmit = async (event: FormEvent) => {
+    event.preventDefault();
+    const entry: DistributeListInterfaceFilter = {
       interface: iface,
       access_list_in: aclIn || null,
       access_list_out: aclOut || null,
       prefix_list_in: plIn || null,
       prefix_list_out: plOut || null,
     };
-
+    const problem = babelDistributeListInterfaceProblem(family, existingEntry ?? null, entry, capabilities, configured[family]);
+    if (problem) {
+      setError(problemText(problem));
+      return;
+    }
     try {
       setLoading(true);
       setError(null);
-      await onSubmit(entry);
-      handleClose();
+      await onSubmit(family, entry);
+      onOpenChange(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : tc("operationFailed"));
+      setError(caughtMessage(err, tc("operationFailed")));
     } finally {
       setLoading(false);
     }
   };
 
-  const aclNames = family === "ipv4" ? accessListNames.ipv4 : accessListNames.ipv6;
-  const plNames = family === "ipv4" ? prefixListNames.ipv4 : prefixListNames.ipv6;
+  const aclNames = accessListNames[family];
+  const plNames = prefixListNames[family];
 
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        if (!next && !loading) handleClose();
-      }}
-    >
-      <DialogContent className="max-w-md">
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogContent className="max-w-md max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>
             {isEditMode ? t("dlModal.editTitle") : t("dlModal.addTitle")}
           </DialogTitle>
+          <DialogDescription>
+            {t("dlModal.description")}
+          </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4">
+        <form noValidate onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-2">
             <Label htmlFor="babel-dl-family">{t("distributeList.addressFamily")}</Label>
             <Select
               value={family}
               onValueChange={(next) => handleFamilyChange(next as BabelAddressFamily)}
-              disabled={isEditMode}
+              disabled={isEditMode || loading}
             >
               <SelectTrigger id="babel-dl-family" className={isEditMode ? "bg-muted" : ""}>
                 <SelectValue />
@@ -181,57 +153,52 @@ export function BabelDistributeListInterfaceModal({
               id="babel-dl-iface"
               value={iface}
               onValueChange={setIface}
-              disabled={isEditMode}
+              disabled={isEditMode || loading}
               className={isEditMode ? "bg-muted" : ""}
               placeholder={tc("selectInterface")}
-              filter={(item) => isEditMode || !existingForFamily.includes(item.name)}
+              filter={(item) => isEditMode || !configured[family].includes(item.name)}
             />
           </div>
 
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
               <Label htmlFor="babel-dl-acl-in">{t("distributeList.accessListIn")}</Label>
-              <NamedListSelect id="babel-dl-acl-in" value={aclIn} names={aclNames} onValueChange={setAclIn} />
+              <NamedListSelect id="babel-dl-acl-in" value={aclIn} names={aclNames} disabled={loading} onValueChange={setAclIn} />
             </div>
             <div className="space-y-2">
               <Label htmlFor="babel-dl-acl-out">{t("distributeList.accessListOut")}</Label>
-              <NamedListSelect id="babel-dl-acl-out" value={aclOut} names={aclNames} onValueChange={setAclOut} />
+              <NamedListSelect id="babel-dl-acl-out" value={aclOut} names={aclNames} disabled={loading} onValueChange={setAclOut} />
             </div>
             <div className="space-y-2">
               <Label htmlFor="babel-dl-pl-in">{t("distributeList.prefixListIn")}</Label>
-              <NamedListSelect id="babel-dl-pl-in" value={plIn} names={plNames} onValueChange={setPlIn} />
+              <NamedListSelect id="babel-dl-pl-in" value={plIn} names={plNames} disabled={loading} onValueChange={setPlIn} />
             </div>
             <div className="space-y-2">
               <Label htmlFor="babel-dl-pl-out">{t("distributeList.prefixListOut")}</Label>
-              <NamedListSelect id="babel-dl-pl-out" value={plOut} names={plNames} onValueChange={setPlOut} />
+              <NamedListSelect id="babel-dl-pl-out" value={plOut} names={plNames} disabled={loading} onValueChange={setPlOut} />
             </div>
           </div>
-        </div>
 
-        {error && (
-          <div className="bg-destructive/10 border border-destructive/20 rounded-lg p-3 flex items-start gap-2">
-            <AlertCircle className="h-4 w-4 text-destructive mt-0.5 flex-shrink-0" />
-            <pre className="text-sm text-destructive whitespace-pre-wrap flex-1">{error}</pre>
-          </div>
-        )}
+          <FormErrorLine message={error} />
 
-        <DialogFooter>
-          <Button variant="outline" onClick={handleClose} disabled={loading}>
-            {tc("cancel")}
-          </Button>
-          <Button onClick={handleSubmit} disabled={loading}>
-            {loading ? (
-              <>
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                {isEditMode ? tc("saving") : tc("creating")}
-              </>
-            ) : isEditMode ? (
-              tc("saveChanges")
-            ) : (
-              t("dlModal.addFilter")
-            )}
-          </Button>
-        </DialogFooter>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>
+              {tc("cancel")}
+            </Button>
+            <Button type="submit" disabled={loading}>
+              {loading ? (
+                <>
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  {isEditMode ? tc("saving") : tc("creating")}
+                </>
+              ) : isEditMode ? (
+                tc("saveChanges")
+              ) : (
+                t("dlModal.addFilter")
+              )}
+            </Button>
+          </DialogFooter>
+        </form>
       </DialogContent>
     </Dialog>
   );

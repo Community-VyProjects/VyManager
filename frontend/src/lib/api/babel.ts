@@ -1,4 +1,18 @@
 import { apiClient } from "./client";
+import { throwIfFailed } from "@/lib/api-error";
+import type { NumberRange } from "@/lib/validators/number-range";
+import {
+  babelDeleteOps,
+  babelDistributeListGlobalsOps,
+  babelDistributeListInterfaceOps,
+  babelInterfaceOps,
+  babelParametersOps,
+  babelRedistributeOps,
+  type BabelAddressFamily,
+  type BabelDistributeListGlobalsDraft,
+  type BabelInterfaceDraft,
+  type BabelParametersDraft,
+} from "./babel-save-ops";
 
 // ============================================================================
 // TypeScript Interfaces
@@ -6,24 +20,24 @@ import { apiClient } from "./client";
 
 export interface BabelInterface {
   name: string;
-  type?: string | null; // auto, wired, wireless
-  channel?: string | null; // 1-254, interfering, non-interfering
-  hello_interval?: number | null; // 20-655340 ms
-  update_interval?: number | null; // 20-655340 ms
-  rxcost?: number | null; // 1-65534
-  split_horizon?: string | null; // default, enable, disable
+  type?: string | null;
+  channel?: string | null;
+  hello_interval?: number | null;
+  update_interval?: number | null;
+  rxcost?: number | null;
+  split_horizon?: string | null;
   enable_timestamps: boolean;
-  max_rtt_penalty?: number | null; // 0-65535 ms
-  rtt_decay?: number | null; // 1-256
-  rtt_min?: number | null; // 1-65535 ms
-  rtt_max?: number | null; // 1-65535 ms
+  max_rtt_penalty?: number | null;
+  rtt_decay?: number | null;
+  rtt_min?: number | null;
+  rtt_max?: number | null;
 }
 
 export interface BabelParameters {
   diversity: boolean;
-  diversity_factor?: number | null; // 1-256
-  resend_delay?: number | null; // 20-655340 ms
-  smoothing_half_life?: number | null; // 0-65534 seconds
+  diversity_factor?: number | null;
+  resend_delay?: number | null;
+  smoothing_half_life?: number | null;
 }
 
 export interface BabelRedistribute {
@@ -38,12 +52,8 @@ export interface DistributeListFilter {
   prefix_list_out?: string | null;
 }
 
-export interface DistributeListInterfaceFilter {
+export interface DistributeListInterfaceFilter extends DistributeListFilter {
   interface: string;
-  access_list_in?: string | null;
-  access_list_out?: string | null;
-  prefix_list_in?: string | null;
-  prefix_list_out?: string | null;
 }
 
 export interface BabelDistributeList {
@@ -54,11 +64,24 @@ export interface BabelDistributeList {
 }
 
 export interface BabelConfig {
+  /** True when a `protocols babel` node exists, even a bare one. */
+  configured: boolean;
   interfaces: BabelInterface[];
   parameters: BabelParameters;
   redistribute: BabelRedistribute;
   distribute_list: BabelDistributeList;
 }
+
+/** Keys of the mapper RANGES table served in capabilities. */
+export type BabelRangeKey =
+  | "interval"
+  | "rxcost"
+  | "max_rtt_penalty"
+  | "decay"
+  | "rtt"
+  | "smoothing_half_life"
+  | "channel"
+  | "access_list";
 
 export interface BabelCapabilities {
   version: string;
@@ -78,6 +101,7 @@ export interface BabelCapabilities {
     };
     distribute_list: { supported: boolean; description: string };
   };
+  ranges: Partial<Record<BabelRangeKey, NumberRange>>;
   instance_name?: string;
   instance_id?: string;
 }
@@ -87,18 +111,16 @@ export interface BabelBatchOperation {
   value?: string;
 }
 
-export interface BabelBatchRequest {
-  operations: BabelBatchOperation[];
-}
-
 export interface VyOSResponse {
   success: boolean;
   data?: Record<string, unknown> | null;
   error?: string | null;
 }
 
+const NO_CHANGES: VyOSResponse = { success: true, data: null };
+
 // ============================================================================
-// API Service
+// API Service. Op building lives in babel-save-ops.ts; this only posts.
 // ============================================================================
 
 class BabelService {
@@ -112,401 +134,62 @@ class BabelService {
     });
   }
 
-  async refreshConfig(): Promise<VyOSResponse> {
-    return apiClient.post<VyOSResponse>("/vyos/config/refresh");
+  /** POST one batch. An unchanged form sends nothing; a rejected commit throws the device error. */
+  async batchConfigure(operations: BabelBatchOperation[]): Promise<VyOSResponse> {
+    if (operations.length === 0) return NO_CHANGES;
+    const result = await apiClient.post<VyOSResponse>("/vyos/babel/batch", { operations });
+    return throwIfFailed(result);
   }
 
-  async batchConfigure(request: BabelBatchRequest): Promise<VyOSResponse> {
-    const result = await apiClient.post<VyOSResponse>("/vyos/babel/batch", request);
-    if (!result.success) throw new Error(result.error || "Operation failed");
-    await this.refreshConfig();
-    return result;
+  async deleteBabel(): Promise<VyOSResponse> {
+    return this.batchConfigure(babelDeleteOps.all());
   }
 
-  // ==========================================================================
-  // Interface Operations
-  // ==========================================================================
-
-  async createInterface(config: BabelInterface): Promise<VyOSResponse> {
-    const operations: BabelBatchOperation[] = [
-      { op: "set_interface", value: config.name },
-    ];
-
-    if (config.type) {
-      operations.push({ op: "set_interface_type", value: `${config.name},${config.type}` });
-    }
-    if (config.channel) {
-      operations.push({ op: "set_interface_channel", value: `${config.name},${config.channel}` });
-    }
-    if (config.hello_interval) {
-      operations.push({ op: "set_interface_hello_interval", value: `${config.name},${config.hello_interval}` });
-    }
-    if (config.update_interval) {
-      operations.push({ op: "set_interface_update_interval", value: `${config.name},${config.update_interval}` });
-    }
-    if (config.rxcost) {
-      operations.push({ op: "set_interface_rxcost", value: `${config.name},${config.rxcost}` });
-    }
-    if (config.split_horizon) {
-      operations.push({ op: "set_interface_split_horizon", value: `${config.name},${config.split_horizon}` });
-    }
-    if (config.enable_timestamps) {
-      operations.push({ op: "set_interface_enable_timestamps", value: config.name });
-    }
-    if (config.max_rtt_penalty != null) {
-      operations.push({ op: "set_interface_max_rtt_penalty", value: `${config.name},${config.max_rtt_penalty}` });
-    }
-    if (config.rtt_decay) {
-      operations.push({ op: "set_interface_rtt_decay", value: `${config.name},${config.rtt_decay}` });
-    }
-    if (config.rtt_min) {
-      operations.push({ op: "set_interface_rtt_min", value: `${config.name},${config.rtt_min}` });
-    }
-    if (config.rtt_max) {
-      operations.push({ op: "set_interface_rtt_max", value: `${config.name},${config.rtt_max}` });
-    }
-
-    return this.batchConfigure({ operations });
+  async createInterface(config: BabelInterfaceDraft): Promise<VyOSResponse> {
+    return this.batchConfigure(babelInterfaceOps(null, config));
   }
 
-  async updateInterface(
-    original: BabelInterface,
-    updated: BabelInterface
-  ): Promise<VyOSResponse> {
-    const operations: BabelBatchOperation[] = [];
-    const name = original.name;
-
-    // Type
-    if (updated.type !== original.type) {
-      if (updated.type) {
-        operations.push({ op: "set_interface_type", value: `${name},${updated.type}` });
-      } else {
-        operations.push({ op: "delete_interface_type", value: name });
-      }
-    }
-
-    // Channel
-    if (updated.channel !== original.channel) {
-      if (updated.channel) {
-        operations.push({ op: "set_interface_channel", value: `${name},${updated.channel}` });
-      } else {
-        operations.push({ op: "delete_interface_channel", value: name });
-      }
-    }
-
-    // Hello interval
-    if (updated.hello_interval !== original.hello_interval) {
-      if (updated.hello_interval) {
-        operations.push({ op: "set_interface_hello_interval", value: `${name},${updated.hello_interval}` });
-      } else {
-        operations.push({ op: "delete_interface_hello_interval", value: name });
-      }
-    }
-
-    // Update interval
-    if (updated.update_interval !== original.update_interval) {
-      if (updated.update_interval) {
-        operations.push({ op: "set_interface_update_interval", value: `${name},${updated.update_interval}` });
-      } else {
-        operations.push({ op: "delete_interface_update_interval", value: name });
-      }
-    }
-
-    // Rxcost
-    if (updated.rxcost !== original.rxcost) {
-      if (updated.rxcost) {
-        operations.push({ op: "set_interface_rxcost", value: `${name},${updated.rxcost}` });
-      } else {
-        operations.push({ op: "delete_interface_rxcost", value: name });
-      }
-    }
-
-    // Split horizon
-    if (updated.split_horizon !== original.split_horizon) {
-      if (updated.split_horizon) {
-        operations.push({ op: "set_interface_split_horizon", value: `${name},${updated.split_horizon}` });
-      } else {
-        operations.push({ op: "delete_interface_split_horizon", value: name });
-      }
-    }
-
-    // Enable timestamps
-    if (updated.enable_timestamps !== original.enable_timestamps) {
-      if (updated.enable_timestamps) {
-        operations.push({ op: "set_interface_enable_timestamps", value: name });
-      } else {
-        operations.push({ op: "delete_interface_enable_timestamps", value: name });
-      }
-    }
-
-    // Max RTT penalty
-    if (updated.max_rtt_penalty !== original.max_rtt_penalty) {
-      if (updated.max_rtt_penalty != null) {
-        operations.push({ op: "set_interface_max_rtt_penalty", value: `${name},${updated.max_rtt_penalty}` });
-      } else {
-        operations.push({ op: "delete_interface_max_rtt_penalty", value: name });
-      }
-    }
-
-    // RTT decay
-    if (updated.rtt_decay !== original.rtt_decay) {
-      if (updated.rtt_decay) {
-        operations.push({ op: "set_interface_rtt_decay", value: `${name},${updated.rtt_decay}` });
-      } else {
-        operations.push({ op: "delete_interface_rtt_decay", value: name });
-      }
-    }
-
-    // RTT min
-    if (updated.rtt_min !== original.rtt_min) {
-      if (updated.rtt_min) {
-        operations.push({ op: "set_interface_rtt_min", value: `${name},${updated.rtt_min}` });
-      } else {
-        operations.push({ op: "delete_interface_rtt_min", value: name });
-      }
-    }
-
-    // RTT max
-    if (updated.rtt_max !== original.rtt_max) {
-      if (updated.rtt_max) {
-        operations.push({ op: "set_interface_rtt_max", value: `${name},${updated.rtt_max}` });
-      } else {
-        operations.push({ op: "delete_interface_rtt_max", value: name });
-      }
-    }
-
-    if (operations.length === 0) {
-      return { success: true, data: { message: "No changes" } };
-    }
-
-    return this.batchConfigure({ operations });
+  async updateInterface(original: BabelInterface, updated: BabelInterfaceDraft): Promise<VyOSResponse> {
+    return this.batchConfigure(babelInterfaceOps(original, updated));
   }
 
   async deleteInterface(name: string): Promise<VyOSResponse> {
-    return this.batchConfigure({
-      operations: [{ op: "delete_interface", value: name }],
-    });
+    return this.batchConfigure(babelDeleteOps.interface(name));
   }
 
-  // ==========================================================================
-  // Parameters Operations
-  // ==========================================================================
-
-  async updateParameters(
-    original: BabelParameters,
-    updated: BabelParameters
-  ): Promise<VyOSResponse> {
-    const operations: BabelBatchOperation[] = [];
-
-    if (updated.diversity !== original.diversity) {
-      operations.push({
-        op: updated.diversity ? "set_parameters_diversity" : "delete_parameters_diversity",
-      });
-    }
-
-    if (updated.diversity_factor !== original.diversity_factor) {
-      if (updated.diversity_factor) {
-        operations.push({ op: "set_parameters_diversity_factor", value: String(updated.diversity_factor) });
-      } else {
-        operations.push({ op: "delete_parameters_diversity_factor" });
-      }
-    }
-
-    if (updated.resend_delay !== original.resend_delay) {
-      if (updated.resend_delay) {
-        operations.push({ op: "set_parameters_resend_delay", value: String(updated.resend_delay) });
-      } else {
-        operations.push({ op: "delete_parameters_resend_delay" });
-      }
-    }
-
-    if (updated.smoothing_half_life !== original.smoothing_half_life) {
-      if (updated.smoothing_half_life != null) {
-        operations.push({ op: "set_parameters_smoothing_half_life", value: String(updated.smoothing_half_life) });
-      } else {
-        operations.push({ op: "delete_parameters_smoothing_half_life" });
-      }
-    }
-
-    if (operations.length === 0) {
-      return { success: true, data: { message: "No changes" } };
-    }
-
-    return this.batchConfigure({ operations });
+  async updateParameters(original: BabelParameters, updated: BabelParametersDraft): Promise<VyOSResponse> {
+    return this.batchConfigure(babelParametersOps(original, updated));
   }
 
-  // ==========================================================================
-  // Redistribute Operations
-  // ==========================================================================
-
-  async updateRedistribute(
-    original: BabelRedistribute,
-    updated: BabelRedistribute
-  ): Promise<VyOSResponse> {
-    const operations: BabelBatchOperation[] = [];
-
-    // IPv4 removals
-    for (const proto of original.ipv4) {
-      if (!updated.ipv4.includes(proto)) {
-        operations.push({ op: "delete_redistribute_ipv4", value: proto });
-      }
-    }
-    // IPv4 additions
-    for (const proto of updated.ipv4) {
-      if (!original.ipv4.includes(proto)) {
-        operations.push({ op: "set_redistribute_ipv4", value: proto });
-      }
-    }
-
-    // IPv6 removals
-    for (const proto of original.ipv6) {
-      if (!updated.ipv6.includes(proto)) {
-        operations.push({ op: "delete_redistribute_ipv6", value: proto });
-      }
-    }
-    // IPv6 additions
-    for (const proto of updated.ipv6) {
-      if (!original.ipv6.includes(proto)) {
-        operations.push({ op: "set_redistribute_ipv6", value: proto });
-      }
-    }
-
-    if (operations.length === 0) {
-      return { success: true, data: { message: "No changes" } };
-    }
-
-    return this.batchConfigure({ operations });
+  async updateRedistribute(original: BabelRedistribute, updated: BabelRedistribute): Promise<VyOSResponse> {
+    return this.batchConfigure(babelRedistributeOps(original, updated));
   }
 
-  // ==========================================================================
-  // Distribute List Operations
-  // ==========================================================================
-
-  private distributeListGlobalOps(
-    af: "ipv4" | "ipv6",
-    original: DistributeListFilter,
-    updated: DistributeListFilter
-  ): BabelBatchOperation[] {
-    const operations: BabelBatchOperation[] = [];
-    const prefix = `distribute_list_${af}`;
-
-    if (updated.access_list_in !== original.access_list_in) {
-      operations.push(
-        updated.access_list_in
-          ? { op: `set_${prefix}_access_list_in`, value: updated.access_list_in }
-          : { op: `delete_${prefix}_access_list_in` }
-      );
-    }
-    if (updated.access_list_out !== original.access_list_out) {
-      operations.push(
-        updated.access_list_out
-          ? { op: `set_${prefix}_access_list_out`, value: updated.access_list_out }
-          : { op: `delete_${prefix}_access_list_out` }
-      );
-    }
-    if (updated.prefix_list_in !== original.prefix_list_in) {
-      operations.push(
-        updated.prefix_list_in
-          ? { op: `set_${prefix}_prefix_list_in`, value: updated.prefix_list_in }
-          : { op: `delete_${prefix}_prefix_list_in` }
-      );
-    }
-    if (updated.prefix_list_out !== original.prefix_list_out) {
-      operations.push(
-        updated.prefix_list_out
-          ? { op: `set_${prefix}_prefix_list_out`, value: updated.prefix_list_out }
-          : { op: `delete_${prefix}_prefix_list_out` }
-      );
-    }
-    return operations;
-  }
-
+  /** IPv4 and IPv6 global filters in one commit. */
   async updateDistributeListGlobals(
-    ipv4: { original: DistributeListFilter; updated: DistributeListFilter },
-    ipv6: { original: DistributeListFilter; updated: DistributeListFilter }
+    original: BabelDistributeList,
+    updated: BabelDistributeListGlobalsDraft,
   ): Promise<VyOSResponse> {
-    const operations = [
-      ...this.distributeListGlobalOps("ipv4", ipv4.original, ipv4.updated),
-      ...this.distributeListGlobalOps("ipv6", ipv6.original, ipv6.updated),
-    ];
-    if (operations.length === 0) {
-      return { success: true, data: { message: "No changes" } };
-    }
-    return this.batchConfigure({ operations });
-  }
-
-  async updateDistributeListInterface(
-    af: "ipv4" | "ipv6",
-    interfaceName: string,
-    original: DistributeListInterfaceFilter | null,
-    updated: DistributeListInterfaceFilter
-  ): Promise<VyOSResponse> {
-    const operations: BabelBatchOperation[] = [];
-    const prefix = `distribute_list_${af}_iface`;
-    if (
-      original &&
-      !updated.access_list_in &&
-      !updated.access_list_out &&
-      !updated.prefix_list_in &&
-      !updated.prefix_list_out
-    ) {
-      return this.deleteDistributeListInterface(af, { interface: interfaceName });
-    }
-    const orig = original || { interface: interfaceName, access_list_in: null, access_list_out: null, prefix_list_in: null, prefix_list_out: null };
-
-    if (updated.access_list_in !== orig.access_list_in) {
-      if (updated.access_list_in) {
-        operations.push({ op: `set_${prefix}_access_list_in`, value: `${interfaceName},${updated.access_list_in}` });
-      } else {
-        operations.push({ op: `delete_${prefix}_access_list_in`, value: interfaceName });
-      }
-    }
-
-    if (updated.access_list_out !== orig.access_list_out) {
-      if (updated.access_list_out) {
-        operations.push({ op: `set_${prefix}_access_list_out`, value: `${interfaceName},${updated.access_list_out}` });
-      } else {
-        operations.push({ op: `delete_${prefix}_access_list_out`, value: interfaceName });
-      }
-    }
-
-    if (updated.prefix_list_in !== orig.prefix_list_in) {
-      if (updated.prefix_list_in) {
-        operations.push({ op: `set_${prefix}_prefix_list_in`, value: `${interfaceName},${updated.prefix_list_in}` });
-      } else {
-        operations.push({ op: `delete_${prefix}_prefix_list_in`, value: interfaceName });
-      }
-    }
-
-    if (updated.prefix_list_out !== orig.prefix_list_out) {
-      if (updated.prefix_list_out) {
-        operations.push({ op: `set_${prefix}_prefix_list_out`, value: `${interfaceName},${updated.prefix_list_out}` });
-      } else {
-        operations.push({ op: `delete_${prefix}_prefix_list_out`, value: interfaceName });
-      }
-    }
-
-    if (operations.length === 0) {
-      return { success: true, data: { message: "No changes" } };
-    }
-
-    return this.batchConfigure({ operations });
+    return this.batchConfigure(babelDistributeListGlobalsOps(original, updated));
   }
 
   async createDistributeListInterface(
-    af: "ipv4" | "ipv6",
-    entry: DistributeListInterfaceFilter
+    family: BabelAddressFamily,
+    entry: DistributeListInterfaceFilter,
   ): Promise<VyOSResponse> {
-    return this.updateDistributeListInterface(af, entry.interface, null, entry);
+    return this.batchConfigure(babelDistributeListInterfaceOps(family, null, entry));
   }
 
-  async deleteDistributeListInterface(
-    af: "ipv4" | "ipv6",
-    entry: DistributeListInterfaceFilter
+  async updateDistributeListInterface(
+    family: BabelAddressFamily,
+    original: DistributeListInterfaceFilter,
+    updated: DistributeListInterfaceFilter,
   ): Promise<VyOSResponse> {
-    return this.batchConfigure({
-      operations: [{ op: `delete_distribute_list_${af}_iface`, value: entry.interface }],
-    });
+    return this.batchConfigure(babelDistributeListInterfaceOps(family, original, updated));
+  }
+
+  async deleteDistributeListInterface(family: BabelAddressFamily, iface: string): Promise<VyOSResponse> {
+    return this.batchConfigure(babelDeleteOps.interfaceFilter(family, iface));
   }
 }
 

@@ -16,6 +16,7 @@ const CALLERS = [
   "src/app/service/pppoe-server/page.tsx",
   "src/app/vpn/ipsec/page.tsx",
   "src/app/vpn/l2tp/page.tsx",
+  "src/components/babel/BabelContent.tsx",
   "src/components/bgp/BgpContent.tsx",
   "src/components/container/ContainerContent.tsx",
   "src/components/container/ContainersTab.tsx",
@@ -68,6 +69,7 @@ const REMOVED_COPIES = [
   "src/components/isis/IsisConfirmDialog.tsx",
   "src/components/service/dhcpv6-server/DHCPv6ServerConfirmDialog.tsx",
   "src/components/service/dns-forwarding/DNSForwardingConfirmDialog.tsx",
+  "src/components/babel/DeleteBabelInterfaceModal.tsx",
   "src/components/bgp/DeleteBgpNeighborModal.tsx",
   "src/components/bgp/DeleteBgpPeerGroupModal.tsx",
   "src/components/container/DeleteContainerModal.tsx",
@@ -392,10 +394,11 @@ describe("page confirm dialog", () => {
     assert.equal(page.match(/setPageConfirm\(/g)?.length, 1);
   });
 
-  it("builds the RIP and RIPng deletes each render and closes the confirm when a refresh drops its subject", () => {
+  it("builds the RIP, RIPng and Babel deletes each render and closes the confirm when a refresh drops its subject", () => {
     for (const [file, present] of [
       ["rip/RipContent.tsx", "ripDeleteSubjectPresent"],
       ["ripng/RipngContent.tsx", "ripngDeleteSubjectPresent"],
+      ["babel/BabelContent.tsx", "babelDeleteSubjectPresent"],
     ]) {
       const page = read(`src/components/${file}`);
       assert.match(page, /<PageConfirmDialog\n\s*open=\{confirmOpen\}\n\s*onOpenChange=\{setConfirmOpen\}\n\s*action=\{confirmSubject && pageConfirm\(confirmSubject\)\}\n\s*\/>/, file);
