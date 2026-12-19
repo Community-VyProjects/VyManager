@@ -303,7 +303,7 @@ describe("named list select", () => {
     assert.match(save, /overviewProblem\(/);
     assert.match(save, /ripService\.updateSettings\(/);
     assert.doesNotMatch(save, /updateTimers|updateGlobalSettings/);
-    assert.match(src, /onClick=\{\(\) => void reload\(\)\} disabled=\{refreshing\}/);
+    assert.match(src, /onClick=\{\(\) => void reload\(\)\} disabled=\{writeBusy\}/);
     assert.match(src, /disabled=\{busy \|\| !inputValue\.trim\(\)\}/);
     // A list remove opens the confirm dialog instead of committing at once.
     assert.match(src, /onClick=\{\(\) => openDelete\(kind, item\)\}/);
@@ -317,9 +317,9 @@ describe("named list select", () => {
     // Every write control waits for any running commit, so two commits never run at once.
     assert.match(src, /const writeBusy = refreshing \|\| listBusy !== null \|\| overviewSaving \|\| dlGlobalSaving;/);
     assert.match(src, /const busy = writeBusy;/);
-    assert.doesNotMatch(src.replace(/onClick=\{\(\) => void reload\(\)\} disabled=\{refreshing\}/, ""), /disabled=\{refreshing\}/);
-    assert.match(src, /onClick=\{saveOverview\} disabled=\{overviewSaving \|\| writeBusy\}/);
-    assert.match(src, /onClick=\{saveDlGlobal\} disabled=\{dlGlobalSaving \|\| writeBusy\}/);
+    assert.doesNotMatch(src, /disabled=\{refreshing\}/);
+    assert.match(src, /onClick=\{saveOverview\} disabled=\{writeBusy\}/);
+    assert.match(src, /onClick=\{saveDlGlobal\} disabled=\{writeBusy\}/);
     assert.doesNotMatch(src, /disabled=\{!overviewEditing\}|disabled=\{!dlGlobalEditing\}/);
     // A section's add error goes when its draft changes or one of its items is deleted.
     assert.match(src, /const change = \(v: string\) => \{\n\s*onInputChange\(v\);\n\s*clearListError\(kind\);/);

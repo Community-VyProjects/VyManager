@@ -406,13 +406,13 @@ describe("screens", () => {
     assert.match(page, /const writeBusy = refreshing \|\| listBusy !== null \|\| overviewSaving \|\| dlGlobalSaving;/);
     // List sections wait on the same flag, so an overview or filter save blocks list adds and removes.
     assert.match(page, /const busy = writeBusy;/);
-    // Only the Refresh button waits on the re-read alone.
-    assert.equal(page.match(/disabled=\{refreshing\}/g)?.length, 1);
-    // header delete, overview edit, 2 interface adds, 2 redistribute adds, global-filter edit, per-interface add,
-    // and the edit/delete pair on each of the three tables
-    assert.equal(page.match(/disabled=\{writeBusy\}/g)?.length, 14);
-    assert.match(page, /onClick=\{saveOverview\} disabled=\{overviewSaving \|\| writeBusy\}/);
-    assert.match(page, /onClick=\{saveDlGlobal\} disabled=\{dlGlobalSaving \|\| writeBusy\}/);
+    // Refresh waits on any running commit too, so its read never races the commit's own reload.
+    assert.doesNotMatch(page, /disabled=\{refreshing\}/);
+    // refresh, header delete, overview edit and save, 2 interface adds, 2 redistribute adds, global-filter edit and save,
+    // per-interface add, and the edit/delete pair on each of the three tables
+    assert.equal(page.match(/disabled=\{writeBusy\}/g)?.length, 17);
+    assert.match(page, /onClick=\{saveOverview\} disabled=\{writeBusy\}/);
+    assert.match(page, /onClick=\{saveDlGlobal\} disabled=\{writeBusy\}/);
   });
 
   it("clears a list section error when its draft changes or one of its items is deleted", () => {

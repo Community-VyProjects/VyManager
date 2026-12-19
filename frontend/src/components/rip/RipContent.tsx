@@ -655,7 +655,7 @@ export function RipContent() {
                   {t("header.deleteRip")}
                 </Button>
               )}
-              <Button variant="outline" size="sm" onClick={() => void reload()} disabled={refreshing}>
+              <Button variant="outline" size="sm" onClick={() => void reload()} disabled={writeBusy}>
                 <RefreshCw className={`h-4 w-4 mr-2${refreshing ? " animate-spin" : ""}`} />
                 {tc("refresh")}
               </Button>
@@ -768,7 +768,7 @@ export function RipContent() {
                   ) : (
                     <div className="flex gap-2">
                       <Button size="sm" variant="outline" onClick={cancelEditOverview} disabled={overviewSaving}>{tc("cancel")}</Button>
-                      <Button size="sm" onClick={saveOverview} disabled={overviewSaving || writeBusy}>
+                      <Button size="sm" onClick={saveOverview} disabled={writeBusy}>
                         {overviewSaving ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Save className="h-4 w-4 mr-2" />}
                         {tc("save")}
                       </Button>
@@ -1184,7 +1184,7 @@ export function RipContent() {
                         ) : (
                           <div className="flex gap-2">
                             <Button size="sm" variant="outline" onClick={cancelEditDlGlobal} disabled={dlGlobalSaving}>{tc("cancel")}</Button>
-                            <Button size="sm" onClick={saveDlGlobal} disabled={dlGlobalSaving || writeBusy}>
+                            <Button size="sm" onClick={saveDlGlobal} disabled={writeBusy}>
                               {dlGlobalSaving ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Save className="h-4 w-4 mr-2" />}
                               {tc("save")}
                             </Button>
