@@ -149,7 +149,7 @@ export function CreateMrouteModal({
         type="number"
         min={DISTANCE_RANGE.min}
         max={DISTANCE_RANGE.max}
-        placeholder={`${DISTANCE_RANGE.min}-${DISTANCE_RANGE.max}`}
+        placeholder={tc("rangePlaceholder", { min: DISTANCE_RANGE.min, max: DISTANCE_RANGE.max })}
         value={row.distance}
         onChange={(e) => updateTarget(list, index, { distance: e.target.value })}
         className="w-20"
