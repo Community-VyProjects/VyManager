@@ -5,6 +5,7 @@ import {
   adminGroupOps,
   adminGroupProblem,
   teDeleteOps,
+  teDeleteSubjectPresent,
   teInterfaceFields,
   teInterfaceOps,
   teInterfaceProblem,
@@ -230,5 +231,17 @@ describe("service", () => {
     } finally {
       apiClient.post = original;
     }
+  });
+});
+
+describe("traffic engineering page deletes", () => {
+  it("keep the confirm only while the loaded config holds the subject", () => {
+    const loaded = { configured: true, admin_groups: GROUPS, interfaces: [ETH0, ETH1] };
+    assert.equal(teDeleteSubjectPresent(loaded, { kind: "group", name: "gold" }), true);
+    assert.equal(teDeleteSubjectPresent(loaded, { kind: "group", name: "eth0" }), false);
+    assert.equal(teDeleteSubjectPresent(loaded, { kind: "interface", name: "eth1" }), true);
+    assert.equal(teDeleteSubjectPresent(loaded, { kind: "interface", name: "gold" }), false);
+    assert.equal(teDeleteSubjectPresent(loaded, { kind: "all", name: "" }), true);
+    assert.equal(teDeleteSubjectPresent({ configured: false, admin_groups: [], interfaces: [] }, { kind: "all", name: "" }), false);
   });
 });

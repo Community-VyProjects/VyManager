@@ -71,12 +71,11 @@
   },
   "delete": {
     "title": "删除 RPKI 缓存服务器",
-    "description": "确定要移除缓存服务器 <mono>{address}</mono> 吗？这将影响 BGP 路由起源验证。",
+    "description": "确定要移除缓存服务器 <mono>{address}</mono> 吗？",
     "confirm": "删除服务器"
   },
   "deleteAll": {
     "title": "删除 RPKI",
-    "description": "确定要移除整个 RPKI 配置（包括所有缓存服务器和定时器）吗？BGP 路由起源验证将停止。",
-    "confirm": "删除 RPKI"
+    "description": "确定要移除整个 RPKI 配置（包括所有缓存服务器和定时器）吗？"
   }
 }

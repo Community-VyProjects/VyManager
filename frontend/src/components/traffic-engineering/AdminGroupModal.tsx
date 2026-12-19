@@ -13,8 +13,10 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { AlertCircle, Loader2 } from "lucide-react";
-import type { ApiError } from "@/lib/types/api";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { NumberField } from "@/components/ui/number-field";
+import { Loader2 } from "lucide-react";
+import { caughtMessage } from "@/lib/api-error";
 import type { AdminGroup, TrafficEngineeringCapabilities } from "@/lib/api/traffic-engineering";
 import {
   adminGroupFields,
@@ -46,7 +48,6 @@ export function AdminGroupModal({
   const t = useTranslations("trafficEngineering");
   const tc = useTranslations("common");
   const isEditMode = existingGroup !== null;
-  const bitRange = teRange(capabilities, "bit_position");
 
   // The page remounts this dialog on every open, so the draft starts from the loaded group.
   const [fields, setFields] = useState<AdminGroupFields>(() => adminGroupFields(existingGroup));
@@ -72,7 +73,7 @@ export function AdminGroupModal({
       await onSubmit(fields);
       onOpenChange(false);
     } catch (err) {
-      setError((err as ApiError).message || t("errors.saveGroup"));
+      setError(caughtMessage(err, t("errors.saveGroup")));
     } finally {
       setLoading(false);
     }
@@ -101,27 +102,18 @@ export function AdminGroupModal({
             />
           </div>
 
-          <div className="space-y-1.5">
-            <Label htmlFor="ag-bit">{t("groups.bitPosition")}</Label>
-            <Input
-              id="ag-bit"
-              type="number"
-              min={bitRange?.min}
-              max={bitRange?.max}
-              value={fields.bitPosition}
-              onChange={(e) => setFields((prev) => ({ ...prev, bitPosition: e.target.value }))}
-              placeholder={bitRange ? `${bitRange.min}-${bitRange.max}` : undefined}
-              disabled={loading}
-            />
-          </div>
+          <NumberField
+            id="ag-bit"
+            className="space-y-1.5"
+            label={t("groups.bitPosition")}
+            value={fields.bitPosition}
+            onChange={(bitPosition) => setFields((prev) => ({ ...prev, bitPosition }))}
+            range={teRange(capabilities, "bit_position")}
+            disabled={loading}
+          />
         </div>
 
-        {error && (
-          <div className="flex items-start gap-2 rounded-md bg-destructive/10 p-3 text-sm text-destructive">
-            <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
-            <span className="whitespace-pre-wrap">{error}</span>
-          </div>
-        )}
+        <FormErrorLine message={error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>

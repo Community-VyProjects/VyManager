@@ -205,3 +205,24 @@ export const rpkiDeleteOps = {
   cache: (address: string): RpkiBatchOperation[] => [{ op: "delete_cache", value: address }],
   all: (): RpkiBatchOperation[] => [{ op: "delete_rpki" }],
 };
+
+// ============================================================================
+// Page deletes
+// ============================================================================
+
+/** One cache server, or the whole `protocols rpki` tree. */
+export type RpkiDeleteKind = "cache" | "all";
+
+/** What a page delete removes; `name` is the cache address, empty for the whole-tree delete. */
+export interface RpkiDeleteSubject {
+  kind: RpkiDeleteKind;
+  name: string;
+}
+
+/** True while the loaded config still holds the subject, so its confirm may stay open. */
+export function rpkiDeleteSubjectPresent(config: RpkiConfig, subject: RpkiDeleteSubject): boolean {
+  switch (subject.kind) {
+    case "cache": return config.cache_servers.some((server) => server.address === subject.name);
+    case "all": return config.configured;
+  }
+}

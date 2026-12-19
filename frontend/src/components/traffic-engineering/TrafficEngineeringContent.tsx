@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -23,10 +23,11 @@ import {
   RefreshCw,
   Pencil,
   Trash2,
-  AlertCircle,
 } from "lucide-react";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
-import type { ApiError } from "@/lib/types/api";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
+import { caughtMessage } from "@/lib/api-error";
 import {
   trafficEngineeringService,
   type TrafficEngineeringConfig,
@@ -34,10 +35,15 @@ import {
   type AdminGroup,
   type TeInterface,
 } from "@/lib/api/traffic-engineering";
-import type { AdminGroupFields, TeInterfaceFields } from "@/lib/api/traffic-engineering-save-ops";
+import {
+  teDeleteSubjectPresent,
+  type AdminGroupFields,
+  type TeDeleteKind,
+  type TeDeleteSubject,
+  type TeInterfaceFields,
+} from "@/lib/api/traffic-engineering-save-ops";
 import { AdminGroupModal } from "./AdminGroupModal";
 import { TeInterfaceModal } from "./TeInterfaceModal";
-import { DeleteTeItemModal, type TeDeleteKind } from "./DeleteTeItemModal";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 
@@ -62,11 +68,9 @@ export function TrafficEngineeringContent() {
   const [editingGroup, setEditingGroup] = useState<AdminGroup | null>(null);
   const [ifaceModalOpen, setIfaceModalOpen] = useState(false);
   const [editingIface, setEditingIface] = useState<TeInterface | null>(null);
-  const [deleteOpen, setDeleteOpen] = useState(false);
-  const [deleteTarget, setDeleteTarget] = useState<{ kind: TeDeleteKind; name: string }>({
-    kind: "group",
-    name: "",
-  });
+  // Page confirm. The subject stays set after close so the text does not change while it animates out.
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [confirmSubject, setConfirmSubject] = useState<TeDeleteSubject | null>(null);
 
   // ============================================================================
   // Data Loading
@@ -85,7 +89,7 @@ export function TrafficEngineeringContent() {
   /** Full-page load: the spinner shows until the first read settles. */
   const load = useCallback((refresh: boolean) => {
     return fetchData(refresh)
-      .catch((err) => setError((err as ApiError).message || t("errors.loadConfig")))
+      .catch((err) => setError(caughtMessage(err, t("errors.loadConfig"))))
       .finally(() => setLoading(false));
   }, [fetchData, t]);
 
@@ -103,7 +107,7 @@ export function TrafficEngineeringContent() {
     try {
       await fetchData(true);
     } catch (err) {
-      setError((err as ApiError).message || t("errors.loadConfig"));
+      setError(caughtMessage(err, t("errors.loadConfig")));
     } finally {
       setRefreshing(false);
     }
@@ -147,20 +151,47 @@ export function TrafficEngineeringContent() {
   };
 
   const openDelete = (kind: TeDeleteKind, name: string) => {
-    setDeleteTarget({ kind, name });
-    setModalKey((k) => k + 1);
-    setDeleteOpen(true);
+    if (!hasWritePermission) return;
+    setConfirmSubject({ kind, name });
+    setConfirmOpen(true);
   };
 
-  const confirmDelete = async () => {
-    if (deleteTarget.kind === "all") await trafficEngineeringService.deleteTrafficEngineering();
-    else if (deleteTarget.kind === "group") {
-      await trafficEngineeringService.deleteAdminGroup(deleteTarget.name, interfaces);
-    } else await trafficEngineeringService.deleteInterface(deleteTarget.name);
-    // The commit runs before the close, so a failed commit leaves the dialog open.
-    setDeleteOpen(false);
-    void reload();
+  const mono = (chunks: ReactNode) => <span className="font-mono font-semibold">{chunks}</span>;
+
+  /** The confirm for a page delete; a refused commit keeps it open with the device error. */
+  const pageConfirm = (subject: TeDeleteSubject): PageConfirmAction => {
+    const { name } = subject;
+    const shown =
+      subject.kind === "all"
+        ? {
+            title: t("deleteAll.title"),
+            description: t("deleteAll.description"),
+            confirmLabel: t("deleteAll.title"),
+            failedMessage: t("errors.deleteAll"),
+            run: () => trafficEngineeringService.deleteTrafficEngineering(),
+          }
+        : subject.kind === "group"
+          ? {
+              title: t("deleteGroup.title"),
+              description: t.rich("deleteGroup.description", { name, mono }),
+              confirmLabel: t("deleteGroup.title"),
+              failedMessage: t("errors.deleteGroup"),
+              // The interfaces on screen still naming the group lose it in the same commit.
+              run: () => trafficEngineeringService.deleteAdminGroup(name, interfaces),
+            }
+          : {
+              title: t("deleteInterface.title"),
+              description: t.rich("deleteInterface.description", { name, mono }),
+              confirmLabel: t("deleteInterface.confirm"),
+              failedMessage: t("errors.deleteInterface"),
+              run: () => trafficEngineeringService.deleteInterface(name),
+            };
+    return { ...shown, destructive: true, onSuccess: () => void reload() };
   };
+
+  // A refresh that drops the subject closes its confirm instead of offering a delete the device would refuse.
+  const subjectPresent = !!config && !!confirmSubject && teDeleteSubjectPresent(config, confirmSubject);
+  if (confirmOpen && !subjectPresent) setConfirmOpen(false);
 
   // ============================================================================
   // Render
@@ -177,7 +208,7 @@ export function TrafficEngineeringContent() {
   if (error && !config) {
     return (
       <div className="flex flex-col items-center justify-center h-full gap-4">
-        <p className="text-destructive">{error}</p>
+        <FormErrorLine message={error} />
         <Button variant="outline" onClick={retry}>
           {tc("retry")}
         </Button>
@@ -226,9 +257,8 @@ export function TrafficEngineeringContent() {
           </div>
 
           {error && (
-            <div className="mb-4 flex items-start gap-2 rounded-md bg-destructive/10 p-3">
-              <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-              <p className="text-sm text-destructive">{error}</p>
+            <div className="mb-4">
+              <FormErrorLine message={error} />
             </div>
           )}
 
@@ -369,6 +399,7 @@ export function TrafficEngineeringContent() {
                                   className="h-7 w-7"
                                   onClick={() => openGroup(group)}
                                   disabled={refreshing}
+                                  aria-label={tc("edit")}
                                 >
                                   <Pencil className="h-3.5 w-3.5" />
                                 </Button>
@@ -378,6 +409,7 @@ export function TrafficEngineeringContent() {
                                   className="h-7 w-7 text-destructive hover:text-destructive"
                                   onClick={() => openDelete("group", group.name)}
                                   disabled={refreshing}
+                                  aria-label={tc("delete")}
                                 >
                                   <Trash2 className="h-3.5 w-3.5" />
                                 </Button>
@@ -463,6 +495,7 @@ export function TrafficEngineeringContent() {
                                   className="h-7 w-7"
                                   onClick={() => openIface(iface)}
                                   disabled={refreshing}
+                                  aria-label={tc("edit")}
                                 >
                                   <Pencil className="h-3.5 w-3.5" />
                                 </Button>
@@ -472,6 +505,7 @@ export function TrafficEngineeringContent() {
                                   className="h-7 w-7 text-destructive hover:text-destructive"
                                   onClick={() => openDelete("interface", iface.name)}
                                   disabled={refreshing}
+                                  aria-label={tc("delete")}
                                 >
                                   <Trash2 className="h-3.5 w-3.5" />
                                 </Button>
@@ -511,13 +545,10 @@ export function TrafficEngineeringContent() {
         capabilities={capabilities}
       />
 
-      <DeleteTeItemModal
-        key={`delete-${modalKey}`}
-        open={deleteOpen}
-        onOpenChange={setDeleteOpen}
-        kind={deleteTarget.kind}
-        name={deleteTarget.name}
-        onConfirm={confirmDelete}
+      <PageConfirmDialog
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        action={confirmSubject && pageConfirm(confirmSubject)}
       />
     </>
   );

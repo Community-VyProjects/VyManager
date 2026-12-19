@@ -3,6 +3,7 @@ import type {
   TeBatchOperation,
   TeInterface,
   TrafficEngineeringCapabilities,
+  TrafficEngineeringConfig,
 } from "./traffic-engineering";
 import { inRange, type NumberRange } from "../validators/number-range";
 
@@ -195,3 +196,26 @@ export const teDeleteOps = {
   interface: (name: string): TeBatchOperation[] => [{ op: "delete_interface", value: name }],
   all: (): TeBatchOperation[] => [{ op: "delete_traffic_engineering" }],
 };
+
+// ============================================================================
+// Page deletes
+// ============================================================================
+
+/** One admin group, one interface, or the whole `protocols traffic-engineering` tree. */
+export type TeDeleteKind = "group" | "interface" | "all";
+
+/** What a page delete removes; `name` is empty for the whole-tree delete. */
+export interface TeDeleteSubject {
+  kind: TeDeleteKind;
+  name: string;
+}
+
+/** True while the loaded config still holds the subject, so its confirm may stay open. */
+export function teDeleteSubjectPresent(config: TrafficEngineeringConfig, subject: TeDeleteSubject): boolean {
+  const { name } = subject;
+  switch (subject.kind) {
+    case "group": return config.admin_groups.some((group) => group.name === name);
+    case "interface": return config.interfaces.some((iface) => iface.name === name);
+    case "all": return config.configured;
+  }
+}

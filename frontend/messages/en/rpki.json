@@ -71,12 +71,11 @@
   },
   "delete": {
     "title": "Delete RPKI Cache Server",
-    "description": "Remove cache server <mono>{address}</mono>? This will affect BGP route origin validation.",
+    "description": "Remove cache server <mono>{address}</mono>?",
     "confirm": "Delete Server"
   },
   "deleteAll": {
     "title": "Delete RPKI",
-    "description": "Remove the whole RPKI configuration, every cache server and timer included? BGP route origin validation stops.",
-    "confirm": "Delete RPKI"
+    "description": "Remove the whole RPKI configuration, every cache server and timer included?"
   }
 }

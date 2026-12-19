@@ -42,6 +42,8 @@ const FIELD_CALLERS = [
   "src/components/rpki/RpkiContent.tsx",
   "src/components/service/conntrack-sync/ConntrackSyncModal.tsx",
   "src/components/rpki/RpkiCacheServerModal.tsx",
+  "src/components/traffic-engineering/AdminGroupModal.tsx",
+  "src/components/traffic-engineering/TeInterfaceModal.tsx",
   "src/components/qos/QoSClassEditor.tsx",
   "src/components/qos/QoSFieldForm.tsx",
   "src/components/qos/QoSPolicyModal.tsx",
@@ -133,6 +135,7 @@ describe("shared NumberField", () => {
     for (const namespace of [
       "bfd",
       "rpki",
+      "trafficEngineering",
       "conntrackSync",
       "broadcastRelay",
       "failover",

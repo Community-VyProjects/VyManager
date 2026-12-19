@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import {
   BFD_RANGES,
   bfdDeleteOps,
+  bfdDeleteSubjectPresent,
   bfdPeerFields,
   bfdPeerMinimumTtl,
   bfdPeerOps,
@@ -369,5 +370,15 @@ describe("batchConfigure", () => {
     } finally {
       apiClient.post = original;
     }
+  });
+});
+
+describe("bfd page deletes", () => {
+  it("keep the confirm only while the loaded config holds the subject", () => {
+    const loaded = { peers: [FULL_PEER], profiles: [FULL_PROFILE] };
+    assert.equal(bfdDeleteSubjectPresent(loaded, { kind: "peer", name: FULL_PEER.address }), true);
+    assert.equal(bfdDeleteSubjectPresent(loaded, { kind: "profile", name: FULL_PROFILE.name }), true);
+    assert.equal(bfdDeleteSubjectPresent(loaded, { kind: "peer", name: FULL_PROFILE.name }), false);
+    assert.equal(bfdDeleteSubjectPresent(loaded, { kind: "profile", name: FULL_PEER.address }), false);
   });
 });

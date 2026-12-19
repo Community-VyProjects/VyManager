@@ -17,6 +17,7 @@ const CALLERS = [
   "src/app/vpn/ipsec/page.tsx",
   "src/app/vpn/l2tp/page.tsx",
   "src/components/babel/BabelContent.tsx",
+  "src/components/bfd/BfdContent.tsx",
   "src/components/bgp/BgpContent.tsx",
   "src/components/container/ContainerContent.tsx",
   "src/components/container/ContainersTab.tsx",
@@ -33,6 +34,7 @@ const CALLERS = [
   "src/components/pim6/Pim6Content.tsx",
   "src/components/rip/RipContent.tsx",
   "src/components/ripng/RipngContent.tsx",
+  "src/components/rpki/RpkiContent.tsx",
   "src/components/service/broadcast-relay/BroadcastRelayContent.tsx",
   "src/components/service/conntrack-sync/ConntrackSyncContent.tsx",
   "src/components/service/console-server/ConsoleServerContent.tsx",
@@ -64,12 +66,14 @@ const CALLERS = [
   "src/components/system/settings/SyslogPanel.tsx",
   "src/components/system/settings/TaskSchedulerPanel.tsx",
   "src/components/system/settings/UserManagementPanel.tsx",
+  "src/components/traffic-engineering/TrafficEngineeringContent.tsx",
 ];
 const REMOVED_COPIES = [
   "src/components/isis/IsisConfirmDialog.tsx",
   "src/components/service/dhcpv6-server/DHCPv6ServerConfirmDialog.tsx",
   "src/components/service/dns-forwarding/DNSForwardingConfirmDialog.tsx",
   "src/components/babel/DeleteBabelInterfaceModal.tsx",
+  "src/components/bfd/DeleteBfdItemModal.tsx",
   "src/components/bgp/DeleteBgpNeighborModal.tsx",
   "src/components/bgp/DeleteBgpPeerGroupModal.tsx",
   "src/components/container/DeleteContainerModal.tsx",
@@ -82,6 +86,7 @@ const REMOVED_COPIES = [
   "src/components/pim6/DeletePim6ItemModal.tsx",
   "src/components/rip/DeleteRipModal.tsx",
   "src/components/ripng/DeleteRipngModal.tsx",
+  "src/components/rpki/DeleteRpkiItemModal.tsx",
   "src/components/service/broadcast-relay/DeleteBroadcastRelayInstanceModal.tsx",
   "src/components/service/event-handler/DeleteEventModal.tsx",
   "src/components/service/ipoe-server/DeleteConfirmModal.tsx",
@@ -91,6 +96,7 @@ const REMOVED_COPIES = [
   "src/components/service/router-advert/DeleteRouterAdvertInterfaceModal.tsx",
   "src/components/service/tftp-server/DeleteListenAddressModal.tsx",
   "src/components/system/settings/SettingsConfirmDialog.tsx",
+  "src/components/traffic-engineering/DeleteTeItemModal.tsx",
   "src/components/vpn/ipsec/DeleteConfirmModal.tsx",
   "src/components/vpn/l2tp/DeleteConfirmModal.tsx",
 ];
@@ -411,5 +417,26 @@ describe("page confirm dialog", () => {
       assert.match(page, /run: async \(\) => \{\n\s*await DELETE_ACTIONS\[subject\.kind\]\(subject\.name\);/, file);
       assert.match(page, /onSuccess: \(\) => void reload\(\),/, file);
     }
+  });
+
+  it("builds the BFD, RPKI and Traffic Engineering deletes each render and closes the confirm when a refresh drops its subject", () => {
+    for (const [file, present] of [
+      ["bfd/BfdContent.tsx", "bfdDeleteSubjectPresent"],
+      ["rpki/RpkiContent.tsx", "rpkiDeleteSubjectPresent"],
+      ["traffic-engineering/TrafficEngineeringContent.tsx", "teDeleteSubjectPresent"],
+    ]) {
+      const page = read(`src/components/${file}`);
+      assert.match(page, /<PageConfirmDialog\n\s*open=\{confirmOpen\}\n\s*onOpenChange=\{setConfirmOpen\}\n\s*action=\{confirmSubject && pageConfirm\(confirmSubject\)\}\n\s*\/>/, file);
+      assert.equal(page.match(/setConfirmSubject\(/g)?.length, 1, file);
+      assert.match(page, /const openDelete = \(kind: \w+, name: string\) => \{\n\s*if \(!hasWritePermission\) return;/, file);
+      assert.match(page, new RegExp(`const subjectPresent = !!config && !!confirmSubject && ${present}\\(config, confirmSubject\\);`), file);
+      assert.match(page, /if \(confirmOpen && !subjectPresent\) setConfirmOpen\(false\);/, file);
+      assert.match(page, /onSuccess: \(\) => void reload\(\)/, file);
+    }
+  });
+
+  it("refuses a BFD profile a peer still names in the confirm", () => {
+    const page = read("src/components/bfd/BfdContent.tsx");
+    assert.match(page, /const users = bfdProfileUsers\(subject\.name, config\?\.peers \?\? \[\]\);\n\s*if \(users\.length > 0\) \{\n\s*throw new Error\(t\("deleteProfile\.inUse", \{ name: subject\.name, peers: users\.join\(", "\) \}\)\);\n\s*\}\n\s*await bfdService\.deleteProfile\(subject\.name\);/);
   });
 });

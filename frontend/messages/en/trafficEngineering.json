@@ -71,11 +71,11 @@
   },
   "deleteGroup": {
     "title": "Delete Admin Group",
-    "description": "Remove admin group <mono>{name}</mono>? Interfaces referencing this group will lose the assignment."
+    "description": "Remove admin group <mono>{name}</mono>?"
   },
   "deleteInterface": {
     "title": "Delete Interface Configuration",
-    "description": "Remove Traffic Engineering parameters for interface <mono>{name}</mono>? All TE settings for this interface will be cleared.",
+    "description": "Remove Traffic Engineering parameters for interface <mono>{name}</mono>?",
     "confirm": "Delete Interface Config"
   },
   "deleteAll": {

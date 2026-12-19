@@ -14,10 +14,11 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import { InterfaceSelect } from "@/components/ui/interface-select";
-import { AlertCircle, Loader2 } from "lucide-react";
-import type { ApiError } from "@/lib/types/api";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { NumberField } from "@/components/ui/number-field";
+import { Loader2 } from "lucide-react";
+import { caughtMessage } from "@/lib/api-error";
 import type {
   AdminGroup,
   TeInterface,
@@ -106,30 +107,24 @@ export function TeInterfaceModal({
       await onSubmit(fields);
       onOpenChange(false);
     } catch (err) {
-      setError((err as ApiError).message || t("errors.saveInterface"));
+      setError(caughtMessage(err, t("errors.saveInterface")));
     } finally {
       setLoading(false);
     }
   };
 
-  const numberField = (key: TeInterfaceNumberKey) => {
-    const range = teRange(capabilities, key);
-    return (
-      <div key={key} className="space-y-1.5">
-        <Label htmlFor={`te-${key}`}>{t(NUMBER_LABELS[key])}</Label>
-        <Input
-          id={`te-${key}`}
-          type="number"
-          min={range?.min}
-          max={range?.max}
-          value={fields[key]}
-          onChange={(e) => setFields((prev) => ({ ...prev, [key]: e.target.value }))}
-          placeholder={tc("optional")}
-          disabled={loading}
-        />
-      </div>
-    );
-  };
+  const numberField = (key: TeInterfaceNumberKey) => (
+    <NumberField
+      key={key}
+      id={`te-${key}`}
+      className="space-y-1.5"
+      label={t(NUMBER_LABELS[key])}
+      value={fields[key]}
+      onChange={(value) => setFields((prev) => ({ ...prev, [key]: value }))}
+      range={teRange(capabilities, key)}
+      disabled={loading}
+    />
+  );
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
@@ -143,7 +138,7 @@ export function TeInterfaceModal({
           </DialogDescription>
         </DialogHeader>
 
-        <ScrollArea className="flex-1 min-h-0 pr-4">
+        <div className="flex-1 min-h-0 overflow-y-auto pr-4">
           <div className="space-y-4 py-2">
             <div className="space-y-1.5">
               <Label htmlFor="te-interface">{t("interfaces.interface")}</Label>
@@ -162,7 +157,7 @@ export function TeInterfaceModal({
             </div>
 
             <div className="space-y-1.5">
-              <Label>{t("adminGroups")}</Label>
+              <p className="text-sm font-medium">{t("adminGroups")}</p>
               {groupNames.length === 0 ? (
                 <p className="text-sm text-muted-foreground py-1">
                   {t("interfaceModal.noGroups")}
@@ -201,14 +196,9 @@ export function TeInterfaceModal({
 
             {numberField("metric")}
           </div>
-        </ScrollArea>
+        </div>
 
-        {error && (
-          <div className="flex items-start gap-2 rounded-md bg-destructive/10 p-3 text-sm text-destructive">
-            <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
-            <span className="whitespace-pre-wrap">{error}</span>
-          </div>
-        )}
+        <FormErrorLine message={error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>

@@ -15,7 +15,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Loader2 } from "lucide-react";
-import { thrownMessage } from "@/lib/api-error";
+import { caughtMessage } from "@/lib/api-error";
 import type { BfdCapabilities, BfdProfile } from "@/lib/api/bfd";
 import { bfdProfileFields, bfdProfileProblem, type BfdProfileFields } from "@/lib/api/bfd-save-ops";
 import { BfdCheck, BfdNumberField, BfdTimerInputs } from "./BfdTimerInputs";
@@ -71,7 +71,7 @@ export function BfdProfileModal({
       await onSubmit(fields);
       onOpenChange(false);
     } catch (err) {
-      setError(thrownMessage(err, t("errors.saveProfile")));
+      setError(caughtMessage(err, t("errors.saveProfile")));
     } finally {
       setLoading(false);
     }
