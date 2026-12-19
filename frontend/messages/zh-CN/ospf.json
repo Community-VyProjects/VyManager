@@ -160,12 +160,9 @@
     "routerIdDuplicate": "该路由器 ID 已在列表中"
   },
   "delete": {
-    "title": "删除 OSPF {itemType}",
-    "description": "确定要删除 OSPF {itemType} <mono>{name}</mono> 吗？此操作无法撤销。",
-    "confirm": "删除{itemType}",
-    "itemArea": "区域",
-    "itemInterface": "接口",
-    "itemRedistribute": "重分发",
+    "title": "删除 OSPF {type, select, area {区域} interface {接口} other {重分发}}",
+    "description": "确定要删除 OSPF {type, select, area {区域} interface {接口} other {重分发}} <mono>{name}</mono> 吗？此操作无法撤销。",
+    "confirm": "删除{type, select, area {区域} interface {接口} other {重分发}}",
     "tableSuffix": "（表 {table}）",
     "allDescription": "这将从路由器中删除所有 OSPF 配置。"
   },

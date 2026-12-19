@@ -13,6 +13,7 @@ import {
   ospfAuthOps,
   ospfAuthProblem,
   ospfDefaultInformationOps,
+  ospfDeleteSubjectPresent,
   ospfDistanceOps,
   ospfGracefulRestartOps,
   ospfInterfaceOps,
@@ -516,5 +517,33 @@ describe("typed values not yet added", () => {
     });
     assert.deepEqual(ospfNetworksWithDraft(["10.0.0.0/24"], ""), { networks: ["10.0.0.0/24"], problem: null });
     assert.equal(ospfNetworksWithDraft(["10.0.0.0/24"], "10.0.0.0/24 ").problem, "networkExists");
+  });
+});
+
+describe("page deletes", () => {
+  const loaded = config({
+    areas: [area({ area_id: "0" }), area({ area_id: "2", configured: false })],
+    interfaces: [iface({ name: "eth1" })],
+    redistribute: [{ protocol: "connected" }, { protocol: "table", table: "10" }],
+  });
+
+  it("keeps a confirm open only while the loaded config still holds its subject", () => {
+    assert.equal(ospfDeleteSubjectPresent(loaded, { kind: "ospf" }), true);
+    assert.equal(ospfDeleteSubjectPresent(config({ configured: false }), { kind: "ospf" }), false);
+    assert.equal(ospfDeleteSubjectPresent(loaded, { kind: "area", name: "0" }), true);
+    assert.equal(ospfDeleteSubjectPresent(loaded, { kind: "area", name: "1" }), false);
+    assert.equal(ospfDeleteSubjectPresent(loaded, { kind: "interface", name: "eth1" }), true);
+    assert.equal(ospfDeleteSubjectPresent(loaded, { kind: "interface", name: "eth2" }), false);
+    assert.equal(ospfDeleteSubjectPresent(loaded, { kind: "redistribute", entry: { protocol: "connected" } }), true);
+    assert.equal(ospfDeleteSubjectPresent(loaded, { kind: "redistribute", entry: { protocol: "static" } }), false);
+  });
+
+  it("offers no delete for an area only an interface names", () => {
+    assert.equal(ospfDeleteSubjectPresent(loaded, { kind: "area", name: "2" }), false);
+  });
+
+  it("matches a redistributed table by its table id", () => {
+    assert.equal(ospfDeleteSubjectPresent(loaded, { kind: "redistribute", entry: { protocol: "table", table: "10" } }), true);
+    assert.equal(ospfDeleteSubjectPresent(loaded, { kind: "redistribute", entry: { protocol: "table", table: "20" } }), false);
   });
 });

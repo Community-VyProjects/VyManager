@@ -22,10 +22,11 @@ import {
 } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
 import { NamedListSelect } from "@/components/ui/named-list-select";
-import { AlertCircle, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import type { Ospfv3Interface, Ospfv3Capabilities, Ospfv3RangeKey } from "@/lib/api/ospfv3";
 import { ospfv3Int, ospfv3InterfaceProblem, ospfv3ProblemArgs, ospfv3Range } from "@/lib/api/ospfv3-save-ops";
-import type { ApiError } from "@/lib/types/api";
+import { isRefused } from "@/lib/refused-reads";
 import { caughtMessage } from "@/lib/api-error";
 import { showService, InterfaceName } from "@/lib/api/show";
 import { InterfaceSelect } from "@/components/ui/interface-select";
@@ -91,7 +92,7 @@ export function Ospfv3InterfaceModal({
       .catch((err: unknown) => {
         setAvailableInterfaces([]);
         // A 403 leaves the picker empty: the user may not read the interface list.
-        if ((err as ApiError).status !== 403) setError(t("interfaceModal.loadInterfacesFailed"));
+        if (!isRefused(err)) setError(t("interfaceModal.loadInterfacesFailed"));
       });
     const src = existingInterface;
     setName(src?.name ?? "");
@@ -317,12 +318,7 @@ export function Ospfv3InterfaceModal({
           </div>
         </div>
 
-        {error && (
-          <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-            <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-            <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
-          </div>
-        )}
+        <FormErrorLine message={error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={handleClose} disabled={loading}>

@@ -22,7 +22,8 @@ import {
 } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
 import { NamedListSelect } from "@/components/ui/named-list-select";
-import { AlertCircle, Loader2, Plus, Trash2 } from "lucide-react";
+import { Loader2, Plus, Trash2 } from "lucide-react";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import type { OspfArea, OspfCapabilities, OspfInterface } from "@/lib/api/ospf";
 import {
   OSPF_RETRANSMIT_WINDOW,
@@ -514,12 +515,7 @@ export function OspfAreaModal({
           </div>
         </div>
 
-        {error && (
-          <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-            <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-            <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
-          </div>
-        )}
+        <FormErrorLine message={error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={handleClose} disabled={loading}>

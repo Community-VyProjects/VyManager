@@ -1,7 +1,7 @@
 "use client";
 
 import { NONE_SENTINEL } from "@/lib/named-list-select-options";
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, type ReactNode } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
@@ -37,7 +37,6 @@ import {
   Save,
   Loader2,
   Search,
-  AlertCircle,
 } from "lucide-react";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import {
@@ -53,9 +52,15 @@ import {
   OspfSummaryAddress,
   OspfSegmentRouting,
 } from "@/lib/api/ospf";
-import { ospfAdvancedProblem, ospfAuthMode, ospfRouterIdsWithDraft } from "@/lib/api/ospf-save-ops";
-import type { ApiError } from "@/lib/types/api";
-import { caughtMessage } from "@/lib/api-error";
+import {
+  ospfAdvancedProblem,
+  ospfAuthMode,
+  ospfDeleteSubjectPresent,
+  ospfRouterIdsWithDraft,
+  type OspfDeleteSubject,
+} from "@/lib/api/ospf-save-ops";
+import { isRefused } from "@/lib/refused-reads";
+import { answeredMessage, caughtMessage } from "@/lib/api-error";
 import { routeMapService } from "@/lib/api/route-map";
 import { accessListService } from "@/lib/api/access-list";
 import { bfdService } from "@/lib/api/bfd";
@@ -65,7 +70,8 @@ import { OspfAreaModal } from "./OspfAreaModal";
 import { OspfInterfaceModal } from "./OspfInterfaceModal";
 import { OspfRedistributeModal } from "./OspfRedistributeModal";
 import { OspfAdvancedLists } from "./OspfAdvancedLists";
-import { DeleteOspfModal } from "./DeleteOspfModal";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { useTranslations } from "next-intl";
@@ -121,18 +127,18 @@ export function OspfContent({ scope }: { scope?: OspfScope }) {
   // Area modal state
   const [areaModalOpen, setAreaModalOpen] = useState(false);
   const [editingArea, setEditingArea] = useState<OspfArea | null>(null);
-  const [deletingArea, setDeletingArea] = useState<string | null>(null);
 
   // Interface modal state
   const [ifaceModalOpen, setIfaceModalOpen] = useState(false);
   const [editingIface, setEditingIface] = useState<OspfInterface | null>(null);
-  const [deletingIface, setDeletingIface] = useState<string | null>(null);
 
   // Redistribute modal state
   const [redistModalOpen, setRedistModalOpen] = useState(false);
   const [editingRedist, setEditingRedist] = useState<OspfRedistribute | null>(null);
-  const [deletingRedist, setDeletingRedist] = useState<OspfRedistribute | null>(null);
-  const [deletingOspf, setDeletingOspf] = useState(false);
+
+  // Page confirm. The subject stays set after close so the text does not change while it animates out.
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [confirmSubject, setConfirmSubject] = useState<OspfDeleteSubject | null>(null);
 
   // Overview edit state
   const [overviewEditing, setOverviewEditing] = useState(false);
@@ -212,7 +218,7 @@ export function OspfContent({ scope }: { scope?: OspfScope }) {
       const failed: string[] = [];
       const names = (load: Promise<string[]>, message: string) =>
         load.catch((err: unknown) => {
-          if ((err as ApiError).status !== 403) failed.push(message);
+          if (!isRefused(err)) failed.push(message);
           return [] as string[];
         });
       const [rmNames, aclNames, bfdNames, tableIds] = await Promise.all([
@@ -230,7 +236,7 @@ export function OspfContent({ scope }: { scope?: OspfScope }) {
       setStaticTableIds(tableIds);
       setListErrors(failed);
     } catch (err) {
-      setError(caughtMessage(err, t("page.loadFailed")));
+      setError(answeredMessage(err, t("page.loadFailed")));
     } finally {
       setLoading(false);
     }
@@ -280,13 +286,6 @@ export function OspfContent({ scope }: { scope?: OspfScope }) {
     await reload();
   };
 
-  const handleDeleteArea = async () => {
-    if (!deletingArea) return;
-    await service.deleteArea(deletingArea);
-    setDeletingArea(null);
-    await reload();
-  };
-
   // ==========================================================================
   // Interface handlers
   // ==========================================================================
@@ -299,13 +298,6 @@ export function OspfContent({ scope }: { scope?: OspfScope }) {
   const handleUpdateInterface = async (iface: OspfInterface) => {
     if (!editingIface) return;
     await service.updateInterface(editingIface, iface, ifaceRetransmitWindow);
-    await reload();
-  };
-
-  const handleDeleteInterface = async () => {
-    if (!deletingIface) return;
-    await service.deleteInterface(deletingIface);
-    setDeletingIface(null);
     await reload();
   };
 
@@ -322,18 +314,54 @@ export function OspfContent({ scope }: { scope?: OspfScope }) {
     await reload();
   };
 
-  const handleDeleteRedistribute = async () => {
-    if (!deletingRedist) return;
-    await service.removeRedistribute(deletingRedist);
-    setDeletingRedist(null);
-    await reload();
+  // ==========================================================================
+  // Page deletes
+  // ==========================================================================
+
+  const openDelete = (subject: OspfDeleteSubject) => {
+    if (!hasWritePermission) return;
+    setConfirmSubject(subject);
+    setConfirmOpen(true);
   };
 
-  const handleDeleteOspf = async () => {
-    await service.deleteOspf();
-    setDeletingOspf(false);
-    await reload();
+  const mono = (chunks: ReactNode) => <span className="font-mono font-semibold">{chunks}</span>;
+
+  /** Each named-object delete; the whole-protocol and redistribute deletes are their own branches below. */
+  const DELETE_ACTIONS = {
+    area: (name: string) => service.deleteArea(name),
+    interface: (name: string) => service.deleteInterface(name),
   };
+
+  /** The confirm for a page delete; a refused commit keeps it open with the device error. */
+  const pageConfirm = (subject: OspfDeleteSubject): PageConfirmAction => {
+    const shared = { failedMessage: tc("deleteFailed"), destructive: true, onSuccess: () => void reload() };
+    if (subject.kind === "ospf") {
+      return {
+        ...shared,
+        title: t("overview.deleteOspf"),
+        description: scope ? scope.text.deleteDescription : t("delete.allDescription"),
+        confirmLabel: t("overview.deleteOspf"),
+        run: () => service.deleteOspf(),
+      };
+    }
+    const named = subject.kind === "redistribute"
+      ? {
+          name: subject.entry.protocol + (subject.entry.table ? t("delete.tableSuffix", { table: subject.entry.table }) : ""),
+          run: () => service.removeRedistribute(subject.entry),
+        }
+      : { name: subject.name, run: () => DELETE_ACTIONS[subject.kind](subject.name) };
+    return {
+      ...shared,
+      title: t("delete.title", { type: subject.kind }),
+      description: t.rich("delete.description", { type: subject.kind, name: named.name, mono }),
+      confirmLabel: t("delete.confirm", { type: subject.kind }),
+      run: named.run,
+    };
+  };
+
+  // A refresh that drops the subject closes its confirm instead of offering a delete the device would refuse.
+  const subjectPresent = !!config && !!confirmSubject && ospfDeleteSubjectPresent(config, confirmSubject);
+  if (confirmOpen && !subjectPresent) setConfirmOpen(false);
 
   // ==========================================================================
   // Overview save
@@ -571,7 +599,7 @@ export function OspfContent({ scope }: { scope?: OspfScope }) {
   if (error && !config) {
     return (
       <div className="flex flex-col items-center justify-center h-full gap-4">
-        <p className="text-destructive">{error}</p>
+        <FormErrorLine message={error} />
         <Button variant="outline" onClick={() => loadData()}>
           {tc("retry")}
         </Button>
@@ -609,19 +637,14 @@ export function OspfContent({ scope }: { scope?: OspfScope }) {
           </div>
 
           {error && (
-            <div className="mb-4 p-3 rounded-md bg-destructive/10 text-destructive text-sm whitespace-pre-wrap">
-              {error}
+            <div className="mb-4">
+              <FormErrorLine message={error} />
             </div>
           )}
 
           {listErrors.length > 0 && (
-            <div className="mb-4 p-3 rounded-md bg-destructive/10 text-destructive text-sm space-y-1">
-              {listErrors.map((message) => (
-                <p key={message} className="flex items-start gap-2">
-                  <AlertCircle className="h-4 w-4 mt-0.5 flex-shrink-0" />
-                  {message}
-                </p>
-              ))}
+            <div className="mb-4">
+              <FormErrorLine message={listErrors.join("\n")} />
             </div>
           )}
 
@@ -726,7 +749,7 @@ export function OspfContent({ scope }: { scope?: OspfScope }) {
                           size="sm"
                           variant="outline"
                           className="text-destructive hover:text-destructive"
-                          onClick={() => setDeletingOspf(true)} disabled={loading}
+                          onClick={() => openDelete({ kind: "ospf" })} disabled={loading}
                         >
                           <Trash2 className="h-4 w-4 mr-2" />
                           {t("overview.deleteOspf")}
@@ -752,8 +775,8 @@ export function OspfContent({ scope }: { scope?: OspfScope }) {
               </div>
 
               {overviewError && (
-                <div className="mb-4 p-3 rounded-md bg-destructive/10 text-destructive text-sm whitespace-pre-wrap">
-                  {overviewError}
+                <div className="mb-4">
+                  <FormErrorLine message={overviewError} />
                 </div>
               )}
 
@@ -965,8 +988,8 @@ export function OspfContent({ scope }: { scope?: OspfScope }) {
                       </div>
                     </div>
                     {diError && (
-                      <div className="mt-4 p-3 rounded-md bg-destructive/10 text-destructive text-sm whitespace-pre-wrap">
-                        {diError}
+                      <div className="mt-4">
+                        <FormErrorLine message={diError} />
                       </div>
                     )}
                   </CardContent>
@@ -1094,7 +1117,7 @@ export function OspfContent({ scope }: { scope?: OspfScope }) {
                                       size="icon"
                                       className="h-8 w-8 text-destructive hover:text-destructive"
                                       aria-label={tc("delete")}
-                                      onClick={() => setDeletingArea(area.area_id)} disabled={loading}
+                                      onClick={() => openDelete({ kind: "area", name: area.area_id })} disabled={loading}
                                     >
                                       <Trash2 className="h-4 w-4" />
                                     </Button>
@@ -1239,7 +1262,7 @@ export function OspfContent({ scope }: { scope?: OspfScope }) {
                                     size="icon"
                                     className="h-8 w-8 text-destructive hover:text-destructive"
                                     aria-label={tc("delete")}
-                                    onClick={() => setDeletingIface(iface.name)} disabled={loading}
+                                    onClick={() => openDelete({ kind: "interface", name: iface.name })} disabled={loading}
                                   >
                                     <Trash2 className="h-4 w-4" />
                                   </Button>
@@ -1346,7 +1369,7 @@ export function OspfContent({ scope }: { scope?: OspfScope }) {
                                     size="icon"
                                     className="h-8 w-8 text-destructive hover:text-destructive"
                                     aria-label={tc("delete")}
-                                    onClick={() => setDeletingRedist(entry)} disabled={loading}
+                                    onClick={() => openDelete({ kind: "redistribute", entry })} disabled={loading}
                                   >
                                     <Trash2 className="h-4 w-4" />
                                   </Button>
@@ -1391,8 +1414,8 @@ export function OspfContent({ scope }: { scope?: OspfScope }) {
               </div>
 
               {advancedError && (
-                <div className="mb-4 p-3 rounded-md bg-destructive/10 text-destructive text-sm whitespace-pre-wrap">
-                  {advancedError}
+                <div className="mb-4">
+                  <FormErrorLine message={advancedError} />
                 </div>
               )}
 
@@ -1612,7 +1635,7 @@ export function OspfContent({ scope }: { scope?: OspfScope }) {
                             </div>
                           )}
                           {advancedEditing && grEnabled && grHelperEnable && grRouterIdError && (
-                            <p className="text-sm text-destructive">{grRouterIdError}</p>
+                            <FormErrorLine message={grRouterIdError} />
                           )}
                         </div>
                       </div>
@@ -1806,47 +1829,11 @@ export function OspfContent({ scope }: { scope?: OspfScope }) {
         )}
       />
 
-      {deletingOspf && (
-        <DeleteOspfModal
-          open={deletingOspf}
-          onOpenChange={(open) => !open && setDeletingOspf(false)}
-          itemType=""
-          itemName=""
-          wholeProtocol
-          wholeProtocolDescription={scope?.text.deleteDescription}
-          onConfirm={handleDeleteOspf}
-        />
-      )}
-
-      {deletingArea && (
-        <DeleteOspfModal
-          open={!!deletingArea}
-          onOpenChange={(open) => !open && setDeletingArea(null)}
-          itemType={t("delete.itemArea")}
-          itemName={deletingArea}
-          onConfirm={handleDeleteArea}
-        />
-      )}
-
-      {deletingIface && (
-        <DeleteOspfModal
-          open={!!deletingIface}
-          onOpenChange={(open) => !open && setDeletingIface(null)}
-          itemType={t("delete.itemInterface")}
-          itemName={deletingIface}
-          onConfirm={handleDeleteInterface}
-        />
-      )}
-
-      {deletingRedist && (
-        <DeleteOspfModal
-          open={!!deletingRedist}
-          onOpenChange={(open) => !open && setDeletingRedist(null)}
-          itemType={t("delete.itemRedistribute")}
-          itemName={deletingRedist.protocol + (deletingRedist.table ? t("delete.tableSuffix", { table: String(deletingRedist.table) }) : "")}
-          onConfirm={handleDeleteRedistribute}
-        />
-      )}
+      <PageConfirmDialog
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        action={confirmSubject && pageConfirm(confirmSubject)}
+      />
     </>
   );
 }

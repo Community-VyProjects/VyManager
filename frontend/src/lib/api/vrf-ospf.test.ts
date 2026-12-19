@@ -181,7 +181,7 @@ describe("OSPF screen as the VRF tab", () => {
 
   it("shows a failed pick-list load and keeps a 403 silent", () => {
     for (const src of [content, ifaceModal]) {
-      assert.match(src, /\.status !== 403/);
+      assert.match(src, /if \(!isRefused\(err\)\) /);
     }
     assert.doesNotMatch(content, /\.catch\(\(\) => \[\]\)/);
     assert.doesNotMatch(ifaceModal, /\.catch\(\(\) => setAvailableInterfaces\(\[\]\)\)/);
@@ -202,7 +202,6 @@ describe("OSPF dialogs", () => {
   it("ignore a close while the commit runs", () => {
     const dialogs = files.filter((f) => /<(Alert)?Dialog\b/.test(readFileSync(join(OSPF_DIR, f), "utf8")));
     assert.deepEqual(dialogs.sort(), [
-      "DeleteOspfModal.tsx",
       "OspfAreaModal.tsx",
       "OspfInterfaceModal.tsx",
       "OspfRedistributeModal.tsx",

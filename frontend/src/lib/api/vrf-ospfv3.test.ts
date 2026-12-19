@@ -263,7 +263,7 @@ describe("OSPFv3 screen as the VRF tab", () => {
 
   it("uses the host's text for the overview and the whole-protocol delete", () => {
     assert.match(content, /scope \? scope\.text\.overviewDescription : t\("overview\.description"\)/);
-    assert.match(content, /wholeProtocolDescription=\{scope\?\.text\.deleteDescription\}/);
+    assert.match(content, /description: scope \? scope\.text\.deleteDescription : t\("delete\.allDescription"\),/);
     assert.match(tab, /t\("ospfv3\.overviewDescription", \{ vrf: vrf\.name \}\)/);
     assert.match(tab, /t\("ospfv3\.deleteDescription", \{ vrf: vrf\.name \}\)/);
   });
@@ -276,7 +276,7 @@ describe("OSPFv3 screen as the VRF tab", () => {
   });
 
   it("shows a failed pick-list load and keeps a 403 silent", () => {
-    for (const src of [content, ifaceModal]) assert.match(src, /\.status !== 403/);
+    for (const src of [content, ifaceModal]) assert.match(src, /if \(!isRefused\(err\)\) /);
   });
 
   it("scrolls the raw config dialog in a plain overflow div", () => {
@@ -296,7 +296,6 @@ describe("OSPFv3 dialogs", () => {
   it("ignore a close while the commit runs and keep the device error", () => {
     const dialogs = files.filter((f) => /<(Alert)?Dialog\b/.test(readFileSync(join(OSPFV3_DIR, f), "utf8")));
     assert.deepEqual(dialogs.sort(), [
-      "DeleteOspfv3Modal.tsx",
       "Ospfv3AreaModal.tsx",
       "Ospfv3InterfaceModal.tsx",
       "Ospfv3RedistributeModal.tsx",

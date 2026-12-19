@@ -9,6 +9,7 @@ import {
   ospfv3DefaultInformationOps,
   ospfv3DefaultInformationProblem,
   ospfv3DeleteOps,
+  ospfv3DeleteSubjectPresent,
   ospfv3DistanceOps,
   ospfv3DistanceProblem,
   ospfv3GracefulRestartOps,
@@ -603,7 +604,7 @@ describe("screens", () => {
   });
 
   it("dialogs cannot close mid-save and scroll inside an 85vh frame", () => {
-    for (const file of ["Ospfv3InterfaceModal.tsx", "DeleteOspfv3Modal.tsx", "Ospfv3AreaModal.tsx", "Ospfv3RedistributeModal.tsx"]) {
+    for (const file of ["Ospfv3InterfaceModal.tsx", "Ospfv3AreaModal.tsx", "Ospfv3RedistributeModal.tsx"]) {
       const src = read(file);
       assert.match(src, /onOpenChange=\{handleOpenChange\}/, file);
       assert.match(src, /loading\)/, file);
@@ -619,7 +620,7 @@ describe("screens", () => {
 
   it("reports a failed picker list load unless it is a 403", () => {
     const page = read("Ospfv3Content.tsx");
-    assert.match(page, /\(err as ApiError\)\.status !== 403/);
+    assert.match(page, /if \(!isRefused\(err\)\) failed\.push\(message\);/);
     for (const key of ["loadRouteMapsFailed", "loadAccessListsFailed", "loadBfdProfilesFailed"]) {
       assert.match(page, new RegExp(`t\\("page\\.${key}"\\)`), key);
     }
@@ -631,5 +632,28 @@ describe("screens", () => {
     assert.equal(page.match(/disabled=\{!diEditing \|\| !diEnabled\}/g)?.length, 4);
     assert.equal(page.match(/disabled=\{!advancedEditing \|\| !grEnabled\}/g)?.length, 5);
     assert.match(page, /area\.configured !== false && \(/);
+  });
+});
+
+describe("page deletes", () => {
+  const loaded = config({
+    areas: [area({ area_id: "0" }), area({ area_id: "2", configured: false })],
+    interfaces: [iface({ name: "eth1" })],
+    redistribute: [{ protocol: "connected" }],
+  });
+
+  it("keeps a confirm open only while the loaded config still holds its subject", () => {
+    assert.equal(ospfv3DeleteSubjectPresent(loaded, { kind: "ospfv3" }), true);
+    assert.equal(ospfv3DeleteSubjectPresent(config({ configured: false }), { kind: "ospfv3" }), false);
+    assert.equal(ospfv3DeleteSubjectPresent(loaded, { kind: "area", name: "0" }), true);
+    assert.equal(ospfv3DeleteSubjectPresent(loaded, { kind: "area", name: "1" }), false);
+    assert.equal(ospfv3DeleteSubjectPresent(loaded, { kind: "interface", name: "eth1" }), true);
+    assert.equal(ospfv3DeleteSubjectPresent(loaded, { kind: "interface", name: "eth2" }), false);
+    assert.equal(ospfv3DeleteSubjectPresent(loaded, { kind: "redistribute", name: "connected" }), true);
+    assert.equal(ospfv3DeleteSubjectPresent(loaded, { kind: "redistribute", name: "static" }), false);
+  });
+
+  it("offers no delete for an area only an interface names", () => {
+    assert.equal(ospfv3DeleteSubjectPresent(loaded, { kind: "area", name: "2" }), false);
   });
 });
