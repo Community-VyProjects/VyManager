@@ -178,7 +178,7 @@ export function SettingsModal({
         return;
       }
 
-      const result = await ipsecService.executeBatch("_settings", ops);
+      const result = await ipsecService.batchConfigure("_settings", ops);
       if (!result.success) {
         setError(result.error || t("settings.updateFailed"));
         setLoading(false);

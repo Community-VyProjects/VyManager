@@ -60,6 +60,31 @@ function tabFromPath(path: string[], map: Record<string, string>, fallback: stri
   return params(fallback);
 }
 
+/**
+ * The IPsec page tab that shows a config path. Paths start at the config response's top-level key,
+ * so a peer's `ike_group` or `authentication` stays on its own tab.
+ */
+export function ipsecTab(path: string[]): string {
+  const [top, section] = path;
+  switch (top) {
+    case "ike_groups": return "ike";
+    case "esp_groups": return "esp";
+    case "authentication": return "auth";
+    case "remote_access":
+      if (section === "connections") return "ra";
+      if (section === "pools") return "pools";
+      return "settings";
+    case "profiles":
+    case "options":
+    case "log":
+    case "interfaces":
+    case "disable_uniqreqids":
+      return "settings";
+    default:
+      return "s2s";
+  }
+}
+
 export const configSources: ConfigSourceDefinition[] = [
   {
     id: "system-settings",
@@ -199,16 +224,7 @@ export const configSources: ConfigSourceDefinition[] = [
     feature: "VPN",
     hrefBase: "/vpn/ipsec",
     fetch: () => ipsecService.getConfig(),
-    hrefParams: (path) => {
-      const j = path.join(".").toLowerCase();
-      if (j.includes("ike")) return { tab: "ike" };
-      if (j.includes("esp")) return { tab: "esp" };
-      if (j.includes("remote")) return { tab: "ra" };
-      if (j.includes("auth")) return { tab: "auth" };
-      if (j.includes("pool")) return { tab: "pools" };
-      if (j.includes("site")) return { tab: "s2s" };
-      return { tab: "s2s" };
-    },
+    hrefParams: (path) => params(ipsecTab(path)),
   },
   {
     id: "l2tp",

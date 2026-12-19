@@ -1,4 +1,5 @@
 import { apiClient } from "./client";
+import { throwIfFailed } from "@/lib/api-error";
 
 // ============================================================================
 // TypeScript Interfaces
@@ -343,17 +344,18 @@ class IPSecService {
     });
   }
 
-  async refreshConfig(): Promise<VyOSResponse> {
-    return apiClient.post("/vyos/config/refresh");
-  }
-
+  /**
+   * Commit one batch; a rejected commit throws its error as an ApiError. A change with no ops has
+   * nothing to send, so no POST is made. The page reloads the config with `getConfig(true)` after
+   * every save, so no cache refresh here.
+   */
   async batchConfigure(itemName: string, operations: BatchOperation[]): Promise<VyOSResponse> {
+    if (operations.length === 0) return { success: true };
     const result = await apiClient.post<VyOSResponse>("/vyos/vpn/ipsec/batch", {
       item_name: itemName,
       operations,
     });
-    await this.refreshConfig();
-    return result;
+    return throwIfFailed(result);
   }
 
   // ==========================================================================
@@ -1345,14 +1347,6 @@ class IPSecService {
   }
 
   // ==========================================================================
-  // Generic batch executor
-  // ==========================================================================
-
-  async executeBatch(itemName: string, operations: BatchOperation[]): Promise<VyOSResponse> {
-    return this.batchConfigure(itemName, operations);
-  }
-
-  // ==========================================================================
   // Operational commands (live status + reset/bounce)
   // ==========================================================================
 
@@ -1367,15 +1361,13 @@ class IPSecService {
       peer,
       ...(tunnel !== undefined ? { tunnel } : {}),
     });
-    if (!result.success) throw new Error(result.error || "Failed to reset peer");
-    return result;
+    return throwIfFailed(result);
   }
 
   /** Bounce every configured site-to-site peer at once. */
   async resetAllPeers(): Promise<VyOSResponse> {
     const result = await apiClient.post<VyOSResponse>("/vyos/vpn/ipsec/reset/all", {});
-    if (!result.success) throw new Error(result.error || "Failed to reset peers");
-    return result;
+    return throwIfFailed(result);
   }
 
   /** Reset remote-access (IKEv2 road-warrior) sessions, optionally for one user. */
@@ -1383,8 +1375,7 @@ class IPSecService {
     const result = await apiClient.post<VyOSResponse>("/vyos/vpn/ipsec/reset/remote-access", {
       ...(username !== undefined ? { username } : {}),
     });
-    if (!result.success) throw new Error(result.error || "Failed to reset remote-access sessions");
-    return result;
+    return throwIfFailed(result);
   }
 }
 
