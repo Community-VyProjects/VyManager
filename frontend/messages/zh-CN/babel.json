@@ -15,7 +15,10 @@
   "page": {
     "title": "Babel 协议",
     "subtitle": "适用于 Mesh 网络的距离矢量路由协议",
+    "deleteBabel": "删除 Babel",
     "loadFailed": "加载 Babel 配置失败",
+    "loadAccessListsFailed": "加载访问列表失败",
+    "loadPrefixListsFailed": "加载前缀列表失败",
     "saveParametersFailed": "保存参数失败",
     "saveRedistributionFailed": "保存重分发设置失败",
     "saveDistributeListFailed": "保存分发列表失败"
@@ -73,24 +76,24 @@
   "dlModal": {
     "editTitle": "编辑接口过滤器",
     "addTitle": "添加接口过滤器",
+    "description": "过滤 Babel 在单个接口上接受或通告的路由。",
     "addFilter": "添加过滤器",
-    "selectList": "请选择一个列表",
     "ipv4": "IPv4",
     "ipv6": "IPv6"
   },
   "delete": {
     "title": "删除 Babel 接口",
-    "description": "确定要删除 Babel 接口 <mono>{name}</mono> 吗？此操作无法撤销。",
+    "description": "确定要删除 Babel 接口 <mono>{name}</mono> 吗？",
     "filterTitle": "删除接口过滤器",
-    "filterDescription": "确定要删除 <mono>{name}</mono> 上的过滤器吗？此操作无法撤销。",
-    "filterConfirm": "删除过滤器"
+    "filterDescription": "确定要删除 <mono>{name}</mono> 上的 {family} 过滤器吗？",
+    "filterConfirm": "删除过滤器",
+    "babelDescription": "确定要从此路由器删除整个 Babel 配置吗？"
   },
   "interfaceModal": {
     "titleEdit": "编辑 Babel 接口",
     "titleAdd": "添加 Babel 接口",
     "descriptionEdit": "修改 {name} 的 Babel 协议配置。",
     "descriptionAdd": "为 Babel 路由协议配置新接口。",
-    "channelPlaceholder": "1-254",
     "channelNumber": "信道编号",
     "enableTimestamps": "启用时间戳",
     "timingCost": "计时与开销",
@@ -100,15 +103,28 @@
     "maxRttPenalty": "最大 RTT 惩罚 (ms)",
     "rttDecay": "RTT 衰减",
     "rttMin": "RTT 最小值 (ms)",
-    "rttMax": "RTT 最大值 (ms)",
+    "rttMax": "RTT 最大值 (ms)"
+  },
+  "validation": {
     "selectInterface": "请选择接口",
-    "channelInvalid": "信道编号必须介于 1 到 254 之间",
-    "helloIntervalRange": "Hello 间隔必须介于 20 到 655340 ms 之间",
-    "updateIntervalRange": "更新间隔必须介于 20 到 655340 ms 之间",
-    "rxCostRange": "RX 开销必须介于 1 到 65534 之间",
-    "maxRttPenaltyRange": "最大 RTT 惩罚必须介于 0 到 65535 ms 之间",
-    "rttDecayRange": "RTT 衰减必须介于 1 到 256 之间",
-    "rttMinRange": "RTT 最小值必须介于 1 到 65535 ms 之间",
-    "rttMaxRange": "RTT 最大值必须介于 1 到 65535 ms 之间"
+    "interfaceExists": "该接口已配置",
+    "selectList": "请至少选择一个访问列表或前缀列表",
+    "typeInvalid": "此设备不支持类型 {value}",
+    "splitHorizonInvalid": "此设备不支持水平分割 {value}",
+    "channelRange": "信道编号必须介于 {min} 到 {max} 之间",
+    "helloIntervalRange": "Hello 间隔必须介于 {min} 到 {max} ms 之间",
+    "updateIntervalRange": "更新间隔必须介于 {min} 到 {max} ms 之间",
+    "rxcostRange": "RX 开销必须介于 {min} 到 {max} 之间",
+    "maxRttPenaltyRange": "最大 RTT 惩罚必须介于 {min} 到 {max} ms 之间",
+    "rttDecayRange": "RTT 衰减必须介于 {min} 到 {max} 之间",
+    "rttMinRange": "RTT 最小值必须介于 {min} 到 {max} ms 之间",
+    "rttMaxRange": "RTT 最大值必须介于 {min} 到 {max} ms 之间",
+    "diversityFactorRange": "多样性因子必须介于 {min} 到 {max} 之间",
+    "resendDelayRange": "重发延迟必须介于 {min} 到 {max} ms 之间",
+    "smoothingHalfLifeRange": "平滑半衰期必须介于 {min} 到 {max} 秒之间",
+    "protocolInvalid": "此设备不支持重分发 {value}",
+    "accessListInvalid": "IPv4 访问列表 {value} 必须是介于 {min} 到 {max} 之间的数字",
+    "accessList6Invalid": "IPv6 访问列表 {value} 不能包含空格或控制字符",
+    "prefixListInvalid": "前缀列表 {value} 只能包含字母、数字、连字符和下划线"
   }
 }

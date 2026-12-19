@@ -155,6 +155,10 @@ jobs:
         working-directory: frontend
         run: npm run test:ripng-save
 
+      - name: Run Babel save op tests
+        working-directory: frontend
+        run: npm run test:babel-save
+
       - name: Run PIM save op tests
         working-directory: frontend
         run: npm run test:pim-save

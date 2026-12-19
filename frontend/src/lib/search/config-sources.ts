@@ -304,7 +304,12 @@ export const configSources: ConfigSourceDefinition[] = [
     id: "babel",
     feature: "Routing",
     hrefBase: "/routing/unicast-protocols",
-    fetch: () => babelService.getConfig(),
+    fetch: async () => {
+      // `configured` is not a field.
+      const config: Record<string, unknown> = { ...(await babelService.getConfig()) };
+      delete config.configured;
+      return config;
+    },
     hrefParams: () => ({ protocol: "babel" }),
   },
   {
