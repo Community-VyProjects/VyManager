@@ -159,6 +159,19 @@ describe("shared range check", () => {
     assert.doesNotMatch(read("src/components/mpls/MplsContent.tsx"), /outOfRange|ndp-proxy-save-ops/);
   });
 
+  it("is the only range check in the RIP and RIPng save-ops", () => {
+    const rip = read("src/lib/api/rip-save-ops.ts");
+    assert.match(rip, /import \{ inRange, type NumberRange \} from "\.\.\/validators\/number-range";/);
+    assert.match(rip, /if \(!inRange\(row\.key_id, MD5_KEY_ID_RANGE\) \|\| row\.key_id\.startsWith\("0"\)\) return "md5KeyIdRange";/);
+    const ripng = read("src/lib/api/ripng-save-ops.ts");
+    assert.match(ripng, /import \{ inRange, type NumberRange \} from "\.\.\/validators\/number-range";/);
+    assert.match(ripng, /if \(text === null \|\| !range \|\| inRange\(text, range\)\) return null;/);
+    for (const [file, source] of [["rip-save-ops.ts", rip], ["ripng-save-ops.ts", ripng]]) {
+      assert.doesNotMatch(source, /\\d\{|n < range\.min|id < MD5_KEY_ID_RANGE|\{ min: number; max: number \}/, file);
+    }
+    assert.doesNotMatch(read("src/lib/api/ripng.ts"), /\{ min: number; max: number \}/);
+  });
+
   it("leaves no private range type in these clients", () => {
     assert.doesNotMatch(read("src/lib/api/dhcpv6-server.ts"), /DHCPv6Range\b/);
     assert.doesNotMatch(read("src/lib/api/dns-forwarding.ts"), /DNSForwardingRange\b/);

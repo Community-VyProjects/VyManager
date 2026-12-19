@@ -13,7 +13,10 @@
     "addNeighborFailed": "添加邻居失败",
     "addRouteFailed": "添加路由失败",
     "addPassiveIfaceFailed": "添加被动接口失败",
-    "saveFiltersFailed": "保存过滤器失败"
+    "saveFiltersFailed": "保存过滤器失败",
+    "loadRouteMapsFailed": "加载路由映射失败",
+    "loadAccessListsFailed": "加载访问列表失败",
+    "loadPrefixListsFailed": "加载前缀列表失败"
   },
   "stats": {
     "version": "版本",
@@ -57,8 +60,7 @@
     "authType": "认证类型",
     "sendVersion": "发送版本",
     "recvVersion": "接收版本",
-    "splitHorizon": "水平分割",
-    "default": "默认"
+    "splitHorizon": "水平分割"
   },
   "redistribute": {
     "description": "将其他协议的路由重分发到 RIP",
@@ -88,8 +90,8 @@
   },
   "deleteModal": {
     "title": "删除 RIP {type, select, interface {接口} redistribution {重分发} networkDistance {网络距离} network {网络} neighbor {邻居} route {静态路由} passiveInterface {被动接口} rip {配置} other {接口过滤器}}",
-    "description": "确定要删除 RIP {type, select, interface {接口} redistribution {重分发} networkDistance {网络距离} network {网络} neighbor {邻居} route {静态路由} passiveInterface {被动接口} other {接口过滤器}} <mono>{name}</mono> 吗？此操作无法撤销。",
-    "ripDescription": "确定要从此路由器删除全部 RIP 配置吗？此操作无法撤销。",
+    "description": "确定要删除 RIP {type, select, interface {接口} redistribution {重分发} networkDistance {网络距离} network {网络} neighbor {邻居} route {静态路由} passiveInterface {被动接口} other {接口过滤器}} <mono>{name}</mono> 吗？",
+    "ripDescription": "确定要从此路由器删除全部 RIP 配置吗？",
     "confirm": "删除{type, select, interface {接口} redistribution {重分发} networkDistance {网络距离} network {网络} neighbor {邻居} route {静态路由} passiveInterface {被动接口} rip {RIP} other {接口过滤器}}"
   },
   "modal": {
@@ -126,7 +128,6 @@
     "md5": "MD5",
     "plaintext": "明文",
     "keyId": "密钥 ID",
-    "password": "密码",
     "addKey": "添加密钥",
     "plaintextPlaceholder": "密码（最多 {max} 个字符）",
     "sendVersion": "发送版本",
@@ -151,6 +152,6 @@
     "editDescription": "修改 {protocol} 的重分发设置。",
     "addDescription": "配置一个要重分发到 RIP 的新协议。",
     "selectProtocol": "选择协议",
-    "metricHint": "（可选，{min}-{max}）"
+    "metricHint": "（可选，{min}–{max}）"
   }
 }

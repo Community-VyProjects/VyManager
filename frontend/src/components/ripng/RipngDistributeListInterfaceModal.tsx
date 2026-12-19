@@ -11,14 +11,14 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { useTranslations } from "next-intl";
-import { AlertCircle, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import type { RipNgDistributeListInterface } from "@/lib/api/ripng";
 import { ripngDistributeListInterfaceProblem, ripngProblemArgs } from "@/lib/api/ripng-save-ops";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 
 interface RipngDistributeListInterfaceModalProps {
   open: boolean;
@@ -77,7 +77,7 @@ export function RipngDistributeListInterfaceModal({
       await onSubmit(entry);
       onOpenChange(false);
     } catch (err) {
-      setError((err as ApiError).message || tc("operationFailed"));
+      setError(caughtMessage(err, tc("operationFailed")));
     } finally {
       setLoading(false);
     }
@@ -85,7 +85,7 @@ export function RipngDistributeListInterfaceModal({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="max-w-md max-h-[85vh] flex flex-col overflow-hidden">
+      <DialogContent className="max-w-md max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>
             {isEditMode ? t("dlModal.editTitle") : t("dlModal.addTitle")}
@@ -95,49 +95,41 @@ export function RipngDistributeListInterfaceModal({
           </DialogDescription>
         </DialogHeader>
 
-        <ScrollArea className="flex-1 min-h-0 pr-4">
-          <div className="space-y-4">
-            {/* Interface */}
+        <div className="space-y-4">
+          {/* Interface */}
+          <div className="space-y-2">
+            <Label htmlFor="ripng-dl-iface">{t("interfaces.interface")}</Label>
+            <InterfaceSelect
+              id="ripng-dl-iface"
+              value={iface}
+              onValueChange={setIface}
+              disabled={isEditMode || loading}
+              className={isEditMode ? "bg-muted" : ""}
+              placeholder={tc("selectInterface")}
+              filter={(item) => isEditMode || !existingInterfaces.includes(item.name)}
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
-              <Label htmlFor="ripng-dl-iface">{t("interfaces.interface")}</Label>
-              <InterfaceSelect
-                id="ripng-dl-iface"
-                value={iface}
-                onValueChange={setIface}
-                disabled={isEditMode || loading}
-                className={isEditMode ? "bg-muted" : ""}
-                placeholder={tc("selectInterface")}
-                filter={(item) => isEditMode || !existingInterfaces.includes(item.name)}
-              />
+              <Label htmlFor="ripng-dl-acl-in">{t("filters.accessListIn")}</Label>
+              <NamedListSelect id="ripng-dl-acl-in" value={aclIn} names={accessListNames} disabled={loading} onValueChange={setAclIn} />
             </div>
-
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label htmlFor="ripng-dl-acl-in">{t("filters.accessListIn")}</Label>
-                <NamedListSelect id="ripng-dl-acl-in" value={aclIn} names={accessListNames} disabled={loading} onValueChange={setAclIn} />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="ripng-dl-acl-out">{t("filters.accessListOut")}</Label>
-                <NamedListSelect id="ripng-dl-acl-out" value={aclOut} names={accessListNames} disabled={loading} onValueChange={setAclOut} />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="ripng-dl-pl-in">{t("filters.prefixListIn")}</Label>
-                <NamedListSelect id="ripng-dl-pl-in" value={plIn} names={prefixListNames} disabled={loading} onValueChange={setPlIn} />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="ripng-dl-pl-out">{t("filters.prefixListOut")}</Label>
-                <NamedListSelect id="ripng-dl-pl-out" value={plOut} names={prefixListNames} disabled={loading} onValueChange={setPlOut} />
-              </div>
+            <div className="space-y-2">
+              <Label htmlFor="ripng-dl-acl-out">{t("filters.accessListOut")}</Label>
+              <NamedListSelect id="ripng-dl-acl-out" value={aclOut} names={accessListNames} disabled={loading} onValueChange={setAclOut} />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="ripng-dl-pl-in">{t("filters.prefixListIn")}</Label>
+              <NamedListSelect id="ripng-dl-pl-in" value={plIn} names={prefixListNames} disabled={loading} onValueChange={setPlIn} />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="ripng-dl-pl-out">{t("filters.prefixListOut")}</Label>
+              <NamedListSelect id="ripng-dl-pl-out" value={plOut} names={prefixListNames} disabled={loading} onValueChange={setPlOut} />
             </div>
           </div>
-        </ScrollArea>
-
-        {error && (
-          <div className="bg-destructive/10 border border-destructive/20 rounded-lg p-3 flex items-start gap-2">
-            <AlertCircle className="h-4 w-4 text-destructive mt-0.5 flex-shrink-0" />
-            <pre className="text-sm text-destructive whitespace-pre-wrap flex-1">{error}</pre>
-          </div>
-        )}
+        </div>
+        <FormErrorLine message={error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>

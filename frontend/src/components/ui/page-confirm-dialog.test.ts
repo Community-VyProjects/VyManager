@@ -30,6 +30,8 @@ const CALLERS = [
   "src/components/openfabric/OpenfabricContent.tsx",
   "src/components/pim/PimContent.tsx",
   "src/components/pim6/Pim6Content.tsx",
+  "src/components/rip/RipContent.tsx",
+  "src/components/ripng/RipngContent.tsx",
   "src/components/service/broadcast-relay/BroadcastRelayContent.tsx",
   "src/components/service/conntrack-sync/ConntrackSyncContent.tsx",
   "src/components/service/console-server/ConsoleServerContent.tsx",
@@ -76,6 +78,8 @@ const REMOVED_COPIES = [
   "src/components/openfabric/OpenfabricDeleteDialog.tsx",
   "src/components/pim/DeletePimItemModal.tsx",
   "src/components/pim6/DeletePim6ItemModal.tsx",
+  "src/components/rip/DeleteRipModal.tsx",
+  "src/components/ripng/DeleteRipngModal.tsx",
   "src/components/service/broadcast-relay/DeleteBroadcastRelayInstanceModal.tsx",
   "src/components/service/event-handler/DeleteEventModal.tsx",
   "src/components/service/ipoe-server/DeleteConfirmModal.tsx",
@@ -386,5 +390,23 @@ describe("page confirm dialog", () => {
     assert.match(helper, /const message = failedSaveMessage\(await commit\(\), action\.failedMessage\);\n\s*if \(message\) throw new Error\(message\);\n\s*await reload\(\);/);
     assert.match(page, /<PageConfirmDialog open=\{pageConfirmOpen\} onOpenChange=\{setPageConfirmOpen\} action=\{pageConfirm\} \/>/);
     assert.equal(page.match(/setPageConfirm\(/g)?.length, 1);
+  });
+
+  it("builds the RIP and RIPng deletes each render and closes the confirm when a refresh drops its subject", () => {
+    for (const [file, present] of [
+      ["rip/RipContent.tsx", "ripDeleteSubjectPresent"],
+      ["ripng/RipngContent.tsx", "ripngDeleteSubjectPresent"],
+    ]) {
+      const page = read(`src/components/${file}`);
+      assert.match(page, /<PageConfirmDialog\n\s*open=\{confirmOpen\}\n\s*onOpenChange=\{setConfirmOpen\}\n\s*action=\{confirmSubject && pageConfirm\(confirmSubject\)\}\n\s*\/>/, file);
+      assert.equal(page.match(/setConfirmSubject\(/g)?.length, 1, file);
+      assert.match(page, /const openDelete = \(kind: \w+, name: string\) => \{\n\s*if \(!hasWritePermission\) return;/, file);
+      assert.match(page, new RegExp(`const subjectPresent = !!config && !!confirmSubject && ${present}\\(config, confirmSubject\\);`), file);
+      assert.match(page, /if \(confirmOpen && !subjectPresent\) setConfirmOpen\(false\);/, file);
+      assert.match(page, /failedMessage: tc\("deleteFailed"\),\n\s*destructive: true,/, file);
+      // The commit runs inside the confirm, so a refused commit keeps it open; the reload follows the close.
+      assert.match(page, /run: async \(\) => \{\n\s*await DELETE_ACTIONS\[subject\.kind\]\(subject\.name\);/, file);
+      assert.match(page, /onSuccess: \(\) => void reload\(\),/, file);
+    }
   });
 });

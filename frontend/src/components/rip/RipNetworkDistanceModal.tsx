@@ -14,9 +14,10 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { useTranslations } from "next-intl";
-import { AlertCircle, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import type { RipNetworkDistance } from "@/lib/api/rip";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { DISTANCE_RANGE } from "@/lib/api/rip-ranges";
 import { inRange } from "@/lib/validators/number-range";
 import { isIPv4Prefix } from "@/lib/validators/ipv4-prefix";
@@ -86,7 +87,7 @@ export function RipNetworkDistanceModal({
       await onSubmit(entry);
       onOpenChange(false);
     } catch (err) {
-      setError((err as ApiError).message || tc("operationFailed"));
+      setError(caughtMessage(err, tc("operationFailed")));
     } finally {
       setLoading(false);
     }
@@ -94,7 +95,7 @@ export function RipNetworkDistanceModal({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="max-w-md">
+      <DialogContent className="max-w-md max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>
             {isEditMode ? t("ndModal.editTitle") : t("ndModal.addTitle")}
@@ -113,7 +114,7 @@ export function RipNetworkDistanceModal({
               placeholder={t("example", { value: "10.0.0.0/8" })}
               value={prefix}
               onChange={(e) => setPrefix(e.target.value)}
-              disabled={isEditMode}
+              disabled={isEditMode || loading}
               className={isEditMode ? "bg-muted font-mono" : "font-mono"}
             />
           </div>
@@ -126,9 +127,10 @@ export function RipNetworkDistanceModal({
               type="number"
               min={DISTANCE_RANGE.min}
               max={DISTANCE_RANGE.max}
-              placeholder={`${DISTANCE_RANGE.min}-${DISTANCE_RANGE.max}`}
+              placeholder={tc("rangePlaceholder", DISTANCE_RANGE)}
               value={distance}
               onChange={(e) => setDistance(e.target.value)}
+              disabled={loading}
             />
           </div>
 
@@ -140,16 +142,12 @@ export function RipNetworkDistanceModal({
               value={accessList}
               names={accessListNames}
               onValueChange={setAccessList}
+              disabled={loading}
             />
           </div>
         </div>
 
-        {error && (
-          <div className="bg-destructive/10 border border-destructive/20 rounded-lg p-3 flex items-start gap-2">
-            <AlertCircle className="h-4 w-4 text-destructive mt-0.5 flex-shrink-0" />
-            <pre className="text-sm text-destructive whitespace-pre-wrap flex-1">{error}</pre>
-          </div>
-        )}
+        <FormErrorLine message={error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>

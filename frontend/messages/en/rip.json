@@ -13,7 +13,10 @@
     "addNeighborFailed": "Failed to add neighbor",
     "addRouteFailed": "Failed to add route",
     "addPassiveIfaceFailed": "Failed to add passive interface",
-    "saveFiltersFailed": "Failed to save filters"
+    "saveFiltersFailed": "Failed to save filters",
+    "loadRouteMapsFailed": "Failed to load route maps",
+    "loadAccessListsFailed": "Failed to load access lists",
+    "loadPrefixListsFailed": "Failed to load prefix lists"
   },
   "stats": {
     "version": "Version",
@@ -57,8 +60,7 @@
     "authType": "Auth Type",
     "sendVersion": "Send Version",
     "recvVersion": "Recv Version",
-    "splitHorizon": "Split Horizon",
-    "default": "default"
+    "splitHorizon": "Split Horizon"
   },
   "redistribute": {
     "description": "Redistribute routes from other protocols into RIP",
@@ -88,8 +90,8 @@
   },
   "deleteModal": {
     "title": "Delete RIP {type, select, interface {Interface} redistribution {Redistribution} networkDistance {Network Distance} network {Network} neighbor {Neighbor} route {Static Route} passiveInterface {Passive Interface} rip {Configuration} other {Interface Filter}}",
-    "description": "Are you sure you want to delete the RIP {type, select, interface {interface} redistribution {redistribution} networkDistance {network distance} network {network} neighbor {neighbor} route {static route} passiveInterface {passive interface} other {interface filter}} <mono>{name}</mono>? This action cannot be undone.",
-    "ripDescription": "Are you sure you want to delete the whole RIP configuration from this router? This action cannot be undone.",
+    "description": "Are you sure you want to delete the RIP {type, select, interface {interface} redistribution {redistribution} networkDistance {network distance} network {network} neighbor {neighbor} route {static route} passiveInterface {passive interface} other {interface filter}} <mono>{name}</mono>?",
+    "ripDescription": "Are you sure you want to delete the whole RIP configuration from this router?",
     "confirm": "Delete {type, select, interface {Interface} redistribution {Redistribution} networkDistance {Network Distance} network {Network} neighbor {Neighbor} route {Static Route} passiveInterface {Passive Interface} rip {RIP} other {Interface Filter}}"
   },
   "modal": {
@@ -126,7 +128,6 @@
     "md5": "MD5",
     "plaintext": "Plaintext",
     "keyId": "Key ID",
-    "password": "Password",
     "addKey": "Add Key",
     "plaintextPlaceholder": "Password (up to {max} characters)",
     "sendVersion": "Send Version",
@@ -151,6 +152,6 @@
     "editDescription": "Modify redistribution settings for {protocol}.",
     "addDescription": "Configure a new protocol to redistribute into RIP.",
     "selectProtocol": "Select protocol",
-    "metricHint": "(optional, {min}-{max})"
+    "metricHint": "(optional, {min}–{max})"
   }
 }
