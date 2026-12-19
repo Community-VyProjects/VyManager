@@ -181,5 +181,8 @@ def test_ranges_match_the_lab():
 
 
 @pytest.mark.parametrize("version", VERSIONS)
-def test_capabilities_serve_the_ranges(version):
-    assert BabelBatchBuilder(version).get_capabilities()["ranges"] is RANGES
+def test_capabilities_serve_a_copy_of_the_ranges(version):
+    served = BabelBatchBuilder(version).get_capabilities()["ranges"]
+    assert served == RANGES
+    served["rxcost"]["max"] = 1
+    assert RANGES["rxcost"]["max"] == 65534

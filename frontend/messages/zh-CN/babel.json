@@ -7,7 +7,6 @@
     "editParameters": "编辑参数"
   },
   "values": {
-    "default": "默认",
     "on": "开",
     "off": "关",
     "active": "已启用"
@@ -107,7 +106,6 @@
   },
   "validation": {
     "selectInterface": "请选择接口",
-    "interfaceExists": "该接口已配置",
     "selectList": "请至少选择一个访问列表或前缀列表",
     "typeInvalid": "此设备不支持类型 {value}",
     "splitHorizonInvalid": "此设备不支持水平分割 {value}",

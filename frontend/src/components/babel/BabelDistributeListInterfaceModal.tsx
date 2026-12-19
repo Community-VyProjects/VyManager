@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
 import {
   Dialog,
   DialogContent,
@@ -25,11 +25,11 @@ import { Loader2 } from "lucide-react";
 import type { BabelCapabilities, DistributeListInterfaceFilter } from "@/lib/api/babel";
 import {
   babelDistributeListInterfaceProblem,
-  babelProblemArgs,
   type BabelAddressFamily,
 } from "@/lib/api/babel-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 import { FormErrorLine } from "@/components/ui/form-error-line";
+import { useBabelProblemText } from "./useBabelProblemText";
 
 export interface BabelDistributeListInterfaceDraft extends DistributeListInterfaceFilter {
   addressFamily: BabelAddressFamily;
@@ -60,6 +60,7 @@ export function BabelDistributeListInterfaceModal({
 }: BabelDistributeListInterfaceModalProps) {
   const t = useTranslations("babel");
   const tc = useTranslations("common");
+  const problemText = useBabelProblemText();
   const isEditMode = !!existingEntry;
 
   const [family, setFamily] = useState<BabelAddressFamily>(existingEntry?.addressFamily ?? "ipv4");
@@ -87,7 +88,8 @@ export function BabelDistributeListInterfaceModal({
     if (configured[next].includes(iface)) setIface("");
   };
 
-  const handleSubmit = async () => {
+  const handleSubmit = async (event: FormEvent) => {
+    event.preventDefault();
     const entry: DistributeListInterfaceFilter = {
       interface: iface,
       access_list_in: aclIn || null,
@@ -97,7 +99,7 @@ export function BabelDistributeListInterfaceModal({
     };
     const problem = babelDistributeListInterfaceProblem(family, existingEntry ?? null, entry, capabilities, configured[family]);
     if (problem) {
-      setError(t(`validation.${problem.key}`, babelProblemArgs(problem)));
+      setError(problemText(problem));
       return;
     }
     try {
@@ -127,7 +129,7 @@ export function BabelDistributeListInterfaceModal({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4">
+        <form noValidate onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-2">
             <Label htmlFor="babel-dl-family">{t("distributeList.addressFamily")}</Label>
             <Select
@@ -176,26 +178,27 @@ export function BabelDistributeListInterfaceModal({
               <NamedListSelect id="babel-dl-pl-out" value={plOut} names={plNames} disabled={loading} onValueChange={setPlOut} />
             </div>
           </div>
-        </div>
-        <FormErrorLine message={error} />
 
-        <DialogFooter>
-          <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>
-            {tc("cancel")}
-          </Button>
-          <Button onClick={handleSubmit} disabled={loading}>
-            {loading ? (
-              <>
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                {isEditMode ? tc("saving") : tc("creating")}
-              </>
-            ) : isEditMode ? (
-              tc("saveChanges")
-            ) : (
-              t("dlModal.addFilter")
-            )}
-          </Button>
-        </DialogFooter>
+          <FormErrorLine message={error} />
+
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>
+              {tc("cancel")}
+            </Button>
+            <Button type="submit" disabled={loading}>
+              {loading ? (
+                <>
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  {isEditMode ? tc("saving") : tc("creating")}
+                </>
+              ) : isEditMode ? (
+                tc("saveChanges")
+              ) : (
+                t("dlModal.addFilter")
+              )}
+            </Button>
+          </DialogFooter>
+        </form>
       </DialogContent>
     </Dialog>
   );

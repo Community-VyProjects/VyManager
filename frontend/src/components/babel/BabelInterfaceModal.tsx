@@ -16,16 +16,19 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Loader2 } from "lucide-react";
 import type { BabelInterface, BabelCapabilities } from "@/lib/api/babel";
 import {
+  BABEL_INTERFACE_NUMBERS,
+  babelFormText,
   babelInterfaceProblem,
-  babelProblemArgs,
   babelRange,
   type BabelInterfaceDraft,
+  type BabelInterfaceNumberField,
 } from "@/lib/api/babel-save-ops";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { useTranslations } from "next-intl";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { caughtMessage } from "@/lib/api-error";
 import { FormErrorLine } from "@/components/ui/form-error-line";
+import { useBabelProblemText } from "./useBabelProblemText";
 
 /** Select item that switches the channel to a number entry. */
 const CHANNEL_NUMBER = "__number__";
@@ -40,9 +43,19 @@ interface BabelInterfaceModalProps {
   capabilities?: BabelCapabilities | null;
 }
 
-type NumberField = "hello_interval" | "update_interval" | "rxcost" | "max_rtt_penalty" | "rtt_decay" | "rtt_min" | "rtt_max";
+/** Input id and label key of each numeric leaf, in the order the form shows them. */
+const NUMBER_INPUTS = {
+  hello_interval: { id: "babel-iface-hello", label: "interfaceModal.helloInterval" },
+  update_interval: { id: "babel-iface-update", label: "interfaceModal.updateInterval" },
+  rxcost: { id: "babel-iface-rxcost", label: "interfaces.rxCost" },
+  max_rtt_penalty: { id: "babel-iface-max-rtt", label: "interfaceModal.maxRttPenalty" },
+  rtt_decay: { id: "babel-iface-rtt-decay", label: "interfaceModal.rttDecay" },
+  rtt_min: { id: "babel-iface-rtt-min", label: "interfaceModal.rttMin" },
+  rtt_max: { id: "babel-iface-rtt-max", label: "interfaceModal.rttMax" },
+} as const satisfies Record<BabelInterfaceNumberField, { id: string; label: string }>;
 
-const asText = (value: number | null | undefined) => (value != null ? String(value) : "");
+/** The timing and cost leaves; the rest are the RTT leaves. */
+const TIMING_FIELDS: readonly BabelInterfaceNumberField[] = ["hello_interval", "update_interval", "rxcost"];
 
 /** Seeded from props on mount; the page remounts it with a new key on every open. */
 export function BabelInterfaceModal({
@@ -55,6 +68,7 @@ export function BabelInterfaceModal({
 }: BabelInterfaceModalProps) {
   const t = useTranslations("babel");
   const tc = useTranslations("common");
+  const problemText = useBabelProblemText();
   const isEditMode = !!existingInterface;
 
   const loadedChannel = existingInterface?.channel ?? "";
@@ -67,18 +81,16 @@ export function BabelInterfaceModal({
   const [channelNumber, setChannelNumber] = useState(loadedNumber ? loadedChannel : "");
   const [splitHorizon, setSplitHorizon] = useState(existingInterface?.split_horizon ?? "");
   const [enableTimestamps, setEnableTimestamps] = useState(existingInterface?.enable_timestamps ?? false);
-  const [numbers, setNumbers] = useState<Record<NumberField, string>>({
-    hello_interval: asText(existingInterface?.hello_interval),
-    update_interval: asText(existingInterface?.update_interval),
-    rxcost: asText(existingInterface?.rxcost),
-    max_rtt_penalty: asText(existingInterface?.max_rtt_penalty),
-    rtt_decay: asText(existingInterface?.rtt_decay),
-    rtt_min: asText(existingInterface?.rtt_min),
-    rtt_max: asText(existingInterface?.rtt_max),
-  });
+  const [numbers, setNumbers] = useState(
+    () => Object.fromEntries(
+      BABEL_INTERFACE_NUMBERS.map(({ field }) => [field, babelFormText(existingInterface?.[field])]),
+    ) as Record<BabelInterfaceNumberField, string>,
+  );
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const channelRange = babelRange(capabilities, "channel");
 
   const handleOpenChange = (next: boolean) => {
     if (!next && loading) return;
@@ -95,9 +107,14 @@ export function BabelInterfaceModal({
       enable_timestamps: enableTimestamps,
       ...numbers,
     };
+    // "Channel number" picked with an empty box is a missing number, not a cleared channel.
+    if (channelChoice === CHANNEL_NUMBER && !channelNumber.trim() && channelRange) {
+      setError(problemText({ key: "channelRange", ...channelRange }));
+      return;
+    }
     const problem = babelInterfaceProblem(existingInterface ?? null, draft, capabilities, configuredInterfaces);
     if (problem) {
-      setError(t(`validation.${problem.key}`, babelProblemArgs(problem)));
+      setError(problemText(problem));
       return;
     }
     try {
@@ -112,11 +129,12 @@ export function BabelInterfaceModal({
     }
   };
 
-  const numberField = (field: NumberField, id: string, label: string, rangeKey: Parameters<typeof babelRange>[1]) => {
+  const numberField = ({ field, range: rangeKey }: (typeof BABEL_INTERFACE_NUMBERS)[number]) => {
     const range = babelRange(capabilities, rangeKey);
+    const { id, label } = NUMBER_INPUTS[field];
     return (
-      <div className="space-y-2">
-        <Label htmlFor={id}>{label}</Label>
+      <div key={field} className="space-y-2">
+        <Label htmlFor={id}>{t(label)}</Label>
         <Input
           id={id}
           type="text"
@@ -129,8 +147,6 @@ export function BabelInterfaceModal({
       </div>
     );
   };
-
-  const channelRange = babelRange(capabilities, "channel");
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
@@ -232,9 +248,7 @@ export function BabelInterfaceModal({
             <div className="space-y-3">
               <p className="text-sm font-medium">{t("interfaceModal.timingCost")}</p>
               <div className="grid grid-cols-2 gap-4">
-                {numberField("hello_interval", "babel-iface-hello", t("interfaceModal.helloInterval"), "interval")}
-                {numberField("update_interval", "babel-iface-update", t("interfaceModal.updateInterval"), "interval")}
-                {numberField("rxcost", "babel-iface-rxcost", t("interfaces.rxCost"), "rxcost")}
+                {BABEL_INTERFACE_NUMBERS.filter(({ field }) => TIMING_FIELDS.includes(field)).map(numberField)}
               </div>
             </div>
 
@@ -242,10 +256,7 @@ export function BabelInterfaceModal({
             <div className="space-y-3">
               <p className="text-sm font-medium">{t("interfaceModal.rttSettings")}</p>
               <div className="grid grid-cols-2 gap-4">
-                {numberField("max_rtt_penalty", "babel-iface-max-rtt", t("interfaceModal.maxRttPenalty"), "max_rtt_penalty")}
-                {numberField("rtt_decay", "babel-iface-rtt-decay", t("interfaceModal.rttDecay"), "decay")}
-                {numberField("rtt_min", "babel-iface-rtt-min", t("interfaceModal.rttMin"), "rtt")}
-                {numberField("rtt_max", "babel-iface-rtt-max", t("interfaceModal.rttMax"), "rtt")}
+                {BABEL_INTERFACE_NUMBERS.filter(({ field }) => !TIMING_FIELDS.includes(field)).map(numberField)}
               </div>
             </div>
           </div>

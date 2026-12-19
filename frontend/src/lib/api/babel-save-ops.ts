@@ -20,8 +20,13 @@ export type BabelAddressFamily = "ipv4" | "ipv6";
 // Normalizers. The save checks and the emit read values through these.
 // ============================================================================
 
-export function babelText(value: Scalar): string {
+function babelText(value: Scalar): string {
   return value == null ? "" : String(value).trim();
+}
+
+/** A stored number as form text; unset is empty. */
+export function babelFormText(value: number | null | undefined): string {
+  return value != null ? String(value) : "";
 }
 
 function babelValue(value: Scalar): string | null {
@@ -159,7 +164,7 @@ export interface BabelInterfaceDraft {
   rtt_max?: Scalar;
 }
 
-type InterfaceNumberField =
+export type BabelInterfaceNumberField =
   | "hello_interval"
   | "update_interval"
   | "rxcost"
@@ -169,7 +174,7 @@ type InterfaceNumberField =
   | "rtt_max";
 
 /** Each numeric interface leaf, its served range and its range message. */
-export const BABEL_INTERFACE_NUMBERS: readonly { field: InterfaceNumberField; range: BabelRangeKey; problem: BabelProblemKey }[] = [
+export const BABEL_INTERFACE_NUMBERS: readonly { field: BabelInterfaceNumberField; range: BabelRangeKey; problem: BabelProblemKey }[] = [
   { field: "hello_interval", range: "interval", problem: "helloIntervalRange" },
   { field: "update_interval", range: "interval", problem: "updateIntervalRange" },
   { field: "rxcost", range: "rxcost", problem: "rxcostRange" },
@@ -197,7 +202,7 @@ export function babelInterfaceProblem(
 ): BabelProblem | null {
   const name = babelText(updated.name);
   if (!name) return { key: "selectInterface" };
-  if (original === null && configured.map(babelText).includes(name)) return { key: "interfaceExists" };
+  if (original === null && configured.map(babelText).includes(name)) return { key: "interfaceExists", value: name };
   const values = caps?.features?.interfaces;
   return first(
     choiceProblem(values?.type_values, "typeInvalid", original?.type, updated.type),
@@ -215,7 +220,7 @@ export function babelInterfaceOps(original: BabelInterface | null, updated: Babe
   if (original === null) ops.push({ op: "set_interface", value: name });
   const text = (field: "type" | "split_horizon") =>
     leaf(ops, `set_interface_${field}`, `delete_interface_${field}`, name, babelValue(original?.[field]), babelValue(updated[field]));
-  const number = (field: InterfaceNumberField | "channel") =>
+  const number = (field: BabelInterfaceNumberField | "channel") =>
     leaf(ops, `set_interface_${field}`, `delete_interface_${field}`, name, babelNumber(original?.[field]), babelNumber(updated[field]));
   text("type");
   number("channel");
@@ -343,7 +348,7 @@ export function babelDistributeListGlobalsProblem(
   return first(...FAMILIES.map((af) => filterProblem(af, original[af], updated[af], caps)));
 }
 
-export function babelDistributeListGlobalOps(
+function babelDistributeListGlobalOps(
   af: BabelAddressFamily,
   original: DistributeListFilter,
   updated: DistributeListFilter,
@@ -379,7 +384,7 @@ export function babelDistributeListInterfaceProblem(
   const iface = babelText(updated.interface);
   if (!iface) return { key: "selectInterface" };
   if (original === null) {
-    if (configured.map(babelText).includes(iface)) return { key: "interfaceExists" };
+    if (configured.map(babelText).includes(iface)) return { key: "interfaceExists", value: iface };
     // An edit may clear every list (that deletes the entry); a new entry must name one.
     if (babelDistributeListInterfaceEmpty(updated)) return { key: "selectList" };
   }

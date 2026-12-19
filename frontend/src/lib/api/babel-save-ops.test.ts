@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import {
   babelDeleteOps,
   babelDeleteSubjectPresent,
+  babelFormText,
   babelDistributeListGlobalsOps,
   babelDistributeListGlobalsProblem,
   babelDistributeListInterfaceEmpty,
@@ -86,20 +87,19 @@ const FULL_IFACE: BabelInterface = {
 
 /** The interface form as the modal builds it from a stored interface (numbers as text). */
 function ifaceForm(over: Partial<BabelInterfaceDraft> = {}, from: BabelInterface = FULL_IFACE): BabelInterfaceDraft {
-  const text = (v: number | null | undefined) => (v != null ? String(v) : "");
   return {
     name: from.name,
     type: from.type ?? "",
     channel: from.channel ?? "",
     split_horizon: from.split_horizon ?? "",
     enable_timestamps: from.enable_timestamps,
-    hello_interval: text(from.hello_interval),
-    update_interval: text(from.update_interval),
-    rxcost: text(from.rxcost),
-    max_rtt_penalty: text(from.max_rtt_penalty),
-    rtt_decay: text(from.rtt_decay),
-    rtt_min: text(from.rtt_min),
-    rtt_max: text(from.rtt_max),
+    hello_interval: babelFormText(from.hello_interval),
+    update_interval: babelFormText(from.update_interval),
+    rxcost: babelFormText(from.rxcost),
+    max_rtt_penalty: babelFormText(from.max_rtt_penalty),
+    rtt_decay: babelFormText(from.rtt_decay),
+    rtt_min: babelFormText(from.rtt_min),
+    rtt_max: babelFormText(from.rtt_max),
     ...over,
   };
 }
@@ -186,6 +186,7 @@ describe("interfaces", () => {
     assert.deepEqual(babelInterfaceProblem(null, { name: "", enable_timestamps: false }, CAPS), { key: "selectInterface" });
     assert.deepEqual(babelInterfaceProblem(null, { name: "eth0", enable_timestamps: false }, CAPS, ["eth0"]), {
       key: "interfaceExists",
+      value: "eth0",
     });
     assert.equal(babelInterfaceProblem(FULL_IFACE, ifaceForm(), CAPS, ["eth0"]), null);
   });
@@ -343,6 +344,7 @@ describe("distribute lists", () => {
     assert.deepEqual(babelDistributeListInterfaceProblem("ipv4", null, { interface: "" }, CAPS), { key: "selectInterface" });
     assert.deepEqual(babelDistributeListInterfaceProblem("ipv4", null, { interface: "eth0", access_list_in: "1" }, CAPS, ["eth0"]), {
       key: "interfaceExists",
+      value: "eth0",
     });
     assert.deepEqual(babelDistributeListInterfaceProblem("ipv6", null, { interface: "eth1" }, CAPS), { key: "selectList" });
     assert.deepEqual(babelDistributeListInterfaceProblem("ipv4", null, { interface: "eth1", access_list_in: "A6" }, CAPS)?.key, "accessListInvalid");

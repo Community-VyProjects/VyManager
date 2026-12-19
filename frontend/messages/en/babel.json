@@ -7,7 +7,6 @@
     "editParameters": "Edit Parameters"
   },
   "values": {
-    "default": "default",
     "on": "On",
     "off": "Off",
     "active": "Active"
@@ -107,7 +106,6 @@
   },
   "validation": {
     "selectInterface": "Please select an interface",
-    "interfaceExists": "This interface is already configured",
     "selectList": "Select at least one access list or prefix list",
     "typeInvalid": "Type {value} is not supported on this device",
     "splitHorizonInvalid": "Split horizon {value} is not supported on this device",

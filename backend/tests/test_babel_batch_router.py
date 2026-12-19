@@ -88,6 +88,7 @@ def test_batch_missing_value_is_400(client, operation):
     {"op": "set_parameters_diversity", "value": "true"},
     {"op": "delete_parameters_diversity_factor", "value": "128"},
     {"op": "delete_distribute_list_ipv4_access_list_in", "value": "ACL4"},
+    {"op": "delete_babel", "value": "eth0"},
 ])
 def test_batch_value_on_zero_arg_op_is_400(client, operation):
     """A value on a zero-arg op is 400, not the op run with the value dropped."""

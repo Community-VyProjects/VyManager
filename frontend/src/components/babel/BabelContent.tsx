@@ -45,8 +45,8 @@ import {
 import {
   babelDeleteSubjectPresent,
   babelDistributeListGlobalsProblem,
+  babelFormText,
   babelParametersProblem,
-  babelProblemArgs,
   babelRange,
   babelRedistributeProblem,
   type BabelAddressFamily,
@@ -56,6 +56,7 @@ import {
   type BabelInterfaceDraft,
   type BabelParametersDraft,
 } from "@/lib/api/babel-save-ops";
+import { useBabelProblemText } from "./useBabelProblemText";
 import { accessListService } from "@/lib/api/access-list";
 import { prefixListService } from "@/lib/api/prefix-list";
 import { isRefused } from "@/lib/refused-reads";
@@ -90,11 +91,10 @@ interface ParametersForm {
   smoothing_half_life: string;
 }
 
-const asText = (value: number | null | undefined) => (value != null ? String(value) : "");
-
 export function BabelContent() {
   const t = useTranslations("babel");
   const tc = useTranslations("common");
+  const problemText = useBabelProblemText();
   const { canWrite } = usePermissions();
   const hasWritePermission = canWrite(FeatureGroup.BABEL);
 
@@ -212,9 +212,9 @@ export function BabelContent() {
     const p = config.parameters;
     setParamsDraft({
       diversity: p.diversity,
-      diversity_factor: asText(p.diversity_factor),
-      resend_delay: asText(p.resend_delay),
-      smoothing_half_life: asText(p.smoothing_half_life),
+      diversity_factor: babelFormText(p.diversity_factor),
+      resend_delay: babelFormText(p.resend_delay),
+      smoothing_half_life: babelFormText(p.smoothing_half_life),
     });
     setParamsError(null);
     setEditingParams(true);
@@ -230,7 +230,7 @@ export function BabelContent() {
     const draft: BabelParametersDraft = paramsDraft;
     const problem = babelParametersProblem(config.parameters, draft, capabilities);
     if (problem) {
-      setParamsError(t(`validation.${problem.key}`, babelProblemArgs(problem)));
+      setParamsError(problemText(problem));
       return;
     }
     try {
@@ -266,7 +266,7 @@ export function BabelContent() {
     if (!config || !redistDraft) return;
     const problem = babelRedistributeProblem(config.redistribute, redistDraft, capabilities);
     if (problem) {
-      setRedistError(t(`validation.${problem.key}`, babelProblemArgs(problem)));
+      setRedistError(problemText(problem));
       return;
     }
     try {
@@ -309,7 +309,7 @@ export function BabelContent() {
     if (!config || !distListDraft) return;
     const problem = babelDistributeListGlobalsProblem(config.distribute_list, distListDraft, capabilities);
     if (problem) {
-      setDistListError(t(`validation.${problem.key}`, babelProblemArgs(problem)));
+      setDistListError(problemText(problem));
       return;
     }
     try {
@@ -439,7 +439,7 @@ export function BabelContent() {
         type="text"
         inputMode="numeric"
         placeholder={range ? tc("rangePlaceholder", range) : ""}
-        value={editingParams ? (paramsDraft?.[field] ?? "") : asText(config?.parameters[field])}
+        value={editingParams ? (paramsDraft?.[field] ?? "") : babelFormText(config?.parameters[field])}
         disabled={!editingParams || savingParams}
         onChange={(e) => paramsDraft && setParamsDraft({ ...paramsDraft, [field]: e.target.value })}
       />
@@ -745,13 +745,13 @@ export function BabelContent() {
                             </TableCell>
                             <TableCell>{iface.channel ?? unset}</TableCell>
                             <TableCell>
-                              {iface.hello_interval != null ? `${iface.hello_interval}ms` : <span className="text-muted-foreground">{t("values.default")}</span>}
+                              {iface.hello_interval != null ? `${iface.hello_interval}ms` : <span className="text-muted-foreground">{tc("shown.default")}</span>}
                             </TableCell>
                             <TableCell>
-                              {iface.update_interval != null ? `${iface.update_interval}ms` : <span className="text-muted-foreground">{t("values.default")}</span>}
+                              {iface.update_interval != null ? `${iface.update_interval}ms` : <span className="text-muted-foreground">{tc("shown.default")}</span>}
                             </TableCell>
                             <TableCell>
-                              {iface.rxcost ?? <span className="text-muted-foreground">{t("values.default")}</span>}
+                              {iface.rxcost ?? <span className="text-muted-foreground">{tc("shown.default")}</span>}
                             </TableCell>
                             <TableCell>
                               {/* `default` is a value the CLI takes, so an unset leaf reads differently from it. */}

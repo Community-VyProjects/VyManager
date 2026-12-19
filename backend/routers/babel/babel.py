@@ -31,25 +31,25 @@ router = APIRouter(prefix="/vyos/babel", tags=["babel"])
 class BabelInterface(BaseModel):
     """Babel interface configuration."""
     name: str
-    type: Optional[str] = None  # auto, wired, wireless
-    channel: Optional[str] = None  # 1-254, interfering, non-interfering
-    hello_interval: Optional[int] = None  # 20-655340 ms
-    update_interval: Optional[int] = None  # 20-655340 ms
-    rxcost: Optional[int] = None  # 1-65534
-    split_horizon: Optional[str] = None  # default, enable, disable
+    type: Optional[str] = None
+    channel: Optional[str] = None
+    hello_interval: Optional[int] = None
+    update_interval: Optional[int] = None
+    rxcost: Optional[int] = None
+    split_horizon: Optional[str] = None
     enable_timestamps: bool = False
-    max_rtt_penalty: Optional[int] = None  # 0-65535 ms
-    rtt_decay: Optional[int] = None  # 1-256
-    rtt_min: Optional[int] = None  # 1-65535 ms
-    rtt_max: Optional[int] = None  # 1-65535 ms
+    max_rtt_penalty: Optional[int] = None
+    rtt_decay: Optional[int] = None
+    rtt_min: Optional[int] = None
+    rtt_max: Optional[int] = None
 
 
 class BabelParameters(BaseModel):
     """Babel global parameters."""
     diversity: bool = False
-    diversity_factor: Optional[int] = None  # 1-256
-    resend_delay: Optional[int] = None  # 20-655340 ms
-    smoothing_half_life: Optional[int] = None  # 0-65534 seconds
+    diversity_factor: Optional[int] = None
+    resend_delay: Optional[int] = None
+    smoothing_half_life: Optional[int] = None
 
 
 class BabelRedistribute(BaseModel):

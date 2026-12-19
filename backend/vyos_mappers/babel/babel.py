@@ -68,7 +68,7 @@ class BabelMapper(BaseFeatureMapper):
         return ["default", "enable", "disable"]
 
     def channel_keywords(self) -> List[str]:
-        """``interface <if> channel`` keywords; a number 1-254 is also allowed (both labs)."""
+        """``interface <if> channel`` keywords; a number in ``RANGES["channel"]`` is also allowed (both labs)."""
         return ["interfering", "non-interfering"]
 
     @staticmethod
@@ -79,13 +79,13 @@ class BabelMapper(BaseFeatureMapper):
     def _require_channel(self, channel: str) -> None:
         if channel in self.channel_keywords():
             return
-        bounds = RANGES["channel"]
-        if not (_DECIMAL.fullmatch(channel) and bounds["min"] <= int(channel) <= bounds["max"]):
+        if not _DECIMAL.fullmatch(channel):
             raise ValueError(f"channel {channel} is not supported on this device")
+        self._require_number("channel", "channel", channel)
 
     def ranges(self) -> Dict[str, Dict[str, int]]:
-        """Bounds of the numeric leaves (both labs), served in capabilities."""
-        return RANGES
+        """Bounds of the numeric leaves (both labs), served in capabilities; a copy, so a caller cannot change the checks."""
+        return {key: dict(bounds) for key, bounds in RANGES.items()}
 
     @staticmethod
     def _require_number(kind: str, key: str, value: str) -> None:
