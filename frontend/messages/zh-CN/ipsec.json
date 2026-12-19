@@ -42,7 +42,7 @@
       "tunnels": "隧道",
       "liveStatus": "实时隧道状态",
       "tunnelsUp": "{up}/{total} 已建立",
-      "bounceTitle": "重置隧道（重置对端）",
+      "bounceTitle": "重置对端",
       "vti": "VTI",
       "bounceRow": "重置 {name}",
       "bounce": "重置"

@@ -262,6 +262,28 @@ describe("IKE groups", () => {
       users([], [storedConnection()])), null);
   });
 
+  it("keeps ikev2 on a group a peer with only PPK required uses", () => {
+    const stored: IKEGroup = { name: "IKE", key_exchange: "ikev2", proposals: [] };
+    const peer = { ...storedPeer(), authentication: { ...storedPeer().authentication, ppk_required: true } };
+    assert.deepEqual(ikeGroupProblem(stored, ikeDraft({ key_exchange: "ikev1" }), [],
+      { peers: [peer], connections: [] }), { problem: "ikev2InUse", params: { name: "IKE", user: "peer1" } });
+  });
+
+  it("sends no mode while the control is hidden (ikev2, none stored)", () => {
+    // Add: ikev1 -> aggressive -> back to ikev2 leaves "aggressive" in the draft; it is not written.
+    assert.deepEqual(names(ikeGroupOps(null, ikeDraft({ key_exchange: "ikev2", mode: "aggressive" }))),
+      ["create_ike_group", "set_ike_group_key_exchange"]);
+    assert.deepEqual(names(ikeGroupOps(null, ikeDraft({ key_exchange: "ikev1", mode: "aggressive" }))),
+      ["create_ike_group", "set_ike_group_key_exchange", "set_ike_group_mode"]);
+    // No key exchange: the control shows, so the mode is sent.
+    assert.deepEqual(names(ikeGroupOps(null, ikeDraft({ mode: "main" }))), ["create_ike_group", "set_ike_group_mode"]);
+    // A stored mode stays editable at ikev2: kept, changed or cleared as the draft says.
+    const stored: IKEGroup = { name: "IKE", key_exchange: "ikev2", mode: "main", proposals: [] };
+    assert.deepEqual(ikeGroupOps(stored, ikeDraft({ key_exchange: "ikev2", mode: "main" })), []);
+    assert.deepEqual(ikeGroupOps(stored, ikeDraft({ key_exchange: "ikev2", mode: "" })),
+      [{ op: "create_ike_group" }, { op: "delete_ike_group_mode" }]);
+  });
+
   it("checks the name, the ranges and the proposal numbers", () => {
     assert.equal(ikeGroupProblem(null, ikeDraft({ name: " " }), [], noUsers)?.problem, "nameRequired");
     assert.deepEqual(ikeGroupProblem(null, ikeDraft(), ["IKE"], noUsers), { problem: "nameExists", params: { name: "IKE" } });
@@ -315,6 +337,19 @@ describe("ESP groups", () => {
 // ============================================================================
 // Site-to-site peers
 // ============================================================================
+
+describe("ESP transport mode and the peer name", () => {
+  it("refuses transport mode on a group a protocol tunnel of peer any or 0.0.0.0 uses", () => {
+    const stored = { name: "ESP", mode: "tunnel", proposals: [] };
+    for (const name of ["any", "0.0.0.0"]) {
+      const peer = { ...storedPeer(), name, tunnels: [{ number: "1", protocol: "gre" }] };
+      assert.deepEqual(espGroupProblem(stored, espDraft({ mode: "transport" }), [], [peer]),
+        { problem: "transportInUse", params: { name: "ESP", user: name, number: "1" } }, name);
+    }
+    const named = { ...storedPeer(), tunnels: [{ number: "1", protocol: "gre" }] };
+    assert.equal(espGroupProblem(stored, espDraft({ mode: "transport" }), [], [named]), null);
+  });
+});
 
 describe("site-to-site peers", () => {
   it("creates a peer and its tunnel in one batch", () => {
@@ -439,6 +474,24 @@ describe("site-to-site peers", () => {
     assert.equal(s2sPeerProblem(stored, peerDraft({ ppk_id: "pp", childless: "allow" }), s2sContext()), null);
     // Without either, an ikev1 group is fine (the ikev2-reauth rule is the device's: 1.4 commits it).
     assert.equal(s2sPeerProblem(stored, peerDraft({ ike_group: "V1", ikev2_reauth: "yes" }), s2sContext()), null);
+  });
+
+  it("needs an ikev2 group for a PPK required flag alone (any PPK node)", () => {
+    const stored = storedPeer();
+    assert.deepEqual(s2sPeerProblem(stored, peerDraft({ ppk_required: true, ike_group: "V1" }), s2sContext()),
+      { problem: "ikev2Required", params: { name: "V1" } });
+    assert.equal(s2sPeerProblem(stored, peerDraft({ ppk_required: true }), s2sContext()), null);
+  });
+
+  it("refuses a protocol on a transport-mode tunnel when the peer name is any or 0.0.0.0", () => {
+    const gre = { ...emptyTunnelRow("0"), esp_group: "TR", protocol: "gre" };
+    for (const name of ["any", "0.0.0.0"]) {
+      const stored = { ...storedPeer(), name };
+      assert.deepEqual(s2sPeerProblem(stored, { ...peerDraft({ tunnels: [gre] }), name }, s2sContext()),
+        { problem: "tunnelTransportProtocol", params: { number: "0", name: "TR" } }, name);
+    }
+    // Same tunnel under a named peer with a fixed local address is fine.
+    assert.equal(s2sPeerProblem(storedPeer(), peerDraft({ tunnels: [gre] }), s2sContext()), null);
   });
 
   it("refuses prefixes, and a protocol without a fixed local address, on a transport-mode tunnel", () => {
@@ -573,6 +626,27 @@ describe("remote-access connections", () => {
     assert.equal(raConnectionProblem(psk, { ...x509Client, ca_certificates: [], certificate: "" }, raContext()), null);
     // Not read: whatever the draft holds is dropped and not checked.
     assert.equal(raConnectionProblem(psk, { ...x509Client, client_mode: "", certificate: "" }, raContext()), null);
+  });
+
+  it("counts a typed or kept passphrase as an x509 leaf an x509 client needs the CA and certificate for", () => {
+    // Typed passphrase alone with a PSK server and an x509 client.
+    const psk = storedConnection();
+    const typed = { ...raConnectionDraft(psk), client_mode: "eap-tls", x509_passphrase: "pw" };
+    assert.equal(raConnectionProblem(psk, typed, raContext())?.problem, "caRequired");
+    assert.equal(raConnectionProblem(psk, { ...typed, ca_certificates: ["CA"] }, raContext())?.problem,
+      "certificateRequired");
+    assert.equal(raConnectionProblem(psk, { ...typed, ca_certificates: ["CA"], certificate: "c" }, raContext()), null);
+    // Stored passphrase (loaded as the mask) after clearing the CA and the certificate.
+    const stored: RAConnection = { ...psk, auth_client_mode: "x509", auth_x509_ca_cert: ["CA"], auth_x509_cert: "c",
+      auth_x509_passphrase: MASKED_SECRET };
+    const cleared = { ...raConnectionDraft(stored), ca_certificates: [], certificate: "" };
+    assert.equal(cleared.x509_passphrase, MASKED_SECRET);
+    assert.equal(raConnectionProblem(stored, cleared, raContext())?.problem, "caRequired");
+    // Clearing the passphrase too drops every x509 leaf.
+    const none = { ...cleared, x509_passphrase: "" };
+    assert.equal(raConnectionProblem(stored, none, raContext()), null);
+    assert.deepEqual(names(raConnectionOps(stored, none)), ["delete_ra_connection_auth_x509_ca_cert",
+      "delete_ra_connection_auth_x509_cert", "delete_ra_connection_auth_x509_passphrase"]);
   });
 
   it("needs a password for a new or renamed user; blank keeps a stored one", () => {

@@ -33,8 +33,8 @@
       "title": "Site-to-Site Peers",
       "refreshStatus": "Refresh Status",
       "statusFailed": "Failed to load the tunnel status",
-      "resetAllTitle": "Bounce every site-to-site peer",
-      "resetAll": "Reset All",
+      "resetAllTitle": "Bounce all site-to-site peers",
+      "resetAll": "Bounce All",
       "addPeer": "Add Peer",
       "empty": "No site-to-site peers configured",
       "peer": "Peer",
@@ -42,7 +42,7 @@
       "tunnels": "Tunnels",
       "liveStatus": "Live tunnel status",
       "tunnelsUp": "{up}/{total} up",
-      "bounceTitle": "Bounce tunnel (reset peer)",
+      "bounceTitle": "Bounce peer",
       "vti": "VTI",
       "bounceRow": "Bounce {name}",
       "bounce": "Bounce"
@@ -272,7 +272,7 @@
     "radiusServer": "Delete RADIUS server <mono>{address}</mono>?",
     "profile": "Delete profile <mono>{name}</mono>?",
     "peerReset": "Bounce peer <mono>{name}</mono>? Its tunnels go down and re-establish.",
-    "allPeersReset": "Reset every site-to-site peer? All tunnels go down and re-establish.",
+    "allPeersReset": "Bounce all site-to-site peers? All tunnels go down and re-establish.",
     "raReset": "Reset every remote-access session? Connected clients are dropped."
   },
   "confirmFailed": {

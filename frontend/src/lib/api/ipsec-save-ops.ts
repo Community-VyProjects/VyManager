@@ -408,6 +408,11 @@ export type IKEGroupProblem =
   | "ikev2InUse"
   | ProposalProblem;
 
+/** The peer has an `authentication ppk` node: a PPK id or `required`. */
+function peerHasPpk(auth: { ppk_id?: string | null; ppk_required?: boolean } | null | undefined): boolean {
+  return !!text(auth?.ppk_id) || !!auth?.ppk_required;
+}
+
 /**
  * The first object that needs the IKE group at `ikev2` (lab verify): every remote-access
  * connection, and a site-to-site peer with a PPK id or `childless` (1.5).
@@ -415,7 +420,7 @@ export type IKEGroupProblem =
 function ikev2User(name: string, users: GroupUsers): string | null {
   return users.connections.find((c) => text(c.ike_group) === name)?.name
     ?? users.peers.find((p) => text(p.ike_group) === name
-      && (!!text(p.authentication?.ppk_id) || !!text(p.childless)))?.name
+      && (peerHasPpk(p.authentication) || !!text(p.childless)))?.name
     ?? null;
 }
 
@@ -447,7 +452,9 @@ export function ikeGroupOps(current: IKEGroup | null, draft: IKEGroupDraft): Bat
   const ops: BatchOperation[] = [];
   leaf(ops, "set_ike_group_key_exchange", "delete_ike_group_key_exchange", current?.key_exchange, draft.key_exchange);
   leaf(ops, "set_ike_group_lifetime", "delete_ike_group_lifetime", current?.lifetime, draft.lifetime);
-  leaf(ops, "set_ike_group_mode", "delete_ike_group_mode", current?.mode, draft.mode);
+  // The mode control is hidden at ikev2 unless a mode is stored: a mode picked on the way is not sent.
+  const modeShown = text(draft.key_exchange) !== IKEV2 || !!text(current?.mode);
+  leaf(ops, "set_ike_group_mode", "delete_ike_group_mode", current?.mode, modeShown ? draft.mode : "");
   leaf(ops, "set_ike_group_close_action", "delete_ike_group_close_action", current?.close_action, draft.close_action);
   leaf(ops, "set_ike_group_dpd_action", "delete_ike_group_dpd_action", current?.dpd_action, draft.dpd_action);
   leaf(ops, "set_ike_group_dpd_interval", "delete_ike_group_dpd_interval", current?.dpd_interval, draft.dpd_interval);
@@ -498,7 +505,7 @@ export function espGroupProblem(
   if (current && text(current.mode) !== ESP_TRANSPORT && text(draft.mode) === ESP_TRANSPORT) {
     for (const peer of peers) {
       const tunnel = peer.tunnels.find((t) => (text(t.esp_group) || text(peer.default_esp_group)) === name
-        && transportRefuses(peer.local_address, t.local_prefix, t.remote_prefix, t.protocol));
+        && transportRefuses(peer.name, peer.local_address, t.local_prefix, t.remote_prefix, t.protocol));
       if (tunnel) return saveIssue("transportInUse", { name, user: peer.name, number: text(tunnel.number) });
     }
   }
@@ -510,9 +517,10 @@ export function espGroupProblem(
 
 /**
  * Lab verify, ESP transport mode: a tunnel takes no local or remote prefix, and a protocol only
- * with a fixed peer local address.
+ * with a fixed peer: neither the peer name nor its local address may be unset, `any` or `0.0.0.0`.
  */
 function transportRefuses(
+  peerName: string | null | undefined,
   localAddress: string | null | undefined,
   localPrefixes: string[] | null | undefined,
   remotePrefixes: string[] | null | undefined,
@@ -520,7 +528,9 @@ function transportRefuses(
 ): "prefix" | "protocol" | null {
   if (list(localPrefixes).length > 0 || list(remotePrefixes).length > 0) return "prefix";
   const local = text(localAddress);
-  if (text(protocol) && (!local || UNFIXED_LOCAL.includes(local))) return "protocol";
+  if (text(protocol) && (UNFIXED_LOCAL.includes(text(peerName)) || !local || UNFIXED_LOCAL.includes(local))) {
+    return "protocol";
+  }
   return null;
 }
 
@@ -730,8 +740,8 @@ export function s2sPeerProblem(
   // Lab verify: a peer needs an IKE group and an authentication mode.
   const ikeGroup = text(draft.ike_group);
   if (!ikeGroup) return saveIssue("ikeGroupRequired");
-  // Lab verify (1.5): a PPK id or `childless` needs the group's key exchange set to ikev2.
-  if ((text(draft.ppk_id) || text(draft.childless)) && context.ikeKeyExchange[ikeGroup] !== IKEV2) {
+  // Lab verify (1.5): any PPK node (an id or `required`) or `childless` needs the group's key exchange set to ikev2.
+  if ((peerHasPpk(draft) || text(draft.childless)) && context.ikeKeyExchange[ikeGroup] !== IKEV2) {
     return saveIssue("ikev2Required", { name: ikeGroup });
   }
   const remote = addedValues(current?.remote_address, draft.remote_addresses)
@@ -779,7 +789,8 @@ export function s2sPeerProblem(
     const espGroup = text(row.esp_group) || text(draft.default_esp_group);
     if (!espGroup) return saveIssue("tunnelEspGroupRequired", { number });
     if (context.espMode[espGroup] === ESP_TRANSPORT) {
-      const refused = transportRefuses(draft.local_address, row.local_prefixes, row.remote_prefixes, row.protocol);
+      const refused = transportRefuses(name, draft.local_address, row.local_prefixes, row.remote_prefixes,
+        row.protocol);
       if (refused === "prefix") return saveIssue("tunnelTransportPrefix", { number, name: espGroup });
       if (refused === "protocol") return saveIssue("tunnelTransportProtocol", { number, name: espGroup });
     }
@@ -1122,10 +1133,12 @@ export function raConnectionProblem(
   }
   if (raUsesX509(draft)) {
     // Lab verify: server mode x509 needs a CA and a certificate. Any x509 node is written out with
-    // its certificate, so an x509 client mode with either set needs both.
+    // its CA and certificate, so an x509 client mode with any x509 leaf kept (a CA, the certificate,
+    // or a typed or kept passphrase) needs both.
     const hasCa = list(draft.ca_certificates).length > 0;
     const hasCert = !!text(draft.certificate);
-    if (mode === IPSEC_X509 || hasCa || hasCert) {
+    const hasPassphrase = !!text(draft.x509_passphrase);
+    if (mode === IPSEC_X509 || hasCa || hasCert || hasPassphrase) {
       if (!hasCa) return saveIssue("caRequired");
       if (!hasCert) return saveIssue("certificateRequired");
     }

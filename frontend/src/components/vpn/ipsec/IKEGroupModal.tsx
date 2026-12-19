@@ -163,7 +163,7 @@ export function IKEGroupModal({
             </div>
 
             <div className="grid grid-cols-2 gap-4">
-              {/* key-exchange has no default and every key exchange takes a mode; a stored mode stays to be cleared. */}
+              {/* Mode is an IKEv1 setting: hidden at ikev2 (the save then sends none) unless a stored mode is left to clear. */}
               {(draft.key_exchange !== IKEV2 || !!existingGroup?.mode) && (
                 <div className="space-y-2">
                   <Label htmlFor="ike-mode">{t("shared.mode")}</Label>
