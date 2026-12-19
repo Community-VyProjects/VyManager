@@ -129,6 +129,18 @@ def test_batch_unsupported_redistribute_is_400(client):
     assert executed == []
 
 
+def test_batch_value_outside_the_lab_range_is_400(client):
+    """The mapper raises ValueError for a number outside the lab range; no op runs."""
+    test_client, executed = client
+    resp = _post(test_client, [
+        {"op": "set_interface", "value": "eth0"},
+        {"op": "set_interface_rxcost", "value": "eth0,65535"},
+    ])
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["detail"] == "rxcost must be a number from 1 to 65534"
+    assert executed == []
+
+
 def test_batch_failed_commit_returns_error_without_data(client, commit):
     test_client, executed = client
     commit.update(status=400, error="Commit failed")

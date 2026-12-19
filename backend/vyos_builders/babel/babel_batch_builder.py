@@ -2,7 +2,10 @@
 Babel Protocol Batch Builder
 
 Provides all batch operations for Babel routing protocol configuration.
-Handles version-specific differences through the mapper layer.
+Handles version-specific differences through the mapper layer. The mapper
+raises ValueError for a value or leaf the device does not support (a number
+outside the lab range, a keyword the lab does not list, a malformed list name,
+an unknown redistribute source) before the op is queued.
 """
 
 from typing import Any, Dict, cast
@@ -387,4 +390,5 @@ class BabelBatchBuilder(BatchBuilder):
                     "description": "Distribute lists for route filtering",
                 },
             },
+            "ranges": self.m.ranges(),
         }

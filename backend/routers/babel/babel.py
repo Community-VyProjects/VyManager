@@ -172,8 +172,8 @@ async def babel_batch_configure(http_request: Request, body: BabelBatchRequest):
         service = get_session_vyos_service(http_request)
         builder = BabelBatchBuilder(version=service.get_version())
 
-        # ValueError is an unsupported redistribute. It does not wrap
-        # execute_batch: an empty batch stays a 500.
+        # ValueError is a value or leaf the device does not support. It does
+        # not wrap execute_batch: an empty batch stays a 500.
         try:
             for operation in body.operations:
                 call_comma_batch_op(builder, operation.op, operation.value)
