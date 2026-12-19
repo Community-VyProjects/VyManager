@@ -23,6 +23,7 @@ import {
   IPSEC_RANGES,
   ikeGroupProblem,
   proposalRow,
+  type GroupUsers,
   type IKEGroupDraft,
 } from "@/lib/api/ipsec-save-ops";
 import { caughtMessage } from "@/lib/api-error";
@@ -36,10 +37,12 @@ interface IKEGroupModalProps {
   existingGroup: IKEGroup | null;
   /** Configured IKE group names; Add rejects them. */
   groupNames: string[];
+  /** The peers and connections: a group one of them needs at ikev2 cannot move off it. */
+  users: GroupUsers;
 }
 
-/** The `key-exchange` value that offers the IKEv1 mode. */
-const IKEV1 = "ikev1";
+/** The `key-exchange` value that has no IKEv1 mode. */
+const IKEV2 = "ikev2";
 
 /** Add's starting values: IKEv2 with one AES-256 / SHA-256 / group 14 proposal. */
 const ADD_DEFAULTS = {
@@ -56,6 +59,7 @@ export function IKEGroupModal({
   capabilities,
   existingGroup,
   groupNames,
+  users,
 }: IKEGroupModalProps) {
   const t = useTranslations("ipsecSettings");
   const tm = useTranslations("ipsec");
@@ -86,7 +90,7 @@ export function IKEGroupModal({
   };
 
   const handleSubmit = async () => {
-    const issue = ikeGroupProblem(existingGroup, draft, groupNames);
+    const issue = ikeGroupProblem(existingGroup, draft, groupNames, users);
     if (issue) {
       const { problem, params } = issue;
       switch (problem) {
@@ -95,6 +99,7 @@ export function IKEGroupModal({
         case "lifetimeRange": setError(tc("rangeError", { field: t("shared.lifetimeSeconds"), ...params })); break;
         case "dpdIntervalRange": setError(tc("rangeError", { field: t("ike.dpdInterval"), ...params })); break;
         case "dpdTimeoutRange": setError(tc("rangeError", { field: tc("timeoutSeconds"), ...params })); break;
+        case "ikev2InUse": setError(tm("modal.ikev2InUse", params)); break;
         default: setError(proposalMessage(problem, params));
       }
       return;
@@ -158,7 +163,8 @@ export function IKEGroupModal({
             </div>
 
             <div className="grid grid-cols-2 gap-4">
-              {draft.key_exchange === IKEV1 && (
+              {/* key-exchange has no default and every key exchange takes a mode; a stored mode stays to be cleared. */}
+              {(draft.key_exchange !== IKEV2 || !!existingGroup?.mode) && (
                 <div className="space-y-2">
                   <Label htmlFor="ike-mode">{t("shared.mode")}</Label>
                   <NamedListSelect

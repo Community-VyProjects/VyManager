@@ -28,6 +28,7 @@ import {
   raConnectionDraft,
   raConnectionProblem,
   raServerMode,
+  raUsesX509,
   type RAConnectionContext,
   type RAConnectionDraft,
   type RALocalUserRow,
@@ -108,6 +109,7 @@ export function RemoteAccessModal({
         case "nameExists": setError(tc("alreadyConfigured", { name: params.name })); break;
         case "nameInvalid": setError(t("modal.connectionNameInvalid", params)); break;
         case "ikeGroupRequired": setError(t("modal.ikeGroupRequired")); break;
+        case "ikev2Required": setError(t("modal.ikev2Required", params)); break;
         case "espGroupRequired": setError(t("modal.espGroupRequired")); break;
         case "descriptionTooLong": setError(t("modal.descriptionTooLong", params)); break;
         case "localAddressInvalid": setError(t("modal.localAddressInvalid", params)); break;
@@ -117,6 +119,7 @@ export function RemoteAccessModal({
         case "localPortRange": setError(tc("rangeError", { field: t("modal.localPort"), ...params })); break;
         case "prefixInvalid": setError(t("modal.prefixInvalid", params)); break;
         case "secretIsMask": setError(t("modal.secretIsMask")); break;
+        case "pskRequired": setError(t("modal.pskRequired")); break;
         case "caRequired": setError(t("modal.caRequired")); break;
         case "certificateRequired": setError(t("modal.certificateRequired")); break;
         case "passphraseIsMask": setError(t("modal.passphraseIsMask")); break;
@@ -389,7 +392,8 @@ export function RemoteAccessModal({
                   />
                 </div>
               )}
-              {mode === IPSEC_X509 && (
+              {/* Server mode x509 and the x509 / eap-tls client modes read the CA and the certificate. */}
+              {raUsesX509(draft) && (
                 <>
                   <CaCheckboxList
                     idPrefix="ra-ca"
@@ -417,7 +421,7 @@ export function RemoteAccessModal({
                       onChange={(e) => update({ x509_passphrase: e.target.value })}
                     />
                   </div>
-                  {capabilities?.features.always_send_cert.supported && (
+                  {mode === IPSEC_X509 && capabilities?.features.always_send_cert.supported && (
                     <div className="flex items-center gap-2">
                       <Checkbox
                         id="ra-always-send-cert"

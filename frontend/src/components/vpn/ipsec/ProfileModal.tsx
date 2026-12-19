@@ -51,14 +51,14 @@ export function ProfileModal({
   const t = useTranslations("ipsec");
   const tc = useTranslations("common");
   const isEdit = !!existingProfile;
-  // The optional PSK loads as the mask: unchanged keeps it, cleared deletes it, new text sets it.
+  // The PSK is required in PSK mode, so it loads blank: blank keeps the stored one.
   const [draft, setDraft] = useState<ProfileDraft>(() => ({
     name: existingProfile?.name || "",
     disabled: !!existingProfile?.disabled,
     ike_group: existingProfile?.ike_group || "",
     esp_group: existingProfile?.esp_group || "",
     auth_mode: existingProfile?.auth_mode || "",
-    psk: existingProfile?.auth_psk || "",
+    psk: "",
     bind_tunnels: existingProfile?.bind_tunnels || [],
   }));
   const [loading, setLoading] = useState(false);
@@ -80,6 +80,7 @@ export function ProfileModal({
         case "ikeGroupRequired": setError(t("modal.ikeGroupRequired")); break;
         case "espGroupRequired": setError(t("modal.espGroupRequired")); break;
         case "secretIsMask": setError(t("modal.secretIsMask")); break;
+        case "pskRequired": setError(t("modal.pskRequired")); break;
         default: setError(t(`profileModal.${problem}`, params));
       }
       return;
@@ -166,6 +167,7 @@ export function ProfileModal({
                     autoComplete="new-password"
                     value={draft.psk}
                     onChange={(e) => update({ psk: e.target.value })}
+                    placeholder={existingProfile?.auth_psk ? t("modal.leaveBlankToKeep") : undefined}
                   />
                 </div>
               )}

@@ -50,11 +50,23 @@ export const IPSEC_RSA = "rsa";
 export const RA_DEFAULT_SERVER_MODE = IPSEC_X509;
 
 /** The two remote-access `pool` keywords that are not pool names. */
-export const RA_POOL_DHCP = "dhcp";
-export const RA_POOL_RADIUS = "radius";
+const RA_POOL_DHCP = "dhcp";
+const RA_POOL_RADIUS = "radius";
 
 /** The client mode a RADIUS pool needs. */
-export const RA_CLIENT_EAP_RADIUS = "eap-radius";
+const RA_CLIENT_EAP_RADIUS = "eap-radius";
+
+/** The client modes that read the connection's `authentication x509` CA and certificate. */
+const RA_CLIENT_X509_MODES = ["x509", "eap-tls"];
+
+/** The IKE key exchange the 1.5-only leaves (PPK id, childless) and every remote-access connection need. */
+const IKEV2 = "ikev2";
+
+/** The ESP group mode that refuses tunnel prefixes and a protocol without a fixed local address. */
+const ESP_TRANSPORT = "transport";
+
+/** The local addresses that are not fixed. */
+const UNFIXED_LOCAL = ["any", "0.0.0.0"];
 
 // ============================================================================
 // Lab ranges (val_help) the capabilities do not carry
@@ -107,7 +119,7 @@ const EAP_ID = /^[\x00-\x7f]{1,64}$/;
 export const RADIUS_KEY_MAX = 128;
 const RADIUS_KEY = /^[\x00-\x7f]{1,128}$/;
 /** Lab verify: at most two name-servers per remote-access pool. */
-export const POOL_NAME_SERVER_MAX = 2;
+const POOL_NAME_SERVER_MAX = 2;
 /** The `any` keyword the local-address and remote-address leaves take. */
 const ANY = "any";
 
@@ -299,6 +311,15 @@ export function proposalRow(proposal: IPSecProposal): IPSecProposalRow {
 }
 
 /**
+ * The rows a save sends: every stored number (kept even when emptied) and every new row with data.
+ * A new row is numbered when added, so one added and never filled is dropped here.
+ */
+function sentRows<T extends { number: string }>(rows: T[], stored: string[], filled: (row: T) => boolean): T[] {
+  const was = new Set(stored.map(text));
+  return rows.filter((row) => was.has(text(row.number)) || filled(row));
+}
+
+/**
  * Proposals keyed by number: a removed one is deleted, a new one is created with its fields, and a
  * kept one diffs each field (`<number>|<value>` sets, `<number>` deletes).
  */
@@ -311,7 +332,8 @@ function proposalOps(
   after: IPSecProposalRow[],
 ): void {
   const was = new Map((before ?? []).map((p) => [text(p.number), p]));
-  const now = new Map(after.filter((row) => text(row.number)).map((row) => [text(row.number), row]));
+  const sent = sentRows(after, [...was.keys()], proposalFilled);
+  const now = new Map(sent.map((row) => [text(row.number), row]));
   for (const number of was.keys()) {
     if (!now.has(number)) ops.push({ op: deleteOp, value: number });
   }
@@ -327,23 +349,36 @@ function proposalOps(
   }
 }
 
-export type ProposalProblem = "proposalNumberRequired" | "proposalRange" | "proposalDuplicate";
+export type ProposalProblem = "proposalRange";
 
-/** A row the user added and never filled is dropped; any other row counts. */
+/** A proposal row with a value in any field. */
 function proposalFilled(row: IPSecProposalRow): boolean {
   return [row.encryption, row.hash, row.dh_group, row.prf, row.esn].some((v) => !!text(v));
 }
 
-function proposalProblem(rows: IPSecProposalRow[]): SaveIssue<ProposalProblem> | null {
-  const counted = rows.filter((row) => text(row.number) || proposalFilled(row));
-  if (counted.some((row) => !text(row.number))) return saveIssue("proposalNumberRequired");
-  for (const row of counted) {
+/** Row numbers are assigned, not typed: only one past the lab range is refused. */
+function proposalProblem(rows: IPSecProposalRow[], stored: IPSecProposal[] | null | undefined): SaveIssue<ProposalProblem> | null {
+  for (const row of sentRows(rows, (stored ?? []).map((p) => p.number), proposalFilled)) {
     const bad = rangeIssue("proposalRange", row.number, IPSEC_RANGES.proposal, { number: text(row.number) });
     if (bad) return bad;
   }
-  const duplicate = firstDuplicate(counted.map((row) => text(row.number)));
-  if (duplicate) return saveIssue("proposalDuplicate", { number: duplicate });
   return null;
+}
+
+/** What a group check reads from the objects that use the group. */
+export interface GroupUsers {
+  peers: SiteToSitePeer[];
+  connections: RAConnection[];
+}
+
+/** IKE group name -> its key exchange, as the peer and connection checks read it. */
+export function ikeKeyExchanges(groups: IKEGroup[]): Record<string, string> {
+  return Object.fromEntries(groups.map((group) => [text(group.name), text(group.key_exchange)]));
+}
+
+/** ESP group name -> its mode, as the peer check reads it. */
+export function espModes(groups: ESPGroup[]): Record<string, string> {
+  return Object.fromEntries(groups.map((group) => [text(group.name), text(group.mode)]));
 }
 
 // ============================================================================
@@ -370,21 +405,41 @@ export type IKEGroupProblem =
   | "lifetimeRange"
   | "dpdIntervalRange"
   | "dpdTimeoutRange"
+  | "ikev2InUse"
   | ProposalProblem;
 
-/** `configured` is every IKE group name; Add rejects them. */
+/**
+ * The first object that needs the IKE group at `ikev2` (lab verify): every remote-access
+ * connection, and a site-to-site peer with a PPK id or `childless` (1.5).
+ */
+function ikev2User(name: string, users: GroupUsers): string | null {
+  return users.connections.find((c) => text(c.ike_group) === name)?.name
+    ?? users.peers.find((p) => text(p.ike_group) === name
+      && (!!text(p.authentication?.ppk_id) || !!text(p.childless)))?.name
+    ?? null;
+}
+
+/**
+ * `configured` is every IKE group name; Add rejects them. `users` are the peers and connections:
+ * a group one of them needs at `ikev2` cannot move off it.
+ */
 export function ikeGroupProblem(
   current: IKEGroup | null,
   draft: IKEGroupDraft,
   configured: string[],
+  users: GroupUsers,
 ): SaveIssue<IKEGroupProblem> | null {
   const name = text(draft.name);
   if (!name) return saveIssue("nameRequired");
   if (!current && configured.includes(name)) return saveIssue("nameExists", { name });
+  if (current && text(current.key_exchange) === IKEV2 && text(draft.key_exchange) !== IKEV2) {
+    const user = ikev2User(name, users);
+    if (user) return saveIssue("ikev2InUse", { name, user });
+  }
   return rangeIssue("lifetimeRange", draft.lifetime, IPSEC_RANGES.ikeLifetime)
     ?? rangeIssue("dpdIntervalRange", draft.dpd_interval, IPSEC_RANGES.dpdInterval)
     ?? rangeIssue("dpdTimeoutRange", draft.dpd_timeout, IPSEC_RANGES.dpdTimeout)
-    ?? proposalProblem(draft.proposals);
+    ?? proposalProblem(draft.proposals, current?.proposals);
 }
 
 /** Ops for one IKE group; `current` null creates it. The item is the group name. */
@@ -427,20 +482,46 @@ export type ESPGroupProblem =
   | "lifetimeRange"
   | "lifeBytesRange"
   | "lifePacketsRange"
+  | "transportInUse"
   | ProposalProblem;
 
+/** `peers` are the configured site-to-site peers: a group their tunnels cannot run in transport mode stays. */
 export function espGroupProblem(
   current: ESPGroup | null,
   draft: ESPGroupDraft,
   configured: string[],
+  peers: SiteToSitePeer[],
 ): SaveIssue<ESPGroupProblem> | null {
   const name = text(draft.name);
   if (!name) return saveIssue("nameRequired");
   if (!current && configured.includes(name)) return saveIssue("nameExists", { name });
+  if (current && text(current.mode) !== ESP_TRANSPORT && text(draft.mode) === ESP_TRANSPORT) {
+    for (const peer of peers) {
+      const tunnel = peer.tunnels.find((t) => (text(t.esp_group) || text(peer.default_esp_group)) === name
+        && transportRefuses(peer.local_address, t.local_prefix, t.remote_prefix, t.protocol));
+      if (tunnel) return saveIssue("transportInUse", { name, user: peer.name, number: text(tunnel.number) });
+    }
+  }
   return rangeIssue("lifetimeRange", draft.lifetime, IPSEC_RANGES.espLifetime)
     ?? bigRangeIssue("lifeBytesRange", draft.life_bytes, IPSEC_RANGES.lifeBytes)
     ?? bigRangeIssue("lifePacketsRange", draft.life_packets, IPSEC_RANGES.lifePackets)
-    ?? proposalProblem(draft.proposals);
+    ?? proposalProblem(draft.proposals, current?.proposals);
+}
+
+/**
+ * Lab verify, ESP transport mode: a tunnel takes no local or remote prefix, and a protocol only
+ * with a fixed peer local address.
+ */
+function transportRefuses(
+  localAddress: string | null | undefined,
+  localPrefixes: string[] | null | undefined,
+  remotePrefixes: string[] | null | undefined,
+  protocol: string | null | undefined,
+): "prefix" | "protocol" | null {
+  if (list(localPrefixes).length > 0 || list(remotePrefixes).length > 0) return "prefix";
+  const local = text(localAddress);
+  if (text(protocol) && (!local || UNFIXED_LOCAL.includes(local))) return "protocol";
+  return null;
 }
 
 /** Ops for one ESP group; `current` null creates it. The item is the group name. */
@@ -513,7 +594,7 @@ export interface S2SPeerDraft {
 }
 
 /** A tunnel row loaded from the config. */
-export function tunnelRow(tunnel: SiteToSitePeer["tunnels"][number]): S2STunnelRow {
+function tunnelRow(tunnel: SiteToSitePeer["tunnels"][number]): S2STunnelRow {
   return {
     number: tunnel.number,
     esp_group: tunnel.esp_group || "",
@@ -588,7 +669,7 @@ export type S2SPeerProblem =
   | "nameInvalid"
   | "descriptionTooLong"
   | "ikeGroupRequired"
-  | "remoteAddressRequired"
+  | "ikev2Required"
   | "remoteAddressInvalid"
   | "localAddressInvalid"
   | "localAddressRequired"
@@ -602,43 +683,57 @@ export type S2SPeerProblem =
   | "remoteKeyRequired"
   | "passphraseIsMask"
   | "tunnelOrVtiRequired"
-  | "tunnelNumberRequired"
   | "tunnelRange"
-  | "tunnelDuplicate"
   | "tunnelEspGroupRequired"
+  | "tunnelTransportPrefix"
+  | "tunnelTransportProtocol"
   | "tunnelLocalPortRange"
   | "tunnelRemotePortRange"
   | "tunnelPriorityRange"
   | "prefixInvalid";
 
-/** A tunnel row the user added and never filled is dropped; any other row counts. */
+/** A tunnel row with a value in any field. */
 function tunnelFilled(row: S2STunnelRow): boolean {
-  return row.disabled || row.local_prefixes.length > 0 || row.remote_prefixes.length > 0
+  return row.disabled || list(row.local_prefixes).length > 0 || list(row.remote_prefixes).length > 0
     || [row.esp_group, row.protocol, row.local_port, row.remote_port, row.priority].some((v) => !!text(v));
 }
 
-/** The rows the save sends: numbered ones (an unnumbered row with data is refused by the check). */
-function tunnelRows(draft: S2SPeerDraft): S2STunnelRow[] {
-  return draft.tunnels.filter((row) => text(row.number));
+/** The rows the save sends: stored ones (kept even when emptied) and new ones with data. */
+function tunnelRows(current: SiteToSitePeer | null, draft: S2SPeerDraft): S2STunnelRow[] {
+  return sentRows(draft.tunnels, (current?.tunnels ?? []).map((tunnel) => tunnel.number), tunnelFilled);
+}
+
+/** What a peer check reads from the rest of the config. */
+export interface S2SPeerContext {
+  /** Every configured peer name; Add rejects them. */
+  peers: string[];
+  /** IKE group name -> key exchange (see `ikeKeyExchanges`). */
+  ikeKeyExchange: Record<string, string>;
+  /** ESP group name -> mode (see `espModes`). */
+  espMode: Record<string, string>;
 }
 
 /** Format checks read only the values the save adds or changes (see `changedValue`). */
 export function s2sPeerProblem(
   current: SiteToSitePeer | null,
   draft: S2SPeerDraft,
-  configured: string[],
+  context: S2SPeerContext,
 ): SaveIssue<S2SPeerProblem> | null {
   const name = text(draft.name);
   if (!name) return saveIssue("nameRequired");
-  if (!current && configured.includes(name)) return saveIssue("nameExists", { name });
+  if (!current && context.peers.includes(name)) return saveIssue("nameExists", { name });
   if (!current && !PEER_NAME.test(name)) return saveIssue("nameInvalid", { name });
   const description = changedValue(current?.description, draft.description);
   if (description && utf8Length(description) > DESCRIPTION_MAX) {
     return saveIssue("descriptionTooLong", { max: DESCRIPTION_MAX });
   }
-  // Lab verify: a peer needs an IKE group, a remote address and an authentication mode.
-  if (!text(draft.ike_group)) return saveIssue("ikeGroupRequired");
-  if (list(draft.remote_addresses).length === 0) return saveIssue("remoteAddressRequired");
+  // Lab verify: a peer needs an IKE group and an authentication mode.
+  const ikeGroup = text(draft.ike_group);
+  if (!ikeGroup) return saveIssue("ikeGroupRequired");
+  // Lab verify (1.5): a PPK id or `childless` needs the group's key exchange set to ikev2.
+  if ((text(draft.ppk_id) || text(draft.childless)) && context.ikeKeyExchange[ikeGroup] !== IKEV2) {
+    return saveIssue("ikev2Required", { name: ikeGroup });
+  }
   const remote = addedValues(current?.remote_address, draft.remote_addresses)
     .find((value) => value !== ANY && !isIPAddressOrFqdn(value));
   if (remote) return saveIssue("remoteAddressInvalid", { value: remote });
@@ -669,22 +764,25 @@ export function s2sPeerProblem(
     if (typedMask(auth?.rsa?.passphrase, draft.rsa_passphrase)) return saveIssue("passphraseIsMask");
   }
 
-  const counted = draft.tunnels.filter((row) => text(row.number) || tunnelFilled(row));
+  const counted = tunnelRows(current, draft);
   // Lab verify: a peer needs a tunnel or a VTI.
   if (counted.length === 0 && !text(draft.vti_bind)) return saveIssue("tunnelOrVtiRequired");
-  if (counted.some((row) => !text(row.number))) return saveIssue("tunnelNumberRequired");
   for (const row of counted) {
     const number = text(row.number);
     const bad = rangeIssue("tunnelRange", number, IPSEC_RANGES.tunnel, { number });
     if (bad) return bad;
   }
-  const duplicate = firstDuplicate(counted.map((row) => text(row.number)));
-  if (duplicate) return saveIssue("tunnelDuplicate", { number: duplicate });
   const storedTunnels = new Map((current?.tunnels ?? []).map((tunnel) => [text(tunnel.number), tunnel]));
   for (const row of counted) {
     const number = text(row.number);
     // Lab verify: each tunnel needs its own ESP group or the peer's default one.
-    if (!text(row.esp_group) && !text(draft.default_esp_group)) return saveIssue("tunnelEspGroupRequired", { number });
+    const espGroup = text(row.esp_group) || text(draft.default_esp_group);
+    if (!espGroup) return saveIssue("tunnelEspGroupRequired", { number });
+    if (context.espMode[espGroup] === ESP_TRANSPORT) {
+      const refused = transportRefuses(draft.local_address, row.local_prefixes, row.remote_prefixes, row.protocol);
+      if (refused === "prefix") return saveIssue("tunnelTransportPrefix", { number, name: espGroup });
+      if (refused === "protocol") return saveIssue("tunnelTransportProtocol", { number, name: espGroup });
+    }
     const ranged = rangeIssue("tunnelLocalPortRange", row.local_port, IPSEC_RANGES.port, { number })
       ?? rangeIssue("tunnelRemotePortRange", row.remote_port, IPSEC_RANGES.port, { number })
       ?? rangeIssue("tunnelPriorityRange", row.priority, IPSEC_RANGES.tunnelPriority, { number });
@@ -807,7 +905,7 @@ export function s2sPeerOps(current: SiteToSitePeer | null, draft: S2SPeerDraft):
     vti?.traffic_selector?.remote_prefix, bound ? draft.vti_remote_prefixes : []);
 
   const stored = new Map((current?.tunnels ?? []).map((tunnel) => [text(tunnel.number), tunnel]));
-  const rows = tunnelRows(draft);
+  const rows = tunnelRows(current, draft);
   const kept = new Set(rows.map((row) => text(row.number)));
   for (const number of stored.keys()) {
     if (!kept.has(number)) ops.push({ op: "delete_s2s_peer_tunnel", value: number });
@@ -926,6 +1024,7 @@ export type RAConnectionProblem =
   | "nameInvalid"
   | "descriptionTooLong"
   | "ikeGroupRequired"
+  | "ikev2Required"
   | "espGroupRequired"
   | "localAddressRequired"
   | "localAddressInvalid"
@@ -949,6 +1048,7 @@ export type RAConnectionProblem =
   | "userNameRequired"
   | "userNameInvalid"
   | "userDuplicate"
+  | "userPasswordRequired"
   | "userPasswordIsMask";
 
 /** What a connection check reads from the rest of the config. */
@@ -959,6 +1059,18 @@ export interface RAConnectionContext {
   dhcpServer: string | null | undefined;
   /** How many remote-access RADIUS servers are configured. */
   radiusServers: number;
+  /** IKE group name -> key exchange (see `ikeKeyExchanges`). */
+  ikeKeyExchange: Record<string, string>;
+}
+
+/** The client mode reads the `authentication x509` CA and certificate (x509, eap-tls). */
+function raClientX509(draft: { client_mode: string }): boolean {
+  return RA_CLIENT_X509_MODES.includes(text(draft.client_mode));
+}
+
+/** The connection keeps its `authentication x509` leaves: server mode x509 or an x509 client mode. */
+export function raUsesX509(draft: { server_mode: string; client_mode: string }): boolean {
+  return raServerMode(draft) === IPSEC_X509 || raClientX509(draft);
 }
 
 /** A user row the user added and never filled is dropped; any other row counts. */
@@ -985,7 +1097,10 @@ export function raConnectionProblem(
     return saveIssue("descriptionTooLong", { max: DESCRIPTION_MAX });
   }
   // Lab verify: a connection needs an IKE and an ESP group, and a local address or DHCP interface.
-  if (!text(draft.ike_group)) return saveIssue("ikeGroupRequired");
+  const ikeGroup = text(draft.ike_group);
+  if (!ikeGroup) return saveIssue("ikeGroupRequired");
+  // Lab verify: a remote-access connection needs its IKE group's key exchange set to ikev2.
+  if (context.ikeKeyExchange[ikeGroup] !== IKEV2) return saveIssue("ikev2Required", { name: ikeGroup });
   if (!text(draft.esp_group)) return saveIssue("espGroupRequired");
   if (!text(draft.local_address) && !text(draft.dhcp_interface)) return saveIssue("localAddressRequired");
   const local = changedValue(current?.local_address, draft.local_address);
@@ -1004,10 +1119,16 @@ export function raConnectionProblem(
     if (typedMask(null, draft.psk)) return saveIssue("secretIsMask");
     // Lab verify: PSK mode needs the secret.
     if (!current?.auth_psk && !secret(draft.psk)) return saveIssue("pskRequired");
-  } else if (mode === IPSEC_X509) {
-    // Lab verify: x509 needs a CA and a certificate.
-    if (list(draft.ca_certificates).length === 0) return saveIssue("caRequired");
-    if (!text(draft.certificate)) return saveIssue("certificateRequired");
+  }
+  if (raUsesX509(draft)) {
+    // Lab verify: server mode x509 needs a CA and a certificate. Any x509 node is written out with
+    // its certificate, so an x509 client mode with either set needs both.
+    const hasCa = list(draft.ca_certificates).length > 0;
+    const hasCert = !!text(draft.certificate);
+    if (mode === IPSEC_X509 || hasCa || hasCert) {
+      if (!hasCa) return saveIssue("caRequired");
+      if (!hasCert) return saveIssue("certificateRequired");
+    }
     if (typedMask(current?.auth_x509_passphrase, draft.x509_passphrase)) return saveIssue("passphraseIsMask");
   }
 
@@ -1033,12 +1154,16 @@ export function raConnectionProblem(
   const duplicate = firstDuplicate(users.map((row) => text(row.username)));
   if (duplicate) return saveIssue("userDuplicate", { name: duplicate });
   if (users.some((row) => row.password === MASKED_SECRET)) return saveIssue("userPasswordIsMask");
+  // A user not stored under this name (new, or renamed: a delete and a create) needs a password.
+  const storedUsers = new Set((current?.local_users ?? []).map((user) => text(user.username)));
+  const noPassword = users.find((row) => !storedUsers.has(text(row.username)) && !secret(row.password));
+  if (noPassword) return saveIssue("userPasswordRequired", { name: text(noPassword.username) });
   return null;
 }
 
 /**
- * Ops for one connection; `current` null creates it. The item is the connection name. Leaving a
- * server mode drops that mode's stored leaves in the same batch.
+ * Ops for one connection; `current` null creates it. The item is the connection name. Leaving PSK
+ * server mode drops the secret; the x509 leaves go when neither the server nor the client mode reads them.
  */
 export function raConnectionOps(current: RAConnection | null, draft: RAConnectionDraft): BatchOperation[] {
   const ops: BatchOperation[] = [];
@@ -1064,7 +1189,8 @@ export function raConnectionOps(current: RAConnection | null, draft: RAConnectio
   const mode = raServerMode(draft);
   if (mode === IPSEC_PSK) requiredSecret(ops, "set_ra_connection_auth_psk", draft.psk);
   else if (current?.auth_psk) ops.push({ op: "delete_ra_connection_auth_psk" });
-  const x509 = mode === IPSEC_X509;
+  // The x509 leaves stay while server mode x509 or an x509 client mode reads them.
+  const x509 = raUsesX509(draft);
   multi(ops, "set_ra_connection_auth_x509_ca_cert", "delete_ra_connection_auth_x509_ca_cert",
     current?.auth_x509_ca_cert, x509 ? draft.ca_certificates : []);
   leaf(ops, "set_ra_connection_auth_x509_cert", "delete_ra_connection_auth_x509_cert", current?.auth_x509_cert,
@@ -1076,7 +1202,7 @@ export function raConnectionOps(current: RAConnection | null, draft: RAConnectio
     ops.push({ op: "delete_ra_connection_auth_x509_passphrase" });
   }
   flag(ops, "set_ra_connection_auth_always_send_cert", "delete_ra_connection_auth_always_send_cert",
-    !!current?.auth_always_send_cert, x509 && draft.always_send_cert);
+    !!current?.auth_always_send_cert, mode === IPSEC_X509 && draft.always_send_cert);
 
   flag(ops, "set_ra_connection_disable", "delete_ra_connection_disable", !!current?.disabled, draft.disabled);
   leaf(ops, "set_ra_connection_dhcp_interface", "delete_ra_connection_dhcp_interface", current?.dhcp_interface,
@@ -1212,14 +1338,16 @@ export function raPoolProblem(
   return null;
 }
 
-/** Ops for one pool; `current` null creates it. The item is the pool name. */
-export function raPoolOps(current: RAPool | null, draft: RAPoolDraft): BatchOperation[] {
+/** Ops for one pool; `current` null creates it. The range leaves are sent only where the node exists. */
+export function raPoolOps(current: RAPool | null, draft: RAPoolDraft, rangeSupported: boolean): BatchOperation[] {
   const ops: BatchOperation[] = [];
   leaf(ops, "set_ra_pool_prefix", "delete_ra_pool_prefix", current?.prefix, draft.prefix);
   multi(ops, "set_ra_pool_name_server", "delete_ra_pool_name_server", current?.name_servers, draft.name_servers);
   multi(ops, "set_ra_pool_exclude", "delete_ra_pool_exclude", current?.exclude, draft.exclude);
-  leaf(ops, "set_ra_pool_range_start", "delete_ra_pool_range_start", current?.range_start, draft.range_start);
-  leaf(ops, "set_ra_pool_range_stop", "delete_ra_pool_range_stop", current?.range_stop, draft.range_stop);
+  if (rangeSupported) {
+    leaf(ops, "set_ra_pool_range_start", "delete_ra_pool_range_start", current?.range_start, draft.range_start);
+    leaf(ops, "set_ra_pool_range_stop", "delete_ra_pool_range_stop", current?.range_stop, draft.range_stop);
+  }
   return objectOps({ op: "create_ra_pool" }, current, ops);
 }
 
@@ -1233,7 +1361,7 @@ export interface ProfileDraft {
   ike_group: string;
   esp_group: string;
   auth_mode: string;
-  /** Optional, loaded as the mask when stored. */
+  /** Required in PSK mode: loads blank, and blank keeps a stored one. */
   psk: string;
   bind_tunnels: string[];
 }
@@ -1245,6 +1373,7 @@ export type ProfileProblem =
   | "ikeGroupRequired"
   | "espGroupRequired"
   | "authModeRequired"
+  | "pskRequired"
   | "secretIsMask";
 
 export function profileProblem(
@@ -1260,11 +1389,15 @@ export function profileProblem(
   if (!text(draft.ike_group)) return saveIssue("ikeGroupRequired");
   if (!text(draft.esp_group)) return saveIssue("espGroupRequired");
   if (!text(draft.auth_mode)) return saveIssue("authModeRequired");
-  if (text(draft.auth_mode) === IPSEC_PSK && typedMask(current?.auth_psk, draft.psk)) return saveIssue("secretIsMask");
+  if (text(draft.auth_mode) === IPSEC_PSK) {
+    if (typedMask(null, draft.psk)) return saveIssue("secretIsMask");
+    // The lab commits PSK mode without a secret and renders it empty: the screen requires one.
+    if (!current?.auth_psk && !secret(draft.psk)) return saveIssue("pskRequired");
+  }
   return null;
 }
 
-/** Ops for one profile; `current` null creates it. Leaving PSK mode drops the stored secret. */
+/** Ops for one profile; `current` null creates it. A blank secret keeps the stored one; leaving PSK mode drops it. */
 export function profileOps(current: IPSecProfile | null, draft: ProfileDraft): BatchOperation[] {
   const ops: BatchOperation[] = [];
   flag(ops, "set_profile_disable", "delete_profile_disable", !!current?.disabled, draft.disabled);
@@ -1272,7 +1405,7 @@ export function profileOps(current: IPSecProfile | null, draft: ProfileDraft): B
   leaf(ops, "set_profile_esp_group", "delete_profile_esp_group", current?.esp_group, draft.esp_group);
   leaf(ops, "set_profile_auth_mode", "delete_profile_auth_mode", current?.auth_mode, draft.auth_mode);
   if (text(draft.auth_mode) === IPSEC_PSK) {
-    optionalSecret(ops, "set_profile_auth_psk", "delete_profile_auth_psk", current?.auth_psk, draft.psk);
+    requiredSecret(ops, "set_profile_auth_psk", draft.psk);
   } else if (current?.auth_psk) {
     ops.push({ op: "delete_profile_auth_psk" });
   }
@@ -1472,18 +1605,26 @@ export function settingsDraft(current: SettingsCurrent): SettingsDraft {
 
 export type SettingsProblem =
   | "dhcpServerInvalid"
+  | "dhcpServerInUse"
   | "radiusTimeoutRange"
   | "retransmissionAttemptsRange"
   | "retransmissionBaseRange"
   | "retransmissionTimeoutRange";
 
+/** `connections` are the remote-access connections: one with the `dhcp` pool keeps the DHCP server. */
 export function settingsProblem(
   current: SettingsCurrent,
   draft: SettingsDraft,
   retransmissionSupported: boolean,
+  connections: RAConnection[],
 ): SaveIssue<SettingsProblem> | null {
   const server = changedValue(current.dhcp.server, draft.dhcp_server);
   if (server && !isIPv4Address(server)) return saveIssue("dhcpServerInvalid", { value: server });
+  // Lab verify: a `dhcp` pool needs the remote-access DHCP server.
+  if (text(current.dhcp.server) && !text(draft.dhcp_server)) {
+    const user = connections.find((c) => list(c.pools).includes(RA_POOL_DHCP))?.name;
+    if (user) return saveIssue("dhcpServerInUse", { user });
+  }
   const timeout = rangeIssue("radiusTimeoutRange", draft.radius_timeout, IPSEC_RANGES.radiusTimeout);
   if (timeout || !retransmissionSupported) return timeout;
   const attempts = rangeIssue("retransmissionAttemptsRange", draft.retransmission_attempts,

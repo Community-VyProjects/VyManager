@@ -30,6 +30,7 @@ import {
   nextFreeNumber,
   s2sPeerDraft,
   s2sPeerProblem,
+  type S2SPeerContext,
   type S2SPeerDraft,
   type S2STunnelRow,
 } from "@/lib/api/ipsec-save-ops";
@@ -47,8 +48,8 @@ interface SiteToSiteModalProps {
   /** The PPK ids the authentication PPKs define. */
   ppkIds: string[];
   existingPeer: SiteToSitePeer | null;
-  /** Configured peer names; Add rejects them. */
-  peerNames: string[];
+  /** Peer names and the IKE / ESP group leaves the save check reads. */
+  context: S2SPeerContext;
 }
 
 /** A tunnel row with the text typed in its prefix add boxes. */
@@ -67,7 +68,7 @@ export function SiteToSiteModal({
   espGroups,
   ppkIds,
   existingPeer,
-  peerNames,
+  context,
 }: SiteToSiteModalProps) {
   const t = useTranslations("ipsec");
   const tc = useTranslations("common");
@@ -86,8 +87,9 @@ export function SiteToSiteModal({
   const { pki, pkiError } = usePkiPickLists(open);
 
   const update = (patch: Partial<S2SPeerDraft>) => setDraft((current) => ({ ...current, ...patch }));
-  const updateTunnel = (index: number, patch: Partial<TunnelForm>) =>
-    setTunnels((rows) => rows.map((row, i) => (i === index ? { ...row, ...patch } : row)));
+  // Rows are keyed by their number: it is assigned when the row is added and not editable.
+  const updateTunnel = (number: string, patch: Partial<TunnelForm>) =>
+    setTunnels((rows) => rows.map((row) => (row.number === number ? { ...row, ...patch } : row)));
   const addTunnel = () => {
     const number = nextFreeNumber(tunnels.map((row) => row.number),
       (existingPeer?.tunnels ?? []).map((tunnel) => tunnel.number), IPSEC_RANGES.tunnel.min);
@@ -113,7 +115,7 @@ export function SiteToSiteModal({
         remote_prefixes: withPendingValue(row.remote_prefixes, typedRemote),
       })),
     };
-    const issue = s2sPeerProblem(existingPeer, saved, peerNames);
+    const issue = s2sPeerProblem(existingPeer, saved, context);
     if (issue) {
       const { problem, params } = issue;
       const tunnel = (field: string) => tc("rowError", {
@@ -126,6 +128,7 @@ export function SiteToSiteModal({
         case "localAddressInvalid": setError(t("modal.localAddressInvalid", params)); break;
         case "localAddressRequired": setError(t("modal.localAddressRequired")); break;
         case "ikeGroupRequired": setError(t("modal.ikeGroupRequired")); break;
+        case "ikev2Required": setError(t("modal.ikev2Required", params)); break;
         case "virtualAddressInvalid": setError(t("modal.addressInvalid", params)); break;
         case "replayWindowRange":
           setError(tc("rangeError", { field: t("modal.replayWindow"), ...params }));
@@ -478,10 +481,10 @@ export function SiteToSiteModal({
                 {tunnels.length === 0 ? (
                   <div className="text-center py-8 text-muted-foreground text-sm">{t("s2sModal.noTunnels")}</div>
                 ) : (
-                  tunnels.map((tun, i) => {
+                  tunnels.map((tun) => {
                     const label = t("s2sModal.tunnelN", { number: tun.number });
                     return (
-                      <div key={i} className="rounded-lg border p-4 space-y-3">
+                      <div key={tun.number} className="rounded-lg border p-4 space-y-3">
                         <div className="flex items-center justify-between">
                           <span className="text-sm font-medium">{label}</span>
                           <Button
@@ -490,30 +493,30 @@ export function SiteToSiteModal({
                             size="icon"
                             className="h-8 w-8 text-destructive hover:bg-destructive/10"
                             aria-label={tc("removeValue", { value: label })}
-                            onClick={() => setTunnels((rows) => rows.filter((_, j) => j !== i))}
+                            onClick={() => setTunnels((rows) => rows.filter((row) => row.number !== tun.number))}
                           >
                             <Trash2 className="h-4 w-4" />
                           </Button>
                         </div>
                         <div className="grid grid-cols-2 gap-3">
                           <div className="space-y-2">
-                            <Label htmlFor={`s2s-tunnel-${i}-esp`}>{t("page.espGroup")}</Label>
+                            <Label htmlFor={`s2s-tunnel-${tun.number}-esp`}>{t("page.espGroup")}</Label>
                             <NamedListSelect
-                              id={`s2s-tunnel-${i}-esp`}
+                              id={`s2s-tunnel-${tun.number}-esp`}
                               value={tun.esp_group}
                               names={espGroups}
-                              onValueChange={(esp_group) => updateTunnel(i, { esp_group })}
+                              onValueChange={(esp_group) => updateTunnel(tun.number, { esp_group })}
                               noneLabel={t("s2sModal.defaultEspGroup")}
                               disabled={loading}
                             />
                           </div>
                           <div className="space-y-2">
-                            <Label htmlFor={`s2s-tunnel-${i}-protocol`}>{t("s2sModal.protocol")}</Label>
+                            <Label htmlFor={`s2s-tunnel-${tun.number}-protocol`}>{t("s2sModal.protocol")}</Label>
                             <NamedListSelect
-                              id={`s2s-tunnel-${i}-protocol`}
+                              id={`s2s-tunnel-${tun.number}-protocol`}
                               value={tun.protocol}
                               names={s2s?.tunnel_protocols || []}
-                              onValueChange={(protocol) => updateTunnel(i, { protocol })}
+                              onValueChange={(protocol) => updateTunnel(tun.number, { protocol })}
                               noneLabel={t("s2sModal.any")}
                               disabled={loading}
                             />
@@ -521,56 +524,56 @@ export function SiteToSiteModal({
                         </div>
                         <div className="grid grid-cols-2 gap-3">
                           <MultiValueInput
-                            id={`s2s-tunnel-${i}-local-prefix`}
+                            id={`s2s-tunnel-${tun.number}-local-prefix`}
                             label={t("modal.localPrefix")}
                             values={tun.local_prefixes}
-                            onChange={(local_prefixes) => updateTunnel(i, { local_prefixes })}
+                            onChange={(local_prefixes) => updateTunnel(tun.number, { local_prefixes })}
                             draft={tun.pendingLocal}
-                            onDraftChange={(pendingLocal) => updateTunnel(i, { pendingLocal })}
+                            onDraftChange={(pendingLocal) => updateTunnel(tun.number, { pendingLocal })}
                             placeholder={t("modal.examplePlaceholder", { example: "10.0.0.0/24" })}
                             disabled={loading}
                           />
                           <MultiValueInput
-                            id={`s2s-tunnel-${i}-remote-prefix`}
+                            id={`s2s-tunnel-${tun.number}-remote-prefix`}
                             label={t("s2sModal.remotePrefix")}
                             values={tun.remote_prefixes}
-                            onChange={(remote_prefixes) => updateTunnel(i, { remote_prefixes })}
+                            onChange={(remote_prefixes) => updateTunnel(tun.number, { remote_prefixes })}
                             draft={tun.pendingRemote}
-                            onDraftChange={(pendingRemote) => updateTunnel(i, { pendingRemote })}
+                            onDraftChange={(pendingRemote) => updateTunnel(tun.number, { pendingRemote })}
                             placeholder={t("modal.examplePlaceholder", { example: "10.1.0.0/24" })}
                             disabled={loading}
                           />
                         </div>
                         <div className="grid grid-cols-3 gap-3">
                           <NumberField
-                            id={`s2s-tunnel-${i}-local-port`}
+                            id={`s2s-tunnel-${tun.number}-local-port`}
                             label={t("modal.localPort")}
                             value={tun.local_port}
-                            onChange={(local_port) => updateTunnel(i, { local_port })}
+                            onChange={(local_port) => updateTunnel(tun.number, { local_port })}
                             range={IPSEC_RANGES.port}
                           />
                           <NumberField
-                            id={`s2s-tunnel-${i}-remote-port`}
+                            id={`s2s-tunnel-${tun.number}-remote-port`}
                             label={t("s2sModal.remotePort")}
                             value={tun.remote_port}
-                            onChange={(remote_port) => updateTunnel(i, { remote_port })}
+                            onChange={(remote_port) => updateTunnel(tun.number, { remote_port })}
                             range={IPSEC_RANGES.port}
                           />
                           <NumberField
-                            id={`s2s-tunnel-${i}-priority`}
+                            id={`s2s-tunnel-${tun.number}-priority`}
                             label={t("s2sModal.priority")}
                             value={tun.priority}
-                            onChange={(priority) => updateTunnel(i, { priority })}
+                            onChange={(priority) => updateTunnel(tun.number, { priority })}
                             range={IPSEC_RANGES.tunnelPriority}
                           />
                         </div>
                         <div className="flex items-center gap-2">
                           <Checkbox
-                            id={`s2s-tunnel-${i}-disable`}
+                            id={`s2s-tunnel-${tun.number}-disable`}
                             checked={tun.disabled}
-                            onCheckedChange={(c) => updateTunnel(i, { disabled: c === true })}
+                            onCheckedChange={(c) => updateTunnel(tun.number, { disabled: c === true })}
                           />
-                          <Label htmlFor={`s2s-tunnel-${i}-disable`} className="cursor-pointer text-sm">{tc("disabled")}</Label>
+                          <Label htmlFor={`s2s-tunnel-${tun.number}-disable`} className="cursor-pointer text-sm">{tc("disabled")}</Label>
                         </div>
                       </div>
                     );

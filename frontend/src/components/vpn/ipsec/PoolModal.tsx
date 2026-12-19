@@ -76,7 +76,7 @@ export function PoolModal({ open, onOpenChange, onSuccess, capabilities, existin
     setLoading(true);
     setError(null);
     try {
-      await ipsecService.saveRAPool(existingPool, saved);
+      await ipsecService.saveRAPool(existingPool, saved, rangeSupported);
       onOpenChange(false);
       onSuccess();
     } catch (err) {

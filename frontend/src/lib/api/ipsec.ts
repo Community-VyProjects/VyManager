@@ -408,8 +408,8 @@ class IPSecService {
     return this.batchConfigure(name, [{ op: "delete_ra_connection" }]);
   }
 
-  async saveRAPool(current: RAPool | null, draft: RAPoolDraft): Promise<VyOSResponse> {
-    return this.batchConfigure(current ? current.name : text(draft.name), raPoolOps(current, draft));
+  async saveRAPool(current: RAPool | null, draft: RAPoolDraft, rangeSupported: boolean): Promise<VyOSResponse> {
+    return this.batchConfigure(current ? current.name : text(draft.name), raPoolOps(current, draft, rangeSupported));
   }
 
   async deleteRAPool(name: string): Promise<VyOSResponse> {

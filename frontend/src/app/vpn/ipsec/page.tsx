@@ -2,7 +2,7 @@
 
 export const dynamic = 'force-dynamic';
 
-import { useCallback, useEffect, useState, Suspense, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, Suspense, type ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { AppLayout } from "@/components/layout/AppLayout";
@@ -54,6 +54,8 @@ import {
 } from "@/lib/api/ipsec";
 import {
   deleteProblem,
+  espModes,
+  ikeKeyExchanges,
   RA_DEFAULT_SERVER_MODE,
   settingsCurrent,
   type IPSecDeleteSubject,
@@ -110,8 +112,10 @@ function IPSecPageInner() {
   const [capabilities, setCapabilities] = useState<IPSecCapabilities | null>(null);
 
   const tabParam = searchParams.get("tab") ?? "s2s";
-  const [tabChoice, setTabChoice] = useState<{ param: string; tab: string } | null>(null);
-  const activeTab = tabChoice && tabChoice.param === tabParam ? tabChoice.tab : tabParam;
+  // A hand-picked tab holds until the link changes: any other query (or none) starts from its tab again.
+  const linkKey = searchParams.toString();
+  const [tabChoice, setTabChoice] = useState<{ link: string; tab: string } | null>(null);
+  const activeTab = tabChoice && tabChoice.link === linkKey ? tabChoice.tab : tabParam;
 
   // Modal state. Each open bumps the modal's key, so it mounts with the values on screen; the
   // edited row stays set after close so an Edit dialog does not turn into Add while it animates out.
@@ -188,24 +192,45 @@ function IPSecPageInner() {
   // ---- Live tunnel status (operational, separate from config) ----
   const [tunnelStatus, setTunnelStatus] = useState<IPSecStatus | null>(null);
   const [statusLoading, setStatusLoading] = useState(false);
+  const [statusError, setStatusError] = useState<string | null>(null);
   // The success notice of the last reset, shown on the tab that holds its button.
   const [notice, setNotice] = useState<{ tab: "s2s" | "ra"; text: string } | null>(null);
+  // The status re-read after a reset; cleared on unmount.
+  const recheckTimer = useRef<number | null>(null);
 
-  const refreshStatus = useCallback(async () => {
+  /** Reads the live status. State is set only after the await, so the mount effect may call it. */
+  const loadStatus = useCallback(async () => {
     try {
-      setStatusLoading(true);
-      setTunnelStatus(await ipsecService.getStatus());
-    } catch {
-      // Status is best-effort; leave the last snapshot in place on failure.
+      const status = await ipsecService.getStatus();
+      setTunnelStatus(status);
+      setStatusError(null);
+    } catch (err) {
+      // The last snapshot stays on screen; the failure shows on the site-to-site tab.
+      setStatusError(caughtMessage(err, t("page.s2s.statusFailed")));
     } finally {
       setStatusLoading(false);
     }
+  }, [t]);
+
+  /** The Refresh Status button and the re-read after a reset. */
+  const refreshStatus = () => {
+    setStatusLoading(true);
+    void loadStatus();
+  };
+
+  useEffect(() => () => {
+    if (recheckTimer.current !== null) window.clearTimeout(recheckTimer.current);
   }, []);
 
   /** Shows a reset's notice and re-reads the live status once strongSwan had a moment to re-establish. */
   const resetDone = (tab: "s2s" | "ra", text: string, recheck: boolean) => {
     setNotice({ tab, text });
-    if (recheck) window.setTimeout(() => void refreshStatus(), 2000);
+    if (!recheck) return;
+    if (recheckTimer.current !== null) window.clearTimeout(recheckTimer.current);
+    recheckTimer.current = window.setTimeout(() => {
+      recheckTimer.current = null;
+      refreshStatus();
+    }, 2000);
   };
 
   /** Runs a reset; the notice of an earlier one goes first. */
@@ -221,8 +246,8 @@ function IPSecPageInner() {
   useEffect(() => {
     if (!hasRead) return;
     void loadData(false);
-    void refreshStatus();
-  }, [hasRead, loadData, refreshStatus]);
+    void loadStatus();
+  }, [hasRead, loadData, loadStatus]);
 
   const onSuccess = () => void reload();
 
@@ -396,6 +421,7 @@ function IPSecPageInner() {
   const writeBusy = refreshing;
   const totals = config.totals;
   const ikeGroupNames = config.ike_groups.map((group) => group.name);
+  const ikeKeyExchange = ikeKeyExchanges(config.ike_groups);
   const espGroupNames = config.esp_groups.map((group) => group.name);
   const ppkIds = config.authentication.ppk.flatMap((ppk) => ppk.identities ?? []);
   const rangeSupported = !!capabilities?.features.pool_range.supported;
@@ -446,7 +472,7 @@ function IPSecPageInner() {
         <div className="flex-1 overflow-hidden">
           <Tabs
             value={activeTab}
-            onValueChange={(tab) => setTabChoice({ param: tabParam, tab })}
+            onValueChange={(tab) => setTabChoice({ link: linkKey, tab })}
             className="flex flex-col h-full"
           >
             <div className="px-6 pt-4 border-b">
@@ -468,7 +494,7 @@ function IPSecPageInner() {
                   <div className="flex items-center justify-between mb-4">
                     <h3 className="font-semibold">{t("page.s2s.title")}</h3>
                     <div className="flex items-center gap-2">
-                      <Button variant="outline" size="sm" onClick={() => void refreshStatus()} disabled={statusLoading}>
+                      <Button variant="outline" size="sm" onClick={refreshStatus} disabled={statusLoading}>
                         <RefreshCw className={cn("h-4 w-4 mr-1", statusLoading && "animate-spin")} /> {t("page.s2s.refreshStatus")}
                       </Button>
                       {hasWrite && config.site_to_site_peers.length > 0 && (
@@ -491,6 +517,7 @@ function IPSecPageInner() {
                     </div>
                   </div>
                   {noticeLine("s2s")}
+                  {statusError && <div className="mb-4"><FormErrorLine message={statusError} /></div>}
                   {config.site_to_site_peers.length === 0 ? (
                     <EmptyState icon={Network} label={t("page.s2s.empty")} />
                   ) : (
@@ -780,7 +807,7 @@ function IPSecPageInner() {
                       keys={config.authentication.psk}
                       hasWrite={hasWrite}
                       disabled={writeBusy}
-                      onEdit={(psk) => { setEditingPSK(psk as AuthPSK); openModal("psk", setShowPSKModal); }}
+                      onEdit={(psk) => { setEditingPSK(psk); openModal("psk", setShowPSKModal); }}
                       onDelete={(name) => openConfirm({ kind: "psk", name })}
                     />
                   )}
@@ -1039,6 +1066,7 @@ function IPSecPageInner() {
         capabilities={capabilities}
         existingGroup={editingIKE}
         groupNames={ikeGroupNames}
+        users={{ peers: config.site_to_site_peers, connections: config.remote_access.connections }}
       />
       <ESPGroupModal
         key={`esp-${modalKeys.esp}`}
@@ -1048,6 +1076,7 @@ function IPSecPageInner() {
         capabilities={capabilities}
         existingGroup={editingESP}
         groupNames={espGroupNames}
+        peers={config.site_to_site_peers}
       />
       <SiteToSiteModal
         key={`s2s-${modalKeys.s2s}`}
@@ -1059,7 +1088,11 @@ function IPSecPageInner() {
         espGroups={espGroupNames}
         ppkIds={ppkIds}
         existingPeer={editingS2S}
-        peerNames={config.site_to_site_peers.map((peer) => peer.name)}
+        context={{
+          peers: config.site_to_site_peers.map((peer) => peer.name),
+          ikeKeyExchange,
+          espMode: espModes(config.esp_groups),
+        }}
       />
       <RemoteAccessModal
         key={`ra-${modalKeys.ra}`}
@@ -1076,6 +1109,7 @@ function IPSecPageInner() {
           connections: config.remote_access.connections.map((conn) => conn.name),
           dhcpServer: config.remote_access.dhcp.server,
           radiusServers: radiusServers.length,
+          ikeKeyExchange,
         }}
       />
       <PoolModal
@@ -1133,6 +1167,7 @@ function IPSecPageInner() {
         onSuccess={onSuccess}
         capabilities={capabilities}
         current={settingsCurrent(config)}
+        connections={config.remote_access.connections}
       />
       <PageConfirmDialog
         open={confirmOpen}
@@ -1168,17 +1203,17 @@ function StatCard({
 }
 
 /** The PSK and PPK tables: the secret is never shown. */
-function AuthKeyTable({
+function AuthKeyTable<K extends AuthPPK | AuthPSK>({
   keys,
   hasWrite,
   disabled,
   onEdit,
   onDelete,
 }: {
-  keys: AuthPPK[];
+  keys: K[];
   hasWrite: boolean;
   disabled: boolean;
-  onEdit: (key: AuthPPK) => void;
+  onEdit: (key: K) => void;
   onDelete: (name: string) => void;
 }) {
   const t = useTranslations("ipsec");

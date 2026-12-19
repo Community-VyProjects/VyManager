@@ -41,6 +41,7 @@ import {
   type RAConnectionContext,
   type RAPoolDraft,
   type RadiusServerDraft,
+  type S2SPeerContext,
   type S2SPeerDraft,
 } from "./ipsec-save-ops";
 import {
@@ -158,8 +159,18 @@ const raContext = (patch: Partial<RAConnectionContext> = {}): RAConnectionContex
   connections: ["ra"],
   dhcpServer: null,
   radiusServers: 0,
+  ikeKeyExchange: { IKE: "ikev2", I: "ikev2", V1: "ikev1", UNSET: "" },
   ...patch,
 });
+
+const s2sContext = (patch: Partial<S2SPeerContext> = {}): S2SPeerContext => ({
+  peers: [],
+  ikeKeyExchange: { IKE: "ikev2", V1: "ikev1", UNSET: "" },
+  espMode: { ESP: "tunnel", TR: "transport" },
+  ...patch,
+});
+
+const noUsers = { peers: [], connections: [] };
 
 function poolDraft(patch: Partial<RAPoolDraft> = {}): RAPoolDraft {
   return { name: "pool1", prefix: "", name_servers: [], exclude: [], range_start: "", range_stop: "", ...patch };
@@ -219,28 +230,70 @@ describe("IKE groups", () => {
     ]);
   });
 
+  it("drops a new proposal row added and never filled, and keeps an emptied stored one", () => {
+    const stored: IKEGroup = { name: "IKE", proposals: [{ number: "1", encryption: "aes128" }] };
+    // A new row is numbered when added: unfilled, it is not sent and not checked.
+    assert.deepEqual(ikeGroupOps(stored, ikeDraft({ proposals: [row("1", { encryption: "aes128" }), row("2")] })), []);
+    assert.equal(ikeGroupProblem(stored, ikeDraft({ proposals: [row("1", { encryption: "aes128" }), row("70000")] }),
+      [], noUsers), null);
+    assert.deepEqual(names(ikeGroupOps(null, ikeDraft({ proposals: [row("1")] }))), ["create_ike_group"]);
+    // A stored row emptied on screen stays and loses its fields.
+    assert.deepEqual(ikeGroupOps(stored, ikeDraft({ proposals: [row("1")] })), [
+      { op: "create_ike_group" },
+      { op: "delete_ike_group_proposal_encryption", value: "1" },
+    ]);
+  });
+
+  it("keeps ikev2 on a group a connection, or a peer with a PPK id or childless, uses", () => {
+    const stored: IKEGroup = { name: "IKE", key_exchange: "ikev2", proposals: [] };
+    const peer = { ...storedPeer(), authentication: { ...storedPeer().authentication, ppk_id: "pp" } };
+    const childless = { ...storedPeer(), childless: "allow" };
+    const users = (peers: SiteToSitePeer[], connections: RAConnection[]) => ({ peers, connections });
+    assert.deepEqual(ikeGroupProblem(stored, ikeDraft({ key_exchange: "ikev1" }), [], users([], [storedConnection()])),
+      { problem: "ikev2InUse", params: { name: "IKE", user: "ra" } });
+    assert.equal(ikeGroupProblem(stored, ikeDraft({ key_exchange: "" }), [], users([peer], []))?.problem, "ikev2InUse");
+    assert.equal(ikeGroupProblem(stored, ikeDraft({ key_exchange: "" }), [], users([childless], []))?.problem,
+      "ikev2InUse");
+    // A plain peer does not need ikev2; a group left at ikev2 or never on it is not checked.
+    assert.equal(ikeGroupProblem(stored, ikeDraft({ key_exchange: "ikev1" }), [], users([storedPeer()], [])), null);
+    assert.equal(ikeGroupProblem(stored, ikeDraft({ key_exchange: "ikev2", lifetime: "60" }), [],
+      users([], [storedConnection()])), null);
+    assert.equal(ikeGroupProblem({ ...stored, key_exchange: "ikev1" }, ikeDraft({ key_exchange: "" }), [],
+      users([], [storedConnection()])), null);
+  });
+
   it("checks the name, the ranges and the proposal numbers", () => {
-    assert.equal(ikeGroupProblem(null, ikeDraft({ name: " " }), [])?.problem, "nameRequired");
-    assert.deepEqual(ikeGroupProblem(null, ikeDraft(), ["IKE"]), { problem: "nameExists", params: { name: "IKE" } });
-    assert.equal(ikeGroupProblem({ name: "IKE", proposals: [] }, ikeDraft(), ["IKE"]), null);
-    assert.deepEqual(ikeGroupProblem(null, ikeDraft({ lifetime: "90000" }), []),
+    assert.equal(ikeGroupProblem(null, ikeDraft({ name: " " }), [], noUsers)?.problem, "nameRequired");
+    assert.deepEqual(ikeGroupProblem(null, ikeDraft(), ["IKE"], noUsers), { problem: "nameExists", params: { name: "IKE" } });
+    assert.equal(ikeGroupProblem({ name: "IKE", proposals: [] }, ikeDraft(), ["IKE"], noUsers), null);
+    assert.deepEqual(ikeGroupProblem(null, ikeDraft({ lifetime: "90000" }), [], noUsers),
       { problem: "lifetimeRange", params: { ...IPSEC_RANGES.ikeLifetime } });
-    assert.equal(ikeGroupProblem(null, ikeDraft({ dpd_interval: "1" }), [])?.problem, "dpdIntervalRange");
-    assert.equal(ikeGroupProblem(null, ikeDraft({ dpd_timeout: "x" }), [])?.problem, "dpdTimeoutRange");
-    assert.equal(ikeGroupProblem(null, ikeDraft({ proposals: [row("", { hash: "sha1" })] }), [])?.problem,
-      "proposalNumberRequired");
-    assert.equal(ikeGroupProblem(null, ikeDraft({ proposals: [row("0")] }), [])?.problem, "proposalRange");
-    assert.deepEqual(ikeGroupProblem(null, ikeDraft({ proposals: [row("1"), row(" 1")] }), []),
-      { problem: "proposalDuplicate", params: { number: "1" } });
+    assert.equal(ikeGroupProblem(null, ikeDraft({ dpd_interval: "1" }), [], noUsers)?.problem, "dpdIntervalRange");
+    assert.equal(ikeGroupProblem(null, ikeDraft({ dpd_timeout: "x" }), [], noUsers)?.problem, "dpdTimeoutRange");
+    assert.deepEqual(ikeGroupProblem(null, ikeDraft({ proposals: [row("65536", { hash: "sha1" })] }), [], noUsers),
+      { problem: "proposalRange", params: { ...IPSEC_RANGES.proposal, number: "65536" } });
     // 1.4 commits an AEAD proposal whose hash maps to no PRF (1.5 refuses it): the device decides.
     assert.equal(
-      ikeGroupProblem(null, ikeDraft({ proposals: [row("3", { encryption: "aes128gcm128", hash: "aes128gmac" })] }), []),
+      ikeGroupProblem(null, ikeDraft({ proposals: [row("3", { encryption: "aes128gcm128", hash: "aes128gmac" })] }), [], noUsers),
       null,
     );
   });
 });
 
 describe("ESP groups", () => {
+  it("refuses transport mode on a group a tunnel with prefixes or an unfixed protocol uses", () => {
+    const stored = { name: "ESP", mode: "tunnel", proposals: [] };
+    // storedPeer's tunnel 0 uses the default group ESP and has prefixes.
+    assert.deepEqual(espGroupProblem(stored, espDraft({ mode: "transport" }), [], [storedPeer()]),
+      { problem: "transportInUse", params: { name: "ESP", user: "peer1", number: "0" } });
+    const gre = { ...storedPeer(), local_address: "any", tunnels: [{ number: "1", protocol: "gre" }] };
+    assert.equal(espGroupProblem(stored, espDraft({ mode: "transport" }), [], [gre])?.problem, "transportInUse");
+    const fixed = { ...gre, local_address: "192.0.2.1" };
+    assert.equal(espGroupProblem(stored, espDraft({ mode: "transport" }), [], [fixed]), null);
+    const other = { ...storedPeer(), default_esp_group: "ESP2" };
+    assert.equal(espGroupProblem(stored, espDraft({ mode: "transport" }), [], [other]), null);
+  });
+
   it("creates, diffs and checks the life ranges wider than u32", () => {
     assert.deepEqual(names(espGroupOps(null, espDraft({ pfs: "dh-group14", compression: true,
       proposals: [row("1", { encryption: "aes256", esn: "required" })] }))), [
@@ -252,10 +305,10 @@ describe("ESP groups", () => {
       { op: "create_esp_group" },
       { op: "delete_esp_group_proposal_esn", value: "1" },
     ]);
-    assert.equal(espGroupProblem(null, espDraft({ life_bytes: "26843545600000" }), []), null);
-    assert.equal(espGroupProblem(null, espDraft({ life_bytes: "26843545600001" }), [])?.problem, "lifeBytesRange");
-    assert.equal(espGroupProblem(null, espDraft({ life_packets: "999" }), [])?.problem, "lifePacketsRange");
-    assert.equal(espGroupProblem(null, espDraft({ lifetime: "29" }), [])?.problem, "lifetimeRange");
+    assert.equal(espGroupProblem(null, espDraft({ life_bytes: "26843545600000" }), [], []), null);
+    assert.equal(espGroupProblem(null, espDraft({ life_bytes: "26843545600001" }), [], [])?.problem, "lifeBytesRange");
+    assert.equal(espGroupProblem(null, espDraft({ life_packets: "999" }), [], [])?.problem, "lifePacketsRange");
+    assert.equal(espGroupProblem(null, espDraft({ lifetime: "29" }), [], [])?.problem, "lifetimeRange");
   });
 });
 
@@ -268,7 +321,7 @@ describe("site-to-site peers", () => {
     const draft = { ...s2sPeerDraft(null), name: "p", ike_group: "IKE", local_address: "any",
       remote_addresses: ["vpn.example.com"], tunnels: [{ ...emptyTunnelRow("0"), esp_group: "ESP",
         local_prefixes: ["10.0.0.0/24"], disabled: true }] };
-    assert.equal(s2sPeerProblem(null, draft, []), null);
+    assert.equal(s2sPeerProblem(null, draft, s2sContext()), null);
     assert.deepEqual(s2sPeerOps(null, draft), [
       { op: "create_s2s_peer" },
       { op: "set_s2s_peer_ike_group", value: "IKE" },
@@ -341,43 +394,83 @@ describe("site-to-site peers", () => {
 
   it("checks what the lab verify needs and the formats of added values only", () => {
     const stored = storedPeer();
-    assert.equal(s2sPeerProblem(null, peerDraft(), ["peer1"])?.problem, "nameExists");
-    assert.equal(s2sPeerProblem(null, peerDraft({ name: "a.b" }), [])?.problem, "nameInvalid");
-    assert.equal(s2sPeerProblem(stored, peerDraft({ ike_group: "" }), [])?.problem, "ikeGroupRequired");
-    assert.equal(s2sPeerProblem(stored, peerDraft({ remote_addresses: [] }), [])?.problem, "remoteAddressRequired");
-    assert.equal(s2sPeerProblem(stored, peerDraft({ remote_addresses: ["bad addr"] }), [])?.problem,
+    assert.equal(s2sPeerProblem(null, peerDraft(), s2sContext({ peers: ["peer1"] }))?.problem, "nameExists");
+    assert.equal(s2sPeerProblem(null, peerDraft({ name: "a.b" }), s2sContext())?.problem, "nameInvalid");
+    assert.equal(s2sPeerProblem(stored, peerDraft({ ike_group: "" }), s2sContext())?.problem, "ikeGroupRequired");
+    // The lab commits a peer without a remote address.
+    assert.equal(s2sPeerProblem(stored, peerDraft({ remote_addresses: [] }), s2sContext()), null);
+    assert.equal(s2sPeerProblem(stored, peerDraft({ remote_addresses: ["bad addr"] }), s2sContext())?.problem,
       "remoteAddressInvalid");
-    assert.equal(s2sPeerProblem(stored, peerDraft({ local_address: "" }), [])?.problem, "localAddressRequired");
-    assert.equal(s2sPeerProblem(stored, peerDraft({ local_address: "", dhcp_interface: "eth0" }), []), null);
-    assert.equal(s2sPeerProblem(stored, peerDraft({ dhcp_interface: "eth0", vti_bind: "vti0" }), [])?.problem,
+    assert.equal(s2sPeerProblem(stored, peerDraft({ local_address: "" }), s2sContext())?.problem, "localAddressRequired");
+    assert.equal(s2sPeerProblem(stored, peerDraft({ local_address: "", dhcp_interface: "eth0" }), s2sContext()), null);
+    assert.equal(s2sPeerProblem(stored, peerDraft({ dhcp_interface: "eth0", vti_bind: "vti0" }), s2sContext())?.problem,
       "vtiSingleLocal");
-    assert.equal(s2sPeerProblem(stored, peerDraft({ auth_mode: "" }), [])?.problem, "authModeRequired");
-    assert.equal(s2sPeerProblem(stored, peerDraft({ auth_mode: IPSEC_X509 }), [])?.problem, "caRequired");
-    assert.equal(s2sPeerProblem(stored, peerDraft({ auth_mode: IPSEC_X509, ca_certificates: ["CA"] }), [])?.problem,
+    assert.equal(s2sPeerProblem(stored, peerDraft({ auth_mode: "" }), s2sContext())?.problem, "authModeRequired");
+    assert.equal(s2sPeerProblem(stored, peerDraft({ auth_mode: IPSEC_X509 }), s2sContext())?.problem, "caRequired");
+    assert.equal(s2sPeerProblem(stored, peerDraft({ auth_mode: IPSEC_X509, ca_certificates: ["CA"] }), s2sContext())?.problem,
       "certificateRequired");
     assert.equal(s2sPeerProblem(stored, peerDraft({ auth_mode: IPSEC_X509, ca_certificates: ["CA"], certificate: "c",
-      x509_passphrase: MASKED_SECRET }), [])?.problem, "passphraseIsMask");
-    assert.equal(s2sPeerProblem(stored, peerDraft({ auth_mode: IPSEC_RSA, rsa_local_key: "a" }), [])?.problem,
+      x509_passphrase: MASKED_SECRET }), s2sContext())?.problem, "passphraseIsMask");
+    assert.equal(s2sPeerProblem(stored, peerDraft({ auth_mode: IPSEC_RSA, rsa_local_key: "a" }), s2sContext())?.problem,
       "remoteKeyRequired");
-    assert.equal(s2sPeerProblem(stored, peerDraft({ tunnels: [] }), [])?.problem, "tunnelOrVtiRequired");
-    assert.equal(s2sPeerProblem(stored, peerDraft({ tunnels: [], vti_bind: "vti0" }), []), null);
-    assert.equal(s2sPeerProblem(stored, peerDraft({ default_esp_group: "" }), [])?.problem, "tunnelEspGroupRequired");
-    assert.equal(s2sPeerProblem(stored, peerDraft({ tunnels: [{ ...emptyTunnelRow(""), protocol: "tcp" }] }), [])
-      ?.problem, "tunnelNumberRequired");
-    assert.equal(s2sPeerProblem(stored, peerDraft({ tunnels: [emptyTunnelRow("1"), emptyTunnelRow("1")] }), [])
-      ?.problem, "tunnelDuplicate");
-    assert.deepEqual(s2sPeerProblem(stored, peerDraft({ tunnels: [{ ...emptyTunnelRow("1"), local_port: "0" }] }), []),
+    assert.equal(s2sPeerProblem(stored, peerDraft({ tunnels: [] }), s2sContext())?.problem, "tunnelOrVtiRequired");
+    assert.equal(s2sPeerProblem(stored, peerDraft({ tunnels: [], vti_bind: "vti0" }), s2sContext()), null);
+    assert.equal(s2sPeerProblem(stored, peerDraft({ default_esp_group: "" }), s2sContext())?.problem, "tunnelEspGroupRequired");
+    assert.deepEqual(s2sPeerProblem(stored, peerDraft({ tunnels: [{ ...emptyTunnelRow("1"), local_port: "0" }] }), s2sContext()),
       { problem: "tunnelLocalPortRange", params: { ...IPSEC_RANGES.port, number: "1" } });
-    assert.equal(s2sPeerProblem(stored, peerDraft({ tunnels: [{ ...emptyTunnelRow("1"), priority: "101" }] }), [])
+    assert.equal(s2sPeerProblem(stored, peerDraft({ tunnels: [{ ...emptyTunnelRow("1"), priority: "101" }] }), s2sContext())
       ?.problem, "tunnelPriorityRange");
     assert.deepEqual(s2sPeerProblem(stored, peerDraft({ tunnels: [{ ...emptyTunnelRow("1"),
-      local_prefixes: ["10.0.0.1/24"] }] }), []), { problem: "prefixInvalid", params: { value: "10.0.0.1/24" } });
-    assert.equal(s2sPeerProblem(stored, peerDraft({ replay_window: "2041" }), [])?.problem, "replayWindowRange");
-    assert.equal(s2sPeerProblem(stored, peerDraft({ virtual_addresses: ["x"] }), [])?.problem,
+      local_prefixes: ["10.0.0.1/24"] }] }), s2sContext()), { problem: "prefixInvalid", params: { value: "10.0.0.1/24" } });
+    assert.equal(s2sPeerProblem(stored, peerDraft({ replay_window: "2041" }), s2sContext())?.problem, "replayWindowRange");
+    assert.equal(s2sPeerProblem(stored, peerDraft({ virtual_addresses: ["x"] }), s2sContext())?.problem,
       "virtualAddressInvalid");
     // A stored value a check would refuse does not block an unrelated edit.
     const odd = { ...storedPeer(), local_address: "not-an-ip", description: "d".repeat(300) };
-    assert.equal(s2sPeerProblem(odd, { ...s2sPeerDraft(odd), disabled: true }, []), null);
+    assert.equal(s2sPeerProblem(odd, { ...s2sPeerDraft(odd), disabled: true }, s2sContext()), null);
+  });
+
+  it("needs an ikev2 group for a PPK id or childless", () => {
+    const stored = storedPeer();
+    assert.deepEqual(s2sPeerProblem(stored, peerDraft({ ppk_id: "pp", ike_group: "V1" }), s2sContext()),
+      { problem: "ikev2Required", params: { name: "V1" } });
+    assert.equal(s2sPeerProblem(stored, peerDraft({ childless: "allow", ike_group: "UNSET" }), s2sContext())?.problem,
+      "ikev2Required");
+    assert.equal(s2sPeerProblem(stored, peerDraft({ ppk_id: "pp", childless: "allow" }), s2sContext()), null);
+    // Without either, an ikev1 group is fine (the ikev2-reauth rule is the device's: 1.4 commits it).
+    assert.equal(s2sPeerProblem(stored, peerDraft({ ike_group: "V1", ikev2_reauth: "yes" }), s2sContext()), null);
+  });
+
+  it("refuses prefixes, and a protocol without a fixed local address, on a transport-mode tunnel", () => {
+    const stored = storedPeer();
+    // Tunnel 0 has prefixes; its effective group is the peer default.
+    assert.deepEqual(s2sPeerProblem(stored, peerDraft({ default_esp_group: "TR" }), s2sContext()),
+      { problem: "tunnelTransportPrefix", params: { number: "0", name: "TR" } });
+    const gre = { ...emptyTunnelRow("0"), esp_group: "TR", protocol: "gre" };
+    assert.equal(s2sPeerProblem(stored, peerDraft({ local_address: "any", tunnels: [gre] }), s2sContext())?.problem,
+      "tunnelTransportProtocol");
+    assert.equal(s2sPeerProblem(stored, peerDraft({ local_address: "", dhcp_interface: "eth0", tunnels: [gre] }),
+      s2sContext())?.problem, "tunnelTransportProtocol");
+    assert.equal(s2sPeerProblem(stored, peerDraft({ tunnels: [gre] }), s2sContext()), null);
+  });
+
+  it("drops a new tunnel row added and never filled, and keeps an emptied stored one", () => {
+    const stored = storedPeer();
+    const added = peerDraft({ tunnels: [...peerDraft().tunnels, emptyTunnelRow("1")] });
+    assert.deepEqual(s2sPeerOps(stored, added), []);
+    assert.equal(s2sPeerProblem(stored, { ...added, default_esp_group: "" }, s2sContext())?.problem,
+      "tunnelEspGroupRequired");
+    assert.equal(s2sPeerProblem(stored, peerDraft({ tunnels: [emptyTunnelRow("1")], vti_bind: "vti0" }), s2sContext()),
+      null);
+    // A peer whose only row is new and empty has no tunnel.
+    assert.equal(s2sPeerProblem(null, { ...peerDraft({ name: "p2", tunnels: [emptyTunnelRow("0")] }) }, s2sContext())
+      ?.problem, "tunnelOrVtiRequired");
+    assert.deepEqual(s2sPeerOps(stored, peerDraft({ tunnels: [emptyTunnelRow("0")] })), [
+      { op: "create_s2s_peer" },
+      { op: "create_s2s_peer_tunnel", value: "0" },
+      { op: "delete_s2s_peer_tunnel_local_prefix", value: "0|10.0.0.0/24" },
+      { op: "delete_s2s_peer_tunnel_remote_prefix", value: "0|10.1.0.0/24" },
+    ]);
   });
 
   it("numbers a new row after every row on screen and every stored row", () => {
@@ -444,6 +537,59 @@ describe("remote-access connections", () => {
     ]);
   });
 
+  it("needs an IKE group with key exchange set to ikev2", () => {
+    const stored = storedConnection();
+    assert.deepEqual(raConnectionProblem(stored, { ...raConnectionDraft(stored), ike_group: "V1" }, raContext()),
+      { problem: "ikev2Required", params: { name: "V1" } });
+    assert.equal(raConnectionProblem(stored, { ...raConnectionDraft(stored), ike_group: "UNSET" }, raContext())?.problem,
+      "ikev2Required");
+    assert.equal(raConnectionProblem(stored, raConnectionDraft(stored), raContext()), null);
+  });
+
+  it("keeps the x509 leaves while an x509 or eap-tls client mode reads them", () => {
+    const stored: RAConnection = { ...storedConnection(), auth_server_mode: IPSEC_X509, auth_psk: null,
+      auth_client_mode: "eap-tls", auth_x509_ca_cert: ["CA"], auth_x509_cert: "c", auth_x509_passphrase: MASKED_SECRET };
+    // Leaving server-mode x509 for PSK keeps the CA and certificate the eap-tls client reads.
+    assert.deepEqual(raConnectionOps(stored, { ...raConnectionDraft(stored), server_mode: IPSEC_PSK, psk: "s" }), [
+      { op: "set_ra_connection_auth_server_mode", value: IPSEC_PSK },
+      { op: "set_ra_connection_auth_psk", value: "s" },
+    ]);
+    // With neither reading them, they go.
+    assert.deepEqual(names(raConnectionOps(stored, { ...raConnectionDraft(stored), server_mode: IPSEC_PSK, psk: "s",
+      client_mode: "eap-mschapv2" })), ["set_ra_connection_auth_server_mode", "set_ra_connection_auth_client_mode",
+      "set_ra_connection_auth_psk", "delete_ra_connection_auth_x509_ca_cert", "delete_ra_connection_auth_x509_cert",
+      "delete_ra_connection_auth_x509_passphrase"]);
+    // A PSK server with an x509 client sets the CA and certificate, and needs both once either is set.
+    const psk = storedConnection();
+    const x509Client = { ...raConnectionDraft(psk), client_mode: "x509", ca_certificates: ["CA"], certificate: "c" };
+    assert.equal(raConnectionProblem(psk, x509Client, raContext()), null);
+    assert.deepEqual(names(raConnectionOps(psk, x509Client)), ["set_ra_connection_auth_client_mode",
+      "set_ra_connection_auth_x509_ca_cert", "set_ra_connection_auth_x509_cert"]);
+    assert.equal(raConnectionProblem(psk, { ...x509Client, certificate: "" }, raContext())?.problem,
+      "certificateRequired");
+    assert.equal(raConnectionProblem(psk, { ...x509Client, client_mode: "eap-tls", ca_certificates: [] }, raContext())
+      ?.problem, "caRequired");
+    // Neither set: the client mode alone is not refused (the lab verify needs them only for server x509).
+    assert.equal(raConnectionProblem(psk, { ...x509Client, ca_certificates: [], certificate: "" }, raContext()), null);
+    // Not read: whatever the draft holds is dropped and not checked.
+    assert.equal(raConnectionProblem(psk, { ...x509Client, client_mode: "", certificate: "" }, raContext()), null);
+  });
+
+  it("needs a password for a new or renamed user; blank keeps a stored one", () => {
+    const stored = storedConnection();
+    const users = (rows: { username: string; password: string; disabled: boolean }[]) =>
+      ({ ...raConnectionDraft(stored), users: rows });
+    assert.equal(raConnectionProblem(stored, users([{ username: "alice", password: "", disabled: false }]), raContext()),
+      null);
+    assert.deepEqual(raConnectionProblem(stored, users([{ username: "bob", password: "", disabled: false }]),
+      raContext()), { problem: "userPasswordRequired", params: { name: "bob" } });
+    // A rename deletes alice and creates alice2: it needs a password too.
+    assert.equal(raConnectionProblem(stored, users([{ username: "alice2", password: " ", disabled: true }]),
+      raContext())?.problem, "userPasswordRequired");
+    assert.equal(raConnectionProblem(stored, users([{ username: "alice2", password: "pw", disabled: false }]),
+      raContext()), null);
+  });
+
   it("checks what the lab verify needs, the pools and the user rows", () => {
     const stored = storedConnection();
     const draft = (patch: Partial<ReturnType<typeof raConnectionDraft>>) => ({ ...raConnectionDraft(stored), ...patch });
@@ -486,15 +632,18 @@ describe("remote-access connections", () => {
 
 describe("remote-access pools", () => {
   it("diffs the leaves and lists", () => {
-    assert.deepEqual(raPoolOps(null, poolDraft({ prefix: "10.0.0.0/24", name_servers: ["10.0.0.1"] })), [
+    assert.deepEqual(raPoolOps(null, poolDraft({ prefix: "10.0.0.0/24", name_servers: ["10.0.0.1"] }), true), [
       { op: "create_ra_pool" },
       { op: "set_ra_pool_prefix", value: "10.0.0.0/24" },
       { op: "set_ra_pool_name_server", value: "10.0.0.1" },
     ]);
     const stored = { name: "pool1", range_start: "10.0.0.1", range_stop: "10.0.0.9", exclude: ["10.0.0.4/32"] };
     assert.deepEqual(raPoolOps(stored, poolDraft({ range_start: "10.0.0.1", range_stop: "10.0.0.9",
-      exclude: ["10.0.0.4/32"] })), []);
-    assert.deepEqual(raPoolOps(stored, poolDraft({ prefix: "10.0.0.0/24" })), [
+      exclude: ["10.0.0.4/32"] }), true), []);
+    // Without the range node the check does not read the range, and the emit does not send it.
+    assert.deepEqual(names(raPoolOps(null, poolDraft({ prefix: "10.0.0.0/24", range_start: "10.0.0.1" }), false)),
+      ["create_ra_pool", "set_ra_pool_prefix"]);
+    assert.deepEqual(raPoolOps(stored, poolDraft({ prefix: "10.0.0.0/24" }), true), [
       { op: "create_ra_pool" },
       { op: "set_ra_pool_prefix", value: "10.0.0.0/24" },
       { op: "delete_ra_pool_exclude", value: "10.0.0.4/32" },
@@ -529,13 +678,14 @@ describe("profiles", () => {
   const draft = (patch: Partial<ProfileDraft> = {}): ProfileDraft => ({ name: "dmvpn", disabled: false,
     ike_group: "IKE", esp_group: "ESP", auth_mode: IPSEC_PSK, psk: "", bind_tunnels: [], ...patch });
 
-  it("keeps the PSK by the mask rule and drops it with its mode", () => {
+  it("keeps a stored PSK when blank, sets a typed one and drops it with its mode", () => {
     const stored = { name: "dmvpn", ike_group: "IKE", esp_group: "ESP", auth_mode: IPSEC_PSK, auth_psk: MASKED_SECRET,
       bind_tunnels: ["tun0"] };
-    assert.deepEqual(profileOps(stored, draft({ psk: MASKED_SECRET, bind_tunnels: ["tun0"] })), []);
+    assert.deepEqual(profileOps(stored, draft({ bind_tunnels: ["tun0"] })), []);
+    assert.deepEqual(names(profileOps(stored, draft({ psk: "new", bind_tunnels: ["tun0"] }))),
+      ["create_profile", "set_profile_auth_psk"]);
     assert.deepEqual(profileOps(stored, draft({ psk: "", bind_tunnels: ["tun1"] })), [
       { op: "create_profile" },
-      { op: "delete_profile_auth_psk" },
       { op: "delete_profile_bind_tunnel", value: "tun0" },
       { op: "set_profile_bind_tunnel", value: "tun1" },
     ]);
@@ -551,6 +701,11 @@ describe("profiles", () => {
     assert.equal(profileProblem(null, draft({ esp_group: "" }), [])?.problem, "espGroupRequired");
     assert.equal(profileProblem(null, draft({ auth_mode: "" }), [])?.problem, "authModeRequired");
     assert.equal(profileProblem(null, draft({ psk: MASKED_SECRET }), [])?.problem, "secretIsMask");
+    // The lab commits PSK mode with no secret (an empty one): the screen requires it.
+    assert.equal(profileProblem(null, draft(), [])?.problem, "pskRequired");
+    assert.equal(profileProblem(null, draft({ psk: "s" }), []), null);
+    assert.equal(profileProblem({ name: "dmvpn", auth_mode: IPSEC_PSK, auth_psk: MASKED_SECRET }, draft(), ["dmvpn"]),
+      null);
   });
 });
 
@@ -639,16 +794,28 @@ describe("global settings", () => {
     assert.ok(!names(settingsOps(current, draft, false)).includes("set_options_retransmission_attempts"));
   });
 
+  it("keeps the DHCP server a connection's dhcp pool needs", () => {
+    const config = emptyConfig();
+    config.remote_access.dhcp = { server: "192.0.2.1" };
+    const current = settingsCurrent(config);
+    const cleared = { ...settingsDraft(current), dhcp_server: "" };
+    const dhcp = { ...storedConnection(), pools: ["dhcp"] };
+    assert.deepEqual(settingsProblem(current, cleared, false, [dhcp]),
+      { problem: "dhcpServerInUse", params: { user: "ra" } });
+    assert.equal(settingsProblem(current, cleared, false, [storedConnection()]), null);
+    assert.equal(settingsProblem(current, { ...cleared, dhcp_server: "192.0.2.2" }, false, [dhcp]), null);
+  });
+
   it("checks the DHCP server, the RADIUS timeout and the retransmission ranges", () => {
     const current = settingsCurrent(emptyConfig());
     const draft = settingsDraft(current);
-    assert.equal(settingsProblem(current, { ...draft, dhcp_server: "x" }, false)?.problem, "dhcpServerInvalid");
-    assert.equal(settingsProblem(current, { ...draft, radius_timeout: "241" }, false)?.problem, "radiusTimeoutRange");
-    assert.equal(settingsProblem(current, { ...draft, retransmission_base: "6" }, false), null);
-    assert.equal(settingsProblem(current, { ...draft, retransmission_base: "6" }, true)?.problem,
+    assert.equal(settingsProblem(current, { ...draft, dhcp_server: "x" }, false, [])?.problem, "dhcpServerInvalid");
+    assert.equal(settingsProblem(current, { ...draft, radius_timeout: "241" }, false, [])?.problem, "radiusTimeoutRange");
+    assert.equal(settingsProblem(current, { ...draft, retransmission_base: "6" }, false, []), null);
+    assert.equal(settingsProblem(current, { ...draft, retransmission_base: "6" }, true, [])?.problem,
       "retransmissionBaseRange");
-    assert.equal(settingsProblem(current, { ...draft, retransmission_base: "1.8" }, true), null);
-    assert.equal(settingsProblem(current, { ...draft, retransmission_timeout: "0" }, true)?.problem,
+    assert.equal(settingsProblem(current, { ...draft, retransmission_base: "1.8" }, true, []), null);
+    assert.equal(settingsProblem(current, { ...draft, retransmission_timeout: "0" }, true, [])?.problem,
       "retransmissionTimeoutRange");
   });
 });

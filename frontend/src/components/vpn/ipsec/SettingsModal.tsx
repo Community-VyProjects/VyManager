@@ -20,7 +20,7 @@ import { FormErrorLine } from "@/components/ui/form-error-line";
 import { InterfaceMultiSelect } from "@/components/ui/interface-multi-select";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { Loader2, Settings } from "lucide-react";
-import { ipsecService, IPSecCapabilities } from "@/lib/api/ipsec";
+import { ipsecService, IPSecCapabilities, RAConnection } from "@/lib/api/ipsec";
 import {
   IPSEC_RANGES,
   settingsDraft,
@@ -36,10 +36,12 @@ interface SettingsModalProps {
   onSuccess: () => void;
   capabilities: IPSecCapabilities | null;
   current: SettingsCurrent;
+  /** The remote-access connections: one with the `dhcp` pool keeps the DHCP server. */
+  connections: RAConnection[];
 }
 
 /** Mounted with a fresh key on every open, so the fields start from the settings on screen. */
-export function SettingsModal({ open, onOpenChange, onSuccess, capabilities, current }: SettingsModalProps) {
+export function SettingsModal({ open, onOpenChange, onSuccess, capabilities, current, connections }: SettingsModalProps) {
   const t = useTranslations("ipsecSettings");
   const tp = useTranslations("ipsec");
   const tc = useTranslations("common");
@@ -60,10 +62,11 @@ export function SettingsModal({ open, onOpenChange, onSuccess, capabilities, cur
   };
 
   const handleSubmit = async () => {
-    const issue = settingsProblem(current, draft, retransmission);
+    const issue = settingsProblem(current, draft, retransmission, connections);
     if (issue) {
       const { problem, params } = issue;
       switch (problem) {
+        case "dhcpServerInUse": setError(tp("modal.dhcpServerInUse", params)); break;
         case "dhcpServerInvalid": setError(tp("modal.ipv4Invalid", params)); break;
         case "radiusTimeoutRange":
           setError(tc("rangeError", { field: tp("page.settings.radiusTimeout"), ...params }));
@@ -96,7 +99,7 @@ export function SettingsModal({ open, onOpenChange, onSuccess, capabilities, cur
     { id: "ipsec-disable-route-autoinstall", key: "disable_route_autoinstall", label: tp("page.settings.disableRouteAutoinstall") },
     { id: "ipsec-flexvpn", key: "flexvpn", label: tp("page.settings.flexvpn") },
     { id: "ipsec-virtual-ip", key: "virtual_ip", label: tp("page.settings.virtualIp") },
-    { id: "ipsec-disable-uniqreqids", key: "disable_uniqreqids", label: t("settings.disableUniqReqIds") },
+    { id: "ipsec-disable-uniqreqids", key: "disable_uniqreqids", label: tp("page.settings.disableUniqReqIds") },
   ];
 
   return (
@@ -149,7 +152,7 @@ export function SettingsModal({ open, onOpenChange, onSuccess, capabilities, cur
             <div className="space-y-3">
               <p className="text-sm font-medium">{tp("page.settings.logging")}</p>
               <div className="space-y-2">
-                <Label htmlFor="ipsec-log-level">{t("settings.logLevel")}</Label>
+                <Label htmlFor="ipsec-log-level">{tp("page.settings.level")}</Label>
                 <NamedListSelect
                   id="ipsec-log-level"
                   value={draft.log_level}

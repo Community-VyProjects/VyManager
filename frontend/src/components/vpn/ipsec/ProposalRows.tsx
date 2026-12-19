@@ -27,7 +27,7 @@ interface ProposalRowsProps {
   disabled: boolean;
 }
 
-/** Proposal rows of an IKE or ESP group, keyed by position; each field picks from the served values. */
+/** Proposal rows of an IKE or ESP group, keyed by their number (assigned, not editable); each field picks from the served values. */
 export function ProposalRows({ idPrefix, rows, onChange, storedNumbers, values, disabled }: ProposalRowsProps) {
   const t = useTranslations("ipsecSettings");
   const tc = useTranslations("common");
@@ -44,8 +44,8 @@ export function ProposalRows({ idPrefix, rows, onChange, storedNumbers, values, 
     const number = nextFreeNumber(rows.map((row) => row.number), storedNumbers, IPSEC_RANGES.proposal.min);
     onChange([...rows, { number, encryption: "", hash: "", dh_group: "", prf: "", esn: "" }]);
   };
-  const update = (index: number, field: ProposalField, value: string) =>
-    onChange(rows.map((row, i) => (i === index ? { ...row, [field]: value } : row)));
+  const update = (number: string, field: ProposalField, value: string) =>
+    onChange(rows.map((row) => (row.number === number ? { ...row, [field]: value } : row)));
 
   return (
     <div className="space-y-3">
@@ -55,9 +55,9 @@ export function ProposalRows({ idPrefix, rows, onChange, storedNumbers, values, 
           <Plus className="h-4 w-4 mr-1" /> {tc("add")}
         </Button>
       </div>
-      {rows.map((row, i) => (
+      {rows.map((row) => (
         <div
-          key={i}
+          key={row.number}
           className={cn(
             "grid gap-2 items-end rounded-lg border p-3",
             fields.length === 5 ? "grid-cols-[auto_1fr_1fr_1fr_1fr_1fr_auto]"
@@ -70,12 +70,14 @@ export function ProposalRows({ idPrefix, rows, onChange, storedNumbers, values, 
           </div>
           {fields.map((field) => (
             <div key={field} className="space-y-1">
-              <Label htmlFor={`${idPrefix}-${i}-${field}`} className="text-xs text-muted-foreground">{labels[field]}</Label>
+              <Label htmlFor={`${idPrefix}-${row.number}-${field}`} className="text-xs text-muted-foreground">
+                {labels[field]}
+              </Label>
               <NamedListSelect
-                id={`${idPrefix}-${i}-${field}`}
+                id={`${idPrefix}-${row.number}-${field}`}
                 value={row[field]}
                 names={values[field] ?? []}
-                onValueChange={(value) => update(i, field, value)}
+                onValueChange={(value) => update(row.number, field, value)}
                 noneLabel={tc("default")}
                 disabled={disabled}
               />
@@ -87,7 +89,7 @@ export function ProposalRows({ idPrefix, rows, onChange, storedNumbers, values, 
             size="icon"
             className="h-9 w-9 text-destructive hover:bg-destructive/10"
             aria-label={tc("removeValue", { value: t("shared.proposalN", { number: row.number }) })}
-            onClick={() => onChange(rows.filter((_, j) => j !== i))}
+            onClick={() => onChange(rows.filter((other) => other.number !== row.number))}
             disabled={disabled}
           >
             <Trash2 className="h-4 w-4" />
@@ -103,9 +105,7 @@ export function useProposalMessage(): (problem: ProposalProblem, params: Record<
   const t = useTranslations("ipsecSettings");
   return (problem, params) => {
     switch (problem) {
-      case "proposalNumberRequired": return t("shared.proposalNumberRequired");
       case "proposalRange": return t("shared.proposalRange", params);
-      case "proposalDuplicate": return t("shared.proposalDuplicate", params);
     }
   };
 }

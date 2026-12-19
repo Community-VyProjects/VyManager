@@ -18,7 +18,7 @@ import { NamedListSelect } from "@/components/ui/named-list-select";
 import { NumberField } from "@/components/ui/number-field";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Loader2, Shield } from "lucide-react";
-import { ipsecService, ESPGroup, IPSecCapabilities } from "@/lib/api/ipsec";
+import { ipsecService, ESPGroup, IPSecCapabilities, SiteToSitePeer } from "@/lib/api/ipsec";
 import {
   espGroupProblem,
   IPSEC_RANGES,
@@ -36,6 +36,8 @@ interface ESPGroupModalProps {
   existingGroup: ESPGroup | null;
   /** Configured ESP group names; Add rejects them. */
   groupNames: string[];
+  /** The site-to-site peers: a group a tunnel cannot run in transport mode stays out of it. */
+  peers: SiteToSitePeer[];
 }
 
 /** Add's starting values: tunnel mode, PFS group 14, one AES-256 / SHA-256 proposal. */
@@ -54,6 +56,7 @@ export function ESPGroupModal({
   capabilities,
   existingGroup,
   groupNames,
+  peers,
 }: ESPGroupModalProps) {
   const t = useTranslations("ipsecSettings");
   const tm = useTranslations("ipsec");
@@ -82,7 +85,7 @@ export function ESPGroupModal({
   };
 
   const handleSubmit = async () => {
-    const issue = espGroupProblem(existingGroup, draft, groupNames);
+    const issue = espGroupProblem(existingGroup, draft, groupNames, peers);
     if (issue) {
       const { problem, params } = issue;
       switch (problem) {
@@ -91,6 +94,7 @@ export function ESPGroupModal({
         case "lifetimeRange": setError(tc("rangeError", { field: t("shared.lifetimeSeconds"), ...params })); break;
         case "lifeBytesRange": setError(tc("rangeError", { field: t("esp.lifeBytes"), ...params })); break;
         case "lifePacketsRange": setError(tc("rangeError", { field: t("esp.lifePackets"), ...params })); break;
+        case "transportInUse": setError(tm("modal.transportInUse", params)); break;
         default: setError(proposalMessage(problem, params));
       }
       return;

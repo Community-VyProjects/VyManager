@@ -9,9 +9,7 @@
     "esn": "ESN",
     "prf": "PRF",
     "proposalN": "Proposal {number}",
-    "proposalNumberRequired": "Every proposal needs a number",
-    "proposalRange": "Proposal number must be a whole number from {min} to {max}",
-    "proposalDuplicate": "Proposal {number} is listed twice"
+    "proposalRange": "Proposal number must be a whole number from {min} to {max}"
   },
   "psk": {
     "nameRequired": "PSK name is required",
@@ -76,8 +74,6 @@
     "updateFailed": "Failed to update settings",
     "title": "IPSec Global Settings",
     "description": "Configure global IPSec options, logging, and interfaces.",
-    "disableUniqReqIds": "Disable Unique Request IDs",
-    "logLevel": "Log Level",
     "baseRange": "Base must be a number from {min} to {max}"
   },
   "ppk": {
