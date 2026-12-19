@@ -161,7 +161,7 @@
     "ikeGroupRequired": "IKE group is required",
     "ikev2Required": "IKE group {name} must set key exchange to ikev2: remote access, a PPK and childless need IKEv2",
     "ikev2InUse": "{user} needs {name} with key exchange ikev2; change {user} first",
-    "transportInUse": "Tunnel {number} of peer {user} cannot run in transport mode (it has a prefix, or a protocol without a fixed local address); change the tunnel first",
+    "transportInUse": "Tunnel {number} of peer {user} cannot run in transport mode (it has a prefix, or a protocol without a fixed peer and local address); change the tunnel first",
     "dhcpServerInUse": "Connection {user} uses the dhcp pool, which needs the DHCP server",
     "espGroupRequired": "ESP group is required",
     "connectionNameInvalid": "{name} must be at least two characters, start with a letter and use letters, digits, - and _ only",
@@ -208,7 +208,7 @@
     "tunnelOrVtiRequired": "Add a tunnel or bind a VTI",
     "tunnelEspGroupRequired": "Tunnel {number} needs an ESP group (or set a default ESP group)",
     "tunnelTransportPrefix": "Tunnel {number}: ESP group {name} is in transport mode, which takes no local or remote prefix",
-    "tunnelTransportProtocol": "Tunnel {number}: ESP group {name} is in transport mode, so a protocol needs a fixed local address (not any)"
+    "tunnelTransportProtocol": "Tunnel {number}: ESP group {name} is in transport mode, so a protocol needs a fixed peer and local address (neither any nor 0.0.0.0)"
   },
   "raModal": {
     "nameRequired": "Connection name is required",

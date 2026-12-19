@@ -161,7 +161,7 @@
     "ikeGroupRequired": "IKE 组为必填项",
     "ikev2Required": "IKE 组 {name} 的密钥交换必须设为 ikev2：远程访问、PPK 和 childless 都需要 IKEv2",
     "ikev2InUse": "{user} 需要 {name} 使用 ikev2 密钥交换，请先修改 {user}",
-    "transportInUse": "对端 {user} 的隧道 {number} 不能使用传输模式（它有前缀，或在没有固定本地地址时设置了协议），请先修改该隧道",
+    "transportInUse": "对端 {user} 的隧道 {number} 不能使用传输模式（它有前缀，或在没有固定对端和本地地址时设置了协议），请先修改该隧道",
     "dhcpServerInUse": "连接 {user} 使用 dhcp 地址池，需要保留 DHCP 服务器",
     "espGroupRequired": "ESP 组为必填项",
     "connectionNameInvalid": "{name} 至少两个字符，必须以字母开头，且只能包含字母、数字、- 和 _",
@@ -208,7 +208,7 @@
     "tunnelOrVtiRequired": "请添加隧道或绑定 VTI",
     "tunnelEspGroupRequired": "隧道 {number} 需要 ESP 组（或设置默认 ESP 组）",
     "tunnelTransportPrefix": "隧道 {number}：ESP 组 {name} 为传输模式，不能设置本地或远端前缀",
-    "tunnelTransportProtocol": "隧道 {number}：ESP 组 {name} 为传输模式，设置协议时需要固定的本地地址（不能为 any）"
+    "tunnelTransportProtocol": "隧道 {number}：ESP 组 {name} 为传输模式，设置协议时需要固定的对端和本地地址（不能为 any 或 0.0.0.0）"
   },
   "raModal": {
     "nameRequired": "连接名称为必填项",

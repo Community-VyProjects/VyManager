@@ -59,7 +59,7 @@ const RA_CLIENT_EAP_RADIUS = "eap-radius";
 /** The client modes that read the connection's `authentication x509` CA and certificate. */
 const RA_CLIENT_X509_MODES = ["x509", "eap-tls"];
 
-/** The IKE key exchange the 1.5-only leaves (PPK id, childless) and every remote-access connection need. */
+/** The IKE key exchange the 1.5-only leaves (any `authentication ppk`, childless) and every remote-access connection need. */
 const IKEV2 = "ikev2";
 
 /** The ESP group mode that refuses tunnel prefixes and a protocol without a fixed local address. */
@@ -415,7 +415,7 @@ function peerHasPpk(auth: { ppk_id?: string | null; ppk_required?: boolean } | n
 
 /**
  * The first object that needs the IKE group at `ikev2` (lab verify): every remote-access
- * connection, and a site-to-site peer with a PPK id or `childless` (1.5).
+ * connection, and a site-to-site peer with any `authentication ppk` (id or `required`) or `childless` (1.5).
  */
 function ikev2User(name: string, users: GroupUsers): string | null {
   return users.connections.find((c) => text(c.ike_group) === name)?.name
@@ -447,14 +447,20 @@ export function ikeGroupProblem(
     ?? proposalProblem(draft.proposals, current?.proposals);
 }
 
+/**
+ * The IKE `mode` control shows unless key-exchange is ikev2; a stored mode always shows, so it can be cleared.
+ * A mode picked while the control was shown and then hidden is not sent.
+ */
+export function ikeModeShown(current: IKEGroup | null, draft: Pick<IKEGroupDraft, "key_exchange">): boolean {
+  return text(draft.key_exchange) !== IKEV2 || !!text(current?.mode);
+}
+
 /** Ops for one IKE group; `current` null creates it. The item is the group name. */
 export function ikeGroupOps(current: IKEGroup | null, draft: IKEGroupDraft): BatchOperation[] {
   const ops: BatchOperation[] = [];
   leaf(ops, "set_ike_group_key_exchange", "delete_ike_group_key_exchange", current?.key_exchange, draft.key_exchange);
   leaf(ops, "set_ike_group_lifetime", "delete_ike_group_lifetime", current?.lifetime, draft.lifetime);
-  // The mode control is hidden at ikev2 unless a mode is stored: a mode picked on the way is not sent.
-  const modeShown = text(draft.key_exchange) !== IKEV2 || !!text(current?.mode);
-  leaf(ops, "set_ike_group_mode", "delete_ike_group_mode", current?.mode, modeShown ? draft.mode : "");
+  leaf(ops, "set_ike_group_mode", "delete_ike_group_mode", current?.mode, ikeModeShown(current, draft) ? draft.mode : "");
   leaf(ops, "set_ike_group_close_action", "delete_ike_group_close_action", current?.close_action, draft.close_action);
   leaf(ops, "set_ike_group_dpd_action", "delete_ike_group_dpd_action", current?.dpd_action, draft.dpd_action);
   leaf(ops, "set_ike_group_dpd_interval", "delete_ike_group_dpd_interval", current?.dpd_interval, draft.dpd_interval);

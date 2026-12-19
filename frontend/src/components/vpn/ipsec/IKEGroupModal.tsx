@@ -22,6 +22,7 @@ import { ipsecService, IKEGroup, IPSecCapabilities } from "@/lib/api/ipsec";
 import {
   IPSEC_RANGES,
   ikeGroupProblem,
+  ikeModeShown,
   proposalRow,
   type GroupUsers,
   type IKEGroupDraft,
@@ -40,9 +41,6 @@ interface IKEGroupModalProps {
   /** The peers and connections: a group one of them needs at ikev2 cannot move off it. */
   users: GroupUsers;
 }
-
-/** The `key-exchange` value that has no IKEv1 mode. */
-const IKEV2 = "ikev2";
 
 /** Add's starting values: IKEv2 with one AES-256 / SHA-256 / group 14 proposal. */
 const ADD_DEFAULTS = {
@@ -164,7 +162,7 @@ export function IKEGroupModal({
 
             <div className="grid grid-cols-2 gap-4">
               {/* Mode is an IKEv1 setting: hidden at ikev2 (the save then sends none) unless a stored mode is left to clear. */}
-              {(draft.key_exchange !== IKEV2 || !!existingGroup?.mode) && (
+              {ikeModeShown(existingGroup ?? null, draft) && (
                 <div className="space-y-2">
                   <Label htmlFor="ike-mode">{t("shared.mode")}</Label>
                   <NamedListSelect
