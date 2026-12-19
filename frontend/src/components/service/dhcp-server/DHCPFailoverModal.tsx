@@ -20,15 +20,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { AlertCircle } from "lucide-react";
 import { pkiService } from "@/lib/api/pki";
 import {
   dhcpServerService,
   type DHCPCapabilitiesResponse,
   type DHCPFailoverConfig,
 } from "@/lib/api/dhcp-server";
-import { failedSaveMessage } from "./dhcp-save";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 
 interface DHCPFailoverModalProps {
   open: boolean;
@@ -90,7 +89,7 @@ export function DHCPFailoverModal({
         .catch((err) => {
           setCerts([]);
           setCas([]);
-          setError((err as ApiError).message || tp("page.failedToLoad"));
+          setError(caughtMessage(err, tp("page.failedToLoad")));
         });
     }
   }, [open, failover, canCert, tp]);
@@ -103,16 +102,11 @@ export function DHCPFailoverModal({
     setLoading(true);
     setError(null);
     try {
-      const result = await dhcpServerService.saveFailover(failover, form, canCert);
-      const saveError = failedSaveMessage(result, t("failover.saveFailed"));
-      if (saveError) {
-        setError(saveError);
-        return;
-      }
+      await dhcpServerService.saveFailover(failover, form, canCert);
       onOpenChange(false);
       onSuccess();
     } catch (err) {
-      setError((err as ApiError).message || t("failover.saveFailed"));
+      setError(caughtMessage(err, t("failover.saveFailed")));
     } finally {
       setLoading(false);
     }
@@ -225,12 +219,7 @@ export function DHCPFailoverModal({
               </div>
             </>
           )}
-          {error && (
-            <div className="flex items-center gap-2 p-3 rounded-lg bg-destructive/10 border border-destructive/20">
-              <AlertCircle className="h-4 w-4 text-destructive" />
-              <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
-            </div>
-          )}
+          <FormErrorLine message={error} />
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={loading}>

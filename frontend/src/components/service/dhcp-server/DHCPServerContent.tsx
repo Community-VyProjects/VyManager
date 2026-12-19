@@ -1,14 +1,8 @@
 "use client";
 
 import { Card } from "@/components/ui/card";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogDescription,
-  DialogFooter,
-} from "@/components/ui/dialog";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import {
   Table,
   TableBody,
@@ -31,7 +25,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Plus, Search, RefreshCw, AlertCircle, Server, Network, Clock, Pencil, Trash2, MapPin, Activity, Wifi, Monitor, Globe, Settings2, Loader2, Power, PowerOff } from "lucide-react";
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { useSearchParams } from "next/navigation";
 import {
@@ -46,11 +40,8 @@ import {
 import { cn } from "@/lib/utils";
 import { ClickableSubnet } from "@/components/ui/clickable-items";
 import { DHCPServerModal } from "./DHCPServerModal";
-import { DeleteDHCPModal } from "./DeleteDHCPModal";
-import { failedSaveMessage } from "./dhcp-save";
 import { isIPInSubnet } from "./dhcp-server-form";
 import { ipv4ToNumber } from "@/lib/validators/ipv4-address";
-import { DeleteStaticMappingModal } from "./DeleteStaticMappingModal";
 import { AddLeaseToStaticMappingModal } from "./AddLeaseToStaticMappingModal";
 import { RangeModal } from "./RangeModal";
 import { StaticMappingModal } from "./StaticMappingModal";
@@ -60,9 +51,50 @@ import { DHCPDdnsModal } from "./DHCPDdnsModal";
 import { DHCPNetworkOptionsModal } from "./DHCPNetworkOptionsModal";
 import { DHCPClientClassModal } from "./DHCPClientClassModal";
 import { ChevronRight } from "lucide-react";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
+
+/** The page change a confirm was opened for; kept after close so its text does not flip while it animates out. */
+type ConfirmSubject =
+  | { kind: "globalToggle"; disable: boolean }
+  | { kind: "networkToggle"; network: string; disable: boolean }
+  | { kind: "deleteNetwork"; network: string }
+  | { kind: "deleteSubnet"; network: string; subnet: string }
+  | { kind: "deleteMapping"; network: string; subnet: string; mapping: string }
+  | { kind: "deleteRange"; network: string; subnet: string; rangeId: string; start: string; stop: string }
+  | { kind: "releaseLease"; ip: string; hostname?: string };
+
+function findSubnet(config: DHCPConfigResponse, network: string, subnet: string): DHCPSubnet | null {
+  return config.shared_networks.find((n) => n.name === network)?.subnets.find((s) => s.subnet === subnet) ?? null;
+}
+
+/** Whether the subject of a confirm is still as it was when the confirm opened. */
+function confirmSubjectPresent(config: DHCPConfigResponse, leases: DHCPLease[], subject: ConfirmSubject): boolean {
+  switch (subject.kind) {
+    case "globalToggle":
+      return (config.global_config.disable ?? false) !== subject.disable;
+    case "networkToggle": {
+      const network = config.shared_networks.find((n) => n.name === subject.network);
+      return !!network && (network.disable ?? false) !== subject.disable;
+    }
+    case "deleteNetwork":
+      return config.shared_networks.some((n) => n.name === subject.network);
+    case "deleteSubnet":
+      return findSubnet(config, subject.network, subject.subnet) !== null;
+    case "deleteMapping":
+      return (
+        findSubnet(config, subject.network, subject.subnet)?.static_mappings.some((m) => m.name === subject.mapping) ??
+        false
+      );
+    case "deleteRange":
+      return (
+        findSubnet(config, subject.network, subject.subnet)?.ranges.some((r) => r.range_id === subject.rangeId) ?? false
+      );
+    case "releaseLease":
+      return leases.some((l) => l.ip_address === subject.ip);
+  }
+}
 
 function formatLease(
   seconds: string,
@@ -115,11 +147,6 @@ export function DHCPServerContent() {
     network: string;
     subnet: DHCPSubnet;
   } | null>(null);
-  const [deletingSubnet, setDeletingSubnet] = useState<{
-    network: string;
-    subnet: DHCPSubnet;
-  } | null>(null);
-  const [deletingNetwork, setDeletingNetwork] = useState<string | null>(null);
 
   // Static mapping modal states
   const [editingStaticMapping, setEditingStaticMapping] = useState<{
@@ -127,29 +154,9 @@ export function DHCPServerContent() {
     subnet: string;
     mapping: DHCPStaticMapping;
   } | null>(null);
-  const [deletingStaticMapping, setDeletingStaticMapping] = useState<{
-    network: string;
-    subnet: string;
-    mapping: DHCPStaticMapping;
-  } | null>(null);
 
   // Lease to static mapping modal state
   const [addingLeaseToStatic, setAddingLeaseToStatic] = useState<DHCPLease | null>(null);
-
-  // Clear (release) lease confirmation state
-  const [clearLeaseTarget, setClearLeaseTarget] = useState<DHCPLease | null>(null);
-  const [clearLeaseLoading, setClearLeaseLoading] = useState(false);
-  const [clearLeaseError, setClearLeaseError] = useState<string | null>(null);
-
-  // Delete range confirmation state
-  const [deleteRangeTarget, setDeleteRangeTarget] = useState<{
-    subnet: string;
-    range_id: string;
-    start: string;
-    stop: string;
-  } | null>(null);
-  const [deleteRangeLoading, setDeleteRangeLoading] = useState(false);
-  const [deleteRangeError, setDeleteRangeError] = useState<string | null>(null);
 
   // Range modal state
   const [addingRange, setAddingRange] = useState(false);
@@ -161,78 +168,21 @@ export function DHCPServerContent() {
   // Static mapping modal state
   const [addingStaticMapping, setAddingStaticMapping] = useState(false);
 
-  // Disable/enable confirmation modal state
-  type DisableConfirm =
-    | { kind: "network"; networkName: string; currentlyDisabled: boolean; blocked?: boolean }
-    | { kind: "global"; currentlyDisabled: boolean };
-  const [disableConfirm, setDisableConfirm] = useState<DisableConfirm | null>(null);
-  const [disableConfirmLoading, setDisableConfirmLoading] = useState(false);
-  const [disableConfirmError, setDisableConfirmError] = useState<string | null>(null);
+  // The one Cancel / Apply confirm for the page's toggles, deletes and lease release.
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [confirmSubject, setConfirmSubject] = useState<ConfirmSubject | null>(null);
 
-  const requestToggleNetworkDisable = (networkName: string, currentlyDisabled: boolean) => {
-    if (!currentlyDisabled) {
-      // Guard before even showing the modal
-      const enabledCount = config?.shared_networks.filter(n => !n.disable).length ?? 0;
-      if (enabledCount <= 1) {
-        setDisableConfirm({ kind: "network", networkName, currentlyDisabled, blocked: true });
-        setDisableConfirmError(t("page.errors.lastNetwork"));
-        return;
-      }
-    }
-    setDisableConfirmError(null);
-    setDisableConfirm({ kind: "network", networkName, currentlyDisabled });
+  const openConfirm = (subject: ConfirmSubject) => {
+    if (!hasWrite) return;
+    setConfirmSubject(subject);
+    setConfirmOpen(true);
   };
 
-  const requestToggleGlobalDisable = () => {
-    const globallyDisabled = config?.global_config.disable ?? false;
-    setDisableConfirmError(null);
-    setDisableConfirm({ kind: "global", currentlyDisabled: globallyDisabled });
-  };
+  const requestToggleNetworkDisable = (networkName: string, currentlyDisabled: boolean) =>
+    openConfirm({ kind: "networkToggle", network: networkName, disable: !currentlyDisabled });
 
-  const handleConfirmDisableToggle = async () => {
-    if (!disableConfirm || (disableConfirm.kind === "network" && disableConfirm.blocked)) return;
-    setDisableConfirmLoading(true);
-    setDisableConfirmError(null);
-    try {
-      let result;
-      if (disableConfirm.kind === "network") {
-        result = disableConfirm.currentlyDisabled
-          ? await dhcpServerService.deleteSharedNetworkDisable(disableConfirm.networkName)
-          : await dhcpServerService.setSharedNetworkDisable(disableConfirm.networkName);
-      } else {
-        result = disableConfirm.currentlyDisabled
-          ? await dhcpServerService.deleteGlobalDisable()
-          : await dhcpServerService.setGlobalDisable();
-      }
-      const toggleError = failedSaveMessage(result, tc("operationFailed"));
-      if (toggleError) {
-        setDisableConfirmError(toggleError);
-        return;
-      }
-      setDisableConfirm(null);
-      fetchConfig(true);
-    } catch (err) {
-      setDisableConfirmError((err as ApiError).message || tc("operationFailed"));
-    } finally {
-      setDisableConfirmLoading(false);
-    }
-  };
-
-  const handleConfirmClearLease = async () => {
-    if (!clearLeaseTarget) return;
-    setClearLeaseLoading(true);
-    setClearLeaseError(null);
-    try {
-      await dhcpServerService.clearLease(clearLeaseTarget.ip_address);
-      setClearLeaseTarget(null);
-      fetchLeases();
-    } catch (err) {
-      setClearLeaseError((err as ApiError).message || t("page.errors.clearLeaseFailed"));
-    } finally {
-      setClearLeaseLoading(false);
-    }
-  };
-
+  const requestToggleGlobalDisable = () =>
+    openConfirm({ kind: "globalToggle", disable: !(config?.global_config.disable ?? false) });
 
   const fetchLeases = useCallback(async () => {
     try {
@@ -242,40 +192,11 @@ export function DHCPServerContent() {
       setLeases(leasesData.leases);
     } catch (err) {
       setLeases([]);
-      setLeasesError((err as ApiError).message || t("page.errors.loadLeasesFailed"));
+      setLeasesError(caughtMessage(err, t("page.errors.loadLeasesFailed")));
     } finally {
       setLeasesLoading(false);
     }
   }, [t]);
-
-  const closeDeleteRange = () => {
-    setDeleteRangeTarget(null);
-    setDeleteRangeError(null);
-  };
-
-  const handleConfirmDeleteRange = async () => {
-    if (!currentNetwork || !deleteRangeTarget) return;
-    setDeleteRangeLoading(true);
-    setDeleteRangeError(null);
-    try {
-      const result = await dhcpServerService.deleteRange(
-        currentNetwork.name,
-        deleteRangeTarget.subnet,
-        deleteRangeTarget.range_id,
-      );
-      const deleteError = failedSaveMessage(result, t("range.deleteFailed"));
-      if (deleteError) {
-        setDeleteRangeError(deleteError);
-        return;
-      }
-      closeDeleteRange();
-      fetchConfig(true);
-    } catch (err) {
-      setDeleteRangeError((err as ApiError).message || t("range.deleteFailed"));
-    } finally {
-      setDeleteRangeLoading(false);
-    }
-  };
 
   const fetchConfig = useCallback(async (refresh: boolean = false) => {
     try {
@@ -293,9 +214,7 @@ export function DHCPServerContent() {
         setSelectedNetwork((prev) => prev ?? configData.shared_networks[0].name);
       }
     } catch (err) {
-      setError(
-        (err as ApiError).message || t("page.errors.loadFailed")
-      );
+      setError(caughtMessage(err, t("page.errors.loadFailed")));
     } finally {
       setLoading(false);
     }
@@ -315,6 +234,124 @@ export function DHCPServerContent() {
 
   // Get currently selected network data
   const currentNetwork = config?.shared_networks.find(n => n.name === selectedNetwork) || null;
+
+  const mono = (chunks: ReactNode) => <span className="font-mono">{chunks}</span>;
+  const reloadAll = () => {
+    fetchConfig(true);
+    fetchLeases();
+  };
+
+  /** The confirm for a page change; a refused commit or a refusal keeps it open with its message. */
+  const pageConfirm = (subject: ConfirmSubject): PageConfirmAction => {
+    switch (subject.kind) {
+      case "globalToggle":
+        return {
+          title: subject.disable ? t("toggle.disableGlobalTitle") : t("toggle.enableGlobalTitle"),
+          description: subject.disable ? t("toggle.disableGlobalDescription") : t("toggle.enableGlobalDescription"),
+          confirmLabel: subject.disable ? t("toggle.disable") : t("toggle.enable"),
+          failedMessage: tc("operationFailed"),
+          destructive: subject.disable,
+          run: () => (subject.disable ? dhcpServerService.setGlobalDisable() : dhcpServerService.deleteGlobalDisable()),
+          onSuccess: () => fetchConfig(true),
+        };
+      case "networkToggle": {
+        const name = subject.network;
+        return {
+          title: subject.disable ? t("toggle.disableNetworkTitle", { name }) : t("toggle.enableNetworkTitle", { name }),
+          description: subject.disable
+            ? t("toggle.disableNetworkDescription", { name })
+            : t("toggle.enableNetworkDescription", { name }),
+          confirmLabel: subject.disable ? t("toggle.disable") : t("toggle.enable"),
+          failedMessage: tc("operationFailed"),
+          destructive: subject.disable,
+          run: async () => {
+            if (!subject.disable) return dhcpServerService.deleteSharedNetworkDisable(name);
+            // The device needs one enabled shared network: refuse without sending a commit.
+            const enabled = config?.shared_networks.filter((n) => !n.disable).length ?? 0;
+            if (enabled <= 1) throw new Error(t("page.errors.lastNetwork"));
+            return dhcpServerService.setSharedNetworkDisable(name);
+          },
+          onSuccess: () => fetchConfig(true),
+        };
+      }
+      case "deleteNetwork":
+        return {
+          title: t("deleteNetwork.titleNetwork"),
+          description: t.rich("deleteNetwork.descriptionNetwork", { name: subject.network, mono }),
+          confirmLabel: tc("delete"),
+          failedMessage: t("deleteNetwork.failed"),
+          destructive: true,
+          run: () => dhcpServerService.deleteSharedNetwork(subject.network),
+          onSuccess: () => {
+            setSelectedNetwork(null);
+            reloadAll();
+          },
+        };
+      case "deleteSubnet":
+        return {
+          title: t("deleteNetwork.titleSubnet"),
+          description: t.rich("deleteNetwork.descriptionSubnet", {
+            subnet: subject.subnet,
+            network: subject.network,
+            mono,
+          }),
+          confirmLabel: tc("delete"),
+          failedMessage: t("deleteNetwork.failed"),
+          destructive: true,
+          run: () => dhcpServerService.deleteSubnet(subject.network, subject.subnet),
+          onSuccess: reloadAll,
+        };
+      case "deleteMapping":
+        return {
+          title: t("deleteMapping.title"),
+          description: t.rich("deleteMapping.description", {
+            name: subject.mapping,
+            subnet: subject.subnet,
+            network: subject.network,
+            mono,
+          }),
+          confirmLabel: t("deleteMapping.confirm"),
+          failedMessage: t("deleteMapping.failed"),
+          destructive: true,
+          run: () => dhcpServerService.deleteStaticMapping(subject.network, subject.subnet, subject.mapping),
+          onSuccess: reloadAll,
+        };
+      case "deleteRange":
+        return {
+          title: t("range.deleteTitle"),
+          description: t.rich("range.deleteDescription", {
+            id: subject.rangeId,
+            start: subject.start,
+            stop: subject.stop,
+            subnet: subject.subnet,
+            mono,
+          }),
+          confirmLabel: tc("delete"),
+          failedMessage: t("range.deleteFailed"),
+          destructive: true,
+          run: () => dhcpServerService.deleteRange(subject.network, subject.subnet, subject.rangeId),
+          onSuccess: () => fetchConfig(true),
+        };
+      case "releaseLease":
+        return {
+          title: t("releaseLease.title"),
+          description: t.rich("releaseLease.description", {
+            ip: subject.ip,
+            host: subject.hostname ? ` (${subject.hostname})` : "",
+            mono,
+          }),
+          confirmLabel: t("releaseLease.confirm"),
+          failedMessage: t("page.errors.clearLeaseFailed"),
+          destructive: true,
+          run: () => dhcpServerService.clearLease(subject.ip),
+          onSuccess: () => fetchLeases(),
+        };
+    }
+  };
+
+  // A refresh that drops or changes the subject closes its confirm instead of offering a change the device would refuse.
+  const subjectPresent = !!config && !!confirmSubject && confirmSubjectPresent(config, leases, confirmSubject);
+  if (confirmOpen && !subjectPresent) setConfirmOpen(false);
 
   // Get lease count for a subnet by checking if lease IP falls within subnet CIDR
   const getSubnetLeaseCount = (subnet: string): number => {
@@ -578,7 +615,7 @@ export function DHCPServerContent() {
                             className="opacity-0 group-hover:opacity-100 p-1 rounded hover:bg-destructive/10 transition-opacity"
                             onClick={(e) => {
                               e.stopPropagation();
-                              setDeletingNetwork(network.name);
+                              openConfirm({ kind: "deleteNetwork", network: network.name });
                             }}
                             title={t("page.deleteNetwork")}
                           >
@@ -880,10 +917,13 @@ export function DHCPServerContent() {
                                             variant="ghost"
                                             size="icon"
                                             className="h-8 w-8 hover:bg-destructive/10"
-                                            onClick={() => setDeletingSubnet({
-                                              network: currentNetwork.name,
-                                              subnet,
-                                            })}
+                                            onClick={() =>
+                                              openConfirm({
+                                                kind: "deleteSubnet",
+                                                network: currentNetwork.name,
+                                                subnet: subnet.subnet,
+                                              })
+                                            }
                                           >
                                             <Trash2 className="h-4 w-4 text-destructive" />
                                           </Button>
@@ -1001,9 +1041,11 @@ export function DHCPServerContent() {
                                             size="icon"
                                             className="h-8 w-8 hover:bg-destructive/10"
                                             onClick={() =>
-                                              setDeleteRangeTarget({
+                                              openConfirm({
+                                                kind: "deleteRange",
+                                                network: currentNetwork.name,
                                                 subnet: range.subnet,
-                                                range_id: range.range_id,
+                                                rangeId: range.range_id,
                                                 start: range.start ?? "",
                                                 stop: range.stop ?? "",
                                               })
@@ -1165,14 +1207,14 @@ export function DHCPServerContent() {
                                           variant="ghost"
                                           size="icon"
                                           className="h-8 w-8 hover:bg-destructive/10"
-                                          onClick={() => {
-                                            const { subnet: mappingSubnet, ...stored } = mapping;
-                                            setDeletingStaticMapping({
+                                          onClick={() =>
+                                            openConfirm({
+                                              kind: "deleteMapping",
                                               network: currentNetwork.name,
-                                              subnet: mappingSubnet,
-                                              mapping: stored,
-                                            });
-                                          }}
+                                              subnet: mapping.subnet,
+                                              mapping: mapping.name,
+                                            })
+                                          }
                                         >
                                           <Trash2 className="h-4 w-4 text-destructive" />
                                         </Button>
@@ -1257,9 +1299,8 @@ export function DHCPServerContent() {
                             </div>
                           </div>
                         ) : leasesError ? (
-                          <div className="flex items-center gap-2 m-4 p-3 rounded-lg bg-destructive/10 border border-destructive/20">
-                            <AlertCircle className="h-4 w-4 text-destructive flex-shrink-0" />
-                            <p className="text-sm text-destructive whitespace-pre-wrap">{leasesError}</p>
+                          <div className="m-4">
+                            <FormErrorLine message={leasesError} />
                           </div>
                         ) : filteredLeases.length === 0 ? (
                           <div className="flex flex-col items-center justify-center py-12">
@@ -1340,7 +1381,9 @@ export function DHCPServerContent() {
                                           variant="ghost"
                                           size="icon"
                                           className="h-8 w-8"
-                                          onClick={() => { setClearLeaseError(null); setClearLeaseTarget(lease); }}
+                                          onClick={() =>
+                                            openConfirm({ kind: "releaseLease", ip: lease.ip_address, hostname: lease.hostname })
+                                          }
                                           title={t("page.releaseLease")}
                                         >
                                           <Trash2 className="h-4 w-4 text-destructive" />
@@ -1452,33 +1495,6 @@ export function DHCPServerContent() {
           />
         )}
 
-        {deletingSubnet && (
-          <DeleteDHCPModal
-            open={!!deletingSubnet}
-            onOpenChange={(open) => !open && setDeletingSubnet(null)}
-            networkName={deletingSubnet.network}
-            subnet={deletingSubnet.subnet.subnet}
-            onSuccess={() => {
-              fetchConfig(true);
-              fetchLeases();
-            }}
-          />
-        )}
-
-        {deletingNetwork && (
-          <DeleteDHCPModal
-            open={!!deletingNetwork}
-            onOpenChange={(open) => !open && setDeletingNetwork(null)}
-            networkName={deletingNetwork}
-            deleteEntireNetwork={true}
-            onSuccess={() => {
-              setSelectedNetwork(null);
-              fetchConfig(true);
-              fetchLeases();
-            }}
-          />
-        )}
-
         {/* Static Mapping Modals */}
         {currentNetwork && (
           <StaticMappingModal
@@ -1498,20 +1514,6 @@ export function DHCPServerContent() {
               if (!editingStaticMapping) {
                 setActiveTab("static");
               }
-            }}
-          />
-        )}
-
-        {deletingStaticMapping && (
-          <DeleteStaticMappingModal
-            open={!!deletingStaticMapping}
-            onOpenChange={(open) => !open && setDeletingStaticMapping(null)}
-            networkName={deletingStaticMapping.network}
-            subnet={deletingStaticMapping.subnet}
-            mapping={deletingStaticMapping.mapping}
-            onSuccess={() => {
-              fetchConfig(true);
-              fetchLeases();
             }}
           />
         )}
@@ -1550,160 +1552,11 @@ export function DHCPServerContent() {
           />
         )}
 
-        {/* Disable / Enable Confirmation Modal */}
-        <Dialog
-          open={!!disableConfirm}
-          onOpenChange={(open) => {
-            if (!open && !disableConfirmLoading) {
-              setDisableConfirm(null);
-              setDisableConfirmError(null);
-            }
-          }}
-        >
-          <DialogContent className="sm:max-w-[400px]">
-            <DialogHeader>
-              <DialogTitle>
-                {disableConfirm?.kind === "global"
-                  ? disableConfirm.currentlyDisabled
-                    ? t("toggle.enableGlobalTitle")
-                    : t("toggle.disableGlobalTitle")
-                  : disableConfirm?.currentlyDisabled
-                    ? t("toggle.enableNetworkTitle", { name: disableConfirm.networkName })
-                    : t("toggle.disableNetworkTitle", { name: disableConfirm?.kind === "network" ? disableConfirm.networkName : "" })
-                }
-              </DialogTitle>
-              <DialogDescription>
-                {disableConfirm?.kind === "global"
-                  ? disableConfirm.currentlyDisabled
-                    ? t("toggle.enableGlobalDescription")
-                    : t("toggle.disableGlobalDescription")
-                  : disableConfirm?.currentlyDisabled
-                    ? t("toggle.enableNetworkDescription", { name: disableConfirm.networkName })
-                    : t("toggle.disableNetworkDescription", { name: disableConfirm?.kind === "network" ? disableConfirm.networkName : "" })
-                }
-              </DialogDescription>
-            </DialogHeader>
-
-            {disableConfirmError && (
-              <div className="flex items-center gap-2 p-3 rounded-lg bg-destructive/10 border border-destructive/20">
-                <AlertCircle className="h-4 w-4 text-destructive flex-shrink-0" />
-                <p className="text-sm text-destructive whitespace-pre-wrap">{disableConfirmError}</p>
-              </div>
-            )}
-
-            <DialogFooter>
-              <Button
-                variant="outline"
-                onClick={() => { setDisableConfirm(null); setDisableConfirmError(null); }}
-                disabled={disableConfirmLoading}
-              >
-                {tc("cancel")}
-              </Button>
-              <Button
-                variant={disableConfirm?.currentlyDisabled ? "default" : "destructive"}
-                onClick={handleConfirmDisableToggle}
-                disabled={disableConfirmLoading || (disableConfirm?.kind === "network" && disableConfirm.blocked === true)}
-              >
-                {disableConfirmLoading
-                  ? <><Loader2 className="h-4 w-4 mr-2 animate-spin" />{t("toggle.processing")}</>
-                  : disableConfirm?.currentlyDisabled ? t("toggle.enable") : t("toggle.disable")
-                }
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
-
-        {/* Release Lease Confirmation Modal */}
-        <Dialog
-          open={!!clearLeaseTarget}
-          onOpenChange={(open) => {
-            if (!open && !clearLeaseLoading) {
-              setClearLeaseTarget(null);
-              setClearLeaseError(null);
-            }
-          }}
-        >
-          <DialogContent className="sm:max-w-[420px]">
-            <DialogHeader>
-              <DialogTitle>{t("releaseLease.title")}</DialogTitle>
-              <DialogDescription>
-                {t.rich("releaseLease.description", {
-                  ip: clearLeaseTarget?.ip_address ?? "",
-                  host: clearLeaseTarget?.hostname ? ` (${clearLeaseTarget.hostname})` : "",
-                  mono: (chunks) => <span className="font-mono">{chunks}</span>,
-                })}
-              </DialogDescription>
-            </DialogHeader>
-
-            {clearLeaseError && (
-              <div className="flex items-center gap-2 p-3 rounded-lg bg-destructive/10 border border-destructive/20">
-                <AlertCircle className="h-4 w-4 text-destructive flex-shrink-0" />
-                <p className="text-sm text-destructive whitespace-pre-wrap">{clearLeaseError}</p>
-              </div>
-            )}
-
-            <DialogFooter>
-              <Button
-                variant="outline"
-                onClick={() => { setClearLeaseTarget(null); setClearLeaseError(null); }}
-                disabled={clearLeaseLoading}
-              >
-                {tc("cancel")}
-              </Button>
-              <Button
-                variant="destructive"
-                onClick={handleConfirmClearLease}
-                disabled={clearLeaseLoading}
-              >
-                {clearLeaseLoading
-                  ? <><Loader2 className="h-4 w-4 mr-2 animate-spin" />{t("releaseLease.releasing")}</>
-                  : t("releaseLease.confirm")
-                }
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
-
-        <Dialog
-          open={!!deleteRangeTarget}
-          onOpenChange={(open) => {
-            if (!open && !deleteRangeLoading) closeDeleteRange();
-          }}
-        >
-          <DialogContent className="sm:max-w-[420px]">
-            <DialogHeader>
-              <DialogTitle>{t("range.deleteTitle")}</DialogTitle>
-              <DialogDescription>
-                {t.rich("range.deleteDescription", {
-                  id: deleteRangeTarget?.range_id ?? "",
-                  start: deleteRangeTarget?.start ?? "",
-                  stop: deleteRangeTarget?.stop ?? "",
-                  subnet: deleteRangeTarget?.subnet ?? "",
-                  mono: (chunks) => <span className="font-mono">{chunks}</span>,
-                })}
-              </DialogDescription>
-            </DialogHeader>
-
-            {deleteRangeError && (
-              <div className="flex items-center gap-2 p-3 rounded-lg bg-destructive/10 border border-destructive/20">
-                <AlertCircle className="h-4 w-4 text-destructive flex-shrink-0" />
-                <p className="text-sm text-destructive whitespace-pre-wrap">{deleteRangeError}</p>
-              </div>
-            )}
-
-            <DialogFooter>
-              <Button variant="outline" onClick={closeDeleteRange} disabled={deleteRangeLoading}>
-                {tc("cancel")}
-              </Button>
-              <Button variant="destructive" onClick={handleConfirmDeleteRange} disabled={deleteRangeLoading}>
-                {deleteRangeLoading
-                  ? <><Loader2 className="h-4 w-4 mr-2 animate-spin" />{tc("deleting")}</>
-                  : tc("delete")
-                }
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
+        <PageConfirmDialog
+          open={confirmOpen}
+          onOpenChange={setConfirmOpen}
+          action={confirmSubject && pageConfirm(confirmSubject)}
+        />
       </div>
   );
 }

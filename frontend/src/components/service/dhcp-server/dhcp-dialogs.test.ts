@@ -54,10 +54,37 @@ describe("DHCP server dialogs", () => {
 
   it("a failed lease load shows the error instead of an empty list", () => {
     const source = read("DHCPServerContent.tsx");
-    assert.match(source, /setLeasesError\(\(err as ApiError\)\.message \|\| t\("page\.errors\.loadLeasesFailed"\)\)/);
+    assert.match(source, /setLeasesError\(caughtMessage\(err, t\("page\.errors\.loadLeasesFailed"\)\)\);/);
     const errorBranch = source.indexOf(") : leasesError ? (");
     assert.notEqual(errorBranch, -1);
     assert.ok(errorBranch < source.indexOf(") : filteredLeases.length === 0 ? ("));
+    assert.match(source, /\) : leasesError \? \(\n\s*<div className="m-4">\n\s*<FormErrorLine message=\{leasesError\} \/>/);
+    // The lease count and every lease number stay blank while the read failed.
+    assert.match(source, /\{!leasesError && t\("page\.leaseCount"/);
+    assert.equal(source.match(/leasesError \? "—" :/g)?.length, 2);
+  });
+
+  it("every page toggle, delete and lease release goes through the one page confirm", () => {
+    const source = read("DHCPServerContent.tsx");
+    assert.equal(source.match(/<PageConfirmDialog\b/g)?.length, 1);
+    assert.match(
+      source,
+      /<PageConfirmDialog\n\s*open=\{confirmOpen\}\n\s*onOpenChange=\{setConfirmOpen\}\n\s*action=\{confirmSubject && pageConfirm\(confirmSubject\)\}\n\s*\/>/,
+    );
+    assert.equal(source.match(/setConfirmSubject\(/g)?.length, 1);
+    assert.doesNotMatch(source, /<Dialog\b|DialogContent|disableConfirm|clearLeaseTarget|deleteRangeTarget|setDeleting/);
+    for (const kind of ["networkToggle", "globalToggle", "deleteNetwork", "deleteSubnet", "deleteMapping", "deleteRange", "releaseLease"]) {
+      assert.match(source, new RegExp(`openConfirm\\(\\{\\s*kind: "${kind}"`), kind);
+    }
+    assert.match(source, /if \(confirmOpen && !subjectPresent\) setConfirmOpen\(false\);/);
+  });
+
+  it("disabling the last enabled shared network is refused in the confirm without a commit", () => {
+    const source = read("DHCPServerContent.tsx");
+    assert.match(
+      source,
+      /if \(enabled <= 1\) throw new Error\(t\("page\.errors\.lastNetwork"\)\);\n\s*return dhcpServerService\.setSharedNetworkDisable\(name\);/,
+    );
   });
 
   it("write controls are hidden from read-only users", () => {

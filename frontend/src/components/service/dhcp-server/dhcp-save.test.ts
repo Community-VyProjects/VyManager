@@ -1,66 +1,127 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { failedSaveMessage } from "./dhcp-save";
+import { apiClient } from "@/lib/api/client";
+import { dhcpServerService } from "@/lib/api/dhcp-server";
+import { caughtMessage } from "@/lib/api-error";
 
 const dir = dirname(fileURLToPath(import.meta.url));
+const screens = readdirSync(dir).filter((file) => file.endsWith(".tsx"));
+const read = (file: string) => readFileSync(join(dir, file), "utf8");
 
-const modals = [
-  "RangeModal.tsx",
-  "StaticMappingModal.tsx",
-  "DHCPServerModal.tsx",
-  "DHCPNetworkOptionsModal.tsx",
-  "DHCPClientClassModal.tsx",
-  "DHCPServerSettingsModal.tsx",
-  "DHCPDdnsModal.tsx",
-  "DHCPFailoverModal.tsx",
-  "DeleteDHCPModal.tsx",
-  "DeleteStaticMappingModal.tsx",
-  "AddLeaseToStaticMappingModal.tsx",
-];
+/** Stubs `apiClient.post` with one answer and records every call. */
+function stubPost(answer: { success: boolean; error?: string | null }) {
+  const posts: [string, unknown][] = [];
+  const original = apiClient.post;
+  apiClient.post = (async (endpoint: string, body?: unknown) => {
+    posts.push([endpoint, body]);
+    return answer;
+  }) as typeof apiClient.post;
+  return {
+    posts,
+    restore: () => {
+      apiClient.post = original;
+    },
+  };
+}
 
-describe("failedSaveMessage", () => {
-  it("keeps the modal open when the commit returns success false", () => {
-    assert.equal(failedSaveMessage({ success: false, error: "commit failed" }, "Failed to save range"), "commit failed");
-    assert.equal(failedSaveMessage({ success: false }, "Failed to save range"), "Failed to save range");
-    // An empty device error still keeps the modal open with the fallback.
-    assert.equal(failedSaveMessage({ success: false, error: "" }, "Failed to save range"), "Failed to save range");
+/** The text a screen's catch shows for the error a call rejected with. */
+async function shown(call: Promise<unknown>): Promise<string> {
+  try {
+    await call;
+  } catch (err) {
+    return caughtMessage(err, "fallback");
+  }
+  throw new Error("the call should reject");
+}
+
+describe("DHCP server service", () => {
+  it("rejects a refused batch with the device text, or the caller's fallback without one", async () => {
+    const request = { network_name: "LAN", operations: [{ op: "set_shared_network_disable" }] };
+    const refused = stubPost({ success: false, error: "x" });
+    try {
+      assert.equal(await shown(dhcpServerService.batchConfigure(request)), "x");
+    } finally {
+      refused.restore();
+    }
+    const silent = stubPost({ success: false, error: null });
+    try {
+      assert.equal(await shown(dhcpServerService.batchConfigure(request)), "fallback");
+    } finally {
+      silent.restore();
+    }
+    for (const { posts } of [refused, silent]) {
+      assert.deepEqual(posts, [["/vyos/dhcp-server/batch", request]]);
+    }
   });
 
-  it("closes the modal when the commit succeeded or nothing was sent", () => {
-    assert.equal(failedSaveMessage({ success: true }, "Failed to save range"), null);
-    assert.equal(failedSaveMessage(null, "Failed to save range"), null);
+  it("posts only the batch, without a config refresh", async () => {
+    const { posts, restore } = stubPost({ success: true });
+    try {
+      await dhcpServerService.setGlobalDisable();
+    } finally {
+      restore();
+    }
+    assert.deepEqual(
+      posts.map(([endpoint]) => endpoint),
+      ["/vyos/dhcp-server/batch"],
+    );
   });
 
-  for (const file of modals) {
-    it(`${file} returns before close after every failedSaveMessage`, () => {
-      const text = readFileSync(join(dir, file), "utf8");
-      const guards: number[] = [];
-      let from = 0;
-      while (from < text.length) {
-        const guard = text.indexOf("failedSaveMessage(", from);
-        if (guard === -1) break;
-        guards.push(guard);
-        from = guard + 1;
+  it("rejects a refused lease release with the device text, or the caller's fallback without one", async () => {
+    const refused = stubPost({ success: false, error: "x" });
+    try {
+      assert.equal(await shown(dhcpServerService.clearLease("192.0.2.10")), "x");
+    } finally {
+      refused.restore();
+    }
+    const silent = stubPost({ success: false, error: null });
+    try {
+      assert.equal(await shown(dhcpServerService.clearLease("192.0.2.10")), "fallback");
+    } finally {
+      silent.restore();
+    }
+    for (const { posts } of [refused, silent]) {
+      assert.deepEqual(posts, [["/vyos/dhcp-server/leases/clear", { ip_address: "192.0.2.10", vrf: null }]]);
+    }
+  });
+
+  it("sends nothing for a save without changes", async () => {
+    const { posts, restore } = stubPost({ success: false, error: "x" });
+    try {
+      const failover = { mode: "primary" };
+      assert.deepEqual(await dhcpServerService.saveFailover(failover, failover, false), { success: true });
+    } finally {
+      restore();
+    }
+    assert.equal(posts.length, 0);
+  });
+
+  it("the client throws a refused commit and does not refresh the config", () => {
+    const client = readFileSync(join(dir, "../../../lib/api/dhcp-server.ts"), "utf8");
+    assert.doesNotMatch(client, /config\/refresh|refreshConfig|Failed to clear DHCP lease|return \{ success: true \}/);
+    assert.equal(client.split("return throwIfFailed(result);").length, 3);
+  });
+});
+
+describe("DHCP server screens", () => {
+  it("the old save helper and delete modals are gone", () => {
+    for (const file of ["dhcp-save.ts", "DeleteDHCPModal.tsx", "DeleteStaticMappingModal.tsx"]) {
+      assert.equal(existsSync(join(dir, file)), false, file);
+    }
+  });
+
+  for (const file of screens) {
+    it(`${file} shows a refused commit through caughtMessage`, () => {
+      const source = read(file);
+      assert.doesNotMatch(source, /failedSaveMessage|\.\/dhcp-save|thrownMessage|as ApiError\)\.message/);
+      for (const match of source.matchAll(/catch \(err\) \{|\.catch\(\(err\) => \{/g)) {
+        const start = match.index + match[0].length;
+        const body = source.slice(start, source.indexOf("}", start));
+        assert.match(body, /caughtMessage\(err, (isEdit \? )?t[a-z]*\("/, `${file}: ${body}`);
       }
-      assert.ok(guards.length >= 1, `${file} must call failedSaveMessage`);
-      if (file === "RangeModal.tsx" || file === "StaticMappingModal.tsx" || file === "DHCPClientClassModal.tsx" || file === "DHCPServerModal.tsx") {
-        assert.ok(guards.length >= 2, `${file} must check both save paths`);
-      }
-      guards.forEach((guard, index) => {
-        const windowEnd = guards[index + 1] ?? text.length;
-        const slice = text.slice(guard, windowEnd);
-        const stop = slice.indexOf("return;");
-        assert.notEqual(stop, -1, `${file} check ${index + 1} must return`);
-        const closes = ["handleClose(", "onSuccess(", "onOpenChange(false)"]
-          .map((needle) => slice.indexOf(needle))
-          .filter((at) => at !== -1);
-        if (closes.length > 0) {
-          assert.ok(stop < Math.min(...closes), `${file} check ${index + 1} must return before close`);
-        }
-      });
     });
   }
 });

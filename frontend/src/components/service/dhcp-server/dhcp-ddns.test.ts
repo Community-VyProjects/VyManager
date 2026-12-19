@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { ddnsProblem, dhcpServerService, type DHCPBatchRequest, type DHCPDdnsConfig } from "@/lib/api/dhcp-server";
+import { caughtMessage } from "@/lib/api-error";
 
 const base = (): DHCPDdnsConfig => ({
   present: true,
@@ -100,7 +101,7 @@ describe("saveDdns", () => {
         { name: " example.com", key_name: "K1", dns_servers: [{ id: "1 ", address: " 192.0.2.1", port: "" }] },
       ],
     };
-    await service.saveDdns(base(), next, false, true);
+    await service.saveDdns(base(), next, false, true, (problem) => `shown ${problem}`);
     assert.deepEqual(sent?.operations, [
       { op: "set_ddns_tsig_key", value: "K2" },
       { op: "set_ddns_tsig_key_algorithm", value: "K2|sha1" },
@@ -109,5 +110,20 @@ describe("saveDdns", () => {
       { op: "set_ddns_domain_key_name", value: "forward-domain|example.com|K1" },
       { op: "set_ddns_domain_dns_server_address", value: "forward-domain|example.com|1|192.0.2.1" },
     ]);
+  });
+
+  it("throws the caller's text for a save check problem and sends nothing", async () => {
+    let sent = false;
+    const service = Object.create(dhcpServerService) as typeof dhcpServerService;
+    service.batchConfigure = async () => {
+      sent = true;
+      return { success: true };
+    };
+    const next: DHCPDdnsConfig = { ...base(), tsig_keys: [{ name: "K2", algorithm: "", secret: "c2Vj" }] };
+    await assert.rejects(
+      service.saveDdns(base(), next, false, true, (problem) => `shown ${problem}`),
+      (err: unknown) => caughtMessage(err, "fallback") === "shown tsigKeyIncomplete",
+    );
+    assert.equal(sent, false);
   });
 });

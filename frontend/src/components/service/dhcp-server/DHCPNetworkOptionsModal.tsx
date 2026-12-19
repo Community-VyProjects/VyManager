@@ -27,8 +27,8 @@ import {
   networkSettingsOps,
   type NetworkSettingsDraft,
 } from "./dhcp-network-settings";
-import { failedSaveMessage } from "./dhcp-save";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 
 const NO_LEAVES: never[] = [];
 
@@ -95,19 +95,14 @@ export function DHCPNetworkOptionsModal({
     setLoading(true);
     setError(null);
     try {
-      const result = await dhcpServerService.batchConfigure({
+      await dhcpServerService.batchConfigure({
         network_name: network.name,
         operations,
       });
-      const saveError = failedSaveMessage(result, t("networkOptions.saveFailed"));
-      if (saveError) {
-        setError(saveError);
-        return;
-      }
       onOpenChange(false);
       onSuccess();
     } catch (err) {
-      setError((err as ApiError).message || t("networkOptions.saveFailed"));
+      setError(caughtMessage(err, t("networkOptions.saveFailed")));
     } finally {
       setLoading(false);
     }
@@ -237,7 +232,7 @@ export function DHCPNetworkOptionsModal({
               idPrefix="net-dhcp"
             />
           )}
-          {error && <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>}
+          <FormErrorLine message={error} />
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={loading}>

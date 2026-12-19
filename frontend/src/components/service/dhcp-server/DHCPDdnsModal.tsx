@@ -21,7 +21,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { AlertCircle, Plus, X } from "lucide-react";
+import { Plus, X } from "lucide-react";
 import {
   ddnsProblem,
   dhcpServerService,
@@ -30,8 +30,8 @@ import {
   type DHCPDdnsDomain,
   type DHCPDdnsTsigKey,
 } from "@/lib/api/dhcp-server";
-import { failedSaveMessage } from "./dhcp-save";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 
 interface DHCPDdnsModalProps {
   open: boolean;
@@ -167,16 +167,11 @@ export function DHCPDdnsModal({
     setLoading(true);
     setError(null);
     try {
-      const result = await dhcpServerService.saveDdns(ddns, form, leaf, kea);
-      const saveError = failedSaveMessage(result, t("ddns.saveFailed"));
-      if (saveError) {
-        setError(saveError);
-        return;
-      }
+      await dhcpServerService.saveDdns(ddns, form, leaf, kea, (problem) => t(`ddns.errors.${problem}`));
       onOpenChange(false);
       onSuccess();
     } catch (err) {
-      setError((err as ApiError).message || t("ddns.saveFailed"));
+      setError(caughtMessage(err, t("ddns.saveFailed")));
     } finally {
       setLoading(false);
     }
@@ -472,12 +467,7 @@ export function DHCPDdnsModal({
               )}
             </>
           )}
-          {error && (
-            <div className="flex items-center gap-2 p-3 rounded-lg bg-destructive/10 border border-destructive/20">
-              <AlertCircle className="h-4 w-4 text-destructive" />
-              <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
-            </div>
-          )}
+          <FormErrorLine message={error} />
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={loading}>

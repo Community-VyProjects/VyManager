@@ -71,22 +71,16 @@
   },
   "subnetLabel": "子网：",
   "deleteNetwork": {
-    "subnetRequired": "删除子网时必须指定子网",
     "failed": "删除 DHCP 配置失败",
     "titleNetwork": "删除共享网络",
     "titleSubnet": "删除 DHCP 子网",
-    "descriptionNetwork": "这将删除整个共享网络及其所有子网。",
-    "descriptionSubnet": "这将永久删除此 DHCP 子网配置。",
-    "aboutToDelete": "你即将删除：",
-    "warning": "警告",
-    "warningText": "删除共享网络将移除所有关联的子网、地址范围、静态映射和配置。此操作无法撤销。"
+    "descriptionNetwork": "删除共享网络 <mono>{name}</mono> 及其所有子网、地址范围、静态映射和配置？此操作无法撤销。",
+    "descriptionSubnet": "从共享网络 <mono>{network}</mono> 删除子网 <mono>{subnet}</mono> 及其地址范围和静态映射？此操作无法撤销。"
   },
-  "ipAddressLabel": "IP 地址：",
-  "macAddressLabel": "MAC 地址：",
   "deleteMapping": {
     "failed": "删除静态映射失败",
     "title": "删除静态映射",
-    "description": "此操作无法撤销。该静态映射将被永久移除。",
+    "description": "从共享网络 <mono>{network}</mono> 的子网 <mono>{subnet}</mono> 删除静态映射 <mono>{name}</mono>？此操作无法撤销。",
     "confirm": "删除映射"
   },
   "unset": "未设置",
@@ -326,14 +320,12 @@
     "disableGlobalDescription": "这将全局禁用 DHCP 服务器。在重新启用之前，所有网络都不会响应 DHCP 请求。",
     "enableNetworkDescription": "启用共享网络“{name}”？它将恢复响应 DHCP 请求。",
     "disableNetworkDescription": "禁用共享网络“{name}”？它将停止响应 DHCP 请求。",
-    "processing": "正在处理...",
     "enable": "启用",
     "disable": "禁用"
   },
   "releaseLease": {
     "title": "释放 DHCP 租约",
     "description": "释放 <mono>{ip}</mono>{host} 的租约？该地址将返回地址池，客户端下次请求时可能获得不同的地址。",
-    "releasing": "正在释放...",
     "confirm": "释放租约"
   },
   "clientClass": {

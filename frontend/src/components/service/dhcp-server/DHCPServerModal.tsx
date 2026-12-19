@@ -17,11 +17,10 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Checkbox } from "@/components/ui/checkbox";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
-import { AlertCircle, Plus, X } from "lucide-react";
+import { Plus, X } from "lucide-react";
 import { dhcpServerService, type DHCPCapabilitiesResponse, type DHCPRange, type DHCPSubnet } from "@/lib/api/dhcp-server";
 
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { ApiError } from "@/lib/types/api";
 import { lockedIdentity, modalIsEdit, modalWriteKind } from "@/lib/modal-mode";
 import { DhcpCatalogFields } from "./DhcpCatalogFields";
 import {
@@ -31,7 +30,8 @@ import {
   emptyCatalogDraft,
   type CatalogDraft,
 } from "./dhcp-catalog";
-import { failedSaveMessage } from "./dhcp-save";
+import { caughtMessage } from "@/lib/api-error";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import {
   emptyServerDraft,
   nextSubnetId,
@@ -172,7 +172,7 @@ export function DHCPServerModal({
       const config = await dhcpServerService.getConfig();
       setExistingNetworks(config.shared_networks.map(n => n.name));
     } catch (err) {
-      setError((err as ApiError).message || t("page.errors.loadFailed"));
+      setError(caughtMessage(err, t("page.errors.loadFailed")));
     }
   }, [t]);
 
@@ -252,7 +252,7 @@ export function DHCPServerModal({
 
     try {
       if (write.kind === "update" && existing) {
-        const updated = await submitServerUpdate(
+        await submitServerUpdate(
           existing,
           draft,
           support,
@@ -265,11 +265,6 @@ export function DHCPServerModal({
           ),
           dhcpServerService,
         );
-        const updateError = failedSaveMessage(updated, t("edit.failed"));
-        if (updateError) {
-          setError(updateError);
-          return;
-        }
       } else {
         let calculatedSubnetId: number | undefined;
         if (support.hasSubnetId) {
@@ -277,26 +272,18 @@ export function DHCPServerModal({
             ? parseInt(subnetId, 10)
             : nextSubnetId(await dhcpServerService.getConfig());
         }
-        const created = await submitServerCreate(
+        await submitServerCreate(
           draft,
           support,
           calculatedSubnetId,
           catalogCreateOps("set_subnet_catalog", subnetLeaves, catalogDraft),
           dhcpServerService,
         );
-        const createError = failedSaveMessage(created, t("create.failed"));
-        if (createError) {
-          setError(createError);
-          return;
-        }
       }
       handleClose();
       onSuccess();
     } catch (err) {
-      setError(
-        (err as ApiError).message ||
-          (isEdit ? t("edit.failed") : t("create.failed")),
-      );
+      setError(caughtMessage(err, isEdit ? t("edit.failed") : t("create.failed")));
     } finally {
       setLoading(false);
     }
@@ -924,12 +911,7 @@ export function DHCPServerModal({
           </ScrollArea>
         </Tabs>
 
-        {error && (
-          <div className="bg-destructive/10 border border-destructive/20 rounded-lg p-3 flex items-start gap-2">
-            <AlertCircle className="h-5 w-5 text-destructive flex-shrink-0 mt-0.5" />
-            <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
-          </div>
-        )}
+        <FormErrorLine message={error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={handleClose} disabled={loading}>

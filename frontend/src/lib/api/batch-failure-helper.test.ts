@@ -9,7 +9,6 @@ const clients = readdirSync(dir).filter((name) => name.endsWith(".ts") && !name.
 
 /** Clients that still check `success` by hand, each waiting on its open issue. */
 const LEFTOVERS: Record<string, string> = {
-  "dhcp-server.ts": "#1625",
   "load-balancing.ts": "#1340",
   "wireguard.ts": "#2068",
 };

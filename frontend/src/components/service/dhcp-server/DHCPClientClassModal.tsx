@@ -20,8 +20,8 @@ import {
   type DHCPClientClass,
 } from "@/lib/api/dhcp-server";
 import { clientClassOperations, duplicateClassName, type ClientClassDraft } from "./dhcp-client-class";
-import { failedSaveMessage } from "./dhcp-save";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 
 interface DHCPClientClassModalProps {
   open: boolean;
@@ -75,19 +75,14 @@ export function DHCPClientClassModal({
     const stored = rows.find((item) => item.name === (draft.originalName ?? name));
     const operations = clientClassOperations(draft, stored);
     try {
-      const result = await dhcpServerService.batchConfigure({
+      await dhcpServerService.batchConfigure({
         network_name: "_global",
         operations,
       });
-      const saveError = failedSaveMessage(result, t("clientClass.saveFailed"));
-      if (saveError) {
-        setError(saveError);
-        return;
-      }
       onSuccess();
       setDraft(emptyDraft());
     } catch (err) {
-      setError((err as ApiError).message || t("clientClass.saveFailed"));
+      setError(caughtMessage(err, t("clientClass.saveFailed")));
     } finally {
       setLoading(false);
     }
@@ -97,18 +92,13 @@ export function DHCPClientClassModal({
     setLoading(true);
     setError(null);
     try {
-      const result = await dhcpServerService.batchConfigure({
+      await dhcpServerService.batchConfigure({
         network_name: "_global",
         operations: [{ op: "delete_client_class", value: name }],
       });
-      const saveError = failedSaveMessage(result, t("clientClass.deleteFailed"));
-      if (saveError) {
-        setError(saveError);
-        return;
-      }
       onSuccess();
     } catch (err) {
-      setError((err as ApiError).message || t("clientClass.deleteFailed"));
+      setError(caughtMessage(err, t("clientClass.deleteFailed")));
     } finally {
       setLoading(false);
     }
@@ -193,7 +183,7 @@ export function DHCPClientClassModal({
               />
             </div>
           </div>
-          {error && <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>}
+          <FormErrorLine message={error} />
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={() => setDraft(emptyDraft())} disabled={loading}>

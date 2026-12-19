@@ -21,15 +21,15 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
-import { AlertCircle, Monitor, Network, Plus } from "lucide-react";
+import { Monitor, Network, Plus } from "lucide-react";
 import {
   type DHCPCapabilitiesResponse,
   type DHCPSharedNetwork,
   type DHCPStaticMapping,
 } from "@/lib/api/dhcp-server";
-import { ApiError } from "@/lib/types/api";
 import { DhcpCatalogFields } from "./DhcpCatalogFields";
-import { failedSaveMessage } from "./dhcp-save";
+import { caughtMessage } from "@/lib/api-error";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import {
   catalogCreateOps,
   catalogDraftFrom,
@@ -136,12 +136,7 @@ export function StaticMappingModal({
           catalogDraft,
           existing.mapping.name,
         );
-        const updated = await submitMappingUpdate(existing, draft, undefined, follow);
-        const updateError = failedSaveMessage(updated, t("mapping.updateFailed"));
-        if (updateError) {
-          setError(updateError);
-          return;
-        }
+        await submitMappingUpdate(existing, draft, undefined, follow);
       } else {
         const follow = catalogCreateOps(
           "set_mapping_catalog",
@@ -149,22 +144,12 @@ export function StaticMappingModal({
           catalogDraft,
           draft.name.trim(),
         );
-        const created = await submitMappingCreate(network.name, draft, undefined, follow);
-        const createError = failedSaveMessage(created, t("mapping.createFailed"));
-        if (createError) {
-          setError(createError);
-          return;
-        }
+        await submitMappingCreate(network.name, draft, undefined, follow);
       }
       handleClose();
       onSuccess();
     } catch (err) {
-      setError(
-        (err as ApiError).message ||
-          (isEdit
-            ? t("mapping.updateFailed")
-            : t("mapping.createFailed")),
-      );
+      setError(caughtMessage(err, isEdit ? t("mapping.updateFailed") : t("mapping.createFailed")));
     } finally {
       setLoading(false);
     }
@@ -338,12 +323,7 @@ export function StaticMappingModal({
             idPrefix="mapping-dhcp"
           />
 
-          {error && (
-            <div className="flex items-center gap-2 p-3 rounded-lg bg-destructive/10 border border-destructive/20">
-              <AlertCircle className="h-4 w-4 text-destructive" />
-              <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
-            </div>
-          )}
+          <FormErrorLine message={error} />
         </div>
 
         <DialogFooter>

@@ -13,19 +13,19 @@ import {
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
-import { AlertCircle, Settings2 } from "lucide-react";
+import { Settings2 } from "lucide-react";
 import { InterfaceMultiSelect } from "@/components/ui/interface-multi-select";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { withPendingValue } from "@/lib/multi-value-pending";
 import { DhcpCatalogFields } from "./DhcpCatalogFields";
 import { catalogDraftFrom, catalogOps, type CatalogDraft } from "./dhcp-catalog";
-import { failedSaveMessage } from "./dhcp-save";
+import { caughtMessage } from "@/lib/api-error";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import {
   dhcpServerService,
   type DHCPCapabilitiesResponse,
   type DHCPGlobalConfig,
 } from "@/lib/api/dhcp-server";
-import type { ApiError } from "@/lib/types/api";
 
 const NO_LEAVES: never[] = [];
 
@@ -85,22 +85,17 @@ export function DHCPServerSettingsModal({
         catalogOriginal,
         catalogDraft,
       );
-      const result = await dhcpServerService.saveGlobalSettings(globalConfig, {
+      await dhcpServerService.saveGlobalSettings(globalConfig, {
         ...globalConfig,
         listen_addresses: withPendingValue(listenAddresses, pendingAddress),
         listen_interfaces: canListenInterface ? listenInterfaces : (globalConfig.listen_interfaces ?? []),
         hostfile_update: hostfileUpdate,
         host_decl_name: canHostDeclName ? hostDeclName : globalConfig.host_decl_name,
       }, catalog);
-      const saveError = failedSaveMessage(result, t("settings.saveFailed"));
-      if (saveError) {
-        setError(saveError);
-        return;
-      }
       onOpenChange(false);
       onSuccess();
     } catch (err) {
-      setError((err as ApiError).message || t("settings.saveFailed"));
+      setError(caughtMessage(err, t("settings.saveFailed")));
     } finally {
       setLoading(false);
     }
@@ -179,12 +174,7 @@ export function DHCPServerSettingsModal({
             idPrefix="dhcp-global"
           />
 
-          {error && (
-            <div className="flex items-center gap-2 p-3 rounded-lg bg-destructive/10 border border-destructive/20">
-              <AlertCircle className="h-4 w-4 text-destructive" />
-              <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
-            </div>
-          )}
+          <FormErrorLine message={error} />
         </div>
 
         <DialogFooter>

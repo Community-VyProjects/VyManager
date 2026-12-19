@@ -21,9 +21,10 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { AlertCircle, Network, Plus } from "lucide-react";
+import { Network, Plus } from "lucide-react";
 import type { DHCPLease, DHCPSharedNetwork } from "@/lib/api/dhcp-server";
-import { failedSaveMessage } from "./dhcp-save";
+import { caughtMessage } from "@/lib/api-error";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import {
   emptyMappingDraft,
   submitMappingCreate,
@@ -31,7 +32,6 @@ import {
   type MappingDraft,
 } from "./dhcp-form";
 import { isIPInSubnet } from "./dhcp-server-form";
-import type { ApiError } from "@/lib/types/api";
 
 interface AddLeaseToStaticMappingModalProps {
   open: boolean;
@@ -105,19 +105,11 @@ export function AddLeaseToStaticMappingModal({
     setError(null);
 
     try {
-      const result = await submitMappingCreate(network.name, next);
-      const createError = failedSaveMessage(result, t("mapping.createFailed"));
-      if (createError) {
-        setError(createError);
-        return;
-      }
-
+      await submitMappingCreate(network.name, next);
       handleClose();
       onSuccess();
     } catch (err) {
-      setError(
-        (err as ApiError).message || t("mapping.createFailed")
-      );
+      setError(caughtMessage(err, t("mapping.createFailed")));
     } finally {
       setLoading(false);
     }
@@ -224,12 +216,7 @@ export function AddLeaseToStaticMappingModal({
           </div>
 
           {/* Error Display */}
-          {error && (
-            <div className="flex items-center gap-2 p-3 rounded-lg bg-destructive/10 border border-destructive/20">
-              <AlertCircle className="h-4 w-4 text-destructive" />
-              <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
-            </div>
-          )}
+          <FormErrorLine message={error} />
         </div>
 
         <DialogFooter>

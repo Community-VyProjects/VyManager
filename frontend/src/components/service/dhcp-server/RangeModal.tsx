@@ -20,13 +20,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { AlertCircle, Network, Pencil, Plus } from "lucide-react";
+import { Network, Pencil, Plus } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { dhcpServerService, type DHCPCapabilitiesResponse, type DHCPRange, type DHCPSharedNetwork } from "@/lib/api/dhcp-server";
-import { ApiError } from "@/lib/types/api";
 import { lockedIdentity, modalIsEdit, modalWriteKind } from "@/lib/modal-mode";
 import { DhcpCatalogFields } from "./DhcpCatalogFields";
-import { failedSaveMessage } from "./dhcp-save";
+import { caughtMessage } from "@/lib/api-error";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import {
   catalogCreateOps,
   catalogDraftFrom,
@@ -127,29 +127,16 @@ export function RangeModal({
           catalogDraft,
           existing.range.range_id,
         );
-        const updated = await submitRangeUpdate(network.name, existing, draft, dhcpServerService, follow);
-        const updateError = failedSaveMessage(updated, t("range.updateFailed"));
-        if (updateError) {
-          setError(updateError);
-          return;
-        }
+        await submitRangeUpdate(network.name, existing, draft, dhcpServerService, follow);
       } else {
         const rangeId = nextRangeId(network, draft.subnet);
         const follow = catalogCreateOps("set_range_catalog", rangeLeaves, catalogDraft, rangeId);
-        const created = await submitRangeCreate(network.name, draft, rangeId, dhcpServerService, follow);
-        const createError = failedSaveMessage(created, t("range.createFailed"));
-        if (createError) {
-          setError(createError);
-          return;
-        }
+        await submitRangeCreate(network.name, draft, rangeId, dhcpServerService, follow);
       }
       handleClose();
       onSuccess();
     } catch (err) {
-      setError(
-        (err as ApiError).message ||
-          (isEdit ? t("range.updateFailed") : t("range.createFailed")),
-      );
+      setError(caughtMessage(err, isEdit ? t("range.updateFailed") : t("range.createFailed")));
     } finally {
       setLoading(false);
     }
@@ -257,12 +244,7 @@ export function RangeModal({
             idPrefix="range-dhcp"
           />
 
-          {error && (
-            <div className="flex items-center gap-2 p-3 rounded-lg bg-destructive/10 border border-destructive/20">
-              <AlertCircle className="h-4 w-4 text-destructive" />
-              <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
-            </div>
-          )}
+          <FormErrorLine message={error} />
         </div>
 
         <DialogFooter>

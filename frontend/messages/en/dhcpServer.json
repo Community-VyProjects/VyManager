@@ -71,22 +71,16 @@
   },
   "subnetLabel": "Subnet:",
   "deleteNetwork": {
-    "subnetRequired": "Subnet is required for subnet deletion",
     "failed": "Failed to delete DHCP configuration",
     "titleNetwork": "Delete Shared Network",
     "titleSubnet": "Delete DHCP Subnet",
-    "descriptionNetwork": "This will delete the entire shared network and all its subnets.",
-    "descriptionSubnet": "This will permanently delete this DHCP subnet configuration.",
-    "aboutToDelete": "You are about to delete:",
-    "warning": "Warning",
-    "warningText": "Deleting a shared network will remove all associated subnets, ranges, static mappings, and configuration. This action cannot be undone."
+    "descriptionNetwork": "Delete shared network <mono>{name}</mono> with all its subnets, ranges, static mappings and settings? This cannot be undone.",
+    "descriptionSubnet": "Delete subnet <mono>{subnet}</mono> from shared network <mono>{network}</mono> with its ranges and static mappings? This cannot be undone."
   },
-  "ipAddressLabel": "IP Address:",
-  "macAddressLabel": "MAC Address:",
   "deleteMapping": {
     "failed": "Failed to delete static mapping",
     "title": "Delete Static Mapping",
-    "description": "This action cannot be undone. The static mapping will be permanently removed.",
+    "description": "Delete static mapping <mono>{name}</mono> from subnet <mono>{subnet}</mono> in shared network <mono>{network}</mono>? This cannot be undone.",
     "confirm": "Delete Mapping"
   },
   "unset": "Unset",
@@ -326,14 +320,12 @@
     "disableGlobalDescription": "This will disable the DHCP server globally. No networks will serve DHCP requests until re-enabled.",
     "enableNetworkDescription": "Enable shared network \"{name}\"? It will resume serving DHCP requests.",
     "disableNetworkDescription": "Disable shared network \"{name}\"? It will stop serving DHCP requests.",
-    "processing": "Processing...",
     "enable": "Enable",
     "disable": "Disable"
   },
   "releaseLease": {
     "title": "Release DHCP Lease",
     "description": "Release the lease for <mono>{ip}</mono>{host}? The address will be returned to the pool and the client may receive a different address on its next request.",
-    "releasing": "Releasing...",
     "confirm": "Release Lease"
   },
   "clientClass": {
