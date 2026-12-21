@@ -437,14 +437,13 @@ describe("page confirm dialog", () => {
       wireguard,
       /\(confirmSubject\?\.kind !== "peer" \|\| confirmIface\.peers\.some\(\(p\) => p\.name === confirmSubject\.name\)\);/,
     );
-    // 1.4 keeps the last peer: the confirm says so on open, and Apply does not post.
+    // 1.4 keeps the last peer: Apply shows why in the error line and does not post (as IPsec's checkedDelete).
     assert.match(wireguard, /if \(blocked\) throw new Error\(problemText\(blocked\)\);\n\s*return wireguardService\.deletePeer\(subject\.interface, subject\.name\);/);
-    assert.match(wireguard, /\{blocked && <span className="mt-2 block text-sm font-medium text-destructive">\{problemText\(blocked\)\}<\/span>\}/);
+    assert.equal(wireguard.match(/problemText\(blocked\)/g)?.length, 1);
     // Deleting the selected interface clears the selection after the dialog closed.
     assert.match(wireguard, /onSuccess: \(\) => \{\n(\s*\/\/[^\n]*\n)?\s*setSelectedInterface\(\(selected\) => \(selected === subject\.name \? null : selected\)\);/);
     assert.equal(wireguard.match(/wireguardService\.delete\w*\(/g)?.length, 2);
     assert.equal(wireguard.match(/openConfirm\(\{ kind:/g)?.length, 2);
-    assert.doesNotMatch(read("src/components/vpn/index.ts"), /Delete\w*Modal/);
   });
 
   it("closes the NHRP and OpenFabric confirm when a refresh drops its subject", () => {

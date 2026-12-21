@@ -39,6 +39,7 @@ import {
   XCircle,
   ArrowDownUp,
   Lock,
+  Search,
 } from "lucide-react";
 import {
   wireguardService,
@@ -278,7 +279,8 @@ export default function WireGuardPage() {
       peer.allowed_ips.some((ip) => ip.includes(searchQuery))
   ) || [];
 
-  const list = (values: string[]) => new Intl.ListFormat(locale, { type: "conjunction" }).format(values);
+  // An address list, not prose: "a, b, c" without a conjunction.
+  const list = (values: string[]) => new Intl.ListFormat(locale, { type: "unit", style: "short" }).format(values);
 
   /** The interface a confirm subject belongs to, in the config on screen. */
   const subjectInterface = (subject: ConfirmSubject) =>
@@ -314,7 +316,7 @@ export default function WireGuardPage() {
     const peer = iface?.peers.find((p) => p.name === subject.name);
     const host = peer?.address || peer?.host_name;
     const endpoint = host && (host.includes(":") ? `[${host}]` : host) + (peer?.port ? `:${peer.port}` : "");
-    // 1.4 cannot commit an interface without peers, so its last peer stays; the confirm says why on open.
+    // 1.4 cannot commit an interface without peers, so its last peer stays: Apply says why, without posting.
     const blocked = iface ? peerDeleteProblem(iface, capabilities) : null;
     return {
       ...shared,
@@ -331,7 +333,6 @@ export default function WireGuardPage() {
               {endpoint && <span className="block">{t("deletePeer.endpoint", { endpoint })}</span>}
             </span>
           )}
-          {blocked && <span className="mt-2 block text-sm font-medium text-destructive">{problemText(blocked)}</span>}
         </>
       ),
       failedMessage: t("deletePeer.failed"),
@@ -757,7 +758,7 @@ export default function WireGuardPage() {
                               </button>
                             </div>
                           ) : publicKeyError ? (
-                            <span className="text-sm text-destructive whitespace-pre-wrap">{publicKeyError}</span>
+                            <FormErrorLine message={publicKeyError} />
                           ) : (
                             <span className="text-sm text-muted-foreground">{t("page.unableToRetrievePublicKey")}</span>
                           )}
@@ -806,7 +807,13 @@ export default function WireGuardPage() {
                         <FormErrorLine message={statusError} />
                       </div>
                     )}
-                    {filteredPeers.length === 0 ? (
+                    {filteredPeers.length === 0 && currentInterface.peers.length > 0 ? (
+                      <div className="text-center py-12">
+                        <Search className="h-12 w-12 text-muted-foreground/30 mx-auto mb-4" />
+                        <p className="text-lg font-medium text-foreground mb-2">{t("page.noPeersMatchTitle")}</p>
+                        <p className="text-sm text-muted-foreground">{t("page.noPeersMatchHint")}</p>
+                      </div>
+                    ) : filteredPeers.length === 0 ? (
                       <div className="text-center py-12">
                         <Users className="h-12 w-12 text-muted-foreground/30 mx-auto mb-4" />
                         <p className="text-lg font-medium text-foreground mb-2">{t("page.noPeers")}</p>
@@ -943,8 +950,8 @@ export default function WireGuardPage() {
                                 {/* Allowed IPs */}
                                 <TableCell>
                                   <div className="flex flex-wrap gap-1">
-                                    {peer.allowed_ips.slice(0, 2).map((ip) => (
-                                      <Badge key={ip} variant="outline" className="font-mono text-xs">
+                                    {peer.allowed_ips.slice(0, 2).map((ip, index) => (
+                                      <Badge key={index} variant="outline" className="font-mono text-xs">
                                         {ip}
                                       </Badge>
                                     ))}

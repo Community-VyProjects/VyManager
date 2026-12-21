@@ -6,7 +6,8 @@ builder already called ``require_node``.
   interfaces wireguard <if> max-dns-retry <1-15>
   interfaces wireguard <if> peer <name> host-name <fqdn>
 
-1.5 verify also commits an interface with no peer.
+1.5 verify also commits an interface with no peer, and ``address`` is validated
+as ``interface-address`` (1.4: ``ip-host``), which takes an IPv6 network address.
 """
 
 from typing import Dict, List

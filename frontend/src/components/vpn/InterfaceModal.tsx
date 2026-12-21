@@ -82,7 +82,7 @@ export function InterfaceModal({
   const isEdit = modalIsEdit(existing);
 
   const [form, setForm] = useState<InterfaceForm>(() =>
-    interfaceForm(existing ?? null, capabilities, interfaces.map((i) => i.name))
+    interfaceForm(existing ?? null, interfaces.map((i) => i.name))
   );
   const update = (patch: Partial<InterfaceForm>) => setForm((f) => ({ ...f, ...patch }));
   const updateIp = (patch: Partial<InterfaceIpForm>) => setForm((f) => ({ ...f, ip: { ...f.ip, ...patch } }));
@@ -500,7 +500,9 @@ export function InterfaceModal({
             <div className="flex items-start gap-2 rounded-lg bg-amber-500/10 border border-amber-500/20 p-3">
               <AlertCircle className="h-5 w-5 text-amber-600 shrink-0 mt-0.5" />
               <p className="text-sm text-amber-700">
-                {t.rich("interfaceModal.peerRequiredNotice", {
+                {t("shared.peerRequired")}{" "}
+                {t.rich("interfaceModal.useQuickSetup", {
+                  wizard: t("shared.quickSetupWizard"),
                   strong: (chunks) => <strong>{chunks}</strong>,
                 })}
               </p>

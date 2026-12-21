@@ -122,12 +122,7 @@ export function QuickSetupWizard({
       // The client peer goes in the same commit as the interface (1.4 needs one).
       const clientKeypair = input.createClient ? await wireguardService.generateKeypair() : null;
 
-      const { iface, peers } = quickSetupForms(
-        input,
-        serverKeypair.private_key,
-        clientKeypair?.public_key ?? null,
-        capabilities,
-      );
+      const { iface, peers } = quickSetupForms(input, serverKeypair.private_key, clientKeypair?.public_key ?? null);
       const issue = createProblem(iface, peers, capabilities, interfaces, serverKeypair.public_key);
       if (issue) throw new Error(problemText(issue));
       await wireguardService.createInterface(iface, capabilities, peers);
@@ -291,9 +286,6 @@ export function QuickSetupWizard({
                   onChange={(e) => update({ serverAddress: e.target.value })}
                   placeholder="10.10.0.1/24"
                 />
-                <p className="text-xs text-muted-foreground">
-                  {t("quickSetup.serverAddressHint")}
-                </p>
               </div>
 
               <div className="space-y-2">
@@ -318,11 +310,7 @@ export function QuickSetupWizard({
                   <Label htmlFor="wizard-create-client" className="cursor-pointer">
                     {t("quickSetup.createClient")}
                   </Label>
-                  <p className="text-xs text-muted-foreground">
-                    {peerRequired
-                      ? t("quickSetup.peerRequiredHint")
-                      : t("quickSetup.createClientHint")}
-                  </p>
+                  {peerRequired && <p className="text-xs text-muted-foreground">{t("shared.peerRequired")}</p>}
                 </div>
               </div>
 

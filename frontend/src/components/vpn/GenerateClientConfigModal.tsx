@@ -250,7 +250,7 @@ export function GenerateClientConfigModal({
                       <Input
                         id="config-client-key"
                         type={showPrivateKey ? "text" : "password"}
-                        autoComplete="off"
+                        autoComplete="new-password"
                         value={input.privateKey}
                         // Generate-only: the public key the router gets is derived with it.
                         readOnly
@@ -365,7 +365,9 @@ export function GenerateClientConfigModal({
                     </p>
                   )}
                   {!loadingServerKey && serverKeyError && (
-                    <p className="text-xs text-destructive mt-2 whitespace-pre-wrap">{serverKeyError}</p>
+                    <div className="mt-2">
+                      <FormErrorLine message={serverKeyError} />
+                    </div>
                   )}
                 </div>
               </div>

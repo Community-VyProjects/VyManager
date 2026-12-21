@@ -24,7 +24,8 @@
     "download": "下载",
     "done": "完成",
     "next": "下一步",
-    "back": "上一步"
+    "back": "上一步",
+    "peerRequired": "此设备在创建接口时至少需要一个对等体。"
   },
   "validation": {
     "interfaceNameFormat": "接口名称格式必须为 ''wg0''、''wg1'' 等",
@@ -68,6 +69,7 @@
     "peerPortRange": "对等体 {name}：端点端口必须是 {min} 到 {max} 之间的数字",
     "keepaliveRange": "对等体 {name}：持久保活必须是 {min} 到 {max} 之间的数字",
     "hostNameUnsupported": "对等体 {name}：此设备不支持以主机名作为端点，请使用 IP 地址",
+    "hostNameInvalid": "对等体 {name}：主机名 {value} 必须以字母或数字开头，且只能包含字母、数字、“-”和“.”",
     "endpointAddressInvalid": "对等体 {name}：端点地址 {value} 不是 IPv4、IPv6 或 IPv6 链路本地地址",
     "endpointAddressAndHostName": "对等体 {name}：端点地址与主机名只能设置其一",
     "endpointIncomplete": "对等体 {name}：端点需要同时设置主机和端口",
@@ -75,6 +77,7 @@
     "endpointRequired": "公网端点为必填项",
     "serverPortRequired": "服务器端口为必填项",
     "clientAddressRequired": "客户端地址为必填项",
+    "clientAddressInvalid": "客户端地址 {value} 不是不含主机位的 IPv4 或 IPv6 前缀（例如 10.10.0.2/32）",
     "clientPrivateKeyRequired": "客户端私钥为必填项。请生成密钥对。"
   },
   "keyVisibility": {
@@ -112,6 +115,8 @@
     "refreshPeerStatus": "刷新对等体状态",
     "noPeers": "暂无对等体",
     "noPeersHint": "添加对等体以将设备连接到此隧道",
+    "noPeersMatchTitle": "没有匹配的对等体",
+    "noPeersMatchHint": "请尝试调整搜索条件。",
     "addFirstPeer": "添加第一个对等体",
     "table": {
       "connection": "连接",
@@ -173,7 +178,7 @@
     "eui64Prefix": "EUI-64 前缀",
     "addressAutoconf": "地址自动配置 (SLAAC)",
     "noDefaultLinkLocal": "无默认链路本地地址",
-    "peerRequiredNotice": "此设备在创建接口时至少需要一个对等体。请改用<strong>快速设置向导</strong>，它会同时创建接口和对等体。",
+    "useQuickSetup": "请改用<strong>{wizard}</strong>，它会同时创建接口和对等体。",
     "createInterface": "创建接口"
   },
   "peerModal": {
@@ -193,7 +198,6 @@
     "presharedKeyOptional": "预共享密钥（可选）",
     "pskPlaceholder": "可选的额外加密",
     "replace": "替换",
-    "endpointNotice": "端点设置用于连接充当服务器的对等体。如果此对等体将连接到你的 VyOS 设备，请留空。",
     "endpointAddress": "端点 IP 地址",
     "endpointHostname": "端点主机名",
     "endpointPort": "端点端口",
@@ -278,10 +282,7 @@
     "featureSecure": "默认安全",
     "featureSecureText": "采用具备完美前向保密的现代密码学。",
     "serverAddress": "VPN 网络地址",
-    "serverAddressHint": "服务器在 VPN 网络中的地址。请使用私有地址段。",
     "createClient": "创建客户端配置",
-    "peerRequiredHint": "此设备在创建接口时至少需要一个对等体。",
-    "createClientHint": "为你的第一台设备生成配置文件和二维码。",
     "publicEndpoint": "公网端点（供客户端使用）",
     "publicEndpointPlaceholder": "vpn.example.com 或你的公网 IP",
     "clientStepNotice": "我们将生成完整的配置文件，你可以将其导入 WireGuard 应用，或以二维码形式扫描。",

@@ -40,7 +40,8 @@ import { inRange, type NumberRange } from "../validators/number-range";
 import { isEui64Prefix } from "../validators/eui64-prefix";
 import { adjustMssProblem } from "../validators/adjust-mss";
 import { ipv6NetworkBelowHostRoute, isInterfaceAddress } from "../validators/interface-address";
-import { isIPAddress, isIPPrefix } from "../validators/ip-address";
+import { isFqdn, isIPAddress, isIPPrefix } from "../validators/ip-address";
+import { isIPv4Address, ipv4ToNumber } from "../validators/ipv4-address";
 import { isIPv6LinkLocal } from "../validators/ipv6-link-local";
 
 /** Placeholder the API returns instead of a stored secret. */
@@ -159,7 +160,7 @@ export interface PeerForm {
 const s = (value: string | null | undefined): string => value ?? "";
 
 /** The interface dialog's starting form: the loaded interface, or a new one. */
-export function interfaceForm(existing: WireGuardInterface | null, caps: Caps, existingNames: string[] = []): InterfaceForm {
+export function interfaceForm(existing: WireGuardInterface | null, existingNames: string[] = []): InterfaceForm {
   const ip = existing?.ip;
   const v6 = existing?.ipv6;
   return {
@@ -262,8 +263,6 @@ function list(values: string[]): string[] {
   return out;
 }
 
-type NormIpv6 = InterfaceIpv6Form;
-
 interface NormInterface {
   name: string;
   description: string;
@@ -281,7 +280,7 @@ interface NormInterface {
   mirrorIngress: string;
   mirrorEgress: string;
   ip: InterfaceIpForm;
-  ipv6: NormIpv6;
+  ipv6: InterfaceIpv6Form;
 }
 
 function normInterface(f: InterfaceForm, caps: Caps): NormInterface {
@@ -322,7 +321,7 @@ function normInterface(f: InterfaceForm, caps: Caps): NormInterface {
 }
 
 /** Nothing configured: what a create diffs against. */
-const EMPTY_INTERFACE: NormInterface = { ...normInterface(interfaceForm(null, null), null), name: "" };
+const EMPTY_INTERFACE: NormInterface = { ...normInterface(interfaceForm(null), null), name: "" };
 
 interface NormPeer {
   name: string;
@@ -453,7 +452,7 @@ function ipOps(ops: Ops, b: InterfaceIpForm, a: InterfaceIpForm): void {
     b.sourceValidation, a.sourceValidation);
 }
 
-function ipv6Ops(ops: Ops, b: NormIpv6, a: NormIpv6): void {
+function ipv6Ops(ops: Ops, b: InterfaceIpv6Form, a: InterfaceIpv6Form): void {
   leaf(ops, "set_interface_ipv6_accept_dad", "delete_interface_ipv6_accept_dad", b.acceptDad, a.acceptDad);
   flag(ops, "set_interface_ipv6_address_autoconf", "delete_interface_ipv6_address_autoconf", b.autoconf, a.autoconf);
   multi(ops, "set_interface_ipv6_address_eui64", "delete_interface_ipv6_address_eui64", b.eui64, a.eui64);
@@ -536,7 +535,7 @@ export function interfaceCreateBatch(form: InterfaceForm, caps: Caps, peers: Pee
 
 /** Turn the loaded interface into the form. Run `interfaceProblem` first. */
 export function interfaceUpdateBatch(original: WireGuardInterface, form: InterfaceForm, caps: Caps): WireGuardBatch {
-  const before = normInterface(interfaceForm(original, caps), caps);
+  const before = normInterface(interfaceForm(original), caps);
   const ops = interfaceDiff(before, normInterface(form, caps), original.mirror_configured);
   return { interface: original.name, operations: ops, peers: [] };
 }
@@ -595,15 +594,21 @@ export interface ParsedConfig {
   peers: ParsedPeer[];
 }
 
-/** An address the lab `ip-address` validator takes goes to `address`; any other host to `host-name`. */
+/** An `address` value (`ip-address` or `ipv6-link-local`, as the peer endpoint takes). */
+const isEndpointAddress = (value: string): boolean => isIPAddress(value) || isIPv6LinkLocal(value);
+
+/**
+ * An endpoint host that looks like an address (only digits and dots, or any `:`) goes to `address`,
+ * so the save check names it when the lab would refuse it (`300.1.1.1`); other text to `host-name`.
+ */
 function setEndpointHost(peer: ParsedPeer, host: string): void {
-  if (isIPAddress(host)) peer.endpoint_address = host;
+  if (isEndpointAddress(host) || /^[\d.]+$/.test(host) || host.includes(":")) peer.endpoint_address = host;
   else if (host) peer.endpoint_hostname = host;
 }
 
 function parseEndpoint(peer: ParsedPeer, endpoint: string): void {
-  // A bare IPv6 literal without brackets has no port (its colons are not a port separator).
-  if (endpoint.includes(":") && isIPAddress(endpoint)) {
+  // A bare IPv6 (or link-local fe80::1%eth0) literal has no port: its colons are not a port separator.
+  if (endpoint.includes(":") && isEndpointAddress(endpoint)) {
     peer.endpoint_address = endpoint;
     return;
   }
@@ -712,10 +717,9 @@ export function importForms(
   parsed: ParsedConfig,
   interfaceName: string,
   peerNames: string[],
-  caps: Caps,
 ): { iface: InterfaceForm; peers: PeerForm[] } {
   const iface: InterfaceForm = {
-    ...interfaceForm(null, caps),
+    ...interfaceForm(null),
     name: interfaceName,
     addresses: [...parsed.interface.addresses],
     port: s(parsed.interface.listen_port),
@@ -748,7 +752,7 @@ export function importProblem(
   caps: Caps,
   interfaces: WireGuardInterface[],
 ): WireGuardProblem | null {
-  const { iface, peers } = importForms(parsed, interfaceName, peerNames, caps);
+  const { iface, peers } = importForms(parsed, interfaceName, peerNames);
   return createProblem(iface, peers, caps, interfaces);
 }
 
@@ -771,10 +775,9 @@ export function quickSetupForms(
   input: QuickSetupInput,
   serverPrivateKey: string,
   clientPublicKey: string | null,
-  caps: Caps,
 ): { iface: InterfaceForm; peers: PeerForm[] } {
   const iface: InterfaceForm = {
-    ...interfaceForm(null, caps),
+    ...interfaceForm(null),
     name: input.interfaceName,
     addresses: input.serverAddress.split(","),
     port: input.listenPort,
@@ -834,12 +837,14 @@ export type WireGuardProblemKey =
   | "keepaliveRange"
   | "hostNameUnsupported"
   | "endpointAddressInvalid"
+  | "hostNameInvalid"
   | "endpointAddressAndHostName"
   | "endpointIncomplete"
   | "lastPeer"
   | "endpointRequired"
   | "serverPortRequired"
   | "clientAddressRequired"
+  | "clientAddressInvalid"
   | "clientPrivateKeyRequired";
 
 export interface WireGuardProblem {
@@ -916,6 +921,12 @@ function addressProblem(addresses: string[], stored: string[], caps: Caps): Wire
   return null;
 }
 
+/** The first client address that is no `ip-prefix`: it becomes the client peer's allowed IPs. */
+function clientAddressProblem(value: string): WireGuardProblem | null {
+  const bad = list(value.split(",")).find((v) => !isIPPrefix(v));
+  return bad === undefined ? null : problem("clientAddressInvalid", { value: bad });
+}
+
 /** The first allowed IP the save adds that is no `ip-prefix` (host bits set, no length). */
 function allowedIpsProblem(values: string[], stored: string[], name: string): WireGuardProblem | null {
   const bad = values.find((value) => !stored.includes(value) && !isIPPrefix(value));
@@ -935,7 +946,7 @@ export function interfaceProblem(
   peerCount = 0,
 ): WireGuardProblem | null {
   const n = normInterface(form, caps);
-  const stored = original ? normInterface(interfaceForm(original, caps), caps) : EMPTY_INTERFACE;
+  const stored = original ? normInterface(interfaceForm(original), caps) : EMPTY_INTERFACE;
   const others = interfaces.filter((i) => i.name !== original?.name);
   if (!original) {
     const named = nameProblem(n.name, others.map((i) => i.name));
@@ -1071,8 +1082,12 @@ export function peerProblem(
   // A host name on a device without `peer host-name` (an import) would be dropped.
   if (text(form.hostName) && !hostNameSupported(caps)) return problem("hostNameUnsupported", { name });
   // `ip-address` or `ipv6-link-local` (fe80::1%eth0) on both labs.
-  if (n.address && n.address !== stored.address && !isIPAddress(n.address) && !isIPv6LinkLocal(n.address)) {
+  if (n.address && n.address !== stored.address && !isEndpointAddress(n.address)) {
     return problem("endpointAddressInvalid", { name, value: n.address });
+  }
+  // 1.5 `host-name` is `fqdn`; a stored one never blocks.
+  if (n.hostName && n.hostName !== stored.hostName && !isFqdn(n.hostName)) {
+    return problem("hostNameInvalid", { name, value: n.hostName });
   }
   if (n.address && n.hostName) return problem("endpointAddressAndHostName", { name });
   // An endpoint is a host (address or host-name) and a port, set or cleared together.
@@ -1144,6 +1159,8 @@ export function clientConfigProblem(
   if (!text(input.address)) return problem("clientAddressRequired");
   // The dialog fills both keys from one generated keypair.
   if (!text(input.privateKey)) return problem("clientPrivateKeyRequired");
+  const address = clientAddressProblem(input.address);
+  if (address) return address;
   return peerProblem(null, clientPeerForm(input.name, input.publicKey, input.address), caps, iface.peers, serverPublicKey);
 }
 
@@ -1180,18 +1197,35 @@ export function clientConfigText(parts: ClientConfigParts): string {
   return lines.join("\n");
 }
 
+const numberToIpv4 = (n: number): string => [24, 16, 8, 0].map((shift) => Math.floor(n / 2 ** shift) % 256).join(".");
+
 /**
- * The next free /32 after the interface's first IPv4 address: no peer's
- * allowed-ips and no interface address uses it. Blank when none is left.
+ * The first free host /32 inside the interface's first IPv4 address prefix: not the network or
+ * broadcast address (a /31 or /32 has none to spare), no interface address and no peer `/32`
+ * allowed IP. Blank when the interface has no IPv4 address or its prefix has no free host.
  */
 export function nextClientAddress(iface: WireGuardInterface | null): string {
-  const match = iface?.addresses[0]?.match(/^(\d+\.\d+\.\d+\.)(\d+)(\/\d+)?$/);
-  if (!iface || !match) return "";
-  const used = new Set<string>();
-  for (const address of iface.addresses) used.add(address.split("/")[0]);
-  for (const p of iface.peers) for (const ip of p.allowed_ips) used.add(ip.split("/")[0]);
-  for (let host = parseInt(match[2], 10) + 1; host <= 254; host += 1) {
-    if (!used.has(`${match[1]}${host}`)) return `${match[1]}${host}/32`;
+  const first = iface?.addresses
+    .map((address) => address.split("/"))
+    .find(([ip, length]) => isIPv4Address(ip) && /^\d+$/.test(length ?? "") && Number(length) <= 32);
+  if (!iface || !first) return "";
+  const length = Number(first[1]);
+  if (length >= 31) return "";
+  const size = 2 ** (32 - length);
+  const network = ipv4ToNumber(first[0]) - (ipv4ToNumber(first[0]) % size);
+  const used = new Set<number>();
+  for (const address of iface.addresses) {
+    const [ip] = address.split("/");
+    if (isIPv4Address(ip)) used.add(ipv4ToNumber(ip));
+  }
+  for (const p of iface.peers) {
+    for (const allowed of p.allowed_ips) {
+      const [ip, len] = allowed.split("/");
+      if (len === "32" && isIPv4Address(ip)) used.add(ipv4ToNumber(ip));
+    }
+  }
+  for (let host = network + 1; host < network + size - 1; host += 1) {
+    if (!used.has(host)) return `${numberToIpv4(host)}/32`;
   }
   return "";
 }
@@ -1224,5 +1258,5 @@ export function quickSetupClientProblem(input: QuickSetupInput, caps: Caps): Wir
   const max = caps?.limits?.peer_name_max;
   if (max !== undefined && [...name].length > max) return problem("peerNameTooLong", { name, max });
   if (!text(input.clientAddress)) return problem("clientAddressRequired");
-  return allowedIpsProblem(list(input.clientAddress.split(",")), [], name);
+  return clientAddressProblem(input.clientAddress);
 }

@@ -41,6 +41,28 @@ describe("the OpenVPN and WireGuard screens' catches", () => {
   it("render errors through the shared error line", () => {
     // A hover tint on a delete button is not an error box.
     assert.deepEqual(lines(/(?<![\w:-])bg-destructive\/10/g), []);
+    // No hand-styled red text showing a value (an error): red icons, the required `*` and the
+    // fixed `page.*` load-failure titles are not error text.
+    assert.deepEqual(lines(/<(?:p|span|div)\b[^>]*\btext-destructive\b[^>]*>\s*\{(?!t\("page\.)/g), []);
+  });
+});
+
+describe("the WireGuard dialogs' secret inputs", () => {
+  it("ask the browser not to fill a saved password into a masked key", () => {
+    const inputs: string[] = [];
+    for (const path of tsx("src/components/vpn")) {
+      for (const match of readFileSync(path, "utf8").matchAll(/<Input\b[\s\S]*?\/>/g)) {
+        if (/type=\{?[^}\n]*"password"/.test(match[0])) {
+          inputs.push(path);
+          assert.match(match[0], /autoComplete="new-password"/, `${path}: ${match[0]}`);
+        }
+      }
+    }
+    assert.deepEqual(inputs.sort(), [
+      "src/components/vpn/GenerateClientConfigModal.tsx",
+      "src/components/vpn/InterfaceModal.tsx",
+      "src/components/vpn/PeerModal.tsx",
+    ]);
   });
 });
 
@@ -66,8 +88,26 @@ describe("the WireGuard page", () => {
     assert.match(page, /aria-label=\{t\("page\.searchPeers"\)\}\n\s*placeholder=\{t\("page\.searchPeers"\)\}/);
   });
 
-  it("joins the peer's allowed IPs with the locale's list format", () => {
-    assert.match(page, /new Intl\.ListFormat\(locale, \{ type: "conjunction" \}\)/);
-    assert.doesNotMatch(page, /\.join\(", "\)/);
+  it("joins address lists with the locale's unit list format, not \"a, b, and c\"", () => {
+    const importModal = readFileSync("src/components/vpn/ImportConfigModal.tsx", "utf8");
+    for (const source of [page, importModal]) {
+      assert.match(source, /new Intl\.ListFormat\(locale, \{ type: "unit", style: "short" \}\)/);
+      assert.doesNotMatch(source, /type: "conjunction"|\.join\(", "\)/);
+    }
+  });
+
+  it("tells a search that matches no peer apart from an interface without peers", () => {
+    const noMatch = page.indexOf('t("page.noPeersMatchTitle")');
+    const empty = page.indexOf('t("page.noPeers")');
+    assert.ok(noMatch > 0 && empty > noMatch);
+    assert.match(page, /\{filteredPeers\.length === 0 && currentInterface\.peers\.length > 0 \? \(/);
+    // The no-match state offers no "Add First Peer".
+    assert.doesNotMatch(page.slice(noMatch, empty), /addFirstPeer/);
+  });
+
+  it("keys repeated value lists by position", () => {
+    const importModal = readFileSync("src/components/vpn/ImportConfigModal.tsx", "utf8");
+    assert.doesNotMatch(page, /key=\{ip\}/);
+    assert.doesNotMatch(importModal, /key=\{addr\}|Unknown interface fields/);
   });
 });

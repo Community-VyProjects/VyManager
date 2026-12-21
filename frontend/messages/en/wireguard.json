@@ -24,7 +24,8 @@
     "download": "Download",
     "done": "Done",
     "next": "Next",
-    "back": "Back"
+    "back": "Back",
+    "peerRequired": "This device requires at least one peer when creating an interface."
   },
   "validation": {
     "interfaceNameFormat": "Interface name must be in format ''wg0'', ''wg1'', etc.",
@@ -68,6 +69,7 @@
     "peerPortRange": "Peer {name}: endpoint port must be a number from {min} to {max}",
     "keepaliveRange": "Peer {name}: persistent keepalive must be a number from {min} to {max}",
     "hostNameUnsupported": "Peer {name}: this device cannot use a host name as the endpoint; use an IP address",
+    "hostNameInvalid": "Peer {name}: host name {value} must start with a letter or digit and contain only letters, digits, \"-\" and \".\"",
     "endpointAddressInvalid": "Peer {name}: endpoint address {value} is not an IPv4, IPv6 or IPv6 link-local address",
     "endpointAddressAndHostName": "Peer {name}: set an endpoint address or a host name, not both",
     "endpointIncomplete": "Peer {name}: an endpoint needs both a host and a port",
@@ -75,6 +77,7 @@
     "endpointRequired": "Public endpoint is required",
     "serverPortRequired": "Server port is required",
     "clientAddressRequired": "Client address is required",
+    "clientAddressInvalid": "Client address {value} is not an IPv4 or IPv6 prefix with no host bits (e.g. 10.10.0.2/32)",
     "clientPrivateKeyRequired": "Client private key is required. Generate a keypair."
   },
   "keyVisibility": {
@@ -112,6 +115,8 @@
     "refreshPeerStatus": "Refresh peer status",
     "noPeers": "No Peers",
     "noPeersHint": "Add peers to connect devices to this tunnel",
+    "noPeersMatchTitle": "No matching peers",
+    "noPeersMatchHint": "Try adjusting your search.",
     "addFirstPeer": "Add First Peer",
     "table": {
       "connection": "Connection",
@@ -173,7 +178,7 @@
     "eui64Prefix": "EUI-64 Prefix",
     "addressAutoconf": "Address Autoconf (SLAAC)",
     "noDefaultLinkLocal": "No Default Link-Local",
-    "peerRequiredNotice": "This device requires at least one peer when creating an interface. Please use the <strong>Quick Setup Wizard</strong> instead, which creates an interface and peer together.",
+    "useQuickSetup": "Use the <strong>{wizard}</strong> instead, which creates an interface and its peer together.",
     "createInterface": "Create Interface"
   },
   "peerModal": {
@@ -193,7 +198,6 @@
     "presharedKeyOptional": "Preshared Key (optional)",
     "pskPlaceholder": "Optional additional encryption",
     "replace": "Replace",
-    "endpointNotice": "Endpoint settings are for connecting to peers that act as servers. Leave these empty if this peer will connect to your VyOS device.",
     "endpointAddress": "Endpoint IP Address",
     "endpointHostname": "Endpoint Hostname",
     "endpointPort": "Endpoint Port",
@@ -278,10 +282,7 @@
     "featureSecure": "Secure by Default",
     "featureSecureText": "Modern cryptography with perfect forward secrecy.",
     "serverAddress": "VPN Network Address",
-    "serverAddressHint": "The server's address on the VPN network. Use a private range.",
     "createClient": "Create a client configuration",
-    "peerRequiredHint": "This device requires at least one peer when creating an interface.",
-    "createClientHint": "Generate a config file and QR code for your first device.",
     "publicEndpoint": "Public Endpoint (for clients)",
     "publicEndpointPlaceholder": "vpn.example.com or your public IP",
     "clientStepNotice": "We'll generate a complete configuration file that you can import into the WireGuard app or scan as a QR code.",

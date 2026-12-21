@@ -147,8 +147,8 @@ function iface(over: Partial<WireGuardInterface> = {}): WireGuardInterface {
   };
 }
 
-function editInterface(loaded: WireGuardInterface | null, c: WireGuardCapabilities, change: (f: InterfaceForm) => void) {
-  const f = interfaceForm(loaded, c);
+function editInterface(loaded: WireGuardInterface | null, change: (f: InterfaceForm) => void) {
+  const f = interfaceForm(loaded);
   change(f);
   return f;
 }
@@ -165,24 +165,24 @@ describe("forms", () => {
   it("names a new interface after the first free wgN", () => {
     assert.equal(nextInterfaceName([]), "wg0");
     assert.equal(nextInterfaceName(["wg0", "wg2"]), "wg1");
-    assert.equal(interfaceForm(null, CAPS15, ["wg0"]).name, "wg1");
+    assert.equal(interfaceForm(null, ["wg0"]).name, "wg1");
   });
 
   it("starts a new interface with no listen port", () => {
-    assert.equal(interfaceForm(null, CAPS15).port, "");
+    assert.equal(interfaceForm(null).port, "");
   });
 
   it("reads adjust-mss as the one string the shared field edits", () => {
-    assert.equal(interfaceForm(null, CAPS15).mss, "");
-    assert.equal(interfaceForm(iface({ mss_clamping: "clamp-mss-to-pmtu" }), CAPS15).mss, "clamp-mss-to-pmtu");
-    assert.equal(interfaceForm(iface({ mss_clamping: "1400" }), CAPS15).mss, "1400");
-    assert.equal(interfaceForm(iface({ ipv6: { ...iface().ipv6, adjust_mss: "1360" } }), CAPS15).ipv6.mss, "1360");
+    assert.equal(interfaceForm(null).mss, "");
+    assert.equal(interfaceForm(iface({ mss_clamping: "clamp-mss-to-pmtu" })).mss, "clamp-mss-to-pmtu");
+    assert.equal(interfaceForm(iface({ mss_clamping: "1400" })).mss, "1400");
+    assert.equal(interfaceForm(iface({ ipv6: { ...iface().ipv6, adjust_mss: "1360" } })).ipv6.mss, "1360");
   });
 });
 
 describe("interfaceCreateBatch", () => {
   it("emits every filled leaf, trimmed, with the peers in the same batch", () => {
-    const form = editInterface(null, CAPS15, (f) => {
+    const form = editInterface(null, (f) => {
       f.name = " wg3 ";
       f.description = "  office ";
       f.addresses = [" 10.0.0.1/24 ", " fd00::1/64", " 10.0.0.1/24", " "];
@@ -241,7 +241,7 @@ describe("interfaceCreateBatch", () => {
   });
 
   it("never sends the 1.5-only leaves to 1.4", () => {
-    const form = editInterface(null, CAPS14, (f) => {
+    const form = editInterface(null, (f) => {
       f.privateKey = K1;
       f.maxDnsRetry = "5";
     });
@@ -271,18 +271,18 @@ describe("interfaceUpdateBatch", () => {
     });
 
   it("emits nothing for an untouched form on either version", () => {
-    assert.deepEqual(interfaceUpdateBatch(full(), interfaceForm(full(), CAPS15), CAPS15).operations, []);
-    assert.deepEqual(interfaceUpdateBatch(full(), interfaceForm(full(), CAPS14), CAPS14).operations, []);
+    assert.deepEqual(interfaceUpdateBatch(full(), interfaceForm(full()), CAPS15).operations, []);
+    assert.deepEqual(interfaceUpdateBatch(full(), interfaceForm(full()), CAPS14).operations, []);
   });
 
   it("keeps the private key for the mask or a blank field and never deletes it", () => {
     for (const typed of [MASKED_SECRET, "", "   ", ` ${MASKED_SECRET} `]) {
-      const form = editInterface(full(), CAPS15, (f) => {
+      const form = editInterface(full(), (f) => {
         f.privateKey = typed;
       });
       assert.deepEqual(interfaceUpdateBatch(full(), form, CAPS15).operations, []);
     }
-    const form = editInterface(full(), CAPS15, (f) => {
+    const form = editInterface(full(), (f) => {
       f.privateKey = ` ${K3} `;
     });
     assert.deepEqual(interfaceUpdateBatch(full(), form, CAPS15).operations, [
@@ -291,7 +291,7 @@ describe("interfaceUpdateBatch", () => {
   });
 
   it("diffs addresses by value and sets a changed leaf without deleting it", () => {
-    const form = editInterface(full(), CAPS15, (f) => {
+    const form = editInterface(full(), (f) => {
       f.addresses = ["fd00::1/64", " 10.0.1.1/24"];
       f.mtu = " 1400 ";
       f.mss = " 1360 ";
@@ -307,7 +307,7 @@ describe("interfaceUpdateBatch", () => {
   });
 
   it("deletes every cleared leaf", () => {
-    const form = editInterface(full(), CAPS15, (f) => {
+    const form = editInterface(full(), (f) => {
       f.description = "  ";
       f.addresses = [];
       f.port = "";
@@ -338,7 +338,7 @@ describe("interfaceUpdateBatch", () => {
 
   it("turns the flags on", () => {
     const loaded = iface();
-    const form = editInterface(loaded, CAPS14, (f) => {
+    const form = editInterface(loaded, (f) => {
       f.perClientThread = true;
       f.disabled = true;
     });
@@ -383,7 +383,7 @@ describe("vrf, mirror, redirect, ip and ipv6 options", () => {
     });
 
   it("creates every option leaf, trimmed", () => {
-    const form = editInterface(null, CAPS14, (f) => {
+    const form = editInterface(null, (f) => {
       f.privateKey = K1;
       f.vrf = " RED ";
       f.mirrorIngress = "eth1";
@@ -441,16 +441,16 @@ describe("vrf, mirror, redirect, ip and ipv6 options", () => {
   });
 
   it("reads every option back and emits nothing for an untouched form", () => {
-    assert.deepEqual(interfaceUpdateBatch(options(), interfaceForm(options(), CAPS15), CAPS15).operations, []);
-    assert.equal(interfaceForm(options(), CAPS15).ipv6.mss, "1400");
+    assert.deepEqual(interfaceUpdateBatch(options(), interfaceForm(options()), CAPS15).operations, []);
+    assert.equal(interfaceForm(options()).ipv6.mss, "1400");
   });
 
   it("deletes every cleared option leaf and diffs eui64 by value", () => {
-    const form = editInterface(options(), CAPS15, (f) => {
+    const form = editInterface(options(), (f) => {
       f.vrf = "";
       f.mirrorIngress = "";
-      f.ip = { ...interfaceForm(null, CAPS15).ip };
-      f.ipv6 = { ...interfaceForm(null, CAPS15).ipv6, eui64: ["2001:db8:2::/64", "2001:db8:3::/64"] };
+      f.ip = { ...interfaceForm(null).ip };
+      f.ipv6 = { ...interfaceForm(null).ipv6, eui64: ["2001:db8:2::/64", "2001:db8:3::/64"] };
     });
     assert.deepEqual(interfaceUpdateBatch(options(), form, CAPS15).operations, [
       { op: "delete_interface_vrf" },
@@ -479,7 +479,7 @@ describe("vrf, mirror, redirect, ip and ipv6 options", () => {
   });
 
   it("removes an emptied or bare mirror as one node, so redirect can be set in the same batch", () => {
-    const cleared = editInterface(options(), CAPS15, (f) => {
+    const cleared = editInterface(options(), (f) => {
       f.mirrorIngress = "";
       f.mirrorEgress = " ";
       f.redirect = "eth3";
@@ -489,16 +489,16 @@ describe("vrf, mirror, redirect, ip and ipv6 options", () => {
       { op: "set_interface_redirect", value: "eth3" },
     ]);
     const bare = iface({ mirror_configured: true });
-    const redirected = editInterface(bare, CAPS15, (f) => (f.redirect = "eth3"));
+    const redirected = editInterface(bare, (f) => (f.redirect = "eth3"));
     assert.deepEqual(interfaceUpdateBatch(bare, redirected, CAPS15).operations, [
       { op: "delete_interface_mirror" },
       { op: "set_interface_redirect", value: "eth3" },
     ]);
     // A bare mirror with nothing else changing is left alone.
-    assert.deepEqual(interfaceUpdateBatch(bare, interfaceForm(bare, CAPS15), CAPS15).operations, []);
+    assert.deepEqual(interfaceUpdateBatch(bare, interfaceForm(bare), CAPS15).operations, []);
     // Switching from redirect to a mirror clears redirect in the same batch.
     const redirecting = iface({ redirect: "eth3" });
-    const mirrored = editInterface(redirecting, CAPS15, (f) => {
+    const mirrored = editInterface(redirecting, (f) => {
       f.redirect = "";
       f.mirrorEgress = "eth2";
     });
@@ -507,7 +507,7 @@ describe("vrf, mirror, redirect, ip and ipv6 options", () => {
       { op: "delete_interface_redirect" },
     ]);
     // One mirror leaf cleared while the other stays is a leaf delete.
-    const oneLeft = editInterface(options(), CAPS15, (f) => (f.mirrorEgress = ""));
+    const oneLeft = editInterface(options(), (f) => (f.mirrorEgress = ""));
     assert.deepEqual(interfaceUpdateBatch(options(), oneLeft, CAPS15).operations, [
       { op: "delete_interface_mirror_egress" },
     ]);
@@ -516,13 +516,13 @@ describe("vrf, mirror, redirect, ip and ipv6 options", () => {
   it("checks mirror with redirect, the option ranges and added eui64 prefixes", () => {
     const others: WireGuardInterface[] = [];
     const check = (change: (f: InterfaceForm) => void, loaded = iface()) =>
-      interfaceProblem(loaded, editInterface(loaded, CAPS15, change), CAPS15, others);
+      interfaceProblem(loaded, editInterface(loaded, change), CAPS15, others);
     assert.deepEqual(check((f) => {
       f.mirrorEgress = "eth1";
       f.redirect = "eth2";
     }), { key: "mirrorWithRedirect" });
     assert.deepEqual(check((f) => (f.mirrorIngress = " wg0 ")), { key: "mirrorSelf", values: { name: "wg0" } });
-    const created = editInterface(null, CAPS15, (f) => {
+    const created = editInterface(null, (f) => {
       f.name = "wg5";
       f.privateKey = K1;
       f.mirrorEgress = "wg5";
@@ -550,7 +550,7 @@ describe("vrf, mirror, redirect, ip and ipv6 options", () => {
 
 describe("drafts", () => {
   it("merges the text left in an add box into the saved list", () => {
-    const form = interfaceForm(iface(), CAPS15);
+    const form = interfaceForm(iface());
     const merged = interfaceWithDrafts(form, { addresses: " 10.0.9.1/24 ", eui64: "2001:db8::/64" });
     assert.deepEqual(merged.addresses, ["10.0.0.1/24", " 10.0.9.1/24 "]);
     assert.deepEqual(merged.ipv6.eui64, ["2001:db8::/64"]);
@@ -679,7 +679,7 @@ describe("interfaceProblem", () => {
 
   it("checks the name, the private key and the peer rule on create", () => {
     const base = (change: (f: InterfaceForm) => void, c = CAPS15) => {
-      const f = editInterface(null, c, (g) => {
+      const f = editInterface(null, (g) => {
         g.name = "wg5";
         g.privateKey = K1;
       });
@@ -694,30 +694,30 @@ describe("interfaceProblem", () => {
     assert.equal(base((f) => (f.privateKey = "abc=")), "privateKeyInvalid");
     assert.equal(base((f) => (f.privateKey = ` ${MASKED_SECRET} `)), "privateKeyMask");
     // An edit keeps the stored key with the mask; without a stored key the mask is refused.
-    assert.equal(interfaceProblem(iface(), interfaceForm(iface(), CAPS15), CAPS15, others), null);
+    assert.equal(interfaceProblem(iface(), interfaceForm(iface()), CAPS15, others), null);
     const keyless = iface({ private_key: null });
-    assert.equal(key(interfaceProblem(keyless, { ...interfaceForm(keyless, CAPS15), privateKey: MASKED_SECRET }, CAPS15, others)), "privateKeyMask");
+    assert.equal(key(interfaceProblem(keyless, { ...interfaceForm(keyless), privateKey: MASKED_SECRET }, CAPS15, others)), "privateKeyMask");
     assert.equal(base(() => undefined, CAPS14), "peerRequired");
-    assert.equal(key(interfaceProblem(null, editInterface(null, CAPS14, (g) => {
+    assert.equal(key(interfaceProblem(null, editInterface(null, (g) => {
       g.name = "wg5";
       g.privateKey = K1;
     }), CAPS14, others, 1)), null);
   });
 
   it("rejects a listen port another interface uses, with its name", () => {
-    const f = editInterface(null, CAPS15, (g) => {
+    const f = editInterface(null, (g) => {
       g.name = "wg5";
       g.privateKey = K1;
       g.port = " 51821 ";
     });
     assert.deepEqual(interfaceProblem(null, f, CAPS15, others), { key: "portInUse", values: { port: "51821", name: "wg1" } });
     // Its own stored port is not "another interface".
-    assert.equal(interfaceProblem(others[0], interfaceForm(others[0], CAPS15), CAPS15, others), null);
+    assert.equal(interfaceProblem(others[0], interfaceForm(others[0]), CAPS15, others), null);
   });
 
   it("takes every range from capabilities", () => {
     const check = (change: (f: InterfaceForm) => void, c = CAPS15) =>
-      interfaceProblem(iface(), editInterface(iface(), c, change), c, others);
+      interfaceProblem(iface(), editInterface(iface(), change), c, others);
     assert.deepEqual(check((f) => (f.port = "70000")), { key: "portRange", values: { min: 1, max: 65535 } });
     assert.deepEqual(check((f) => (f.mtu = "1e3")), { key: "mtuRange", values: { min: 68, max: 16000 } });
     assert.deepEqual(check((f) => (f.fwmark = "4294967296")), { key: "fwmarkRange", values: { min: 0, max: 4294967295 } });
@@ -732,28 +732,28 @@ describe("interfaceProblem", () => {
     assert.equal(check((f) => (f.mss = " clamp-mss-to-pmtu ")), null);
     // A stored value the shared field would refuse does not block an unrelated edit.
     const stored = iface({ mss_clamping: "65535" });
-    assert.equal(interfaceProblem(stored, editInterface(stored, CAPS15, (f) => (f.description = "x")), CAPS15, others), null);
+    assert.equal(interfaceProblem(stored, editInterface(stored, (f) => (f.description = "x")), CAPS15, others), null);
     assert.deepEqual(check((f) => (f.description = "x".repeat(256))), { key: "descriptionTooLong", values: { max: 255 } });
     assert.equal(check((f) => (f.description = "\u4e2d".repeat(255))), null);
   });
 
   it("allows an MTU under the IPv6 floor only with IPv6 off (both labs)", () => {
-    const lowered = editInterface(iface(), CAPS15, (f) => (f.mtu = "1200"));
+    const lowered = editInterface(iface(), (f) => (f.mtu = "1200"));
     assert.deepEqual(interfaceProblem(iface(), lowered, CAPS15, others), { key: "mtuBelowIpv6Min", values: { min: 1280 } });
-    const off = editInterface(iface(), CAPS15, (f) => {
+    const off = editInterface(iface(), (f) => {
       f.mtu = "1200";
       f.ipv6.noDefaultLinkLocal = true;
     });
     assert.equal(interfaceProblem(iface(), off, CAPS15, others), null);
     const v6 = iface().ipv6;
     const stored = iface({ mtu: "1200", ipv6: { ...v6, address: { ...v6.address, no_default_link_local: true } } });
-    assert.equal(interfaceProblem(stored, interfaceForm(stored, CAPS15), CAPS15, others), null);
+    assert.equal(interfaceProblem(stored, interfaceForm(stored), CAPS15, others), null);
     for (const change of [
       (f: InterfaceForm) => (f.addresses = ["10.0.0.1/24", " fd00::1/64"]),
       (f: InterfaceForm) => (f.ipv6.autoconf = true),
       (f: InterfaceForm) => (f.ipv6.eui64 = ["2001:db8::/64"]),
     ]) {
-      const edited = editInterface(stored, CAPS15, change);
+      const edited = editInterface(stored, change);
       assert.deepEqual(interfaceProblem(stored, edited, CAPS15, others), { key: "mtuIpv6Address", values: { min: 1280 } });
     }
   });
@@ -761,13 +761,15 @@ describe("interfaceProblem", () => {
 
 describe("interface address check", () => {
   const created = (addresses: string[], c: WireGuardCapabilities) =>
-    interfaceProblem(null, editInterface(null, c, (f) => {
+    interfaceProblem(null, editInterface(null, (f) => {
       f.name = "wg5";
       f.privateKey = K1;
       f.addresses = addresses;
     }), c, [], 1);
 
-  it("refuses what interface-address refuses, on both labs", () => {
+  // The shared interface-address check runs on added addresses on both versions. 1.4's `ip-host`
+  // also takes 224.0.0.1/24, ff02::1/64 and ::1/128; the client check is stricter there, as VTI's.
+  it("applies the shared interface-address check to added addresses on both versions", () => {
     for (const c of [CAPS14, CAPS15]) {
       for (const bad of ["10.0.0.0/24", "10.0.0.255/24", "10.0.0.1", "010.0.0.1/24", "10.0.0.1/033", "224.0.0.1/24", "ff02::1/64", "fe80::1%eth0/64"]) {
         assert.deepEqual(created([" 10.0.0.1/24 ", ` ${bad} `], c), { key: "addressInvalid", values: { value: bad } }, bad);
@@ -788,7 +790,7 @@ describe("interface address check", () => {
   it("checks only the addresses the save adds, so a stored one never blocks an edit", () => {
     const stored = iface({ addresses: ["2001:db8::/64", "10.0.0.1/24"] });
     const check = (change: (f: InterfaceForm) => void) =>
-      interfaceProblem(stored, editInterface(stored, CAPS14, change), CAPS14, []);
+      interfaceProblem(stored, editInterface(stored, change), CAPS14, []);
     assert.equal(check((f) => (f.description = "x")), null);
     assert.equal(check((f) => (f.addresses = [" 2001:db8::/64 "])), null);
     assert.deepEqual(check((f) => f.addresses.push("2001:db8:1::/64")), {
@@ -808,10 +810,11 @@ describe("interface address check", () => {
     });
     assert.equal(key(quickSetupServerProblem({ ...setup, serverAddress: "fd10::/64" }, CAPS14, [])), "addressInvalid");
     assert.equal(quickSetupServerProblem({ ...setup, serverAddress: "fd10::/64" }, CAPS15, []), null);
-    assert.deepEqual(quickSetupClientProblem({ ...setup, clientAddress: "10.10.0.2/24" }, CAPS15), {
-      key: "allowedIpInvalid",
-      values: { name: "dev", value: "10.10.0.2/24" },
+    assert.deepEqual(quickSetupClientProblem({ ...setup, clientAddress: "10.10.0.2/32, 10.10.0.2/24" }, CAPS15), {
+      key: "clientAddressInvalid",
+      values: { value: "10.10.0.2/24" },
     });
+    assert.equal(quickSetupClientProblem({ ...setup, clientAddress: " 10.10.0.2/32 " }, CAPS15), null);
   });
 });
 
@@ -836,6 +839,7 @@ describe("peer allowed-ips and endpoint address checks", () => {
     }
   });
 
+  // `fe80::1%` (empty zone) is taken by the lab `ipv6-link-local`; the client check refuses it.
   it("takes an endpoint address as ip-address or ipv6-link-local", () => {
     for (const bad of ["300.1.1.1", "010.0.0.1", "vpn.example.com", "10.0.0.1/32", "fe80::1%"]) {
       assert.deepEqual(fresh((f) => {
@@ -868,11 +872,41 @@ describe("peer allowed-ips and endpoint address checks", () => {
     });
   });
 
-  it("checks a generated client's address as an allowed IP", () => {
+  it("checks a generated client's address with its own client-address message", () => {
     const input = { name: "c", privateKey: K1, publicKey: K4, address: "10.0.0.9/24", endpoint: "x", endpointPort: "" };
     assert.deepEqual(clientConfigProblem(iface(), input, CAPS15, K3), {
-      key: "allowedIpInvalid",
-      values: { name: "c", value: "10.0.0.9/24" },
+      key: "clientAddressInvalid",
+      values: { value: "10.0.0.9/24" },
+    });
+    assert.equal(clientConfigProblem(iface(), { ...input, address: "10.0.0.9/32" }, CAPS15, K3), null);
+  });
+
+  it("takes an added 1.5 host name only as fqdn", () => {
+    const named = (hostName: string, c = CAPS15) =>
+      peerProblem(null, editPeer(null, (g) => {
+        g.name = "laptop";
+        g.publicKey = K4;
+        g.allowedIps = ["10.0.0.5/32"];
+        g.hostName = hostName;
+        g.port = "51820";
+      }), c, []);
+    for (const bad of ["-vpn.example.com", ".vpn", "vpn_example.com", "vpn example.com", "vpn.example.com:51820"]) {
+      assert.deepEqual(named(` ${bad} `), { key: "hostNameInvalid", values: { name: "laptop", value: bad } }, bad);
+    }
+    for (const good of ["vpn.example.com", "VPN-1.example", "1vpn", "a"]) {
+      assert.equal(named(good), null, good);
+    }
+    // 1.4 has no host-name: the unsupported check speaks first.
+    assert.equal(key(named("-vpn", CAPS14)), "hostNameUnsupported");
+  });
+
+  it("never blocks an edit on a stored host name the fqdn check would refuse", () => {
+    const stored = peer({ host_name: "vpn_old.example", port: "51820" });
+    const check = (change: (f: PeerForm) => void) => peerProblem(stored, editPeer(stored, change), CAPS15, [stored]);
+    assert.equal(check((f) => (f.description = "x")), null);
+    assert.deepEqual(check((f) => (f.hostName = "vpn_new.example")), {
+      key: "hostNameInvalid",
+      values: { name: "phone", value: "vpn_new.example" },
     });
   });
 });
@@ -946,7 +980,7 @@ describe("peerProblem", () => {
     const sp = quickSetupForms({
       interfaceName: "wg1", serverAddress: "10.10.0.1/24", listenPort: "51821", publicEndpoint: "x",
       createClient: true, clientName: "dev", clientAddress: "10.10.0.2/32",
-    }, K3, K1, CAPS15);
+    }, K3, K1);
     assert.equal(key(createProblem(sp.iface, sp.peers, CAPS15, [], K1)), "publicKeyIsInterface");
   });
 
@@ -992,7 +1026,7 @@ PersistentKeepalive = 25`;
   it("parses FwMark and emits it with the rest of the file", () => {
     const parsed = parseWireGuardConfig(conf);
     assert.equal(parsed.interface.fwmark, "51820");
-    const { iface: form, peers } = importForms(parsed, "wg2", ["vpn"], CAPS15);
+    const { iface: form, peers } = importForms(parsed, "wg2", ["vpn"]);
     assert.equal(createProblem(form, peers, CAPS15, [iface({ port: "51821" })]), null);
     const batch = interfaceCreateBatch(form, CAPS15, peers);
     assert.deepEqual(batch.operations, [
@@ -1016,14 +1050,14 @@ PersistentKeepalive = 25`;
 
   it("rejects a host-name endpoint on 1.4, a used port, and duplicate peers in the file", () => {
     const parsed = parseWireGuardConfig(conf);
-    const on14 = importForms(parsed, "wg2", ["vpn"], CAPS14);
-    assert.deepEqual(createProblem(on14.iface, on14.peers, CAPS14, []), {
+    const imported = importForms(parsed, "wg2", ["vpn"]);
+    assert.deepEqual(createProblem(imported.iface, imported.peers, CAPS14, []), {
       key: "hostNameUnsupported",
       values: { name: "vpn" },
     });
-    assert.equal(key(createProblem(on14.iface, on14.peers, CAPS15, [iface({ port: "51820" })])), "portInUse");
+    assert.equal(key(createProblem(imported.iface, imported.peers, CAPS15, [iface({ port: "51820" })])), "portInUse");
     const twice = parseWireGuardConfig(`${conf}\n\n[Peer]\nPublicKey = ${K2}\nAllowedIPs = 10.9.0.0/24`);
-    const forms = importForms(twice, "wg2", ["a", "b"], CAPS15);
+    const forms = importForms(twice, "wg2", ["a", "b"]);
     assert.deepEqual(createProblem(forms.iface, forms.peers, CAPS15, []), {
       key: "publicKeyDuplicate",
       values: { name: "b", other: "a" },
@@ -1051,17 +1085,34 @@ PersistentKeepalive = 25`;
     assert.deepEqual(importPeerNames(twice), ["vpn-example-com", "vpn-example-com-2"]);
   });
 
-  it("files an endpoint host as an address only when ip-address takes it", () => {
+  it("files an endpoint host that looks like an address under address, other text under host-name", () => {
     const endpoint = (value: string) => {
       const [p] = parseWireGuardConfig(conf.replace("vpn.example.com:51820", value)).peers;
       return { address: p.endpoint_address, hostName: p.endpoint_hostname, port: p.endpoint_port };
     };
     assert.deepEqual(endpoint("203.0.113.1:51820"), { address: "203.0.113.1", hostName: undefined, port: "51820" });
-    // Not dotted-quad addresses to the lab: they go to host-name, where the save check sees them.
-    assert.deepEqual(endpoint("300.1.1.1:51820"), { address: undefined, hostName: "300.1.1.1", port: "51820" });
-    assert.deepEqual(endpoint("010.0.0.1:51820"), { address: undefined, hostName: "010.0.0.1", port: "51820" });
+    // Only digits and dots is an address the lab refuses, not a host name: it goes to address,
+    // where the endpoint address check names it.
+    assert.deepEqual(endpoint("300.1.1.1:51820"), { address: "300.1.1.1", hostName: undefined, port: "51820" });
+    assert.deepEqual(endpoint("010.0.0.1:51820"), { address: "010.0.0.1", hostName: undefined, port: "51820" });
+    assert.deepEqual(endpoint("vpn.example.com:51820"), { address: undefined, hostName: "vpn.example.com", port: "51820" });
     assert.deepEqual(endpoint("[2001:db8::1]:51820"), { address: "2001:db8::1", hostName: undefined, port: "51820" });
+    assert.deepEqual(endpoint("[fe80::1%eth0]:51820"), { address: "fe80::1%eth0", hostName: undefined, port: "51820" });
+    // A bare IPv6 or link-local literal is not split at its last colon.
     assert.deepEqual(endpoint("2001:db8::1"), { address: "2001:db8::1", hostName: undefined, port: undefined });
+    assert.deepEqual(endpoint("fe80::1%eth0"), { address: "fe80::1%eth0", hostName: undefined, port: undefined });
+  });
+
+  it("refuses an import whose endpoint address the lab refuses, on both versions", () => {
+    for (const c of [CAPS14, CAPS15]) {
+      for (const bad of ["300.1.1.1", "010.0.0.1"]) {
+        const parsed = parseWireGuardConfig(conf.replace("vpn.example.com:51820", `${bad}:51820`));
+        assert.deepEqual(importForms(parsed, "wg1", importPeerNames(parsed)).peers.map((p) => peerProblem(null, p, c, [])), [
+          { key: "endpointAddressInvalid", values: { name: importPeerNames(parsed)[0], value: bad } },
+        ], `${bad} ${c.version}`);
+        assert.equal(key(importProblem(parsed, "wg1", importPeerNames(parsed), c, [])), "endpointAddressInvalid");
+      }
+    }
   });
 
   it("keeps a bare endpoint host so the save check can flag the missing port", () => {
@@ -1153,6 +1204,22 @@ describe("client config and quick setup", () => {
     assert.equal(nextClientAddress(null), "");
   });
 
+  it("suggests only a free host inside the first IPv4 interface prefix", () => {
+    // The first IPv4 address, not addresses[0].
+    assert.equal(nextClientAddress(iface({ addresses: ["fd00::1/64", "10.1.0.9/24"], peers: [] })), "10.1.0.1/32");
+    // Not the network or broadcast address; none when the prefix is full.
+    const full = (peers: WireGuardPeer[]) => nextClientAddress(iface({ addresses: ["10.2.0.1/30"], peers }));
+    assert.equal(full([]), "10.2.0.2/32");
+    assert.equal(full([peer({ allowed_ips: ["10.2.0.2/32"] })]), "");
+    assert.equal(nextClientAddress(iface({ addresses: ["10.3.0.0/31"], peers: [] })), "");
+    assert.equal(nextClientAddress(iface({ addresses: ["10.3.0.1/32"], peers: [] })), "");
+    // Only a peer /32 uses a host; a wider allowed IP does not.
+    assert.equal(nextClientAddress(iface({ addresses: ["10.4.0.1/24"], peers: [peer({ allowed_ips: ["10.4.0.0/24"] })] })), "10.4.0.2/32");
+    // A host past the interface's own address in a wider prefix, and past an octet boundary.
+    const used = Array.from({ length: 254 }, (_, i) => `10.5.0.${i + 1}/32`);
+    assert.equal(nextClientAddress(iface({ addresses: ["10.5.0.1/23"], peers: [peer({ allowed_ips: used })] })), "10.5.0.255/32");
+  });
+
   it("adds the client as a peer with a keepalive", () => {
     assert.deepEqual(peerCreateBatch("wg0", clientPeerForm(" phone2 ", K4, " 10.0.0.9/32 "), CAPS15).peers[0].operations, [
       { op: "create_peer" },
@@ -1176,12 +1243,12 @@ describe("client config and quick setup", () => {
     assert.equal(key(quickSetupServerProblem({ ...setup, listenPort: "51820" }, CAPS14, [iface()])), "portInUse");
     assert.equal(quickSetupServerProblem({ ...setup, createClient: false }, CAPS15, []), null);
     assert.equal(key(quickSetupClientProblem({ ...setup, clientName: "my device" }, CAPS15)), "peerNameSpaces");
-    const { iface: form, peers } = quickSetupForms(setup, K1, K2, CAPS14);
+    const { iface: form, peers } = quickSetupForms(setup, K1, K2);
     assert.equal(createProblem(form, peers, CAPS14, [iface()]), null);
     const batch = interfaceCreateBatch(form, CAPS14, peers);
     assert.equal(batch.interface, "wg1");
     assert.deepEqual(batch.peers.map((g) => g.peer), ["my-device"]);
-    const dual = quickSetupForms({ ...setup, serverAddress: "10.10.0.1/24, fd10::1/64" }, K1, K2, CAPS14);
+    const dual = quickSetupForms({ ...setup, serverAddress: "10.10.0.1/24, fd10::1/64" }, K1, K2);
     assert.deepEqual(
       interfaceCreateBatch(dual.iface, CAPS14, dual.peers).operations
         .filter((o) => o.op === "set_interface_address").map((o) => o.value),
@@ -1204,10 +1271,10 @@ describe("service", () => {
   it("sends the exact normalized diff for every action", async () => {
     const { service, sent } = stub();
     const loaded = iface({ description: "office" });
-    await service.updateInterface(loaded, interfaceForm(loaded, CAPS15), CAPS15);
+    await service.updateInterface(loaded, interfaceForm(loaded), CAPS15);
     await service.updateInterface(
       loaded,
-      editInterface(loaded, CAPS15, (f) => {
+      editInterface(loaded, (f) => {
         f.description = "  ";
         f.privateKey = ` ${MASKED_SECRET} `;
         f.addresses = [" 10.0.0.1/24 ", " 10.0.0.9/24 "];
@@ -1215,7 +1282,7 @@ describe("service", () => {
       CAPS15,
     );
     await service.createInterface(
-      editInterface(null, CAPS14, (f) => {
+      editInterface(null, (f) => {
         f.name = " wg4 ";
         f.privateKey = K1;
       }),
@@ -1342,8 +1409,8 @@ describe("batchConfigure", () => {
         f.allowedIps = ["10.0.0.3/32"];
       });
       for (const call of [
-        () => wireguardService.createInterface(editInterface(null, CAPS15, (f) => (f.privateKey = K1)), CAPS15),
-        () => wireguardService.updateInterface(loaded, editInterface(loaded, CAPS15, (f) => (f.mtu = "1400")), CAPS15),
+        () => wireguardService.createInterface(editInterface(null, (f) => (f.privateKey = K1)), CAPS15),
+        () => wireguardService.updateInterface(loaded, editInterface(loaded, (f) => (f.mtu = "1400")), CAPS15),
         () => wireguardService.deleteInterface("wg0"),
         () => wireguardService.createPeer("wg0", newPeer, CAPS15),
         () => wireguardService.updatePeer("wg0", peer(), editPeer(peer(), (f) => (f.description = "x")), CAPS15),

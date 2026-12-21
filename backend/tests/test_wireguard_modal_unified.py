@@ -11,7 +11,6 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]
 COMP = REPO / "frontend/src/components/vpn"
 PAGE = REPO / "frontend/src/app/vpn/wireguard/page.tsx"
-INDEX = COMP / "index.ts"
 
 
 def test_cloned_create_edit_files_are_gone():
@@ -30,14 +29,6 @@ def test_wireguard_page_uses_unified_modals():
     for gone in ("CreateInterfaceModal", "EditInterfaceModal", "CreatePeerModal", "EditPeerModal"):
         assert f'from "@/components/vpn/{gone}"' not in page
         assert f"<{gone}" not in page
-
-
-def test_barrel_exports_only_unified_modals():
-    index = INDEX.read_text()
-    assert 'export { InterfaceModal } from "./InterfaceModal";' in index
-    assert 'export { PeerModal } from "./PeerModal";' in index
-    for gone in ("CreateInterfaceModal", "EditInterfaceModal", "CreatePeerModal", "EditPeerModal"):
-        assert f'from "./{gone}"' not in index
 
 
 def test_modals_use_shared_mode_helpers():

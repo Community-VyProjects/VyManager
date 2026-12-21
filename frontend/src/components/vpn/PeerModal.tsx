@@ -268,13 +268,6 @@ export function PeerModal({
               </TabsContent>
 
               <TabsContent value="endpoint" className="space-y-4 mt-4">
-                {!isEdit && (
-                  <div className="rounded-lg bg-muted/50 border p-3 mb-4">
-                    <p className="text-sm text-muted-foreground">
-                      {t("peerModal.endpointNotice")}
-                    </p>
-                  </div>
-                )}
 
                 <div className="space-y-2">
                   <Label htmlFor="peer-address">{t("peerModal.endpointAddress")}</Label>

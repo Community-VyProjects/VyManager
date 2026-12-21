@@ -282,8 +282,8 @@ export function OpenvpnWizard({ open, onOpenChange, onSuccess, capabilities, exi
                 <dl className="rounded-md border bg-muted/30 p-3 space-y-1 font-mono text-xs">
                   {review
                     .filter(([, value]) => value !== "")
-                    .map(([label, value]) => (
-                      <div key={label} className="grid grid-cols-[160px_1fr] gap-2">
+                    .map(([label, value], index) => (
+                      <div key={index} className="grid grid-cols-[160px_1fr] gap-2">
                         <dt className="text-muted-foreground">{label}</dt>
                         <dd className="break-all">{value}</dd>
                       </div>

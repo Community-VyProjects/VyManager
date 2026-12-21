@@ -322,8 +322,8 @@ export default function OpenvpnPage() {
 
         {/* Summary cards */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-          {stats.map(([label, count, Icon, background, color]) => (
-            <Card key={label} className="p-4">
+          {stats.map(([label, count, Icon, background, color], index) => (
+            <Card key={index} className="p-4">
               <div className="flex items-center gap-3">
                 <div className={cn("p-2 rounded-md", background)}>
                   <Icon className={cn("h-4 w-4", color)} />

@@ -53,10 +53,8 @@ import { useWireGuardProblemText } from "./wireguard-problem";
 type NoticeKey = "noAddress" | "dnsIgnored" | "scriptsIgnored" | "unknownIgnored";
 
 interface Notice {
-  // Config identifiers ("[Interface] DNS") are shown as-is; fieldKey marks the
-  // English field label that is translated at render time.
-  field: string;
-  fieldKey?: "unknownFields";
+  /** A config identifier ("[Interface] DNS"), shown as-is; null for the translated unknown-fields label. */
+  field: string | null;
   key: NoticeKey;
   values?: Record<string, string>;
 }
@@ -68,8 +66,7 @@ function configNotices(config: ParsedConfig, list: (values: string[]) => string)
   if (config.interface.has_scripts) notices.push({ field: "PostUp / PostDown", key: "scriptsIgnored" });
   if (config.interface.unknown_keys.length > 0) {
     notices.push({
-      field: "Unknown interface fields",
-      fieldKey: "unknownFields",
+      field: null,
       key: "unknownIgnored",
       values: { keys: list(config.interface.unknown_keys) },
     });
@@ -102,7 +99,7 @@ export function ImportConfigModal({
   const tc = useTranslations("common");
   const problemText = useWireGuardProblemText();
   const locale = useLocale();
-  const list = (values: string[]) => new Intl.ListFormat(locale, { type: "conjunction" }).format(values);
+  const list = (values: string[]) => new Intl.ListFormat(locale, { type: "unit", style: "short" }).format(values);
   const [step, setStep] = useState<1 | 2>(1);
   const [configText, setConfigText] = useState("");
   const [parsedConfig, setParsedConfig] = useState<ParsedConfig | null>(null);
@@ -157,7 +154,7 @@ export function ImportConfigModal({
       setImportError(problemText(issue));
       return;
     }
-    const { iface, peers } = importForms(parsedConfig, interfaceName, peerNames, capabilities);
+    const { iface, peers } = importForms(parsedConfig, interfaceName, peerNames);
 
     setLoading(true);
     setImportError(null);
@@ -250,13 +247,13 @@ export function ImportConfigModal({
                   )}
                   {notices.map((notice) => (
                     <div
-                      key={`${notice.field}:${notice.key}`}
+                      key={notice.key}
                       className="flex items-start gap-2 py-1 px-2 rounded-md bg-muted/50"
                     >
                       <AlertTriangle className="h-3.5 w-3.5 text-amber-500 flex-shrink-0" />
                       <div className="min-w-0 flex-1">
                         <span className="font-medium text-xs text-muted-foreground">
-                          {notice.fieldKey ? t(`importConfig.fields.${notice.fieldKey}`) : notice.field}:{" "}
+                          {notice.field ?? t("importConfig.fields.unknownFields")}:{" "}
                         </span>
                         <span className="text-xs">{t(`importConfig.validation.${notice.key}`, notice.values)}</span>
                       </div>
@@ -293,11 +290,13 @@ export function ImportConfigModal({
                     placeholder="wg0"
                     className="font-mono"
                   />
-                  {existingNames.includes(interfaceName.trim()) && (
-                    <p className="text-xs text-destructive">
-                      {t("validation.interfaceExists", { name: interfaceName.trim() })}
-                    </p>
-                  )}
+                  <FormErrorLine
+                    message={
+                      existingNames.includes(interfaceName.trim())
+                        ? t("validation.interfaceExists", { name: interfaceName.trim() })
+                        : null
+                    }
+                  />
                 </div>
 
                 <div className="grid grid-cols-2 gap-x-6 gap-y-1 text-xs rounded-lg bg-muted/50 px-3 py-2">
@@ -308,8 +307,8 @@ export function ImportConfigModal({
                       {t("shared.configured")}
                     </Badge>
                   </div>
-                  {parsedConfig.interface.addresses.map((addr) => (
-                    <div key={addr} className="flex items-center gap-2 py-1">
+                  {parsedConfig.interface.addresses.map((addr, index) => (
+                    <div key={index} className="flex items-center gap-2 py-1">
                       <Network className="h-3.5 w-3.5 text-green-500" />
                       <span className="text-muted-foreground">{t("importConfig.address")}</span>
                       <span className="font-mono">{addr}</span>
