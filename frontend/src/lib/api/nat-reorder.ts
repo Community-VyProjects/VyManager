@@ -6,7 +6,9 @@ import type {
 } from "./nat";
 
 export type ReorderableNATRule = SourceNATRule | DestinationNATRule | StaticNATRule;
-export type ReorderNATType = "source" | "destination" | "static";
+/** The rule lists the NAT page edits and drags (CGNAT has its own view). */
+export type ListNATType = "source" | "destination" | "static";
+export type ReorderNATType = ListNATType | "cgnat";
 
 /** A rule without its number, per rule type. */
 type WithoutNumber<R> = R extends { rule_number: number } ? Omit<R, "rule_number"> : never;
@@ -30,7 +32,10 @@ export function natRuleData<R extends ReorderableNATRule | CGNATRule>(rule: R): 
 }
 
 /** Drag-save payload. Callers must not build a second field list. */
-export function buildNatReorderItems(orderedRules: ReorderableNATRule[], newNumbers: number[]): NATReorderItem[] {
+export function buildNatReorderItems(
+  orderedRules: readonly (ReorderableNATRule | CGNATRule)[],
+  newNumbers: number[],
+): NATReorderItem[] {
   return orderedRules.map((rule, i) => ({
     old_number: rule.rule_number,
     new_number: newNumbers[i],

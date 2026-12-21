@@ -27,6 +27,9 @@ router = APIRouter(prefix="/vyos/nat", tags=["nat"])
 
 NATType = Literal["source", "destination", "static", "cgnat"]
 
+# ``source|destination group <type>`` on both labs; NATMapper.group_types() serves the same list.
+NATGroupType = Literal["address-group", "domain-group", "mac-group", "network-group", "port-group"]
+
 # Builder op names per NAT type: ``set_<scope>...`` / ``delete_<scope>...``.
 _OP_SCOPES: Dict[str, str] = {
     "source": "source_rule",
@@ -44,6 +47,7 @@ RULE_MAX = 999999
 
 class NATBatchOperation(BaseModel):
     """Single operation in a batch request."""
+    model_config = ConfigDict(extra="forbid")
     op: str = Field(..., description="Operation name")
     value: Optional[str] = Field(None, description="Operation value; several values are joined with '|'")
 
@@ -57,7 +61,7 @@ class NATBatchRequest(BaseModel):
     nat_type: NATType = Field(..., description="NAT type: source, destination, static, or cgnat")
     operations: List[NATBatchOperation] = Field(..., description="List of operations to perform")
 
-    model_config = ConfigDict(json_schema_extra={
+    model_config = ConfigDict(extra="forbid", json_schema_extra={
         "example": {
             "rule_number": 100,
             "nat_type": "source",
@@ -88,7 +92,7 @@ class NATRuleMatch(BaseModel):
     address: Optional[str] = None
     fqdn: Optional[str] = None
     port: Optional[str] = None
-    group: Optional[Dict[str, str]] = None  # {group-type: name}
+    group: Optional[Dict[NATGroupType, str]] = None  # {group-type: name}
 
 
 class NATRuleTranslationOptions(BaseModel):
@@ -128,8 +132,8 @@ class NATRuleLoadBalance(BaseModel):
 
 
 def _check_interface(interface: Optional[Dict[str, str]]) -> None:
-    if interface is not None and (not interface or set(interface) - {"name", "group"}):
-        raise ValueError("interface takes 'name' or 'group'")
+    if interface is not None and set(interface) not in ({"name"}, {"group"}):
+        raise ValueError("interface takes exactly one of 'name' or 'group'")
 
 
 class SourceNATRuleData(BaseModel):
@@ -377,30 +381,45 @@ async def get_nat_config(http_request: Request, refresh: bool = False):
 def _apply_operation(batch: NATBatchBuilder, request: NATBatchRequest, operation: NATBatchOperation) -> None:
     """Queue one op of ``request.nat_type``.
 
-    The first parameter is bound to ``item_name`` (a CGNAT pool op) or
-    ``rule_number``; further parameters come from ``value``, split on ``|``.
-    A CGNAT global op takes no parameter and no value.
+    A CGNAT pool op (first parameter ``pool_name``) binds ``item_name``;
+    every other op with parameters binds ``rule_number``. Further parameters
+    come from ``value``, split on ``|``. A global op (``delete_cgnat``,
+    ``set_cgnat_log_allocation``) takes no id and no value.
     """
     op = operation.op
     verb, _, rest = op.partition("_")
     if verb not in ("set", "delete") or not rest.startswith(_OP_SCOPES[request.nat_type]):
         raise HTTPException(status_code=400, detail=f"Operation {op} is not a {request.nat_type} NAT operation")
 
-    params = list(inspect.signature(resolve_batch_method(batch, op)).parameters)
+    method = resolve_batch_method(batch, op)
+    params = list(inspect.signature(method).parameters)
+    item_name = (request.item_name or "").strip()  # a blank item_name counts as absent
+    has_item = bool(item_name)
+    has_rule = request.rule_number is not None
+
     if not params:
+        if has_rule or has_item:
+            raise HTTPException(
+                status_code=400, detail=f"Operation {op} takes no {'rule_number' if has_rule else 'item_name'}"
+            )
         if operation.value:
             raise HTTPException(status_code=400, detail=f"Operation {op} takes no value")
-        resolve_batch_method(batch, op)()
+        method()
         return
 
     if params[0] == "pool_name":
-        if request.item_name is None or not request.item_name.strip():
+        if has_rule:
+            raise HTTPException(status_code=400, detail=f"Operation {op} takes no rule_number")
+        if not has_item:
             raise HTTPException(status_code=400, detail=f"Operation {op} requires item_name")
-        call_item_batch_op(batch, op, request.item_name, operation.value)
-    else:
-        if request.rule_number is None:
-            raise HTTPException(status_code=400, detail=f"Operation {op} requires rule_number")
-        call_item_batch_op(batch, op, request.rule_number, operation.value)
+        call_item_batch_op(batch, op, item_name, operation.value)
+        return
+
+    if has_item:
+        raise HTTPException(status_code=400, detail=f"Operation {op} takes no item_name")
+    if request.rule_number is None:
+        raise HTTPException(status_code=400, detail=f"Operation {op} requires rule_number")
+    call_item_batch_op(batch, op, request.rule_number, operation.value)
 
 
 @router.post("/batch", response_model=VyOSResponse)

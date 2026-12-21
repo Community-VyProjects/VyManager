@@ -27,6 +27,13 @@ class NATBatchBuilder(BatchBuilder):
     def _mapper(self) -> NATMapper:
         return cast(NATMapper, self.mappers[self.mapper_key])
 
+    def _group_path(self, method: str, rule_number: int, group_type: str, *args: Any) -> List[str]:
+        """Path under ``source|destination group <group_type>``; ValueError for a type neither lab has."""
+        mapper = self._mapper()
+        if group_type not in mapper.group_types():
+            raise ValueError(f"Group type {group_type!r} is not a NAT match group type")
+        return getattr(mapper, method)(rule_number, group_type, *args)
+
     def _versioned_path(self, node: str, method: str, *args: Any) -> List[str]:
         """Path under a 1.5-only node; ValueError where the node does not exist."""
         mapper = self._mapper()
@@ -97,8 +104,8 @@ class NATBatchBuilder(BatchBuilder):
         self, rule_number: int, group_type: str, group_name: str
     ) -> "NATBatchBuilder":
         """Set source rule destination group."""
-        path = self._mapper().get_source_rule_destination_group(
-            rule_number, group_type, group_name
+        path = self._group_path(
+            "get_source_rule_destination_group", rule_number, group_type, group_name
         )
         return self.add_set(path)
 
@@ -106,9 +113,7 @@ class NATBatchBuilder(BatchBuilder):
         self, rule_number: int, group_type: str
     ) -> "NATBatchBuilder":
         """Delete source rule destination group."""
-        path = self._mapper().get_source_rule_destination_group_path(
-            rule_number, group_type
-        )
+        path = self._group_path("get_source_rule_destination_group_path", rule_number, group_type)
         return self.add_delete(path)
 
     def set_source_rule_destination_port(
@@ -269,8 +274,8 @@ class NATBatchBuilder(BatchBuilder):
         self, rule_number: int, group_type: str, group_name: str
     ) -> "NATBatchBuilder":
         """Set source rule source group."""
-        path = self._mapper().get_source_rule_source_group(
-            rule_number, group_type, group_name
+        path = self._group_path(
+            "get_source_rule_source_group", rule_number, group_type, group_name
         )
         return self.add_set(path)
 
@@ -278,9 +283,7 @@ class NATBatchBuilder(BatchBuilder):
         self, rule_number: int, group_type: str
     ) -> "NATBatchBuilder":
         """Delete source rule source group."""
-        path = self._mapper().get_source_rule_source_group_path(
-            rule_number, group_type
-        )
+        path = self._group_path("get_source_rule_source_group_path", rule_number, group_type)
         return self.add_delete(path)
 
     def set_source_rule_source_port(
@@ -473,8 +476,8 @@ class NATBatchBuilder(BatchBuilder):
         self, rule_number: int, group_type: str, group_name: str
     ) -> "NATBatchBuilder":
         """Set destination rule destination group."""
-        path = self._mapper().get_destination_rule_destination_group(
-            rule_number, group_type, group_name
+        path = self._group_path(
+            "get_destination_rule_destination_group", rule_number, group_type, group_name
         )
         return self.add_set(path)
 
@@ -482,9 +485,7 @@ class NATBatchBuilder(BatchBuilder):
         self, rule_number: int, group_type: str
     ) -> "NATBatchBuilder":
         """Delete destination rule destination group."""
-        path = self._mapper().get_destination_rule_destination_group_path(
-            rule_number, group_type
-        )
+        path = self._group_path("get_destination_rule_destination_group_path", rule_number, group_type)
         return self.add_delete(path)
 
     def set_destination_rule_destination_port(
@@ -655,8 +656,8 @@ class NATBatchBuilder(BatchBuilder):
         self, rule_number: int, group_type: str, group_name: str
     ) -> "NATBatchBuilder":
         """Set destination rule source group."""
-        path = self._mapper().get_destination_rule_source_group(
-            rule_number, group_type, group_name
+        path = self._group_path(
+            "get_destination_rule_source_group", rule_number, group_type, group_name
         )
         return self.add_set(path)
 
@@ -664,9 +665,7 @@ class NATBatchBuilder(BatchBuilder):
         self, rule_number: int, group_type: str
     ) -> "NATBatchBuilder":
         """Delete destination rule source group."""
-        path = self._mapper().get_destination_rule_source_group_path(
-            rule_number, group_type
-        )
+        path = self._group_path("get_destination_rule_source_group_path", rule_number, group_type)
         return self.add_delete(path)
 
     def set_destination_rule_source_port(
@@ -1098,6 +1097,7 @@ class NATBatchBuilder(BatchBuilder):
                 "load_balance_hashes": mapper.load_balance_hashes(),
                 "address_mappings": mapper.address_mappings(),
                 "port_mappings": mapper.port_mappings(),
+                "group_types": mapper.group_types(),
             },
             "operations": {
                 "source_nat": [

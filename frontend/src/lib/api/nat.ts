@@ -16,6 +16,7 @@ import {
   type StaticRuleFields,
 } from "./nat-save-ops";
 import {
+  CGNAT_FIRST_RULE,
   externalPoolOps,
   internalPoolOps,
   logAllocationOps,
@@ -184,6 +185,8 @@ export interface NATCapabilities {
     load_balance_hashes: string[];
     address_mappings: string[];
     port_mappings: string[];
+    /** Types a rule's `source|destination group` takes (port-group included). */
+    group_types: string[];
   };
   operations: {
     source_nat: string[];
@@ -280,13 +283,6 @@ class NATService {
   }
 
   /**
-   * Refresh configuration cache
-   */
-  async refreshConfig(): Promise<{ success: boolean }> {
-    return apiClient.post<{ success: boolean }>("/vyos/config/refresh", {});
-  }
-
-  /**
    * Delete a rule and compact remaining rules to fill gaps.
    * After deletion, renumbers all rules sequentially starting from 100.
    */
@@ -325,22 +321,13 @@ class NATService {
     // (see deleteAndCompactRules). The deleted rule is sent with new_number=null;
     // remaining rules compact to [100, 101, 102, ...].
     const config = await this.getConfig(true);
-
-    const remainingRules = (config.cgnat?.rules ?? [])
-      .filter(r => r.rule_number !== ruleNumber)
+    const remaining = (config.cgnat?.rules ?? [])
+      .filter((r) => r.rule_number !== ruleNumber)
       .sort((a, b) => a.rule_number - b.rule_number);
-
-    const rules = [
+    return this.reorderRules("cgnat", [
       { old_number: ruleNumber, new_number: null, rule_data: null },
-      ...remainingRules.map((r, idx) => ({
-        old_number: r.rule_number,
-        new_number: 100 + idx,
-        rule_data: { source_pool: r.source_pool, translation_pool: r.translation_pool },
-      })),
-    ];
-
-    const result = await apiClient.post<VyOSResponse>("/vyos/nat/reorder", { nat_type: "cgnat", rules });
-    return throwIfFailed(result);
+      ...buildNatReorderItems(remaining, remaining.map((_, idx) => CGNAT_FIRST_RULE + idx)),
+    ]);
   }
 
   /**

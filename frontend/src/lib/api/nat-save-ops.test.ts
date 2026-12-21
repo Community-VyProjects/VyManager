@@ -3,7 +3,6 @@ import { describe, it } from "node:test";
 import {
   NAT_RANGES,
   destinationRuleOps,
-  emptyRuleFields,
   natRuleProblem,
   nextNATRuleNumber,
   ruleFields,
@@ -16,6 +15,8 @@ import {
   withInvert,
   withMatchType,
   withPendingBackend,
+  matchGroupTypes,
+  plain,
   type NATRuleFields,
 } from "./nat-save-ops";
 import { buildNatReorderItems } from "./nat-reorder";
@@ -35,7 +36,7 @@ const SOURCE: SourceNATRule = {
   protocol: "tcp",
   packet_type: "host",
   translation: { address: "masquerade", port: "1024-2048", options: { address_mapping: "persistent", port_mapping: "random" } },
-  load_balance: { hash: ["source-address", "random"], backends: [{ name: "192.0.2.10", weight: "40" }, { name: "192.0.2.11" }] },
+  load_balance: { hash: ["source-address", "random"], backends: [{ name: "192.0.2.10", weight: "40" }, { name: "192.0.2.11", weight: "20" }] },
   disable: false,
   exclude: false,
   log: true,
@@ -73,13 +74,13 @@ function ops(kind: "source" | "destination", original: SourceNATRule | Destinati
 /** A form with every leaf of a source rule filled. */
 function fullSource(): NATRuleFields {
   return {
-    ...emptyRuleFields("source"),
+    ...ruleFields("source", null),
     description: "out",
     disable: true,
     exclude: true,
     log: true,
     packetType: "broadcast",
-    protocol: "tcp_udp",
+    protocol: "tcp",
     interfaceKind: "group",
     interfaceGroup: "T-IF",
     source: { address: "192.0.2.0/24", port: "!22,ssh,1000-2000", fqdn: "", groups: { "port-group": "T-P" } },
@@ -89,7 +90,7 @@ function fullSource(): NATRuleFields {
     addressMapping: "persistent",
     portMapping: "random",
     hashes: ["source-address", "destination-port"],
-    backends: [{ name: "192.0.2.20", weight: "60" }, { name: "192.0.2.21", weight: "" }],
+    backends: [{ name: "192.0.2.20", weight: "60" }, { name: "192.0.2.21", weight: "1" }],
   };
 }
 
@@ -163,7 +164,34 @@ describe("natRuleProblem", () => {
     assert.deepEqual(natRuleProblem("source", SOURCE, fields, FQDN), { problem: "translationRequired", params: {} });
     assert.equal(natRuleProblem("source", SOURCE, { ...fields, exclude: true }, FQDN), null);
     assert.equal(natRuleProblem("source", SOURCE, { ...fields, translationPort: "80" }, FQDN), null);
-    assert.equal(natRuleProblem("source", SOURCE, { ...fields, backends: [{ name: "192.0.2.10", weight: "" }] }, FQDN), null);
+    assert.equal(natRuleProblem("source", SOURCE, { ...fields, backends: [{ name: "192.0.2.10", weight: "5" }] }, FQDN), null);
+  });
+
+  it("needs a weight on every backend (a backend without one fails the commit)", () => {
+    const fields = ruleFields("source", SOURCE);
+    const blank = { ...fields, backends: [...fields.backends, { name: "192.0.2.12", weight: " " }] };
+    assert.deepEqual(natRuleProblem("source", SOURCE, blank, FQDN), {
+      problem: "weightRequired",
+      params: { name: "192.0.2.12", min: 1, max: 100 },
+    });
+    const cleared = { ...fields, backends: [{ name: "192.0.2.10", weight: "" }] };
+    assert.equal(natRuleProblem("source", SOURCE, cleared, FQDN)?.problem, "weightRequired");
+    // A hash with no backend commits.
+    assert.equal(natRuleProblem("source", SOURCE, { ...fields, backends: [] }, FQDN), null);
+  });
+
+  it("needs protocol tcp or udp for a port hash", () => {
+    const fields = { ...ruleFields("source", SOURCE), hashes: ["source-port"] };
+    assert.equal(natRuleProblem("source", SOURCE, fields, FQDN), null);
+    assert.equal(natRuleProblem("source", SOURCE, { ...fields, protocol: "udp" }, FQDN), null);
+    for (const protocol of ["tcp_udp", "", "icmp"]) {
+      assert.deepEqual(natRuleProblem("source", SOURCE, { ...fields, protocol }, FQDN), {
+        problem: "hashPortsNeedProtocol",
+        params: { value: "source-port" },
+      }, protocol);
+    }
+    const destinationPort = { ...ruleFields("destination", DESTINATION), protocol: "tcp_udp", hashes: ["random", "destination-port"] };
+    assert.equal(natRuleProblem("destination", DESTINATION, destinationPort, FQDN)?.problem, "hashPortsNeedProtocol");
   });
 });
 
@@ -183,7 +211,7 @@ describe("source and destination rule ops", () => {
     assert.deepEqual(ops("source", null, fullSource()), [
       { op: "set_source_rule" },
       { op: "set_source_rule_description", value: "out" },
-      { op: "set_source_rule_protocol", value: "tcp_udp" },
+      { op: "set_source_rule_protocol", value: "tcp" },
       { op: "set_source_rule_packet_type", value: "broadcast" },
       { op: "set_source_rule_outbound_interface_group", value: "T-IF" },
       { op: "set_source_rule_source_address", value: "192.0.2.0/24" },
@@ -201,6 +229,7 @@ describe("source and destination rule ops", () => {
       { op: "set_source_rule_load_balance_backend", value: "192.0.2.20" },
       { op: "set_source_rule_load_balance_backend_weight", value: "192.0.2.20|60" },
       { op: "set_source_rule_load_balance_backend", value: "192.0.2.21" },
+      { op: "set_source_rule_load_balance_backend_weight", value: "192.0.2.21|1" },
       { op: "set_source_rule_disable" },
       { op: "set_source_rule_exclude" },
       { op: "set_source_rule_log" },
@@ -209,7 +238,7 @@ describe("source and destination rule ops", () => {
 
   it("deletes every cleared leaf of an emptied source rule in one batch", () => {
     const emptied: NATRuleFields = {
-      ...emptyRuleFields("source"),
+      ...ruleFields("source", null),
       interfaceName: "",
       source: { address: "", port: "", fqdn: "", groups: { "mac-group": "", "port-group": "" } },
       destination: { address: "", port: "", fqdn: "", groups: {} },
@@ -270,17 +299,18 @@ describe("source and destination rule ops", () => {
     const fields = {
       ...ruleFields("source", SOURCE),
       backends: [
-        { name: "192.0.2.10", weight: "" },
+        { name: "192.0.2.10", weight: "40" },
         { name: "192.0.2.11", weight: "30" },
-        { name: "192.0.2.12", weight: "" },
+        { name: "192.0.2.12", weight: "7" },
       ],
     };
+    // A weight change is a set; a weight is never deleted on its own.
     assert.deepEqual(ops("source", SOURCE, fields), [
-      { op: "delete_source_rule_load_balance_backend_weight", value: "192.0.2.10" },
       { op: "set_source_rule_load_balance_backend_weight", value: "192.0.2.11|30" },
       { op: "set_source_rule_load_balance_backend", value: "192.0.2.12" },
+      { op: "set_source_rule_load_balance_backend_weight", value: "192.0.2.12|7" },
     ]);
-    const dropped = { ...ruleFields("source", SOURCE), backends: [{ name: "192.0.2.11", weight: "" }] };
+    const dropped = { ...ruleFields("source", SOURCE), backends: [{ name: "192.0.2.11", weight: "20" }] };
     assert.deepEqual(ops("source", SOURCE, dropped), [
       { op: "delete_source_rule_load_balance_backend", value: "192.0.2.10" },
     ]);
@@ -337,7 +367,11 @@ describe("source and destination rule ops", () => {
 describe("form helpers", () => {
   it("keeps groups the form does not show on a match switch", () => {
     const side = ruleFields("source", SOURCE).source;
-    assert.deepEqual(sideMatch(side), { type: "address", groupType: "mac-group" });
+    const served = ["address-group", "domain-group", "mac-group", "network-group"];
+    assert.deepEqual(sideMatch(side, served), { type: "address", groupType: "mac-group" });
+    assert.deepEqual(sideMatch({ ...side, address: "" }, served), { type: "group", groupType: "mac-group" });
+    assert.deepEqual(matchGroupTypes([...served, "port-group"]), served);
+    assert.deepEqual(matchGroupTypes(null), []);
     const toGroup = withMatchType(side, "group", "address-group");
     assert.equal(toGroup.address, "");
     assert.equal(toGroup.groups["mac-group"], "T-MAC");
@@ -353,6 +387,8 @@ describe("form helpers", () => {
   it("turns the inversion on and off and merges a typed backend once", () => {
     assert.equal(withInvert("eth0", true), "!eth0");
     assert.equal(withInvert("!eth0", false), "eth0");
+    assert.equal(plain(" eth0 "), "eth0");
+    assert.equal(plain(" ! eth0 "), "eth0");
     const rows = [{ name: "192.0.2.10", weight: "" }];
     assert.deepEqual(withPendingBackend(rows, " 192.0.2.11 ", "5"), [...rows, { name: "192.0.2.11", weight: "5" }]);
     assert.equal(withPendingBackend(rows, "192.0.2.10", "5"), rows);
@@ -386,12 +422,19 @@ describe("static rule", () => {
     ]);
   });
 
+  it("requires an inbound interface (a static rule without one fails the commit)", () => {
+    const fields = { ...staticRuleFields(null), destinationAddress: "192.0.2.1", translationAddress: "10.0.0.1" };
+    assert.deepEqual(staticRuleProblem(null, fields), { problem: "staticInterfaceRequired", params: {} });
+    assert.equal(staticRuleProblem(null, { ...fields, inboundInterface: "any" }), null);
+    assert.equal(staticRuleProblem(null, { ...fields, inboundInterface: "eth1" }), null);
+  });
+
   it("requires both addresses and checks only changed ones", () => {
     assert.deepEqual(staticRuleProblem(null, { ...staticRuleFields(null), translationAddress: "192.0.2.1" }), {
       problem: "staticDestinationRequired",
       params: {},
     });
-    assert.deepEqual(staticRuleProblem(null, { ...staticRuleFields(null), destinationAddress: "192.0.2.1" }), {
+    assert.deepEqual(staticRuleProblem(null, { ...staticRuleFields(null), destinationAddress: "192.0.2.1", inboundInterface: "any" }), {
       problem: "staticTranslationRequired",
       params: {},
     });

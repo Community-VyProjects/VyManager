@@ -7,6 +7,7 @@ The handlers run end to end with a stub service, so the queued paths, the
 import inspect
 import threading
 from types import SimpleNamespace
+from typing import Optional
 
 import pytest
 from fastapi import FastAPI, HTTPException, Request
@@ -89,7 +90,13 @@ def client(monkeypatch, service):
     return test_client
 
 
-def _post(test_client, operations, nat_type="source", rule_number=100, item_name=None):
+def _post(
+    test_client: TestClient,
+    operations: list,
+    nat_type: str = "source",
+    rule_number: Optional[int] = 100,
+    item_name: Optional[str] = None,
+):
     body = {"nat_type": nat_type, "operations": operations}
     if rule_number is not None:
         body["rule_number"] = rule_number
@@ -248,6 +255,82 @@ def test_batch_missing_id_is_400(client, service, nat_type, op, body):
     assert resp.status_code == 400, resp.text
     needed = "item_name" if "pool" in op else "rule_number"
     assert resp.json()["detail"] == f"Operation {op} requires {needed}"
+    assert service.device_threads == []
+
+
+@pytest.mark.parametrize("op, value", [
+    ("set_source_rule_source_group", "interface-group|G1"),
+    ("set_destination_rule_destination_group", "ipv6-network-group|G1"),
+    ("delete_source_rule_destination_group", "address-group extra"),
+    ("delete_destination_rule_source_group", "nope"),
+])
+def test_batch_unknown_group_type_is_400(client, service, op, value):
+    nat_type = op.split("_")[1]
+    resp = _post(client, [{"op": op, "value": value}], nat_type=nat_type)
+    assert resp.status_code == 400, resp.text
+    group_type = value.split("|")[0]
+    assert resp.json()["detail"] == f"Group type {group_type!r} is not a NAT match group type"
+    assert service.device_threads == []
+
+
+@pytest.mark.parametrize("op", ["delete_cgnat", "set_cgnat_log_allocation", "delete_cgnat_log_allocation"])
+@pytest.mark.parametrize("ids, extra", [
+    ({"rule_number": 10}, "rule_number"),
+    ({"rule_number": None, "item_name": "EXT"}, "item_name"),
+    ({"rule_number": 10, "item_name": "EXT"}, "rule_number"),
+])
+def test_batch_global_cgnat_op_with_an_id_is_400(client, service, op, ids, extra):
+    resp = _post(client, [{"op": op}], nat_type="cgnat", **ids)
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["detail"] == f"Operation {op} takes no {extra}"
+    assert service.device_threads == []
+
+
+@pytest.mark.parametrize("nat_type, op", [
+    ("source", "set_source_rule"),
+    ("static", "delete_static_rule"),
+    ("cgnat", "set_cgnat_rule"),
+    ("cgnat", "set_cgnat_rule_source_pool"),
+])
+def test_batch_rule_op_with_item_name_is_400(client, service, nat_type, op):
+    value = "INT" if op.endswith("pool") else None
+    resp = _post(client, [{"op": op, "value": value}], nat_type=nat_type, rule_number=10, item_name="EXT")
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["detail"] == f"Operation {op} takes no item_name"
+    assert service.device_threads == []
+
+
+@pytest.mark.parametrize("op, value", [
+    ("set_cgnat_pool_external", None),
+    ("set_cgnat_pool_internal_range", "100.64.0.0/24"),
+])
+def test_batch_pool_op_with_rule_number_is_400(client, service, op, value):
+    resp = _post(client, [{"op": op, "value": value}], nat_type="cgnat", rule_number=10, item_name="EXT")
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["detail"] == f"Operation {op} takes no rule_number"
+    assert service.device_threads == []
+
+
+def test_batch_pool_op_gets_the_stripped_item_name(client, service):
+    resp = _post(client, [{"op": "set_cgnat_pool_external"}], nat_type="cgnat", rule_number=None, item_name="  EXT ")
+    assert resp.status_code == 200, resp.text
+    assert service.executed == [[{"op": "set", "path": CG + ["pool", "external", "EXT"]}]]
+
+
+def test_batch_blank_item_name_on_a_rule_op_counts_as_absent(client, service):
+    resp = _post(client, [{"op": "delete_source_rule"}], item_name="  ")
+    assert resp.status_code == 200, resp.text
+    assert service.executed == [[{"op": "delete", "path": S + ["100"]}]]
+
+
+@pytest.mark.parametrize("body", [
+    {"rule_number": 1, "nat_type": "source", "operations": [{"op": "delete_source_rule"}], "rule": 2},
+    {"rule_number": 1, "nat_type": "source", "operations": [{"op": "delete_source_rule", "values": "x"}]},
+])
+def test_batch_unknown_fields_are_422(client, service, body):
+    resp = client.post("/vyos/nat/batch", json=body)
+    assert resp.status_code == 422, resp.text
+    assert resp.json()["detail"][0]["type"] == "extra_forbidden"
     assert service.device_threads == []
 
 
@@ -497,6 +580,17 @@ def test_reorder_static_and_cgnat_recreate_every_leaf(monkeypatch):
     ]
 
 
+def test_reorder_accepts_every_group_type(client, service):
+    groups = {t: f"G-{t}" for t in ["address-group", "domain-group", "mac-group", "network-group", "port-group"]}
+    resp = _reorder(client, [{"old_number": 1, "new_number": 2, "rule_data": {"source": {"group": groups}}}])
+    assert resp.status_code == 200, resp.text
+    assert service.executed == [[
+        {"op": "delete", "path": S + ["1"]},
+        {"op": "set", "path": S + ["2"]},
+        *({"op": "set", "path": S + ["2", "source", "group", t, n]} for t, n in groups.items()),
+    ]]
+
+
 def test_reorder_delete_only_item(client, service):
     resp = _reorder(client, [{"old_number": 3, "new_number": None}], nat_type="static")
     assert resp.status_code == 200, resp.text
@@ -543,6 +637,18 @@ def test_reorder_loaded_rule_round_trips(monkeypatch):
     ("source", [{"old_number": 1, "new_number": 2, "rule_data": {"translation": {"redirect": {"port": "80"}}}}]),
     ("source", [{"old_number": 1, "new_number": 2, "rule_data": {"source_address": "10.0.0.1"}}]),
     ("source", [{"old_number": 1, "new_number": 2, "rule_data": {"outbound_interface": {"vrf": "x"}}}]),
+    # interface needs exactly one of name / group
+    ("source", [{"old_number": 1, "new_number": 2, "rule_data": {"outbound_interface": {}}}]),
+    ("source", [{"old_number": 1, "new_number": 2,
+                 "rule_data": {"outbound_interface": {"name": "eth0", "group": "G"}}}]),
+    ("destination", [{"old_number": 1, "new_number": 2, "rule_data": {"inbound_interface": {}}}]),
+    ("destination", [{"old_number": 1, "new_number": 2,
+                      "rule_data": {"inbound_interface": {"name": "eth0", "group": "G"}}}]),
+    # match group keys are the lab group types
+    ("source", [{"old_number": 1, "new_number": 2,
+                 "rule_data": {"source": {"group": {"interface-group": "G"}}}}]),
+    ("destination", [{"old_number": 1, "new_number": 2,
+                      "rule_data": {"destination": {"group": {"address-group extra": "G"}}}}]),
     ("source", [{"old_number": 1, "new_number": 2, "rule_data": {"load_balance": {"hash": "random"}}}]),
     # bad envelope
     ("source", []),

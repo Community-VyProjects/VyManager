@@ -68,14 +68,11 @@ export interface NAT64ReorderItem {
   rule_data: NAT64RuleData | null;
 }
 
+/** The rule exactly as `GET /config` returned it, without its number. */
 function ruleData(rule: NAT64SourceRule): NAT64RuleData {
-  return {
-    description: rule.description,
-    disable: rule.disable,
-    match_mark: rule.match_mark,
-    source_prefix: rule.source_prefix,
-    translation_pools: rule.translation_pools,
-  };
+  const { rule_number: _number, ...data } = rule;
+  void _number;
+  return data;
 }
 
 const NO_CHANGES: VyOSResponse = { success: true, data: null };

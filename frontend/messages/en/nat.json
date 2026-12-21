@@ -57,7 +57,8 @@
     "tryAdjustingSearch": "Try adjusting your search",
     "addRuleToStart": "Add a rule to get started",
     "capabilitiesLoadFailed": "Failed to load NAT capabilities",
-    "groupsLoadFailed": "Failed to load firewall groups"
+    "groupsLoadFailed": "Failed to load firewall groups",
+    "masqueradeCard": "Masquerade"
   },
   "ruleRow": {
     "not": "NOT {name}",
@@ -68,14 +69,14 @@
   },
   "reorder": {
     "title": "Rules have been reordered",
-    "prompt": "Do you want to save your changes?"
+    "count": "{count, plural, one {# rule moved} other {# rules moved}}"
   },
   "deleteModal": {
     "failed": "Failed to delete NAT rule",
     "excluded": "Excluded",
     "logging": "Logging",
-    "title": "Delete {type} Rule",
-    "question": "Delete {type} rule {number}?"
+    "title": "Delete {type} Rule {number}",
+    "noFacts": "This rule has no other settings."
   },
   "cgnat": {
     "pools": "Pools",
@@ -199,10 +200,7 @@
     "outboundInterfaceName": "Outbound Interface Name",
     "outboundInterfaceGroup": "Outbound Interface Group",
     "translationType": "Translation Type",
-    "masqueradeOption": "Masquerade (use outbound interface address)",
-    "ipAddress": "IP Address",
-    "cidrBlock": "CIDR Block",
-    "ipRange": "IP Range"
+    "masqueradeOption": "Masquerade (use outbound interface address)"
   },
   "destModal": {
     "createFailed": "Failed to create destination NAT rule",
@@ -235,6 +233,10 @@
     "weightRange": "Weight of {name} must be a number from {min} to {max}",
     "staticDestinationRequired": "Destination address is required",
     "staticTranslationRequired": "Translation address is required",
-    "staticAddressInvalid": "{value} is not an IPv4 address or prefix"
+    "staticAddressInvalid": "{value} is not an IPv4 address or prefix",
+    "weightRequired": "Backend {name} needs a weight from {min} to {max}",
+    "hashPortsNeedProtocol": "Hash {value} needs the protocol tcp or udp",
+    "staticInterfaceRequired": "Inbound interface is required",
+    "ruleNumbersExhausted": "Every rule number from {min} to {max} is in use"
   }
 }

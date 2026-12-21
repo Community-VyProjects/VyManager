@@ -3,12 +3,12 @@ import { afterEach, describe, it } from "node:test";
 import { caughtMessage } from "../api-error";
 import { apiClient } from "./client";
 import { natService } from "./nat";
-import { emptyRuleFields } from "./nat-save-ops";
+import { ruleFields } from "./nat-save-ops";
 
 const STATIC = { description: "", destinationAddress: "203.0.113.1", inboundInterface: "", translationAddress: "192.0.2.1", log: false };
 const saveStatic = () => natService.saveStaticRule(null, 10, STATIC);
 const saveSource = () =>
-  natService.saveSourceRule(null, 10, { ...emptyRuleFields("source"), translationAddress: "masquerade" }, { fqdnSupported: true });
+  natService.saveSourceRule(null, 10, { ...ruleFields("source", null), translationAddress: "masquerade" }, { fqdnSupported: true });
 
 const originalPost = apiClient.post.bind(apiClient);
 const refusal = { message: "x", status: 400, details: { detail: "Rule 10 does not exist" } };

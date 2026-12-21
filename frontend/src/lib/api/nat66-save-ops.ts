@@ -8,9 +8,20 @@ import type {
 import { isPortProtocol } from "../validators/port-protocol";
 import { isPortMulti, isPortOrRange } from "../validators/port-multi";
 import { utf8Length } from "../validators/utf8-length";
+import { firstFreeNumber, type NumberRange } from "../validators/number-range";
 
 /** `description` is `.{0,255}`, counted in UTF-8 bytes. */
 export const NAT66_DESCRIPTION_MAX = 255;
+
+/** `nat66 source|destination rule <n>`: u32 1-999999 on both labs. */
+export const NAT66_RULE_RANGE: NumberRange = { min: 1, max: 999999 };
+/** First number a new rule gets (rules compact to 100, 101, ... on delete). */
+export const NAT66_FIRST_RULE = 100;
+
+/** First free rule number from 100 upward; null when every number up to the lab maximum is used. */
+export function nextNAT66RuleNumber(rules: readonly { rule_number: number }[]): number | null {
+  return firstFreeNumber(rules.map((rule) => rule.rule_number), NAT66_FIRST_RULE, NAT66_RULE_RANGE);
+}
 
 export type NAT66RuleType = "source" | "destination";
 export type NAT66Side = "source" | "destination";

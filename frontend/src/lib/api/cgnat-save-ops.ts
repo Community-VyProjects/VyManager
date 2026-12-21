@@ -7,9 +7,9 @@ import type {
 } from "./nat";
 import { ipv4ToNumber, isIPv4Address } from "../validators/ipv4-address";
 import { firstFreeNumber, inRange, type NumberRange } from "../validators/number-range";
+import { PORT_RANGE, isPortOrRange } from "../validators/port-multi";
 
-/** Lab `val_help` bounds of the CGNAT numeric leaves. */
-export const CGNAT_PORT_RANGE: NumberRange = { min: 1, max: 65535 };
+/** Lab `val_help` bounds of the CGNAT numeric leaves (ports use the shared `PORT_RANGE`). */
 export const CGNAT_SEQ_RANGE: NumberRange = { min: 1, max: 999999 };
 export const CGNAT_RULE_RANGE: NumberRange = { min: 1, max: 999999 };
 /** First number a new rule gets, as the other NAT rule lists start. */
@@ -107,11 +107,9 @@ export function isCGNATRange(value: string): boolean {
   return ipv4ToNumber(dash[0]) <= ipv4ToNumber(dash[1]);
 }
 
+/** An external pool `port` is always an `N-M` range, never a single port. */
 function isPortRange(value: string): boolean {
-  const match = /^(\d{1,5})-(\d{1,5})$/.exec(value);
-  if (!match) return false;
-  const [start, end] = [match[1], match[2]];
-  return inRange(start, CGNAT_PORT_RANGE) && inRange(end, CGNAT_PORT_RANGE) && Number(start) <= Number(end);
+  return value.includes("-") && isPortOrRange(value);
 }
 
 function nameProblem(name: string, existingNames: readonly string[] | null): CGNATProblem | null {
@@ -151,8 +149,8 @@ export function externalPoolProblem(
   const name = nameProblem(fields.name, existingNames);
   if (name) return name;
   const portRange = text(fields.portRange);
-  if (portRange && !isPortRange(portRange)) return problem("portRangeInvalid", { ...CGNAT_PORT_RANGE });
-  if (!inRange(fields.perUserLimitPort, CGNAT_PORT_RANGE)) return problem("perUserLimitInvalid", { ...CGNAT_PORT_RANGE });
+  if (portRange && !isPortRange(portRange)) return problem("portRangeInvalid", { ...PORT_RANGE });
+  if (!inRange(fields.perUserLimitPort, PORT_RANGE)) return problem("perUserLimitInvalid", { ...PORT_RANGE });
   const rows = externalRangeRows(fields.ranges);
   const orphan = rows.find((row) => !row.range);
   if (orphan) return problem("seqWithoutRange", { seq: orphan.seq });

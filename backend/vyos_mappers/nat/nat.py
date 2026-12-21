@@ -99,6 +99,10 @@ class NATMapper(BaseFeatureMapper):
         """``translation options port-mapping`` values on both labs."""
         return ["random", "none"]
 
+    def group_types(self) -> List[str]:
+        """Group types under source and destination rule ``source|destination group`` on both labs."""
+        return ["address-group", "domain-group", "mac-group", "network-group", "port-group"]
+
     # ==================== Source NAT Commands ====================
 
     def get_source_rule(self, rule_number: int) -> List[str]:

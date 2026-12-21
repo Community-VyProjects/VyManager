@@ -47,7 +47,8 @@ import { FormErrorLine } from "@/components/ui/form-error-line";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
-import { caughtMessage } from "@/lib/api-error";
+import { answeredMessage } from "@/lib/api-error";
+import { NAT66_FIRST_RULE, NAT66_RULE_RANGE, nextNAT66RuleNumber } from "@/lib/api/nat66-save-ops";
 
 type RuleType = "source" | "destination";
 
@@ -77,6 +78,8 @@ export default function NAT66Page() {
   const [confirmSubject, setConfirmSubject] = useState<ConfirmSubject | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
 
+  const canReadGroups = canRead(FeatureGroup.FIREWALL_GROUPS);
+
   const fetchConfig = useCallback(async (refresh: boolean) => {
     try {
       // Capabilities come with every (re)load so a failed first read is retried too.
@@ -88,17 +91,19 @@ export default function NAT66Page() {
       setCapabilities(caps);
       setError(null);
     } catch (err) {
-      setError(caughtMessage(err, t("page.loadFailed")));
+      setError(answeredMessage(err, t("page.loadFailed")));
     } finally {
       setLoading(false);
     }
+    // Without firewall-group read access the group pickers list no names (stored values still show).
+    if (!canReadGroups) return;
     try {
       setGroupsConfig(await firewallGroupsService.getConfig());
       setGroupsError(null);
     } catch (err) {
-      setGroupsError(caughtMessage(err, t("ruleDialog.groupsLoadFailed")));
+      setGroupsError(answeredMessage(err, t("ruleDialog.groupsLoadFailed")));
     }
-  }, [t]);
+  }, [t, canReadGroups]);
 
   /** Reload after a change or on Refresh; the page stays mounted behind the spinner. */
   const reload = () => {
@@ -106,9 +111,11 @@ export default function NAT66Page() {
     return fetchConfig(true);
   };
 
+  // The groups read depends on the permissions, so the first load waits for them.
   useEffect(() => {
+    if (permissionsLoading) return;
     void fetchConfig(false);
-  }, [fetchConfig]);
+  }, [fetchConfig, permissionsLoading]);
 
   const sourceRules = config?.source_rules ?? [];
   const destinationRules = config?.destination_rules ?? [];
@@ -119,8 +126,7 @@ export default function NAT66Page() {
 
   const currentRules = rulesOf(selectedType);
 
-  const getNextRuleNumber = () =>
-    Math.max(...currentRules.map((r) => r.rule_number), 99) + 1;
+  const nextRuleNumber = nextNAT66RuleNumber(currentRules);
 
   const selectType = (type: RuleType) => {
     setSelectedType(type);
@@ -338,7 +344,7 @@ export default function NAT66Page() {
                 <Button
                   size="sm"
                   className="gap-2"
-                  disabled={loading}
+                  disabled={loading || nextRuleNumber === null}
                   onClick={() => openRuleDialog(null)}
                 >
                   <Plus className="h-4 w-4" />
@@ -398,9 +404,14 @@ export default function NAT66Page() {
             </button>
           </div>
 
-          {groupsSupported && (
+          {groupsSupported && canReadGroups && (
             <div className="mb-4">
               <FormErrorLine message={groupsError} />
+            </div>
+          )}
+          {hasWriteAccess && config && nextRuleNumber === null && (
+            <div className="mb-4">
+              <FormErrorLine message={t("page.ruleNumbersExhausted", { min: NAT66_FIRST_RULE, max: NAT66_RULE_RANGE.max })} />
             </div>
           )}
 
@@ -633,7 +644,7 @@ export default function NAT66Page() {
           editingRule={editingRule}
           capabilities={capabilities}
           groupsConfig={groupsConfig}
-          nextRuleNumber={getNextRuleNumber()}
+          nextRuleNumber={nextRuleNumber ?? NAT66_FIRST_RULE}
           onSuccess={() => void reload()}
         />
       )}

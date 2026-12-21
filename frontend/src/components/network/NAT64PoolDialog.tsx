@@ -67,7 +67,11 @@ export function NAT64PoolDialog({
     event.preventDefault();
     const problem = nat64PoolProblem(fields, pool);
     if (problem) {
-      setError(t(`poolDialog.${problem}`, { max: NAT64_DESCRIPTION_MAX }));
+      setError(
+        problem === "descriptionTooLong"
+          ? t("descriptionTooLong", { max: NAT64_DESCRIPTION_MAX })
+          : t(`poolDialog.${problem}`),
+      );
       return;
     }
     setSaving(true);

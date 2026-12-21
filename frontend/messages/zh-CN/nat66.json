@@ -35,7 +35,8 @@
       "port": "端口"
     },
     "editRule": "编辑规则 {number}",
-    "deleteRule": "删除规则 {number}"
+    "deleteRule": "删除规则 {number}",
+    "ruleNumbersExhausted": "{min} 到 {max} 的规则编号均已使用"
   },
   "ruleDialog": {
     "editTitle": "编辑{type, select, source {源} other {目标}}规则 {number}",

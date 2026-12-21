@@ -24,12 +24,13 @@ import { NamedListSelect } from "@/components/ui/named-list-select";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import type { DestinationNATRule, NATCapabilities, SourceNATRule } from "@/lib/api/nat";
 import type { FirewallGroup, GroupsConfigResponse } from "@/lib/api/types/firewall-groups";
+import { NumberField } from "@/components/ui/number-field";
 import {
   NAT_FIRST_RULE,
-  NAT_MATCH_GROUP_TYPES,
   NAT_RANGES,
   PORT_GROUP,
   inverted,
+  matchGroupTypes,
   natRuleProblem,
   plain,
   ruleFields,
@@ -38,10 +39,8 @@ import {
   withInvert,
   withMatchType,
   withPendingBackend,
-  type NATMatchGroupType,
   type NATRuleFields,
   type NATRuleKind,
-  type NATSide,
   type NATSideFields,
 } from "@/lib/api/nat-save-ops";
 import { isPortProtocol } from "@/lib/validators/port-protocol";
@@ -56,40 +55,29 @@ const GROUP_NAMES: Record<string, (config: GroupsConfigResponse) => FirewallGrou
   [PORT_GROUP]: (config) => config.port_groups,
 };
 
+/** Translated labels of the group types the labs serve; a type without one shows its CLI name. */
 const GROUP_LABELS = {
   "address-group": "form.addressGroup",
   "network-group": "form.networkGroup",
   "domain-group": "form.domainGroup",
   "mac-group": "form.macGroup",
-} as const satisfies Record<NATMatchGroupType, string>;
+} as const;
 
 type MatchType = "address" | "group" | "fqdn";
 
 /** What a side shows: the match choice, the group type it picks, and a port or a port group. */
 interface SideView {
   type: MatchType;
-  groupType: NATMatchGroupType;
+  groupType: string;
   portType: "input" | "group";
 }
 
-function sideView(side: NATSideFields): SideView {
-  return { ...sideMatch(side), portType: side.groups[PORT_GROUP] ? "group" : "input" };
-}
-type TranslationType = "masquerade" | "ip" | "cidr" | "range";
-
-/** The translation choice a stored source rule address shows. */
-function translationType(address: string): TranslationType {
-  if (address === "masquerade") return "masquerade";
-  if (address.includes("/")) return "cidr";
-  if (address.includes("-")) return "range";
-  return "ip";
+function sideView(side: NATSideFields, groupTypes: readonly string[]): SideView {
+  return { ...sideMatch(side, groupTypes), portType: side.groups[PORT_GROUP] ? "group" : "input" };
 }
 
-const TRANSLATION_EXAMPLES: Record<Exclude<TranslationType, "masquerade">, string> = {
-  ip: "203.0.113.10",
-  cidr: "192.0.2.0/24",
-  range: "192.0.2.10-192.0.2.20",
-};
+/** A source rule translates to the outbound interface address (masquerade) or to an address. */
+type TranslationType = "masquerade" | "address";
 
 export interface NATRuleDialogProps {
   kind: NATRuleKind;
@@ -108,9 +96,11 @@ export interface NATRuleDialogProps {
 }
 
 interface NATSideEditorProps {
-  side: NATSide;
+  side: NATRuleKind;
   fields: NATSideFields;
   match: SideView;
+  /** Served group types a match picks one of (without `port-group`). */
+  groupTypes: readonly string[];
   portsAllowed: boolean;
   fqdnSupported: boolean;
   groups: GroupsConfigResponse | null;
@@ -118,11 +108,12 @@ interface NATSideEditorProps {
 }
 
 /** The source or destination match of a rule: an address, a firewall group or an FQDN, and a port or port group. */
-function NATSideEditor({ side, fields, match, portsAllowed, fqdnSupported, groups, onChange }: NATSideEditorProps) {
+function NATSideEditor({ side, fields, match, groupTypes, portsAllowed, fqdnSupported, groups, onChange }: NATSideEditorProps) {
   const t = useTranslations("nat");
   const tc = useTranslations("common");
   const idPrefix = side === "source" ? "source" : "dest";
-  const groupNames = (type: string) => (groups ? GROUP_NAMES[type](groups).map((group) => group.name) : []);
+  const groupNames = (type: string) => (groups && GROUP_NAMES[type] ? GROUP_NAMES[type](groups).map((group) => group.name) : []);
+  const groupLabel = (type: string) => (type in GROUP_LABELS ? t(GROUP_LABELS[type as keyof typeof GROUP_LABELS]) : type);
   const groupValue = fields.groups[match.groupType] ?? "";
   const shownValue = match.type === "address" ? fields.address : match.type === "group" ? groupValue : "";
   const portGroup = fields.groups[PORT_GROUP] ?? "";
@@ -187,7 +178,7 @@ function NATSideEditor({ side, fields, match, portsAllowed, fqdnSupported, group
             <Select
               value={match.groupType}
               onValueChange={(v) => {
-                const groupType = v as NATMatchGroupType;
+                const groupType = v;
                 onChange(withGroupType(fields, match.groupType, groupType), { ...match, groupType });
               }}
             >
@@ -195,8 +186,8 @@ function NATSideEditor({ side, fields, match, portsAllowed, fqdnSupported, group
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {NAT_MATCH_GROUP_TYPES.map((type) => (
-                  <SelectItem key={type} value={type}>{t(GROUP_LABELS[type])}</SelectItem>
+                {[...new Set([...groupTypes, match.groupType].filter(Boolean))].map((type) => (
+                  <SelectItem key={type} value={type}>{groupLabel(type)}</SelectItem>
                 ))}
               </SelectContent>
             </Select>
@@ -307,14 +298,18 @@ export function NATRuleDialog({
   const isEdit = !!existing;
   const isSource = kind === "source";
   const values = capabilities?.values;
+  // The page opens the dialog only once capabilities have loaded.
+  const groupTypes = matchGroupTypes(values?.group_types);
 
   // Seeded once per open: the page remounts the dialog with a new key.
   const [fields, setFields] = useState<NATRuleFields>(() => ruleFields(kind, existing));
   const [match, setMatch] = useState(() => ({
-    source: sideView(fields.source),
-    destination: sideView(fields.destination),
+    source: sideView(fields.source, groupTypes),
+    destination: sideView(fields.destination, groupTypes),
   }));
-  const [translation, setTranslation] = useState<TranslationType>(() => translationType(fields.translationAddress));
+  const [translation, setTranslation] = useState<TranslationType>(() =>
+    fields.translationAddress === "masquerade" ? "masquerade" : "address",
+  );
   const [backendName, setBackendName] = useState("");
   const [backendWeight, setBackendWeight] = useState("");
   const [saving, setSaving] = useState(false);
@@ -335,7 +330,7 @@ export function NATRuleDialog({
     const submitted = { ...fields, backends: withPendingBackend(fields.backends, backendName, backendWeight) };
     const target = existing ? existing.rule_number : ruleNumber;
     if (target === null) {
-      setError(t("cgnat.problems.ruleNumbersExhausted", { min: NAT_FIRST_RULE, max: NAT_RANGES.rule.max }));
+      setError(t("problems.ruleNumbersExhausted", { min: NAT_FIRST_RULE, max: NAT_RANGES.rule.max }));
       return;
     }
     const issue = natRuleProblem(kind, existing, submitted, { fqdnSupported });
@@ -473,8 +468,7 @@ export function NATRuleDialog({
                         onValueChange={(v) => {
                           const next = v as TranslationType;
                           setTranslation(next);
-                          if (next === "masquerade") update({ translationAddress: "masquerade" });
-                          else if (translation === "masquerade") update({ translationAddress: "" });
+                          update({ translationAddress: next === "masquerade" ? "masquerade" : "" });
                         }}
                       >
                         <div className="flex items-center space-x-2">
@@ -482,16 +476,8 @@ export function NATRuleDialog({
                           <Label htmlFor="trans-masquerade">{t("sourceModal.masqueradeOption")}</Label>
                         </div>
                         <div className="flex items-center space-x-2">
-                          <RadioGroupItem value="ip" id="trans-ip" />
-                          <Label htmlFor="trans-ip">{t("sourceModal.ipAddress")}</Label>
-                        </div>
-                        <div className="flex items-center space-x-2">
-                          <RadioGroupItem value="cidr" id="trans-cidr" />
-                          <Label htmlFor="trans-cidr">{t("sourceModal.cidrBlock")}</Label>
-                        </div>
-                        <div className="flex items-center space-x-2">
-                          <RadioGroupItem value="range" id="trans-range" />
-                          <Label htmlFor="trans-range">{t("sourceModal.ipRange")}</Label>
+                          <RadioGroupItem value="address" id="trans-address" />
+                          <Label htmlFor="trans-address">{t("fields.translationAddress")}</Label>
                         </div>
                       </RadioGroup>
                     </div>
@@ -504,9 +490,7 @@ export function NATRuleDialog({
                         id="translation-address"
                         value={fields.translationAddress}
                         onChange={(e) => update({ translationAddress: e.target.value })}
-                        placeholder={t("form.example", {
-                          value: isSource && translation !== "masquerade" ? TRANSLATION_EXAMPLES[translation] : "192.168.1.10",
-                        })}
+                        placeholder={t("form.exampleOr", { first: "192.0.2.0/24", second: "192.0.2.10-192.0.2.20" })}
                         className="font-mono"
                       />
                     </div>
@@ -577,6 +561,7 @@ export function NATRuleDialog({
                       side={side}
                       fields={fields[side]}
                       match={match[side]}
+                      groupTypes={groupTypes}
                       portsAllowed={portsAllowed}
                       fqdnSupported={fqdnSupported}
                       groups={groups}
@@ -663,17 +648,16 @@ export function NATRuleDialog({
                           className="font-mono"
                         />
                       </div>
-                      <div className="w-32 space-y-1">
-                        <Label htmlFor="load-balance-weight" className="text-xs">{t("form.backendWeight")}</Label>
-                        <Input
-                          id="load-balance-weight"
-                          inputMode="numeric"
-                          value={backendWeight}
-                          onChange={(e) => setBackendWeight(e.target.value)}
-                          placeholder={tc("rangePlaceholder", NAT_RANGES.weight)}
-                          className="font-mono"
-                        />
-                      </div>
+                      <NumberField
+                        id="load-balance-weight"
+                        label={t("form.backendWeight")}
+                        value={backendWeight}
+                        onChange={setBackendWeight}
+                        range={NAT_RANGES.weight}
+                        className="w-32 space-y-1"
+                        labelClassName="text-xs"
+                        mono
+                      />
                       <Button
                         type="button"
                         variant="outline"

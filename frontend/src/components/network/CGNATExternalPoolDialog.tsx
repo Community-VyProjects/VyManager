@@ -57,6 +57,9 @@ export function CGNATExternalPoolDialog({
   const t = useTranslations("nat");
   const tc = useTranslations("common");
   const [fields, setFields] = useState<CGNATExternalPoolFields>(() => initialFields(pool));
+  // A stable id per range row, so removing a row does not hand its inputs to the next one.
+  const [rowIds, setRowIds] = useState<number[]>(() => fields.ranges.map((_, i) => i));
+  const [nextRowId, setNextRowId] = useState(fields.ranges.length);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -148,7 +151,11 @@ export function CGNATExternalPoolDialog({
                     variant="ghost"
                     size="sm"
                     disabled={saving}
-                    onClick={() => setFields((f) => ({ ...f, ranges: [...f.ranges, BLANK_ROW] }))}
+                    onClick={() => {
+                      setFields((f) => ({ ...f, ranges: [...f.ranges, BLANK_ROW] }));
+                      setRowIds((ids) => [...ids, nextRowId]);
+                      setNextRowId((id) => id + 1);
+                    }}
                   >
                     <Plus className="h-3.5 w-3.5 mr-1" />
                     {t("cgnat.addRange")}
@@ -156,7 +163,7 @@ export function CGNATExternalPoolDialog({
                 </div>
                 <div className="space-y-2">
                   {fields.ranges.map((row, index) => (
-                    <div key={index} className="flex items-center gap-2">
+                    <div key={rowIds[index]} className="flex items-center gap-2">
                       <Input
                         value={row.range}
                         onChange={(e) => setRow(index, { range: e.target.value })}
@@ -182,7 +189,10 @@ export function CGNATExternalPoolDialog({
                           className="h-8 w-8 shrink-0 text-destructive hover:text-destructive hover:bg-destructive/10"
                           aria-label={t("cgnat.removeRangeRow", { number: index + 1 })}
                           disabled={saving}
-                          onClick={() => setFields((f) => ({ ...f, ranges: f.ranges.filter((_, i) => i !== index) }))}
+                          onClick={() => {
+                            setFields((f) => ({ ...f, ranges: f.ranges.filter((_, i) => i !== index) }));
+                            setRowIds((ids) => ids.filter((_, i) => i !== index));
+                          }}
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </Button>

@@ -36,7 +36,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { DndContext, type DragStartEvent, type DragEndEvent, closestCenter, DragOverlay, PointerSensor, useSensor, useSensors } from "@dnd-kit/core";
 import { SortableContext, verticalListSortingStrategy, arrayMove } from "@dnd-kit/sortable";
 import { natService, type NATConfigResponse, type NATCapabilities, type SourceNATRule, type DestinationNATRule, type StaticNATRule } from "@/lib/api/nat";
-import { buildNatReorderItems, type ReorderableNATRule, type ReorderNATType } from "@/lib/api/nat-reorder";
+import { buildNatReorderItems, type ReorderableNATRule, type ListNATType } from "@/lib/api/nat-reorder";
 import { NAT_FIRST_RULE, NAT_RANGES, nextNATRuleNumber } from "@/lib/api/nat-save-ops";
 import { firewallGroupsService } from "@/lib/api/firewall-groups";
 import type { GroupsConfigResponse } from "@/lib/api/types/firewall-groups";
@@ -65,7 +65,7 @@ type RuleModal =
 
 /** The rule a page confirm deletes. */
 interface ConfirmSubject {
-  type: ReorderNATType;
+  type: ListNATType;
   number: number;
 }
 
@@ -76,6 +76,8 @@ function NATPageInner() {
   const searchParams = useSearchParams();
   const { canRead, canWrite, isLoading: permissionsLoading } = usePermissions();
   const hasWrite = canWrite(FeatureGroup.NAT);
+  // Without firewall-group read access the group pickers list no names (stored values still show).
+  const canReadGroups = canRead(FeatureGroup.FIREWALL_GROUPS);
   const [config, setConfig] = useState<NATConfigResponse | null>(null);
   const [capabilities, setCapabilities] = useState<NATCapabilities | null>(null);
   const [capabilitiesError, setCapabilitiesError] = useState<string | null>(null);
@@ -108,7 +110,7 @@ function NATPageInner() {
   const [confirmOpen, setConfirmOpen] = useState(false);
 
   // Drag and drop: an unsaved order belongs to the list it was dragged in.
-  const [reorder, setReorder] = useState<{ type: ReorderNATType; rules: ReorderableNATRule[] } | null>(null);
+  const [reorder, setReorder] = useState<{ type: ListNATType; rules: ReorderableNATRule[] } | null>(null);
   const [activeId, setActiveId] = useState<number | null>(null);
   const [savingReorder, setSavingReorder] = useState(false);
   const [reorderError, setReorderError] = useState<string | null>(null);
@@ -122,7 +124,24 @@ function NATPageInner() {
     })
   );
 
+  /** Config, capabilities and (when readable) firewall groups; Refresh and Try again retry all three. */
   const fetchConfig = useCallback(async (refresh: boolean) => {
+    const capabilitiesLoad = natService.getCapabilities().then(
+      (caps) => {
+        setCapabilities(caps);
+        setCapabilitiesError(null);
+      },
+      (err) => setCapabilitiesError(answeredMessage(err, t("page.capabilitiesLoadFailed"))),
+    );
+    const groupsLoad = canReadGroups
+      ? firewallGroupsService.getConfig().then(
+          (groups) => {
+            setGroupsConfig(groups);
+            setGroupsError(null);
+          },
+          (err) => setGroupsError(answeredMessage(err, t("page.groupsLoadFailed"))),
+        )
+      : Promise.resolve();
     try {
       const data = await natService.getConfig(refresh);
       setConfig(data);
@@ -132,9 +151,10 @@ function NATPageInner() {
     } catch (err) {
       setError(answeredMessage(err, t("page.failedToLoadConfig")));
     } finally {
+      await Promise.all([capabilitiesLoad, groupsLoad]);
       setLoading(false);
     }
-  }, [t]);
+  }, [t, canReadGroups]);
 
   /** Reload after a change or on Refresh; the page stays mounted behind the spinner. */
   const reload = () => {
@@ -142,30 +162,18 @@ function NATPageInner() {
     return fetchConfig(true);
   };
 
+  // The groups read depends on the permissions, so the first load waits for them.
   useEffect(() => {
+    if (permissionsLoading) return;
     void fetchConfig(false);
-    natService
-      .getCapabilities()
-      .then((caps) => {
-        setCapabilities(caps);
-        setCapabilitiesError(null);
-      })
-      .catch((err) => setCapabilitiesError(caughtMessage(err, t("page.capabilitiesLoadFailed"))));
-    firewallGroupsService
-      .getConfig()
-      .then((groups) => {
-        setGroupsConfig(groups);
-        setGroupsError(null);
-      })
-      .catch((err) => setGroupsError(caughtMessage(err, t("page.groupsLoadFailed"))));
-  }, [fetchConfig, t]);
+  }, [fetchConfig, permissionsLoading]);
 
   const pickType = (type: RuleType) => setTypePick({ type, query: requestedType });
 
   const sourceRules = config ? config.source_rules : [];
   const destinationRules = config ? config.destination_rules : [];
   const staticRules = config ? config.static_rules : [];
-  const rulesOf = (type: ReorderNATType): ReorderableNATRule[] =>
+  const rulesOf = (type: ListNATType): ReorderableNATRule[] =>
     type === "source" ? sourceRules : type === "destination" ? destinationRules : staticRules;
 
   const totalSourceRules = sourceRules.length;
@@ -175,23 +183,19 @@ function NATPageInner() {
   const cgnatPools = (config?.cgnat?.external_pools?.length ?? 0) + (config?.cgnat?.internal_pools?.length ?? 0);
   const fqdnSupported = capabilities?.features?.fqdn?.supported ?? false;
   const totalRules = totalSourceRules + totalDestinationRules + totalStaticRules + cgnatRules;
-  const groups = groupsConfig
-    ? [
-        ...groupsConfig.address_groups,
-        ...groupsConfig.network_groups,
-        ...groupsConfig.port_groups,
-        ...groupsConfig.interface_groups,
-        ...groupsConfig.mac_groups,
-        ...groupsConfig.domain_groups,
-      ]
-    : [];
+  const groups = canReadGroups ? groupsConfig : null;
 
-  const listType: ReorderNATType | null = selectedType === "cgnat" ? null : selectedType;
+  const listType: ListNATType | null = selectedType === "cgnat" ? null : selectedType;
   const pendingOrder = reorder && reorder.type === listType ? reorder.rules : null;
   const currentRules = listType === null ? [] : pendingOrder ?? rulesOf(listType);
   const nextRuleNumber = listType === null ? null : nextNATRuleNumber(rulesOf(listType));
-  // While an order is unsaved, a save elsewhere would reload and drop it.
-  const writeBusy = loading || pendingOrder !== null || savingReorder;
+  // While an order is unsaved, a save elsewhere would reload and drop it. The rule dialogs need the
+  // capabilities (fqdn, value lists): without them an edit could set an address beside a stored fqdn.
+  const writeBusy = loading || pendingOrder !== null || savingReorder || capabilities === null;
+  // Rules whose position the unsaved order changes.
+  const movedCount = pendingOrder
+    ? pendingOrder.filter((rule, i) => rule.rule_number !== rulesOf(listType ?? "source")[i]?.rule_number).length
+    : 0;
 
   // Drag and drop handlers
   const handleDragStart = (event: DragStartEvent) => {
@@ -227,12 +231,15 @@ function NATPageInner() {
         .map((r) => r.rule_number)
         .sort((a, b) => a - b);
       await natService.reorderRules(reorder.type, buildNatReorderItems(reorder.rules, sortedRuleNumbers));
-      await reload();
     } catch (err) {
       setReorderError(caughtMessage(err, t("page.failedToSaveReorder")));
+      return;
     } finally {
       setSavingReorder(false);
     }
+    // The commit is on the device: the pending order is gone even if the reload fails.
+    setReorder(null);
+    void reload();
   };
 
   const openRuleModal = (modal: RuleModal) => {
@@ -248,16 +255,24 @@ function NATPageInner() {
     setConfirmOpen(true);
   };
 
-  const typeLabel = (type: ReorderNATType) => t(`types.${type}`);
+  const typeLabel = (type: ListNATType) => t(`types.${type}`);
   const list = (values: string[]) => new Intl.ListFormat(locale, { type: "conjunction", style: "narrow" }).format(values);
-  const groupText = (group: Record<string, string> | null | undefined) =>
-    list(Object.entries(group ?? {}).map(([type, name]) => `${type} ${name}`));
-  const interfaceText = (iface: Record<string, string> | null | undefined) =>
-    list(Object.entries(iface ?? {}).map(([kind, name]) => `${kind} ${name}`));
+  const GROUP_LABELS: Record<string, string> = {
+    "address-group": t("form.addressGroup"),
+    "network-group": t("form.networkGroup"),
+    "domain-group": t("form.domainGroup"),
+    "mac-group": t("form.macGroup"),
+    "port-group": t("form.portGroup"),
+  };
+  const INTERFACE_LABELS: Record<string, string> = { name: t("form.interfaceName"), group: t("form.interfaceGroup") };
+  const labelled = (labels: Record<string, string>, entries: Record<string, string> | null | undefined) =>
+    list(Object.entries(entries ?? {}).map(([key, name]) => `${labels[key] ?? key} ${name}`));
+  const groupText = (group: Record<string, string> | null | undefined) => labelled(GROUP_LABELS, group);
+  const interfaceText = (iface: Record<string, string> | null | undefined) => labelled(INTERFACE_LABELS, iface);
 
   /** Label and value lines of the rule a delete confirm names. */
-  const ruleFacts = (type: ReorderNATType, rule: ReorderableNATRule): [string, string][] => {
-    const facts: [string, string][] = [[t("fields.ruleNumber"), String(rule.rule_number)]];
+  const ruleFacts = (type: ListNATType, rule: ReorderableNATRule): [string, string][] => {
+    const facts: [string, string][] = [];
     if (rule.description) facts.push([tc("description"), rule.description]);
     if (type === "static") {
       const r = rule as StaticNATRule;
@@ -294,22 +309,22 @@ function NATPageInner() {
   /** The delete the confirm runs, built each render from the rules on screen. */
   const pageConfirm = (subject: ConfirmSubject): PageConfirmAction => {
     const rule = rulesOf(subject.type).find((r) => r.rule_number === subject.number);
-    const description: ReactNode = (
-      <>
-        <span className="block">{t("deleteModal.question", { type: typeLabel(subject.type), number: String(subject.number) })}</span>
-        {rule && (
-          <span className="mt-2 block text-sm text-muted-foreground">
-            {ruleFacts(subject.type, rule).map(([label, value]) => (
-              <span key={label} className="block">
-                {tc("rowError", { name: label, error: value })}
-              </span>
-            ))}
+    // The title names the rule; the description lists its facts, one label and value per line.
+    const facts = rule ? ruleFacts(subject.type, rule) : [];
+    const description: ReactNode = facts.length ? (
+      <span className="block space-y-0.5 text-sm">
+        {facts.map(([label, value]) => (
+          <span key={label} className="flex gap-2">
+            <span className="text-muted-foreground">{label}</span>
+            <span className="font-mono break-all">{value}</span>
           </span>
-        )}
-      </>
+        ))}
+      </span>
+    ) : (
+      t("deleteModal.noFacts")
     );
     return {
-      title: t("deleteModal.title", { type: typeLabel(subject.type) }),
+      title: t("deleteModal.title", { type: typeLabel(subject.type), number: String(subject.number) }),
       description,
       confirmLabel: tc("delete"),
       failedMessage: t("deleteModal.failed"),
@@ -682,10 +697,10 @@ function NATPageInner() {
 
             <div className="space-y-2 mb-4">
               <FormErrorLine message={capabilitiesError} />
-              <FormErrorLine message={groupsError} />
+              {canReadGroups && selectedType !== "static" && <FormErrorLine message={groupsError} />}
               {hasWrite && config && nextRuleNumber === null && (
                 <FormErrorLine
-                  message={t("cgnat.problems.ruleNumbersExhausted", { min: NAT_FIRST_RULE, max: NAT_RANGES.rule.max })}
+                  message={t("problems.ruleNumbersExhausted", { min: NAT_FIRST_RULE, max: NAT_RANGES.rule.max })}
                 />
               )}
             </div>
@@ -756,7 +771,7 @@ function NATPageInner() {
                     </div>
                     <div>
                       <p className="text-2xl font-bold">{masqueradeRules}</p>
-                      <p className="text-xs text-muted-foreground">{tc("shown.masquerade")}</p>
+                      <p className="text-xs text-muted-foreground">{t("page.masqueradeCard")}</p>
                     </div>
                   </div>
                 </CardContent>
@@ -842,7 +857,7 @@ function NATPageInner() {
                         >
                           {filteredRules.length === 0 ? (
                             <TableRow>
-                              <TableCell colSpan={selectedType === "source" ? 10 : selectedType === "destination" ? 10 : 6} className="h-32">
+                              <TableCell colSpan={selectedType === "static" ? 7 : 10} className="h-32">
                                 <div className="flex flex-col items-center justify-center text-center">
                                   <AlertCircle className="h-8 w-8 text-muted-foreground mb-2" />
                                   <p className="text-sm font-medium text-foreground">
@@ -999,7 +1014,7 @@ function NATPageInner() {
       {/* Reorder Banner */}
       {pendingOrder && hasWrite && (
         <NATReorderBanner
-          changesCount={pendingOrder.length}
+          changesCount={movedCount}
           onSave={handleSaveReorder}
           onCancel={handleCancelReorder}
           saving={savingReorder}

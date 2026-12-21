@@ -54,7 +54,7 @@ export function StaticNATModal({ open, onOpenChange, existing, ruleNumber, onSuc
     event.preventDefault();
     const target = original ? original.rule_number : ruleNumber;
     if (target === null) {
-      setError(t("cgnat.problems.ruleNumbersExhausted", { min: NAT_FIRST_RULE, max: NAT_RANGES.rule.max }));
+      setError(t("problems.ruleNumbersExhausted", { min: NAT_FIRST_RULE, max: NAT_RANGES.rule.max }));
       return;
     }
     const issue = staticRuleProblem(original, fields);
@@ -136,7 +136,6 @@ export function StaticNATModal({ open, onOpenChange, existing, ruleNumber, onSuc
                   value={fields.inboundInterface}
                   onValueChange={(inboundInterface) => update({ inboundInterface })}
                   placeholder={tc("selectInterface")}
-                  noneOption={{ label: tc("none"), value: "" }}
                   extraOptions={[{ label: tc("shown.any"), value: "any" }]}
                 />
               </div>

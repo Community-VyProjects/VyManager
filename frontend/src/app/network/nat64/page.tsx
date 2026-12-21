@@ -47,7 +47,7 @@ import { NAT64RuleDialog } from "@/components/network/NAT64RuleDialog";
 import { NAT64PoolDialog } from "@/components/network/NAT64PoolDialog";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
-import { caughtMessage } from "@/lib/api-error";
+import { answeredMessage } from "@/lib/api-error";
 
 /** What a page confirm was opened for: a rule delete, a pool delete, or a rule enable/disable. */
 type ConfirmSubject =
@@ -78,7 +78,7 @@ export default function NAT64Page() {
       setConfig(await nat64Service.getConfig(refresh));
       setError(null);
     } catch (err) {
-      setError(caughtMessage(err, t("page.loadFailed")));
+      setError(answeredMessage(err, t("page.loadFailed")));
     } finally {
       setLoading(false);
     }
@@ -154,7 +154,11 @@ export default function NAT64Page() {
       destructive: true,
       // Delete and renumber the rest from 100 in one commit.
       run: () => nat64Service.deleteAndCompactRules(subject.rule),
-      onSuccess: () => void reload(),
+      // Renumbering moves another rule into the deleted number: show none rather than that one.
+      onSuccess: () => {
+        setSelectedNumber(null);
+        void reload();
+      },
     };
   };
 
@@ -546,7 +550,7 @@ export default function NAT64Page() {
                                     variant="ghost"
                                     size="icon"
                                     className="h-8 w-8 text-destructive hover:text-destructive hover:bg-destructive/10"
-                                    aria-label={t("deleteDialog.poolTitle", { number: String(pool.pool_number) })}
+                                    aria-label={t("page.deletePool", { number: String(pool.pool_number) })}
                                     disabled={loading}
                                     onClick={() =>
                                       openConfirm({ kind: "pool", rule: selectedRule.rule_number, pool: pool.pool_number })

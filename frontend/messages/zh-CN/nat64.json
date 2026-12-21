@@ -24,7 +24,8 @@
     "emptySelect": "从侧边栏选择一条规则，查看其详情和转换地址池。",
     "ruleNumbersExhausted": "{min} 到 {max} 的规则编号均已使用",
     "poolNumbersExhausted": "{min} 到 {max} 的地址池编号均已使用",
-    "editPool": "编辑地址池 {number}"
+    "editPool": "编辑地址池 {number}",
+    "deletePool": "删除地址池 {number}"
   },
   "ruleDialog": {
     "editTitle": "编辑规则 {number}",
@@ -33,12 +34,10 @@
     "ruleNumber": "规则编号",
     "autoAssigned": "（自动分配）",
     "descriptionPlaceholder": "IPv6 到 IPv4 转换",
-    "matchMarkPlaceholder": "可选的防火墙标记",
     "disableRule": "禁用规则",
     "sourcePrefixRequired": "源前缀为必填项",
     "matchMarkRange": "匹配标记必须是 {min} 到 {max} 之间的数字",
-    "sourcePrefixInvalid": "源前缀必须是 IPv6 前缀",
-    "descriptionTooLong": "描述最多 {max} 字节"
+    "sourcePrefixInvalid": "源前缀必须是 IPv6 前缀"
   },
   "poolDialog": {
     "editTitle": "编辑地址池 {pool}（规则 {rule}）",
@@ -49,8 +48,7 @@
     "disablePool": "禁用地址池",
     "addressRequired": "地址为必填项",
     "portRequired": "端口为必填项",
-    "portInvalid": "端口必须是端口或端口范围",
-    "descriptionTooLong": "描述最多 {max} 字节"
+    "portInvalid": "端口必须是端口或端口范围"
   },
   "deleteDialog": {
     "ruleTitle": "删除规则 {number}",
@@ -63,5 +61,6 @@
     "disableTitle": "禁用规则 {number}",
     "enableMessage": "规则 {number} 将开始转换流量。",
     "disableMessage": "规则 {number} 将停止转换流量，直到再次启用。"
-  }
+  },
+  "descriptionTooLong": "描述最多 {max} 字节"
 }

@@ -29,13 +29,20 @@ export const NAT_FIRST_RULE = 100;
 /** `description` is `.{0,255}`, counted in UTF-8 bytes. */
 export const NAT_DESCRIPTION_MAX = 255;
 
+/** A source or destination rule, and the source or destination side of a rule. */
 export type NATRuleKind = "source" | "destination";
-export type NATSide = "source" | "destination";
 
-/** Group matches a side picks one of; `port-group` goes with the port instead. */
-export const NAT_MATCH_GROUP_TYPES = ["address-group", "network-group", "domain-group", "mac-group"] as const;
-export type NATMatchGroupType = (typeof NAT_MATCH_GROUP_TYPES)[number];
+/** `port-group` goes with the port; every other served group type is one choice of the side's match. */
 export const PORT_GROUP = "port-group";
+
+/** Hash words that need the protocol to be exactly tcp or udp (the commit fails otherwise). */
+const PORT_HASHES = ["source-port", "destination-port"];
+const PORT_HASH_PROTOCOLS_ALLOWED = ["tcp", "udp"];
+
+/** The group types a side's match picks one of: the served `values.group_types` without `port-group`. */
+export function matchGroupTypes(groupTypes: readonly string[] | null | undefined): string[] {
+  return (groupTypes ?? []).filter((type) => type !== PORT_GROUP);
+}
 
 /** One side of a source or destination rule, each value as the leaf holds it (with a `!` inversion). */
 export interface NATSideFields {
@@ -81,7 +88,7 @@ export interface NATRuleFields {
 export interface StaticRuleFields {
   description: string;
   destinationAddress: string;
-  /** An interface name, `any`, or "" for unset. */
+  /** An interface name or `any`; required by the commit. */
   inboundInterface: string;
   translationAddress: string;
   log: boolean;
@@ -102,8 +109,11 @@ export type NATProblem =
   | "translationRequired"
   | "backendInvalid"
   | "backendDuplicate"
+  | "weightRequired"
   | "weightRange"
+  | "hashPortsNeedProtocol"
   | "staticDestinationRequired"
+  | "staticInterfaceRequired"
   | "staticTranslationRequired"
   | "staticAddressInvalid";
 
@@ -120,10 +130,10 @@ export function inverted(value: string): boolean {
   return value.trim().startsWith("!");
 }
 
-/** A value without its `!` inversion, as the inputs show it. */
+/** A value without its `!` inversion, trimmed, as the inputs show it. */
 export function plain(value: string): string {
   const trimmed = value.trim();
-  return trimmed.startsWith("!") ? trimmed.slice(1) : value;
+  return trimmed.startsWith("!") ? trimmed.slice(1).trim() : trimmed;
 }
 
 /** `value` with the inversion turned on or off; the typed text stays. */
@@ -141,12 +151,7 @@ function sideFields(side: NATRuleSource | NATRuleDestination | null | undefined)
   };
 }
 
-/** Empty fields of a new rule: masquerade on a new source rule, as the dialog starts. */
-export function emptyRuleFields(kind: NATRuleKind): NATRuleFields {
-  return ruleFields(kind, null);
-}
-
-/** The dialog's fields of a loaded rule (null for a new one). */
+/** The dialog's fields of a loaded rule; null gives a new rule (masquerade on a source rule). */
 export function ruleFields(kind: NATRuleKind, rule: SourceNATRule | DestinationNATRule | null): NATRuleFields {
   const iface = kind === "source"
     ? (rule as SourceNATRule | null)?.outbound_interface
@@ -183,9 +188,15 @@ export function staticRuleFields(rule: StaticNATRule | null): StaticRuleFields {
   };
 }
 
-/** The match a side shows: its address, else its address/network/domain/MAC group, else its FQDN. */
-export function sideMatch(side: NATSideFields): { type: "address" | "group" | "fqdn"; groupType: NATMatchGroupType } {
-  const groupType = NAT_MATCH_GROUP_TYPES.find((type) => text(side.groups[type])) ?? "address-group";
+/**
+ * The match a side shows: its address, else its group of one of `groupTypes` (the served types
+ * without `port-group`), else its FQDN.
+ */
+export function sideMatch(
+  side: NATSideFields,
+  groupTypes: readonly string[],
+): { type: "address" | "group" | "fqdn"; groupType: string } {
+  const groupType = groupTypes.find((type) => text(side.groups[type])) ?? groupTypes[0] ?? "";
   if (text(side.address)) return { type: "address", groupType };
   if (text(side.groups[groupType])) return { type: "group", groupType };
   if (text(side.fqdn)) return { type: "fqdn", groupType };
@@ -199,7 +210,7 @@ export function sideMatch(side: NATSideFields): { type: "address" | "group" | "f
 export function withMatchType(
   side: NATSideFields,
   type: "address" | "group" | "fqdn",
-  groupType: NATMatchGroupType,
+  groupType: string,
 ): NATSideFields {
   return {
     ...side,
@@ -209,8 +220,11 @@ export function withMatchType(
   };
 }
 
-/** The side after the user picked another group type: the shown group moves, empty, to the new type. */
-export function withGroupType(side: NATSideFields, from: NATMatchGroupType, to: NATMatchGroupType): NATSideFields {
+/**
+ * The side after the user picked another group type: the old type's group is cleared and the new
+ * type keeps the group it already holds ("" when none).
+ */
+export function withGroupType(side: NATSideFields, from: string, to: string): NATSideFields {
   if (from === to) return side;
   return { ...side, groups: { ...side.groups, [from]: "", [to]: side.groups[to] ?? "" } };
 }
@@ -333,9 +347,16 @@ export function natRuleProblem(
     if (seen.has(row.name)) return saveIssue("backendDuplicate", { value: row.name });
     seen.add(row.name);
     if (!stored.has(row.name) && !isIPv4Address(row.name)) return saveIssue("backendInvalid", { value: row.name });
-    if (row.weight !== (stored.get(row.name) ?? "") && !inRange(row.weight, NAT_RANGES.weight)) {
+    // Every backend needs a weight: the commit fails on a backend without one.
+    if (!row.weight) return saveIssue("weightRequired", { name: row.name, ...NAT_RANGES.weight });
+    if (row.weight !== stored.get(row.name) && !inRange(row.weight, NAT_RANGES.weight)) {
       return saveIssue("weightRange", { name: row.name, ...NAT_RANGES.weight });
     }
+  }
+  const protocol = text(fields.protocol);
+  const portHash = hashValues(fields.hashes).find((hash) => PORT_HASHES.includes(hash));
+  if (portHash && !PORT_HASH_PROTOCOLS_ALLOWED.includes(protocol)) {
+    return saveIssue("hashPortsNeedProtocol", { value: portHash });
   }
   const translates =
     text(fields.translationAddress) ||
@@ -350,6 +371,7 @@ export function staticRuleProblem(original: StaticNATRule | null, fields: Static
   const description = descriptionIssue(original?.description, fields.description);
   if (description) return description;
   if (!text(fields.destinationAddress)) return saveIssue("staticDestinationRequired");
+  if (!text(fields.inboundInterface)) return saveIssue("staticInterfaceRequired");
   if (!text(fields.translationAddress)) return saveIssue("staticTranslationRequired");
   for (const [before, after] of [
     [original?.destination?.address, fields.destinationAddress],
@@ -444,15 +466,11 @@ function loadBalanceOps(
   for (const name of was.keys()) {
     if (!now.has(name)) ops.push({ op: `delete_${r}_load_balance_backend`, value: name });
   }
+  // A weight is never deleted alone (a backend without one fails the commit); the save check requires it.
   for (const [name, weight] of now) {
     const stored = was.get(name);
     if (stored === undefined) ops.push({ op: `set_${r}_load_balance_backend`, value: name });
-    if (weight === (stored ?? "")) continue;
-    ops.push(
-      weight
-        ? { op: `set_${r}_load_balance_backend_weight`, value: `${name}|${weight}` }
-        : { op: `delete_${r}_load_balance_backend_weight`, value: name },
-    );
+    if (weight && weight !== stored) ops.push({ op: `set_${r}_load_balance_backend_weight`, value: `${name}|${weight}` });
   }
 }
 

@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { NumberField } from "@/components/ui/number-field";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { FormErrorLine } from "@/components/ui/form-error-line";
@@ -64,7 +65,11 @@ export function NAT64RuleDialog({
     event.preventDefault();
     const problem = nat64RuleProblem(fields, rule);
     if (problem) {
-      setError(t(`ruleDialog.${problem}`, problem === "descriptionTooLong" ? { max: NAT64_DESCRIPTION_MAX } : MATCH_MARK_RANGE));
+      setError(
+        problem === "descriptionTooLong"
+          ? t("descriptionTooLong", { max: NAT64_DESCRIPTION_MAX })
+          : t(`ruleDialog.${problem}`, MATCH_MARK_RANGE),
+      );
       return;
     }
     setSaving(true);
@@ -128,17 +133,14 @@ export function NAT64RuleDialog({
                 />
               </div>
 
-              <div className="space-y-2">
-                <Label htmlFor="nat64-rule-mark">{t("page.matchMark")}</Label>
-                <Input
-                  id="nat64-rule-mark"
-                  inputMode="numeric"
-                  value={fields.matchMark}
-                  onChange={(e) => update({ matchMark: e.target.value })}
-                  placeholder={tc("rangePlaceholder", MATCH_MARK_RANGE)}
-                  className="font-mono"
-                />
-              </div>
+              <NumberField
+                id="nat64-rule-mark"
+                label={t("page.matchMark")}
+                value={fields.matchMark}
+                onChange={(matchMark) => update({ matchMark })}
+                range={MATCH_MARK_RANGE}
+                mono
+              />
 
               <div className="flex items-center gap-2">
                 <Checkbox

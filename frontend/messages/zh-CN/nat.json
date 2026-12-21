@@ -57,7 +57,8 @@
     "tryAdjustingSearch": "请尝试调整搜索条件",
     "addRuleToStart": "添加一条规则以开始使用",
     "capabilitiesLoadFailed": "加载 NAT 功能信息失败",
-    "groupsLoadFailed": "加载防火墙组失败"
+    "groupsLoadFailed": "加载防火墙组失败",
+    "masqueradeCard": "伪装"
   },
   "ruleRow": {
     "not": "非 {name}",
@@ -68,14 +69,14 @@
   },
   "reorder": {
     "title": "规则顺序已更改",
-    "prompt": "是否保存你的更改？"
+    "count": "已移动 {count} 条规则"
   },
   "deleteModal": {
     "failed": "删除 NAT 规则失败",
     "excluded": "已排除",
     "logging": "记录日志",
-    "title": "删除{type} 规则",
-    "question": "删除{type}规则 {number}？"
+    "title": "删除{type}规则 {number}",
+    "noFacts": "此规则没有其他设置。"
   },
   "cgnat": {
     "pools": "地址池",
@@ -199,10 +200,7 @@
     "outboundInterfaceName": "出接口名称",
     "outboundInterfaceGroup": "出接口组",
     "translationType": "转换类型",
-    "masqueradeOption": "伪装（使用出接口地址）",
-    "ipAddress": "IP 地址",
-    "cidrBlock": "CIDR 网段",
-    "ipRange": "IP 范围"
+    "masqueradeOption": "伪装（使用出接口地址）"
   },
   "destModal": {
     "createFailed": "创建目标 NAT 规则失败",
@@ -235,6 +233,10 @@
     "weightRange": "{name} 的权重必须是 {min} 到 {max} 之间的数字",
     "staticDestinationRequired": "目标地址为必填项",
     "staticTranslationRequired": "转换地址为必填项",
-    "staticAddressInvalid": "{value} 不是 IPv4 地址或前缀"
+    "staticAddressInvalid": "{value} 不是 IPv4 地址或前缀",
+    "weightRequired": "后端 {name} 需要 {min} 到 {max} 之间的权重",
+    "hashPortsNeedProtocol": "哈希 {value} 要求协议为 tcp 或 udp",
+    "staticInterfaceRequired": "入站接口为必填项",
+    "ruleNumbersExhausted": "{min} 到 {max} 的规则编号均已使用"
   }
 }

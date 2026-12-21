@@ -35,7 +35,8 @@
       "port": "port"
     },
     "editRule": "Edit rule {number}",
-    "deleteRule": "Delete rule {number}"
+    "deleteRule": "Delete rule {number}",
+    "ruleNumbersExhausted": "Every rule number from {min} to {max} is in use"
   },
   "ruleDialog": {
     "editTitle": "Edit {type, select, source {Source} other {Destination}} Rule {number}",

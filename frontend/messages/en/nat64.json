@@ -24,7 +24,8 @@
     "emptySelect": "Select a rule from the sidebar to view its details and translation pools.",
     "ruleNumbersExhausted": "Every rule number from {min} to {max} is in use",
     "poolNumbersExhausted": "Every pool number from {min} to {max} is in use",
-    "editPool": "Edit pool {number}"
+    "editPool": "Edit pool {number}",
+    "deletePool": "Delete pool {number}"
   },
   "ruleDialog": {
     "editTitle": "Edit Rule {number}",
@@ -33,12 +34,10 @@
     "ruleNumber": "Rule Number",
     "autoAssigned": "(auto-assigned)",
     "descriptionPlaceholder": "IPv6 to IPv4 translation",
-    "matchMarkPlaceholder": "Optional firewall mark",
     "disableRule": "Disable rule",
     "sourcePrefixRequired": "Source prefix is required",
     "matchMarkRange": "Match mark must be a number from {min} to {max}",
-    "sourcePrefixInvalid": "Source prefix must be an IPv6 prefix",
-    "descriptionTooLong": "Description must be at most {max} bytes"
+    "sourcePrefixInvalid": "Source prefix must be an IPv6 prefix"
   },
   "poolDialog": {
     "editTitle": "Edit Pool {pool} (Rule {rule})",
@@ -49,8 +48,7 @@
     "disablePool": "Disable pool",
     "addressRequired": "Address is required",
     "portRequired": "Port is required",
-    "portInvalid": "Port must be a port or port range",
-    "descriptionTooLong": "Description must be at most {max} bytes"
+    "portInvalid": "Port must be a port or port range"
   },
   "deleteDialog": {
     "ruleTitle": "Delete Rule {number}",
@@ -63,5 +61,6 @@
     "disableTitle": "Disable Rule {number}",
     "enableMessage": "Rule {number} will start translating traffic.",
     "disableMessage": "Rule {number} will stop translating traffic until it is enabled again."
-  }
+  },
+  "descriptionTooLong": "Description must be at most {max} bytes"
 }
