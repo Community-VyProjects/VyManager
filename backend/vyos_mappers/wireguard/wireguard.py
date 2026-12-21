@@ -46,7 +46,9 @@ RANGES: Dict[str, Dict[str, int]] = {
     "port": {"min": 1, "max": 65535},
     "mtu": {"min": 68, "max": 16000},
     "fwmark": {"min": 0, "max": 4294967295},
-    "adjust_mss": {"min": 536, "max": 65535},
+    # val_help says 65535, but that fails at apply on both labs (the nft rule
+    # matches ``maxseg size 65536-65535``), so 65534 is the top a commit reaches.
+    "adjust_mss": {"min": 536, "max": 65534},
     "arp_cache_timeout": {"min": 1, "max": 86400},
     "base_reachable_time": {"min": 1, "max": 86400},
     "dad_transmits": {"min": 0, "max": 2147483647},
@@ -168,8 +170,10 @@ class WireGuardMapper(BaseFeatureMapper):
         """1.4 verify rejects an interface with no peer; 1.5 commits one."""
         return True
 
-    def adjust_mss_values(self) -> List[str]:
-        return list(ADJUST_MSS_VALUES)
+    def address_allows_ipv6_network(self) -> bool:
+        """1.4 validates ``address`` as ``ip-host``: an IPv6 address whose host
+        bits are all zero below /127 is rejected. The 1.5 subclass accepts it."""
+        return False
 
     def source_validation_values(self) -> List[str]:
         return list(SOURCE_VALIDATION_VALUES)

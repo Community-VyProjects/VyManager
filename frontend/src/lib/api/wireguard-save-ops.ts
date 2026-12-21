@@ -20,6 +20,11 @@
  *   is removed with `delete_interface_mirror`.
  * - Below the IPv6 minimum MTU the interface needs `ipv6 address
  *   no-default-link-local` and no IPv6 address, SLAAC or EUI-64 prefix.
+ * - Interface `address` is `ip-host` on 1.4 and `interface-address` on 1.5:
+ *   1.4 refuses an IPv6 network address below /127 (`address_ipv6_network`).
+ *   Peer `allowed-ips` is `ip-prefix` (no host bits), the peer endpoint
+ *   `address` is `ip-address` or `ipv6-link-local`. Each is checked only for
+ *   a value the save adds, so a stored value never blocks an edit.
  *
  * The router binds the interface (and, in a peer group, the peer) from the
  * request; every op takes at most one value.
@@ -33,13 +38,14 @@ import type {
 } from "./wireguard";
 import { inRange, type NumberRange } from "../validators/number-range";
 import { isEui64Prefix } from "../validators/eui64-prefix";
+import { adjustMssProblem } from "../validators/adjust-mss";
+import { ipv6NetworkBelowHostRoute, isInterfaceAddress } from "../validators/interface-address";
+import { isFqdn, isIPAddress, isIPPrefix } from "../validators/ip-address";
+import { isIPv4Address, ipv4ToNumber } from "../validators/ipv4-address";
+import { isIPv6LinkLocal } from "../validators/ipv6-link-local";
 
 /** Placeholder the API returns instead of a stored secret. */
 export const MASKED_SECRET = "***";
-
-/** Adjust-MSS Select items besides the capability keywords. */
-export const MSS_NONE = "__none__";
-export const MSS_CUSTOM = "__custom__";
 
 /** Keepalive the generated client peers get (inside every lab range). */
 export const CLIENT_KEEPALIVE = "25";
@@ -50,16 +56,21 @@ const INTERFACE_NAME_RE = /^wg[0-9]+$/;
 type Caps = WireGuardCapabilities | null | undefined;
 type RangeKey = keyof WireGuardCapabilities["ranges"];
 
+/** A version-dependent rule or leaf: supported only when the device says so. */
+export function wireguardSupports(caps: Caps, flag: keyof WireGuardCapabilities["features"]): boolean {
+  return caps?.features?.[flag]?.supported === true;
+}
+
 export function hostNameSupported(caps: Caps): boolean {
-  return caps?.features?.peer_host_name?.supported === true;
+  return wireguardSupports(caps, "peer_host_name");
 }
 
 export function maxDnsRetrySupported(caps: Caps): boolean {
-  return caps?.features?.max_dns_retry?.supported === true;
+  return wireguardSupports(caps, "max_dns_retry");
 }
 
 export function peerRequiredOnCreate(caps: Caps): boolean {
-  return caps?.features?.peer_required_on_create?.supported === true;
+  return wireguardSupports(caps, "peer_required_on_create");
 }
 
 /** The lab range of a numeric leaf, from capabilities (none until they load). */
@@ -99,9 +110,8 @@ export interface InterfaceIpv6Form {
   /** `ipv6 address eui64` prefixes. */
   eui64: string[];
   noDefaultLinkLocal: boolean;
-  /** MSS_NONE, MSS_CUSTOM or a `values.adjust_mss` keyword (`ipv6 adjust-mss`). */
-  mssMode: string;
-  mssCustom: string;
+  /** `ipv6 adjust-mss`: "" unset, `clamp-mss-to-pmtu`, or a number. */
+  mss: string;
   baseReachableTime: string;
   disableForwarding: boolean;
   dadTransmits: string;
@@ -120,9 +130,8 @@ export interface InterfaceForm {
   mtu: string;
   fwmark: string;
   perClientThread: boolean;
-  /** MSS_NONE, MSS_CUSTOM or a `values.adjust_mss` keyword (`ip adjust-mss`). */
-  mssMode: string;
-  mssCustom: string;
+  /** `ip adjust-mss`: "" unset, `clamp-mss-to-pmtu`, or a number. */
+  mss: string;
   maxDnsRetry: string;
   disabled: boolean;
   vrf: string;
@@ -150,20 +159,10 @@ export interface PeerForm {
 
 const s = (value: string | null | undefined): string => value ?? "";
 
-/** Select mode and custom text of a stored `ip` or `ipv6 adjust-mss` value. */
-export function mssMode(value: string | null | undefined, caps: Caps): { mode: string; custom: string } {
-  const v = s(value);
-  if (!v) return { mode: MSS_NONE, custom: "" };
-  if ((caps?.values?.adjust_mss ?? []).includes(v)) return { mode: v, custom: "" };
-  return { mode: MSS_CUSTOM, custom: v };
-}
-
 /** The interface dialog's starting form: the loaded interface, or a new one. */
-export function interfaceForm(existing: WireGuardInterface | null, caps: Caps, existingNames: string[] = []): InterfaceForm {
-  const mss = mssMode(existing?.mss_clamping, caps);
+export function interfaceForm(existing: WireGuardInterface | null, existingNames: string[] = []): InterfaceForm {
   const ip = existing?.ip;
   const v6 = existing?.ipv6;
-  const mss6 = mssMode(v6?.adjust_mss, caps);
   return {
     name: existing ? existing.name : nextInterfaceName(existingNames),
     description: s(existing?.description),
@@ -173,8 +172,7 @@ export function interfaceForm(existing: WireGuardInterface | null, caps: Caps, e
     mtu: s(existing?.mtu),
     fwmark: s(existing?.fwmark),
     perClientThread: existing?.per_client_thread ?? false,
-    mssMode: mss.mode,
-    mssCustom: mss.custom,
+    mss: s(existing?.mss_clamping),
     maxDnsRetry: s(existing?.max_dns_retry),
     disabled: existing?.disabled ?? false,
     vrf: s(existing?.vrf),
@@ -198,8 +196,7 @@ export function interfaceForm(existing: WireGuardInterface | null, caps: Caps, e
       autoconf: v6?.address?.autoconf ?? false,
       eui64: [...(v6?.address?.eui64 ?? [])],
       noDefaultLinkLocal: v6?.address?.no_default_link_local ?? false,
-      mssMode: mss6.mode,
-      mssCustom: mss6.custom,
+      mss: s(v6?.adjust_mss),
       baseReachableTime: s(v6?.base_reachable_time),
       disableForwarding: v6?.disable_forwarding ?? false,
       dadTransmits: s(v6?.dup_addr_detect_transmits),
@@ -266,15 +263,6 @@ function list(values: string[]): string[] {
   return out;
 }
 
-/** The `adjust-mss` value a Select mode and its custom text stand for. */
-function mssValue(mode: string, custom: string): string {
-  return mode === MSS_NONE ? "" : mode === MSS_CUSTOM ? text(custom) : mode;
-}
-
-interface NormIpv6 extends Omit<InterfaceIpv6Form, "mssCustom"> {
-  mss: string;
-}
-
 interface NormInterface {
   name: string;
   description: string;
@@ -284,7 +272,6 @@ interface NormInterface {
   mtu: string;
   fwmark: string;
   perClientThread: boolean;
-  mssMode: string;
   mss: string;
   maxDnsRetry: string;
   disabled: boolean;
@@ -293,7 +280,7 @@ interface NormInterface {
   mirrorIngress: string;
   mirrorEgress: string;
   ip: InterfaceIpForm;
-  ipv6: NormIpv6;
+  ipv6: InterfaceIpv6Form;
 }
 
 function normInterface(f: InterfaceForm, caps: Caps): NormInterface {
@@ -306,8 +293,7 @@ function normInterface(f: InterfaceForm, caps: Caps): NormInterface {
     mtu: text(f.mtu),
     fwmark: text(f.fwmark),
     perClientThread: f.perClientThread,
-    mssMode: f.mssMode,
-    mss: mssValue(f.mssMode, f.mssCustom),
+    mss: text(f.mss),
     // A 1.5-only leaf the device lacks is never read or sent.
     maxDnsRetry: maxDnsRetrySupported(caps) ? text(f.maxDnsRetry) : "",
     disabled: f.disabled,
@@ -325,8 +311,7 @@ function normInterface(f: InterfaceForm, caps: Caps): NormInterface {
       autoconf: f.ipv6.autoconf,
       eui64: list(f.ipv6.eui64),
       noDefaultLinkLocal: f.ipv6.noDefaultLinkLocal,
-      mssMode: f.ipv6.mssMode,
-      mss: mssValue(f.ipv6.mssMode, f.ipv6.mssCustom),
+      mss: text(f.ipv6.mss),
       baseReachableTime: text(f.ipv6.baseReachableTime),
       disableForwarding: f.ipv6.disableForwarding,
       dadTransmits: text(f.ipv6.dadTransmits),
@@ -336,7 +321,7 @@ function normInterface(f: InterfaceForm, caps: Caps): NormInterface {
 }
 
 /** Nothing configured: what a create diffs against. */
-const EMPTY_INTERFACE: NormInterface = { ...normInterface(interfaceForm(null, null), null), name: "" };
+const EMPTY_INTERFACE: NormInterface = { ...normInterface(interfaceForm(null), null), name: "" };
 
 interface NormPeer {
   name: string;
@@ -467,7 +452,7 @@ function ipOps(ops: Ops, b: InterfaceIpForm, a: InterfaceIpForm): void {
     b.sourceValidation, a.sourceValidation);
 }
 
-function ipv6Ops(ops: Ops, b: NormIpv6, a: NormIpv6): void {
+function ipv6Ops(ops: Ops, b: InterfaceIpv6Form, a: InterfaceIpv6Form): void {
   leaf(ops, "set_interface_ipv6_accept_dad", "delete_interface_ipv6_accept_dad", b.acceptDad, a.acceptDad);
   flag(ops, "set_interface_ipv6_address_autoconf", "delete_interface_ipv6_address_autoconf", b.autoconf, a.autoconf);
   multi(ops, "set_interface_ipv6_address_eui64", "delete_interface_ipv6_address_eui64", b.eui64, a.eui64);
@@ -550,7 +535,7 @@ export function interfaceCreateBatch(form: InterfaceForm, caps: Caps, peers: Pee
 
 /** Turn the loaded interface into the form. Run `interfaceProblem` first. */
 export function interfaceUpdateBatch(original: WireGuardInterface, form: InterfaceForm, caps: Caps): WireGuardBatch {
-  const before = normInterface(interfaceForm(original, caps), caps);
+  const before = normInterface(interfaceForm(original), caps);
   const ops = interfaceDiff(before, normInterface(form, caps), original.mirror_configured);
   return { interface: original.name, operations: ops, peers: [] };
 }
@@ -609,12 +594,26 @@ export interface ParsedConfig {
   peers: ParsedPeer[];
 }
 
+/** An `address` value (`ip-address` or `ipv6-link-local`, as the peer endpoint takes). */
+const isEndpointAddress = (value: string): boolean => isIPAddress(value) || isIPv6LinkLocal(value);
+
+/**
+ * An endpoint host that looks like an address (only digits and dots, or any `:`) goes to `address`,
+ * so the save check names it when the lab would refuse it (`300.1.1.1`); other text to `host-name`.
+ */
 function setEndpointHost(peer: ParsedPeer, host: string): void {
-  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host)) peer.endpoint_address = host;
+  if (/^[\d.]+$/.test(host) || host.includes(":")) peer.endpoint_address = host;
   else if (host) peer.endpoint_hostname = host;
 }
 
 function parseEndpoint(peer: ParsedPeer, endpoint: string): void {
+  // A bare IPv6 (or link-local fe80::1%eth0) literal has no port: its colons are not a port separator.
+  // A zone with a colon (`fe80::1%eth0:51820`) is a bare link-local plus a port, split below.
+  const zone = endpoint.indexOf("%");
+  if (endpoint.includes(":") && isEndpointAddress(endpoint) && (zone < 0 || !endpoint.slice(zone).includes(":"))) {
+    peer.endpoint_address = endpoint;
+    return;
+  }
   // IPv6 literal: [::1]:51820 (a missing port is left for the save check).
   if (endpoint.startsWith("[")) {
     const close = endpoint.indexOf("]");
@@ -720,10 +719,9 @@ export function importForms(
   parsed: ParsedConfig,
   interfaceName: string,
   peerNames: string[],
-  caps: Caps,
 ): { iface: InterfaceForm; peers: PeerForm[] } {
   const iface: InterfaceForm = {
-    ...interfaceForm(null, caps),
+    ...interfaceForm(null),
     name: interfaceName,
     addresses: [...parsed.interface.addresses],
     port: s(parsed.interface.listen_port),
@@ -756,7 +754,7 @@ export function importProblem(
   caps: Caps,
   interfaces: WireGuardInterface[],
 ): WireGuardProblem | null {
-  const { iface, peers } = importForms(parsed, interfaceName, peerNames, caps);
+  const { iface, peers } = importForms(parsed, interfaceName, peerNames);
   return createProblem(iface, peers, caps, interfaces);
 }
 
@@ -779,10 +777,9 @@ export function quickSetupForms(
   input: QuickSetupInput,
   serverPrivateKey: string,
   clientPublicKey: string | null,
-  caps: Caps,
 ): { iface: InterfaceForm; peers: PeerForm[] } {
   const iface: InterfaceForm = {
-    ...interfaceForm(null, caps),
+    ...interfaceForm(null),
     name: input.interfaceName,
     addresses: input.serverAddress.split(","),
     port: input.listenPort,
@@ -807,6 +804,7 @@ export type WireGuardProblemKey =
   | "privateKeyInvalid"
   | "privateKeyMask"
   | "addressRequired"
+  | "addressInvalid"
   | "portRequired"
   | "portRange"
   | "portInUse"
@@ -814,14 +812,12 @@ export type WireGuardProblemKey =
   | "mtuBelowIpv6Min"
   | "mtuIpv6Address"
   | "fwmarkRange"
-  | "mssCustomRequired"
-  | "mssRange"
+  | "ipAdjustMssRange"
   | "maxDnsRetryRange"
   | "mirrorWithRedirect"
   | "mirrorSelf"
   | "arpCacheTimeoutRange"
-  | "ipv6MssCustomRequired"
-  | "ipv6MssRange"
+  | "ipv6AdjustMssRange"
   | "baseReachableTimeRange"
   | "dadTransmitsRange"
   | "eui64Invalid"
@@ -835,18 +831,22 @@ export type WireGuardProblemKey =
   | "publicKeyDuplicate"
   | "publicKeyIsInterface"
   | "allowedIpsRequired"
+  | "allowedIpInvalid"
   | "presharedKeyMask"
   | "presharedKeyInvalid"
   | "peerDescriptionTooLong"
   | "peerPortRange"
   | "keepaliveRange"
   | "hostNameUnsupported"
+  | "endpointAddressInvalid"
+  | "hostNameInvalid"
   | "endpointAddressAndHostName"
   | "endpointIncomplete"
   | "lastPeer"
   | "endpointRequired"
   | "serverPortRequired"
   | "clientAddressRequired"
+  | "clientAddressInvalid"
   | "clientPrivateKeyRequired";
 
 export interface WireGuardProblem {
@@ -909,6 +909,33 @@ function listenPortProblem(port: string, caps: Caps, others: WireGuardInterface[
 }
 
 /**
+ * The first interface address the save adds that the lab refuses: `interface-address` (1.5),
+ * and on 1.4 (`ip-host`) also an IPv6 network address below /127. A stored one is not checked.
+ */
+function addressProblem(addresses: string[], stored: string[], caps: Caps): WireGuardProblem | null {
+  const ipv6Network = wireguardSupports(caps, "address_ipv6_network");
+  for (const value of addresses) {
+    if (stored.includes(value)) continue;
+    if (!isInterfaceAddress(value) || (!ipv6Network && ipv6NetworkBelowHostRoute(value))) {
+      return problem("addressInvalid", { value });
+    }
+  }
+  return null;
+}
+
+/** The first client address that is no `ip-prefix`: it becomes the client peer's allowed IPs. */
+function clientAddressProblem(value: string): WireGuardProblem | null {
+  const bad = list(value.split(",")).find((v) => !isIPPrefix(v));
+  return bad === undefined ? null : problem("clientAddressInvalid", { value: bad });
+}
+
+/** The first allowed IP the save adds that is no `ip-prefix` (host bits set, no length). */
+function allowedIpsProblem(values: string[], stored: string[], name: string): WireGuardProblem | null {
+  const bad = values.find((value) => !stored.includes(value) && !isIPPrefix(value));
+  return bad === undefined ? null : problem("allowedIpInvalid", { name, value: bad });
+}
+
+/**
  * The first reason the lab would reject this interface save, or null.
  * `interfaces` is every configured WireGuard interface; on create
  * `peerCount` is the number of peers sent in the same batch.
@@ -921,7 +948,7 @@ export function interfaceProblem(
   peerCount = 0,
 ): WireGuardProblem | null {
   const n = normInterface(form, caps);
-  const stored = original ? normInterface(interfaceForm(original, caps), caps) : EMPTY_INTERFACE;
+  const stored = original ? normInterface(interfaceForm(original), caps) : EMPTY_INTERFACE;
   const others = interfaces.filter((i) => i.name !== original?.name);
   if (!original) {
     const named = nameProblem(n.name, others.map((i) => i.name));
@@ -935,6 +962,8 @@ export function interfaceProblem(
   if (n.privateKey && n.privateKey !== MASKED_SECRET && !keyOk(n.privateKey, caps)) {
     return problem("privateKeyInvalid", { size: caps?.limits?.key_bytes ?? "" });
   }
+  const address = addressProblem(n.addresses, stored.addresses, caps);
+  if (address) return address;
   if (n.port !== stored.port) {
     const port = listenPortProblem(n.port, caps, others);
     if (port) return port;
@@ -956,10 +985,9 @@ export function interfaceProblem(
     const range = outOfRange(n.fwmark, caps, "fwmark");
     if (range) return problem("fwmarkRange", { ...range });
   }
-  if (n.mssMode === MSS_CUSTOM && !n.mss) return problem("mssCustomRequired");
-  if (n.mss !== stored.mss && n.mssMode === MSS_CUSTOM) {
-    const range = wireguardRange(caps, "adjust_mss");
-    if (range && !inRange(n.mss, range)) return problem("mssRange", { ...range });
+  if (n.mss !== stored.mss) {
+    const mss = adjustMssProblem(n.mss, "ipAdjustMssRange");
+    if (mss) return mss;
   }
   if (n.maxDnsRetry !== stored.maxDnsRetry) {
     const range = outOfRange(n.maxDnsRetry, caps, "max_dns_retry");
@@ -982,10 +1010,9 @@ function ipOptionsProblem(n: NormInterface, stored: NormInterface, caps: Caps): 
     if (arp) return problem("arpCacheTimeoutRange", { ...arp });
   }
   const v6 = n.ipv6;
-  if (v6.mssMode === MSS_CUSTOM && !v6.mss) return problem("ipv6MssCustomRequired");
-  if (v6.mssMode === MSS_CUSTOM && v6.mss !== stored.ipv6.mss) {
-    const range = outOfRange(v6.mss, caps, "adjust_mss");
-    if (range) return problem("ipv6MssRange", { ...range });
+  if (v6.mss !== stored.ipv6.mss) {
+    const mss = adjustMssProblem(v6.mss, "ipv6AdjustMssRange");
+    if (mss) return mss;
   }
   if (v6.baseReachableTime !== stored.ipv6.baseReachableTime) {
     const reachable = outOfRange(v6.baseReachableTime, caps, "base_reachable_time");
@@ -1023,6 +1050,7 @@ export function peerProblem(
   interfacePublicKey?: string | null,
 ): WireGuardProblem | null {
   const n = normPeer(form, caps);
+  const stored = original ? normPeer(peerForm(original), caps) : EMPTY_PEER;
   const name = original ? original.name : n.name;
   const others = peers.filter((p) => p.name !== original?.name);
   if (!original) {
@@ -1040,6 +1068,8 @@ export function peerProblem(
     return problem("publicKeyIsInterface", { name });
   }
   if (n.allowedIps.length === 0) return problem("allowedIpsRequired", { name });
+  const allowed = allowedIpsProblem(n.allowedIps, stored.allowedIps, name);
+  if (allowed) return allowed;
   const storedPsk = original?.preshared_key === MASKED_SECRET;
   if (n.presharedKey === MASKED_SECRET && !storedPsk) return problem("presharedKeyMask", { name });
   if (n.presharedKey && n.presharedKey !== MASKED_SECRET && !keyOk(n.presharedKey, caps)) {
@@ -1053,6 +1083,14 @@ export function peerProblem(
   if (keepalive) return problem("keepaliveRange", { name, ...keepalive });
   // A host name on a device without `peer host-name` (an import) would be dropped.
   if (text(form.hostName) && !hostNameSupported(caps)) return problem("hostNameUnsupported", { name });
+  // `ip-address` or `ipv6-link-local` (fe80::1%eth0) on both labs.
+  if (n.address && n.address !== stored.address && !isEndpointAddress(n.address)) {
+    return problem("endpointAddressInvalid", { name, value: n.address });
+  }
+  // 1.5 `host-name` is `fqdn`; a stored one never blocks.
+  if (n.hostName && n.hostName !== stored.hostName && !isFqdn(n.hostName)) {
+    return problem("hostNameInvalid", { name, value: n.hostName });
+  }
   if (n.address && n.hostName) return problem("endpointAddressAndHostName", { name });
   // An endpoint is a host (address or host-name) and a port, set or cleared together.
   if (Boolean(n.port) !== Boolean(n.address || n.hostName)) return problem("endpointIncomplete", { name });
@@ -1123,6 +1161,8 @@ export function clientConfigProblem(
   if (!text(input.address)) return problem("clientAddressRequired");
   // The dialog fills both keys from one generated keypair.
   if (!text(input.privateKey)) return problem("clientPrivateKeyRequired");
+  const address = clientAddressProblem(input.address);
+  if (address) return address;
   return peerProblem(null, clientPeerForm(input.name, input.publicKey, input.address), caps, iface.peers, serverPublicKey);
 }
 
@@ -1159,18 +1199,35 @@ export function clientConfigText(parts: ClientConfigParts): string {
   return lines.join("\n");
 }
 
+const numberToIpv4 = (n: number): string => [24, 16, 8, 0].map((shift) => Math.floor(n / 2 ** shift) % 256).join(".");
+
 /**
- * The next free /32 after the interface's first IPv4 address: no peer's
- * allowed-ips and no interface address uses it. Blank when none is left.
+ * The first free host /32 inside the interface's first IPv4 address prefix: not the network or
+ * broadcast address (a /31 or /32 has none to spare), no interface address and no peer `/32`
+ * allowed IP. Blank when the interface has no IPv4 address or its prefix has no free host.
  */
 export function nextClientAddress(iface: WireGuardInterface | null): string {
-  const match = iface?.addresses[0]?.match(/^(\d+\.\d+\.\d+\.)(\d+)(\/\d+)?$/);
-  if (!iface || !match) return "";
-  const used = new Set<string>();
-  for (const address of iface.addresses) used.add(address.split("/")[0]);
-  for (const p of iface.peers) for (const ip of p.allowed_ips) used.add(ip.split("/")[0]);
-  for (let host = parseInt(match[2], 10) + 1; host <= 254; host += 1) {
-    if (!used.has(`${match[1]}${host}`)) return `${match[1]}${host}/32`;
+  const first = iface?.addresses
+    .map((address) => address.split("/"))
+    .find(([ip, length]) => isIPv4Address(ip) && /^\d+$/.test(length ?? "") && Number(length) <= 32);
+  if (!iface || !first) return "";
+  const length = Number(first[1]);
+  if (length >= 31) return "";
+  const size = 2 ** (32 - length);
+  const network = ipv4ToNumber(first[0]) - (ipv4ToNumber(first[0]) % size);
+  const used = new Set<number>();
+  for (const address of iface.addresses) {
+    const [ip] = address.split("/");
+    if (isIPv4Address(ip)) used.add(ipv4ToNumber(ip));
+  }
+  for (const p of iface.peers) {
+    for (const allowed of p.allowed_ips) {
+      const [ip, len] = allowed.split("/");
+      if (len === "32" && isIPv4Address(ip)) used.add(ipv4ToNumber(ip));
+    }
+  }
+  for (let host = network + 1; host < network + size - 1; host += 1) {
+    if (!used.has(host)) return `${numberToIpv4(host)}/32`;
   }
   return "";
 }
@@ -1184,6 +1241,8 @@ export function quickSetupServerProblem(
   const named = nameProblem(text(input.interfaceName), interfaces.map((i) => i.name));
   if (named) return named;
   if (!text(input.serverAddress)) return problem("addressRequired");
+  const address = addressProblem(list(input.serverAddress.split(",")), [], caps);
+  if (address) return address;
   const port = text(input.listenPort);
   if (!port) return problem("portRequired");
   const portIssue = listenPortProblem(port, caps, interfaces);
@@ -1201,5 +1260,5 @@ export function quickSetupClientProblem(input: QuickSetupInput, caps: Caps): Wir
   const max = caps?.limits?.peer_name_max;
   if (max !== undefined && [...name].length > max) return problem("peerNameTooLong", { name, max });
   if (!text(input.clientAddress)) return problem("clientAddressRequired");
-  return null;
+  return clientAddressProblem(input.clientAddress);
 }

@@ -10,7 +10,6 @@ const clients = readdirSync(dir).filter((name) => name.endsWith(".ts") && !name.
 /** Clients that still check `success` by hand, each waiting on its open issue. */
 const LEFTOVERS: Record<string, string> = {
   "load-balancing.ts": "#1340",
-  "wireguard.ts": "#2068",
 };
 
 const API_ERROR_MODULES = new Set(["@/lib/api-error", "../api-error"]);

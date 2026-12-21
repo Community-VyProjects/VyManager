@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useRef } from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import {
   Dialog,
   DialogContent,
@@ -14,7 +14,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import { Textarea } from "@/components/ui/textarea";
 import { Separator } from "@/components/ui/separator";
 import { FormErrorLine } from "@/components/ui/form-error-line";
@@ -43,7 +42,7 @@ import {
   parseWireGuardConfig,
   type ParsedConfig,
 } from "@/lib/api/wireguard-save-ops";
-import { thrownMessage } from "@/lib/api-error";
+import { caughtMessage } from "@/lib/api-error";
 import { useWireGuardProblemText } from "./wireguard-problem";
 
 // ============================================================================
@@ -54,25 +53,22 @@ import { useWireGuardProblemText } from "./wireguard-problem";
 type NoticeKey = "noAddress" | "dnsIgnored" | "scriptsIgnored" | "unknownIgnored";
 
 interface Notice {
-  // Config identifiers ("[Interface] DNS") are shown as-is; fieldKey marks the
-  // English field label that is translated at render time.
-  field: string;
-  fieldKey?: "unknownFields";
+  /** A config identifier ("[Interface] DNS"), shown as-is; null for the translated unknown-fields label. */
+  field: string | null;
   key: NoticeKey;
   values?: Record<string, string>;
 }
 
-function configNotices(config: ParsedConfig): Notice[] {
+function configNotices(config: ParsedConfig, list: (values: string[]) => string): Notice[] {
   const notices: Notice[] = [];
   if (config.interface.addresses.length === 0) notices.push({ field: "[Interface] Address", key: "noAddress" });
   if (config.interface.has_dns) notices.push({ field: "[Interface] DNS", key: "dnsIgnored" });
   if (config.interface.has_scripts) notices.push({ field: "PostUp / PostDown", key: "scriptsIgnored" });
   if (config.interface.unknown_keys.length > 0) {
     notices.push({
-      field: "Unknown interface fields",
-      fieldKey: "unknownFields",
+      field: null,
       key: "unknownIgnored",
-      values: { keys: config.interface.unknown_keys.join(", ") },
+      values: { keys: list(config.interface.unknown_keys) },
     });
   }
   return notices;
@@ -102,6 +98,8 @@ export function ImportConfigModal({
   const t = useTranslations("wireguard");
   const tc = useTranslations("common");
   const problemText = useWireGuardProblemText();
+  const locale = useLocale();
+  const list = (values: string[]) => new Intl.ListFormat(locale, { type: "conjunction", style: "narrow" }).format(values);
   const [step, setStep] = useState<1 | 2>(1);
   const [configText, setConfigText] = useState("");
   const [parsedConfig, setParsedConfig] = useState<ParsedConfig | null>(null);
@@ -117,7 +115,7 @@ export function ImportConfigModal({
   const pasteProblem = parsedConfig
     ? importProblem(parsedConfig, nextInterfaceName(existingNames), importPeerNames(parsedConfig), capabilities, interfaces)
     : null;
-  const notices = parsedConfig ? configNotices(parsedConfig) : [];
+  const notices = parsedConfig ? configNotices(parsedConfig, list) : [];
 
   // A close while the import runs would drop a failed import's error.
   const handleOpenChange = (next: boolean) => {
@@ -156,14 +154,14 @@ export function ImportConfigModal({
       setImportError(problemText(issue));
       return;
     }
-    const { iface, peers } = importForms(parsedConfig, interfaceName, peerNames, capabilities);
+    const { iface, peers } = importForms(parsedConfig, interfaceName, peerNames);
 
     setLoading(true);
     setImportError(null);
     try {
       await wireguardService.createInterface(iface, capabilities, peers);
     } catch (err) {
-      setImportError(thrownMessage(err, t("importConfig.importFailed")));
+      setImportError(caughtMessage(err, t("importConfig.importFailed")));
       return;
     } finally {
       setLoading(false);
@@ -199,9 +197,8 @@ export function ImportConfigModal({
           <Separator />
         </div>
 
-        <ScrollArea className="flex-1 min-h-0">
-          <div className="px-6 pb-2">
-
+        <div className="flex-1 min-h-0 overflow-y-auto pr-4">
+          <div className="pl-6 pr-2 pb-2">
         {step === 1 && (
           <div className="space-y-4">
             <div className="flex items-center gap-2">
@@ -249,13 +246,13 @@ export function ImportConfigModal({
                   )}
                   {notices.map((notice) => (
                     <div
-                      key={`${notice.field}:${notice.key}`}
+                      key={notice.key}
                       className="flex items-start gap-2 py-1 px-2 rounded-md bg-muted/50"
                     >
                       <AlertTriangle className="h-3.5 w-3.5 text-amber-500 flex-shrink-0" />
                       <div className="min-w-0 flex-1">
                         <span className="font-medium text-xs text-muted-foreground">
-                          {notice.fieldKey ? t(`importConfig.fields.${notice.fieldKey}`) : notice.field}:{" "}
+                          {notice.field ?? t("importConfig.fields.unknownFields")}:{" "}
                         </span>
                         <span className="text-xs">{t(`importConfig.validation.${notice.key}`, notice.values)}</span>
                       </div>
@@ -283,7 +280,7 @@ export function ImportConfigModal({
 
                 <div className="space-y-2">
                   <Label htmlFor="iface-name" className="text-xs">
-                    {t("importConfig.interfaceName")} <span className="text-destructive">*</span>
+                    {t("shared.interfaceName")} <span className="text-destructive">*</span>
                   </Label>
                   <Input
                     id="iface-name"
@@ -292,23 +289,25 @@ export function ImportConfigModal({
                     placeholder="wg0"
                     className="font-mono"
                   />
-                  {existingNames.includes(interfaceName.trim()) && (
-                    <p className="text-xs text-destructive">
-                      {t("validation.interfaceExists", { name: interfaceName.trim() })}
-                    </p>
-                  )}
+                  <FormErrorLine
+                    message={
+                      existingNames.includes(interfaceName.trim())
+                        ? t("validation.interfaceExists", { name: interfaceName.trim() })
+                        : null
+                    }
+                  />
                 </div>
 
                 <div className="grid grid-cols-2 gap-x-6 gap-y-1 text-xs rounded-lg bg-muted/50 px-3 py-2">
                   <div className="flex items-center gap-2 py-1">
                     <Key className="h-3.5 w-3.5 text-amber-500" />
-                    <span className="text-muted-foreground">{t("importConfig.privateKey")}</span>
+                    <span className="text-muted-foreground">{t("shared.privateKey")}</span>
                     <Badge variant="secondary" className="bg-green-500/10 text-green-600 text-[10px] px-1">
-                      {t("importConfig.configured")}
+                      {t("shared.configured")}
                     </Badge>
                   </div>
-                  {parsedConfig.interface.addresses.map((addr) => (
-                    <div key={addr} className="flex items-center gap-2 py-1">
+                  {parsedConfig.interface.addresses.map((addr, index) => (
+                    <div key={index} className="flex items-center gap-2 py-1">
                       <Network className="h-3.5 w-3.5 text-green-500" />
                       <span className="text-muted-foreground">{t("importConfig.address")}</span>
                       <span className="font-mono">{addr}</span>
@@ -317,13 +316,13 @@ export function ImportConfigModal({
                   {parsedConfig.interface.listen_port && (
                     <div className="flex items-center gap-2 py-1">
                       <Globe className="h-3.5 w-3.5 text-blue-500" />
-                      <span className="text-muted-foreground">{t("importConfig.listenPort")}</span>
+                      <span className="text-muted-foreground">{t("shared.listenPort")}</span>
                       <span className="font-mono">{parsedConfig.interface.listen_port}</span>
                     </div>
                   )}
                   {parsedConfig.interface.mtu && (
                     <div className="flex items-center gap-2 py-1">
-                      <span className="text-muted-foreground">MTU</span>
+                      <span className="text-muted-foreground">{t("importConfig.mtu")}</span>
                       <span className="font-mono">{parsedConfig.interface.mtu}</span>
                     </div>
                   )}
@@ -341,14 +340,14 @@ export function ImportConfigModal({
               <div className="space-y-3">
                 <div className="flex items-center gap-2 text-sm font-semibold">
                   <Users className="h-4 w-4 text-purple-500" />
-                  {t("importConfig.peerCount", { count: parsedConfig.peers.length })}
+                  {t("shared.peerCount", { count: parsedConfig.peers.length })}
                 </div>
 
                 {parsedConfig.peers.map((peer, idx) => (
                   <div key={idx} className="space-y-2 rounded-lg border border-border p-3">
                     <div className="space-y-1">
                       <Label htmlFor={`peer-name-${idx}`} className="text-xs">
-                        {t("importConfig.peerName")} <span className="text-destructive">*</span>
+                        {t("shared.peerName")} <span className="text-destructive">*</span>
                       </Label>
                       <Input
                         id={`peer-name-${idx}`}
@@ -374,7 +373,7 @@ export function ImportConfigModal({
                       {peer.allowed_ips.length > 0 && (
                         <div className="flex items-start gap-2">
                           <Network className="h-3.5 w-3.5 mt-0.5 text-green-500 flex-shrink-0" />
-                          <span className="font-mono">{peer.allowed_ips.join(", ")}</span>
+                          <span className="font-mono">{list(peer.allowed_ips)}</span>
                         </div>
                       )}
                       {peer.raw_endpoint && (
@@ -402,7 +401,7 @@ export function ImportConfigModal({
         )}
 
           </div>
-        </ScrollArea>
+        </div>
 
         {step === 2 && importError && (
           <div className="flex-shrink-0 px-6">
@@ -417,14 +416,14 @@ export function ImportConfigModal({
                 {tc("cancel")}
               </Button>
               <Button onClick={handleNextStep} disabled={!canProceed}>
-                {t("importConfig.next")}
+                {t("shared.next")}
                 <ArrowRight className="h-4 w-4 ml-2" />
               </Button>
             </>
           ) : (
             <>
               <Button variant="outline" onClick={() => setStep(1)} disabled={loading}>
-                {t("importConfig.back")}
+                {t("shared.back")}
               </Button>
               <Button
                 onClick={handleImport}

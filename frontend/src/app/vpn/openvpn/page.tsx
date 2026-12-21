@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { FormErrorLine } from "@/components/ui/form-error-line";
+import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { Input } from "@/components/ui/input";
 import {
   Table,
@@ -47,15 +48,19 @@ import {
   type OpenvpnConfigResponse,
 } from "@/lib/api/openvpn";
 import { MODE_CLIENT, MODE_SERVER, MODE_SITE_TO_SITE, openvpnValues } from "@/lib/api/openvpn-save-ops";
-import { thrownMessage } from "@/lib/api-error";
+import { caughtMessage } from "@/lib/api-error";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { OpenvpnDetailsDrawer } from "@/components/openvpn/OpenvpnDetailsDrawer";
 import { OpenvpnWizard } from "@/components/openvpn/OpenvpnWizard";
 import { OpenvpnModal } from "@/components/openvpn/OpenvpnModal";
-import { DeleteOpenvpnModal } from "@/components/openvpn/DeleteOpenvpnModal";
 import { ClientExportModal } from "@/components/openvpn/ClientExportModal";
 import { useOpenvpnModeLabel } from "@/components/openvpn/OpenvpnFieldControls";
+
+/** What a page confirm was opened for. */
+type ConfirmSubject = { kind: "interface"; name: string };
+
+const mono = (chunks: ReactNode) => <span className="font-mono font-semibold">{chunks}</span>;
 
 /** The filter item that shows every mode. */
 const ALL_MODES = "__all__";
@@ -93,7 +98,7 @@ export default function OpenvpnPage() {
   const t = useTranslations("openvpn");
   const tc = useTranslations("common");
   const modeLabel = useOpenvpnModeLabel();
-  const { canRead, canWrite } = usePermissions();
+  const { canRead, canWrite, isLoading: permissionsLoading } = usePermissions();
   const hasRead = canRead(FeatureGroup.OPENVPN);
   const hasWrite = canWrite(FeatureGroup.OPENVPN);
 
@@ -115,9 +120,9 @@ export default function OpenvpnPage() {
   const [modalOpen, setModalOpen] = useState(false);
   const [modalKey, setModalKey] = useState(0);
   const [editingInterface, setEditingInterface] = useState<OpenvpnInterface | null>(null);
-  const [deleteOpen, setDeleteOpen] = useState(false);
-  const [deleteKey, setDeleteKey] = useState(0);
-  const [deletingInterface, setDeletingInterface] = useState<OpenvpnInterface | null>(null);
+  // The subject stays set after close, so the dialog text does not change while it animates out.
+  const [confirmSubject, setConfirmSubject] = useState<ConfirmSubject | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [exportKey, setExportKey] = useState(0);
   const [exportingInterface, setExportingInterface] = useState<OpenvpnInterface | null>(null);
@@ -134,7 +139,7 @@ export default function OpenvpnPage() {
       setCapabilities(capsData);
       setError(null);
     } catch (err) {
-      if (token === loadToken.current) setError(thrownMessage(err, t("page.loadFailed")));
+      if (token === loadToken.current) setError(caughtMessage(err, t("page.loadFailed")));
     } finally {
       if (token === loadToken.current) {
         setLoading(false);
@@ -163,10 +168,10 @@ export default function OpenvpnPage() {
     setModalKey((key) => key + 1);
     setModalOpen(true);
   };
-  const openDelete = (iface: OpenvpnInterface) => {
-    setDeletingInterface(iface);
-    setDeleteKey((key) => key + 1);
-    setDeleteOpen(true);
+  const openConfirm = (subject: ConfirmSubject) => {
+    if (!hasWrite) return;
+    setConfirmSubject(subject);
+    setConfirmOpen(true);
   };
   const openExport = (iface: OpenvpnInterface) => {
     setExportingInterface(iface);
@@ -187,7 +192,38 @@ export default function OpenvpnPage() {
   const countOf = (mode: string) => interfaces.filter((i) => i.mode === mode).length;
   const existingNames = interfaces.map((i) => i.name);
 
-  if (!hasRead) {
+  /** The change the confirm runs, built each render from the config on screen. */
+  const pageConfirm = (subject: ConfirmSubject): PageConfirmAction => {
+    const iface = interfaces.find((i) => i.name === subject.name);
+    const details = [
+      iface?.mode ? t("delete.mode", { mode: modeLabel(iface.mode) }) : null,
+      iface?.protocol ? t("delete.protocol", { protocol: iface.protocol }) : null,
+      iface?.local_port ? t("delete.port", { port: iface.local_port }) : null,
+      iface?.remote_host.length ? t("delete.remote", { host: iface.remote_host[0] }) : null,
+    ].filter((d): d is string => !!d);
+    return {
+      title: tc("delete"),
+      description: (
+        <>
+          <span className="block">{t.rich("delete.confirm", { name: subject.name, mono })}</span>
+          {details.length > 0 && (
+            <span className="mt-2 block text-sm text-muted-foreground">{details.join(t("shared.listSeparator"))}</span>
+          )}
+        </>
+      ),
+      confirmLabel: tc("delete"),
+      failedMessage: t("delete.failed"),
+      destructive: true,
+      run: () => openvpnService.deleteInterface(subject.name),
+      onSuccess: reload,
+    };
+  };
+  // A reload that drops the interface closes its confirm.
+  const subjectPresent = confirmSubject !== null && existingNames.includes(confirmSubject.name);
+  if (confirmOpen && !subjectPresent) setConfirmOpen(false);
+
+  // While permissions load, `loading && !config` below shows the loading view.
+  if (!hasRead && !permissionsLoading) {
     return (
       <AppLayout>
         <div className="flex items-center justify-center h-[calc(100vh-200px)]">
@@ -286,8 +322,8 @@ export default function OpenvpnPage() {
 
         {/* Summary cards */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-          {stats.map(([label, count, Icon, background, color]) => (
-            <Card key={label} className="p-4">
+          {stats.map(([label, count, Icon, background, color], index) => (
+            <Card key={index} className="p-4">
               <div className="flex items-center gap-3">
                 <div className={cn("p-2 rounded-md", background)}>
                   <Icon className={cn("h-4 w-4", color)} />
@@ -432,7 +468,7 @@ export default function OpenvpnPage() {
                               size="icon"
                               title={tc("delete")}
                               aria-label={tc("delete")}
-                              onClick={() => openDelete(iface)}
+                              onClick={() => openConfirm({ kind: "interface", name: iface.name })}
                               disabled={refreshing}
                             >
                               <Trash2 className="h-4 w-4 text-destructive" />
@@ -473,12 +509,6 @@ export default function OpenvpnPage() {
             existingNames={existingNames}
             existing={editingInterface}
           />
-          <DeleteOpenvpnModal key={deleteKey}
-            open={deleteOpen}
-            onOpenChange={setDeleteOpen}
-            onSuccess={reload}
-            interfaceData={deletingInterface}
-          />
           <ClientExportModal key={exportKey}
             open={exportOpen}
             onOpenChange={setExportOpen}
@@ -486,6 +516,12 @@ export default function OpenvpnPage() {
           />
         </>
       )}
+
+      <PageConfirmDialog
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        action={confirmSubject && pageConfirm(confirmSubject)}
+      />
     </AppLayout>
   );
 }

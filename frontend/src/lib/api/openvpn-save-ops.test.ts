@@ -2703,12 +2703,11 @@ describe("source locks", () => {
   const saveOps = read("./openvpn-save-ops.ts");
   const modal = read(`${dir}OpenvpnModal.tsx`);
   const wizard = read(`${dir}OpenvpnWizard.tsx`);
-  const deleteModal = read(`${dir}DeleteOpenvpnModal.tsx`);
   const exportModal = read(`${dir}ClientExportModal.tsx`);
   const drawer = read(`${dir}OpenvpnDetailsDrawer.tsx`);
   const fields = FIELD_FILES.map((name) => read(`${dir}${name}`));
   const page = read("../../app/vpn/openvpn/page.tsx");
-  const screens = [modal, wizard, deleteModal, exportModal, drawer, page, ...fields];
+  const screens = [modal, wizard, exportModal, drawer, page, ...fields];
 
   it("has no refresh call, no version sniffing and no removed op", () => {
     for (const source of [clientSource, saveOps, ...screens]) {
@@ -2794,7 +2793,7 @@ describe("source locks", () => {
 
   it("names a mode as the catalog does wherever one is shown", () => {
     assert.equal(read(`${dir}OpenvpnBasicFields.tsx`).includes("{modeLabel(mode)}"), true);
-    assert.equal(deleteModal.includes('t("delete.mode", { mode: modeLabel(interfaceData.mode) })'), true);
+    assert.equal(page.includes('t("delete.mode", { mode: modeLabel(iface.mode) })'), true);
     for (const source of [modal, wizard]) {
       assert.equal(source.includes("const problemText = useOpenvpnProblemText();"), true);
       assert.equal(source.includes("t(`errors.${"), false);
@@ -2818,7 +2817,7 @@ describe("source locks", () => {
   });
 
   it("frames every dialog the same way", () => {
-    for (const source of [modal, wizard, deleteModal, exportModal]) {
+    for (const source of [modal, wizard, exportModal]) {
       assert.equal(source.includes("if (!next && loading) return;"), true);
       assert.equal(source.includes("onOpenChange={handleOpenChange}"), true);
       assert.equal(source.includes("onOpenChange={onOpenChange}"), false);
@@ -2839,7 +2838,7 @@ describe("source locks", () => {
     assert.equal(wizard.includes("openvpnProblem("), false);
     // A failed load of the export lists has its own line beside the form's.
     assert.equal(exportModal.includes("<FormErrorLine message={loadError} />"), true);
-    assert.equal(exportModal.includes('setLoadError(thrownMessage(err, t("export.loadFailed")))'), true);
+    assert.equal(exportModal.includes('setLoadError(caughtMessage(err, t("export.loadFailed")))'), true);
     assert.equal(modal.includes("openvpnService.updateInterface(original, form, capabilities)"), true);
     assert.equal(wizard.includes("openvpnService.createInterface(form, capabilities)"), true);
     assert.equal(modal.includes("lockedIdentity("), true);
@@ -2847,7 +2846,7 @@ describe("source locks", () => {
   });
 
   it("keeps every component file within reach of one read", () => {
-    for (const source of [modal, wizard, deleteModal, exportModal, drawer, ...fields]) {
+    for (const source of [modal, wizard, exportModal, drawer, ...fields]) {
       assert.equal(source.split("\n").length <= 620, true);
     }
   });
@@ -2864,7 +2863,7 @@ describe("source locks", () => {
   });
 
   it("remounts every dialog per open, reloads with a device re-read and locks rows while it runs", () => {
-    for (const [mount, keyName] of [["<OpenvpnWizard", "wizardKey"], ["<OpenvpnModal", "modalKey"], ["<DeleteOpenvpnModal", "deleteKey"], ["<ClientExportModal", "exportKey"]]) {
+    for (const [mount, keyName] of [["<OpenvpnWizard", "wizardKey"], ["<OpenvpnModal", "modalKey"], ["<ClientExportModal", "exportKey"]]) {
       const at = page.indexOf(mount);
       assert.notEqual(at, -1, mount);
       assert.equal(page.slice(at, at + 80).includes(`key={${keyName}}`), true, mount);
@@ -2873,6 +2872,9 @@ describe("source locks", () => {
     assert.equal(page.includes("onSuccess={reload}"), true);
     assert.equal(page.split("disabled={refreshing}").length >= 3, true);
     assert.equal(page.includes("canWrite(FeatureGroup.OPENVPN)"), true);
+    // The delete is the shared page confirm, and access is refused only once permissions loaded.
+    assert.equal(page.includes("<PageConfirmDialog"), true);
+    assert.equal(page.includes("if (!hasRead && !permissionsLoading) {"), true);
     assert.equal(page.includes("<FormErrorLine message={error} />"), true);
   });
 

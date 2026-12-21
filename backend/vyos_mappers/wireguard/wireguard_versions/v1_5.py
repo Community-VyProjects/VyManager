@@ -6,7 +6,8 @@ builder already called ``require_node``.
   interfaces wireguard <if> max-dns-retry <1-15>
   interfaces wireguard <if> peer <name> host-name <fqdn>
 
-1.5 verify also commits an interface with no peer.
+1.5 verify also commits an interface with no peer, and ``address`` is validated
+as ``interface-address`` (1.4: ``ip-host``), which takes an IPv6 network address.
 """
 
 from typing import Dict, List
@@ -24,6 +25,11 @@ class WireGuardMapperV1_5(WireGuardMapper):
 
     def requires_peer(self) -> bool:
         return False
+
+    def address_allows_ipv6_network(self) -> bool:
+        """1.5 validates ``address`` as ``interface-address``, which takes an
+        IPv6 network address (``2001:db8::/64``)."""
+        return True
 
     def ranges(self) -> Dict[str, Dict[str, int]]:
         return {

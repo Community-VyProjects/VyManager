@@ -234,9 +234,10 @@ def test_a_missing_path_method_drops_the_node(monkeypatch, node, missing):
     ("set_interface_mtu", ("16001",), "MTU must be 68-16000"),
     ("set_interface_fwmark", ("4294967296",), "Firewall mark must be 0-4294967295"),
     ("set_interface_fwmark", ("-1",), "Invalid firewall mark"),
-    ("set_interface_mss_clamping", ("535",), "Adjust MSS must be 536-65535"),
+    ("set_interface_mss_clamping", ("535",), "Adjust MSS must be 536-65534"),
+    ("set_interface_mss_clamping", ("65535",), "Adjust MSS must be 536-65534"),
     ("set_interface_mss_clamping", ("clamp",), "Invalid adjust mss"),
-    ("set_interface_ipv6_adjust_mss", ("65536",), "Adjust MSS must be 536-65535"),
+    ("set_interface_ipv6_adjust_mss", ("65535",), "Adjust MSS must be 536-65534"),
     ("set_interface_ip_arp_cache_timeout", ("0",), "ARP cache timeout must be 1-86400"),
     ("set_interface_ip_arp_cache_timeout", ("86401",), "ARP cache timeout must be 1-86400"),
     ("set_interface_ipv6_base_reachable_time", ("0",), "Base reachable time must be 1-86400"),
@@ -272,7 +273,7 @@ def test_max_dns_retry_range(value):
         builder.set_interface_max_dns_retry("wg0", value)
 
 
-@pytest.mark.parametrize("value", ["536", "65535", "1452"])
+@pytest.mark.parametrize("value", ["536", "65534", "1452"])
 def test_adjust_mss_takes_a_number(value):
     builder = WireGuardBatchBuilder(version="1.4")
     builder.set_interface_mss_clamping("wg0", value)
@@ -291,7 +292,9 @@ def test_v14_capabilities(version):
     assert caps["features"]["max_dns_retry"]["supported"] is False
     assert caps["features"]["peer_required_on_create"]["supported"] is True
     assert "max_dns_retry" not in caps["ranges"]
-    assert caps["values"]["adjust_mss"] == ["clamp-mss-to-pmtu"]
+    assert caps["features"]["address_ipv6_network"]["supported"] is False
+    assert "adjust_mss" not in caps["values"]
+    assert caps["ranges"]["adjust_mss"] == {"min": 536, "max": 65534}
     assert caps["values"]["source_validation"] == ["strict", "loose", "disable"]
     assert caps["values"]["accept_dad"] == ["0", "1", "2"]
     assert caps["ranges"]["mtu"] == {"min": 68, "max": 16000}
@@ -307,6 +310,7 @@ def test_v15_capabilities(version):
     assert caps["features"]["peer_host_name"]["supported"] is True
     assert caps["features"]["max_dns_retry"]["supported"] is True
     assert caps["features"]["peer_required_on_create"]["supported"] is False
+    assert caps["features"]["address_ipv6_network"]["supported"] is True
     assert caps["ranges"]["max_dns_retry"] == {"min": 1, "max": 15}
 
 
@@ -314,7 +318,9 @@ def test_capabilities_read_the_mapper(monkeypatch):
     """A handwritten version check in get_capabilities() would ignore these."""
     monkeypatch.setattr(WireGuardMapper, "versioned_nodes", lambda self: frozenset())
     monkeypatch.setattr(WireGuardMapperV1_5, "requires_peer", lambda self: True)
+    monkeypatch.setattr(WireGuardMapperV1_5, "address_allows_ipv6_network", lambda self: False)
     caps = WireGuardBatchBuilder(version="1.5").get_capabilities()
+    assert caps["features"]["address_ipv6_network"]["supported"] is False
     assert caps["features"]["peer_host_name"]["supported"] is False
     assert caps["features"]["max_dns_retry"]["supported"] is False
     assert caps["features"]["peer_required_on_create"]["supported"] is True

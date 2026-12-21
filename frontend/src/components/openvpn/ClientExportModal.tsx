@@ -22,7 +22,7 @@ import {
   type OpenvpnInterface,
 } from "@/lib/api/openvpn";
 import { isExportRemoteHost } from "@/lib/api/openvpn-save-ops";
-import { thrownMessage } from "@/lib/api-error";
+import { caughtMessage } from "@/lib/api-error";
 import { downloadText } from "@/lib/download";
 
 const EXAMPLE_HOST = "vpn.example.com";
@@ -80,7 +80,7 @@ export function ClientExportModal({ open, onOpenChange, interfaceData }: ClientE
           setCertificate(certificateFor(firstClient, options.certificates));
         }
       } catch (err) {
-        if (active) setLoadError(thrownMessage(err, t("export.loadFailed")));
+        if (active) setLoadError(caughtMessage(err, t("export.loadFailed")));
       } finally {
         if (active) setOptionsLoading(false);
       }
@@ -135,7 +135,7 @@ export function ClientExportModal({ open, onOpenChange, interfaceData }: ClientE
         setError(res.error || t("export.generateFailed"));
       }
     } catch (err) {
-      setError(thrownMessage(err, t("export.generateFailed")));
+      setError(caughtMessage(err, t("export.generateFailed")));
     } finally {
       setLoading(false);
     }

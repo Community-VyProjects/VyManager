@@ -1,5 +1,6 @@
 import { apiClient } from "./client";
 import type { ApiError } from "@/lib/types/api";
+import { throwIfFailed } from "@/lib/api-error";
 import {
   interfaceCreateBatch,
   interfaceDeleteBatch,
@@ -102,10 +103,10 @@ export interface WireGuardCapabilities {
     peer_host_name: WireGuardFeature;
     max_dns_retry: WireGuardFeature;
     peer_required_on_create: WireGuardFeature;
+    /** `address` takes an IPv6 network address (all-zero host bits below /127): 1.5 yes, 1.4 no. */
+    address_ipv6_network: WireGuardFeature;
   };
   values: {
-    /** `ip`/`ipv6 adjust-mss` keywords; a number in `ranges.adjust_mss` is the other form. */
-    adjust_mss: string[];
     /** `ip`/`ipv6 source-validation` values. */
     source_validation: string[];
     /** `ipv6 accept-dad` values. */
@@ -115,7 +116,6 @@ export interface WireGuardCapabilities {
     port: WireGuardRange;
     mtu: WireGuardRange;
     fwmark: WireGuardRange;
-    adjust_mss: WireGuardRange;
     arp_cache_timeout: WireGuardRange;
     base_reachable_time: WireGuardRange;
     dad_transmits: WireGuardRange;
@@ -221,9 +221,9 @@ class WireGuardService {
 
   /**
    * Commit interface ops and per-peer ops in one batch; a rejected commit
-   * throws an Error carrying the device's error text (empty when it gave
-   * none). A batch with no ops has nothing to send, so no POST is made (the
-   * backend refuses an empty batch).
+   * throws `rejectedCommit` (the device's text, which `caughtMessage` shows).
+   * A batch with no ops has nothing to send, so no POST is made (the backend
+   * refuses an empty batch).
    */
   async batchConfigure(
     interfaceName: string,
@@ -232,12 +232,13 @@ class WireGuardService {
   ): Promise<VyOSResponse> {
     const groups = peers.filter((group) => group.operations.length > 0);
     if (operations.length === 0 && groups.length === 0) return NO_CHANGES;
-    const result = await apiClient.post<VyOSResponse>("/vyos/vpn/wireguard/batch", {
-      interface: interfaceName,
-      operations,
-      peers: groups,
-    });
-    if (!result.success) throw new Error(result.error || "");
+    const result = throwIfFailed(
+      await apiClient.post<VyOSResponse>("/vyos/vpn/wireguard/batch", {
+        interface: interfaceName,
+        operations,
+        peers: groups,
+      })
+    );
     // The commit result stands when the cache refresh fails.
     await this.refreshConfig().catch(() => undefined);
     return result;

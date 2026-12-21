@@ -42,7 +42,7 @@ import {
   wireguardRange,
   type ClientConfigInput,
 } from "@/lib/api/wireguard-save-ops";
-import { answeredMessage, caughtMessage } from "@/lib/api-error";
+import { caughtMessage } from "@/lib/api-error";
 import { copyText } from "@/lib/clipboard";
 import { downloadText } from "@/lib/download";
 import { useWireGuardProblemText } from "./wireguard-problem";
@@ -122,7 +122,7 @@ export function GenerateClientConfigModal({
       .catch((err) => {
         if (cancelled) return;
         setServerPublicKey(null);
-        setServerKeyError(answeredMessage(err, t("generateClient.serverKeyLoadFailed")));
+        setServerKeyError(caughtMessage(err, t("generateClient.serverKeyLoadFailed")));
       })
       .finally(() => {
         if (!cancelled) setLoadingServerKey(false);
@@ -145,7 +145,7 @@ export function GenerateClientConfigModal({
       const result = await wireguardService.generateKeypair();
       update({ privateKey: result.private_key, publicKey: result.public_key });
     } catch (err) {
-      setError(answeredMessage(err, t("generateClient.generateKeypairFailed")));
+      setError(caughtMessage(err, t("shared.generateKeypairFailed")));
     } finally {
       setGenerating(false);
     }
@@ -233,7 +233,7 @@ export function GenerateClientConfigModal({
             {step === "input" ? (
               <div className="space-y-4">
                 <div className="space-y-2">
-                  <Label htmlFor="config-client-name">{t("generateClient.clientName")}</Label>
+                  <Label htmlFor="config-client-name">{t("shared.clientName")}</Label>
                   <Input
                     id="config-client-name"
                     value={input.name}
@@ -250,7 +250,7 @@ export function GenerateClientConfigModal({
                       <Input
                         id="config-client-key"
                         type={showPrivateKey ? "text" : "password"}
-                        autoComplete="off"
+                        autoComplete="new-password"
                         value={input.privateKey}
                         // Generate-only: the public key the router gets is derived with it.
                         readOnly
@@ -284,7 +284,7 @@ export function GenerateClientConfigModal({
                       ) : (
                         <Sparkles className="h-4 w-4" />
                       )}
-                      {t("generateClient.generate")}
+                      {t("shared.generate")}
                     </Button>
                   </div>
                   {input.publicKey && (
@@ -319,7 +319,7 @@ export function GenerateClientConfigModal({
                 )}
 
                 <div className="space-y-2">
-                  <Label htmlFor="config-client-addr">{t("generateClient.clientAddress")}</Label>
+                  <Label htmlFor="config-client-addr">{t("shared.clientAddress")}</Label>
                   <Input
                     id="config-client-addr"
                     value={input.address}
@@ -341,7 +341,7 @@ export function GenerateClientConfigModal({
                 <div className="rounded-lg border p-3 bg-muted/30">
                   <div className="flex items-center gap-2">
                     <Key className="h-4 w-4 text-muted-foreground" />
-                    <span className="text-sm font-medium">{t("generateClient.serverPublicKey")}</span>
+                    <span className="text-sm font-medium">{t("shared.serverPublicKey")}</span>
                     {loadingServerKey ? (
                       <span className="text-xs text-muted-foreground flex items-center gap-1 ml-auto">
                         <Loader2 className="h-3 w-3 animate-spin" />
@@ -365,7 +365,9 @@ export function GenerateClientConfigModal({
                     </p>
                   )}
                   {!loadingServerKey && serverKeyError && (
-                    <p className="text-xs text-destructive mt-2 whitespace-pre-wrap">{serverKeyError}</p>
+                    <div className="mt-2">
+                      <FormErrorLine message={serverKeyError} />
+                    </div>
                   )}
                 </div>
               </div>
@@ -407,12 +409,12 @@ export function GenerateClientConfigModal({
                         {copied ? (
                           <>
                             <Check className="h-3 w-3" />
-                            {t("generateClient.copied")}
+                            {t("shared.copied")}
                           </>
                         ) : (
                           <>
                             <Copy className="h-3 w-3" />
-                            {t("generateClient.copy")}
+                            {t("shared.copy")}
                           </>
                         )}
                       </Button>
@@ -424,7 +426,7 @@ export function GenerateClientConfigModal({
                         className="h-7 gap-1 text-xs"
                       >
                         <Download className="h-3 w-3" />
-                        {t("generateClient.download")}
+                        {t("shared.download")}
                       </Button>
                     </div>
                   </div>
@@ -468,7 +470,7 @@ export function GenerateClientConfigModal({
                 <Button type="button" variant="outline" onClick={handleAddAnother}>
                   {t("generateClient.addAnother")}
                 </Button>
-                <Button type="button" onClick={() => handleOpenChange(false)}>{t("generateClient.done")}</Button>
+                <Button type="button" onClick={() => handleOpenChange(false)}>{t("shared.done")}</Button>
               </>
             )}
           </DialogFooter>

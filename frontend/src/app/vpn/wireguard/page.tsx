@@ -1,7 +1,7 @@
 "use client";
 
-import { useState, useEffect, useCallback, useRef } from "react";
-import { useTranslations } from "next-intl";
+import { useState, useEffect, useCallback, useRef, type ReactNode } from "react";
+import { useLocale, useTranslations } from "next-intl";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -38,6 +38,8 @@ import {
   CheckCircle2,
   XCircle,
   ArrowDownUp,
+  Lock,
+  Search,
 } from "lucide-react";
 import {
   wireguardService,
@@ -48,6 +50,7 @@ import {
   type InterfaceStatusResponse,
   getConnectionStatus,
 } from "@/lib/api/wireguard";
+import { peerDeleteProblem } from "@/lib/api/wireguard-save-ops";
 
 // Helper function to format handshake time in a human-readable format
 function formatHandshakeTime(
@@ -74,23 +77,33 @@ function formatHandshakeTime(
 }
 
 // Import modals
-import { thrownMessage } from "@/lib/api-error";
+import { caughtMessage } from "@/lib/api-error";
 import { copyText } from "@/lib/clipboard";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { FormErrorLine } from "@/components/ui/form-error-line";
+import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { InterfaceModal } from "@/components/vpn/InterfaceModal";
-import { DeleteInterfaceModal } from "@/components/vpn/DeleteInterfaceModal";
 import { PeerModal } from "@/components/vpn/PeerModal";
-import { DeletePeerModal } from "@/components/vpn/DeletePeerModal";
 import { GenerateClientConfigModal } from "@/components/vpn/GenerateClientConfigModal";
 import { QuickSetupWizard } from "@/components/vpn/QuickSetupWizard";
 import { ImportConfigModal } from "@/components/vpn/ImportConfigModal";
+import { useWireGuardProblemText } from "@/components/vpn/wireguard-problem";
+
+/** What a page confirm was opened for. */
+type ConfirmSubject =
+  | { kind: "interface"; name: string }
+  | { kind: "peer"; interface: string; name: string };
+
+const mono = (chunks: ReactNode) => <span className="font-mono font-semibold">{chunks}</span>;
 
 export default function WireGuardPage() {
   const t = useTranslations("wireguard");
   const tc = useTranslations("common");
-  const { canWrite } = usePermissions();
+  const locale = useLocale();
+  const problemText = useWireGuardProblemText();
+  const { canRead, canWrite, isLoading: permissionsLoading } = usePermissions();
+  const hasRead = canRead(FeatureGroup.WIREGUARD);
   const hasWrite = canWrite(FeatureGroup.WIREGUARD);
   // State
   const [loading, setLoading] = useState(true);
@@ -118,10 +131,8 @@ export default function WireGuardPage() {
   const [modalKey, setModalKey] = useState(0);
   const [interfaceModalOpen, setInterfaceModalOpen] = useState(false);
   const [editingInterface, setEditingInterface] = useState<WireGuardInterface | null>(null);
-  const [deletingInterface, setDeletingInterface] = useState<WireGuardInterface | null>(null);
   const [peerModalOpen, setPeerModalOpen] = useState(false);
   const [editingPeer, setEditingPeer] = useState<WireGuardPeer | null>(null);
-  const [deletingPeer, setDeletingPeer] = useState<WireGuardPeer | null>(null);
   const [showClientConfig, setShowClientConfig] = useState(false);
   const [showQuickSetup, setShowQuickSetup] = useState(false);
 
@@ -142,9 +153,17 @@ export default function WireGuardPage() {
     open(true);
   };
 
+  // The subject stays set after close, so the dialog text does not change while it animates out.
+  const [confirmSubject, setConfirmSubject] = useState<ConfirmSubject | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const openConfirm = (subject: ConfirmSubject) => {
+    if (!hasWrite) return;
+    setConfirmSubject(subject);
+    setConfirmOpen(true);
+  };
+
   // Copy state
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
-
 
   const fetchConfig = useCallback(async (refresh: boolean = false) => {
     try {
@@ -162,15 +181,15 @@ export default function WireGuardPage() {
         setSelectedInterface((prev) => prev ?? configData.interfaces[0].name);
       }
     } catch (err) {
-      setError(thrownMessage(err, t("page.loadFailed")));
+      setError(caughtMessage(err, t("page.loadFailed")));
     } finally {
       setLoading(false);
     }
   }, [t]);
 
   useEffect(() => {
-    fetchConfig();
-  }, [fetchConfig]);
+    if (hasRead) fetchConfig();
+  }, [fetchConfig, hasRead]);
 
   // Fetch the public key of the selected interface, again after every reload
   // (an edit may have set a new private key). Only the latest request applies.
@@ -198,7 +217,7 @@ export default function WireGuardPage() {
       .catch((err) => {
         if (cancelled) return;
         setPublicKey(null);
-        setPublicKeyError(thrownMessage(err, t("page.unableToRetrievePublicKey")));
+        setPublicKeyError(caughtMessage(err, t("page.unableToRetrievePublicKey")));
       })
       .finally(() => {
         if (!cancelled) setLoadingPublicKey(false);
@@ -229,7 +248,7 @@ export default function WireGuardPage() {
     } catch (err) {
       if (request !== statusRequest.current) return;
       setInterfaceStatus(null);
-      setStatusError(thrownMessage(err, t("page.statusLoadFailed")));
+      setStatusError(caughtMessage(err, t("page.statusLoadFailed")));
     } finally {
       if (request === statusRequest.current) setLoadingStatus(false);
     }
@@ -259,12 +278,99 @@ export default function WireGuardPage() {
       peer.allowed_ips.some((ip) => ip.includes(searchQuery))
   ) || [];
 
+  // An address list, not prose: "a, b, c" without a conjunction.
+  const list = (values: string[]) => new Intl.ListFormat(locale, { type: "conjunction", style: "narrow" }).format(values);
+
+  /** The interface a confirm subject belongs to, in the config on screen. */
+  const subjectInterface = (subject: ConfirmSubject) =>
+    config?.interfaces.find((i) => i.name === (subject.kind === "interface" ? subject.name : subject.interface));
+
+  /** The change the confirm runs, built each render from the config on screen. */
+  const pageConfirm = (subject: ConfirmSubject): PageConfirmAction => {
+    const shared = { title: tc("delete"), confirmLabel: tc("delete"), destructive: true };
+    const iface = subjectInterface(subject);
+    if (subject.kind === "interface") {
+      const peerCount = iface?.peer_count ?? 0;
+      return {
+        ...shared,
+        description: (
+          <>
+            <span className="block">{t.rich("deleteInterface.confirm", { name: subject.name, mono })}</span>
+            {peerCount > 0 && (
+              <span className="mt-2 block text-sm font-medium text-amber-600">
+                {t("deleteInterface.peerWarning", { count: peerCount })}
+              </span>
+            )}
+          </>
+        ),
+        failedMessage: t("deleteInterface.failed"),
+        run: () => wireguardService.deleteInterface(subject.name),
+        onSuccess: () => {
+          // The deleted interface leaves the selection; the reload selects the first one left.
+          setSelectedInterface((selected) => (selected === subject.name ? null : selected));
+          void fetchConfig(true);
+        },
+      };
+    }
+    const peer = iface?.peers.find((p) => p.name === subject.name);
+    const host = peer?.address || peer?.host_name;
+    const endpoint = host && (host.includes(":") ? `[${host}]` : host) + (peer?.port ? `:${peer.port}` : "");
+    // 1.4 cannot commit an interface without peers, so its last peer stays: Apply says why, without posting.
+    const blocked = iface ? peerDeleteProblem(iface, capabilities) : null;
+    return {
+      ...shared,
+      description: (
+        <>
+          <span className="block">
+            {t.rich("deletePeer.confirm", { name: subject.name, interface: subject.interface, mono })}
+          </span>
+          {peer && (
+            <span className="mt-2 block text-sm text-muted-foreground">
+              <span className="block">
+                {t("deletePeer.allowedIps", { ips: peer.allowed_ips.length > 0 ? list(peer.allowed_ips) : tc("none") })}
+              </span>
+              {endpoint && <span className="block">{t("deletePeer.endpoint", { endpoint })}</span>}
+            </span>
+          )}
+        </>
+      ),
+      failedMessage: t("deletePeer.failed"),
+      run: async () => {
+        if (blocked) throw new Error(problemText(blocked));
+        return wireguardService.deletePeer(subject.interface, subject.name);
+      },
+      onSuccess: () => void fetchConfig(true),
+    };
+  };
+
+  // The page stays mounted across a reload: one that drops the subject closes the confirm.
+  const confirmIface = confirmSubject && subjectInterface(confirmSubject);
+  const subjectPresent =
+    !!confirmIface &&
+    (confirmSubject?.kind !== "peer" || confirmIface.peers.some((p) => p.name === confirmSubject.name));
+  if (confirmOpen && !subjectPresent) setConfirmOpen(false);
+
   // Copy to clipboard helper
   const copyToClipboard = async (text: string, key: string) => {
     if (!(await copyText(text))) return;
     setCopiedKey(key);
     setTimeout(() => setCopiedKey(null), 2000);
   };
+
+  // While permissions load, `loading && !config` below shows the loading view.
+  if (!hasRead && !permissionsLoading) {
+    return (
+      <AppLayout>
+        <div className="flex items-center justify-center h-[calc(100vh-200px)]">
+          <div className="text-center space-y-4">
+            <Lock className="h-12 w-12 text-muted-foreground mx-auto" />
+            <p className="text-lg font-medium">{t("page.accessDenied")}</p>
+            <p className="text-sm text-muted-foreground">{t("page.noPermission")}</p>
+          </div>
+        </div>
+      </AppLayout>
+    );
+  }
 
   // Render loading state
   if (loading && !config) {
@@ -347,8 +453,8 @@ export default function WireGuardPage() {
                   variant="outline"
                   onClick={() => openTool(setShowQuickSetup)}
                   disabled={loading}
-                  title={t("page.quickSetupWizard")}
-                  aria-label={t("page.quickSetupWizard")}
+                  title={t("shared.quickSetupWizard")}
+                  aria-label={t("shared.quickSetupWizard")}
                 >
                   <Wand2 className="h-4 w-4" />
                 </Button>
@@ -387,44 +493,48 @@ export default function WireGuardPage() {
                       <div
                         key={iface.name}
                         className={cn(
-                          "group w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-left transition-all cursor-pointer",
+                          "group w-full flex items-center gap-1 rounded-lg transition-all",
                           isSelected
                             ? "bg-accent text-accent-foreground shadow-sm"
                             : "hover:bg-accent/50 text-foreground",
                           iface.disabled && "opacity-60"
                         )}
-                        onClick={() => setSelectedInterface(iface.name)}
                       >
-                        <div className={cn(
-                          "p-1.5 rounded-md flex-shrink-0",
-                          iface.disabled ? "bg-gray-500/10" : "bg-primary/10"
-                        )}>
-                          <Shield className={cn(
-                            "h-4 w-4",
-                            iface.disabled ? "text-gray-500" : "text-primary"
-                          )} />
-                        </div>
-                        <div className="flex-1 min-w-0">
-                          <div className="font-medium truncate flex items-center gap-2">
-                            {iface.name}
-                            {iface.disabled && (
-                              <Badge variant="secondary" className="text-[10px] px-1 py-0 bg-gray-500/10 text-gray-500">
-                                {tc("disabled")}
-                              </Badge>
-                            )}
+                        <button
+                          type="button"
+                          aria-pressed={isSelected}
+                          className="flex-1 min-w-0 flex items-center gap-3 px-3 py-2.5 rounded-lg text-left"
+                          onClick={() => setSelectedInterface(iface.name)}
+                        >
+                          <div className={cn(
+                            "p-1.5 rounded-md flex-shrink-0",
+                            iface.disabled ? "bg-gray-500/10" : "bg-primary/10"
+                          )}>
+                            <Shield className={cn(
+                              "h-4 w-4",
+                              iface.disabled ? "text-gray-500" : "text-primary"
+                            )} />
                           </div>
-                          <div className="text-xs text-muted-foreground mt-0.5">
-                            {t("page.peerCount", { count: iface.peer_count })}
-                            {iface.port && ` | ${t("page.port", { port: String(iface.port) })}`}
+                          <div className="flex-1 min-w-0">
+                            <div className="font-medium truncate flex items-center gap-2">
+                              {iface.name}
+                              {iface.disabled && (
+                                <Badge variant="secondary" className="text-[10px] px-1 py-0 bg-gray-500/10 text-gray-500">
+                                  {tc("disabled")}
+                                </Badge>
+                              )}
+                            </div>
+                            <div className="text-xs text-muted-foreground mt-0.5">
+                              {t("shared.peerCount", { count: iface.peer_count })}
+                              {iface.port && ` | ${t("page.port", { port: String(iface.port) })}`}
+                            </div>
                           </div>
-                        </div>
+                        </button>
                         {hasWrite && (
                           <button
-                            className="opacity-0 group-hover:opacity-100 p-1 rounded hover:bg-destructive/10 transition-opacity"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setDeletingInterface(iface);
-                            }}
+                            type="button"
+                            className="opacity-0 group-hover:opacity-100 focus-within:opacity-100 mr-2 p-1 rounded hover:bg-destructive/10 transition-opacity"
+                            onClick={() => openConfirm({ kind: "interface", name: iface.name })}
                             disabled={loading}
                             title={t("page.deleteTunnel")}
                             aria-label={t("page.deleteTunnel")}
@@ -483,7 +593,7 @@ export default function WireGuardPage() {
                 {!config?.interfaces.length && hasWrite && (
                   <Button onClick={() => openTool(setShowQuickSetup)} disabled={loading}>
                     <Wand2 className="h-4 w-4 mr-2" />
-                    {t("page.quickSetupWizard")}
+                    {t("shared.quickSetupWizard")}
                   </Button>
                 )}
               </div>
@@ -553,7 +663,7 @@ export default function WireGuardPage() {
                         <Globe className="h-5 w-5 text-blue-500" />
                       </div>
                       <div>
-                        <p className="text-xs text-muted-foreground">{t("page.listenPort")}</p>
+                        <p className="text-xs text-muted-foreground">{t("shared.listenPort")}</p>
                         <p className="font-semibold">{currentInterface.port || t("page.auto")}</p>
                       </div>
                     </div>
@@ -596,15 +706,15 @@ export default function WireGuardPage() {
                         <Key className="h-5 w-5 text-amber-500" />
                       </div>
                       <div>
-                        <p className="text-xs text-muted-foreground">{t("page.privateKey")}</p>
+                        <p className="text-xs text-muted-foreground">{t("shared.privateKey")}</p>
                         <p className="font-semibold">
                           {currentInterface.private_key ? (
                             <Badge variant="secondary" className="bg-green-500/10 text-green-600">
-                              {t("page.configured")}
+                              {t("shared.configured")}
                             </Badge>
                           ) : (
                             <Badge variant="secondary" className="bg-red-500/10 text-red-600">
-                              {t("page.notSet")}
+                              {tc("notSet")}
                             </Badge>
                           )}
                         </p>
@@ -622,7 +732,7 @@ export default function WireGuardPage() {
                           <Key className="h-5 w-5 text-primary" />
                         </div>
                         <div className="flex-1 min-w-0">
-                          <p className="text-xs text-muted-foreground mb-1">{t("page.publicKeyShare")}</p>
+                          <p className="text-xs text-muted-foreground mb-1">{t("shared.publicKeyShare")}</p>
                           {loadingPublicKey ? (
                             <div className="flex items-center gap-2">
                               <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
@@ -647,7 +757,7 @@ export default function WireGuardPage() {
                               </button>
                             </div>
                           ) : publicKeyError ? (
-                            <span className="text-sm text-destructive whitespace-pre-wrap">{publicKeyError}</span>
+                            <FormErrorLine message={publicKeyError} />
                           ) : (
                             <span className="text-sm text-muted-foreground">{t("page.unableToRetrievePublicKey")}</span>
                           )}
@@ -664,6 +774,7 @@ export default function WireGuardPage() {
                   <div className="flex items-center gap-4">
                     <h3 className="font-semibold">{t("page.peers")}</h3>
                     <Input
+                      aria-label={t("page.searchPeers")}
                       placeholder={t("page.searchPeers")}
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
@@ -683,7 +794,7 @@ export default function WireGuardPage() {
                   {hasWrite && (
                     <Button size="sm" onClick={() => openPeerModal(null)} disabled={loading}>
                       <Plus className="h-4 w-4 mr-2" />
-                      {t("page.addPeer")}
+                      {t("shared.addPeer")}
                     </Button>
                   )}
                 </div>
@@ -691,12 +802,17 @@ export default function WireGuardPage() {
                 <ScrollArea className="flex-1 min-h-0">
                   <div className="p-4">
                     {statusError && (
-                      <div className="mb-4 flex items-start gap-2 rounded-lg border border-destructive/50 bg-destructive/10 p-3 text-sm text-destructive">
-                        <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-                        <span className="whitespace-pre-wrap">{statusError}</span>
+                      <div className="mb-4">
+                        <FormErrorLine message={statusError} />
                       </div>
                     )}
-                    {filteredPeers.length === 0 ? (
+                    {filteredPeers.length === 0 && currentInterface.peers.length > 0 ? (
+                      <div className="text-center py-12">
+                        <Search className="h-12 w-12 text-muted-foreground/30 mx-auto mb-4" />
+                        <p className="text-lg font-medium text-foreground mb-2">{t("page.noPeersMatchTitle")}</p>
+                        <p className="text-sm text-muted-foreground">{t("page.noPeersMatchHint")}</p>
+                      </div>
+                    ) : filteredPeers.length === 0 ? (
                       <div className="text-center py-12">
                         <Users className="h-12 w-12 text-muted-foreground/30 mx-auto mb-4" />
                         <p className="text-lg font-medium text-foreground mb-2">{t("page.noPeers")}</p>
@@ -714,12 +830,12 @@ export default function WireGuardPage() {
                       <Table>
                         <TableHeader>
                           <TableRow>
-                            <TableHead>{t("page.table.peerName")}</TableHead>
+                            <TableHead>{t("shared.peerName")}</TableHead>
                             <TableHead>{tc("status")}</TableHead>
                             <TableHead>{t("page.table.connection")}</TableHead>
                             <TableHead>{t("page.table.latestHandshake")}</TableHead>
-                            <TableHead>{t("page.table.publicKey")}</TableHead>
-                            <TableHead>{t("page.table.allowedIps")}</TableHead>
+                            <TableHead>{t("shared.publicKey")}</TableHead>
+                            <TableHead>{t("shared.allowedIps")}</TableHead>
                             <TableHead>{t("page.table.transfer")}</TableHead>
                             <TableHead className="text-right">{tc("actions")}</TableHead>
                           </TableRow>
@@ -833,8 +949,8 @@ export default function WireGuardPage() {
                                 {/* Allowed IPs */}
                                 <TableCell>
                                   <div className="flex flex-wrap gap-1">
-                                    {peer.allowed_ips.slice(0, 2).map((ip) => (
-                                      <Badge key={ip} variant="outline" className="font-mono text-xs">
+                                    {peer.allowed_ips.slice(0, 2).map((ip, index) => (
+                                      <Badge key={index} variant="outline" className="font-mono text-xs">
                                         {ip}
                                       </Badge>
                                     ))}
@@ -863,7 +979,7 @@ export default function WireGuardPage() {
                                 {/* Actions */}
                                 <TableCell className="text-right">
                                   {hasWrite && (
-                                    <div className="flex items-center justify-end gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                                    <div className="flex items-center justify-end gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
                                       <Button
                                         variant="ghost"
                                         size="icon"
@@ -878,7 +994,9 @@ export default function WireGuardPage() {
                                         variant="ghost"
                                         size="icon"
                                         className="h-8 w-8 hover:bg-destructive/10"
-                                        onClick={() => setDeletingPeer(peer)}
+                                        onClick={() =>
+                                          openConfirm({ kind: "peer", interface: currentInterface.name, name: peer.name })
+                                        }
                                         disabled={loading}
                                         aria-label={tc("delete")}
                                       >
@@ -914,20 +1032,6 @@ export default function WireGuardPage() {
             existing={editingInterface}
           />
 
-          {deletingInterface && (
-            <DeleteInterfaceModal
-              open={!!deletingInterface}
-              onOpenChange={(open) => !open && setDeletingInterface(null)}
-              interfaceData={deletingInterface}
-              onSuccess={() => {
-                if (selectedInterface === deletingInterface.name) {
-                  setSelectedInterface(null);
-                }
-                fetchConfig(true);
-              }}
-            />
-          )}
-
           {currentInterface && (
             <>
               <PeerModal
@@ -940,17 +1044,6 @@ export default function WireGuardPage() {
                 existing={editingPeer}
                 onSuccess={() => fetchConfig(true)}
               />
-
-              {deletingPeer && (
-                <DeletePeerModal
-                  open={!!deletingPeer}
-                  onOpenChange={(open) => !open && setDeletingPeer(null)}
-                  interfaceData={currentInterface}
-                  capabilities={capabilities}
-                  peerData={deletingPeer}
-                  onSuccess={() => fetchConfig(true)}
-                />
-              )}
 
               <GenerateClientConfigModal
                 key={`client-${modalKey}`}
@@ -982,6 +1075,12 @@ export default function WireGuardPage() {
           />
         </>
       )}
+
+      <PageConfirmDialog
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        action={confirmSubject && pageConfirm(confirmSubject)}
+      />
     </AppLayout>
   );
 }
