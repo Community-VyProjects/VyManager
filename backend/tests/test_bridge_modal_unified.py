@@ -4,7 +4,7 @@ CreateBridgeModal/EditBridgeModal were the same form. They are now one
 BridgeModal with existing or null, whose interface name is locked on edit.
 The bridge VIF modals (CreateBridgeVifModal/EditBridgeVifModal, then
 BridgeVifModal/DeleteBridgeVifModal) are gone: the bridge row opens the
-shared ComprehensiveVLANModal at the vif level and DeleteVLANModal instead.
+shared ComprehensiveVLANModal at the vif level and the page's VLAN delete confirm instead.
 """
 
 from pathlib import Path
@@ -24,7 +24,7 @@ def test_cloned_create_edit_files_are_gone():
     assert not (COMP / "BridgeVifModal.tsx").exists()
     assert not (COMP / "DeleteBridgeVifModal.tsx").exists()
     assert (COMP / "BridgeModal.tsx").exists()
-    assert (COMP / "DeleteBridgeModal.tsx").exists()
+    assert not (COMP / "DeleteBridgeModal.tsx").exists()
 
 
 def test_unified_bridge_modal_has_existing_and_one_save():
@@ -42,7 +42,8 @@ def test_unified_bridge_modal_has_existing_and_one_save():
 def test_interfaces_page_uses_unified_modal_and_shared_vlan_dialogs():
     page = PAGE.read_text()
     assert 'from "@/components/interfaces/BridgeModal"' in page
-    assert 'from "@/components/interfaces/DeleteBridgeModal"' in page
+    # The delete goes through the page's one shared confirm.
+    assert "deleteActions.bridge" in page
     assert "BridgeVifModal" not in page
     assert 'from "@/components/bridge/' not in page
     assert "<CreateBridgeModal" not in page
@@ -56,5 +57,6 @@ def test_interfaces_page_uses_unified_modal_and_shared_vlan_dialogs():
     assert "parents={[bridgeAsVlanParent(bridgeVif.bridge)]}" in edit
     assert "service={bridgeService}" in edit
     assert "capabilities={bridgeSubCapabilities(bridgeCapabilities)}" in edit
-    delete = vifs[vifs.index("<DeleteVLANModal") :]
-    assert "service={bridgeService}" in delete[: delete.index("/>")]
+    # Their delete is the page's shared VLAN confirm on the bridge.
+    assert 'openDelete({ kind: "vlan", parentType: "bridge", target })' in page
+    assert "bridge: { parents: bridgeInterfaces, service: bridgeService }," in page

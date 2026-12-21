@@ -67,7 +67,7 @@ describe("VPP dialogs", () => {
   it("deletes through the shared page confirm dialog", () => {
     const page = source("../../app/network/interfaces/page.tsx");
     assert.ok(page.includes('openDelete({ kind: "vpp", ...target })'));
-    assert.ok(page.includes("<PageConfirmDialog open={deleteOpen} onOpenChange={setDeleteOpen} action={shownDelete} />"));
+    assert.ok(page.includes("action={currentDelete ?? deleteState?.opened ?? null}"));
     assert.ok(page.includes("return vppService.deleteInterface(target.subType, target.name);"));
     assert.ok(!page.includes("DeleteVppModal"));
   });

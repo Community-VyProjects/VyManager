@@ -17,13 +17,14 @@ def test_cloned_create_edit_files_are_gone():
     assert not (COMP / "CreateWirelessModal.tsx").exists()
     assert not (COMP / "EditWirelessModal.tsx").exists()
     assert (COMP / "WirelessModal.tsx").exists()
-    assert (COMP / "DeleteWirelessModal.tsx").exists()
+    assert not (COMP / "DeleteWirelessModal.tsx").exists()
 
 
 def test_interfaces_page_uses_unified_modal():
     page = PAGE.read_text()
     assert 'from "@/components/interfaces/WirelessModal"' in page
-    assert 'from "@/components/interfaces/DeleteWirelessModal"' in page
+    # The delete goes through the page's one shared confirm.
+    assert "deleteActions.wireless" in page
     assert 'from "@/components/wireless/' not in page
     assert "<WirelessModal" in page
     assert 'from "@/components/wireless/CreateWirelessModal"' not in page
@@ -59,7 +60,7 @@ def test_version_only_leaves_are_gated_on_capabilities():
             "WirelessSecurityFields.tsx",
             "WirelessCapabilityFields.tsx",
             "../network/ValueFieldControls.tsx",
-            "DeleteWirelessModal.tsx",
+            "useInterfaceDeleteActions.tsx",
         )
     }
     api = REPO / "frontend/src/lib/api"

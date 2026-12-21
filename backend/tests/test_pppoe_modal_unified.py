@@ -19,7 +19,7 @@ def test_cloned_create_edit_files_are_gone():
     assert not (COMP / "CreatePppoeModal.tsx").exists()
     assert not (COMP / "EditPppoeModal.tsx").exists()
     assert (COMP / "PppoeModal.tsx").exists()
-    assert (COMP / "DeletePppoeModal.tsx").exists()
+    assert not (COMP / "DeletePppoeModal.tsx").exists()
     # The shared @/lib/modal-mode helpers replaced the PPPoE copies.
     assert not (COMP / "pppoe-modal-mode.ts").exists()
     assert not (COMP / "pppoe-modal-mode.test.ts").exists()
@@ -28,7 +28,8 @@ def test_cloned_create_edit_files_are_gone():
 def test_interfaces_page_uses_unified_modal():
     page = PAGE.read_text()
     assert 'from "@/components/interfaces/PppoeModal"' in page
-    assert 'from "@/components/interfaces/DeletePppoeModal"' in page
+    # The delete goes through the page's one shared confirm.
+    assert "deleteActions.pppoe" in page
     assert 'from "@/components/pppoe/' not in page
     assert "<PppoeModal" in page
     assert 'from "@/components/pppoe/CreatePppoeModal"' not in page

@@ -792,7 +792,7 @@ describe("the WWAN screen's sources", () => {
     assert.ok(remove.includes("() => wwanService.deleteInterface(iface.name),"));
   });
 
-  it("remounts both dialogs per open from the page and re-reads the device after a save or delete", () => {
+  it("remounts the dialog per open from the page and re-reads the device after a save or delete", () => {
     assert.match(page, /<WwanModal\s+key=\{wwanModalKey\}\s+open=\{wwanModalOpen\}\s+onOpenChange=\{setWwanModalOpen\}\s+onSuccess=\{reload\}/);
     assert.ok(page.includes("return confirmOf(wwanInterfaces, subject.name, reload, deleteActions.wwan);"));
     assert.ok(page.includes("others={wwanInterfaces.filter((i) => i.name !== editingWwan?.name).map((i) => i.name)}"));

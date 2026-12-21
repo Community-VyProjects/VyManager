@@ -22,7 +22,7 @@ def test_cloned_create_edit_files_are_gone():
     assert not (COMP / "CreateBondingModal.tsx").exists()
     assert not (COMP / "EditBondingModal.tsx").exists()
     assert (COMP / "BondingModal.tsx").exists()
-    assert (COMP / "DeleteBondingModal.tsx").exists()
+    assert not (COMP / "DeleteBondingModal.tsx").exists()
 
 
 def test_unified_modal_has_existing_and_both_writes():
@@ -52,16 +52,16 @@ def test_name_is_locked_on_edit_through_the_shared_helper():
 def test_interfaces_page_uses_unified_modal():
     page = PAGE.read_text()
     assert 'from "@/components/interfaces/BondingModal"' in page
-    assert 'from "@/components/interfaces/DeleteBondingModal"' in page
+    # The delete goes through the page's one shared confirm.
+    assert "deleteActions.bonding" in page
     assert 'from "@/components/bonding/' not in page
     assert "<BondingModal" in page
     assert 'from "@/components/bonding/CreateBondingModal"' not in page
     assert "<CreateBondingModal" not in page
     assert 'from "@/components/bonding/EditBondingModal"' not in page
     assert "<EditBondingModal" not in page
-    # Each open remounts the dialogs.
+    # Each open remounts the dialog.
     assert "key={bondingModalKey}" in page
-    assert "key={deleteBondingKey}" in page
 
 
 def test_screen_gates_version_only_leaves_on_capabilities():
@@ -83,7 +83,7 @@ def test_screen_gates_version_only_leaves_on_capabilities():
         save_ops,
         CLIENT.read_text(),
         PAGE.read_text(),
-        (COMP / "DeleteBondingModal.tsx").read_text(),
+        (COMP / "useInterfaceDeleteActions.tsx").read_text(),
     ):
         assert "version_info" not in source
         assert "is_1_5" not in source

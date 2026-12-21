@@ -17,13 +17,14 @@ def test_cloned_create_edit_files_are_gone():
     assert not (COMP / "CreateTunnelModal.tsx").exists()
     assert not (COMP / "EditTunnelModal.tsx").exists()
     assert (COMP / "TunnelModal.tsx").exists()
-    assert (COMP / "DeleteTunnelModal.tsx").exists()
+    assert not (COMP / "DeleteTunnelModal.tsx").exists()
 
 
 def test_interfaces_page_uses_unified_modal():
     page = PAGE.read_text()
     assert 'from "@/components/interfaces/TunnelModal"' in page
-    assert 'from "@/components/interfaces/DeleteTunnelModal"' in page
+    # The delete goes through the page's one shared confirm.
+    assert "deleteActions.tunnel" in page
     assert 'from "@/components/tunnel/' not in page
     assert "<TunnelModal" in page
     assert 'from "@/components/tunnel/CreateTunnelModal"' not in page

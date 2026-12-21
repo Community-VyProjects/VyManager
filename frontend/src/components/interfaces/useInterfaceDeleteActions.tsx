@@ -8,7 +8,7 @@ import { bondingService, type BondingInterface } from "@/lib/api/bonding";
 import { bridgeService, type BridgeInterface } from "@/lib/api/bridge";
 import { dummyService, type DummyInterface } from "@/lib/api/dummy";
 import { ethernetService } from "@/lib/api/ethernet";
-import { vlanDeleteOps, type VlanLevel } from "@/lib/api/ethernet-save-ops";
+import { VLAN_LEVEL_KEY, vlanDeleteOps, type VlanDeleteTarget } from "@/lib/api/ethernet-save-ops";
 import { geneveService, type GeneveInterface } from "@/lib/api/geneve";
 import { inputService, type InputInterface } from "@/lib/api/input";
 import { l2tpv3Service, type L2TPv3Interface } from "@/lib/api/l2tpv3";
@@ -18,37 +18,13 @@ import { pppoeService, type PppoeInterface } from "@/lib/api/pppoe";
 import { pseudoEthernetService, type PseudoEthernetInterface } from "@/lib/api/pseudo-ethernet";
 import { sstpcService, type SstpcInterface } from "@/lib/api/sstpc";
 import { tunnelService, type TunnelInterface } from "@/lib/api/tunnel";
-import type { EthernetInterface, VlanBatchService, VlanParent } from "@/lib/api/types/ethernet";
+import type { EthernetInterface, SubInterfaceConfig, VlanBatchService } from "@/lib/api/types/ethernet";
 import { virtualEthernetService, type VirtualEthernetInterface } from "@/lib/api/virtual-ethernet";
 import { configuredPeer, virtualEthernetDeleteProblem } from "@/lib/api/virtual-ethernet-save-ops";
 import { vtiService, type VtiInterface } from "@/lib/api/vti";
 import { vxlanService, type VxlanInterface } from "@/lib/api/vxlan";
 import { wirelessService, type WirelessInterface } from "@/lib/api/wireless";
 import { wwanService, type WwanInterface } from "@/lib/api/wwan";
-
-/** The `vlan` catalog's key of each VLAN level. */
-export const VLAN_LEVEL_KEY = { vif: "vif", "vif-s": "vifS", "vif-c": "vifC" } as const satisfies Record<VlanLevel, string>;
-
-/** A VLAN row the delete confirm removes from its parent. */
-export interface VlanDeleteTarget {
-  level: VlanLevel;
-  parentInterface: string;
-  vlanId: string;
-  /** The vif-s of a vif-c. */
-  sVlanId?: string;
-  description: string | null;
-  addresses: string[];
-}
-
-/** True while one of `parents` still has the VLAN, so a confirm opened for it stays open. */
-export function vlanTargetPresent(parents: VlanParent[], target: VlanDeleteTarget): boolean {
-  const parent = parents.find((p) => p.name === target.parentInterface);
-  if (!parent) return false;
-  if (target.level === "vif") return parent.vif.some((vif) => vif.vlan_id === target.vlanId);
-  if (target.level === "vif-s") return parent.vif_s.some((vifS) => vifS.vlan_id === target.vlanId);
-  const vifS = parent.vif_s.find((s) => s.vlan_id === target.sVlanId);
-  return !!vifS && vifS.vif_c.some((vifC) => vifC.vlan_id === target.vlanId);
-}
 
 /** The confirm text, then the details of what goes with the interface in one muted line. */
 function DeleteDescription({ confirm, details, warning }: { confirm: string; details: ReactNode[]; warning?: string | null }) {
@@ -135,7 +111,8 @@ export function useInterfaceDeleteActions() {
         () => ethernetService.deleteInterface(iface.name),
       ),
 
-    vlan: (target: VlanDeleteTarget, service: VlanBatchService): PageConfirmAction => {
+    /** `row` is the VLAN as its parent now holds it (`findVlanTarget`). */
+    vlan: (target: VlanDeleteTarget, row: SubInterfaceConfig, service: VlanBatchService): PageConfirmAction => {
       const name =
         target.level === "vif-c"
           ? `${target.parentInterface}.${target.sVlanId}.${target.vlanId}`
@@ -148,8 +125,8 @@ export function useInterfaceDeleteActions() {
             confirm={tVlan("delete.confirm")}
             details={[
               tVlan(`delete.types.${VLAN_LEVEL_KEY[target.level]}`),
-              addressCount(target.addresses),
-              target.description,
+              addressCount(row.addresses),
+              row.description,
             ]}
           />
         ),
@@ -360,6 +337,9 @@ export function useInterfaceDeleteActions() {
     /** `others` are the other configured virtual-ethernet ends: a configured peer goes with the interface. */
     virtualEthernet: (iface: VirtualEthernetInterface, others: VirtualEthernetInterface[]) => {
       const peer = configuredPeer(iface, others);
+      // The device fails the delete of a pair with an end in a network namespace: said up front, and Apply does not post.
+      const problem = virtualEthernetDeleteProblem(iface, others);
+      const refused = problem ? tVeth(`delete.${problem.key}`, problem.values) : null;
       return action(
         peer
           ? tVeth("delete.titlePair", { name: iface.name, peer: peer.name })
@@ -367,12 +347,11 @@ export function useInterfaceDeleteActions() {
         <DeleteDescription
           confirm={peer ? tVeth("delete.confirmPair") : tVeth("delete.confirm")}
           details={[addressCount(iface.addresses), vlans(vlanCount(iface))]}
+          warning={refused}
         />,
         tVeth("delete.failed"),
         async () => {
-          // The device fails the delete of a pair with an end in a network namespace; said here, without posting.
-          const refused = virtualEthernetDeleteProblem(iface, others);
-          if (refused) throw new Error(tVeth(`delete.${refused.key}`, refused.values));
+          if (refused) throw new Error(refused);
           return virtualEthernetService.deleteInterface(iface, others);
         },
       );

@@ -16,13 +16,14 @@ def test_virtual_ethernet_modals_live_under_interfaces():
     assert (COMP / "VirtualEthernetModal.tsx").exists()
     assert not (COMP / "CreateVirtualEthernetModal.tsx").exists()
     assert not (COMP / "EditVirtualEthernetModal.tsx").exists()
-    assert (COMP / "DeleteVirtualEthernetModal.tsx").exists()
+    assert not (COMP / "DeleteVirtualEthernetModal.tsx").exists()
 
 
 def test_interfaces_page_imports_virtual_ethernet_from_interfaces():
     page = PAGE.read_text()
     assert 'from "@/components/interfaces/VirtualEthernetModal"' in page
-    assert 'from "@/components/interfaces/DeleteVirtualEthernetModal"' in page
+    # The delete goes through the page's one shared confirm.
+    assert "deleteActions.virtualEthernet" in page
     assert "CreateVirtualEthernetModal" not in page
     assert "EditVirtualEthernetModal" not in page
     assert 'from "@/components/virtual-ethernet/' not in page
@@ -42,7 +43,7 @@ def test_screen_gates_version_only_leaves_on_capabilities():
         "ipv6_interface_identifier",
     ):
         assert f'"{feature}"' in save_ops
-    sources = (modal, save_ops, CLIENT.read_text(), PAGE.read_text(), (COMP / "DeleteVirtualEthernetModal.tsx").read_text())
+    sources = (modal, save_ops, CLIENT.read_text(), PAGE.read_text(), (COMP / "useInterfaceDeleteActions.tsx").read_text())
     for source in sources:
         assert "version_info" not in source
         assert "is_1_5" not in source

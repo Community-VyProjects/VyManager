@@ -26,7 +26,7 @@ import { useSearchParams } from "next/navigation";
 import { cn } from "@/lib/utils";
 import { ethernetService } from "@/lib/api/ethernet";
 import type { EthernetInterface, EthernetCapabilities, TransceiverStatus, VIFCConfig, VIFConfig, VIFSConfig } from "@/lib/api/types/ethernet";
-import { ethernetSubCapabilities, type VlanLevel } from "@/lib/api/ethernet-save-ops";
+import { ethernetSubCapabilities, findVlanTarget, type VlanDeleteTarget, type VlanLevel } from "@/lib/api/ethernet-save-ops";
 import { wireguardService, type WireGuardInterface } from "@/lib/api/wireguard";
 import { vxlanService, type VxlanInterface, type VxlanCapabilities } from "@/lib/api/vxlan";
 import { tunnelService, type TunnelInterface, type TunnelCapabilities } from "@/lib/api/tunnel";
@@ -61,11 +61,7 @@ import { vppService, type VppCapabilities, type VppBondingConfig, type VppBridge
 import { ALL_VPP_SUB_TYPES, vppRemovalHold, type VppRows } from "@/lib/api/vpp-save-ops";
 import { VppModal } from "@/components/vpp/VppModal";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
-import {
-  useInterfaceDeleteActions,
-  vlanTargetPresent,
-  type VlanDeleteTarget,
-} from "@/components/interfaces/useInterfaceDeleteActions";
+import { useInterfaceDeleteActions } from "@/components/interfaces/useInterfaceDeleteActions";
 import { vtiService, type VtiInterface, type VtiCapabilities } from "@/lib/api/vti";
 import { VtiModal } from "@/components/interfaces/VtiModal";
 import { wirelessService, type WirelessInterface, type WirelessCapabilities } from "@/lib/api/wireless";
@@ -115,12 +111,16 @@ function InterfacesPageInner() {
   const tBridge = useTranslations("bridgeInterface");
   const vppSubTypeLabel = (st: VppSubType) => tVpp(`subTypes.${st}.label`);
   const deleteActions = useInterfaceDeleteActions();
-  // The one page delete confirm. The subject stays set after close, so the text does not change while the
-  // dialog animates out; its action is built each render from the lists on screen.
+  // The one page delete confirm. Its action is built each render from the lists on screen, and a refresh
+  // that drops the subject closes it; the action it opened with stays set, so the text does not change
+  // while the dialog animates out.
   const [deleteOpen, setDeleteOpen] = useState(false);
-  const [deleteSubject, setDeleteSubject] = useState<DeleteSubject | null>(null);
+  const [deleteState, setDeleteState] = useState<{ subject: DeleteSubject; opened: PageConfirmAction } | null>(null);
   const openDelete = (subject: DeleteSubject) => {
-    setDeleteSubject(subject);
+    if (!canWriteSelectedType()) return;
+    const opened = deleteConfirm(subject);
+    if (!opened) return;
+    setDeleteState({ subject, opened });
     setDeleteOpen(true);
   };
   const [interfaces, setInterfaces] = useState<EthernetInterface[]>([]);
@@ -1007,12 +1007,13 @@ function InterfacesPageInner() {
       case "bridge":
         return confirmOf(bridgeInterfaces, subject.name, reload, deleteActions.bridge);
       case "vlan": {
-        const { parents, service } =
-          subject.parentType === "bridge"
-            ? { parents: bridgeInterfaces.map(bridgeAsVlanParent), service: bridgeService }
-            : vlanContext(subject.parentType);
-        if (!vlanTargetPresent(parents, subject.target)) return null;
-        return { ...deleteActions.vlan(subject.target, service), onSuccess: () => void reload() };
+        const { parents, service } = {
+          ethernet: { parents: interfaces, service: ethernetService },
+          bonding: { parents: bondingInterfaces, service: bondingService },
+          bridge: { parents: bridgeInterfaces, service: bridgeService },
+        }[subject.parentType];
+        const row = findVlanTarget(parents, subject.target);
+        return row ? { ...deleteActions.vlan(subject.target, row, service), onSuccess: () => void reload() } : null;
       }
       case "vpp": {
         const target = subject;
@@ -1047,8 +1048,8 @@ function InterfacesPageInner() {
       }
     }
   };
-  const shownDelete = deleteSubject && deleteConfirm(deleteSubject);
-  if (deleteOpen && !shownDelete) setDeleteOpen(false);
+  const currentDelete = deleteState && deleteConfirm(deleteState.subject);
+  if (deleteOpen && !currentDelete) setDeleteOpen(false);
 
   const filteredVifs = filterVlan(activeVifs);
   const filteredVifS = filterVlan(activeVifS);
@@ -1164,35 +1165,37 @@ function InterfacesPageInner() {
                   </TableCell>
                   <TableCell>
                     <div className="flex gap-1 justify-end">
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => openVlanModal(type, item)}
-                        className="h-7 w-7 p-0"
-                        disabled={!canWriteVlanParentType || refreshing}
-                        aria-label={tc("edit")}
-                      >
-                        <Pencil className="h-3.5 w-3.5" />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() =>
-                          openDeleteVlan({
-                            level: type,
-                            parentInterface: item.parentInterface,
-                            vlanId: item.vlan_id,
-                            sVlanId: item.sVlanId,
-                            description: item.description,
-                            addresses: item.addresses,
-                          })
-                        }
-                        className="h-7 w-7 p-0 text-destructive hover:text-destructive"
-                        disabled={!canWriteVlanParentType || refreshing}
-                        aria-label={tc("delete")}
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </Button>
+                      {canWriteVlanParentType && (
+                        <>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => openVlanModal(type, item)}
+                            className="h-7 w-7 p-0"
+                            disabled={refreshing}
+                            aria-label={tc("edit")}
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() =>
+                              openDeleteVlan({
+                                level: type,
+                                parentInterface: item.parentInterface,
+                                vlanId: item.vlan_id,
+                                sVlanId: item.sVlanId,
+                              })
+                            }
+                            className="h-7 w-7 p-0 text-destructive hover:text-destructive"
+                            disabled={refreshing}
+                            aria-label={tc("delete")}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </Button>
+                        </>
+                      )}
                     </div>
                   </TableCell>
                 </TableRow>
@@ -2631,26 +2634,30 @@ function InterfacesPageInner() {
                                       <Signal className="h-3.5 w-3.5" />
                                     </Button>
                                   ) : null}
-                                  <Button
-                                    variant="ghost"
-                                    size="sm"
-                                    onClick={() => openEthernetModal(iface)}
-                                    className="h-7 w-7 p-0"
-                                    disabled={(!canWrite(FeatureGroup.ETHERNET) && !canWrite(FeatureGroup.INTERFACES)) || refreshing}
-                                    aria-label={tc("edit")}
-                                  >
-                                    <Pencil className="h-3.5 w-3.5" />
-                                  </Button>
-                                  <Button
-                                    variant="ghost"
-                                    size="sm"
-                                    onClick={() => openDeleteEthernet(iface)}
-                                    className="h-7 w-7 p-0 text-destructive hover:text-destructive"
-                                    disabled={(!canWrite(FeatureGroup.ETHERNET) && !canWrite(FeatureGroup.INTERFACES)) || refreshing}
-                                    aria-label={tc("delete")}
-                                  >
-                                    <Trash2 className="h-3.5 w-3.5" />
-                                  </Button>
+                                  {(canWrite(FeatureGroup.ETHERNET) || canWrite(FeatureGroup.INTERFACES)) && (
+                                    <>
+                                      <Button
+                                        variant="ghost"
+                                        size="sm"
+                                        onClick={() => openEthernetModal(iface)}
+                                        className="h-7 w-7 p-0"
+                                        disabled={refreshing}
+                                        aria-label={tc("edit")}
+                                      >
+                                        <Pencil className="h-3.5 w-3.5" />
+                                      </Button>
+                                      <Button
+                                        variant="ghost"
+                                        size="sm"
+                                        onClick={() => openDeleteEthernet(iface)}
+                                        className="h-7 w-7 p-0 text-destructive hover:text-destructive"
+                                        disabled={refreshing}
+                                        aria-label={tc("delete")}
+                                      >
+                                        <Trash2 className="h-3.5 w-3.5" />
+                                      </Button>
+                                    </>
+                                  )}
                                 </div>
                               </TableCell>
                             </TableRow>
@@ -2736,7 +2743,7 @@ function InterfacesPageInner() {
                                     <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openVxlanModal(vx)} aria-label={tc("edit")}>
                                       <Pencil className="h-3.5 w-3.5" />
                                     </Button>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => openDeleteVxlan(vx)} aria-label={tc("delete")}>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => openDeleteVxlan(vx)} aria-label={tc("delete")} disabled={refreshing}>
                                       <Trash2 className="h-3.5 w-3.5" />
                                     </Button>
                                   </>
@@ -2898,7 +2905,7 @@ function InterfacesPageInner() {
                                     <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openDummyModal(dum)} aria-label={tc("edit")}>
                                       <Pencil className="h-3.5 w-3.5" />
                                     </Button>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => openDeleteDummy(dum)} aria-label={tc("delete")}>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => openDeleteDummy(dum)} aria-label={tc("delete")} disabled={refreshing}>
                                       <Trash2 className="h-3.5 w-3.5" />
                                     </Button>
                                   </>
@@ -2972,7 +2979,7 @@ function InterfacesPageInner() {
                                     <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openGeneveModal(gnv)} aria-label={tc("edit")}>
                                       <Pencil className="h-3.5 w-3.5" />
                                     </Button>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => openDeleteGeneve(gnv)} aria-label={tc("delete")}>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => openDeleteGeneve(gnv)} aria-label={tc("delete")} disabled={refreshing}>
                                       <Trash2 className="h-3.5 w-3.5" />
                                     </Button>
                                   </>
@@ -3043,7 +3050,7 @@ function InterfacesPageInner() {
                                     <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openL2tpv3Modal(iface)} aria-label={tc("edit")}>
                                       <Pencil className="h-3.5 w-3.5" />
                                     </Button>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => openDeleteL2tpv3(iface)} aria-label={tc("delete")}>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => openDeleteL2tpv3(iface)} aria-label={tc("delete")} disabled={refreshing}>
                                       <Trash2 className="h-3.5 w-3.5" />
                                     </Button>
                                   </>
@@ -3110,7 +3117,7 @@ function InterfacesPageInner() {
                                     <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setEditingInput(ifb)} aria-label={tc("edit")}>
                                       <Pencil className="h-3.5 w-3.5" />
                                     </Button>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => openDeleteInput(ifb)} aria-label={tc("delete")}>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => openDeleteInput(ifb)} aria-label={tc("delete")} disabled={refreshing}>
                                       <Trash2 className="h-3.5 w-3.5" />
                                     </Button>
                                   </>
@@ -3178,7 +3185,7 @@ function InterfacesPageInner() {
                                     <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setEditingLoopback(lo)} aria-label={tc("edit")}>
                                       <Pencil className="h-3.5 w-3.5" />
                                     </Button>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => openDeleteLoopback(lo)} aria-label={tc("delete")}>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => openDeleteLoopback(lo)} aria-label={tc("delete")} disabled={refreshing}>
                                       <Trash2 className="h-3.5 w-3.5" />
                                     </Button>
                                   </>
@@ -3270,7 +3277,7 @@ function InterfacesPageInner() {
                                       <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openMacsecModal(iface)} aria-label={tc("edit")}>
                                         <Pencil className="h-3.5 w-3.5" />
                                       </Button>
-                                      <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => openDeleteMacsec(iface)} aria-label={tc("delete")}>
+                                      <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => openDeleteMacsec(iface)} aria-label={tc("delete")} disabled={refreshing}>
                                         <Trash2 className="h-3.5 w-3.5" />
                                       </Button>
                                     </>
@@ -3357,7 +3364,7 @@ function InterfacesPageInner() {
                                     <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openPppoeModal(iface)} aria-label={tc("edit")}>
                                       <Pencil className="h-3.5 w-3.5" />
                                     </Button>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => openDeletePppoe(iface)} aria-label={tc("delete")}>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => openDeletePppoe(iface)} aria-label={tc("delete")} disabled={refreshing}>
                                       <Trash2 className="h-3.5 w-3.5" />
                                     </Button>
                                   </>
@@ -3460,7 +3467,7 @@ function InterfacesPageInner() {
                                     <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openPseudoEthernetModal(iface)} aria-label={tc("edit")}>
                                       <Pencil className="h-3.5 w-3.5" />
                                     </Button>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => openDeletePseudoEthernet(iface)} aria-label={tc("delete")}>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => openDeletePseudoEthernet(iface)} aria-label={tc("delete")} disabled={refreshing}>
                                       <Trash2 className="h-3.5 w-3.5" />
                                     </Button>
                                   </>
@@ -3537,7 +3544,7 @@ function InterfacesPageInner() {
                                     <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setEditingSstpc(iface)} aria-label={tc("edit")}>
                                       <Pencil className="h-3.5 w-3.5" />
                                     </Button>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => openDeleteSstpc(iface)} aria-label={tc("delete")}>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => openDeleteSstpc(iface)} aria-label={tc("delete")} disabled={refreshing}>
                                       <Trash2 className="h-3.5 w-3.5" />
                                     </Button>
                                   </>
@@ -3817,7 +3824,7 @@ function InterfacesPageInner() {
                                           <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openVppModal({ data: iface, subType })} aria-label={tc("edit")}>
                                             <Pencil className="h-3.5 w-3.5" />
                                           </Button>
-                                          <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => openDeleteVpp({ name: iface.name, subType })} aria-label={tc("delete")}>
+                                          <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => openDeleteVpp({ name: iface.name, subType })} aria-label={tc("delete")} disabled={refreshing}>
                                             <Trash2 className="h-3.5 w-3.5" />
                                           </Button>
                                         </>
@@ -4097,8 +4104,6 @@ function InterfacesPageInner() {
                                                               level: "vif",
                                                               parentInterface: br.name,
                                                               vlanId: vif.vlan_id,
-                                                              description: vif.description,
-                                                              addresses: vif.addresses,
                                                             })
                                                           }
                                                           aria-label={tc("delete")}
@@ -4739,7 +4744,11 @@ function InterfacesPageInner() {
           capabilities={bridgeSubCapabilities(bridgeCapabilities)}
         />
       )}
-      <PageConfirmDialog open={deleteOpen} onOpenChange={setDeleteOpen} action={shownDelete} />
+      <PageConfirmDialog
+        open={deleteOpen}
+        onOpenChange={setDeleteOpen}
+        action={currentDelete ?? deleteState?.opened ?? null}
+      />
     </AppLayout>
   );
 }

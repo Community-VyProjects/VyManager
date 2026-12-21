@@ -34,9 +34,9 @@ import {
   type VlanConfig,
   type VlanForm,
   type VlanLevel,
+  VLAN_LEVEL_KEY,
 } from "@/lib/api/ethernet-save-ops";
 import { caughtMessage } from "@/lib/api-error";
-import { VLAN_LEVEL_KEY } from "@/components/interfaces/useInterfaceDeleteActions";
 import {
   AddressField,
   CheckField,

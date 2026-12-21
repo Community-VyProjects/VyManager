@@ -1472,7 +1472,7 @@ describe("the wireless screen's sources", () => {
     assert.ok(securityTab.includes("<div key={index} role=\"group\" aria-labelledby={titleId}"));
   });
 
-  it("remounts both dialogs per open from the page and re-reads the device after a save or delete", () => {
+  it("remounts the dialog per open from the page and re-reads the device after a save or delete", () => {
     assert.match(page, /<WirelessModal\s+key=\{wirelessModalKey\}\s+open=\{wirelessModalOpen\}\s+onOpenChange=\{setWirelessModalOpen\}\s+onSuccess=\{reload\}/);
     assert.ok(page.includes("return confirmOf(wirelessInterfaces, subject.name, reload, deleteActions.wireless);"));
     assert.ok(page.includes("others={wirelessInterfaces.filter((i) => i.name !== editingWireless?.name)}"));

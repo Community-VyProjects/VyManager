@@ -198,10 +198,12 @@ describe("page confirm dialog", () => {
   it("deletes every interface kind, VLAN and VPP interface through the one interfaces page confirm", () => {
     const page = read("src/app/network/interfaces/page.tsx");
     assert.equal(page.match(/<PageConfirmDialog\b/g)?.length, 1);
-    assert.match(page, /<PageConfirmDialog open=\{deleteOpen\} onOpenChange=\{setDeleteOpen\} action=\{shownDelete\} \/>/);
-    assert.equal(page.match(/setDeleteSubject\(/g)?.length, 1);
+    assert.match(page, /<PageConfirmDialog\n\s*open=\{deleteOpen\}\n\s*onOpenChange=\{setDeleteOpen\}\n\s*action=\{currentDelete \?\? deleteState\?\.opened \?\? null\}\n\s*\/>/);
+    assert.equal(page.match(/setDeleteState\(/g)?.length, 1);
+    // Only a writer opens it, and only for a subject on screen.
+    assert.match(page, /const openDelete = \(subject: DeleteSubject\) => \{\n\s*if \(!canWriteSelectedType\(\)\) return;\n\s*const opened = deleteConfirm\(subject\);\n\s*if \(!opened\) return;/);
     // Built each render from the lists on screen; a refresh that drops the subject closes the confirm.
-    assert.match(page, /const shownDelete = deleteSubject && deleteConfirm\(deleteSubject\);\n\s*if \(deleteOpen && !shownDelete\) setDeleteOpen\(false\);/);
+    assert.match(page, /const currentDelete = deleteState && deleteConfirm\(deleteState\.subject\);\n\s*if \(deleteOpen && !currentDelete\) setDeleteOpen\(false\);/);
     assert.match(page, /const row = rows\.find\(\(r\) => r\.name === name\);\n\s*return row \? \{ \.\.\.build\(row\), onSuccess: \(\) => void done\(\) \} : null;/);
     for (const kind of [
       "ethernet", "vxlan", "tunnel", "dummy", "geneve", "input", "l2tpv3", "loopback", "macsec", "bonding",
@@ -210,7 +212,8 @@ describe("page confirm dialog", () => {
       assert.match(page, new RegExp(`case "${kind}":`), kind);
       assert.match(page, new RegExp(`openDelete\\(\\{ kind: "${kind}"`), kind);
     }
-    assert.match(page, /if \(!vlanTargetPresent\(parents, subject\.target\)\) return null;/);
+    assert.match(page, /const row = findVlanTarget\(parents, subject\.target\);\n\s*return row \? \{ \.\.\.deleteActions\.vlan\(subject\.target, row, service\), onSuccess: \(\) => void reload\(\) \} : null;/);
+    assert.match(page, /bridge: \{ parents: bridgeInterfaces, service: bridgeService \},/);
     assert.match(page, /if \(!vppRows\[target\.subType\]\.some\(\(row\) => row\.name === target\.name\)\) return null;/);
     assert.doesNotMatch(page, /: ApiError = \{/);
 
@@ -219,13 +222,16 @@ describe("page confirm dialog", () => {
     for (const service of ["inputService", "loopbackService", "sstpcService"]) {
       assert.match(actions, new RegExp(`async \\(\\) => throwIfFailed\\(await ${service}\\.deleteInterface\\(iface\\.name\\)\\),`), service);
     }
-    assert.match(actions, /if \(refused\) throw new Error\(tVeth\(`delete\.\$\{refused\.key\}`, refused\.values\)\);\n\s*return virtualEthernetService\.deleteInterface\(iface, others\);/);
+    // A pair the device cannot delete is said when the confirm opens, and Apply does not post.
+    assert.match(actions, /warning=\{refused\}/);
+    assert.match(actions, /if \(refused\) throw new Error\(refused\);\n\s*return virtualEthernetService\.deleteInterface\(iface, others\);/);
 
     // The VLAN dialogs of the pseudo- and virtual-ethernet modals use the same confirm.
     for (const file of ["PseudoEthernetModal", "VirtualEthernetModal"]) {
       const modal = read(`src/components/interfaces/${file}.tsx`);
-      assert.match(modal, /<PageConfirmDialog open=\{deleteVlanOpen\} onOpenChange=\{setDeleteVlanOpen\} action=\{deleteVlanConfirm\} \/>/, file);
-      assert.match(modal, /if \(deleteVlanOpen && !deleteVlanConfirm\) setDeleteVlanOpen\(false\);/, file);
+      assert.match(modal, /action=\{currentDeleteVlan \?\? deleteVlan\?\.opened \?\? null\}/, file);
+      assert.match(modal, /const row = live && findVlanTarget\(\[live\], target\);/, file);
+      assert.match(modal, /if \(deleteVlanOpen && !currentDeleteVlan\) setDeleteVlanOpen\(false\);/, file);
       assert.doesNotMatch(modal, /const LEVEL_KEY\b/, file);
     }
     assert.doesNotMatch(read("src/components/network/ComprehensiveVLANModal.tsx"), /const LEVEL_KEY\b/);

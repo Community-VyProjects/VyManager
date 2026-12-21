@@ -17,7 +17,7 @@ def test_cloned_create_edit_files_are_gone():
     assert not (COMP / "CreateL2TPv3Modal.tsx").exists()
     assert not (COMP / "EditL2TPv3Modal.tsx").exists()
     assert (COMP / "L2TPv3Modal.tsx").exists()
-    assert (COMP / "DeleteL2TPv3Modal.tsx").exists()
+    assert not (COMP / "DeleteL2TPv3Modal.tsx").exists()
 
 
 def test_unified_modal_has_existing_and_both_ops():
@@ -35,7 +35,8 @@ def test_unified_modal_has_existing_and_both_ops():
 def test_interfaces_page_uses_unified_modal():
     page = PAGE.read_text()
     assert 'from "@/components/interfaces/L2TPv3Modal"' in page
-    assert 'from "@/components/interfaces/DeleteL2TPv3Modal"' in page
+    # The delete goes through the page's one shared confirm.
+    assert "deleteActions.l2tpv3" in page
     assert 'from "@/components/l2tpv3/' not in page
     assert "L2TPv3Modal" in page
     assert 'from "@/components/l2tpv3/CreateL2TPv3Modal"' not in page

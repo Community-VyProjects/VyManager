@@ -21,7 +21,7 @@ def test_cloned_create_edit_files_are_gone():
     assert not (COMP / "CreateMacsecModal.tsx").exists()
     assert not (COMP / "EditMacsecModal.tsx").exists()
     assert (COMP / "MacsecModal.tsx").exists()
-    assert (COMP / "DeleteMacsecModal.tsx").exists()
+    assert not (COMP / "DeleteMacsecModal.tsx").exists()
 
 
 def test_unified_modal_has_existing_and_both_ops():
@@ -45,7 +45,8 @@ def test_client_create_and_update_go_through_save_ops():
 def test_interfaces_page_uses_unified_modal():
     page = PAGE.read_text()
     assert 'from "@/components/interfaces/MacsecModal"' in page
-    assert 'from "@/components/interfaces/DeleteMacsecModal"' in page
+    # The delete goes through the page's one shared confirm.
+    assert "deleteActions.macsec" in page
     assert 'from "@/components/macsec/' not in page
     assert "MacsecModal" in page
     assert "key={macsecModalKey}" in page
