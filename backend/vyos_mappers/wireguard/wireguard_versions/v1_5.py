@@ -25,6 +25,11 @@ class WireGuardMapperV1_5(WireGuardMapper):
     def requires_peer(self) -> bool:
         return False
 
+    def address_allows_ipv6_network(self) -> bool:
+        """1.5 validates ``address`` as ``interface-address``, which takes an
+        IPv6 network address (``2001:db8::/64``)."""
+        return True
+
     def ranges(self) -> Dict[str, Dict[str, int]]:
         return {
             **super().ranges(),

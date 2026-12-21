@@ -18,6 +18,8 @@ const CALLERS = [
   "src/app/service/pppoe-server/page.tsx",
   "src/app/vpn/ipsec/page.tsx",
   "src/app/vpn/l2tp/page.tsx",
+  "src/app/vpn/openvpn/page.tsx",
+  "src/app/vpn/wireguard/page.tsx",
   "src/components/babel/BabelContent.tsx",
   "src/components/bfd/BfdContent.tsx",
   "src/components/bgp/BgpContent.tsx",
@@ -111,6 +113,7 @@ const REMOVED_COPIES = [
   "src/components/network/DeleteVLANModal.tsx",
   "src/components/igmp-proxy/DeleteIgmpProxyInterfaceModal.tsx",
   "src/components/nhrp/NhrpDeleteDialog.tsx",
+  "src/components/openvpn/DeleteOpenvpnModal.tsx",
   "src/components/openfabric/OpenfabricDeleteDialog.tsx",
   "src/components/ospf/DeleteOspfModal.tsx",
   "src/components/ospfv3/DeleteOspfv3Modal.tsx",
@@ -138,6 +141,8 @@ const REMOVED_COPIES = [
   "src/components/traffic-engineering/DeleteTeItemModal.tsx",
   "src/components/vpn/ipsec/DeleteConfirmModal.tsx",
   "src/components/vpn/l2tp/DeleteConfirmModal.tsx",
+  "src/components/vpn/DeleteInterfaceModal.tsx",
+  "src/components/vpn/DeletePeerModal.tsx",
 ];
 
 describe("page confirm dialog", () => {
@@ -411,6 +416,35 @@ describe("page confirm dialog", () => {
     assert.equal(page.match(/openConfirm\(\{ kind:/g)?.length, 12);
     assert.doesNotMatch(page, /setDeleteTarget|deleteTarget|bouncing/);
     assert.doesNotMatch(read("src/components/vpn/ipsec/index.ts"), /DeleteConfirmModal/);
+  });
+
+  it("builds the OpenVPN and WireGuard deletes each render and closes the confirm when a reload drops its subject", () => {
+    for (const file of ["src/app/vpn/openvpn/page.tsx", "src/app/vpn/wireguard/page.tsx"]) {
+      const page = read(file);
+      assert.match(page, /<PageConfirmDialog\n\s*open=\{confirmOpen\}\n\s*onOpenChange=\{setConfirmOpen\}\n\s*action=\{confirmSubject && pageConfirm\(confirmSubject\)\}\n\s*\/>/, file);
+      assert.equal(page.match(/setConfirmSubject\(/g)?.length, 1, file);
+      assert.match(page, /const openConfirm = \(subject: ConfirmSubject\) => \{\n\s*if \(!hasWrite\) return;\n\s*setConfirmSubject\(subject\);/, file);
+      // The page stays mounted across a reload, so a refresh that drops the subject closes the confirm.
+      assert.match(page, /if \(confirmOpen && !subjectPresent\) setConfirmOpen\(false\);/, file);
+      assert.doesNotMatch(page, /deletingInterface|deletingPeer|deleteKey/, file);
+    }
+    const openvpn = read("src/app/vpn/openvpn/page.tsx");
+    assert.match(openvpn, /const subjectPresent = confirmSubject !== null && existingNames\.includes\(confirmSubject\.name\);/);
+    assert.match(openvpn, /run: \(\) => openvpnService\.deleteInterface\(subject\.name\),\n\s*onSuccess: reload,/);
+    assert.equal(openvpn.match(/openConfirm\(\{ kind:/g)?.length, 1);
+    const wireguard = read("src/app/vpn/wireguard/page.tsx");
+    assert.match(
+      wireguard,
+      /\(confirmSubject\?\.kind !== "peer" \|\| confirmIface\.peers\.some\(\(p\) => p\.name === confirmSubject\.name\)\);/,
+    );
+    // 1.4 keeps the last peer: the confirm says so on open, and Apply does not post.
+    assert.match(wireguard, /if \(blocked\) throw new Error\(problemText\(blocked\)\);\n\s*return wireguardService\.deletePeer\(subject\.interface, subject\.name\);/);
+    assert.match(wireguard, /\{blocked && <span className="mt-2 block text-sm font-medium text-destructive">\{problemText\(blocked\)\}<\/span>\}/);
+    // Deleting the selected interface clears the selection after the dialog closed.
+    assert.match(wireguard, /onSuccess: \(\) => \{\n(\s*\/\/[^\n]*\n)?\s*setSelectedInterface\(\(selected\) => \(selected === subject\.name \? null : selected\)\);/);
+    assert.equal(wireguard.match(/wireguardService\.delete\w*\(/g)?.length, 2);
+    assert.equal(wireguard.match(/openConfirm\(\{ kind:/g)?.length, 2);
+    assert.doesNotMatch(read("src/components/vpn/index.ts"), /Delete\w*Modal/);
   });
 
   it("closes the NHRP and OpenFabric confirm when a refresh drops its subject", () => {

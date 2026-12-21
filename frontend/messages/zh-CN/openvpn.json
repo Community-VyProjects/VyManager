@@ -155,8 +155,7 @@
     "routeWithMetric": "{route}（度量值 {metric}）"
   },
   "delete": {
-    "title": "删除接口：{name}",
-    "confirm": "确定要删除此 OpenVPN 接口吗？此操作无法撤销。",
+    "confirm": "删除 OpenVPN 接口 <mono>{name}</mono>？",
     "failed": "删除 OpenVPN 接口失败",
     "mode": "模式：{mode}",
     "protocol": "协议：{protocol}",

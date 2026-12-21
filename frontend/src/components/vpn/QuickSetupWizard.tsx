@@ -16,7 +16,6 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Progress } from "@/components/ui/progress";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Wand2, Loader2, Check, Copy, ArrowRight, ArrowLeft, Server, Users, Sparkles, ShieldCheck, Download } from "lucide-react";
 import { wireguardService, type WireGuardCapabilities, type WireGuardInterface } from "@/lib/api/wireguard";
@@ -31,7 +30,7 @@ import {
   wireguardRange,
   type QuickSetupInput,
 } from "@/lib/api/wireguard-save-ops";
-import { thrownMessage } from "@/lib/api-error";
+import { caughtMessage } from "@/lib/api-error";
 import { copyText } from "@/lib/clipboard";
 import { downloadText } from "@/lib/download";
 import { useWireGuardProblemText } from "./wireguard-problem";
@@ -153,7 +152,7 @@ export function QuickSetupWizard({
       });
       setStep("complete");
     } catch (err) {
-      setError(thrownMessage(err, t("quickSetup.setupFailed")));
+      setError(caughtMessage(err, t("quickSetup.setupFailed")));
     } finally {
       setLoading(false);
     }
@@ -215,7 +214,7 @@ export function QuickSetupWizard({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Wand2 className="h-5 w-5 text-primary" />
-            {t("quickSetup.title")}
+            {t("shared.quickSetupWizard")}
           </DialogTitle>
           <DialogDescription>
             {step === "welcome" && t("quickSetup.welcomeDescription")}
@@ -227,7 +226,7 @@ export function QuickSetupWizard({
 
         <Progress value={getProgress()} className="h-1" />
 
-        <ScrollArea className="flex-1 min-h-0 pr-4">
+        <div className="flex-1 min-h-0 overflow-y-auto pr-4">
           {step === "welcome" && (
             <div className="space-y-4 py-4">
               <div className="rounded-lg bg-gradient-to-br from-primary/10 to-primary/5 border border-primary/20 p-6 text-center">
@@ -275,7 +274,7 @@ export function QuickSetupWizard({
           {step === "server" && (
             <div className="space-y-4 py-2">
               <div className="space-y-2">
-                <Label htmlFor="wizard-interface">{t("quickSetup.interfaceName")}</Label>
+                <Label htmlFor="wizard-interface">{t("shared.interfaceName")}</Label>
                 <Input
                   id="wizard-interface"
                   value={input.interfaceName}
@@ -298,7 +297,7 @@ export function QuickSetupWizard({
               </div>
 
               <div className="space-y-2">
-                <Label htmlFor="wizard-port">{t("quickSetup.listenPort")}</Label>
+                <Label htmlFor="wizard-port">{t("shared.listenPort")}</Label>
                 <Input
                   id="wizard-port"
                   inputMode="numeric"
@@ -346,7 +345,7 @@ export function QuickSetupWizard({
           {step === "client" && (
             <div className="space-y-4 py-2">
               <div className="space-y-2">
-                <Label htmlFor="wizard-client-name">{t("quickSetup.clientName")}</Label>
+                <Label htmlFor="wizard-client-name">{t("shared.clientName")}</Label>
                 <Input
                   id="wizard-client-name"
                   value={input.clientName}
@@ -357,7 +356,7 @@ export function QuickSetupWizard({
               </div>
 
               <div className="space-y-2">
-                <Label htmlFor="wizard-client-addr">{t("quickSetup.clientAddress")}</Label>
+                <Label htmlFor="wizard-client-addr">{t("shared.clientAddress")}</Label>
                 <Input
                   id="wizard-client-addr"
                   value={input.clientAddress}
@@ -400,7 +399,7 @@ export function QuickSetupWizard({
                 <div className="pt-2 border-t">
                   <div className="flex items-center justify-between mb-1">
                     <span className="text-xs text-muted-foreground">
-                      {t("quickSetup.serverPublicKey")}
+                      {t("shared.serverPublicKey")}
                     </span>
                     <Button
                       type="button"
@@ -412,12 +411,12 @@ export function QuickSetupWizard({
                       {copied === "server" ? (
                         <>
                           <Check className="h-3 w-3" />
-                          {t("quickSetup.copied")}
+                          {t("shared.copied")}
                         </>
                       ) : (
                         <>
                           <Copy className="h-3 w-3" />
-                          {t("quickSetup.copy")}
+                          {t("shared.copy")}
                         </>
                       )}
                     </Button>
@@ -462,7 +461,7 @@ export function QuickSetupWizard({
                       className="gap-2"
                     >
                       <Download className="h-4 w-4" />
-                      {t("quickSetup.download")}
+                      {t("shared.download")}
                     </Button>
                   </div>
                   <p className="text-xs text-center text-muted-foreground">
@@ -472,7 +471,7 @@ export function QuickSetupWizard({
               )}
             </div>
           )}
-        </ScrollArea>
+        </div>
 
         <FormErrorLine message={error} />
 
@@ -480,11 +479,11 @@ export function QuickSetupWizard({
           {step !== "welcome" && step !== "complete" && (
             <Button variant="outline" onClick={handleBack} disabled={loading}>
               <ArrowLeft className="mr-2 h-4 w-4" />
-              {t("quickSetup.back")}
+              {t("shared.back")}
             </Button>
           )}
           {step === "complete" ? (
-            <Button onClick={() => handleOpenChange(false)}>{t("quickSetup.done")}</Button>
+            <Button onClick={() => handleOpenChange(false)}>{t("shared.done")}</Button>
           ) : (
             <Button onClick={handleNext} disabled={loading}>
               {loading ? (
@@ -504,7 +503,7 @@ export function QuickSetupWizard({
                 </>
               ) : (
                 <>
-                  {t("quickSetup.next")}
+                  {t("shared.next")}
                   <ArrowRight className="ml-2 h-4 w-4" />
                 </>
               )}

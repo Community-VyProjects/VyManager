@@ -14,7 +14,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Separator } from "@/components/ui/separator";
@@ -22,6 +21,7 @@ import { InterfaceSelect } from "@/components/ui/interface-select";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { VrfSelect } from "@/components/ui/vrf-select";
+import { AdjustMssField } from "@/components/interfaces/AdjustMssField";
 import {
   AlertCircle,
   Key,
@@ -40,8 +40,6 @@ import {
   type WireGuardRange,
 } from "@/lib/api/wireguard";
 import {
-  MSS_CUSTOM,
-  MSS_NONE,
   NO_INTERFACE_DRAFTS,
   interfaceForm,
   interfaceProblem,
@@ -54,7 +52,7 @@ import {
   type InterfaceIpForm,
   type InterfaceIpv6Form,
 } from "@/lib/api/wireguard-save-ops";
-import { answeredMessage, caughtMessage } from "@/lib/api-error";
+import { caughtMessage } from "@/lib/api-error";
 import { copyText } from "@/lib/clipboard";
 import { lockedIdentity, modalIsEdit, modalWriteKind } from "@/lib/modal-mode";
 import { useWireGuardProblemText } from "./wireguard-problem";
@@ -101,7 +99,6 @@ export function InterfaceModal({
 
   const lockedName = lockedIdentity(existing, (i) => i.name, name);
   const peerRequired = !isEdit && peerRequiredOnCreate(capabilities);
-  const mssKeywords = capabilities?.values.adjust_mss ?? [];
   const sourceValidationValues = capabilities?.values.source_validation ?? [];
   const acceptDadValues = capabilities?.values.accept_dad ?? [];
   const noneItem = { label: tc("none"), value: "" };
@@ -124,7 +121,7 @@ export function InterfaceModal({
       update({ privateKey: result.private_key });
       setGeneratedPublicKey(result.public_key);
     } catch (err) {
-      setError(answeredMessage(err, t("interfaceModal.generateKeypairFailed")));
+      setError(caughtMessage(err, t("shared.generateKeypairFailed")));
     } finally {
       setGenerating(false);
     }
@@ -195,40 +192,6 @@ export function InterfaceModal({
     </div>
   );
 
-  /** `adjust-mss`: default, a capability keyword, or a number in `ranges.adjust_mss`. */
-  const mssField = (
-    id: string,
-    mode: string,
-    custom: string,
-    onChange: (patch: { mssMode?: string; mssCustom?: string }) => void,
-  ) => (
-    <div className="space-y-2 rounded-lg border p-3">
-      <Label htmlFor={id}>{t("interfaceModal.mssClamping")}</Label>
-      <Select value={mode} onValueChange={(mssMode) => onChange({ mssMode })}>
-        <SelectTrigger id={id}>
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          <SelectItem value={MSS_NONE}>{tc("default")}</SelectItem>
-          {mssKeywords.map((keyword) => (
-            <SelectItem key={keyword} value={keyword}>{keyword}</SelectItem>
-          ))}
-          <SelectItem value={MSS_CUSTOM}>{t("interfaceModal.mssCustom")}</SelectItem>
-        </SelectContent>
-      </Select>
-      {mode === MSS_CUSTOM && (
-        <Input
-          id={`${id}Value`}
-          aria-label={t("interfaceModal.mssCustom")}
-          inputMode="numeric"
-          value={custom}
-          onChange={(e) => onChange({ mssCustom: e.target.value })}
-          placeholder={rangeHint(wireguardRange(capabilities, "adjust_mss"))}
-        />
-      )}
-    </div>
-  );
-
   const valueSelect = (id: string, label: string, value: string, names: string[], onChange: (value: string) => void) => (
     <div className="space-y-2">
       <Label htmlFor={id}>{label}</Label>
@@ -266,7 +229,7 @@ export function InterfaceModal({
           <div className="flex-1 min-h-0 overflow-y-auto pr-4">
             <Tabs defaultValue="basic" className="w-full">
               <TabsList className="grid w-full grid-cols-3">
-                <TabsTrigger value="basic">{t("interfaceModal.tabBasic")}</TabsTrigger>
+                <TabsTrigger value="basic">{t("shared.tabBasic")}</TabsTrigger>
                 <TabsTrigger value="advanced">{t("interfaceModal.tabAdvanced")}</TabsTrigger>
                 <TabsTrigger value="ip">{t("interfaceModal.tabIp")}</TabsTrigger>
               </TabsList>
@@ -286,7 +249,7 @@ export function InterfaceModal({
                 )}
 
                 <div className="space-y-2">
-                  <Label htmlFor="wg-name">{t("interfaceModal.interfaceName")}</Label>
+                  <Label htmlFor="wg-name">{t("shared.interfaceName")}</Label>
                   <Input
                     id="wg-name"
                     value={lockedName.value}
@@ -298,7 +261,7 @@ export function InterfaceModal({
                 </div>
 
                 <div className="space-y-2">
-                  <Label htmlFor="wg-description">{t("interfaceModal.descriptionOptional")}</Label>
+                  <Label htmlFor="wg-description">{t("shared.descriptionOptional")}</Label>
                   <Input
                     id="wg-description"
                     value={form.description}
@@ -309,7 +272,7 @@ export function InterfaceModal({
                 </div>
 
                 <div className="space-y-2">
-                  <Label htmlFor="wg-privateKey">{t("interfaceModal.privateKey")}</Label>
+                  <Label htmlFor="wg-privateKey">{t("shared.privateKey")}</Label>
                   <div className="flex gap-2">
                     <div className="relative flex-1">
                       <Input
@@ -323,7 +286,7 @@ export function InterfaceModal({
                         }}
                         placeholder={
                           isEdit
-                            ? t("interfaceModal.keepKeyPlaceholder")
+                            ? t("shared.keepKeyPlaceholder")
                             : t("interfaceModal.privateKeyPlaceholder")
                         }
                         className="pr-10 font-mono text-sm"
@@ -355,7 +318,7 @@ export function InterfaceModal({
                       ) : (
                         <Sparkles className="h-4 w-4" />
                       )}
-                      {isEdit ? t("interfaceModal.regenerate") : t("interfaceModal.generate")}
+                      {isEdit ? t("interfaceModal.regenerate") : t("shared.generate")}
                     </Button>
                   </div>
                 </div>
@@ -366,7 +329,7 @@ export function InterfaceModal({
                       <Label className="text-sm font-medium text-green-600">
                         {isEdit
                           ? t("interfaceModal.newPublicKeyShare")
-                          : t("interfaceModal.publicKeyShare")}
+                          : t("shared.publicKeyShare")}
                       </Label>
                       <Button
                         type="button"
@@ -378,12 +341,12 @@ export function InterfaceModal({
                         {copied ? (
                           <>
                             <Check className="h-3 w-3" />
-                            {t("interfaceModal.copied")}
+                            {t("shared.copied")}
                           </>
                         ) : (
                           <>
                             <Copy className="h-3 w-3" />
-                            {t("interfaceModal.copy")}
+                            {t("shared.copy")}
                           </>
                         )}
                       </Button>
@@ -405,7 +368,7 @@ export function InterfaceModal({
                 />
 
                 <div className="space-y-2">
-                  <Label htmlFor="wg-port">{t("interfaceModal.listenPort")}</Label>
+                  <Label htmlFor="wg-port">{t("shared.listenPort")}</Label>
                   {numberInput("wg-port", form.port, (port) => update({ port }), wireguardRange(capabilities, "port"))}
                 </div>
               </TabsContent>
@@ -471,7 +434,7 @@ export function InterfaceModal({
 
               <TabsContent value="ip" className="space-y-4 mt-4">
                 <h4 className="text-sm font-medium">{t("interfaceModal.ipv4Settings")}</h4>
-                {mssField("wg-mss", form.mssMode, form.mssCustom, update)}
+                <AdjustMssField id="wg-mss" value={form.mss} onChange={(mss) => update({ mss })} />
                 <div className="grid grid-cols-2 gap-4">
                   {numberField("wg-arpCacheTimeout", t("interfaceModal.arpCacheTimeout"), form.ip.arpCacheTimeout,
                     (arpCacheTimeout) => updateIp({ arpCacheTimeout }), wireguardRange(capabilities, "arp_cache_timeout"))}
@@ -500,7 +463,7 @@ export function InterfaceModal({
                 <Separator />
 
                 <h4 className="text-sm font-medium">{t("interfaceModal.ipv6Settings")}</h4>
-                {mssField("wg-ipv6Mss", form.ipv6.mssMode, form.ipv6.mssCustom, updateIpv6)}
+                <AdjustMssField id="wg-ipv6Mss" value={form.ipv6.mss} onChange={(mss) => updateIpv6({ mss })} />
                 <div className="grid grid-cols-2 gap-4">
                   {valueSelect("wg-ipv6AcceptDad", t("interfaceModal.acceptDad"), form.ipv6.acceptDad, acceptDadValues,
                     (acceptDad) => updateIpv6({ acceptDad }))}

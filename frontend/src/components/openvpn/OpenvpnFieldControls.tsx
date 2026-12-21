@@ -5,7 +5,7 @@
 import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
-import { thrownMessage } from "@/lib/api-error";
+import { caughtMessage } from "@/lib/api-error";
 import type { OpenvpnCapabilities } from "@/lib/api/openvpn";
 import {
   MODE_CLIENT,
@@ -69,7 +69,7 @@ export function useOpenvpnPki(open: boolean): { pki: OpenvpnPkiNames; pkiError: 
         setPkiError(null);
       })
       .catch((err) => {
-        if (active) setPkiError(thrownMessage(err, tp("page.failedToLoad")));
+        if (active) setPkiError(caughtMessage(err, tp("page.failedToLoad")));
       });
     return () => {
       active = false;

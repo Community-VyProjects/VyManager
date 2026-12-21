@@ -42,7 +42,7 @@ import {
   wireguardRange,
   type PeerForm,
 } from "@/lib/api/wireguard-save-ops";
-import { answeredMessage, caughtMessage } from "@/lib/api-error";
+import { caughtMessage } from "@/lib/api-error";
 import { lockedIdentity, modalIsEdit, modalWriteKind } from "@/lib/modal-mode";
 import { useWireGuardProblemText } from "./wireguard-problem";
 
@@ -101,7 +101,7 @@ export function PeerModal({
         update({ presharedKey: result.preshared_key });
       }
     } catch (err) {
-      setError(answeredMessage(err, t("peerModal.generatePskFailed")));
+      setError(caughtMessage(err, t("peerModal.generatePskFailed")));
     } finally {
       setGenerating(false);
     }
@@ -161,13 +161,13 @@ export function PeerModal({
           <div className="flex-1 min-h-0 overflow-y-auto pr-4">
             <Tabs defaultValue="basic" className="w-full">
               <TabsList className="grid w-full grid-cols-2">
-                <TabsTrigger value="basic">{t("peerModal.tabBasic")}</TabsTrigger>
+                <TabsTrigger value="basic">{t("shared.tabBasic")}</TabsTrigger>
                 <TabsTrigger value="endpoint">{t("peerModal.tabEndpoint")}</TabsTrigger>
               </TabsList>
 
               <TabsContent value="basic" className="space-y-4 mt-4">
                 <div className="space-y-2">
-                  <Label htmlFor="peer-name">{t("peerModal.peerName")}</Label>
+                  <Label htmlFor="peer-name">{t("shared.peerName")}</Label>
                   <Input
                     id="peer-name"
                     value={lockedName.value}
@@ -181,7 +181,7 @@ export function PeerModal({
 
                 <div className="space-y-2">
                   <Label htmlFor="peer-description">
-                    {isEdit ? tc("description") : t("peerModal.descriptionOptional")}
+                    {isEdit ? tc("description") : t("shared.descriptionOptional")}
                   </Label>
                   <Input
                     id="peer-description"
@@ -193,7 +193,7 @@ export function PeerModal({
                 </div>
 
                 <div className="space-y-2">
-                  <Label htmlFor="peer-public-key">{t("peerModal.publicKey")}</Label>
+                  <Label htmlFor="peer-public-key">{t("shared.publicKey")}</Label>
                   <Input
                     id="peer-public-key"
                     value={form.publicKey}
@@ -207,7 +207,7 @@ export function PeerModal({
 
                 <MultiValueInput
                   id="peer-allowed-ips"
-                  label={t("peerModal.allowedIps")}
+                  label={t("shared.allowedIps")}
                   values={form.allowedIps}
                   onChange={(allowedIps) => update({ allowedIps })}
                   draft={allowedIpsDraft}
@@ -229,7 +229,7 @@ export function PeerModal({
                         onChange={(e) => update({ presharedKey: e.target.value })}
                         placeholder={
                           isEdit
-                            ? t("peerModal.keepKeyPlaceholder")
+                            ? t("shared.keepKeyPlaceholder")
                             : t("peerModal.pskPlaceholder")
                         }
                         className="pr-10 font-mono text-sm"
@@ -261,7 +261,7 @@ export function PeerModal({
                       ) : (
                         <Sparkles className="h-4 w-4" />
                       )}
-                      {form.presharedKey === MASKED_SECRET ? t("peerModal.replace") : t("peerModal.generate")}
+                      {form.presharedKey === MASKED_SECRET ? t("peerModal.replace") : t("shared.generate")}
                     </Button>
                   </div>
                 </div>
@@ -350,7 +350,7 @@ export function PeerModal({
               ) : isEdit ? (
                 tc("saveChanges")
               ) : (
-                t("peerModal.addPeer")
+                t("shared.addPeer")
               )}
             </Button>
           </DialogFooter>

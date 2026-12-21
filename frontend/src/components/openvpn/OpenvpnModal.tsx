@@ -25,7 +25,7 @@ import {
   type OpenvpnPatch,
   type OpenvpnTab,
 } from "@/lib/api/openvpn-save-ops";
-import { thrownMessage } from "@/lib/api-error";
+import { caughtMessage } from "@/lib/api-error";
 import { lockedIdentity, modalWriteKind } from "@/lib/modal-mode";
 import { OpenvpnBasicFields } from "./OpenvpnBasicFields";
 import { useOpenvpnPki, useOpenvpnProblemText } from "./OpenvpnFieldControls";
@@ -111,7 +111,7 @@ export function OpenvpnModal({
       onOpenChange(false);
       onSuccess();
     } catch (err) {
-      setError(thrownMessage(err, t(isEdit ? "errors.updateFailed" : "errors.createFailed")));
+      setError(caughtMessage(err, t(isEdit ? "errors.updateFailed" : "errors.createFailed")));
     } finally {
       setLoading(false);
     }

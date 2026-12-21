@@ -32,7 +32,7 @@ import {
   type OpenvpnProblem,
   type OpenvpnTab,
 } from "@/lib/api/openvpn-save-ops";
-import { thrownMessage } from "@/lib/api-error";
+import { caughtMessage } from "@/lib/api-error";
 import { withPendingValue } from "@/lib/multi-value-pending";
 import { cn } from "@/lib/utils";
 import { OpenvpnBasicFields } from "./OpenvpnBasicFields";
@@ -136,7 +136,7 @@ export function OpenvpnWizard({ open, onOpenChange, onSuccess, capabilities, exi
       onOpenChange(false);
       onSuccess();
     } catch (err) {
-      setError(thrownMessage(err, t("errors.createFailed")));
+      setError(caughtMessage(err, t("errors.createFailed")));
     } finally {
       setLoading(false);
     }

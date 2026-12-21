@@ -54,9 +54,11 @@ class WireGuardBatchBuilder(BatchBuilder):
                 "peer_host_name": feature(PEER_HOST_NAME_NODE in nodes, "Peer endpoint hostname"),
                 "max_dns_retry": feature(MAX_DNS_RETRY_NODE in nodes, "DNS retries when a peer host name fails to resolve"),
                 "peer_required_on_create": feature(m.requires_peer(), "The interface needs at least one peer"),
+                "address_ipv6_network": feature(
+                    m.address_allows_ipv6_network(), "An IPv6 network address (host bits zero) as an interface address"
+                ),
             },
             "values": {
-                "adjust_mss": m.adjust_mss_values(),
                 "source_validation": m.source_validation_values(),
                 "accept_dad": m.accept_dad_values(),
             },
@@ -111,7 +113,7 @@ class WireGuardBatchBuilder(BatchBuilder):
         return self.add_delete(self.m.get_interface_fwmark_delete(interface))
 
     def set_interface_mss_clamping(self, interface: str, value: str) -> "WireGuardBatchBuilder":
-        """``ip adjust-mss``: ``clamp-mss-to-pmtu`` or 536-65535."""
+        """``ip adjust-mss``: ``clamp-mss-to-pmtu`` or 536-65534."""
         return self.add_set(self.m.get_interface_adjust_mss(interface, value))
 
     def delete_interface_mss_clamping(self, interface: str) -> "WireGuardBatchBuilder":
@@ -263,7 +265,7 @@ class WireGuardBatchBuilder(BatchBuilder):
         return self.add_delete(self.m.get_interface_ipv6_address_no_default_link_local(interface))
 
     def set_interface_ipv6_adjust_mss(self, interface: str, value: str) -> "WireGuardBatchBuilder":
-        """``ipv6 adjust-mss``: ``clamp-mss-to-pmtu`` or 536-65535."""
+        """``ipv6 adjust-mss``: ``clamp-mss-to-pmtu`` or 536-65534."""
         return self.add_set(self.m.get_interface_ipv6_adjust_mss(interface, value))
 
     def delete_interface_ipv6_adjust_mss(self, interface: str) -> "WireGuardBatchBuilder":

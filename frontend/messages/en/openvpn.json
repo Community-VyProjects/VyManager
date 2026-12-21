@@ -155,8 +155,7 @@
     "routeWithMetric": "{route} (metric {metric})"
   },
   "delete": {
-    "title": "Delete Interface: {name}",
-    "confirm": "Are you sure you want to delete this OpenVPN interface? This action cannot be undone.",
+    "confirm": "Delete OpenVPN interface <mono>{name}</mono>?",
     "failed": "Failed to delete OpenVPN interface",
     "mode": "Mode: {mode}",
     "protocol": "Protocol: {protocol}",
