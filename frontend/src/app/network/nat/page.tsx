@@ -50,6 +50,7 @@ import { DestinationNATModal } from "@/components/network/DestinationNATModal";
 import { StaticNATModal } from "@/components/network/StaticNATModal";
 import { NATRuleRow } from "@/components/network/NATRuleRow";
 import { NATReorderBanner } from "@/components/network/NATReorderBanner";
+import { natGroupLabel } from "@/components/network/nat-groups";
 import { CGNATView } from "@/components/network/CGNATView";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
@@ -189,9 +190,11 @@ function NATPageInner() {
   const pendingOrder = reorder && reorder.type === listType ? reorder.rules : null;
   const currentRules = listType === null ? [] : pendingOrder ?? rulesOf(listType);
   const nextRuleNumber = listType === null ? null : nextNATRuleNumber(rulesOf(listType));
-  // While an order is unsaved, a save elsewhere would reload and drop it. The rule dialogs need the
-  // capabilities (fqdn, value lists): without them an edit could set an address beside a stored fqdn.
-  const writeBusy = loading || pendingOrder !== null || savingReorder || capabilities === null;
+  // While an order is unsaved, a save elsewhere would reload and drop it.
+  const writeBusy = loading || pendingOrder !== null || savingReorder;
+  // The source/destination dialogs need the capabilities (fqdn, value lists): without them an edit
+  // could set an address beside a stored fqdn. Static rules and deletes do not.
+  const ruleDialogBlocked = listType !== "static" && capabilities === null;
   // Rules whose position the unsaved order changes.
   const movedCount = pendingOrder
     ? pendingOrder.filter((rule, i) => rule.rule_number !== rulesOf(listType ?? "source")[i]?.rule_number).length
@@ -212,8 +215,12 @@ function NATPageInner() {
 
     const oldIndex = currentRules.findIndex((r) => r.rule_number === active.id);
     const newIndex = currentRules.findIndex((r) => r.rule_number === over.id);
+    const moved = arrayMove(currentRules, oldIndex, newIndex);
+    const stored = rulesOf(listType);
     setReorderError(null);
-    setReorder({ type: listType, rules: arrayMove(currentRules, oldIndex, newIndex) });
+    // An order dragged back to the stored one is no pending change.
+    const unchanged = moved.every((rule, i) => rule.rule_number === stored[i]?.rule_number);
+    setReorder(unchanged ? null : { type: listType, rules: moved });
   };
 
   const handleCancelReorder = () => {
@@ -257,17 +264,11 @@ function NATPageInner() {
 
   const typeLabel = (type: ListNATType) => t(`types.${type}`);
   const list = (values: string[]) => new Intl.ListFormat(locale, { type: "conjunction", style: "narrow" }).format(values);
-  const GROUP_LABELS: Record<string, string> = {
-    "address-group": t("form.addressGroup"),
-    "network-group": t("form.networkGroup"),
-    "domain-group": t("form.domainGroup"),
-    "mac-group": t("form.macGroup"),
-    "port-group": t("form.portGroup"),
-  };
   const INTERFACE_LABELS: Record<string, string> = { name: t("form.interfaceName"), group: t("form.interfaceGroup") };
   const labelled = (labels: Record<string, string>, entries: Record<string, string> | null | undefined) =>
     list(Object.entries(entries ?? {}).map(([key, name]) => `${labels[key] ?? key} ${name}`));
-  const groupText = (group: Record<string, string> | null | undefined) => labelled(GROUP_LABELS, group);
+  const groupText = (group: Record<string, string> | null | undefined) =>
+    list(Object.entries(group ?? {}).map(([type, name]) => `${natGroupLabel(t, type)} ${name}`));
   const interfaceText = (iface: Record<string, string> | null | undefined) => labelled(INTERFACE_LABELS, iface);
 
   /** Label and value lines of the rule a delete confirm names. */
@@ -283,9 +284,11 @@ function NATPageInner() {
     }
     const r = rule as SourceNATRule | DestinationNATRule;
     if (r.source?.address) facts.push([tc("sourceAddress"), r.source.address]);
+    if (r.source?.fqdn) facts.push([t("form.sourceFqdn"), r.source.fqdn]);
     if (r.source?.group && Object.keys(r.source.group).length) facts.push([t("fields.sourceGroup"), groupText(r.source.group)]);
     if (r.source?.port) facts.push([t("fields.sourcePort"), r.source.port]);
     if (r.destination?.address) facts.push([t("fields.destinationAddress"), r.destination.address]);
+    if (r.destination?.fqdn) facts.push([t("form.destinationFqdn"), r.destination.fqdn]);
     if (r.destination?.group && Object.keys(r.destination.group).length) {
       facts.push([t("fields.destinationGroup"), groupText(r.destination.group)]);
     }
@@ -687,7 +690,7 @@ function NATPageInner() {
                     else if (selectedType === "destination") openRuleModal({ type: "destination", rule: null });
                     else openRuleModal({ type: "static", rule: null });
                   }}
-                  disabled={writeBusy || nextRuleNumber === null}
+                  disabled={writeBusy || ruleDialogBlocked || nextRuleNumber === null}
                 >
                   <Plus className="h-4 w-4" />
                   {t("page.addRule")}
@@ -888,6 +891,7 @@ function NATPageInner() {
                                 isDragging={activeId === rule.rule_number}
                                 canWrite={hasWrite}
                                 actionsDisabled={writeBusy}
+                                editDisabled={ruleDialogBlocked}
                                 dragDisabled={loading || savingReorder}
                                 groups={groups}
                               />

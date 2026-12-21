@@ -24,7 +24,6 @@ export function nextNAT66RuleNumber(rules: readonly { rule_number: number }[]): 
 }
 
 export type NAT66RuleType = "source" | "destination";
-export type NAT66Side = "source" | "destination";
 
 /** Group matches of which 1.5 verify allows one per side. */
 const EXCLUSIVE_GROUPS: readonly (keyof NAT66RuleGroup)[] = ["address_group", "domain_group", "network_group"];
@@ -159,7 +158,7 @@ export function nat66RuleProblem(
 function sideOps(
   ops: NAT66BatchOperation[],
   ruleType: NAT66RuleType,
-  side: NAT66Side,
+  side: NAT66RuleType,
   before: NAT66RuleMatch | null | undefined,
   fields: NAT66RuleFields,
   groupTypes: readonly string[],

@@ -15,6 +15,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { FormErrorLine } from "@/components/ui/form-error-line";
+import { NumberField } from "@/components/ui/number-field";
+import { PORT_RANGE } from "@/lib/validators/port-multi";
 import { natService, type CGNATExternalPool } from "@/lib/api/nat";
 import { caughtMessage } from "@/lib/api-error";
 import {
@@ -129,18 +131,15 @@ export function CGNATExternalPoolDialog({
                     className="font-mono"
                   />
                 </div>
-                <div className="space-y-2">
-                  <Label htmlFor="cgnat-ext-per-user">{t("cgnat.perUserPortLimit")}</Label>
-                  <Input
-                    id="cgnat-ext-per-user"
-                    inputMode="numeric"
-                    value={fields.perUserLimitPort}
-                    onChange={(e) => setFields((f) => ({ ...f, perUserLimitPort: e.target.value }))}
-                    placeholder="2000"
-                    disabled={saving}
-                    className="font-mono"
-                  />
-                </div>
+                <NumberField
+                  id="cgnat-ext-per-user"
+                  label={t("cgnat.perUserPortLimit")}
+                  value={fields.perUserLimitPort}
+                  onChange={(perUserLimitPort) => setFields((f) => ({ ...f, perUserLimitPort }))}
+                  range={PORT_RANGE}
+                  disabled={saving}
+                  mono
+                />
               </div>
 
               <div className="space-y-2">

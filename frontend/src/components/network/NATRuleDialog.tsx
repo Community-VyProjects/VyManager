@@ -23,8 +23,9 @@ import { InterfaceSelect } from "@/components/ui/interface-select";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import type { DestinationNATRule, NATCapabilities, SourceNATRule } from "@/lib/api/nat";
-import type { FirewallGroup, GroupsConfigResponse } from "@/lib/api/types/firewall-groups";
+import type { GroupsConfigResponse } from "@/lib/api/types/firewall-groups";
 import { NumberField } from "@/components/ui/number-field";
+import { natGroupLabel, natGroupNames } from "./nat-groups";
 import {
   NAT_FIRST_RULE,
   NAT_RANGES,
@@ -47,22 +48,6 @@ import { isPortProtocol } from "@/lib/validators/port-protocol";
 import { caughtMessage } from "@/lib/api-error";
 
 /** Configured firewall groups a match of each CLI group type can name. */
-const GROUP_NAMES: Record<string, (config: GroupsConfigResponse) => FirewallGroup[]> = {
-  "address-group": (config) => config.address_groups,
-  "network-group": (config) => config.network_groups,
-  "domain-group": (config) => config.domain_groups,
-  "mac-group": (config) => config.mac_groups,
-  [PORT_GROUP]: (config) => config.port_groups,
-};
-
-/** Translated labels of the group types the labs serve; a type without one shows its CLI name. */
-const GROUP_LABELS = {
-  "address-group": "form.addressGroup",
-  "network-group": "form.networkGroup",
-  "domain-group": "form.domainGroup",
-  "mac-group": "form.macGroup",
-} as const;
-
 type MatchType = "address" | "group" | "fqdn";
 
 /** What a side shows: the match choice, the group type it picks, and a port or a port group. */
@@ -112,8 +97,8 @@ function NATSideEditor({ side, fields, match, groupTypes, portsAllowed, fqdnSupp
   const t = useTranslations("nat");
   const tc = useTranslations("common");
   const idPrefix = side === "source" ? "source" : "dest";
-  const groupNames = (type: string) => (groups && GROUP_NAMES[type] ? GROUP_NAMES[type](groups).map((group) => group.name) : []);
-  const groupLabel = (type: string) => (type in GROUP_LABELS ? t(GROUP_LABELS[type as keyof typeof GROUP_LABELS]) : type);
+  const groupNames = (type: string) => natGroupNames(groups, type);
+  const groupLabel = (type: string) => natGroupLabel(t, type);
   const groupValue = fields.groups[match.groupType] ?? "";
   const shownValue = match.type === "address" ? fields.address : match.type === "group" ? groupValue : "";
   const portGroup = fields.groups[PORT_GROUP] ?? "";

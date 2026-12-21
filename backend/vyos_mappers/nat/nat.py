@@ -14,6 +14,9 @@ from ..ip_protocols import IP_PROTOCOLS, PROTOCOL_KEYWORDS
 CGNAT_NODE = "nat cgnat"
 FQDN_NODE = "nat rule fqdn"
 
+# Children of a source/destination rule ``source group`` / ``destination group`` on both labs.
+NAT_GROUP_TYPES: Tuple[str, ...] = ("address-group", "domain-group", "mac-group", "network-group", "port-group")
+
 
 class NATMapper(BaseFeatureMapper):
     """Mapper for NAT configuration commands."""
@@ -101,7 +104,7 @@ class NATMapper(BaseFeatureMapper):
 
     def group_types(self) -> List[str]:
         """Group types under source and destination rule ``source|destination group`` on both labs."""
-        return ["address-group", "domain-group", "mac-group", "network-group", "port-group"]
+        return list(NAT_GROUP_TYPES)
 
     # ==================== Source NAT Commands ====================
 

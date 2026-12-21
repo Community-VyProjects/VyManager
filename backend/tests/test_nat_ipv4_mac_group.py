@@ -59,8 +59,12 @@ def test_ipv4_nat_modal_offers_mac_group(modal):
     ops = (REPO / "frontend/src/lib/api/nat-save-ops.ts").read_text()
     assert "export function matchGroupTypes(" in ops
     assert "const groupTypes = matchGroupTypes(values?.group_types);" in shared
-    assert '"mac-group": (config) => config.mac_groups' in shared
-    assert '"mac-group": "form.macGroup"' in shared
+    # The group-type label and group-list lookups live in one shared module.
+    groups = (modal.parent / "nat-groups.ts").read_text()
+    assert '"mac-group": (config) => config.mac_groups' in groups
+    assert '"mac-group": "form.macGroup"' in groups
+    assert 'from "./nat-groups"' in shared
+    assert "natGroupNames(groups, type)" in shared and "natGroupLabel(t, type)" in shared
     assert "[...groupTypes, match.groupType]" in shared
     side_map = shared.split('{(["source", "destination"] as const).map((side) => (', 1)
     assert len(side_map) == 2 and "<NATSideEditor" in side_map[1].split("))}", 1)[0]

@@ -14,7 +14,8 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import type { SourceNATRule, DestinationNATRule, StaticNATRule } from "@/lib/api/nat";
-import type { FirewallGroup, GroupsConfigResponse } from "@/lib/api/types/firewall-groups";
+import type { GroupsConfigResponse } from "@/lib/api/types/firewall-groups";
+import { natGroupMembers } from "./nat-groups";
 import { cn } from "@/lib/utils";
 
 type RuleType = "source" | "destination" | "static";
@@ -22,21 +23,8 @@ type RuleType = "source" | "destination" | "static";
 /** Members of a configured group, looked up by its CLI type (`address-group`, `interface-group`) and name. */
 type GroupMembers = (type: string, name: string) => string[];
 
-const GROUP_LISTS: Record<string, (config: GroupsConfigResponse) => FirewallGroup[]> = {
-  "address-group": (config) => config.address_groups,
-  "network-group": (config) => config.network_groups,
-  "domain-group": (config) => config.domain_groups,
-  "mac-group": (config) => config.mac_groups,
-  "port-group": (config) => config.port_groups,
-  "interface-group": (config) => config.interface_groups,
-};
-
 function groupMembersOf(config: GroupsConfigResponse | null): GroupMembers {
-  return (type, name) => {
-    const clean = name.startsWith("!") ? name.substring(1) : name;
-    const list = config && GROUP_LISTS[type] ? GROUP_LISTS[type](config) : [];
-    return list.find((group) => group.name === clean)?.members ?? [];
-  };
+  return (type, name) => natGroupMembers(config, type, name);
 }
 
 interface NATRuleRowProps {
@@ -48,6 +36,8 @@ interface NATRuleRowProps {
   canWrite?: boolean;
   /** Edit and Delete are off while the list reloads or an order is unsaved. */
   actionsDisabled?: boolean;
+  /** Edit only (Delete stays on): the source/destination dialogs need the capabilities. */
+  editDisabled?: boolean;
   /** Dragging is off while the list reloads or an order is saved. */
   dragDisabled?: boolean;
   /** Configured firewall groups for the member tooltips; null when not loaded or not readable. */
@@ -62,6 +52,7 @@ export function NATRuleRow({
   isDragging,
   canWrite = false,
   actionsDisabled = false,
+  editDisabled = false,
   dragDisabled = false,
   groups = null,
 }: NATRuleRowProps) {
@@ -134,7 +125,7 @@ export function NATRuleRow({
               size="icon"
               className="h-8 w-8"
               aria-label={t("ruleRow.edit", { number: String(rule.rule_number) })}
-              disabled={actionsDisabled}
+              disabled={actionsDisabled || editDisabled}
               onClick={onEdit}
             >
               <Pencil className="h-3.5 w-3.5" />
@@ -194,16 +185,17 @@ function GroupTooltipBadge({ name, inv, members, isPort }: { name: string; inv: 
 
 interface NATEndpointCellProps {
   address?: string | null;
+  fqdn?: string | null;
   port?: string | null;
   group?: Record<string, string> | null;
   getGroupMembers: GroupMembers;
 }
 
-function NATEndpointCell({ address, port, group, getGroupMembers }: NATEndpointCellProps) {
+function NATEndpointCell({ address, fqdn, port, group, getGroupMembers }: NATEndpointCellProps) {
   const tc = useTranslations("common");
   const addressGroups = group ? Object.entries(group).filter(([t]) => t !== "port-group") : [];
   const portGroupEntry = group?.["port-group"];
-  const hasAnything = address || addressGroups.length > 0 || port || portGroupEntry;
+  const hasAnything = address || fqdn || addressGroups.length > 0 || port || portGroupEntry;
 
   if (!hasAnything) {
     return <span className="text-sm text-muted-foreground">{tc("shown.any")}</span>;
@@ -213,6 +205,9 @@ function NATEndpointCell({ address, port, group, getGroupMembers }: NATEndpointC
     <div className="flex flex-col gap-1">
       {address && (
         <code className="text-xs bg-muted/50 px-2 py-1 rounded font-mono">{address}</code>
+      )}
+      {fqdn && (
+        <code className="text-xs bg-muted/50 px-2 py-1 rounded font-mono break-all">{fqdn}</code>
       )}
       {addressGroups.map(([type, name]) => {
         const inv = name.startsWith("!");
@@ -249,6 +244,7 @@ function SourceNATContent({ rule, getGroupMembers }: { rule: SourceNATRule; getG
       <TableCell>
         <NATEndpointCell
           address={rule.source?.address}
+          fqdn={rule.source?.fqdn}
           port={rule.source?.port}
           group={rule.source?.group}
           getGroupMembers={getGroupMembers}
@@ -257,6 +253,7 @@ function SourceNATContent({ rule, getGroupMembers }: { rule: SourceNATRule; getG
       <TableCell>
         <NATEndpointCell
           address={rule.destination?.address}
+          fqdn={rule.destination?.fqdn}
           port={rule.destination?.port}
           group={rule.destination?.group}
           getGroupMembers={getGroupMembers}
@@ -326,6 +323,7 @@ function DestinationNATContent({ rule, getGroupMembers }: { rule: DestinationNAT
       <TableCell>
         <NATEndpointCell
           address={rule.source?.address}
+          fqdn={rule.source?.fqdn}
           port={rule.source?.port}
           group={rule.source?.group}
           getGroupMembers={getGroupMembers}
@@ -334,6 +332,7 @@ function DestinationNATContent({ rule, getGroupMembers }: { rule: DestinationNAT
       <TableCell>
         <NATEndpointCell
           address={rule.destination?.address}
+          fqdn={rule.destination?.fqdn}
           port={rule.destination?.port}
           group={rule.destination?.group}
           getGroupMembers={getGroupMembers}

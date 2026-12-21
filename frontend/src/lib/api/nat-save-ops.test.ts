@@ -407,12 +407,12 @@ describe("static rule", () => {
       { op: "set_static_rule_log" },
     ]);
     assert.deepEqual(staticRuleOps(STATIC, staticRuleFields(STATIC)), []);
+    // The inbound interface is set-only: a cleared one sends nothing (the save check refuses it first).
     assert.deepEqual(
       staticRuleOps(STATIC, { description: "", destinationAddress: "", inboundInterface: "", translationAddress: "", log: false }),
       [
         { op: "delete_static_rule_description" },
         { op: "delete_static_rule_destination_address" },
-        { op: "delete_static_rule_inbound_interface" },
         { op: "delete_static_rule_translation_address" },
         { op: "delete_static_rule_log" },
       ],

@@ -557,13 +557,11 @@ export function staticRuleOps(original: StaticNATRule | null, fields: StaticRule
     original?.destination?.address,
     fields.destinationAddress,
   );
-  leaf(
-    ops,
-    "set_static_rule_inbound_interface",
-    "delete_static_rule_inbound_interface",
-    original?.inbound_interface,
-    fields.inboundInterface,
-  );
+  // Set only: a static rule without an inbound interface fails the commit, and the save check requires one.
+  const inboundInterface = text(fields.inboundInterface);
+  if (inboundInterface && inboundInterface !== text(original?.inbound_interface)) {
+    ops.push({ op: "set_static_rule_inbound_interface", value: inboundInterface });
+  }
   leaf(
     ops,
     "set_static_rule_translation_address",

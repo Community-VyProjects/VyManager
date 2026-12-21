@@ -28,12 +28,14 @@ import {
 } from "@/lib/api/nat66";
 import {
   NAT66_DESCRIPTION_MAX,
+  NAT66_FIRST_RULE,
+  NAT66_RULE_RANGE,
   emptySide,
   groupKey,
   nat66RuleProblem,
   sideFields,
   type NAT66RuleFields,
-  type NAT66Side,
+  type NAT66RuleType,
   type NAT66SideFields,
 } from "@/lib/api/nat66-save-ops";
 import { isPortProtocol } from "@/lib/validators/port-protocol";
@@ -43,12 +45,13 @@ import { caughtMessage } from "@/lib/api-error";
 interface NAT66RuleDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  ruleType: "source" | "destination";
+  ruleType: NAT66RuleType;
   editingRule?: NAT66SourceRule | NAT66DestinationRule | null;
   capabilities?: NAT66Capabilities | null;
   /** Configured firewall groups for the group pickers; null while they are not loaded. */
   groupsConfig: GroupsConfigResponse | null;
-  nextRuleNumber: number;
+  /** The number a new rule gets; null when every number is in use. */
+  nextRuleNumber: number | null;
   onSuccess: () => void;
 }
 
@@ -135,6 +138,11 @@ export function NAT66RuleDialog({
       exclude,
       log,
     };
+    const target = editingRule ? editingRule.rule_number : nextRuleNumber;
+    if (target === null) {
+      setError(t("page.ruleNumbersExhausted", { min: NAT66_FIRST_RULE, max: NAT66_RULE_RANGE.max }));
+      return;
+    }
     const problem = nat66RuleProblem(fields, editingRule ?? null);
     if (problem) {
       setError(t(`ruleDialog.${problem}`, { max: NAT66_DESCRIPTION_MAX }));
@@ -146,7 +154,7 @@ export function NAT66RuleDialog({
       if (editingRule) {
         await nat66Service.updateRule(ruleType, editingRule, fields, groupTypes);
       } else {
-        await nat66Service.createRule(ruleType, nextRuleNumber, fields, groupTypes);
+        await nat66Service.createRule(ruleType, target, fields, groupTypes);
       }
       onOpenChange(false);
       onSuccess();
@@ -167,7 +175,7 @@ export function NAT66RuleDialog({
     type in GROUP_LABELS ? t(GROUP_LABELS[type as keyof typeof GROUP_LABELS]) : type;
 
   const renderSide = (
-    side: NAT66Side,
+    side: NAT66RuleType,
     fields: NAT66SideFields,
     setFields: (fields: NAT66SideFields) => void
   ) => {
@@ -251,7 +259,7 @@ export function NAT66RuleDialog({
               <div className="space-y-2 bg-muted/30 border border-muted rounded-lg p-4">
                 <p className="text-sm font-medium">{t("ruleDialog.ruleNumberAuto")}</p>
                 <div className="text-2xl font-mono font-bold text-primary">
-                  {editingRule ? editingRule.rule_number : nextRuleNumber}
+                  {editingRule ? editingRule.rule_number : nextRuleNumber ?? "—"}
                 </div>
               </div>
 

@@ -10,7 +10,7 @@ import logging
 from typing import Any, Callable, Dict, List, Literal, Optional, Type, Union, cast
 
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from starlette.concurrency import run_in_threadpool
 
 from batch_dispatch import call_item_batch_op, resolve_batch_method
@@ -20,6 +20,7 @@ from session_vyos_service import get_session_vyos_service
 from vyos_builders.nat import NATBatchBuilder
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.nat import NATMapper
+from vyos_mappers.nat.nat import NAT_GROUP_TYPES
 
 logger = logging.getLogger(__name__)
 
@@ -27,8 +28,6 @@ router = APIRouter(prefix="/vyos/nat", tags=["nat"])
 
 NATType = Literal["source", "destination", "static", "cgnat"]
 
-# ``source|destination group <type>`` on both labs; NATMapper.group_types() serves the same list.
-NATGroupType = Literal["address-group", "domain-group", "mac-group", "network-group", "port-group"]
 
 # Builder op names per NAT type: ``set_<scope>...`` / ``delete_<scope>...``.
 _OP_SCOPES: Dict[str, str] = {
@@ -92,7 +91,16 @@ class NATRuleMatch(BaseModel):
     address: Optional[str] = None
     fqdn: Optional[str] = None
     port: Optional[str] = None
-    group: Optional[Dict[NATGroupType, str]] = None  # {group-type: name}
+    group: Optional[Dict[str, str]] = None  # {group-type: name}
+
+    @field_validator("group")
+    @classmethod
+    def _group_types(cls, value: Optional[Dict[str, str]]) -> Optional[Dict[str, str]]:
+        if value is not None:
+            unknown = sorted(set(value) - set(NAT_GROUP_TYPES))
+            if unknown:
+                raise ValueError(f"group type {unknown[0]} is not a NAT match group type")
+        return value
 
 
 class NATRuleTranslationOptions(BaseModel):

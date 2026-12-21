@@ -644,7 +644,7 @@ export default function NAT66Page() {
           editingRule={editingRule}
           capabilities={capabilities}
           groupsConfig={groupsConfig}
-          nextRuleNumber={nextRuleNumber ?? NAT66_FIRST_RULE}
+          nextRuleNumber={nextRuleNumber}
           onSuccess={() => void reload()}
         />
       )}
