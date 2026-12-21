@@ -465,25 +465,31 @@ export function DHCPServerContent() {
                       <div
                         key={network.name}
                         className={cn(
-                          "group w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-left transition-all cursor-pointer",
+                          "group w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-left transition-all",
                           isSelected
                             ? "bg-accent text-accent-foreground shadow-sm"
                             : "hover:bg-accent/50 text-foreground",
                           isDisabled && "opacity-60"
                         )}
-                        onClick={() => setSelectedNetwork(network.name)}
                       >
-                        <div className="p-1.5 rounded-md bg-blue-500/10 flex-shrink-0">
-                          <Server className={cn("h-4 w-4", isDisabled ? "text-muted-foreground" : "text-blue-500")} />
-                        </div>
-                        <div className="flex-1 min-w-0">
-                          <div className={cn("font-medium truncate", isDisabled && "text-muted-foreground")}>{network.name}</div>
-                        </div>
+                        <button
+                          type="button"
+                          className="flex flex-1 min-w-0 items-center gap-3 text-left rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          onClick={() => setSelectedNetwork(network.name)}
+                          aria-current={isSelected ? "true" : undefined}
+                        >
+                          <div className="p-1.5 rounded-md bg-blue-500/10 flex-shrink-0">
+                            <Server className={cn("h-4 w-4", isDisabled ? "text-muted-foreground" : "text-blue-500")} />
+                          </div>
+                          <div className="flex-1 min-w-0">
+                            <div className={cn("font-medium truncate", isDisabled && "text-muted-foreground")}>{network.name}</div>
+                          </div>
+                        </button>
                         {hasWrite && (
                           <>
                           <button
                             type="button"
-                            className="opacity-0 group-hover:opacity-100 p-1 rounded hover:bg-accent transition-opacity"
+                            className="p-1 rounded hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                             onClick={(e) => {
                               e.stopPropagation();
                               requestToggleNetworkDisable(network.name, isDisabled);
@@ -503,7 +509,7 @@ export function DHCPServerContent() {
                           </button>
                           <button
                             type="button"
-                            className="opacity-0 group-hover:opacity-100 p-1 rounded hover:bg-destructive/10 transition-opacity"
+                            className="p-1 rounded hover:bg-destructive/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                             onClick={(e) => {
                               e.stopPropagation();
                               openConfirm({ kind: "deleteNetwork", network: network.name });
@@ -800,7 +806,7 @@ export function DHCPServerContent() {
                                       </Badge>
                                     </TableCell>
                                     <TableCell className="text-right">
-                                      <div className="flex items-center justify-end gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                                      <div className="flex items-center justify-end gap-1">
                                         {hasWrite && (
                                           <Button
                                             variant="ghost"
@@ -859,7 +865,7 @@ export function DHCPServerContent() {
                       <div className="flex items-center gap-2">
                         <span className="text-sm text-muted-foreground">{t("subnetLabel")}</span>
                         <Select value={rangeSubnetFilter} onValueChange={setRangeSubnetFilter}>
-                          <SelectTrigger className="w-[200px]">
+                          <SelectTrigger aria-label={t("subnet")} className="w-[200px]">
                             <SelectValue placeholder={t("page.allSubnets")} />
                           </SelectTrigger>
                           <SelectContent>
@@ -932,7 +938,7 @@ export function DHCPServerContent() {
                                       <Badge variant="secondary">{t("page.poolSizeIps", { count: poolSize })}</Badge>
                                     </TableCell>
                                     <TableCell className="text-right">
-                                      <div className="flex items-center justify-end gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                                      <div className="flex items-center justify-end gap-1">
                                         {hasWrite && (
                                           <Button
                                             variant="ghost"
@@ -1017,7 +1023,7 @@ export function DHCPServerContent() {
                       <div className="flex items-center gap-2">
                         <span className="text-sm text-muted-foreground">{t("subnetLabel")}</span>
                         <Select value={staticSubnetFilter} onValueChange={setStaticSubnetFilter}>
-                          <SelectTrigger className="w-[200px]">
+                          <SelectTrigger aria-label={t("subnet")} className="w-[200px]">
                             <SelectValue placeholder={t("page.allSubnets")} />
                           </SelectTrigger>
                           <SelectContent>
@@ -1101,7 +1107,7 @@ export function DHCPServerContent() {
                                     </Badge>
                                   </TableCell>
                                   <TableCell className="text-right">
-                                    <div className="flex items-center justify-end gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                                    <div className="flex items-center justify-end gap-1">
                                       {hasWrite && (
                                         <Button
                                           variant="ghost"
@@ -1172,7 +1178,7 @@ export function DHCPServerContent() {
                       <div className="flex items-center gap-2">
                         <span className="text-sm text-muted-foreground">{t("page.stateLabel")}</span>
                         <Select value={leaseStateFilter} onValueChange={setLeaseStateFilter}>
-                          <SelectTrigger className="w-[120px]">
+                          <SelectTrigger aria-label={t("page.columns.state")} className="w-[120px]">
                             <SelectValue placeholder={t("page.all")} />
                           </SelectTrigger>
                           <SelectContent>
@@ -1185,7 +1191,7 @@ export function DHCPServerContent() {
                       <div className="flex items-center gap-2">
                         <span className="text-sm text-muted-foreground">{t("subnetLabel")}</span>
                         <Select value={leaseSubnetFilter} onValueChange={setLeaseSubnetFilter}>
-                          <SelectTrigger className="w-[200px]">
+                          <SelectTrigger aria-label={t("subnet")} className="w-[200px]">
                             <SelectValue placeholder={t("page.allSubnets")} />
                           </SelectTrigger>
                           <SelectContent>

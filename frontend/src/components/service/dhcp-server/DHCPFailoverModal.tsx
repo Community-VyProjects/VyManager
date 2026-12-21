@@ -116,9 +116,9 @@ export function DHCPFailoverModal({
         </DialogHeader>
         <fieldset disabled={loading} className="space-y-3 py-2 min-w-0">
           <div className="space-y-1">
-            <Label>{t("failover.mode")}</Label>
+            <Label htmlFor="failover-mode">{t("failover.mode")}</Label>
             <Select value={form.mode || "__none__"} onValueChange={(v) => set("mode", v)} disabled={loading}>
-              <SelectTrigger>
+              <SelectTrigger id="failover-mode">
                 <SelectValue placeholder={t("unset")} />
               </SelectTrigger>
               <SelectContent>
@@ -132,29 +132,31 @@ export function DHCPFailoverModal({
             </Select>
           </div>
           <div className="space-y-1">
-            <Label>{tc("name")}</Label>
-            <Input value={form.name ?? ""} onChange={(e) => set("name", e.target.value)} />
+            <Label htmlFor="failover-name">{tc("name")}</Label>
+            <Input id="failover-name" value={form.name ?? ""} onChange={(e) => set("name", e.target.value)} />
           </div>
           <div className="space-y-1">
-            <Label>{t("failover.remote")}</Label>
+            <Label htmlFor="failover-remote">{t("failover.remote")}</Label>
             <Input
+              id="failover-remote"
               className="font-mono"
               value={form.remote ?? ""}
               onChange={(e) => set("remote", e.target.value)}
             />
           </div>
           <div className="space-y-1">
-            <Label>{t("failover.sourceAddress")}</Label>
+            <Label htmlFor="failover-source-address">{t("failover.sourceAddress")}</Label>
             <Input
+              id="failover-source-address"
               className="font-mono"
               value={form.source_address ?? ""}
               onChange={(e) => set("source_address", e.target.value)}
             />
           </div>
           <div className="space-y-1">
-            <Label>{tc("status")}</Label>
+            <Label htmlFor="failover-status">{tc("status")}</Label>
             <Select value={form.status || "__none__"} onValueChange={(v) => set("status", v)} disabled={loading}>
-              <SelectTrigger>
+              <SelectTrigger id="failover-status">
                 <SelectValue placeholder={t("unset")} />
               </SelectTrigger>
               <SelectContent>
@@ -170,13 +172,13 @@ export function DHCPFailoverModal({
           {canCert && (
             <>
               <div className="space-y-1">
-                <Label>{t("failover.certificate")}</Label>
+                <Label htmlFor="failover-certificate">{t("failover.certificate")}</Label>
                 <Select
                   value={form.certificate || "__none__"}
                   onValueChange={(v) => set("certificate", v)}
                   disabled={loading}
                 >
-                  <SelectTrigger>
+                  <SelectTrigger id="failover-certificate">
                     <SelectValue placeholder={tc("none")} />
                   </SelectTrigger>
                   <SelectContent>
@@ -190,13 +192,13 @@ export function DHCPFailoverModal({
                 </Select>
               </div>
               <div className="space-y-1">
-                <Label>{t("failover.caCertificate")}</Label>
+                <Label htmlFor="failover-ca-certificate">{t("failover.caCertificate")}</Label>
                 <Select
                   value={form.ca_certificate || "__none__"}
                   onValueChange={(v) => set("ca_certificate", v)}
                   disabled={loading}
                 >
-                  <SelectTrigger>
+                  <SelectTrigger id="failover-ca-certificate">
                     <SelectValue placeholder={tc("none")} />
                   </SelectTrigger>
                   <SelectContent>

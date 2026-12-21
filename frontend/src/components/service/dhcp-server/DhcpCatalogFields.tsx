@@ -82,6 +82,7 @@ export function DhcpCatalogFields({
               />
             ) : leaf.kind === "route" ? (
               <RouteField
+                id={id}
                 leaf={leaf}
                 values={routeValue(values[leaf.token])}
                 onChange={(next) => onChange(leaf.token, next)}
@@ -140,6 +141,7 @@ function MultiField({
   disabled: boolean;
 }) {
   const t = useTranslations("dhcpServer");
+  const tc = useTranslations("common");
   const rows = values.length === 0 ? [""] : values;
   return (
     <div>
@@ -149,6 +151,7 @@ function MultiField({
           <div key={index} className="flex gap-2">
             <Input
               id={index === 0 ? id : undefined}
+              aria-label={index === 0 ? undefined : leaf.label}
               value={value}
               onChange={(event) => {
                 onChange(editMultiRow(values, index, event.target.value));
@@ -161,6 +164,7 @@ function MultiField({
               size="icon"
               onClick={() => onChange(rows.filter((_, item) => item !== index))}
               disabled={disabled}
+              aria-label={tc("removeValue", { value: value || leaf.label })}
             >
               <X className="h-4 w-4" />
             </Button>
@@ -177,17 +181,20 @@ function MultiField({
 }
 
 function RouteField({
+  id,
   leaf,
   values,
   onChange,
   disabled,
 }: {
+  id: string;
   leaf: DhcpCatalogLeaf;
   values: DhcpRoute[];
   onChange: (next: DhcpRoute[]) => void;
   disabled: boolean;
 }) {
   const t = useTranslations("dhcpServer");
+  const tc = useTranslations("common");
   const rows = values.length === 0 ? [{ prefix: "", next_hop: "" }] : values;
   const update = (index: number, patch: Partial<DhcpRoute>) => {
     const next = rows.map((row, item) => (item === index ? { ...row, ...patch } : row));
@@ -195,18 +202,20 @@ function RouteField({
   };
   return (
     <div>
-      <Label>{leaf.label}</Label>
-      <div className="space-y-2 mt-2">
+      <Label id={`${id}-label`}>{leaf.label}</Label>
+      <div role="group" aria-labelledby={`${id}-label`} className="space-y-2 mt-2">
         {rows.map((row, index) => (
           <div key={index} className="flex gap-2">
             <Input
               value={row.prefix}
+              aria-label={t("catalog.routePrefix")}
               placeholder="10.0.0.0/24"
               onChange={(event) => update(index, { prefix: event.target.value })}
               disabled={disabled}
             />
             <Input
               value={row.next_hop}
+              aria-label={t("catalog.routeNextHop")}
               placeholder="192.0.2.1"
               onChange={(event) => update(index, { next_hop: event.target.value })}
               disabled={disabled}
@@ -217,6 +226,7 @@ function RouteField({
               size="icon"
               onClick={() => onChange(rows.filter((_, item) => item !== index))}
               disabled={disabled}
+              aria-label={tc("removeValue", { value: row.prefix || leaf.label })}
             >
               <X className="h-4 w-4" />
             </Button>

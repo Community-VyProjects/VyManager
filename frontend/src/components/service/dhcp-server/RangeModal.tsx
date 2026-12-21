@@ -165,7 +165,7 @@ export function RangeModal({
               onValueChange={(value) => patch({ subnet: value })}
               disabled={lockedSubnet.disabled || loading}
             >
-              <SelectTrigger>
+              <SelectTrigger id="subnet">
                 <SelectValue placeholder={t("selectSubnet")} />
               </SelectTrigger>
               <SelectContent>
@@ -185,12 +185,12 @@ export function RangeModal({
 
           {isEdit && existing && (
             <div className="space-y-2">
-              <Label>{t("range.rangeId")}</Label>
-              <div className="flex items-center gap-2">
+              <Label htmlFor="range-id">{t("range.rangeId")}</Label>
+              <output id="range-id" className="flex items-center gap-2">
                 <Badge variant="secondary" className="font-mono">
                   {existing.range.range_id}
                 </Badge>
-              </div>
+              </output>
             </div>
           )}
 

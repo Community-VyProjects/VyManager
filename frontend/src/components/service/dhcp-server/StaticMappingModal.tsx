@@ -182,7 +182,7 @@ export function StaticMappingModal({
               onValueChange={(value) => patch({ subnet: value })}
               disabled={lockedSubnet.disabled || loading}
             >
-              <SelectTrigger>
+              <SelectTrigger id="subnet">
                 <SelectValue placeholder={t("selectSubnet")} />
               </SelectTrigger>
               <SelectContent>

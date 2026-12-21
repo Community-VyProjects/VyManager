@@ -142,7 +142,7 @@ export function AddLeaseToStaticMappingModal({
           <div className="space-y-2">
             <Label htmlFor="subnet">{t("subnet")}</Label>
             <Select value={selectedSubnet} onValueChange={setSelectedSubnet} disabled={loading}>
-              <SelectTrigger>
+              <SelectTrigger id="subnet">
                 <SelectValue placeholder={t("selectSubnet")} />
               </SelectTrigger>
               <SelectContent>

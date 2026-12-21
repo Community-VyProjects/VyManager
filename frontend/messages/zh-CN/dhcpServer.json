@@ -127,6 +127,10 @@
     "base64Secret": "base64 密钥",
     "forwardDomains": "正向域",
     "reverseDomains": "反向域",
+    "dnsServerId": "DNS 服务器 ID",
+    "dnsServerAddress": "DNS 服务器地址",
+    "tsigAlgorithm": "TSIG 算法",
+    "tsigSecret": "TSIG 密钥",
     "errors": {
       "tsigKeyIncomplete": "每个 TSIG 密钥都需要算法，新密钥还需要密钥值",
       "dnsServerAddress": "每个 DNS 服务器都需要地址",
@@ -366,6 +370,8 @@
   },
   "catalog": {
     "addItem": "添加 {label}",
-    "addRoute": "添加路由"
+    "addRoute": "添加路由",
+    "routePrefix": "路由前缀",
+    "routeNextHop": "下一跳"
   }
 }

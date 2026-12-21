@@ -325,8 +325,9 @@ export function DHCPServerModal({
         {!isEdit && !existingNetwork && (
           <div className="space-y-4">
             <div>
-              <Label className="text-sm font-medium">{t("create.mode")}</Label>
+              <Label id="dhcp-mode-label" className="text-sm font-medium">{t("create.mode")}</Label>
               <RadioGroup
+                aria-labelledby="dhcp-mode-label"
                 value={mode}
                 onValueChange={(value) => setMode(value as "new" | "existing")}
                 className="flex gap-4 mt-2"
@@ -360,19 +361,21 @@ export function DHCPServerModal({
             <TabsContent value="basic" className="space-y-4 mt-4">
               <div className="grid gap-4">
                 <div>
-                  <Label className={isEdit ? undefined : "required"}>
+                  <Label htmlFor="sharedNetworkName" className={isEdit ? undefined : "required"}>
                     {t("subnetForm.sharedNetworkName")}
                   </Label>
                   {isEdit ? (
-                    <Input value={lockedNetwork.value} disabled />
+                    <Input id="sharedNetworkName" value={lockedNetwork.value} disabled />
                   ) : mode === "new" ? (
                     <Input
+                      id="sharedNetworkName"
                       value={networkName}
                       onChange={(e) => setNetworkName(e.target.value)}
                       placeholder={t("examplePlaceholder", { example: "LAN" })}
                     />
                   ) : (
                     <NamedListSelect
+                      id="sharedNetworkName"
                       value={selectedNetwork}
                       names={existingNetworks}
                       onValueChange={setSelectedNetwork}
@@ -478,13 +481,14 @@ export function DHCPServerModal({
             {/* DNS Tab */}
             <TabsContent value="dns" className="space-y-4 mt-4">
               <div>
-                <Label className="required">{t("subnetForm.nameServers")}</Label>
-                <div className="space-y-2 mt-2">
+                <Label id="dhcp-nameServers-label" className="required">{t("subnetForm.nameServers")}</Label>
+                <div role="group" aria-labelledby="dhcp-nameServers-label" className="space-y-2 mt-2">
                   {nameServers.map((ns, index) => (
                     <div key={index} className="flex gap-2">
                       <Input
                         value={ns}
                         onChange={(e) => updateNameServer(index, e.target.value)}
+                        aria-label={t("subnetForm.nameServers")}
                         placeholder={t("examplePlaceholder", { example: "8.8.8.8" })}
                       />
                       {nameServers.length > 1 && (
@@ -493,6 +497,7 @@ export function DHCPServerModal({
                           variant="outline"
                           size="icon"
                           onClick={() => removeNameServer(index)}
+                          aria-label={tc("removeValue", { value: ns || t("subnetForm.nameServers") })}
                           disabled={loading}
                         >
                           <X className="h-4 w-4" />
@@ -513,13 +518,14 @@ export function DHCPServerModal({
               </div>
 
               <div>
-                <Label>{t("subnetForm.domainSearchList")}</Label>
-                <div className="space-y-2 mt-2">
+                <Label id="dhcp-domainSearchList-label">{t("subnetForm.domainSearchList")}</Label>
+                <div role="group" aria-labelledby="dhcp-domainSearchList-label" className="space-y-2 mt-2">
                   {domainSearch.map((ds, index) => (
                     <div key={index} className="flex gap-2">
                       <Input
                         value={ds}
                         onChange={(e) => updateDomainSearch(index, e.target.value)}
+                        aria-label={t("subnetForm.domainSearchList")}
                         placeholder={t("examplePlaceholder", { example: "example.com" })}
                       />
                       <Button
@@ -527,6 +533,7 @@ export function DHCPServerModal({
                         variant="outline"
                         size="icon"
                         onClick={() => removeDomainSearch(index)}
+                        aria-label={tc("removeValue", { value: ds || t("subnetForm.domainSearchList") })}
                         disabled={loading}
                       >
                         <X className="h-4 w-4" />
@@ -549,8 +556,8 @@ export function DHCPServerModal({
             {/* DHCP Pool Tab */}
             <TabsContent value="pool" className="space-y-4 mt-4">
               <div>
-                <Label className="required">{t("subnetForm.ipRanges")}</Label>
-                <div className="space-y-3 mt-2">
+                <Label id="dhcp-ipRanges-label" className="required">{t("subnetForm.ipRanges")}</Label>
+                <div role="group" aria-labelledby="dhcp-ipRanges-label" className="space-y-3 mt-2">
                   {ranges.map((range, index) => (
                     <div key={index} className="flex gap-2 items-start">
                       <div className="flex-1 grid grid-cols-2 gap-2">
@@ -558,6 +565,7 @@ export function DHCPServerModal({
                           <Input
                             value={range.start}
                             onChange={(e) => updateRange(index, "start", e.target.value)}
+                            aria-label={t("subnetForm.startIp")}
                             placeholder={t("subnetForm.startIp")}
                           />
                         </div>
@@ -565,6 +573,7 @@ export function DHCPServerModal({
                           <Input
                             value={range.stop}
                             onChange={(e) => updateRange(index, "stop", e.target.value)}
+                            aria-label={t("subnetForm.stopIp")}
                             placeholder={t("subnetForm.stopIp")}
                           />
                         </div>
@@ -575,6 +584,7 @@ export function DHCPServerModal({
                           variant="outline"
                           size="icon"
                           onClick={() => removeRange(index)}
+                          aria-label={tc("removeValue", { value: range.start || range.stop ? `${range.start}-${range.stop}` : t("subnetForm.ipRanges") })}
                           disabled={loading}
                         >
                           <X className="h-4 w-4" />
@@ -590,16 +600,17 @@ export function DHCPServerModal({
               </div>
 
               <div>
-                <Label>{t("subnetForm.excludedAddresses")}</Label>
+                <Label id="dhcp-excludedAddresses-label">{t("subnetForm.excludedAddresses")}</Label>
                 <p className="text-xs text-muted-foreground mb-2">
                   {t("subnetForm.excludedAddressesHelp")}
                 </p>
-                <div className="space-y-2">
+                <div role="group" aria-labelledby="dhcp-excludedAddresses-label" className="space-y-2">
                   {excludes.map((exclude, index) => (
                     <div key={index} className="flex gap-2">
                       <Input
                         value={exclude}
                         onChange={(e) => updateExclude(index, e.target.value)}
+                        aria-label={t("subnetForm.excludedAddresses")}
                         placeholder={t("examplePlaceholder", { example: "192.168.1.50" })}
                       />
                       <Button
@@ -607,6 +618,7 @@ export function DHCPServerModal({
                         variant="outline"
                         size="icon"
                         onClick={() => removeExclude(index)}
+                        aria-label={tc("removeValue", { value: exclude || t("subnetForm.excludedAddresses") })}
                         disabled={loading}
                       >
                         <X className="h-4 w-4" />
@@ -662,13 +674,14 @@ export function DHCPServerModal({
 
                 {capabilities?.fields.time_servers.supported && (
                   <div>
-                    <Label>{t("subnetForm.timeServers")}</Label>
-                  <div className="space-y-2 mt-2">
+                    <Label id="dhcp-timeServers-label">{t("subnetForm.timeServers")}</Label>
+                  <div role="group" aria-labelledby="dhcp-timeServers-label" className="space-y-2 mt-2">
                     {timeServers.map((ts, index) => (
                       <div key={index} className="flex gap-2">
                         <Input
                           value={ts}
                           onChange={(e) => updateTimeServer(index, e.target.value)}
+                          aria-label={t("subnetForm.timeServers")}
                           placeholder={t("examplePlaceholder", { example: "192.168.1.1" })}
                         />
                         <Button
@@ -676,6 +689,7 @@ export function DHCPServerModal({
                           variant="outline"
                           size="icon"
                           onClick={() => removeTimeServer(index)}
+                          aria-label={tc("removeValue", { value: ts || t("subnetForm.timeServers") })}
                           disabled={loading}
                         >
                           <X className="h-4 w-4" />
@@ -697,13 +711,14 @@ export function DHCPServerModal({
 
                 {capabilities?.fields.ntp_servers.supported && (
                   <div>
-                    <Label>{t("subnetForm.ntpServers")}</Label>
-                    <div className="space-y-2 mt-2">
+                    <Label id="dhcp-ntpServers-label">{t("subnetForm.ntpServers")}</Label>
+                    <div role="group" aria-labelledby="dhcp-ntpServers-label" className="space-y-2 mt-2">
                     {ntpServers.map((ntp, index) => (
                       <div key={index} className="flex gap-2">
                         <Input
                           value={ntp}
                           onChange={(e) => updateNtpServer(index, e.target.value)}
+                          aria-label={t("subnetForm.ntpServers")}
                           placeholder={t("examplePlaceholder", { example: "192.168.1.1" })}
                         />
                         <Button
@@ -711,6 +726,7 @@ export function DHCPServerModal({
                           variant="outline"
                           size="icon"
                           onClick={() => removeNtpServer(index)}
+                          aria-label={tc("removeValue", { value: ntp || t("subnetForm.ntpServers") })}
                           disabled={loading}
                         >
                           <X className="h-4 w-4" />
@@ -732,13 +748,14 @@ export function DHCPServerModal({
 
                 {capabilities?.fields.wins_servers.supported && (
                   <div>
-                    <Label>{t("subnetForm.winsServers")}</Label>
-                    <div className="space-y-2 mt-2">
+                    <Label id="dhcp-winsServers-label">{t("subnetForm.winsServers")}</Label>
+                    <div role="group" aria-labelledby="dhcp-winsServers-label" className="space-y-2 mt-2">
                     {winsServers.map((wins, index) => (
                       <div key={index} className="flex gap-2">
                         <Input
                           value={wins}
                           onChange={(e) => updateWinsServer(index, e.target.value)}
+                          aria-label={t("subnetForm.winsServers")}
                           placeholder={t("examplePlaceholder", { example: "192.168.1.2" })}
                         />
                         <Button
@@ -746,6 +763,7 @@ export function DHCPServerModal({
                           variant="outline"
                           size="icon"
                           onClick={() => removeWinsServer(index)}
+                          aria-label={tc("removeValue", { value: wins || t("subnetForm.winsServers") })}
                           disabled={loading}
                         >
                           <X className="h-4 w-4" />

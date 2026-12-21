@@ -112,6 +112,38 @@ describe("saveDdns", () => {
     ]);
   });
 
+  it("deletes a removed DNS server row", async () => {
+    let sent: DHCPBatchRequest | undefined;
+    const service = Object.create(dhcpServerService) as typeof dhcpServerService;
+    service.batchConfigure = async (request: DHCPBatchRequest) => {
+      sent = request;
+      return { success: true };
+    };
+    const original: DHCPDdnsConfig = {
+      ...base(),
+      forward_domains: [
+        {
+          name: "example.com",
+          key_name: "K1",
+          dns_servers: [
+            { id: "1", address: "192.0.2.1", port: "" },
+            { id: "2", address: "192.0.2.2", port: "53" },
+          ],
+        },
+      ],
+    };
+    const next: DHCPDdnsConfig = {
+      ...original,
+      forward_domains: [
+        { name: "example.com", key_name: "K1", dns_servers: [{ id: "1", address: "192.0.2.1", port: "" }] },
+      ],
+    };
+    await service.saveDdns(original, next, false, true, (problem) => `shown ${problem}`);
+    assert.deepEqual(sent?.operations, [
+      { op: "delete_ddns_domain_dns_server", value: "forward-domain|example.com|2" },
+    ]);
+  });
+
   it("throws the caller's text for a save check problem and sends nothing", async () => {
     let sent = false;
     const service = Object.create(dhcpServerService) as typeof dhcpServerService;

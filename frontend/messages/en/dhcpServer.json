@@ -127,6 +127,10 @@
     "base64Secret": "base64 secret",
     "forwardDomains": "Forward domains",
     "reverseDomains": "Reverse domains",
+    "dnsServerId": "DNS server ID",
+    "dnsServerAddress": "DNS server address",
+    "tsigAlgorithm": "TSIG algorithm",
+    "tsigSecret": "TSIG secret",
     "errors": {
       "tsigKeyIncomplete": "Each TSIG key needs an algorithm, and a new key needs a secret",
       "dnsServerAddress": "Each DNS server needs an address",
@@ -366,6 +370,8 @@
   },
   "catalog": {
     "addItem": "Add {label}",
-    "addRoute": "Add route"
+    "addRoute": "Add route",
+    "routePrefix": "Route prefix",
+    "routeNextHop": "Next hop"
   }
 }

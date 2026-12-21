@@ -151,13 +151,14 @@ export function DHCPNetworkOptionsModal({
           </div>
 
           <div>
-            <Label>{t("subnetForm.nameServers")}</Label>
-            <div className="space-y-2 mt-2">
+            <Label id="net-nameServers-label">{t("subnetForm.nameServers")}</Label>
+            <div role="group" aria-labelledby="net-nameServers-label" className="space-y-2 mt-2">
               {draft.nameServers.map((ns, index) => (
                 <div key={index} className="flex gap-2">
                   <Input
                     value={ns}
                     onChange={(e) => nameServers.update(index, e.target.value)}
+                    aria-label={t("subnetForm.nameServers")}
                     placeholder={t("examplePlaceholder", { example: "192.0.2.53" })}
                   />
                   <Button
@@ -165,6 +166,7 @@ export function DHCPNetworkOptionsModal({
                     variant="outline"
                     size="icon"
                     onClick={() => nameServers.remove(index)}
+                    aria-label={tc("removeValue", { value: ns || t("subnetForm.nameServers") })}
                     disabled={loading}
                   >
                     <X className="h-4 w-4" />
@@ -189,13 +191,14 @@ export function DHCPNetworkOptionsModal({
           </div>
 
           <div>
-            <Label>{t("subnetForm.domainSearchList")}</Label>
-            <div className="space-y-2 mt-2">
+            <Label id="net-domainSearchList-label">{t("subnetForm.domainSearchList")}</Label>
+            <div role="group" aria-labelledby="net-domainSearchList-label" className="space-y-2 mt-2">
               {draft.domainSearch.map((ds, index) => (
                 <div key={index} className="flex gap-2">
                   <Input
                     value={ds}
                     onChange={(e) => domainSearch.update(index, e.target.value)}
+                    aria-label={t("subnetForm.domainSearchList")}
                     placeholder={t("examplePlaceholder", { example: "example.com" })}
                   />
                   <Button
@@ -203,6 +206,7 @@ export function DHCPNetworkOptionsModal({
                     variant="outline"
                     size="icon"
                     onClick={() => domainSearch.remove(index)}
+                    aria-label={tc("removeValue", { value: ds || t("subnetForm.domainSearchList") })}
                     disabled={loading}
                   >
                     <X className="h-4 w-4" />

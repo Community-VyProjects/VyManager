@@ -139,7 +139,14 @@ export function DHCPClientClassModal({
                     .join(" · ") || t("clientClass.noRelayMatch")}
                 </p>
               </button>
-              <Button type="button" variant="ghost" size="icon" onClick={() => removeClass(item.name)} disabled={loading}>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                onClick={() => removeClass(item.name)}
+                disabled={loading}
+                aria-label={tc("removeValue", { value: item.name })}
+              >
                 <Trash2 className="h-4 w-4" />
               </Button>
             </div>
