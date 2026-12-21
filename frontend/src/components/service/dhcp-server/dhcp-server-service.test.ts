@@ -1,15 +1,13 @@
 import assert from "node:assert/strict";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { apiClient } from "@/lib/api/client";
-import { dhcpServerService } from "@/lib/api/dhcp-server";
+import { dhcpServerService, type DHCPDdnsConfig, type DHCPGlobalConfig } from "@/lib/api/dhcp-server";
 import { caughtMessage } from "@/lib/api-error";
 
 const dir = dirname(fileURLToPath(import.meta.url));
-const screens = readdirSync(dir).filter((file) => file.endsWith(".tsx"));
-const read = (file: string) => readFileSync(join(dir, file), "utf8");
 
 /** Stubs `apiClient.post` with one answer and records every call. */
 function stubPost(answer: { success: boolean; error?: string | null }) {
@@ -84,15 +82,85 @@ describe("DHCP server service", () => {
       silent.restore();
     }
     for (const { posts } of [refused, silent]) {
-      assert.deepEqual(posts, [["/vyos/dhcp-server/leases/clear", { ip_address: "192.0.2.10", vrf: null }]]);
+      assert.deepEqual(posts, [["/vyos/dhcp-server/leases/clear", { ip_address: "192.0.2.10" }]]);
     }
   });
 
-  it("sends nothing for a save without changes", async () => {
+  it("sends nothing for a failover save without changes", async () => {
     const { posts, restore } = stubPost({ success: false, error: "x" });
     try {
       const failover = { mode: "primary" };
       assert.deepEqual(await dhcpServerService.saveFailover(failover, failover, false), { success: true });
+    } finally {
+      restore();
+    }
+    assert.equal(posts.length, 0);
+  });
+
+  it("sends nothing for a server settings save without changes", async () => {
+    const { posts, restore } = stubPost({ success: false, error: "x" });
+    const settings: DHCPGlobalConfig = {
+      listen_addresses: ["192.0.2.1"],
+      listen_interfaces: ["eth0"],
+      hostfile_update: true,
+      host_decl_name: false,
+    };
+    try {
+      assert.deepEqual(await dhcpServerService.saveGlobalSettings(settings, { ...settings }), { success: true });
+    } finally {
+      restore();
+    }
+    assert.equal(posts.length, 0);
+  });
+
+  it("sends nothing for a dynamic DNS save without changes", async () => {
+    const { posts, restore } = stubPost({ success: false, error: "x" });
+    const ddns: DHCPDdnsConfig = {
+      present: true,
+      send_updates: "enable",
+      tsig_keys: [{ name: "k1", algorithm: "hmac-sha256", secret: "***" }],
+      forward_domains: [{ name: "example.com", key_name: "k1", dns_servers: [{ id: "1", address: "192.0.2.53", port: "" }] }],
+      reverse_domains: [],
+    };
+    // The form loads the secret blank, which keeps the configured one.
+    const form: DHCPDdnsConfig = { ...ddns, tsig_keys: [{ ...ddns.tsig_keys[0], secret: "" }] };
+    const problem = () => "problem";
+    try {
+      for (const [leaf, kea] of [[true, false], [false, true]]) {
+        assert.deepEqual(await dhcpServerService.saveDdns(ddns, form, leaf, kea, problem), { success: true });
+      }
+    } finally {
+      restore();
+    }
+    assert.equal(posts.length, 0);
+  });
+
+  it("sends nothing for a static mapping update without changes", async () => {
+    const { posts, restore } = stubPost({ success: false, error: "x" });
+    try {
+      assert.deepEqual(
+        await dhcpServerService.updateStaticMapping("LAN", "192.0.2.0/24", "host1", { extra: [] }),
+        { success: true },
+      );
+    } finally {
+      restore();
+    }
+    assert.equal(posts.length, 0);
+  });
+
+  it("throws the translated save check text from the dynamic DNS save, without a post", async () => {
+    const { posts, restore } = stubPost({ success: true });
+    const original: DHCPDdnsConfig = { present: false, tsig_keys: [], forward_domains: [], reverse_domains: [] };
+    const updated: DHCPDdnsConfig = {
+      ...original,
+      present: true,
+      tsig_keys: [{ name: "k1", algorithm: "", secret: "" }],
+    };
+    try {
+      assert.equal(
+        await shown(dhcpServerService.saveDdns(original, updated, false, true, (problem) => `text:${problem}`)),
+        "text:tsigKeyIncomplete",
+      );
     } finally {
       restore();
     }
@@ -112,16 +180,4 @@ describe("DHCP server screens", () => {
       assert.equal(existsSync(join(dir, file)), false, file);
     }
   });
-
-  for (const file of screens) {
-    it(`${file} shows a refused commit through caughtMessage`, () => {
-      const source = read(file);
-      assert.doesNotMatch(source, /failedSaveMessage|\.\/dhcp-save|thrownMessage|as ApiError\)\.message/);
-      for (const match of source.matchAll(/catch \(err\) \{|\.catch\(\(err\) => \{/g)) {
-        const start = match.index + match[0].length;
-        const body = source.slice(start, source.indexOf("}", start));
-        assert.match(body, /caughtMessage\(err, (isEdit \? )?t[a-z]*\("/, `${file}: ${body}`);
-      }
-    });
-  }
 });

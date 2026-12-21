@@ -224,7 +224,6 @@
     "cannotChange": "不可更改",
     "disableSubnet": "禁用子网",
     "disableSubnetHelp": "禁用期间子网不会响应 DHCP 请求",
-    "updating": "正在更新...",
     "submit": "更新 DHCP 服务器"
   },
   "page": {
@@ -309,7 +308,19 @@
     "addStatic": "添加静态",
     "releaseLease": "释放租约",
     "noServers": "暂无 DHCP 服务器",
-    "noServersDescription": "创建你的第一个 DHCP 服务器，开始管理 IP 地址分配。"
+    "noServersDescription": "创建你的第一个 DHCP 服务器，开始管理 IP 地址分配。",
+    "rowActions": {
+      "enableNetwork": "启用网络 {name}",
+      "disableNetwork": "禁用网络 {name}",
+      "deleteNetwork": "删除网络 {name}",
+      "editSubnet": "编辑子网 {subnet}",
+      "deleteSubnet": "删除子网 {subnet}",
+      "editRange": "编辑子网 {subnet} 中的地址范围 {id}",
+      "deleteRange": "删除子网 {subnet} 中的地址范围 {id}",
+      "editMapping": "编辑静态映射 {name}",
+      "deleteMapping": "删除静态映射 {name}",
+      "releaseLease": "释放租约 {ip}"
+    }
   },
   "toggle": {
     "enableGlobalTitle": "启用 DHCP 服务器",
@@ -325,7 +336,8 @@
   },
   "releaseLease": {
     "title": "释放 DHCP 租约",
-    "description": "释放 <mono>{ip}</mono>{host} 的租约？该地址将返回地址池，客户端下次请求时可能获得不同的地址。",
+    "description": "释放 <mono>{ip}</mono> 的租约？该地址将返回地址池，客户端下次请求时可能获得不同的地址。",
+    "descriptionHost": "释放 <mono>{ip}</mono>（{hostname}）的租约？该地址将返回地址池，客户端下次请求时可能获得不同的地址。",
     "confirm": "释放租约"
   },
   "clientClass": {

@@ -37,15 +37,15 @@ interface DHCPFailoverModalProps {
   capabilities: DHCPCapabilitiesResponse | null;
 }
 
-const empty: DHCPFailoverConfig = {
-  mode: "",
-  name: "",
-  remote: "",
-  source_address: "",
-  status: "",
-  certificate: "",
-  ca_certificate: "",
-};
+const failoverForm = (failover?: DHCPFailoverConfig): DHCPFailoverConfig => ({
+  mode: failover?.mode ?? "",
+  name: failover?.name ?? "",
+  remote: failover?.remote ?? "",
+  source_address: failover?.source_address ?? "",
+  status: failover?.status ?? "",
+  certificate: failover?.certificate ?? "",
+  ca_certificate: failover?.ca_certificate ?? "",
+});
 
 export function DHCPFailoverModal({
   open,
@@ -59,7 +59,8 @@ export function DHCPFailoverModal({
   const tc = useTranslations("common");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [form, setForm] = useState<DHCPFailoverConfig>(empty);
+  // The page remounts this dialog on every open, so the form starts from the stored config.
+  const [form, setForm] = useState<DHCPFailoverConfig>(() => failoverForm(failover));
   const [certs, setCerts] = useState<string[]>([]);
   const [cas, setCas] = useState<string[]>([]);
   const failoverCaps = capabilities?.fields.failover;
@@ -67,32 +68,21 @@ export function DHCPFailoverModal({
   const statuses = failoverCaps?.statuses || [];
   const canCert = capabilities?.fields.failover_certificate?.supported ?? false;
 
+  // The certificate names come from PKI; state is set only once the read answers.
   useEffect(() => {
-    if (!open) return;
-    setError(null);
-    setForm({
-      mode: failover?.mode ?? "",
-      name: failover?.name ?? "",
-      remote: failover?.remote ?? "",
-      source_address: failover?.source_address ?? "",
-      status: failover?.status ?? "",
-      certificate: failover?.certificate ?? "",
-      ca_certificate: failover?.ca_certificate ?? "",
-    });
-    if (canCert) {
-      pkiService
-        .getConfig()
-        .then((pki) => {
-          setCerts(pki.certificates.map((c) => c.name));
-          setCas(pki.ca.map((c) => c.name));
-        })
-        .catch((err) => {
-          setCerts([]);
-          setCas([]);
-          setError(caughtMessage(err, tp("page.failedToLoad")));
-        });
-    }
-  }, [open, failover, canCert, tp]);
+    if (!open || !canCert) return;
+    pkiService
+      .getConfig()
+      .then((pki) => {
+        setCerts(pki.certificates.map((c) => c.name));
+        setCas(pki.ca.map((c) => c.name));
+      })
+      .catch((err) => {
+        setCerts([]);
+        setCas([]);
+        setError(caughtMessage(err, tp("page.failedToLoad")));
+      });
+  }, [open, canCert, tp]);
 
   const set = (field: keyof DHCPFailoverConfig, value: string) => {
     setForm((prev) => ({ ...prev, [field]: value === "__none__" ? "" : value }));
@@ -124,10 +114,10 @@ export function DHCPFailoverModal({
           <DialogTitle>{t("failover.title")}</DialogTitle>
           <DialogDescription>{t("failover.description")}</DialogDescription>
         </DialogHeader>
-        <div className="space-y-3 py-2">
+        <fieldset disabled={loading} className="space-y-3 py-2 min-w-0">
           <div className="space-y-1">
             <Label>{t("failover.mode")}</Label>
-            <Select value={form.mode || "__none__"} onValueChange={(v) => set("mode", v)}>
+            <Select value={form.mode || "__none__"} onValueChange={(v) => set("mode", v)} disabled={loading}>
               <SelectTrigger>
                 <SelectValue placeholder={t("unset")} />
               </SelectTrigger>
@@ -163,7 +153,7 @@ export function DHCPFailoverModal({
           </div>
           <div className="space-y-1">
             <Label>{tc("status")}</Label>
-            <Select value={form.status || "__none__"} onValueChange={(v) => set("status", v)}>
+            <Select value={form.status || "__none__"} onValueChange={(v) => set("status", v)} disabled={loading}>
               <SelectTrigger>
                 <SelectValue placeholder={t("unset")} />
               </SelectTrigger>
@@ -184,6 +174,7 @@ export function DHCPFailoverModal({
                 <Select
                   value={form.certificate || "__none__"}
                   onValueChange={(v) => set("certificate", v)}
+                  disabled={loading}
                 >
                   <SelectTrigger>
                     <SelectValue placeholder={tc("none")} />
@@ -203,6 +194,7 @@ export function DHCPFailoverModal({
                 <Select
                   value={form.ca_certificate || "__none__"}
                   onValueChange={(v) => set("ca_certificate", v)}
+                  disabled={loading}
                 >
                   <SelectTrigger>
                     <SelectValue placeholder={tc("none")} />
@@ -220,7 +212,7 @@ export function DHCPFailoverModal({
             </>
           )}
           <FormErrorLine message={error} />
-        </div>
+        </fieldset>
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={loading}>
             {tc("cancel")}

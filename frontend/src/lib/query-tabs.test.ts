@@ -5,6 +5,7 @@ import {
   bgpTabFromSearch,
   conntrackSectionFromSearch,
   containerTabFromSearch,
+  dhcpServerTabFromSearch,
   instanceEditorTabFromSearch,
   instanceEditorToOpen,
   administrationPathAfterEditorClose,
@@ -68,6 +69,20 @@ describe("containerTabFromSearch", () => {
   it("ignores unknown tabs", () => {
     assert.equal(containerTabFromSearch(params({ tab: "overview" })), null);
     assert.equal(containerTabFromSearch(params({})), null);
+  });
+});
+
+describe("dhcpServerTabFromSearch", () => {
+  it("reads section as nav and search emit it", () => {
+    for (const tab of ["subnets", "ranges", "static", "leases"]) {
+      assert.equal(dhcpServerTabFromSearch(params({ section: tab })), tab);
+    }
+  });
+
+  it("ignores unknown sections and the tab name", () => {
+    assert.equal(dhcpServerTabFromSearch(params({ section: "overview" })), null);
+    assert.equal(dhcpServerTabFromSearch(params({ tab: "leases" })), null);
+    assert.equal(dhcpServerTabFromSearch(params({})), null);
   });
 });
 

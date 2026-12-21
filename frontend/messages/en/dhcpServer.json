@@ -224,7 +224,6 @@
     "cannotChange": "Cannot be changed",
     "disableSubnet": "Disable Subnet",
     "disableSubnetHelp": "Subnet will not respond to DHCP requests while disabled",
-    "updating": "Updating...",
     "submit": "Update DHCP Server"
   },
   "page": {
@@ -309,7 +308,19 @@
     "addStatic": "Add Static",
     "releaseLease": "Release lease",
     "noServers": "No DHCP Servers",
-    "noServersDescription": "Get started by creating your first DHCP server to manage IP address allocation."
+    "noServersDescription": "Get started by creating your first DHCP server to manage IP address allocation.",
+    "rowActions": {
+      "enableNetwork": "Enable network {name}",
+      "disableNetwork": "Disable network {name}",
+      "deleteNetwork": "Delete network {name}",
+      "editSubnet": "Edit subnet {subnet}",
+      "deleteSubnet": "Delete subnet {subnet}",
+      "editRange": "Edit range {id} in {subnet}",
+      "deleteRange": "Delete range {id} in {subnet}",
+      "editMapping": "Edit static mapping {name}",
+      "deleteMapping": "Delete static mapping {name}",
+      "releaseLease": "Release lease {ip}"
+    }
   },
   "toggle": {
     "enableGlobalTitle": "Enable DHCP Server",
@@ -325,7 +336,8 @@
   },
   "releaseLease": {
     "title": "Release DHCP Lease",
-    "description": "Release the lease for <mono>{ip}</mono>{host}? The address will be returned to the pool and the client may receive a different address on its next request.",
+    "description": "Release the lease for <mono>{ip}</mono>? The address will be returned to the pool and the client may receive a different address on its next request.",
+    "descriptionHost": "Release the lease for <mono>{ip}</mono> ({hostname})? The address will be returned to the pool and the client may receive a different address on its next request.",
     "confirm": "Release Lease"
   },
   "clientClass": {

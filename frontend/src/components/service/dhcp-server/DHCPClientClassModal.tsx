@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { Plus, Trash2 } from "lucide-react";
 import {
@@ -48,17 +48,11 @@ export function DHCPClientClassModal({
 }: DHCPClientClassModalProps) {
   const t = useTranslations("dhcpServer");
   const tc = useTranslations("common");
-  const [rows, setRows] = useState<DHCPClientClass[]>([]);
-  const [draft, setDraft] = useState<Draft>(emptyDraft());
+  // The page's loaded classes; a save reloads them, so the list shows the device after each change.
+  const rows = classes;
+  const [draft, setDraft] = useState<Draft>(emptyDraft);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    setRows(classes);
-    setDraft(emptyDraft());
-    setError(null);
-  }, [open, classes]);
 
   const saveDraft = async () => {
     const name = draft.name.trim();
@@ -118,7 +112,7 @@ export function DHCPClientClassModal({
             {t("clientClass.description")}
           </DialogDescription>
         </DialogHeader>
-        <div className="space-y-3">
+        <fieldset disabled={loading} className="space-y-3 min-w-0">
           {rows.length === 0 && (
             <p className="text-sm text-muted-foreground">{t("clientClass.none")}</p>
           )}
@@ -127,6 +121,7 @@ export function DHCPClientClassModal({
               <button
                 type="button"
                 className="text-left"
+                disabled={loading}
                 onClick={() =>
                   setDraft({
                     name: item.name,
@@ -184,7 +179,7 @@ export function DHCPClientClassModal({
             </div>
           </div>
           <FormErrorLine message={error} />
-        </div>
+        </fieldset>
         <DialogFooter>
           <Button variant="outline" onClick={() => setDraft(emptyDraft())} disabled={loading}>
             <Plus className="h-4 w-4 mr-2" />

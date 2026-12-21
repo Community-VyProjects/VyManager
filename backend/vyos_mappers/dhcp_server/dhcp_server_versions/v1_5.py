@@ -8,7 +8,7 @@ the static-mapping hardware address is ``mac``. These leaves exist only here:
 ``client-class``.
 """
 import re
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Tuple
 
 from ..dhcp_server import DHCPServerMapper
 
@@ -25,17 +25,16 @@ class DHCPServerMapperV1_5(DHCPServerMapper):
     CLEARS_INACTIVE_LEASES = True
     LEASE_CLEAR_MUTATION = "ClearDhcpServerLeaseDhcp"
 
-    def lease_clear_request(
-        self, address: str, family: str, vrf: Optional[str]
-    ) -> Tuple[str, Dict[str, Any]]:
+    def lease_clear_request(self, address: str) -> Tuple[str, Dict[str, Any]]:
+        # Family is fixed to inet: an inet6 clear reaches the DHCPv6 server.
         query = (
-            "mutation ($key: String, $family: FamilyDhcp!, $address: String!, $vrf: String) {"
-            f"  {self.LEASE_CLEAR_MUTATION}(data: {{key: $key, family: $family, address: $address, vrf: $vrf}}) {{"
-            "    success errors"
+            "mutation ($key: String, $address: String!) {"
+            f"  {self.LEASE_CLEAR_MUTATION}(data: {{key: $key, family: inet, address: $address}}) {{"
+            "    success errors op_mode_error { name message }"
             "  }"
             "}"
         )
-        return query, {"family": family, "address": address, "vrf": vrf}
+        return query, {"address": address}
 
     def ddns_toggle_values(self) -> List[str]:
         return ["enable", "disable"]

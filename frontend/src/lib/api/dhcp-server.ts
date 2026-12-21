@@ -422,10 +422,9 @@ export class DHCPServerService {
    * Clear (release) a single DHCP lease by IP address.
    * This is an operational command issued via the VyOS GraphQL API.
    */
-  async clearLease(ipAddress: string, vrf?: string): Promise<VyOSResponse> {
+  async clearLease(ipAddress: string): Promise<VyOSResponse> {
     const result = await apiClient.post<VyOSResponse>("/vyos/dhcp-server/leases/clear", {
       ip_address: ipAddress,
-      vrf: vrf ?? null,
     });
     return throwIfFailed(result);
   }

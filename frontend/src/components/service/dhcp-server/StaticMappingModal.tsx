@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import {
   Dialog,
@@ -74,32 +74,19 @@ export function StaticMappingModal({
   const tc = useTranslations("common");
   const isEdit = modalIsEdit(existing);
   const mappingLeaves = capabilities?.catalog?.static_mapping ?? NO_LEAVES;
-  const [draft, setDraft] = useState<MappingDraft>(emptyMappingDraft());
-  const [catalogDraft, setCatalogDraft] = useState<CatalogDraft>({});
-  const [catalogOriginal, setCatalogOriginal] = useState<CatalogDraft>({});
+  // The page remounts this dialog on every open, so the drafts start from the stored mapping.
+  const [draft, setDraft] = useState<MappingDraft>(() => {
+    if (existing) return mappingDraftFrom(existing.subnet, existing.mapping);
+    const next = emptyMappingDraft();
+    if (network.subnets.length === 1) {
+      next.subnet = network.subnets[0].subnet;
+    }
+    return next;
+  });
+  const [catalogOriginal] = useState<CatalogDraft>(() => catalogDraftFrom(mappingLeaves, existing?.mapping.catalog));
+  const [catalogDraft, setCatalogDraft] = useState<CatalogDraft>(catalogOriginal);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    if (existing) {
-      setDraft(mappingDraftFrom(existing.subnet, existing.mapping));
-      const loaded = catalogDraftFrom(mappingLeaves, existing.mapping.catalog);
-      setCatalogDraft(loaded);
-      setCatalogOriginal(loaded);
-    } else {
-      const next = emptyMappingDraft();
-      if (network.subnets.length === 1) {
-        next.subnet = network.subnets[0].subnet;
-      }
-      setDraft(next);
-      const loaded = catalogDraftFrom(mappingLeaves, undefined);
-      setCatalogDraft(loaded);
-      setCatalogOriginal(loaded);
-    }
-    setError(null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, existing]);
 
   const patch = (fields: Partial<MappingDraft>) =>
     setDraft((current) => ({ ...current, ...fields }));
@@ -179,7 +166,7 @@ export function StaticMappingModal({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4 py-4">
+        <fieldset disabled={loading} className="space-y-4 py-4 min-w-0">
           <div className="flex items-center gap-2 text-sm text-muted-foreground bg-muted/50 rounded-lg p-3">
             <Network className="h-4 w-4" />
             <span>
@@ -193,7 +180,7 @@ export function StaticMappingModal({
             <Select
               value={lockedSubnet.value}
               onValueChange={(value) => patch({ subnet: value })}
-              disabled={lockedSubnet.disabled}
+              disabled={lockedSubnet.disabled || loading}
             >
               <SelectTrigger>
                 <SelectValue placeholder={t("selectSubnet")} />
@@ -321,10 +308,11 @@ export function StaticMappingModal({
               setCatalogDraft((current) => ({ ...current, [token]: value }))
             }
             idPrefix="mapping-dhcp"
+            disabled={loading}
           />
 
           <FormErrorLine message={error} />
-        </div>
+        </fieldset>
 
         <DialogFooter>
           <Button variant="outline" onClick={handleClose} disabled={loading}>

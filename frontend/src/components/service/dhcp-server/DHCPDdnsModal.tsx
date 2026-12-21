@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import {
   Dialog,
@@ -23,7 +23,6 @@ import {
 } from "@/components/ui/select";
 import { Plus, X } from "lucide-react";
 import {
-  ddnsProblem,
   dhcpServerService,
   type DHCPCapabilitiesResponse,
   type DHCPDdnsConfig,
@@ -41,22 +40,29 @@ interface DHCPDdnsModalProps {
   capabilities: DHCPCapabilitiesResponse | null;
 }
 
-const emptyDdns = (): DHCPDdnsConfig => ({
-  present: false,
-  send_updates: "",
-  conflict_resolution: "",
-  override_client_update: "",
-  override_no_update: "",
-  update_on_renew: "",
-  replace_client_name: "",
-  ttl_percent: "",
-  generated_prefix: "",
-  qualifying_suffix: "",
-  hostname_char_replacement: "",
-  hostname_char_set: "",
-  tsig_keys: [],
-  forward_domains: [],
-  reverse_domains: [],
+/** The form for the stored config; secrets load blank, which keeps the configured one. */
+const ddnsForm = (ddns: DHCPDdnsConfig): DHCPDdnsConfig => ({
+  present: ddns.present,
+  send_updates: ddns.send_updates ?? "",
+  conflict_resolution: ddns.conflict_resolution ?? "",
+  override_client_update: ddns.override_client_update ?? "",
+  override_no_update: ddns.override_no_update ?? "",
+  update_on_renew: ddns.update_on_renew ?? "",
+  replace_client_name: ddns.replace_client_name ?? "",
+  ttl_percent: ddns.ttl_percent ?? "",
+  generated_prefix: ddns.generated_prefix ?? "",
+  qualifying_suffix: ddns.qualifying_suffix ?? "",
+  hostname_char_replacement: ddns.hostname_char_replacement ?? "",
+  hostname_char_set: ddns.hostname_char_set ?? "",
+  tsig_keys: ddns.tsig_keys.map((k) => ({ ...k, secret: "" })),
+  forward_domains: ddns.forward_domains.map((d) => ({
+    ...d,
+    dns_servers: d.dns_servers.map((s) => ({ ...s })),
+  })),
+  reverse_domains: ddns.reverse_domains.map((d) => ({
+    ...d,
+    dns_servers: d.dns_servers.map((s) => ({ ...s })),
+  })),
 });
 
 export function DHCPDdnsModal({
@@ -70,7 +76,8 @@ export function DHCPDdnsModal({
   const tc = useTranslations("common");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [form, setForm] = useState<DHCPDdnsConfig>(emptyDdns());
+  // The page remounts this dialog on every open, so the form starts from the stored config.
+  const [form, setForm] = useState<DHCPDdnsConfig>(() => ddnsForm(ddns));
   const leaf = capabilities?.fields.dynamic_dns_update_leaf?.supported ?? false;
   const keaCaps = capabilities?.fields.dynamic_dns_update_kea;
   const kea = keaCaps?.supported ?? false;
@@ -78,34 +85,6 @@ export function DHCPDdnsModal({
   const replaceClientNameValues = keaCaps?.replace_client_name_values || [];
   const algorithms = keaCaps?.tsig_algorithms || [];
   const keyNames = Array.from(new Set(form.tsig_keys.map((k) => k.name.trim()).filter(Boolean)));
-
-  useEffect(() => {
-    if (!open) return;
-    setError(null);
-    setForm({
-      present: ddns.present,
-      send_updates: ddns.send_updates ?? "",
-      conflict_resolution: ddns.conflict_resolution ?? "",
-      override_client_update: ddns.override_client_update ?? "",
-      override_no_update: ddns.override_no_update ?? "",
-      update_on_renew: ddns.update_on_renew ?? "",
-      replace_client_name: ddns.replace_client_name ?? "",
-      ttl_percent: ddns.ttl_percent ?? "",
-      generated_prefix: ddns.generated_prefix ?? "",
-      qualifying_suffix: ddns.qualifying_suffix ?? "",
-      hostname_char_replacement: ddns.hostname_char_replacement ?? "",
-      hostname_char_set: ddns.hostname_char_set ?? "",
-      tsig_keys: ddns.tsig_keys.map((k) => ({ ...k, secret: "" })),
-      forward_domains: ddns.forward_domains.map((d) => ({
-        ...d,
-        dns_servers: d.dns_servers.map((s) => ({ ...s })),
-      })),
-      reverse_domains: ddns.reverse_domains.map((d) => ({
-        ...d,
-        dns_servers: d.dns_servers.map((s) => ({ ...s })),
-      })),
-    });
-  }, [open, ddns]);
 
   const addKey = () => {
     setForm((prev) => ({
@@ -159,11 +138,6 @@ export function DHCPDdnsModal({
   };
 
   const handleSubmit = async () => {
-    const problem = kea ? ddnsProblem(ddns, form) : null;
-    if (problem) {
-      setError(t(`ddns.errors.${problem}`));
-      return;
-    }
     setLoading(true);
     setError(null);
     try {
@@ -181,7 +155,7 @@ export function DHCPDdnsModal({
     <div className="space-y-2">
       <div className="flex items-center justify-between">
         <Label>{title}</Label>
-        <Button type="button" variant="outline" size="sm" onClick={() => addDomain(kind)}>
+        <Button type="button" variant="outline" size="sm" onClick={() => addDomain(kind)} disabled={loading}>
           <Plus className="h-3 w-3 mr-1" />
           {tc("add")}
         </Button>
@@ -205,6 +179,7 @@ export function DHCPDdnsModal({
                   [kind]: prev[kind].filter((_, i) => i !== index),
                 }))
               }
+              disabled={loading}
             >
               <X className="h-4 w-4" />
             </Button>
@@ -214,6 +189,7 @@ export function DHCPDdnsModal({
             onValueChange={(v) =>
               updateDomain(kind, index, { key_name: v === "__none__" ? "" : v })
             }
+            disabled={loading}
           >
             <SelectTrigger>
               <SelectValue placeholder={t("ddns.tsigKeyName")} />
@@ -263,7 +239,7 @@ export function DHCPDdnsModal({
               />
             </div>
           ))}
-          <Button type="button" variant="ghost" size="sm" onClick={() => addServer(kind, index)}>
+          <Button type="button" variant="ghost" size="sm" onClick={() => addServer(kind, index)} disabled={loading}>
             {t("ddns.addDnsServer")}
           </Button>
         </div>
@@ -283,7 +259,7 @@ export function DHCPDdnsModal({
           <DialogTitle>{t("ddns.title")}</DialogTitle>
           <DialogDescription>{t("ddns.description")}</DialogDescription>
         </DialogHeader>
-        <div className="space-y-4 py-2">
+        <fieldset disabled={loading} className="space-y-4 py-2 min-w-0">
           {leaf && (
             <div className="flex items-center gap-2">
               <Checkbox
@@ -320,6 +296,7 @@ export function DHCPDdnsModal({
                           send_updates: v === "__none__" ? "" : v,
                         }))
                       }
+                      disabled={loading}
                     >
                       <SelectTrigger>
                         <SelectValue placeholder={t("unset")} />
@@ -354,6 +331,7 @@ export function DHCPDdnsModal({
                               [field]: v === "__none__" ? "" : v,
                             }))
                           }
+                          disabled={loading}
                         >
                           <SelectTrigger>
                             <SelectValue placeholder={t("unset")} />
@@ -408,7 +386,7 @@ export function DHCPDdnsModal({
                   <div className="space-y-2">
                     <div className="flex items-center justify-between">
                       <Label>{t("ddns.tsigKeys")}</Label>
-                      <Button type="button" variant="outline" size="sm" onClick={addKey}>
+                      <Button type="button" variant="outline" size="sm" onClick={addKey} disabled={loading}>
                         <Plus className="h-3 w-3 mr-1" />
                         {tc("add")}
                       </Button>
@@ -431,6 +409,7 @@ export function DHCPDdnsModal({
                                 tsig_keys: prev.tsig_keys.filter((_, i) => i !== index),
                               }))
                             }
+                            disabled={loading}
                           >
                             <X className="h-4 w-4" />
                           </Button>
@@ -438,6 +417,7 @@ export function DHCPDdnsModal({
                         <Select
                           value={key.algorithm ?? ""}
                           onValueChange={(v) => updateKey(index, { algorithm: v })}
+                          disabled={loading}
                         >
                           <SelectTrigger>
                             <SelectValue placeholder={t("unset")} />
@@ -468,7 +448,7 @@ export function DHCPDdnsModal({
             </>
           )}
           <FormErrorLine message={error} />
-        </div>
+        </fieldset>
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={loading}>
             {tc("cancel")}

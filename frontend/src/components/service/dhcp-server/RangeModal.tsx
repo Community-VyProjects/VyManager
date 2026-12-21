@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import {
   Dialog,
@@ -67,32 +67,19 @@ export function RangeModal({
   const tc = useTranslations("common");
   const isEdit = modalIsEdit(existing);
   const rangeLeaves = capabilities?.catalog?.range ?? NO_LEAVES;
-  const [draft, setDraft] = useState<RangeDraft>(emptyRangeDraft());
-  const [catalogDraft, setCatalogDraft] = useState<CatalogDraft>({});
-  const [catalogOriginal, setCatalogOriginal] = useState<CatalogDraft>({});
+  // The page remounts this dialog on every open, so the drafts start from the stored range.
+  const [draft, setDraft] = useState<RangeDraft>(() => {
+    if (existing) return rangeDraftFrom(existing.subnet, existing.range);
+    const next = emptyRangeDraft();
+    if (network.subnets.length === 1) {
+      next.subnet = network.subnets[0].subnet;
+    }
+    return next;
+  });
+  const [catalogOriginal] = useState<CatalogDraft>(() => catalogDraftFrom(rangeLeaves, existing?.range.catalog));
+  const [catalogDraft, setCatalogDraft] = useState<CatalogDraft>(catalogOriginal);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    if (existing) {
-      setDraft(rangeDraftFrom(existing.subnet, existing.range));
-      const loaded = catalogDraftFrom(rangeLeaves, existing.range.catalog);
-      setCatalogDraft(loaded);
-      setCatalogOriginal(loaded);
-    } else {
-      const next = emptyRangeDraft();
-      if (network.subnets.length === 1) {
-        next.subnet = network.subnets[0].subnet;
-      }
-      setDraft(next);
-      const loaded = catalogDraftFrom(rangeLeaves, undefined);
-      setCatalogDraft(loaded);
-      setCatalogOriginal(loaded);
-    }
-    setError(null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, existing]);
 
   const patch = (fields: Partial<RangeDraft>) =>
     setDraft((current) => ({ ...current, ...fields }));
@@ -162,7 +149,7 @@ export function RangeModal({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4 py-4">
+        <fieldset disabled={loading} className="space-y-4 py-4 min-w-0">
           <div className="flex items-center gap-2 text-sm text-muted-foreground bg-muted/50 rounded-lg p-3">
             <Network className="h-4 w-4" />
             <span>
@@ -176,7 +163,7 @@ export function RangeModal({
             <Select
               value={lockedSubnet.value}
               onValueChange={(value) => patch({ subnet: value })}
-              disabled={lockedSubnet.disabled}
+              disabled={lockedSubnet.disabled || loading}
             >
               <SelectTrigger>
                 <SelectValue placeholder={t("selectSubnet")} />
@@ -242,10 +229,11 @@ export function RangeModal({
               setCatalogDraft((current) => ({ ...current, [token]: value }))
             }
             idPrefix="range-dhcp"
+            disabled={loading}
           />
 
           <FormErrorLine message={error} />
-        </div>
+        </fieldset>
 
         <DialogFooter>
           <Button variant="outline" onClick={handleClose} disabled={loading}>

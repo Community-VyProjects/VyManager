@@ -123,11 +123,11 @@ def test_lease_clear_mutation_comes_from_the_subclass():
     v15 = _mapper(V15)
     assert isinstance(v14, DHCPServerMapperV1_4)
     assert isinstance(v15, DHCPServerMapperV1_5)
-    query14, vars14 = v14.lease_clear_request("192.0.2.5", "inet", None)
-    query15, vars15 = v15.lease_clear_request("192.0.2.5", "inet", "red")
+    query14, vars14 = v14.lease_clear_request("192.0.2.5")
+    query15, vars15 = v15.lease_clear_request("192.0.2.5")
     assert "ClearReleaseLeaseDhcp" in query14 and vars14 == {"ip": "192.0.2.5"}
     assert "ClearDhcpServerLeaseDhcp" in query15
-    assert vars15 == {"family": "inet", "address": "192.0.2.5", "vrf": "red"}
+    assert vars15 == {"address": "192.0.2.5"}
 
 
 class _Service:

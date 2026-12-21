@@ -65,9 +65,13 @@ def client(monkeypatch, commit, show):
             executed.append(batch.get_operations())
             return SimpleNamespace(status=commit["status"], result="", error=commit["error"])
 
+    from routers.dhcp_server import dhcp_server as router_module
+
     async def graphql(_service, _mapper):
         if show["graphql"] is None:
-            raise RuntimeError("GraphQL unreachable")
+            raise router_module._GraphQLUnavailable("GraphQL unreachable")
+        if isinstance(show["graphql"], Exception):
+            raise show["graphql"]
         return show["graphql"]
 
     monkeypatch.setattr(f"{ROUTER}.require_read_permission", read)
@@ -261,12 +265,33 @@ def test_leases_unconfigured_server_reads_empty(client, show):
     assert resp.json() == {"leases": [], "total": 0}
 
 
-@pytest.mark.parametrize("status, error", [(400, None), (200, "op mode failed")])
-def test_leases_refused_rest_read_is_502(client, show, status, error):
+@pytest.mark.parametrize("status, error, detail", [
+    (400, None, "Failed to read DHCP leases"),
+    (200, "op mode failed", "op mode failed"),
+])
+def test_leases_refused_rest_read_is_502(client, show, status, error, detail):
     show.update(status=status, error=error, result="")
     resp = client.http.get("/vyos/dhcp-server/leases")
     assert resp.status_code == 502, resp.text
-    assert resp.json()["detail"] == "Failed to read DHCP leases"
+    assert resp.json()["detail"] == detail
+
+
+def test_leases_rest_refusal_text_is_502(client, show):
+    """The REST op answers an op-mode refusal as HTTP 200 text, not the lease table."""
+    show["result"] = "Cannot fetch DHCP server configuration\n"
+    resp = client.http.get("/vyos/dhcp-server/leases")
+    assert resp.status_code == 502, resp.text
+    assert resp.json()["detail"] == "Cannot fetch DHCP server configuration"
+
+
+def test_leases_graphql_refusal_does_not_read_rest(client, show):
+    """A refused GraphQL read is a 502 without falling back to REST."""
+    show["graphql"] = HTTPException(status_code=502, detail="Cannot fetch DHCP server configuration")
+    show["result"] = LEASE_TEXT
+    resp = client.http.get("/vyos/dhcp-server/leases")
+    assert resp.status_code == 502, resp.text
+    assert resp.json()["detail"] == "Cannot fetch DHCP server configuration"
+    assert client.device_threads == []
 
 
 @pytest.mark.parametrize("method,path,body", [

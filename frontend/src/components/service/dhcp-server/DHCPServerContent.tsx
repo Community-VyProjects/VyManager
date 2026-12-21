@@ -2,7 +2,7 @@
 
 import { Card } from "@/components/ui/card";
 import { FormErrorLine } from "@/components/ui/form-error-line";
-import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
+import { PageConfirmDialog } from "@/components/ui/page-confirm-dialog";
 import {
   Table,
   TableBody,
@@ -54,47 +54,8 @@ import { ChevronRight } from "lucide-react";
 import { caughtMessage } from "@/lib/api-error";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
-
-/** The page change a confirm was opened for; kept after close so its text does not flip while it animates out. */
-type ConfirmSubject =
-  | { kind: "globalToggle"; disable: boolean }
-  | { kind: "networkToggle"; network: string; disable: boolean }
-  | { kind: "deleteNetwork"; network: string }
-  | { kind: "deleteSubnet"; network: string; subnet: string }
-  | { kind: "deleteMapping"; network: string; subnet: string; mapping: string }
-  | { kind: "deleteRange"; network: string; subnet: string; rangeId: string; start: string; stop: string }
-  | { kind: "releaseLease"; ip: string; hostname?: string };
-
-function findSubnet(config: DHCPConfigResponse, network: string, subnet: string): DHCPSubnet | null {
-  return config.shared_networks.find((n) => n.name === network)?.subnets.find((s) => s.subnet === subnet) ?? null;
-}
-
-/** Whether the subject of a confirm is still as it was when the confirm opened. */
-function confirmSubjectPresent(config: DHCPConfigResponse, leases: DHCPLease[], subject: ConfirmSubject): boolean {
-  switch (subject.kind) {
-    case "globalToggle":
-      return (config.global_config.disable ?? false) !== subject.disable;
-    case "networkToggle": {
-      const network = config.shared_networks.find((n) => n.name === subject.network);
-      return !!network && (network.disable ?? false) !== subject.disable;
-    }
-    case "deleteNetwork":
-      return config.shared_networks.some((n) => n.name === subject.network);
-    case "deleteSubnet":
-      return findSubnet(config, subject.network, subject.subnet) !== null;
-    case "deleteMapping":
-      return (
-        findSubnet(config, subject.network, subject.subnet)?.static_mappings.some((m) => m.name === subject.mapping) ??
-        false
-      );
-    case "deleteRange":
-      return (
-        findSubnet(config, subject.network, subject.subnet)?.ranges.some((r) => r.range_id === subject.rangeId) ?? false
-      );
-    case "releaseLease":
-      return leases.some((l) => l.ip_address === subject.ip);
-  }
-}
+import { dhcpServerTabFromSearch } from "@/lib/query-tabs";
+import { confirmSubjectPresent, pageConfirmAction, type ConfirmSubject } from "./dhcp-page-confirm";
 
 function formatLease(
   seconds: string,
@@ -116,12 +77,20 @@ export function DHCPServerContent() {
   const searchParams = useSearchParams();
   const [config, setConfig] = useState<DHCPConfigResponse | null>(null);
   const [capabilities, setCapabilities] = useState<DHCPCapabilitiesResponse | null>(null);
-  const [loading, setLoading] = useState(true);
+  // The first load shows the page spinner (no config yet); a reload keeps the page and its dialogs mounted.
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   // Selected network state
   const [selectedNetwork, setSelectedNetwork] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState("subnets");
+
+  // The tab comes from the URL (nav and search set `section`). The user's own pick wins until
+  // the URL changes again, so the next search navigation opens its section.
+  const url = searchParams.toString();
+  const [tabPick, setTabPick] = useState<{ value: string; url: string } | null>(null);
+  const activeTab =
+    tabPick?.url === url ? tabPick.value : (dhcpServerTabFromSearch((key) => searchParams.get(key)) ?? "subnets");
+  const setActiveTab = (value: string) => setTabPick({ value, url });
 
   // Search states
   const [searchQuery, setSearchQuery] = useState("");
@@ -132,10 +101,11 @@ export function DHCPServerContent() {
 
   // Lease states
   const [leases, setLeases] = useState<DHCPLease[]>([]);
-  const [leasesLoading, setLeasesLoading] = useState(false);
+  const [leasesLoading, setLeasesLoading] = useState(true);
   const [leasesError, setLeasesError] = useState<string | null>(null);
 
-  // Modal states
+  // Modal states. modalKey remounts the dialogs on every open, so each one seeds its form from its props.
+  const [modalKey, setModalKey] = useState(0);
   const [createModalOpen, setCreateModalOpen] = useState(false);
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
   const [failoverModalOpen, setFailoverModalOpen] = useState(false);
@@ -172,6 +142,12 @@ export function DHCPServerContent() {
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [confirmSubject, setConfirmSubject] = useState<ConfirmSubject | null>(null);
 
+  /** Opens a dialog as a fresh instance. */
+  const openModal = (open: () => void) => {
+    setModalKey((key) => key + 1);
+    open();
+  };
+
   const openConfirm = (subject: ConfirmSubject) => {
     if (!hasWrite) return;
     setConfirmSubject(subject);
@@ -184,12 +160,12 @@ export function DHCPServerContent() {
   const requestToggleGlobalDisable = () =>
     openConfirm({ kind: "globalToggle", disable: !(config?.global_config.disable ?? false) });
 
+  // The reads set state only after they answer; the reload handlers below mark the reload first.
   const fetchLeases = useCallback(async () => {
     try {
-      setLeasesLoading(true);
-      setLeasesError(null);
       const leasesData = await dhcpServerService.getLeases();
       setLeases(leasesData.leases);
+      setLeasesError(null);
     } catch (err) {
       setLeases([]);
       setLeasesError(caughtMessage(err, t("page.errors.loadLeasesFailed")));
@@ -200,14 +176,13 @@ export function DHCPServerContent() {
 
   const fetchConfig = useCallback(async (refresh: boolean = false) => {
     try {
-      setLoading(true);
-      setError(null);
       const [configData, capsData] = await Promise.all([
         dhcpServerService.getConfig(refresh),
         dhcpServerService.getCapabilities(),
       ]);
       setConfig(configData);
       setCapabilities(capsData);
+      setError(null);
 
       // Auto-select first network if none selected
       if (configData.shared_networks.length > 0) {
@@ -216,7 +191,7 @@ export function DHCPServerContent() {
     } catch (err) {
       setError(caughtMessage(err, t("page.errors.loadFailed")));
     } finally {
-      setLoading(false);
+      setRefreshing(false);
     }
   }, [t]);
 
@@ -225,129 +200,36 @@ export function DHCPServerContent() {
     fetchLeases();
   }, [fetchConfig, fetchLeases]);
 
-  useEffect(() => {
-    const section = searchParams.get("section");
-    if (section === "subnets" || section === "ranges" || section === "static" || section === "leases") {
-      setActiveTab(section);
-    }
-  }, [searchParams]);
+  const reloadConfig = () => {
+    setRefreshing(true);
+    fetchConfig(true);
+  };
+  const reloadLeases = () => {
+    setLeasesLoading(true);
+    fetchLeases();
+  };
+  const reloadAll = () => {
+    reloadConfig();
+    reloadLeases();
+  };
 
   // Get currently selected network data
   const currentNetwork = config?.shared_networks.find(n => n.name === selectedNetwork) || null;
 
   const mono = (chunks: ReactNode) => <span className="font-mono">{chunks}</span>;
-  const reloadAll = () => {
-    fetchConfig(true);
-    fetchLeases();
-  };
 
-  /** The confirm for a page change; a refused commit or a refusal keeps it open with its message. */
-  const pageConfirm = (subject: ConfirmSubject): PageConfirmAction => {
-    switch (subject.kind) {
-      case "globalToggle":
-        return {
-          title: subject.disable ? t("toggle.disableGlobalTitle") : t("toggle.enableGlobalTitle"),
-          description: subject.disable ? t("toggle.disableGlobalDescription") : t("toggle.enableGlobalDescription"),
-          confirmLabel: subject.disable ? t("toggle.disable") : t("toggle.enable"),
-          failedMessage: tc("operationFailed"),
-          destructive: subject.disable,
-          run: () => (subject.disable ? dhcpServerService.setGlobalDisable() : dhcpServerService.deleteGlobalDisable()),
-          onSuccess: () => fetchConfig(true),
-        };
-      case "networkToggle": {
-        const name = subject.network;
-        return {
-          title: subject.disable ? t("toggle.disableNetworkTitle", { name }) : t("toggle.enableNetworkTitle", { name }),
-          description: subject.disable
-            ? t("toggle.disableNetworkDescription", { name })
-            : t("toggle.enableNetworkDescription", { name }),
-          confirmLabel: subject.disable ? t("toggle.disable") : t("toggle.enable"),
-          failedMessage: tc("operationFailed"),
-          destructive: subject.disable,
-          run: async () => {
-            if (!subject.disable) return dhcpServerService.deleteSharedNetworkDisable(name);
-            // The device needs one enabled shared network: refuse without sending a commit.
-            const enabled = config?.shared_networks.filter((n) => !n.disable).length ?? 0;
-            if (enabled <= 1) throw new Error(t("page.errors.lastNetwork"));
-            return dhcpServerService.setSharedNetworkDisable(name);
-          },
-          onSuccess: () => fetchConfig(true),
-        };
-      }
-      case "deleteNetwork":
-        return {
-          title: t("deleteNetwork.titleNetwork"),
-          description: t.rich("deleteNetwork.descriptionNetwork", { name: subject.network, mono }),
-          confirmLabel: tc("delete"),
-          failedMessage: t("deleteNetwork.failed"),
-          destructive: true,
-          run: () => dhcpServerService.deleteSharedNetwork(subject.network),
-          onSuccess: () => {
-            setSelectedNetwork(null);
-            reloadAll();
-          },
-        };
-      case "deleteSubnet":
-        return {
-          title: t("deleteNetwork.titleSubnet"),
-          description: t.rich("deleteNetwork.descriptionSubnet", {
-            subnet: subject.subnet,
-            network: subject.network,
-            mono,
-          }),
-          confirmLabel: tc("delete"),
-          failedMessage: t("deleteNetwork.failed"),
-          destructive: true,
-          run: () => dhcpServerService.deleteSubnet(subject.network, subject.subnet),
-          onSuccess: reloadAll,
-        };
-      case "deleteMapping":
-        return {
-          title: t("deleteMapping.title"),
-          description: t.rich("deleteMapping.description", {
-            name: subject.mapping,
-            subnet: subject.subnet,
-            network: subject.network,
-            mono,
-          }),
-          confirmLabel: t("deleteMapping.confirm"),
-          failedMessage: t("deleteMapping.failed"),
-          destructive: true,
-          run: () => dhcpServerService.deleteStaticMapping(subject.network, subject.subnet, subject.mapping),
-          onSuccess: reloadAll,
-        };
-      case "deleteRange":
-        return {
-          title: t("range.deleteTitle"),
-          description: t.rich("range.deleteDescription", {
-            id: subject.rangeId,
-            start: subject.start,
-            stop: subject.stop,
-            subnet: subject.subnet,
-            mono,
-          }),
-          confirmLabel: tc("delete"),
-          failedMessage: t("range.deleteFailed"),
-          destructive: true,
-          run: () => dhcpServerService.deleteRange(subject.network, subject.subnet, subject.rangeId),
-          onSuccess: () => fetchConfig(true),
-        };
-      case "releaseLease":
-        return {
-          title: t("releaseLease.title"),
-          description: t.rich("releaseLease.description", {
-            ip: subject.ip,
-            host: subject.hostname ? ` (${subject.hostname})` : "",
-            mono,
-          }),
-          confirmLabel: t("releaseLease.confirm"),
-          failedMessage: t("page.errors.clearLeaseFailed"),
-          destructive: true,
-          run: () => dhcpServerService.clearLease(subject.ip),
-          onSuccess: () => fetchLeases(),
-        };
-    }
-  };
+  const pageConfirm = (subject: ConfirmSubject) =>
+    pageConfirmAction(subject, {
+      config,
+      service: dhcpServerService,
+      t: (key, values) => t(key, values),
+      rich: (key, values) => t.rich(key, { ...values, mono }),
+      tc: (key) => tc(key),
+      selectedNetwork,
+      clearSelection: () => setSelectedNetwork(null),
+      reloadConfig,
+      reloadLeases,
+    });
 
   // A refresh that drops or changes the subject closes its confirm instead of offering a change the device would refuse.
   const subjectPresent = !!config && !!confirmSubject && confirmSubjectPresent(config, leases, confirmSubject);
@@ -438,7 +320,7 @@ export function DHCPServerContent() {
   const totalNetworks = config?.shared_networks.length || 0;
   const totalActiveLeases = leases.filter((l) => l.state === "active").length;
 
-  if (loading) {
+  if (!config && !error) {
     return (
         <div className="flex items-center justify-center h-full">
           <div className="text-center space-y-4">
@@ -449,15 +331,15 @@ export function DHCPServerContent() {
     );
   }
 
-  if (error) {
+  if (!config) {
     return (
         <div className="flex items-center justify-center h-full">
           <div className="text-center space-y-4">
             <AlertCircle className="h-12 w-12 text-destructive mx-auto" />
             <h2 className="text-xl font-semibold text-foreground">{t("page.errorTitle")}</h2>
             <p className="text-muted-foreground max-w-md whitespace-pre-wrap">{error}</p>
-            <Button onClick={() => fetchConfig(true)} variant="outline">
-              <RefreshCw className="h-4 w-4 mr-2" />
+            <Button onClick={reloadConfig} variant="outline" disabled={refreshing}>
+              <RefreshCw className={cn("h-4 w-4 mr-2", refreshing && "animate-spin")} />
               {tc("retry")}
             </Button>
           </div>
@@ -476,19 +358,18 @@ export function DHCPServerContent() {
               <Button
                 variant="ghost"
                 size="icon"
-                onClick={() => {
-                  fetchConfig(true);
-                  fetchLeases();
-                }}
+                onClick={reloadAll}
+                disabled={refreshing}
+                aria-label={tc("refresh")}
               >
-                <RefreshCw className="h-4 w-4" />
+                <RefreshCw className={cn("h-4 w-4", refreshing && "animate-spin")} />
               </Button>
             </div>
             {hasWrite && (
               <Button
                 className="w-full"
                 size="sm"
-                onClick={() => setCreateModalOpen(true)}
+                onClick={() => openModal(() => setCreateModalOpen(true))}
               >
                 <Plus className="h-4 w-4 mr-2" />
                 {t("page.newServer")}
@@ -499,8 +380,7 @@ export function DHCPServerContent() {
                 className="w-full mt-2"
                 size="sm"
                 variant="outline"
-                onClick={() => setSettingsModalOpen(true)}
-                disabled={!config}
+                onClick={() => openModal(() => setSettingsModalOpen(true))}
               >
                 <Settings2 className="h-4 w-4 mr-2" />
                 {t("page.serverSettings")}
@@ -511,8 +391,7 @@ export function DHCPServerContent() {
                 className="w-full mt-2"
                 size="sm"
                 variant="outline"
-                onClick={() => setFailoverModalOpen(true)}
-                disabled={!config}
+                onClick={() => openModal(() => setFailoverModalOpen(true))}
               >
                 {t("page.highAvailability")}
               </Button>
@@ -523,8 +402,7 @@ export function DHCPServerContent() {
                 className="w-full mt-2"
                 size="sm"
                 variant="outline"
-                onClick={() => setDdnsModalOpen(true)}
-                disabled={!config}
+                onClick={() => openModal(() => setDdnsModalOpen(true))}
               >
                 {t("page.dynamicDns")}
               </Button>
@@ -534,8 +412,7 @@ export function DHCPServerContent() {
                 className="w-full mt-2"
                 size="sm"
                 variant="outline"
-                onClick={() => setClientClassOpen(true)}
-                disabled={!config}
+                onClick={() => openModal(() => setClientClassOpen(true))}
               >
                 {t("clientClass.title")}
               </Button>
@@ -551,7 +428,7 @@ export function DHCPServerContent() {
                 size="sm"
                 variant="outline"
                 onClick={requestToggleGlobalDisable}
-                disabled={!config}
+                disabled={refreshing}
               >
                 {config?.global_config.disable
                   ? <><Power className="h-4 w-4 mr-2" />{t("page.enableDhcp")}</>
@@ -599,12 +476,19 @@ export function DHCPServerContent() {
                         {hasWrite && (
                           <>
                           <button
+                            type="button"
                             className="opacity-0 group-hover:opacity-100 p-1 rounded hover:bg-accent transition-opacity"
                             onClick={(e) => {
                               e.stopPropagation();
                               requestToggleNetworkDisable(network.name, isDisabled);
                             }}
+                            disabled={refreshing}
                             title={isDisabled ? t("page.enableNetwork") : t("page.disableNetwork")}
+                            aria-label={
+                              isDisabled
+                                ? t("page.rowActions.enableNetwork", { name: network.name })
+                                : t("page.rowActions.disableNetwork", { name: network.name })
+                            }
                           >
                             {isDisabled
                                 ? <Power className="h-4 w-4 text-green-500" />
@@ -612,12 +496,15 @@ export function DHCPServerContent() {
                             }
                           </button>
                           <button
+                            type="button"
                             className="opacity-0 group-hover:opacity-100 p-1 rounded hover:bg-destructive/10 transition-opacity"
                             onClick={(e) => {
                               e.stopPropagation();
                               openConfirm({ kind: "deleteNetwork", network: network.name });
                             }}
+                            disabled={refreshing}
                             title={t("page.deleteNetwork")}
+                            aria-label={t("page.rowActions.deleteNetwork", { name: network.name })}
                           >
                             <Trash2 className="h-4 w-4 text-destructive" />
                           </button>
@@ -660,6 +547,12 @@ export function DHCPServerContent() {
 
         {/* Main Content */}
         <div className="flex-1 flex flex-col overflow-hidden">
+          {/* A failed reload keeps the loaded page and says so here. */}
+          {error && (
+            <div className="px-6 pt-4">
+              <FormErrorLine message={error} />
+            </div>
+          )}
           {currentNetwork ? (
             <>
               {/* Global disable warning banner */}
@@ -706,7 +599,7 @@ export function DHCPServerContent() {
                     <Button
                       variant="outline"
                       size="sm"
-                      onClick={() => setNetworkOptionsOpen(true)}
+                      onClick={() => openModal(() => setNetworkOptionsOpen(true))}
                     >
                       {t("networkOptions.open")}
                     </Button>
@@ -769,7 +662,7 @@ export function DHCPServerContent() {
                       {hasWrite && (
                         <Button
                           size="sm"
-                          onClick={() => setAddingSubnetToNetwork(currentNetwork.name)}
+                          onClick={() => openModal(() => setAddingSubnetToNetwork(currentNetwork.name))}
                         >
                           <Plus className="h-4 w-4 mr-2" />
                           {t("page.addSubnet")}
@@ -793,7 +686,7 @@ export function DHCPServerContent() {
                               {searchQuery ? t("page.noSubnetsMatch") : t("page.noSubnetsHint")}
                             </p>
                             {!searchQuery && hasWrite && (
-                              <Button onClick={() => setAddingSubnetToNetwork(currentNetwork.name)}>
+                              <Button onClick={() => openModal(() => setAddingSubnetToNetwork(currentNetwork.name))}>
                                 <Plus className="h-4 w-4 mr-2" />
                                 {t("page.addSubnet")}
                               </Button>
@@ -905,10 +798,16 @@ export function DHCPServerContent() {
                                             variant="ghost"
                                             size="icon"
                                             className="h-8 w-8"
-                                            onClick={() => setEditingSubnet({
-                                              network: currentNetwork.name,
-                                              subnet,
-                                            })}
+                                            onClick={() =>
+                                              openModal(() =>
+                                                setEditingSubnet({
+                                                  network: currentNetwork.name,
+                                                  subnet,
+                                                }),
+                                              )
+                                            }
+                                            disabled={refreshing}
+                                            aria-label={t("page.rowActions.editSubnet", { subnet: subnet.subnet })}
                                           >
                                             <Pencil className="h-4 w-4" />
                                           </Button>
@@ -925,6 +824,8 @@ export function DHCPServerContent() {
                                                 subnet: subnet.subnet,
                                               })
                                             }
+                                            disabled={refreshing}
+                                            aria-label={t("page.rowActions.deleteSubnet", { subnet: subnet.subnet })}
                                           >
                                             <Trash2 className="h-4 w-4 text-destructive" />
                                           </Button>
@@ -966,7 +867,7 @@ export function DHCPServerContent() {
                       {hasWrite && (
                         <Button
                           size="sm"
-                          onClick={() => setAddingRange(true)}
+                          onClick={() => openModal(() => setAddingRange(true))}
                         >
                           <Plus className="h-4 w-4 mr-2" />
                           {t("subnetForm.addRange")}
@@ -1030,8 +931,10 @@ export function DHCPServerContent() {
                                             className="h-8 w-8"
                                             onClick={() => {
                                               const { subnet: rangeSubnet, ...stored } = range;
-                                              setEditingRange({ subnet: rangeSubnet, range: stored });
+                                              openModal(() => setEditingRange({ subnet: rangeSubnet, range: stored }));
                                             }}
+                                            disabled={refreshing}
+                                            aria-label={t("page.rowActions.editRange", { id: range.range_id, subnet: range.subnet })}
                                           >
                                             <Pencil className="h-4 w-4" />
                                           </Button>
@@ -1051,6 +954,8 @@ export function DHCPServerContent() {
                                                 stop: range.stop ?? "",
                                               })
                                             }
+                                            disabled={refreshing}
+                                            aria-label={t("page.rowActions.deleteRange", { id: range.range_id, subnet: range.subnet })}
                                           >
                                             <Trash2 className="h-4 w-4 text-destructive" />
                                           </Button>
@@ -1119,7 +1024,7 @@ export function DHCPServerContent() {
                       {hasWrite && (
                         <Button
                           size="sm"
-                          onClick={() => setAddingStaticMapping(true)}
+                          onClick={() => openModal(() => setAddingStaticMapping(true))}
                         >
                           <Plus className="h-4 w-4 mr-2" />
                           {t("mapping.addTitle")}
@@ -1194,12 +1099,16 @@ export function DHCPServerContent() {
                                           className="h-8 w-8"
                                           onClick={() => {
                                             const { subnet: mappingSubnet, ...stored } = mapping;
-                                            setEditingStaticMapping({
-                                              network: currentNetwork.name,
-                                              subnet: mappingSubnet,
-                                              mapping: stored,
-                                            });
+                                            openModal(() =>
+                                              setEditingStaticMapping({
+                                                network: currentNetwork.name,
+                                                subnet: mappingSubnet,
+                                                mapping: stored,
+                                              }),
+                                            );
                                           }}
+                                          disabled={refreshing}
+                                          aria-label={t("page.rowActions.editMapping", { name: mapping.name })}
                                         >
                                           <Pencil className="h-4 w-4" />
                                         </Button>
@@ -1217,6 +1126,8 @@ export function DHCPServerContent() {
                                               mapping: mapping.name,
                                             })
                                           }
+                                          disabled={refreshing}
+                                          aria-label={t("page.rowActions.deleteMapping", { name: mapping.name })}
                                         >
                                           <Trash2 className="h-4 w-4 text-destructive" />
                                         </Button>
@@ -1280,7 +1191,7 @@ export function DHCPServerContent() {
                       <Button
                         variant="outline"
                         size="sm"
-                        onClick={fetchLeases}
+                        onClick={reloadLeases}
                         disabled={leasesLoading}
                       >
                         <RefreshCw className={cn("h-4 w-4 mr-2", leasesLoading && "animate-spin")} />
@@ -1372,7 +1283,7 @@ export function DHCPServerContent() {
                                         <Button
                                           variant="ghost"
                                           size="sm"
-                                          onClick={() => setAddingLeaseToStatic(lease)}
+                                          onClick={() => openModal(() => setAddingLeaseToStatic(lease))}
                                           title={t("page.addToStaticMapping")}
                                         >
                                           <Plus className="h-4 w-4 mr-1" />
@@ -1387,7 +1298,9 @@ export function DHCPServerContent() {
                                           onClick={() =>
                                             openConfirm({ kind: "releaseLease", ip: lease.ip_address, hostname: lease.hostname })
                                           }
+                                          disabled={refreshing}
                                           title={t("page.releaseLease")}
+                                          aria-label={t("page.rowActions.releaseLease", { ip: lease.ip_address })}
                                         >
                                           <Trash2 className="h-4 w-4 text-destructive" />
                                         </Button>
@@ -1415,7 +1328,7 @@ export function DHCPServerContent() {
                   {t("page.noServersDescription")}
                 </p>
                 {hasWrite && (
-                  <Button onClick={() => setCreateModalOpen(true)}>
+                  <Button onClick={() => openModal(() => setCreateModalOpen(true))}>
                     <Plus className="h-4 w-4 mr-2" />
                     {t("create.submit")}
                   </Button>
@@ -1425,141 +1338,135 @@ export function DHCPServerContent() {
           )}
         </div>
 
-        <DHCPServerModal
-          open={createModalOpen || !!addingSubnetToNetwork || !!editingSubnet}
-          onOpenChange={(open) => {
-            if (!open) {
-              setCreateModalOpen(false);
-              setAddingSubnetToNetwork(null);
-              setEditingSubnet(null);
-            }
-          }}
-          onSuccess={() => {
-            fetchConfig(true);
-            fetchLeases();
-          }}
-          capabilities={capabilities}
-          existingNetwork={addingSubnetToNetwork || undefined}
-          existing={editingSubnet}
-        />
+        {hasWrite && (
+          <>
+            <DHCPServerModal
+              key={`server-${modalKey}`}
+              open={createModalOpen || !!addingSubnetToNetwork || !!editingSubnet}
+              onOpenChange={(open) => {
+                if (!open) {
+                  setCreateModalOpen(false);
+                  setAddingSubnetToNetwork(null);
+                  setEditingSubnet(null);
+                }
+              }}
+              onSuccess={reloadAll}
+              capabilities={capabilities}
+              existingNetwork={addingSubnetToNetwork || undefined}
+              existing={editingSubnet}
+            />
 
-        {config && (
-          <DHCPServerSettingsModal
-            open={settingsModalOpen}
-            onOpenChange={setSettingsModalOpen}
-            onSuccess={() => {
-              fetchConfig(true);
-            }}
-            globalConfig={config.global_config}
-            capabilities={capabilities}
-          />
+            <DHCPServerSettingsModal
+              key={`settings-${modalKey}`}
+              open={settingsModalOpen}
+              onOpenChange={setSettingsModalOpen}
+              onSuccess={reloadConfig}
+              globalConfig={config.global_config}
+              capabilities={capabilities}
+            />
+
+            <DHCPFailoverModal
+              key={`failover-${modalKey}`}
+              open={failoverModalOpen}
+              onOpenChange={setFailoverModalOpen}
+              onSuccess={reloadConfig}
+              failover={config.failover}
+              capabilities={capabilities}
+            />
+
+            <DHCPDdnsModal
+              key={`ddns-${modalKey}`}
+              open={ddnsModalOpen}
+              onOpenChange={setDdnsModalOpen}
+              onSuccess={reloadConfig}
+              ddns={config.ddns ?? { present: false, tsig_keys: [], forward_domains: [], reverse_domains: [] }}
+              capabilities={capabilities}
+            />
+
+            {currentNetwork && (
+              <DHCPNetworkOptionsModal
+                key={`network-${modalKey}`}
+                open={networkOptionsOpen}
+                onOpenChange={setNetworkOptionsOpen}
+                onSuccess={reloadConfig}
+                network={currentNetwork}
+                capabilities={capabilities}
+              />
+            )}
+
+            {capabilities?.fields.client_class?.supported && (
+              <DHCPClientClassModal
+                key={`class-${modalKey}`}
+                open={clientClassOpen}
+                onOpenChange={setClientClassOpen}
+                onSuccess={reloadConfig}
+                classes={config.client_classes ?? []}
+              />
+            )}
+
+            {/* Static Mapping Modals */}
+            {currentNetwork && (
+              <StaticMappingModal
+                key={`mapping-${modalKey}`}
+                open={addingStaticMapping || !!editingStaticMapping}
+                onOpenChange={(open) => {
+                  if (!open) {
+                    setAddingStaticMapping(false);
+                    setEditingStaticMapping(null);
+                  }
+                }}
+                network={currentNetwork}
+                existing={editingStaticMapping}
+                capabilities={capabilities}
+                onSuccess={() => {
+                  reloadAll();
+                  if (!editingStaticMapping) {
+                    setActiveTab("static");
+                  }
+                }}
+              />
+            )}
+
+            {/* Lease to Static Mapping Modal */}
+            {addingLeaseToStatic && currentNetwork && (
+              <AddLeaseToStaticMappingModal
+                key={`lease-${modalKey}`}
+                open={!!addingLeaseToStatic}
+                onOpenChange={(open) => !open && setAddingLeaseToStatic(null)}
+                lease={addingLeaseToStatic}
+                network={currentNetwork}
+                onSuccess={() => {
+                  reloadAll();
+                  // Switch to Static Mappings tab to show the new mapping
+                  setActiveTab("static");
+                }}
+              />
+            )}
+
+            {currentNetwork && (
+              <RangeModal
+                key={`range-${modalKey}`}
+                open={addingRange || !!editingRange}
+                onOpenChange={(open) => {
+                  if (!open) {
+                    setAddingRange(false);
+                    setEditingRange(null);
+                  }
+                }}
+                network={currentNetwork}
+                capabilities={capabilities}
+                existing={editingRange}
+                onSuccess={reloadConfig}
+              />
+            )}
+
+            <PageConfirmDialog
+              open={confirmOpen}
+              onOpenChange={setConfirmOpen}
+              action={confirmSubject && pageConfirm(confirmSubject)}
+            />
+          </>
         )}
-
-        {config && (
-          <DHCPFailoverModal
-            open={failoverModalOpen}
-            onOpenChange={setFailoverModalOpen}
-            onSuccess={() => {
-              fetchConfig(true);
-            }}
-            failover={config.failover}
-            capabilities={capabilities}
-          />
-        )}
-
-        {config && (
-          <DHCPDdnsModal
-            open={ddnsModalOpen}
-            onOpenChange={setDdnsModalOpen}
-            onSuccess={() => {
-              fetchConfig(true);
-            }}
-            ddns={config.ddns ?? { present: false, tsig_keys: [], forward_domains: [], reverse_domains: [] }}
-            capabilities={capabilities}
-          />
-        )}
-
-        {currentNetwork && (
-          <DHCPNetworkOptionsModal
-            open={networkOptionsOpen}
-            onOpenChange={setNetworkOptionsOpen}
-            onSuccess={() => fetchConfig(true)}
-            network={currentNetwork}
-            capabilities={capabilities}
-          />
-        )}
-
-        {config && capabilities?.fields.client_class?.supported && (
-          <DHCPClientClassModal
-            open={clientClassOpen}
-            onOpenChange={setClientClassOpen}
-            onSuccess={() => fetchConfig(true)}
-            classes={config.client_classes ?? []}
-          />
-        )}
-
-        {/* Static Mapping Modals */}
-        {currentNetwork && (
-          <StaticMappingModal
-            open={addingStaticMapping || !!editingStaticMapping}
-            onOpenChange={(open) => {
-              if (!open) {
-                setAddingStaticMapping(false);
-                setEditingStaticMapping(null);
-              }
-            }}
-            network={currentNetwork}
-            existing={editingStaticMapping}
-            capabilities={capabilities}
-            onSuccess={() => {
-              fetchConfig(true);
-              fetchLeases();
-              if (!editingStaticMapping) {
-                setActiveTab("static");
-              }
-            }}
-          />
-        )}
-
-        {/* Lease to Static Mapping Modal */}
-        {addingLeaseToStatic && currentNetwork && (
-          <AddLeaseToStaticMappingModal
-            open={!!addingLeaseToStatic}
-            onOpenChange={(open) => !open && setAddingLeaseToStatic(null)}
-            lease={addingLeaseToStatic}
-            network={currentNetwork}
-            onSuccess={() => {
-              fetchConfig(true);
-              fetchLeases();
-              // Switch to Static Mappings tab to show the new mapping
-              setActiveTab("static");
-            }}
-          />
-        )}
-
-        {currentNetwork && (
-          <RangeModal
-            open={addingRange || !!editingRange}
-            onOpenChange={(open) => {
-              if (!open) {
-                setAddingRange(false);
-                setEditingRange(null);
-              }
-            }}
-            network={currentNetwork}
-            capabilities={capabilities}
-            existing={editingRange}
-            onSuccess={() => {
-              fetchConfig(true);
-            }}
-          />
-        )}
-
-        <PageConfirmDialog
-          open={confirmOpen}
-          onOpenChange={setConfirmOpen}
-          action={confirmSubject && pageConfirm(confirmSubject)}
-        />
       </div>
   );
 }

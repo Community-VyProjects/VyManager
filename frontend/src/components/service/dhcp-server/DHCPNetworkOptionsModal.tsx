@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { Network, Plus, X } from "lucide-react";
 import {
@@ -50,20 +50,12 @@ export function DHCPNetworkOptionsModal({
   const t = useTranslations("dhcpServer");
   const tc = useTranslations("common");
   const leaves = capabilities?.catalog?.shared_network ?? NO_LEAVES;
+  // The page remounts this dialog on every open, so the drafts start from the stored network.
   const [draft, setDraft] = useState<NetworkSettingsDraft>(() => networkSettingsDraft(network));
-  const [catalogDraft, setCatalogDraft] = useState<CatalogDraft>({});
-  const [catalogOriginal, setCatalogOriginal] = useState<CatalogDraft>({});
+  const [catalogOriginal] = useState<CatalogDraft>(() => catalogDraftFrom(leaves, network.catalog));
+  const [catalogDraft, setCatalogDraft] = useState<CatalogDraft>(catalogOriginal);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    setDraft(networkSettingsDraft(network));
-    const loaded = catalogDraftFrom(leaves, network.catalog);
-    setCatalogDraft(loaded);
-    setCatalogOriginal(loaded);
-    setError(null);
-  }, [open, network, leaves]);
 
   const patch = (fields: Partial<NetworkSettingsDraft>) =>
     setDraft((current) => ({ ...current, ...fields }));
@@ -125,7 +117,7 @@ export function DHCPNetworkOptionsModal({
             {t("networkOptions.description")}
           </DialogDescription>
         </DialogHeader>
-        <div className="space-y-4 py-2">
+        <fieldset disabled={loading} className="space-y-4 py-2 min-w-0">
           <div className="space-y-2">
             <Label htmlFor="net-description">{tc("description")}</Label>
             <Input
@@ -173,6 +165,7 @@ export function DHCPNetworkOptionsModal({
                     variant="outline"
                     size="icon"
                     onClick={() => nameServers.remove(index)}
+                    disabled={loading}
                   >
                     <X className="h-4 w-4" />
                   </Button>
@@ -210,6 +203,7 @@ export function DHCPNetworkOptionsModal({
                     variant="outline"
                     size="icon"
                     onClick={() => domainSearch.remove(index)}
+                    disabled={loading}
                   >
                     <X className="h-4 w-4" />
                   </Button>
@@ -230,10 +224,11 @@ export function DHCPNetworkOptionsModal({
                 setCatalogDraft((current) => ({ ...current, [token]: value }))
               }
               idPrefix="net-dhcp"
+              disabled={loading}
             />
           )}
           <FormErrorLine message={error} />
-        </div>
+        </fieldset>
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={loading}>
             {tc("cancel")}

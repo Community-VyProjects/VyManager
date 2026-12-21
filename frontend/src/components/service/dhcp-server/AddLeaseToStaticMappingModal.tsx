@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import {
   Dialog,
@@ -53,32 +53,18 @@ export function AddLeaseToStaticMappingModal({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Form fields - pre-populated from lease
-  const [mappingName, setMappingName] = useState("");
-  const [ipAddress, setIpAddress] = useState("");
-  const [macAddress, setMacAddress] = useState("");
-  const [selectedSubnet, setSelectedSubnet] = useState("");
-
-  // Load lease data when modal opens
-  useEffect(() => {
-    if (open && lease) {
-      // Use hostname as mapping name, fallback to a sanitized version of MAC
-      const defaultName = lease.hostname || lease.mac_address.replace(/:/g, "-");
-      setMappingName(defaultName);
-      setIpAddress(lease.ip_address);
-      setMacAddress(lease.mac_address);
-      setError(null);
-
-      // Auto-select subnet if there's only one, or try to match by IP
-      if (network.subnets.length === 1) {
-        setSelectedSubnet(network.subnets[0].subnet);
-      } else if (network.subnets.length > 1) {
-        // Try to find a matching subnet based on IP address
-        const matchingSubnet = network.subnets.find((subnet) => isIPInSubnet(lease.ip_address, subnet.subnet));
-        setSelectedSubnet(matchingSubnet?.subnet ?? network.subnets[0].subnet);
-      }
-    }
-  }, [open, lease, network]);
+  // Form fields, seeded from the lease; the page remounts this dialog for every lease it opens.
+  // Use hostname as mapping name, fallback to a sanitized version of MAC
+  const [mappingName, setMappingName] = useState(() => lease.hostname || lease.mac_address.replace(/:/g, "-"));
+  const [ipAddress, setIpAddress] = useState(lease.ip_address);
+  const [macAddress, setMacAddress] = useState(lease.mac_address);
+  // The subnet that holds the lease address, else the first one
+  const [selectedSubnet, setSelectedSubnet] = useState(
+    () =>
+      network.subnets.find((subnet) => isIPInSubnet(lease.ip_address, subnet.subnet))?.subnet ??
+      network.subnets[0]?.subnet ??
+      "",
+  );
 
   const handleClose = () => {
     setError(null);
@@ -133,7 +119,7 @@ export function AddLeaseToStaticMappingModal({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4 py-4">
+        <fieldset disabled={loading} className="space-y-4 py-4 min-w-0">
           {/* Context Info */}
           <div className="flex items-center gap-2 text-sm text-muted-foreground bg-muted/50 rounded-lg p-3">
             <Network className="h-4 w-4" />
@@ -155,7 +141,7 @@ export function AddLeaseToStaticMappingModal({
           {/* Subnet Selection */}
           <div className="space-y-2">
             <Label htmlFor="subnet">{t("subnet")}</Label>
-            <Select value={selectedSubnet} onValueChange={setSelectedSubnet}>
+            <Select value={selectedSubnet} onValueChange={setSelectedSubnet} disabled={loading}>
               <SelectTrigger>
                 <SelectValue placeholder={t("selectSubnet")} />
               </SelectTrigger>
@@ -217,7 +203,7 @@ export function AddLeaseToStaticMappingModal({
 
           {/* Error Display */}
           <FormErrorLine message={error} />
-        </div>
+        </fieldset>
 
         <DialogFooter>
           <Button variant="outline" onClick={handleClose} disabled={loading}>

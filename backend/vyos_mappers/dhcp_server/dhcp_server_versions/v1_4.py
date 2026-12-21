@@ -5,7 +5,7 @@ the static-mapping hardware address is ``mac-address``, and these leaves exist
 only here: ``host-decl-name``, ``subnet enable-failover``, and the valueless
 ``dynamic-dns-update`` leaf.
 """
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Tuple
 
 from ..dhcp_server import DHCPServerMapper
 
@@ -20,13 +20,11 @@ class DHCPServerMapperV1_4(DHCPServerMapper):
     CLEARS_INACTIVE_LEASES = False
     LEASE_CLEAR_MUTATION = "ClearReleaseLeaseDhcp"
 
-    def lease_clear_request(
-        self, address: str, family: str, vrf: Optional[str]
-    ) -> Tuple[str, Dict[str, Any]]:
+    def lease_clear_request(self, address: str) -> Tuple[str, Dict[str, Any]]:
         query = (
             "mutation ($key: String, $ip: String!) {"
             f"  {self.LEASE_CLEAR_MUTATION}(data: {{key: $key, ip_address: $ip}}) {{"
-            "    success errors"
+            "    success errors op_mode_error { name message }"
             "  }"
             "}"
         )

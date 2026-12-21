@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import {
   Dialog,
@@ -48,31 +48,19 @@ export function DHCPServerSettingsModal({
   const tc = useTranslations("common");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [listenAddresses, setListenAddresses] = useState<string[]>([]);
-  const [listenInterfaces, setListenInterfaces] = useState<string[]>([]);
+  const globalLeaves = capabilities?.catalog?.global ?? NO_LEAVES;
+  // The page remounts this dialog on every open, so the form starts from the stored settings.
+  const [listenAddresses, setListenAddresses] = useState<string[]>(() => [...(globalConfig.listen_addresses ?? [])]);
+  const [listenInterfaces, setListenInterfaces] = useState<string[]>(() => [...(globalConfig.listen_interfaces ?? [])]);
   // Text still in the listen-address add box; saved with the list so a typed value is not lost.
   const [pendingAddress, setPendingAddress] = useState("");
-  const [hostfileUpdate, setHostfileUpdate] = useState(false);
-  const [hostDeclName, setHostDeclName] = useState(false);
-  const [catalogDraft, setCatalogDraft] = useState<CatalogDraft>({});
-  const [catalogOriginal, setCatalogOriginal] = useState<CatalogDraft>({});
-  const globalLeaves = capabilities?.catalog?.global ?? NO_LEAVES;
+  const [hostfileUpdate, setHostfileUpdate] = useState(globalConfig.hostfile_update);
+  const [hostDeclName, setHostDeclName] = useState(globalConfig.host_decl_name);
+  const [catalogOriginal] = useState<CatalogDraft>(() => catalogDraftFrom(globalLeaves, globalConfig.catalog));
+  const [catalogDraft, setCatalogDraft] = useState<CatalogDraft>(catalogOriginal);
 
   const canListenInterface = capabilities?.fields.listen_interface?.supported ?? false;
   const canHostDeclName = capabilities?.fields.host_decl_name?.supported ?? false;
-
-  useEffect(() => {
-    if (!open) return;
-    setError(null);
-    setListenAddresses([...(globalConfig.listen_addresses ?? [])]);
-    setListenInterfaces([...(globalConfig.listen_interfaces ?? [])]);
-    setPendingAddress("");
-    setHostfileUpdate(globalConfig.hostfile_update);
-    setHostDeclName(globalConfig.host_decl_name);
-    const loaded = catalogDraftFrom(globalLeaves, globalConfig.catalog);
-    setCatalogDraft(loaded);
-    setCatalogOriginal(loaded);
-  }, [open, globalConfig, globalLeaves]);
 
   const handleSubmit = async () => {
     setLoading(true);
@@ -119,7 +107,7 @@ export function DHCPServerSettingsModal({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4 py-2">
+        <fieldset disabled={loading} className="space-y-4 py-2 min-w-0">
           <MultiValueInput
             id="dhcp-listen-addresses"
             label={t("settings.listenAddresses")}
@@ -128,6 +116,7 @@ export function DHCPServerSettingsModal({
             onChange={setListenAddresses}
             draft={pendingAddress}
             onDraftChange={setPendingAddress}
+            disabled={loading}
           />
 
           {canListenInterface && (
@@ -137,6 +126,7 @@ export function DHCPServerSettingsModal({
                 id="dhcp-listen-interfaces"
                 values={listenInterfaces}
                 onChange={setListenInterfaces}
+                disabled={loading}
               />
             </div>
           )}
@@ -172,10 +162,11 @@ export function DHCPServerSettingsModal({
               setCatalogDraft((current) => ({ ...current, [token]: value }))
             }
             idPrefix="dhcp-global"
+            disabled={loading}
           />
 
           <FormErrorLine message={error} />
-        </div>
+        </fieldset>
 
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={loading}>
