@@ -130,7 +130,7 @@
     "dnsServerId": "DNS 服务器 ID",
     "dnsServerAddress": "DNS 服务器地址",
     "tsigAlgorithm": "TSIG 算法",
-    "tsigSecret": "TSIG 密钥",
+    "tsigSecret": "TSIG 密钥值",
     "errors": {
       "tsigKeyIncomplete": "每个 TSIG 密钥都需要算法，新密钥还需要密钥值",
       "dnsServerAddress": "每个 DNS 服务器都需要地址",

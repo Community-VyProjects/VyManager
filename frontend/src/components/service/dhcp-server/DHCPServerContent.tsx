@@ -490,10 +490,7 @@ export function DHCPServerContent() {
                           <button
                             type="button"
                             className="p-1 rounded hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              requestToggleNetworkDisable(network.name, isDisabled);
-                            }}
+                            onClick={() => requestToggleNetworkDisable(network.name, isDisabled)}
                             disabled={refreshing}
                             title={isDisabled ? t("page.enableNetwork") : t("page.disableNetwork")}
                             aria-label={
@@ -510,10 +507,7 @@ export function DHCPServerContent() {
                           <button
                             type="button"
                             className="p-1 rounded hover:bg-destructive/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              openConfirm({ kind: "deleteNetwork", network: network.name });
-                            }}
+                            onClick={() => openConfirm({ kind: "deleteNetwork", network: network.name })}
                             disabled={refreshing}
                             title={t("page.deleteNetwork")}
                             aria-label={t("page.rowActions.deleteNetwork", { name: network.name })}
