@@ -602,7 +602,7 @@ const isEndpointAddress = (value: string): boolean => isIPAddress(value) || isIP
  * so the save check names it when the lab would refuse it (`300.1.1.1`); other text to `host-name`.
  */
 function setEndpointHost(peer: ParsedPeer, host: string): void {
-  if (isEndpointAddress(host) || /^[\d.]+$/.test(host) || host.includes(":")) peer.endpoint_address = host;
+  if (/^[\d.]+$/.test(host) || host.includes(":")) peer.endpoint_address = host;
   else if (host) peer.endpoint_hostname = host;
 }
 
