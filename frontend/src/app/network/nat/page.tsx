@@ -98,8 +98,21 @@ function NATPageInner() {
       : RULE_TYPES.includes(requestedType as RuleType)
         ? (requestedType as RuleType)
         : "source";
+
+  // Drag and drop: an unsaved order belongs to the list it was dragged in.
+  const [reorder, setReorder] = useState<{ type: ListNATType; rules: ReorderableNATRule[] } | null>(null);
+  const [activeId, setActiveId] = useState<number | null>(null);
+  const [savingReorder, setSavingReorder] = useState(false);
+  const [reorderError, setReorderError] = useState<string | null>(null);
+
+  // An unsaved order pins its list: neither a picker nor a new `?type=` (search, back/forward) may hide it,
+  // or a save in the other list would reload and drop it.
   // `nat cgnat` exists only where the capability says so (1.5); a deep link elsewhere shows source NAT.
-  const selectedType: RuleType = wantedType === "cgnat" && !cgnatSupported ? "source" : wantedType;
+  const selectedType: RuleType = reorder
+    ? reorder.type
+    : wantedType === "cgnat" && !cgnatSupported
+      ? "source"
+      : wantedType;
 
   // Rule modals: the subject stays after close, the key remounts the modal on every open.
   const [ruleModal, setRuleModal] = useState<RuleModal | null>(null);
@@ -109,12 +122,6 @@ function NATPageInner() {
   // Page confirm (rule delete): the subject stays after close so the text does not change while it animates out.
   const [confirmSubject, setConfirmSubject] = useState<ConfirmSubject | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
-
-  // Drag and drop: an unsaved order belongs to the list it was dragged in.
-  const [reorder, setReorder] = useState<{ type: ListNATType; rules: ReorderableNATRule[] } | null>(null);
-  const [activeId, setActiveId] = useState<number | null>(null);
-  const [savingReorder, setSavingReorder] = useState(false);
-  const [reorderError, setReorderError] = useState<string | null>(null);
 
   // Drag and drop sensors - require 8px movement before drag starts to prevent accidental drags
   const sensors = useSensors(
@@ -187,12 +194,12 @@ function NATPageInner() {
   const groups = canReadGroups ? groupsConfig : null;
 
   const listType: ListNATType | null = selectedType === "cgnat" ? null : selectedType;
-  const pendingOrder = reorder && reorder.type === listType ? reorder.rules : null;
+  const pendingOrder = reorder ? reorder.rules : null;
   const currentRules = listType === null ? [] : pendingOrder ?? rulesOf(listType);
   const nextRuleNumber = listType === null ? null : nextNATRuleNumber(rulesOf(listType));
   // While an order is unsaved, a save elsewhere would reload and drop it.
   const writeBusy = loading || pendingOrder !== null || savingReorder;
-  // An unsaved order belongs to one list; switching lists would hide it and the next reload would drop it.
+  // The pickers of the other lists are off while an order is unsaved (the list is pinned above) or saving.
   const typeLocked = (type: RuleType) => savingReorder || (reorder !== null && type !== reorder.type);
   // The source/destination dialogs need the capabilities (fqdn, value lists): without them an edit
   // could set an address beside a stored fqdn. Static rules and deletes do not.
@@ -458,7 +465,7 @@ function NATPageInner() {
                   onClick={() => pickType("source")}
                   disabled={typeLocked("source")}
                   className={cn(
-                    "w-full text-left rounded-lg px-3 py-3 transition-all",
+                    "w-full text-left rounded-lg px-3 py-3 transition-all disabled:pointer-events-none disabled:opacity-50",
                     selectedType === "source"
                       ? "bg-accent text-accent-foreground shadow-sm"
                       : "hover:bg-accent/50"
@@ -505,7 +512,7 @@ function NATPageInner() {
                   onClick={() => pickType("destination")}
                   disabled={typeLocked("destination")}
                   className={cn(
-                    "w-full text-left rounded-lg px-3 py-3 transition-all",
+                    "w-full text-left rounded-lg px-3 py-3 transition-all disabled:pointer-events-none disabled:opacity-50",
                     selectedType === "destination"
                       ? "bg-accent text-accent-foreground shadow-sm"
                       : "hover:bg-accent/50"
@@ -548,7 +555,7 @@ function NATPageInner() {
                   onClick={() => pickType("static")}
                   disabled={typeLocked("static")}
                   className={cn(
-                    "w-full text-left rounded-lg px-3 py-3 transition-all",
+                    "w-full text-left rounded-lg px-3 py-3 transition-all disabled:pointer-events-none disabled:opacity-50",
                     selectedType === "static"
                       ? "bg-accent text-accent-foreground shadow-sm"
                       : "hover:bg-accent/50"
@@ -592,7 +599,7 @@ function NATPageInner() {
                     onClick={() => pickType("cgnat")}
                     disabled={typeLocked("cgnat")}
                     className={cn(
-                      "w-full text-left rounded-lg px-3 py-3 transition-all",
+                      "w-full text-left rounded-lg px-3 py-3 transition-all disabled:pointer-events-none disabled:opacity-50",
                       selectedType === "cgnat"
                         ? "bg-accent text-accent-foreground shadow-sm"
                         : "hover:bg-accent/50"
