@@ -176,6 +176,37 @@ def test_clear_top_level_errors_are_502(monkeypatch):
     assert caught.value.status_code == 502
 
 
+class _FailingClient(_GraphqlClient):
+    async def post(self, url, json, auth):
+        raise router.httpx.ConnectError("refused")
+
+
+class _HtmlClient(_GraphqlClient):
+    async def post(self, url, json, auth):
+        def html():
+            raise ValueError("not JSON")
+        return SimpleNamespace(status_code=200, json=html)
+
+
+@pytest.mark.parametrize("client_class", [_FailingClient, _HtmlClient])
+def test_clear_transport_failure_is_502(monkeypatch, client_class):
+    service = _graphql_service()
+    monkeypatch.setattr(router, "get_session_vyos_service", lambda _req: service)
+    mapper = _mapper("1.5")
+    monkeypatch.setattr(router.CommandMapperRegistry, "get_mapper", lambda _feature, _version: mapper)
+    monkeypatch.setattr(router.httpx, "AsyncClient", client_class)
+
+    async def allow(*_):
+        return None
+
+    monkeypatch.setattr(router, "require_write_permission", allow)
+    request = router.DHCPClearLeaseRequest(ip_address="192.0.2.100")
+    with pytest.raises(HTTPException) as caught:
+        asyncio.run(router.clear_dhcp_lease(cast(Request, SimpleNamespace()), request))
+    assert caught.value.status_code == 502
+    assert caught.value.detail == "Failed to clear DHCP lease"
+
+
 @pytest.mark.parametrize("ip", ["2001:db8::5", "not-an-ip"])
 def test_clear_rejects_non_ipv4(monkeypatch, ip):
     """A 1.5 inet6 clear reaches the DHCPv6 server, which has its own permission."""

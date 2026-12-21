@@ -184,9 +184,10 @@ export function DHCPServerContent() {
       setCapabilities(capsData);
       setError(null);
 
-      // Auto-select first network if none selected
+      // Keep the selected network while it still exists, else select the first one
       if (configData.shared_networks.length > 0) {
-        setSelectedNetwork((prev) => prev ?? configData.shared_networks[0].name);
+        const names = configData.shared_networks.map((network) => network.name);
+        setSelectedNetwork((prev) => (prev !== null && names.includes(prev) ? prev : names[0]));
       }
     } catch (err) {
       setError(caughtMessage(err, t("page.errors.loadFailed")));
@@ -1284,6 +1285,7 @@ export function DHCPServerContent() {
                                           variant="ghost"
                                           size="sm"
                                           onClick={() => openModal(() => setAddingLeaseToStatic(lease))}
+                                          disabled={refreshing}
                                           title={t("page.addToStaticMapping")}
                                         >
                                           <Plus className="h-4 w-4 mr-1" />

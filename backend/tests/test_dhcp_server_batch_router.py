@@ -257,6 +257,14 @@ def test_leases_fall_back_to_the_rest_read(client, show):
     assert client.permissions == [("read", "DHCP")]
 
 
+def test_leases_rest_table_after_a_stopped_server_warning(client, show):
+    """Both labs print this warning above the table when the server is disabled."""
+    show["result"] = "\nWARNING: DHCP server is configured but not started. Data may be stale.\n\n" + LEASE_TEXT
+    resp = client.http.get("/vyos/dhcp-server/leases")
+    assert resp.status_code == 200, resp.text
+    assert [lease["ip_address"] for lease in resp.json()["leases"]] == ["192.0.2.100"]
+
+
 def test_leases_unconfigured_server_reads_empty(client, show):
     """Both labs answer the REST read with this line when no server is configured."""
     show["result"] = "DHCP server is not configured\n"

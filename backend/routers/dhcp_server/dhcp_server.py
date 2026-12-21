@@ -437,7 +437,7 @@ def _fetch_leases_rest(service, mapper: DHCPServerMapper) -> List[DHCPLease]:
 
     A reply the device refused (non-200, or an error on HTTP 200) raises a 502, so a
     failed read is not reported as a server with no leases. The op answers an
-    op-mode refusal as HTTP 200 text, so any text that is not the lease table
+    op-mode refusal as HTTP 200 text, so any text without the lease table
     (other than the no-server text) is a 502 with that text.
     """
     response = service.device.show(path=mapper.lease_show_path())
@@ -450,14 +450,18 @@ def _fetch_leases_rest(service, mapper: DHCPServerMapper) -> List[DHCPLease]:
     if not text or text == mapper.LEASE_SHOW_UNCONFIGURED_TEXT:
         return []
     lines = text.split('\n')
-    if not lines[0].startswith(mapper.LEASE_SHOW_HEADER):
+    # A stopped server prints a WARNING line above the table; the table starts at its header.
+    header = next(
+        (i for i, line in enumerate(lines) if line.startswith(mapper.LEASE_SHOW_HEADER)), None
+    )
+    if header is None:
         logger.error("DHCP lease show refused: %s", text)
         raise HTTPException(status_code=502, detail=text)
 
     leases: List[DHCPLease] = []
     data_lines = [
-        line for i, line in enumerate(lines)
-        if i >= 2 and line.strip() and not line.startswith('-')
+        line for line in lines[header + 1:]
+        if line.strip() and not line.startswith('-')
     ]
     for line in data_lines:
         parts = line.split()
@@ -584,14 +588,16 @@ async def clear_dhcp_lease(http_request: Request, request: DHCPClearLeaseRequest
         query, variables = mapper.lease_clear_request(address)
         payload = {"query": query, "variables": {"key": api_key, **variables}}
 
-        async with httpx.AsyncClient(verify=service.config.verify, timeout=15.0) as client:
-            resp = await client.post(url, json=payload, auth=("vyos", api_key))
-
-        if resp.status_code != 200:
-            logger.error("Clear DHCP lease GraphQL HTTP error %d", resp.status_code)
+        try:
+            async with httpx.AsyncClient(verify=service.config.verify, timeout=15.0) as client:
+                resp = await client.post(url, json=payload, auth=("vyos", api_key))
+            if resp.status_code != 200:
+                logger.error("Clear DHCP lease GraphQL HTTP error %d", resp.status_code)
+                raise HTTPException(status_code=502, detail="Failed to clear DHCP lease")
+            body = resp.json()
+        except (httpx.HTTPError, ValueError) as e:
+            logger.error("Clear DHCP lease GraphQL request failed: %s", e)
             raise HTTPException(status_code=502, detail="Failed to clear DHCP lease")
-
-        body = resp.json()
         # Top-level errors mean the mutation never ran (schema or auth failure).
         if body.get("errors"):
             logger.error("Clear DHCP lease GraphQL errors: %s", body["errors"])
