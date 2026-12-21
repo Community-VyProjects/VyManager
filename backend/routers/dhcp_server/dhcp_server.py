@@ -7,7 +7,7 @@ Supports shared networks, subnets, ranges, static mappings, and options.
 
 from fastapi import APIRouter, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from typing import List, Dict, Optional, Any, cast
 from session_vyos_service import get_session_vyos_service
 from vyos_builders.dhcp_server import DHCPServerBatchBuilder
@@ -209,8 +209,8 @@ class DHCPBatchRequest(BaseModel):
         ..., description="List of operations to perform"
     )
 
-    class Config:
-        json_schema_extra = {
+    model_config = ConfigDict(
+        json_schema_extra={
             "example": {
                 "network_name": "LAN",
                 "subnet": "192.168.1.0/24",
@@ -222,6 +222,7 @@ class DHCPBatchRequest(BaseModel):
                 ],
             }
         }
+    )
 
 
 class VyOSResponse(BaseModel):
@@ -256,8 +257,7 @@ class DHCPLeasesResponse(BaseModel):
 class DHCPClearLeaseRequest(BaseModel):
     """Request to clear/release a single DHCP lease."""
 
-    ip_address: str = Field(..., description="IP address of the lease to clear")
-    vrf: Optional[str] = Field(None, description="VRF the lease belongs to (1.5 only)")
+    ip_address: str = Field(..., description="IPv4 address of the lease to clear")
 
 
 # ============================================================================
@@ -288,6 +288,8 @@ async def get_dhcp_capabilities(request: Request):
             capabilities["instance_id"] = request.state.instance.get("id")
 
         return capabilities
+    except HTTPException:
+        raise
     except KeyError:
         raise HTTPException(status_code=404, detail="Device not found in registry")
     except Exception:
@@ -318,6 +320,8 @@ async def get_dhcp_config(http_request: Request, refresh: bool = False):
         )
         return DHCPConfigResponse(**mapper.parse_config(full_config))
 
+    except HTTPException:
+        raise
     except KeyError:
         raise HTTPException(status_code=404, detail="Device not found in registry")
     except Exception:
@@ -373,30 +377,55 @@ def _parse_gql_lease_rows(rows: Any) -> List[DHCPLease]:
     return leases
 
 
+class _GraphQLUnavailable(Exception):
+    """The GraphQL endpoint itself failed, so the lease read falls back to REST."""
+
+
+def _op_refusal_text(node: Dict[str, Any]) -> Optional[str]:
+    """Device text of a refused GraphQL op: the op-mode message, else its errors."""
+    op_error = node.get("op_mode_error") or {}
+    if op_error.get("message"):
+        return str(op_error["message"])
+    errors = [str(e) for e in (node.get("errors") or []) if str(e) != "op_mode_error"]
+    return "; ".join(errors) or None
+
+
 async def _fetch_leases_graphql(service, mapper: DHCPServerMapper) -> List[DHCPLease]:
     """Fetch IPv4 DHCP server leases via the VyOS GraphQL API.
 
     The mapper's query asks for each origin; rows are deduped by IP+MAC so the
-    result is correct on both versions.
+    result is correct on both versions. An origin refused because no DHCP server
+    is configured reads as no leases. Any other refusal is a 502 with the
+    device text: the REST read answers those with HTTP 200 text, so it cannot
+    stand in for them. Only a failure of the GraphQL endpoint itself raises
+    ``_GraphQLUnavailable`` for the REST fallback.
     """
     api_key = str(service.config.apikey)
     url = f"{service.config.protocol}://{service.config.hostname}:{service.config.port}/graphql"
     payload = {"query": mapper.lease_list_query(), "variables": {"key": api_key}}
 
-    async with httpx.AsyncClient(verify=service.config.verify, timeout=15.0) as client:
-        resp = await client.post(url, json=payload, auth=("vyos", api_key))
-
-    if resp.status_code != 200:
-        raise RuntimeError(f"GraphQL HTTP {resp.status_code}")
-
-    body = resp.json()
+    try:
+        async with httpx.AsyncClient(verify=service.config.verify, timeout=15.0) as client:
+            resp = await client.post(url, json=payload, auth=("vyos", api_key))
+        if resp.status_code != 200:
+            raise _GraphQLUnavailable(f"GraphQL HTTP {resp.status_code}")
+        body = resp.json()
+    except (httpx.HTTPError, ValueError) as e:
+        raise _GraphQLUnavailable(str(e)) from e
     if body.get("errors"):
-        raise RuntimeError(f"GraphQL errors: {body['errors']}")
+        raise _GraphQLUnavailable(f"GraphQL errors: {body['errors']}")
 
     data = body.get("data") or {}
     deduped: Dict[tuple, DHCPLease] = {}
     for alias in mapper.LEASE_LIST_ALIASES:
         node = data.get(alias) or {}
+        if not node.get("success"):
+            op_error = node.get("op_mode_error") or {}
+            if op_error.get("name") == mapper.LEASE_READ_UNCONFIGURED:
+                continue
+            text = _op_refusal_text(node)
+            logger.error("GraphQL lease op %s refused: %s", alias, text)
+            raise HTTPException(status_code=502, detail=text or "Failed to read DHCP leases")
         rows = (node.get("data") or {}).get("result")
         for lease in _parse_gql_lease_rows(rows):
             deduped.setdefault((lease.ip_address, lease.mac_address), lease)
@@ -404,24 +433,35 @@ async def _fetch_leases_graphql(service, mapper: DHCPServerMapper) -> List[DHCPL
 
 
 def _fetch_leases_rest(service, mapper: DHCPServerMapper) -> List[DHCPLease]:
-    """Fallback: fetch leases via the REST 'show dhcp server leases' text output."""
-    response = service.device.show(path=mapper.lease_show_path())
-    if response.status != 200 or not response.result:
-        return []
+    """Fallback: fetch leases via the REST 'show dhcp server leases' text output.
 
-    output = ""
-    if isinstance(response.result, dict) and "data" in response.result:
-        output = response.result["data"]
-    elif isinstance(response.result, str):
-        output = response.result
-    if not output:
+    A reply the device refused (non-200, or an error on HTTP 200) raises a 502, so a
+    failed read is not reported as a server with no leases. The op answers an
+    op-mode refusal as HTTP 200 text, so any text without the lease table
+    (other than the no-server text) is a 502 with that text.
+    """
+    response = service.device.show(path=mapper.lease_show_path())
+    if response.status != 200 or response.error:
+        logger.error("DHCP lease show failed: status %s, error %s", response.status, response.error)
+        raise HTTPException(status_code=502, detail=response.error or "Failed to read DHCP leases")
+
+    output = response.result if isinstance(response.result, str) else ""
+    text = output.strip()
+    if not text or text == mapper.LEASE_SHOW_UNCONFIGURED_TEXT:
         return []
+    lines = text.split('\n')
+    # A stopped server prints a WARNING line above the table; the table starts at its header.
+    header = next(
+        (i for i, line in enumerate(lines) if line.startswith(mapper.LEASE_SHOW_HEADER)), None
+    )
+    if header is None:
+        logger.error("DHCP lease show refused: %s", text)
+        raise HTTPException(status_code=502, detail=text)
 
     leases: List[DHCPLease] = []
-    lines = output.strip().split('\n')
     data_lines = [
-        line for i, line in enumerate(lines)
-        if i >= 2 and line.strip() and not line.startswith('-')
+        line for line in lines[header + 1:]
+        if line.strip() and not line.startswith('-')
     ]
     for line in data_lines:
         parts = line.split()
@@ -447,14 +487,15 @@ def _fetch_leases_rest(service, mapper: DHCPServerMapper) -> List[DHCPLease]:
 @router.get("/leases", response_model=DHCPLeasesResponse)
 async def get_dhcp_leases(request: Request):
     """
-    Get all active DHCP leases from VyOS.
+    Get the IPv4 DHCP leases from VyOS, in every state.
 
     Uses the GraphQL ``ShowServerLeasesDhcp`` op (faster than the REST text
     output and returns structured JSON). Falls back to parsing the REST
-    'show dhcp server leases' output if the GraphQL request fails.
+    'show dhcp server leases' output only when the GraphQL endpoint itself
+    fails; a refused read is a 502.
 
     Returns:
-        List of DHCP leases with details like IP, MAC, hostname, expiration, etc.
+        List of DHCP leases with details like IP, MAC, state, hostname, expiration, etc.
     """
     # Check RBAC permission
     await require_read_permission(request, FeatureGroup.DHCP)
@@ -468,12 +509,14 @@ async def get_dhcp_leases(request: Request):
 
         try:
             leases = await _fetch_leases_graphql(service, mapper)
-        except Exception as e:
+        except _GraphQLUnavailable as e:
             logger.warning("GraphQL lease fetch failed (%s); falling back to REST", e)
             leases = await run_in_threadpool(_fetch_leases_rest, service, mapper)
 
         return DHCPLeasesResponse(leases=leases, total=len(leases))
 
+    except HTTPException:
+        raise
     except KeyError:
         raise HTTPException(status_code=404, detail="Device not found in registry")
     except Exception:
@@ -481,10 +524,29 @@ async def get_dhcp_leases(request: Request):
         raise HTTPException(status_code=500, detail="Internal server error")
 
 
+async def _lease_still_held(service, mapper: DHCPServerMapper, address: str) -> bool:
+    """Whether a lease the device said it cleared is still there.
+
+    1.5 removes the lease, so any row counts; 1.4 only releases an active
+    lease, so only a row still ``active`` counts. A failed re-read keeps the
+    device's answer.
+    """
+    try:
+        leases = await _fetch_leases_graphql(service, mapper)
+    except (_GraphQLUnavailable, HTTPException) as e:
+        logger.warning("Could not re-read DHCP leases after a clear: %s", e)
+        return False
+    return any(
+        lease.ip_address == address
+        and (mapper.CLEARS_INACTIVE_LEASES or lease.state == "active")
+        for lease in leases
+    )
+
+
 @router.post("/leases/clear", response_model=VyOSResponse)
 async def clear_dhcp_lease(http_request: Request, request: DHCPClearLeaseRequest):
     """
-    Clear (release) a single active DHCP lease.
+    Clear (release) a single DHCP lease: 1.4 releases an active lease, 1.5 clears one in any state.
 
     This is an operational command, not a configuration change, so it is issued
     via the VyOS GraphQL API rather than the batch/config endpoint. The mutation
@@ -492,10 +554,14 @@ async def clear_dhcp_lease(http_request: Request, request: DHCPClearLeaseRequest
 
     - 1.4: ``ClearReleaseLeaseDhcp(data: {key, ip_address})``
            (only active leases can be released)
-    - 1.5: ``ClearDhcpServerLeaseDhcp(data: {key, family, address, vrf})``
+    - 1.5: ``ClearDhcpServerLeaseDhcp(data: {key, family: inet, address})``
+
+    Only IPv4 leases are cleared here: a 1.5 ``inet6`` clear reaches the DHCPv6
+    server, which has its own permission. Both versions answer success for a
+    lease they did not clear, so the leases are read again afterwards.
 
     Args:
-        request: The IP address of the lease to clear, plus optional VRF (1.5).
+        request: The IPv4 address of the lease to clear.
 
     Returns:
         Success status and any error reported by VyOS.
@@ -509,38 +575,43 @@ async def clear_dhcp_lease(http_request: Request, request: DHCPClearLeaseRequest
             CommandMapperRegistry.get_mapper("dhcp_server", service.get_version()),
         )
 
-        # Validate / normalize the IP address and derive the address family.
         try:
             ip_obj = ipaddress.ip_address(request.ip_address)
         except ValueError:
             raise HTTPException(status_code=400, detail="Invalid IP address")
-        family = "inet6" if ip_obj.version == 6 else "inet"
+        if ip_obj.version != 4:
+            raise HTTPException(status_code=400, detail="Only IPv4 leases can be cleared")
+        address = str(ip_obj)
 
         api_key = str(service.config.apikey)
         url = f"{service.config.protocol}://{service.config.hostname}:{service.config.port}/graphql"
-        query, variables = mapper.lease_clear_request(str(ip_obj), family, request.vrf)
+        query, variables = mapper.lease_clear_request(address)
         payload = {"query": query, "variables": {"key": api_key, **variables}}
 
-        async with httpx.AsyncClient(verify=service.config.verify, timeout=15.0) as client:
-            resp = await client.post(url, json=payload, auth=("vyos", api_key))
-
-        if resp.status_code != 200:
-            logger.error("Clear DHCP lease GraphQL HTTP error %d", resp.status_code)
+        try:
+            async with httpx.AsyncClient(verify=service.config.verify, timeout=15.0) as client:
+                resp = await client.post(url, json=payload, auth=("vyos", api_key))
+            if resp.status_code != 200:
+                logger.error("Clear DHCP lease GraphQL HTTP error %d", resp.status_code)
+                raise HTTPException(status_code=502, detail="Failed to clear DHCP lease")
+            body = resp.json()
+        except (httpx.HTTPError, ValueError) as e:
+            logger.error("Clear DHCP lease GraphQL request failed: %s", e)
+            raise HTTPException(status_code=502, detail="Failed to clear DHCP lease")
+        # Top-level errors mean the mutation never ran (schema or auth failure).
+        if body.get("errors"):
+            logger.error("Clear DHCP lease GraphQL errors: %s", body["errors"])
             raise HTTPException(status_code=502, detail="Failed to clear DHCP lease")
 
-        body = resp.json()
-        if "errors" in body and body["errors"]:
-            logger.warning("Clear DHCP lease GraphQL errors: %s", body["errors"])
-            return VyOSResponse(success=False, error="Failed to clear DHCP lease")
-
         node = (body.get("data") or {}).get(mapper.LEASE_CLEAR_MUTATION) or {}
-        success = bool(node.get("success"))
-        error = None
-        if not success:
-            errs = node.get("errors") or []
-            error = "; ".join(str(e) for e in errs) if errs else "Failed to clear DHCP lease"
+        if not node.get("success"):
+            # No device text leaves error empty, so the screen shows its own translated one.
+            return VyOSResponse(success=False, error=_op_refusal_text(node))
 
-        return VyOSResponse(success=success, error=error)
+        if await _lease_still_held(service, mapper, address):
+            logger.warning("DHCP lease %s still held after a clear the device accepted", address)
+            return VyOSResponse(success=False, error=None)
+        return VyOSResponse(success=True)
 
     except HTTPException:
         raise
@@ -610,28 +681,17 @@ async def dhcp_batch_configure(http_request: Request, request: DHCPBatchRequest)
                     args.extend(values)
 
                 method(*args)
-        except (ValueError, TypeError) as e:
+        except ValueError as e:
             raise HTTPException(status_code=400, detail=str(e))
 
         if builder.is_empty():
             return VyOSResponse(success=True, data={"message": "No operations to execute"})
 
         response = await run_in_threadpool(service.execute_batch, builder)
-        operation_count = len(builder.get_operations())
-
-        result_data = response.result
-        if result_data == '' or result_data is None:
-            result_data = {"message": "DHCP configuration updated", "operations_count": operation_count}
-        elif not isinstance(result_data, dict):
-            result_data = {"result": result_data, "message": "DHCP configuration updated", "operations_count": operation_count}
-        else:
-            result_data["message"] = "DHCP configuration updated"
-            result_data["operations_count"] = operation_count
-
         return VyOSResponse(
             success=response.status == 200,
-            data=result_data,
-            error=response.error if response.error else None
+            data={"message": "DHCP configuration updated"} if response.status == 200 else None,
+            error=response.error if response.error else None,
         )
 
     except HTTPException:

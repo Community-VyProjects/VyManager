@@ -71,22 +71,16 @@
   },
   "subnetLabel": "Subnet:",
   "deleteNetwork": {
-    "subnetRequired": "Subnet is required for subnet deletion",
     "failed": "Failed to delete DHCP configuration",
     "titleNetwork": "Delete Shared Network",
     "titleSubnet": "Delete DHCP Subnet",
-    "descriptionNetwork": "This will delete the entire shared network and all its subnets.",
-    "descriptionSubnet": "This will permanently delete this DHCP subnet configuration.",
-    "aboutToDelete": "You are about to delete:",
-    "warning": "Warning",
-    "warningText": "Deleting a shared network will remove all associated subnets, ranges, static mappings, and configuration. This action cannot be undone."
+    "descriptionNetwork": "Delete shared network <mono>{name}</mono> with all its subnets, ranges, static mappings and settings? This cannot be undone.",
+    "descriptionSubnet": "Delete subnet <mono>{subnet}</mono> from shared network <mono>{network}</mono> with its ranges and static mappings? This cannot be undone."
   },
-  "ipAddressLabel": "IP Address:",
-  "macAddressLabel": "MAC Address:",
   "deleteMapping": {
     "failed": "Failed to delete static mapping",
     "title": "Delete Static Mapping",
-    "description": "This action cannot be undone. The static mapping will be permanently removed.",
+    "description": "Delete static mapping <mono>{name}</mono> from subnet <mono>{subnet}</mono> in shared network <mono>{network}</mono>? This cannot be undone.",
     "confirm": "Delete Mapping"
   },
   "unset": "Unset",
@@ -133,6 +127,10 @@
     "base64Secret": "base64 secret",
     "forwardDomains": "Forward domains",
     "reverseDomains": "Reverse domains",
+    "dnsServerId": "DNS server ID",
+    "dnsServerAddress": "DNS server address",
+    "tsigAlgorithm": "TSIG algorithm",
+    "tsigSecret": "TSIG secret",
     "errors": {
       "tsigKeyIncomplete": "Each TSIG key needs an algorithm, and a new key needs a secret",
       "dnsServerAddress": "Each DNS server needs an address",
@@ -230,7 +228,6 @@
     "cannotChange": "Cannot be changed",
     "disableSubnet": "Disable Subnet",
     "disableSubnetHelp": "Subnet will not respond to DHCP requests while disabled",
-    "updating": "Updating...",
     "submit": "Update DHCP Server"
   },
   "page": {
@@ -295,6 +292,7 @@
     "noRanges": "No Ranges",
     "noRangesHint": "No DHCP ranges configured for this network",
     "poolSizeIps": "{count, plural, one {# IP} other {# IPs}}",
+    "subnetIdBadge": "ID: {id}",
     "searchMappings": "Search by name, IP, or MAC...",
     "mappingCount": "{count, plural, one {# mapping} other {# mappings}}",
     "noMappings": "No Static Mappings",
@@ -304,6 +302,14 @@
     "stateLabel": "State:",
     "all": "All",
     "expired": "Expired",
+    "leaseStates": {
+      "free": "Free",
+      "released": "Released",
+      "abandoned": "Abandoned",
+      "reset": "Reset",
+      "backup": "Backup",
+      "rejected": "Rejected"
+    },
     "leaseCount": "{count, plural, one {# lease} other {# leases}}",
     "loadingLeases": "Loading leases...",
     "noLeases": "No Leases",
@@ -315,7 +321,19 @@
     "addStatic": "Add Static",
     "releaseLease": "Release lease",
     "noServers": "No DHCP Servers",
-    "noServersDescription": "Get started by creating your first DHCP server to manage IP address allocation."
+    "noServersDescription": "Get started by creating your first DHCP server to manage IP address allocation.",
+    "rowActions": {
+      "enableNetwork": "Enable network {name}",
+      "disableNetwork": "Disable network {name}",
+      "deleteNetwork": "Delete network {name}",
+      "editSubnet": "Edit subnet {subnet}",
+      "deleteSubnet": "Delete subnet {subnet}",
+      "editRange": "Edit range {id} in {subnet}",
+      "deleteRange": "Delete range {id} in {subnet}",
+      "editMapping": "Edit static mapping {name}",
+      "deleteMapping": "Delete static mapping {name}",
+      "releaseLease": "Release lease {ip}"
+    }
   },
   "toggle": {
     "enableGlobalTitle": "Enable DHCP Server",
@@ -326,14 +344,13 @@
     "disableGlobalDescription": "This will disable the DHCP server globally. No networks will serve DHCP requests until re-enabled.",
     "enableNetworkDescription": "Enable shared network \"{name}\"? It will resume serving DHCP requests.",
     "disableNetworkDescription": "Disable shared network \"{name}\"? It will stop serving DHCP requests.",
-    "processing": "Processing...",
     "enable": "Enable",
     "disable": "Disable"
   },
   "releaseLease": {
     "title": "Release DHCP Lease",
-    "description": "Release the lease for <mono>{ip}</mono>{host}? The address will be returned to the pool and the client may receive a different address on its next request.",
-    "releasing": "Releasing...",
+    "description": "Release the lease for <mono>{ip}</mono>? The address will be returned to the pool and the client may receive a different address on its next request.",
+    "descriptionHost": "Release the lease for <mono>{ip}</mono> ({hostname})? The address will be returned to the pool and the client may receive a different address on its next request.",
     "confirm": "Release Lease"
   },
   "clientClass": {
@@ -362,6 +379,8 @@
   },
   "catalog": {
     "addItem": "Add {label}",
-    "addRoute": "Add route"
+    "addRoute": "Add route",
+    "routePrefix": "Route prefix",
+    "routeNextHop": "Next hop"
   }
 }

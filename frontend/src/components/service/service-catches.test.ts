@@ -12,6 +12,7 @@ const DIRS = [
   "src/components/service/conntrack-sync",
   "src/components/service/console-server",
   "src/components/service/dhcp-relay",
+  "src/components/service/dhcp-server",
   "src/components/service/dhcpv6-relay",
   "src/components/service/dns-dynamic",
   "src/components/service/event-handler",
@@ -51,7 +52,8 @@ describe("the service screens' catches", () => {
   });
 
   it("render errors through the shared error line", () => {
-    assert.deepEqual(lines(/bg-destructive\/10/g), []);
+    // A red hover on a delete button is no error line.
+    assert.deepEqual(lines(/(?<!hover:)bg-destructive\/10/g), []);
   });
 });
 
@@ -60,7 +62,7 @@ describe("the service dialogs while a save runs", () => {
   const FIELD_LOCKED = "src/components/service/broadcast-relay/BroadcastRelayInstanceModal.tsx";
 
   it("lock their fields", () => {
-    assert.equal(modals.length, 67);
+    assert.equal(modals.length, 76);
     for (const path of modals.filter((path) => path !== FIELD_LOCKED)) {
       assert.match(readFileSync(path, "utf8"), /<fieldset disabled=\{(saving|submitting|loading)\} className="[^"]*">/, path);
     }
@@ -77,7 +79,8 @@ describe("the service dialogs while a save runs", () => {
     for (const path of modals) {
       const source = readFileSync(path, "utf8");
       for (const match of source.matchAll(/<(NamedListSelect|Select|InterfaceSelect|InterfaceMultiSelect|VrfSelect)\b(?:(?!\/>|\n\s*>)[\s\S])*/g)) {
-        assert.match(match[0], /disabled=\{(saving|submitting|loading)\}/, `${path}: ${match[0].split("\n")[0]}`);
+        // A picker locked in edit mode keeps its lock and adds the save flag.
+        assert.match(match[0], /disabled=\{(\w+\.disabled \|\| )?(saving|submitting|loading)\}/, `${path}: ${match[0].split("\n")[0]}`);
       }
     }
   });

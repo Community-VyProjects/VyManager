@@ -75,6 +75,20 @@ export function containerTabFromSearch(
   return value ? CONTAINER_TAB_FROM_NAV[value] ?? null : null;
 }
 
+export const DHCP_SERVER_TABS = ["subnets", "ranges", "static", "leases"] as const;
+
+export type DhcpServerTab = (typeof DHCP_SERVER_TABS)[number];
+
+/** Nav and search emit `section` for the DHCP server page. */
+export function dhcpServerTabFromSearch(
+  get: (key: string) => string | null,
+): DhcpServerTab | null {
+  const value = get("section");
+  return (DHCP_SERVER_TABS as readonly string[]).includes(value ?? "")
+    ? (value as DhcpServerTab)
+    : null;
+}
+
 export const CONNTRACK_SECTIONS = ["table-sizes", "tcp-settings"] as const;
 
 export type ConntrackSection = (typeof CONNTRACK_SECTIONS)[number];

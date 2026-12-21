@@ -71,22 +71,16 @@
   },
   "subnetLabel": "子网：",
   "deleteNetwork": {
-    "subnetRequired": "删除子网时必须指定子网",
     "failed": "删除 DHCP 配置失败",
     "titleNetwork": "删除共享网络",
     "titleSubnet": "删除 DHCP 子网",
-    "descriptionNetwork": "这将删除整个共享网络及其所有子网。",
-    "descriptionSubnet": "这将永久删除此 DHCP 子网配置。",
-    "aboutToDelete": "你即将删除：",
-    "warning": "警告",
-    "warningText": "删除共享网络将移除所有关联的子网、地址范围、静态映射和配置。此操作无法撤销。"
+    "descriptionNetwork": "删除共享网络 <mono>{name}</mono> 及其所有子网、地址范围、静态映射和配置？此操作无法撤销。",
+    "descriptionSubnet": "从共享网络 <mono>{network}</mono> 删除子网 <mono>{subnet}</mono> 及其地址范围和静态映射？此操作无法撤销。"
   },
-  "ipAddressLabel": "IP 地址：",
-  "macAddressLabel": "MAC 地址：",
   "deleteMapping": {
     "failed": "删除静态映射失败",
     "title": "删除静态映射",
-    "description": "此操作无法撤销。该静态映射将被永久移除。",
+    "description": "从共享网络 <mono>{network}</mono> 的子网 <mono>{subnet}</mono> 删除静态映射 <mono>{name}</mono>？此操作无法撤销。",
     "confirm": "删除映射"
   },
   "unset": "未设置",
@@ -133,6 +127,10 @@
     "base64Secret": "base64 密钥",
     "forwardDomains": "正向域",
     "reverseDomains": "反向域",
+    "dnsServerId": "DNS 服务器 ID",
+    "dnsServerAddress": "DNS 服务器地址",
+    "tsigAlgorithm": "TSIG 算法",
+    "tsigSecret": "TSIG 密钥值",
     "errors": {
       "tsigKeyIncomplete": "每个 TSIG 密钥都需要算法，新密钥还需要密钥值",
       "dnsServerAddress": "每个 DNS 服务器都需要地址",
@@ -230,7 +228,6 @@
     "cannotChange": "不可更改",
     "disableSubnet": "禁用子网",
     "disableSubnetHelp": "禁用期间子网不会响应 DHCP 请求",
-    "updating": "正在更新...",
     "submit": "更新 DHCP 服务器"
   },
   "page": {
@@ -295,6 +292,7 @@
     "noRanges": "暂无地址范围",
     "noRangesHint": "此网络未配置 DHCP 地址范围",
     "poolSizeIps": "{count, plural, one {# 个 IP} other {# 个 IP}}",
+    "subnetIdBadge": "ID：{id}",
     "searchMappings": "按名称、IP 或 MAC 搜索...",
     "mappingCount": "{count} 个映射",
     "noMappings": "暂无静态映射",
@@ -304,6 +302,14 @@
     "stateLabel": "状态：",
     "all": "全部",
     "expired": "已过期",
+    "leaseStates": {
+      "free": "空闲",
+      "released": "已释放",
+      "abandoned": "已废弃",
+      "reset": "已重置",
+      "backup": "备用",
+      "rejected": "已拒绝"
+    },
     "leaseCount": "{count} 个租约",
     "loadingLeases": "正在加载租约...",
     "noLeases": "暂无租约",
@@ -315,7 +321,19 @@
     "addStatic": "添加静态",
     "releaseLease": "释放租约",
     "noServers": "暂无 DHCP 服务器",
-    "noServersDescription": "创建你的第一个 DHCP 服务器，开始管理 IP 地址分配。"
+    "noServersDescription": "创建你的第一个 DHCP 服务器，开始管理 IP 地址分配。",
+    "rowActions": {
+      "enableNetwork": "启用网络 {name}",
+      "disableNetwork": "禁用网络 {name}",
+      "deleteNetwork": "删除网络 {name}",
+      "editSubnet": "编辑子网 {subnet}",
+      "deleteSubnet": "删除子网 {subnet}",
+      "editRange": "编辑子网 {subnet} 中的地址范围 {id}",
+      "deleteRange": "删除子网 {subnet} 中的地址范围 {id}",
+      "editMapping": "编辑静态映射 {name}",
+      "deleteMapping": "删除静态映射 {name}",
+      "releaseLease": "释放租约 {ip}"
+    }
   },
   "toggle": {
     "enableGlobalTitle": "启用 DHCP 服务器",
@@ -326,14 +344,13 @@
     "disableGlobalDescription": "这将全局禁用 DHCP 服务器。在重新启用之前，所有网络都不会响应 DHCP 请求。",
     "enableNetworkDescription": "启用共享网络“{name}”？它将恢复响应 DHCP 请求。",
     "disableNetworkDescription": "禁用共享网络“{name}”？它将停止响应 DHCP 请求。",
-    "processing": "正在处理...",
     "enable": "启用",
     "disable": "禁用"
   },
   "releaseLease": {
     "title": "释放 DHCP 租约",
-    "description": "释放 <mono>{ip}</mono>{host} 的租约？该地址将返回地址池，客户端下次请求时可能获得不同的地址。",
-    "releasing": "正在释放...",
+    "description": "释放 <mono>{ip}</mono> 的租约？该地址将返回地址池，客户端下次请求时可能获得不同的地址。",
+    "descriptionHost": "释放 <mono>{ip}</mono>（{hostname}）的租约？该地址将返回地址池，客户端下次请求时可能获得不同的地址。",
     "confirm": "释放租约"
   },
   "clientClass": {
@@ -362,6 +379,8 @@
   },
   "catalog": {
     "addItem": "添加 {label}",
-    "addRoute": "添加路由"
+    "addRoute": "添加路由",
+    "routePrefix": "路由前缀",
+    "routeNextHop": "下一跳"
   }
 }

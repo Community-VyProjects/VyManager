@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import {
   Dialog,
@@ -13,19 +13,19 @@ import {
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
-import { AlertCircle, Settings2 } from "lucide-react";
+import { Settings2 } from "lucide-react";
 import { InterfaceMultiSelect } from "@/components/ui/interface-multi-select";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { withPendingValue } from "@/lib/multi-value-pending";
 import { DhcpCatalogFields } from "./DhcpCatalogFields";
 import { catalogDraftFrom, catalogOps, type CatalogDraft } from "./dhcp-catalog";
-import { failedSaveMessage } from "./dhcp-save";
+import { caughtMessage } from "@/lib/api-error";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import {
   dhcpServerService,
   type DHCPCapabilitiesResponse,
   type DHCPGlobalConfig,
 } from "@/lib/api/dhcp-server";
-import type { ApiError } from "@/lib/types/api";
 
 const NO_LEAVES: never[] = [];
 
@@ -48,31 +48,19 @@ export function DHCPServerSettingsModal({
   const tc = useTranslations("common");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [listenAddresses, setListenAddresses] = useState<string[]>([]);
-  const [listenInterfaces, setListenInterfaces] = useState<string[]>([]);
+  const globalLeaves = capabilities?.catalog?.global ?? NO_LEAVES;
+  // The page remounts this dialog on every open, so the form starts from the stored settings.
+  const [listenAddresses, setListenAddresses] = useState<string[]>(() => [...(globalConfig.listen_addresses ?? [])]);
+  const [listenInterfaces, setListenInterfaces] = useState<string[]>(() => [...(globalConfig.listen_interfaces ?? [])]);
   // Text still in the listen-address add box; saved with the list so a typed value is not lost.
   const [pendingAddress, setPendingAddress] = useState("");
-  const [hostfileUpdate, setHostfileUpdate] = useState(false);
-  const [hostDeclName, setHostDeclName] = useState(false);
-  const [catalogDraft, setCatalogDraft] = useState<CatalogDraft>({});
-  const [catalogOriginal, setCatalogOriginal] = useState<CatalogDraft>({});
-  const globalLeaves = capabilities?.catalog?.global ?? NO_LEAVES;
+  const [hostfileUpdate, setHostfileUpdate] = useState(globalConfig.hostfile_update);
+  const [hostDeclName, setHostDeclName] = useState(globalConfig.host_decl_name);
+  const [catalogOriginal] = useState<CatalogDraft>(() => catalogDraftFrom(globalLeaves, globalConfig.catalog));
+  const [catalogDraft, setCatalogDraft] = useState<CatalogDraft>(catalogOriginal);
 
   const canListenInterface = capabilities?.fields.listen_interface?.supported ?? false;
   const canHostDeclName = capabilities?.fields.host_decl_name?.supported ?? false;
-
-  useEffect(() => {
-    if (!open) return;
-    setError(null);
-    setListenAddresses([...(globalConfig.listen_addresses ?? [])]);
-    setListenInterfaces([...(globalConfig.listen_interfaces ?? [])]);
-    setPendingAddress("");
-    setHostfileUpdate(globalConfig.hostfile_update);
-    setHostDeclName(globalConfig.host_decl_name);
-    const loaded = catalogDraftFrom(globalLeaves, globalConfig.catalog);
-    setCatalogDraft(loaded);
-    setCatalogOriginal(loaded);
-  }, [open, globalConfig, globalLeaves]);
 
   const handleSubmit = async () => {
     setLoading(true);
@@ -85,22 +73,17 @@ export function DHCPServerSettingsModal({
         catalogOriginal,
         catalogDraft,
       );
-      const result = await dhcpServerService.saveGlobalSettings(globalConfig, {
+      await dhcpServerService.saveGlobalSettings(globalConfig, {
         ...globalConfig,
         listen_addresses: withPendingValue(listenAddresses, pendingAddress),
         listen_interfaces: canListenInterface ? listenInterfaces : (globalConfig.listen_interfaces ?? []),
         hostfile_update: hostfileUpdate,
         host_decl_name: canHostDeclName ? hostDeclName : globalConfig.host_decl_name,
       }, catalog);
-      const saveError = failedSaveMessage(result, t("settings.saveFailed"));
-      if (saveError) {
-        setError(saveError);
-        return;
-      }
       onOpenChange(false);
       onSuccess();
     } catch (err) {
-      setError((err as ApiError).message || t("settings.saveFailed"));
+      setError(caughtMessage(err, t("settings.saveFailed")));
     } finally {
       setLoading(false);
     }
@@ -124,15 +107,16 @@ export function DHCPServerSettingsModal({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4 py-2">
+        <fieldset disabled={loading} className="space-y-4 py-2 min-w-0">
           <MultiValueInput
             id="dhcp-listen-addresses"
             label={t("settings.listenAddresses")}
             values={listenAddresses}
-            placeholder="192.168.1.1"
+            placeholder={t("examplePlaceholder", { example: "192.168.1.1" })}
             onChange={setListenAddresses}
             draft={pendingAddress}
             onDraftChange={setPendingAddress}
+            disabled={loading}
           />
 
           {canListenInterface && (
@@ -142,6 +126,7 @@ export function DHCPServerSettingsModal({
                 id="dhcp-listen-interfaces"
                 values={listenInterfaces}
                 onChange={setListenInterfaces}
+                disabled={loading}
               />
             </div>
           )}
@@ -177,15 +162,11 @@ export function DHCPServerSettingsModal({
               setCatalogDraft((current) => ({ ...current, [token]: value }))
             }
             idPrefix="dhcp-global"
+            disabled={loading}
           />
 
-          {error && (
-            <div className="flex items-center gap-2 p-3 rounded-lg bg-destructive/10 border border-destructive/20">
-              <AlertCircle className="h-4 w-4 text-destructive" />
-              <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
-            </div>
-          )}
-        </div>
+          <FormErrorLine message={error} />
+        </fieldset>
 
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={loading}>

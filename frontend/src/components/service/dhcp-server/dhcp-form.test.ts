@@ -7,7 +7,7 @@ import {
   type DHCPStaticMapping,
 } from "@/lib/api/dhcp-server";
 import type { VyOSResponse } from "@/lib/types/api";
-import { failedSaveMessage } from "./dhcp-save";
+import { caughtMessage, throwIfFailed } from "@/lib/api-error";
 import {
   emptyMappingDraft,
   emptyRangeDraft,
@@ -72,7 +72,7 @@ class RecordingDhcpService extends DHCPServerService {
       start,
       stop,
     });
-    return this.failure ?? ok;
+    return throwIfFailed(this.failure ?? ok);
   }
 
   async batchConfigure(config: {
@@ -85,7 +85,7 @@ class RecordingDhcpService extends DHCPServerService {
       subnet: config.subnet,
       operations: config.operations,
     });
-    return this.failure ?? ok;
+    return throwIfFailed(this.failure ?? ok);
   }
 
   async deleteRange(
@@ -228,25 +228,28 @@ describe("range create", () => {
     assert.equal(service.deletedRanges.length, 0);
   });
 
-  it("returns a failed commit so the modal stays open", async () => {
+  it("rejects a failed commit with the device text so the modal stays open", async () => {
     const service = new RecordingDhcpService();
     service.failure = { success: false, error: "commit failed" };
     const draft = emptyRangeDraft();
     draft.subnet = "192.168.1.0/24";
     draft.startIp = "192.168.1.10";
     draft.stopIp = "192.168.1.20";
-    const created = await submitRangeCreate("LAN", draft, "0", service, [
-      { op: "set_range_catalog", value: "0|bootfile-size|4" },
-    ]);
-    assert.equal(failedSaveMessage(created, "Failed to create range"), "commit failed");
-    const updated = await submitRangeUpdate(
-      "LAN",
-      { subnet: "192.168.1.0/24", range: storedRange },
-      rangeDraftFrom("192.168.1.0/24", storedRange),
-      service,
-      [{ op: "set_range_catalog", value: "2|bootfile-size|4" }],
+    const shows = (err: unknown) => caughtMessage(err, "Failed to save range") === "commit failed";
+    await assert.rejects(
+      submitRangeCreate("LAN", draft, "0", service, [{ op: "set_range_catalog", value: "0|bootfile-size|4" }]),
+      shows,
     );
-    assert.equal(failedSaveMessage(updated, "Failed to save range"), "commit failed");
+    await assert.rejects(
+      submitRangeUpdate(
+        "LAN",
+        { subnet: "192.168.1.0/24", range: storedRange },
+        rangeDraftFrom("192.168.1.0/24", storedRange),
+        service,
+        [{ op: "set_range_catalog", value: "2|bootfile-size|4" }],
+      ),
+      shows,
+    );
   });
 });
 

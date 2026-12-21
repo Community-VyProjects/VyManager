@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { Plus, Trash2 } from "lucide-react";
 import {
@@ -20,8 +20,8 @@ import {
   type DHCPClientClass,
 } from "@/lib/api/dhcp-server";
 import { clientClassOperations, duplicateClassName, type ClientClassDraft } from "./dhcp-client-class";
-import { failedSaveMessage } from "./dhcp-save";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 
 interface DHCPClientClassModalProps {
   open: boolean;
@@ -48,17 +48,11 @@ export function DHCPClientClassModal({
 }: DHCPClientClassModalProps) {
   const t = useTranslations("dhcpServer");
   const tc = useTranslations("common");
-  const [rows, setRows] = useState<DHCPClientClass[]>([]);
-  const [draft, setDraft] = useState<Draft>(emptyDraft());
+  // The page's loaded classes; a save reloads them, so the list shows the device after each change.
+  const rows = classes;
+  const [draft, setDraft] = useState<Draft>(emptyDraft);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    setRows(classes);
-    setDraft(emptyDraft());
-    setError(null);
-  }, [open, classes]);
 
   const saveDraft = async () => {
     const name = draft.name.trim();
@@ -75,19 +69,14 @@ export function DHCPClientClassModal({
     const stored = rows.find((item) => item.name === (draft.originalName ?? name));
     const operations = clientClassOperations(draft, stored);
     try {
-      const result = await dhcpServerService.batchConfigure({
+      await dhcpServerService.batchConfigure({
         network_name: "_global",
         operations,
       });
-      const saveError = failedSaveMessage(result, t("clientClass.saveFailed"));
-      if (saveError) {
-        setError(saveError);
-        return;
-      }
       onSuccess();
       setDraft(emptyDraft());
     } catch (err) {
-      setError((err as ApiError).message || t("clientClass.saveFailed"));
+      setError(caughtMessage(err, t("clientClass.saveFailed")));
     } finally {
       setLoading(false);
     }
@@ -97,18 +86,13 @@ export function DHCPClientClassModal({
     setLoading(true);
     setError(null);
     try {
-      const result = await dhcpServerService.batchConfigure({
+      await dhcpServerService.batchConfigure({
         network_name: "_global",
         operations: [{ op: "delete_client_class", value: name }],
       });
-      const saveError = failedSaveMessage(result, t("clientClass.deleteFailed"));
-      if (saveError) {
-        setError(saveError);
-        return;
-      }
       onSuccess();
     } catch (err) {
-      setError((err as ApiError).message || t("clientClass.deleteFailed"));
+      setError(caughtMessage(err, t("clientClass.deleteFailed")));
     } finally {
       setLoading(false);
     }
@@ -128,7 +112,7 @@ export function DHCPClientClassModal({
             {t("clientClass.description")}
           </DialogDescription>
         </DialogHeader>
-        <div className="space-y-3">
+        <fieldset disabled={loading} className="space-y-3 min-w-0">
           {rows.length === 0 && (
             <p className="text-sm text-muted-foreground">{t("clientClass.none")}</p>
           )}
@@ -137,6 +121,7 @@ export function DHCPClientClassModal({
               <button
                 type="button"
                 className="text-left"
+                disabled={loading}
                 onClick={() =>
                   setDraft({
                     name: item.name,
@@ -154,7 +139,14 @@ export function DHCPClientClassModal({
                     .join(" · ") || t("clientClass.noRelayMatch")}
                 </p>
               </button>
-              <Button type="button" variant="ghost" size="icon" onClick={() => removeClass(item.name)} disabled={loading}>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                onClick={() => removeClass(item.name)}
+                disabled={loading}
+                aria-label={tc("removeValue", { value: item.name })}
+              >
                 <Trash2 className="h-4 w-4" />
               </Button>
             </div>
@@ -193,8 +185,8 @@ export function DHCPClientClassModal({
               />
             </div>
           </div>
-          {error && <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>}
-        </div>
+          <FormErrorLine message={error} />
+        </fieldset>
         <DialogFooter>
           <Button variant="outline" onClick={() => setDraft(emptyDraft())} disabled={loading}>
             <Plus className="h-4 w-4 mr-2" />
