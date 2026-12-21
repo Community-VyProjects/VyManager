@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { DHCPLease } from "@/lib/api/dhcp-server";
 import {
+  effectiveFilter,
   leaseMatchesSubnetFilter,
   leaseStateFilterOptions,
   leaseStateLabelKey,
@@ -89,5 +90,21 @@ describe("lease state options and labels", () => {
     assert.equal(leaseStateLabelKey("weird"), null);
     assert.equal(leaseStateLabelKey("toString"), null);
     assert.equal(leaseStateLabelKey("__proto__"), null);
+  });
+});
+
+describe("effectiveFilter", () => {
+  it("keeps a value that is still offered", () => {
+    assert.equal(effectiveFilter(SUBNET_A, [SUBNET_A, SUBNET_B]), SUBNET_A);
+  });
+
+  it("falls back to all for a subnet of another network or one a refresh dropped", () => {
+    assert.equal(effectiveFilter("203.0.113.0/24", [SUBNET_A, SUBNET_B]), "all");
+    assert.equal(effectiveFilter(SUBNET_A, []), "all");
+  });
+
+  it("falls back to all for a lease state no longer present", () => {
+    assert.equal(effectiveFilter("weird", leaseStateFilterOptions([lease("192.0.2.5", "LAN")])), "all");
+    assert.equal(effectiveFilter("all", [SUBNET_A]), "all");
   });
 });

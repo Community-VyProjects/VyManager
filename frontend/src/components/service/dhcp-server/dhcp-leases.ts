@@ -70,3 +70,12 @@ export function networkLeases<T extends LeaseRef>(leases: ReadonlyArray<T>, netw
 export function leaseMatchesSubnetFilter(lease: Pick<DHCPLease, "ip_address">, subnetFilter: string): boolean {
   return subnetFilter === "all" || isIPInSubnet(lease.ip_address, subnetFilter);
 }
+
+/**
+ * A tab filter's value while it is still offered, else "all". A filter keeps
+ * its state across a network switch or a refresh, so a subnet or state that is
+ * gone would otherwise empty the table under a blank Select.
+ */
+export function effectiveFilter(value: string, options: ReadonlyArray<string>): string {
+  return value !== "all" && options.includes(value) ? value : "all";
+}

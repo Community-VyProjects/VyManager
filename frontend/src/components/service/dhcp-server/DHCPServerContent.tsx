@@ -43,6 +43,7 @@ import { DHCPServerModal } from "./DHCPServerModal";
 import { isIPInSubnet } from "./dhcp-server-form";
 import {
   leaseMatchesSubnetFilter,
+  effectiveFilter,
   leaseStateFilterOptions,
   leaseStateLabelKey,
   leaseSubnet,
@@ -290,14 +291,20 @@ export function DHCPServerContent() {
     subnet.domain_name?.toLowerCase().includes(searchQuery.toLowerCase())
   ) || [];
 
+  // A filter whose subnet or state is gone (another network, a refresh) reads as "all".
+  const networkSubnets = currentNetwork?.subnets.map((subnet) => subnet.subnet) ?? [];
+  const rangeSubnet = effectiveFilter(rangeSubnetFilter, networkSubnets);
+  const staticSubnet = effectiveFilter(staticSubnetFilter, networkSubnets);
+  const leaseSubnetValue = effectiveFilter(leaseSubnetFilter, networkSubnets);
+
   // Filter ranges based on subnet filter
   const filteredRanges = getAllRanges().filter(range =>
-    rangeSubnetFilter === "all" || range.subnet === rangeSubnetFilter
+    rangeSubnet === "all" || range.subnet === rangeSubnet
   );
 
   // Filter static mappings based on search and subnet filter
   const filteredStaticMappings = getAllStaticMappings().filter(mapping => {
-    const matchesSubnet = staticSubnetFilter === "all" || mapping.subnet === staticSubnetFilter;
+    const matchesSubnet = staticSubnet === "all" || mapping.subnet === staticSubnet;
     const matchesSearch = searchQuery === "" ||
       mapping.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
       mapping.ip_address?.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -311,14 +318,15 @@ export function DHCPServerContent() {
   // one of the network's subnets.
   const networkLeases = filterNetworkLeases(leases, currentNetwork);
   const leaseStateOptions = leaseStateFilterOptions(networkLeases);
+  const leaseState = effectiveFilter(leaseStateFilter, leaseStateOptions);
   const leaseStateLabel = (state: string): string => {
     const key = leaseStateLabelKey(state);
     return key ? t(key) : state;
   };
 
   const filteredLeases = networkLeases.filter(lease => {
-    const matchesState = leaseStateFilter === "all" || lease.state === leaseStateFilter;
-    const matchesSubnet = leaseMatchesSubnetFilter(lease, leaseSubnetFilter);
+    const matchesState = leaseState === "all" || lease.state === leaseState;
+    const matchesSubnet = leaseMatchesSubnetFilter(lease, leaseSubnetValue);
     const matchesSearch = searchQuery === "" ||
       lease.ip_address.toLowerCase().includes(searchQuery.toLowerCase()) ||
       lease.mac_address.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -868,7 +876,7 @@ export function DHCPServerContent() {
                     <div className="flex items-center gap-4 mb-4">
                       <div className="flex items-center gap-2">
                         <span className="text-sm text-muted-foreground">{t("subnetLabel")}</span>
-                        <Select value={rangeSubnetFilter} onValueChange={setRangeSubnetFilter}>
+                        <Select value={rangeSubnet} onValueChange={setRangeSubnetFilter}>
                           <SelectTrigger aria-label={t("subnet")} className="w-[200px]">
                             <SelectValue placeholder={t("page.allSubnets")} />
                           </SelectTrigger>
@@ -1026,7 +1034,7 @@ export function DHCPServerContent() {
                       </div>
                       <div className="flex items-center gap-2">
                         <span className="text-sm text-muted-foreground">{t("subnetLabel")}</span>
-                        <Select value={staticSubnetFilter} onValueChange={setStaticSubnetFilter}>
+                        <Select value={staticSubnet} onValueChange={setStaticSubnetFilter}>
                           <SelectTrigger aria-label={t("subnet")} className="w-[200px]">
                             <SelectValue placeholder={t("page.allSubnets")} />
                           </SelectTrigger>
@@ -1181,7 +1189,7 @@ export function DHCPServerContent() {
                       </div>
                       <div className="flex items-center gap-2">
                         <span className="text-sm text-muted-foreground">{t("page.stateLabel")}</span>
-                        <Select value={leaseStateFilter} onValueChange={setLeaseStateFilter}>
+                        <Select value={leaseState} onValueChange={setLeaseStateFilter}>
                           <SelectTrigger aria-label={t("page.columns.state")} className="w-[160px]">
                             <SelectValue placeholder={t("page.all")} />
                           </SelectTrigger>
@@ -1197,7 +1205,7 @@ export function DHCPServerContent() {
                       </div>
                       <div className="flex items-center gap-2">
                         <span className="text-sm text-muted-foreground">{t("subnetLabel")}</span>
-                        <Select value={leaseSubnetFilter} onValueChange={setLeaseSubnetFilter}>
+                        <Select value={leaseSubnetValue} onValueChange={setLeaseSubnetFilter}>
                           <SelectTrigger aria-label={t("subnet")} className="w-[200px]">
                             <SelectValue placeholder={t("page.allSubnets")} />
                           </SelectTrigger>
