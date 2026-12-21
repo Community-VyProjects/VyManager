@@ -1042,7 +1042,7 @@ describe("tunnelProblem", () => {
   it("reads only catalog keys that exist", () => {
     const en = JSON.parse(readFileSync(new URL("../../../messages/en/tunnel.json", import.meta.url), "utf8"));
     const has = (path: string) => path.split(".").reduce<unknown>((o, k) => (o as Record<string, unknown>)?.[k], en) !== undefined;
-    for (const file of ["TunnelModal.tsx", "DeleteTunnelModal.tsx"]) {
+    for (const file of ["TunnelModal.tsx"]) {
       const source = readFileSync(new URL(`../../components/interfaces/${file}`, import.meta.url), "utf8");
       const used = [...source.matchAll(/\bt(?:\.rich)?\("([a-zA-Z0-9.]+)"/g)].map((m) => m[1]);
       assert.ok(used.length > 0, file);

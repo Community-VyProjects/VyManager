@@ -31,8 +31,5 @@
     "create": "Create Interface",
     "update": "Update Interface"
   },
-  "deleteInterface": {
-    "description": "Are you sure you want to delete interface <iface>{name}</iface>? This action cannot be undone and may disrupt network connectivity."
-  },
   "appDescription": "Professional VyOS Management Interface"
 }

@@ -1042,11 +1042,11 @@ describe("source locks", () => {
   const client = read("./pppoe.ts");
   const saveOps = read("./pppoe-save-ops.ts");
   const modal = read("../../components/interfaces/PppoeModal.tsx");
-  const deleteModal = read("../../components/interfaces/DeletePppoeModal.tsx");
+  const deleteActions = read("../../components/interfaces/useInterfaceDeleteActions.tsx");
   const page = read("../../app/network/interfaces/page.tsx");
 
   it("has no refresh call, no version sniffing and no removed op", () => {
-    for (const source of [client, saveOps, modal, deleteModal]) {
+    for (const source of [client, saveOps, modal, deleteActions]) {
       assert.equal(source.includes("/vyos/config/refresh"), false);
       assert.equal(source.includes("refreshConfig"), false);
       assert.equal(source.includes("version_info"), false);
@@ -1088,7 +1088,7 @@ describe("source locks", () => {
     assert.equal(modal.includes('type="number"'), false);
     assert.equal(modal.includes("<form noValidate"), true);
     assert.equal(modal.includes("<FormErrorLine message={error} />"), true);
-    assert.equal(deleteModal.includes("<FormErrorLine message={error} />"), true);
+    assert.equal(deleteActions.includes("() => pppoeService.deleteInterface(iface.name),"), true);
     for (const leaf of ["mtu", "default_route_distance", "dhcpv6_pd_length"]) {
       assert.equal(modal.includes(`defaultText("${leaf}"`), true, leaf);
     }
@@ -1100,12 +1100,12 @@ describe("source locks", () => {
   });
 
   it("ignores close while a save or delete runs", () => {
-    for (const source of [modal, deleteModal]) {
-      assert.equal(source.includes("if (!next && loading) return;"), true);
-      assert.equal(source.includes("onOpenChange={handleOpenChange}"), true);
-      assert.equal(source.includes("onOpenChange={onOpenChange}"), false);
-      assert.equal(source.includes("instanceof Error"), false);
-    }
+    assert.equal(modal.includes("if (!next && loading) return;"), true);
+    assert.equal(modal.includes("onOpenChange={handleOpenChange}"), true);
+    assert.equal(modal.includes("onOpenChange={onOpenChange}"), false);
+    assert.equal(modal.includes("instanceof Error"), false);
+    // The delete is the page's shared confirm, which ignores a close while it runs.
+    assert.equal(page.includes('return confirmOf(pppoeInterfaces, subject.name, loadData, deleteActions.pppoe);'), true);
   });
 
   it("offers every interface but itself as the source interface", () => {
@@ -1120,12 +1120,9 @@ describe("source locks", () => {
     assert.equal(page.includes("availableEthernet"), false);
   });
 
-  it("remounts both dialogs per open from the page", () => {
+  it("remounts the dialog per open from the page", () => {
     const modalMount = page.indexOf("<PppoeModal");
-    const deleteMount = page.indexOf("<DeletePppoeModal");
     assert.notEqual(modalMount, -1);
-    assert.notEqual(deleteMount, -1);
     assert.equal(page.slice(modalMount, modalMount + 80).includes("key={pppoeModalKey}"), true);
-    assert.equal(page.slice(deleteMount, deleteMount + 80).includes("key={deletePppoeKey}"), true);
   });
 });

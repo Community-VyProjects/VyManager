@@ -36,6 +36,7 @@ import {
   type VlanLevel,
 } from "@/lib/api/ethernet-save-ops";
 import { caughtMessage } from "@/lib/api-error";
+import { VLAN_LEVEL_KEY } from "@/components/interfaces/useInterfaceDeleteActions";
 import {
   AddressField,
   CheckField,
@@ -50,9 +51,6 @@ import {
 export type VlanRow = VlanConfig & { parentInterface: string; sVlanId?: string };
 
 type VlanTab = Exclude<ProblemArea, "eapol">;
-
-/** Message group of each level in the `vlan` catalog. */
-const LEVEL_KEY = { vif: "vif", "vif-s": "vifS", "vif-c": "vifC" } as const satisfies Record<VlanLevel, string>;
 
 interface ComprehensiveVLANModalProps {
   /** vif (802.1Q), vif-s (QinQ service) or vif-c (QinQ customer under a vif-s). */
@@ -86,7 +84,7 @@ export function ComprehensiveVLANModal({
   const problemText = useEthernetProblemText();
   const isEdit = !!existing;
   const original: VlanConfig | null = existing ?? null;
-  const lk = LEVEL_KEY[level];
+  const lk = VLAN_LEVEL_KEY[level];
 
   const [form, setForm] = useState<VlanForm>(() =>
     vlanForm(

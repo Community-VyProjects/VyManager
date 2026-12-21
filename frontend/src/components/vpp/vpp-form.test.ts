@@ -66,7 +66,8 @@ describe("VPP dialogs", () => {
 
   it("deletes through the shared page confirm dialog", () => {
     const page = source("../../app/network/interfaces/page.tsx");
-    assert.ok(page.includes("<PageConfirmDialog open={deleteVppOpen} onOpenChange={setDeleteVppOpen} action={deleteVppAction} />"));
+    assert.ok(page.includes('openDelete({ kind: "vpp", ...target })'));
+    assert.ok(page.includes("<PageConfirmDialog open={deleteOpen} onOpenChange={setDeleteOpen} action={shownDelete} />"));
     assert.ok(page.includes("return vppService.deleteInterface(target.subType, target.name);"));
     assert.ok(!page.includes("DeleteVppModal"));
   });
@@ -75,7 +76,7 @@ describe("VPP dialogs", () => {
     const page = source("../../app/network/interfaces/page.tsx");
     assert.match(
       page,
-      /run: async \(\) => \{[\s\S]{0,120}?const hold = vppRemovalHold\(target\.subType, target\.name, \{\s*rows: vppRows,\s*featureInterfaces: vppFeatureInterfaces,\s*pppoeServerInterfaces: vppPppoeServerInterfaces,\s*\}\);\s*if \(hold\) \{[\s\S]{0,500}?throw refused;\s*\}\s*return vppService\.deleteInterface\(target\.subType, target\.name\);/,
+      /run: async \(\) => \{[\s\S]{0,120}?const hold = vppRemovalHold\(target\.subType, target\.name, \{\s*rows: vppRows,\s*featureInterfaces: vppFeatureInterfaces,\s*pppoeServerInterfaces: vppPppoeServerInterfaces,\s*\}\);\s*if \(hold\) \{[\s\S]{0,500}?throw new Error\(message\);\s*\}\s*return vppService\.deleteInterface\(target\.subType, target\.name\);/,
     );
     for (const key of ['tVpp("delete.inUse", { name, owner: hold.owner })', 'tVpp("delete.inFeature", { name, held: hold.held })', 'tVpp("delete.inPppoe", { name, held: hold.held })']) {
       assert.ok(page.includes(key), key);
