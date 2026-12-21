@@ -112,7 +112,7 @@ export function DHCPServerSettingsModal({
             id="dhcp-listen-addresses"
             label={t("settings.listenAddresses")}
             values={listenAddresses}
-            placeholder="192.168.1.1"
+            placeholder={t("examplePlaceholder", { example: "192.168.1.1" })}
             onChange={setListenAddresses}
             draft={pendingAddress}
             onDraftChange={setPendingAddress}

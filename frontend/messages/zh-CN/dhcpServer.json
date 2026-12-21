@@ -301,6 +301,14 @@
     "stateLabel": "状态：",
     "all": "全部",
     "expired": "已过期",
+    "leaseStates": {
+      "free": "空闲",
+      "released": "已释放",
+      "abandoned": "已废弃",
+      "reset": "已重置",
+      "backup": "备用",
+      "rejected": "已拒绝"
+    },
     "leaseCount": "{count} 个租约",
     "loadingLeases": "正在加载租约...",
     "noLeases": "暂无租约",

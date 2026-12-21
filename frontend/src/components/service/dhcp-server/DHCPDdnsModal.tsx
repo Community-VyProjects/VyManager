@@ -165,7 +165,7 @@ export function DHCPDdnsModal({
           <div className="flex gap-2">
             <Input
               className="font-mono"
-              placeholder="example.com"
+              placeholder={t("examplePlaceholder", { example: "example.com" })}
               value={domain.name}
               onChange={(e) => updateDomain(kind, index, { name: e.target.value })}
               aria-label={title}
@@ -220,7 +220,7 @@ export function DHCPDdnsModal({
               />
               <Input
                 className="font-mono"
-                placeholder="192.0.2.53"
+                placeholder={t("examplePlaceholder", { example: "192.0.2.53" })}
                 aria-label={t("ddns.dnsServerAddress")}
                 value={server.address ?? ""}
                 onChange={(e) => {
@@ -232,7 +232,7 @@ export function DHCPDdnsModal({
               />
               <Input
                 className="w-20 font-mono"
-                placeholder="53"
+                placeholder={t("examplePlaceholder", { example: "53" })}
                 aria-label={tc("port")}
                 value={server.port ?? ""}
                 onChange={(e) => {
@@ -395,7 +395,7 @@ export function DHCPDdnsModal({
                         <Input
                           id={`ddns-${field}`}
                           className="font-mono"
-                          placeholder={ph}
+                          placeholder={t("examplePlaceholder", { example: ph })}
                           value={form[field] ?? ""}
                           onChange={(e) =>
                             setForm((prev) => ({ ...prev, [field]: e.target.value }))

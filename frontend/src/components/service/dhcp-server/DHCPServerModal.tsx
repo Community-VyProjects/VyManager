@@ -469,7 +469,7 @@ export function DHCPServerModal({
                     type="number"
                     value={lease}
                     onChange={(e) => setLease(e.target.value)}
-                    placeholder="86400"
+                    placeholder={t("examplePlaceholder", { example: "86400" })}
                   />
                   <p className="text-xs text-muted-foreground mt-1">
                     {t("subnetForm.leaseTimeHelp")}

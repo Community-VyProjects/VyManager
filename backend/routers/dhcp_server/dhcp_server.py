@@ -487,7 +487,7 @@ def _fetch_leases_rest(service, mapper: DHCPServerMapper) -> List[DHCPLease]:
 @router.get("/leases", response_model=DHCPLeasesResponse)
 async def get_dhcp_leases(request: Request):
     """
-    Get all active DHCP leases from VyOS.
+    Get the IPv4 DHCP leases from VyOS, in every state.
 
     Uses the GraphQL ``ShowServerLeasesDhcp`` op (faster than the REST text
     output and returns structured JSON). Falls back to parsing the REST
@@ -495,7 +495,7 @@ async def get_dhcp_leases(request: Request):
     fails; a refused read is a 502.
 
     Returns:
-        List of DHCP leases with details like IP, MAC, hostname, expiration, etc.
+        List of DHCP leases with details like IP, MAC, state, hostname, expiration, etc.
     """
     # Check RBAC permission
     await require_read_permission(request, FeatureGroup.DHCP)
@@ -546,7 +546,7 @@ async def _lease_still_held(service, mapper: DHCPServerMapper, address: str) -> 
 @router.post("/leases/clear", response_model=VyOSResponse)
 async def clear_dhcp_lease(http_request: Request, request: DHCPClearLeaseRequest):
     """
-    Clear (release) a single active DHCP lease.
+    Clear (release) a single DHCP lease: 1.4 releases an active lease, 1.5 clears one in any state.
 
     This is an operational command, not a configuration change, so it is issued
     via the VyOS GraphQL API rather than the batch/config endpoint. The mutation

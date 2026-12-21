@@ -301,6 +301,14 @@
     "stateLabel": "State:",
     "all": "All",
     "expired": "Expired",
+    "leaseStates": {
+      "free": "Free",
+      "released": "Released",
+      "abandoned": "Abandoned",
+      "reset": "Reset",
+      "backup": "Backup",
+      "rejected": "Rejected"
+    },
     "leaseCount": "{count, plural, one {# lease} other {# leases}}",
     "loadingLeases": "Loading leases...",
     "noLeases": "No Leases",

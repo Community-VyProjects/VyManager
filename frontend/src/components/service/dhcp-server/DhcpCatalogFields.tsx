@@ -209,14 +209,14 @@ function RouteField({
             <Input
               value={row.prefix}
               aria-label={t("catalog.routePrefix")}
-              placeholder="10.0.0.0/24"
+              placeholder={t("examplePlaceholder", { example: "10.0.0.0/24" })}
               onChange={(event) => update(index, { prefix: event.target.value })}
               disabled={disabled}
             />
             <Input
               value={row.next_hop}
               aria-label={t("catalog.routeNextHop")}
-              placeholder="192.0.2.1"
+              placeholder={t("examplePlaceholder", { example: "192.0.2.1" })}
               onChange={(event) => update(index, { next_hop: event.target.value })}
               disabled={disabled}
             />

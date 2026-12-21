@@ -41,6 +41,13 @@ import { cn } from "@/lib/utils";
 import { ClickableSubnet } from "@/components/ui/clickable-items";
 import { DHCPServerModal } from "./DHCPServerModal";
 import { isIPInSubnet } from "./dhcp-server-form";
+import {
+  leaseMatchesSubnetFilter,
+  leaseStateFilterOptions,
+  leaseStateLabelKey,
+  leaseSubnet,
+  networkLeases as filterNetworkLeases,
+} from "./dhcp-leases";
 import { ipv4ToNumber } from "@/lib/validators/ipv4-address";
 import { AddLeaseToStaticMappingModal } from "./AddLeaseToStaticMappingModal";
 import { RangeModal } from "./RangeModal";
@@ -299,16 +306,19 @@ export function DHCPServerContent() {
     return matchesSubnet && matchesSearch;
   });
 
-  // Filter leases for current network
-  // VyOS pool field can be either the shared network name OR the subnet CIDR
-  const networkLeases = leases.filter(lease =>
-    currentNetwork?.name === lease.pool ||
-    currentNetwork?.subnets.some(s => s.subnet === lease.pool)
-  );
+  // Filter leases for current network. A lease's pool is the shared-network
+  // name (never a subnet CIDR); a lease also belongs here when its IP falls in
+  // one of the network's subnets.
+  const networkLeases = filterNetworkLeases(leases, currentNetwork);
+  const leaseStateOptions = leaseStateFilterOptions(networkLeases);
+  const leaseStateLabel = (state: string): string => {
+    const key = leaseStateLabelKey(state);
+    return key ? t(key) : state;
+  };
 
   const filteredLeases = networkLeases.filter(lease => {
     const matchesState = leaseStateFilter === "all" || lease.state === leaseStateFilter;
-    const matchesSubnet = leaseSubnetFilter === "all" || lease.pool === leaseSubnetFilter;
+    const matchesSubnet = leaseMatchesSubnetFilter(lease, leaseSubnetFilter);
     const matchesSearch = searchQuery === "" ||
       lease.ip_address.toLowerCase().includes(searchQuery.toLowerCase()) ||
       lease.mac_address.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -1172,13 +1182,16 @@ export function DHCPServerContent() {
                       <div className="flex items-center gap-2">
                         <span className="text-sm text-muted-foreground">{t("page.stateLabel")}</span>
                         <Select value={leaseStateFilter} onValueChange={setLeaseStateFilter}>
-                          <SelectTrigger aria-label={t("page.columns.state")} className="w-[120px]">
+                          <SelectTrigger aria-label={t("page.columns.state")} className="w-[160px]">
                             <SelectValue placeholder={t("page.all")} />
                           </SelectTrigger>
                           <SelectContent>
                             <SelectItem value="all">{t("page.all")}</SelectItem>
-                            <SelectItem value="active">{t("page.active")}</SelectItem>
-                            <SelectItem value="expired">{t("page.expired")}</SelectItem>
+                            {leaseStateOptions.map((state) => (
+                              <SelectItem key={state} value={state}>
+                                {leaseStateLabel(state)}
+                              </SelectItem>
+                            ))}
                           </SelectContent>
                         </Select>
                       </div>
@@ -1261,7 +1274,10 @@ export function DHCPServerContent() {
                                     </div>
                                   </TableCell>
                                   <TableCell>
-                                    <Badge variant="outline">{lease.pool}</Badge>
+                                    {(() => {
+                                      const subnet = leaseSubnet(lease, currentNetwork);
+                                      return subnet ? <Badge variant="outline">{subnet}</Badge> : "-";
+                                    })()}
                                   </TableCell>
                                   <TableCell>
                                     <Badge
@@ -1271,7 +1287,7 @@ export function DHCPServerContent() {
                                         lease.state === "expired" && "bg-red-500/10 text-red-500 border-red-500/20"
                                       )}
                                     >
-                                      {lease.state}
+                                      {leaseStateLabel(lease.state)}
                                     </Badge>
                                   </TableCell>
                                   <TableCell>
