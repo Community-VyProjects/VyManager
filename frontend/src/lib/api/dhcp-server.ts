@@ -412,7 +412,7 @@ export class DHCPServerService {
   }
 
   /**
-   * Get active DHCP leases
+   * Get the IPv4 DHCP leases in every state
    */
   async getLeases(): Promise<DHCPLeasesResponse> {
     return apiClient.get<DHCPLeasesResponse>("/vyos/dhcp-server/leases");

@@ -754,7 +754,7 @@ export function DHCPServerContent() {
                                         </ClickableSubnet>
                                         {capabilities?.fields.subnet_id.supported && subnet.subnet_id && (
                                           <Badge variant="outline" className="text-xs ml-1">
-                                            ID: {subnet.subnet_id}
+                                            {t("page.subnetIdBadge", { id: subnet.subnet_id })}
                                           </Badge>
                                         )}
                                       </div>
@@ -933,10 +933,9 @@ export function DHCPServerContent() {
                             <TableBody>
                               {filteredRanges.map((range, idx) => {
                                 // Calculate pool size
-                                let poolSize = "—";
-                                if (range.start && range.stop) {
-                                  poolSize = String(ipv4ToNumber(range.stop) - ipv4ToNumber(range.start) + 1);
-                                }
+                                const poolSize = range.start && range.stop
+                                  ? ipv4ToNumber(range.stop) - ipv4ToNumber(range.start) + 1
+                                  : null;
 
                                 return (
                                   <TableRow key={`${range.subnet}-${range.range_id}-${idx}`} className="group">
@@ -947,7 +946,11 @@ export function DHCPServerContent() {
                                     <TableCell className="font-mono">{range.start || "—"}</TableCell>
                                     <TableCell className="font-mono">{range.stop || "—"}</TableCell>
                                     <TableCell>
-                                      <Badge variant="secondary">{t("page.poolSizeIps", { count: poolSize })}</Badge>
+                                      {poolSize === null ? (
+                                        <span className="text-muted-foreground">—</span>
+                                      ) : (
+                                        <Badge variant="secondary">{t("page.poolSizeIps", { count: poolSize })}</Badge>
+                                      )}
                                     </TableCell>
                                     <TableCell className="text-right">
                                       <div className="flex items-center justify-end gap-1">
@@ -1284,7 +1287,7 @@ export function DHCPServerContent() {
                                   <TableCell>
                                     {(() => {
                                       const subnet = leaseSubnet(lease, currentNetwork);
-                                      return subnet ? <Badge variant="outline">{subnet}</Badge> : "-";
+                                      return subnet ? <Badge variant="outline">{subnet}</Badge> : <span className="text-muted-foreground">—</span>;
                                     })()}
                                   </TableCell>
                                   <TableCell>

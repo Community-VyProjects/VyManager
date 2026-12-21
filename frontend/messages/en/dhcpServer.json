@@ -292,6 +292,7 @@
     "noRanges": "No Ranges",
     "noRangesHint": "No DHCP ranges configured for this network",
     "poolSizeIps": "{count, plural, one {# IP} other {# IPs}}",
+    "subnetIdBadge": "ID: {id}",
     "searchMappings": "Search by name, IP, or MAC...",
     "mappingCount": "{count, plural, one {# mapping} other {# mappings}}",
     "noMappings": "No Static Mappings",

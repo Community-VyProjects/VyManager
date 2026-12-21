@@ -292,6 +292,7 @@
     "noRanges": "暂无地址范围",
     "noRangesHint": "此网络未配置 DHCP 地址范围",
     "poolSizeIps": "{count, plural, one {# 个 IP} other {# 个 IP}}",
+    "subnetIdBadge": "ID：{id}",
     "searchMappings": "按名称、IP 或 MAC 搜索...",
     "mappingCount": "{count} 个映射",
     "noMappings": "暂无静态映射",
