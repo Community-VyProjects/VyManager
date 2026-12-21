@@ -47,7 +47,6 @@ import {
 import { isPortProtocol } from "@/lib/validators/port-protocol";
 import { caughtMessage } from "@/lib/api-error";
 
-/** Configured firewall groups a match of each CLI group type can name. */
 type MatchType = "address" | "group" | "fqdn";
 
 /** What a side shows: the match choice, the group type it picks, and a port or a port group. */
@@ -305,7 +304,7 @@ export function NATRuleDialog({
   const interfaceValue = fields.interfaceKind === "name" ? fields.interfaceName : fields.interfaceGroup;
   const setInterfaceValue = (value: string) =>
     update(fields.interfaceKind === "name" ? { interfaceName: value } : { interfaceGroup: value });
-  const interfaceGroups = groups ? groups.interface_groups.map((group) => group.name) : [];
+  const interfaceGroups = natGroupNames(groups, "interface-group");
   const hashOptions = [...new Set([...(values?.load_balance_hashes ?? []), ...fields.hashes])];
 
   const modal = isSource ? "sourceModal" : "destModal";

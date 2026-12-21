@@ -192,6 +192,8 @@ function NATPageInner() {
   const nextRuleNumber = listType === null ? null : nextNATRuleNumber(rulesOf(listType));
   // While an order is unsaved, a save elsewhere would reload and drop it.
   const writeBusy = loading || pendingOrder !== null || savingReorder;
+  // An unsaved order belongs to one list; switching lists would hide it and the next reload would drop it.
+  const typeLocked = (type: RuleType) => savingReorder || (reorder !== null && type !== reorder.type);
   // The source/destination dialogs need the capabilities (fqdn, value lists): without them an edit
   // could set an address beside a stored fqdn. Static rules and deletes do not.
   const ruleDialogBlocked = listType !== "static" && capabilities === null;
@@ -454,7 +456,7 @@ function NATPageInner() {
                 {/* Source NAT */}
                 <button
                   onClick={() => pickType("source")}
-                  disabled={savingReorder}
+                  disabled={typeLocked("source")}
                   className={cn(
                     "w-full text-left rounded-lg px-3 py-3 transition-all",
                     selectedType === "source"
@@ -501,7 +503,7 @@ function NATPageInner() {
                 {/* Destination NAT */}
                 <button
                   onClick={() => pickType("destination")}
-                  disabled={savingReorder}
+                  disabled={typeLocked("destination")}
                   className={cn(
                     "w-full text-left rounded-lg px-3 py-3 transition-all",
                     selectedType === "destination"
@@ -544,7 +546,7 @@ function NATPageInner() {
                 {/* Static NAT */}
                 <button
                   onClick={() => pickType("static")}
-                  disabled={savingReorder}
+                  disabled={typeLocked("static")}
                   className={cn(
                     "w-full text-left rounded-lg px-3 py-3 transition-all",
                     selectedType === "static"
@@ -588,7 +590,7 @@ function NATPageInner() {
                 {cgnatSupported && (
                   <button
                     onClick={() => pickType("cgnat")}
-                    disabled={savingReorder}
+                    disabled={typeLocked("cgnat")}
                     className={cn(
                       "w-full text-left rounded-lg px-3 py-3 transition-all",
                       selectedType === "cgnat"
