@@ -17,6 +17,7 @@
     "translationAddress": "转换地址",
     "translationPort": "转换端口",
     "flags": "标志",
+    "redirect": "重定向",
     "redirectPort": "重定向端口"
   },
   "table": {

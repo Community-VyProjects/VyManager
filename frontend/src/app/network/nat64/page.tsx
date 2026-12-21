@@ -588,24 +588,24 @@ export default function NAT64Page() {
       </div>
 
       {/* Dialogs: mounted for writers only, remounted on every open */}
-      {hasWriteAccess && (editingRule || nextRuleNumber !== null) && (
+      {hasWriteAccess && (
         <NAT64RuleDialog
           key={`rule-${dialogKey}`}
           open={ruleDialogOpen}
           onOpenChange={setRuleDialogOpen}
           rule={editingRule}
-          nextRuleNumber={nextRuleNumber ?? NAT64_FIRST_RULE}
+          nextRuleNumber={nextRuleNumber}
           onSuccess={() => void reload()}
         />
       )}
-      {hasWriteAccess && selectedRule && (editingPool || nextPoolNumber !== null) && (
+      {hasWriteAccess && selectedRule && (
         <NAT64PoolDialog
           key={`pool-${dialogKey}`}
           open={poolDialogOpen}
           onOpenChange={setPoolDialogOpen}
           ruleNumber={selectedRule.rule_number}
           pool={editingPool}
-          nextPoolNumber={nextPoolNumber ?? NAT64_FIRST_POOL}
+          nextPoolNumber={nextPoolNumber}
           onSuccess={() => void reload()}
         />
       )}

@@ -3,6 +3,7 @@ import type {
   NATBatchOperation,
   NATRuleDestination,
   NATRuleSource,
+  NATRuleTranslationRedirect,
   SourceNATRule,
   StaticNATRule,
 } from "./nat";
@@ -77,7 +78,9 @@ export interface NATRuleFields {
   /** Source rules: `masquerade` or an address. */
   translationAddress: string;
   translationPort: string;
-  /** Destination rules only. */
+  /** Destination rules only: `translation redirect` sends the match to the router itself, with or without a port. */
+  redirect: boolean;
+  /** The port of that redirect; "" keeps the matched port. */
   redirectPort: string;
   addressMapping: string;
   portMapping: string;
@@ -170,6 +173,7 @@ export function ruleFields(kind: NATRuleKind, rule: SourceNATRule | DestinationN
     destination: sideFields(rule?.destination),
     translationAddress: rule ? rule.translation?.address ?? "" : kind === "source" ? "masquerade" : "",
     translationPort: rule?.translation?.port ?? "",
+    redirect: kind === "destination" && rule?.translation?.redirect != null,
     redirectPort: rule?.translation?.redirect?.port ?? "",
     addressMapping: rule?.translation?.options?.address_mapping ?? "",
     portMapping: rule?.translation?.options?.port_mapping ?? "",
@@ -278,6 +282,11 @@ function effectivePort(fields: NATRuleFields, value: string): string {
   return isPortProtocol(fields.protocol) ? text(value) : "";
 }
 
+/** The redirect port the emit sends: blank while the redirect is off or the protocol has no ports. */
+function effectiveRedirectPort(fields: NATRuleFields): string {
+  return fields.redirect ? effectivePort(fields, fields.redirectPort) : "";
+}
+
 function effectiveGroup(fields: NATRuleFields, type: string, value: string | null | undefined): string {
   return type === PORT_GROUP && !isPortProtocol(fields.protocol) ? "" : text(value);
 }
@@ -338,7 +347,7 @@ export function natRuleProblem(
   const port = portIssue(original?.translation?.port, effectivePort(fields, fields.translationPort));
   if (port) return port;
   if (kind === "destination") {
-    const redirect = portIssue(original?.translation?.redirect?.port, effectivePort(fields, fields.redirectPort));
+    const redirect = portIssue(original?.translation?.redirect?.port, effectiveRedirectPort(fields));
     if (redirect) return redirect;
   }
   const stored = new Map((original?.load_balance?.backends ?? []).map((b) => [text(b.name), text(b.weight)]));
@@ -361,7 +370,7 @@ export function natRuleProblem(
   const translates =
     text(fields.translationAddress) ||
     effectivePort(fields, fields.translationPort) ||
-    (kind === "destination" && effectivePort(fields, fields.redirectPort)) ||
+    (kind === "destination" && fields.redirect) ||
     seen.size > 0;
   if (!fields.exclude && !translates) return saveIssue("translationRequired");
   return null;
@@ -443,6 +452,33 @@ function interfaceOps(
   if (value) ops.push({ op: `set_${prefix}_${kind}`, value });
 }
 
+/**
+ * `translation redirect` is a redirect with or without its `port`: deleting only the port leaves the
+ * node, which still redirects (lab commit), so turning the redirect off deletes the node. Turning it on
+ * without a port sets the bare node; a port set creates the node with it.
+ */
+function redirectOps(
+  ops: NATBatchOperation[],
+  r: string,
+  before: NATRuleTranslationRedirect | null | undefined,
+  fields: NATRuleFields,
+): void {
+  const stored = before !== null && before !== undefined;
+  if (!fields.redirect) {
+    if (stored) ops.push({ op: `delete_${r}_translation_redirect` });
+    return;
+  }
+  const wasPort = text(before?.port);
+  const port = effectiveRedirectPort(fields);
+  if (port) {
+    if (port !== wasPort) ops.push({ op: `set_${r}_translation_redirect_port`, value: port });
+  } else if (wasPort) {
+    ops.push({ op: `delete_${r}_translation_redirect_port` });
+  } else if (!stored) {
+    ops.push({ op: `set_${r}_translation_redirect` });
+  }
+}
+
 function loadBalanceOps(
   ops: NATBatchOperation[],
   r: string,
@@ -501,15 +537,7 @@ export function natRuleOps(
     translation?.port,
     effectivePort(fields, fields.translationPort),
   );
-  if (kind === "destination") {
-    leaf(
-      ops,
-      `set_${r}_translation_redirect_port`,
-      `delete_${r}_translation_redirect_port`,
-      translation?.redirect?.port,
-      effectivePort(fields, fields.redirectPort),
-    );
-  }
+  if (kind === "destination") redirectOps(ops, r, translation?.redirect, fields);
   leaf(
     ops,
     `set_${r}_translation_options_address_mapping`,

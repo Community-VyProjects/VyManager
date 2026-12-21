@@ -621,6 +621,43 @@ def test_reorder_loaded_rule_round_trips(monkeypatch):
     ]]
 
 
+def test_reorder_keeps_a_redirect_without_a_port(monkeypatch):
+    """A stored bare `translation redirect` survives a renumber: the node is set again."""
+    service = Service(config={"nat": {"destination": {"rule": {"9": {
+        "inbound-interface": {"name": "eth0"},
+        "translation": {"redirect": {}},
+    }}}}})
+    test_client, _ = _app(monkeypatch, service)
+    loaded = test_client.get("/vyos/nat/config").json()["destination_rules"][0]
+    assert loaded["translation"]["redirect"] == {"port": None}
+    loaded.pop("rule_number")
+    resp = _reorder(test_client, [{"old_number": 9, "new_number": 10, "rule_data": loaded}], nat_type="destination")
+    assert resp.status_code == 200, resp.text
+    r = D + ["10"]
+    assert service.executed == [[
+        {"op": "delete", "path": D + ["9"]},
+        {"op": "set", "path": r},
+        {"op": "set", "path": r + ["inbound-interface", "name", "eth0"]},
+        {"op": "set", "path": r + ["translation", "redirect"]},
+    ]]
+
+
+def test_batch_redirect_node_ops(client, service):
+    """The redirect node is set and deleted by rule number alone; its port delete keeps the node."""
+    resp = client.post("/vyos/nat/batch", json={"nat_type": "destination", "rule_number": 10, "operations": [
+        {"op": "set_destination_rule_translation_redirect"},
+        {"op": "delete_destination_rule_translation_redirect_port"},
+        {"op": "delete_destination_rule_translation_redirect"},
+    ]})
+    assert resp.status_code == 200, resp.text
+    r = D + ["10", "translation", "redirect"]
+    assert service.executed == [[
+        {"op": "set", "path": r},
+        {"op": "delete", "path": r + ["port"]},
+        {"op": "delete", "path": r},
+    ]]
+
+
 @pytest.mark.parametrize("nat_type, rules", [
     # duplicate old / new numbers
     ("source", [{"old_number": 1, "new_number": 3, "rule_data": {}}, {"old_number": 1, "new_number": 4, "rule_data": {}}]),

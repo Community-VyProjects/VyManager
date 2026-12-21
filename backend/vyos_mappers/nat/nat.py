@@ -430,6 +430,10 @@ class NATMapper(BaseFeatureMapper):
         """Get command path for destination rule translation options port-mapping (for deletion)."""
         return ["nat", "destination", "rule", str(rule_number), "translation", "options", "port-mapping"]
 
+    def get_destination_rule_translation_redirect(self, rule_number: int) -> List[str]:
+        """Get command path for the destination rule translation redirect node (a redirect to the router itself)."""
+        return ["nat", "destination", "rule", str(rule_number), "translation", "redirect"]
+
     def get_destination_rule_translation_redirect_port(self, rule_number: int, port: str) -> List[str]:
         """Get command path for destination rule translation redirect port."""
         return ["nat", "destination", "rule", str(rule_number), "translation", "redirect", "port", port]

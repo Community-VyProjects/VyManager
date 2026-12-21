@@ -309,7 +309,11 @@ function NATPageInner() {
     if (r.protocol) facts.push([t("fields.protocol"), r.protocol]);
     if (r.translation?.address) facts.push([t("fields.translationAddress"), r.translation.address]);
     if (r.translation?.port) facts.push([t("fields.translationPort"), r.translation.port]);
+    // A redirect with a port is a fact line; without one it is a flag.
+    const redirect = type === "destination" ? (r as DestinationNATRule).translation?.redirect : null;
+    if (redirect?.port) facts.push([t("fields.redirectPort"), redirect.port]);
     const flags = [
+      ...(redirect && !redirect.port ? [t("fields.redirect")] : []),
       ...(r.disable ? [tc("disabled")] : []),
       ...(r.exclude ? [t("deleteModal.excluded")] : []),
       ...(r.log ? [t("deleteModal.logging")] : []),

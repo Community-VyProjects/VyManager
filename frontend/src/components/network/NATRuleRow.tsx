@@ -307,7 +307,17 @@ function SourceNATContent({ rule, getGroupMembers }: { rule: SourceNATRule; getG
 }
 
 function DestinationNATContent({ rule, getGroupMembers }: { rule: DestinationNATRule; getGroupMembers: GroupMembers }) {
+  const t = useTranslations("nat");
   const tc = useTranslations("common");
+  const translation = rule.translation;
+  const target =
+    translation?.address || translation?.port
+      ? `${translation.address || "-"}${translation.port ? `:${translation.port}` : ""}`
+      : "";
+  // A redirect sends the match to the router itself, with or without a port.
+  const redirect = translation?.redirect
+    ? `${t("fields.redirect")}${translation.redirect.port ? ` :${translation.redirect.port}` : ""}`
+    : "";
 
   return (
     <>
@@ -340,8 +350,7 @@ function DestinationNATContent({ rule, getGroupMembers }: { rule: DestinationNAT
       </TableCell>
       <TableCell>
         <code className="text-xs bg-green-500/10 text-green-600 dark:text-green-400 px-2 py-1 rounded font-mono">
-          {rule.translation?.address || "-"}
-          {rule.translation?.port && `:${rule.translation.port}`}
+          {[target, redirect].filter(Boolean).join(" ") || "-"}
         </code>
       </TableCell>
       <TableCell>

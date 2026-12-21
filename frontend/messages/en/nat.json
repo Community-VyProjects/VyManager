@@ -17,6 +17,7 @@
     "translationAddress": "Translation Address",
     "translationPort": "Translation Port",
     "flags": "Flags",
+    "redirect": "Redirect",
     "redirectPort": "Redirect Port"
   },
   "table": {

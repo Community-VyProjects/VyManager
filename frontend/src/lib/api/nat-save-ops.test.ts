@@ -346,6 +346,59 @@ describe("source and destination rule ops", () => {
     ]);
   });
 
+  it("treats the redirect node as the redirect: the port delete keeps it, turning it off deletes the node", () => {
+    const loaded = ruleFields("destination", DESTINATION);
+    assert.equal(loaded.redirect, true);
+    // Port cleared, redirect still on: only the port goes (the bare node keeps redirecting).
+    assert.deepEqual(ops("destination", DESTINATION, { ...loaded, redirectPort: " " }), [
+      { op: "delete_destination_rule_translation_redirect_port" },
+    ]);
+    // A protocol without ports blanks the port the same way.
+    assert.deepEqual(
+      ops("destination", { ...DESTINATION, destination: null, translation: { redirect: { port: "8022" } } }, {
+        ...ruleFields("destination", { ...DESTINATION, destination: null, translation: { redirect: { port: "8022" } } }),
+        protocol: "icmp",
+      }),
+      [
+        { op: "set_destination_rule_protocol", value: "icmp" },
+        { op: "delete_destination_rule_translation_redirect_port" },
+      ],
+    );
+    // Redirect off: the node goes, port and all; the typed port is not sent.
+    assert.deepEqual(ops("destination", DESTINATION, { ...loaded, redirect: false, redirectPort: "9000" }), [
+      { op: "delete_destination_rule_translation_redirect" },
+    ]);
+    // A stored redirect without a port loads as on, and an untouched save sends nothing.
+    const bare: DestinationNATRule = { ...DESTINATION, translation: { redirect: { port: null } } };
+    const bareFields = ruleFields("destination", bare);
+    assert.deepEqual([bareFields.redirect, bareFields.redirectPort], [true, ""]);
+    assert.deepEqual(ops("destination", bare, bareFields), []);
+    assert.equal(natRuleProblem("destination", bare, bareFields, FQDN), null);
+    assert.deepEqual(ops("destination", bare, { ...bareFields, redirectPort: "8080" }), [
+      { op: "set_destination_rule_translation_redirect_port", value: "8080" },
+    ]);
+    // Turning the only translation off leaves nothing to translate to.
+    assert.deepEqual(natRuleProblem("destination", bare, { ...bareFields, redirect: false }, FQDN), {
+      problem: "translationRequired",
+      params: {},
+    });
+    // No redirect stored: on without a port sets the node, on with a port sets only the port.
+    const none: DestinationNATRule = { ...DESTINATION, translation: { address: "192.168.1.10" } };
+    const noneFields = ruleFields("destination", none);
+    assert.equal(noneFields.redirect, false);
+    assert.deepEqual(ops("destination", none, { ...noneFields, redirect: true }), [
+      { op: "set_destination_rule_translation_redirect" },
+    ]);
+    assert.deepEqual(ops("destination", none, { ...noneFields, redirect: true, redirectPort: "8080" }), [
+      { op: "set_destination_rule_translation_redirect_port", value: "8080" },
+    ]);
+    // A port typed while the redirect is off is neither checked nor sent.
+    assert.equal(natRuleProblem("destination", none, { ...noneFields, redirectPort: "x" }, FQDN), null);
+    assert.deepEqual(ops("destination", none, { ...noneFields, redirectPort: "8080" }), []);
+    // Source rules have no redirect.
+    assert.equal(ruleFields("source", SOURCE).redirect, false);
+  });
+
   it("deletes ports and the port group when the protocol has no ports", () => {
     const fields = { ...ruleFields("source", SOURCE), protocol: "icmp" };
     assert.deepEqual(ops("source", SOURCE, fields), [

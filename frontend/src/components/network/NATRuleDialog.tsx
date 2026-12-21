@@ -493,6 +493,19 @@ export function NATRuleDialog({
                     </div>
                   )}
 
+                  {!isSource && (
+                    <div className="flex items-center space-x-2">
+                      <Checkbox
+                        id="translation-redirect"
+                        checked={fields.redirect}
+                        onCheckedChange={(checked) => update({ redirect: checked === true })}
+                      />
+                      <Label htmlFor="translation-redirect" className="text-sm font-normal">
+                        {t("fields.redirect")}
+                      </Label>
+                    </div>
+                  )}
+
                   {!isSource && portsAllowed && (
                     <div className="space-y-2">
                       <Label htmlFor="redirect-port">{t("fields.redirectPort")}</Label>
@@ -500,6 +513,7 @@ export function NATRuleDialog({
                         id="redirect-port"
                         value={fields.redirectPort}
                         onChange={(e) => update({ redirectPort: e.target.value })}
+                        disabled={!fields.redirect}
                         placeholder={t("form.example", { value: "8080" })}
                         className="font-mono"
                       />

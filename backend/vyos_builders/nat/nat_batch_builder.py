@@ -780,6 +780,16 @@ class NATBatchBuilder(BatchBuilder):
         )
         return self.add_delete(path)
 
+    def set_destination_rule_translation_redirect(self, rule_number: int) -> "NATBatchBuilder":
+        """Set the destination rule translation redirect node (redirect to the router, port unchanged)."""
+        path = self._mapper().get_destination_rule_translation_redirect(rule_number)
+        return self.add_set(path)
+
+    def delete_destination_rule_translation_redirect(self, rule_number: int) -> "NATBatchBuilder":
+        """Delete the destination rule translation redirect node, its port included."""
+        path = self._mapper().get_destination_rule_translation_redirect(rule_number)
+        return self.add_delete(path)
+
     def set_destination_rule_translation_redirect_port(
         self, rule_number: int, port: str
     ) -> "NATBatchBuilder":
@@ -1203,6 +1213,8 @@ class NATBatchBuilder(BatchBuilder):
                     "delete_destination_rule_translation_options_address_mapping",
                     "set_destination_rule_translation_options_port_mapping",
                     "delete_destination_rule_translation_options_port_mapping",
+                    "set_destination_rule_translation_redirect",
+                    "delete_destination_rule_translation_redirect",
                     "set_destination_rule_translation_redirect_port",
                     "delete_destination_rule_translation_redirect_port",
                 ],

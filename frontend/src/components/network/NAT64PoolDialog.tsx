@@ -16,7 +16,13 @@ import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { nat64Service, type NAT64TranslationPool } from "@/lib/api/nat64";
-import { NAT64_DESCRIPTION_MAX, nat64PoolProblem, type NAT64PoolFields } from "@/lib/api/nat64-save-ops";
+import {
+  NAT64_DESCRIPTION_MAX,
+  NAT64_FIRST_POOL,
+  NAT64_NUMBER_RANGE,
+  nat64PoolProblem,
+  type NAT64PoolFields,
+} from "@/lib/api/nat64-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 
 interface NAT64PoolDialogProps {
@@ -24,7 +30,8 @@ interface NAT64PoolDialogProps {
   onOpenChange: (open: boolean) => void;
   ruleNumber: number;
   pool: NAT64TranslationPool | null;
-  nextPoolNumber: number;
+  /** First free pool number of the rule; null when every number is in use. */
+  nextPoolNumber: number | null;
   onSuccess: () => void;
 }
 
@@ -65,6 +72,11 @@ export function NAT64PoolDialog({
 
   const handleSave = async (event: FormEvent) => {
     event.preventDefault();
+    const target = pool ? pool.pool_number : nextPoolNumber;
+    if (target === null) {
+      setError(t("page.poolNumbersExhausted", { min: NAT64_FIRST_POOL, max: NAT64_NUMBER_RANGE.max }));
+      return;
+    }
     const problem = nat64PoolProblem(fields, pool);
     if (problem) {
       setError(
@@ -80,7 +92,7 @@ export function NAT64PoolDialog({
       if (pool) {
         await nat64Service.updatePool(ruleNumber, pool, fields);
       } else {
-        await nat64Service.createPool(ruleNumber, nextPoolNumber, fields);
+        await nat64Service.createPool(ruleNumber, target, fields);
       }
       onOpenChange(false);
       onSuccess();
@@ -111,7 +123,7 @@ export function NAT64PoolDialog({
               <div className="space-y-2">
                 <p className="text-sm font-medium">{t("poolDialog.poolNumber")}</p>
                 <div className="flex items-center h-10 px-3 rounded-md border bg-muted/50 font-mono text-sm">
-                  {pool ? pool.pool_number : nextPoolNumber}
+                  {pool ? pool.pool_number : nextPoolNumber ?? "—"}
                   {!pool && <span className="ml-2 text-muted-foreground text-xs">{t("ruleDialog.autoAssigned")}</span>}
                 </div>
               </div>

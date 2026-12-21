@@ -515,6 +515,7 @@ def _set_translation(
     set_port: Callable[[int, str], Any],
     set_address_mapping: Callable[[int, str], Any],
     set_port_mapping: Callable[[int, str], Any],
+    set_redirect: Optional[Callable[[int], Any]] = None,
     set_redirect_port: Optional[Callable[[int, str], Any]] = None,
 ) -> None:
     if translation is None:
@@ -528,8 +529,12 @@ def _set_translation(
             set_address_mapping(num, translation.options.address_mapping)
         if translation.options.port_mapping:
             set_port_mapping(num, translation.options.port_mapping)
-    if set_redirect_port is not None and translation.redirect is not None and translation.redirect.port:
-        set_redirect_port(num, translation.redirect.port)
+    # A redirect without a port is still a redirect: the bare node is rebuilt too.
+    if set_redirect is not None and set_redirect_port is not None and translation.redirect is not None:
+        if translation.redirect.port:
+            set_redirect_port(num, translation.redirect.port)
+        else:
+            set_redirect(num)
 
 
 def _set_load_balance(
@@ -617,6 +622,7 @@ def _recreate_destination_rule(batch: NATBatchBuilder, num: int, rd: Destination
         batch.set_destination_rule_translation_address, batch.set_destination_rule_translation_port,
         batch.set_destination_rule_translation_options_address_mapping,
         batch.set_destination_rule_translation_options_port_mapping,
+        batch.set_destination_rule_translation_redirect,
         batch.set_destination_rule_translation_redirect_port,
     )
     _set_load_balance(

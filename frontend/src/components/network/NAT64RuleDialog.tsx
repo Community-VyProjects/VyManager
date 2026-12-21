@@ -20,6 +20,8 @@ import { nat64Service, type NAT64SourceRule } from "@/lib/api/nat64";
 import {
   MATCH_MARK_RANGE,
   NAT64_DESCRIPTION_MAX,
+  NAT64_FIRST_RULE,
+  NAT64_NUMBER_RANGE,
   nat64RuleProblem,
   type NAT64RuleFields,
 } from "@/lib/api/nat64-save-ops";
@@ -29,7 +31,8 @@ interface NAT64RuleDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   rule: NAT64SourceRule | null;
-  nextRuleNumber: number;
+  /** First free rule number; null when every number is in use. */
+  nextRuleNumber: number | null;
   onSuccess: () => void;
 }
 
@@ -63,6 +66,11 @@ export function NAT64RuleDialog({
 
   const handleSave = async (event: FormEvent) => {
     event.preventDefault();
+    const target = rule ? rule.rule_number : nextRuleNumber;
+    if (target === null) {
+      setError(t("page.ruleNumbersExhausted", { min: NAT64_FIRST_RULE, max: NAT64_NUMBER_RANGE.max }));
+      return;
+    }
     const problem = nat64RuleProblem(fields, rule);
     if (problem) {
       setError(
@@ -78,7 +86,7 @@ export function NAT64RuleDialog({
       if (rule) {
         await nat64Service.updateRule(rule, fields);
       } else {
-        await nat64Service.createRule(nextRuleNumber, fields);
+        await nat64Service.createRule(target, fields);
       }
       onOpenChange(false);
       onSuccess();
@@ -107,7 +115,7 @@ export function NAT64RuleDialog({
               <div className="space-y-2">
                 <p className="text-sm font-medium">{t("ruleDialog.ruleNumber")}</p>
                 <div className="flex items-center h-10 px-3 rounded-md border bg-muted/50 font-mono text-sm">
-                  {rule ? rule.rule_number : nextRuleNumber}
+                  {rule ? rule.rule_number : nextRuleNumber ?? "—"}
                   {!isEditing && <span className="ml-2 text-muted-foreground text-xs">{t("ruleDialog.autoAssigned")}</span>}
                 </div>
               </div>

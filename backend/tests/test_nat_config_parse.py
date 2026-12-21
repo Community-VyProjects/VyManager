@@ -203,3 +203,9 @@ def test_single_backend_without_weight():
 def test_source_rule_never_reports_a_redirect():
     body = _parse({"nat": {"source": {"rule": {"1": {"translation": {"redirect": {"port": "1"}}}}}}})
     assert body["source_rules"][0]["translation"]["redirect"] is None
+
+
+def test_redirect_without_a_port_is_still_a_redirect():
+    """`translation redirect {}` redirects to the router on the matched port; the node is reported, the port is not."""
+    body = _parse({"nat": {"destination": {"rule": {"1": {"translation": {"redirect": {}}}}}}})
+    assert body["destination_rules"][0]["translation"]["redirect"] == {"port": None}
