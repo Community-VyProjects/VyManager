@@ -371,6 +371,7 @@ export function DHCPServerContent() {
                 className="w-full"
                 size="sm"
                 onClick={() => openModal(() => setCreateModalOpen(true))}
+                disabled={refreshing}
               >
                 <Plus className="h-4 w-4 mr-2" />
                 {t("page.newServer")}
@@ -382,6 +383,7 @@ export function DHCPServerContent() {
                 size="sm"
                 variant="outline"
                 onClick={() => openModal(() => setSettingsModalOpen(true))}
+                disabled={refreshing}
               >
                 <Settings2 className="h-4 w-4 mr-2" />
                 {t("page.serverSettings")}
@@ -393,6 +395,7 @@ export function DHCPServerContent() {
                 size="sm"
                 variant="outline"
                 onClick={() => openModal(() => setFailoverModalOpen(true))}
+                disabled={refreshing}
               >
                 {t("page.highAvailability")}
               </Button>
@@ -404,6 +407,7 @@ export function DHCPServerContent() {
                 size="sm"
                 variant="outline"
                 onClick={() => openModal(() => setDdnsModalOpen(true))}
+                disabled={refreshing}
               >
                 {t("page.dynamicDns")}
               </Button>
@@ -414,6 +418,7 @@ export function DHCPServerContent() {
                 size="sm"
                 variant="outline"
                 onClick={() => openModal(() => setClientClassOpen(true))}
+                disabled={refreshing}
               >
                 {t("clientClass.title")}
               </Button>
@@ -601,6 +606,7 @@ export function DHCPServerContent() {
                       variant="outline"
                       size="sm"
                       onClick={() => openModal(() => setNetworkOptionsOpen(true))}
+                      disabled={refreshing}
                     >
                       {t("networkOptions.open")}
                     </Button>
@@ -664,6 +670,7 @@ export function DHCPServerContent() {
                         <Button
                           size="sm"
                           onClick={() => openModal(() => setAddingSubnetToNetwork(currentNetwork.name))}
+                          disabled={refreshing}
                         >
                           <Plus className="h-4 w-4 mr-2" />
                           {t("page.addSubnet")}
@@ -687,7 +694,7 @@ export function DHCPServerContent() {
                               {searchQuery ? t("page.noSubnetsMatch") : t("page.noSubnetsHint")}
                             </p>
                             {!searchQuery && hasWrite && (
-                              <Button onClick={() => openModal(() => setAddingSubnetToNetwork(currentNetwork.name))}>
+                              <Button disabled={refreshing} onClick={() => openModal(() => setAddingSubnetToNetwork(currentNetwork.name))}>
                                 <Plus className="h-4 w-4 mr-2" />
                                 {t("page.addSubnet")}
                               </Button>
@@ -869,6 +876,7 @@ export function DHCPServerContent() {
                         <Button
                           size="sm"
                           onClick={() => openModal(() => setAddingRange(true))}
+                          disabled={refreshing}
                         >
                           <Plus className="h-4 w-4 mr-2" />
                           {t("subnetForm.addRange")}
@@ -1026,6 +1034,7 @@ export function DHCPServerContent() {
                         <Button
                           size="sm"
                           onClick={() => openModal(() => setAddingStaticMapping(true))}
+                          disabled={refreshing}
                         >
                           <Plus className="h-4 w-4 mr-2" />
                           {t("mapping.addTitle")}
@@ -1330,7 +1339,7 @@ export function DHCPServerContent() {
                   {t("page.noServersDescription")}
                 </p>
                 {hasWrite && (
-                  <Button onClick={() => openModal(() => setCreateModalOpen(true))}>
+                  <Button disabled={refreshing} onClick={() => openModal(() => setCreateModalOpen(true))}>
                     <Plus className="h-4 w-4 mr-2" />
                     {t("create.submit")}
                   </Button>
