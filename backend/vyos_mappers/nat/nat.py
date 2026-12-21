@@ -9,6 +9,7 @@ it reads one of those paths, so 1.4 gets a ``ValueError``.
 from typing import Dict, FrozenSet, List, Tuple
 
 from ..base import BaseFeatureMapper
+from ..ip_protocols import IP_PROTOCOLS, PROTOCOL_KEYWORDS
 
 CGNAT_NODE = "nat cgnat"
 FQDN_NODE = "nat rule fqdn"
@@ -70,6 +71,28 @@ class NATMapper(BaseFeatureMapper):
     def require_node(self, node: str) -> None:
         if node not in self.versioned_nodes():
             raise ValueError(f"{node} is not supported on this device")
+
+    # ==================== Allowed values (lab ``allowed:`` lists) ====================
+
+    def protocols(self) -> List[str]:
+        """Rule ``protocol`` values on both labs: ``all tcp_udp`` plus the shared IP protocol names."""
+        return [*PROTOCOL_KEYWORDS, *IP_PROTOCOLS]
+
+    def packet_types(self) -> List[str]:
+        """Source and destination rule ``packet-type`` values on both labs."""
+        return ["broadcast", "host", "multicast", "other"]
+
+    def load_balance_hashes(self) -> List[str]:
+        """Source and destination rule ``load-balance hash`` values on both labs (``multi:``)."""
+        return ["source-address", "destination-address", "source-port", "destination-port", "random"]
+
+    def address_mappings(self) -> List[str]:
+        """``translation options address-mapping`` values on both labs."""
+        return ["persistent", "random"]
+
+    def port_mappings(self) -> List[str]:
+        """``translation options port-mapping`` values on both labs."""
+        return ["random", "none"]
 
     # ==================== Source NAT Commands ====================
 
@@ -144,6 +167,10 @@ class NATMapper(BaseFeatureMapper):
     def get_source_rule_log(self, rule_number: int) -> List[str]:
         """Get command path for source rule log."""
         return ["nat", "source", "rule", str(rule_number), "log"]
+
+    def get_source_rule_outbound_interface(self, rule_number: int) -> List[str]:
+        """Source rule outbound-interface node; deleting it clears ``name`` or ``group``."""
+        return ["nat", "source", "rule", str(rule_number), "outbound-interface"]
 
     def get_source_rule_outbound_interface_name(self, rule_number: int, interface: str) -> List[str]:
         """Get command path for source rule outbound-interface name."""
@@ -306,6 +333,10 @@ class NATMapper(BaseFeatureMapper):
     def get_destination_rule_log(self, rule_number: int) -> List[str]:
         """Get command path for destination rule log."""
         return ["nat", "destination", "rule", str(rule_number), "log"]
+
+    def get_destination_rule_inbound_interface(self, rule_number: int) -> List[str]:
+        """Destination rule inbound-interface node; deleting it clears ``name`` or ``group``."""
+        return ["nat", "destination", "rule", str(rule_number), "inbound-interface"]
 
     def get_destination_rule_inbound_interface_name(self, rule_number: int, interface: str) -> List[str]:
         """Get command path for destination rule inbound-interface name."""

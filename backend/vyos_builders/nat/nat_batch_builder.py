@@ -191,6 +191,11 @@ class NATBatchBuilder(BatchBuilder):
         path = self._mapper().get_source_rule_log(rule_number)
         return self.add_delete(path)
 
+    def delete_source_rule_outbound_interface(self, rule_number: int) -> "NATBatchBuilder":
+        """Delete source rule outbound-interface (the name or group under it)."""
+        path = self._mapper().get_source_rule_outbound_interface(rule_number)
+        return self.add_delete(path)
+
     def set_source_rule_outbound_interface_name(
         self, rule_number: int, interface: str
     ) -> "NATBatchBuilder":
@@ -557,6 +562,11 @@ class NATBatchBuilder(BatchBuilder):
     def delete_destination_rule_log(self, rule_number: int) -> "NATBatchBuilder":
         """Delete destination rule log flag."""
         path = self._mapper().get_destination_rule_log(rule_number)
+        return self.add_delete(path)
+
+    def delete_destination_rule_inbound_interface(self, rule_number: int) -> "NATBatchBuilder":
+        """Delete destination rule inbound-interface (the name or group under it)."""
+        path = self._mapper().get_destination_rule_inbound_interface(rule_number)
         return self.add_delete(path)
 
     def set_destination_rule_inbound_interface_name(
@@ -1041,12 +1051,12 @@ class NATBatchBuilder(BatchBuilder):
 
     def get_capabilities(self) -> Dict[str, Any]:
         """Get capabilities for the current VyOS version."""
-        versioned = self._mapper().versioned_nodes()
+        mapper = self._mapper()
+        versioned = mapper.versioned_nodes()
         cgnat_supported = CGNAT_NODE in versioned
         fqdn_supported = FQDN_NODE in versioned
 
         capabilities = {
-            "version": self.version,
             "nat_types": {
                 "source": {
                     "supported": True,
@@ -1067,10 +1077,13 @@ class NATBatchBuilder(BatchBuilder):
             },
             "features": {
                 "fqdn": {"supported": fqdn_supported, "description": "FQDN-based matching for source/destination"},
-                "translation_options": {"supported": True, "description": "Translation address-mapping and port-mapping options"},
-                "translation_redirect": {"supported": True, "description": "Destination NAT redirect port"},
-                "load_balance_weight": {"supported": True, "description": "Backend weight for load balancing"},
-                "static_log": {"supported": True, "description": "Logging for static NAT rules"},
+            },
+            "values": {
+                "protocols": mapper.protocols(),
+                "packet_types": mapper.packet_types(),
+                "load_balance_hashes": mapper.load_balance_hashes(),
+                "address_mappings": mapper.address_mappings(),
+                "port_mappings": mapper.port_mappings(),
             },
             "operations": {
                 "source_nat": [
@@ -1100,6 +1113,7 @@ class NATBatchBuilder(BatchBuilder):
                     "delete_source_rule_load_balance_backend_weight",
                     "set_source_rule_log",
                     "delete_source_rule_log",
+                    "delete_source_rule_outbound_interface",
                     "set_source_rule_outbound_interface_name",
                     "delete_source_rule_outbound_interface_name",
                     "set_source_rule_outbound_interface_group",
@@ -1150,6 +1164,7 @@ class NATBatchBuilder(BatchBuilder):
                     "delete_destination_rule_load_balance_backend_weight",
                     "set_destination_rule_log",
                     "delete_destination_rule_log",
+                    "delete_destination_rule_inbound_interface",
                     "set_destination_rule_inbound_interface_name",
                     "delete_destination_rule_inbound_interface_name",
                     "set_destination_rule_inbound_interface_group",
