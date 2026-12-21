@@ -96,7 +96,7 @@ describe("the WireGuard page", () => {
     }
     const values = ["10.0.0.1/24", "fd00::1/64", "10.0.0.2/32"];
     assert.equal(new Intl.ListFormat("en", { type: "conjunction", style: "narrow" }).format(values), "10.0.0.1/24, fd00::1/64, 10.0.0.2/32");
-    assert.match(new Intl.ListFormat("zh-CN", { type: "conjunction", style: "narrow" }).format(values), /10\.0\.0\.1\/24\S*、fd00::1\/64/);
+    assert.equal(new Intl.ListFormat("zh-CN", { type: "conjunction", style: "narrow" }).format(values), "10.0.0.1/24、fd00::1/64、10.0.0.2/32");
   });
 
   it("tells a search that matches no peer apart from an interface without peers", () => {

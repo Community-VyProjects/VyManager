@@ -199,7 +199,6 @@ export function ImportConfigModal({
 
         <div className="flex-1 min-h-0 overflow-y-auto pr-4">
           <div className="pl-6 pr-2 pb-2">
-
         {step === 1 && (
           <div className="space-y-4">
             <div className="flex items-center gap-2">

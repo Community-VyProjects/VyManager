@@ -165,7 +165,6 @@ export default function WireGuardPage() {
   // Copy state
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
-
   const fetchConfig = useCallback(async (refresh: boolean = false) => {
     try {
       setLoading(true);
