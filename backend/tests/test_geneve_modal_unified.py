@@ -17,7 +17,7 @@ def test_cloned_create_edit_files_are_gone():
     assert not (COMP / "CreateGeneveModal.tsx").exists()
     assert not (COMP / "EditGeneveModal.tsx").exists()
     assert (COMP / "GeneveModal.tsx").exists()
-    assert (COMP / "DeleteGeneveModal.tsx").exists()
+    assert not (COMP / "DeleteGeneveModal.tsx").exists()
 
 
 def test_unified_modal_has_existing_and_both_ops():
@@ -35,7 +35,8 @@ def test_unified_modal_has_existing_and_both_ops():
 def test_interfaces_page_uses_unified_modal():
     page = PAGE.read_text()
     assert 'from "@/components/interfaces/GeneveModal"' in page
-    assert 'from "@/components/interfaces/DeleteGeneveModal"' in page
+    # The delete goes through the page's one shared confirm.
+    assert "deleteActions.geneve" in page
     assert 'from "@/components/geneve/' not in page
     assert "GeneveModal" in page
     assert 'from "@/components/geneve/CreateGeneveModal"' not in page

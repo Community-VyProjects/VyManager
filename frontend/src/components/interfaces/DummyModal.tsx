@@ -36,7 +36,7 @@ import {
   type DummyProblem,
   type DummyProblemKey,
 } from "@/lib/api/dummy-save-ops";
-import { thrownMessage } from "@/lib/api-error";
+import { caughtMessage } from "@/lib/api-error";
 import { lockedIdentity, modalWriteKind } from "@/lib/modal-mode";
 
 type DummyTab = "basic" | "addresses" | "advanced";
@@ -125,7 +125,7 @@ export function DummyModal({
       onOpenChange(false);
       onSuccess();
     } catch (err) {
-      setError(thrownMessage(err, t(isEdit ? "modal.errors.updateFailed" : "modal.errors.createFailed")));
+      setError(caughtMessage(err, t(isEdit ? "modal.errors.updateFailed" : "modal.errors.createFailed")));
     } finally {
       setLoading(false);
     }

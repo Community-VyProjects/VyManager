@@ -196,7 +196,7 @@ describe("multi-value input", () => {
     assert.ok(src.includes("pseudoEthernetProblem(base, saved, capabilities, others)"));
     assert.match(src, /pseudoEthernetService\.saveInterface\([^)]*, saved, capabilities\)/);
     // The VLANs go through the dialogs the ethernet VLANs use, not a sub-form here.
-    assert.ok(src.includes("<ComprehensiveVLANModal") && src.includes("<DeleteVLANModal"));
+    assert.ok(src.includes("<ComprehensiveVLANModal") && src.includes("<PageConfirmDialog"));
     assert.ok(!/VifForm|newVif/.test(src));
     for (const gone of ["CreatePseudoEthernetModal", "EditPseudoEthernetModal"]) {
       assert.ok(!existsSync(join(FRONTEND, `src/components/interfaces/${gone}.tsx`)), gone);
@@ -215,7 +215,7 @@ describe("multi-value input", () => {
     assert.ok(src.includes("virtualEthernetProblem(base, saved, capabilities, others)"));
     assert.match(src, /virtualEthernetService\.saveInterface\([^)]*, saved, capabilities, others\)/);
     // The VLANs go through the dialogs the ethernet VLANs use, not a sub-form here.
-    assert.ok(src.includes("<ComprehensiveVLANModal") && src.includes("<DeleteVLANModal"));
+    assert.ok(src.includes("<ComprehensiveVLANModal") && src.includes("<PageConfirmDialog"));
     assert.ok(!/VifForm|newVif|withPending/.test(src));
     for (const gone of ["CreateVirtualEthernetModal", "EditVirtualEthernetModal"]) {
       assert.ok(!existsSync(join(FRONTEND, `src/components/interfaces/${gone}.tsx`)), gone);

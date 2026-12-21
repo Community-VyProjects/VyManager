@@ -867,6 +867,35 @@ export function vlanSaveOps(
   return e.ops;
 }
 
+/** The `vlan` catalog's message group of each VLAN level. */
+export const VLAN_LEVEL_KEY = { vif: "vif", "vif-s": "vifS", "vif-c": "vifC" } as const satisfies Record<VlanLevel, string>;
+
+/** The VLAN a delete removes: its level and the ids that name it under its parent. */
+export interface VlanDeleteTarget {
+  level: VlanLevel;
+  parentInterface: string;
+  vlanId: string;
+  /** The vif-s of a vif-c. */
+  sVlanId?: string;
+}
+
+/** A parent's VLANs as a delete reads them; a bridge has no vif-s. */
+interface VlanHolder {
+  name: string;
+  vif: VIFConfig[];
+  vif_s?: VIFSConfig[];
+}
+
+/** The VLAN `target` names as `parents` now hold it, or null once it is gone. */
+export function findVlanTarget(parents: VlanHolder[], target: VlanDeleteTarget): SubInterfaceConfig | null {
+  const parent = parents.find((p) => p.name === target.parentInterface);
+  if (!parent) return null;
+  if (target.level === "vif") return parent.vif.find((vif) => vif.vlan_id === target.vlanId) ?? null;
+  const vifS = (parent.vif_s ?? []).find((s) => s.vlan_id === (target.level === "vif-s" ? target.vlanId : target.sVlanId));
+  if (!vifS) return null;
+  return target.level === "vif-s" ? vifS : (vifS.vif_c.find((c) => c.vlan_id === target.vlanId) ?? null);
+}
+
 /** Remove a whole VLAN (`ids`: the VLAN id, or the S and C ids of a vif-c). */
 export function vlanDeleteOps(level: VlanLevel, ids: string[]): EthernetOp[] {
   return [{ op: `delete_${LEVEL_TAG[level]}`, args: ids }];

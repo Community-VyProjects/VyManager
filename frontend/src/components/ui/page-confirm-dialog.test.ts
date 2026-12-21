@@ -12,6 +12,7 @@ const read = (file: string) => readFileSync(join(FRONTEND, file), "utf8");
 
 const SHARED = "src/components/ui/page-confirm-dialog.tsx";
 const CALLERS = [
+  "src/app/network/interfaces/page.tsx",
   "src/app/routing/static-failover/static-routes/page.tsx",
   "src/app/service/ipoe-server/page.tsx",
   "src/app/service/pppoe-server/page.tsx",
@@ -28,6 +29,8 @@ const CALLERS = [
   "src/components/failover/FailoverContent.tsx",
   "src/components/high-availability/HighAvailabilityContent.tsx",
   "src/components/igmp-proxy/IgmpProxyContent.tsx",
+  "src/components/interfaces/PseudoEthernetModal.tsx",
+  "src/components/interfaces/VirtualEthernetModal.tsx",
   "src/components/isis/IsisContent.tsx",
   "src/components/mpls/MplsContent.tsx",
   "src/components/nhrp/NhrpContent.tsx",
@@ -86,6 +89,26 @@ const REMOVED_COPIES = [
   "src/components/container/DeleteNetworkModal.tsx",
   "src/components/container/DeleteRegistryModal.tsx",
   "src/components/failover/DeleteFailoverRouteModal.tsx",
+  "src/components/input/DeleteInputModal.tsx",
+  "src/components/interfaces/DeleteBondingModal.tsx",
+  "src/components/interfaces/DeleteBridgeModal.tsx",
+  "src/components/interfaces/DeleteDummyModal.tsx",
+  "src/components/interfaces/DeleteGeneveModal.tsx",
+  "src/components/interfaces/DeleteInterfaceModal.tsx",
+  "src/components/interfaces/DeleteL2TPv3Modal.tsx",
+  "src/components/interfaces/DeleteLoopbackModal.tsx",
+  "src/components/interfaces/DeleteMacsecModal.tsx",
+  "src/components/interfaces/DeletePppoeModal.tsx",
+  "src/components/interfaces/DeletePseudoEthernetModal.tsx",
+  "src/components/interfaces/DeleteSstpcModal.tsx",
+  "src/components/interfaces/DeleteTunnelModal.tsx",
+  "src/components/interfaces/DeleteVirtualEthernetModal.tsx",
+  "src/components/interfaces/DeleteVtiModal.tsx",
+  "src/components/interfaces/DeleteVxlanModal.tsx",
+  "src/components/interfaces/DeleteWirelessModal.tsx",
+  "src/components/interfaces/DeleteWwanModal.tsx",
+  "src/components/network/DeleteEthernetModal.tsx",
+  "src/components/network/DeleteVLANModal.tsx",
   "src/components/igmp-proxy/DeleteIgmpProxyInterfaceModal.tsx",
   "src/components/nhrp/NhrpDeleteDialog.tsx",
   "src/components/openfabric/OpenfabricDeleteDialog.tsx",
@@ -170,6 +193,49 @@ describe("page confirm dialog", () => {
     }
     assert.doesNotMatch(read("src/components/high-availability/HighAvailabilityContent.tsx"), /function ConfirmDialog\b/);
     assert.match(read("src/components/isis/IsisFrrCard.tsx"), /import type \{ PageConfirmAction \} from "@\/components\/ui\/page-confirm-dialog";/);
+  });
+
+  it("deletes every interface kind, VLAN and VPP interface through the one interfaces page confirm", () => {
+    const page = read("src/app/network/interfaces/page.tsx");
+    assert.equal(page.match(/<PageConfirmDialog\b/g)?.length, 1);
+    assert.match(page, /<PageConfirmDialog\n\s*open=\{deleteOpen\}\n\s*onOpenChange=\{setDeleteOpen\}\n\s*action=\{currentDelete \?\? deleteState\?\.opened \?\? null\}\n\s*\/>/);
+    assert.equal(page.match(/setDeleteState\(/g)?.length, 1);
+    // Only a writer opens it, and only for a subject on screen.
+    assert.match(page, /const openDelete = \(subject: DeleteSubject\) => \{\n\s*if \(!canWriteSelectedType\(\)\) return;\n\s*const opened = deleteConfirm\(subject\);\n\s*if \(!opened\) return;/);
+    // Built each render from the lists on screen; a refresh that drops the subject closes the confirm.
+    assert.match(page, /const currentDelete = deleteState && deleteConfirm\(deleteState\.subject\);\n\s*if \(deleteOpen && !currentDelete\) setDeleteOpen\(false\);/);
+    assert.match(page, /const row = rows\.find\(\(r\) => r\.name === name\);\n\s*return row \? \{ \.\.\.build\(row\), onSuccess: \(\) => void done\(\) \} : null;/);
+    for (const kind of [
+      "ethernet", "vxlan", "tunnel", "dummy", "geneve", "input", "l2tpv3", "loopback", "macsec", "bonding",
+      "pppoe", "pseudo-ethernet", "sstpc", "virtual-ethernet", "vti", "wireless", "wwan", "bridge", "vlan", "vpp",
+    ]) {
+      assert.match(page, new RegExp(`case "${kind}":`), kind);
+      assert.match(page, new RegExp(`openDelete\\(\\{ kind: "${kind}"`), kind);
+    }
+    assert.match(page, /const row = findVlanTarget\(parents, subject\.target\);\n\s*return row \? \{ \.\.\.deleteActions\.vlan\(subject\.target, row, service\), onSuccess: \(\) => void reload\(\) \} : null;/);
+    assert.match(page, /bridge: \{ parents: bridgeInterfaces, service: bridgeService \},/);
+    assert.match(page, /if \(!vppRows\[target\.subType\]\.some\(\(row\) => row\.name === target\.name\)\) return null;/);
+    assert.doesNotMatch(page, /: ApiError = \{/);
+
+    const actions = read("src/components/interfaces/useInterfaceDeleteActions.tsx");
+    // These clients return a rejected commit instead of throwing it.
+    for (const service of ["inputService", "loopbackService", "sstpcService"]) {
+      assert.match(actions, new RegExp(`async \\(\\) => throwIfFailed\\(await ${service}\\.deleteInterface\\(iface\\.name\\)\\),`), service);
+    }
+    // A pair the device cannot delete is said when the confirm opens, and Apply does not post.
+    assert.match(actions, /warning=\{refused\}/);
+    assert.match(actions, /if \(refused\) throw new Error\(refused\);\n\s*return virtualEthernetService\.deleteInterface\(iface, others\);/);
+
+    // The VLAN dialogs of the pseudo- and virtual-ethernet modals use the same confirm.
+    for (const file of ["PseudoEthernetModal", "VirtualEthernetModal"]) {
+      const modal = read(`src/components/interfaces/${file}.tsx`);
+      assert.match(modal, /action=\{currentDeleteVlan \?\? deleteVlan\?\.opened \?\? null\}/, file);
+      assert.match(modal, /const row = live && findVlanTarget\(\[live\], target\);/, file);
+      assert.match(modal, /if \(deleteVlanOpen && !currentDeleteVlan\) setDeleteVlanOpen\(false\);/, file);
+      assert.doesNotMatch(modal, /const LEVEL_KEY\b/, file);
+    }
+    assert.doesNotMatch(read("src/components/network/ComprehensiveVLANModal.tsx"), /const LEVEL_KEY\b/);
+    assert.doesNotMatch(read("src/components/network/index.ts"), /DeleteEthernetModal/);
   });
 
   it("opens the monitoring tabs' removals through the page confirm", () => {

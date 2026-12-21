@@ -1379,7 +1379,7 @@ describe("the wireless screen's sources", () => {
   const securityTab = read("src/components/interfaces/WirelessSecurityFields.tsx");
   const capabilitiesTab = read("src/components/interfaces/WirelessCapabilityFields.tsx");
   const controls = read("src/components/network/ValueFieldControls.tsx");
-  const remove = read("src/components/interfaces/DeleteWirelessModal.tsx");
+  const remove = read("src/components/interfaces/useInterfaceDeleteActions.tsx");
   const client = read("src/lib/api/wireless.ts");
   const saveOps = read("src/lib/api/wireless-save-ops.ts");
   const page = read("src/app/network/interfaces/page.tsx");
@@ -1463,9 +1463,7 @@ describe("the wireless screen's sources", () => {
     assert.match(modal, /wirelessService\.saveInterface\([^)]*, saved, capabilities\)/);
     assert.ok(modal.includes('<TabsTrigger value="ap">{t("tabs.accessPoint")}</TabsTrigger>'));
     for (const source of screen) assert.ok(!/type="number"|err instanceof Error|AlertCircle|ScrollArea|VLANModal/.test(source));
-    assert.ok(remove.includes("if (!next && loading) return;"));
-    assert.ok(remove.includes("<AlertDialog open={open} onOpenChange={handleOpenChange}>"));
-    assert.ok(remove.includes("<FormErrorLine message={error} />"));
+    assert.ok(remove.includes("() => wirelessService.deleteInterface(iface.name),"));
     // The leaves of a capabilities section that is off cannot be edited.
     assert.ok(capabilitiesTab.includes("const htOff = disabled || !ht.enabled;"));
     assert.ok(capabilitiesTab.includes("const vhtOff = disabled || !vht.enabled;"));
@@ -1474,9 +1472,9 @@ describe("the wireless screen's sources", () => {
     assert.ok(securityTab.includes("<div key={index} role=\"group\" aria-labelledby={titleId}"));
   });
 
-  it("remounts both dialogs per open from the page and re-reads the device after a save or delete", () => {
+  it("remounts the dialog per open from the page and re-reads the device after a save or delete", () => {
     assert.match(page, /<WirelessModal\s+key=\{wirelessModalKey\}\s+open=\{wirelessModalOpen\}\s+onOpenChange=\{setWirelessModalOpen\}\s+onSuccess=\{reload\}/);
-    assert.match(page, /<DeleteWirelessModal\s+key=\{deleteWirelessKey\}\s+open=\{deleteWirelessOpen\}\s+onOpenChange=\{setDeleteWirelessOpen\}\s+onSuccess=\{reload\}/);
+    assert.ok(page.includes("return confirmOf(wirelessInterfaces, subject.name, reload, deleteActions.wireless);"));
     assert.ok(page.includes("others={wirelessInterfaces.filter((i) => i.name !== editingWireless?.name)}"));
     assert.ok(page.includes("? deviceReadBefore.then((ok) => wirelessService.getConfig(!ok))"));
     assert.ok(page.includes('reads.read("wireless", wirelessConfig)'));

@@ -9,6 +9,7 @@ import {
   ethernetProblem,
   ethernetSaveOps,
   ethernetSubCapabilities,
+  findVlanTarget,
   newPdRow,
   vlanDeleteOps,
   vlanForm,
@@ -760,6 +761,35 @@ describe("vlanSaveOps", () => {
     assert.deepEqual(vlanDeleteOps("vif", ["10"]), [op("delete_vif", "10")]);
     assert.deepEqual(vlanDeleteOps("vif-s", ["200"]), [op("delete_vif_s", "200")]);
     assert.deepEqual(vlanDeleteOps("vif-c", ["200", "30"]), [op("delete_vif_c", "200", "30")]);
+  });
+});
+
+describe("findVlanTarget", () => {
+  const parent = eth({
+    name: "eth1",
+    vif: [vif({ vlan_id: "10", description: "users" })],
+    vif_s: [vifS({ vlan_id: "200", vif_c: [vifC({ vlan_id: "30", addresses: ["10.3.0.1/24"] })] }), vifS({ vlan_id: "300" })],
+  });
+  const bridge = { name: "br0", vif: [vif({ vlan_id: "10", description: "bridged" })] };
+
+  it("finds each level under its own parent as the parents now hold it", () => {
+    assert.equal(findVlanTarget([parent], { level: "vif", parentInterface: "eth1", vlanId: "10" })?.description, "users");
+    assert.equal(findVlanTarget([parent, bridge], { level: "vif", parentInterface: "br0", vlanId: "10" })?.description, "bridged");
+    assert.equal(findVlanTarget([parent], { level: "vif-s", parentInterface: "eth1", vlanId: "300" }), parent.vif_s[1]);
+    assert.deepEqual(
+      findVlanTarget([parent], { level: "vif-c", parentInterface: "eth1", vlanId: "30", sVlanId: "200" })?.addresses,
+      ["10.3.0.1/24"],
+    );
+  });
+
+  it("is null once the VLAN, its vif-s or its parent is gone", () => {
+    assert.equal(findVlanTarget([parent], { level: "vif", parentInterface: "eth1", vlanId: "11" }), null);
+    assert.equal(findVlanTarget([parent], { level: "vif", parentInterface: "eth2", vlanId: "10" }), null);
+    // A vif-c is looked up under its own vif-s only, and a vif id is not a vif-s.
+    assert.equal(findVlanTarget([parent], { level: "vif-c", parentInterface: "eth1", vlanId: "30", sVlanId: "300" }), null);
+    assert.equal(findVlanTarget([parent], { level: "vif-s", parentInterface: "eth1", vlanId: "10" }), null);
+    // A bridge has no vif-s.
+    assert.equal(findVlanTarget([bridge], { level: "vif-s", parentInterface: "br0", vlanId: "10" }), null);
   });
 });
 

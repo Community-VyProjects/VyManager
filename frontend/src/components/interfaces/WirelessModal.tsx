@@ -40,7 +40,7 @@ import {
   type WirelessTab,
 } from "@/lib/api/wireless-save-ops";
 import type { SubDrafts, SubForm } from "@/lib/api/ethernet-save-ops";
-import { thrownMessage } from "@/lib/api-error";
+import { caughtMessage } from "@/lib/api-error";
 import { lockedIdentity, modalWriteKind } from "@/lib/modal-mode";
 import {
   AddressField,
@@ -163,7 +163,7 @@ export function WirelessModal({ open, onOpenChange, onSuccess, capabilities, oth
       onOpenChange(false);
       onSuccess();
     } catch (err) {
-      setError(thrownMessage(err, isEdit ? te("modal.editFailed") : te("modal.createFailed")));
+      setError(caughtMessage(err, isEdit ? te("modal.editFailed") : te("modal.createFailed")));
     } finally {
       setLoading(false);
     }

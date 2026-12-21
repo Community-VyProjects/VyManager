@@ -16,13 +16,14 @@ def test_pseudo_ethernet_modals_live_under_interfaces():
     assert (COMP / "PseudoEthernetModal.tsx").exists()
     assert not (COMP / "CreatePseudoEthernetModal.tsx").exists()
     assert not (COMP / "EditPseudoEthernetModal.tsx").exists()
-    assert (COMP / "DeletePseudoEthernetModal.tsx").exists()
+    assert not (COMP / "DeletePseudoEthernetModal.tsx").exists()
 
 
 def test_interfaces_page_imports_pseudo_ethernet_from_interfaces():
     page = PAGE.read_text()
     assert 'from "@/components/interfaces/PseudoEthernetModal"' in page
-    assert 'from "@/components/interfaces/DeletePseudoEthernetModal"' in page
+    # The delete goes through the page's one shared confirm.
+    assert "deleteActions.pseudoEthernet" in page
     assert "CreatePseudoEthernetModal" not in page
     assert "EditPseudoEthernetModal" not in page
     assert 'from "@/components/pseudo-ethernet/' not in page

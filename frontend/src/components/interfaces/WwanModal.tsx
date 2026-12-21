@@ -29,7 +29,7 @@ import {
 } from "@/lib/api/wwan-save-ops";
 import { NO_DRAFTS, withDrafts, type SubDrafts, type SubForm } from "@/lib/api/ethernet-save-ops";
 import { MASKED_SECRET } from "@/lib/api/authentication-save-ops";
-import { thrownMessage } from "@/lib/api-error";
+import { caughtMessage } from "@/lib/api-error";
 import { lockedIdentity, modalWriteKind } from "@/lib/modal-mode";
 import {
   AddressField,
@@ -120,7 +120,7 @@ export function WwanModal({ open, onOpenChange, onSuccess, capabilities, others,
       onOpenChange(false);
       onSuccess();
     } catch (err) {
-      setError(thrownMessage(err, isEdit ? te("modal.editFailed") : te("modal.createFailed")));
+      setError(caughtMessage(err, isEdit ? te("modal.editFailed") : te("modal.createFailed")));
     } finally {
       setLoading(false);
     }

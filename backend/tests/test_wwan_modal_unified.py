@@ -21,13 +21,14 @@ def test_cloned_create_edit_files_are_gone():
     assert not (COMP / "CreateWwanModal.tsx").exists()
     assert not (COMP / "EditWwanModal.tsx").exists()
     assert (COMP / "WwanModal.tsx").exists()
-    assert (COMP / "DeleteWwanModal.tsx").exists()
+    assert not (COMP / "DeleteWwanModal.tsx").exists()
 
 
 def test_interfaces_page_uses_unified_modal():
     page = PAGE.read_text()
     assert 'from "@/components/interfaces/WwanModal"' in page
-    assert 'from "@/components/interfaces/DeleteWwanModal"' in page
+    # The delete goes through the page's one shared confirm.
+    assert "deleteActions.wwan" in page
     assert 'from "@/components/wwan/' not in page
     assert "<WwanModal" in page
     assert 'from "@/components/wwan/CreateWwanModal"' not in page
@@ -94,7 +95,7 @@ def test_screen_gates_version_only_leaves_on_capabilities():
         save_ops,
         CLIENT.read_text(),
         PAGE.read_text(),
-        (COMP / "DeleteWwanModal.tsx").read_text(),
+        (COMP / "useInterfaceDeleteActions.tsx").read_text(),
     ):
         assert "version_info" not in source
         assert "is_1_5" not in source

@@ -752,7 +752,7 @@ const read = (file: string) => readFileSync(file, "utf8");
 
 describe("the WWAN screen's sources", () => {
   const modal = read("src/components/interfaces/WwanModal.tsx");
-  const remove = read("src/components/interfaces/DeleteWwanModal.tsx");
+  const remove = read("src/components/interfaces/useInterfaceDeleteActions.tsx");
   const client = read("src/lib/api/wwan.ts");
   const saveOps = read("src/lib/api/wwan-save-ops.ts");
   const page = read("src/app/network/interfaces/page.tsx");
@@ -789,14 +789,12 @@ describe("the WWAN screen's sources", () => {
     assert.ok(modal.includes("lockedIdentity(original, (i) => i.name, form.name)"));
     assert.ok(modal.includes("modalWriteKind(original)"));
     assert.ok(!modal.includes('type="number"'));
-    assert.ok(remove.includes("if (!next && loading) return;"));
-    assert.ok(remove.includes("<AlertDialog open={open} onOpenChange={handleOpenChange}>"));
-    assert.ok(remove.includes("<FormErrorLine message={error} />"));
+    assert.ok(remove.includes("() => wwanService.deleteInterface(iface.name),"));
   });
 
-  it("remounts both dialogs per open from the page and re-reads the device after a save or delete", () => {
+  it("remounts the dialog per open from the page and re-reads the device after a save or delete", () => {
     assert.match(page, /<WwanModal\s+key=\{wwanModalKey\}\s+open=\{wwanModalOpen\}\s+onOpenChange=\{setWwanModalOpen\}\s+onSuccess=\{reload\}/);
-    assert.match(page, /<DeleteWwanModal\s+key=\{deleteWwanKey\}\s+open=\{deleteWwanOpen\}\s+onOpenChange=\{setDeleteWwanOpen\}\s+onSuccess=\{reload\}/);
+    assert.ok(page.includes("return confirmOf(wwanInterfaces, subject.name, reload, deleteActions.wwan);"));
     assert.ok(page.includes("others={wwanInterfaces.filter((i) => i.name !== editingWwan?.name).map((i) => i.name)}"));
     assert.ok(page.includes("const wwanConfig = refresh ? deviceReadOnce.then((ok) => wwanService.getConfig(!ok)) : wwanService.getConfig();"));
     assert.ok(page.includes('reads.read("wwan", wwanConfig)'));
