@@ -6,7 +6,6 @@
 export { SourceNATModal } from "./SourceNATModal";
 export { DestinationNATModal } from "./DestinationNATModal";
 export { StaticNATModal } from "./StaticNATModal";
-export { DeleteNATModal } from "./DeleteNATModal";
 
 // Re-export ethernet modals for convenience
 export { ComprehensiveEthernetModal } from "./ComprehensiveEthernetModal";

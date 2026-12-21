@@ -4,15 +4,18 @@ import { AlertCircle, Save, X } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 
 interface NATReorderBannerProps {
   changesCount: number;
   onSave: () => void;
   onCancel: () => void;
   saving: boolean;
+  /** A rejected reorder, shown with the order kept so it can be saved again. */
+  error?: string | null;
 }
 
-export function NATReorderBanner({ onSave, onCancel, saving }: NATReorderBannerProps) {
+export function NATReorderBanner({ onSave, onCancel, saving, error = null }: NATReorderBannerProps) {
   const t = useTranslations("nat");
   const tc = useTranslations("common");
   return (
@@ -55,6 +58,11 @@ export function NATReorderBanner({ onSave, onCancel, saving }: NATReorderBannerP
             </Button>
           </div>
         </div>
+        {error && (
+          <div className="px-6 pb-4">
+            <FormErrorLine message={error} />
+          </div>
+        )}
       </Card>
     </div>
   );

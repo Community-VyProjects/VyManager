@@ -35,6 +35,18 @@ export function decimalInRange(value: string, range: NumberRange): boolean {
   return n >= range.min && n <= range.max;
 }
 
+/**
+ * The first number from `first` up to `range.max` that `used` does not hold, for a new rule or pool
+ * tag; null when every one is taken.
+ */
+export function firstFreeNumber(used: Iterable<number>, first: number, range: NumberRange): number | null {
+  const taken = new Set(used);
+  for (let n = Math.max(first, range.min); n <= range.max; n += 1) {
+    if (!taken.has(n)) return n;
+  }
+  return null;
+}
+
 export type RangeProblem<F extends string> = { field: F; range: NumberRange } | null;
 
 /** First field whose text is outside its range. Empty text is unset and passes. */

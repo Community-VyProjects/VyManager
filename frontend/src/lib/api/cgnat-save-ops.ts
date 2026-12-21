@@ -6,7 +6,7 @@ import type {
   NATBatchOperation,
 } from "./nat";
 import { ipv4ToNumber, isIPv4Address } from "../validators/ipv4-address";
-import { inRange, type NumberRange } from "../validators/number-range";
+import { firstFreeNumber, inRange, type NumberRange } from "../validators/number-range";
 
 /** Lab `val_help` bounds of the CGNAT numeric leaves. */
 export const CGNAT_PORT_RANGE: NumberRange = { min: 1, max: 65535 };
@@ -205,11 +205,11 @@ export function externalPoolOps(
     const was = before.get(range);
     if (was === undefined) {
       ops.push({ op: "set_cgnat_pool_external_range", value: range });
-      if (seq) ops.push({ op: "set_cgnat_pool_external_range_seq", value: JSON.stringify({ range, seq }) });
+      if (seq) ops.push({ op: "set_cgnat_pool_external_range_seq", value: `${range}|${seq}` });
     } else if (seq !== was) {
       ops.push(
         seq
-          ? { op: "set_cgnat_pool_external_range_seq", value: JSON.stringify({ range, seq }) }
+          ? { op: "set_cgnat_pool_external_range_seq", value: `${range}|${seq}` }
           : { op: "delete_cgnat_pool_external_range_seq", value: range },
       );
     }
@@ -263,11 +263,7 @@ export function ruleOps(original: CGNATRule | null, fields: CGNATRuleFields): NA
 
 /** First free rule number from 100 upward, or null when every number up to the lab maximum is used. */
 export function nextCGNATRuleNumber(rules: readonly CGNATRule[]): number | null {
-  const used = new Set(rules.map((rule) => rule.rule_number));
-  for (let n = CGNAT_FIRST_RULE; n <= CGNAT_RULE_RANGE.max; n += 1) {
-    if (!used.has(n)) return n;
-  }
-  return null;
+  return firstFreeNumber(rules.map((rule) => rule.rule_number), CGNAT_FIRST_RULE, CGNAT_RULE_RANGE);
 }
 
 /** Pools another rule already uses: the lab lets one rule use a pool. */

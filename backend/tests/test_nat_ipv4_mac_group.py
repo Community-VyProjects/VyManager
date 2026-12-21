@@ -52,8 +52,12 @@ def test_nat_mac_group_paths(version, method, args, expected_path):
 
 @pytest.mark.parametrize("modal", MODALS, ids=lambda p: p.name)
 def test_ipv4_nat_modal_offers_mac_group(modal):
-    text = modal.read_text()
-    assert text.count('value="mac-group"') >= 2
-    assert "getMacGroups" in text
-    assert 'sourceGroupType === "mac-group"' in text
-    assert 'destinationGroupType === "mac-group"' in text
+    # Both modals render the shared rule dialog, which offers mac-group on each side.
+    assert "<NATRuleDialog" in modal.read_text()
+    shared = (modal.parent / "NATRuleDialog.tsx").read_text()
+    ops = (REPO / "frontend/src/lib/api/nat-save-ops.ts").read_text()
+    assert '"mac-group"' in ops.split("NAT_MATCH_GROUP_TYPES = [", 1)[1].split("]", 1)[0]
+    assert '"mac-group": (config) => config.mac_groups' in shared
+    assert "NAT_MATCH_GROUP_TYPES.map((type)" in shared
+    side_map = shared.split('{(["source", "destination"] as const).map((side) => (', 1)
+    assert len(side_map) == 2 and "<NATSideEditor" in side_map[1].split("))}", 1)[0]

@@ -32,7 +32,6 @@ import {
   type CGNATPoolKind,
   type CGNATProblem,
 } from "@/lib/api/cgnat-save-ops";
-import type { ApiError } from "@/lib/types/api";
 import { CGNATExternalPoolDialog } from "./CGNATExternalPoolDialog";
 import { CGNATInternalPoolDialog } from "./CGNATInternalPoolDialog";
 import { CGNATRuleDialog } from "./CGNATRuleDialog";
@@ -93,8 +92,7 @@ export function CGNATView({ config, onRefresh, canWrite, loading }: CGNATViewPro
 
   /** A save check the dialog shows instead of sending a commit the lab rejects. */
   const refuse = (problem: CGNATProblem): never => {
-    const error: ApiError = { message: t(`cgnat.problems.${problem.key}`, problem.values) };
-    throw error;
+    throw new Error(t(`cgnat.problems.${problem.key}`, problem.values));
   };
 
   const strong = (chunks: ReactNode) => <span className="font-semibold text-foreground">{chunks}</span>;
@@ -413,8 +411,8 @@ export function CGNATView({ config, onRefresh, canWrite, loading }: CGNATViewPro
                         </TableCell>
                         <TableCell>
                           {rowActions(
-                            t("cgnat.editRuleLabel", { number: rule.rule_number }),
-                            t("cgnat.deleteRuleLabel", { number: rule.rule_number }),
+                            t("ruleRow.edit", { number: String(rule.rule_number) }),
+                            t("ruleRow.delete", { number: String(rule.rule_number) }),
                             () => openDialog({ kind: "rule", rule }),
                             () => deleteRule(rule),
                           )}

@@ -5,6 +5,7 @@ import {
   buildPoolUpdateOps,
   buildRuleCreateOps,
   buildRuleUpdateOps,
+  NAT64_FIRST_RULE,
   type NAT64PoolFields,
   type NAT64RuleFields,
 } from "./nat64-save-ops";
@@ -58,10 +59,23 @@ export interface NAT64BatchOperation {
   value?: string | null;
 }
 
-interface ReorderRuleItem {
+/** A rule's leaves and pools without its number, as the reorder route re-sets them. */
+export type NAT64RuleData = Omit<NAT64SourceRule, "rule_number">;
+
+export interface NAT64ReorderItem {
   old_number: number;
   new_number: number | null; // null = delete-only (removed, not recreated)
-  rule_data: Record<string, unknown>;
+  rule_data: NAT64RuleData | null;
+}
+
+function ruleData(rule: NAT64SourceRule): NAT64RuleData {
+  return {
+    description: rule.description,
+    disable: rule.disable,
+    match_mark: rule.match_mark,
+    source_prefix: rule.source_prefix,
+    translation_pools: rule.translation_pools,
+  };
 }
 
 const NO_CHANGES: VyOSResponse = { success: true, data: null };
@@ -94,7 +108,7 @@ class NAT64Service {
     return throwIfFailed(result);
   }
 
-  async reorderRules(rules: ReorderRuleItem[]): Promise<VyOSResponse> {
+  async reorderRules(rules: NAT64ReorderItem[]): Promise<VyOSResponse> {
     const result = await apiClient.post<VyOSResponse>("/vyos/nat64/reorder", {
       rules,
     });
@@ -152,32 +166,15 @@ class NAT64Service {
     // which only allows one un-confirmed change at a time.
     const config = await this.getConfig(true);
     const remaining = (config.source_rules ?? []).filter(r => r.rule_number !== ruleNumber);
-    const reorderItems: ReorderRuleItem[] = [
-      { old_number: ruleNumber, new_number: null, rule_data: {} },
+    const reorderItems: NAT64ReorderItem[] = [
+      { old_number: ruleNumber, new_number: null, rule_data: null },
       ...remaining.map((rule, i) => ({
         old_number: rule.rule_number,
-        new_number: 100 + i,
-        rule_data: this.flattenRule(rule),
+        new_number: NAT64_FIRST_RULE + i,
+        rule_data: ruleData(rule),
       })),
     ];
     return this.reorderRules(reorderItems);
-  }
-
-  flattenRule(rule: NAT64SourceRule): Record<string, unknown> {
-    return {
-      description: rule.description || undefined,
-      disable: rule.disable,
-      match_mark: rule.match_mark || undefined,
-      source_prefix: rule.source_prefix || undefined,
-      translation_pools: rule.translation_pools.map((pool) => ({
-        pool_number: pool.pool_number,
-        address: pool.address || undefined,
-        description: pool.description || undefined,
-        disable: pool.disable,
-        port: pool.port || undefined,
-        protocol: pool.protocol || undefined,
-      })),
-    };
   }
 }
 

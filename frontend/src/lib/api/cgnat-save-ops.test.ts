@@ -205,7 +205,7 @@ describe("external pool ops", () => {
       { op: "set_cgnat_pool_external_port_range", value: "2000-3000" },
       { op: "set_cgnat_pool_external_per_user_limit_port", value: "500" },
       { op: "set_cgnat_pool_external_range", value: "192.0.2.0/24" },
-      { op: "set_cgnat_pool_external_range_seq", value: JSON.stringify({ range: "192.0.2.0/24", seq: "3" }) },
+      { op: "set_cgnat_pool_external_range_seq", value: "192.0.2.0/24|3" },
       { op: "set_cgnat_pool_external_range", value: "198.51.100.1/32" },
     ]);
     assert.deepEqual(
@@ -245,14 +245,14 @@ describe("external pool ops", () => {
     ];
     assert.deepEqual(externalPoolOps(EXTERNAL, fields), [
       { op: "delete_cgnat_pool_external_range_seq", value: "192.0.2.0/24" },
-      { op: "set_cgnat_pool_external_range_seq", value: JSON.stringify({ range: "198.51.100.1/32", seq: "7" }) },
+      { op: "set_cgnat_pool_external_range_seq", value: "198.51.100.1/32|7" },
       { op: "set_cgnat_pool_external_range", value: "203.0.113.1-203.0.113.9" },
     ]);
     const changedSeq = externalFields(EXTERNAL);
     changedSeq.ranges = [{ range: "192.0.2.0/24", seq: "11" }];
     assert.deepEqual(externalPoolOps(EXTERNAL, changedSeq), [
       { op: "delete_cgnat_pool_external_range", value: "198.51.100.1/32" },
-      { op: "set_cgnat_pool_external_range_seq", value: JSON.stringify({ range: "192.0.2.0/24", seq: "11" }) },
+      { op: "set_cgnat_pool_external_range_seq", value: "192.0.2.0/24|11" },
     ]);
   });
 });
@@ -428,7 +428,7 @@ describe("service", () => {
       body: {
         nat_type: "cgnat",
         rules: [
-          { old_number: 100, new_number: null, rule_data: {} },
+          { old_number: 100, new_number: null, rule_data: null },
           { old_number: 101, new_number: 100, rule_data: { source_pool: "T-INT2", translation_pool: "T-EXT2" } },
         ],
       },

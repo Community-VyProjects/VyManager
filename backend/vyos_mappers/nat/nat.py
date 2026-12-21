@@ -6,7 +6,7 @@ destination rule ``fqdn`` matches exist only on 1.5; their path methods live on
 it reads one of those paths, so 1.4 gets a ``ValueError``.
 """
 
-from typing import Dict, FrozenSet, List, Tuple
+from typing import Any, Dict, FrozenSet, List, Tuple
 
 from ..base import BaseFeatureMapper
 from ..ip_protocols import IP_PROTOCOLS, PROTOCOL_KEYWORDS
@@ -71,6 +71,11 @@ class NATMapper(BaseFeatureMapper):
     def require_node(self, node: str) -> None:
         if node not in self.versioned_nodes():
             raise ValueError(f"{node} is not supported on this device")
+
+    def parse_config(self, full_config: Dict[str, Any]) -> Dict[str, Any]:
+        from .config_parse import parse_config as parse_nat_config
+
+        return parse_nat_config(self, full_config)
 
     # ==================== Allowed values (lab ``allowed:`` lists) ====================
 

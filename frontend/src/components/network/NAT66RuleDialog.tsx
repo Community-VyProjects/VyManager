@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useMemo } from "react";
+import { useMemo, useState, type FormEvent } from "react";
 import { useTranslations } from "next-intl";
 import {
   Dialog,
@@ -17,16 +17,9 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Textarea } from "@/components/ui/textarea";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { NamedListSelect } from "@/components/ui/named-list-select";
-import { AlertCircle } from "lucide-react";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import {
   nat66Service,
   type NAT66SourceRule,
@@ -34,6 +27,7 @@ import {
   type NAT66Capabilities,
 } from "@/lib/api/nat66";
 import {
+  NAT66_DESCRIPTION_MAX,
   emptySide,
   groupKey,
   nat66RuleProblem,
@@ -43,14 +37,7 @@ import {
   type NAT66SideFields,
 } from "@/lib/api/nat66-save-ops";
 import { isPortProtocol } from "@/lib/validators/port-protocol";
-import { firewallGroupsService } from "@/lib/api/firewall-groups";
 import type { FirewallGroup, GroupsConfigResponse } from "@/lib/api/types/firewall-groups";
-import {
-  NONE_SENTINEL,
-  fromNamedListValue,
-  listedNames,
-  toNamedListValue,
-} from "@/lib/named-list-select-options";
 import { caughtMessage } from "@/lib/api-error";
 
 interface NAT66RuleDialogProps {
@@ -59,6 +46,8 @@ interface NAT66RuleDialogProps {
   ruleType: "source" | "destination";
   editingRule?: NAT66SourceRule | NAT66DestinationRule | null;
   capabilities?: NAT66Capabilities | null;
+  /** Configured firewall groups for the group pickers; null while they are not loaded. */
+  groupsConfig: GroupsConfigResponse | null;
   nextRuleNumber: number;
   onSuccess: () => void;
 }
@@ -88,6 +77,7 @@ export function NAT66RuleDialog({
   ruleType,
   editingRule,
   capabilities,
+  groupsConfig,
   nextRuleNumber,
   onSuccess,
 }: NAT66RuleDialogProps) {
@@ -103,73 +93,36 @@ export function NAT66RuleDialog({
   );
   const protocols = capabilities?.protocols || [];
 
-  const [groupsConfig, setGroupsConfig] = useState<GroupsConfigResponse | null>(null);
-
-  // Form fields
-  const [description, setDescription] = useState("");
-  const [protocol, setProtocol] = useState("");
-  const [interfaceName, setInterfaceName] = useState("");
-  const [source, setSource] = useState<NAT66SideFields>(emptySide);
-  const [destination, setDestination] = useState<NAT66SideFields>(emptySide);
-  const [translationType, setTranslationType] = useState<"address" | "masquerade">("address");
-  const [translationAddress, setTranslationAddress] = useState("");
-  const [translationPort, setTranslationPort] = useState("");
-  const [disable, setDisable] = useState(false);
-  const [exclude, setExclude] = useState(false);
-  const [log, setLog] = useState(false);
+  // Seeded once per open: the page remounts the dialog with a new key.
+  const sourceRule = isSource ? (editingRule as NAT66SourceRule | null | undefined) : null;
+  const destinationRule = isSource ? null : (editingRule as NAT66DestinationRule | null | undefined);
+  const storedTranslation = editingRule?.translation?.address ?? "";
+  const [description, setDescription] = useState(editingRule?.description ?? "");
+  const [protocol, setProtocol] = useState(editingRule?.protocol ?? "");
+  const [interfaceName, setInterfaceName] = useState(
+    (isSource ? sourceRule?.outbound_interface : destinationRule?.inbound_interface) ?? ""
+  );
+  const [source, setSource] = useState<NAT66SideFields>(() =>
+    editingRule ? sideFields(editingRule.source, matchKey) : emptySide()
+  );
+  const [destination, setDestination] = useState<NAT66SideFields>(() =>
+    editingRule ? sideFields(editingRule.destination, matchKey) : emptySide()
+  );
+  const startsMasquerade = isSource && (editingRule ? storedTranslation === "masquerade" : true);
+  const [translationType, setTranslationType] = useState<"address" | "masquerade">(startsMasquerade ? "masquerade" : "address");
+  const [translationAddress, setTranslationAddress] = useState(startsMasquerade ? "" : storedTranslation);
+  const [translationPort, setTranslationPort] = useState(editingRule?.translation?.port ?? "");
+  const [disable, setDisable] = useState(editingRule?.disable ?? false);
+  const [exclude, setExclude] = useState(editingRule?.exclude ?? false);
+  const [log, setLog] = useState(editingRule?.log ?? false);
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Load firewall groups on open
-  useEffect(() => {
-    if (open && groupsSupported) {
-      firewallGroupsService
-        .getConfig()
-        .then(setGroupsConfig)
-        .catch(() => setError(t("ruleDialog.groupsLoadFailed")));
-    }
-  }, [open, groupsSupported, t]);
-
-  // Load the form when the dialog opens
-  useEffect(() => {
-    if (!open) return;
-    setError(null);
-    if (editingRule) {
-      setDescription(editingRule.description || "");
-      setProtocol(editingRule.protocol || "");
-      setDisable(editingRule.disable);
-      setExclude(editingRule.exclude);
-      setLog(editingRule.log);
-      setInterfaceName(
-        (isSource
-          ? (editingRule as NAT66SourceRule).outbound_interface
-          : (editingRule as NAT66DestinationRule).inbound_interface) || ""
-      );
-      setSource(sideFields(editingRule.source, matchKey));
-      setDestination(sideFields(editingRule.destination, matchKey));
-      const isMasq = isSource && editingRule.translation?.address === "masquerade";
-      setTranslationType(isMasq ? "masquerade" : "address");
-      setTranslationAddress(isMasq ? "" : editingRule.translation?.address || "");
-      setTranslationPort(editingRule.translation?.port || "");
-    } else {
-      setDescription("");
-      setProtocol("");
-      setInterfaceName("");
-      setSource(emptySide());
-      setDestination(emptySide());
-      setTranslationType(isSource ? "masquerade" : "address");
-      setTranslationAddress("");
-      setTranslationPort("");
-      setDisable(false);
-      setExclude(false);
-      setLog(false);
-    }
-  }, [open, editingRule, isSource, matchKey]);
-
   const showPortFields = isPortProtocol(protocol);
 
-  const handleSave = async () => {
+  const handleSave = async (event: FormEvent) => {
+    event.preventDefault();
     const fields: NAT66RuleFields = {
       description,
       protocol,
@@ -182,9 +135,9 @@ export function NAT66RuleDialog({
       exclude,
       log,
     };
-    const problem = nat66RuleProblem(fields);
+    const problem = nat66RuleProblem(fields, editingRule ?? null);
     if (problem) {
-      setError(t(`ruleDialog.${problem}`));
+      setError(t(`ruleDialog.${problem}`, { max: NAT66_DESCRIPTION_MAX }));
       return;
     }
     setSaving(true);
@@ -206,7 +159,8 @@ export function NAT66RuleDialog({
 
   /** Esc or an overlay click does not close the dialog while a save is still running. */
   const handleOpenChange = (next: boolean) => {
-    if (!saving) onOpenChange(next);
+    if (!next && saving) return;
+    onOpenChange(next);
   };
 
   const groupLabel = (type: string) =>
@@ -219,8 +173,8 @@ export function NAT66RuleDialog({
   ) => {
     const isSourceSide = side === "source";
     const matchLabel = isSource
-      ? isSourceSide ? t("ruleDialog.sourcePrefix") : t("ruleDialog.destinationPrefix")
-      : isSourceSide ? t("ruleDialog.sourceAddress") : t("ruleDialog.destinationAddress");
+      ? isSourceSide ? t("page.sourcePrefix") : t("ruleDialog.destinationPrefix")
+      : isSourceSide ? tc("sourceAddress") : t("ruleDialog.destinationAddress");
     return (
       <>
         <div className="space-y-2">
@@ -274,7 +228,7 @@ export function NAT66RuleDialog({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
+      <DialogContent className="max-w-3xl max-h-[85vh] flex flex-col overflow-hidden">
         <DialogHeader>
           <DialogTitle>
             {editingRule
@@ -288,177 +242,169 @@ export function NAT66RuleDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4 py-4">
-          {/* Error Alert */}
-          {error && (
-            <div className="bg-destructive/10 border border-destructive/20 rounded-lg p-3 flex items-start gap-2">
-              <AlertCircle className="h-5 w-5 text-destructive mt-0.5 flex-shrink-0" />
-              <div className="flex-1">
-                <p className="text-sm text-destructive">{error}</p>
+        <form noValidate onSubmit={handleSave} className="flex flex-col flex-1 min-h-0 gap-4">
+          <div className="flex-1 min-h-0 overflow-y-auto pr-4">
+            <fieldset disabled={saving} className="space-y-4">
+              <FormErrorLine message={error} />
+
+              {/* Rule Number (Auto-calculated) */}
+              <div className="space-y-2 bg-muted/30 border border-muted rounded-lg p-4">
+                <p className="text-sm font-medium">{t("ruleDialog.ruleNumberAuto")}</p>
+                <div className="text-2xl font-mono font-bold text-primary">
+                  {editingRule ? editingRule.rule_number : nextRuleNumber}
+                </div>
               </div>
-            </div>
-          )}
 
-          {/* Rule Number (Auto-calculated) */}
-          <div className="space-y-2 bg-muted/30 border border-muted rounded-lg p-4">
-            <Label>{t("ruleDialog.ruleNumberAuto")}</Label>
-            <div className="text-2xl font-mono font-bold text-primary">
-              {editingRule ? editingRule.rule_number : nextRuleNumber}
-            </div>
-          </div>
-
-          {/* Description */}
-          <div className="space-y-2">
-            <Label htmlFor="nat66-desc">{tc("description")}</Label>
-            <Textarea
-              id="nat66-desc"
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder={t("ruleDialog.descriptionPlaceholder")}
-              rows={2}
-            />
-          </div>
-
-          <Tabs defaultValue="basic" className="w-full">
-            <TabsList className="grid w-full grid-cols-4">
-              <TabsTrigger value="basic">{t("ruleDialog.tabBasic")}</TabsTrigger>
-              <TabsTrigger value="source">{t("ruleDialog.tabSource")}</TabsTrigger>
-              <TabsTrigger value="destination">{t("ruleDialog.tabDestination")}</TabsTrigger>
-              <TabsTrigger value="advanced">{t("ruleDialog.tabAdvanced")}</TabsTrigger>
-            </TabsList>
-
-            {/* Basic Tab */}
-            <TabsContent value="basic" className="space-y-4">
+              {/* Description */}
               <div className="space-y-2">
-                <Label htmlFor="nat66-iface">
-                  {isSource ? t("ruleDialog.outboundInterface") : t("ruleDialog.inboundInterface")}
-                </Label>
-                <InterfaceSelect
-                  value={interfaceName}
-                  onValueChange={setInterfaceName}
-                  id="nat66-iface"
-                  placeholder={tc("selectInterface")}
-                  noneOption={{ label: tc("none"), value: "" }}
+                <Label htmlFor="nat66-desc">{tc("description")}</Label>
+                <Textarea
+                  id="nat66-desc"
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  placeholder={t("ruleDialog.descriptionPlaceholder")}
+                  rows={2}
                 />
               </div>
 
-              {isSource && (
-                <div className="space-y-2">
-                  <Label>{t("ruleDialog.translationType")}</Label>
-                  <RadioGroup value={translationType} onValueChange={(v) => setTranslationType(v as "address" | "masquerade")}>
-                    <div className="flex items-center space-x-2">
-                      <RadioGroupItem value="masquerade" id="nat66-trans-masq" />
-                      <Label htmlFor="nat66-trans-masq">{t("ruleDialog.masquerade")}</Label>
+              <Tabs defaultValue="basic" className="w-full">
+                <TabsList className="grid w-full grid-cols-4">
+                  <TabsTrigger value="basic">{t("ruleDialog.tabBasic")}</TabsTrigger>
+                  <TabsTrigger value="source">{t("page.tabSource")}</TabsTrigger>
+                  <TabsTrigger value="destination">{t("page.tabDestination")}</TabsTrigger>
+                  <TabsTrigger value="advanced">{t("ruleDialog.tabAdvanced")}</TabsTrigger>
+                </TabsList>
+
+                {/* Basic Tab */}
+                <TabsContent value="basic" className="space-y-4">
+                  <div className="space-y-2">
+                    <Label htmlFor="nat66-iface">
+                      {isSource ? t("ruleDialog.outboundInterface") : t("ruleDialog.inboundInterface")}
+                    </Label>
+                    <InterfaceSelect
+                      value={interfaceName}
+                      onValueChange={setInterfaceName}
+                      id="nat66-iface"
+                      placeholder={tc("selectInterface")}
+                      noneOption={{ label: tc("none"), value: "" }}
+                    />
+                  </div>
+
+                  {isSource && (
+                    <div className="space-y-2">
+                      <p className="text-sm font-medium" id="nat66-translation-type">{t("ruleDialog.translationType")}</p>
+                      <RadioGroup aria-labelledby="nat66-translation-type" value={translationType} onValueChange={(v) => setTranslationType(v as "address" | "masquerade")}>
+                        <div className="flex items-center space-x-2">
+                          <RadioGroupItem value="masquerade" id="nat66-trans-masq" />
+                          <Label htmlFor="nat66-trans-masq">{t("ruleDialog.masquerade")}</Label>
+                        </div>
+                        <div className="flex items-center space-x-2">
+                          <RadioGroupItem value="address" id="nat66-trans-addr-radio" />
+                          <Label htmlFor="nat66-trans-addr-radio">{t("ruleDialog.ipv6Address")}</Label>
+                        </div>
+                      </RadioGroup>
                     </div>
-                    <div className="flex items-center space-x-2">
-                      <RadioGroupItem value="address" id="nat66-trans-addr-radio" />
-                      <Label htmlFor="nat66-trans-addr-radio">{t("ruleDialog.ipv6Address")}</Label>
+                  )}
+
+                  {(translationType !== "masquerade" || !isSource) && (
+                    <div className="space-y-2">
+                      <Label htmlFor="nat66-trans-addr">
+                        {t("ruleDialog.translationAddress")}
+                      </Label>
+                      <Input
+                        id="nat66-trans-addr"
+                        value={translationAddress}
+                        onChange={(e) => setTranslationAddress(e.target.value)}
+                        placeholder="fd02::1"
+                        className="font-mono"
+                      />
                     </div>
-                  </RadioGroup>
-                </div>
-              )}
+                  )}
 
-              {(translationType !== "masquerade" || !isSource) && (
-                <div className="space-y-2">
-                  <Label htmlFor="nat66-trans-addr">
-                    {t("ruleDialog.translationAddress")}
-                  </Label>
-                  <Input
-                    id="nat66-trans-addr"
-                    value={translationAddress}
-                    onChange={(e) => setTranslationAddress(e.target.value)}
-                    placeholder="fd02::1"
-                    className="font-mono"
-                  />
-                </div>
-              )}
+                  {showPortFields && (
+                    <div className="space-y-2">
+                      <Label htmlFor="nat66-trans-port">{t("ruleDialog.translationPort")}</Label>
+                      <Input
+                        id="nat66-trans-port"
+                        value={translationPort}
+                        onChange={(e) => setTranslationPort(e.target.value)}
+                        placeholder={t("ruleDialog.translationPortPlaceholder")}
+                        className="font-mono"
+                      />
+                    </div>
+                  )}
 
-              {showPortFields && (
-                <div className="space-y-2">
-                  <Label htmlFor="nat66-trans-port">{t("ruleDialog.translationPort")}</Label>
-                  <Input
-                    id="nat66-trans-port"
-                    value={translationPort}
-                    onChange={(e) => setTranslationPort(e.target.value)}
-                    placeholder={t("ruleDialog.translationPortPlaceholder")}
-                    className="font-mono"
-                  />
-                </div>
-              )}
-
-              <div className="space-y-2">
-                <Label htmlFor="nat66-protocol">{t("ruleDialog.protocol")}</Label>
-                <Select value={toNamedListValue(protocol)} onValueChange={(v) => setProtocol(fromNamedListValue(v))}>
-                  <SelectTrigger id="nat66-protocol">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value={NONE_SENTINEL}>{tc("default")}</SelectItem>
-                    {listedNames(protocols, protocol).map((name) => (
-                      <SelectItem key={name} value={name}>{name}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            </TabsContent>
-
-            <TabsContent value="source" className="space-y-4">
-              {renderSide("source", source, setSource)}
-            </TabsContent>
-
-            <TabsContent value="destination" className="space-y-4">
-              {renderSide("destination", destination, setDestination)}
-            </TabsContent>
-
-            {/* Advanced Tab */}
-            <TabsContent value="advanced" className="space-y-4">
-              <div className="space-y-4">
-                <h4 className="font-medium">{t("ruleDialog.ruleFlags")}</h4>
-                <div className="space-y-2">
-                  <div className="flex items-center space-x-2">
-                    <Checkbox
-                      id="nat66-disable"
-                      checked={disable}
-                      onCheckedChange={(checked) => setDisable(checked === true)}
+                  <div className="space-y-2">
+                    <Label htmlFor="nat66-protocol">{t("page.protocol")}</Label>
+                    <NamedListSelect
+                      id="nat66-protocol"
+                      value={protocol}
+                      names={protocols}
+                      noneLabel={tc("defaultPlaceholder", { value: "all" })}
+                      onValueChange={setProtocol}
                     />
-                    <Label htmlFor="nat66-disable" className="text-sm font-normal">
-                      {t("ruleDialog.disableRule")}
-                    </Label>
                   </div>
-                  <div className="flex items-center space-x-2">
-                    <Checkbox
-                      id="nat66-exclude"
-                      checked={exclude}
-                      onCheckedChange={(checked) => setExclude(checked === true)}
-                    />
-                    <Label htmlFor="nat66-exclude" className="text-sm font-normal">
-                      {t("ruleDialog.excludeFromNat")}
-                    </Label>
-                  </div>
-                  <div className="flex items-center space-x-2">
-                    <Checkbox
-                      id="nat66-log"
-                      checked={log}
-                      onCheckedChange={(checked) => setLog(checked === true)}
-                    />
-                    <Label htmlFor="nat66-log" className="text-sm font-normal">
-                      {t("ruleDialog.enableLogging")}
-                    </Label>
-                  </div>
-                </div>
-              </div>
-            </TabsContent>
-          </Tabs>
-        </div>
+                </TabsContent>
 
-        <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>
-            {tc("cancel")}
-          </Button>
-          <Button onClick={handleSave} disabled={saving}>
-            {saving ? (isEditing ? tc("saving") : tc("creating")) : (isEditing ? tc("save") : t("ruleDialog.createRule"))}
-          </Button>
-        </DialogFooter>
+                <TabsContent value="source" className="space-y-4">
+                  {renderSide("source", source, setSource)}
+                </TabsContent>
+
+                <TabsContent value="destination" className="space-y-4">
+                  {renderSide("destination", destination, setDestination)}
+                </TabsContent>
+
+                {/* Advanced Tab */}
+                <TabsContent value="advanced" className="space-y-4">
+                  <div className="space-y-4">
+                    <p className="text-sm font-medium">{t("ruleDialog.ruleFlags")}</p>
+                    <div className="space-y-2">
+                      <div className="flex items-center space-x-2">
+                        <Checkbox
+                          id="nat66-disable"
+                          checked={disable}
+                          onCheckedChange={(checked) => setDisable(checked === true)}
+                        />
+                        <Label htmlFor="nat66-disable" className="text-sm font-normal">
+                          {t("ruleDialog.disableRule")}
+                        </Label>
+                      </div>
+                      <div className="flex items-center space-x-2">
+                        <Checkbox
+                          id="nat66-exclude"
+                          checked={exclude}
+                          onCheckedChange={(checked) => setExclude(checked === true)}
+                        />
+                        <Label htmlFor="nat66-exclude" className="text-sm font-normal">
+                          {t("ruleDialog.excludeFromNat")}
+                        </Label>
+                      </div>
+                      <div className="flex items-center space-x-2">
+                        <Checkbox
+                          id="nat66-log"
+                          checked={log}
+                          onCheckedChange={(checked) => setLog(checked === true)}
+                        />
+                        <Label htmlFor="nat66-log" className="text-sm font-normal">
+                          {t("ruleDialog.enableLogging")}
+                        </Label>
+                      </div>
+                    </div>
+                  </div>
+                </TabsContent>
+              </Tabs>
+            </fieldset>
+          </div>
+
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>
+              {tc("cancel")}
+            </Button>
+            <Button type="submit" disabled={saving}>
+              {saving ? (isEditing ? tc("saving") : tc("creating")) : (isEditing ? tc("save") : t("ruleDialog.createRule"))}
+            </Button>
+          </DialogFooter>
+        </form>
       </DialogContent>
     </Dialog>
   );

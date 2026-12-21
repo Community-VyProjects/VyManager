@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { decimalInRange, firstRangeProblem, inRange, parseWhole } from "./number-range.ts";
+import { decimalInRange, firstFreeNumber, firstRangeProblem, inRange, parseWhole } from "./number-range.ts";
 
 const RANGE = { min: 1, max: 16 };
 const U32 = { min: 0, max: 4294967295 };
@@ -68,5 +68,14 @@ describe("decimalInRange", () => {
     assert.equal(decimalInRange("-1", MULTIPLIER), false);
     assert.equal(decimalInRange("1,5", MULTIPLIER), false);
     assert.equal(decimalInRange("one", MULTIPLIER), false);
+  });
+});
+
+describe("firstFreeNumber", () => {
+  it("returns the first unused number from the start, inside the range", () => {
+    assert.equal(firstFreeNumber([], 100, { min: 1, max: 999999 }), 100);
+    assert.equal(firstFreeNumber([100, 101, 103], 100, { min: 1, max: 999999 }), 102);
+    assert.equal(firstFreeNumber([1, 2, 3], 1, { min: 1, max: 3 }), null);
+    assert.equal(firstFreeNumber([], 5, { min: 1, max: 3 }), null);
   });
 });

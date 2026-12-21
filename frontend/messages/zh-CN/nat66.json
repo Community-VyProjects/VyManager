@@ -9,11 +9,9 @@
     "tabDestination": "目标",
     "searchPlaceholder": "搜索规则...",
     "loadingRules": "正在加载 NAT66 规则...",
-    "errorLoading": "加载配置出错",
     "tryAgain": "重试",
     "ruleNumber": "规则编号",
     "sourcePrefix": "源前缀",
-    "sourceAddress": "源地址",
     "srcPort": "源端口",
     "destPrefix": "目标前缀",
     "destAddress": "目标地址",
@@ -26,8 +24,6 @@
     "noRules": "没有{type, select, source {源} other {目标}} NAT66 规则",
     "tryAdjustingSearch": "请尝试调整搜索条件",
     "addRuleToStart": "添加一条规则以开始使用",
-    "any": "任意",
-    "protocolAll": "全部",
     "exclude": "排除",
     "log": "日志",
     "noMembers": "未找到成员",
@@ -37,7 +33,9 @@
       "mac": "MAC",
       "domain": "域名",
       "port": "端口"
-    }
+    },
+    "editRule": "编辑规则 {number}",
+    "deleteRule": "删除规则 {number}"
   },
   "ruleDialog": {
     "editTitle": "编辑{type, select, source {源} other {目标}}规则 {number}",
@@ -47,8 +45,6 @@
     "ruleNumberAuto": "规则编号（自动分配）",
     "descriptionPlaceholder": "此规则的可选描述",
     "tabBasic": "基本",
-    "tabSource": "源",
-    "tabDestination": "目标",
     "tabAdvanced": "高级",
     "outboundInterface": "出接口",
     "inboundInterface": "入接口",
@@ -58,9 +54,6 @@
     "translationAddress": "转换地址",
     "translationPort": "转换端口",
     "translationPortPlaceholder": "例如 8080",
-    "protocol": "协议",
-    "sourcePrefix": "源前缀",
-    "sourceAddress": "源地址",
     "sourcePort": "源端口",
     "sourcePortPlaceholder": "例如 80, 443, 1024-65535",
     "destinationPrefix": "目标前缀",
@@ -79,13 +72,14 @@
     "createRule": "创建规则",
     "translationRequired": "规则需要转换地址，除非它是排除规则",
     "oneAddressGroup": "每一侧只能设置一个地址组、网络组或域名组",
-    "groupsLoadFailed": "加载防火墙组失败"
+    "groupsLoadFailed": "加载防火墙组失败",
+    "descriptionTooLong": "描述最多 {max} 字节",
+    "portListInvalid": "端口必须是端口、端口范围或服务名称的列表",
+    "portInvalid": "转换端口必须是端口或端口范围"
   },
   "deleteDialog": {
-    "deleteFailed": "删除失败",
     "title": "删除{type, select, source {源} other {目标}}规则 {number}",
     "message": "这将永久删除规则 {number}。其余规则将从 100 开始重新编号。",
-    "messageWithDescription": "这将永久删除规则 {number}（{description}）。其余规则将从 100 开始重新编号。",
-    "deleteRule": "删除规则"
+    "messageWithDescription": "这将永久删除规则 {number}（{description}）。其余规则将从 100 开始重新编号。"
   }
 }
