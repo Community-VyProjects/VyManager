@@ -163,6 +163,13 @@ class NATBatchBuilder(BatchBuilder):
         )
         return self.add_delete(path)
 
+    def delete_source_rule_load_balance_hash_value(
+        self, rule_number: int, hash_value: str
+    ) -> "NATBatchBuilder":
+        """Delete one ``load-balance hash`` value (the leaf is ``multi:``)."""
+        path = self._mapper().get_source_rule_load_balance_hash(rule_number, hash_value)
+        return self.add_delete(path)
+
     def set_source_rule_load_balance_backend(
         self, rule_number: int, backend: str
     ) -> "NATBatchBuilder":
@@ -534,6 +541,13 @@ class NATBatchBuilder(BatchBuilder):
         path = self._mapper().get_destination_rule_load_balance_hash_path(
             rule_number
         )
+        return self.add_delete(path)
+
+    def delete_destination_rule_load_balance_hash_value(
+        self, rule_number: int, hash_value: str
+    ) -> "NATBatchBuilder":
+        """Delete one ``load-balance hash`` value (the leaf is ``multi:``)."""
+        path = self._mapper().get_destination_rule_load_balance_hash(rule_number, hash_value)
         return self.add_delete(path)
 
     def set_destination_rule_load_balance_backend(
@@ -1107,6 +1121,7 @@ class NATBatchBuilder(BatchBuilder):
                     "delete_source_rule_exclude",
                     "set_source_rule_load_balance_hash",
                     "delete_source_rule_load_balance_hash",
+                    "delete_source_rule_load_balance_hash_value",
                     "set_source_rule_load_balance_backend",
                     "delete_source_rule_load_balance_backend",
                     "set_source_rule_load_balance_backend_weight",
@@ -1158,6 +1173,7 @@ class NATBatchBuilder(BatchBuilder):
                     "delete_destination_rule_exclude",
                     "set_destination_rule_load_balance_hash",
                     "delete_destination_rule_load_balance_hash",
+                    "delete_destination_rule_load_balance_hash_value",
                     "set_destination_rule_load_balance_backend",
                     "delete_destination_rule_load_balance_backend",
                     "set_destination_rule_load_balance_backend_weight",
