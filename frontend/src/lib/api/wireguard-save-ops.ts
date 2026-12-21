@@ -608,7 +608,9 @@ function setEndpointHost(peer: ParsedPeer, host: string): void {
 
 function parseEndpoint(peer: ParsedPeer, endpoint: string): void {
   // A bare IPv6 (or link-local fe80::1%eth0) literal has no port: its colons are not a port separator.
-  if (endpoint.includes(":") && isEndpointAddress(endpoint)) {
+  // A zone with a colon (`fe80::1%eth0:51820`) is a bare link-local plus a port, split below.
+  const zone = endpoint.indexOf("%");
+  if (endpoint.includes(":") && isEndpointAddress(endpoint) && (zone < 0 || !endpoint.slice(zone).includes(":"))) {
     peer.endpoint_address = endpoint;
     return;
   }

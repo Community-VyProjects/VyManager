@@ -268,7 +268,6 @@ export function PeerModal({
               </TabsContent>
 
               <TabsContent value="endpoint" className="space-y-4 mt-4">
-
                 <div className="space-y-2">
                   <Label htmlFor="peer-address">{t("peerModal.endpointAddress")}</Label>
                   <Input

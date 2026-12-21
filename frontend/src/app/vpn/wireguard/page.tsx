@@ -280,7 +280,7 @@ export default function WireGuardPage() {
   ) || [];
 
   // An address list, not prose: "a, b, c" without a conjunction.
-  const list = (values: string[]) => new Intl.ListFormat(locale, { type: "unit", style: "short" }).format(values);
+  const list = (values: string[]) => new Intl.ListFormat(locale, { type: "conjunction", style: "narrow" }).format(values);
 
   /** The interface a confirm subject belongs to, in the config on screen. */
   const subjectInterface = (subject: ConfirmSubject) =>

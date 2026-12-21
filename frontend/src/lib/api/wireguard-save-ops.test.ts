@@ -1101,6 +1101,12 @@ PersistentKeepalive = 25`;
     // A bare IPv6 or link-local literal is not split at its last colon.
     assert.deepEqual(endpoint("2001:db8::1"), { address: "2001:db8::1", hostName: undefined, port: undefined });
     assert.deepEqual(endpoint("fe80::1%eth0"), { address: "fe80::1%eth0", hostName: undefined, port: undefined });
+    // An unbracketed link-local with a port splits at the last colon, as `wg` does.
+    assert.deepEqual(endpoint("fe80::1%eth0:51820"), { address: "fe80::1%eth0", hostName: undefined, port: "51820" });
+    for (const c of [CAPS14, CAPS15]) {
+      const parsed = parseWireGuardConfig(conf.replace("vpn.example.com:51820", "fe80::1%eth0:51820"));
+      assert.deepEqual(importForms(parsed, "wg1", importPeerNames(parsed)).peers.map((p) => peerProblem(null, p, c, [])), [null]);
+    }
   });
 
   it("refuses an import whose endpoint address the lab refuses, on both versions", () => {

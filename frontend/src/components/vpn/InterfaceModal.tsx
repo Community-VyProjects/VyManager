@@ -500,7 +500,7 @@ export function InterfaceModal({
             <div className="flex items-start gap-2 rounded-lg bg-amber-500/10 border border-amber-500/20 p-3">
               <AlertCircle className="h-5 w-5 text-amber-600 shrink-0 mt-0.5" />
               <p className="text-sm text-amber-700">
-                {t("shared.peerRequired")}{" "}
+                {t("validation.peerRequired")}{" "}
                 {t.rich("interfaceModal.useQuickSetup", {
                   wizard: t("shared.quickSetupWizard"),
                   strong: (chunks) => <strong>{chunks}</strong>,

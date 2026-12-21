@@ -88,12 +88,15 @@ describe("the WireGuard page", () => {
     assert.match(page, /aria-label=\{t\("page\.searchPeers"\)\}\n\s*placeholder=\{t\("page\.searchPeers"\)\}/);
   });
 
-  it("joins address lists with the locale's unit list format, not \"a, b, and c\"", () => {
+  it("joins address lists with the narrow list format: no \"and\", and a separator in every locale", () => {
     const importModal = readFileSync("src/components/vpn/ImportConfigModal.tsx", "utf8");
     for (const source of [page, importModal]) {
-      assert.match(source, /new Intl\.ListFormat\(locale, \{ type: "unit", style: "short" \}\)/);
-      assert.doesNotMatch(source, /type: "conjunction"|\.join\(", "\)/);
+      assert.match(source, /new Intl\.ListFormat\(locale, \{ type: "conjunction", style: "narrow" \}\)/);
+      assert.doesNotMatch(source, /type: "unit"|\.join\(", "\)/);
     }
+    const values = ["10.0.0.1/24", "fd00::1/64", "10.0.0.2/32"];
+    assert.equal(new Intl.ListFormat("en", { type: "conjunction", style: "narrow" }).format(values), "10.0.0.1/24, fd00::1/64, 10.0.0.2/32");
+    assert.match(new Intl.ListFormat("zh-CN", { type: "conjunction", style: "narrow" }).format(values), /10\.0\.0\.1\/24\S*、fd00::1\/64/);
   });
 
   it("tells a search that matches no peer apart from an interface without peers", () => {

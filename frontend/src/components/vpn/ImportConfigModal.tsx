@@ -99,7 +99,7 @@ export function ImportConfigModal({
   const tc = useTranslations("common");
   const problemText = useWireGuardProblemText();
   const locale = useLocale();
-  const list = (values: string[]) => new Intl.ListFormat(locale, { type: "unit", style: "short" }).format(values);
+  const list = (values: string[]) => new Intl.ListFormat(locale, { type: "conjunction", style: "narrow" }).format(values);
   const [step, setStep] = useState<1 | 2>(1);
   const [configText, setConfigText] = useState("");
   const [parsedConfig, setParsedConfig] = useState<ParsedConfig | null>(null);
@@ -323,7 +323,7 @@ export function ImportConfigModal({
                   )}
                   {parsedConfig.interface.mtu && (
                     <div className="flex items-center gap-2 py-1">
-                      <span className="text-muted-foreground">MTU</span>
+                      <span className="text-muted-foreground">{t("importConfig.mtu")}</span>
                       <span className="font-mono">{parsedConfig.interface.mtu}</span>
                     </div>
                   )}

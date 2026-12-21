@@ -24,8 +24,7 @@
     "download": "Download",
     "done": "Done",
     "next": "Next",
-    "back": "Back",
-    "peerRequired": "This device requires at least one peer when creating an interface."
+    "back": "Back"
   },
   "validation": {
     "interfaceNameFormat": "Interface name must be in format ''wg0'', ''wg1'', etc.",
@@ -265,7 +264,8 @@
     "keepalive": "Keepalive: {seconds}s",
     "pskConfigured": "Preshared key configured",
     "importing": "Importing...",
-    "importConfig": "Import Config"
+    "importConfig": "Import Config",
+    "mtu": "MTU"
   },
   "quickSetup": {
     "setupFailed": "Setup failed",

@@ -310,7 +310,7 @@ export function QuickSetupWizard({
                   <Label htmlFor="wizard-create-client" className="cursor-pointer">
                     {t("quickSetup.createClient")}
                   </Label>
-                  {peerRequired && <p className="text-xs text-muted-foreground">{t("shared.peerRequired")}</p>}
+                  {peerRequired && <p className="text-xs text-muted-foreground">{t("validation.peerRequired")}</p>}
                 </div>
               </div>
 
