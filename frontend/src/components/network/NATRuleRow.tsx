@@ -13,7 +13,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import type { SourceNATRule, DestinationNATRule, StaticNATRule } from "@/lib/api/nat";
+import type { SourceNATRule, DestinationNATRule, NATRuleTranslation, StaticNATRule } from "@/lib/api/nat";
 import type { GroupsConfigResponse } from "@/lib/api/types/firewall-groups";
 import { natGroupMembers } from "./nat-groups";
 import { cn } from "@/lib/utils";
@@ -226,7 +226,23 @@ function NATEndpointCell({ address, fqdn, port, group, getGroupMembers }: NATEnd
   );
 }
 
+/**
+ * A rule's translation as its table cell and the drag preview show it: `address:port`, then the
+ * redirect of a destination rule (it sends the match to the router itself, with or without a port).
+ */
+export function natTranslationText(translation: NATRuleTranslation | null | undefined, redirectLabel: string): string {
+  const target =
+    translation?.address || translation?.port
+      ? `${translation.address || "-"}${translation.port ? `:${translation.port}` : ""}`
+      : "";
+  const redirect = translation?.redirect
+    ? `${redirectLabel}${translation.redirect.port ? ` :${translation.redirect.port}` : ""}`
+    : "";
+  return [target, redirect].filter(Boolean).join(" ") || "-";
+}
+
 function SourceNATContent({ rule, getGroupMembers }: { rule: SourceNATRule; getGroupMembers: GroupMembers }) {
+  const t = useTranslations("nat");
   const tc = useTranslations("common");
   const isMasquerade = rule.translation?.address === "masquerade";
 
@@ -266,8 +282,7 @@ function SourceNATContent({ rule, getGroupMembers }: { rule: SourceNATRule; getG
           </Badge>
         ) : (
           <code className="text-xs bg-green-500/10 text-green-600 dark:text-green-400 px-2 py-1 rounded font-mono">
-            {rule.translation?.address || "-"}
-            {rule.translation?.port && `:${rule.translation.port}`}
+            {natTranslationText(rule.translation, t("fields.redirect"))}
           </code>
         )}
       </TableCell>
@@ -309,15 +324,6 @@ function SourceNATContent({ rule, getGroupMembers }: { rule: SourceNATRule; getG
 function DestinationNATContent({ rule, getGroupMembers }: { rule: DestinationNATRule; getGroupMembers: GroupMembers }) {
   const t = useTranslations("nat");
   const tc = useTranslations("common");
-  const translation = rule.translation;
-  const target =
-    translation?.address || translation?.port
-      ? `${translation.address || "-"}${translation.port ? `:${translation.port}` : ""}`
-      : "";
-  // A redirect sends the match to the router itself, with or without a port.
-  const redirect = translation?.redirect
-    ? `${t("fields.redirect")}${translation.redirect.port ? ` :${translation.redirect.port}` : ""}`
-    : "";
 
   return (
     <>
@@ -350,7 +356,7 @@ function DestinationNATContent({ rule, getGroupMembers }: { rule: DestinationNAT
       </TableCell>
       <TableCell>
         <code className="text-xs bg-green-500/10 text-green-600 dark:text-green-400 px-2 py-1 rounded font-mono">
-          {[target, redirect].filter(Boolean).join(" ") || "-"}
+          {natTranslationText(rule.translation, t("fields.redirect"))}
         </code>
       </TableCell>
       <TableCell>

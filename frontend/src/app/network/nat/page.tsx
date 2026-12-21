@@ -48,7 +48,7 @@ import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-
 import { SourceNATModal } from "@/components/network/SourceNATModal";
 import { DestinationNATModal } from "@/components/network/DestinationNATModal";
 import { StaticNATModal } from "@/components/network/StaticNATModal";
-import { NATRuleRow } from "@/components/network/NATRuleRow";
+import { NATRuleRow, natTranslationText } from "@/components/network/NATRuleRow";
 import { NATReorderBanner } from "@/components/network/NATReorderBanner";
 import { natGroupLabel } from "@/components/network/nat-groups";
 import { CGNATView } from "@/components/network/CGNATView";
@@ -959,7 +959,7 @@ function NATPageInner() {
                                               </Badge>
                                             ) : (
                                               <code className="text-xs bg-green-500/10 text-green-600 dark:text-green-400 px-2 py-1 rounded font-mono">
-                                                {sRule.translation?.address || "-"}
+                                                {natTranslationText(sRule.translation, t("fields.redirect"))}
                                               </code>
                                             )}
                                           </TableCell>
@@ -987,7 +987,7 @@ function NATPageInner() {
                                           </TableCell>
                                           <TableCell>
                                             <code className="text-xs bg-green-500/10 text-green-600 dark:text-green-400 px-2 py-1 rounded font-mono">
-                                              {dRule.translation?.address || "-"}
+                                              {natTranslationText(dRule.translation, t("fields.redirect"))}
                                             </code>
                                           </TableCell>
                                         </>
