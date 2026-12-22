@@ -49,7 +49,7 @@ from .route.route_versions import get_route_mapper
 from .as_path_list import AsPathListMapper
 from .community_list import CommunityListMapper
 from .extcommunity_list import ExtCommunityListMapper
-from .large_community_list import LargeCommunityListMapper
+from .large_community_list import LargeCommunityListMapper, get_large_community_list_mapper
 from .firewall_global_options import FirewallGlobalOptionsMapper
 from .firewall_global_options.firewall_global_options_versions import get_firewall_global_options_mapper
 from .wireguard import WireGuardMapper
@@ -214,7 +214,7 @@ CommandMapperRegistry.register_feature("route", get_route_mapper)
 CommandMapperRegistry.register_feature("as_path_list", AsPathListMapper)
 CommandMapperRegistry.register_feature("community_list", CommunityListMapper)
 CommandMapperRegistry.register_feature("extcommunity_list", ExtCommunityListMapper)
-CommandMapperRegistry.register_feature("large_community_list", LargeCommunityListMapper)
+CommandMapperRegistry.register_feature("large_community_list", get_large_community_list_mapper)
 # Firewall Global Options uses factory for version-specific mappers
 CommandMapperRegistry.register_feature("firewall_global_options", get_firewall_global_options_mapper)
 # WireGuard uses factory for version-specific mappers

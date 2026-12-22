@@ -77,11 +77,13 @@ def _batch(client, kind, operations, name="L1", rule_number=None):
     return client.post(f"/vyos/{kind}/batch", json=body)
 
 
-def _reorder(client, kind, rules, name="L1"):
-    return client.post(
-        f"/vyos/{kind}/reorder",
-        json={KIND_SPEC[kind]["name_field"]: name, "rules": rules},
-    )
+def _reorder(client, kind, rule_numbers, name="LIST-B"):
+    return client.post(f"/vyos/{kind}/reorder", json={"name": name, "rule_numbers": rule_numbers})
+
+
+def _configured(kind, **kwargs):
+    """A service whose device holds SAMPLE under the family's node."""
+    return Service(config={"policy": {kind: SAMPLE}}, **kwargs)
 
 
 @pytest.mark.parametrize("kind", KINDS)
@@ -119,7 +121,7 @@ def test_batch_binds_name_rule_and_value_onto_builder_paths(monkeypatch, kind):
             {"op": f"set_{ident}_description", "value": "a, b"},
             {"op": "set_rule"},
             {"op": "set_rule_action", "value": "deny"},
-            {"op": "set_rule_regex", "value": "65000:.*"},
+            {"op": "set_rule_regex", "value": "65000:.*:1"},
             {"op": "delete_rule_description"},
         ],
         rule_number=10,
@@ -135,7 +137,7 @@ def test_batch_binds_name_rule_and_value_onto_builder_paths(monkeypatch, kind):
             {"op": "set", "path": base + ["description", "a, b"]},
             {"op": "set", "path": base + ["rule", "10"]},
             {"op": "set", "path": base + ["rule", "10", "action", "deny"]},
-            {"op": "set", "path": base + ["rule", "10", "regex", "65000:.*"]},
+            {"op": "set", "path": base + ["rule", "10", "regex", "65000:.*:1"]},
             {"op": "delete", "path": base + ["rule", "10", "description"]},
         ]
     ]
@@ -202,12 +204,12 @@ def test_reorder_validation_error_is_422_on_the_body(monkeypatch, kind):
     service = Service()
     client = _app(monkeypatch, kind, service)
 
-    response = client.post(f"/vyos/{kind}/reorder", json={"rules": []})
+    response = client.post(f"/vyos/{kind}/reorder", json={"rule_numbers": []})
 
     assert response.status_code == 422
     locs = [tuple(error["loc"]) for error in response.json()["detail"]]
-    assert ("body", KIND_SPEC[kind]["name_field"]) in locs
-    assert ("body", "rules") in locs
+    assert ("body", "name") in locs
+    assert ("body", "rule_numbers") in locs
     assert service.executed == []
 
 
@@ -219,10 +221,9 @@ def test_openapi_schema_builds(monkeypatch, kind):
 
     assert response.status_code == 200
     body = response.json()["paths"][f"/vyos/{kind}/reorder"]["post"]["requestBody"]
-    ident = KIND_SPEC[kind]["ident"]
-    assert body["content"]["application/json"]["schema"] == {"$ref": f"#/components/schemas/{ident}_ReorderRequest"}
-    schema = response.json()["components"]["schemas"][f"{ident}_ReorderRequest"]
-    assert set(schema["required"]) == {KIND_SPEC[kind]["name_field"], "rules"}
+    assert body["content"]["application/json"]["schema"] == {"$ref": "#/components/schemas/PolicyListReorderRequest"}
+    schema = response.json()["components"]["schemas"]["PolicyListReorderRequest"]
+    assert set(schema["required"]) == {"name", "rule_numbers"}
 
 
 @pytest.mark.parametrize("kind", KINDS)
@@ -238,7 +239,7 @@ def test_unknown_or_internal_op_is_400(monkeypatch, kind, op):
 
 
 @pytest.mark.parametrize("kind", KINDS)
-@pytest.mark.parametrize("name", ["", None])
+@pytest.mark.parametrize("name", ["", "   ", None])
 def test_blank_list_name_is_rejected(monkeypatch, kind, name):
     service = Service()
     client = _app(monkeypatch, kind, service)
@@ -306,10 +307,7 @@ def test_session_lookup_400_is_not_turned_into_500(monkeypatch, kind, method, pa
 
     client = _app(monkeypatch, kind, lookup=lookup)
     if body == "reorder":
-        body = {
-            KIND_SPEC[kind]["name_field"]: "L1",
-            "rules": [{"old_number": 1, "new_number": 2, "rule_data": {"rule_number": 1}}],
-        }
+        body = {"name": "L1", "rule_numbers": [1]}
     url = f"/vyos/{kind}/{path}"
     response = client.get(url) if method == "get" else client.post(url, json=body)
 
@@ -350,10 +348,7 @@ def test_each_route_checks_its_family_feature_group(monkeypatch, kind, method, p
     monkeypatch.setattr(f"{ROUTER}.require_write_permission", recorder("write"))
     body = {
         "batch": {"name": "L1", "operations": [{"op": "delete_rule"}], "rule_number": 1},
-        "reorder": {
-            KIND_SPEC[kind]["name_field"]: "L1",
-            "rules": [{"old_number": 1, "new_number": 2, "rule_data": {"rule_number": 1}}],
-        },
+        "reorder": {"name": "L1", "rule_numbers": [1]},
     }.get(path)
     url = f"/vyos/{kind}/{path}"
     response = client.get(url) if method == "get" else client.post(url, json=body)
@@ -363,67 +358,164 @@ def test_each_route_checks_its_family_feature_group(monkeypatch, kind, method, p
 
 
 @pytest.mark.parametrize("kind", KINDS)
-def test_reorder_deletes_then_resets_each_rule(monkeypatch, kind):
-    service = Service()
+def test_reorder_moves_every_leaf_in_one_commit(monkeypatch, kind):
+    service = _configured(kind)
+    refreshes = []
+    read = service.get_full_config
+
+    def get_full_config(refresh=False):
+        refreshes.append(refresh)
+        return read(refresh=refresh)
+
+    service.get_full_config = get_full_config
     client = _app(monkeypatch, kind, service)
 
-    response = _reorder(
-        client,
-        kind,
-        [
-            {"old_number": 5, "new_number": None, "rule_data": {"rule_number": 5}},
-            {
-                "old_number": 10,
-                "new_number": 5,
-                "rule_data": {"rule_number": 10, "action": "deny", "description": "d", "regex": "65000:1"},
-            },
-        ],
-    )
+    response = _reorder(client, kind, [20, 5])
 
     assert response.status_code == 200, response.text
-    label = KIND_SPEC[kind]["label"]
-    assert response.json()["success"] is True
-    assert response.json()["data"] == {"message": f"Successfully reordered 2 rules in {label} L1"}
-    base = ["policy", kind, "L1", "rule"]
+    assert response.json() == {"success": True, "data": {"message": "Rules reordered"}, "error": None}
+    # The trees come from the device, read fresh.
+    assert refreshes == [True]
+    base = ["policy", kind, "LIST-B", "rule"]
     assert service.executed == [
         [
-            {"op": "delete", "path": base + ["10"]},
+            {"op": "delete", "path": base + ["20"]},
             {"op": "delete", "path": base + ["5"]},
             {"op": "set", "path": base + ["5"]},
             {"op": "set", "path": base + ["5", "action", "deny"]},
-            {"op": "set", "path": base + ["5", "description", "d"]},
-            {"op": "set", "path": base + ["5", "regex", "65000:1"]},
+            {"op": "set", "path": base + ["5", "regex", "65000:2"]},
+            {"op": "set", "path": base + ["20"]},
+            {"op": "set", "path": base + ["20", "action", "permit"]},
+            {"op": "set", "path": base + ["20", "description", "first"]},
+            {"op": "set", "path": base + ["20", "regex", "65000:1"]},
+        ]
+    ]
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_reorder_leaves_a_rule_that_keeps_its_number_alone(monkeypatch, kind):
+    rules = {str(number): {"action": "permit", "regex": f"65000:{number}:1"} for number in (5, 10, 20)}
+    service = Service(config={"policy": {kind: {"LIST-B": {"rule": rules}}}})
+    client = _app(monkeypatch, kind, service)
+
+    response = _reorder(client, kind, [5, 20, 10])
+
+    assert response.status_code == 200, response.text
+    base = ["policy", kind, "LIST-B", "rule"]
+    assert service.executed == [
+        [
+            {"op": "delete", "path": base + ["20"]},
+            {"op": "delete", "path": base + ["10"]},
+            {"op": "set", "path": base + ["10"]},
+            {"op": "set", "path": base + ["10", "action", "permit"]},
+            {"op": "set", "path": base + ["10", "regex", "65000:20:1"]},
+            {"op": "set", "path": base + ["20"]},
+            {"op": "set", "path": base + ["20", "action", "permit"]},
+            {"op": "set", "path": base + ["20", "regex", "65000:10:1"]},
         ]
     ]
 
 
 @pytest.mark.parametrize("kind", KINDS)
 @pytest.mark.parametrize(
-    "rules",
-    [
-        [],
-        [
-            {"old_number": 1, "new_number": 2, "rule_data": {"rule_number": 1}},
-            {"old_number": 1, "new_number": 3, "rule_data": {"rule_number": 1}},
-        ],
-        [
-            {"old_number": 1, "new_number": 3, "rule_data": {"rule_number": 1}},
-            {"old_number": 2, "new_number": 3, "rule_data": {"rule_number": 2}},
-        ],
-        [{"old_number": 0, "new_number": 1, "rule_data": {"rule_number": 0}}],
-        [{"old_number": 1, "new_number": 65536, "rule_data": {"rule_number": 1}}],
-        [{"old_number": 1, "new_number": 2, "rule_data": {"rule_number": 1, "action": "allow"}}],
-    ],
-    ids=["empty", "duplicate-old", "duplicate-new", "old-zero", "new-too-large", "bad-action"],
+    "config",
+    [{"policy": None}, {"policy": {"as-path-list": "x"}}, {"policy": []}, None],
+    ids=["no-policy", "scalar-family", "list-policy", "none"],
 )
-def test_reorder_rejects_a_bad_rule_list(monkeypatch, kind, rules):
+def test_reorder_on_an_unexpected_tree_is_404(monkeypatch, kind, config):
     service = Service()
+    service.get_full_config = lambda refresh=False: config
     client = _app(monkeypatch, kind, service)
 
-    response = _reorder(client, kind, rules)
+    assert _reorder(client, kind, [5, 20]).status_code == 404
+    assert service.executed == []
+
+
+def test_rule_trees_skips_a_rule_key_that_is_not_a_number():
+    mapper = cast(PolicyListMapper, CommandMapperRegistry.get_mapper("as_path_list", "1.5"))
+    config = {"policy": {"as-path-list": {"L1": {"rule": {"10": {"action": "permit"}, "x": {}}}, "L2": "bare"}}}
+
+    assert mapper.rule_trees(config, "L1") == {10: {"action": "permit"}}
+    assert mapper.rule_trees(config, "L2") == {}
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_reorder_same_order_commits_nothing(monkeypatch, kind):
+    service = _configured(kind)
+    client = _app(monkeypatch, kind, service)
+
+    response = _reorder(client, kind, [5, 20])
+
+    assert response.status_code == 200
+    assert response.json() == {"success": True, "data": {"message": "Rules reordered"}, "error": None}
+    assert service.executed == []
+
+
+@pytest.mark.parametrize("kind", KINDS)
+@pytest.mark.parametrize("rule_numbers", [[20], [20, 5, 7], [5, 7]], ids=["missing", "extra", "other"])
+def test_reorder_rejects_a_list_that_is_not_every_rule(monkeypatch, kind, rule_numbers):
+    service = _configured(kind)
+    client = _app(monkeypatch, kind, service)
+
+    response = _reorder(client, kind, rule_numbers)
+
+    assert response.status_code == 400
+    assert response.json() == {"detail": "rule_numbers must list every rule of the list"}
+    assert service.executed == []
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_reorder_missing_list_is_404(monkeypatch, kind):
+    service = _configured(kind)
+    client = _app(monkeypatch, kind, service)
+
+    response = _reorder(client, kind, [5, 20], name="NOPE")
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": f"{KIND_SPEC[kind]['label']} NOPE not found"}
+    assert service.executed == []
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_reorder_reads_only_the_family_of_the_route(monkeypatch, kind):
+    other = next(k for k in KINDS if k != kind)
+    service = Service(config={"policy": {other: SAMPLE}})
+    client = _app(monkeypatch, kind, service)
+
+    assert _reorder(client, kind, [20, 5]).status_code == 404
+    assert service.executed == []
+
+
+@pytest.mark.parametrize("kind", KINDS)
+@pytest.mark.parametrize("rule_numbers", [[], [5, 5]], ids=["empty", "repeated"])
+def test_reorder_rejects_a_bad_rule_list(monkeypatch, kind, rule_numbers):
+    service = _configured(kind)
+    client = _app(monkeypatch, kind, service)
+
+    response = _reorder(client, kind, rule_numbers)
 
     assert response.status_code == 422
     assert service.executed == []
+
+
+def test_rule_trees_and_tree_paths_keep_every_leaf():
+    mapper = cast(PolicyListMapper, CommandMapperRegistry.get_mapper("as_path_list", "1.5"))
+    config = {"policy": {"as-path-list": SAMPLE}}
+
+    assert mapper.rule_trees(config, "NOPE") is None
+    assert mapper.rule_trees({}, "LIST-B") is None
+    assert mapper.rule_trees(config, "LIST-A") == {}
+    trees = mapper.rule_trees(config, "LIST-B")
+    assert trees == {20: SAMPLE["LIST-B"]["rule"]["20"], 5: SAMPLE["LIST-B"]["rule"]["5"]}
+    base = ["policy", "as-path-list", "LIST-B", "rule", "7"]
+    assert mapper.rule_tree_paths("LIST-B", "7", trees[5]) == [
+        base,
+        base + ["action", "permit"],
+        base + ["description", "first"],
+        base + ["regex", "65000:1"],
+    ]
+    # A rule the device holds bare still recreates its node.
+    assert mapper.rule_tree_paths("LIST-B", "7", None) == [base]
 
 
 @pytest.mark.parametrize("kind", KINDS)
@@ -459,11 +551,53 @@ def test_parse_config_returns_the_client_shape(kind):
 
 
 @pytest.mark.parametrize("kind", KINDS)
-@pytest.mark.parametrize("config", [{}, {"policy": {}}, {"policy": {"route-map": {"X": {}}}}])
+@pytest.mark.parametrize(
+    "config",
+    [{}, {"policy": {}}, {"policy": {"route-map": {"X": {}}}}, {"policy": None}, {"policy": []}, {"policy": "x"}],
+)
 def test_unconfigured_parse_has_the_same_shape(kind, config):
     mapper = cast(PolicyListMapper, CommandMapperRegistry.get_mapper(KIND_SPEC[kind]["ident"], "1.4"))
 
     assert mapper.parse_config(config) == {KIND_SPEC[kind]["lists_field"]: [], "total": 0}
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_parse_reads_an_unexpected_node_as_empty_and_invents_no_leaf(monkeypatch, kind):
+    lists_field = KIND_SPEC[kind]["lists_field"]
+    config = {
+        "policy": {
+            kind: {
+                "BARE": "x",
+                "ODD": {"rule": {"10": {"regex": "65000:1:1"}, "x": {"action": "deny"}, "20": "y"}},
+                "FLAT": {"rule": []},
+            }
+        }
+    }
+    mapper = cast(PolicyListMapper, CommandMapperRegistry.get_mapper(KIND_SPEC[kind]["ident"], "1.5"))
+
+    parsed = mapper.parse_config(config)
+
+    assert parsed == {
+        lists_field: [
+            {"name": "BARE", "description": None, "rules": []},
+            {
+                "name": "ODD",
+                "description": None,
+                "rules": [
+                    # No action leaf on the device: none is shown, not a made-up permit.
+                    {"rule_number": 10, "description": None, "action": None, "regex": "65000:1:1"},
+                    {"rule_number": 20, "description": None, "action": None, "regex": None},
+                ],
+            },
+            {"name": "FLAT", "description": None, "rules": []},
+        ],
+        "total": 3,
+    }
+    # The same tree through the route and its response model.
+    service = Service(config=config)
+    response = _app(monkeypatch, kind, service).get(f"/vyos/{kind}/config")
+    assert response.status_code == 200, response.text
+    assert response.json() == parsed
 
 
 @pytest.mark.parametrize("kind", KINDS)
@@ -490,32 +624,22 @@ def test_config_route_returns_parse_config_through_the_response_model(monkeypatc
 
 @pytest.mark.parametrize("kind", KINDS)
 def test_reorder_rejected_commit_is_success_false(monkeypatch, kind):
-    service = Service(status=400, error="Commit failed")
+    service = _configured(kind, status=400, error="Commit failed")
     client = _app(monkeypatch, kind, service)
 
-    response = _reorder(
-        client,
-        kind,
-        [{"old_number": 10, "new_number": 5, "rule_data": {"rule_number": 10}}],
-    )
+    response = _reorder(client, kind, [20, 5])
 
     assert response.status_code == 200
-    assert response.json()["success"] is False
-    assert response.json()["error"] == "Commit failed"
-    assert response.json()["data"] is None
+    assert response.json() == {"success": False, "data": None, "error": "Commit failed"}
 
 
 @pytest.mark.parametrize("kind", KINDS)
-def test_reorder_blank_list_name_is_rejected(monkeypatch, kind):
-    service = Service()
+@pytest.mark.parametrize("name", ["", "   "])
+def test_reorder_blank_list_name_is_rejected(monkeypatch, kind, name):
+    service = _configured(kind)
     client = _app(monkeypatch, kind, service)
 
-    response = _reorder(
-        client,
-        kind,
-        [{"old_number": 10, "new_number": 5, "rule_data": {"rule_number": 10}}],
-        name="",
-    )
+    response = _reorder(client, kind, [20, 5], name=name)
 
     assert response.status_code == 422
     assert service.executed == []

@@ -13,7 +13,6 @@ import { useEffect, useState, useCallback } from "react";
 import { useTranslations } from "next-intl";
 import {
   DndContext,
-  type Announcements,
   type DragEndEvent,
   closestCenter,
   KeyboardSensor,
@@ -29,6 +28,7 @@ import {
   type RouteMapRule,
 } from "@/lib/api/route-map";
 import { reorderMoveCount } from "@/lib/api/prefix-list-save-ops";
+import { ruleDragAccessibility } from "@/lib/rule-drag-accessibility";
 import { asPathListService } from "@/lib/api/as-path-list";
 import { communityListService, extcommunityListService, largeCommunityListService } from "@/lib/api/policy-list";
 import { accessListService } from "@/lib/api/access-list";
@@ -261,20 +261,6 @@ export default function RouteMapPage() {
     setReorderedRules([]);
     setReorderError(null);
   }, []);
-
-  /** Screen-reader text for a keyboard or pointer reorder, naming the rules by number. */
-  const dragAnnouncements: Announcements = {
-    onDragStart: ({ active }) => t("dnd.start", { number: String(active.id) }),
-    onDragOver: ({ active, over }) =>
-      over
-        ? t("dnd.over", { number: String(active.id), target: String(over.id) })
-        : t("dnd.overNone", { number: String(active.id) }),
-    onDragEnd: ({ active, over }) =>
-      over
-        ? t("dnd.end", { number: String(active.id), target: String(over.id) })
-        : t("dnd.endNone", { number: String(active.id) }),
-    onDragCancel: ({ active }) => t("dnd.cancel", { number: String(active.id) }),
-  };
 
   const handleDragEnd = (event: DragEndEvent) => {
     const { active, over } = event;
@@ -576,10 +562,7 @@ export default function RouteMapPage() {
                         sensors={sensors}
                         collisionDetection={closestCenter}
                         onDragEnd={handleDragEnd}
-                        accessibility={{
-                          screenReaderInstructions: { draggable: t("dnd.instructions") },
-                          announcements: dragAnnouncements,
-                        }}
+                        accessibility={ruleDragAccessibility(tc)}
                       >
                         <Table>
                           <TableHeader>

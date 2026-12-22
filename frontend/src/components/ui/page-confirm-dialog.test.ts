@@ -47,6 +47,7 @@ const CALLERS = [
   "src/components/ospfv3/Ospfv3Content.tsx",
   "src/components/pim/PimContent.tsx",
   "src/components/pim6/Pim6Content.tsx",
+  "src/components/policies/PolicyListContent.tsx",
   "src/components/qos/QoSContent.tsx",
   "src/components/rip/RipContent.tsx",
   "src/components/ripng/RipngContent.tsx",
@@ -130,6 +131,14 @@ const REMOVED_COPIES = [
   "src/components/ospfv3/DeleteOspfv3Modal.tsx",
   "src/components/pim/DeletePimItemModal.tsx",
   "src/components/pim6/DeletePim6ItemModal.tsx",
+  "src/components/policies/DeleteAsPathListModal.tsx",
+  "src/components/policies/DeleteAsPathListRuleModal.tsx",
+  "src/components/policies/DeleteCommunityListModal.tsx",
+  "src/components/policies/DeleteCommunityListRuleModal.tsx",
+  "src/components/policies/DeleteExtCommunityListModal.tsx",
+  "src/components/policies/DeleteExtCommunityListRuleModal.tsx",
+  "src/components/policies/DeleteLargeCommunityListModal.tsx",
+  "src/components/policies/DeleteLargeCommunityListRuleModal.tsx",
   "src/components/qos/QoSConfirmDeleteModal.tsx",
   "src/components/rip/DeleteRipModal.tsx",
   "src/components/ripng/DeleteRipngModal.tsx",
@@ -662,6 +671,36 @@ describe("page confirm dialog", () => {
       assert.match(messages.policyBoundConfirm, /\{interfaces\}/, locale);
     }
     assert.doesNotMatch(page, /setDeleteSaving|setDeleteError|handleDelete|deleteTarget/);
+  });
+
+  it("confirms a policy list or rule delete in one dialog and closes it when a refresh drops the subject", () => {
+    const page = read("src/components/policies/PolicyListContent.tsx");
+    // Only the subject is state; the action is built from it each render and stays while the dialog closes.
+    assert.match(page, /\{hasWrite && \(\n\s*<PageConfirmDialog\n\s*open=\{confirmOpen\}\n\s*onOpenChange=\{setConfirmOpen\}\n\s*action=\{confirmSubject && pageConfirm\(confirmSubject\)\}\n\s*\/>\n\s*\)\}/);
+    assert.equal(page.match(/<PageConfirmDialog\b/g)?.length, 1);
+    assert.doesNotMatch(page, /useState<PageConfirmAction|setConfirm\(/);
+    assert.equal(page.match(/setConfirmSubject\(/g)?.length, 1);
+    assert.match(page, /const openConfirm = \(subject: ConfirmSubject\) => \{\n\s*if \(!hasWrite\) return;\n\s*setConfirmSubject\(subject\);\n\s*setConfirmOpen\(true\);\n\s*\};/);
+    assert.match(page, /const pageConfirm = \(\{ list, rule \}: ConfirmSubject\): PageConfirmAction =>\n\s*rule === null/);
+    assert.match(page, /if \(confirmOpen && !subjectPresent\) setConfirmOpen\(false\);/);
+    assert.equal(page.match(/openConfirm\(\{ list: /g)?.length, 2);
+    // A refused commit throws from the client, so the dialog stays open with the device text.
+    assert.match(page, /run: answeredRun\(\(\) => service\.deleteList\(list\), t\(`kinds\.\$\{family\}\.deleteListFailed`\)\),/);
+    assert.match(page, /run: answeredRun\(\(\) => service\.deleteRule\(list, rule\), t\("deleteRuleFailed"\)\),/);
+    assert.equal(page.match(/destructive: true,/g)?.length, 2);
+    assert.equal(page.match(/confirmLabel: tc\("delete"\),/g)?.length, 2);
+    // A deleted list drops the selection; both deletes re-read without the spinner.
+    assert.match(page, /setSelectedListName\(\(selected\) => \(selected === list \? null : selected\)\);\n\s*void reload\(\);/);
+    assert.match(page, /onSuccess: \(\) => void reload\(\),/);
+    for (const locale of ["en", "zh-CN"]) {
+      const messages = JSON.parse(read(`messages/${locale}/policyList.json`));
+      assert.deepEqual(Object.keys(messages.kinds), ["asPath", "community", "extcommunity", "largeCommunity"], locale);
+      for (const kind of Object.keys(messages.kinds)) {
+        assert.match(messages.kinds[kind].deleteListConfirm, /\{name\}.*[?？]$/, `${locale} ${kind}`);
+      }
+      assert.match(messages.deleteRuleConfirm, /[?？]$/, locale);
+      for (const value of ["{number}", "{name}"]) assert.ok(messages.deleteRuleConfirm.includes(value), `${locale} ${value}`);
+    }
   });
 
   it("names the VRF the confirm was opened for and closes it when another VRF is shown", () => {

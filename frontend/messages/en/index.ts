@@ -4,7 +4,6 @@
 import accessList from "./accessList.json";
 import admin from "./admin.json";
 import appsCatalog from "./appsCatalog.json";
-import asPathList from "./asPathList.json";
 import authentication from "./authentication.json";
 import babel from "./babel.json";
 import backupBugReport from "./backupBugReport.json";
@@ -14,7 +13,6 @@ import bonding from "./bonding.json";
 import bridgeInterface from "./bridgeInterface.json";
 import broadcastRelay from "./broadcastRelay.json";
 import common from "./common.json";
-import communityList from "./communityList.json";
 import configChanges from "./configChanges.json";
 import configSync from "./configSync.json";
 import conntrackSync from "./conntrackSync.json";
@@ -32,7 +30,6 @@ import dnsForwarding from "./dnsForwarding.json";
 import dummy from "./dummy.json";
 import ethernet from "./ethernet.json";
 import eventHandler from "./eventHandler.json";
-import extcommunityList from "./extcommunityList.json";
 import failover from "./failover.json";
 import firewallBridge from "./firewallBridge.json";
 import firewallCommon from "./firewallCommon.json";
@@ -57,7 +54,6 @@ import isis from "./isis.json";
 import l2tp from "./l2tp.json";
 import l2tpv3 from "./l2tpv3.json";
 import language from "./language.json";
-import largeCommunityList from "./largeCommunityList.json";
 import lldp from "./lldp.json";
 import localRoute from "./localRoute.json";
 import login from "./login.json";
@@ -82,6 +78,7 @@ import pim from "./pim.json";
 import pim6 from "./pim6.json";
 import pki from "./pki.json";
 import pkiCerts from "./pkiCerts.json";
+import policyList from "./policyList.json";
 import power from "./power.json";
 import pppoe from "./pppoe.json";
 import pppoeServer from "./pppoeServer.json";
@@ -142,7 +139,6 @@ const messages = {
   accessList,
   admin,
   appsCatalog,
-  asPathList,
   authentication,
   babel,
   backupBugReport,
@@ -152,7 +148,6 @@ const messages = {
   bridgeInterface,
   broadcastRelay,
   common,
-  communityList,
   configChanges,
   configSync,
   conntrackSync,
@@ -170,7 +165,6 @@ const messages = {
   dummy,
   ethernet,
   eventHandler,
-  extcommunityList,
   failover,
   firewallBridge,
   firewallCommon,
@@ -195,7 +189,6 @@ const messages = {
   l2tp,
   l2tpv3,
   language,
-  largeCommunityList,
   lldp,
   localRoute,
   login,
@@ -220,6 +213,7 @@ const messages = {
   pim6,
   pki,
   pkiCerts,
+  policyList,
   power,
   pppoe,
   pppoeServer,

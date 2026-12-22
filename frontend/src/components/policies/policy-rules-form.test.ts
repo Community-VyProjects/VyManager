@@ -1,15 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
-  AsPathListService,
-  type AsPathListBatchRequest,
-  type AsPathListRule,
-} from "@/lib/api/as-path-list";
-import {
-  PolicyListService,
-  type PolicyListBatchRequest,
-} from "@/lib/api/policy-list";
-import {
   LocalRouteService,
   type LocalRouteBatchRequest,
   type LocalRouteRule,
@@ -19,13 +10,6 @@ import type { VyOSResponse } from "@/lib/types/api";
 import type { PrefixListCapabilitiesResponse, PrefixListRule } from "@/lib/api/prefix-list";
 import { familyLabel, geLeBounds, sectionTarget, suggestedRuleNumber } from "./prefix-list-rule-form";
 import {
-  emptyRegexListRuleDraft,
-  regexListRuleDraftFrom,
-  submitAsPathRuleCreate,
-  submitAsPathRuleUpdate,
-  validateRegexListRule,
-} from "./policy-list-rule-form";
-import {
   emptyLocalRouteDraft,
   localRouteDraftFrom,
   submitLocalRouteCreate,
@@ -34,22 +18,6 @@ import {
 } from "./local-route-form";
 import { endpointParts, suggestedRuleNumber as suggestedAccessRuleNumber } from "./access-list-rule-form";
 
-class RecordingAsPath extends AsPathListService {
-  calls: AsPathListBatchRequest[] = [];
-  async batchConfigure(request: AsPathListBatchRequest): Promise<VyOSResponse> {
-    this.calls.push(request);
-    return { success: true };
-  }
-}
-
-class RecordingPolicy extends PolicyListService {
-  calls: PolicyListBatchRequest[] = [];
-  async batchConfigure(request: PolicyListBatchRequest): Promise<VyOSResponse> {
-    this.calls.push(request);
-    return { success: true };
-  }
-}
-
 class RecordingLocal extends LocalRouteService {
   calls: LocalRouteBatchRequest[] = [];
   async batchConfigure(request: LocalRouteBatchRequest): Promise<VyOSResponse> {
@@ -57,13 +25,6 @@ class RecordingLocal extends LocalRouteService {
     return { success: true };
   }
 }
-
-const storedAsPath: AsPathListRule = {
-  rule_number: 10,
-  description: "corp",
-  action: "permit",
-  regex: "^65000_",
-};
 
 const storedLocal: LocalRouteRule = {
   rule_number: 10,
@@ -77,90 +38,6 @@ const storedLocal: LocalRouteRule = {
   table: "main",
   vrf: null,
 };
-
-describe("as-path list rule create", () => {
-  it("rejects a missing regex", () => {
-    assert.equal(validateRegexListRule(emptyRegexListRuleDraft()), "regexRequired");
-  });
-
-  it("emits only the fields the operator filled in", async () => {
-    const service = new RecordingAsPath();
-    const draft = emptyRegexListRuleDraft();
-    draft.ruleNumber = 10;
-    draft.regex = "^65000_";
-    draft.description = "corp";
-    await submitAsPathRuleCreate("ASP", draft, service);
-    assert.equal(service.calls.length, 1);
-    assert.deepEqual(service.calls[0], {
-      name: "ASP",
-      rule_number: 10,
-      operations: [
-        { op: "set_rule" },
-        { op: "set_rule_description", value: "corp" },
-        { op: "set_rule_action", value: "permit" },
-        { op: "set_rule_regex", value: "^65000_" },
-      ],
-    });
-  });
-});
-
-describe("as-path list rule update", () => {
-  it("sends nothing when the operator changed nothing", async () => {
-    const service = new RecordingAsPath();
-    const result = await submitAsPathRuleUpdate(
-      "ASP",
-      storedAsPath,
-      regexListRuleDraftFrom(storedAsPath),
-      service,
-    );
-    assert.equal(result, null);
-    assert.equal(service.calls.length, 0);
-  });
-
-  it("deletes a cleared description", async () => {
-    const service = new RecordingAsPath();
-    const draft = regexListRuleDraftFrom(storedAsPath);
-    draft.description = "";
-    await submitAsPathRuleUpdate("ASP", storedAsPath, draft, service);
-    assert.equal(service.calls.length, 1);
-    assert.deepEqual(service.calls[0].operations, [{ op: "delete_rule_description" }]);
-  });
-
-  it("does not emit a delete for an already-empty description", async () => {
-    const service = new RecordingAsPath();
-    const current = { ...storedAsPath, description: null };
-    const result = await submitAsPathRuleUpdate(
-      "ASP",
-      current,
-      regexListRuleDraftFrom(current),
-      service,
-    );
-    assert.equal(result, null);
-    assert.equal(service.calls.length, 0);
-  });
-
-  it("writes the stored rule number when the draft number was altered", async () => {
-    const service = new RecordingAsPath();
-    const draft = regexListRuleDraftFrom(storedAsPath);
-    draft.ruleNumber = 999;
-    draft.description = "new";
-    await submitAsPathRuleUpdate("ASP", storedAsPath, draft, service);
-    assert.equal(service.calls[0].rule_number, 10);
-  });
-});
-
-describe("community list rule create uses the policy-list service", () => {
-  it("emits set_rule on the community-list batch", async () => {
-    const service = new RecordingPolicy("community-list");
-    const draft = emptyRegexListRuleDraft();
-    draft.ruleNumber = 5;
-    draft.regex = "_65000:";
-    const { submitCommunityRuleCreate } = await import("./policy-list-rule-form");
-    await submitCommunityRuleCreate("CL", draft, service);
-    assert.deepEqual(service.calls[0].operations[0], { op: "set_rule" });
-    assert.equal(service.calls[0].name, "CL");
-  });
-});
 
 describe("local route create", () => {
   it("rejects a table route with no match", () => {

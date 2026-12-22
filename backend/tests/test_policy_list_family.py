@@ -38,11 +38,11 @@ def test_policy_list_kind_paths(kind, version):
     builder = cls(version=version)
     getattr(builder, set_op)(NAME)
     getattr(builder, delete_op)(NAME)
-    builder.set_rule_regex(NAME, RULE, "65000:.*")
+    builder.set_rule_regex(NAME, RULE, "65000:.*:1")
     assert builder.get_operations() == [
         {"op": "set", "path": ["policy", kind, NAME]},
         {"op": "delete", "path": ["policy", kind, NAME]},
-        {"op": "set", "path": ["policy", kind, NAME, "rule", RULE, "regex", "65000:.*"]},
+        {"op": "set", "path": ["policy", kind, NAME, "rule", RULE, "regex", "65000:.*:1"]},
     ]
 
 
