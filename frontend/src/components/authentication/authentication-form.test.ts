@@ -14,7 +14,6 @@ import {
   grantUsesFeatures,
   groupNames,
   mappingGrantSeed,
-  needsDiscoveryUrl,
   providerConfirmSubjectPresent,
   providerCreateInput,
   providerDraftFrom,
@@ -65,7 +64,6 @@ describe("the provider catalogue", () => {
   it("asks for a discovery URL exactly where the catalogue has none, and has an example for each", () => {
     for (const provider of WELL_KNOWN_PROVIDERS) {
       const typed = !provider.discoveryUrl && !provider.requiresManualEndpoints;
-      assert.equal(needsDiscoveryUrl(provider.providerId), typed, provider.providerId);
       assert.equal(discoveryExample(provider.providerId) !== null, typed, provider.providerId);
     }
     assert.match(discoveryExample("keycloak") ?? "", /^https:\/\/.+\/\.well-known\/openid-configuration$/);
@@ -130,7 +128,7 @@ describe("a provider draft", () => {
     });
   });
 
-  it("needs a client id, a secret on create only, and a discovery URL where one is typed", () => {
+  it("needs a client id, and a secret on create only", () => {
     const google = providerDraftFrom(known("google"), null);
     assert.equal(providerDraftProblem(known("google"), google, false), "form.clientIdRequired");
     assert.equal(providerDraftProblem(known("google"), { ...google, clientId: " id " }, false), "form.clientSecretRequired");
@@ -138,39 +136,159 @@ describe("a provider draft", () => {
     assert.equal(providerDraftProblem(known("google"), { ...google, clientId: "id", clientSecret: "s" }, false), null);
     // An edit keeps the stored secret when none is typed.
     assert.equal(providerDraftProblem(known("google"), { ...google, clientId: "id" }, true), null);
-    const okta = { ...providerDraftFrom(known("okta"), null), clientId: "id", clientSecret: "s" };
-    assert.equal(providerDraftProblem(known("okta"), okta, false), "form.discoveryRequired");
-    assert.equal(providerDraftProblem(known("okta"), { ...okta, discoveryUrl: "https://x.okta.com/d" }, false), null);
   });
+});
 
-  it("creates the provider disabled, leaving empty endpoints out", () => {
-    const draft = { ...providerDraftFrom(known("google"), null), clientId: " id ", clientSecret: " s ", scopes: " " };
-    assert.deepEqual(providerCreateInput(known("google"), draft), {
+describe("the endpoints a provider save stores", () => {
+  const GOOGLE_DISCOVERY = "https://accounts.google.com/.well-known/openid-configuration";
+  const filledIn = (providerId: string) => ({ ...providerDraftFrom(known(providerId), null), clientId: "id", clientSecret: "s" });
+  const custom = known("custom-oidc");
+  // A stored provider the catalogue does not know, as the edit dialog shows it.
+  const unknown = catalogueEntryFor(stored({ providerId: "corp-sso", displayName: "Corp", scopes: "openid" }), "Custom provider");
+
+  it("are the catalogue's for a field left blank, on create", () => {
+    // What the placeholder shows is what is saved: sign-in has no fallback to the catalogue.
+    const google = { ...filledIn("google"), discoveryUrl: "  ", scopes: " " };
+    assert.equal(providerDraftProblem(known("google"), google, false), null);
+    assert.deepEqual(providerCreateInput(known("google"), google), {
       providerId: "google",
       displayName: "Google",
       clientId: "id",
       clientSecret: "s",
       enabled: false,
-      discoveryUrl: "https://accounts.google.com/.well-known/openid-configuration",
+      discoveryUrl: GOOGLE_DISCOVERY,
       authorizationUrl: undefined,
       tokenUrl: undefined,
       userInfoUrl: undefined,
-      scopes: undefined,
+      scopes: "openid email profile",
+    });
+    const github = { ...filledIn("github"), authorizationUrl: "", tokenUrl: " ", userInfoUrl: "", scopes: "" };
+    assert.equal(providerDraftProblem(known("github"), github, false), null);
+    const created = providerCreateInput(known("github"), github);
+    assert.equal(created.discoveryUrl, undefined);
+    assert.equal(created.authorizationUrl, "https://github.com/login/oauth/authorize");
+    assert.equal(created.tokenUrl, "https://github.com/login/oauth/access_token");
+    assert.equal(created.userInfoUrl, "https://api.github.com/user");
+    assert.equal(created.scopes, "read:user user:email");
+  });
+
+  it("are the catalogue's for a field blanked on an edit, never an empty text", () => {
+    const google = stored({ discoveryUrl: "https://old.example.com/d", scopes: "openid" });
+    const draft = { ...providerDraftFrom(known("google"), google), discoveryUrl: "  ", scopes: "" };
+    assert.equal(providerDraftProblem(known("google"), draft, true), null);
+    assert.deepEqual(providerUpdateInput(known("google"), google, draft), {
+      clientId: "client-1",
+      discoveryUrl: GOOGLE_DISCOVERY,
+      scopes: "openid email profile",
+    });
+    const github = stored({
+      providerId: "github",
+      authorizationUrl: "https://ghe.example.com/authorize",
+      tokenUrl: "https://ghe.example.com/token",
+      userInfoUrl: "https://ghe.example.com/user",
+      scopes: "read:user user:email",
+    });
+    const blanked = { ...providerDraftFrom(known("github"), github), tokenUrl: "" };
+    assert.deepEqual(providerUpdateInput(known("github"), github, blanked), {
+      clientId: "client-1",
+      tokenUrl: "https://github.com/login/oauth/access_token",
     });
   });
 
-  it("sends a cleared endpoint as empty text on an edit, and the secret only when one was typed", () => {
-    const draft = providerDraftFrom(known("google"), stored({ discoveryUrl: "https://old.example.com/d", scopes: "openid" }));
-    assert.deepEqual(providerUpdateInput({ ...draft, discoveryUrl: "  ", scopes: " openid email " }), {
+  it("are what was typed", () => {
+    const google = stored({ discoveryUrl: GOOGLE_DISCOVERY, scopes: "openid email profile" });
+    const draft = { ...providerDraftFrom(known("google"), google), discoveryUrl: " https://new.example.com/d ", scopes: " openid email " };
+    assert.deepEqual(providerUpdateInput(known("google"), google, draft), {
       clientId: "client-1",
-      discoveryUrl: "",
-      authorizationUrl: "",
-      tokenUrl: "",
-      userInfoUrl: "",
+      discoveryUrl: "https://new.example.com/d",
       scopes: "openid email",
     });
-    assert.equal(providerUpdateInput({ ...draft, clientSecret: " new " }).clientSecret, "new");
-    assert.equal("clientSecret" in providerUpdateInput({ ...draft, clientSecret: "   " }), false);
+  });
+
+  it("send nothing for an endpoint or the scopes an edit left as stored", () => {
+    const google = stored({ discoveryUrl: GOOGLE_DISCOVERY, scopes: "openid email profile" });
+    assert.deepEqual(providerUpdateInput(known("google"), google, providerDraftFrom(known("google"), google)), { clientId: "client-1" });
+    const keycloak = stored({ providerId: "keycloak", discoveryUrl: "https://kc.example.com/d", scopes: "openid groups" });
+    assert.deepEqual(providerUpdateInput(known("keycloak"), keycloak, providerDraftFrom(known("keycloak"), keycloak)), {
+      clientId: "client-1",
+    });
+    // Endpoints the form does not show for this provider are left alone too.
+    const explicit = stored({ providerId: "corp-sso", authorizationUrl: "https://sso/a", tokenUrl: "https://sso/t", scopes: "openid" });
+    assert.deepEqual(providerUpdateInput(unknown, explicit, providerDraftFrom(unknown, explicit)), { clientId: "client-1" });
+  });
+
+  it("repair a stored provider that lost an endpoint the catalogue has", () => {
+    const broken = stored({ discoveryUrl: null, scopes: null });
+    assert.deepEqual(providerUpdateInput(known("google"), broken, providerDraftFrom(known("google"), broken)), {
+      clientId: "client-1",
+      discoveryUrl: GOOGLE_DISCOVERY,
+      scopes: "openid email profile",
+    });
+  });
+
+  it("send the secret only when one was typed", () => {
+    const google = stored({ discoveryUrl: GOOGLE_DISCOVERY, scopes: "openid email profile" });
+    const draft = providerDraftFrom(known("google"), google);
+    assert.equal(providerUpdateInput(known("google"), google, { ...draft, clientSecret: " new " }).clientSecret, "new");
+    assert.equal("clientSecret" in providerUpdateInput(known("google"), google, { ...draft, clientSecret: "   " }), false);
+  });
+
+  it("are complete for a custom provider with a discovery URL alone", () => {
+    const draft = { ...filledIn("custom-oidc"), discoveryUrl: " https://idp.example.com/d " };
+    assert.equal(providerDraftProblem(custom, draft, false), null);
+    const created = providerCreateInput(custom, draft);
+    assert.equal(created.discoveryUrl, "https://idp.example.com/d");
+    assert.equal(created.authorizationUrl, undefined);
+    assert.equal(created.tokenUrl, undefined);
+  });
+
+  it("refuse a custom provider with nothing, on create and on an edit that blanks its discovery URL", () => {
+    assert.equal(providerDraftProblem(custom, filledIn("custom-oidc"), false), "form.discoveryRequired");
+    assert.equal(providerDraftProblem(known("okta"), filledIn("okta"), false), "form.discoveryRequired");
+    const row = stored({ providerId: "custom-oidc", discoveryUrl: "https://idp.example.com/d" });
+    assert.equal(providerDraftProblem(custom, providerDraftFrom(custom, row), true), null);
+    assert.equal(providerDraftProblem(custom, { ...providerDraftFrom(custom, row), discoveryUrl: " " }, true), "form.discoveryRequired");
+    const other = stored({ providerId: "corp-sso", discoveryUrl: "https://sso/d", scopes: "openid" });
+    assert.equal(providerDraftProblem(unknown, { ...providerDraftFrom(unknown, other), discoveryUrl: "" }, true), "form.discoveryRequired");
+  });
+
+  it("take the explicit endpoints in place of a discovery URL: an authorization URL with a token URL", () => {
+    const manual = { defaultScopes: "openid", requiresManualEndpoints: true };
+    const draft = { ...filledIn("custom-oidc"), discoveryUrl: "" };
+    assert.equal(providerDraftProblem(manual, draft, false), "form.authorizationUrlRequired");
+    assert.equal(providerDraftProblem(manual, { ...draft, authorizationUrl: "https://sso/a" }, false), "form.tokenUrlRequired");
+    assert.equal(providerDraftProblem(manual, { ...draft, tokenUrl: "https://sso/t" }, false), "form.authorizationUrlRequired");
+    // The user-info URL is not needed: the profile is read from the id_token without one.
+    assert.equal(providerDraftProblem(manual, { ...draft, authorizationUrl: "https://sso/a", tokenUrl: "https://sso/t" }, false), null);
+    // A stored provider with explicit endpoints may lose its discovery URL, and only then is an empty text sent.
+    const row = stored({ providerId: "corp-sso", discoveryUrl: "https://sso/d", authorizationUrl: "https://sso/a", tokenUrl: "https://sso/t", scopes: "openid" });
+    const cleared = { ...providerDraftFrom(unknown, row), discoveryUrl: "" };
+    assert.equal(providerDraftProblem(unknown, cleared, true), null);
+    assert.deepEqual(providerUpdateInput(unknown, row, cleared), { clientId: "client-1", discoveryUrl: "" });
+  });
+
+  it("leave no catalogue provider without the endpoints sign-in needs, whatever is blanked", () => {
+    for (const provider of WELL_KNOWN_PROVIDERS) {
+      const blank = { clientId: "id", clientSecret: "s", discoveryUrl: "", authorizationUrl: "", tokenUrl: "", userInfoUrl: "", scopes: "" };
+      const created = providerCreateInput(provider, blank);
+      const usable = !!created.discoveryUrl || (!!created.authorizationUrl && !!created.tokenUrl);
+      // Either the save is refused, or what it stores is a set sign-in can use.
+      assert.equal(providerDraftProblem(provider, blank, false) === null, usable, provider.providerId);
+      assert.equal(usable, discoveryExample(provider.providerId) === null, provider.providerId);
+      assert.ok(created.scopes, provider.providerId);
+    }
+  });
+
+  it("mirror what the backend stores and what sign-in reads", { skip: !existsSync("../backend") }, () => {
+    const backend = readFileSync("../backend/routers/oauth_config/oauth_config.py", "utf8");
+    // Create: an empty or missing endpoint is stored as none.
+    assert.match(backend, /body\.discoveryUrl or None,\n\s*body\.authorizationUrl or None,\n\s*body\.tokenUrl or None,\n\s*body\.userInfoUrl or None,\n\s*body\.scopes or None,/);
+    // Update: a missing (or null) field keeps the stored value, an empty text clears it.
+    assert.match(backend, /return \(new or None\) if new is not None else existing\[key\]/);
+    // Sign-in passes the stored endpoints on as they are, with no catalogue behind them.
+    const auth = readFileSync("src/lib/auth.ts", "utf8");
+    assert.match(auth, /\.\.\.\(p\.discoveryUrl \? \{ discoveryUrl: p\.discoveryUrl \} : \{\}\),\n\s*\.\.\.\(p\.authorizationUrl \? \{ authorizationUrl: p\.authorizationUrl \} : \{\}\),\n\s*\.\.\.\(p\.tokenUrl \? \{ tokenUrl: p\.tokenUrl \} : \{\}\),/);
+    assert.doesNotMatch(auth, /WELL_KNOWN_PROVIDERS/);
   });
 });
 

@@ -56,8 +56,8 @@ export function ProviderConfigForm({ provider, existing, onSaved, onCancel, onBu
     onBusyChange(true);
     setError(null);
     try {
-      if (editing) {
-        await oauthConfigService.updateProvider(provider.providerId, providerUpdateInput(draft));
+      if (existing) {
+        await oauthConfigService.updateProvider(provider.providerId, providerUpdateInput(provider, existing, draft));
       } else {
         await oauthConfigService.saveProvider(providerCreateInput(provider, draft));
       }

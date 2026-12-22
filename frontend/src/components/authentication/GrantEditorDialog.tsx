@@ -45,7 +45,9 @@ export function GrantEditorDialog({
 
   const save = async (choice: GrantChoice, progress: GrantSaveProgress) => {
     if (bulk.length > 0) {
-      // The same role and features for each selected grant; each keeps its target.
+      // The same role and features for each selected grant; each keeps its target. An update
+      // stores what it is sent, so a retry after a failure sends every grant again with the choice
+      // as it is then, and none keeps an earlier one.
       for (const grant of bulk) {
         await oauthConfigService.updateMapping(providerId, grant.id, {
           claimValue,

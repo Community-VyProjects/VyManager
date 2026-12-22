@@ -272,6 +272,27 @@ export function assignmentGrantSeed(
   };
 }
 
+/** What an edit of a user's grants has already done: the old rows removed, and the grants created again. */
+export interface GrantEditProgress {
+  removedIds: string[];
+  recreatedIds: string[];
+}
+
+/**
+ * What a save of edited grants still has to send. The backend has no update for a grant, so each
+ * is removed and created again, in two calls. A grant created again is done. One that was removed
+ * but not created again (its create failed) must still be created, and is not removed a second
+ * time. Every other grant is removed and created.
+ */
+export function grantsLeftToSave<Grant extends { id: string }>(
+  grants: Grant[],
+  done: GrantEditProgress,
+): { grant: Grant; remove: boolean }[] {
+  return grants
+    .filter((grant) => !done.recreatedIds.includes(grant.id))
+    .map((grant) => ({ grant, remove: !done.removedIds.includes(grant.id) }));
+}
+
 /** Grants made by the SSO group mapping are managed in Role Mapping, not here. */
 export function isSsoGrant(assignment: Pick<UserInstanceAssignment, "assigned_by">): boolean {
   return assignment.assigned_by === "sso";

@@ -40,6 +40,11 @@ export interface GrantSaveProgress {
   changed: () => void;
   /** A picked target of an Add has its grant: a retry does not send it again. */
   targetSaved: (targetId: string) => void;
+  /**
+   * Some grants of a bulk edit hold the choice now, and a retry cannot give them another one. When
+   * the save then fails, the role and the features are locked: the retry completes the same change.
+   */
+  choiceApplied: () => void;
 }
 
 interface GrantEditorProps {
@@ -87,6 +92,8 @@ export function GrantEditor({
   const [perms, setPerms] = useState<FeaturePermsMap>(() => featurePermsFrom(seed?.features ?? []));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // A bulk edit that failed partway, where the grants already saved cannot take another choice.
+  const [choiceLocked, setChoiceLocked] = useState(false);
 
   const usesPerms = grantUsesFeatures(role);
 
@@ -106,6 +113,7 @@ export function GrantEditor({
     setSaving(true);
     setError(null);
     let changed = false;
+    let applied = false;
     const saved: string[] = [];
     try {
       await save(
@@ -118,12 +126,16 @@ export function GrantEditor({
             saved.push(targetId);
             changed = true;
           },
+          choiceApplied: () => {
+            applied = true;
+          },
         },
       );
     } catch (err) {
       setError(answeredMessage(err, t("grant.saveFailed")));
       // What the backend already took is on the lists at once, also when the dialog is cancelled next.
       if (saved.length > 0) setSelectedIds((ids) => ids.filter((id) => !saved.includes(id)));
+      if (applied) setChoiceLocked(true);
       if (changed) onSaved();
       return;
     } finally {
@@ -137,7 +149,11 @@ export function GrantEditor({
     <div className="space-y-4">
       <div className="space-y-1.5">
         <Label htmlFor="grant-role">{tc("role")}</Label>
-        <Select value={role} onValueChange={(value) => setRole(value as InstanceRoleValue)} disabled={saving}>
+        <Select
+          value={role}
+          onValueChange={(value) => setRole(value as InstanceRoleValue)}
+          disabled={saving || choiceLocked}
+        >
           <SelectTrigger id="grant-role">
             <SelectValue />
           </SelectTrigger>
@@ -153,7 +169,12 @@ export function GrantEditor({
           <p id="grant-features" className="text-sm font-medium leading-none">
             {t("grant.featurePermissions")}
           </p>
-          <FeaturePermissionTree value={perms} onChange={setPerms} labelledBy="grant-features" disabled={saving} />
+          <FeaturePermissionTree
+            value={perms}
+            onChange={setPerms}
+            labelledBy="grant-features"
+            disabled={saving || choiceLocked}
+          />
         </div>
       )}
     </div>
@@ -171,6 +192,7 @@ export function GrantEditor({
 
         <fieldset disabled={saving} className="min-w-0 space-y-4">
           <FormErrorLine message={error} />
+          {choiceLocked && <p className="text-sm text-muted-foreground">{t("grant.partApplied")}</p>}
 
           {isBulk ? (
             roleAndFeatures

@@ -50,7 +50,9 @@
     "update": "Update",
     "loadProviderFailed": "Failed to load provider",
     "showSecret": "Show client secret",
-    "hideSecret": "Hide client secret"
+    "hideSecret": "Hide client secret",
+    "authorizationUrlRequired": "Authorization URL is required for this provider",
+    "tokenUrlRequired": "Token URL is required for this provider"
   },
   "roleMapping": {
     "title": "Role Mapping — {name}",
@@ -110,7 +112,8 @@
     "deleteSelectedConfirm": "{count, plural, one {Delete # selected grant of <strong>{name}</strong>?} other {Delete # selected grants of <strong>{name}</strong>?}}",
     "selectNamed": "Select the grant for {target}",
     "editNamed": "Edit the grant for {target}",
-    "deleteNamed": "Delete the grant for {target}"
+    "deleteNamed": "Delete the grant for {target}",
+    "partApplied": "The change was applied to some of the grants. Save applies it to the rest."
   },
   "target": {
     "label": "Target",

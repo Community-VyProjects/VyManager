@@ -11,7 +11,7 @@ import {
 import { GrantEditor, type GrantSaveProgress } from "@/components/authentication/GrantEditor";
 import type { InstanceOption, SiteOption } from "@/components/authentication/TargetSelector";
 import type { GrantChoice } from "@/components/authentication/authentication-form";
-import { assignmentGrantSeed, assignmentTargets } from "./user-form";
+import { assignmentGrantSeed, assignmentTargets, grantsLeftToSave, type GrantEditProgress } from "./user-form";
 
 interface UserGrantDialogProps {
   open: boolean;
@@ -44,9 +44,9 @@ export function UserGrantDialog({
   const t = useTranslations("userManagement");
   const bulk = bulkEdit ?? [];
   const seed = bulk[0] ?? existing;
-  // The backend has no update for a grant: an edit removes the row and creates it again. The rows
-  // already removed are remembered, so a retry after a failed create does not remove them twice.
-  const removedIds = useRef<string[]>([]);
+  // The backend has no update for a grant: an edit removes the row and creates it again. What is
+  // already done is remembered per grant, so a retry sends only what is left (`grantsLeftToSave`).
+  const done = useRef<GrantEditProgress>({ removedIds: [], recreatedIds: [] });
 
   const save = async (choice: GrantChoice, progress: GrantSaveProgress) => {
     const role = choice.role as InstanceRole;
@@ -56,26 +56,33 @@ export function UserGrantDialog({
       can_view: item.canView,
     }));
 
-    const reassign = async (grant: UserInstanceAssignment) => {
-      if (!removedIds.current.includes(grant.id)) {
-        await userManagementService.removeAssignment(grant.id);
-        removedIds.current.push(grant.id);
+    // A grant created again holds this choice for good: the backend skips a create for a target
+    // that has a grant and still answers success. So once one of several is created, the editor
+    // locks the choice for a retry, and the retry leaves that grant alone.
+    const reassign = async (grants: UserInstanceAssignment[]) => {
+      for (const { grant, remove } of grantsLeftToSave(grants, done.current)) {
+        if (remove) {
+          await userManagementService.removeAssignment(grant.id);
+          done.current.removedIds.push(grant.id);
+          progress.changed();
+        }
+        await userManagementService.assignUser({
+          user_id: userId,
+          instance_ids: grant.is_site_grant || !grant.instance_id ? [] : [grant.instance_id],
+          site_ids: grant.is_site_grant ? [grant.site_id] : [],
+          role,
+          feature_permissions,
+        });
+        done.current.recreatedIds.push(grant.id);
         progress.changed();
+        progress.choiceApplied();
       }
-      await userManagementService.assignUser({
-        user_id: userId,
-        instance_ids: grant.is_site_grant || !grant.instance_id ? [] : [grant.instance_id],
-        site_ids: grant.is_site_grant ? [grant.site_id] : [],
-        role,
-        feature_permissions,
-      });
-      progress.changed();
     };
 
     if (bulk.length > 0) {
-      for (const grant of bulk) await reassign(grant);
+      await reassign(bulk);
     } else if (existing) {
-      await reassign(existing);
+      await reassign([existing]);
     } else {
       await userManagementService.assignUser({
         user_id: userId,

@@ -50,7 +50,9 @@
     "update": "更新",
     "loadProviderFailed": "加载提供商失败",
     "showSecret": "显示客户端密钥",
-    "hideSecret": "隐藏客户端密钥"
+    "hideSecret": "隐藏客户端密钥",
+    "authorizationUrlRequired": "此提供商必须填写授权 URL",
+    "tokenUrlRequired": "此提供商必须填写令牌 URL"
   },
   "roleMapping": {
     "title": "角色映射 — {name}",
@@ -110,7 +112,8 @@
     "deleteSelectedConfirm": "{count, plural, one {删除 <strong>{name}</strong> 的 # 项所选授权？} other {删除 <strong>{name}</strong> 的 # 项所选授权？}}",
     "selectNamed": "选择对 {target} 的授权",
     "editNamed": "编辑对 {target} 的授权",
-    "deleteNamed": "删除对 {target} 的授权"
+    "deleteNamed": "删除对 {target} 的授权",
+    "partApplied": "更改已应用到部分授权。保存会将其应用到其余授权。"
   },
   "target": {
     "label": "目标",

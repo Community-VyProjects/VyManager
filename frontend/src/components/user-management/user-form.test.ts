@@ -19,6 +19,7 @@ import {
   buildUserUpdate,
   changeTouchesCaller,
   emptyUserDraft,
+  grantsLeftToSave,
   isSsoGrant,
   roleValueKey,
   shownSiteRole,
@@ -319,6 +320,43 @@ describe("the instance of the access sheet", () => {
     assert.equal(viewedInstance(sites, "gone"), null);
     assert.equal(viewedInstance(sites, null), null);
     assert.equal(viewedInstance([], "i1"), null);
+  });
+});
+
+describe("what a save of edited grants still has to send", () => {
+  const grants = [{ id: "g1" }, { id: "g2" }, { id: "g3" }];
+
+  it("is every grant, removed and created again, on the first attempt", () => {
+    assert.deepEqual(grantsLeftToSave(grants, { removedIds: [], recreatedIds: [] }), [
+      { grant: grants[0], remove: true },
+      { grant: grants[1], remove: true },
+      { grant: grants[2], remove: true },
+    ]);
+  });
+
+  it("leaves alone the grants a failed attempt already created again", () => {
+    // The first of three was saved; the remove of the second failed.
+    assert.deepEqual(grantsLeftToSave(grants, { removedIds: ["g1"], recreatedIds: ["g1"] }), [
+      { grant: grants[1], remove: true },
+      { grant: grants[2], remove: true },
+    ]);
+  });
+
+  it("creates, without a second remove, the grant whose create failed after its remove", () => {
+    assert.deepEqual(grantsLeftToSave(grants, { removedIds: ["g1", "g2"], recreatedIds: ["g1"] }), [
+      { grant: grants[1], remove: false },
+      { grant: grants[2], remove: true },
+    ]);
+    // A single edit whose create failed.
+    assert.deepEqual(grantsLeftToSave([grants[0]], { removedIds: ["g1"], recreatedIds: [] }), [
+      { grant: grants[0], remove: false },
+    ]);
+  });
+
+  it("is nothing once every grant was created again", () => {
+    const all = ["g1", "g2", "g3"];
+    assert.deepEqual(grantsLeftToSave(grants, { removedIds: all, recreatedIds: all }), []);
+    assert.deepEqual(grantsLeftToSave([], { removedIds: [], recreatedIds: [] }), []);
   });
 });
 

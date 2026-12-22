@@ -31,11 +31,6 @@ const DISCOVERY_EXAMPLES: Record<string, string> = {
   "custom-oidc": "https://idp.example.com/.well-known/openid-configuration",
 };
 
-/** Whether the discovery URL of this provider has to be typed: it has no fixed one. */
-export function needsDiscoveryUrl(providerId: string): boolean {
-  return providerId in DISCOVERY_EXAMPLES;
-}
-
 /** An example discovery URL of a provider that needs one typed, else null. */
 export function discoveryExample(providerId: string): string | null {
   return DISCOVERY_EXAMPLES[providerId] ?? null;
@@ -104,57 +99,102 @@ export function providerDraftFrom(provider: WellKnownProvider, existing: OAuthPr
   };
 }
 
-/** Message keys (namespace `authentication`) of what stops a provider save. */
-type ProviderDraftProblem = "form.clientIdRequired" | "form.clientSecretRequired" | "form.discoveryRequired";
+const ENDPOINTS = ["discoveryUrl", "authorizationUrl", "tokenUrl", "userInfoUrl"] as const;
+type Endpoint = (typeof ENDPOINTS)[number];
 
-/** An edit may leave the secret blank: the stored one is kept. */
+type CatalogueDefaults = Pick<WellKnownProvider, Endpoint | "defaultScopes" | "requiresManualEndpoints">;
+
+/**
+ * What a save stores for the endpoints and the scopes: what was typed, and for a blank field the
+ * catalogue's value, which the field shows as its placeholder. Sign-in builds the provider from
+ * the stored row alone (`lib/auth.ts`, `oauthConfig`): it never falls back to the catalogue, so a
+ * blank must not reach the backend where the catalogue has a value. An endpoint the catalogue has
+ * none for stays empty.
+ */
+export function providerStored(provider: CatalogueDefaults, draft: ProviderDraft): Record<Endpoint | "scopes", string> {
+  const endpoint = (field: Endpoint) => draft[field].trim() || provider[field] || "";
+  return {
+    discoveryUrl: endpoint("discoveryUrl"),
+    authorizationUrl: endpoint("authorizationUrl"),
+    tokenUrl: endpoint("tokenUrl"),
+    userInfoUrl: endpoint("userInfoUrl"),
+    scopes: draft.scopes.trim() || provider.defaultScopes,
+  };
+}
+
+/** Message keys (namespace `authentication`) of what stops a provider save. */
+type ProviderDraftProblem =
+  | "form.clientIdRequired"
+  | "form.clientSecretRequired"
+  | "form.discoveryRequired"
+  | "form.authorizationUrlRequired"
+  | "form.tokenUrlRequired";
+
+/**
+ * What stops a save. An edit may leave the secret blank: the stored one is kept.
+ *
+ * The endpoints a save would store have to be a set sign-in can use. `lib/auth.ts` hands the
+ * stored discovery, authorization, token and user-info URLs to better-auth as they are, and
+ * better-auth takes a discovery URL alone (it reads the endpoints from the document), or else an
+ * authorization URL with a token URL; without either it skips the provider. The user-info URL is
+ * never required: `buildGetUserInfo` reads the profile from the id_token without one. The problem
+ * names the first missing field the form shows for this provider.
+ */
 export function providerDraftProblem(
-  provider: Pick<WellKnownProvider, "providerId">,
+  provider: CatalogueDefaults,
   draft: ProviderDraft,
   editing: boolean,
 ): ProviderDraftProblem | null {
   if (!draft.clientId.trim()) return "form.clientIdRequired";
   if (!editing && !draft.clientSecret.trim()) return "form.clientSecretRequired";
-  if (needsDiscoveryUrl(provider.providerId) && !draft.discoveryUrl.trim()) return "form.discoveryRequired";
-  return null;
+  const stored = providerStored(provider, draft);
+  if (stored.discoveryUrl || (stored.authorizationUrl && stored.tokenUrl)) return null;
+  if (!provider.requiresManualEndpoints) return "form.discoveryRequired";
+  return stored.authorizationUrl ? "form.tokenUrlRequired" : "form.authorizationUrlRequired";
 }
 
-const filled = (value: string): string | undefined => value.trim() || undefined;
-
-/** A new provider is saved disabled; it is enabled from its card. */
+/** A new provider is saved disabled; it is enabled from its card. The backend stores an endpoint left out as none. */
 export function providerCreateInput(
-  provider: Pick<WellKnownProvider, "providerId" | "displayName">,
+  provider: Pick<WellKnownProvider, "providerId" | "displayName"> & CatalogueDefaults,
   draft: ProviderDraft,
 ): SaveProviderInput {
+  const stored = providerStored(provider, draft);
   return {
     providerId: provider.providerId,
     displayName: provider.displayName,
     clientId: draft.clientId.trim(),
     clientSecret: draft.clientSecret.trim(),
     enabled: false,
-    discoveryUrl: filled(draft.discoveryUrl),
-    authorizationUrl: filled(draft.authorizationUrl),
-    tokenUrl: filled(draft.tokenUrl),
-    userInfoUrl: filled(draft.userInfoUrl),
-    scopes: filled(draft.scopes),
+    discoveryUrl: stored.discoveryUrl || undefined,
+    authorizationUrl: stored.authorizationUrl || undefined,
+    tokenUrl: stored.tokenUrl || undefined,
+    userInfoUrl: stored.userInfoUrl || undefined,
+    scopes: stored.scopes,
   };
 }
 
 /**
- * An edit sends every endpoint as text: the backend clears a field sent empty and keeps one left
- * out, so a cleared endpoint has to be sent. The secret is sent only when one was typed.
+ * An edit sends an endpoint, or the scopes, only when what the save would store differs from what
+ * is stored: the backend keeps a field left out, and clears one sent as an empty text. So a field
+ * left as it was sends nothing, a blanked one sends the catalogue's value, and an empty text goes
+ * out only for an endpoint that had a value, has no catalogue value, and that
+ * `providerDraftProblem` found the set complete without. The secret is sent only when one was typed.
  */
-export function providerUpdateInput(draft: ProviderDraft): UpdateProviderInput {
+export function providerUpdateInput(
+  provider: CatalogueDefaults,
+  existing: Pick<OAuthProviderConfig, Endpoint | "scopes">,
+  draft: ProviderDraft,
+): UpdateProviderInput {
   const secret = draft.clientSecret.trim();
-  return {
+  const stored = providerStored(provider, draft);
+  const input: UpdateProviderInput = {
     clientId: draft.clientId.trim(),
     ...(secret ? { clientSecret: secret } : {}),
-    discoveryUrl: draft.discoveryUrl.trim(),
-    authorizationUrl: draft.authorizationUrl.trim(),
-    tokenUrl: draft.tokenUrl.trim(),
-    userInfoUrl: draft.userInfoUrl.trim(),
-    scopes: draft.scopes.trim(),
   };
+  for (const field of [...ENDPOINTS, "scopes"] as const) {
+    if (stored[field] !== (existing[field] ?? "")) input[field] = stored[field];
+  }
+  return input;
 }
 
 /** What the panel's confirm was opened for: the provider id, the name its question shows, and the change. */

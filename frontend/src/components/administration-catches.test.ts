@@ -412,8 +412,45 @@ describe("the grant editor", () => {
     assert.equal(mapping.match(/await oauthConfigService\.updateMapping\([\s\S]*?\}\);\n\s*progress\.changed\(\);/g)?.length, 2);
     assert.match(mapping, /await oauthConfigService\.createMapping\([\s\S]*?\}\);\n\s*progress\.targetSaved\(id\);/);
     const access = read(WRAPPERS[1]);
-    assert.match(access, /await userManagementService\.removeAssignment\(grant\.id\);\n\s*removedIds\.current\.push\(grant\.id\);\n\s*progress\.changed\(\);/);
-    assert.equal(access.match(/await userManagementService\.assignUser\(\{[\s\S]*?\}\);\n\s*progress\.changed\(\);/g)?.length, 2);
+    assert.match(access, /await userManagementService\.removeAssignment\(grant\.id\);\n\s*done\.current\.removedIds\.push\(grant\.id\);\n\s*progress\.changed\(\);/);
+    assert.match(access, /await userManagementService\.assignUser\(\{[^}]*\}\);\n\s*done\.current\.recreatedIds\.push\(grant\.id\);\n\s*progress\.changed\(\);\n\s*progress\.choiceApplied\(\);/);
+    assert.match(access, /await userManagementService\.assignUser\(\{[^}]*\}\);\n\s*progress\.changed\(\);\n\s*\}\n\s*\};/);
+  });
+
+  it("locks the choice for the retry of a user's bulk edit that failed partway", () => {
+    // The backend skips a create for a target that has a grant, so a grant created again cannot
+    // take another role or feature set: the retry completes the same change for the rest.
+    const access = read(WRAPPERS[1]);
+    assert.match(access, /for \(const \{ grant, remove \} of grantsLeftToSave\(grants, done\.current\)\) \{\n\s*if \(remove\) \{/);
+    assert.equal(access.match(/userManagementService\.removeAssignment\(/g)?.length, 1);
+    const editor = read(EDITOR);
+    assert.match(editor, /if \(applied\) setChoiceLocked\(true\);\n\s*if \(changed\) onSaved\(\);/);
+    assert.equal(editor.match(/disabled=\{saving \|\| choiceLocked\}/g)?.length, 2);
+    assert.match(editor, /\{choiceLocked && <p className="text-sm text-muted-foreground">\{t\("grant\.partApplied"\)\}<\/p>\}/);
+    assert.equal(editor.match(/setChoiceLocked\(/g)?.length, 1);
+    // A role mapping update stores what it is sent, so its retry sends every grant again and locks nothing.
+    const mapping = read(WRAPPERS[0]);
+    assert.doesNotMatch(mapping, /choiceApplied/);
+    assert.match(mapping, /for \(const grant of bulk\) \{\n\s*await oauthConfigService\.updateMapping\(providerId, grant\.id, \{/);
+    for (const locale of ["en", "zh-CN"]) {
+      assert.ok(JSON.parse(read(`messages/${locale}/authentication.json`)).grant.partApplied, locale);
+    }
+  });
+
+  it("saves a provider with what the catalogue has for a blank field, and only what an edit changed", () => {
+    const form = read("src/components/authentication/ProviderConfigForm.tsx");
+    assert.match(form, /const problem = providerDraftProblem\(provider, draft, editing\);\n\s*if \(problem\) \{\n\s*setError\(t\(problem\)\);\n\s*return;/);
+    assert.match(form, /updateProvider\(provider\.providerId, providerUpdateInput\(provider, existing, draft\)\);/);
+    assert.match(form, /saveProvider\(providerCreateInput\(provider, draft\)\);/);
+    // Every endpoint field shows the catalogue's URL as its placeholder: that is what a blank saves.
+    for (const field of ["discoveryUrl", "authorizationUrl", "tokenUrl", "userInfoUrl"]) {
+      assert.match(form, new RegExp(`patch\\(\\{ ${field}: event\\.target\\.value \\}\\)\\}\\n\\s*placeholder=\\{provider\\.${field}\\}`), field);
+    }
+    assert.match(form, /patch\(\{ scopes: event\.target\.value \}\)\}\n\s*placeholder=\{provider\.defaultScopes\}/);
+    for (const locale of ["en", "zh-CN"]) {
+      const keys = JSON.parse(read(`messages/${locale}/authentication.json`)).form;
+      for (const key of ["discoveryRequired", "authorizationUrlRequired", "tokenUrlRequired"]) assert.ok(keys[key], `${locale} ${key}`);
+    }
   });
 
   it("always sends the feature list, so a grant changed to ADMIN loses its old features", () => {
