@@ -10,7 +10,7 @@ import { useTranslations } from "next-intl";
 import { prefixListService, type PrefixList, type PrefixListCapabilitiesResponse } from "@/lib/api/prefix-list";
 import { listFormFrom, prefixListProblem, type PrefixListForm } from "@/lib/api/prefix-list-save-ops";
 import { caughtMessage } from "@/lib/api-error";
-import { familyLabel } from "./prefix-list-rule-form";
+import { familyLabel } from "@/lib/rule-list";
 
 interface EditPrefixListModalProps {
   open: boolean;

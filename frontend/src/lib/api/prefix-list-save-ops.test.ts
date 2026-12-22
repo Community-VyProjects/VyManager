@@ -49,7 +49,7 @@ const RULE: PrefixListRule = {
 const LIST: PrefixList = { name: "PL", list_type: "ipv4", description: "corp lists", rules: [RULE] };
 
 function form(over: Partial<PrefixListRuleForm> = {}): PrefixListRuleForm {
-  return { ...emptyRuleForm("20"), action: "permit", prefix: "192.0.2.0/24", ...over };
+  return { ...emptyRuleForm("20", "permit"), prefix: "192.0.2.0/24", ...over };
 }
 
 // ----------------------------------------------------------------------------
@@ -405,5 +405,57 @@ describe("op coverage", () => {
     const client = new Set(emitted().map((op) => op.op));
     assert.deepEqual(builder.filter((op) => !client.has(op)), []);
     assert.deepEqual([...client].filter((op) => !builder.includes(op)), []);
+  });
+});
+
+/** The values a catalog text reads (`{name}`, `{count, plural, ...}`); the `{# rule}` inside a plural is not one. */
+const textValues = (text: unknown) => [...new Set([...String(text).matchAll(/\{(\w+)(?=[,}])/g)].map((m) => m[1]))].sort();
+/** The values a flat problem carries. */
+const carried = (problem: object) => Object.entries(problem).filter(([name, value]) => name !== "key" && value !== undefined).map(([name]) => name).sort();
+const catalog = (locale: string, name: string) => JSON.parse(readFileSync(`messages/${locale}/${name}.json`, "utf8"));
+
+describe("save check texts", () => {
+  const rule = (over: Partial<PrefixListRuleForm>, listType: "ipv4" | "ipv6" = "ipv4") =>
+    prefixListRuleProblem(listType, null, form(over), CAPS, [RULE]);
+  const list = (name: string, description = "") => prefixListProblem({ name, description }, ["PL"], CAPS);
+  // One problem of every key the two checks return.
+  const PROBLEMS = {
+    nameRequired: list(""),
+    nameInvalid: list("P L"),
+    nameTaken: list("PL"),
+    descriptionQuote: list("L", "it's"),
+    descriptionTooLong: list("L", "x".repeat(256)),
+    descriptionMultiline: list("L", "a\nb"),
+    ruleNumberRequired: rule({ rule_number: "" }),
+    ruleNumberRange: rule({ rule_number: "0" }),
+    ruleNumberTaken: rule({ rule_number: "10" }),
+    actionRequired: rule({ action: "" }),
+    actionInvalid: rule({ action: "accept" }),
+    prefixRequired: rule({ prefix: "" }),
+    prefixInvalidIpv4: rule({ prefix: "10.0.0.1/8" }),
+    prefixInvalidIpv6: rule({ prefix: "2001:db8::1/32" }, "ipv6"),
+    geRange: rule({ ge: "33" }),
+    leRange: rule({ le: "33" }),
+    geBelowLength: rule({ ge: "8" }),
+    leBelowLength: rule({ le: "8" }),
+    geAboveLe: rule({ ge: "30", le: "28" }),
+    ruleDuplicate: rule({ ...ruleFormFrom(RULE), rule_number: "20" }),
+  };
+
+  it("has one problem of every key, and the catalog no other error", () => {
+    for (const [key, problem] of Object.entries(PROBLEMS)) assert.equal(problem?.key, key, key);
+    for (const locale of ["en", "zh-CN"]) {
+      assert.deepEqual(Object.keys(catalog(locale, "prefixList").errors).sort(), Object.keys(PROBLEMS).sort(), locale);
+    }
+  });
+
+  it("each text of both locales reads exactly the values its problem carries", () => {
+    for (const locale of ["en", "zh-CN"]) {
+      const { errors } = catalog(locale, "prefixList");
+      for (const [key, problem] of Object.entries(PROBLEMS)) {
+        assert.ok(problem, key);
+        assert.deepEqual(textValues(errors[key]), carried(problem), `${locale} ${key}`);
+      }
+    }
   });
 });

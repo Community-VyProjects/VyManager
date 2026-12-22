@@ -607,18 +607,21 @@ export type RouteMapRuleProblemKey =
 
 export interface RouteMapRuleProblem {
   key: RouteMapRuleProblemKey;
-  /** The rule the problem is in (its number as typed). */
-  rule: string;
+  /** The rule the problem is in; absent where the number itself or the description is the problem. */
+  rule?: string;
   min?: number;
   max?: number;
+  /** The refused text. */
   value?: string;
+  /** The form field a refused name was loaded into or picked in (valueQuote). */
+  field?: PickedNameKey;
   /** Further message arguments (the three route-distinguisher forms and their bounds). */
   args?: Record<string, number | string>;
 }
 
-export type RouteMapProblemKey = "nameRequired" | "nameInvalid" | "nameTaken" | DescriptionProblemKey;
+type RouteMapProblemKey = "nameRequired" | "nameInvalid" | "nameTaken" | DescriptionProblemKey;
 
-export interface RouteMapProblem {
+interface RouteMapProblem {
   key: RouteMapProblemKey;
   max?: number;
   name?: string;
@@ -633,10 +636,11 @@ const WHOLE = /^(0|[1-9][0-9]{0,9})$/;
 const partInRange = (part: string, range: NumberRange): boolean => WHOLE.test(part) && inRange(part, range);
 
 /**
- * Single leaves the builder passes through as one CLI word (a list, peer, interface, VRF or
- * route-map name): no value check beyond the quote the labs refuse in any config value.
+ * Fields holding the name of a configured object (a list, peer, interface, VRF or route-map), loaded
+ * from the device or chosen in a picker. The builder passes each through as one CLI word; the only
+ * check is the quote the labs refuse in any config value.
  */
-const WORD_KEYS: SingleKey[] = [
+export const PICKED_NAME_KEYS = [
   "call",
   "match_as_path",
   "match_community_list",
@@ -657,7 +661,8 @@ const WORD_KEYS: SingleKey[] = [
   "match_source_vrf",
   "set_community_delete",
   "set_large_community_delete",
-];
+] as const satisfies readonly SingleKey[];
+export type PickedNameKey = (typeof PICKED_NAME_KEYS)[number];
 
 /** Space-separated AS numbers in the served range (a comma list is rejected by the lab). */
 function asListValid(value: string, caps: Caps): boolean {
@@ -757,17 +762,16 @@ export function routeMapRuleProblem(
     rule,
     ...extra,
   });
-  const rangeProblem = (key: RouteMapRuleProblemKey, rangeKey: RouteMapRangeKey, value?: string) => {
-    return problem(key, { ...caps.ranges[rangeKey], value });
-  };
+  const rangeProblem = (key: RouteMapRuleProblemKey, rangeKey: RouteMapRangeKey, value: string) =>
+    problem(key, { ...caps.ranges[rangeKey], value });
   const checkRange = (key: SingleKey, rangeKey: RouteMapRangeKey, problemKey: RouteMapRuleProblemKey) =>
     !inRange(f[key], caps.ranges[rangeKey]) ? rangeProblem(problemKey, rangeKey, f[key]) : null;
   const checkValue = (key: SingleKey, ok: (v: string) => boolean, problemKey: RouteMapRuleProblemKey) =>
     f[key] && !ok(f[key]) ? problem(problemKey) : null;
 
   if (!original) {
-    if (!f.rule_number) return problem("ruleNumberRequired");
-    if (!inRange(f.rule_number, caps.ranges.rule)) return rangeProblem("ruleNumberRange", "rule", f.rule_number);
+    if (!f.rule_number) return { key: "ruleNumberRequired" };
+    if (!inRange(f.rule_number, caps.ranges.rule)) return { key: "ruleNumberRange", value: f.rule_number, ...caps.ranges.rule };
     if (existingRuleNumbers.includes(Number(f.rule_number))) return problem("ruleNumberTaken");
   }
   // Lab verify: every rule needs an action.
@@ -777,10 +781,10 @@ export function routeMapRuleProblem(
     return problem("actionInvalid", { value: f.action });
   }
   const described = descriptionIssue(f.description, caps.description_max_length);
-  if (described) return problem(described.problem, { args: described.params });
-  for (const key of WORD_KEYS) {
-    const quote = quoteIn(f[key]);
-    if (quote) return problem("valueQuote", { value: f[key], args: { character: quote } });
+  if (described) return { key: described.problem, args: described.params };
+  for (const field of PICKED_NAME_KEYS) {
+    const quote = quoteIn(f[field]);
+    if (quote) return problem("valueQuote", { field, value: f[field], args: { character: quote } });
   }
 
   // Lab: continue and on-match goto must point past the rule itself.

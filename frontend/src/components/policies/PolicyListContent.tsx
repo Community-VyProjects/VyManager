@@ -30,7 +30,7 @@ import {
   type PolicyListKind,
   type PolicyListRule,
 } from "@/lib/api/policy-list";
-import { reorderMoveCount } from "@/lib/rule-list";
+import { actionMessageKey, reorderMoveCount } from "@/lib/rule-list";
 import { answeredRun, caughtMessage } from "@/lib/api-error";
 import { ruleDragAccessibility } from "@/lib/rule-drag-accessibility";
 import { usePermissions } from "@/hooks/usePermissions";
@@ -39,8 +39,8 @@ import { CreatePolicyListModal } from "./CreatePolicyListModal";
 import { EditPolicyListModal } from "./EditPolicyListModal";
 import { PolicyListRuleModal } from "./PolicyListRuleModal";
 import { PolicyListRuleRow } from "./PolicyListRuleRow";
-import { PolicyListReorderBanner } from "./PolicyListReorderBanner";
-import { KIND_FEATURE, KIND_MESSAGES, actionMessageKey } from "./policy-list-kinds";
+import { RuleReorderBanner } from "./RuleReorderBanner";
+import { KIND_FEATURE, KIND_MESSAGES } from "./policy-list-kinds";
 
 type ModalKind = "createList" | "editList" | "createRule" | "editRule";
 
@@ -439,7 +439,7 @@ export function PolicyListContent({ kind }: { kind: PolicyListKind }) {
               </div>
 
               {hasReorder && (
-                <PolicyListReorderBanner
+                <RuleReorderBanner
                   onSave={handleSaveReorder}
                   onCancel={resetReorder}
                   saving={savingReorder}

@@ -10,7 +10,7 @@ import { useTranslations } from "next-intl";
 import { accessListService, type AccessList, type AccessListCapabilitiesResponse } from "@/lib/api/access-list";
 import { listFormFrom, accessListProblem, type AccessListForm } from "@/lib/api/access-list-save-ops";
 import { caughtMessage } from "@/lib/api-error";
-import { familyLabel } from "./prefix-list-rule-form";
+import { familyLabel } from "@/lib/rule-list";
 
 interface EditAccessListModalProps {
   open: boolean;

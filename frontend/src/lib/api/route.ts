@@ -110,7 +110,7 @@ export interface PolicyRoute {
   rules: PolicyRouteRule[];
 }
 
-export interface RouteConfigResponse {
+interface RouteConfigResponse {
   ipv4_policies: PolicyRoute[];
   ipv6_policies: PolicyRoute[];
   total_ipv4: number;
@@ -198,7 +198,7 @@ const NO_CHANGES: VyOSResponse = { success: true };
 // API Service
 // ============================================================================
 
-export class RouteService {
+class RouteService {
   async getCapabilities(): Promise<RouteCapabilitiesResponse> {
     return apiClient.get<RouteCapabilitiesResponse>("/vyos/route/capabilities");
   }

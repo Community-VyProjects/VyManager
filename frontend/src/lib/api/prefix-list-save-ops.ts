@@ -33,8 +33,8 @@ export interface PrefixListRuleForm {
   le: string;
 }
 
-export function emptyRuleForm(ruleNumber: string = ""): PrefixListRuleForm {
-  return { rule_number: ruleNumber, action: "", description: "", prefix: "", ge: "", le: "" };
+export function emptyRuleForm(ruleNumber: string = "", action: string = ""): PrefixListRuleForm {
+  return { rule_number: ruleNumber, action, description: "", prefix: "", ge: "", le: "" };
 }
 
 const str = (value: string | number | null | undefined): string => (value == null ? "" : String(value));
@@ -130,7 +130,7 @@ export function ruleSaveOps(original: PrefixListRule | null, updated: PrefixList
 // Save checks
 // ============================================================================
 
-export type PrefixListRuleProblemKey =
+type PrefixListRuleProblemKey =
   | "ruleNumberRequired"
   | "ruleNumberRange"
   | "ruleNumberTaken"
@@ -147,7 +147,7 @@ export type PrefixListRuleProblemKey =
   | "geAboveLe"
   | "ruleDuplicate";
 
-export interface PrefixListRuleProblem {
+interface PrefixListRuleProblem {
   key: PrefixListRuleProblemKey;
   min?: number;
   max?: number;
@@ -160,9 +160,9 @@ export interface PrefixListRuleProblem {
   character?: string;
 }
 
-export type PrefixListProblemKey = "nameRequired" | "nameInvalid" | "nameTaken" | DescriptionProblemKey;
+type PrefixListProblemKey = "nameRequired" | "nameInvalid" | "nameTaken" | DescriptionProblemKey;
 
-export interface PrefixListProblem {
+interface PrefixListProblem {
   key: PrefixListProblemKey;
   max?: number;
   name?: string;
@@ -236,7 +236,7 @@ export function prefixListRuleProblem(
  * Compare key of a rule's whole config (action, description, prefix, ge, le):
  * prefix keyed by `canonicalPrefix` (lowercased, IPv6 expanded), ge/le numeric.
  */
-export function ruleCompareKey(form: PrefixListRuleForm): string {
+function ruleCompareKey(form: PrefixListRuleForm): string {
   const f = normalizeRuleForm(form);
   const prefix = canonicalPrefix(f.prefix);
   const num = (value: string) => (/^\d+$/.test(value) ? String(Number(value)) : value);

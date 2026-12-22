@@ -16,6 +16,7 @@ import {
   FLAG_KEYS,
   LIST_KEYS,
   NO_DRAFTS,
+  PICKED_NAME_KEYS,
   SINGLE_KEYS,
   emptyRuleForm,
   mapCreateOps,
@@ -28,6 +29,7 @@ import {
   ruleSaveOps,
   withDrafts,
   type RouteMapRuleForm,
+  type RouteMapRuleProblem,
 } from "./route-map-save-ops";
 
 // ----------------------------------------------------------------------------
@@ -518,7 +520,7 @@ describe("rule save checks", () => {
 
   it("rule number: required, in the served range, not taken", () => {
     assert.equal(check({ rule_number: "" })?.key, "ruleNumberRequired");
-    assert.deepEqual(check({ rule_number: "0" }), { key: "ruleNumberRange", rule: "0", min: 1, max: 65535, value: "0" });
+    assert.deepEqual(check({ rule_number: "0" }), { key: "ruleNumberRange", min: 1, max: 65535, value: "0" });
     assert.equal(check({ rule_number: "1e1" })?.key, "ruleNumberRange");
     assert.equal(check({ rule_number: "65536" })?.key, "ruleNumberRange");
     // The shared range check reads digits as the number they spell: 010 is rule 10.
@@ -685,47 +687,26 @@ describe("route-map save checks", () => {
 
 describe("quote and byte checks of a rule", () => {
   const check = (form: Partial<RouteMapRuleForm>) => routeMapRuleProblem(null, createForm(form), CAPS15, []);
-  const WORDS = [
-    "call",
-    "match_as_path",
-    "match_community_list",
-    "match_extcommunity",
-    "match_large_community_list",
-    "match_source_peer",
-    "match_ip_address_access_list",
-    "match_ip_address_prefix_list",
-    "match_ipv6_address_access_list",
-    "match_ipv6_address_prefix_list",
-    "match_ip_nexthop_access_list",
-    "match_ip_nexthop_prefix_list",
-    "match_ipv6_nexthop_access_list",
-    "match_ipv6_nexthop_prefix_list",
-    "match_ip_route_source_access_list",
-    "match_ip_route_source_prefix_list",
-    "match_interface",
-    "match_source_vrf",
-    "set_community_delete",
-    "set_large_community_delete",
-  ] as const;
 
   it("rule description: 255 bytes on one line, no quote", () => {
     assert.equal(check({ description: "x".repeat(255) }), null);
-    assert.deepEqual(check({ description: "x".repeat(256) }), { key: "descriptionTooLong", rule: "10", args: { max: 255 } });
+    assert.deepEqual(check({ description: "x".repeat(256) }), { key: "descriptionTooLong", args: { max: 255 } });
     assert.equal(check({ description: "中".repeat(85) }), null);
     assert.equal(check({ description: "中".repeat(86) })?.key, "descriptionTooLong");
     assert.equal(check({ description: "a\nb" })?.key, "descriptionMultiline");
     for (const quote of ["'", '"']) {
-      assert.deepEqual(check({ description: `a${quote}b` }), { key: "descriptionQuote", rule: "10", args: { character: quote } });
+      assert.deepEqual(check({ description: `a${quote}b` }), { key: "descriptionQuote", args: { character: quote } });
     }
   });
 
-  it("every free-text word refuses each quote", () => {
-    for (const key of WORDS) {
+  it("every loaded or picked name refuses each quote, and the problem names its field", () => {
+    assert.equal(PICKED_NAME_KEYS.length, 20);
+    for (const field of PICKED_NAME_KEYS) {
       for (const quote of ["'", '"']) {
         const value = `A${quote}B`;
-        assert.deepEqual(check({ [key]: value }), { key: "valueQuote", rule: "10", value, args: { character: quote } }, key);
+        assert.deepEqual(check({ [field]: value }), { key: "valueQuote", rule: "10", field, value, args: { character: quote } }, field);
       }
-      assert.equal(check({ [key]: "A-B" })?.key === "valueQuote", false, key);
+      assert.equal(check({ [field]: "A-B" })?.key === "valueQuote", false, field);
     }
   });
 });
@@ -941,5 +922,114 @@ describe("op coverage", () => {
     for (const key of SINGLE_KEYS) assert.notEqual(form[key], "", key);
     for (const key of LIST_KEYS) assert.notDeepEqual(form[key], [], key);
     for (const key of FLAG_KEYS) assert.equal(form[key], true, key);
+  });
+});
+
+/** The values a catalog text reads (`{name}`, `{count, plural, ...}`); the `{# rule}` inside a plural is not one. */
+const textValues = (text: unknown) => [...new Set([...String(text).matchAll(/\{(\w+)(?=[,}])/g)].map((m) => m[1]))].sort();
+const catalog = (locale: string, name: string) => JSON.parse(readFileSync(`messages/${locale}/${name}.json`, "utf8"));
+/** The values a problem carries, its further arguments included. */
+const carried = ({ args, ...rest }: { key: string; args?: object }) =>
+  [
+    ...Object.entries(rest).filter(([name, value]) => name !== "key" && value !== undefined).map(([name]) => name),
+    ...Object.keys(args ?? {}),
+  ].sort();
+
+describe("save check texts", () => {
+  const rule = (over: Partial<RouteMapRuleForm>, caps = CAPS15): RouteMapRuleProblem | null =>
+    routeMapRuleProblem(null, createForm(over), caps, [10]);
+  const map = (name: string, description = "") => routeMapProblem({ name, description }, ["RM"], CAPS15);
+  // One problem of every key the two checks return. A description text is the route-map's.
+  const MAP = {
+    nameRequired: map(""),
+    nameInvalid: map("a b"),
+    nameTaken: map("RM"),
+    descriptionQuote: map("M", "it's"),
+    descriptionTooLong: map("M", "x".repeat(256)),
+    descriptionMultiline: map("M", "a\nb"),
+  };
+  const SHARED = {
+    descriptionQuote: rule({ rule_number: "20", description: "it's" }),
+    descriptionTooLong: rule({ rule_number: "20", description: "x".repeat(256) }),
+    descriptionMultiline: rule({ rule_number: "20", description: "a\nb" }),
+  };
+  const at = (over: Partial<RouteMapRuleForm>, caps = CAPS15) => rule({ rule_number: "20", ...over }, caps);
+  const RULE = {
+    ruleNumberRequired: rule({ rule_number: "" }),
+    ruleNumberRange: rule({ rule_number: "0" }),
+    ruleNumberTaken: rule({ rule_number: "10" }),
+    actionRequired: at({ action: "" }),
+    actionInvalid: at({ action: "accept" }),
+    valueQuote: at({ call: "R'M" }),
+    continueRange: at({ continue_rule: "0" }),
+    continueNotAfterRule: at({ continue_rule: "20" }),
+    onMatchGotoRange: at({ on_match_goto: "0" }),
+    onMatchGotoNotAfterRule: at({ on_match_goto: "5" }),
+    matchLocalPreferenceRange: at({ match_local_preference: "x" }),
+    matchMetricRange: at({ match_metric: "0" }),
+    matchTagRange: at({ match_tag: "0" }),
+    matchPeerInvalid: at({ match_peer: "peer" }),
+    evpnVniRange: at({ match_evpn_vni: "0" }),
+    evpnRdInvalid: at({ match_evpn_rd: "rd:1" }),
+    ipAddressPrefixLenRange: at({ match_ip_address_prefix_len: "33" }),
+    ipv6AddressPrefixLenRange: at({ match_ipv6_address_prefix_len: "129" }),
+    ipNexthopAddressInvalid: at({ match_ip_nexthop_address: "nh" }),
+    ipNexthopPrefixLenRange: at({ match_ip_nexthop_prefix_len: "33" }),
+    ipv6NexthopAddressInvalid: at({ match_ipv6_nexthop_address: "nh" }),
+    asPathExcludeInvalid: at({ set_as_path_exclude: "65000,65001" }),
+    asPathPrependInvalid: at({ set_as_path_prepend: "0" }),
+    asPathPrependLastAsRange: at({ set_as_path_prepend_last_as: "11" }),
+    asPathPrependWithLastAs: at({ set_as_path_prepend: "65000", set_as_path_prepend_last_as: "2" }, { ...CAPS15, as_path_prepend_exclusive: true }),
+    communityNoneConflict: at({ set_community_none: true, set_community_add: ["65000:1"] }),
+    communityAddReplaceConflict: at({ set_community_add: ["65000:1"], set_community_replace: ["65000:2"] }),
+    communityValueInvalid: at({ set_community_add: ["x"] }),
+    largeCommunityNoneConflict: at({ set_large_community_none: true, set_large_community_add: ["1:2:3"] }),
+    largeCommunityAddReplaceConflict: at({ set_large_community_add: ["1:2:3"], set_large_community_replace: ["1:2:4"] }),
+    largeCommunityValueInvalid: at({ set_large_community_add: ["1:2"] }),
+    extcommunityNoneConflict: at({ set_extcommunity_none: true, set_extcommunity_rt: ["65000:1"] }),
+    extcommunityBandwidthInvalid: at({ set_extcommunity_bandwidth: "0" }),
+    bandwidthNonTransitiveNeedsBandwidth: at({ set_extcommunity_bandwidth_non_transitive: true }),
+    extcommunityRtInvalid: at({ set_extcommunity_rt: ["rt"] }),
+    extcommunityRtRange: at({ set_extcommunity_rt: ["65536:1"] }),
+    extcommunitySooInvalid: at({ set_extcommunity_soo: ["soo"] }),
+    extcommunitySooRange: at({ set_extcommunity_soo: ["192.0.2.1:65536"] }),
+    aggregatorAsRange: at({ set_aggregator_as: "0" }),
+    aggregatorIpInvalid: at({ set_aggregator_ip: "ip" }),
+    setLocalPreferenceRange: at({ set_local_preference: "x" }),
+    originatorIdInvalid: at({ set_originator_id: "id" }),
+    weightRange: at({ set_weight: "x" }),
+    ipNexthopInvalid: at({ set_ip_nexthop: "nh" }),
+    ipv6NexthopGlobalInvalid: at({ set_ipv6_nexthop_global: "nh" }),
+    ipv6NexthopLocalInvalid: at({ set_ipv6_nexthop_local: "nh" }),
+    evpnGatewayIpv4Invalid: at({ set_evpn_gateway_ipv4: "gw" }),
+    evpnGatewayIpv6Invalid: at({ set_evpn_gateway_ipv6: "gw" }),
+    distanceRange: at({ set_distance: "256" }),
+    metricInvalid: at({ set_metric: "x" }),
+    srcInvalid: at({ set_src: "src" }),
+    tableRange: at({ set_table: "0" }),
+    setTagRange: at({ set_tag: "0" }),
+  };
+
+  it("has one problem of every key, and the catalogs no other error", () => {
+    for (const problems of [MAP, SHARED, RULE]) {
+      for (const [key, problem] of Object.entries(problems)) assert.equal(problem?.key, key, key);
+    }
+    for (const locale of ["en", "zh-CN"]) {
+      assert.deepEqual(Object.keys(catalog(locale, "routeMap").mapErrors).sort(), Object.keys(MAP).sort(), locale);
+      assert.deepEqual(Object.keys(catalog(locale, "routeMapRuleModal").errors).sort(), Object.keys(RULE).sort(), locale);
+    }
+  });
+
+  it("each text of both locales reads exactly the values its problem carries", () => {
+    for (const locale of ["en", "zh-CN"]) {
+      const { mapErrors } = catalog(locale, "routeMap");
+      const { errors } = catalog(locale, "routeMapRuleModal");
+      for (const [texts, problems] of [[mapErrors, MAP], [mapErrors, SHARED], [errors, RULE]] as const) {
+        for (const [key, problem] of Object.entries(problems)) {
+          assert.ok(problem, key);
+          assert.deepEqual(textValues(texts[key]), carried(problem), `${locale} ${key}`);
+        }
+      }
+    }
   });
 });

@@ -13,11 +13,10 @@ ValueError before the op is queued.
 
 import ipaddress
 import re
-import unicodedata
 from typing import Any, Dict, cast
 
 from vyos_builders.base import BatchBuilder
-from vyos_builders.value_checks import DESCRIPTION_MAX_LENGTH, choice, unquoted
+from vyos_builders.value_checks import DESCRIPTION_MAX_LENGTH, choice, word
 from vyos_builders.value_checks import description as _description
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.access_list.access_list import AccessListMapper
@@ -45,11 +44,8 @@ def _number(key: str, label: str, value: str) -> str:
 def _name(list_type: str, value: str) -> str:
     if list_type == "ipv4":
         return _number("ipv4_list", "access-list number", value)
-    # access-list6 is a free txt tag; whitespace splits the FRR command and a
-    # control character cannot be part of a CLI word.
-    if not value or any(ch.isspace() or unicodedata.category(ch) == "Cc" for ch in value):
-        raise ValueError("access-list6 name must not be empty or contain whitespace or control characters")
-    return unquoted("access-list6 name", value)
+    # access-list6 is a free txt tag.
+    return word("access-list6 name", value)
 
 
 def _ipv4_address(value: str) -> str:

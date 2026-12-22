@@ -8,7 +8,8 @@ import { Button } from "@/components/ui/button";
 import { TableRow, TableCell } from "@/components/ui/table";
 import type { AccessListRule, AccessListType } from "@/lib/api/access-list";
 import { useTranslations } from "next-intl";
-import { actionMessageKey, endpointParts } from "./access-list-rule-form";
+import { actionMessageKey } from "@/lib/rule-list";
+import { endpointParts } from "./access-list-rule-form";
 
 interface AccessListRuleRowProps {
   rule: AccessListRule;
@@ -90,7 +91,7 @@ export function AccessListRuleRow({
                 : "bg-red-500/10 text-red-500 border-red-500/20"
             }
           >
-            {actionKey ? t(actionKey) : rule.action}
+            {actionKey ? t(`form.${actionKey}`) : rule.action}
           </Badge>
         ) : (
           empty

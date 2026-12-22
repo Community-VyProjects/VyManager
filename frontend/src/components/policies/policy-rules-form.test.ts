@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import {
   LocalRouteService,
@@ -8,7 +9,9 @@ import {
 import type { AccessListCapabilitiesResponse, AccessListRule } from "@/lib/api/access-list";
 import type { VyOSResponse } from "@/lib/types/api";
 import type { PrefixListCapabilitiesResponse, PrefixListRule } from "@/lib/api/prefix-list";
-import { familyLabel, sectionListType, startingRuleForm } from "./prefix-list-rule-form";
+import { PICKED_NAME_KEYS } from "@/lib/api/route-map-save-ops";
+import { startingRuleForm } from "./prefix-list-rule-form";
+import { PICKED_NAME_LABEL, problemTab, ruleProblemArgs } from "./route-map-rule-form";
 import {
   emptyLocalRouteDraft,
   localRouteDraftFrom,
@@ -17,7 +20,6 @@ import {
   validateLocalRoute,
 } from "./local-route-form";
 import { endpointParts, startingRuleForm as startingAccessRuleForm } from "./access-list-rule-form";
-import { policyFamilyLabel, sectionPolicyType } from "./route-rule-form";
 
 class RecordingLocal extends LocalRouteService {
   calls: LocalRouteBatchRequest[] = [];
@@ -142,24 +144,6 @@ describe("prefix-list form helpers", () => {
     rule_number: n, action: "permit", description: null, prefix: "10.0.0.0/8", ge: null, le: null,
   });
 
-  it("a ?section= query names a list type, or nothing", () => {
-    assert.equal(sectionListType("ipv6"), "ipv6");
-    assert.equal(sectionListType("ipv4"), "ipv4");
-    assert.equal(sectionListType(null), null);
-    assert.equal(sectionListType("route"), null);
-    assert.equal(sectionPolicyType("route6"), "route6");
-    assert.equal(sectionPolicyType("route"), "route");
-    assert.equal(sectionPolicyType("ipv6"), null);
-    assert.equal(sectionPolicyType(null), null);
-    assert.equal(policyFamilyLabel("route"), "IPv4");
-    assert.equal(policyFamilyLabel("route6"), "IPv6");
-  });
-
-  it("family label", () => {
-    assert.equal(familyLabel("ipv4"), "IPv4");
-    assert.equal(familyLabel("ipv6"), "IPv6");
-  });
-
   it("a new rule starts with a free number of the served range and the first served action", () => {
     assert.equal(startingRuleForm([], caps).rule_number, "100");
     assert.equal(startingRuleForm([rule(10), rule(20)], caps).rule_number, "21");
@@ -210,5 +194,33 @@ describe("access-list form helpers", () => {
       { key: "host", address: "10.0.0.1" },
     ]);
     assert.deepEqual(endpointParts(rule(), "destination"), []);
+  });
+});
+
+describe("route-map problem tab", () => {
+  it("a refused name opens the tab of the field it names", () => {
+    assert.equal(problemTab({ key: "valueQuote", field: "call" }), "advanced");
+    assert.equal(problemTab({ key: "valueQuote", field: "set_community_delete" }), "set");
+    assert.equal(problemTab({ key: "valueQuote", field: "set_large_community_delete" }), "set");
+    assert.equal(problemTab({ key: "valueQuote", field: "match_as_path" }), "match");
+    assert.equal(problemTab({ key: "valueQuote", field: "match_source_vrf" }), "match");
+  });
+
+  it("every other problem opens the tab of its key", () => {
+    assert.equal(problemTab({ key: "ruleNumberRange" }), "basic");
+    assert.equal(problemTab({ key: "descriptionQuote" }), "basic");
+    assert.equal(problemTab({ key: "continueRange" }), "advanced");
+    assert.equal(problemTab({ key: "matchTagRange" }), "match");
+    assert.equal(problemTab({ key: "tableRange" }), "set");
+  });
+
+  it("every picked name has a label, and the message arguments carry it", () => {
+    assert.deepEqual(Object.keys(PICKED_NAME_LABEL), [...PICKED_NAME_KEYS]);
+    const { field } = JSON.parse(readFileSync("messages/en/routeMapRuleModal.json", "utf8"));
+    for (const label of Object.values(PICKED_NAME_LABEL)) assert.ok(label.slice("field.".length) in field, label);
+    assert.deepEqual(
+      ruleProblemArgs({ key: "valueQuote", rule: "10", field: "call", value: "R'M", args: { character: "'" } }, "Call Route-Map"),
+      { rule: "10", min: "", max: "", value: "R'M", field: "Call Route-Map", character: "'" },
+    );
   });
 });

@@ -35,11 +35,10 @@ import {
   type AccessListRule,
   type AccessListType,
 } from "@/lib/api/access-list";
-import { reorderMoveCount } from "@/lib/rule-list";
+import { actionMessageKey, familyLabel, reorderMoveCount, sectionType } from "@/lib/rule-list";
 import { answeredRun, caughtMessage } from "@/lib/api-error";
 import { ruleDragAccessibility } from "@/lib/rule-drag-accessibility";
-import { familyLabel, sectionListType } from "@/components/policies/prefix-list-rule-form";
-import { actionMessageKey, endpointParts } from "@/components/policies/access-list-rule-form";
+import { endpointParts } from "@/components/policies/access-list-rule-form";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { usePermissions } from "@/hooks/usePermissions";
 import { cn } from "@/lib/utils";
@@ -47,12 +46,18 @@ import { CreateAccessListModal } from "@/components/policies/CreateAccessListMod
 import { EditAccessListModal } from "@/components/policies/EditAccessListModal";
 import { AccessListRuleModal } from "@/components/policies/AccessListRuleModal";
 import { AccessListRuleRow } from "@/components/policies/AccessListRuleRow";
-import { AccessListReorderBanner } from "@/components/policies/AccessListReorderBanner";
+import { RuleReorderBanner } from "@/components/policies/RuleReorderBanner";
 
 type ModalKind = "createList" | "editList" | "createRule" | "editRule";
 
+const LIST_TYPES = ["ipv4", "ipv6"] as const satisfies readonly AccessListType[];
+
+/** The open dialog's subject, held as it was when the dialog opened. */
 interface ModalState {
   kind: ModalKind;
+  /** The family a create dialog writes to, and the names that family holds. */
+  type: AccessListType;
+  names: string[];
   list: AccessList | null;
   rule: AccessListRule | null;
 }
@@ -92,7 +97,7 @@ function AccessListPageInner() {
   // user's own tab pick wins until the URL changes again.
   const url = searchParams.toString();
   const [typePick, setTypePick] = useState<{ value: AccessListType; url: string } | null>(null);
-  const requestedType = typePick?.url === url ? typePick.value : (sectionListType(searchParams.get("section")) ?? "ipv4");
+  const requestedType = typePick?.url === url ? typePick.value : (sectionType(searchParams.get("section"), LIST_TYPES) ?? "ipv4");
   const [selected, setSelected] = useState<{ type: AccessListType; name: string } | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [ruleSearchQuery, setRuleSearchQuery] = useState("");
@@ -180,7 +185,7 @@ function AccessListPageInner() {
     const endpoints = (["source", "destination"] as const).flatMap((which) =>
       endpointParts(rule, which).map((part) => tr(part.key, part)),
     );
-    return [String(rule.rule_number), rule.description ?? "", rule.action ?? "", actionKey ? t(actionKey) : "", ...endpoints]
+    return [String(rule.rule_number), rule.description ?? "", rule.action ?? "", actionKey ? t(`form.${actionKey}`) : "", ...endpoints]
       .join("\n")
       .toLowerCase();
   };
@@ -193,7 +198,7 @@ function AccessListPageInner() {
 
   const openModal = (kind: ModalKind, list: AccessList | null = null, rule: AccessListRule | null = null) => {
     if (!hasWrite) return;
-    setModal({ kind, list, rule });
+    setModal({ kind, type: selectedListType, names: lists.map((l) => l.number), list, rule });
     setModalKey((key) => key + 1);
     setModalOpen(true);
   };
@@ -274,7 +279,7 @@ function AccessListPageInner() {
   };
 
   const handleTabChange = (value: string) => {
-    const type = sectionListType(value);
+    const type = sectionType(value, LIST_TYPES);
     if (hasReorder || !type || type === selectedListType) return;
     setTypePick({ value: type, url });
     setSearchQuery("");
@@ -286,8 +291,10 @@ function AccessListPageInner() {
     setRuleSearchQuery("");
   };
 
-  const handleListCreated = (name: string) => {
-    handleListSelect(name);
+  /** The created list is selected in the family its dialog was opened for. */
+  const handleListCreated = (type: AccessListType, name: string) => {
+    setSelected({ type, name });
+    setRuleSearchQuery("");
     void reload();
   };
 
@@ -497,7 +504,7 @@ function AccessListPageInner() {
               </div>
 
               {reorder && (
-                <AccessListReorderBanner
+                <RuleReorderBanner
                   onSave={handleSaveReorder}
                   onCancel={resetReorder}
                   saving={savingReorder}
@@ -587,9 +594,9 @@ function AccessListPageInner() {
           key={modalKey}
           open={modalOpen}
           onOpenChange={setModalOpen}
-          onSuccess={handleListCreated}
-          listType={selectedListType}
-          existingNames={lists.map((l) => l.number)}
+          onSuccess={(name) => handleListCreated(modal.type, name)}
+          listType={modal.type}
+          existingNames={modal.names}
           capabilities={capabilities}
         />
       )}

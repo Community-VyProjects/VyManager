@@ -5,7 +5,7 @@ import type {
   AccessListRule,
   AccessListType,
 } from "./access-list";
-import { quoteIn } from "../validators/config-value";
+import { hasWhitespaceOrControl, quoteIn } from "../validators/config-value";
 import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
 import { canonicalPrefix } from "../validators/ip-address";
 import { isIPv4Address } from "../validators/ipv4-address";
@@ -351,7 +351,7 @@ export function ruleSaveOps(listType: AccessListType, original: AccessListRule |
 // Save checks
 // ============================================================================
 
-export type AccessListRuleProblemKey =
+type AccessListRuleProblemKey =
   | "ruleNumberRequired"
   | "ruleNumberRange"
   | "ruleNumberTaken"
@@ -359,16 +359,22 @@ export type AccessListRuleProblemKey =
   | "actionInvalid"
   | DescriptionProblemKey
   | "sourceRequired"
+  | "sourceHostRequired"
   | "sourceHostInvalid"
+  | "sourceNetworkRequired"
   | "sourceNetworkInvalid"
   | "sourceNetworkInvalidIpv6"
+  | "sourceInverseMaskRequired"
   | "sourceInverseMaskInvalid"
   | "destinationRequired"
+  | "destinationHostRequired"
   | "destinationHostInvalid"
+  | "destinationNetworkRequired"
   | "destinationNetworkInvalid"
+  | "destinationInverseMaskRequired"
   | "destinationInverseMaskInvalid";
 
-export interface AccessListRuleProblem {
+interface AccessListRuleProblem {
   key: AccessListRuleProblemKey;
   min?: number;
   max?: number;
@@ -380,7 +386,7 @@ export interface AccessListRuleProblem {
   character?: string;
 }
 
-export type AccessListProblemKey =
+type AccessListProblemKey =
   | "nameRequired"
   | "numberInvalid"
   | "nameInvalid"
@@ -388,7 +394,7 @@ export type AccessListProblemKey =
   | "nameTaken"
   | DescriptionProblemKey;
 
-export interface AccessListProblem {
+interface AccessListProblem {
   key: AccessListProblemKey;
   min?: number;
   max?: number;
@@ -418,12 +424,17 @@ function endpointProblem(
   const host = endpoint === "source" ? f.source_host : f.destination_host;
   const network = endpoint === "source" ? f.source_network : f.destination_network;
   const mask = endpoint === "source" ? f.source_inverse_mask : f.destination_inverse_mask;
-  if (choice === "host" && !isIPv4Address(host)) return { key: `${endpoint}HostInvalid`, value: host };
+  if (choice === "host") {
+    if (!host) return { key: `${endpoint}HostRequired` };
+    if (!isIPv4Address(host)) return { key: `${endpoint}HostInvalid`, value: host };
+  }
   if (choice === "network") {
+    if (!network) return { key: `${endpoint}NetworkRequired` };
     // The lab `ipv6-prefix`: no host bits, no zone index, no dotted IPv4 tail.
     if (listType === "ipv6") return isIPv6Prefix(network) ? null : { key: "sourceNetworkInvalidIpv6", value: network };
     // The lab takes an address plus an inverse-mask, not a CIDR prefix.
     if (!isIPv4Address(network)) return { key: `${endpoint}NetworkInvalid`, value: network };
+    if (!mask) return { key: `${endpoint}InverseMaskRequired` };
     if (!isIPv4Address(mask)) return { key: `${endpoint}InverseMaskInvalid`, value: mask };
   }
   return null;
@@ -491,7 +502,7 @@ export function accessListProblem(
       // No config value takes a quote, and an access-list6 name is one CLI word.
       const quote = quoteIn(f.name);
       if (quote) return { key: "nameQuote", name: f.name, character: quote };
-      if (/[\s\p{Cc}]/u.test(f.name)) return { key: "nameInvalid", name: f.name };
+      if (hasWhitespaceOrControl(f.name)) return { key: "nameInvalid", name: f.name };
     }
     const key = listKey(listType, f.name);
     if (existingNames.some((name) => listKey(listType, name) === key)) return { key: "nameTaken", name: f.name };

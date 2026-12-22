@@ -65,18 +65,14 @@
     "updateFailed": "Failed to update rule",
     "addFailed": "Failed to add rule"
   },
-  "banner": {
-    "title": "Reorder in Progress",
-    "renumbered": "{count, plural, one {# rule will be renumbered} other {# rules will be renumbered}}",
-    "saveOrder": "Save Order"
-  },
   "create": {
     "title": "Create {type} Prefix List",
     "description": "A new prefix list with its first rule.",
     "basic": "Basic",
     "firstRule": "First Rule",
     "listName": "Prefix List Name",
-    "failed": "Failed to create prefix list"
+    "failed": "Failed to create prefix list",
+    "ruleFailed": "Prefix list {name} was created, but its first rule could not be added."
   },
   "edit": {
     "title": "Edit Prefix List",

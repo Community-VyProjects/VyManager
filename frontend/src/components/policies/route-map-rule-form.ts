@@ -6,6 +6,7 @@
 import type { RouteMapCapabilities, RouteMapRule } from "@/lib/api/route-map";
 import {
   emptyRuleForm,
+  type PickedNameKey,
   type RouteMapRuleForm,
   type RouteMapRuleProblem,
   type RouteMapRuleProblemKey,
@@ -77,7 +78,6 @@ const ADVANCED: RouteMapRuleProblemKey[] = [
   "onMatchGotoNotAfterRule",
 ];
 const MATCH: RouteMapRuleProblemKey[] = [
-  "valueQuote",
   "matchLocalPreferenceRange",
   "matchMetricRange",
   "matchTagRange",
@@ -91,8 +91,33 @@ const MATCH: RouteMapRuleProblemKey[] = [
   "ipv6NexthopAddressInvalid",
 ];
 
+/** The label (`routeMapRuleModal`) of each field that holds a picked name, for the message of a refused one. */
+export const PICKED_NAME_LABEL = {
+  call: "field.callRouteMap",
+  match_as_path: "field.asPathList",
+  match_community_list: "field.communityList",
+  match_extcommunity: "field.extendedCommunity",
+  match_large_community_list: "field.largeCommunityList",
+  match_source_peer: "field.sourcePeer",
+  match_ip_address_access_list: "field.accessList",
+  match_ip_address_prefix_list: "field.prefixList",
+  match_ipv6_address_access_list: "field.accessList",
+  match_ipv6_address_prefix_list: "field.prefixList",
+  match_ip_nexthop_access_list: "field.accessList",
+  match_ip_nexthop_prefix_list: "field.prefixList",
+  match_ipv6_nexthop_access_list: "field.accessList",
+  match_ipv6_nexthop_prefix_list: "field.prefixList",
+  match_ip_route_source_access_list: "field.routeSourceAccessList",
+  match_ip_route_source_prefix_list: "field.routeSourcePrefixList",
+  match_interface: "field.interface",
+  match_source_vrf: "field.sourceVrf",
+  set_community_delete: "field.communityDelete",
+  set_large_community_delete: "field.largeCommunityDelete",
+} as const satisfies Record<PickedNameKey, string>;
+
 /** The tab holding the field a save check names, so the submit can switch to it. */
-export function problemTab(key: RouteMapRuleProblemKey): RouteMapRuleTab {
+export function problemTab({ key, field }: Pick<RouteMapRuleProblem, "key" | "field">): RouteMapRuleTab {
+  if (field) return field === "call" ? "advanced" : field.startsWith("set_") ? "set" : "match";
   if (BASIC.includes(key)) return "basic";
   if (ADVANCED.includes(key)) return "advanced";
   if (MATCH.includes(key)) return "match";
@@ -106,7 +131,14 @@ export function isDescriptionProblem(key: string): key is DescriptionProblemKey 
   return DESCRIPTION.includes(key);
 }
 
-/** The message arguments of a rule save check (every message may name the rule). */
-export function ruleProblemArgs(problem: RouteMapRuleProblem): Record<string, string | number> {
-  return { rule: problem.rule, min: problem.min ?? "", max: problem.max ?? "", value: problem.value ?? "", ...problem.args };
+/** The message arguments of a rule save check; `field` is the translated label of the field it names. */
+export function ruleProblemArgs(problem: RouteMapRuleProblem, field: string): Record<string, string | number> {
+  return {
+    rule: problem.rule ?? "",
+    min: problem.min ?? "",
+    max: problem.max ?? "",
+    value: problem.value ?? "",
+    field,
+    ...problem.args,
+  };
 }

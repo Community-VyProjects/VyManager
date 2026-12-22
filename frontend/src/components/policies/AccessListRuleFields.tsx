@@ -13,7 +13,7 @@ import {
   type DestinationChoice,
   type EndpointChoice,
 } from "@/lib/api/access-list-save-ops";
-import { actionMessageKey } from "./access-list-rule-form";
+import { actionMessageKey } from "@/lib/rule-list";
 
 const EXAMPLE = {
   sourceHost: "192.168.1.1",
@@ -60,7 +60,7 @@ export function AccessListRuleFields({
   const ipv4 = listType === "ipv4";
   const actionLabel = (action: string) => {
     const key = actionMessageKey(action);
-    return key ? t(key) : action;
+    return key ? t(`form.${key}`) : action;
   };
   const choiceLabel: Record<DestinationChoice, string> = {
     none: tc("none"),

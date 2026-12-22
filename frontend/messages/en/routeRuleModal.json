@@ -1,20 +1,15 @@
 {
-  "title": {
-    "edit": "Edit Rule {number} - Policy: {policyName}",
-    "create": "Create Rule for Policy: {policyName}"
-  },
-  "description": {
-    "edit": "Update the {family} policy rule",
-    "create": "Add a new rule to the {family} policy"
-  },
+  "editTitle": "Edit Rule #{number}",
+  "editDescription": "Rule {number} of policy {name}.",
+  "addDescription": "A new rule in policy {name}.",
   "examplePlaceholder": "e.g. {example}",
   "errors": {
     "updateFailed": "Failed to update rule",
-    "createFailed": "Failed to create rule",
+    "createFailed": "Failed to add rule",
     "groupsLoadFailed": "Failed to load firewall groups",
-    "ruleNumberRequired": "Rule number is required",
-    "ruleNumberRange": "Rule number must be a whole number from {min} to {max}",
-    "ruleNumberTaken": "This rule number is already used in the policy",
+    "ruleNumberRequired": "Enter a rule number",
+    "ruleNumberRange": "{value} is not a rule number: enter a whole number from {min} to {max}",
+    "ruleNumberTaken": "Rule {rule} already exists in this policy",
     "sourceGroupConflict": "Source can use only one of address group, network group and domain group",
     "destinationGroupConflict": "Destination can use only one of address group, network group and domain group",
     "protocolInvalid": "Protocol must be a name from the list or a whole number from {min} to {max}",
@@ -158,8 +153,5 @@
     "routingTable": "Routing Table",
     "mainTable": "Main table",
     "customTable": "Custom table"
-  },
-  "buttons": {
-    "createRule": "Create Rule"
   }
 }

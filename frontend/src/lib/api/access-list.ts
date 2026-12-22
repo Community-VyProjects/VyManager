@@ -45,7 +45,7 @@ export interface AccessList {
   rules: AccessListRule[];
 }
 
-export interface AccessListConfigResponse {
+interface AccessListConfigResponse {
   ipv4_lists: AccessList[];
   ipv6_lists: AccessList[];
   total_ipv4: number;
@@ -56,7 +56,7 @@ export interface AccessListConfigResponse {
 // Capabilities (GET /vyos/access-list/capabilities)
 // ============================================================================
 
-export type AccessListRangeKey = "rule" | "ipv4_list";
+type AccessListRangeKey = "rule" | "ipv4_list";
 
 export interface AccessListCapabilitiesResponse {
   version: string;
@@ -98,7 +98,7 @@ const NO_CHANGES: VyOSResponse = { success: true };
 // API Service
 // ============================================================================
 
-export class AccessListService {
+class AccessListService {
   async getCapabilities(): Promise<AccessListCapabilitiesResponse> {
     return apiClient.get<AccessListCapabilitiesResponse>("/vyos/access-list/capabilities");
   }

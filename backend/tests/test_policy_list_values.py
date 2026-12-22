@@ -72,11 +72,35 @@ def test_a_name_outside_the_lab_tag_regex_is_refused_by_every_op(kind, version, 
 
 @pytest.mark.parametrize("version", VERSIONS)
 @pytest.mark.parametrize("kind", ["as-path-list", "community-list"])
-@pytest.mark.parametrize("name", ["T.x/y", "T x", "-T"])
+@pytest.mark.parametrize("name", ["T.x/y", "-T", "é"])
 def test_a_family_without_a_name_validator_takes_the_name(kind, version, name):
     builder = BUILDERS[kind](version)
     getattr(builder, _list_ops(kind)[0])(name)
     assert builder.get_operations() == [{"op": "set", "path": ["policy", kind, name]}]
+
+
+@pytest.mark.parametrize("version", VERSIONS)
+@pytest.mark.parametrize("kind", ["as-path-list", "community-list"])
+@pytest.mark.parametrize("name", ["", "T x", "T\tx", "T\n", "T\x01x", "T\u00a0x"])
+def test_a_family_without_a_name_validator_still_takes_one_word_only(kind, version, name):
+    # Set takes `T x` on both labs; the commit then fails in the routing daemon.
+    builder = BUILDERS[kind](version)
+    set_list, delete_list, set_description, delete_description = _list_ops(kind)
+    detail = f"^{kind} name must not be empty or contain whitespace or control characters$"
+    calls = [
+        (set_list, ()),
+        (delete_list, ()),
+        (set_description, ("d",)),
+        (delete_description, ()),
+        ("set_rule", ("10",)),
+        ("delete_rule", ("10",)),
+        ("set_rule_action", ("10", "permit")),
+        ("set_rule_regex", ("10", "65000")),
+    ]
+    for method, args in calls:
+        with pytest.raises(ValueError, match=detail):
+            getattr(builder, method)(name, *args)
+    assert builder.is_empty()
 
 
 @pytest.mark.parametrize("version", VERSIONS)

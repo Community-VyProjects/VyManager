@@ -536,7 +536,7 @@ export function ruleSaveOps(
 // Save checks
 // ============================================================================
 
-export type RouteRuleProblemKey =
+type RouteRuleProblemKey =
   | "ruleNumberRequired"
   | "ruleNumberRange"
   | "ruleNumberTaken"
@@ -579,16 +579,18 @@ export type RouteRuleProblemKey =
   | "setTableRange"
   | "setTcpMssRange";
 
-export interface RouteRuleProblem {
+interface RouteRuleProblem {
   key: RouteRuleProblemKey;
   min?: number;
   max?: number;
+  /** The taken rule number (ruleNumberTaken). */
+  rule?: number;
   value?: string;
   /** The quote character a value holds (descriptionQuote, valueQuote). */
   character?: string;
 }
 
-export type PolicyProblemKey =
+type PolicyProblemKey =
   | "nameRequired"
   | "nameInvalid"
   | "nameTaken"
@@ -596,7 +598,7 @@ export type PolicyProblemKey =
   | "interfacePatternInvalid"
   | "valueQuote";
 
-export interface PolicyProblem {
+interface PolicyProblem {
   key: PolicyProblemKey;
   max?: number;
   /** The refused name, interface or pattern. */
@@ -627,7 +629,7 @@ function matchNumberInRange(value: string, range: NumberRange, negatable = false
 }
 
 function rangeProblem(key: RouteRuleProblemKey, range: NumberRange, value?: string): RouteRuleProblem {
-  return { key, ...range, value };
+  return value === undefined ? { key, ...range } : { key, ...range, value };
 }
 
 /** A rule batch the lab would reject, or null. */
@@ -644,8 +646,9 @@ export function routeRuleProblem(
   if (!original) {
     if (!f.rule_number) return { key: "ruleNumberRequired" };
     const ruleRange = caps.ranges.rule;
-    if (!inRange(f.rule_number, ruleRange)) return rangeProblem("ruleNumberRange", ruleRange);
-    if (existingRuleNumbers.includes(Number(f.rule_number))) return { key: "ruleNumberTaken" };
+    if (!inRange(f.rule_number, ruleRange)) return rangeProblem("ruleNumberRange", ruleRange, f.rule_number);
+    const rule = Number(f.rule_number);
+    if (existingRuleNumbers.includes(rule)) return { key: "ruleNumberTaken", rule };
   }
   const described = descriptionProblem(f.description, caps);
   if (described) return described;

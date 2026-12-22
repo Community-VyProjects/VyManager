@@ -35,10 +35,9 @@ import {
   type RouteCapabilitiesResponse,
   type RoutePolicyType,
 } from "@/lib/api/route";
-import { reorderMoveCount } from "@/lib/rule-list";
+import { familyLabel, reorderMoveCount, sectionType } from "@/lib/rule-list";
 import { answeredRun, caughtMessage } from "@/lib/api-error";
 import { ruleDragAccessibility } from "@/lib/rule-drag-accessibility";
-import { policyFamilyLabel, sectionPolicyType } from "@/components/policies/route-rule-form";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { usePermissions } from "@/hooks/usePermissions";
 import { cn } from "@/lib/utils";
@@ -47,12 +46,18 @@ import { EditRoutePolicyModal } from "@/components/policies/EditRoutePolicyModal
 import { ManagePolicyInterfacesModal } from "@/components/policies/ManagePolicyInterfacesModal";
 import { RouteRuleModal } from "@/components/policies/RouteRuleModal";
 import { RouteRuleRow } from "@/components/policies/RouteRuleRow";
-import { RouteReorderBanner } from "@/components/policies/RouteReorderBanner";
+import { RuleReorderBanner } from "@/components/policies/RuleReorderBanner";
 
 type ModalKind = "createList" | "editList" | "interfaces" | "createRule" | "editRule";
 
+const LIST_TYPES = ["route", "route6"] as const satisfies readonly RoutePolicyType[];
+
+/** The open dialog's subject, held as it was when the dialog opened. */
 interface ModalState {
   kind: ModalKind;
+  /** The family a create dialog writes to, and the names that family holds. */
+  type: RoutePolicyType;
+  names: string[];
   list: PolicyRoute | null;
   rule: PolicyRouteRule | null;
 }
@@ -92,7 +97,7 @@ function RoutePageInner() {
   // user's own tab pick wins until the URL changes again.
   const url = searchParams.toString();
   const [typePick, setTypePick] = useState<{ value: RoutePolicyType; url: string } | null>(null);
-  const requestedType = typePick?.url === url ? typePick.value : (sectionPolicyType(searchParams.get("section")) ?? "route");
+  const requestedType = typePick?.url === url ? typePick.value : (sectionType(searchParams.get("section"), LIST_TYPES) ?? "route");
   const [selected, setSelected] = useState<{ type: RoutePolicyType; name: string } | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [ruleSearchQuery, setRuleSearchQuery] = useState("");
@@ -185,7 +190,7 @@ function RoutePageInner() {
 
   const openModal = (kind: ModalKind, list: PolicyRoute | null = null, rule: PolicyRouteRule | null = null) => {
     if (!hasWrite) return;
-    setModal({ kind, list, rule });
+    setModal({ kind, type: selectedListType, names: lists.map((l) => l.name), list, rule });
     setModalKey((key) => key + 1);
     setModalOpen(true);
   };
@@ -266,7 +271,7 @@ function RoutePageInner() {
   };
 
   const handleTabChange = (value: string) => {
-    const type = sectionPolicyType(value);
+    const type = sectionType(value, LIST_TYPES);
     if (hasReorder || !type || type === selectedListType) return;
     setTypePick({ value: type, url });
     setSearchQuery("");
@@ -278,15 +283,17 @@ function RoutePageInner() {
     setRuleSearchQuery("");
   };
 
-  const handleListCreated = (name: string) => {
-    handleListSelect(name);
+  /** The created list is selected in the family its dialog was opened for. */
+  const handleListCreated = (type: RoutePolicyType, name: string) => {
+    setSelected({ type, name });
+    setRuleSearchQuery("");
     void reload();
   };
 
   const afterSave = () => void reload();
 
   const ruleIds = filteredRules.map((r) => r.rule_number);
-  const family = policyFamilyLabel(selectedListType);
+  const family = familyLabel(selectedListType);
   const totalRules = lists.reduce((sum, p) => sum + p.rules.length, 0);
 
   if (loading) {
@@ -345,10 +352,10 @@ function RoutePageInner() {
             <Tabs value={selectedListType} onValueChange={handleTabChange} className="mb-4">
               <TabsList className="grid w-full grid-cols-2">
                 <TabsTrigger value="route" disabled={hasReorder}>
-                  {policyFamilyLabel("route")}
+                  {familyLabel("route")}
                 </TabsTrigger>
                 <TabsTrigger value="route6" disabled={hasReorder}>
-                  {policyFamilyLabel("route6")}
+                  {familyLabel("route6")}
                 </TabsTrigger>
               </TabsList>
             </Tabs>
@@ -529,7 +536,7 @@ function RoutePageInner() {
               </div>
 
               {reorder && (
-                <RouteReorderBanner
+                <RuleReorderBanner
                   onSave={handleSaveReorder}
                   onCancel={resetReorder}
                   saving={savingReorder}
@@ -618,9 +625,9 @@ function RoutePageInner() {
           key={modalKey}
           open={modalOpen}
           onOpenChange={setModalOpen}
-          onSuccess={handleListCreated}
-          policyType={selectedListType}
-          existingNames={lists.map((l) => l.name)}
+          onSuccess={(name) => handleListCreated(modal.type, name)}
+          policyType={modal.type}
+          existingNames={modal.names}
           capabilities={capabilities}
         />
       )}

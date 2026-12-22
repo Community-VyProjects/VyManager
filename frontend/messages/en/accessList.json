@@ -53,14 +53,20 @@
     "actionRequired": "Select an action.",
     "actionInvalid": "{value} is not an action this device takes.",
     "sourceRequired": "Select a source.",
-    "sourceHostInvalid": "The source host must be an IPv4 address such as 192.168.1.1.",
-    "sourceNetworkInvalid": "The source network must be an IPv4 address such as 192.168.1.0.",
-    "sourceNetworkInvalidIpv6": "The source network must be an IPv6 prefix with no host bits set, such as 2001:db8::/32.",
-    "sourceInverseMaskInvalid": "The source inverse mask must be an IPv4 address such as 0.0.0.255.",
+    "sourceHostRequired": "Enter the source host.",
+    "sourceHostInvalid": "{value} is not a source host: enter an IPv4 address such as 192.168.1.1.",
+    "sourceNetworkRequired": "Enter the source network.",
+    "sourceNetworkInvalid": "{value} is not a source network: enter an IPv4 address such as 192.168.1.0.",
+    "sourceNetworkInvalidIpv6": "{value} is not a source network: enter an IPv6 prefix with no host bits set, such as 2001:db8::/32.",
+    "sourceInverseMaskRequired": "Enter the source inverse mask.",
+    "sourceInverseMaskInvalid": "{value} is not a source inverse mask: enter an IPv4 address such as 0.0.0.255.",
     "destinationRequired": "Rules of an extended access list need a destination.",
-    "destinationHostInvalid": "The destination host must be an IPv4 address such as 10.0.0.1.",
-    "destinationNetworkInvalid": "The destination network must be an IPv4 address such as 10.0.0.0.",
-    "destinationInverseMaskInvalid": "The destination inverse mask must be an IPv4 address such as 0.0.0.255."
+    "destinationHostRequired": "Enter the destination host.",
+    "destinationHostInvalid": "{value} is not a destination host: enter an IPv4 address such as 10.0.0.1.",
+    "destinationNetworkRequired": "Enter the destination network.",
+    "destinationNetworkInvalid": "{value} is not a destination network: enter an IPv4 address such as 10.0.0.0.",
+    "destinationInverseMaskRequired": "Enter the destination inverse mask.",
+    "destinationInverseMaskInvalid": "{value} is not a destination inverse mask: enter an IPv4 address such as 0.0.0.255."
   },
   "ruleModal": {
     "editTitle": "Edit Rule #{number}",
@@ -76,11 +82,6 @@
     "networkMask": "Network {address} / {mask}",
     "exactMatch": "Exact match"
   },
-  "banner": {
-    "title": "Reorder in Progress",
-    "renumbered": "{count, plural, one {# rule will be renumbered} other {# rules will be renumbered}}",
-    "saveOrder": "Save Order"
-  },
   "create": {
     "title": "Create {type} Access List",
     "description": "A new access list with its first rule.",
@@ -88,7 +89,8 @@
     "firstRule": "First Rule",
     "listNumber": "Access List Number",
     "listName": "Access List Name",
-    "failed": "Failed to create access list"
+    "failed": "Failed to create access list",
+    "ruleFailed": "Access list {name} was created, but its first rule could not be added."
   },
   "edit": {
     "title": "Edit Access List",

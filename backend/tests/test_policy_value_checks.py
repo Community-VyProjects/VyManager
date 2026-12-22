@@ -164,6 +164,75 @@ def test_route_map_word_names_its_leaf(quote):
     assert builder.get_operations() == []
 
 
+# ---------------------------------------------------------------- one CLI word, VRF names, rule digits
+
+
+@pytest.mark.parametrize("value", ["", "A B", "AB\n", "A\tB", "A\x01B", "A\x7fB", "A\u00a0B"])
+def test_word_refuses_what_is_not_one_cli_word(value):
+    with pytest.raises(ValueError, match="^peer must not be empty or contain whitespace or control characters$"):
+        value_checks.word("peer", value)
+
+
+def test_word_refuses_a_quote_and_takes_other_text():
+    with pytest.raises(ValueError, match="^peer must not contain a quote character$"):
+        value_checks.word("peer", "a'b")
+    assert value_checks.word("peer", "T.x/y-é") == "T.x/y-é"
+
+
+# Each row: the name, what the 1.4 lab said at set, what the 1.5 lab said
+# (`set policy route-map T rule 10 match source-vrf <name>`, discarded).
+VRF_NAMES = [
+    ("default", True, True),
+    ("red", True, True),
+    ("local-vrf", True, True),
+    ("vtun0", True, True),
+    ("a" * 15, True, True),
+    ("a.b", True, False),
+    ("a/b", True, False),
+    ("a" * 16, False, False),
+    ("thisisaverylongvrfname", False, False),
+    ("lo", False, False),
+    ("1abc", False, False),
+    ("eth0", False, False),
+    ("br0", False, False),
+    ("enp1", False, False),
+    ("wg", False, False),
+    ("wgx", False, False),
+    ("bondx", False, False),
+    ("tun", False, False),
+]
+
+
+@pytest.mark.parametrize("name,on_1_4,on_1_5", VRF_NAMES)
+def test_route_map_source_vrf_takes_what_the_lab_vrf_name_validator_takes(name, on_1_4, on_1_5):
+    for version, taken in (("1.4", on_1_4), ("1.5", on_1_5)):
+        builder = RouteMapBatchBuilder(version)
+        if taken:
+            builder.set_match_source_vrf("RM-1", "10", name)
+            assert builder.get_operations()[0]["path"][-2:] == ["source-vrf", name]
+        else:
+            with pytest.raises(ValueError, match="^match source-vrf must be a VRF name: at most 15 characters, "):
+                builder.set_match_source_vrf("RM-1", "10", name)
+            assert builder.get_operations() == []
+
+
+def test_vrf_name_characters_come_from_the_mapper(monkeypatch):
+    builder = RouteMapBatchBuilder("1.4")
+    monkeypatch.setattr(type(builder._mapper()), "vrf_name_characters", lambda _self: "[a-c]+")
+    builder.set_match_source_vrf("RM-1", "10", "abc")
+    with pytest.raises(ValueError, match="^match source-vrf must be a VRF name"):
+        builder.set_match_source_vrf("RM-1", "10", "abd")
+
+
+@pytest.mark.parametrize("rule", ["0000000010", "10"])
+def test_rule_number_takes_ten_digits_like_the_client_range_check(rule):
+    # The browser's shared range check reads up to ten digits as the number they spell.
+    builder = PrefixListBatchBuilder(VERSION).create_rule("ipv4", "PL", rule)
+    assert builder.get_operations()[0]["path"][-1] == rule
+    with pytest.raises(ValueError, match="^rule must be a number from 1 to 65535$"):
+        PrefixListBatchBuilder(VERSION).create_rule("ipv4", "PL", "00000000010")
+
+
 # ---------------------------------------------------------------- the action text follows the mapper
 
 

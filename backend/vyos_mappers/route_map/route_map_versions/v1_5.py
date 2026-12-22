@@ -1,18 +1,21 @@
 """VyOS 1.5 route-map mapper.
 
 1.5 adds ``match rpki-extcommunity`` and ``match source-peer``, more ``match
-evpn route-type`` values, a wider ``set table`` range, and rejects ``set
-as-path prepend`` together with ``prepend-last-as``. Path methods do not
+evpn route-type`` values, a wider ``set table`` range, a VRF name of letters,
+digits, hyphen and underscore only, and rejects ``set as-path prepend``
+together with ``prepend-last-as``. Path methods do not
 re-check the node: the builder already called ``require_node``.
 """
 
-from typing import List, Tuple
+from typing import List, Optional, Tuple
 
 from ..route_map import RouteMapMapper
 
 # ``match evpn route-type`` on 1.5 adds ead, es and the numeric 1-5 aliases.
 EVPN_ROUTE_TYPES_V1_5: Tuple[str, ...] = ("ead", "macip", "multicast", "es", "prefix", "1", "2", "3", "4", "5")
 TABLE_RANGE_V1_5: Tuple[int, int] = (1, 4294967295)
+# The 1.5 `vrf-name` validator adds a character class.
+VRF_NAME_CHARACTERS_V1_5 = r"[A-Za-z0-9_-]+"
 
 
 class RouteMapMapperV1_5(RouteMapMapper):
@@ -26,6 +29,9 @@ class RouteMapMapperV1_5(RouteMapMapper):
 
     def as_path_prepend_exclusive(self) -> bool:
         return True
+
+    def vrf_name_characters(self) -> Optional[str]:
+        return VRF_NAME_CHARACTERS_V1_5
 
     def get_match_rpki_extcommunity_path(self, name: str, rule: str) -> List[str]:
         return self.get_rule_path(name, rule) + ["match", "rpki-extcommunity"]

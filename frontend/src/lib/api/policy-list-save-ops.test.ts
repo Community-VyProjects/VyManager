@@ -209,8 +209,15 @@ describe("list save checks", () => {
     assert.equal(create("asp", "", null, ["ASP"]), null);
   });
 
-  it("the name follows the served tag regex; without one any text passes", () => {
-    for (const name of ["T.x/y", "T x", "名称", "a-B_9"]) assert.equal(create(name), null, name);
+  it("the name follows the served tag regex; without one it is any text without whitespace or a control character", () => {
+    for (const name of ["T.x/y", "\u00e9", "名称", "a-B_9"]) assert.equal(create(name), null, name);
+    // Both labs take such a name at set and fail the commit.
+    for (const name of ["T x", "T\tx", "T\u00a0x", "T\u0001x"]) {
+      assert.deepEqual(create(name), { problem: "nameWhitespace", params: { name } }, JSON.stringify(name));
+      // Before the taken check, and never on edit, where the name is locked.
+      assert.deepEqual(create(name, "", null, [name]), { problem: "nameWhitespace", params: { name } }, JSON.stringify(name));
+      assert.equal(policyListProblem({ name, description: "" }, null, caps()), null, JSON.stringify(name));
+    }
     for (const name of ["T.x/y", "T x", "名称", "a b"]) {
       assert.deepEqual(create(name, "", TAG_NAME), { problem: "nameInvalid", params: { name } }, name);
     }
@@ -262,6 +269,7 @@ describe("list save checks", () => {
       nameRequired: "name",
       nameQuote: "name",
       nameInvalid: "name",
+      nameWhitespace: "name",
       nameTaken: "name",
       descriptionQuote: "description",
       descriptionTooLong: "description",
@@ -460,6 +468,7 @@ describe("save check texts", () => {
     list(""),
     list("L'1"),
     list("a b", "", TAG_NAME),
+    list("a b"),
     list("ASP"),
     list("L", "it's"),
     list("L", "x".repeat(256)),

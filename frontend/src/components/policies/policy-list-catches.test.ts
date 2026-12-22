@@ -29,7 +29,6 @@ describe("the policy list screens' catches", () => {
         "CreatePolicyListModal.tsx",
         "EditPolicyListModal.tsx",
         "PolicyListContent.tsx",
-        "PolicyListReorderBanner.tsx",
         "PolicyListRuleFields.tsx",
         "PolicyListRuleModal.tsx",
         "PolicyListRuleRow.tsx",
@@ -143,7 +142,7 @@ describe("the policy list screen's reorder", () => {
     );
     assert.equal(page.match(/setReorderedRules\(/g)?.length, 3);
     assert.match(page, /const resetReorder = \(\) => \{\n\s*setReorderedRules\(\[\]\);/);
-    assert.match(page, /<PolicyListReorderBanner\n[^/]*count=\{reorderMoveCount\(reorderedRules\.map\(\(r\) => r\.rule_number\)\)\}\n/);
+    assert.match(page, /<RuleReorderBanner\n[^/]*count=\{reorderMoveCount\(reorderedRules\.map\(\(r\) => r\.rule_number\)\)\}\n/);
   });
 
   it("keeps the pending order and shows the device error when the reorder is refused", () => {
@@ -151,7 +150,7 @@ describe("the policy list screen's reorder", () => {
       page,
       /\} catch \(err\) \{\n\s*setReorderError\(caughtMessage\(err, t\("reorder\.failed"\)\)\);\n\s*return;\n\s*\} finally \{\n\s*setSavingReorder\(false\);\n\s*\}\n\s*resetReorder\(\);\n\s*void reload\(\);\n\s*\};/,
     );
-    assert.match(page, /<PolicyListReorderBanner\n[^/]*error=\{reorderError\}\n\s*\/>/);
+    assert.match(page, /<RuleReorderBanner\n[^/]*error=\{reorderError\}\n\s*\/>/);
   });
 
   it("locks every other write and the list switch while an order is pending or saving", () => {

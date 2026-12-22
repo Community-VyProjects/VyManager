@@ -1,6 +1,7 @@
 """Policy list batch builder parameterized by list family (as-path and community lists).
 
-A list name outside the family's lab tag regex, a rule number outside the lab
+A list name outside the family's lab tag regex (or, for a family without
+one, a name that is not one CLI word), a rule number outside the lab
 range, an action outside the lab values, a description over 255 bytes, a rule
 regex the family's lab validator rejects, or a quote character in any of them
 raises ValueError before the op is queued.
@@ -10,7 +11,7 @@ import re
 from typing import Any, Dict, Self, cast
 
 from vyos_builders.base import BatchBuilder
-from vyos_builders.value_checks import DESCRIPTION_MAX_LENGTH, choice, unquoted
+from vyos_builders.value_checks import DESCRIPTION_MAX_LENGTH, choice, unquoted, word
 from vyos_builders.value_checks import description as _description
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.policy_list import KIND_SPEC, POLICY_LIST_KINDS, PolicyListMapper
@@ -19,7 +20,7 @@ from vyos_mappers.policy_list import KIND_SPEC, POLICY_LIST_KINDS, PolicyListMap
 RANGES: Dict[str, Dict[str, int]] = {"rule": {"min": 1, "max": 65535}}
 
 # ASCII: a Unicode digit is not a number the lab takes.
-_DECIMAL = re.compile(r"\d{1,6}", re.ASCII)
+_DECIMAL = re.compile(r"\d{1,10}", re.ASCII)
 
 
 class PolicyListBatchBuilder(BatchBuilder):
@@ -41,9 +42,13 @@ class PolicyListBatchBuilder(BatchBuilder):
 
     def _name(self, name: str) -> str:
         pattern = self.mapper.name_pattern
-        if pattern is not None and not re.fullmatch(pattern, name, re.ASCII):
+        if pattern is None:
+            # No lab tag validator: set takes any text, but a name with a
+            # space fails the commit on both labs.
+            return word(f"{self.kind} name", name)
+        if not re.fullmatch(pattern, name, re.ASCII):
             raise ValueError(f"{self.kind} name may only contain letters, digits, hyphen and underscore")
-        return unquoted(f"{self.kind} name", name)
+        return name
 
     def _rule(self, rule: str) -> str:
         bounds = RANGES["rule"]

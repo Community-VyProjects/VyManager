@@ -32,11 +32,6 @@ export const REGEX_EXAMPLE: Record<PolicyListKind, string> = {
   "large-community-list": "65000:100:200",
 };
 
-/** The catalog key of a served rule action, or null for one the catalog has no text for. */
-export function actionMessageKey(action: string | null): "permit" | "deny" | null {
-  return action === "permit" || action === "deny" ? action : null;
-}
-
 /** The form a new rule opens with: the next free number of the served range and the first served action. */
 export function startingRuleForm(existingNumbers: number[], capabilities: PolicyListCapabilities): PolicyListRuleForm {
   return emptyRuleForm(nextRuleNumber(existingNumbers, capabilities.ranges.rule), capabilities.values.rule_actions[0]);

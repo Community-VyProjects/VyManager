@@ -8,24 +8,13 @@ import type { GeoIPMatch, MatchConditions, RoutePolicyType } from "@/lib/api/rou
 import type { RouteRuleForm } from "@/lib/api/route-save-ops";
 
 export type GroupKind = "" | "address" | "network" | "domain";
-export const GROUP_KINDS = ["address", "network", "domain"] as const;
-
-/** The family label the page and the dialogs show for a policy type. */
-export function policyFamilyLabel(policyType: RoutePolicyType): "IPv4" | "IPv6" {
-  return policyType === "route6" ? "IPv6" : "IPv4";
-}
+const GROUP_KINDS = ["address", "network", "domain"] as const;
 
 /** Rule problems whose text is the policy's own (`routePolicy.policyErrors`), shared with the policy dialogs. */
 const POLICY_ERROR_KEYS = ["descriptionQuote", "descriptionTooLong", "descriptionMultiline", "valueQuote"] as const;
-export type SharedPolicyErrorKey = (typeof POLICY_ERROR_KEYS)[number];
 
-export function isSharedPolicyError(key: string): key is SharedPolicyErrorKey {
+export function isSharedPolicyError(key: string): key is (typeof POLICY_ERROR_KEYS)[number] {
   return (POLICY_ERROR_KEYS as readonly string[]).includes(key);
-}
-
-/** The policy type a `?section=` query names, or null. */
-export function sectionPolicyType(section: string | null): RoutePolicyType | null {
-  return section === "route" || section === "route6" ? section : null;
 }
 
 /** A leaf value negated with a leading `!`. */

@@ -2,7 +2,9 @@
 
 Every op takes the route-map name first and, for a rule op, the rule number.
 A name, rule number, or value the lab node.def rejects raises ValueError
-before the op is queued; a version-only node (``match rpki-extcommunity``,
+before the op is queued (``match interface`` takes any existing interface,
+which only the device can tell, so it is checked as one CLI word); a
+version-only node (``match rpki-extcommunity``,
 ``match source-peer``) raises ValueError on a device that lacks it. Checks
 that need the whole rule (an action, goto/continue above the rule number,
 exclusive leaves) are the client's: the builder sees one op at a time.
@@ -10,11 +12,10 @@ exclusive leaves) are the client's: the builder sees one op at a time.
 
 import ipaddress
 import re
-import unicodedata
 from typing import Any, Dict, List, Tuple, cast
 
 from vyos_builders.base import BatchBuilder
-from vyos_builders.value_checks import DESCRIPTION_MAX_LENGTH, choice, unquoted
+from vyos_builders.value_checks import DESCRIPTION_MAX_LENGTH, choice, vrf_name, word
 from vyos_builders.value_checks import description as _description
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.route_map.route_map import (
@@ -91,18 +92,6 @@ def _name(value: str, label: str = "route-map name") -> str:
         raise ValueError(f"{label} must start with a letter, digit, hyphen or underscore "
                          "and contain only letters, digits, hyphens, underscores, dots and plus signs")
     return value
-
-
-def _word(label: str, value: str) -> str:
-    """A list, peer, interface or VRF name the builder passes through as one CLI word.
-
-    The lab takes these as plain ``txt`` (or checks them against configured
-    objects at commit); whitespace splits the FRR command and a control
-    character cannot be part of a CLI word.
-    """
-    if not value or any(ch.isspace() or unicodedata.category(ch) == "Cc" for ch in value):
-        raise ValueError(f"{label} must not be empty or contain whitespace or control characters")
-    return unquoted(label, value)
 
 
 def _route_distinguisher(value: str) -> str:
@@ -346,13 +335,13 @@ class RouteMapBatchBuilder(BatchBuilder):
         return self.add_delete(self._rule(name, rule).get_match_ipv6_path(name, rule))
 
     def set_match_as_path(self, name: str, rule: str, as_path: str) -> "RouteMapBatchBuilder":
-        return self.add_set(self._rule(name, rule).get_match_as_path(name, rule, _word("match as-path", as_path)))
+        return self.add_set(self._rule(name, rule).get_match_as_path(name, rule, word("match as-path", as_path)))
 
     def delete_match_as_path(self, name: str, rule: str) -> "RouteMapBatchBuilder":
         return self.add_delete(self._rule(name, rule).get_match_as_path_path(name, rule))
 
     def set_match_community(self, name: str, rule: str, community: str) -> "RouteMapBatchBuilder":
-        value = _word("match community community-list", community)
+        value = word("match community community-list", community)
         return self.add_set(self._rule(name, rule).get_match_community(name, rule, value))
 
     def delete_match_community(self, name: str, rule: str) -> "RouteMapBatchBuilder":
@@ -369,7 +358,7 @@ class RouteMapBatchBuilder(BatchBuilder):
         return self.add_delete(self._rule(name, rule).get_match_community_exact_match_path(name, rule))
 
     def set_match_extcommunity(self, name: str, rule: str, extcommunity: str) -> "RouteMapBatchBuilder":
-        value = _word("match extcommunity", extcommunity)
+        value = word("match extcommunity", extcommunity)
         return self.add_set(self._rule(name, rule).get_match_extcommunity(name, rule, value))
 
     def delete_match_extcommunity(self, name: str, rule: str) -> "RouteMapBatchBuilder":
@@ -377,7 +366,7 @@ class RouteMapBatchBuilder(BatchBuilder):
 
     def set_match_large_community(self, name: str, rule: str, large_community: str) -> "RouteMapBatchBuilder":
         return self.add_set(self._rule(name, rule).get_match_large_community(
-            name, rule, _word("match large-community large-community-list", large_community)
+            name, rule, word("match large-community large-community-list", large_community)
         ))
 
     def delete_match_large_community(self, name: str, rule: str) -> "RouteMapBatchBuilder":
@@ -438,7 +427,7 @@ class RouteMapBatchBuilder(BatchBuilder):
         self._rule(name, rule)
         # The node check runs first, so 1.4 names the missing node.
         path = self._versioned_path(MATCH_SOURCE_PEER, "get_match_source_peer", name, rule, peer)
-        _word("match source-peer", peer)
+        word("match source-peer", peer)
         return self.add_set(path)
 
     def delete_match_source_peer(self, name: str, rule: str) -> "RouteMapBatchBuilder":
@@ -499,7 +488,7 @@ class RouteMapBatchBuilder(BatchBuilder):
 
     def set_match_ip_address_prefix_list(self, name: str, rule: str, prefix_list: str) -> "RouteMapBatchBuilder":
         return self.add_set(self._rule(name, rule).get_match_ip_address_prefix_list(
-            name, rule, _word("match ip address prefix-list", prefix_list)
+            name, rule, word("match ip address prefix-list", prefix_list)
         ))
 
     def delete_match_ip_address_prefix_list(self, name: str, rule: str) -> "RouteMapBatchBuilder":
@@ -519,7 +508,7 @@ class RouteMapBatchBuilder(BatchBuilder):
 
     def set_match_ipv6_address_access_list(self, name: str, rule: str, access_list: str) -> "RouteMapBatchBuilder":
         return self.add_set(self._rule(name, rule).get_match_ipv6_address_access_list(
-            name, rule, _word("match ipv6 address access-list", access_list)
+            name, rule, word("match ipv6 address access-list", access_list)
         ))
 
     def delete_match_ipv6_address_access_list(self, name: str, rule: str) -> "RouteMapBatchBuilder":
@@ -527,7 +516,7 @@ class RouteMapBatchBuilder(BatchBuilder):
 
     def set_match_ipv6_address_prefix_list(self, name: str, rule: str, prefix_list: str) -> "RouteMapBatchBuilder":
         return self.add_set(self._rule(name, rule).get_match_ipv6_address_prefix_list(
-            name, rule, _word("match ipv6 address prefix-list", prefix_list)
+            name, rule, word("match ipv6 address prefix-list", prefix_list)
         ))
 
     def delete_match_ipv6_address_prefix_list(self, name: str, rule: str) -> "RouteMapBatchBuilder":
@@ -575,7 +564,7 @@ class RouteMapBatchBuilder(BatchBuilder):
 
     def set_match_ip_nexthop_prefix_list(self, name: str, rule: str, prefix_list: str) -> "RouteMapBatchBuilder":
         return self.add_set(self._rule(name, rule).get_match_ip_nexthop_prefix_list(
-            name, rule, _word("match ip nexthop prefix-list", prefix_list)
+            name, rule, word("match ip nexthop prefix-list", prefix_list)
         ))
 
     def delete_match_ip_nexthop_prefix_list(self, name: str, rule: str) -> "RouteMapBatchBuilder":
@@ -595,7 +584,7 @@ class RouteMapBatchBuilder(BatchBuilder):
 
     def set_match_ipv6_nexthop_access_list(self, name: str, rule: str, access_list: str) -> "RouteMapBatchBuilder":
         return self.add_set(self._rule(name, rule).get_match_ipv6_nexthop_access_list(
-            name, rule, _word("match ipv6 nexthop access-list", access_list)
+            name, rule, word("match ipv6 nexthop access-list", access_list)
         ))
 
     def delete_match_ipv6_nexthop_access_list(self, name: str, rule: str) -> "RouteMapBatchBuilder":
@@ -611,7 +600,7 @@ class RouteMapBatchBuilder(BatchBuilder):
 
     def set_match_ipv6_nexthop_prefix_list(self, name: str, rule: str, prefix_list: str) -> "RouteMapBatchBuilder":
         return self.add_set(self._rule(name, rule).get_match_ipv6_nexthop_prefix_list(
-            name, rule, _word("match ipv6 nexthop prefix-list", prefix_list)
+            name, rule, word("match ipv6 nexthop prefix-list", prefix_list)
         ))
 
     def delete_match_ipv6_nexthop_prefix_list(self, name: str, rule: str) -> "RouteMapBatchBuilder":
@@ -647,7 +636,7 @@ class RouteMapBatchBuilder(BatchBuilder):
         self, name: str, rule: str, prefix_list: str
     ) -> "RouteMapBatchBuilder":
         return self.add_set(self._rule(name, rule).get_match_ip_route_source_prefix_list(
-            name, rule, _word("match ip route-source prefix-list", prefix_list)
+            name, rule, word("match ip route-source prefix-list", prefix_list)
         ))
 
     def delete_match_ip_route_source_prefix_list(self, name: str, rule: str) -> "RouteMapBatchBuilder":
@@ -658,7 +647,7 @@ class RouteMapBatchBuilder(BatchBuilder):
     # ========================================================================
 
     def set_match_interface(self, name: str, rule: str, interface: str) -> "RouteMapBatchBuilder":
-        return self.add_set(self._rule(name, rule).get_match_interface(name, rule, _word("match interface", interface)))
+        return self.add_set(self._rule(name, rule).get_match_interface(name, rule, word("match interface", interface)))
 
     def delete_match_interface(self, name: str, rule: str) -> "RouteMapBatchBuilder":
         return self.add_delete(self._rule(name, rule).get_match_interface_path(name, rule))
@@ -672,7 +661,9 @@ class RouteMapBatchBuilder(BatchBuilder):
         return self.add_delete(self._rule(name, rule).get_match_protocol_path(name, rule))
 
     def set_match_source_vrf(self, name: str, rule: str, vrf: str) -> "RouteMapBatchBuilder":
-        return self.add_set(self._rule(name, rule).get_match_source_vrf(name, rule, _word("match source-vrf", vrf)))
+        mapper = self._rule(name, rule)
+        value = vrf_name("match source-vrf", vrf, mapper.vrf_name_characters())
+        return self.add_set(mapper.get_match_source_vrf(name, rule, value))
 
     def delete_match_source_vrf(self, name: str, rule: str) -> "RouteMapBatchBuilder":
         return self.add_delete(self._rule(name, rule).get_match_source_vrf_path(name, rule))
@@ -736,7 +727,7 @@ class RouteMapBatchBuilder(BatchBuilder):
     def delete_set_community_add(self, name: str, rule: str, community: str) -> "RouteMapBatchBuilder":
         """Remove one value from ``set community add``."""
         return self.add_delete(
-            self._rule(name, rule).get_set_community_add(name, rule, _word("set community add", community))
+            self._rule(name, rule).get_set_community_add(name, rule, word("set community add", community))
         )
 
     def set_community_replace(self, name: str, rule: str, community: str) -> "RouteMapBatchBuilder":
@@ -748,12 +739,12 @@ class RouteMapBatchBuilder(BatchBuilder):
     def delete_set_community_replace(self, name: str, rule: str, community: str) -> "RouteMapBatchBuilder":
         """Remove one value from ``set community replace``."""
         return self.add_delete(
-            self._rule(name, rule).get_set_community_replace(name, rule, _word("set community replace", community))
+            self._rule(name, rule).get_set_community_replace(name, rule, word("set community replace", community))
         )
 
     def set_community_delete(self, name: str, rule: str, community_list: str) -> "RouteMapBatchBuilder":
         """``set community delete <community-list>``: one value leaf naming a list."""
-        value = _word("set community delete", community_list)
+        value = word("set community delete", community_list)
         return self.add_set(self._rule(name, rule).get_set_community_delete(name, rule, value))
 
     def delete_set_community_delete(self, name: str, rule: str) -> "RouteMapBatchBuilder":
@@ -782,7 +773,7 @@ class RouteMapBatchBuilder(BatchBuilder):
     def delete_set_large_community_add(self, name: str, rule: str, community: str) -> "RouteMapBatchBuilder":
         """Remove one value from ``set large-community add``."""
         return self.add_delete(
-            self._rule(name, rule).get_set_large_community_add(name, rule, _word("set large-community add", community))
+            self._rule(name, rule).get_set_large_community_add(name, rule, word("set large-community add", community))
         )
 
     def set_large_community_replace(self, name: str, rule: str, community: str) -> "RouteMapBatchBuilder":
@@ -795,13 +786,13 @@ class RouteMapBatchBuilder(BatchBuilder):
         self, name: str, rule: str, community: str
     ) -> "RouteMapBatchBuilder":
         """Remove one value from ``set large-community replace``."""
-        value = _word("set large-community replace", community)
+        value = word("set large-community replace", community)
         return self.add_delete(self._rule(name, rule).get_set_large_community_replace(name, rule, value))
 
     def set_large_community_delete(self, name: str, rule: str, community_list: str) -> "RouteMapBatchBuilder":
         """``set large-community delete <large-community-list>``: one value leaf naming a list."""
         return self.add_set(self._rule(name, rule).get_set_large_community_delete(
-            name, rule, _word("set large-community delete", community_list)
+            name, rule, word("set large-community delete", community_list)
         ))
 
     def delete_set_large_community_delete(self, name: str, rule: str) -> "RouteMapBatchBuilder":
@@ -846,7 +837,7 @@ class RouteMapBatchBuilder(BatchBuilder):
     def delete_set_extcommunity_rt(self, name: str, rule: str, rt: str) -> "RouteMapBatchBuilder":
         """Remove one value from ``set extcommunity rt``."""
         return self.add_delete(
-            self._rule(name, rule).get_set_extcommunity_rt(name, rule, _word("set extcommunity rt", rt))
+            self._rule(name, rule).get_set_extcommunity_rt(name, rule, word("set extcommunity rt", rt))
         )
 
     def set_extcommunity_soo(self, name: str, rule: str, soo: str) -> "RouteMapBatchBuilder":
@@ -858,7 +849,7 @@ class RouteMapBatchBuilder(BatchBuilder):
     def delete_set_extcommunity_soo(self, name: str, rule: str, soo: str) -> "RouteMapBatchBuilder":
         """Remove one value from ``set extcommunity soo``."""
         return self.add_delete(
-            self._rule(name, rule).get_set_extcommunity_soo(name, rule, _word("set extcommunity soo", soo))
+            self._rule(name, rule).get_set_extcommunity_soo(name, rule, word("set extcommunity soo", soo))
         )
 
     def set_extcommunity_none(self, name: str, rule: str) -> "RouteMapBatchBuilder":

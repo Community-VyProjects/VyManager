@@ -7,11 +7,6 @@ import type { AccessListCapabilitiesResponse, AccessListRule } from "@/lib/api/a
 import { emptyRuleForm, type AccessListRuleForm } from "@/lib/api/access-list-save-ops";
 import { nextRuleNumber } from "@/lib/rule-list";
 
-/** The message key of a served rule action, or null for one the catalog has no text for. */
-export function actionMessageKey(action: string | null): "form.permit" | "form.deny" | null {
-  return action === "permit" ? "form.permit" : action === "deny" ? "form.deny" : null;
-}
-
 /** The form of a new rule: a free number of the served range and the first served action. */
 export function startingRuleForm(rules: AccessListRule[], caps: AccessListCapabilitiesResponse): AccessListRuleForm {
   return emptyRuleForm(
@@ -24,7 +19,7 @@ export function startingRuleForm(rules: AccessListRule[], caps: AccessListCapabi
 }
 
 /** One displayed source or destination leaf; `key` is the `accessList.row` message. */
-export type EndpointPart =
+type EndpointPart =
   | { key: "any" }
   | { key: "host"; address: string }
   | { key: "network"; address: string }

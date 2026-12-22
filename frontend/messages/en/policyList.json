@@ -108,15 +108,13 @@
     "updateFailed": "Failed to update rule"
   },
   "reorder": {
-    "title": "Rule order changed",
-    "renumbered": "{count, plural, one {# rule} other {# rules}} will be renumbered",
-    "saveOrder": "Save Order",
     "failed": "Failed to save rule order"
   },
   "errors": {
     "nameRequired": "Enter a list name.",
     "nameQuote": "{name} contains the quote character {character}, which a config value cannot hold.",
     "nameInvalid": "{name} is not a valid name: use only letters, digits, hyphens and underscores.",
+    "nameWhitespace": "{name} is not a valid name: it must not contain spaces or control characters.",
     "nameTaken": "A list named {name} already exists.",
     "descriptionQuote": "The description contains the quote character {character}, which a config value cannot hold.",
     "descriptionTooLong": "The description is longer than {max} bytes.",

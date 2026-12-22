@@ -47,7 +47,7 @@ import { CreateRouteMapModal } from "@/components/policies/CreateRouteMapModal";
 import { EditRouteMapModal } from "@/components/policies/EditRouteMapModal";
 import { RouteMapRuleModal } from "@/components/policies/RouteMapRuleModal";
 import { RouteMapRuleRow, useOverviewBadgeText } from "@/components/policies/RouteMapRuleRow";
-import { RouteMapReorderBanner } from "@/components/policies/RouteMapReorderBanner";
+import { RuleReorderBanner } from "@/components/policies/RuleReorderBanner";
 import {
   routeMapMatchOverviewBadges,
   routeMapRuleCounts,
@@ -67,6 +67,12 @@ interface ModalState {
 interface ConfirmSubject {
   routeMap: string;
   rule: number | null;
+}
+
+/** An unsaved drag order, with the route-map (`list`) it belongs to. */
+interface PendingReorder {
+  list: string;
+  rules: RouteMapRule[];
 }
 
 type PickerLists = Omit<RouteMapPickers, "routeMaps">;
@@ -101,7 +107,7 @@ export default function RouteMapPage() {
   const [confirmSubject, setConfirmSubject] = useState<ConfirmSubject | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
 
-  const [reorderedRules, setReorderedRules] = useState<RouteMapRule[]>([]);
+  const [reorder, setReorder] = useState<PendingReorder | null>(null);
   const [savingReorder, setSavingReorder] = useState(false);
   const [reorderError, setReorderError] = useState<string | null>(null);
 
@@ -190,7 +196,7 @@ export default function RouteMapPage() {
       const [config, caps] = await Promise.all([routeMapService.getConfig(refresh), routeMapService.getCapabilities()]);
       setRouteMaps(config.route_maps);
       setCapabilities(caps);
-      setReorderedRules([]);
+      setReorder(null);
       setReorderError(null);
       await loadPickerLists(caps);
     },
@@ -230,9 +236,11 @@ export default function RouteMapPage() {
     void loadData();
   };
 
-  const selectedRouteMapData = routeMaps.find((rm) => rm.name === selectedRouteMap) ?? routeMaps[0];
-  const hasReorder = reorderedRules.length > 0;
-  const currentRules = hasReorder ? reorderedRules : selectedRouteMapData?.rules || [];
+  // An unsaved order holds its route-map on screen until it is saved or cancelled.
+  const selectedName = reorder?.list ?? selectedRouteMap;
+  const selectedRouteMapData = routeMaps.find((rm) => rm.name === selectedName) ?? routeMaps[0];
+  const hasReorder = reorder !== null;
+  const currentRules = reorder?.rules ?? selectedRouteMapData?.rules ?? [];
   const writeDisabled = refreshing || savingReorder;
   const totalRules = routeMaps.reduce((sum, rm) => sum + rm.rules.length, 0);
 
@@ -314,32 +322,32 @@ export default function RouteMapPage() {
   if (confirmOpen && !subjectPresent) setConfirmOpen(false);
 
   const resetReorder = () => {
-    setReorderedRules([]);
+    setReorder(null);
     setReorderError(null);
   };
 
   const handleDragEnd = (event: DragEndEvent) => {
     const { active, over } = event;
-    if (!over || active.id === over.id) return;
+    if (!selectedRouteMapData || !over || active.id === over.id) return;
     const oldIndex = currentRules.findIndex((r) => r.rule_number === active.id);
     const newIndex = currentRules.findIndex((r) => r.rule_number === over.id);
     if (oldIndex !== -1 && newIndex !== -1 && oldIndex !== newIndex) {
       const next = arrayMove(currentRules, oldIndex, newIndex);
       // Dragged back to the stored order: nothing left to save.
       if (reorderMoveCount(next.map((r) => r.rule_number)) === 0) resetReorder();
-      else setReorderedRules(next);
+      else setReorder({ list: selectedRouteMapData.name, rules: next });
     }
   };
 
   const handleSaveReorder = async () => {
-    if (!hasWrite || !selectedRouteMapData || !hasReorder) return;
+    if (!hasWrite || !reorder) return;
     setSavingReorder(true);
     setReorderError(null);
     try {
       // Every rule of the route-map, in the new order.
       await routeMapService.reorderRules(
-        selectedRouteMapData.name,
-        reorderedRules.map((r) => r.rule_number),
+        reorder.list,
+        reorder.rules.map((r) => r.rule_number),
       );
     } catch (err) {
       setReorderError(caughtMessage(err, t("page.reorderFailed")));
@@ -480,7 +488,7 @@ export default function RouteMapPage() {
                     <button
                       type="button"
                       onClick={() => handleRouteMapSelect(routeMap.name)}
-                      disabled={savingReorder || hasReorder}
+                      disabled={hasReorder}
                       className="w-full text-left px-3 py-2.5 pr-10 disabled:cursor-not-allowed disabled:opacity-60"
                     >
                       <span className="flex items-center justify-between mb-1">
@@ -571,12 +579,12 @@ export default function RouteMapPage() {
                 </div>
               </div>
 
-              {hasReorder && (
-                <RouteMapReorderBanner
+              {reorder && (
+                <RuleReorderBanner
                   onSave={handleSaveReorder}
                   onCancel={resetReorder}
                   saving={savingReorder}
-                  count={reorderMoveCount(reorderedRules.map((r) => r.rule_number))}
+                  count={reorderMoveCount(reorder.rules.map((r) => r.rule_number))}
                   error={reorderError}
                 />
               )}

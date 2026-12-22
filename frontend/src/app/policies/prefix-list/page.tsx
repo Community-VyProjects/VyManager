@@ -35,10 +35,9 @@ import {
   type PrefixListRule,
   type PrefixListType,
 } from "@/lib/api/prefix-list";
-import { reorderMoveCount } from "@/lib/rule-list";
+import { actionMessageKey, familyLabel, reorderMoveCount, sectionType } from "@/lib/rule-list";
 import { answeredRun, caughtMessage } from "@/lib/api-error";
 import { ruleDragAccessibility } from "@/lib/rule-drag-accessibility";
-import { actionMessageKey, familyLabel, sectionListType } from "@/components/policies/prefix-list-rule-form";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { usePermissions } from "@/hooks/usePermissions";
 import { cn } from "@/lib/utils";
@@ -46,12 +45,18 @@ import { CreatePrefixListModal } from "@/components/policies/CreatePrefixListMod
 import { EditPrefixListModal } from "@/components/policies/EditPrefixListModal";
 import { PrefixListRuleModal } from "@/components/policies/PrefixListRuleModal";
 import { PrefixListRuleRow } from "@/components/policies/PrefixListRuleRow";
-import { PrefixListReorderBanner } from "@/components/policies/PrefixListReorderBanner";
+import { RuleReorderBanner } from "@/components/policies/RuleReorderBanner";
 
 type ModalKind = "createList" | "editList" | "createRule" | "editRule";
 
+const LIST_TYPES = ["ipv4", "ipv6"] as const satisfies readonly PrefixListType[];
+
+/** The open dialog's subject, held as it was when the dialog opened. */
 interface ModalState {
   kind: ModalKind;
+  /** The family a create dialog writes to, and the names that family holds. */
+  type: PrefixListType;
+  names: string[];
   list: PrefixList | null;
   rule: PrefixListRule | null;
 }
@@ -90,7 +95,7 @@ function PrefixListPageInner() {
   // user's own tab pick wins until the URL changes again.
   const url = searchParams.toString();
   const [typePick, setTypePick] = useState<{ value: PrefixListType; url: string } | null>(null);
-  const requestedType = typePick?.url === url ? typePick.value : (sectionListType(searchParams.get("section")) ?? "ipv4");
+  const requestedType = typePick?.url === url ? typePick.value : (sectionType(searchParams.get("section"), LIST_TYPES) ?? "ipv4");
   const [selected, setSelected] = useState<{ type: PrefixListType; name: string } | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [ruleSearchQuery, setRuleSearchQuery] = useState("");
@@ -175,7 +180,7 @@ function PrefixListPageInner() {
   /** The action text the table shows, plus the raw values. */
   const ruleSearchText = (rule: PrefixListRule) => {
     const actionKey = actionMessageKey(rule.action);
-    return [String(rule.rule_number), rule.description ?? "", rule.action ?? "", actionKey ? t(actionKey) : "", rule.prefix ?? ""]
+    return [String(rule.rule_number), rule.description ?? "", rule.action ?? "", actionKey ? t(`form.${actionKey}`) : "", rule.prefix ?? ""]
       .join("\n")
       .toLowerCase();
   };
@@ -188,7 +193,7 @@ function PrefixListPageInner() {
 
   const openModal = (kind: ModalKind, list: PrefixList | null = null, rule: PrefixListRule | null = null) => {
     if (!hasWrite) return;
-    setModal({ kind, list, rule });
+    setModal({ kind, type: selectedListType, names: lists.map((l) => l.name), list, rule });
     setModalKey((key) => key + 1);
     setModalOpen(true);
   };
@@ -269,7 +274,7 @@ function PrefixListPageInner() {
   };
 
   const handleTabChange = (value: string) => {
-    const type = sectionListType(value);
+    const type = sectionType(value, LIST_TYPES);
     if (hasReorder || !type || type === selectedListType) return;
     setTypePick({ value: type, url });
     setSearchQuery("");
@@ -281,8 +286,10 @@ function PrefixListPageInner() {
     setRuleSearchQuery("");
   };
 
-  const handleListCreated = (name: string) => {
-    handleListSelect(name);
+  /** The created list is selected in the family its dialog was opened for. */
+  const handleListCreated = (type: PrefixListType, name: string) => {
+    setSelected({ type, name });
+    setRuleSearchQuery("");
     void reload();
   };
 
@@ -492,7 +499,7 @@ function PrefixListPageInner() {
               </div>
 
               {reorder && (
-                <PrefixListReorderBanner
+                <RuleReorderBanner
                   onSave={handleSaveReorder}
                   onCancel={resetReorder}
                   saving={savingReorder}
@@ -582,9 +589,9 @@ function PrefixListPageInner() {
           key={modalKey}
           open={modalOpen}
           onOpenChange={setModalOpen}
-          onSuccess={handleListCreated}
-          listType={selectedListType}
-          existingNames={lists.map((l) => l.name)}
+          onSuccess={(name) => handleListCreated(modal.type, name)}
+          listType={modal.type}
+          existingNames={modal.names}
           capabilities={capabilities}
         />
       )}

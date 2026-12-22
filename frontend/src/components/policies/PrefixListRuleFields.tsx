@@ -6,7 +6,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useTranslations } from "next-intl";
 import type { PrefixListCapabilitiesResponse, PrefixListType } from "@/lib/api/prefix-list";
 import { lengthRange, type PrefixListRuleForm } from "@/lib/api/prefix-list-save-ops";
-import { actionMessageKey } from "./prefix-list-rule-form";
+import { actionMessageKey } from "@/lib/rule-list";
 
 const PREFIX_EXAMPLE: Record<PrefixListType, string> = { ipv4: "192.168.1.0/24", ipv6: "2001:db8::/32" };
 
@@ -38,7 +38,7 @@ export function PrefixListRuleFields({
   const lengths = tc("rangePlaceholder", lengthRange(capabilities, listType));
   const actionLabel = (action: string) => {
     const key = actionMessageKey(action);
-    return key ? t(key) : action;
+    return key ? t(`form.${key}`) : action;
   };
 
   return (

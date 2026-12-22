@@ -29,7 +29,7 @@ RANGES: Dict[str, Dict[str, int]] = {
 # Lab tag regex of a prefix-list / prefix-list6 name.
 _NAME = re.compile(r"[-_a-zA-Z0-9]+", re.ASCII)
 # ASCII: a Unicode digit is not a number the lab takes.
-_DECIMAL = re.compile(r"\d{1,6}", re.ASCII)
+_DECIMAL = re.compile(r"\d{1,10}", re.ASCII)
 # Prefix length as the lab takes it: no leading zero (/016 is rejected).
 _PREFIX_LENGTH = re.compile(r"0|[1-9]\d{0,2}", re.ASCII)
 

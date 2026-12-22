@@ -1,20 +1,15 @@
 {
-  "title": {
-    "edit": "编辑规则 {number} - 策略：{policyName}",
-    "create": "为策略 {policyName} 创建规则"
-  },
-  "description": {
-    "edit": "更新 {family} 策略规则",
-    "create": "向 {family} 策略添加新规则"
-  },
+  "editTitle": "编辑规则 #{number}",
+  "editDescription": "策略 {name} 的规则 {number}。",
+  "addDescription": "在策略 {name} 中添加新规则。",
   "examplePlaceholder": "例如 {example}",
   "errors": {
     "updateFailed": "更新规则失败",
-    "createFailed": "创建规则失败",
+    "createFailed": "添加规则失败",
     "groupsLoadFailed": "加载防火墙组失败",
-    "ruleNumberRequired": "规则编号为必填项",
-    "ruleNumberRange": "规则编号必须是 {min} 到 {max} 之间的整数",
-    "ruleNumberTaken": "该规则编号已在此策略中使用",
+    "ruleNumberRequired": "请输入规则编号",
+    "ruleNumberRange": "{value} 不是有效的规则编号：请输入 {min} 到 {max} 之间的整数",
+    "ruleNumberTaken": "此策略中已存在规则 {rule}",
     "sourceGroupConflict": "源只能使用地址组、网络组和域名组中的一个",
     "destinationGroupConflict": "目标只能使用地址组、网络组和域名组中的一个",
     "protocolInvalid": "协议必须是列表中的名称或 {min} 到 {max} 之间的整数",
@@ -158,8 +153,5 @@
     "routingTable": "路由表",
     "mainTable": "主路由表",
     "customTable": "自定义路由表"
-  },
-  "buttons": {
-    "createRule": "创建规则"
   }
 }

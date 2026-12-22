@@ -23,6 +23,7 @@ import {
 import { caughtMessage } from "@/lib/api-error";
 import { RouteMapRuleFields } from "./RouteMapRuleFields";
 import {
+  PICKED_NAME_LABEL,
   isDescriptionProblem,
   problemTab,
   ruleProblemArgs,
@@ -87,10 +88,10 @@ export function CreateRouteMapModal({
     const saved = withDrafts(ruleForm, drafts);
     const ruleProblem = routeMapRuleProblem(null, saved, capabilities, []);
     if (ruleProblem) {
-      const args = ruleProblemArgs(ruleProblem);
+      const args = ruleProblemArgs(ruleProblem, ruleProblem.field ? tr(PICKED_NAME_LABEL[ruleProblem.field]) : "");
       setError(isDescriptionProblem(ruleProblem.key) ? t(`mapErrors.${ruleProblem.key}`, args) : tr(`errors.${ruleProblem.key}`, args));
       setStep("rule");
-      setRuleTab(problemTab(ruleProblem.key));
+      setRuleTab(problemTab(ruleProblem));
       return;
     }
     setSaving(true);
@@ -105,8 +106,9 @@ export function CreateRouteMapModal({
       }
       await routeMapService.saveRule(name, Number(normalizeRuleForm(saved).rule_number), null, saved, capabilities);
     } catch (err) {
-      // The route-map is on the device: the failure is the rule's.
-      setError(caughtMessage(err, mapCreated ? tr("addFailed") : t("create.failed")));
+      const reason = caughtMessage(err, mapCreated ? tr("addFailed") : t("create.failed"));
+      // The route-map is on the device: say so above the device's reason for the rule.
+      setError(mapCreated ? `${t("create.ruleFailed", { name })}\n${reason}` : reason);
       if (mapCreated) setStep("rule");
       return;
     } finally {

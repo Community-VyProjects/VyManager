@@ -76,6 +76,12 @@ GONE = (
     "DeleteRouteMapRuleModal.tsx",
     "DeleteRoutePolicyModal.tsx",
     "DeleteRouteRuleModal.tsx",
+    # Every rule-list screen shows the one RuleReorderBanner.
+    "AccessListReorderBanner.tsx",
+    "PrefixListReorderBanner.tsx",
+    "RouteMapReorderBanner.tsx",
+    "RouteReorderBanner.tsx",
+    "PolicyListReorderBanner.tsx",
 )
 
 PAGE_IMPORTS = (
@@ -107,6 +113,13 @@ FORMS = (
 def test_cloned_create_edit_files_are_gone():
     for name in GONE:
         assert not (COMP / name).exists(), name
+
+
+def test_rule_list_screens_share_one_reorder_banner():
+    assert (COMP / "RuleReorderBanner.tsx").exists()
+    hosts = [page for page, _ in PAGE_IMPORTS if "local-route" not in str(page)] + [COMP / "PolicyListContent.tsx"]
+    for host in hosts:
+        assert "<RuleReorderBanner" in host.read_text(), host
 
 
 def test_pages_use_unified_modals():

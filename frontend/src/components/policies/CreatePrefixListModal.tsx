@@ -23,7 +23,8 @@ import {
 } from "@/lib/api/prefix-list-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 import { PrefixListRuleFields } from "./PrefixListRuleFields";
-import { familyLabel, startingRuleForm } from "./prefix-list-rule-form";
+import { familyLabel } from "@/lib/rule-list";
+import { startingRuleForm } from "./prefix-list-rule-form";
 
 const NAME_EXAMPLE = "MY-PREFIXES";
 
@@ -88,7 +89,9 @@ export function CreatePrefixListModal({
       }
       await prefixListService.saveRule(listType, name, Number(normalizeRuleForm(ruleForm).rule_number), null, ruleForm);
     } catch (err) {
-      setError(caughtMessage(err, listCreated ? t("ruleModal.addFailed") : t("create.failed")));
+      const reason = caughtMessage(err, listCreated ? t("ruleModal.addFailed") : t("create.failed"));
+      // The list is on the device: say so above the device's reason for the rule.
+      setError(listCreated ? `${t("create.ruleFailed", { name })}\n${reason}` : reason);
       if (listCreated) setActiveTab("rule");
       return;
     } finally {

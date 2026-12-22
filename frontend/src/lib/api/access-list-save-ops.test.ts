@@ -373,7 +373,18 @@ describe("rule save checks", () => {
   });
 
   it("IPv4 host, network and inverse-mask are strict IPv4 addresses (no CIDR, no leading zeros)", () => {
-    for (const bad of ["", "10.0.0", "010.0.0.1", "10.0.0.256", "10.0.0.0/24"]) {
+    // A blank part is asked for by name.
+    assert.deepEqual(check(form({ source: "host", source_host: " " })), { key: "sourceHostRequired" });
+    assert.deepEqual(check(form({ source: "network", source_network: "" })), { key: "sourceNetworkRequired" });
+    assert.deepEqual(check(form({ source: "network", source_network: "10.0.0.0", source_inverse_mask: "" })), { key: "sourceInverseMaskRequired" });
+    assert.deepEqual(check(form({ destination: "host", destination_host: "" })), { key: "destinationHostRequired" });
+    assert.deepEqual(check(form({ destination: "network", destination_network: "" })), { key: "destinationNetworkRequired" });
+    assert.deepEqual(
+      check(form({ destination: "network", destination_network: "10.0.0.0", destination_inverse_mask: "" })),
+      { key: "destinationInverseMaskRequired" },
+    );
+    assert.deepEqual(check(form({ source: "network", source_network: "" }), "ipv6"), { key: "sourceNetworkRequired" });
+    for (const bad of ["10.0.0", "010.0.0.1", "10.0.0.256", "10.0.0.0/24"]) {
       assert.deepEqual(check(form({ source: "host", source_host: bad })), { key: "sourceHostInvalid", value: bad }, bad);
       assert.deepEqual(
         check(form({ source: "network", source_network: bad, source_inverse_mask: "0.0.0.255" })),
@@ -400,7 +411,7 @@ describe("rule save checks", () => {
   });
 
   it("IPv6 network: no host bits, zone index, dotted tail or leading-zero length", () => {
-    for (const bad of ["", "2001:db8::1/32", "fe80::%eth0/64", "2001:db8::/129", "::ffff:10.0.0.0/104", "2001:db8::/032", "10.0.0.0/8", "2001:db8::"]) {
+    for (const bad of ["2001:db8::1/32", "fe80::%eth0/64", "2001:db8::/129", "::ffff:10.0.0.0/104", "2001:db8::/032", "10.0.0.0/8", "2001:db8::"]) {
       assert.deepEqual(
         check(form({ source: "network", source_network: bad }), "ipv6"),
         { key: "sourceNetworkInvalidIpv6", value: bad },
@@ -633,5 +644,66 @@ describe("op coverage", () => {
     const client = new Set(emitted().map((op) => op.op));
     assert.deepEqual(builder.filter((op) => !client.has(op)), []);
     assert.deepEqual([...client].filter((op) => !builder.includes(op)), []);
+  });
+});
+
+/** The values a catalog text reads (`{name}`, `{count, plural, ...}`); the `{# rule}` inside a plural is not one. */
+const textValues = (text: unknown) => [...new Set([...String(text).matchAll(/\{(\w+)(?=[,}])/g)].map((m) => m[1]))].sort();
+/** The values a flat problem carries. */
+const carried = (problem: object) => Object.entries(problem).filter(([name, value]) => name !== "key" && value !== undefined).map(([name]) => name).sort();
+const catalog = (locale: string, name: string) => JSON.parse(readFileSync(`messages/${locale}/${name}.json`, "utf8"));
+
+describe("save check texts", () => {
+  const rule = (over: Partial<AccessListRuleForm>, listType: "ipv4" | "ipv6" = "ipv4", extended = false) =>
+    accessListRuleProblem(listType, extended, null, form(over), CAPS, [V4]);
+  const list = (listType: "ipv4" | "ipv6", name: string, description = "") =>
+    accessListProblem(listType, { name, description }, ["1", "ACL6"], CAPS);
+  // One problem of every key the two checks return.
+  const PROBLEMS = {
+    nameRequired: list("ipv4", ""),
+    numberInvalid: list("ipv4", "ACL"),
+    nameInvalid: list("ipv6", "MY ACL"),
+    nameQuote: list("ipv6", "it's"),
+    nameTaken: list("ipv4", "1"),
+    descriptionQuote: list("ipv4", "2", "it's"),
+    descriptionTooLong: list("ipv4", "2", "x".repeat(256)),
+    descriptionMultiline: list("ipv4", "2", "a\nb"),
+    ruleNumberRequired: rule({ rule_number: "" }),
+    ruleNumberRange: rule({ rule_number: "0" }),
+    ruleNumberTaken: rule({ rule_number: "10" }),
+    actionRequired: rule({ action: "" }),
+    actionInvalid: rule({ action: "accept" }),
+    sourceRequired: rule({ source: "" }),
+    sourceHostRequired: rule({ source: "host" }),
+    sourceHostInvalid: rule({ source: "host", source_host: "10.0.0" }),
+    sourceNetworkRequired: rule({ source: "network" }),
+    sourceNetworkInvalid: rule({ source: "network", source_network: "10.0.0", source_inverse_mask: "0.0.0.255" }),
+    sourceNetworkInvalidIpv6: rule({ source: "network", source_network: "2001:db8::1/32" }, "ipv6"),
+    sourceInverseMaskRequired: rule({ source: "network", source_network: "10.0.0.0" }),
+    sourceInverseMaskInvalid: rule({ source: "network", source_network: "10.0.0.0", source_inverse_mask: "24" }),
+    destinationRequired: rule({ source: "any", destination: "none" }, "ipv4", true),
+    destinationHostRequired: rule({ source: "any", destination: "host" }),
+    destinationHostInvalid: rule({ source: "any", destination: "host", destination_host: "10.0.0" }),
+    destinationNetworkRequired: rule({ source: "any", destination: "network" }),
+    destinationNetworkInvalid: rule({ source: "any", destination: "network", destination_network: "10.0.0", destination_inverse_mask: "0.0.0.255" }),
+    destinationInverseMaskRequired: rule({ source: "any", destination: "network", destination_network: "10.0.0.0" }),
+    destinationInverseMaskInvalid: rule({ source: "any", destination: "network", destination_network: "10.0.0.0", destination_inverse_mask: "24" }),
+  };
+
+  it("has one problem of every key, and the catalog no other error", () => {
+    for (const [key, problem] of Object.entries(PROBLEMS)) assert.equal(problem?.key, key, key);
+    for (const locale of ["en", "zh-CN"]) {
+      assert.deepEqual(Object.keys(catalog(locale, "accessList").errors).sort(), Object.keys(PROBLEMS).sort(), locale);
+    }
+  });
+
+  it("each text of both locales reads exactly the values its problem carries", () => {
+    for (const locale of ["en", "zh-CN"]) {
+      const { errors } = catalog(locale, "accessList");
+      for (const [key, problem] of Object.entries(PROBLEMS)) {
+        assert.ok(problem, key);
+        assert.deepEqual(textValues(errors[key]), carried(problem), `${locale} ${key}`);
+      }
+    }
   });
 });

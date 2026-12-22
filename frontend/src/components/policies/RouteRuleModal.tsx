@@ -46,7 +46,6 @@ import {
   joinInverted,
   isSharedPolicyError,
   joinLimitRate,
-  policyFamilyLabel,
   splitInverted,
   splitLimitRate,
   type GroupKind,
@@ -119,7 +118,6 @@ export function RouteRuleModal({
   const tp = useTranslations("routePolicy");
   const tc = useTranslations("common");
   const isEdit = modalIsEdit(existing);
-  const family = policyFamilyLabel(policyType);
 
   const [form, setForm] = useState<RouteRuleForm>(() =>
     modalIsEdit(existing) ? ruleFormFrom(existing) : emptyRuleForm(nextRuleNumber(existingRuleNumbers, caps.ranges.rule)),
@@ -173,7 +171,7 @@ export function RouteRuleModal({
     const saved = withDrafts(form, drafts);
     const problem = routeRuleProblem(policyType, existing, saved, caps, existingRuleNumbers);
     if (problem) {
-      const args = { min: "", max: "", value: "", ...problem };
+      const args = { min: "", max: "", value: "", rule: "", ...problem };
       setError(isSharedPolicyError(problem.key) ? tp(`policyErrors.${problem.key}`, args) : t(`errors.${problem.key}`, args));
       return;
     }
@@ -421,13 +419,11 @@ export function RouteRuleModal({
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="max-w-4xl max-h-[85vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>
-            {isEdit
-              ? t("title.edit", { number: lockedRule.value, policyName })
-              : t("title.create", { policyName })}
-          </DialogTitle>
+          <DialogTitle>{isEdit ? t("editTitle", { number: lockedRule.value }) : tp("page.addRule")}</DialogTitle>
           <DialogDescription>
-            {isEdit ? t("description.edit", { family }) : t("description.create", { family })}
+            {isEdit
+              ? t("editDescription", { number: lockedRule.value, name: policyName })
+              : t("addDescription", { name: policyName })}
           </DialogDescription>
         </DialogHeader>
 
@@ -508,7 +504,6 @@ export function RouteRuleModal({
             </div>
 
             <div className="space-y-4">
-              <h3 className="font-semibold text-sm">{t("protocol.protocol")}</h3>
               <div className="grid grid-cols-2 gap-4">
                 {protocolField()}
                 {tcpMssOn && textField("tcp_mss", t("protocol.tcpMss"), undefined, "tcp_mss")}
@@ -848,7 +843,7 @@ export function RouteRuleModal({
             {tc("cancel")}
           </Button>
           <Button type="submit" disabled={loading}>
-            {loading ? tc("saving") : isEdit ? tc("saveChanges") : t("buttons.createRule")}
+            {loading ? tc("saving") : isEdit ? tc("saveChanges") : tp("page.addRule")}
           </Button>
         </DialogFooter>
         </form>

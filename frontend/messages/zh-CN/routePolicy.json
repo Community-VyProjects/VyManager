@@ -66,11 +66,6 @@
     "interfaces": "接口",
     "pattern": "接口模式"
   },
-  "reorderBanner": {
-    "title": "规则顺序已更改",
-    "count": "将重新排序 {count} 条规则",
-    "saveOrder": "保存顺序"
-  },
   "ruleRow": {
     "conditions": "{count} 个条件",
     "actions": "{count} 个动作",
@@ -102,9 +97,13 @@
       "dscpExclude": "排除 DSCP",
       "state": "状态",
       "connectionMark": "连接标记",
+      "ttlEq": "TTL =",
+      "ttlGt": "TTL >",
+      "ttlLt": "TTL <",
       "hopLimitEq": "跳数限制 =",
       "hopLimitGt": "跳数限制 >",
       "hopLimitLt": "跳数限制 <",
+      "utc": "UTC",
       "recentCount": "近期次数",
       "recentTime": "近期时间"
     },

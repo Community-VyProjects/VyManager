@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { TableRow, TableCell } from "@/components/ui/table";
 import type { PrefixListRule } from "@/lib/api/prefix-list";
 import { useTranslations } from "next-intl";
-import { actionMessageKey } from "./prefix-list-rule-form";
+import { actionMessageKey } from "@/lib/rule-list";
 
 interface PrefixListRuleRowProps {
   rule: PrefixListRule;
@@ -66,7 +66,7 @@ export function PrefixListRuleRow({ rule, onEdit, onDelete, canWrite, dragDisabl
                 : "bg-red-500/10 text-red-500 border-red-500/20"
             }
           >
-            {actionKey ? t(actionKey) : rule.action}
+            {actionKey ? t(`form.${actionKey}`) : rule.action}
           </Badge>
         ) : (
           empty

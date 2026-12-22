@@ -36,7 +36,7 @@ export interface PrefixList {
   rules: PrefixListRule[];
 }
 
-export interface PrefixListConfigResponse {
+interface PrefixListConfigResponse {
   ipv4_lists: PrefixList[];
   ipv6_lists: PrefixList[];
   total_ipv4: number;
@@ -47,7 +47,7 @@ export interface PrefixListConfigResponse {
 // Capabilities (GET /vyos/prefix-list/capabilities)
 // ============================================================================
 
-export type PrefixListRangeKey = "rule" | "prefix_length_ipv4" | "prefix_length_ipv6";
+type PrefixListRangeKey = "rule" | "prefix_length_ipv4" | "prefix_length_ipv6";
 
 export interface PrefixListCapabilitiesResponse {
   version: string;
@@ -86,7 +86,7 @@ const NO_CHANGES: VyOSResponse = { success: true };
 // API Service
 // ============================================================================
 
-export class PrefixListService {
+class PrefixListService {
   async getCapabilities(): Promise<PrefixListCapabilitiesResponse> {
     return apiClient.get<PrefixListCapabilitiesResponse>("/vyos/prefix-list/capabilities");
   }

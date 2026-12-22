@@ -136,7 +136,7 @@ export interface RouteMap {
   rules: RouteMapRule[];
 }
 
-export interface RouteMapConfig {
+interface RouteMapConfig {
   route_maps: RouteMap[];
   total: number;
 }
@@ -238,7 +238,7 @@ const NO_CHANGES: VyOSResponse = { success: true };
 // API Service
 // ============================================================================
 
-export class RouteMapService {
+class RouteMapService {
   async getCapabilities(): Promise<RouteMapCapabilities> {
     return apiClient.get<RouteMapCapabilities>("/vyos/route-map/capabilities");
   }

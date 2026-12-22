@@ -38,7 +38,8 @@
     "description": "创建一个带有首条规则的路由映射。",
     "routeMapStep": "路由映射",
     "firstRuleStep": "第一条规则",
-    "failed": "创建路由映射失败"
+    "failed": "创建路由映射失败",
+    "ruleFailed": "路由映射 {name} 已创建，但无法添加其第一条规则。"
   },
   "edit": {
     "title": "编辑路由映射",
@@ -71,10 +72,5 @@
     "community": "团体",
     "ipPrefix": "IP 前缀",
     "ipv6Prefix": "IPv6 前缀"
-  },
-  "reorder": {
-    "title": "正在调整顺序",
-    "renumber": "{count} 条规则将重新编号",
-    "saveOrder": "保存顺序"
   }
 }

@@ -38,7 +38,8 @@
     "description": "A new route-map with its first rule.",
     "routeMapStep": "Route Map",
     "firstRuleStep": "First Rule",
-    "failed": "Failed to create route-map"
+    "failed": "Failed to create route-map",
+    "ruleFailed": "Route-map {name} was created, but its first rule could not be added."
   },
   "edit": {
     "title": "Edit Route Map",
@@ -71,10 +72,5 @@
     "community": "Community",
     "ipPrefix": "IP Prefix",
     "ipv6Prefix": "IPv6 Prefix"
-  },
-  "reorder": {
-    "title": "Reorder in Progress",
-    "renumber": "{count, plural, one {# rule} other {# rules}} will be renumbered",
-    "saveOrder": "Save Order"
   }
 }

@@ -12,7 +12,7 @@ import { routeService, type RouteCapabilitiesResponse, type RoutePolicyType } fr
 import { normalizePolicyForm, policyProblem, withInterfaceDraft, type PolicyForm } from "@/lib/api/route-save-ops";
 import { caughtMessage } from "@/lib/api-error";
 import { useTranslations } from "next-intl";
-import { policyFamilyLabel } from "./route-rule-form";
+import { familyLabel } from "@/lib/rule-list";
 
 const NAME_EXAMPLE = "MY-POLICY";
 
@@ -42,7 +42,7 @@ export function CreateRoutePolicyModal({
   const [pattern, setPattern] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const family = policyFamilyLabel(policyType);
+  const family = familyLabel(policyType);
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();

@@ -25,7 +25,7 @@ import {
 import { caughtMessage } from "@/lib/api-error";
 import { AccessListRuleFields } from "./AccessListRuleFields";
 import { startingRuleForm } from "./access-list-rule-form";
-import { familyLabel } from "./prefix-list-rule-form";
+import { familyLabel } from "@/lib/rule-list";
 
 const NAME_EXAMPLE = { ipv6: "MY-ACL" };
 
@@ -92,7 +92,9 @@ export function CreateAccessListModal({
       }
       await accessListService.saveRule(listType, name, Number(normalizeRuleForm(listType, ruleForm).rule_number), null, ruleForm);
     } catch (err) {
-      setError(caughtMessage(err, listCreated ? t("ruleModal.addFailed") : t("create.failed")));
+      const reason = caughtMessage(err, listCreated ? t("ruleModal.addFailed") : t("create.failed"));
+      // The list is on the device: say so above the device's reason for the rule.
+      setError(listCreated ? `${t("create.ruleFailed", { name })}\n${reason}` : reason);
       if (listCreated) setActiveTab("rule");
       return;
     } finally {

@@ -53,14 +53,20 @@
     "actionRequired": "请选择动作。",
     "actionInvalid": "此设备不接受动作 {value}。",
     "sourceRequired": "请选择源。",
-    "sourceHostInvalid": "源主机必须是 IPv4 地址，例如 192.168.1.1。",
-    "sourceNetworkInvalid": "源网络必须是 IPv4 地址，例如 192.168.1.0。",
-    "sourceNetworkInvalidIpv6": "源网络必须是主机位为零的 IPv6 前缀，例如 2001:db8::/32。",
-    "sourceInverseMaskInvalid": "源通配符掩码必须是 IPv4 地址，例如 0.0.0.255。",
+    "sourceHostRequired": "请输入源主机。",
+    "sourceHostInvalid": "{value} 不是有效的源主机：请输入 IPv4 地址，例如 192.168.1.1。",
+    "sourceNetworkRequired": "请输入源网络。",
+    "sourceNetworkInvalid": "{value} 不是有效的源网络：请输入 IPv4 地址，例如 192.168.1.0。",
+    "sourceNetworkInvalidIpv6": "{value} 不是有效的源网络：请输入主机位为零的 IPv6 前缀，例如 2001:db8::/32。",
+    "sourceInverseMaskRequired": "请输入源通配符掩码。",
+    "sourceInverseMaskInvalid": "{value} 不是有效的源通配符掩码：请输入 IPv4 地址，例如 0.0.0.255。",
     "destinationRequired": "扩展访问列表的规则需要目标。",
-    "destinationHostInvalid": "目标主机必须是 IPv4 地址，例如 10.0.0.1。",
-    "destinationNetworkInvalid": "目标网络必须是 IPv4 地址，例如 10.0.0.0。",
-    "destinationInverseMaskInvalid": "目标通配符掩码必须是 IPv4 地址，例如 0.0.0.255。"
+    "destinationHostRequired": "请输入目标主机。",
+    "destinationHostInvalid": "{value} 不是有效的目标主机：请输入 IPv4 地址，例如 10.0.0.1。",
+    "destinationNetworkRequired": "请输入目标网络。",
+    "destinationNetworkInvalid": "{value} 不是有效的目标网络：请输入 IPv4 地址，例如 10.0.0.0。",
+    "destinationInverseMaskRequired": "请输入目标通配符掩码。",
+    "destinationInverseMaskInvalid": "{value} 不是有效的目标通配符掩码：请输入 IPv4 地址，例如 0.0.0.255。"
   },
   "ruleModal": {
     "editTitle": "编辑规则 #{number}",
@@ -76,11 +82,6 @@
     "networkMask": "网络 {address} / {mask}",
     "exactMatch": "精确匹配"
   },
-  "banner": {
-    "title": "正在调整顺序",
-    "renumbered": "{count} 条规则将被重新编号",
-    "saveOrder": "保存顺序"
-  },
   "create": {
     "title": "创建 {type} 访问列表",
     "description": "创建一个带有首条规则的访问列表。",
@@ -88,7 +89,8 @@
     "firstRule": "第一条规则",
     "listNumber": "访问列表编号",
     "listName": "访问列表名称",
-    "failed": "创建访问列表失败"
+    "failed": "创建访问列表失败",
+    "ruleFailed": "访问列表 {name} 已创建，但无法添加其第一条规则。"
   },
   "edit": {
     "title": "编辑访问列表",
