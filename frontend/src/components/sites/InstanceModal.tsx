@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NumberField } from "@/components/ui/number-field";
 import { Textarea } from "@/components/ui/textarea";
 import {
   Select,
@@ -37,6 +38,7 @@ import {
   draftCommitConfirmEnabled,
   emptyInstanceDraft,
   generateApiKey,
+  INSTANCE_RANGES,
   instanceDraftFrom,
   isSystemAdministrator,
   httpConfirmProblem,
@@ -105,11 +107,11 @@ export function InstanceModal({
     if (busy) return;
 
     const write = modalWriteKind(existing ? { name: existing.id } : null);
-    const validationError =
+    const issue =
       (write.kind === "create" ? validateInstanceCreate(draft, site?.id) : validateInstanceShared(draft)) ??
       httpConfirmProblem(draft, httpConfirmed, existing);
-    if (validationError) {
-      setError(t(`validation.${validationError}`));
+    if (issue) {
+      setError(t(`validation.${issue.problem}`, issue.params));
       return;
     }
 
@@ -251,17 +253,15 @@ export function InstanceModal({
                   </div>
                   {draftCommitConfirmEnabled(draft) && (
                     <div className="flex items-center gap-3 pl-6">
-                      <Label htmlFor="instance-commit-confirm-minutes" className="whitespace-nowrap text-sm">
-                        {t("instanceModal.confirmWindow")}
-                      </Label>
-                      <Input
+                      <NumberField
                         id="instance-commit-confirm-minutes"
-                        type="number"
-                        min={1}
-                        max={60}
+                        label={t("instanceModal.confirmWindow")}
                         value={draft.commitConfirmMinutes}
-                        onChange={(e) => patch({ commitConfirmMinutes: e.target.value })}
-                        className="w-20"
+                        onChange={(commitConfirmMinutes) => patch({ commitConfirmMinutes })}
+                        range={INSTANCE_RANGES.commitConfirmMinutes}
+                        className="flex items-center gap-3"
+                        labelClassName="whitespace-nowrap text-sm"
+                        inputClassName="w-20"
                       />
                       <span className="text-sm text-muted-foreground">{t("instanceModal.minutes")}</span>
                     </div>
@@ -283,18 +283,13 @@ export function InstanceModal({
                   />
                 </div>
 
-                <div className="space-y-2">
-                  <Label htmlFor="instance-port">{t("instanceModal.apiPort")}</Label>
-                  <Input
-                    id="instance-port"
-                    type="number"
-                    value={draft.port}
-                    onChange={(e) => patch({ port: e.target.value })}
-                    placeholder="443"
-                    min="1"
-                    max="65535"
-                  />
-                </div>
+                <NumberField
+                  id="instance-port"
+                  label={t("instanceModal.apiPort")}
+                  value={draft.port}
+                  onChange={(port) => patch({ port })}
+                  range={INSTANCE_RANGES.port}
+                />
 
                 <div className={isEdit ? "rounded-lg border border-border bg-muted/50 p-4 space-y-3" : "space-y-4"}>
                   {isEdit && <p className="text-sm font-medium">{t("instanceModal.updateCredentials")}</p>}
@@ -365,18 +360,13 @@ export function InstanceModal({
                   </div>
                 </div>
 
-                <div className="space-y-2">
-                  <Label htmlFor="instance-timeout">{t("instanceModal.timeout")}</Label>
-                  <Input
-                    id="instance-timeout"
-                    type="number"
-                    value={draft.timeout}
-                    onChange={(e) => patch({ timeout: e.target.value })}
-                    placeholder="10"
-                    min="1"
-                    max="300"
-                  />
-                </div>
+                <NumberField
+                  id="instance-timeout"
+                  label={t("instanceModal.timeout")}
+                  value={draft.timeout}
+                  onChange={(timeout) => patch({ timeout })}
+                  range={INSTANCE_RANGES.timeout}
+                />
               </TabsContent>
 
               <TabsContent value="ssh" className="space-y-4 mt-4">
@@ -392,18 +382,13 @@ export function InstanceModal({
                       disabled={keyBusy}
                     />
                   </div>
-                  <div className="space-y-2">
-                    <Label htmlFor="instance-ssh-port">{t("instanceModal.sshPort")}</Label>
-                    <Input
-                      id="instance-ssh-port"
-                      type="number"
-                      value={draft.sshPort}
-                      onChange={(e) => patch({ sshPort: e.target.value })}
-                      placeholder="22"
-                      min="1"
-                      max="65535"
-                    />
-                  </div>
+                  <NumberField
+                    id="instance-ssh-port"
+                    label={t("instanceModal.sshPort")}
+                    value={draft.sshPort}
+                    onChange={(sshPort) => patch({ sshPort })}
+                    range={INSTANCE_RANGES.port}
+                  />
                 </div>
 
                 {isEdit && existing && !sessionPending && (

@@ -2,7 +2,15 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { readFileSync } from "node:fs";
 
-import { NOTHING_CREATED, runSetup, type SetupProgress, type SetupSteps } from "./onboarding-setup";
+import {
+  adminEmailValid,
+  NOTHING_CREATED,
+  PASSWORD_BOUNDS,
+  runSetup,
+  signUpRefusalKey,
+  type SetupProgress,
+  type SetupSteps,
+} from "./onboarding-setup";
 
 /** Steps that all work and note the order they ran in; `change` replaces some. */
 function recordingSteps(change: Partial<SetupSteps> = {}): { steps: SetupSteps; ran: string[] } {
@@ -56,12 +64,11 @@ describe("the first-run setup", () => {
     assert.deepEqual(recorded, []);
   });
 
-  it("answers a refused sign-up with its text and a refused sign-in, keeping what exists", async () => {
-    const refusedSignUp = recordingSteps({ signUp: async () => "refused" });
+  it("answers a refused sign-up and a refused sign-in with their message keys, keeping what exists", async () => {
+    const refusedSignUp = recordingSteps({ signUp: async () => "passwordTooLong" });
     const none: SetupProgress[] = [];
     assert.deepEqual(await runSetup(NOTHING_CREATED, FULL, refusedSignUp.steps, (p) => none.push(p)), {
-      key: "createAccountFailed",
-      detail: "refused",
+      key: "passwordTooLong",
     });
     assert.deepEqual(none, []);
 
@@ -140,5 +147,76 @@ describe("the first-run setup", () => {
     // What is sent is what the checks read: trimmed.
     assert.match(page, /name: adminData\.name\.trim\(\),/);
     assert.match(page, /sessionService\.createSite\(buildSiteCreate\(siteData\)\)/);
+  });
+
+  it("keeps no instance or site form of its own: the drafts, checks and payloads are the dialogs'", () => {
+    const page = readFileSync("src/app/onboarding/page.tsx", "utf8");
+    assert.match(page, /useState<SiteDraft>\(emptySiteDraft\)/);
+    assert.match(page, /useState<InstanceDraft>\(emptyInstanceDraft\)/);
+    assert.match(page, /validateSiteDraft\(siteData\)/);
+    assert.match(page, /validateNewInstance\(instanceData\) \?\? httpConfirmProblem\(instanceData, httpConfirmed\)/);
+    assert.match(page, /sessionService\.createInstance\(buildInstanceCreate\(instanceData, siteId\)\)/);
+    // No payload written by hand, and no number read out of the port field.
+    assert.doesNotMatch(page, /api_key:|site_id:|parseInt|type="number"/);
+    // A refused sign-up is said in the page's language, not in the auth library's text.
+    assert.doesNotMatch(page, /error\.message|refusal\.detail/);
+    assert.match(page, /return result\.error \? signUpRefusalKey\(result\.error\) : null;/);
+    assert.match(page, /setError\(t\(`errors\.\$\{refusal\.key\}`, PASSWORD_BOUNDS\)\)/);
+  });
+
+  it("says a refused sign-up in the page's own words: by code, by status, else the plain failure", () => {
+    assert.equal(signUpRefusalKey({ code: "PASSWORD_TOO_SHORT", status: 400 }), "passwordTooShort");
+    assert.equal(signUpRefusalKey({ code: "PASSWORD_TOO_LONG", status: 400 }), "passwordTooLong");
+    assert.equal(signUpRefusalKey({ code: "INVALID_EMAIL", status: 400 }), "invalidEmail");
+    assert.equal(signUpRefusalKey({ status: 429 }), "tooManyAttempts");
+    // An account that exists, or the auth route's 403 with no code: onboarding was completed meanwhile.
+    assert.equal(signUpRefusalKey({ code: "USER_ALREADY_EXISTS", status: 422 }), "alreadyCompleted");
+    assert.equal(signUpRefusalKey({ code: "USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL", status: 422 }), "alreadyCompleted");
+    assert.equal(signUpRefusalKey({ status: 403 }), "alreadyCompleted");
+    // The library's own 403 (an origin it does not trust) is not that: no account was created.
+    for (const code of ["INVALID_ORIGIN", "MISSING_OR_NULL_ORIGIN", "CROSS_SITE_NAVIGATION_LOGIN_BLOCKED"]) {
+      assert.equal(signUpRefusalKey({ code, status: 403 }), "createAccountFailed", code);
+    }
+    assert.equal(signUpRefusalKey({ code: "FAILED_TO_CREATE_USER", status: 422 }), "createAccountFailed");
+    // A request body the library refuses is not said to be any one field's fault.
+    assert.equal(signUpRefusalKey({ code: "VALIDATION_ERROR", status: 400 }), "createAccountFailed");
+    assert.equal(signUpRefusalKey({ code: "constructor" }), "createAccountFailed");
+    assert.equal(signUpRefusalKey({}), "createAccountFailed");
+
+    assert.deepEqual(PASSWORD_BOUNDS, { min: 8, max: 128 });
+    const page = readFileSync("src/app/onboarding/page.tsx", "utf8");
+    // The account step checks the address as the sign-up request does, so a bad one is refused
+    // there with its own message and never comes back as a refused request body.
+    for (const email of ["admin@example.c", "a..b@example.com", "admin@exa_mple.com", "ädmin@example.com", "admin", " admin@example.com", ""]) {
+      assert.equal(adminEmailValid(email), false, email);
+    }
+    assert.equal(adminEmailValid("admin@example.com"), true);
+    assert.match(page, /if \(!adminEmailValid\(adminData\.email\)\) \{\n\s*setError\(t\("errors\.invalidEmail"\)\);/);
+    assert.match(page, /email: adminData\.email,/);
+    assert.doesNotMatch(page, /emailRegex/);
+    // The account step refuses both lengths before any request, with the bounds the messages name.
+    assert.match(page, /adminData\.password\.length < PASSWORD_BOUNDS\.min\) \{\n\s*setError\(t\("errors\.passwordTooShort", PASSWORD_BOUNDS\)\);/);
+    assert.match(page, /adminData\.password\.length > PASSWORD_BOUNDS\.max\) \{\n\s*setError\(t\("errors\.passwordTooLong", PASSWORD_BOUNDS\)\);/);
+    assert.match(page, /t\("admin\.passwordHint", PASSWORD_BOUNDS\)/);
+    // Every refusal key has its message in both locales, and no password message writes a length of its own.
+    const keys = [
+      "alreadyCompleted",
+      "signInFailed",
+      "createAccountFailed",
+      "passwordTooShort",
+      "passwordTooLong",
+      "invalidEmail",
+      "tooManyAttempts",
+    ];
+    for (const locale of ["en", "zh-CN"]) {
+      const words = JSON.parse(readFileSync(`messages/${locale}/onboarding.json`, "utf8"));
+      for (const key of keys) assert.equal(typeof words.errors[key], "string", `${locale} ${key}`);
+      assert.match(words.errors.passwordTooShort, /\{min\}/, locale);
+      assert.match(words.errors.passwordTooLong, /\{max\}/, locale);
+      assert.match(words.admin.passwordHint, /\{min\}/, locale);
+      for (const text of [words.errors.passwordTooShort, words.errors.passwordTooLong, words.admin.passwordHint]) {
+        assert.doesNotMatch(text, /\d/, locale);
+      }
+    }
   });
 });
