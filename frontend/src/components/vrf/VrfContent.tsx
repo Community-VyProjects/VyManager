@@ -21,7 +21,10 @@ import {
   VrfInstance,
   VrfCapabilities,
   vrfOptionalTabs,
+  vrfService,
 } from "@/lib/api/vrf";
+import { throwIfFailed } from "@/lib/api-error";
+import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { VrfSettingsTab } from "./VrfSettingsTab";
 import { VrfStaticRoutesTab } from "./VrfStaticRoutesTab";
 import { VrfOspfTab } from "./VrfOspfTab";
@@ -32,7 +35,6 @@ import { VrfRpkiTab } from "./VrfRpkiTab";
 import { VrfFailoverTab } from "./VrfFailoverTab";
 import { VrfDhcpTab } from "./VrfDhcpTab";
 import { VrfDhcpv6Tab } from "./VrfDhcpv6Tab";
-import { DeleteVrfModal } from "./DeleteVrfModal";
 
 interface VrfContentProps {
   vrf: VrfInstance;
@@ -52,7 +54,9 @@ export function VrfContent({
   const t = useTranslations("vrf");
   const tc = useTranslations("common");
   const [activeTab, setActiveTab] = useState("settings");
-  const [deleteModalOpen, setDeleteModalOpen] = useState(false);
+  // The name the confirm was opened for: it names the delete, also while the dialog animates out.
+  const [confirmName, setConfirmName] = useState<string | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
 
   const handleRefresh = async () => {
@@ -60,6 +64,28 @@ export function VrfContent({
     await onRefresh();
     setRefreshing(false);
   };
+
+  const openDelete = () => {
+    if (!canWrite) return;
+    setConfirmName(vrf.name);
+    setConfirmOpen(true);
+  };
+  // A reload that shows another VRF must not leave the confirm open over it.
+  if (confirmOpen && confirmName !== vrf.name) setConfirmOpen(false);
+  const deleteConfirm = (name: string): PageConfirmAction => ({
+    title: t("deleteVrf"),
+    description: t.rich("delete.description", {
+      name,
+      strong: (chunks) => <strong>{chunks}</strong>,
+    }),
+    confirmLabel: tc("delete"),
+    failedMessage: t("delete.deleteFailed"),
+    destructive: true,
+    run: async () => {
+      throwIfFailed(await vrfService.deleteVrf(name));
+    },
+    onSuccess: onVrfDeleted,
+  });
 
   // Count stats for header
   const routeCount =
@@ -106,7 +132,8 @@ export function VrfContent({
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => setDeleteModalOpen(true)}
+                onClick={openDelete}
+                disabled={refreshing}
                 className="text-destructive hover:text-destructive"
               >
                 <Trash2 className="h-4 w-4 mr-2" />
@@ -406,12 +433,10 @@ export function VrfContent({
         </Tabs>
       </div>
 
-      {/* Delete VRF Modal */}
-      <DeleteVrfModal
-        open={deleteModalOpen}
-        onOpenChange={setDeleteModalOpen}
-        vrfName={vrf.name}
-        onDeleted={onVrfDeleted}
+      <PageConfirmDialog
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        action={confirmName === null ? null : deleteConfirm(confirmName)}
       />
     </div>
   );

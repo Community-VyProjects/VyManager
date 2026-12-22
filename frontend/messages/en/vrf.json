@@ -51,9 +51,7 @@
   },
   "delete": {
     "deleteFailed": "Failed to delete VRF",
-    "description": "This will permanently delete VRF <strong>{name}</strong> and all its associated configuration including protocols, routes, and services.",
-    "typeToConfirm": "Type <strong>{name}</strong> to confirm deletion.",
-    "vrfName": "VRF Name"
+    "description": "Delete VRF <strong>{name}</strong> with its protocols, routes and services?"
   },
   "settings": {
     "saveFailed": "Failed to save settings",

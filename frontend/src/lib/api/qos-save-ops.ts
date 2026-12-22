@@ -3,6 +3,7 @@ import type {
   NumericRange,
   QoSCapabilities,
   QoSClass,
+  QoSConfig,
   QoSInterface,
   QoSLeafTable,
   QoSMatchRule,
@@ -593,6 +594,27 @@ export function qosPolicySaveOps(original: QoSPolicy | null, updated: QoSPolicyD
   return deletesFirst(ops);
 }
 
+/** What a page-level QoS delete removes. */
+export type QoSDeleteSubject =
+  | { kind: "policy"; type: string; name: string }
+  | { kind: "binding"; name: string }
+  | { kind: "tmg"; name: string }
+  | { kind: "qos" };
+
+/** Whether the loaded config still holds what the delete names. */
+export function qosDeleteSubjectPresent(config: QoSConfig, subject: QoSDeleteSubject): boolean {
+  switch (subject.kind) {
+    case "policy":
+      return config.policies.some((p) => p.type === subject.type && p.name === subject.name);
+    case "binding":
+      return config.interfaces.some((i) => i.name === subject.name);
+    case "tmg":
+      return config.traffic_match_groups.some((g) => g.name === subject.name);
+    case "qos":
+      return config.configured;
+  }
+}
+
 /** Interfaces whose ingress or egress names the policy. */
 export function qosPolicyBindings(policyName: string, interfaces: readonly QoSInterface[]): QoSInterface[] {
   return interfaces.filter((i) => i.ingress === policyName || i.egress === policyName);
@@ -603,7 +625,10 @@ export function qosPolicyBindings(policyName: string, interfaces: readonly QoSIn
  * go in the same batch: the direction, or the whole interface node when that
  * direction is its only binding.
  */
-export function qosDeletePolicyOps(policy: QoSPolicy, interfaces: readonly QoSInterface[]): Op[] {
+export function qosDeletePolicyOps(
+  policy: Pick<QoSPolicy, "type" | "name">,
+  interfaces: readonly QoSInterface[],
+): Op[] {
   const ops: Op[] = [];
   for (const iface of qosPolicyBindings(policy.name, interfaces)) {
     const keepIngress = !!iface.ingress && iface.ingress !== policy.name;

@@ -32,7 +32,7 @@
     "bindingTitle": "移除接口绑定",
     "groupTitle": "删除流量匹配组",
     "policyConfirm": "删除策略 <item>{name}</item>？",
-    "policyBound": "该策略已绑定到 {interfaces}；这些绑定将在同一次提交中移除。",
+    "policyBoundConfirm": "删除策略 <item>{name}</item> 及其在 {interfaces} 上的绑定？",
     "bindingConfirm": "从 <item>{name}</item> 移除 QoS 策略？",
     "groupConfirm": "删除流量匹配组 <item>{name}</item>？",
     "qosConfirm": "删除全部 QoS 配置：所有策略、接口绑定和流量匹配组？"

@@ -22,7 +22,7 @@ import {
   qosTmgProblem,
   type QoSTmgDraft,
 } from "@/lib/api/qos-save-ops";
-import { thrownMessage } from "@/lib/api-error";
+import { caughtMessage } from "@/lib/api-error";
 import { QoSMatchRuleEditor } from "./QoSMatchRuleEditor";
 import { MatchGroupSelect } from "./MatchGroupSelect";
 import { FormErrorLine } from "@/components/ui/form-error-line";
@@ -80,7 +80,7 @@ export function QoSTrafficMatchGroupModal({
       onSuccess();
       onOpenChange(false);
     } catch (err) {
-      setError(thrownMessage(err, t("errors.saveGroup")));
+      setError(caughtMessage(err, t("errors.saveGroup")));
     } finally {
       setSaving(false);
     }

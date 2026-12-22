@@ -1,7 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
-import { useTranslations } from "next-intl";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useLocale, useTranslations } from "next-intl";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -17,6 +17,7 @@ import {
 import { Filter, Gauge, Layers, Network, Pencil, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
+import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import {
   qosService,
   type QoSCapabilities,
@@ -25,14 +26,17 @@ import {
   type QoSPolicy,
   type QoSTrafficMatchGroup,
 } from "@/lib/api/qos";
-import { qosPolicyBindings } from "@/lib/api/qos-save-ops";
-import { thrownMessage } from "@/lib/api-error";
+import {
+  qosDeleteSubjectPresent,
+  qosPolicyBindings,
+  type QoSDeleteSubject,
+} from "@/lib/api/qos-save-ops";
+import { caughtMessage } from "@/lib/api-error";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { QoSPolicyModal } from "./QoSPolicyModal";
 import { QoSInterfaceModal } from "./QoSInterfaceModal";
 import { QoSTrafficMatchGroupModal } from "./QoSTrafficMatchGroupModal";
-import { QoSConfirmDeleteModal } from "./QoSConfirmDeleteModal";
 import { useQoSText } from "./QoSFieldForm";
 
 type Tab = "policies" | "interfaces" | "tmg";
@@ -44,20 +48,6 @@ type ModalState =
   | { kind: "binding"; entry: QoSInterface | null }
   | { kind: "tmg"; entry: QoSTrafficMatchGroup | null };
 
-/** What the page-level confirm removes. */
-type DeleteTarget =
-  | { kind: "policy"; policy: QoSPolicy }
-  | { kind: "binding"; name: string }
-  | { kind: "tmg"; name: string }
-  | { kind: "qos" };
-
-const DELETE_FAILED = {
-  policy: "errors.deletePolicy",
-  binding: "errors.deleteBinding",
-  tmg: "errors.deleteGroup",
-  qos: "errors.deleteQos",
-} as const;
-
 function Dash() {
   return <span className="text-muted-foreground">—</span>;
 }
@@ -65,6 +55,7 @@ function Dash() {
 export function QoSContent() {
   const t = useTranslations("qos");
   const tc = useTranslations("common");
+  const locale = useLocale();
   const { typeLabel } = useQoSText();
   const { canWrite } = usePermissions();
   const hasWrite = canWrite(FeatureGroup.QOS);
@@ -82,10 +73,11 @@ export function QoSContent() {
   const [modalOpen, setModalOpen] = useState(false);
   const [modalKey, setModalKey] = useState(0);
 
-  const [deleteTarget, setDeleteTarget] = useState<DeleteTarget>({ kind: "qos" });
-  const [deleteOpen, setDeleteOpen] = useState(false);
-  const [deleteSaving, setDeleteSaving] = useState(false);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
+  // The subject stays set after close, so the text does not change while the dialog animates out.
+  const [confirmSubject, setConfirmSubject] = useState<QoSDeleteSubject | null>(null);
+  // The interfaces a policy was bound to when its confirm opened: the reload after the delete must not reword it.
+  const [confirmBound, setConfirmBound] = useState<string[]>([]);
+  const [confirmOpen, setConfirmOpen] = useState(false);
 
   const loadData = useCallback(
     async (refresh: boolean) => {
@@ -99,7 +91,7 @@ export function QoSContent() {
         setConfig(cfg);
         setError(null);
       } catch (err) {
-        setError(thrownMessage(err, t("errors.load")));
+        setError(caughtMessage(err, t("errors.load")));
       } finally {
         setLoading(false);
         setRefreshing(false);
@@ -122,47 +114,10 @@ export function QoSContent() {
     void loadData(false);
   };
 
-  const writeBusy = refreshing || deleteSaving;
-
   const openModal = (next: ModalState) => {
     setModal(next);
     setModalKey((key) => key + 1);
     setModalOpen(true);
-  };
-
-  const openDelete = (target: DeleteTarget) => {
-    setDeleteTarget(target);
-    setDeleteError(null);
-    setDeleteOpen(true);
-  };
-
-  const runDelete = (target: DeleteTarget, interfaces: QoSInterface[]) => {
-    switch (target.kind) {
-      case "policy":
-        return qosService.deletePolicy(target.policy, interfaces);
-      case "binding":
-        return qosService.deleteBinding(target.name);
-      case "tmg":
-        return qosService.deleteTmg(target.name);
-      case "qos":
-        return qosService.deleteQos();
-    }
-  };
-
-  const handleDelete = async (event: MouseEvent) => {
-    event.preventDefault();
-    if (!hasWrite || !config) return;
-    setDeleteSaving(true);
-    setDeleteError(null);
-    try {
-      await runDelete(deleteTarget, config.interfaces);
-      setDeleteOpen(false);
-      void reload();
-    } catch (err) {
-      setDeleteError(thrownMessage(err, t(DELETE_FAILED[deleteTarget.kind])));
-    } finally {
-      setDeleteSaving(false);
-    }
   };
 
   if (loading) {
@@ -176,7 +131,7 @@ export function QoSContent() {
   if (!config || !capabilities) {
     return (
       <div className="flex flex-col items-center justify-center h-full gap-4">
-        <p className="text-destructive whitespace-pre-wrap">{error}</p>
+        <FormErrorLine message={error} />
         <Button variant="outline" onClick={retry}>
           {tc("retry")}
         </Button>
@@ -190,33 +145,66 @@ export function QoSContent() {
   const groupNames = config.traffic_match_groups.map((g) => g.name);
 
   const item = (chunks: ReactNode) => <span className="font-mono font-medium text-foreground">{chunks}</span>;
-  const deleteTitles: Record<DeleteTarget["kind"], string> = {
-    policy: t("delete.policyTitle"),
-    binding: t("delete.bindingTitle"),
-    tmg: t("delete.groupTitle"),
-    qos: t("deleteQos"),
+  const openDelete = (subject: QoSDeleteSubject) => {
+    if (!hasWrite) return;
+    setConfirmSubject(subject);
+    setConfirmBound(
+      subject.kind === "policy" ? qosPolicyBindings(subject.name, config.interfaces).map((i) => i.name) : [],
+    );
+    setConfirmOpen(true);
   };
-  const deleteText = (target: DeleteTarget): ReactNode => {
-    switch (target.kind) {
-      case "policy": {
-        const bound = qosPolicyBindings(target.policy.name, config.interfaces).map((i) => i.name);
-        return (
-          <>
-            <span className="block">{t.rich("delete.policyConfirm", { name: target.policy.name, item })}</span>
-            {bound.length > 0 && (
-              <span className="block mt-2">{t("delete.policyBound", { interfaces: bound.join(", ") })}</span>
-            )}
-          </>
-        );
-      }
+  // Built each render: the policy delete sends the bindings on screen.
+  const pageConfirm = (subject: QoSDeleteSubject): PageConfirmAction => {
+    const shared = { destructive: true, onSuccess: () => void reload() };
+    switch (subject.kind) {
+      case "policy":
+        return {
+          ...shared,
+          title: t("delete.policyTitle"),
+          description:
+            confirmBound.length > 0
+              ? t.rich("delete.policyBoundConfirm", {
+                  name: subject.name,
+                  interfaces: new Intl.ListFormat(locale, { type: "conjunction" }).format(confirmBound),
+                  item,
+                })
+              : t.rich("delete.policyConfirm", { name: subject.name, item }),
+          confirmLabel: tc("delete"),
+          failedMessage: t("errors.deletePolicy"),
+          run: () => qosService.deletePolicy(subject, config.interfaces),
+        };
       case "binding":
-        return t.rich("delete.bindingConfirm", { name: target.name, item });
+        return {
+          ...shared,
+          title: t("delete.bindingTitle"),
+          description: t.rich("delete.bindingConfirm", { name: subject.name, item }),
+          confirmLabel: tc("remove"),
+          failedMessage: t("errors.deleteBinding"),
+          run: () => qosService.deleteBinding(subject.name),
+        };
       case "tmg":
-        return t.rich("delete.groupConfirm", { name: target.name, item });
+        return {
+          ...shared,
+          title: t("delete.groupTitle"),
+          description: t.rich("delete.groupConfirm", { name: subject.name, item }),
+          confirmLabel: tc("delete"),
+          failedMessage: t("errors.deleteGroup"),
+          run: () => qosService.deleteTmg(subject.name),
+        };
       case "qos":
-        return t("delete.qosConfirm");
+        return {
+          ...shared,
+          title: t("deleteQos"),
+          description: t("delete.qosConfirm"),
+          confirmLabel: tc("delete"),
+          failedMessage: t("errors.deleteQos"),
+          run: () => qosService.deleteQos(),
+        };
     }
   };
+  // The page stays mounted across a reload: a subject the reload dropped closes the confirm.
+  const subjectPresent = !!confirmSubject && qosDeleteSubjectPresent(config, confirmSubject);
+  if (confirmOpen && !subjectPresent) setConfirmOpen(false);
 
   const rowActions = (name: string, onEdit: () => void, onDelete: () => void) =>
     hasWrite ? (
@@ -229,7 +217,7 @@ export function QoSContent() {
             aria-label={t("rowActions.edit", { name })}
             title={t("rowActions.edit", { name })}
             onClick={onEdit}
-            disabled={writeBusy}
+            disabled={refreshing}
           >
             <Pencil className="h-3.5 w-3.5" />
           </Button>
@@ -240,7 +228,7 @@ export function QoSContent() {
             aria-label={t("rowActions.delete", { name })}
             title={t("rowActions.delete", { name })}
             onClick={onDelete}
-            disabled={writeBusy}
+            disabled={refreshing}
           >
             <Trash2 className="h-3.5 w-3.5" />
           </Button>
@@ -258,7 +246,7 @@ export function QoSContent() {
           {title}
         </CardTitle>
         {hasWrite && (
-          <Button size="sm" variant="outline" onClick={onAdd} disabled={writeBusy}>
+          <Button size="sm" variant="outline" onClick={onAdd} disabled={refreshing}>
             <Plus className="h-4 w-4 mr-1" />
             {addLabel}
           </Button>
@@ -291,13 +279,13 @@ export function QoSContent() {
                   size="sm"
                   className="text-destructive hover:text-destructive"
                   onClick={() => openDelete({ kind: "qos" })}
-                  disabled={writeBusy}
+                  disabled={refreshing}
                 >
                   <Trash2 className="h-4 w-4 mr-2" />
                   {t("deleteQos")}
                 </Button>
               )}
-              <Button variant="outline" size="sm" onClick={() => void reload()} disabled={writeBusy}>
+              <Button variant="outline" size="sm" onClick={() => void reload()} disabled={refreshing}>
                 <RefreshCw className={`h-4 w-4 mr-2 ${refreshing ? "animate-spin" : ""}`} />
                 {tc("refresh")}
               </Button>
@@ -365,7 +353,7 @@ export function QoSContent() {
                             {rowActions(
                               p.name,
                               () => openModal({ kind: "policy", entry: p }),
-                              () => openDelete({ kind: "policy", policy: p }),
+                              () => openDelete({ kind: "policy", type: p.type, name: p.name }),
                             )}
                           </TableRow>
                         ))}
@@ -492,17 +480,11 @@ export function QoSContent() {
           onSuccess={onSaved}
         />
       )}
-      <QoSConfirmDeleteModal
-        open={deleteOpen}
-        onOpenChange={setDeleteOpen}
-        title={deleteTitles[deleteTarget.kind]}
-        actionLabel={deleteTarget.kind === "binding" ? tc("remove") : tc("delete")}
-        saving={deleteSaving}
-        error={deleteError}
-        onConfirm={handleDelete}
-      >
-        {deleteText(deleteTarget)}
-      </QoSConfirmDeleteModal>
+      <PageConfirmDialog
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        action={confirmSubject && pageConfirm(confirmSubject)}
+      />
     </>
   );
 }
