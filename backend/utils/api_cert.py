@@ -23,9 +23,12 @@ Until the table has been read, and while it is read again after a restore, a
 connection that would need a pin is refused: a certificate accepted then
 could be another than the one pinned, and would not be kept.
 
-An instance moved to another address, or deleted, is refused at the address it
-left (``moved``, ``forget_instance``): a row read before that was committed
-would still lead there, where no pin is left to check what answers.
+A pin goes only when a site admin resets it, for the address the instance is
+at then (``forget``). A move to another address or a delete drops nothing here:
+a request that read the instance's row before still connects to the address it
+left, and is checked there against the pin as before, where without it whatever
+answers would be trusted and sent the API key. The rows of a deleted instance
+go with its row; what memory still holds of it is gone at the next start.
 """
 
 import asyncio
@@ -54,8 +57,6 @@ TlsVerify = Union[bool, ssl.SSLContext]
 
 # Instance id, host and port: an instance moved to another address is pinned there anew.
 Endpoint = Tuple[str, str, int]
-# A delete of pin rows: the statement and its arguments.
-Delete = Tuple[str, tuple]
 
 CHANGED = (
     "The router's API certificate changed; connection refused. "
@@ -66,7 +67,6 @@ NOT_LOADED = (
     "cannot be checked. Try again in a moment."
 )
 NO_CERTIFICATE = "The router's API presented no certificate; connection refused."
-LEFT = "The instance no longer uses this address; connection refused."
 
 # How long a failed load of the pins waits before it is tried again.
 LOAD_RETRY_SECONDS = 5.0
@@ -97,47 +97,14 @@ _pool: Optional[Any] = None
 _retry: Optional[asyncio.Task] = None
 # Counts the loads started: of two that overlap, only the one started last is taken.
 _load = 0
-# What was forgotten while nothing was loaded, to be done once the table was read (see ``_forget``).
-_unloaded_forgets: List[Tuple[str, Optional[Endpoint], Optional[Delete]]] = []
-# How many changes of instance rows were placed (see ``order``).
-_orders = 0
-# Where each instance moved or deleted since the last restore is now (host and port; None when
-# deleted), with the place of that change. A connection for it to any other address is refused.
-_now_at: Dict[str, Tuple[int, Optional[Tuple[str, int]]]] = {}
-# The changes placed up to here came before the last restore, which may have put the instance elsewhere.
-_restored = 0
+# The pins reset while nothing was loaded, to be dropped again once the table was read (see ``forget``).
+_unloaded_forgets: List[Endpoint] = []
 
 
 def fingerprint(der: bytes) -> str:
     """The SHA-256 fingerprint of a certificate as ``openssl x509 -fingerprint -sha256`` prints it."""
     digest = hashlib.sha256(der).hexdigest().upper()
     return ":".join(digest[at:at + 2] for at in range(0, len(digest), 2))
-
-
-def order() -> int:
-    """The place of a change of an instance's row among all of them (for ``moved`` and ``forget_instance``).
-
-    Taken in the transaction, once the row was written: the row stays locked
-    until the commit, so two changes of one instance are placed as they were
-    committed, whichever is reported first once committed.
-    """
-    global _orders
-    with _lock:
-        _orders += 1
-        return _orders
-
-
-def _record(instance_id: str, at: Optional[Tuple[str, int]], placed: int) -> None:
-    """Holding the lock: where a change put the instance, unless a later change or a restore came since."""
-    known = _now_at.get(instance_id)
-    if placed > _restored and (known is None or placed > known[0]):
-        _now_at[instance_id] = (placed, at)
-
-
-def _left(endpoint: Endpoint) -> bool:
-    """Holding the lock: whether the instance was moved away from this address, or deleted."""
-    at = _now_at.get(endpoint[0])
-    return at is not None and at[1] != endpoint[1:]
 
 
 def _check(endpoint: Endpoint, der: Optional[bytes]) -> None:
@@ -149,10 +116,6 @@ def _check(endpoint: Endpoint, der: Optional[bytes]) -> None:
     with _lock:
         if not _loaded:
             raise ApiCertificateRefused(NOT_LOADED)
-        if _left(endpoint):
-            # A service built before the instance left this address, or a row read before that
-            # was committed: it would pin whatever is at that address now, and send it the key.
-            raise ApiCertificateRefused(LEFT)
         pinned = _pins.get(endpoint)
         if pinned is None:
             _pins[endpoint] = presented
@@ -237,9 +200,7 @@ def verify_for(instance_id: str, host: str, port: Any, protocol: Optional[str], 
     with _lock:
         context = _contexts.get(endpoint)
         if context is None:
-            context = _PinnedContext(endpoint)
-            if not _left(endpoint):  # nothing is kept for an address the instance left: it only refuses
-                _contexts[endpoint] = context
+            context = _contexts[endpoint] = _PinnedContext(endpoint)
     return context
 
 
@@ -286,91 +247,38 @@ def pinned(instance_id: str, host: str, port: Any) -> Optional[str]:
         return _pins.get((instance_id, host, int(port)))
 
 
-def _drop(instance_id: str, only: Optional[Endpoint], delete: Optional[Delete], contexts: bool) -> Optional[str]:
-    """Holding the lock: drop the pins from memory and queue the delete of their rows; why not, if not queued."""
-    for known in [*_pins]:
-        if known[0] == instance_id and only in (None, known):
-            del _pins[known]
-    if contexts:
-        for known in [*_contexts]:
-            if known[0] == instance_id and only in (None, known):
-                del _contexts[known]
-    if delete is None:
+def _drop(endpoint: Endpoint, write: bool) -> Optional[str]:
+    """Holding the lock: drop a pin from memory and, to ``write``, queue the delete of its row; why not, if not queued."""
+    _pins.pop(endpoint, None)
+    if not write:
         return None
-    query, args = delete
 
-    async def write(pool: Any) -> None:
+    async def delete(pool: Any) -> None:
         async with pool.acquire() as conn:
-            await conn.execute(query, *args)
-
-    return _writes.schedule(write)
-
-
-def _forget(instance_id: str, only: Optional[Endpoint], delete: Optional[Delete], contexts: bool) -> Optional[str]:
-    """Holding the lock: drop pins of an instance (all, or ``only`` one endpoint's) and queue the delete of their rows.
-
-    In one step under the lock, so the delete is queued behind the insert of
-    every pin it drops and ahead of the insert of any pin made after it. While
-    the table is being read nothing can be queued, and what is read may still
-    hold the pins: they are dropped again, and their rows deleted, once it was.
-    Returns why the delete was not queued, if it was not (for ``_writes.warn``,
-    once the lock is released).
-    """
-    if _loaded:
-        return _drop(instance_id, only, delete, contexts)
-    _unloaded_forgets.append((instance_id, only, delete))
-    return _drop(instance_id, only, None, contexts)
-
-
-async def forget(instance_id: str) -> None:
-    """A site admin reset the pins of an instance: the next connection to each endpoint pins what it presents.
-
-    Its contexts stay: the instance's service was built with one, and goes on using it.
-    """
-    with _lock:
-        not_queued = _forget(
-            instance_id,
-            None,
-            ('DELETE FROM api_certificate_pins WHERE "instanceId" = $1', (instance_id,)),
-            contexts=False,
-        )
-    _writes.warn(not_queued)
-
-
-async def moved(instance_id: str, old_host: str, old_port: Any, host: str, port: Any, placed: int) -> None:
-    """The instance was moved to another address: the pin of the one it left goes, as its SSH host key pin does.
-
-    From here on nothing connects for it to the address it left. ``placed`` is
-    the ``order`` of the update: of two moves reported out of order the later
-    one says where the instance is, and the pin of that address stays.
-    """
-    old = (instance_id, old_host, int(old_port))
-    not_queued = None
-    with _lock:
-        _record(instance_id, (host, int(port)), placed)
-        if _left(old):
-            not_queued = _forget(
-                instance_id,
-                old,
-                ('DELETE FROM api_certificate_pins WHERE "instanceId" = $1 AND host = $2 AND port = $3', old),
-                contexts=True,
+            await conn.execute(
+                'DELETE FROM api_certificate_pins WHERE "instanceId" = $1 AND host = $2 AND port = $3', *endpoint,
             )
-    _writes.warn(not_queued)
+
+    return _writes.schedule(delete)
 
 
-async def forget_instance(instance_id: str, placed: int) -> None:
-    """The instance row was deleted, and its pin rows with it: drop what memory holds for it.
+async def forget(instance_id: str, host: str, port: Any) -> None:
+    """A site admin reset the pin of an instance at the address it is at: the next connection there pins anew.
 
-    From here on nothing connects for it anywhere. ``placed`` is the ``order``
-    of the delete: one placed before a restore that may have brought the
-    instance back changes nothing.
+    The pin goes from memory and the delete of its row is queued in one step
+    under the lock, so the delete is queued behind the insert of the pin it
+    drops and ahead of the insert of any pin made after it. While the table is
+    being read nothing can be queued, and what is read may still hold the pin:
+    it is dropped again, and its row deleted, once it was. The context stays:
+    the instance's service was built with it, and goes on using it.
     """
-    not_queued = None
+    endpoint = (instance_id, host, int(port))
     with _lock:
-        _record(instance_id, None, placed)
-        at = _now_at.get(instance_id)
-        if at is not None and at[1] is None:
-            not_queued = _forget(instance_id, None, None, contexts=True)
+        if _loaded:
+            not_queued = _drop(endpoint, write=True)
+        else:
+            _unloaded_forgets.append(endpoint)
+            not_queued = _drop(endpoint, write=False)
     _writes.warn(not_queued)
 
 
@@ -414,8 +322,7 @@ async def load_and_attach(pool: Any) -> int:
         # Attached under the lock: no pin can be made in between and miss its write.
         _writes.attach(pool, loop)
         for forgotten in _unloaded_forgets:
-            # Its contexts went when it was forgotten; one built since is of the instance as it is now.
-            not_queued.append(_drop(*forgotten, contexts=False))
+            not_queued.append(_drop(forgotten, write=True))
         _unloaded_forgets.clear()
     for reason in not_queued:
         _writes.warn(reason)
@@ -453,12 +360,8 @@ async def _load_until_loaded(pool: Any) -> None:
 
 async def reload() -> None:
     """Read the pins again after a restore replaced the table (once that is committed)."""
-    global _restored
     with _lock:
         pool = _pool
-        # The restore replaced the instance rows too: where each one is, is what they say now.
-        _now_at.clear()
-        _restored = _orders
     if pool is not None:
         await start(pool)
 
@@ -478,14 +381,12 @@ async def stop() -> None:
 
 def reset() -> None:
     """Forget everything in memory and stop writing through (tests, between cases)."""
-    global _loaded, _orders, _pool, _restored, _retry
+    global _loaded, _pool, _retry
     _writes.detach()
     _retry = None  # its loop ended with the test that started it, and the task with the loop
     with _lock:
         _pins.clear()
         _contexts.clear()
         _unloaded_forgets.clear()
-        _now_at.clear()
-        _orders = _restored = 0
         _loaded = False
         _pool = None

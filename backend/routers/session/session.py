@@ -17,7 +17,6 @@ from org_scope import (
 from starlette.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
-from functools import partial
 from typing import Iterable, List, Dict, Literal, Optional, Any
 from datetime import datetime, timedelta, timezone
 import asyncpg
@@ -1095,10 +1094,6 @@ async def delete_site(request: Request, site_id: str, conn: asyncpg.Connection =
         # The cascade removed the site's instances: their services and their
         # router registrations go once that is committed, as in delete_instance.
         _retire_once_committed(request, instance_ids)
-        # Their pinned API certificates went with the rows.
-        deleted = api_cert.order()
-        for instance_id in instance_ids:
-            after_commit(request, partial(api_cert.forget_instance, instance_id, deleted))
 
         return ApiResponse(
             success=True,
@@ -1420,21 +1415,6 @@ async def update_instance(request: Request, instance_id: str, body: InstanceUpda
             previous.get(column) != instance.get(column) for column in _SERVICE_COLUMNS
         ):
             _retire_once_committed(request, [instance_id])
-        if previous["host"] != instance["host"] or previous.get("port") != instance.get("port"):
-            # The API certificate pinned at the address it left goes too, and nothing connects
-            # there for it any more, once this is committed. Placed now, with the row still locked.
-            after_commit(
-                request,
-                partial(
-                    api_cert.moved,
-                    instance_id,
-                    previous["host"],
-                    previous.get("port"),
-                    instance["host"],
-                    instance.get("port"),
-                    api_cert.order(),
-                ),
-            )
 
         return InstanceResponse(
             id=instance["id"],
@@ -1515,8 +1495,6 @@ async def delete_instance(request: Request, instance_id: str, conn: asyncpg.Conn
             raise HTTPException(status_code=404, detail="Instance not found")
 
         _retire_once_committed(request, [instance_id])
-        # Its pinned API certificate went with the row.
-        after_commit(request, partial(api_cert.forget_instance, instance_id, api_cert.order()))
 
         return ApiResponse(
             success=True,
@@ -1592,16 +1570,16 @@ async def get_api_certificate(request: Request, instance_id: str, conn: asyncpg.
 @router.post("/instances/{instance_id}/api-certificate/reset", response_model=ApiResponse)
 async def reset_api_certificate(request: Request, instance_id: str, conn: asyncpg.Connection = Depends(org_conn_admin)):
     """
-    Forget the certificate pinned for an instance's API.
+    Forget the certificate pinned for an instance's API at its current address.
 
     Only site ADMIN users can reset it. The next connection to the router
     accepts the certificate it presents.
     """
     reject_read_only_token(request)
     try:
-        await _managed_instance(request, conn, instance_id)
+        instance = await _managed_instance(request, conn, instance_id)
         _require_pins_loaded()
-        await api_cert.forget(instance_id)
+        await api_cert.forget(instance_id, instance["host"], instance["port"])
         return ApiResponse(success=True, message="API certificate pin removed")
     except HTTPException:
         raise
