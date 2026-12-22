@@ -43,7 +43,6 @@
     "port": "端口",
     "apiKey": "API 密钥",
     "apiKeyPlaceholder": "你的 VyOS API 密钥",
-    "apiKeyHint": "在 VyOS 中设置：{command}",
     "completing": "正在完成设置...",
     "complete": "完成设置",
     "skip": "暂时跳过",
@@ -58,7 +57,7 @@
     "instanceFieldsRequired": "实例名称、主机和 API 密钥为必填项",
     "alreadyCompleted": "其他用户已完成初始化设置，请直接登录。",
     "createAccountFailed": "创建管理员账号失败",
-    "signInFailed": "账号已创建，但登录失败。请前往登录页面。",
+    "signInFailed": "账号已创建，但登录失败。请再次提交以重试。",
     "setupFailed": "设置未能完成，请重试。"
   },
   "logoAlt": "VyOS 标志"

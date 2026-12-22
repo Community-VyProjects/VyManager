@@ -24,7 +24,7 @@ import { hideSiteInventory } from "@/lib/appliance";
 import { answeredMessage } from "@/lib/api-error";
 import { useSession } from "@/lib/auth-client";
 import { useSessionStore } from "@/store/session-store";
-import { sessionService, type Instance, type Site } from "@/lib/api/session";
+import { sessionService, type Instance } from "@/lib/api/session";
 import { UserManagement } from "@/components/user-management/UserManagement";
 import { AuthenticationSettings } from "@/components/authentication/AuthenticationSettings";
 import { ApiTokensPanel } from "@/components/tokens/ApiTokensPanel";
@@ -35,23 +35,19 @@ import { hostPortText, isSystemAdministrator } from "@/components/sites/sites-fo
 /** The answer of one read of this router's instance, with the request it answers. */
 interface InstanceLoad {
   reload: number;
-  sites: Site[];
   instance: Instance | null;
   error: string | null;
 }
 
-const NO_SITES: Site[] = [];
-
 /** The tabs only a System Administrator is offered. */
 const MANAGER_TABS: AdministrationTab[] = ["authentication", "backup"];
 
-/** The sites, and the first instance of the first one: the only instance of an appliance. */
-async function readLocalInstance(): Promise<{ sites: Site[]; instance: Instance | null }> {
-  const sites = await sessionService.listSites();
-  const site = sites[0];
-  if (!site) return { sites, instance: null };
+/** The first instance of the first site: the only instance of an appliance. */
+async function readLocalInstance(): Promise<Instance | null> {
+  const site = (await sessionService.listSites())[0];
+  if (!site) return null;
   const instances = await sessionService.listInstances(site.id);
-  return { sites, instance: instances[0] ?? null };
+  return instances[0] ?? null;
 }
 
 function AdministrationPageInner() {
@@ -102,12 +98,12 @@ function AdministrationPageInner() {
     if (!shown) return;
     let stale = false;
     readLocalInstance()
-      .then((answer) => {
-        if (!stale) setLoad({ reload, ...answer, error: null });
+      .then((found) => {
+        if (!stale) setLoad({ reload, instance: found, error: null });
       })
       .catch((err: unknown) => {
         if (stale) return;
-        setLoad({ reload, sites: NO_SITES, instance: null, error: answeredMessage(err, t("page.loadFailed")) });
+        setLoad({ reload, instance: null, error: answeredMessage(err, t("page.loadFailed")) });
       });
     return () => {
       stale = true;
@@ -115,7 +111,6 @@ function AdministrationPageInner() {
   }, [shown, reload, t]);
 
   const loading = load?.reload !== reload;
-  const sites = load?.sites ?? NO_SITES;
   const instance = load?.instance ?? null;
   const error = load?.error ?? null;
   const reloadInstance = () => setReload((count) => count + 1);
@@ -274,7 +269,6 @@ function AdministrationPageInner() {
             }}
             onSuccess={reloadAfterChange}
             existing={instance}
-            sites={sites}
           />
         )}
         {canManage && (

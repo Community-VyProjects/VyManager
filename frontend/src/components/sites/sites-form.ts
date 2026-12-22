@@ -1,6 +1,7 @@
 /**
  * Draft, validation and submit logic for the unified site and instance modals, and the
- * decisions of the sites page's confirms and of the SSH key generation in the instance dialog.
+ * decisions of the sites page's confirms, of the SSH key generation in the instance dialog, of
+ * the plain-HTTP warning and of the "Prepare the router" block.
  *
  * Create sends the fields the operator filled in. Update diffs the draft
  * against the stored record so an unchanged record sends nothing (except a
@@ -21,6 +22,10 @@ import {
   type SiteCreateRequest,
   type SiteUpdateRequest,
 } from "@/lib/api/session";
+import { isIPv4Address } from "@/lib/validators/ipv4-address";
+import { ipv6Groups } from "@/lib/validators/ipv6-address";
+import { isIPv6LinkLocal } from "@/lib/validators/ipv6-link-local";
+import { randomHex } from "@/lib/random-hex";
 
 /**
  * Whether the signed-in user is a System Administrator: the deployment-wide
@@ -44,7 +49,8 @@ export type SitesFormError =
   | "siteRequired"
   | "apiKeyRequired"
   | "commitConfirmMinutesRange"
-  | "timeoutRange";
+  | "timeoutRange"
+  | "httpConfirmRequired";
 
 const emptyToNull = (value: string): string | null => value.trim() || null;
 
@@ -149,7 +155,6 @@ export interface InstanceDraft {
   commitConfirmEnabled: boolean;
   commitConfirmMinutes: string;
   timeout: string;
-  siteId: string;
 }
 
 export const emptyInstanceDraft = (): InstanceDraft => ({
@@ -167,7 +172,6 @@ export const emptyInstanceDraft = (): InstanceDraft => ({
   commitConfirmEnabled: false,
   commitConfirmMinutes: "5",
   timeout: "10",
-  siteId: "",
 });
 
 export function instanceDraftFrom(instance: Instance): InstanceDraft {
@@ -186,17 +190,15 @@ export function instanceDraftFrom(instance: Instance): InstanceDraft {
     commitConfirmEnabled: instance.commit_confirm_enabled ?? false,
     commitConfirmMinutes: (instance.commit_confirm_minutes ?? 5).toString(),
     timeout: (instance.timeout ?? 10).toString(),
-    siteId: instance.site_id,
   };
 }
 
-/**
- * The 1.4 API commits with no timer when asked for commit-confirm, so the
- * option is off there. Only a version containing "1.4" is 1.4, as the backend
- * reads it.
- */
+/** Only a version containing "1.4" is 1.4, as the backend reads it. */
+const isVyos14 = (vyosVersion: string): boolean => vyosVersion.includes("1.4");
+
+/** The 1.4 API commits with no timer when asked for commit-confirm, so the option is off there. */
 export function commitConfirmSupported(vyosVersion: string): boolean {
-  return !vyosVersion.includes("1.4");
+  return !isVyos14(vyosVersion);
 }
 
 /** The commit-confirm flag the draft would store: never on for 1.4. */
@@ -291,7 +293,6 @@ export function buildInstanceUpdate(
   if (timeout !== (existing.timeout ?? 10)) data.timeout = timeout;
 
   if (draft.apiKey.trim()) data.api_key = draft.apiKey.trim();
-  if (draft.siteId && draft.siteId !== existing.site_id) data.site_id = draft.siteId;
 
   return Object.keys(data).length === 0 ? null : data;
 }
@@ -391,6 +392,134 @@ export function sshKeyGenerationBlock(args: {
     return "sshKeySaveUsernameFirst";
   }
   return null;
+}
+
+// ============================================================================
+// Plain HTTP to an address that is not private
+// ============================================================================
+
+/**
+ * Whether the host is a private, loopback or link-local address (an IPv6 one may be bracketed).
+ * A name is not: where it resolves is not known here.
+ */
+export function isPrivateHost(host: string): boolean {
+  const text = host.trim();
+  const address = text.startsWith("[") && text.endsWith("]") ? text.slice(1, -1) : text;
+  if (isIPv4Address(address)) return isPrivateIPv4(address.split(".").map(Number));
+  // An IPv4 address written as IPv6 (`::ffff:192.168.1.1`) is that IPv4 address.
+  const mappedTail = /^::ffff:([0-9.]+)$/i.exec(address)?.[1];
+  if (mappedTail !== undefined) return isIPv4Address(mappedTail) && isPrivateIPv4(mappedTail.split(".").map(Number));
+  // A link-local address may name its interface (`fe80::1%eth0`).
+  if (isIPv6LinkLocal(address)) return true;
+  const groups = ipv6Groups(address);
+  if (!groups) return false;
+  const leadingZeros = (count: number) => groups.slice(0, count).every((group) => group === 0);
+  if (leadingZeros(5) && groups[5] === 0xffff) {
+    return isPrivateIPv4([groups[6] >> 8, groups[6] & 0xff, groups[7] >> 8, groups[7] & 0xff]);
+  }
+  const loopback = leadingZeros(7) && groups[7] === 1;
+  const uniqueLocal = (groups[0] & 0xfe00) === 0xfc00;
+  return loopback || uniqueLocal;
+}
+
+/** RFC 1918, loopback or link-local, from the four octets. */
+function isPrivateIPv4([first, second]: number[]): boolean {
+  return (
+    first === 10 ||
+    first === 127 ||
+    (first === 172 && second >= 16 && second <= 31) ||
+    (first === 192 && second === 168) ||
+    (first === 169 && second === 254)
+  );
+}
+
+/** The two fields the plain-HTTP warning reads, of a draft or of a stored instance. */
+interface ApiEndpoint {
+  protocol: string;
+  host: string;
+}
+
+/**
+ * Whether the API key would travel in the clear outside a private network: the protocol is HTTP
+ * and the host is not a private address. A blank host warns of nothing yet.
+ */
+export function httpWarningShown(endpoint: ApiEndpoint): boolean {
+  return endpoint.protocol === "http" && endpoint.host.trim() !== "" && !isPrivateHost(endpoint.host);
+}
+
+/**
+ * Whether a save must be confirmed first: the warning is shown and the stored instance, if any,
+ * does not already have this protocol and host (a choice confirmed when it was saved).
+ */
+export function httpConfirmRequired(endpoint: ApiEndpoint, existing?: Instance | null): boolean {
+  if (!httpWarningShown(endpoint)) return false;
+  if (!existing) return true;
+  return (existing.protocol || "https") !== "http" || existing.host !== endpoint.host.trim();
+}
+
+/**
+ * The warning is confirmed for one host: the form keeps the host the box was ticked for, and
+ * another host asks again.
+ */
+export function httpConfirmedHostAfter(ticked: boolean, endpoint: ApiEndpoint): string | null {
+  return ticked ? endpoint.host.trim() : null;
+}
+
+/** Whether the confirmation the form keeps is for the host it holds now. */
+export function httpConfirmedFor(confirmedHost: string | null, endpoint: ApiEndpoint): boolean {
+  return confirmedHost !== null && confirmedHost === endpoint.host.trim();
+}
+
+/** The save check of the warning: its confirmation is missing. */
+export function httpConfirmProblem(
+  endpoint: ApiEndpoint,
+  confirmed: boolean,
+  existing?: Instance | null,
+): Extract<SitesFormError, "httpConfirmRequired"> | null {
+  return httpConfirmRequired(endpoint, existing) && !confirmed ? "httpConfirmRequired" : null;
+}
+
+// ============================================================================
+// Prepare the router: a generated API key and the commands that enable the API with it
+// ============================================================================
+
+/** A generated API key and the key id the commands give it on the router. */
+export interface GeneratedApiKey {
+  id: string;
+  key: string;
+}
+
+/**
+ * A random API key, 32 bytes as 64 hex digits, under a key id of its own. The id is not the
+ * `vymanager` of the docs and the appliance installer: setting that id again would replace the key
+ * another VyManager already uses on the router.
+ */
+export function generateApiKey(fill?: (bytes: Uint8Array) => unknown): GeneratedApiKey {
+  return { id: `vymanager-${randomHex(4, fill)}`, key: randomHex(32, fill) };
+}
+
+/**
+ * The lines to paste on the router: the API key, the REST node 1.5 needs (1.4 has no such node:
+ * its API is on once a key exists) and GraphQL with key authentication, which the dashboard reads.
+ */
+export function prepareRouterCommands(vyosVersion: string, generated: GeneratedApiKey): string[] {
+  return [
+    "configure",
+    `set service https api keys id ${generated.id} key ${generated.key}`,
+    ...(isVyos14(vyosVersion) ? [] : ["set service https api rest"]),
+    "set service https api graphql authentication type key",
+    "commit",
+    "save",
+    "exit",
+  ];
+}
+
+/**
+ * Whether the block shows its commands: only while the API key field still holds the key the
+ * block generated. A key the user typed is their own, so the block is collapsed.
+ */
+export function prepareRouterOpen(apiKey: string, generated: GeneratedApiKey | null): generated is GeneratedApiKey {
+  return generated !== null && apiKey === generated.key;
 }
 
 // ============================================================================

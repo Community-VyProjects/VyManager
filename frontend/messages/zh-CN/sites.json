@@ -16,6 +16,7 @@
     "apiKeyRequired": "API 密钥为必填项",
     "commitConfirmMinutesRange": "确认时限必须在 1 到 60 分钟之间",
     "hostRequired": "主机为必填项",
+    "httpConfirmRequired": "保存前请在“连接”选项卡中确认 HTTP 警告",
     "instanceNameRequired": "实例名称为必填项",
     "portRange": "端口必须在 1 到 65535 之间",
     "siteNameRequired": "站点名称为必填项",
@@ -74,7 +75,6 @@
     "createDescriptionToSite": "向 {site} 添加新的 VyOS 实例",
     "createFailed": "创建实例失败",
     "createTitle": "创建新实例",
-    "currentSiteOption": "{name}（当前）",
     "editDescription": "更新实例配置",
     "editTitle": "编辑实例",
     "hostPlaceholder": "192.168.1.1、2001:db8::1 或 vyos.example.com",
@@ -84,7 +84,6 @@
     "namePlaceholder": "例如：vyos-router-01",
     "newApiKey": "新 API 密钥",
     "protocol": "协议",
-    "site": "站点",
     "sshKey": "SSH 密钥",
     "sshKeyAdminOnly": "管理 SSH 密钥需要系统管理员权限。",
     "sshKeyConnectFirst": "请先连接到此实例，才能生成其 SSH 密钥。",
@@ -99,6 +98,15 @@
     "updateFailed": "更新实例失败",
     "verifySsl": "验证 SSL 证书",
     "vyosVersion": "VyOS 版本"
+  },
+  "httpWarning": {
+    "confirm": "仍然使用 HTTP 连接此主机",
+    "text": "HTTP 会以明文发送 API 密钥，且无法确认此主机是私有地址。途中的任何人都能读取该密钥并更改路由器的配置。"
+  },
+  "prepareRouter": {
+    "copy": "复制命令",
+    "generate": "生成 API 密钥",
+    "title": "准备路由器"
   },
   "instanceTable": {
     "version": "版本"

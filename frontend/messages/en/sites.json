@@ -16,6 +16,7 @@
     "apiKeyRequired": "API Key is required",
     "commitConfirmMinutesRange": "Confirm window must be between 1 and 60 minutes",
     "hostRequired": "Host is required",
+    "httpConfirmRequired": "Confirm the HTTP warning on the Connection tab before saving",
     "instanceNameRequired": "Instance name is required",
     "portRange": "Port must be between 1 and 65535",
     "siteNameRequired": "Site name is required",
@@ -74,7 +75,6 @@
     "createDescriptionToSite": "Add a new VyOS instance to {site}",
     "createFailed": "Failed to create instance",
     "createTitle": "Create New Instance",
-    "currentSiteOption": "{name} (Current)",
     "editDescription": "Update instance configuration",
     "editTitle": "Edit Instance",
     "hostPlaceholder": "192.168.1.1, 2001:db8::1, or vyos.example.com",
@@ -84,7 +84,6 @@
     "namePlaceholder": "e.g., vyos-router-01",
     "newApiKey": "New API Key",
     "protocol": "Protocol",
-    "site": "Site",
     "sshKey": "SSH Key",
     "sshKeyAdminOnly": "SSH key management requires System Administrator access.",
     "sshKeyConnectFirst": "Connect to this instance to generate its SSH key.",
@@ -99,6 +98,15 @@
     "updateFailed": "Failed to update instance",
     "verifySsl": "Verify SSL certificate",
     "vyosVersion": "VyOS Version"
+  },
+  "httpWarning": {
+    "confirm": "Use HTTP to this host anyway",
+    "text": "HTTP sends the API key unencrypted, and this host is not known to be a private address. Anyone on the path can read the key and change the router's configuration."
+  },
+  "prepareRouter": {
+    "copy": "Copy commands",
+    "generate": "Generate API key",
+    "title": "Prepare the router"
   },
   "instanceTable": {
     "version": "Version"
