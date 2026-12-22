@@ -359,6 +359,7 @@ export default function OnboardingPage() {
                 <Input
                   id="password"
                   type="password"
+                  autoComplete="new-password"
                   value={adminData.password}
                   onChange={(e) => setAdminData({ ...adminData, password: e.target.value })}
                   placeholder="••••••••"
@@ -374,6 +375,7 @@ export default function OnboardingPage() {
                 <Input
                   id="confirmPassword"
                   type="password"
+                  autoComplete="new-password"
                   value={adminData.confirmPassword}
                   onChange={(e) => setAdminData({ ...adminData, confirmPassword: e.target.value })}
                   placeholder="••••••••"

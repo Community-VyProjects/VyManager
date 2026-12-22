@@ -983,6 +983,13 @@ describe("Prepare the router", () => {
       const source = readFileSync(path, "utf8");
       assert.match(source, /type="password"\n\s*autoComplete="new-password"\n\s*value=\{\w+\.apiKey\}/, path);
     }
+    // No password field of either form takes it: the first admin's password included.
+    for (const path of ["src/components/sites/InstanceModal.tsx", "src/app/onboarding/page.tsx"]) {
+      const source = readFileSync(path, "utf8");
+      const fields = source.match(/type="password"\n\s*\S+/g) ?? [];
+      assert.ok(fields.length > 0, path);
+      for (const field of fields) assert.match(field, /autoComplete="new-password"$/, path);
+    }
   });
 
   it("shows the commands with a copy button, and a generate button when collapsed", () => {
