@@ -21,8 +21,7 @@
     "manageAccess": "管理访问权限",
     "deleteUser": "删除用户",
     "deleteConfirm": "删除用户 <strong>{name}</strong>？",
-    "deleteFailed": "删除用户失败",
-    "actionsFor": "{name} 的操作"
+    "deleteFailed": "删除用户失败"
   },
   "form": {
     "emailRequired": "邮箱为必填项",
@@ -33,7 +32,7 @@
     "editTitle": "编辑用户",
     "createTitle": "创建用户",
     "editDescription": "密码通过密码重置流程修改。",
-    "createDescription": "你可以稍后将其分配到实例。",
+    "createDescription": "你可以稍后将该用户分配到实例。",
     "email": "邮箱",
     "siteRole": "站点角色",
     "adminHint": "可管理站点、实例和用户",

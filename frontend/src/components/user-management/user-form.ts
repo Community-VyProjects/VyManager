@@ -216,12 +216,19 @@ export function demotionQuestionKey(self: boolean): "access.demoteSelfConfirm" |
   return self ? "access.demoteSelfConfirm" : "access.demoteConfirm";
 }
 
+/** A site role the access view saved, and the number of the user list read asked for last at that time. */
+export interface SavedSiteRole {
+  to: SiteRole;
+  request: number;
+}
+
 /**
- * The site role the access view shows. A change the user just made is shown until the reloaded
- * user list carries another stored role than the one it replaced.
+ * The site role the access view shows. The role it just saved is shown while the user list still
+ * comes from a read asked for before the save. Once a later read succeeded (`read` is the number
+ * of the last read that did), the list carries the truth, whatever it says.
  */
-export function shownSiteRole(stored: SiteRole, change: { from: SiteRole; to: SiteRole } | null): SiteRole {
-  return change && change.from === stored ? change.to : stored;
+export function shownSiteRole(stored: SiteRole, saved: SavedSiteRole | null, read: number): SiteRole {
+  return saved && read <= saved.request ? saved.to : stored;
 }
 
 /** A user's grants as the targets they name, for the picker that leaves granted targets out. */

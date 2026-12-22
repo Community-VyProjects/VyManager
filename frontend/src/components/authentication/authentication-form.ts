@@ -200,6 +200,18 @@ export async function readGrantTargets(): Promise<GrantTargets> {
   return grantTargets(await readSiteInstances());
 }
 
+/**
+ * Whether the target a grant names is among the sites and instances that were read. A grant whose
+ * target is gone cannot be edited (the editor has no target to show for it), only deleted.
+ */
+export function grantTargetListed(
+  grant: { instanceId: string | null; siteId: string | null },
+  targets: GrantTargets,
+): boolean {
+  if (grant.siteId) return targets.sites.some((site) => site.id === grant.siteId);
+  return targets.instances.some((instance) => instance.id === grant.instanceId);
+}
+
 /** One feature of a grant, as the grant editor hands it to its save. */
 interface GrantFeature {
   feature: string;

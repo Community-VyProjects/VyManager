@@ -63,6 +63,9 @@ export function TargetSelector({
   const offered = (id: string) => (locked ? id === lockedToId : !excludedIds.includes(id));
   const offeredCount = (targetType === "site" ? sites : instances).filter((target) => offered(target.id)).length;
 
+  // Only an Add leaves granted targets out, so only an Add can find every target taken.
+  const allGranted = !locked && offeredCount === 0 && (targetType === "site" ? sites : instances).length > 0;
+
   const filteredSites = useMemo(
     () => sites.filter((s) => !q || s.name.toLowerCase().includes(q)),
     [sites, q]
@@ -126,7 +129,7 @@ export function TargetSelector({
       )}
 
       <div className="rounded-lg border border-border max-h-64 overflow-y-auto divide-y divide-border">
-        {offeredCount === 0 && (targetType === "site" ? sites : instances).length > 0 ? (
+        {allGranted ? (
           <p className="px-3 py-2 text-sm text-muted-foreground">{t("target.allGranted")}</p>
         ) : targetType === "site" ? (
           shownSites.length === 0 ? (

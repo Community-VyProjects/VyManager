@@ -9,6 +9,7 @@ import {
   discoveryExample,
   featurePermsFrom,
   grantFeatures,
+  grantTargetListed,
   grantTargets,
   grantUsesFeatures,
   groupNames,
@@ -232,6 +233,28 @@ describe("grant targets", () => {
   });
 });
 
+describe("a grant's target", () => {
+  const targets = {
+    sites: [{ id: "s1", name: "Lab" }],
+    instances: [{ id: "i1", name: "r1", siteId: "s1", siteName: "Lab" }],
+  };
+
+  it("is listed while the read sites and instances hold it", () => {
+    assert.equal(grantTargetListed({ instanceId: "i1", siteId: null }, targets), true);
+    assert.equal(grantTargetListed({ instanceId: null, siteId: "s1" }, targets), true);
+  });
+
+  it("is not listed once it is gone, so the grant is not offered for an edit", () => {
+    assert.equal(grantTargetListed({ instanceId: "gone", siteId: null }, targets), false);
+    assert.equal(grantTargetListed({ instanceId: null, siteId: "gone" }, targets), false);
+    // An instance id is not looked up among the sites, nor a site id among the instances.
+    assert.equal(grantTargetListed({ instanceId: "s1", siteId: null }, targets), false);
+    assert.equal(grantTargetListed({ instanceId: null, siteId: "i1" }, targets), false);
+    assert.equal(grantTargetListed({ instanceId: null, siteId: null }, targets), false);
+    assert.equal(grantTargetListed({ instanceId: "i1", siteId: null }, { sites: [], instances: [] }), false);
+  });
+});
+
 describe("the grant editor's choice", () => {
   const features = [
     { feature: "FIREWALL", canEdit: true, canView: true },
@@ -296,6 +319,17 @@ describe("role mapping", () => {
     assert.deepEqual(groupNames(mappings, ["zeta", "guests"]), ["admins", "guests", "ops", "zeta"]);
     assert.deepEqual(groupNames(mappings, ["ops"]), ["admins", "ops"]);
     assert.deepEqual(groupNames([], []), []);
+  });
+
+  it("keeps a group whose last grant was deleted and that has no site role", () => {
+    const left = mappings.filter((mapping) => mapping.claimValue !== "ops" || !(mapping.instanceId || mapping.siteId));
+    // With a site role the group is still mapped; without one it is listed only as a panel group.
+    assert.deepEqual(groupNames(left, []), ["admins", "ops"]);
+    const none = left.filter((mapping) => mapping.claimValue !== "ops");
+    assert.deepEqual(groupNames(none, []), ["admins"]);
+    assert.deepEqual(groupNames(none, ["ops"]), ["admins", "ops"]);
+    // Kept while its grants are still stored, it is listed once.
+    assert.deepEqual(groupNames(mappings, ["ops"]), ["admins", "ops"]);
   });
 
   it("keeps a group whose only rule, its site role, was removed", () => {

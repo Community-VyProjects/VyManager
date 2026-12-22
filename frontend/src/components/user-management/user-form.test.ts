@@ -206,13 +206,31 @@ describe("role labels", () => {
     assert.equal(siteRoleHintKey(SiteRole.VIEWER), "form.viewerHint");
   });
 
-  it("shows a changed site role until the reloaded list carries another stored role", () => {
-    assert.equal(shownSiteRole(SiteRole.VIEWER, null), SiteRole.VIEWER);
-    assert.equal(shownSiteRole(SiteRole.VIEWER, { from: SiteRole.VIEWER, to: SiteRole.ADMIN }), SiteRole.ADMIN);
-    // The list was read again and now holds the saved role: the change is no longer needed.
-    assert.equal(shownSiteRole(SiteRole.ADMIN, { from: SiteRole.VIEWER, to: SiteRole.ADMIN }), SiteRole.ADMIN);
-    // Someone else changed it back meanwhile: the stored role wins.
-    assert.equal(shownSiteRole(SiteRole.ADMIN, { from: SiteRole.VIEWER, to: SiteRole.VIEWER }), SiteRole.ADMIN);
+  // The access view saved a role while read 3 of the user list was the last one asked for.
+  const promoted = { to: SiteRole.ADMIN, request: 3 };
+
+  it("shows the stored site role when the view saved none", () => {
+    assert.equal(shownSiteRole(SiteRole.VIEWER, null, 3), SiteRole.VIEWER);
+    assert.equal(shownSiteRole(SiteRole.ADMIN, null, -1), SiteRole.ADMIN);
+  });
+
+  it("shows the saved site role while the list is still the one from before the save", () => {
+    assert.equal(shownSiteRole(SiteRole.VIEWER, promoted, 3), SiteRole.ADMIN);
+    // The read after the save failed, or an earlier read was the last to succeed.
+    assert.equal(shownSiteRole(SiteRole.VIEWER, promoted, 2), SiteRole.ADMIN);
+    assert.equal(shownSiteRole(SiteRole.VIEWER, { to: SiteRole.ADMIN, request: 0 }, -1), SiteRole.ADMIN);
+    assert.equal(shownSiteRole(SiteRole.ADMIN, { to: SiteRole.VIEWER, request: 3 }, 3), SiteRole.VIEWER);
+  });
+
+  it("shows what a later read says: the saved role when it was read back", () => {
+    assert.equal(shownSiteRole(SiteRole.ADMIN, promoted, 4), SiteRole.ADMIN);
+  });
+
+  it("shows what a later read says when another administrator changed the role back", () => {
+    assert.equal(shownSiteRole(SiteRole.VIEWER, promoted, 5), SiteRole.VIEWER);
+    // The view shows Viewer again, so a next change is a promotion, and after it a demotion is asked.
+    assert.equal(siteRoleChangeAsks(shownSiteRole(SiteRole.VIEWER, promoted, 5), SiteRole.ADMIN), false);
+    assert.equal(siteRoleChangeAsks(shownSiteRole(SiteRole.ADMIN, promoted, 6), SiteRole.VIEWER), true);
   });
 });
 

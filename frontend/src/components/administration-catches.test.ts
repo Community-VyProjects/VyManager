@@ -544,10 +544,21 @@ describe("the administration panels' reloads", () => {
       assert.match(source, /readGrantTargets\(\)\n\s*\.then\(\(targets\) => \{/, path);
       assert.match(source, /answeredMessage\(err, ta?\("target\.loadFailed"\)\)/, path);
       // Add, Edit and Edit selected all need the targets: the editor lists and names them.
-      assert.ok((source.match(/disabled=\{busy \|\| !targetsReady\}/g)?.length ?? 0) >= 3, path);
-      for (const opener of [/openGrantEditor\(null\)\}/, /openGrantEditor\(null, \w+\.filter\(/, /openGrantEditor\([am]\)\}/]) {
-        assert.match(source, new RegExp(`${opener.source}[^\\n]*\\n\\s*disabled=\\{busy \\|\\| !targetsReady\\}`), path);
-      }
+      assert.match(source, /openGrantEditor\(null\)\}\n\s*disabled=\{busy \|\| !targetsReady\}/, path);
+      // A grant whose target is gone can only be deleted: Edit, and Edit selected for a selection
+      // that holds one, are not offered.
+      assert.match(source, /openGrantEditor\([am]\)\}\n\s*disabled=\{busy \|\| !targetsReady \|\| !editable\([am]\)\}/, path);
+      assert.match(source, /openGrantEditor\(null, selectedRows\)\}\n\s*disabled=\{busy \|\| !targetsReady \|\| !selectedRows\.every\(editable\)\}/, path);
+      assert.match(source, /const editable = \(\w+: \w+\) =>\s+grantTargetListed\(/, path);
+      assert.equal(source.match(/onClick=\{\(\) => openGrantEditor\(/g)?.length, 3, path);
+    }
+    // "Every target already has a grant" is an Add's text: an edit lists its one target.
+    const selector = read("src/components/authentication/TargetSelector.tsx");
+    assert.match(selector, /const allGranted = !locked && offeredCount === 0 && /);
+    assert.match(selector, /\{allGranted \? \(\n\s*<p [^\n]*>\{t\("target\.allGranted"\)\}<\/p>/);
+    assert.equal(selector.match(/target\.allGranted/g)?.length, 1);
+    for (const path of ["src/components/user-management/ManageUserAccessView.tsx", "src/components/authentication/RoleMappingManager.tsx"]) {
+      const source = read(path);
       assert.match(source, /<FormErrorLine message=\{targetsError\} \/>/, path);
     }
     const orgs = read("src/components/organizations/OrgManagement.tsx");
@@ -617,6 +628,20 @@ describe("the administration panels' reloads", () => {
     assert.match(auth, /if \(roleMappingProvider\) \{\n\s*return \(\n\s*<RoleMappingManager\n\s*key=\{roleMappingProvider\.providerId\}/);
   });
 
+  it("keep a group listed and selected when its last grant is deleted", () => {
+    const mapping = read("src/components/authentication/RoleMappingManager.tsx");
+    assert.match(mapping, /const grantsDeleted = \(group: string\) => \{\n\s*keepGroup\(group\);\n\s*reloadMappings\(\);\n\s*\};/);
+    // Both grant confirms end there, and a bulk delete that failed partway keeps the group too.
+    assert.equal(mapping.match(/onSuccess: \(\) => grantsDeleted\(subject\.group\),/g)?.length, 2);
+    assert.match(mapping, /\(left\) => \{\n[^\n]*\n\s*keepGroup\(subject\.group\);\n\s*openConfirm\(\{ kind: "grants", group: subject\.group, ids: left \}\);/);
+    // Only "Delete group" takes a group off the list; no success path just reloads.
+    assert.equal(mapping.match(/dropGroup\(/g)?.length, 2);
+    assert.doesNotMatch(mapping, /onSuccess: reloadMappings,/);
+    // Nothing else deletes a rule: the grant editor and the site role only create and update.
+    assert.equal(mapping.match(/oauthConfigService\.deleteMapping\(/g)?.length, 2);
+    assert.doesNotMatch(read("src/components/authentication/GrantEditorDialog.tsx"), /deleteMapping/);
+  });
+
   it("keep a group listed and selected when its site role is removed, and take the claim default from one place", () => {
     const mapping = read("src/components/authentication/RoleMappingManager.tsx");
     assert.match(mapping, /const groups = groupNames\(mappings, panelGroups\);/);
@@ -628,7 +653,6 @@ describe("the administration panels' reloads", () => {
   it("ask a part-failed bulk delete again about the grants that are left", () => {
     const mapping = read("src/components/authentication/RoleMappingManager.tsx");
     assert.match(mapping, /if \(left\.length < asked\) \{\n\s*onPartFailure\?\.\(\[\.\.\.left\]\);\n\s*reloadMappings\(\);\n\s*\}/);
-    assert.match(mapping, /\(left\) =>\n\s*openConfirm\(\{ kind: "grants", group: subject\.group, ids: left \}\),/);
     const access = read("src/components/user-management/ManageUserAccessView.tsx");
     assert.match(access, /if \(left\.length < asked\) \{\n\s*if \(ids\.length > 1\) openConfirm\(\{ kind: "grants", ids: \[\.\.\.left\] \}\);\n\s*reloadAfterChange\(\);\n\s*\}/);
     for (const source of [mapping, access]) {
@@ -729,6 +753,30 @@ describe("the System Administrator screens", () => {
     assert.match(users, /\{userDeletable\(user\.id, callerId\) && \(\n\s*<DropdownMenuItem\n\s*onClick=\{\(\) => openRemove\(user\)\}/);
     assert.equal(users.match(/openRemove\(user\)/g)?.length, 1);
     assert.match(users, /<ManageUserAccessView\n\s*key=\{accessUser\.id\}\n\s*user=\{accessUser\}\n\s*callerId=\{callerId\}/);
+  });
+
+  it("show a saved site role only until a later read of the user list answers", () => {
+    const users = read("src/components/user-management/UsersTab.tsx");
+    assert.match(users, /if \(stale\) return;\n\s*setLoad\(listRead\(reload, users\)\);\n\s*setUsersRead\(reload\);/);
+    assert.equal(users.match(/setUsersRead\(/g)?.length, 1);
+    assert.match(users, /onChanged=\{reloadUsers\}\n\s*usersRequest=\{reload\}\n\s*usersRead=\{usersRead\}/);
+    const access = read("src/components/user-management/ManageUserAccessView.tsx");
+    assert.match(access, /const siteRole = shownSiteRole\(user\.site_role, roleChange, usersRead\);/);
+    assert.match(access, /setRoleChange\(\{ to: next, request: usersRequest \}\);\n\s*reloadAfterChange\(\);/);
+    assert.equal(access.match(/setRoleChange\(/g)?.length, 1);
+  });
+
+  it("name the user row's menu with the sites screen's key", () => {
+    const users = read("src/components/user-management/UsersTab.tsx");
+    assert.match(users, /const ts = useTranslations\("sites"\);/);
+    assert.match(users, /aria-label=\{ts\("actionsFor", \{ name: user\.name \|\| user\.email \}\)\}/);
+    for (const locale of ["en", "zh-CN"]) {
+      const catalog = JSON.parse(read(`messages/${locale}/userManagement.json`));
+      assert.equal("actionsFor" in catalog.users, false, locale);
+      assert.match(JSON.parse(read(`messages/${locale}/sites.json`)).actionsFor, /\{name\}/, locale);
+      // The create dialog's line names who is assigned.
+      assert.doesNotMatch(catalog.form.createDescription, /\bthem\b|其/, locale);
+    }
   });
 
   it("read the session again after a change to the caller's own account", () => {

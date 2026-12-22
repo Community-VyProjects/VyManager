@@ -21,8 +21,7 @@
     "manageAccess": "Manage Access",
     "deleteUser": "Delete User",
     "deleteConfirm": "Delete user <strong>{name}</strong>?",
-    "deleteFailed": "Failed to delete user",
-    "actionsFor": "Actions for {name}"
+    "deleteFailed": "Failed to delete user"
   },
   "form": {
     "emailRequired": "Email is required",
@@ -33,7 +32,7 @@
     "editTitle": "Edit User",
     "createTitle": "Create User",
     "editDescription": "Passwords are changed through the password reset flow.",
-    "createDescription": "You can assign them to instances later.",
+    "createDescription": "You can assign the user to instances later.",
     "email": "Email",
     "siteRole": "Site Role",
     "adminHint": "Can manage sites, instances, and users",

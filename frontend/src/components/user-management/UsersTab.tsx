@@ -54,6 +54,8 @@ export function UsersTab() {
   const t = useTranslations("userManagement");
   const ta = useTranslations("authentication");
   const tc = useTranslations("common");
+  // The row menu is named as the sites screen names its own.
+  const ts = useTranslations("sites");
   // Who is signed in: their own row has no Delete, and their own demotion has its own question.
   const { data: session, refetch: refetchSession } = useSession();
   const callerId = session?.user?.id ?? null;
@@ -72,6 +74,8 @@ export function UsersTab() {
   // of the last good one, so the access view of a user is not left because a reload failed.
   const [reload, setReload] = useState(0);
   const [load, setLoad] = useState<ListLoad<UserListItem> | null>(null);
+  // The number of the last read that succeeded: the access view shows a role it saved until a later one.
+  const [usersRead, setUsersRead] = useState(-1);
   const [searchQuery, setSearchQuery] = useState("");
 
   useEffect(() => {
@@ -79,7 +83,9 @@ export function UsersTab() {
     userManagementService
       .listUsers()
       .then((users) => {
-        if (!stale) setLoad(listRead(reload, users));
+        if (stale) return;
+        setLoad(listRead(reload, users));
+        setUsersRead(reload);
       })
       .catch((err: unknown) => {
         if (!stale) setLoad(listReadFailed(reload, answeredMessage(err, t("users.loadFailed"))));
@@ -141,6 +147,8 @@ export function UsersTab() {
         onCallerChanged={callerChanged}
         onBack={() => setAccessUserId(null)}
         onChanged={reloadUsers}
+        usersRequest={reload}
+        usersRead={usersRead}
       />
     );
   }
@@ -277,7 +285,7 @@ export function UsersTab() {
                                 size="sm"
                                 className="h-8 w-8 p-0"
                                 disabled={refreshing}
-                                aria-label={t("users.actionsFor", { name: user.name || user.email })}
+                                aria-label={ts("actionsFor", { name: user.name || user.email })}
                               >
                                 <MoreVertical className="h-4 w-4" />
                               </Button>

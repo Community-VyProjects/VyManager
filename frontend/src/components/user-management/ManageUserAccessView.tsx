@@ -36,10 +36,11 @@ import {
 import { answeredMessage, answeredRun } from "@/lib/api-error";
 import { listRead, listReadFailed, type ListLoad } from "@/lib/list-load";
 import { utcDate } from "@/lib/utc-timestamp";
-import { readGrantTargets, stillListed, type GrantTargets } from "@/components/authentication/authentication-form";
+import { grantTargetListed, readGrantTargets, stillListed, type GrantTargets } from "@/components/authentication/authentication-form";
 import { UserGrantDialog } from "./UserGrantDialog";
 import {
   accessConfirmSubjectPresent,
+  assignmentTargets,
   changeTouchesCaller,
   demotionQuestionKey,
   isSsoGrant,
@@ -48,6 +49,7 @@ import {
   siteRoleChangeAsks,
   siteRoleLocked,
   type AccessConfirmSubject,
+  type SavedSiteRole,
 } from "./user-form";
 
 interface ManageUserAccessViewProps {
@@ -60,6 +62,9 @@ interface ManageUserAccessViewProps {
   onBack: () => void;
   /** Called after any change so the parent user list can refresh. */
   onChanged: () => void;
+  /** The number of the user list read that was asked for last, and of the last one that succeeded. */
+  usersRequest: number;
+  usersRead: number;
 }
 
 /** The sites and instances a grant can name, with the request the answer is for. */
@@ -73,7 +78,15 @@ const NO_TARGETS: GrantTargets = { sites: [], instances: [] };
 
 const strong = (chunks: ReactNode) => <strong>{chunks}</strong>;
 
-export function ManageUserAccessView({ user, callerId, onCallerChanged, onBack, onChanged }: ManageUserAccessViewProps) {
+export function ManageUserAccessView({
+  user,
+  callerId,
+  onCallerChanged,
+  onBack,
+  onChanged,
+  usersRequest,
+  usersRead,
+}: ManageUserAccessViewProps) {
   const t = useTranslations("userManagement");
   // The grant list's words are the role mapping view's.
   const ta = useTranslations("authentication");
@@ -147,10 +160,11 @@ export function ManageUserAccessView({ user, callerId, onCallerChanged, onBack, 
   };
 
   // Giving the administrator role is saved as soon as it is chosen; taking it away is asked first.
-  const [roleChange, setRoleChange] = useState<{ from: SiteRole; to: SiteRole } | null>(null);
+  // The saved role is shown until a read of the user list that was asked for after the save answers.
+  const [roleChange, setRoleChange] = useState<SavedSiteRole | null>(null);
   const [savingSiteRole, setSavingSiteRole] = useState(false);
   const [siteRoleError, setSiteRoleError] = useState<string | null>(null);
-  const siteRole = shownSiteRole(user.site_role, roleChange);
+  const siteRole = shownSiteRole(user.site_role, roleChange, usersRead);
 
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
 
@@ -178,7 +192,7 @@ export function ManageUserAccessView({ user, callerId, onCallerChanged, onBack, 
   // The stored role changed: the Select shows it, and the user's record and the user list are read again.
   // When it is the caller's own role, their session is read again, so the screens gated on it follow.
   const siteRoleChanged = (next: SiteRole) => {
-    setRoleChange({ from: user.site_role, to: next });
+    setRoleChange({ to: next, request: usersRequest });
     reloadAfterChange();
     if (changeTouchesCaller(user.id, callerId, { site_role: next })) onCallerChanged();
   };
@@ -224,6 +238,14 @@ export function ManageUserAccessView({ user, callerId, onCallerChanged, onBack, 
     setGrantEditor((previous) => ({ key: previous.key + 1, existing, bulk }));
     setGrantEditorOpen(true);
   };
+
+  const selectedRows = rows.filter((row) => selected.includes(row.id));
+  // A grant whose target the read targets do not list can only be removed: the editor has no target to show for it.
+  const editable = (grant: UserInstanceAssignment) =>
+    grantTargetListed(assignmentTargets([grant])[0], {
+      sites: targetsLoad?.sites ?? NO_TARGETS.sites,
+      instances: targetsLoad?.instances ?? NO_TARGETS.instances,
+    });
 
   const targetLabel = (grant: UserInstanceAssignment) =>
     grant.is_site_grant ? ta("roleMapping.wholeSite", { site: grant.site_name }) : grant.instance_name ?? grant.site_name;
@@ -396,8 +418,8 @@ export function ManageUserAccessView({ user, callerId, onCallerChanged, onBack, 
                 <Button
                   size="sm"
                   variant="outline"
-                  onClick={() => openGrantEditor(null, rows.filter((r) => selected.includes(r.id)))}
-                  disabled={busy || !targetsReady}
+                  onClick={() => openGrantEditor(null, selectedRows)}
+                  disabled={busy || !targetsReady || !selectedRows.every(editable)}
                 >
                   {ta("roleMapping.editSelected")}
                 </Button>
@@ -484,7 +506,7 @@ export function ManageUserAccessView({ user, callerId, onCallerChanged, onBack, 
                           className="px-2"
                           aria-label={ta("grant.editNamed", { target })}
                           onClick={() => openGrantEditor(a)}
-                          disabled={busy || !targetsReady}
+                          disabled={busy || !targetsReady || !editable(a)}
                         >
                           <Pencil className="h-3.5 w-3.5" />
                         </Button>

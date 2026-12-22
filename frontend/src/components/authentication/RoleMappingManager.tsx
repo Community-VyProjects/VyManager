@@ -39,6 +39,7 @@ import { roleValueKey } from "@/components/user-management/user-form";
 import { GrantEditorDialog } from "./GrantEditorDialog";
 import {
   SITE_ROLE_NONE,
+  grantTargetListed,
   groupNames,
   readGrantTargets,
   roleMappingConfirmSubjectPresent,
@@ -128,7 +129,7 @@ export function RoleMappingManager({
   const reloadMappings = () => setReload((count) => count + 1);
 
   // The groups that exist only in this panel: one typed here has no rule until a site role or a
-  // grant is saved for it, and one whose site role was removed may be left without a rule.
+  // grant is saved for it, and one whose site role or grants were removed may be left without a rule.
   const [panelGroups, setPanelGroups] = useState<string[]>([]);
   const [pickedGroup, setPickedGroup] = useState<string | null>(null);
   const [addingGroup, setAddingGroup] = useState(false);
@@ -187,6 +188,10 @@ export function RoleMappingManager({
   const grantIds = grantRows.map((grant) => grant.id);
   // A reload keeps a selection only while that grant is still listed.
   const selected = stillListed(selectedGrantIds, grantIds);
+
+  const selectedRows = grantRows.filter((grant) => selected.includes(grant.id));
+  // A rule whose target is gone can only be deleted: the editor has no target to show for it.
+  const editable = (mapping: RoleMapping) => grantTargetListed(mapping, { sites, instances });
 
   const adminGroupExists = mappings.some(
     (m) => m.siteRole === "ADMIN" && !m.instanceId && !m.siteId && m.claimValue !== selectedGroup
@@ -290,6 +295,13 @@ export function RoleMappingManager({
     }
   };
 
+  // A group whose last grant was deleted, and that has no site role, has no rule left: it stays
+  // listed and selected as a panel-only group. Only "Delete group" takes a group off the list.
+  const grantsDeleted = (group: string) => {
+    keepGroup(group);
+    reloadMappings();
+  };
+
   const pageConfirm = (subject: RoleMappingConfirmSubject): PageConfirmAction => {
     switch (subject.kind) {
       case "group":
@@ -334,7 +346,7 @@ export function RoleMappingManager({
           failedMessage: t("roleMapping.deleteGrantFailed"),
           destructive: true,
           run: () => deleteRules([subject.id], t("roleMapping.deleteGrantFailed")),
-          onSuccess: reloadMappings,
+          onSuccess: () => grantsDeleted(subject.group),
         };
       case "grants":
         return {
@@ -344,10 +356,12 @@ export function RoleMappingManager({
           failedMessage: t("roleMapping.deleteGrantsFailed"),
           destructive: true,
           run: () =>
-            deleteRules(subject.ids, t("roleMapping.deleteGrantsFailed"), (left) =>
-              openConfirm({ kind: "grants", group: subject.group, ids: left }),
-            ),
-          onSuccess: reloadMappings,
+            deleteRules(subject.ids, t("roleMapping.deleteGrantsFailed"), (left) => {
+              // The grants that are gone may have been the group's last stored rules.
+              keepGroup(subject.group);
+              openConfirm({ kind: "grants", group: subject.group, ids: left });
+            }),
+          onSuccess: () => grantsDeleted(subject.group),
         };
     }
   };
@@ -585,8 +599,8 @@ export function RoleMappingManager({
                           <Button
                             size="sm"
                             variant="outline"
-                            onClick={() => openGrantEditor(null, grantRows.filter((g) => selected.includes(g.id)))}
-                            disabled={busy || !targetsReady}
+                            onClick={() => openGrantEditor(null, selectedRows)}
+                            disabled={busy || !targetsReady || !selectedRows.every(editable)}
                           >
                             {t("roleMapping.editSelected")}
                           </Button>
@@ -655,7 +669,7 @@ export function RoleMappingManager({
                                   className="px-2"
                                   aria-label={t("grant.editNamed", { target })}
                                   onClick={() => openGrantEditor(m)}
-                                  disabled={busy || !targetsReady}
+                                  disabled={busy || !targetsReady || !editable(m)}
                                 >
                                   <Pencil className="h-3.5 w-3.5" />
                                 </Button>
