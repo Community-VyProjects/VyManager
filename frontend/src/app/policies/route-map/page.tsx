@@ -29,7 +29,7 @@ import {
   type RouteMapCapabilities,
   type RouteMapRule,
 } from "@/lib/api/route-map";
-import { reorderMoveCount } from "@/lib/rule-list";
+import { actionMessageKey, reorderMoveCount } from "@/lib/rule-list";
 import { answeredRun, caughtMessage } from "@/lib/api-error";
 import { isRefused } from "@/lib/refused-reads";
 import { ruleDragAccessibility } from "@/lib/rule-drag-accessibility";
@@ -256,7 +256,8 @@ export default function RouteMapPage() {
    * badge text), plus the raw action keyword.
    */
   const ruleSearchText = (rule: RouteMapRule) => {
-    const action = rule.action === "permit" ? tr("permit") : rule.action === "deny" ? tr("deny") : "";
+    const actionKey = actionMessageKey(rule.action);
+    const action = actionKey ? tr(actionKey) : "";
     const counts = routeMapRuleCounts(rule);
     const badges = [...routeMapMatchOverviewBadges(rule.match), ...routeMapSetOverviewBadges(rule.set)].map(badgeText);
     return [

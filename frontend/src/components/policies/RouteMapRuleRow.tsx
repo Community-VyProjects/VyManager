@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { TableRow, TableCell } from "@/components/ui/table";
 import type { RouteMapRule } from "@/lib/api/route-map";
+import { actionMessageKey } from "@/lib/rule-list";
 import { cn } from "@/lib/utils";
 import {
   routeMapMatchOverviewBadges,
@@ -66,6 +67,7 @@ export function RouteMapRuleRow({ rule, onEdit, onDelete, canWrite, dragDisabled
   };
 
   const counts = routeMapRuleCounts(rule);
+  const actionKey = actionMessageKey(rule.action);
 
   return (
     <TableRow ref={setNodeRef} style={style} className="group">
@@ -97,7 +99,7 @@ export function RouteMapRuleRow({ rule, onEdit, onDelete, canWrite, dragDisabled
               : "bg-red-500/10 text-red-500 border-red-500/20"
           }
         >
-          {rule.action === "permit" ? tr("permit") : rule.action === "deny" ? tr("deny") : rule.action}
+          {actionKey ? tr(actionKey) : rule.action}
         </Badge>
       </TableCell>
       <TableCell>{rule.description || empty}</TableCell>

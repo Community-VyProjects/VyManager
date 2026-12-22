@@ -203,6 +203,14 @@ VRF_NAMES = [
 ]
 
 
+VRF_REFUSAL = {
+    "1.4": "^match source-vrf must be a VRF name: at most 15 characters, "
+    "not lo, and not starting with a digit or an interface type$",
+    "1.5": "^match source-vrf must be a VRF name: at most 15 characters, only letters, digits, hyphen and "
+    "underscore, not lo, and not starting with a digit or an interface type$",
+}
+
+
 @pytest.mark.parametrize("name,on_1_4,on_1_5", VRF_NAMES)
 def test_route_map_source_vrf_takes_what_the_lab_vrf_name_validator_takes(name, on_1_4, on_1_5):
     for version, taken in (("1.4", on_1_4), ("1.5", on_1_5)):
@@ -211,7 +219,7 @@ def test_route_map_source_vrf_takes_what_the_lab_vrf_name_validator_takes(name, 
             builder.set_match_source_vrf("RM-1", "10", name)
             assert builder.get_operations()[0]["path"][-2:] == ["source-vrf", name]
         else:
-            with pytest.raises(ValueError, match="^match source-vrf must be a VRF name: at most 15 characters, "):
+            with pytest.raises(ValueError, match=VRF_REFUSAL[version]):
                 builder.set_match_source_vrf("RM-1", "10", name)
             assert builder.get_operations() == []
 

@@ -58,9 +58,10 @@ def vrf_name(label: str, value: str, characters: str | None) -> str:
         or value.startswith(_VRF_RESERVED_PREFIXES)
         or (characters is not None and not re.fullmatch(characters, value))
     ):
+        allowed = "" if characters is None else ", only letters, digits, hyphen and underscore"
         raise ValueError(
-            f"{label} must be a VRF name: at most {VRF_NAME_MAX_LENGTH} characters, "
-            "not starting with a digit or an interface type"
+            f"{label} must be a VRF name: at most {VRF_NAME_MAX_LENGTH} characters{allowed}, "
+            "not lo, and not starting with a digit or an interface type"
         )
     return value
 

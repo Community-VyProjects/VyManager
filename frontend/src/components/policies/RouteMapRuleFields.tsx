@@ -14,6 +14,7 @@ import { InterfaceSelect } from "@/components/ui/interface-select";
 import { VrfSelect } from "@/components/ui/vrf-select";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { NumberField } from "@/components/ui/number-field";
+import { actionMessageKey } from "@/lib/rule-list";
 import type { RouteMapCapabilities, RouteMapRangeKey } from "@/lib/api/route-map";
 import {
   IP_NEXTHOP_PEER_ADDRESS,
@@ -155,7 +156,10 @@ export function RouteMapRuleFields({
     />
   );
 
-  const actionLabels: Record<string, string> = { permit: t("permit"), deny: t("deny") };
+  const actionLabel = (action: string) => {
+    const key = actionMessageKey(action);
+    return key ? t(key) : action;
+  };
   const excludeAll = form.set_as_path_exclude.trim() === "all";
 
   return (
@@ -191,7 +195,7 @@ export function RouteMapRuleFields({
                   {[...values.rule_actions, ...(form.action && !values.rule_actions.includes(form.action) ? [form.action] : [])].map(
                     (action) => (
                       <SelectItem key={action} value={action}>
-                        {actionLabels[action] ?? action}
+                        {actionLabel(action)}
                       </SelectItem>
                     ),
                   )}
