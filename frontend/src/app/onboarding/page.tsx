@@ -26,11 +26,16 @@ import { postLoginPath } from "@/lib/appliance";
 import { BackupRestoreModal } from "@/components/session/BackupRestoreModal";
 import { HttpWarning } from "@/components/sites/HttpWarning";
 import { PrepareRouterBlock } from "@/components/sites/PrepareRouterBlock";
+import { NOTHING_CREATED, runSetup, type SetupProgress } from "@/lib/onboarding-setup";
 import {
+  buildSiteCreate,
   generateApiKey,
   httpConfirmProblem,
+  httpConfirmedFor,
+  httpConfirmedHostAfter,
   httpConfirmRequired,
   httpWarningShown,
+  type GeneratedApiKey,
 } from "@/components/sites/sites-form";
 
 export default function OnboardingPage() {
@@ -44,6 +49,8 @@ export default function OnboardingPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isCheckingAccess, setIsCheckingAccess] = useState(true);
   const [appliance, setAppliance] = useState(false);
+  // What an earlier attempt already created: a retry continues from there, and those steps are closed.
+  const [created, setCreated] = useState<SetupProgress>(NOTHING_CREATED);
 
   // SECURITY: Check if onboarding is actually needed
   // Prevent access to onboarding page if users already exist
@@ -94,13 +101,13 @@ export default function OnboardingPage() {
     verifySsl: false,
   });
   // The key "Prepare the router" generated last, and the host the plain-HTTP warning was confirmed for.
-  const [generatedKey, setGeneratedKey] = useState<string | null>(null);
+  const [generated, setGenerated] = useState<GeneratedApiKey | null>(null);
   const [httpConfirmedHost, setHttpConfirmedHost] = useState<string | null>(null);
-  const httpConfirmed = httpConfirmedHost === instanceData.host.trim();
+  const httpConfirmed = httpConfirmedFor(httpConfirmedHost, instanceData);
 
-  const fillGeneratedKey = (apiKey: string) => {
-    setGeneratedKey(apiKey);
-    setInstanceData((data) => ({ ...data, apiKey }));
+  const fillGeneratedKey = (next: GeneratedApiKey) => {
+    setGenerated(next);
+    setInstanceData((data) => ({ ...data, apiKey: next.key }));
   };
 
   const handleStep1 = async (e: React.FormEvent) => {
@@ -180,73 +187,53 @@ export default function OnboardingPage() {
     setIsSubmitting(true); // Prevent going back once submission starts
 
     try {
-      // SECURITY: Re-check onboarding status before creating account
-      // Prevents race condition if someone else completed onboarding while form was open
-      const statusData = await sessionService.getOnboardingStatus();
-      if (!statusData.needs_onboarding) {
-        setError(t("errors.alreadyCompleted"));
-        setLoading(false);
+      const refusal = await runSetup(
+        created,
+        { site: !appliance, instance: withInstance },
+        {
+          // SECURITY: Re-check onboarding status before creating the account.
+          needsOnboarding: async () => (await sessionService.getOnboardingStatus()).needs_onboarding,
+          // The first user is created as ADMIN atomically (Better Auth user.create.before hook).
+          signUp: async () => {
+            const result = await signUp.email({
+              email: adminData.email,
+              password: adminData.password,
+              name: adminData.name.trim(),
+            });
+            return result.error ? result.error.message || "" : null;
+          },
+          signIn: async () => {
+            const result = await signIn.email({ email: adminData.email, password: adminData.password });
+            if (result.error) return false;
+            // Wait a moment for session cookie to be fully set
+            await new Promise((resolve) => setTimeout(resolve, 500));
+            return true;
+          },
+          createSite: async () => (await sessionService.createSite(buildSiteCreate(siteData))).id,
+          createInstance: async (siteId) => {
+            await sessionService.createInstance({
+              site_id: siteId,
+              name: instanceData.name.trim(),
+              description: instanceData.description.trim() || undefined,
+              // Trimmed, as the plain-HTTP check read it.
+              host: instanceData.host.trim(),
+              port: instanceData.port,
+              api_key: instanceData.apiKey.trim(),
+              vyos_version: instanceData.vyosVersion,
+              protocol: instanceData.protocol,
+              verify_ssl: instanceData.verifySsl,
+              is_active: true,
+            });
+          },
+        },
+        setCreated,
+      );
+
+      if (refusal) {
+        setError(refusal.detail || t(`errors.${refusal.key}`));
         setIsSubmitting(false);
-        setTimeout(() => router.push("/login"), 2000);
+        if (refusal.key === "alreadyCompleted") setTimeout(() => router.push("/login"), 2000);
         return;
-      }
-
-      // Step 1: Create admin account
-      const signUpResult = await signUp.email({
-        email: adminData.email,
-        password: adminData.password,
-        name: adminData.name,
-      });
-
-      if (signUpResult.error) {
-        setError(signUpResult.error.message || t("errors.createAccountFailed"));
-        setLoading(false);
-        setIsSubmitting(false);
-        return;
-      }
-
-      // Step 1.5: Sign in the newly created user to establish session
-      const signInResult = await signIn.email({
-        email: adminData.email,
-        password: adminData.password,
-      });
-
-      if (signInResult.error) {
-        setError(t("errors.signInFailed"));
-        setLoading(false);
-        setIsSubmitting(false);
-        return;
-      }
-
-      // Wait a moment for session cookie to be fully set
-      await new Promise((resolve) => setTimeout(resolve, 500));
-
-      // The first user is created as ADMIN atomically (Better Auth
-      // user.create.before hook), so there is no separate promotion step.
-
-      if (!appliance) {
-      // Step 2: Create site
-      const createdSite = await sessionService.createSite({
-        name: siteData.name,
-        description: siteData.description || undefined,
-      });
-
-      if (withInstance) {
-        // Step 3: Create instance
-        await sessionService.createInstance({
-          site_id: createdSite.id,
-          name: instanceData.name.trim(),
-          description: instanceData.description || undefined,
-          // Trimmed, as the plain-HTTP check read it.
-          host: instanceData.host.trim(),
-          port: instanceData.port,
-          api_key: instanceData.apiKey.trim(),
-          vyos_version: instanceData.vyosVersion,
-          protocol: instanceData.protocol,
-          verify_ssl: instanceData.verifySsl,
-          is_active: true,
-        });
-      }
       }
 
       if (appliance) {
@@ -343,6 +330,7 @@ export default function OnboardingPage() {
                 </p>
               </div>
 
+              <fieldset disabled={loading || created.account} className="space-y-4">
               <div className="space-y-2">
                 <Label htmlFor="name">{t("admin.fullName")}</Label>
                 <Input
@@ -392,6 +380,7 @@ export default function OnboardingPage() {
                   required
                 />
               </div>
+              </fieldset>
 
               <Button type="submit" className="w-full" disabled={loading}>
                 {loading ? (
@@ -431,6 +420,7 @@ export default function OnboardingPage() {
                 </p>
               </div>
 
+              <fieldset disabled={loading || created.siteId !== null} className="space-y-4">
               <div className="space-y-2">
                 <Label htmlFor="siteName">{t("site.name")}</Label>
                 <Input
@@ -452,6 +442,7 @@ export default function OnboardingPage() {
                   rows={3}
                 />
               </div>
+              </fieldset>
 
               <div className="flex gap-3 mt-6">
                 <Button
@@ -459,7 +450,7 @@ export default function OnboardingPage() {
                   variant="outline"
                   onClick={() => setStep(1)}
                   className="flex-1"
-                  disabled={isSubmitting}
+                  disabled={isSubmitting || created.account}
                 >
                   {t("back")}
                 </Button>
@@ -487,6 +478,7 @@ export default function OnboardingPage() {
                 </p>
               </div>
 
+              <fieldset disabled={loading || isSubmitting} className="min-w-0">
               <Tabs defaultValue="basic">
                 <TabsList className="grid w-full grid-cols-2">
                   <TabsTrigger value="basic">{t("instance.basicTab")}</TabsTrigger>
@@ -578,9 +570,7 @@ export default function OnboardingPage() {
                     <HttpWarning
                       confirmRequired={httpConfirmRequired(instanceData)}
                       confirmed={httpConfirmed}
-                      onConfirmedChange={(confirmed) =>
-                        setHttpConfirmedHost(confirmed ? instanceData.host.trim() : null)
-                      }
+                      onConfirmedChange={(ticked) => setHttpConfirmedHost(httpConfirmedHostAfter(ticked, instanceData))}
                       disabled={loading || isSubmitting}
                     />
                   )}
@@ -601,11 +591,12 @@ export default function OnboardingPage() {
                   <PrepareRouterBlock
                     vyosVersion={instanceData.vyosVersion}
                     apiKey={instanceData.apiKey}
-                    generatedKey={generatedKey}
+                    generated={generated}
                     onGenerate={fillGeneratedKey}
                   />
                 </TabsContent>
               </Tabs>
+              </fieldset>
 
               <div className="flex gap-3 mt-6">
                 <Button
@@ -613,7 +604,7 @@ export default function OnboardingPage() {
                   variant="outline"
                   onClick={() => setStep(2)}
                   className="flex-1"
-                  disabled={isSubmitting}
+                  disabled={isSubmitting || created.siteId !== null}
                 >
                   {t("back")}
                 </Button>

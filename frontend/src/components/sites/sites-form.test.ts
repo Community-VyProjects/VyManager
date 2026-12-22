@@ -19,6 +19,8 @@ import {
   emptySiteDraft,
   generateApiKey,
   httpConfirmProblem,
+  httpConfirmedFor,
+  httpConfirmedHostAfter,
   httpConfirmRequired,
   httpWarningShown,
   instanceDraftFrom,
@@ -221,7 +223,9 @@ describe("moving an instance to another site", () => {
     }
     for (const path of ["src/app/sites/page.tsx", "src/app/administration/page.tsx"]) {
       const page = readFileSync(path, "utf8");
-      assert.doesNotMatch(page, /<InstanceModal\b[^>]*\bsites=/, path);
+      const modalElement = /<InstanceModal\b[\s\S]*?\/>/.exec(page)?.[0];
+      assert.ok(modalElement, path);
+      assert.doesNotMatch(modalElement, /\bsites=/, path);
     }
   });
 });
@@ -790,6 +794,24 @@ describe("a private host", () => {
     }
   });
 
+  it("is an IPv4 address written as IPv6 when that IPv4 address is private", () => {
+    for (const host of ["::ffff:192.168.1.1", "::FFFF:10.0.0.1", "[::ffff:127.0.0.1]", "::ffff:c0a8:101", "::ffff:a00:1", "0:0:0:0:0:ffff:a9fe:1"]) {
+      assert.equal(isPrivateHost(host), true, host);
+    }
+    for (const host of ["::ffff:203.0.113.7", "::ffff:cb00:7107", "::ffff:999.1.1.1", "::ffff:10.0.0", "::fffe:10.0.0.1", "::10.0.0.1"]) {
+      assert.equal(isPrivateHost(host), false, host);
+    }
+  });
+
+  it("is a link-local address that names its interface, and no other address with a zone", () => {
+    for (const host of ["fe80::1%eth0", "[fe80::1%eth0]", "fe80::1%25eth0"]) {
+      assert.equal(isPrivateHost(host), true, host);
+    }
+    for (const host of ["2001:db8::1%eth0", "fd00::1%eth0", "::1%lo", "fe80::1%", "%eth0", "10.0.0.1%eth0"]) {
+      assert.equal(isPrivateHost(host), false, host);
+    }
+  });
+
   it("is never a name, since where it resolves is not known", () => {
     for (const host of ["vyos.example.com", "localhost", "router.lan", "10.0.0.1.example.com", "", "10.0.0", "010.0.0.1"]) {
       assert.equal(isPrivateHost(host), false, host);
@@ -845,11 +867,13 @@ describe("the plain-HTTP warning", () => {
   it("is checked by the instance dialog and the onboarding instance step, for the host it was confirmed for", () => {
     const modal = readFileSync("src/components/sites/InstanceModal.tsx", "utf8");
     assert.match(modal, /validateInstanceShared\(draft\)\) \?\?\n\s*httpConfirmProblem\(draft, httpConfirmed, existing\);/);
-    assert.match(modal, /const httpConfirmed = httpConfirmedHost === draft\.host\.trim\(\);/);
+    assert.match(modal, /const httpConfirmed = httpConfirmedFor\(httpConfirmedHost, draft\);/);
+    assert.match(modal, /setHttpConfirmedHost\(httpConfirmedHostAfter\(ticked, draft\)\)/);
     assert.match(modal, /\{httpWarningShown\(draft\) && \(\n\s*<HttpWarning\n\s*confirmRequired=\{httpConfirmRequired\(draft, existing\)\}/);
     const onboarding = readFileSync("src/app/onboarding/page.tsx", "utf8");
     assert.match(onboarding, /const httpProblem = httpConfirmProblem\(instanceData, httpConfirmed\);\n\s*if \(httpProblem\) \{\n\s*setError\(ts\(`validation\.\$\{httpProblem\}`\)\);\n\s*return;/);
-    assert.match(onboarding, /const httpConfirmed = httpConfirmedHost === instanceData\.host\.trim\(\);/);
+    assert.match(onboarding, /const httpConfirmed = httpConfirmedFor\(httpConfirmedHost, instanceData\);/);
+    assert.match(onboarding, /setHttpConfirmedHost\(httpConfirmedHostAfter\(ticked, instanceData\)\)/);
     assert.match(onboarding, /\{httpWarningShown\(instanceData\) && \(\n\s*<HttpWarning\n\s*confirmRequired=\{httpConfirmRequired\(instanceData\)\}/);
     // The host saved is the trimmed one the check read.
     assert.match(onboarding, /host: instanceData\.host\.trim\(\),/);
@@ -867,25 +891,33 @@ describe("the plain-HTTP warning", () => {
 });
 
 describe("Prepare the router", () => {
-  it("generates a key of 64 hex digits from 32 random bytes", () => {
-    const key = generateApiKey((bytes) => bytes.forEach((_, index) => (bytes[index] = index)));
-    assert.equal(key, "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f");
-    const high = generateApiKey((bytes) => bytes.fill(255));
-    assert.equal(high, "ff".repeat(32));
+  const generated = { id: "vymanager-0a1b2c3d", key: "abc123" };
+
+  it("generates a key of 64 hex digits under a key id of its own", () => {
+    const made = generateApiKey((bytes) => bytes.forEach((_, index) => (bytes[index] = index)));
+    assert.deepEqual(made, {
+      id: "vymanager-00010203",
+      key: "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+    });
+    assert.equal(generateApiKey((bytes) => bytes.fill(255)).key, "ff".repeat(32));
   });
 
-  it("generates a different key each time from the browser's generator", () => {
+  it("generates a different key and key id each time from the browser's generator", () => {
     const first = generateApiKey();
     const second = generateApiKey();
-    assert.match(first, /^[0-9a-f]{64}$/);
-    assert.match(second, /^[0-9a-f]{64}$/);
-    assert.notEqual(first, second);
+    assert.match(first.key, /^[0-9a-f]{64}$/);
+    assert.match(first.id, /^vymanager-[0-9a-f]{8}$/);
+    assert.notEqual(first.key, second.key);
+    assert.notEqual(first.id, second.id);
+    // Never the id the docs and the appliance installer use: setting it would replace their key.
+    assert.notEqual(first.id, "vymanager");
+    assert.match(readFileSync("../install-vyos.sh", "utf8"), /^KEY_ID="vymanager"$/m);
   });
 
   it("shows the 1.5 commands with the REST node", () => {
-    assert.deepEqual(prepareRouterCommands("1.5", "abc123"), [
+    assert.deepEqual(prepareRouterCommands("1.5", generated), [
       "configure",
-      "set service https api keys id vymanager key abc123",
+      "set service https api keys id vymanager-0a1b2c3d key abc123",
       "set service https api rest",
       "set service https api graphql authentication type key",
       "commit",
@@ -895,45 +927,55 @@ describe("Prepare the router", () => {
   });
 
   it("leaves the REST node out on 1.4, which has no such node", () => {
-    assert.deepEqual(prepareRouterCommands("1.4", "abc123"), [
+    assert.deepEqual(prepareRouterCommands("1.4", generated), [
       "configure",
-      "set service https api keys id vymanager key abc123",
+      "set service https api keys id vymanager-0a1b2c3d key abc123",
       "set service https api graphql authentication type key",
       "commit",
       "save",
       "exit",
     ]);
-    assert.equal(prepareRouterCommands("1.4.3", "k").includes("set service https api rest"), false);
+    assert.equal(prepareRouterCommands("1.4.3", generated).includes("set service https api rest"), false);
     // Only a version containing "1.4" is 1.4.
-    assert.equal(prepareRouterCommands("2026.09.23-0027-rolling", "k").includes("set service https api rest"), true);
+    assert.equal(prepareRouterCommands("2026.09.23-0027-rolling", generated).includes("set service https api rest"), true);
   });
 
   it("is open only while the API key field holds the key it generated", () => {
-    assert.equal(prepareRouterOpen("abc", "abc"), true);
-    assert.equal(prepareRouterOpen("my-own-key", "abc"), false);
-    assert.equal(prepareRouterOpen("", "abc"), false);
+    assert.equal(prepareRouterOpen("abc123", generated), true);
+    assert.equal(prepareRouterOpen("my-own-key", generated), false);
+    assert.equal(prepareRouterOpen("", generated), false);
     assert.equal(prepareRouterOpen("", null), false);
-    assert.equal(prepareRouterOpen("abc", null), false);
+    assert.equal(prepareRouterOpen("abc123", null), false);
   });
 
   it("starts a new instance with a generated key in the API key field, and is not shown on an edit", () => {
     const modal = readFileSync("src/components/sites/InstanceModal.tsx", "utf8");
-    assert.match(modal, /useState<string \| null>\(\(\) => \(existing \? null : generateApiKey\(\)\)\);/);
-    assert.match(modal, /existing \? instanceDraftFrom\(existing\) : \{ \.\.\.emptyInstanceDraft\(\), apiKey: generatedKey \?\? "" \},/);
-    assert.match(modal, /\{!isEdit && \(\n\s*<PrepareRouterBlock\n\s*vyosVersion=\{draft\.vyosVersion\}\n\s*apiKey=\{draft\.apiKey\}\n\s*generatedKey=\{generatedKey\}/);
+    assert.match(modal, /useState<GeneratedApiKey \| null>\(\(\) => \(existing \? null : generateApiKey\(\)\)\);/);
+    assert.match(modal, /existing \? instanceDraftFrom\(existing\) : \{ \.\.\.emptyInstanceDraft\(\), apiKey: generated\?\.key \?\? "" \},/);
+    assert.match(modal, /\{!isEdit && \(\n\s*<PrepareRouterBlock\n\s*vyosVersion=\{draft\.vyosVersion\}\n\s*apiKey=\{draft\.apiKey\}\n\s*generated=\{generated\}/);
     assert.equal(modal.match(/<PrepareRouterBlock\b/g)?.length, 1);
   });
 
   it("gives the onboarding instance step its key when the step opens, unless one was typed", () => {
     const onboarding = readFileSync("src/app/onboarding/page.tsx", "utf8");
     assert.match(onboarding, /if \(!instanceData\.apiKey\) fillGeneratedKey\(generateApiKey\(\)\);\n\s*setStep\(3\);/);
-    assert.match(onboarding, /<PrepareRouterBlock\n\s*vyosVersion=\{instanceData\.vyosVersion\}\n\s*apiKey=\{instanceData\.apiKey\}\n\s*generatedKey=\{generatedKey\}\n\s*onGenerate=\{fillGeneratedKey\}/);
+    assert.match(onboarding, /<PrepareRouterBlock\n\s*vyosVersion=\{instanceData\.vyosVersion\}\n\s*apiKey=\{instanceData\.apiKey\}\n\s*generated=\{generated\}\n\s*onGenerate=\{fillGeneratedKey\}/);
     // The one-command hint the block replaces is gone, with its line.
     assert.doesNotMatch(onboarding, /apiKeyHint/);
     for (const language of ["en", "zh-CN"]) {
       const words = JSON.parse(readFileSync(`messages/${language}/onboarding.json`, "utf8")).instance;
       assert.equal("apiKeyHint" in words, false, language);
     }
+  });
+
+  it("cannot be used while its form saves: both forms hold it in a disabled fieldset", () => {
+    const modal = readFileSync("src/components/sites/InstanceModal.tsx", "utf8");
+    assert.match(modal, /<fieldset disabled=\{loading\}[^>]*>[\s\S]*<PrepareRouterBlock\b[\s\S]*<\/fieldset>/);
+    const onboarding = readFileSync("src/app/onboarding/page.tsx", "utf8");
+    assert.match(
+      onboarding,
+      /<fieldset disabled=\{loading \|\| isSubmitting\}[^>]*>\n\s*<Tabs defaultValue="basic">[\s\S]*<PrepareRouterBlock\b[\s\S]*<\/Tabs>\n\s*<\/fieldset>/,
+    );
   });
 
   it("keeps the browser's saved login out of both API key fields", () => {
@@ -945,13 +987,39 @@ describe("Prepare the router", () => {
 
   it("shows the commands with a copy button, and a generate button when collapsed", () => {
     const block = readFileSync("src/components/sites/PrepareRouterBlock.tsx", "utf8");
-    assert.match(block, /const open = prepareRouterOpen\(apiKey, generatedKey\);/);
-    assert.match(block, /const commands = prepareRouterCommands\(vyosVersion, apiKey\)\.join\("\\n"\);/);
-    assert.match(block, /\{!open && \(\n\s*<Button type="button" variant="outline" size="sm" onClick=\{\(\) => onGenerate\(generateApiKey\(\)\)\}>/);
-    assert.match(block, /if \(!\(await copyText\(commands\)\)\) return;/);
+    assert.match(
+      block,
+      /const commands = prepareRouterOpen\(apiKey, generated\) \? prepareRouterCommands\(vyosVersion, generated\)\.join\("\\n"\) : null;/,
+    );
+    assert.match(block, /\{commands === null && \(\n\s*<Button type="button" variant="outline" size="sm" onClick=\{\(\) => onGenerate\(generateApiKey\(\)\)\}>/);
+    assert.match(block, /\{commands !== null && \(\n\s*<div className="relative">\n\s*<pre /);
+    assert.match(block, /if \(commands === null \|\| !\(await copyText\(commands\)\)\) return;/);
     for (const language of ["en", "zh-CN"]) {
       const words = JSON.parse(readFileSync(`messages/${language}/sites.json`, "utf8")).prepareRouter;
       assert.deepEqual(Object.keys(words), ["copy", "generate", "title"], language);
     }
+  });
+});
+
+describe("the confirmation of the plain-HTTP warning", () => {
+  const risky = { protocol: "http", host: " 203.0.113.7 " };
+
+  it("is kept for the host the box was ticked for, trimmed", () => {
+    assert.equal(httpConfirmedHostAfter(true, risky), "203.0.113.7");
+    assert.equal(httpConfirmedHostAfter(false, risky), null);
+  });
+
+  it("holds for that host only: another host asks again, and going back to it does not", () => {
+    const confirmedHost = httpConfirmedHostAfter(true, risky);
+    assert.equal(httpConfirmedFor(confirmedHost, risky), true);
+    assert.equal(httpConfirmedFor(confirmedHost, { protocol: "http", host: "203.0.113.7" }), true);
+    assert.equal(httpConfirmedFor(confirmedHost, { protocol: "http", host: "198.51.100.9" }), false);
+    assert.equal(httpConfirmProblem({ protocol: "http", host: "198.51.100.9" }, httpConfirmedFor(confirmedHost, { protocol: "http", host: "198.51.100.9" })), "httpConfirmRequired");
+  });
+
+  it("is never held before the box is ticked, a blank host included", () => {
+    assert.equal(httpConfirmedFor(null, risky), false);
+    assert.equal(httpConfirmedFor(null, { protocol: "http", host: "" }), false);
+    assert.equal(httpConfirmedFor(httpConfirmedHostAfter(false, risky), risky), false);
   });
 });

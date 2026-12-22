@@ -36,7 +36,7 @@ GraphQL is required for the streaming dashboard data: interface counters, system
 
 You enter the API key later in the VyManager UI when adding the router as an instance.
 
-The dialog that adds an instance, and the instance step of the first-run setup, show these commands under **Prepare the router** with a key generated in your browser and already filled in as the instance's API key. Paste them on the router, then save the instance. Typing your own key hides the block.
+The dialog that adds an instance, and the instance step of the first-run setup, show the commands for the selected VyOS version under **Prepare the router**, with a key generated in your browser and already filled in as the instance's API key. The key gets a key id of its own (`vymanager-` and eight hex digits), so pasting the commands does not replace a key the router already has. Paste them on the router, then save the instance. When you type your own key the commands are no longer shown; **Generate API key** brings them back with a new key.
 
 ## Securing the API
 

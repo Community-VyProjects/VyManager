@@ -24,6 +24,7 @@ import {
 } from "@/lib/api/session";
 import { isIPv4Address } from "@/lib/validators/ipv4-address";
 import { ipv6Groups } from "@/lib/validators/ipv6-address";
+import { randomHex } from "@/lib/random-hex";
 
 /**
  * Whether the signed-in user is a System Administrator: the deployment-wide
@@ -403,22 +404,34 @@ export function sshKeyGenerationBlock(args: {
 export function isPrivateHost(host: string): boolean {
   const text = host.trim();
   const address = text.startsWith("[") && text.endsWith("]") ? text.slice(1, -1) : text;
-  if (isIPv4Address(address)) {
-    const [first, second] = address.split(".").map(Number);
-    return (
-      first === 10 ||
-      first === 127 ||
-      (first === 172 && second >= 16 && second <= 31) ||
-      (first === 192 && second === 168) ||
-      (first === 169 && second === 254)
-    );
-  }
-  const groups = ipv6Groups(address);
+  if (isIPv4Address(address)) return isPrivateIPv4(address.split(".").map(Number));
+  // An IPv4 address written as IPv6 (`::ffff:192.168.1.1`) is that IPv4 address.
+  const mappedTail = /^::ffff:([0-9.]+)$/i.exec(address)?.[1];
+  if (mappedTail !== undefined) return isIPv4Address(mappedTail) && isPrivateIPv4(mappedTail.split(".").map(Number));
+  // A link-local address may name its interface (`fe80::1%eth0`).
+  const zone = address.indexOf("%");
+  const groups = ipv6Groups(zone > 0 && zone < address.length - 1 ? address.slice(0, zone) : address);
   if (!groups) return false;
-  const loopback = groups.slice(0, 7).every((group) => group === 0) && groups[7] === 1;
   const linkLocal = (groups[0] & 0xffc0) === 0xfe80;
+  if (zone !== -1) return linkLocal;
+  const leadingZeros = (count: number) => groups.slice(0, count).every((group) => group === 0);
+  if (leadingZeros(5) && groups[5] === 0xffff) {
+    return isPrivateIPv4([groups[6] >> 8, groups[6] & 0xff, groups[7] >> 8, groups[7] & 0xff]);
+  }
+  const loopback = leadingZeros(7) && groups[7] === 1;
   const uniqueLocal = (groups[0] & 0xfe00) === 0xfc00;
   return loopback || linkLocal || uniqueLocal;
+}
+
+/** RFC 1918, loopback or link-local, from the four octets. */
+function isPrivateIPv4([first, second]: number[]): boolean {
+  return (
+    first === 10 ||
+    first === 127 ||
+    (first === 172 && second >= 16 && second <= 31) ||
+    (first === 192 && second === 168) ||
+    (first === 169 && second === 254)
+  );
 }
 
 /** The two fields the plain-HTTP warning reads, of a draft or of a stored instance. */
@@ -445,6 +458,19 @@ export function httpConfirmRequired(endpoint: ApiEndpoint, existing?: Instance |
   return (existing.protocol || "https") !== "http" || existing.host !== endpoint.host.trim();
 }
 
+/**
+ * The warning is confirmed for one host: the form keeps the host the box was ticked for, and
+ * another host asks again.
+ */
+export function httpConfirmedHostAfter(ticked: boolean, endpoint: ApiEndpoint): string | null {
+  return ticked ? endpoint.host.trim() : null;
+}
+
+/** Whether the confirmation the form keeps is for the host it holds now. */
+export function httpConfirmedFor(confirmedHost: string | null, endpoint: ApiEndpoint): boolean {
+  return confirmedHost !== null && confirmedHost === endpoint.host.trim();
+}
+
 /** The save check of the warning: its confirmation is missing. */
 export function httpConfirmProblem(
   endpoint: ApiEndpoint,
@@ -458,26 +484,29 @@ export function httpConfirmProblem(
 // Prepare the router: a generated API key and the commands that enable the API with it
 // ============================================================================
 
-/** The key id the commands create, as the docs and the appliance installer name it. */
-const PREPARE_KEY_ID = "vymanager";
+/** A generated API key and the key id the commands give it on the router. */
+export interface GeneratedApiKey {
+  id: string;
+  key: string;
+}
 
-/** A random API key: 32 bytes from the browser's generator as 64 hex digits (no character a VyOS value has to quote). */
-export function generateApiKey(
-  fill: (bytes: Uint8Array) => unknown = (bytes) => globalThis.crypto.getRandomValues(bytes),
-): string {
-  const bytes = new Uint8Array(32);
-  fill(bytes);
-  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+/**
+ * A random API key, 32 bytes as 64 hex digits, under a key id of its own. The id is not the
+ * `vymanager` of the docs and the appliance installer: setting that id again would replace the key
+ * another VyManager already uses on the router.
+ */
+export function generateApiKey(fill?: (bytes: Uint8Array) => unknown): GeneratedApiKey {
+  return { id: `vymanager-${randomHex(4, fill)}`, key: randomHex(32, fill) };
 }
 
 /**
  * The lines to paste on the router: the API key, the REST node 1.5 needs (1.4 has no such node:
  * its API is on once a key exists) and GraphQL with key authentication, which the dashboard reads.
  */
-export function prepareRouterCommands(vyosVersion: string, apiKey: string): string[] {
+export function prepareRouterCommands(vyosVersion: string, generated: GeneratedApiKey): string[] {
   return [
     "configure",
-    `set service https api keys id ${PREPARE_KEY_ID} key ${apiKey}`,
+    `set service https api keys id ${generated.id} key ${generated.key}`,
     ...(isVyos14(vyosVersion) ? [] : ["set service https api rest"]),
     "set service https api graphql authentication type key",
     "commit",
@@ -490,8 +519,8 @@ export function prepareRouterCommands(vyosVersion: string, apiKey: string): stri
  * Whether the block shows its commands: only while the API key field still holds the key the
  * block generated. A key the user typed is their own, so the block is collapsed.
  */
-export function prepareRouterOpen(apiKey: string, generatedKey: string | null): boolean {
-  return generatedKey !== null && apiKey === generatedKey;
+export function prepareRouterOpen(apiKey: string, generated: GeneratedApiKey | null): generated is GeneratedApiKey {
+  return generated !== null && apiKey === generated.key;
 }
 
 // ============================================================================

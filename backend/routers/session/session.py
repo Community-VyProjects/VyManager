@@ -17,7 +17,7 @@ from org_scope import (
 from starlette.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
-from typing import Iterable, List, Dict, Optional, Any
+from typing import Iterable, List, Dict, Literal, Optional, Any
 from datetime import datetime, timedelta, timezone
 import asyncpg
 import json
@@ -28,7 +28,7 @@ from utils.ssh import forget_replaced_router_pin
 from session_cookie import get_session_cookie, verify_session_cookie
 import appliance_mode
 import commit_confirm_state
-from fastapi_permissions import require_super_admin
+from fastapi_permissions import reject_read_only_token, require_super_admin
 from rbac_permissions import is_super_admin
 from backup_crypto import (
     encrypt_backup,
@@ -179,14 +179,14 @@ class InstanceResponse(BaseModel):
 class InstanceCreateRequest(BaseModel):
     """Request model for creating an instance."""
 
-    site_id: str = Field(..., description="Site ID")
+    site_id: str = Field(..., min_length=1, description="Site ID")
     name: str = Field(..., min_length=1, max_length=255, description="Instance name")
     description: Optional[str] = Field(None, description="Instance description")
-    host: str = Field(..., description="VyOS device IP or hostname")
+    host: str = Field(..., min_length=1, description="VyOS device IP or hostname")
     port: int = Field(default=443, ge=1, le=65535, description="VyOS API port")
-    api_key: str = Field(..., description="VyOS API key")
+    api_key: str = Field(..., min_length=1, description="VyOS API key")
     vyos_version: str = Field(..., description="VyOS version (1.4 or 1.5)")
-    protocol: str = Field(default="https", description="Protocol (http or https)")
+    protocol: Literal["http", "https"] = Field(default="https", description="Protocol (http or https)")
     verify_ssl: bool = Field(default=False, description="Verify SSL certificate")
     is_active: bool = Field(default=True, description="Whether instance is active")
     ssh_port: int = Field(default=22, ge=1, le=65535, description="SSH port for monitoring")
@@ -201,14 +201,14 @@ class InstanceUpdateRequest(BaseModel):
 
     name: Optional[str] = Field(None, min_length=1, max_length=255, description="Instance name")
     description: Optional[str] = Field(None, description="Instance description")
-    host: Optional[str] = Field(None, description="VyOS device IP or hostname")
+    host: Optional[str] = Field(None, min_length=1, description="VyOS device IP or hostname")
     port: Optional[int] = Field(None, ge=1, le=65535, description="VyOS API port")
-    api_key: Optional[str] = Field(None, description="VyOS API key")
+    api_key: Optional[str] = Field(None, min_length=1, description="VyOS API key")
     vyos_version: Optional[str] = Field(None, description="VyOS version (1.4 or 1.5)")
-    protocol: Optional[str] = Field(None, description="Protocol (http or https)")
+    protocol: Optional[Literal["http", "https"]] = Field(None, description="Protocol (http or https)")
     verify_ssl: Optional[bool] = Field(None, description="Verify SSL certificate")
     is_active: Optional[bool] = Field(None, description="Whether instance is active")
-    site_id: Optional[str] = Field(None, description="Move to different site")
+    site_id: Optional[str] = Field(None, min_length=1, description="Move to different site")
     ssh_port: Optional[int] = Field(None, ge=1, le=65535, description="SSH port for monitoring")
     ssh_username: Optional[str] = Field(None, description="SSH username for monitoring")
     commit_confirm_enabled: Optional[bool] = Field(None, description="Use commit-confirm for all changes (VyOS 1.5+ only)")
@@ -888,6 +888,7 @@ async def create_site(request: Request, body: SiteCreateRequest, conn: asyncpg.C
     """
     if not hasattr(request.state, "user") or not request.state.user:
         raise HTTPException(status_code=401, detail="Not authenticated")
+    reject_read_only_token(request)
 
     user = request.state.user
     user_id = user["id"]
@@ -958,6 +959,7 @@ async def update_site(request: Request, site_id: str, body: SiteUpdateRequest, c
     """
     if not hasattr(request.state, "user") or not request.state.user:
         raise HTTPException(status_code=401, detail="Not authenticated")
+    reject_read_only_token(request)
 
     user = request.state.user
     user_id = user["id"]
@@ -1016,6 +1018,9 @@ async def update_site(request: Request, site_id: str, body: SiteUpdateRequest, c
             """
             site = await conn.fetchrow(query, *params)
 
+        if not site:
+            raise HTTPException(status_code=404, detail="Site not found")
+
         return SiteResponse(
             id=site["id"],
             name=site["name"],
@@ -1042,6 +1047,7 @@ async def delete_site(request: Request, site_id: str, conn: asyncpg.Connection =
     """
     if not hasattr(request.state, "user") or not request.state.user:
         raise HTTPException(status_code=401, detail="Not authenticated")
+    reject_read_only_token(request)
 
     user = request.state.user
     user_id = user["id"]
@@ -1114,6 +1120,7 @@ async def create_instance(request: Request, body: InstanceCreateRequest, conn: a
     """
     if not hasattr(request.state, "user") or not request.state.user:
         raise HTTPException(status_code=401, detail="Not authenticated")
+    reject_read_only_token(request)
 
     user = request.state.user
     user_id = user["id"]
@@ -1225,6 +1232,7 @@ async def update_instance(request: Request, instance_id: str, body: InstanceUpda
     """
     if not hasattr(request.state, "user") or not request.state.user:
         raise HTTPException(status_code=401, detail="Not authenticated")
+    reject_read_only_token(request)
 
     user = request.state.user
     user_id = user["id"]
@@ -1264,7 +1272,7 @@ async def update_instance(request: Request, instance_id: str, body: InstanceUpda
 
         # If moving to a different site, verify the target site exists and
         # is in the caller's organization (no cross-org moves).
-        if body.site_id:
+        if body.site_id is not None:
             target_site_org = await conn.fetchval(
                 'SELECT "orgId" FROM sites WHERE id = $1',
                 body.site_id
@@ -1445,6 +1453,7 @@ async def delete_instance(request: Request, instance_id: str, conn: asyncpg.Conn
     """
     if not hasattr(request.state, "user") or not request.state.user:
         raise HTTPException(status_code=401, detail="Not authenticated")
+    reject_read_only_token(request)
 
     user = request.state.user
     user_id = user["id"]
@@ -1756,6 +1765,7 @@ async def restore_backup(
     conn: asyncpg.Connection = Depends(org_conn_admin),
 ):
     """Restore a backup in "replace" (wipe + restore) or "merge" (upsert) mode."""
+    reject_read_only_token(request)
     if mode not in ("replace", "merge"):
         raise HTTPException(status_code=400, detail="mode must be 'replace' or 'merge'")
 
@@ -2000,6 +2010,7 @@ async def revoke_auth_session(request: Request, body: RevokeSessionRequest, conn
     """
     if not hasattr(request.state, "user") or not request.state.user:
         raise HTTPException(status_code=401, detail="Not authenticated")
+    reject_read_only_token(request)
 
     user = request.state.user
     user_id = user["id"]
@@ -2210,6 +2221,7 @@ async def set_two_factor_policy(
     conn: asyncpg.Connection = Depends(org_conn_admin),
 ):
     """Admin toggle: password users in this org must enroll 2FA."""
+    reject_read_only_token(request)
     await require_super_admin(request)
     org_id = pick_two_factor_policy_org(
         getattr(request.state, "acting_org_id", None),

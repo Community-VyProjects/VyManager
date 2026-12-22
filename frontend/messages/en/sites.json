@@ -101,7 +101,7 @@
   },
   "httpWarning": {
     "confirm": "Use HTTP to this host anyway",
-    "text": "HTTP sends the API key unencrypted, and this host is not a private address. Anyone on the path can read the key and change the router's configuration."
+    "text": "HTTP sends the API key unencrypted, and this host is not known to be a private address. Anyone on the path can read the key and change the router's configuration."
   },
   "prepareRouter": {
     "copy": "Copy commands",

@@ -40,6 +40,8 @@ import {
   instanceDraftFrom,
   isSystemAdministrator,
   httpConfirmProblem,
+  httpConfirmedFor,
+  httpConfirmedHostAfter,
   httpConfirmRequired,
   httpWarningShown,
   sshKeyGenerationBlock,
@@ -47,6 +49,7 @@ import {
   submitInstanceUpdate,
   validateInstanceCreate,
   validateInstanceShared,
+  type GeneratedApiKey,
   type InstanceDraft,
 } from "./sites-form";
 import { HttpWarning } from "./HttpWarning";
@@ -76,13 +79,13 @@ export function InstanceModal({
   const activeInstanceId = useSessionStore((state) => state.activeSession?.instance_id);
   const isEdit = modalIsEdit(existing);
   // A new instance starts with a generated API key, shown in the commands of "Prepare the router".
-  const [generatedKey, setGeneratedKey] = useState<string | null>(() => (existing ? null : generateApiKey()));
+  const [generated, setGenerated] = useState<GeneratedApiKey | null>(() => (existing ? null : generateApiKey()));
   const [draft, setDraft] = useState<InstanceDraft>(() =>
-    existing ? instanceDraftFrom(existing) : { ...emptyInstanceDraft(), apiKey: generatedKey ?? "" },
+    existing ? instanceDraftFrom(existing) : { ...emptyInstanceDraft(), apiKey: generated?.key ?? "" },
   );
   // The host the plain-HTTP warning was confirmed for: another host asks again.
   const [httpConfirmedHost, setHttpConfirmedHost] = useState<string | null>(null);
-  const httpConfirmed = httpConfirmedHost === draft.host.trim();
+  const httpConfirmed = httpConfirmedFor(httpConfirmedHost, draft);
   const [loading, setLoading] = useState(false);
   // The SSH key setup is generating, installing or deleting a key.
   const [keyBusy, setKeyBusy] = useState(false);
@@ -317,7 +320,7 @@ export function InstanceModal({
                     <HttpWarning
                       confirmRequired={httpConfirmRequired(draft, existing)}
                       confirmed={httpConfirmed}
-                      onConfirmedChange={(confirmed) => setHttpConfirmedHost(confirmed ? draft.host.trim() : null)}
+                      onConfirmedChange={(ticked) => setHttpConfirmedHost(httpConfirmedHostAfter(ticked, draft))}
                       disabled={loading}
                     />
                   )}
@@ -341,10 +344,10 @@ export function InstanceModal({
                     <PrepareRouterBlock
                       vyosVersion={draft.vyosVersion}
                       apiKey={draft.apiKey}
-                      generatedKey={generatedKey}
-                      onGenerate={(apiKey) => {
-                        setGeneratedKey(apiKey);
-                        patch({ apiKey });
+                      generated={generated}
+                      onGenerate={(next) => {
+                        setGenerated(next);
+                        patch({ apiKey: next.key });
                       }}
                     />
                   )}
