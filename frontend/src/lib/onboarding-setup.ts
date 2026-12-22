@@ -55,11 +55,12 @@ const SIGN_UP_REFUSALS: ReadonlyMap<string, SignUpRefusalKey> = new Map([
 /**
  * The page's own message for a refused sign-up, from the refusal's code and HTTP status: the
  * auth library's English text is never shown. A refusal it has no words for is the plain failure.
- * The auth route answers 403 (with no code) once onboarding is complete.
+ * The auth route answers 403 with no code once onboarding is complete; a 403 that carries a code
+ * is the library's own (an origin it does not trust) and is not that.
  */
 export function signUpRefusalKey(refusal: { code?: string; status?: number }): SignUpRefusalKey {
   if (refusal.status === 429) return "tooManyAttempts";
-  if (refusal.status === 403) return "alreadyCompleted";
+  if (refusal.status === 403 && !refusal.code) return "alreadyCompleted";
   return SIGN_UP_REFUSALS.get(refusal.code ?? "") ?? "createAccountFailed";
 }
 

@@ -173,6 +173,10 @@ describe("the first-run setup", () => {
     assert.equal(signUpRefusalKey({ code: "USER_ALREADY_EXISTS", status: 422 }), "alreadyCompleted");
     assert.equal(signUpRefusalKey({ code: "USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL", status: 422 }), "alreadyCompleted");
     assert.equal(signUpRefusalKey({ status: 403 }), "alreadyCompleted");
+    // The library's own 403 (an origin it does not trust) is not that: no account was created.
+    for (const code of ["INVALID_ORIGIN", "MISSING_OR_NULL_ORIGIN", "CROSS_SITE_NAVIGATION_LOGIN_BLOCKED"]) {
+      assert.equal(signUpRefusalKey({ code, status: 403 }), "createAccountFailed", code);
+    }
     assert.equal(signUpRefusalKey({ code: "FAILED_TO_CREATE_USER", status: 422 }), "createAccountFailed");
     // A request body the library refuses is not said to be any one field's fault.
     assert.equal(signUpRefusalKey({ code: "VALIDATION_ERROR", status: 400 }), "createAccountFailed");
