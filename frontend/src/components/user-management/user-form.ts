@@ -59,12 +59,22 @@ export const PASSWORD_MIN = 8;
 /** Message keys (namespace `userManagement`) returned by the validators. */
 export type UserFormError =
   | "form.emailRequired"
+  | "form.emailInvalid"
   | "form.passwordTooShort"
   | "form.passwordMismatch";
 
+/**
+ * The shape the backend's `EmailStr` needs at least: one `@` between a name and a domain with a
+ * dot, and no blank. The form is `noValidate`, so this stands in for the browser's own check; the
+ * backend still has the last word on anything finer.
+ */
+const EMAIL_SHAPE = /^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/;
+
 /** What create and edit both check. An edit has no password fields, so this is all it checks. */
 export function validateUserShared(draft: UserDraft): UserFormError | null {
-  if (!draft.email.trim()) return "form.emailRequired";
+  const email = draft.email.trim();
+  if (!email) return "form.emailRequired";
+  if (!EMAIL_SHAPE.test(email)) return "form.emailInvalid";
   return null;
 }
 

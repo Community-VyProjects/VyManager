@@ -36,7 +36,10 @@ interface TargetSelectorProps {
   lockedToId?: string | null;
   /** Targets of the shown type that already hold a grant: an Add does not offer them. */
   excludedIds?: string[];
-  /** The dialog is saving. */
+  /**
+   * The dialog is saving. Only the Radix checkboxes read it: the caller's `fieldset` already locks
+   * the native controls (type buttons, filter), which it does not reach.
+   */
   disabled?: boolean;
 }
 

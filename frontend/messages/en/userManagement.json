@@ -25,6 +25,7 @@
   },
   "form": {
     "emailRequired": "Email is required",
+    "emailInvalid": "Enter an email address such as name@example.com",
     "passwordTooShort": "Password must be at least {min} characters",
     "passwordMismatch": "Passwords do not match",
     "updateFailed": "Failed to update user",

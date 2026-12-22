@@ -33,7 +33,10 @@ interface FeaturePermissionTreeProps {
   onChange: (next: FeaturePermsMap) => void;
   /** The id of the text that names this picker in the dialog. */
   labelledBy: string;
-  /** The dialog is saving. */
+  /**
+   * The dialog is saving. Only the Radix checkboxes read it: the caller's `fieldset` already locks
+   * the native controls (preset buttons, filter, category triggers), which it does not reach.
+   */
   disabled?: boolean;
 }
 

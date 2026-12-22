@@ -185,6 +185,17 @@ describe("the password rule", () => {
     assert.equal(validateUserCreate({ ...draft("x".repeat(PASSWORD_MIN)), email: "" }), "form.emailRequired");
   });
 
+  it("refuses an email the backend's EmailStr would answer with a 422 list", () => {
+    const withEmail = (email: string) => ({ ...draft("x".repeat(PASSWORD_MIN)), email });
+    for (const email of ["jane", "jane@", "@example.com", "jane@example", "jane@@example.com", "jane doe@example.com", "jane@example..com", "jane@.com", "jane@example."]) {
+      assert.equal(validateUserShared(withEmail(email)), "form.emailInvalid", email);
+      assert.equal(validateUserCreate(withEmail(email)), "form.emailInvalid", email);
+    }
+    for (const email of ["jane@example.com", "  jane@example.com  ", "j.doe+lab@mail.example.co.uk", "用户@例子.中国"]) {
+      assert.equal(validateUserShared(withEmail(email)), null, email);
+    }
+  });
+
   it("mirrors the backend's request models", { skip: !existsSync("../backend") }, () => {
     const models = readFileSync("../backend/routers/user_management.py", "utf8");
     assert.match(models, new RegExp(`password: str = Field\\(\\.\\.\\., min_length=${PASSWORD_MIN}\\)`));

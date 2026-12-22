@@ -25,6 +25,7 @@
   },
   "form": {
     "emailRequired": "邮箱为必填项",
+    "emailInvalid": "请输入邮箱地址，例如 name@example.com",
     "passwordTooShort": "密码至少需要 {min} 个字符",
     "passwordMismatch": "两次输入的密码不一致",
     "updateFailed": "更新用户失败",
