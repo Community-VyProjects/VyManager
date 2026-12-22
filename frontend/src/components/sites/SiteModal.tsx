@@ -105,8 +105,8 @@ export function SiteModal({
           </div>
         </DialogHeader>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <fieldset disabled={loading} className="space-y-4">
+        <form onSubmit={handleSubmit} className="min-w-0 space-y-4">
+          <fieldset disabled={loading} className="min-w-0 space-y-4">
             <div className="space-y-2">
               <Label htmlFor="site-name" className="required">
                 {t("siteModal.nameLabel")}

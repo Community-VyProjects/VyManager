@@ -27,7 +27,7 @@ interface InstanceCardProps {
   connecting: boolean;
   /** Why the last connect to this instance failed. */
   connectError: string | null;
-  /** A reload or a connect is running: the controls that start a change wait for it. */
+  /** A reload, a connect or the instance count for a site delete is running: the controls that start a change wait for it. */
   busy: boolean;
   onConnect: (instance: Instance) => void;
   onDisconnect: (instance: Instance) => void;

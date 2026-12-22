@@ -154,8 +154,9 @@ export function InstanceModal({
           </div>
         </DialogHeader>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <fieldset disabled={loading}>
+        {/* `min-w-0`: a grid item and a fieldset start at min-content width, and the key setup's commands do not wrap. */}
+        <form onSubmit={handleSubmit} className="min-w-0 space-y-4">
+          <fieldset disabled={loading} className="min-w-0">
             <Tabs defaultValue={initialTab} className="w-full">
               {/* A tab change unmounts the panel left: none while a save or a key change runs. */}
               <TabsList className="grid w-full grid-cols-3">

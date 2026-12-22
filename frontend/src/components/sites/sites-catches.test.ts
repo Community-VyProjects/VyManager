@@ -58,6 +58,10 @@ describe("the sites screens' catches", () => {
       assert.match(source, /const handleOpenChange = \(next: boolean\) => \{\n\s*if \(!next && (loading|busy)\) return;\n\s*onOpenChange\(next\);/, path);
       assert.match(source, /onClick=\{\(\) => handleOpenChange\(false\)\}/, path);
       assert.match(source, /<fieldset disabled=\{loading\}/, path);
+      // A form in the dialog grid and a fieldset both start at min-content width: unwrapped content (the key
+      // setup's commands) would push the footer past the dialog's edge.
+      assert.match(source, /<form onSubmit=\{\w+\} className="min-w-0 /, path);
+      assert.match(source, /<fieldset disabled=\{loading\} className="min-w-0[ "]/, path);
       assert.match(source, /<DialogDescription>/, path);
       // A fieldset does not reach a Radix trigger; native inputs inside it carry no copy of the lock.
       const controls = [...source.matchAll(/<(Select|Checkbox)\n[\s\S]*?\n\s*\/?>/g)];

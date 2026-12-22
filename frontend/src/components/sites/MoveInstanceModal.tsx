@@ -88,7 +88,7 @@ export function MoveInstanceModal({
           </DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={handleMove} className="space-y-4">
+        <form onSubmit={handleMove} className="min-w-0 space-y-4">
           <div className="space-y-2">
             <p className="text-sm font-medium">{t("moveInstanceModal.currentSite")}</p>
             <div className="rounded-lg border border-border bg-muted/50 p-3">
@@ -106,7 +106,7 @@ export function MoveInstanceModal({
               {t("moveInstanceModal.noOtherSites")}
             </p>
           ) : (
-            <fieldset disabled={loading} className="space-y-2">
+            <fieldset disabled={loading} className="min-w-0 space-y-2">
               <Label htmlFor="move-instance-destination" className="required">
                 {t("moveInstanceModal.destinationSite")}
               </Label>
