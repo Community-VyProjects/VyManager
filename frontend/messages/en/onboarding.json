@@ -53,8 +53,6 @@
     "passwordTooShort": "Password must be at least 8 characters",
     "nameEmailRequired": "Name and email are required",
     "invalidEmail": "Please enter a valid email address (e.g., admin@example.com)",
-    "siteNameRequired": "Site name is required",
-    "instanceFieldsRequired": "Instance name, host, and API key are required",
     "alreadyCompleted": "Onboarding has already been completed by another user. Please log in.",
     "createAccountFailed": "Failed to create admin account",
     "signInFailed": "Account created, but the sign-in failed. Submit again to retry.",

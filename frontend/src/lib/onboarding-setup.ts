@@ -15,17 +15,16 @@ export interface SetupProgress {
 
 export const NOTHING_CREATED: SetupProgress = { account: false, signedIn: false, siteId: null };
 
-/** A step that answered no. `detail` is the text the sign-up refusal came with, if any. */
+/** A step that answered no, as the message key (`onboarding.errors.*`) that says so. */
 export interface SetupRefusal {
   key: "alreadyCompleted" | "createAccountFailed" | "signInFailed";
-  detail?: string;
 }
 
 /** The requests of the setup. A request that fails throws; the two auth steps answer a refusal. */
 export interface SetupSteps {
   needsOnboarding: () => Promise<boolean>;
-  /** Null when the account was created, else the refusal's text ("" when it has none). */
-  signUp: () => Promise<string | null>;
+  /** Whether the account was created. */
+  signUp: () => Promise<boolean>;
   /** Whether the sign-in worked. */
   signIn: () => Promise<boolean>;
   /** The id of the created site. */
@@ -53,8 +52,7 @@ export async function runSetup(
   if (!progress.account) {
     // Someone else may have completed onboarding while this form was open.
     if (!(await steps.needsOnboarding())) return { key: "alreadyCompleted" };
-    const refusal = await steps.signUp();
-    if (refusal !== null) return { key: "createAccountFailed", detail: refusal };
+    if (!(await steps.signUp())) return { key: "createAccountFailed" };
     advance({ account: true });
   }
   if (!progress.signedIn) {

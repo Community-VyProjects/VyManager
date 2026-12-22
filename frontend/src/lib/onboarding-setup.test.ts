@@ -13,7 +13,7 @@ function recordingSteps(change: Partial<SetupSteps> = {}): { steps: SetupSteps; 
   };
   const steps: SetupSteps = {
     needsOnboarding: note("needsOnboarding", true),
-    signUp: note("signUp", null),
+    signUp: note("signUp", true),
     signIn: note("signIn", true),
     createSite: note("createSite", "site-1"),
     createInstance: async (siteId) => {
@@ -56,12 +56,11 @@ describe("the first-run setup", () => {
     assert.deepEqual(recorded, []);
   });
 
-  it("answers a refused sign-up with its text and a refused sign-in, keeping what exists", async () => {
-    const refusedSignUp = recordingSteps({ signUp: async () => "refused" });
+  it("answers a refused sign-up and a refused sign-in with their message keys, keeping what exists", async () => {
+    const refusedSignUp = recordingSteps({ signUp: async () => false });
     const none: SetupProgress[] = [];
     assert.deepEqual(await runSetup(NOTHING_CREATED, FULL, refusedSignUp.steps, (p) => none.push(p)), {
       key: "createAccountFailed",
-      detail: "refused",
     });
     assert.deepEqual(none, []);
 
@@ -140,5 +139,26 @@ describe("the first-run setup", () => {
     // What is sent is what the checks read: trimmed.
     assert.match(page, /name: adminData\.name\.trim\(\),/);
     assert.match(page, /sessionService\.createSite\(buildSiteCreate\(siteData\)\)/);
+  });
+
+  it("keeps no instance or site form of its own: the drafts, checks and payloads are the dialogs'", () => {
+    const page = readFileSync("src/app/onboarding/page.tsx", "utf8");
+    assert.match(page, /useState<SiteDraft>\(emptySiteDraft\)/);
+    assert.match(page, /useState<InstanceDraft>\(emptyInstanceDraft\)/);
+    assert.match(page, /validateSiteDraft\(siteData\)/);
+    assert.match(page, /validateNewInstance\(instanceData\) \?\? httpConfirmProblem\(instanceData, httpConfirmed\)/);
+    assert.match(page, /sessionService\.createInstance\(buildInstanceCreate\(instanceData, siteId\)\)/);
+    // No payload written by hand, and no number read out of the port field.
+    assert.doesNotMatch(page, /api_key:|site_id:|parseInt|type="number"/);
+    // A refused sign-up is said in the page's language, not in the auth library's text.
+    assert.doesNotMatch(page, /error\.message|refusal\.detail/);
+    assert.match(page, /setError\(t\(`errors\.\$\{refusal\.key\}`\)\)/);
+    // Every refusal key has its message, in both locales.
+    for (const locale of ["en", "zh-CN"]) {
+      const errors = JSON.parse(readFileSync(`messages/${locale}/onboarding.json`, "utf8")).errors;
+      for (const key of ["alreadyCompleted", "createAccountFailed", "signInFailed"]) {
+        assert.equal(typeof errors[key], "string", `${locale} ${key}`);
+      }
+    }
   });
 });

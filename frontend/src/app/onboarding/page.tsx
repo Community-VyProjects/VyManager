@@ -6,8 +6,10 @@ import Image from "next/image";
 import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { LanguageSelector } from "@/components/ui/language-selector";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NumberField } from "@/components/ui/number-field";
 import { Textarea } from "@/components/ui/textarea";
 import {
   Select,
@@ -18,7 +20,7 @@ import {
 } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Loader2, AlertCircle, CheckCircle2, Building2, Server, User } from "lucide-react";
+import { Loader2, CheckCircle2, Building2, Server, User } from "lucide-react";
 import { signUp, signIn } from "@/lib/auth-client";
 import { sessionService } from "@/lib/api/session";
 import { answeredMessage } from "@/lib/api-error";
@@ -28,14 +30,23 @@ import { HttpWarning } from "@/components/sites/HttpWarning";
 import { PrepareRouterBlock } from "@/components/sites/PrepareRouterBlock";
 import { NOTHING_CREATED, runSetup, type SetupProgress } from "@/lib/onboarding-setup";
 import {
+  buildInstanceCreate,
   buildSiteCreate,
+  emptyInstanceDraft,
+  emptySiteDraft,
   generateApiKey,
   httpConfirmProblem,
   httpConfirmedFor,
   httpConfirmedHostAfter,
   httpConfirmRequired,
   httpWarningShown,
+  INSTANCE_RANGES,
+  sitesFormErrorValues,
+  validateNewInstance,
+  validateSiteDraft,
   type GeneratedApiKey,
+  type InstanceDraft,
+  type SiteDraft,
 } from "@/components/sites/sites-form";
 
 export default function OnboardingPage() {
@@ -84,22 +95,10 @@ export default function OnboardingPage() {
   });
 
   // Step 2: Site
-  const [siteData, setSiteData] = useState({
-    name: "",
-    description: "",
-  });
+  const [siteData, setSiteData] = useState<SiteDraft>(emptySiteDraft);
 
-  // Step 3: Instance
-  const [instanceData, setInstanceData] = useState({
-    name: "",
-    description: "",
-    host: "",
-    port: 443,
-    apiKey: "",
-    vyosVersion: "1.5",
-    protocol: "https",
-    verifySsl: false,
-  });
+  // Step 3: Instance, the draft the instance dialog edits
+  const [instanceData, setInstanceData] = useState<InstanceDraft>(emptyInstanceDraft);
   // The key "Prepare the router" generated last, and the host the plain-HTTP warning was confirmed for.
   const [generated, setGenerated] = useState<GeneratedApiKey | null>(null);
   const [httpConfirmedHost, setHttpConfirmedHost] = useState<string | null>(null);
@@ -150,8 +149,9 @@ export default function OnboardingPage() {
     setError("");
 
     // Validation only - don't create anything yet
-    if (!siteData.name.trim()) {
-      setError(t("errors.siteNameRequired"));
+    const siteProblem = validateSiteDraft(siteData);
+    if (siteProblem) {
+      setError(ts(`validation.${siteProblem}`));
       return;
     }
 
@@ -164,14 +164,10 @@ export default function OnboardingPage() {
     e.preventDefault();
     setError("");
 
-    // Validate instance data
-    if (!instanceData.name.trim() || !instanceData.host.trim() || !instanceData.apiKey.trim()) {
-      setError(t("errors.instanceFieldsRequired"));
-      return;
-    }
-    const httpProblem = httpConfirmProblem(instanceData, httpConfirmed);
-    if (httpProblem) {
-      setError(ts(`validation.${httpProblem}`));
+    // The site does not exist yet, so the checks are the ones that do not read it.
+    const problem = validateNewInstance(instanceData) ?? httpConfirmProblem(instanceData, httpConfirmed);
+    if (problem) {
+      setError(ts(`validation.${problem}`, sitesFormErrorValues(problem)));
       return;
     }
 
@@ -201,7 +197,7 @@ export default function OnboardingPage() {
               password: adminData.password,
               name: adminData.name.trim(),
             });
-            return result.error ? result.error.message || "" : null;
+            return !result.error;
           },
           signIn: async () => {
             const result = await signIn.email({ email: adminData.email, password: adminData.password });
@@ -212,26 +208,14 @@ export default function OnboardingPage() {
           },
           createSite: async () => (await sessionService.createSite(buildSiteCreate(siteData))).id,
           createInstance: async (siteId) => {
-            await sessionService.createInstance({
-              site_id: siteId,
-              name: instanceData.name.trim(),
-              description: instanceData.description.trim() || undefined,
-              // Trimmed, as the plain-HTTP check read it.
-              host: instanceData.host.trim(),
-              port: instanceData.port,
-              api_key: instanceData.apiKey.trim(),
-              vyos_version: instanceData.vyosVersion,
-              protocol: instanceData.protocol,
-              verify_ssl: instanceData.verifySsl,
-              is_active: true,
-            });
+            await sessionService.createInstance(buildInstanceCreate(instanceData, siteId));
           },
         },
         setCreated,
       );
 
       if (refusal) {
-        setError(refusal.detail || t(`errors.${refusal.key}`));
+        setError(t(`errors.${refusal.key}`));
         setIsSubmitting(false);
         if (refusal.key === "alreadyCompleted") setTimeout(() => router.push("/login"), 2000);
         return;
@@ -311,13 +295,9 @@ export default function OnboardingPage() {
           </div>
           )}
 
-          {/* Error Display */}
           {error && (
-            <div className="mb-6 rounded-lg border border-destructive/20 bg-destructive/10 p-3">
-              <div className="flex items-start gap-2">
-                <AlertCircle className="h-5 w-5 text-destructive flex-shrink-0 mt-0.5" />
-                <p className="text-sm text-destructive">{error}</p>
-              </div>
+            <div className="mb-6">
+              <FormErrorLine message={error} />
             </div>
           )}
 
@@ -557,16 +537,13 @@ export default function OnboardingPage() {
                       </Select>
                     </div>
 
-                    <div className="space-y-2">
-                      <Label htmlFor="port">{t("instance.port")}</Label>
-                      <Input
-                        id="port"
-                        type="number"
-                        value={instanceData.port}
-                        onChange={(e) => setInstanceData({ ...instanceData, port: parseInt(e.target.value) })}
-                        placeholder="443"
-                      />
-                    </div>
+                    <NumberField
+                      id="port"
+                      label={t("instance.port")}
+                      value={instanceData.port}
+                      onChange={(port) => setInstanceData({ ...instanceData, port })}
+                      range={INSTANCE_RANGES.port}
+                    />
                   </div>
 
                   {httpWarningShown(instanceData) && (

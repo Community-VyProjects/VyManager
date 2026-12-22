@@ -1,5 +1,6 @@
 /**
- * Draft, validation and submit logic for the unified site and instance modals, and the
+ * Draft, validation and submit logic for the unified site and instance modals and the instance
+ * step of the first-run setup, and the
  * decisions of the sites page's confirms, of the SSH key generation in the instance dialog, of
  * the plain-HTTP warning and of the "Prepare the router" block.
  *
@@ -25,6 +26,7 @@ import {
 import { isIPv4Address } from "@/lib/validators/ipv4-address";
 import { ipv6Groups } from "@/lib/validators/ipv6-address";
 import { isIPv6LinkLocal } from "@/lib/validators/ipv6-link-local";
+import { inRange, type NumberRange } from "@/lib/validators/number-range";
 import { randomHex } from "@/lib/random-hex";
 
 /**
@@ -56,23 +58,38 @@ const emptyToNull = (value: string): string | null => value.trim() || null;
 
 const storedText = (value: string | null | undefined): string => value ?? "";
 
-const parseIntInRange = (value: string, min: number, max: number): number | null => {
-  const parsed = parseInt(value, 10);
-  if (Number.isNaN(parsed) || parsed < min || parsed > max) return null;
-  return parsed;
-};
-
-const parsePort = (value: string): number | null => parseIntInRange(value, 1, 65535);
-
 /** Backend bounds on the instance request models (session router). */
-const COMMIT_CONFIRM_MINUTES = { min: 1, max: 60 } as const;
-const TIMEOUT_SECONDS = { min: 1, max: 300 } as const;
+export const INSTANCE_RANGES = {
+  port: { min: 1, max: 65535 },
+  commitConfirmMinutes: { min: 1, max: 60 },
+  timeout: { min: 1, max: 300 },
+} as const satisfies Record<string, NumberRange>;
+
+/** The whole number typed, or null when the text is blank, not plain digits or outside the range. */
+const parseInRange = (value: string, range: NumberRange): number | null =>
+  value.trim() !== "" && inRange(value, range) ? Number(value.trim()) : null;
+
+const parsePort = (value: string): number | null => parseInRange(value, INSTANCE_RANGES.port);
 
 const parseCommitConfirmMinutes = (value: string): number | null =>
-  parseIntInRange(value, COMMIT_CONFIRM_MINUTES.min, COMMIT_CONFIRM_MINUTES.max);
+  parseInRange(value, INSTANCE_RANGES.commitConfirmMinutes);
 
-const parseTimeout = (value: string): number | null =>
-  parseIntInRange(value, TIMEOUT_SECONDS.min, TIMEOUT_SECONDS.max);
+const parseTimeout = (value: string): number | null => parseInRange(value, INSTANCE_RANGES.timeout);
+
+/** The bounds a range message names (`{min}`, `{max}`); a message of another kind takes none. */
+export function sitesFormErrorValues(error: SitesFormError): NumberRange | undefined {
+  switch (error) {
+    case "portRange":
+    case "sshPortRange":
+      return INSTANCE_RANGES.port;
+    case "commitConfirmMinutesRange":
+      return INSTANCE_RANGES.commitConfirmMinutes;
+    case "timeoutRange":
+      return INSTANCE_RANGES.timeout;
+    default:
+      return undefined;
+  }
+}
 
 // ============================================================================
 // Site
@@ -95,7 +112,7 @@ export function siteDraftFrom(site: Site): SiteDraft {
   };
 }
 
-export function validateSiteDraft(draft: SiteDraft): SitesFormError | null {
+export function validateSiteDraft(draft: SiteDraft): Extract<SitesFormError, "siteNameRequired"> | null {
   if (!draft.name.trim()) return "siteNameRequired";
   return null;
 }
@@ -218,12 +235,20 @@ export function validateInstanceShared(draft: InstanceDraft): SitesFormError | n
   return null;
 }
 
-export function validateInstanceCreate(draft: InstanceDraft, siteId: string | undefined): SitesFormError | null {
+/**
+ * The checks of a new instance that do not read its site: the first-run setup runs them before
+ * the site exists.
+ */
+export function validateNewInstance(draft: InstanceDraft): SitesFormError | null {
   const shared = validateInstanceShared(draft);
   if (shared) return shared;
-  if (!siteId) return "siteRequired";
   if (!draft.apiKey.trim()) return "apiKeyRequired";
   return null;
+}
+
+export function validateInstanceCreate(draft: InstanceDraft, siteId: string | undefined): SitesFormError | null {
+  if (!siteId) return "siteRequired";
+  return validateNewInstance(draft);
 }
 
 export function buildInstanceCreate(draft: InstanceDraft, siteId: string): InstanceCreateRequest {

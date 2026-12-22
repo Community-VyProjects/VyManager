@@ -53,8 +53,6 @@
     "passwordTooShort": "密码至少需要 8 个字符",
     "nameEmailRequired": "姓名和邮箱为必填项",
     "invalidEmail": "请输入有效的邮箱地址（例如 admin@example.com）",
-    "siteNameRequired": "站点名称为必填项",
-    "instanceFieldsRequired": "实例名称、主机和 API 密钥为必填项",
     "alreadyCompleted": "其他用户已完成初始化设置，请直接登录。",
     "createAccountFailed": "创建管理员账号失败",
     "signInFailed": "账号已创建，但登录失败。请再次提交以重试。",
