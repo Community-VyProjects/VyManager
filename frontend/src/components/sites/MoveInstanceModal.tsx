@@ -76,12 +76,7 @@ export function MoveInstanceModal({
 
   if (!instance || !currentSite) return null;
 
-  // Only sites where the user is ADMIN, without the one the instance is in.
-  const availableSites = allSites.filter(
-    (site) =>
-      site.id !== currentSite.id &&
-      site.role === "ADMIN"
-  );
+  const availableSites = allSites.filter((site) => site.id !== currentSite.id);
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>

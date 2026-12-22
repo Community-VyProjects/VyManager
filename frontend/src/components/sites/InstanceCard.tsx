@@ -20,7 +20,8 @@ import { hostPortText } from "./sites-form";
 interface InstanceCardProps {
   instance: Instance;
   isActive: boolean;
-  userRole: string;
+  /** The signed-in user may edit, move and delete instances: a System Administrator. */
+  canManage: boolean;
   reachability?: ReachabilityState;
   /** This instance is being connected to. */
   connecting: boolean;
@@ -38,7 +39,7 @@ interface InstanceCardProps {
 export function InstanceCard({
   instance,
   isActive,
-  userRole,
+  canManage,
   reachability,
   connecting,
   connectError,
@@ -51,8 +52,6 @@ export function InstanceCard({
 }: InstanceCardProps) {
   const t = useTranslations("sites");
   const tc = useTranslations("common");
-
-  const canManage = userRole === "ADMIN";
 
   return (
     <div

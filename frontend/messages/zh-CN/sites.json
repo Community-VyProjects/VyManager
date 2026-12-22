@@ -31,7 +31,6 @@
     "disconnectFailed": "断开连接失败"
   },
   "page": {
-    "addFirstInstance": "添加第一个实例",
     "addSite": "添加站点",
     "backupRestore": "备份与恢复",
     "cardsView": "卡片视图",
@@ -88,8 +87,8 @@
     "site": "站点",
     "sshKey": "SSH 密钥",
     "sshKeyAdminOnly": "管理 SSH 密钥需要系统管理员权限。",
-    "sshKeyConnectFirst": "请先连接到此实例，再设置其 SSH 密钥。",
-    "sshKeySaveUsernameFirst": "请先保存 SSH 用户名，再设置其密钥。",
+    "sshKeyConnectFirst": "请先连接到此实例，才能生成其 SSH 密钥。",
+    "sshKeySaveUsernameFirst": "请先保存 SSH 用户名，才能生成密钥。",
     "sshPort": "SSH 端口",
     "sshUsername": "SSH 用户名",
     "tabBasic": "基本信息",

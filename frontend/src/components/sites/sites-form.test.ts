@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { describe, it } from "node:test";
 import ts from "typescript";
 import {
@@ -371,6 +371,73 @@ describe("the System Administrator check", () => {
     assert.equal(isSystemAdministrator(undefined), false);
     assert.equal(isSystemAdministrator(null), false);
     assert.equal(isSystemAdministrator("ADMIN"), false);
+  });
+
+  // Every site and instance write route refuses a user who is not a System Administrator, while
+  // GET /sites reports ADMIN on a site also for an instance grant or an org role.
+  it("is the only gate of a site or instance write: no control reads the role on a site", () => {
+    const files = [
+      "src/app/sites/page.tsx",
+      "src/app/administration/page.tsx",
+      "src/components/layout/Sidebar.tsx",
+      "src/components/monitoring/SSHKeySetup.tsx",
+      ...readdirSync("src/components/sites")
+        .filter((name) => name.endsWith(".tsx"))
+        .map((name) => `src/components/sites/${name}`),
+    ];
+    assert.ok(files.length > 8);
+    for (const path of files) {
+      const source = readFileSync(path, "utf8");
+      assert.doesNotMatch(source, /\.role\b|\brole\s*[!=]==?|\buserRole\b|"ADMIN"/, path);
+    }
+  });
+
+  it("gates every opener and control of the sites page on the one flag", () => {
+    const page = readFileSync("src/app/sites/page.tsx", "utf8");
+    assert.match(page, /const canManage = isSystemAdministrator\(session\?\.user\);/);
+    for (const [opener, guard] of [
+      ["openSiteEditor = (existing: Site | null)", "!canManage"],
+      ["openInstanceEditor = (existing: Instance | null)", "!canManage || !selectedSite"],
+      ["openInstanceMove = (instance: Instance)", "!canManage"],
+      ["openDeleteSite = async (site: Site)", "!canManage || busy"],
+      ["openDeleteInstance = (instance: Instance)", "!canManage"],
+    ]) {
+      assert.ok(page.includes(`const ${opener} => {\n    if (${guard}) return;`), opener);
+    }
+    // Add Site, the site menu, the one Add Instance button, Backup & Restore and its dialog.
+    const under = (needle: string) => {
+      const before = page.slice(0, page.indexOf(needle));
+      const gate = before.lastIndexOf("{canManage && (");
+      return gate >= 0 && !/\n\s*\)\}\n/.test(before.slice(gate + 1));
+    };
+    for (const needle of [
+      '{t("page.addSite")}',
+      'onClick={() => openSiteEditor(site)}',
+      'onClick={() => void openDeleteSite(site)}',
+      '{t("addInstance")}',
+      "setBackupRestoreOpen(true)",
+    ]) {
+      assert.equal(page.split(needle).length - 1, 1, needle);
+      assert.ok(under(needle), needle);
+    }
+    assert.equal(page.match(/canManage=\{canManage\}/g)?.length, 2);
+    for (const name of ["InstanceCard", "InstanceTableView"]) {
+      const source = readFileSync(`src/components/sites/${name}.tsx`, "utf8");
+      assert.match(source, /canManage: boolean;/, name);
+      assert.match(source, /\{canManage && \(\n\s*<DropdownMenu>/, name);
+      assert.equal(source.match(/<DropdownMenu>/g)?.length, 1, name);
+    }
+  });
+
+  it("gates the appliance's instance editor, its button and the editor asked for in the URL", () => {
+    const admin = readFileSync("src/app/administration/page.tsx", "utf8");
+    assert.equal(admin.match(/isSystemAdministrator\(session\?\.user\)/g)?.length, 1);
+    assert.match(admin, /const canManage = isSystemAdministrator\(session\?\.user\);/);
+    assert.match(admin, /const openEditor = \(tab: InstanceEditorTab\) => \{\n\s*if \(!canManage\) return;/);
+    assert.match(admin, /const editorToOpen = canManage \? instanceEditorToOpen\(editorTab, instance != null, honoredEdit\) : null;/);
+    assert.match(admin, /\{canManage && \(\n\s*<Button className="gap-2" onClick=\{\(\) => openEditor\("basic"\)\}>/);
+    assert.match(admin, /\{canManage && \(\n\s*<InstanceModal\n/);
+    assert.equal(admin.match(/openEditor\(/g)?.length, 2);
   });
 
   it("is the one way the sites screens ask for that role", () => {

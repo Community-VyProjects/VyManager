@@ -10,7 +10,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { FormErrorLine } from "@/components/ui/form-error-line";
-import { Loader2, Pencil, Server, Users, KeyRound, Key, Download } from "lucide-react";
+import { Loader2, Pencil, RefreshCw, Server, Users, KeyRound, Key, Download } from "lucide-react";
 import {
   administrationPathAfterEditorClose,
   administrationTabFromSearch,
@@ -53,16 +53,17 @@ async function readLocalInstance(): Promise<{ sites: Site[]; instance: Instance 
 
 function AdministrationPageInner() {
   const t = useTranslations("admin");
+  const tc = useTranslations("common");
   const router = useRouter();
   const searchParams = useSearchParams();
   const { data: session } = useSession();
   const { appliance, loadSession } = useSessionStore();
   const [modeReady, setModeReady] = useState(false);
-  // Backup, preview and restore need a System Administrator.
-  const canBackup = isSystemAdministrator(session?.user);
+  // Editing the instance, and backup, preview and restore, need a System Administrator.
+  const canManage = isSystemAdministrator(session?.user);
   const asked: AdministrationTab =
     administrationTabFromSearch((key) => searchParams.get(key)) ?? "instance";
-  const tab: AdministrationTab = asked === "backup" && !canBackup ? "instance" : asked;
+  const tab: AdministrationTab = asked === "backup" && !canManage ? "instance" : asked;
 
   // The instance is read once the mode is known, and again whenever `reload` is bumped.
   const [reload, setReload] = useState(0);
@@ -110,12 +111,13 @@ function AdministrationPageInner() {
   const reloadInstance = () => setReload((count) => count + 1);
 
   const openEditor = (tab: InstanceEditorTab) => {
+    if (!canManage) return;
     setEditor((previous) => ({ key: previous.key + 1, tab }));
     setEditOpen(true);
   };
 
   // An editor asked for in the URL opens once per query value, after the instance has loaded.
-  const editorToOpen = instanceEditorToOpen(editorTab, instance != null, honoredEdit);
+  const editorToOpen = canManage ? instanceEditorToOpen(editorTab, instance != null, honoredEdit) : null;
   if (!editorTab && honoredEdit !== null) setHonoredEdit(null);
   if (editorToOpen) {
     setHonoredEdit(editorToOpen);
@@ -158,7 +160,7 @@ function AdministrationPageInner() {
               <Key className="h-4 w-4" />
               {t("page.tabs.tokens")}
             </TabsTrigger>
-            {canBackup && (
+            {canManage && (
               <TabsTrigger value="backup" className="flex items-center gap-2">
                 <Download className="h-4 w-4" />
                 {t("page.tabs.backup")}
@@ -167,13 +169,22 @@ function AdministrationPageInner() {
           </TabsList>
 
           <TabsContent value="instance">
-            {loading ? (
+            {error ? (
+              // Kept while the retry runs, so the page does not flash back to the spinner.
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0 flex-1">
+                  <FormErrorLine message={error} />
+                </div>
+                <Button variant="ghost" size="sm" onClick={reloadInstance} disabled={loading}>
+                  <RefreshCw className={loading ? "h-4 w-4 animate-spin" : "h-4 w-4"} />
+                  {tc("retry")}
+                </Button>
+              </div>
+            ) : loading ? (
               <div className="flex items-center gap-2 text-sm text-muted-foreground">
                 <Loader2 className="h-4 w-4 animate-spin" />
                 {t("page.loadingInstance")}
               </div>
-            ) : error ? (
-              <FormErrorLine message={error} />
             ) : !instance ? (
               <p className="text-sm text-muted-foreground">{t("page.noInstance")}</p>
             ) : (
@@ -192,10 +203,12 @@ function AdministrationPageInner() {
                       timeout: String(instance.timeout),
                     })}
                   </p>
-                  <Button className="gap-2" onClick={() => openEditor("basic")}>
-                    <Pencil className="h-4 w-4" />
-                    {t("page.editInstance")}
-                  </Button>
+                  {canManage && (
+                    <Button className="gap-2" onClick={() => openEditor("basic")}>
+                      <Pencil className="h-4 w-4" />
+                      {t("page.editInstance")}
+                    </Button>
+                  )}
                 </CardContent>
               </Card>
             )}
@@ -210,7 +223,7 @@ function AdministrationPageInner() {
           <TabsContent value="tokens">
             <ApiTokensPanel />
           </TabsContent>
-          {canBackup && (
+          {canManage && (
             <TabsContent value="backup">
               <Card>
                 <CardHeader>
@@ -230,20 +243,22 @@ function AdministrationPageInner() {
           )}
         </Tabs>
 
-        <InstanceModal
-          key={`instance-${editor.key}`}
-          open={editOpen}
-          initialTab={editor.tab}
-          onOpenChange={(open) => {
-            setEditOpen(open);
-            if (open || !searchParams.get(INSTANCE_EDITOR_QUERY)) return;
-            router.replace(administrationPathAfterEditorClose(searchParams.toString()));
-          }}
-          onSuccess={reloadInstance}
-          existing={instance}
-          sites={sites}
-        />
-        {canBackup && (
+        {canManage && (
+          <InstanceModal
+            key={`instance-${editor.key}`}
+            open={editOpen}
+            initialTab={editor.tab}
+            onOpenChange={(open) => {
+              setEditOpen(open);
+              if (open || !searchParams.get(INSTANCE_EDITOR_QUERY)) return;
+              router.replace(administrationPathAfterEditorClose(searchParams.toString()));
+            }}
+            onSuccess={reloadInstance}
+            existing={instance}
+            sites={sites}
+          />
+        )}
+        {canManage && (
           <BackupRestoreModal
             open={backupOpen}
             onOpenChange={setBackupOpen}

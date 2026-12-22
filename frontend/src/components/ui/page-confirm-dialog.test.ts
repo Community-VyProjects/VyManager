@@ -679,8 +679,8 @@ describe("page confirm dialog", () => {
     assert.equal(page.match(/<PageConfirmDialog\b/g)?.length, 1);
     assert.equal(page.match(/setConfirmSubject\(/g)?.length, 1);
     // Each opener keeps the gate its control is shown under.
-    assert.match(page, /const openDeleteSite = async \(site: Site\) => \{\n\s*if \(site\.role !== "ADMIN" \|\| busy\) return;/);
-    assert.match(page, /const openDeleteInstance = \(instance: Instance\) => \{\n\s*if \(selectedSite\?\.role !== "ADMIN"\) return;/);
+    assert.match(page, /const openDeleteSite = async \(site: Site\) => \{\n\s*if \(!canManage \|\| busy\) return;/);
+    assert.match(page, /const openDeleteInstance = \(instance: Instance\) => \{\n\s*if \(!canManage\) return;/);
     assert.match(page, /const openDisconnect = \(instance: Instance\) => \{\n\s*if \(activeSession\?\.instance_id !== instance\.id\) return;/);
     // The subject holds the row id and the name and count it was opened with, so a reload cannot reword it.
     assert.match(page, /openConfirm\(\{ kind: "site", id: site\.id, name: site\.name, instanceCount \}\);/);

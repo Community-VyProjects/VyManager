@@ -203,12 +203,6 @@ export default function SitesPage() {
   const instancesLoading = selectedSiteId !== null && instancesLoad?.key !== instancesKey;
 
   const reloadSites = () => setSitesReload((count) => count + 1);
-  const reloadInstances = () => setInstancesReload((count) => count + 1);
-  // The Refresh button: a failed read of either list can be tried again.
-  const reloadAll = () => {
-    reloadSites();
-    reloadInstances();
-  };
 
   // Site-wide update/reachability fan-out (shared by the rollup panel and the
   // per-instance cards/table so the routers are only polled once).
@@ -219,6 +213,22 @@ export default function SitesPage() {
     refresh: refreshUpdates,
     statusById: updatesStatusById,
   } = useSiteUpdates(selectedSiteId);
+
+  // The update and reachability rollup is read per site, not per list, so every re-read of the
+  // instances reads it again too.
+  const reloadInstances = () => {
+    setInstancesReload((count) => count + 1);
+    void refreshUpdates();
+  };
+  // The Refresh button, and a restore: a failed read of either list can be tried again.
+  const reloadAll = () => {
+    reloadSites();
+    reloadInstances();
+  };
+
+  // Every site and instance write, and backup and restore, need a System Administrator, whatever
+  // the role `GET /sites` reports on a site.
+  const canManage = isSystemAdministrator(session?.user);
 
   const reachabilityFor = useCallback(
     (instanceId: string) => reachabilityOf(updatesStatusById.get(instanceId)),
@@ -278,20 +288,20 @@ export default function SitesPage() {
   };
 
   const openSiteEditor = (existing: Site | null) => {
-    if (existing && existing.role !== "ADMIN") return;
+    if (!canManage) return;
     setSiteEditor((previous) => ({ key: previous.key + 1, existing }));
     setSiteEditorOpen(true);
   };
 
   const openInstanceEditor = (existing: Instance | null) => {
-    if (selectedSite?.role !== "ADMIN") return;
+    if (!canManage || !selectedSite) return;
     if (existing) forgetConnectError(existing.id);
     setInstanceEditor((previous) => ({ key: previous.key + 1, existing }));
     setInstanceEditorOpen(true);
   };
 
   const openInstanceMove = (instance: Instance) => {
-    if (selectedSite?.role !== "ADMIN") return;
+    if (!canManage) return;
     forgetConnectError(instance.id);
     setInstanceMove((previous) => ({ key: previous.key + 1, instance }));
     setInstanceMoveOpen(true);
@@ -303,7 +313,7 @@ export default function SitesPage() {
   };
 
   const openDeleteSite = async (site: Site) => {
-    if (site.role !== "ADMIN" || busy) return;
+    if (!canManage || busy) return;
     // The count is taken now, so the reload after the delete cannot reword the question. A failed
     // count asks the plain question.
     let instanceCount: number | null = null;
@@ -319,7 +329,7 @@ export default function SitesPage() {
   };
 
   const openDeleteInstance = (instance: Instance) => {
-    if (selectedSite?.role !== "ADMIN") return;
+    if (!canManage) return;
     forgetConnectError(instance.id);
     openConfirm({ kind: "instance", id: instance.id, name: instance.name });
   };
@@ -329,10 +339,8 @@ export default function SitesPage() {
     openConfirm({ kind: "disconnect", id: instance.id, name: instance.name });
   };
 
-  // The update and reachability rollup is read per site, not per list: it is read again with the list.
   const handleInstanceSuccess = () => {
     reloadInstances();
-    void refreshUpdates();
     void loadSession();
   };
 
@@ -389,14 +397,6 @@ export default function SitesPage() {
     router.push("/login");
     router.refresh();
   };
-
-  const handleRestored = () => {
-    reloadAll();
-    void refreshUpdates();
-  };
-
-  // Backup, preview and restore need a System Administrator, whatever the role on a site.
-  const canBackup = isSystemAdministrator(session?.user);
 
   useEffect(() => {
     if (!modeReady) return;
@@ -570,17 +570,19 @@ export default function SitesPage() {
               </div>
 
               {/* Add Site Button */}
-              <Button
-                className="w-full mt-3 gap-2"
-                onClick={() => openSiteEditor(null)}
-                disabled={busy}
-              >
-                <Plus className="h-4 w-4" />
-                {t("page.addSite")}
-              </Button>
+              {canManage && (
+                <Button
+                  className="w-full mt-3 gap-2"
+                  onClick={() => openSiteEditor(null)}
+                  disabled={busy}
+                >
+                  <Plus className="h-4 w-4" />
+                  {t("page.addSite")}
+                </Button>
+              )}
 
               {/* Backup & Restore */}
-              {canBackup && (
+              {canManage && (
                 <div className="mt-2">
                   <Button
                     variant="outline"
@@ -667,7 +669,7 @@ export default function SitesPage() {
                       </button>
 
                       {/* Site Management Dropdown */}
-                      {site.role === "ADMIN" && (
+                      {canManage && (
                         <div className="absolute top-2 right-2">
                           <DropdownMenu>
                             <DropdownMenuTrigger asChild>
@@ -725,7 +727,7 @@ export default function SitesPage() {
                     )}
                   </div>
                   <div className="flex items-center gap-2">
-                    {selectedSite.role === "ADMIN" && (
+                    {canManage && (
                       <Button
                         className="gap-2"
                         onClick={() => openInstanceEditor(null)}
@@ -807,15 +809,9 @@ export default function SitesPage() {
                       <h3 className="text-lg font-semibold text-foreground mb-2">
                         {t("page.noInstances")}
                       </h3>
-                      <p className="text-sm text-muted-foreground mb-6">
+                      <p className="text-sm text-muted-foreground">
                         {t("page.noInstancesDescription")}
                       </p>
-                      {selectedSite.role === "ADMIN" && (
-                        <Button onClick={() => openInstanceEditor(null)} disabled={busy}>
-                          <Plus className="h-4 w-4 mr-2" />
-                          {t("page.addFirstInstance")}
-                        </Button>
-                      )}
                     </div>
                   </div>
                 ) : filteredInstances.length === 0 ? (
@@ -834,7 +830,7 @@ export default function SitesPage() {
                   <InstanceTableView
                     instances={filteredInstances}
                     isActiveInstance={(id) => activeSession?.instance_id === id}
-                    userRole={selectedSite.role}
+                    canManage={canManage}
                     reachability={reachabilityFor}
                     connectingId={connect?.running ? connect.instanceId : null}
                     connectError={connectError}
@@ -852,7 +848,7 @@ export default function SitesPage() {
                         key={instance.id}
                         instance={instance}
                         isActive={activeSession?.instance_id === instance.id}
-                        userRole={selectedSite.role}
+                        canManage={canManage}
                         reachability={reachabilityFor(instance.id)}
                         connecting={connect?.running === true && connect.instanceId === instance.id}
                         connectError={connectError?.instanceId === instance.id ? connectError.message : null}
@@ -939,11 +935,11 @@ export default function SitesPage() {
       />
 
       {/* Full Backup & Restore Modal */}
-      {canBackup && (
+      {canManage && (
         <BackupRestoreModal
           open={backupRestoreOpen}
           onOpenChange={setBackupRestoreOpen}
-          onRestored={handleRestored}
+          onRestored={reloadAll}
         />
       )}
 

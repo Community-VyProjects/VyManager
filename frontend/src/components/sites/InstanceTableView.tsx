@@ -28,7 +28,8 @@ import { ReachabilityDot } from "./ReachabilityDot";
 interface InstanceTableViewProps {
   instances: Instance[];
   isActiveInstance: (instanceId: string) => boolean;
-  userRole: string;
+  /** The signed-in user may edit, move and delete instances: a System Administrator. */
+  canManage: boolean;
   reachability?: (instanceId: string) => ReachabilityState;
   /** The instance being connected to. */
   connectingId: string | null;
@@ -48,7 +49,7 @@ const COLUMNS = 6;
 export function InstanceTableView({
   instances,
   isActiveInstance,
-  userRole,
+  canManage,
   reachability,
   connectingId,
   connectError,
@@ -157,7 +158,7 @@ export function InstanceTableView({
                       )}
 
                       {/* Actions Dropdown */}
-                      {userRole === "ADMIN" && (
+                      {canManage && (
                         <DropdownMenu>
                           <DropdownMenuTrigger asChild>
                             <Button

@@ -31,7 +31,6 @@
     "disconnectFailed": "Failed to disconnect"
   },
   "page": {
-    "addFirstInstance": "Add First Instance",
     "addSite": "Add Site",
     "backupRestore": "Backup & Restore",
     "cardsView": "Card view",
@@ -88,8 +87,8 @@
     "site": "Site",
     "sshKey": "SSH Key",
     "sshKeyAdminOnly": "SSH key management requires System Administrator access.",
-    "sshKeyConnectFirst": "Connect to this instance to set up its SSH key.",
-    "sshKeySaveUsernameFirst": "Save the SSH username before setting up its key.",
+    "sshKeyConnectFirst": "Connect to this instance to generate its SSH key.",
+    "sshKeySaveUsernameFirst": "Save the SSH username before generating a key.",
     "sshPort": "SSH Port",
     "sshUsername": "SSH Username",
     "tabBasic": "Basic Info",

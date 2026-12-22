@@ -200,15 +200,13 @@ export function InstanceModal({
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        {sites
-                          .filter((s) => s.role === "ADMIN")
-                          .map((s) => (
-                            <SelectItem key={s.id} value={s.id}>
-                              {s.id === existing.site_id
-                                ? t("instanceModal.currentSiteOption", { name: s.name })
-                                : s.name}
-                            </SelectItem>
-                          ))}
+                        {sites.map((s) => (
+                          <SelectItem key={s.id} value={s.id}>
+                            {s.id === existing.site_id
+                              ? t("instanceModal.currentSiteOption", { name: s.name })
+                              : s.name}
+                          </SelectItem>
+                        ))}
                       </SelectContent>
                     </Select>
                   </div>

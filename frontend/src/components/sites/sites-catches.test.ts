@@ -103,24 +103,35 @@ describe("the sites screens' catches", () => {
   it("offer Backup & Restore to a System Administrator only, as its routes require", () => {
     for (const [path, opener] of [[PAGE, "setBackupRestoreOpen(true)"], [ADMIN_PAGE, "setBackupOpen(true)"]]) {
       const source = readFileSync(path, "utf8");
-      assert.match(source, /const canBackup = isSystemAdministrator\(session\?\.user\);/, path);
-      assert.match(source, /\{canBackup && \(\n\s*<BackupRestoreModal\n/, path);
+      assert.match(source, /const canManage = isSystemAdministrator\(session\?\.user\);/, path);
+      assert.match(source, /\{canManage && \(\n\s*<BackupRestoreModal\n/, path);
       assert.equal(source.match(/<BackupRestoreModal\b/g)?.length, 1, path);
       // The one control that opens it sits under the same gate.
       assert.equal(source.split(opener).length - 1, 1, path);
       const before = source.slice(0, source.indexOf(opener));
-      const gate = before.lastIndexOf("{canBackup && (");
+      const gate = before.lastIndexOf("{canManage && (");
       assert.ok(gate >= 0, path);
       assert.doesNotMatch(before.slice(gate + 1), /\n\s*\)\}\n/, path);
     }
   });
 
-  it("read the lists again from Refresh, and the update rollup with every change of the instances", () => {
+  it("read the update rollup again with every re-read of the instances: Refresh, a change, a restore", () => {
     const page = readFileSync(PAGE, "utf8");
+    // The one re-read of the instances takes the rollup with it; nothing else bumps the counter.
+    assert.match(page, /const reloadInstances = \(\) => \{\n\s*setInstancesReload\(\(count\) => count \+ 1\);\n\s*void refreshUpdates\(\);\n\s*\};/);
+    assert.equal(page.match(/setInstancesReload\(/g)?.length, 1);
     assert.match(page, /const reloadAll = \(\) => \{\n\s*reloadSites\(\);\n\s*reloadInstances\(\);\n\s*\};/);
     assert.match(page, /onClick=\{reloadAll\}\n\s*disabled=\{busy\}/);
-    assert.match(page, /const handleInstanceSuccess = \(\) => \{\n\s*reloadInstances\(\);\n\s*void refreshUpdates\(\);/);
-    assert.match(page, /const handleRestored = \(\) => \{\n\s*reloadAll\(\);\n\s*void refreshUpdates\(\);/);
+    assert.match(page, /const handleInstanceSuccess = \(\) => \{\n\s*reloadInstances\(\);/);
+    assert.match(page, /onRestored=\{reloadAll\}/);
+  });
+
+  it("can retry a failed read of the appliance's instance", () => {
+    const admin = readFileSync(ADMIN_PAGE, "utf8");
+    assert.match(admin, /<FormErrorLine message=\{error\} \/>\n\s*<\/div>\n\s*<Button variant="ghost" size="sm" onClick=\{reloadInstance\} disabled=\{loading\}>/);
+    assert.match(admin, /\{tc\("retry"\)\}/);
+    // The error is kept while the retry runs.
+    assert.ok(admin.indexOf("{error ? (") < admin.indexOf(") : loading ? ("));
   });
 
   it("put no block element inside a button", () => {
