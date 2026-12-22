@@ -1,0 +1,95 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { NO_PERMISSIONS, permissionsAfterFailure, permissionsShown, type PermissionsState } from "./permissions-state";
+
+const routerA: PermissionsState = {
+  answeredFor: "router-a",
+  permissions: { FIREWALL: "WRITE", NAT: "READ" },
+  hasActiveSession: true,
+  instanceId: "router-a",
+  error: null,
+};
+
+describe("a failed permissions read", () => {
+  it("keeps the last answer when it was for the same instance", () => {
+    assert.deepEqual(permissionsAfterFailure(routerA, "router-a", "Backend down"), {
+      ...routerA,
+      error: "Backend down",
+    });
+  });
+
+  it("leaves no permissions when the last answer was for another instance", () => {
+    assert.deepEqual(permissionsAfterFailure(routerA, "router-b", { key: "fetchFailed" }), {
+      answeredFor: "router-b",
+      permissions: {},
+      hasActiveSession: false,
+      error: { key: "fetchFailed" },
+    });
+    // Disconnecting counts as another instance too.
+    assert.deepEqual(permissionsAfterFailure(routerA, "", "Refused").permissions, {});
+    assert.equal("instanceId" in permissionsAfterFailure(routerA, "router-b", "Refused"), false);
+  });
+
+  it("leaves no permissions when the first read fails", () => {
+    assert.deepEqual(permissionsAfterFailure(NO_PERMISSIONS, "router-a", "Refused"), {
+      answeredFor: "router-a",
+      permissions: {},
+      hasActiveSession: false,
+      error: "Refused",
+    });
+  });
+
+  it("keeps an earlier failure's cleared state on a second failure for the same instance", () => {
+    const first = permissionsAfterFailure(routerA, "router-b", "Refused");
+    assert.deepEqual(permissionsAfterFailure(first, "router-b", "Refused again"), { ...first, error: "Refused again" });
+  });
+});
+
+describe("what the hook answers with", () => {
+  const nothing = { permissions: {}, hasActiveSession: false, isLoading: true, error: null };
+
+  it("is nothing before the first read answers", () => {
+    assert.deepEqual(permissionsShown(NO_PERMISSIONS, "router-a"), nothing);
+    assert.deepEqual(permissionsShown(NO_PERMISSIONS, ""), nothing);
+  });
+
+  it("is the answer for the active instance", () => {
+    assert.deepEqual(permissionsShown(routerA, "router-a"), {
+      permissions: { FIREWALL: "WRITE", NAT: "READ" },
+      hasActiveSession: true,
+      instanceId: "router-a",
+      isLoading: false,
+      error: null,
+    });
+  });
+
+  it("is nothing while the read for a newly active instance runs", () => {
+    const shown = permissionsShown(routerA, "router-b");
+    assert.deepEqual(shown, nothing);
+    assert.equal("instanceId" in shown, false);
+    // Disconnecting is a change of instance too.
+    assert.deepEqual(permissionsShown(routerA, ""), nothing);
+  });
+
+  it("is nothing, with the error, after the read for another instance failed", () => {
+    const failed = permissionsAfterFailure(routerA, "router-b", "Refused");
+    assert.deepEqual(permissionsShown(failed, "router-b"), {
+      permissions: {},
+      hasActiveSession: false,
+      instanceId: undefined,
+      isLoading: false,
+      error: "Refused",
+    });
+  });
+
+  it("keeps the answer, with the error, after a read for the same instance failed", () => {
+    const failed = permissionsAfterFailure(routerA, "router-a", { key: "fetchFailed" });
+    assert.deepEqual(permissionsShown(failed, "router-a"), {
+      permissions: { FIREWALL: "WRITE", NAT: "READ" },
+      hasActiveSession: true,
+      instanceId: "router-a",
+      isLoading: false,
+      error: { key: "fetchFailed" },
+    });
+  });
+});

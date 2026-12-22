@@ -4,8 +4,6 @@
     "subtitle": "用户、认证、令牌、备份以及此路由器的实例设置。",
     "tabs": {
       "instance": "此路由器",
-      "users": "用户",
-      "authentication": "认证",
       "backup": "备份"
     },
     "loadFailed": "加载实例失败",
@@ -21,12 +19,11 @@
     "title": "组织",
     "subtitle": "站点、实例和访问权限的租户边界。仅限系统管理员。",
     "new": "新建组织",
-    "loading": "正在加载…",
     "loadFailed": "加载组织失败",
     "loadMembersFailed": "加载成员失败",
     "createFailed": "创建组织失败",
     "enforcementOffWarning": "已存在多个组织，但组织强制隔离（ORG_ENFORCEMENT）未启用，因此它们之间并未相互隔离。",
-    "deleteConfirm": "删除组织“{name}”？此操作无法撤销。",
+    "deleteConfirm": "删除组织 <strong>{name}</strong>？",
     "deleteFailed": "删除组织失败",
     "addMemberFailed": "添加成员失败",
     "changeRoleFailed": "更改角色失败",
@@ -35,11 +32,21 @@
     "loadingMembers": "正在加载成员…",
     "noMembers": "暂无成员。",
     "removeMember": "移除成员",
-    "addUserPlaceholder": "添加用户…",
     "allMembers": "所有用户均已是成员",
-    "namePlaceholder": "组织名称",
-    "descriptionPlaceholder": "描述（可选）",
-    "create": "创建"
+    "create": "创建",
+    "edit": "编辑组织",
+    "newDescription": "标识符由名称生成，之后不会更改。",
+    "editDescription": "标识符 <strong>{id}</strong> 保持不变。",
+    "nameRequired": "组织名称为必填项",
+    "updateFailed": "更新组织失败",
+    "memberCount": "{count, plural, one {# 位成员} other {# 位成员}}",
+    "editNamed": "编辑组织 {name}",
+    "deleteNamed": "删除组织 {name}",
+    "user": "用户",
+    "selectUser": "选择用户",
+    "roleOf": "{name} 的角色",
+    "removeMemberNamed": "移除成员 {name}",
+    "removeMemberConfirm": "将 <strong>{email}</strong> 从组织 <strong>{name}</strong> 中移除？"
   },
   "orgRoles": {
     "OWNER": "所有者",
@@ -47,7 +54,6 @@
     "MEMBER": "成员"
   },
   "switcher": {
-    "switch": "切换组织",
     "organization": "组织"
   },
   "tokens": {
@@ -61,19 +67,18 @@
     "colAccess": "访问范围",
     "colLastUsed": "上次使用",
     "colExpires": "过期时间",
-    "loading": "正在加载…",
     "empty": "暂无令牌。创建一个即可开始使用。",
     "scopeReadOnly": "只读",
     "scopeFull": "完全",
-    "accessInstances": "{count, plural, one {# 个实例} other {# 个实例}}",
     "accessSites": "{count, plural, one {# 个站点} other {# 个站点}}",
     "accessAll": "全部",
     "statusRevoked": "已吊销",
     "statusExpired": "已过期",
     "statusActive": "有效",
     "revoke": "吊销",
-    "revokeTitle": "吊销“{name}”？",
-    "revokeDescription": "使用此令牌的所有客户端将立即失去访问权限。此操作无法撤销。"
+    "revokeTitle": "吊销令牌",
+    "revokeConfirm": "吊销令牌 <strong>{name}</strong>？",
+    "revokeNamed": "吊销令牌 {name}"
   },
   "createToken": {
     "title": "创建 API 令牌",
@@ -98,7 +103,7 @@
     "accessInstances": "指定实例",
     "noSites": "没有可用的站点。",
     "noInstancesInSite": "没有实例。",
-    "noInstances": "没有可用的实例。",
-    "submit": "创建令牌"
+    "submit": "创建令牌",
+    "nameRequired": "令牌名称为必填项"
   }
 }

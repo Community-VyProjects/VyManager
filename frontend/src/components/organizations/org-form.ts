@@ -1,0 +1,57 @@
+/**
+ * Decisions of the organizations panel, kept out of React so they can be tested.
+ */
+
+import type { Organization, OrgMember } from "@/lib/api/organizations";
+
+/** The organization every deployment has; the backend refuses to delete it, so the panel offers no delete for it. */
+export const DEFAULT_ORG_ID = "default";
+
+export interface OrgDraft {
+  name: string;
+  description: string;
+}
+
+export const orgDraftFrom = (existing: Pick<Organization, "name" | "description"> | null): OrgDraft => ({
+  name: existing?.name ?? "",
+  description: existing?.description ?? "",
+});
+
+/**
+ * What an edit sends: only the fields that changed, or null when nothing did. A cleared description
+ * is sent as an empty text, since the backend keeps the stored one for a missing or null field.
+ */
+export function orgUpdatePatch(
+  existing: Pick<Organization, "name" | "description">,
+  draft: OrgDraft,
+): { name?: string; description?: string } | null {
+  const patch: { name?: string; description?: string } = {};
+  const name = draft.name.trim();
+  if (name !== existing.name) patch.name = name;
+  const description = draft.description.trim();
+  if (description !== (existing.description ?? "").trim()) patch.description = description;
+  return Object.keys(patch).length === 0 ? null : patch;
+}
+
+/** The users the add-member picker offers: those not yet a member, by email. */
+export function addableUsers<User extends { id: string; email: string }>(
+  users: User[],
+  members: Pick<OrgMember, "userId">[],
+): User[] {
+  const memberIds = new Set(members.map((member) => member.userId));
+  return users.filter((user) => !memberIds.has(user.id)).sort((a, b) => a.email.localeCompare(b.email));
+}
+
+/** What the panel's confirm was opened for: the row ids, and the names shown in its question. */
+export type OrgConfirmSubject =
+  | { kind: "organization"; id: string; name: string }
+  | { kind: "member"; orgId: string; userId: string; email: string; orgName: string };
+
+/** Whether the subject is still on screen: the organization listed, the member in the expanded organization. */
+export function orgConfirmSubjectPresent(
+  subject: OrgConfirmSubject,
+  shown: { orgIds: string[]; expandedOrgId: string | null; memberIds: string[] },
+): boolean {
+  if (subject.kind === "organization") return shown.orgIds.includes(subject.id);
+  return shown.expandedOrgId === subject.orgId && shown.memberIds.includes(subject.userId);
+}

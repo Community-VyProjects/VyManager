@@ -319,6 +319,10 @@ jobs:
         working-directory: frontend
         run: npm run test:sites-form
 
+      - name: Run administration panel form tests
+        working-directory: frontend
+        run: npm run test:administration-forms
+
       - name: Run host mapping form tests
         working-directory: frontend
         run: npm run test:host-mapping-form

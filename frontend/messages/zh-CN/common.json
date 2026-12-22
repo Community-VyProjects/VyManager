@@ -107,5 +107,8 @@
   "server": "服务器",
   "timezone": "时区",
   "addUser": "添加用户",
-  "notConfigured": "未配置"
+  "notConfigured": "未配置",
+  "instanceCount": "{count, plural, one {# 个实例} other {# 个实例}}",
+  "role": "角色",
+  "optionalField": "{label}<muted>（可选）</muted>"
 }

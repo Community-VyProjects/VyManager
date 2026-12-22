@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import {
@@ -11,15 +11,21 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Loader2, AlertCircle } from "lucide-react";
+import { Loader2, Lock } from "lucide-react";
 import { SiteRole, type UserListItem } from "@/lib/api/user-management";
-import { ApiError } from "@/lib/types/api";
+import { answeredMessage } from "@/lib/api-error";
 import { modalIsEdit, modalWriteKind } from "@/lib/modal-mode";
 import {
+  PASSWORD_MIN,
+  buildUserUpdate,
+  changeTouchesCaller,
   emptyUserDraft,
+  siteRoleHintKey,
+  siteRoleLocked,
   submitUserCreate,
   submitUserUpdate,
   userDraftFrom,
@@ -32,40 +38,87 @@ interface UserModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
+  /** The user to edit, or null to create one. The tab mounts the dialog anew per open. */
   existing?: UserListItem | null;
+  /** Who is signed in. */
+  callerId: string | null;
+  /** Called after a save changed what the caller's own session holds. */
+  onCallerChanged: () => void;
 }
 
-export function UserModal({ open, onOpenChange, onSuccess, existing }: UserModalProps) {
+const muted = (chunks: ReactNode) => <span className="text-muted-foreground text-xs">{chunks}</span>;
+
+export function UserModal({ open, onOpenChange, onSuccess, existing, callerId, onCallerChanged }: UserModalProps) {
+  const t = useTranslations("userManagement");
+  const isEdit = modalIsEdit(existing);
+  const [busy, setBusy] = useState(false);
+
+  const handleOpenChange = (next: boolean) => {
+    if (!next && busy) return;
+    onOpenChange(next);
+  };
+
+  const handleSaved = () => {
+    onSuccess();
+    onOpenChange(false);
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{isEdit ? t("form.editTitle") : t("form.createTitle")}</DialogTitle>
+          <DialogDescription>{isEdit ? t("form.editDescription") : t("form.createDescription")}</DialogDescription>
+        </DialogHeader>
+
+        {/* What is typed lives in the form below, which is gone once the dialog has closed. */}
+        <UserForm
+          existing={existing ?? null}
+          callerId={callerId}
+          onCallerChanged={onCallerChanged}
+          onSaved={handleSaved}
+          onCancel={() => handleOpenChange(false)}
+          onBusyChange={setBusy}
+        />
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+interface UserFormProps {
+  existing: UserListItem | null;
+  callerId: string | null;
+  onCallerChanged: () => void;
+  onSaved: () => void;
+  onCancel: () => void;
+  /** Reported when a save starts and when it ends, so the dialog does not close meanwhile. */
+  onBusyChange: (busy: boolean) => void;
+}
+
+function UserForm({ existing, callerId, onCallerChanged, onSaved, onCancel, onBusyChange }: UserFormProps) {
   const t = useTranslations("userManagement");
   const tc = useTranslations("common");
   const isEdit = modalIsEdit(existing);
-  const [draft, setDraft] = useState<UserDraft>(emptyUserDraft());
-  const [loading, setLoading] = useState(false);
+  // The SSO group mapping sets this user's site role on every login: it is not edited here.
+  const roleLocked = siteRoleLocked(existing);
+  const [draft, setDraft] = useState<UserDraft>(() => (existing ? userDraftFrom(existing) : emptyUserDraft()));
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (!open) return;
-    if (existing) {
-      setDraft(userDraftFrom(existing));
-    } else {
-      setDraft(emptyUserDraft());
-    }
-    setError(null);
-  }, [open, existing]);
+  const patch = (fields: Partial<UserDraft>) => setDraft((current) => ({ ...current, ...fields }));
 
-  const patch = (fields: Partial<UserDraft>) => setDraft((d) => ({ ...d, ...fields }));
+  const handleSubmit = async (event: FormEvent) => {
+    event.preventDefault();
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-
-    const validationError = isEdit ? validateUserShared(draft) : validateUserCreate(draft);
+    const validationError = existing ? validateUserShared(draft, existing.email) : validateUserCreate(draft);
     if (validationError) {
-      setError(t(validationError));
+      setError(t(validationError, { min: PASSWORD_MIN }));
       return;
     }
 
     const write = modalWriteKind(existing ? { name: existing.id } : null);
-    setLoading(true);
+    setSaving(true);
+    onBusyChange(true);
     setError(null);
 
     try {
@@ -74,171 +127,113 @@ export function UserModal({ open, onOpenChange, onSuccess, existing }: UserModal
       } else {
         await submitUserCreate(draft);
       }
-      onSuccess();
-      onOpenChange(false);
     } catch (err) {
-      setError(
-        (err as ApiError).message ||
-          (isEdit ? t("form.updateFailed") : t("form.createFailed")),
-      );
+      setError(answeredMessage(err, isEdit ? t("form.updateFailed") : t("form.createFailed")));
+      return;
     } finally {
-      setLoading(false);
+      setSaving(false);
+      onBusyChange(false);
     }
+    // The save succeeded. An edit of the caller's own account changes what their session holds.
+    if (existing && changeTouchesCaller(existing.id, callerId, buildUserUpdate(existing, draft))) onCallerChanged();
+    onSaved();
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{isEdit ? t("form.editTitle") : t("form.createTitle")}</DialogTitle>
-          <DialogDescription>
-            {isEdit
-              ? t("form.editDescription")
-              : t("form.createDescription")}
-          </DialogDescription>
-        </DialogHeader>
+    // The validators own the messages: the browser's own checks would show its text, in its language.
+    <form onSubmit={handleSubmit} noValidate className="min-w-0 space-y-4">
+      <fieldset disabled={saving} className="min-w-0 space-y-4">
+        <FormErrorLine message={error} />
 
-        <form onSubmit={handleSubmit} className="space-y-4">
-          {error && (
-            <div className="bg-destructive/10 border border-destructive/20 rounded-lg p-3 flex items-start gap-3">
-              <AlertCircle className="h-5 w-5 text-destructive flex-shrink-0 mt-0.5" />
-              <p className="text-sm text-destructive">{error}</p>
-            </div>
+        <div className="space-y-2">
+          <Label htmlFor="user-name">{tc.rich("optionalField", { label: tc("name"), muted })}</Label>
+          <Input
+            id="user-name"
+            placeholder={t("form.namePlaceholder")}
+            value={draft.name}
+            onChange={(event) => patch({ name: event.target.value })}
+          />
+        </div>
+
+        <div className="space-y-2">
+          <Label htmlFor="user-email">{t("form.email")}</Label>
+          <Input
+            id="user-email"
+            type="email"
+            value={draft.email}
+            onChange={(event) => patch({ email: event.target.value })}
+          />
+        </div>
+
+        <div className="space-y-2">
+          <Label htmlFor="user-site-role">{t("form.siteRole")}</Label>
+          <Select
+            value={draft.siteRole}
+            onValueChange={(value) => patch({ siteRole: value as SiteRole })}
+            disabled={saving || roleLocked}
+          >
+            <SelectTrigger id="user-site-role">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={SiteRole.ADMIN}>{t("roles.admin")}</SelectItem>
+              <SelectItem value={SiteRole.VIEWER}>{t("roles.viewer")}</SelectItem>
+            </SelectContent>
+          </Select>
+          {roleLocked ? (
+            <p className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+              <Lock className="h-3 w-3" />
+              {t("access.siteRoleSso")}
+            </p>
+          ) : (
+            <p className="text-xs text-muted-foreground">{t(siteRoleHintKey(draft.siteRole))}</p>
           )}
+        </div>
 
-          <div className="space-y-2">
-            <Label htmlFor="name">
-              {tc("name")} <span className="text-muted-foreground text-xs">({tc("optional")})</span>
-            </Label>
-            <Input
-              id="name"
-              placeholder={t("form.namePlaceholder")}
-              value={draft.name}
-              onChange={(e) => patch({ name: e.target.value })}
-              disabled={loading}
-            />
-          </div>
-
-          <div className="space-y-2">
-            <Label htmlFor="email">
-              {t("form.email")} {!isEdit && <span className="text-destructive">*</span>}
-            </Label>
-            <Input
-              id="email"
-              type="email"
-              placeholder="john@example.com"
-              value={draft.email}
-              onChange={(e) => patch({ email: e.target.value })}
-              disabled={loading}
-              required={!isEdit}
-            />
-          </div>
-
-          <div className="space-y-2">
-            <Label htmlFor="siteRole">
-              {t("form.siteRole")} {!isEdit && <span className="text-destructive">*</span>}
-            </Label>
-            <Select
-              value={draft.siteRole}
-              onValueChange={(value) => patch({ siteRole: value as SiteRole })}
-              disabled={loading}
-            >
-              <SelectTrigger id="siteRole">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value={SiteRole.ADMIN}>
-                  <div className="flex flex-col">
-                    <span className="font-medium">{t("roles.admin")}</span>
-                    <span className="text-xs text-muted-foreground">{t("form.adminHint")}</span>
-                  </div>
-                </SelectItem>
-                <SelectItem value={SiteRole.VIEWER}>
-                  <div className="flex flex-col">
-                    <span className="font-medium">{t("roles.viewer")}</span>
-                    <span className="text-xs text-muted-foreground">{t("form.viewerHint")}</span>
-                  </div>
-                </SelectItem>
-              </SelectContent>
-            </Select>
-            {!isEdit && (
-              <p className="text-xs text-muted-foreground">
-                {t("form.siteRoleHint")}
-              </p>
-            )}
-          </div>
-
-          <div className="space-y-2">
-            <Label htmlFor="password">
-              {isEdit ? (
-                <>
-                  {t("form.newPassword")}{" "}
-                  <span className="text-muted-foreground text-xs">{t("form.keepCurrent")}</span>
-                </>
-              ) : (
-                <>
-                  {t("form.password")} <span className="text-destructive">*</span>
-                </>
-              )}
-            </Label>
-            <Input
-              id="password"
-              type="password"
-              placeholder={t("form.passwordPlaceholder")}
-              value={draft.password}
-              onChange={(e) => patch({ password: e.target.value })}
-              disabled={loading}
-              required={!isEdit}
-              minLength={isEdit ? undefined : 8}
-            />
-            {!isEdit && (
-              <p className="text-xs text-muted-foreground">{t("form.passwordHint")}</p>
-            )}
-          </div>
-
-          {(!isEdit || draft.password) && (
+        {/* A password is set on create only: the backend changes one through the reset flow. */}
+        {!isEdit && (
+          <>
             <div className="space-y-2">
-              <Label htmlFor="confirmPassword">
-                {isEdit ? t("form.confirmNewPassword") : (
-                  <>
-                    {t("form.confirmPassword")} <span className="text-destructive">*</span>
-                  </>
-                )}
-              </Label>
+              <Label htmlFor="user-password">{tc("password")}</Label>
               <Input
-                id="confirmPassword"
+                id="user-password"
                 type="password"
-                placeholder={isEdit ? t("form.reenterNewPassword") : t("form.reenterPassword")}
+                autoComplete="new-password"
+                value={draft.password}
+                onChange={(event) => patch({ password: event.target.value })}
+              />
+              <p className="text-xs text-muted-foreground">{t("form.passwordHint", { min: PASSWORD_MIN })}</p>
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="user-confirm-password">{t("form.confirmPassword")}</Label>
+              <Input
+                id="user-confirm-password"
+                type="password"
+                autoComplete="new-password"
                 value={draft.confirmPassword}
-                onChange={(e) => patch({ confirmPassword: e.target.value })}
-                disabled={loading}
-                required={!isEdit || !!draft.password}
+                onChange={(event) => patch({ confirmPassword: event.target.value })}
               />
             </div>
-          )}
+          </>
+        )}
+      </fieldset>
 
-          <DialogFooter>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => onOpenChange(false)}
-              disabled={loading}
-            >
-              {tc("cancel")}
-            </Button>
-            <Button type="submit" disabled={loading}>
-              {loading && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
-              {loading
-                ? isEdit
-                  ? t("form.updating")
-                  : tc("creating")
-                : isEdit
-                  ? t("form.updateSubmit")
-                  : t("form.createTitle")}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+      <DialogFooter>
+        <Button type="button" variant="outline" onClick={onCancel} disabled={saving}>
+          {tc("cancel")}
+        </Button>
+        <Button type="submit" disabled={saving}>
+          {saving && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
+          {saving
+            ? isEdit
+              ? t("form.updating")
+              : tc("creating")
+            : isEdit
+              ? t("form.updateSubmit")
+              : t("form.createTitle")}
+        </Button>
+      </DialogFooter>
+    </form>
   );
 }

@@ -426,16 +426,22 @@ export default function SitesPage() {
     return null;
   }
 
+  // Authentication and organizations are System Administrator screens: every one of their backend
+  // routes refuses anyone else. User management holds each user's own two-factor settings (the
+  // panel gates its users and instances tabs itself), and API tokens are each user's own.
   const navItems: { section: NavSection; icon: LucideIcon; label: string }[] = [
     { section: "sites", icon: Building2, label: t("page.navSites") },
     { section: "user-management", icon: Users, label: t("page.navUserManagement") },
-    { section: "authentication", icon: KeyRound, label: t("page.navAuthentication") },
+    ...(canManage
+      ? [{ section: "authentication" as const, icon: KeyRound, label: t("page.navAuthentication") }]
+      : []),
     { section: "api-tokens", icon: Key, label: t("page.navApiTokens") },
-    // Organizations (System Administrators only)
-    ...(isSystemAdministrator(session?.user)
+    ...(canManage
       ? [{ section: "organizations" as const, icon: Building2, label: t("page.navOrganizations") }]
       : []),
   ];
+  // A section that is not offered (any more) resolves to the sites.
+  const shownSection: NavSection = navItems.some((item) => item.section === selectedSection) ? selectedSection : "sites";
 
   return (
     <div className="flex h-screen overflow-hidden bg-background">
@@ -472,7 +478,7 @@ export default function SitesPage() {
                 </div>
               )}
               {navItems.map(({ section, icon: Icon, label }) => {
-                const current = selectedSection === section;
+                const current = shownSection === section;
                 return (
                   <button
                     key={section}
@@ -514,7 +520,7 @@ export default function SitesPage() {
                   <p className="text-xs font-semibold text-foreground truncate">
                     {session?.user?.name || session?.user?.email || t("page.userFallback")}
                   </p>
-                  {isSystemAdministrator(session?.user) && (
+                  {canManage && (
                     <p className="text-[10px] text-muted-foreground truncate">
                       {t("page.systemAdministrator")}
                     </p>
@@ -535,7 +541,7 @@ export default function SitesPage() {
         </div>
 
         {/* Middle Submenu - Site List */}
-        {selectedSection === "sites" && (
+        {shownSection === "sites" && (
           <div className="w-80 border-r border-border bg-card flex flex-col h-full">
             <div className="p-6 pb-4">
               <div className="flex items-center justify-between mb-4">
@@ -711,7 +717,7 @@ export default function SitesPage() {
 
         {/* Right Main Content - Instances */}
         <div className="flex-1 flex flex-col">
-          {selectedSection === "sites" && selectedSite ? (
+          {shownSection === "sites" && selectedSite ? (
             <>
               {/* Header */}
               <div className="p-6 pb-4 border-b border-border">
@@ -864,19 +870,19 @@ export default function SitesPage() {
                 )}
               </div>
             </>
-          ) : selectedSection === "user-management" ? (
+          ) : shownSection === "user-management" ? (
             <div className="flex-1 overflow-auto p-6">
               <UserManagement />
             </div>
-          ) : selectedSection === "authentication" ? (
+          ) : shownSection === "authentication" ? (
             <div className="flex-1 overflow-auto p-6">
               <AuthenticationSettings />
             </div>
-          ) : selectedSection === "api-tokens" ? (
+          ) : shownSection === "api-tokens" ? (
             <div className="flex-1 overflow-auto p-6">
               <ApiTokensPanel />
             </div>
-          ) : selectedSection === "organizations" ? (
+          ) : shownSection === "organizations" ? (
             <div className="flex-1 overflow-auto p-6">
               <OrgManagement />
             </div>
