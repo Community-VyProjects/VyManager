@@ -34,8 +34,10 @@ interface FeaturePermissionTreeProps {
   /** The id of the text that names this picker in the dialog. */
   labelledBy: string;
   /**
-   * The dialog is saving. Only the Radix checkboxes read it: the caller's `fieldset` already locks
-   * the native controls (preset buttons, filter, category triggers), which it does not reach.
+   * The choice may not change: the dialog is saving, or part of it is already applied. It locks
+   * every control that changes the value (the checkboxes and the presets). The filter and the
+   * category triggers change nothing and stay usable; while saving the caller's `fieldset` locks
+   * those as well.
    */
   disabled?: boolean;
 }
@@ -100,13 +102,13 @@ export function FeaturePermissionTree({ value, onChange, labelledBy, disabled = 
     <div className="space-y-2" role="group" aria-labelledby={labelledBy}>
       <div className="flex items-center gap-2">
         <div className="flex gap-1">
-          <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => applyAll("view")}>
+          <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => applyAll("view")} disabled={disabled}>
             {t("tree.allView")}
           </Button>
-          <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => applyAll("edit")}>
+          <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => applyAll("edit")} disabled={disabled}>
             {t("tree.allEdit")}
           </Button>
-          <Button type="button" size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => applyAll("clear")}>
+          <Button type="button" size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => applyAll("clear")} disabled={disabled}>
             {tc("clear")}
           </Button>
         </div>

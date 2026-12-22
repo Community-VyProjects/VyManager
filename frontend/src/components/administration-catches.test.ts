@@ -426,6 +426,14 @@ describe("the grant editor", () => {
     const editor = read(EDITOR);
     assert.match(editor, /if \(applied\) setChoiceLocked\(true\);\n\s*if \(changed\) onSaved\(\);/);
     assert.equal(editor.match(/disabled=\{saving \|\| choiceLocked\}/g)?.length, 2);
+    // The lock reaches every control of the feature picker that changes the choice: no fieldset
+    // covers the locked state, so the presets take it from the prop as the checkboxes do.
+    const tree = read("src/components/authentication/FeaturePermissionTree.tsx");
+    for (const preset of ["view", "edit", "clear"]) {
+      assert.match(tree, new RegExp(`onClick=\\{\\(\\) => applyAll\\("${preset}"\\)\\} disabled=\\{disabled\\}>`), preset);
+    }
+    assert.equal(tree.match(/onClick=\{\(\) => applyAll\(/g)?.length, 3);
+    assert.equal(tree.match(/<Checkbox\b/g)?.length, tree.match(/^\s*disabled=\{disabled\}$/gm)?.length);
     assert.match(editor, /\{choiceLocked && <p className="text-sm text-muted-foreground">\{t\("grant\.partApplied"\)\}<\/p>\}/);
     assert.equal(editor.match(/setChoiceLocked\(/g)?.length, 1);
     // A role mapping update stores what it is sent, so its retry sends every grant again and locks nothing.
