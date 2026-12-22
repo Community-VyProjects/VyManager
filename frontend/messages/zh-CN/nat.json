@@ -175,6 +175,7 @@
     "domainGroup": "域名组",
     "macGroup": "MAC 组",
     "invertMatch": "反向匹配",
+    "invertMatchPortGroup": "反向匹配（除此端口组外的所有端口）",
     "portGroup": "端口组",
     "packetType": "数据包类型",
     "hashMethod": "哈希方法",

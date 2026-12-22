@@ -392,6 +392,17 @@ describe("source and destination rule ops", () => {
     assert.equal(ruleFields("source", SOURCE).redirect, false);
   });
 
+  it("sets and keeps an inverted port group as the lab commits it", () => {
+    const loaded = ruleFields("destination", DESTINATION);
+    const inverted = { ...loaded, destination: { ...loaded.destination, port: "", groups: { "port-group": "!T-PG" } } };
+    assert.deepEqual(ops("destination", DESTINATION, inverted), [
+      { op: "delete_destination_rule_destination_port" },
+      { op: "set_destination_rule_destination_group", value: "port-group|!T-PG" },
+    ]);
+    const stored: DestinationNATRule = { ...DESTINATION, destination: { address: "203.0.113.1", group: { "port-group": "!T-PG" } } };
+    assert.deepEqual(ops("destination", stored, ruleFields("destination", stored)), []);
+  });
+
   it("deletes ports and the port group when the protocol has no ports", () => {
     const fields = { ...ruleFields("source", SOURCE), protocol: "icmp" };
     assert.deepEqual(ops("source", SOURCE, fields), [

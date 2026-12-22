@@ -457,7 +457,7 @@ function NATPageInner() {
           <Separator />
 
           {/* Rule Type List */}
-          <ScrollArea className="flex-1 px-3">
+          <ScrollArea className="flex-1 px-3 min-h-0">
             {loading ? (
               <div className="flex items-center justify-center py-12">
                 <LoadingSpinner message="" size="sm" />

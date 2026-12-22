@@ -370,10 +370,11 @@ def test_batch_bad_nat_type_or_number_is_422(client, service, body):
     assert service.device_threads == []
 
 
-def test_batch_empty_operations_is_400(client, service):
+def test_batch_empty_operations_skips_the_device(client, service):
+    """As the NAT64 and NAT66 routers answer an empty batch (the client never posts one)."""
     resp = _post(client, [])
-    assert resp.status_code == 400, resp.text
-    assert resp.json()["detail"] == "No operations to execute"
+    assert resp.status_code == 200, resp.text
+    assert resp.json() == {"success": True, "data": {"message": "No operations to execute"}, "error": None}
     assert service.device_threads == []
 
 

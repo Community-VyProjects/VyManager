@@ -455,14 +455,15 @@ async def batch_configure_nat(http_request: Request, request: NATBatchRequest):
             raise HTTPException(status_code=400, detail=str(exc))
 
         if batch.is_empty():
-            raise HTTPException(status_code=400, detail="No operations to execute")
+            return VyOSResponse(success=True, data={"message": "No operations to execute"})
 
         response = await run_in_threadpool(service.execute_batch, batch)
+        ok = response.status == 200 and not response.error
 
         return VyOSResponse(
-            success=response.status == 200,
-            data={"message": f"NAT {request.nat_type} configuration updated"} if response.status == 200 else None,
-            error=response.error or None,
+            success=ok,
+            data={"message": f"NAT {request.nat_type} configuration updated"} if ok else None,
+            error=None if ok else response.error,
         )
 
     except HTTPException:
@@ -707,11 +708,12 @@ async def reorder_nat_rules(http_request: Request, request: ReorderNATRequest):
 
         response = await run_in_threadpool(service.execute_batch, batch)
 
+        ok = response.status == 200 and not response.error
+
         return VyOSResponse(
-            success=response.status == 200,
-            data={"message": f"Reordered {len(request.rules)} {request.nat_type} NAT rules"}
-            if response.status == 200 else None,
-            error=response.error or None,
+            success=ok,
+            data={"message": f"Reordered {len(request.rules)} {request.nat_type} NAT rules"} if ok else None,
+            error=None if ok else response.error,
         )
 
     except HTTPException:

@@ -103,12 +103,17 @@ export interface DestinationNATRule {
   log: boolean;
 }
 
+/** The one leaf under a static rule's `destination` and `translation`. */
+export interface StaticNATAddress {
+  address?: string | null;
+}
+
 export interface StaticNATRule {
   rule_number: number;
   description?: string | null;
-  destination?: Record<string, string> | null; // {address: value}
+  destination?: StaticNATAddress | null;
   inbound_interface?: string | null;
-  translation?: Record<string, string> | null; // {address: value}
+  translation?: StaticNATAddress | null;
   log: boolean;
 }
 

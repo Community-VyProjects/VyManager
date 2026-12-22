@@ -175,6 +175,7 @@
     "domainGroup": "Domain Group",
     "macGroup": "MAC Group",
     "invertMatch": "Invert match",
+    "invertMatchPortGroup": "Invert match (all except this port group)",
     "portGroup": "Port Group",
     "packetType": "Packet Type",
     "hashMethod": "Hash Method",

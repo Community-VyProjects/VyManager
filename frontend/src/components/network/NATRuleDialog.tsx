@@ -101,6 +101,7 @@ function NATSideEditor({ side, fields, match, groupTypes, portsAllowed, fqdnSupp
   const groupValue = fields.groups[match.groupType] ?? "";
   const shownValue = match.type === "address" ? fields.address : match.type === "group" ? groupValue : "";
   const portGroup = fields.groups[PORT_GROUP] ?? "";
+  const setPortGroup = (value: string) => onChange({ ...fields, groups: { ...fields.groups, [PORT_GROUP]: value } }, match);
 
   const setShown = (value: string) => {
     if (match.type === "address") onChange({ ...fields, address: value }, match);
@@ -251,12 +252,24 @@ function NATSideEditor({ side, fields, match, groupTypes, portsAllowed, fqdnSupp
               className="font-mono"
             />
           ) : (
-            <NamedListSelect
-              id={`${idPrefix}-port-group`}
-              value={portGroup}
-              names={groupNames(PORT_GROUP)}
-              onValueChange={(name) => onChange({ ...fields, groups: { ...fields.groups, [PORT_GROUP]: name } }, match)}
-            />
+            <>
+              <NamedListSelect
+                id={`${idPrefix}-port-group`}
+                value={plain(portGroup)}
+                names={groupNames(PORT_GROUP)}
+                onValueChange={(name) => setPortGroup(name && withInvert(name, inverted(portGroup)))}
+              />
+              <div className="flex items-center space-x-2">
+                <Checkbox
+                  id={`${idPrefix}-port-group-invert`}
+                  checked={inverted(portGroup)}
+                  onCheckedChange={(checked) => setPortGroup(withInvert(portGroup, checked === true))}
+                />
+                <Label htmlFor={`${idPrefix}-port-group-invert`} className="text-sm font-normal">
+                  {t("form.invertMatchPortGroup")}
+                </Label>
+              </div>
+            </>
           )}
         </div>
       )}
