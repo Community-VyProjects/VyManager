@@ -2,7 +2,9 @@
 
 Route rules, local routes, and the list-rule pairs were the same form twice.
 They are now one modal each with existing?: T | null. List-container create
-(first-rule wizard) stays separate from description-only list edit.
+(first-rule wizard) stays separate from description-only list edit. The AS
+path, community, extcommunity and large-community lists share one screen
+(PolicyListContent) and one rule modal (PolicyListRuleModal).
 """
 
 from pathlib import Path
@@ -14,10 +16,7 @@ PAGES = REPO / "frontend/src/app/policies"
 MODALS = (
     "RouteRuleModal.tsx",
     "LocalRouteModal.tsx",
-    "AsPathListRuleModal.tsx",
-    "CommunityListRuleModal.tsx",
-    "LargeCommunityListRuleModal.tsx",
-    "ExtCommunityListRuleModal.tsx",
+    "PolicyListRuleModal.tsx",
     "AccessListRuleModal.tsx",
     "PrefixListRuleModal.tsx",
     "RouteMapRuleModal.tsx",
@@ -42,22 +41,51 @@ GONE = (
     "EditPrefixListRuleModal.tsx",
     "AddRouteMapRuleModal.tsx",
     "EditRouteMapRuleModal.tsx",
+    # The four policy list families share the PolicyList* files.
+    "AsPathListRuleModal.tsx",
+    "CommunityListRuleModal.tsx",
+    "LargeCommunityListRuleModal.tsx",
+    "ExtCommunityListRuleModal.tsx",
+    "CreateAsPathListModal.tsx",
+    "CreateCommunityListModal.tsx",
+    "CreateLargeCommunityListModal.tsx",
+    "CreateExtCommunityListModal.tsx",
+    "EditAsPathListModal.tsx",
+    "EditCommunityListModal.tsx",
+    "EditLargeCommunityListModal.tsx",
+    "EditExtCommunityListModal.tsx",
+    "DeleteAsPathListModal.tsx",
+    "DeleteCommunityListModal.tsx",
+    "DeleteLargeCommunityListModal.tsx",
+    "DeleteExtCommunityListModal.tsx",
+    "DeleteAsPathListRuleModal.tsx",
+    "DeleteCommunityListRuleModal.tsx",
+    "DeleteLargeCommunityListRuleModal.tsx",
+    "DeleteExtCommunityListRuleModal.tsx",
+    "AsPathListReorderBanner.tsx",
+    "CommunityListReorderBanner.tsx",
+    "LargeCommunityListReorderBanner.tsx",
+    "ExtCommunityListReorderBanner.tsx",
+    "policy-list-rule-form.ts",
 )
 
 PAGE_IMPORTS = (
     (PAGES / "route/page.tsx", "RouteRuleModal"),
     (PAGES / "local-route/page.tsx", "LocalRouteModal"),
-    (PAGES / "as-path-list/page.tsx", "AsPathListRuleModal"),
-    (PAGES / "community-list/page.tsx", "CommunityListRuleModal"),
-    (PAGES / "large-community-list/page.tsx", "LargeCommunityListRuleModal"),
-    (PAGES / "extcommunity-list/page.tsx", "ExtCommunityListRuleModal"),
     (PAGES / "access-list/page.tsx", "AccessListRuleModal"),
     (PAGES / "prefix-list/page.tsx", "PrefixListRuleModal"),
     (PAGES / "route-map/page.tsx", "RouteMapRuleModal"),
 )
 
+# The four policy list pages render one screen, which holds the one rule modal.
+POLICY_LIST_PAGES = (
+    (PAGES / "as-path-list/page.tsx", "as-path-list"),
+    (PAGES / "community-list/page.tsx", "community-list"),
+    (PAGES / "large-community-list/page.tsx", "large-community-list"),
+    (PAGES / "extcommunity-list/page.tsx", "extcommunity-list"),
+)
+
 FORMS = (
-    "policy-list-rule-form.ts",
     "local-route-form.ts",
     "prefix-list-rule-form.ts",
     "access-list-rule-form.ts",
@@ -77,10 +105,27 @@ def test_pages_use_unified_modals():
         src = page.read_text()
         assert f'from "@/components/policies/{modal}"' in src
         assert f"<{modal}" in src
-        gone_names = [g[:-4] for g in GONE]
+        gone_names = [g.rsplit(".", 1)[0] for g in GONE]
         for gone in gone_names:
             assert f'from "@/components/policies/{gone}"' not in src
             assert f"<{gone}" not in src
+
+
+def test_policy_list_pages_use_the_shared_screen_and_its_unified_modal():
+    gone_names = [g.rsplit(".", 1)[0] for g in GONE]
+    for page, kind in POLICY_LIST_PAGES:
+        src = page.read_text()
+        assert 'from "@/components/policies/PolicyListContent"' in src
+        assert f'<PolicyListContent kind="{kind}" />' in src
+        for gone in gone_names:
+            assert f'from "@/components/policies/{gone}"' not in src
+            assert f"<{gone}" not in src
+    content = (COMP / "PolicyListContent.tsx").read_text()
+    assert 'from "./PolicyListRuleModal"' in content
+    assert "<PolicyListRuleModal" in content
+    for gone in gone_names:
+        assert f'/{gone}"' not in content
+        assert f"<{gone}" not in content
 
 
 def test_modals_use_shared_mode_helpers():
@@ -94,7 +139,11 @@ def test_modals_use_shared_mode_helpers():
 def test_form_logic_lives_in_a_tested_module():
     for name in FORMS:
         assert (COMP / name).exists(), name
-    assert 'from "./policy-list-rule-form"' in (COMP / "AsPathListRuleModal.tsx").read_text()
+    # The policy list rule form (draft, checks, emit) lives in the save-ops module with its test.
+    save_ops = REPO / "frontend/src/lib/api/policy-list-save-ops.ts"
+    assert save_ops.exists()
+    assert save_ops.with_name("policy-list-save-ops.test.ts").exists()
+    assert 'from "@/lib/api/policy-list-save-ops"' in (COMP / "PolicyListRuleModal.tsx").read_text()
     assert 'from "./local-route-form"' in (COMP / "LocalRouteModal.tsx").read_text()
     assert 'from "./route-rule-form"' in (COMP / "RouteRuleModal.tsx").read_text()
     assert 'from "./route-map-rule-form"' in (COMP / "RouteMapRuleModal.tsx").read_text()
@@ -114,7 +163,7 @@ def test_list_container_create_edit_were_not_merged():
     assert (COMP / "EditAccessListModal.tsx").exists()
     assert (COMP / "CreatePrefixListModal.tsx").exists()
     assert (COMP / "EditPrefixListModal.tsx").exists()
-    assert (COMP / "CreateAsPathListModal.tsx").exists()
-    assert (COMP / "EditAsPathListModal.tsx").exists()
+    assert (COMP / "CreatePolicyListModal.tsx").exists()
+    assert (COMP / "EditPolicyListModal.tsx").exists()
     assert (COMP / "CreateRouteMapModal.tsx").exists()
     assert (COMP / "EditRouteMapModal.tsx").exists()
