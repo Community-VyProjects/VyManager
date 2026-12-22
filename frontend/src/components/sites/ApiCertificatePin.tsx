@@ -1,0 +1,84 @@
+"use client";
+
+import { useEffect, useState, type ReactNode } from "react";
+import { useTranslations } from "next-intl";
+import { Loader2 } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { PageConfirmDialog } from "@/components/ui/page-confirm-dialog";
+import { sessionService } from "@/lib/api/session";
+import { answeredMessage, answeredRun } from "@/lib/api-error";
+
+interface ApiCertificatePinProps {
+  instanceId: string;
+  /** Named in the reset question. */
+  instanceName: string;
+}
+
+const strong = (chunks: ReactNode) => <strong>{chunks}</strong>;
+
+/**
+ * The certificate pinned for an instance's API, with its reset. The backend pins the certificate
+ * the router presents on the first connection and refuses another one until the pin is reset.
+ */
+export function ApiCertificatePin({ instanceId, instanceName }: ApiCertificatePinProps) {
+  const t = useTranslations("sites");
+  const [fingerprint, setFingerprint] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [resetOpen, setResetOpen] = useState(false);
+
+  // The caller mounts one of these per instance, so `loading` starts true for it.
+  useEffect(() => {
+    let stale = false;
+    sessionService
+      .getApiCertificate(instanceId)
+      .then((pinned) => {
+        if (!stale) setFingerprint(pinned.fingerprint);
+      })
+      .catch((err: unknown) => {
+        if (!stale) setError(answeredMessage(err, t("apiCertificate.loadFailed")));
+      })
+      .finally(() => {
+        if (!stale) setLoading(false);
+      });
+    return () => {
+      stale = true;
+    };
+  }, [instanceId, t]);
+
+  return (
+    <div className="space-y-3">
+      <p className="text-sm font-medium">{t("apiCertificate.title")}</p>
+      <FormErrorLine message={error} />
+      {loading ? (
+        <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+      ) : fingerprint ? (
+        <>
+          <pre className="rounded-lg bg-muted p-3 text-xs font-mono whitespace-pre-wrap break-all">{fingerprint}</pre>
+          <Button type="button" variant="outline" onClick={() => setResetOpen(true)}>
+            {t("apiCertificate.reset")}
+          </Button>
+        </>
+      ) : (
+        !error && <p className="text-sm text-muted-foreground">{t("apiCertificate.notPinned")}</p>
+      )}
+
+      <PageConfirmDialog
+        open={resetOpen}
+        onOpenChange={setResetOpen}
+        action={{
+          title: t("apiCertificate.reset"),
+          description: t.rich("apiCertificate.resetConfirm", { name: instanceName, strong }),
+          confirmLabel: t("apiCertificate.reset"),
+          failedMessage: t("apiCertificate.resetFailed"),
+          run: answeredRun(() => sessionService.resetApiCertificate(instanceId), t("apiCertificate.resetFailed")),
+          onSuccess: () => {
+            setError(null);
+            setFingerprint(null);
+          },
+        }}
+      />
+    </div>
+  );
+}

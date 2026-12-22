@@ -13,6 +13,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from typing import Optional
 
 import config_revisions
+from utils import api_cert
 from middleware.auth import AuthenticationMiddleware
 from middleware.session import SessionMiddleware
 from middleware.audit import AuditMiddleware
@@ -272,6 +273,12 @@ async def lifespan(app: FastAPI):
             print(f"  ✓ Staged changes loaded ({staged})")
         # The history of staged commits is written as they happen.
         config_commits.attach(db_pool, asyncio.get_running_loop())
+        # The certificate each router's API was first seen with; no router is reached before these are read.
+        pins = await api_cert.start(db_pool)
+        if pins is None:
+            print("  ⚠ Pinned API certificates not loaded yet; routers are not reached until they are")
+        else:
+            print(f"  ✓ Pinned API certificates loaded ({pins})")
 
     # Start SSE banner poller
     poller_task = start_poller(app.state)
@@ -304,6 +311,7 @@ async def lifespan(app: FastAPI):
     await commit_confirm_state.flush_and_detach_store()
     await candidate_state.flush_and_detach_store()
     await config_commits.flush_and_detach()
+    await api_cert.stop()
 
     # Stop the revocation bus listener
     try:

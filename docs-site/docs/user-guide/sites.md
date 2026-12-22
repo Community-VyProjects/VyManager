@@ -14,7 +14,9 @@ Site Manager is the entry hub for Docker / multi-site: whenever you are not conn
 
 The site list shows every site you can see, with your role per site. Selecting a site lists its instances as cards or a table: name, host and port, active/inactive, whether you are connected, and a reachability dot.
 
-Site admins can create, edit and delete sites (deleting warns that it removes the site's instances) and manage instances: create, edit, move to another site, delete. Instance settings cover connection details (host, port, protocol, API key, verify SSL, timeout), the VyOS version, SSH username and port for monitoring/console, and per-instance commit-confirm (enabled flag plus timer minutes).
+Site admins can create, edit and delete sites (deleting warns that it removes the site's instances) and manage instances: create, edit, move to another site, delete. Instance settings cover connection details (host, port, protocol, API key, verify SSL, timeout, and the pinned API certificate with its reset), the VyOS version, SSH username and port for monitoring/console, and per-instance commit-confirm (enabled flag plus timer minutes).
+
+For routers reached over the internet, see [Reaching routers from a hosted VyManager](../operations/hosted-router-access): a WAN firewall rule at the least, a WireGuard tunnel for preference.
 
 **Connect** on an instance card makes it your active instance and takes you to the dashboard. Disconnect (in the sidebar of any page) brings you back here. Inactive instances refuse connections.
 

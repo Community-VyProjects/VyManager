@@ -307,6 +307,7 @@ model Instance {
   activeSessions    ActiveSession[]
   userInstanceRoles UserInstanceRole[]
   sshHostKeys       SshHostKey[]
+  apiCertPins       ApiCertificatePin[]
   commitConfirms    CommitConfirmSession[]
   stagedChanges     StagedChange[]
   configCommits     ConfigCommit[]
@@ -328,6 +329,22 @@ model SshHostKey {
 
   @@id([instanceId, host, port])
   @@map("ssh_host_keys")
+}
+
+// ApiCertificatePin - The certificate an instance's API presented on the first
+// connection to an address (its SHA-256 fingerprint); a later connection that
+// presents another is refused. Written by the backend only.
+model ApiCertificatePin {
+  instanceId  String
+  host        String
+  port        Int
+  fingerprint String
+  createdAt   DateTime @default(now())
+
+  instance Instance @relation(fields: [instanceId], references: [id], onDelete: Cascade)
+
+  @@id([instanceId, host, port])
+  @@map("api_certificate_pins")
 }
 
 // CommitConfirmSession - The pending commit-confirm on one router, so a

@@ -17,6 +17,7 @@ from org_scope import (
 from starlette.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
+from functools import partial
 from typing import Iterable, List, Dict, Literal, Optional, Any
 from datetime import datetime, timedelta, timezone
 import asyncpg
@@ -24,6 +25,7 @@ import json
 import os
 from vyos_service import VyOSService, VyOSDeviceConfig
 from session_vyos_service import mark_changed, retire_marked
+from utils import api_cert
 from utils.ssh import forget_replaced_router_pin
 from session_cookie import get_session_cookie, verify_session_cookie
 import appliance_mode
@@ -421,7 +423,9 @@ async def connect_to_instance(request: Request, body: ConnectRequest):
                 version=instance["vyosVersion"],
                 protocol=instance["protocol"],
                 port=instance["port"],
-                verify=instance["verifySsl"],
+                verify=api_cert.verify_for(
+                    instance["id"], instance["host"], instance["port"], instance["protocol"], instance["verifySsl"],
+                ),
                 timeout=instance.get("timeout") or 10,
             )
             vyos_service = VyOSService(device_config)
@@ -429,6 +433,9 @@ async def connect_to_instance(request: Request, body: ConnectRequest):
             # Test connection by fetching config (this will raise exception if connection fails)
             await run_in_threadpool(vyos_service.get_full_config)
 
+        except HTTPException:
+            # The router's API certificate is not the pinned one: the detail says so.
+            raise
         except ValueError as e:
             # get_full_config raises ValueError with the VyOS reply text (a
             # rejected API key, an unparsable config), which the operator needs.
@@ -1489,6 +1496,8 @@ async def delete_instance(request: Request, instance_id: str, conn: asyncpg.Conn
             raise HTTPException(status_code=404, detail="Instance not found")
 
         _retire_once_committed(request, [instance_id])
+        # Its pinned API certificate went with the row.
+        after_commit(request, partial(api_cert.forget, instance_id))
 
         return ApiResponse(
             success=True,
@@ -1498,6 +1507,80 @@ async def delete_instance(request: Request, instance_id: str, conn: asyncpg.Conn
     except HTTPException:
         raise
     except Exception as e:
+        logger.exception("Unhandled error")
+        raise HTTPException(status_code=500, detail="Internal server error")
+
+
+# ============================================================================
+# Pinned API Certificate Endpoints
+# ============================================================================
+
+class ApiCertificateResponse(BaseModel):
+    """The certificate pinned for an instance's API (utils.api_cert); none before its first connection."""
+    fingerprint: Optional[str] = None
+
+
+async def _managed_instance(request: Request, conn: asyncpg.Connection, instance_id: str) -> asyncpg.Record:
+    """The endpoint of an instance a site ADMIN of its organization asks about; 403 or 404 otherwise."""
+    if not hasattr(request.state, "user") or not request.state.user:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    user_role = await conn.fetchval(
+        "SELECT role FROM users WHERE id = $1",
+        request.state.user["id"],
+    )
+    if user_role != "ADMIN":
+        raise HTTPException(
+            status_code=403,
+            detail="Only site ADMIN users can manage an instance's API certificate",
+        )
+    instance = await conn.fetchrow(
+        'SELECT i.host, i.port, s."orgId" AS org_id'
+        ' FROM instances i JOIN sites s ON i."siteId" = s.id WHERE i.id = $1',
+        instance_id,
+    )
+    if instance is None or instance["org_id"] is None:
+        raise HTTPException(status_code=404, detail="Instance not found")
+    await assert_row_in_acting_org(request, conn, instance["org_id"])
+    return instance
+
+
+@router.get("/instances/{instance_id}/api-certificate", response_model=ApiCertificateResponse)
+async def get_api_certificate(request: Request, instance_id: str, conn: asyncpg.Connection = Depends(org_conn_admin)):
+    """
+    The fingerprint of the certificate pinned for an instance's API at its current address.
+
+    Only site ADMIN users can read it.
+    """
+    try:
+        instance = await _managed_instance(request, conn, instance_id)
+        return ApiCertificateResponse(
+            fingerprint=api_cert.pinned(instance_id, instance["host"], instance["port"]),
+        )
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("Unhandled error")
+        raise HTTPException(status_code=500, detail="Internal server error")
+
+
+@router.post("/instances/{instance_id}/api-certificate/reset", response_model=ApiResponse)
+async def reset_api_certificate(request: Request, instance_id: str, conn: asyncpg.Connection = Depends(org_conn_admin)):
+    """
+    Forget the certificate pinned for an instance's API.
+
+    Only site ADMIN users can reset it. The next connection to the router
+    accepts the certificate it presents.
+    """
+    reject_read_only_token(request)
+    try:
+        await _managed_instance(request, conn, instance_id)
+        await api_cert.delete_pins(conn, instance_id)
+        # Until the delete is committed the old pin goes on being checked.
+        after_commit(request, partial(api_cert.forget, instance_id))
+        return ApiResponse(success=True, message="API certificate pin removed")
+    except HTTPException:
+        raise
+    except Exception:
         logger.exception("Unhandled error")
         raise HTTPException(status_code=500, detail="Internal server error")
 
@@ -1520,6 +1603,7 @@ BACKUP_TABLES: List[str] = [
     "sites",
     "instances",
     "ssh_host_keys",
+    "api_certificate_pins",
     "firewall_separators",
     "accounts",
     "oauth_providers",
@@ -1556,6 +1640,7 @@ BACKUP_NATURAL_KEYS: Dict[str, List[str]] = {
 # Primary key for merge upserts when the table has no single id column.
 BACKUP_CONFLICT_KEYS: Dict[str, List[str]] = {
     "ssh_host_keys": ["instanceId", "host", "port"],
+    "api_certificate_pins": ["instanceId", "host", "port"],
 }
 
 BACKUP_FORMAT_VERSION = 1
@@ -1873,6 +1958,8 @@ async def restore_backup(
                 skipped_counts[table] = skipped
 
     _retire_once_committed(request, (instance_id for instance_id in affected_instance_ids if instance_id))
+    # The pinned API certificates are the restored ones from here on.
+    after_commit(request, api_cert.reload)
 
     if mode == "replace":
         warnings.append(

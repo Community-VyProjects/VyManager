@@ -110,6 +110,8 @@ If SSH is missing, it enables `service ssh` and stops there for SSH. If HTTPS is
 
 Users, OIDC, API tokens, backup, and this router's instance settings (API key, version, SSH, commit-confirm, timeout) live under **Administration**. Instance timeout defaults to 300 seconds so large commits do not look like a hang.
 
+After a VyOS image upgrade the router presents a new API certificate (the default self-signed one is created per installed image), and VyManager refuses it: "The router's API certificate changed; connection refused". Reset the pin under Administration, This router, Edit instance, Connection. See [Securing the API](vyos-http-api#securing-the-api).
+
 Do not delete `vymanager-postgres`, `vymanager-backend`, `vymanager-frontend`, network `vymanager`, or `/config/containers/vymanager-*` from Containers / Apps. That would drop the UI and the database. Updates are image pull then restart: Administration, Update VyManager, or re-run `install-vyos.sh`. Restart is allowed. Delete is not.
 
 ## If the UI dies

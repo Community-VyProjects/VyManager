@@ -65,6 +65,11 @@ export interface Instance {
   updated_at: string;
 }
 
+/** The certificate pinned for an instance's API; no fingerprint before its first connection. */
+export interface ApiCertificate {
+  fingerprint: string | null;
+}
+
 export interface ActiveSession {
   instance_id: string;
   instance_name: string;
@@ -304,6 +309,21 @@ export class SessionService {
    */
   async deleteInstance(instanceId: string): Promise<ApiResponse> {
     return apiClient.delete<ApiResponse>(`/session/instances/${instanceId}`);
+  }
+
+  /**
+   * The certificate pinned for an instance's API. Requires System Administrator (ADMIN role).
+   */
+  async getApiCertificate(instanceId: string): Promise<ApiCertificate> {
+    return apiClient.get<ApiCertificate>(`/session/instances/${instanceId}/api-certificate`);
+  }
+
+  /**
+   * Forget the certificate pinned for an instance's API: the next connection pins the one the
+   * router presents. Requires System Administrator (ADMIN role).
+   */
+  async resetApiCertificate(instanceId: string): Promise<ApiResponse> {
+    return apiClient.post<ApiResponse>(`/session/instances/${instanceId}/api-certificate/reset`);
   }
 
   /**

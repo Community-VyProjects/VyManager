@@ -1,7 +1,7 @@
 ---
 id: troubleshooting
 title: Troubleshooting
-sidebar_position: 4
+sidebar_position: 5
 ---
 
 # Troubleshooting
@@ -35,6 +35,7 @@ Which case you are in depends on whether any instance exists:
 2. Verify the router's HTTPS port (default 443) is reachable from the VyManager host: `curl -k https://<router>:443` from the host or backend container.
 3. Self-signed certificate: either disable "Verify SSL" on the instance or add your CA to the backend trust store (see [Custom CA certificates](../getting-started/install-docker#custom-ca-certificates)).
 4. Check the router actually has the API enabled — see [Enabling the VyOS HTTP API](../getting-started/vyos-http-api).
+5. "The router's API certificate changed; connection refused": the router presents a different certificate than the one pinned on the first connection (see [Securing the API](../getting-started/vyos-http-api#securing-the-api)). If you replaced the certificate, reinstalled the router or upgraded its VyOS image (the default self-signed certificate is created per installed image), a site admin resets the pin under Site Manager → edit instance → Connection; in appliance mode that is Administration → This router → Edit instance → Connection. If none of these happened, something else is answering at that address: do not reset it.
 
 ## Dashboard cards stay empty
 

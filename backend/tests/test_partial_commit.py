@@ -356,7 +356,7 @@ def test_a_commit_confirm_that_was_never_sent_arms_nothing(monkeypatch, kind):
     def post(url, data, verify, timeout):
         raise error
 
-    monkeypatch.setattr("vyos_service._requests.post", post)
+    monkeypatch.setattr("vyos_service.api_cert.post", post)
     service = VyOSService(VyOSDeviceConfig(hostname="lab", apikey="k", version="1.5", instance_id=IID,
                                            commit_confirm_enabled=True))
     reads = _reads_before_arming(service)
@@ -399,7 +399,7 @@ def test_a_rejected_api_key_adds_no_notice(monkeypatch):
 
     assert plain.execute_batch(BATCH).error == "HTTP Error 401: Valid API key is required"
 
-    monkeypatch.setattr("vyos_service._requests.post", lambda url, data, verify, timeout: _Reply(
+    monkeypatch.setattr("vyos_service.api_cert.post", lambda url, data, verify, timeout: _Reply(
         401, {"success": False, "data": None, "error": "Valid API key is required"},
     ))
     confirm = _service(None, read_fails=True)
@@ -439,7 +439,7 @@ def test_commit_confirm_with_a_lost_reply_shows_the_timer(monkeypatch, kind, sta
     def post(url, data, verify, timeout):
         raise errors[kind]
 
-    monkeypatch.setattr("vyos_service._requests.post", post)
+    monkeypatch.setattr("vyos_service.api_cert.post", post)
     service = _service(None, read_fails=True)
     service.config.commit_confirm_enabled = True
 

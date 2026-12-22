@@ -10,6 +10,7 @@ import time
 from typing import Callable, Dict, Iterable, List, Optional, Set, Tuple
 
 from fastapi import Request, HTTPException
+from utils import api_cert
 from vyos_service import VyOSService, VyOSDeviceConfig, VyOSDeviceRegistry, settings_changed
 import appliance_mode
 import candidate_state
@@ -254,13 +255,15 @@ def _device_config(instance: dict) -> VyOSDeviceConfig:
         verify = verify_raw.lower() in {"1", "true", "t", "yes", "y"}
     else:
         verify = False
+    protocol = instance.get("protocol") or "https"
+    port = instance.get("port", 443)
     return VyOSDeviceConfig(
         hostname=instance["host"],
         apikey=instance["api_key"].value,  # unwrap _SecureStr to get the actual key
         version=instance.get("vyos_version") or "1.5",
-        protocol=instance.get("protocol") or "https",
-        port=instance.get("port", 443),
-        verify=verify,
+        protocol=protocol,
+        port=port,
+        verify=api_cert.verify_for(instance["id"], instance["host"], port, protocol, verify),
         timeout=instance.get("timeout") or 10,
         commit_confirm_enabled=instance.get("commit_confirm_enabled") or False,
         commit_confirm_minutes=instance.get("commit_confirm_minutes") or 5,

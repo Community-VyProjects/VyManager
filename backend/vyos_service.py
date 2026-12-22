@@ -23,6 +23,7 @@ import urllib3 as _urllib3
 
 from pyvyos import VyDevice
 from pyvyos.core.rest_client import ApiResponse
+from utils import api_cert
 import candidate_state
 import commit_confirm_state
 import config_commits
@@ -165,13 +166,25 @@ class RouterRefusedRead(ValueError):
         self.response = response
 
 
+def _certificate_refused(exc: BaseException) -> Optional[str]:
+    """Why the router's certificate was refused, when that is what a transport failure was; else None."""
+    for cause in _causes(exc):
+        if isinstance(cause, api_cert.ApiCertificateRefused):
+            return cause.detail
+    return None
+
+
 def _transport_failure(exc: Exception, endpoint: str) -> ApiResponse:
     """Map a requests failure to a status without the device URL in the text.
 
-    504: the reply timed out; 503: the request was never sent; 502: the
-    connection broke after the request may have been sent.
+    504: the reply timed out; 503: the request was never sent (with the
+    reason, when the router's certificate was refused); 502: the connection
+    broke after the request may have been sent.
     """
     logger.warning("VyOS API /%s request failed: %s", endpoint, type(exc).__name__, exc_info=True)
+    refused = _certificate_refused(exc)
+    if refused is not None:
+        return ApiResponse(status=503, request={}, result={}, error=refused)
     if any(isinstance(cause, _NOT_SENT_ERRORS) or _raised_in_handshake(cause) for cause in _causes(exc)):
         return ApiResponse(status=503, request={}, result={}, error="Could not reach the VyOS API")
     if isinstance(exc, _requests.exceptions.Timeout):
@@ -311,7 +324,7 @@ class VyOSDeviceConfig:
         version: str,
         protocol: str = "https",
         port: int = 443,
-        verify: bool = False,
+        verify: api_cert.TlsVerify = False,
         timeout: int = 10,
         commit_confirm_enabled: bool = False,
         commit_confirm_minutes: int = 5,
@@ -1366,7 +1379,7 @@ class VyOSService:
         url = f"{self.config.protocol}://{self.device.hostname}:{self.config.port}/{endpoint}"
         payload = {"data": json.dumps(data), "key": self.config.apikey}
         try:
-            resp = _requests.post(
+            resp = api_cert.post(
                 url,
                 data=payload,
                 verify=self.config.verify,
@@ -1683,7 +1696,16 @@ class VyOSService:
             return cached
 
         # Fetch full config using pyvyos show() with JSON output
-        response = self.device.show(path=["configuration", "json", "pretty"])
+        try:
+            response = self.device.show(path=["configuration", "json", "pretty"])
+        except _requests.exceptions.RequestException as exc:
+            refused = _certificate_refused(exc)
+            if refused is None:
+                raise
+            # Said in words that can be shown: every page reads the config first.
+            from fastapi import HTTPException
+
+            raise HTTPException(status_code=503, detail=refused) from exc
 
         if response.status != 200 or response.error:
             self._router_answered(response.status, False)

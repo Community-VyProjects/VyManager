@@ -103,6 +103,14 @@
     "confirm": "Use HTTP to this host anyway",
     "text": "HTTP sends the API key unencrypted, and this host is not known to be a private address. Anyone on the path can read the key and change the router's configuration."
   },
+  "apiCertificate": {
+    "loadFailed": "Failed to load the pinned certificate",
+    "notPinned": "No certificate is pinned. The next connection pins the one the router presents.",
+    "reset": "Reset pinned certificate",
+    "resetConfirm": "Reset the pinned API certificate of <strong>{name}</strong>?",
+    "resetFailed": "Failed to reset the pinned certificate",
+    "title": "Pinned API certificate (SHA-256 fingerprint)"
+  },
   "prepareRouter": {
     "copy": "Copy commands",
     "generate": "Generate API key",

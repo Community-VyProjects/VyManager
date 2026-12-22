@@ -13,6 +13,8 @@ This is the standard way to run VyManager. It uses the prebuilt images from GitH
 
 Enable the HTTP API on your VyOS routers first. See [Enabling the VyOS HTTP API](vyos-http-api).
 
+If VyManager will reach its routers over the internet, read [Reaching routers from a hosted VyManager](../operations/hosted-router-access) before you add them.
+
 To run VyManager on the router (appliance mode), see [On-box VyOS install](install-vyos) instead of Compose.
 
 ## Option A: interactive installer

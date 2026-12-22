@@ -1,0 +1,172 @@
+---
+id: hosted-router-access
+title: Reaching routers from a hosted VyManager
+sidebar_position: 4
+---
+
+# Reaching routers from a hosted VyManager
+
+When VyManager runs away from its routers (a VPS, another site) the router's API and SSH ports are reached over the internet. This page says what protects that path, the least you should do, and the setup we recommend. It does not apply to [appliance mode](../getting-started/install-vyos), where the traffic stays on the router.
+
+## What is protected
+
+| Path | Encrypted | How the router is told from an impostor |
+| --- | --- | --- |
+| SSH (monitoring, console, container files) | Yes | The router's host key is pinned on the first connection. A different key later is refused until a site admin resets it. |
+| API over HTTPS, "Verify SSL" off (the default) | Yes | The router's certificate is pinned on the first connection. A different certificate later is refused, before the API key is sent, until a site admin resets it. |
+| API over HTTPS, "Verify SSL" on | Yes | The certificate must come from a CA the backend trusts and match the host name. |
+| API over HTTP | No | Nothing. The API key crosses the network in the clear. |
+
+What this does not cover:
+
+- The first connection is trusted as it is. Add the instance, and connect to it the first time, from a network where nobody can answer in the router's place.
+- VyOS creates its default self-signed certificate per installed image. After an image upgrade the router presents a new certificate, the connection is refused, and a site admin resets the pin (Site Manager → edit instance → Connection). A certificate from the router's PKI set under `service https certificates` is part of the configuration and stays the same across upgrades.
+- Pinning says who VyManager talks to. It does not stop anyone else from reaching the router's API and SSH ports and trying keys and passwords against them. That needs the firewall rule or the tunnel below.
+
+The API key can change any configuration on the router. See [Securing the API](../getting-started/vyos-http-api#securing-the-api).
+
+## The minimum: a WAN firewall rule
+
+Let only the VyManager host reach the API and SSH ports on the WAN interface. LAN and management networks keep their access, so someone on site can still log in.
+
+Replace `eth0` with the WAN interface, `203.0.113.10` with the public address of the VyManager host, and the ports if you changed them. Add more addresses to the group for an office or a jump host.
+
+```
+configure
+set firewall group address-group VYMANAGER address 203.0.113.10
+set firewall ipv4 input filter rule 10 description 'VyManager API and SSH'
+set firewall ipv4 input filter rule 10 action accept
+set firewall ipv4 input filter rule 10 inbound-interface name eth0
+set firewall ipv4 input filter rule 10 protocol tcp
+set firewall ipv4 input filter rule 10 destination port 443,22
+set firewall ipv4 input filter rule 10 source group address-group VYMANAGER
+set firewall ipv4 input filter rule 11 description 'Nobody else on the WAN'
+set firewall ipv4 input filter rule 11 action drop
+set firewall ipv4 input filter rule 11 inbound-interface name eth0
+set firewall ipv4 input filter rule 11 protocol tcp
+set firewall ipv4 input filter rule 11 destination port 443,22
+commit
+save
+```
+
+The commands are the same on VyOS 1.4 and 1.5.
+
+- Pick rule numbers below any existing rule that accepts these ports. Rules are matched in order.
+- If the input filter already has `default-action drop`, rule 10 alone is enough.
+- If the router has an IPv6 address on the WAN, add the same two rules under `firewall ipv6 input filter`, with the addresses in an `ipv6-address-group`. Without them the ports stay open over IPv6.
+- Commit from the console or the LAN. A wrong address in the group cuts VyManager off from the WAN side.
+- When the VyManager host's address changes, access from it stops until the group is edited from the LAN or the console.
+
+Do not use `service ssh listen-address` or the API's allowed-client list for this: they apply to every interface, the LAN included.
+
+## Recommended: a WireGuard tunnel
+
+With a tunnel between the VyManager host and each router, the API and SSH are not open on the WAN at all, and the instance is added by its tunnel address.
+
+The examples use `10.99.0.0/24` for the tunnel: `10.99.0.1` is the VyManager host and each router takes the next address. Use a range that is free on both sides.
+
+### Router
+
+Generate the router's key pair in operational mode and note both keys:
+
+```
+generate pki wireguard key-pair
+```
+
+Then, with the public key of the VyManager host (next section):
+
+```
+configure
+set interfaces wireguard wg0 address 10.99.0.2/24
+set interfaces wireguard wg0 port 51820
+set interfaces wireguard wg0 private-key '<router private key>'
+set interfaces wireguard wg0 peer vymanager public-key '<host public key>'
+set interfaces wireguard wg0 peer vymanager allowed-ips 10.99.0.1/32
+commit
+save
+```
+
+On the WAN interface, let WireGuard in and keep everyone away from the API and SSH ports. These take the place of rules 10 and 11 above:
+
+```
+set firewall ipv4 input filter rule 10 description 'WireGuard'
+set firewall ipv4 input filter rule 10 action accept
+set firewall ipv4 input filter rule 10 inbound-interface name eth0
+set firewall ipv4 input filter rule 10 protocol udp
+set firewall ipv4 input filter rule 10 destination port 51820
+set firewall ipv4 input filter rule 11 description 'No API or SSH from the WAN'
+set firewall ipv4 input filter rule 11 action drop
+set firewall ipv4 input filter rule 11 inbound-interface name eth0
+set firewall ipv4 input filter rule 11 protocol tcp
+set firewall ipv4 input filter rule 11 destination port 443,22
+commit
+save
+```
+
+`allowed-ips 10.99.0.1/32` means the router accepts only the VyManager host through the tunnel.
+
+### VyManager host
+
+Install WireGuard (`wireguard-tools` on Debian and Ubuntu) and generate the host's key pair:
+
+```bash
+wg genkey | tee /etc/wireguard/host.key | wg pubkey
+```
+
+Create `/etc/wireguard/wg0.conf`, with one `[Peer]` block per router:
+
+```ini
+[Interface]
+Address = 10.99.0.1/24
+PrivateKey = <host private key>
+
+[Peer]
+# router 1
+PublicKey = <router public key>
+AllowedIPs = 10.99.0.2/32
+Endpoint = <router WAN address>:51820
+PersistentKeepalive = 25
+```
+
+Start it now and at boot:
+
+```bash
+chmod 600 /etc/wireguard/wg0.conf /etc/wireguard/host.key
+systemctl enable --now wg-quick@wg0
+```
+
+The Docker Compose stack needs no change: the backend container reaches `10.99.0.2` through the host, and the router sees the host's tunnel address.
+
+### Add the instance
+
+In Site Manager, add the router with host `10.99.0.2`, HTTPS and port 443. The SSH port stays 22. The certificate and the SSH host key are pinned on the first connection through the tunnel.
+
+## Routers without a reachable public address
+
+Behind CGNAT, a dynamic address or another firewall, the router cannot be called. Let it start the tunnel instead and keep it open.
+
+Router, in place of `port 51820`:
+
+```
+set interfaces wireguard wg0 peer vymanager address 203.0.113.10
+set interfaces wireguard wg0 peer vymanager port 51820
+set interfaces wireguard wg0 peer vymanager persistent-keepalive 25
+```
+
+`203.0.113.10` is the public address of the VyManager host. No WireGuard rule is needed on the router's WAN; keep the rule that drops the API and SSH ports there.
+
+VyManager host: give the interface a fixed port and leave the endpoint out of that router's peer:
+
+```ini
+[Interface]
+Address = 10.99.0.1/24
+PrivateKey = <host private key>
+ListenPort = 51820
+
+[Peer]
+# router behind CGNAT
+PublicKey = <router public key>
+AllowedIPs = 10.99.0.3/32
+```
+
+Open UDP port 51820 on the host's own firewall.

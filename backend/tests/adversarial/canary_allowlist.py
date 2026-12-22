@@ -63,6 +63,15 @@ PERMANENT_GLOBAL = {
         "request's own verified instance row, needs read on the "
         "configuration, holds no config secret (masked when written), and "
         "names a committer or author only to their own organization.",
+    "utils/api_cert.py":
+        "Write-through of the certificate pinned for each instance's API, "
+        "keyed by the instance id and its endpoint. A pin is made inside a "
+        "TLS handshake, on a threadpool worker or the event loop, with no "
+        "request context, and all pins are loaded at startup, before any "
+        "request. It reads and writes api_certificate_pins only. A pin is "
+        "handed out (routers/session) only for an instance the caller's "
+        "organization owns, checked on an org-scoped connection, which is "
+        "also the connection a reset deletes the rows on.",
     "rbac_permissions.py":
         "_acquire accepts a Pool on the short-lived /vyos permission "
         "path (the sanctioned request_scoped_conn design); flagged by "

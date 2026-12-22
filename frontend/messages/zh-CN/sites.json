@@ -103,6 +103,14 @@
     "confirm": "仍然使用 HTTP 连接此主机",
     "text": "HTTP 会以明文发送 API 密钥，且无法确认此主机是私有地址。途中的任何人都能读取该密钥并更改路由器的配置。"
   },
+  "apiCertificate": {
+    "loadFailed": "加载已固定的证书失败",
+    "notPinned": "尚未固定证书。下次连接时将固定路由器出示的证书。",
+    "reset": "重置已固定的证书",
+    "resetConfirm": "重置 <strong>{name}</strong> 的已固定 API 证书？",
+    "resetFailed": "重置已固定的证书失败",
+    "title": "已固定的 API 证书（SHA-256 指纹）"
+  },
   "prepareRouter": {
     "copy": "复制命令",
     "generate": "生成 API 密钥",
