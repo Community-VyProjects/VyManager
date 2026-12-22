@@ -15,7 +15,7 @@
     "fullNamePlaceholder": "John Doe",
     "email": "Email",
     "password": "Password",
-    "passwordHint": "Must be at least 8 characters",
+    "passwordHint": "Must be at least {min} characters",
     "confirmPassword": "Confirm Password",
     "creating": "Creating Account...",
     "haveBackup": "Already have a VyManager backup?",
@@ -50,11 +50,13 @@
   },
   "errors": {
     "passwordMismatch": "Passwords do not match",
-    "passwordTooShort": "Password must be at least 8 characters",
+    "passwordTooShort": "Password must be at least {min} characters",
+    "passwordTooLong": "Password must be at most {max} characters",
     "nameEmailRequired": "Name and email are required",
     "invalidEmail": "Please enter a valid email address (e.g., admin@example.com)",
     "alreadyCompleted": "Onboarding has already been completed by another user. Please log in.",
     "createAccountFailed": "Failed to create admin account",
+    "tooManyAttempts": "Too many attempts. Wait a moment and try again.",
     "signInFailed": "Account created, but the sign-in failed. Submit again to retry.",
     "setupFailed": "Failed to complete setup. Please try again."
   },

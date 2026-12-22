@@ -2,7 +2,14 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { readFileSync } from "node:fs";
 
-import { NOTHING_CREATED, runSetup, type SetupProgress, type SetupSteps } from "./onboarding-setup";
+import {
+  NOTHING_CREATED,
+  PASSWORD_BOUNDS,
+  runSetup,
+  signUpRefusalKey,
+  type SetupProgress,
+  type SetupSteps,
+} from "./onboarding-setup";
 
 /** Steps that all work and note the order they ran in; `change` replaces some. */
 function recordingSteps(change: Partial<SetupSteps> = {}): { steps: SetupSteps; ran: string[] } {
@@ -13,7 +20,7 @@ function recordingSteps(change: Partial<SetupSteps> = {}): { steps: SetupSteps; 
   };
   const steps: SetupSteps = {
     needsOnboarding: note("needsOnboarding", true),
-    signUp: note("signUp", true),
+    signUp: note("signUp", null),
     signIn: note("signIn", true),
     createSite: note("createSite", "site-1"),
     createInstance: async (siteId) => {
@@ -57,10 +64,10 @@ describe("the first-run setup", () => {
   });
 
   it("answers a refused sign-up and a refused sign-in with their message keys, keeping what exists", async () => {
-    const refusedSignUp = recordingSteps({ signUp: async () => false });
+    const refusedSignUp = recordingSteps({ signUp: async () => "passwordTooLong" });
     const none: SetupProgress[] = [];
     assert.deepEqual(await runSetup(NOTHING_CREATED, FULL, refusedSignUp.steps, (p) => none.push(p)), {
-      key: "createAccountFailed",
+      key: "passwordTooLong",
     });
     assert.deepEqual(none, []);
 
@@ -152,12 +159,43 @@ describe("the first-run setup", () => {
     assert.doesNotMatch(page, /api_key:|site_id:|parseInt|type="number"/);
     // A refused sign-up is said in the page's language, not in the auth library's text.
     assert.doesNotMatch(page, /error\.message|refusal\.detail/);
-    assert.match(page, /setError\(t\(`errors\.\$\{refusal\.key\}`\)\)/);
-    // Every refusal key has its message, in both locales.
+    assert.match(page, /return result\.error \? signUpRefusalKey\(result\.error\) : null;/);
+    assert.match(page, /setError\(t\(`errors\.\$\{refusal\.key\}`, PASSWORD_BOUNDS\)\)/);
+  });
+
+  it("says a refused sign-up in the page's own words: by code, by status, else the plain failure", () => {
+    assert.equal(signUpRefusalKey({ code: "PASSWORD_TOO_SHORT", status: 400 }), "passwordTooShort");
+    assert.equal(signUpRefusalKey({ code: "PASSWORD_TOO_LONG", status: 400 }), "passwordTooLong");
+    assert.equal(signUpRefusalKey({ code: "INVALID_EMAIL", status: 400 }), "invalidEmail");
+    assert.equal(signUpRefusalKey({ status: 429 }), "tooManyAttempts");
+    assert.equal(signUpRefusalKey({ code: "FAILED_TO_CREATE_USER", status: 500 }), "createAccountFailed");
+    assert.equal(signUpRefusalKey({ code: "constructor" }), "createAccountFailed");
+    assert.equal(signUpRefusalKey({}), "createAccountFailed");
+
+    assert.deepEqual(PASSWORD_BOUNDS, { min: 8, max: 128 });
+    const page = readFileSync("src/app/onboarding/page.tsx", "utf8");
+    // The account step refuses both lengths before any request, with the bounds the messages name.
+    assert.match(page, /adminData\.password\.length < PASSWORD_BOUNDS\.min\) \{\n\s*setError\(t\("errors\.passwordTooShort", PASSWORD_BOUNDS\)\);/);
+    assert.match(page, /adminData\.password\.length > PASSWORD_BOUNDS\.max\) \{\n\s*setError\(t\("errors\.passwordTooLong", PASSWORD_BOUNDS\)\);/);
+    assert.match(page, /t\("admin\.passwordHint", PASSWORD_BOUNDS\)/);
+    // Every refusal key has its message in both locales, and no password message writes a length of its own.
+    const keys = [
+      "alreadyCompleted",
+      "signInFailed",
+      "createAccountFailed",
+      "passwordTooShort",
+      "passwordTooLong",
+      "invalidEmail",
+      "tooManyAttempts",
+    ];
     for (const locale of ["en", "zh-CN"]) {
-      const errors = JSON.parse(readFileSync(`messages/${locale}/onboarding.json`, "utf8")).errors;
-      for (const key of ["alreadyCompleted", "createAccountFailed", "signInFailed"]) {
-        assert.equal(typeof errors[key], "string", `${locale} ${key}`);
+      const words = JSON.parse(readFileSync(`messages/${locale}/onboarding.json`, "utf8"));
+      for (const key of keys) assert.equal(typeof words.errors[key], "string", `${locale} ${key}`);
+      assert.match(words.errors.passwordTooShort, /\{min\}/, locale);
+      assert.match(words.errors.passwordTooLong, /\{max\}/, locale);
+      assert.match(words.admin.passwordHint, /\{min\}/, locale);
+      for (const text of [words.errors.passwordTooShort, words.errors.passwordTooLong, words.admin.passwordHint]) {
+        assert.doesNotMatch(text, /\d/, locale);
       }
     }
   });

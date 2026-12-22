@@ -37,12 +37,10 @@ import {
   submitSiteCreate,
   submitSiteUpdate,
   INSTANCE_RANGES,
-  sitesFormErrorValues,
   validateInstanceCreate,
   validateInstanceShared,
   validateNewInstance,
   validateSiteDraft,
-  type SitesFormError,
 } from "./sites-form";
 
 class RecordingSessionService extends SessionService {
@@ -104,7 +102,7 @@ const storedInstance: Instance = {
 
 describe("site create", () => {
   it("rejects a missing name", () => {
-    assert.equal(validateSiteDraft(emptySiteDraft()), "siteNameRequired");
+    assert.equal(validateSiteDraft(emptySiteDraft())?.problem, "siteNameRequired");
   });
 
   it("emits only the fields the operator filled in", async () => {
@@ -162,25 +160,25 @@ describe("instance create", () => {
     const draft = emptyInstanceDraft();
     draft.name = "edge-1";
     draft.host = "192.0.2.1";
-    assert.equal(validateInstanceCreate(draft, "site-1"), "apiKeyRequired");
+    assert.equal(validateInstanceCreate(draft, "site-1")?.problem, "apiKeyRequired");
     assert.equal(validateInstanceShared(draft), null);
   });
 
   it("checks a new instance without its site, and asks for the site only where one is picked", () => {
     const draft = emptyInstanceDraft();
-    assert.equal(validateNewInstance(draft), "instanceNameRequired");
+    assert.equal(validateNewInstance(draft)?.problem, "instanceNameRequired");
     draft.name = "edge-1";
-    assert.equal(validateNewInstance(draft), "hostRequired");
+    assert.equal(validateNewInstance(draft)?.problem, "hostRequired");
     draft.host = "192.0.2.1";
     draft.port = "";
-    assert.equal(validateNewInstance(draft), "portRange");
+    assert.equal(validateNewInstance(draft)?.problem, "portRange");
     draft.port = "443";
-    assert.equal(validateNewInstance(draft), "apiKeyRequired");
+    assert.equal(validateNewInstance(draft)?.problem, "apiKeyRequired");
     draft.apiKey = " ";
-    assert.equal(validateNewInstance(draft), "apiKeyRequired");
+    assert.equal(validateNewInstance(draft)?.problem, "apiKeyRequired");
     draft.apiKey = "secret";
     assert.equal(validateNewInstance(draft), null);
-    assert.equal(validateInstanceCreate(draft, undefined), "siteRequired");
+    assert.equal(validateInstanceCreate(draft, undefined)?.problem, "siteRequired");
     assert.equal(validateInstanceCreate(draft, "site-1"), null);
   });
 
@@ -395,7 +393,7 @@ describe("commit-confirm on 1.4", () => {
     draft.commitConfirmEnabled = true;
     for (const minutes of ["0", "61", ""]) {
       draft.commitConfirmMinutes = minutes;
-      assert.equal(validateInstanceShared(draft), "commitConfirmMinutesRange");
+      assert.equal(validateInstanceShared(draft)?.problem, "commitConfirmMinutesRange");
     }
     draft.commitConfirmMinutes = "60";
     assert.equal(validateInstanceShared(draft), null);
@@ -405,7 +403,7 @@ describe("commit-confirm on 1.4", () => {
     const draft = instanceDraftFrom(storedInstance);
     for (const timeout of ["0", "301", ""]) {
       draft.timeout = timeout;
-      assert.equal(validateInstanceShared(draft), "timeoutRange");
+      assert.equal(validateInstanceShared(draft)?.problem, "timeoutRange");
     }
     draft.timeout = "300";
     assert.equal(validateInstanceShared(draft), null);
@@ -415,10 +413,10 @@ describe("commit-confirm on 1.4", () => {
     for (const port of ["", "0", "65536", "44e", "443abc", "-1", "4.5", "0x1bb"]) {
       const draft = instanceDraftFrom(storedInstance);
       draft.port = port;
-      assert.equal(validateInstanceShared(draft), "portRange", `port ${port}`);
+      assert.equal(validateInstanceShared(draft)?.problem, "portRange", `port ${port}`);
       draft.port = "443";
       draft.sshPort = port;
-      assert.equal(validateInstanceShared(draft), "sshPortRange", `ssh port ${port}`);
+      assert.equal(validateInstanceShared(draft)?.problem, "sshPortRange", `ssh port ${port}`);
     }
     const draft = instanceDraftFrom(storedInstance);
     draft.port = " 8443 ";
@@ -430,32 +428,46 @@ describe("commit-confirm on 1.4", () => {
   it("rejects a timeout or a confirm window that is not plain digits", () => {
     const draft = instanceDraftFrom(storedInstance);
     draft.timeout = "30s";
-    assert.equal(validateInstanceShared(draft), "timeoutRange");
+    assert.equal(validateInstanceShared(draft)?.problem, "timeoutRange");
     draft.timeout = "30";
     draft.commitConfirmEnabled = true;
     draft.commitConfirmMinutes = "5m";
-    assert.equal(validateInstanceShared(draft), "commitConfirmMinutesRange");
+    assert.equal(validateInstanceShared(draft)?.problem, "commitConfirmMinutesRange");
   });
 
-  it("names the bounds of each range message, in both locales, and of no other message", () => {
-    const ranged: Record<string, { min: number; max: number }> = {
-      portRange: INSTANCE_RANGES.port,
-      sshPortRange: INSTANCE_RANGES.port,
-      commitConfirmMinutesRange: INSTANCE_RANGES.commitConfirmMinutes,
-      timeoutRange: INSTANCE_RANGES.timeout,
-    };
+  it("returns each range failure with the bounds its message names, in both locales", () => {
     assert.deepEqual(INSTANCE_RANGES, {
       port: { min: 1, max: 65535 },
       commitConfirmMinutes: { min: 1, max: 60 },
       timeout: { min: 1, max: 300 },
     });
+    const failing = (fields: Partial<ReturnType<typeof emptyInstanceDraft>>) =>
+      validateInstanceShared({ ...instanceDraftFrom(storedInstance), commitConfirmEnabled: true, ...fields });
+    const ranged = {
+      portRange: failing({ port: "0" }),
+      sshPortRange: failing({ sshPort: "" }),
+      timeoutRange: failing({ timeout: "301" }),
+      commitConfirmMinutesRange: failing({ commitConfirmMinutes: "61" }),
+    };
+    assert.deepEqual(ranged, {
+      portRange: { problem: "portRange", params: { min: 1, max: 65535 } },
+      sshPortRange: { problem: "sshPortRange", params: { min: 1, max: 65535 } },
+      timeoutRange: { problem: "timeoutRange", params: { min: 1, max: 300 } },
+      commitConfirmMinutesRange: { problem: "commitConfirmMinutesRange", params: { min: 1, max: 60 } },
+    });
+    // A failure of another kind names nothing.
+    assert.deepEqual(validateSiteDraft(emptySiteDraft()), { problem: "siteNameRequired", params: {} });
+    assert.deepEqual(validateInstanceCreate(emptyInstanceDraft(), undefined), { problem: "siteRequired", params: {} });
+    assert.deepEqual(httpConfirmProblem({ protocol: "http", host: "203.0.113.7" }, false), {
+      problem: "httpConfirmRequired",
+      params: {},
+    });
+    // The messages name the bounds they are given and write no number of their own.
     for (const locale of ["en", "zh-CN"]) {
       const validation: Record<string, string> = JSON.parse(
         readFileSync(`messages/${locale}/sites.json`, "utf8"),
       ).validation;
       for (const [key, text] of Object.entries(validation)) {
-        const values = sitesFormErrorValues(key as SitesFormError);
-        assert.deepEqual(values, ranged[key], `${locale} ${key}`);
         assert.equal(/\{min\}/.test(text) && /\{max\}/.test(text), key in ranged, `${locale} ${key}`);
         assert.doesNotMatch(text, /\d/, `${locale} ${key}`);
       }
@@ -469,7 +481,19 @@ describe("commit-confirm on 1.4", () => {
     assert.equal(modal.match(/range=\{INSTANCE_RANGES\.port\}/g)?.length, 2);
     assert.match(modal, /range=\{INSTANCE_RANGES\.commitConfirmMinutes\}/);
     assert.match(modal, /range=\{INSTANCE_RANGES\.timeout\}/);
-    assert.match(modal, /t\(`validation\.\$\{validationError\}`, sitesFormErrorValues\(validationError\)\)/);
+    assert.match(modal, /t\(`validation\.\$\{issue\.problem\}`, issue\.params\)/);
+    const siteModal = readFileSync("src/components/sites/SiteModal.tsx", "utf8");
+    assert.match(siteModal, /t\(`validation\.\$\{issue\.problem\}`, issue\.params\)/);
+  });
+
+  it("shows the port of the first-run instance step as text with those bounds, and its error in the shared line", () => {
+    const page = readFileSync("src/app/onboarding/page.tsx", "utf8");
+    assert.match(
+      page,
+      /<NumberField\n\s*id="port"\n\s*label=\{t\("instance\.port"\)\}\n\s*value=\{instanceData\.port\}\n\s*onChange=\{\(port\) => setInstanceData\(\{ \.\.\.instanceData, port \}\)\}\n\s*range=\{INSTANCE_RANGES\.port\}\n\s*\/>/,
+    );
+    assert.match(page, /<FormErrorLine message=\{error\} \/>/);
+    assert.doesNotMatch(page, /AlertCircle|bg-destructive/);
   });
 
   it("keeps commit-confirm on a 1.5 instance", async () => {
@@ -940,7 +964,7 @@ describe("the plain-HTTP warning", () => {
 
   it("blocks the save until it is confirmed", () => {
     const risky = { protocol: "http", host: "203.0.113.7" };
-    assert.equal(httpConfirmProblem(risky, false), "httpConfirmRequired");
+    assert.equal(httpConfirmProblem(risky, false)?.problem, "httpConfirmRequired");
     assert.equal(httpConfirmProblem(risky, true), null);
     assert.equal(httpConfirmProblem({ protocol: "https", host: "203.0.113.7" }, false), null);
     const storedHttp = { ...storedInstance, protocol: "http" };
@@ -954,7 +978,7 @@ describe("the plain-HTTP warning", () => {
     assert.match(modal, /setHttpConfirmedHost\(httpConfirmedHostAfter\(ticked, draft\)\)/);
     assert.match(modal, /\{httpWarningShown\(draft\) && \(\n\s*<HttpWarning\n\s*confirmRequired=\{httpConfirmRequired\(draft, existing\)\}/);
     const onboarding = readFileSync("src/app/onboarding/page.tsx", "utf8");
-    assert.match(onboarding, /const problem = validateNewInstance\(instanceData\) \?\? httpConfirmProblem\(instanceData, httpConfirmed\);\n\s*if \(problem\) \{\n\s*setError\(ts\(`validation\.\$\{problem\}`, sitesFormErrorValues\(problem\)\)\);\n\s*return;/);
+    assert.match(onboarding, /const issue = validateNewInstance\(instanceData\) \?\? httpConfirmProblem\(instanceData, httpConfirmed\);\n\s*if \(issue\) \{\n\s*setError\(ts\(`validation\.\$\{issue\.problem\}`, issue\.params\)\);\n\s*return;/);
     assert.match(onboarding, /const httpConfirmed = httpConfirmedFor\(httpConfirmedHost, instanceData\);/);
     assert.match(onboarding, /setHttpConfirmedHost\(httpConfirmedHostAfter\(ticked, instanceData\)\)/);
     assert.match(onboarding, /\{httpWarningShown\(instanceData\) && \(\n\s*<HttpWarning\n\s*confirmRequired=\{httpConfirmRequired\(instanceData\)\}/);
@@ -1105,7 +1129,7 @@ describe("the confirmation of the plain-HTTP warning", () => {
     assert.equal(httpConfirmedFor(confirmedHost, risky), true);
     assert.equal(httpConfirmedFor(confirmedHost, { protocol: "http", host: "203.0.113.7" }), true);
     assert.equal(httpConfirmedFor(confirmedHost, { protocol: "http", host: "198.51.100.9" }), false);
-    assert.equal(httpConfirmProblem({ protocol: "http", host: "198.51.100.9" }, httpConfirmedFor(confirmedHost, { protocol: "http", host: "198.51.100.9" })), "httpConfirmRequired");
+    assert.equal(httpConfirmProblem({ protocol: "http", host: "198.51.100.9" }, httpConfirmedFor(confirmedHost, { protocol: "http", host: "198.51.100.9" }))?.problem, "httpConfirmRequired");
   });
 
   it("is never held before the box is ticked, a blank host included", () => {

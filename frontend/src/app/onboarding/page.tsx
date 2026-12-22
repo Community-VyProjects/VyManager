@@ -28,7 +28,13 @@ import { postLoginPath } from "@/lib/appliance";
 import { BackupRestoreModal } from "@/components/session/BackupRestoreModal";
 import { HttpWarning } from "@/components/sites/HttpWarning";
 import { PrepareRouterBlock } from "@/components/sites/PrepareRouterBlock";
-import { NOTHING_CREATED, runSetup, type SetupProgress } from "@/lib/onboarding-setup";
+import {
+  NOTHING_CREATED,
+  PASSWORD_BOUNDS,
+  runSetup,
+  signUpRefusalKey,
+  type SetupProgress,
+} from "@/lib/onboarding-setup";
 import {
   buildInstanceCreate,
   buildSiteCreate,
@@ -41,7 +47,6 @@ import {
   httpConfirmRequired,
   httpWarningShown,
   INSTANCE_RANGES,
-  sitesFormErrorValues,
   validateNewInstance,
   validateSiteDraft,
   type GeneratedApiKey,
@@ -119,8 +124,13 @@ export default function OnboardingPage() {
       return;
     }
 
-    if (adminData.password.length < 8) {
-      setError(t("errors.passwordTooShort"));
+    if (adminData.password.length < PASSWORD_BOUNDS.min) {
+      setError(t("errors.passwordTooShort", PASSWORD_BOUNDS));
+      return;
+    }
+
+    if (adminData.password.length > PASSWORD_BOUNDS.max) {
+      setError(t("errors.passwordTooLong", PASSWORD_BOUNDS));
       return;
     }
 
@@ -149,9 +159,9 @@ export default function OnboardingPage() {
     setError("");
 
     // Validation only - don't create anything yet
-    const siteProblem = validateSiteDraft(siteData);
-    if (siteProblem) {
-      setError(ts(`validation.${siteProblem}`));
+    const siteIssue = validateSiteDraft(siteData);
+    if (siteIssue) {
+      setError(ts(`validation.${siteIssue.problem}`, siteIssue.params));
       return;
     }
 
@@ -165,9 +175,9 @@ export default function OnboardingPage() {
     setError("");
 
     // The site does not exist yet, so the checks are the ones that do not read it.
-    const problem = validateNewInstance(instanceData) ?? httpConfirmProblem(instanceData, httpConfirmed);
-    if (problem) {
-      setError(ts(`validation.${problem}`, sitesFormErrorValues(problem)));
+    const issue = validateNewInstance(instanceData) ?? httpConfirmProblem(instanceData, httpConfirmed);
+    if (issue) {
+      setError(ts(`validation.${issue.problem}`, issue.params));
       return;
     }
 
@@ -197,7 +207,7 @@ export default function OnboardingPage() {
               password: adminData.password,
               name: adminData.name.trim(),
             });
-            return !result.error;
+            return result.error ? signUpRefusalKey(result.error) : null;
           },
           signIn: async () => {
             const result = await signIn.email({ email: adminData.email, password: adminData.password });
@@ -215,7 +225,7 @@ export default function OnboardingPage() {
       );
 
       if (refusal) {
-        setError(t(`errors.${refusal.key}`));
+        setError(t(`errors.${refusal.key}`, PASSWORD_BOUNDS));
         setIsSubmitting(false);
         if (refusal.key === "alreadyCompleted") setTimeout(() => router.push("/login"), 2000);
         return;
@@ -347,7 +357,7 @@ export default function OnboardingPage() {
                   required
                 />
                 <p className="text-xs text-muted-foreground">
-                  {t("admin.passwordHint")}
+                  {t("admin.passwordHint", PASSWORD_BOUNDS)}
                 </p>
               </div>
 

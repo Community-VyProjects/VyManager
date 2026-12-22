@@ -46,7 +46,6 @@ import {
   httpConfirmedHostAfter,
   httpConfirmRequired,
   httpWarningShown,
-  sitesFormErrorValues,
   sshKeyGenerationBlock,
   submitInstanceCreate,
   submitInstanceUpdate,
@@ -108,11 +107,11 @@ export function InstanceModal({
     if (busy) return;
 
     const write = modalWriteKind(existing ? { name: existing.id } : null);
-    const validationError =
+    const issue =
       (write.kind === "create" ? validateInstanceCreate(draft, site?.id) : validateInstanceShared(draft)) ??
       httpConfirmProblem(draft, httpConfirmed, existing);
-    if (validationError) {
-      setError(t(`validation.${validationError}`, sitesFormErrorValues(validationError)));
+    if (issue) {
+      setError(t(`validation.${issue.problem}`, issue.params));
       return;
     }
 

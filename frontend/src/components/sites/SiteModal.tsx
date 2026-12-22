@@ -61,9 +61,9 @@ export function SiteModal({
     e.preventDefault();
     if (loading) return;
 
-    const validationError = validateSiteDraft(draft);
-    if (validationError) {
-      setError(t(`validation.${validationError}`));
+    const issue = validateSiteDraft(draft);
+    if (issue) {
+      setError(t(`validation.${issue.problem}`, issue.params));
       return;
     }
 

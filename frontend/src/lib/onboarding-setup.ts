@@ -6,6 +6,8 @@
  * failed at a later step cannot start over. It continues from what is already created.
  */
 
+import { PASSWORD_MIN } from "@/components/user-management/user-form";
+
 /** What earlier attempts of this page already created. */
 export interface SetupProgress {
   account: boolean;
@@ -15,16 +17,46 @@ export interface SetupProgress {
 
 export const NOTHING_CREATED: SetupProgress = { account: false, signedIn: false, siteId: null };
 
+/**
+ * The password lengths the account sign-up takes: the shortest the user forms accept and Better
+ * Auth's default longest (`maxPasswordLength`). The password messages name them (`{min}`, `{max}`).
+ */
+export const PASSWORD_BOUNDS: { min: number; max: number } = { min: PASSWORD_MIN, max: 128 };
+
+/** Why the sign-up was refused, as the message key (`onboarding.errors.*`) that says so. */
+export type SignUpRefusalKey =
+  | "createAccountFailed"
+  | "passwordTooShort"
+  | "passwordTooLong"
+  | "invalidEmail"
+  | "tooManyAttempts";
+
+/** Better Auth's refusal codes the page has its own words for. */
+const SIGN_UP_REFUSALS: ReadonlyMap<string, SignUpRefusalKey> = new Map([
+  ["PASSWORD_TOO_SHORT", "passwordTooShort"],
+  ["PASSWORD_TOO_LONG", "passwordTooLong"],
+  ["INVALID_EMAIL", "invalidEmail"],
+]);
+
+/**
+ * The page's own message for a refused sign-up, from the refusal's code and HTTP status: the
+ * auth library's English text is never shown. A refusal it has no words for is the plain failure.
+ */
+export function signUpRefusalKey(refusal: { code?: string; status?: number }): SignUpRefusalKey {
+  if (refusal.status === 429) return "tooManyAttempts";
+  return SIGN_UP_REFUSALS.get(refusal.code ?? "") ?? "createAccountFailed";
+}
+
 /** A step that answered no, as the message key (`onboarding.errors.*`) that says so. */
 export interface SetupRefusal {
-  key: "alreadyCompleted" | "createAccountFailed" | "signInFailed";
+  key: "alreadyCompleted" | "signInFailed" | SignUpRefusalKey;
 }
 
 /** The requests of the setup. A request that fails throws; the two auth steps answer a refusal. */
 export interface SetupSteps {
   needsOnboarding: () => Promise<boolean>;
-  /** Whether the account was created. */
-  signUp: () => Promise<boolean>;
+  /** Null when the account was created, else why it was refused. */
+  signUp: () => Promise<SignUpRefusalKey | null>;
   /** Whether the sign-in worked. */
   signIn: () => Promise<boolean>;
   /** The id of the created site. */
@@ -52,7 +84,8 @@ export async function runSetup(
   if (!progress.account) {
     // Someone else may have completed onboarding while this form was open.
     if (!(await steps.needsOnboarding())) return { key: "alreadyCompleted" };
-    if (!(await steps.signUp())) return { key: "createAccountFailed" };
+    const refused = await steps.signUp();
+    if (refused !== null) return { key: refused };
     advance({ account: true });
   }
   if (!progress.signedIn) {

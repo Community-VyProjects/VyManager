@@ -1,8 +1,8 @@
 /**
- * Draft, validation and submit logic for the unified site and instance modals and the instance
- * step of the first-run setup, and the
- * decisions of the sites page's confirms, of the SSH key generation in the instance dialog, of
- * the plain-HTTP warning and of the "Prepare the router" block.
+ * Draft, validation and submit logic for the unified site and instance modals and for the site
+ * and instance steps of the first-run setup, and the decisions of the sites page's confirms, of
+ * the SSH key generation in the instance dialog, of the plain-HTTP warning and of the "Prepare
+ * the router" block.
  *
  * Create sends the fields the operator filled in. Update diffs the draft
  * against the stored record so an unchanged record sends nothing (except a
@@ -27,6 +27,8 @@ import { isIPv4Address } from "@/lib/validators/ipv4-address";
 import { ipv6Groups } from "@/lib/validators/ipv6-address";
 import { isIPv6LinkLocal } from "@/lib/validators/ipv6-link-local";
 import { inRange, type NumberRange } from "@/lib/validators/number-range";
+import { PORT_RANGE } from "@/lib/validators/port-multi";
+import { saveIssue, type SaveIssue } from "@/lib/save-issue";
 import { randomHex } from "@/lib/random-hex";
 
 /**
@@ -40,7 +42,8 @@ export function isSystemAdministrator(user: unknown): boolean {
 
 /**
  * Validation failures are returned as message keys (messages/<locale>/sites.json
- * under "validation") so the modals can show them in the user's language.
+ * under "validation") with the values their text names, so each form can show them in the
+ * user's language.
  */
 export type SitesFormError =
   | "siteNameRequired"
@@ -54,16 +57,18 @@ export type SitesFormError =
   | "timeoutRange"
   | "httpConfirmRequired";
 
+export type SitesFormIssue<K extends SitesFormError = SitesFormError> = SaveIssue<K>;
+
 const emptyToNull = (value: string): string | null => value.trim() || null;
 
 const storedText = (value: string | null | undefined): string => value ?? "";
 
 /** Backend bounds on the instance request models (session router). */
 export const INSTANCE_RANGES = {
-  port: { min: 1, max: 65535 },
+  port: PORT_RANGE,
   commitConfirmMinutes: { min: 1, max: 60 },
   timeout: { min: 1, max: 300 },
-} as const satisfies Record<string, NumberRange>;
+} satisfies Record<string, NumberRange>;
 
 /** The whole number typed, or null when the text is blank, not plain digits or outside the range. */
 const parseInRange = (value: string, range: NumberRange): number | null =>
@@ -76,19 +81,16 @@ const parseCommitConfirmMinutes = (value: string): number | null =>
 
 const parseTimeout = (value: string): number | null => parseInRange(value, INSTANCE_RANGES.timeout);
 
-/** The bounds a range message names (`{min}`, `{max}`); a message of another kind takes none. */
-export function sitesFormErrorValues(error: SitesFormError): NumberRange | undefined {
-  switch (error) {
-    case "portRange":
-    case "sshPortRange":
-      return INSTANCE_RANGES.port;
-    case "commitConfirmMinutesRange":
-      return INSTANCE_RANGES.commitConfirmMinutes;
-    case "timeoutRange":
-      return INSTANCE_RANGES.timeout;
-    default:
-      return undefined;
-  }
+/**
+ * A required number the save could not send, as an issue naming the bounds (`{min}`/`{max}`).
+ * The check reads the field through the parser the builders use; blank is refused too.
+ */
+function requiredRangeIssue<K extends SitesFormError>(
+  problem: K,
+  value: string,
+  range: NumberRange,
+): SitesFormIssue<K> | null {
+  return parseInRange(value, range) === null ? saveIssue(problem, { min: range.min, max: range.max }) : null;
 }
 
 // ============================================================================
@@ -112,8 +114,8 @@ export function siteDraftFrom(site: Site): SiteDraft {
   };
 }
 
-export function validateSiteDraft(draft: SiteDraft): Extract<SitesFormError, "siteNameRequired"> | null {
-  if (!draft.name.trim()) return "siteNameRequired";
+export function validateSiteDraft(draft: SiteDraft): SitesFormIssue | null {
+  if (!draft.name.trim()) return saveIssue("siteNameRequired");
   return null;
 }
 
@@ -223,31 +225,37 @@ export function draftCommitConfirmEnabled(draft: InstanceDraft): boolean {
   return draft.commitConfirmEnabled && commitConfirmSupported(draft.vyosVersion);
 }
 
-export function validateInstanceShared(draft: InstanceDraft): SitesFormError | null {
-  if (!draft.name.trim()) return "instanceNameRequired";
-  if (!draft.host.trim()) return "hostRequired";
-  if (parsePort(draft.port) == null) return "portRange";
-  if (parsePort(draft.sshPort) == null) return "sshPortRange";
-  if (parseTimeout(draft.timeout) == null) return "timeoutRange";
-  if (draftCommitConfirmEnabled(draft) && parseCommitConfirmMinutes(draft.commitConfirmMinutes) == null) {
-    return "commitConfirmMinutesRange";
-  }
-  return null;
+export function validateInstanceShared(draft: InstanceDraft): SitesFormIssue | null {
+  if (!draft.name.trim()) return saveIssue("instanceNameRequired");
+  if (!draft.host.trim()) return saveIssue("hostRequired");
+  return (
+    requiredRangeIssue("portRange", draft.port, INSTANCE_RANGES.port) ??
+    requiredRangeIssue("sshPortRange", draft.sshPort, INSTANCE_RANGES.port) ??
+    requiredRangeIssue("timeoutRange", draft.timeout, INSTANCE_RANGES.timeout) ??
+    // The window is only shown and checked while commit-confirm is on.
+    (draftCommitConfirmEnabled(draft)
+      ? requiredRangeIssue(
+          "commitConfirmMinutesRange",
+          draft.commitConfirmMinutes,
+          INSTANCE_RANGES.commitConfirmMinutes,
+        )
+      : null)
+  );
 }
 
 /**
  * The checks of a new instance that do not read its site: the first-run setup runs them before
  * the site exists.
  */
-export function validateNewInstance(draft: InstanceDraft): SitesFormError | null {
+export function validateNewInstance(draft: InstanceDraft): SitesFormIssue | null {
   const shared = validateInstanceShared(draft);
   if (shared) return shared;
-  if (!draft.apiKey.trim()) return "apiKeyRequired";
+  if (!draft.apiKey.trim()) return saveIssue("apiKeyRequired");
   return null;
 }
 
-export function validateInstanceCreate(draft: InstanceDraft, siteId: string | undefined): SitesFormError | null {
-  if (!siteId) return "siteRequired";
+export function validateInstanceCreate(draft: InstanceDraft, siteId: string | undefined): SitesFormIssue | null {
+  if (!siteId) return saveIssue("siteRequired");
   return validateNewInstance(draft);
 }
 
@@ -500,8 +508,8 @@ export function httpConfirmProblem(
   endpoint: ApiEndpoint,
   confirmed: boolean,
   existing?: Instance | null,
-): Extract<SitesFormError, "httpConfirmRequired"> | null {
-  return httpConfirmRequired(endpoint, existing) && !confirmed ? "httpConfirmRequired" : null;
+): SitesFormIssue | null {
+  return httpConfirmRequired(endpoint, existing) && !confirmed ? saveIssue("httpConfirmRequired") : null;
 }
 
 // ============================================================================
