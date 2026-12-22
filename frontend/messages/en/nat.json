@@ -234,7 +234,6 @@
     "backendDuplicate": "Backend {value} is listed twice",
     "weightRange": "Weight of {name} must be a number from {min} to {max}",
     "staticDestinationRequired": "Destination address is required",
-    "staticTranslationRequired": "Translation address is required",
     "staticAddressInvalid": "{value} is not an IPv4 address or prefix",
     "weightRequired": "Backend {name} needs a weight from {min} to {max}",
     "hashPortsNeedProtocol": "Hash {value} needs the protocol tcp or udp",

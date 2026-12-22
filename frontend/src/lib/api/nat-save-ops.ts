@@ -117,7 +117,6 @@ export type NATProblem =
   | "hashPortsNeedProtocol"
   | "staticDestinationRequired"
   | "staticInterfaceRequired"
-  | "staticTranslationRequired"
   | "staticAddressInvalid";
 
 export type NATIssue = SaveIssue<NATProblem>;
@@ -381,7 +380,6 @@ export function staticRuleProblem(original: StaticNATRule | null, fields: Static
   if (description) return description;
   if (!text(fields.destinationAddress)) return saveIssue("staticDestinationRequired");
   if (!text(fields.inboundInterface)) return saveIssue("staticInterfaceRequired");
-  if (!text(fields.translationAddress)) return saveIssue("staticTranslationRequired");
   for (const [before, after] of [
     [original?.destination?.address, fields.destinationAddress],
     [original?.translation?.address, fields.translationAddress],
@@ -578,22 +576,22 @@ export function destinationRuleOps(
 export function staticRuleOps(original: StaticNATRule | null, fields: StaticRuleFields): NATBatchOperation[] {
   const ops: NATBatchOperation[] = original ? [] : [{ op: "set_static_rule" }];
   leaf(ops, "set_static_rule_description", "delete_static_rule_description", original?.description, fields.description);
-  leaf(
-    ops,
-    "set_static_rule_destination_address",
-    "delete_static_rule_destination_address",
-    original?.destination?.address,
-    fields.destinationAddress,
-  );
-  // Set only: a static rule without an inbound interface fails the commit, and the save check requires one.
+  // Set only: a static rule without a destination address or an inbound interface fails the commit,
+  // and the save check requires both.
+  const destinationAddress = text(fields.destinationAddress);
+  if (destinationAddress && destinationAddress !== text(original?.destination?.address)) {
+    ops.push({ op: "set_static_rule_destination_address", value: destinationAddress });
+  }
   const inboundInterface = text(fields.inboundInterface);
   if (inboundInterface && inboundInterface !== text(original?.inbound_interface)) {
     ops.push({ op: "set_static_rule_inbound_interface", value: inboundInterface });
   }
+  // The translation is optional. Clearing it deletes the node: deleting only the address leaves an
+  // empty `translation` the commit rejects.
   leaf(
     ops,
     "set_static_rule_translation_address",
-    "delete_static_rule_translation_address",
+    "delete_static_rule_translation",
     original?.translation?.address,
     fields.translationAddress,
   );

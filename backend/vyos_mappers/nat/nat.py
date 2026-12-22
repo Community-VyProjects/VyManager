@@ -484,6 +484,10 @@ class NATMapper(BaseFeatureMapper):
         """Get command path for static rule log."""
         return ["nat", "static", "rule", str(rule_number), "log"]
 
+    def get_static_rule_translation(self, rule_number: int) -> List[str]:
+        """Get command path for the static rule translation node."""
+        return ["nat", "static", "rule", str(rule_number), "translation"]
+
     def get_static_rule_translation_address(self, rule_number: int, address: str) -> List[str]:
         """Get command path for static rule translation address."""
         return ["nat", "static", "rule", str(rule_number), "translation", "address", address]

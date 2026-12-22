@@ -916,6 +916,11 @@ class NATBatchBuilder(BatchBuilder):
         )
         return self.add_delete(path)
 
+    def delete_static_rule_translation(self, rule_number: int) -> "NATBatchBuilder":
+        """Delete the static rule translation node (the address alone leaves an empty node the commit rejects)."""
+        path = self._mapper().get_static_rule_translation(rule_number)
+        return self.add_delete(path)
+
     # ========================================================================
     # CGNAT Operations (1.5 only)
     # ========================================================================
@@ -1231,6 +1236,7 @@ class NATBatchBuilder(BatchBuilder):
                     "delete_static_rule_log",
                     "set_static_rule_translation_address",
                     "delete_static_rule_translation_address",
+                    "delete_static_rule_translation",
                 ],
                 "cgnat": [
                     "delete_cgnat",

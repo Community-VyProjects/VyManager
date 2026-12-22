@@ -79,6 +79,7 @@ COMMON_CASES = [
     ('delete_static_rule_destination_address', (10,), 'delete', ['nat', 'static', 'rule', '10', 'destination', 'address']),
     ('delete_static_rule_inbound_interface', (10,), 'delete', ['nat', 'static', 'rule', '10', 'inbound-interface']),
     ('delete_static_rule_log', (10,), 'delete', ['nat', 'static', 'rule', '10', 'log']),
+    ('delete_static_rule_translation', (10,), 'delete', ['nat', 'static', 'rule', '10', 'translation']),
     ('delete_static_rule_translation_address', (10,), 'delete', ['nat', 'static', 'rule', '10', 'translation', 'address']),
     ('set_destination_rule', (10,), 'set', ['nat', 'destination', 'rule', '10']),
     ('set_destination_rule_description', (10, 'test'), 'set', ['nat', 'destination', 'rule', '10', 'description', 'test']),

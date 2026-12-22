@@ -469,8 +469,8 @@ describe("static rule", () => {
       staticRuleOps(STATIC, { description: "", destinationAddress: "", inboundInterface: "", translationAddress: "", log: false }),
       [
         { op: "delete_static_rule_description" },
-        { op: "delete_static_rule_destination_address" },
-        { op: "delete_static_rule_translation_address" },
+        // The destination address and the inbound interface are set only; the translation goes as its node.
+        { op: "delete_static_rule_translation" },
         { op: "delete_static_rule_log" },
       ],
     );
@@ -486,13 +486,16 @@ describe("static rule", () => {
     assert.equal(staticRuleProblem(null, { ...fields, inboundInterface: "eth1" }), null);
   });
 
-  it("requires both addresses and checks only changed ones", () => {
+  it("requires the destination address and checks only changed addresses", () => {
     assert.deepEqual(staticRuleProblem(null, { ...staticRuleFields(null), translationAddress: "192.0.2.1" }), {
       problem: "staticDestinationRequired",
       params: {},
     });
-    assert.deepEqual(staticRuleProblem(null, { ...staticRuleFields(null), destinationAddress: "192.0.2.1", inboundInterface: "any" }), {
-      problem: "staticTranslationRequired",
+    // The translation is optional: a rule commits without one, and a stored one may be cleared.
+    assert.equal(staticRuleProblem(null, { ...staticRuleFields(null), destinationAddress: "192.0.2.1", inboundInterface: "any" }), null);
+    assert.equal(staticRuleProblem(STATIC, { ...staticRuleFields(STATIC), translationAddress: " " }), null);
+    assert.deepEqual(staticRuleProblem(STATIC, { ...staticRuleFields(STATIC), destinationAddress: " " }), {
+      problem: "staticDestinationRequired",
       params: {},
     });
     assert.deepEqual(staticRuleProblem(STATIC, { ...staticRuleFields(STATIC), translationAddress: "192.168.1.0-192.168.1.9" }), {
