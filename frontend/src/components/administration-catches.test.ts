@@ -91,7 +91,7 @@ const MODALS: { file: string; parent: string; opener: RegExp; mount: RegExp }[] 
   {
     file: "src/components/user-management/ViewInstanceAccessModal.tsx",
     parent: "src/components/user-management/InstancesTab.tsx",
-    opener: /setViewer\(\(previous\) => \(\{ key: previous\.key \+ 1, instance \}\)\);\n\s*setViewerOpen\(true\);/,
+    opener: /setViewer\(\(previous\) => \(\{ key: previous\.key \+ 1, instanceId \}\)\);\n\s*setViewerOpen\(true\);/,
     mount: /<ViewInstanceAccessModal\n\s*key=\{`access-\$\{viewer\.key\}`\}/,
   },
   {
@@ -457,8 +457,20 @@ describe("the administration panels' names for assistive technology", () => {
     const mapping = read("src/components/authentication/RoleMappingManager.tsx");
     assert.match(mapping, /const siteName = \(id: string\) => sites\.find\(\(s\) => s\.id === id\)\?\.name \?\? null;/);
     assert.match(mapping, /const instanceName = \(id: string\) => instances\.find\(\(i\) => i\.id === id\)\?\.name \?\? null;/);
-    assert.match(mapping, /if \(name === null\) return UNKNOWN_NAME;/);
-    assert.equal(mapping.match(/\{target === UNKNOWN_NAME \? dash : target\}/g)?.length, 2);
+    assert.match(mapping, /if \(name === null\) return null;/);
+    assert.equal(mapping.match(/\{label \?\? dash\}/g)?.length, 2);
+    // The dash is for the cell only: no control's name and no question is built from it.
+    assert.doesNotMatch(mapping, /UNKNOWN_NAME|"—"/);
+    assert.match(mapping, /const targetName = \(mapping: RoleMapping\) => targetLabel\(mapping\) \?\? t\("target\.unknown"\);/);
+    assert.match(mapping, /const label = targetLabel\(m\);\n\s*const target = targetName\(m\);/);
+    // Until the targets are read, a row is not selected, edited or deleted, alone or in bulk.
+    assert.match(mapping, /onCheckedChange=\{\(\) => toggleGrantSel\(m\.id\)\}\n\s*disabled=\{!targetsReady\}/);
+    assert.match(mapping, /onCheckedChange=\{\(v\) => setSelectedGrantIds\(v === true \? grantIds : \[\]\)\}\n\s*disabled=\{!targetsReady\}/);
+    assert.match(mapping, /openConfirm\(\{ kind: "grant", group: selectedGroup, id: m\.id, target \}\)\}\n\s*disabled=\{busy \|\| !targetsReady\}/);
+    assert.match(mapping, /openConfirm\(\{ kind: "grants", group: selectedGroup, ids: selected \}\)\}\n\s*disabled=\{busy \|\| !targetsReady\}/);
+    // A user's grant carries its own target names, so the access view needs no such lock.
+    const access = read("src/components/user-management/ManageUserAccessView.tsx");
+    assert.match(access, /grant\.is_site_grant \? ta\("roleMapping\.wholeSite", \{ site: grant\.site_name \}\) : grant\.instance_name \?\? grant\.site_name;/);
   });
 });
 
@@ -532,7 +544,7 @@ describe("the administration panels' reloads", () => {
       assert.match(source, /readGrantTargets\(\)\n\s*\.then\(\(targets\) => \{/, path);
       assert.match(source, /answeredMessage\(err, ta?\("target\.loadFailed"\)\)/, path);
       // Add, Edit and Edit selected all need the targets: the editor lists and names them.
-      assert.equal(source.match(/disabled=\{busy \|\| !targetsReady\}/g)?.length, 3, path);
+      assert.ok((source.match(/disabled=\{busy \|\| !targetsReady\}/g)?.length ?? 0) >= 3, path);
       for (const opener of [/openGrantEditor\(null\)\}/, /openGrantEditor\(null, \w+\.filter\(/, /openGrantEditor\([am]\)\}/]) {
         assert.match(source, new RegExp(`${opener.source}[^\\n]*\\n\\s*disabled=\\{busy \\|\\| !targetsReady\\}`), path);
       }
@@ -544,6 +556,7 @@ describe("the administration panels' reloads", () => {
     const token = read("src/components/tokens/CreateTokenDialog.tsx");
     assert.match(token, /answeredMessage\(err, t\("createToken\.loadScopeFailed"\)\)/);
     assert.match(token, /<FormErrorLine message=\{scope\.error\} \/>/);
+    assert.match(token, /setScope\(listReadFailed\(scopeReload, answeredMessage\(err, t\("createToken\.loadScopeFailed"\)\)\)\);/);
   });
 
   it("read the sites and their instances through the one helper", () => {
@@ -559,6 +572,8 @@ describe("the administration panels' reloads", () => {
       "src/components/organizations/OrgManagement.tsx": 2,
       "src/components/user-management/UsersTab.tsx": 1,
       "src/components/user-management/ManageUserAccessView.tsx": 1,
+      "src/components/user-management/InstancesTab.tsx": 1,
+      "src/components/user-management/ViewInstanceAccessModal.tsx": 1,
       "src/components/authentication/AuthenticationSettings.tsx": 1,
       "src/components/authentication/RoleMappingManager.tsx": 1,
     };
@@ -568,6 +583,19 @@ describe("the administration panels' reloads", () => {
       assert.equal(source.match(/\bset\w*Load\(listRead\(reload, \w+\)\);/g)?.length, reads, path);
       assert.equal(source.match(/= \w*[lL]oad\?\.rows \?\? NO_[A-Z]+;/g)?.length, reads, path);
     }
+    // No panel keeps a list in a shape of its own that a failed read empties. What is left is not
+    // a list of rows: one provider record, the two target lists of a grant, the members per organization.
+    const own = inDirs.flatMap((path) => [...read(path).matchAll(/interface (\w*Load)\b/g)].map((match) => `${path}: ${match[1]}`));
+    assert.deepEqual(own, [
+      "src/components/authentication/ConfigureProviderModal.tsx: ProviderLoad",
+      "src/components/authentication/RoleMappingManager.tsx: TargetsLoad",
+      "src/components/organizations/OrgManagement.tsx: MembersLoad",
+      "src/components/user-management/ManageUserAccessView.tsx: TargetsLoad",
+    ]);
+    // The access sheet is shown for an instance by id, until a read that succeeded drops it.
+    const instances = read("src/components/user-management/InstancesTab.tsx");
+    assert.match(instances, /const viewed = viewedInstance\(sites, viewer\.instanceId\);\n\s*if \(viewerOpen && !viewed\) setViewerOpen\(false\);/);
+    assert.match(instances, /\{viewed && \(\n\s*<ViewInstanceAccessModal\n\s*key=\{`access-\$\{viewer\.key\}`\}/);
     // The members of an expanded organization are kept the same way, per organization.
     const orgs = read("src/components/organizations/OrgManagement.tsx");
     assert.match(orgs, /members: previous\?\.orgId === expandedOrgId \? previous\.members : NO_MEMBERS,/);
@@ -613,7 +641,10 @@ describe("the administration panels' reloads", () => {
     // A failure for another instance than the last answer leaves no permissions.
     assert.match(hook, /permissionsAfterFailure\(previous, instanceKey, answeredMessage\(err, ""\) \|\| \{ key: "fetchFailed" \}\),/);
     assert.doesNotMatch(hook, /\.\.\.previous/);
-    assert.match(hook, /const isLoading = state\.answeredFor !== instanceKey;/);
+    // While a read for a newly active instance runs, the previous router's answer counts for nothing.
+    assert.match(hook, /const shown = permissionsShown\(state, instanceKey\);\n\s*const \{ isLoading, error \} = shown;/);
+    assert.doesNotMatch(hook, /\bstate\.(?:permissions|hasActiveSession|instanceId|error|answeredFor)\b/);
+    assert.match(hook, /permissions: shown\.permissions,\n\s*hasActiveSession: shown\.hasActiveSession,\n\s*instanceId: shown\.instanceId,\n\s*isLoading,/);
   });
 });
 
@@ -687,16 +718,39 @@ describe("the System Administrator screens", () => {
       const source = read(path);
       assert.equal(source.match(/isSystemAdministrator\(/g)?.length ?? 0, path === ROLE ? 1 : 0, path);
       assert.equal(source.match(/\buseSession\(/g)?.length ?? 0, path === ROLE || path === CALLER ? 1 : 0, path);
-      assert.equal(source.match(/session\?\.user/g)?.length ?? 0, path === ROLE ? 1 : 0, path);
+      assert.equal(source.match(/session\?\.user/g)?.length ?? 0, path === ROLE || path === CALLER ? 1 : 0, path);
     }
     const users = read(CALLER);
-    // The caller's identity, never the caller's role.
-    assert.match(users, /const callerId = useSession\(\)\.data\?\.user\?\.id \?\? null;/);
-    assert.doesNotMatch(users, /useSession\(\)\.data\?\.user\?\.(?!id\b)/);
+    // The caller's identity and the session's refetch, never the caller's role.
+    assert.match(users, /const \{ data: session, refetch: refetchSession \} = useSession\(\);\n\s*const callerId = session\?\.user\?\.id \?\? null;/);
+    assert.doesNotMatch(users, /session\?\.user(?!\?\.id\b)/);
+    assert.doesNotMatch(users, /\.role\b|isSystemAdministrator/);
     // The backend refuses a delete of the caller's own account, so that row offers none.
     assert.match(users, /\{userDeletable\(user\.id, callerId\) && \(\n\s*<DropdownMenuItem\n\s*onClick=\{\(\) => openRemove\(user\)\}/);
     assert.equal(users.match(/openRemove\(user\)/g)?.length, 1);
     assert.match(users, /<ManageUserAccessView\n\s*key=\{accessUser\.id\}\n\s*user=\{accessUser\}\n\s*callerId=\{callerId\}/);
+  });
+
+  it("read the session again after a change to the caller's own account", () => {
+    const users = read("src/components/user-management/UsersTab.tsx");
+    // Fired after the save succeeded; the read keeps its own failure, so it never shows as a save failure.
+    assert.match(users, /const callerChanged = \(\) => \{\n\s*void refetchSession\(\);\n\s*\};/);
+    assert.equal(users.match(/refetchSession\(/g)?.length, 1);
+    assert.equal(users.match(/onCallerChanged=\{callerChanged\}/g)?.length, 2);
+    // One helper decides that a change touches the caller, for the dialog and for the access view.
+    const modal = read("src/components/user-management/UserModal.tsx");
+    assert.match(
+      modal,
+      /\} finally \{\n\s*setSaving\(false\);\n\s*onBusyChange\(false\);\n\s*\}\n[^\n]*\n\s*if \(existing && changeTouchesCaller\(existing\.id, callerId, buildUserUpdate\(existing, draft\)\)\) onCallerChanged\(\);\n\s*onSaved\(\);/,
+    );
+    const access = read("src/components/user-management/ManageUserAccessView.tsx");
+    assert.match(access, /if \(changeTouchesCaller\(user\.id, callerId, \{ site_role: next \}\)\) onCallerChanged\(\);/);
+    // Both ways a site role is saved there end in the one place that checks it.
+    assert.equal(access.match(/siteRoleChanged\((?:next|SiteRole\.VIEWER)\)/g)?.length, 2);
+    for (const source of [modal, access]) {
+      assert.equal(source.match(/onCallerChanged\(\)/g)?.length, 1);
+      assert.doesNotMatch(source, /useSession|refetch/);
+    }
   });
 
   it("lock the site role of a user whose role the SSO mapping sets, in the dialog and in the access view", () => {

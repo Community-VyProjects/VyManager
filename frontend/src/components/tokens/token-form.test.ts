@@ -1,3 +1,8 @@
+// The cases below hold only when a timestamp without a zone is read as UTC. In a UTC process the
+// plain `new Date(text)` reads it the same way, so the tests run in a zone that is not UTC. Node
+// re-reads TZ when it is assigned; nothing above this line touches a Date.
+process.env.TZ = "America/Chicago";
+
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { describe, it } from "node:test";
@@ -74,11 +79,15 @@ describe("a listed token", () => {
   });
 
   it("reads the backend's timestamps, which carry no zone, as UTC", () => {
+    // The process zone is not UTC, so local time would give another answer.
+    assert.notEqual(new Date("2026-06-01T00:00:00").getTimezoneOffset(), 0);
     // What the backend sends: `timestamp without time zone`, serialized without `Z`.
     assert.equal(tokenStatus({ revoked_at: null, expires_at: "2026-05-31T23:59:59" }, now), "expired");
     assert.equal(tokenStatus({ revoked_at: null, expires_at: "2026-06-01T00:00:01" }, now), "active");
     assert.equal(tokenStatus({ revoked_at: null, expires_at: "2026-06-01T00:00:00.500000" }, now), "active");
     assert.equal(tokenStatus({ revoked_at: null, expires_at: "2026-05-31T23:59:59.999999" }, now), "expired");
+    // West of UTC, local time would call this hour-old expiry still active.
+    assert.equal(tokenStatus({ revoked_at: null, expires_at: "2026-05-31T23:00:00" }, now), "expired");
   });
 
   it("reaches the instances it names, else the sites it names, else everything", () => {

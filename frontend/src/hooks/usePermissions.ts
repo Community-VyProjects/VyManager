@@ -5,7 +5,7 @@ import { useTranslations } from "next-intl";
 import { useSessionStore } from "@/store/session-store";
 import { userManagementService, FeatureGroup, PermissionLevel } from "@/lib/api/user-management";
 import { answeredMessage } from "@/lib/api-error";
-import { NO_PERMISSIONS, permissionsAfterFailure, type PermissionsState } from "./permissions-state";
+import { NO_PERMISSIONS, permissionsAfterFailure, permissionsShown, type PermissionsState } from "./permissions-state";
 
 /**
  * usePermissions Hook
@@ -57,8 +57,9 @@ export function usePermissions() {
     };
   }, [instanceKey]);
 
-  const isLoading = state.answeredFor !== instanceKey;
-  const error = isLoading ? null : state.error;
+  // An answer for another instance than the active one counts for nothing.
+  const shown = permissionsShown(state, instanceKey);
+  const { isLoading, error } = shown;
 
   /**
    * Check if user has a specific permission level for a feature
@@ -67,7 +68,7 @@ export function usePermissions() {
     feature: FeatureGroup,
     requiredLevel: PermissionLevel
   ): boolean => {
-    const userLevel = state.permissions[feature];
+    const userLevel = shown.permissions[feature];
     if (!userLevel) return false;
 
     // WRITE includes READ
@@ -103,14 +104,14 @@ export function usePermissions() {
    * Get the raw permission level for a feature
    */
   const getPermissionLevel = (feature: FeatureGroup): PermissionLevel => {
-    const level = state.permissions[feature];
+    const level = shown.permissions[feature];
     return (level as PermissionLevel) || PermissionLevel.NONE;
   };
 
   return {
-    permissions: state.permissions,
-    hasActiveSession: state.hasActiveSession,
-    instanceId: state.instanceId,
+    permissions: shown.permissions,
+    hasActiveSession: shown.hasActiveSession,
+    instanceId: shown.instanceId,
     isLoading,
     error: error !== null && typeof error === "object" ? t(`permissions.${error.key}`) : error,
     hasPermission,

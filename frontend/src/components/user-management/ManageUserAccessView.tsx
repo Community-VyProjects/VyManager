@@ -40,6 +40,7 @@ import { readGrantTargets, stillListed, type GrantTargets } from "@/components/a
 import { UserGrantDialog } from "./UserGrantDialog";
 import {
   accessConfirmSubjectPresent,
+  changeTouchesCaller,
   demotionQuestionKey,
   isSsoGrant,
   roleValueKey,
@@ -54,6 +55,8 @@ interface ManageUserAccessViewProps {
   user: UserListItem;
   /** Who is signed in: taking their own administrator role away has its own question. */
   callerId: string | null;
+  /** Called after a change to what the caller's own session holds. */
+  onCallerChanged: () => void;
   onBack: () => void;
   /** Called after any change so the parent user list can refresh. */
   onChanged: () => void;
@@ -70,7 +73,7 @@ const NO_TARGETS: GrantTargets = { sites: [], instances: [] };
 
 const strong = (chunks: ReactNode) => <strong>{chunks}</strong>;
 
-export function ManageUserAccessView({ user, callerId, onBack, onChanged }: ManageUserAccessViewProps) {
+export function ManageUserAccessView({ user, callerId, onCallerChanged, onBack, onChanged }: ManageUserAccessViewProps) {
   const t = useTranslations("userManagement");
   // The grant list's words are the role mapping view's.
   const ta = useTranslations("authentication");
@@ -173,9 +176,11 @@ export function ManageUserAccessView({ user, callerId, onBack, onChanged }: Mana
   };
 
   // The stored role changed: the Select shows it, and the user's record and the user list are read again.
+  // When it is the caller's own role, their session is read again, so the screens gated on it follow.
   const siteRoleChanged = (next: SiteRole) => {
     setRoleChange({ from: user.site_role, to: next });
     reloadAfterChange();
+    if (changeTouchesCaller(user.id, callerId, { site_role: next })) onCallerChanged();
   };
 
   const changeSiteRole = async (value: string) => {

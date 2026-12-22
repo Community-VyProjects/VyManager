@@ -55,7 +55,14 @@ export function UsersTab() {
   const ta = useTranslations("authentication");
   const tc = useTranslations("common");
   // Who is signed in: their own row has no Delete, and their own demotion has its own question.
-  const callerId = useSession().data?.user?.id ?? null;
+  const { data: session, refetch: refetchSession } = useSession();
+  const callerId = session?.user?.id ?? null;
+  // After a change to the caller's own account the session is read again, so the tabs and pages
+  // gated on it follow the stored role. The read keeps its own failure in the session's state;
+  // it never shows as a failure of the save.
+  const callerChanged = () => {
+    void refetchSession();
+  };
   const roleLabel = (role: string) => {
     const key = roleValueKey(role);
     return key ? ta(key) : role;
@@ -131,6 +138,7 @@ export function UsersTab() {
         key={accessUser.id}
         user={accessUser}
         callerId={callerId}
+        onCallerChanged={callerChanged}
         onBack={() => setAccessUserId(null)}
         onChanged={reloadUsers}
       />
@@ -311,6 +319,8 @@ export function UsersTab() {
         open={editorOpen}
         onOpenChange={setEditorOpen}
         onSuccess={reloadUsers}
+        callerId={callerId}
+        onCallerChanged={callerChanged}
         existing={editor.existing}
       />
 

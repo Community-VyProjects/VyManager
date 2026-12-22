@@ -1,8 +1,18 @@
+// The cases below hold only when a timestamp without a zone is read as UTC. In a UTC process the
+// plain `new Date(text)` reads it the same way, so the tests run in a zone that is not UTC. Node
+// re-reads TZ when it is assigned; nothing above this line touches a Date.
+process.env.TZ = "America/Chicago";
+
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { utcDate, utcTime } from "./utc-timestamp";
 
 describe("a backend timestamp", () => {
+  it("is tested in a zone that is not UTC", () => {
+    assert.notEqual(new Date("2026-01-01T12:00:00").getTimezoneOffset(), 0);
+    assert.notEqual(new Date("2026-07-01T12:00:00").getTimezoneOffset(), 0);
+  });
+
   it("is read as UTC when it carries no zone", () => {
     assert.equal(utcDate("2026-03-01T12:00:00").toISOString(), "2026-03-01T12:00:00.000Z");
     assert.equal(utcDate("2026-03-01T12:00:00.123456").toISOString(), "2026-03-01T12:00:00.123Z");

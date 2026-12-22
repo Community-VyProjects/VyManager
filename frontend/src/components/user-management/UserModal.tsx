@@ -21,6 +21,8 @@ import { answeredMessage } from "@/lib/api-error";
 import { modalIsEdit, modalWriteKind } from "@/lib/modal-mode";
 import {
   PASSWORD_MIN,
+  buildUserUpdate,
+  changeTouchesCaller,
   emptyUserDraft,
   siteRoleHintKey,
   siteRoleLocked,
@@ -38,11 +40,15 @@ interface UserModalProps {
   onSuccess: () => void;
   /** The user to edit, or null to create one. The tab mounts the dialog anew per open. */
   existing?: UserListItem | null;
+  /** Who is signed in. */
+  callerId: string | null;
+  /** Called after a save changed what the caller's own session holds. */
+  onCallerChanged: () => void;
 }
 
 const muted = (chunks: ReactNode) => <span className="text-muted-foreground text-xs">{chunks}</span>;
 
-export function UserModal({ open, onOpenChange, onSuccess, existing }: UserModalProps) {
+export function UserModal({ open, onOpenChange, onSuccess, existing, callerId, onCallerChanged }: UserModalProps) {
   const t = useTranslations("userManagement");
   const isEdit = modalIsEdit(existing);
   const [busy, setBusy] = useState(false);
@@ -68,6 +74,8 @@ export function UserModal({ open, onOpenChange, onSuccess, existing }: UserModal
         {/* What is typed lives in the form below, which is gone once the dialog has closed. */}
         <UserForm
           existing={existing ?? null}
+          callerId={callerId}
+          onCallerChanged={onCallerChanged}
           onSaved={handleSaved}
           onCancel={() => handleOpenChange(false)}
           onBusyChange={setBusy}
@@ -79,13 +87,15 @@ export function UserModal({ open, onOpenChange, onSuccess, existing }: UserModal
 
 interface UserFormProps {
   existing: UserListItem | null;
+  callerId: string | null;
+  onCallerChanged: () => void;
   onSaved: () => void;
   onCancel: () => void;
   /** Reported when a save starts and when it ends, so the dialog does not close meanwhile. */
   onBusyChange: (busy: boolean) => void;
 }
 
-function UserForm({ existing, onSaved, onCancel, onBusyChange }: UserFormProps) {
+function UserForm({ existing, callerId, onCallerChanged, onSaved, onCancel, onBusyChange }: UserFormProps) {
   const t = useTranslations("userManagement");
   const tc = useTranslations("common");
   const isEdit = modalIsEdit(existing);
@@ -124,6 +134,8 @@ function UserForm({ existing, onSaved, onCancel, onBusyChange }: UserFormProps) 
       setSaving(false);
       onBusyChange(false);
     }
+    // The save succeeded. An edit of the caller's own account changes what their session holds.
+    if (existing && changeTouchesCaller(existing.id, callerId, buildUserUpdate(existing, draft))) onCallerChanged();
     onSaved();
   };
 

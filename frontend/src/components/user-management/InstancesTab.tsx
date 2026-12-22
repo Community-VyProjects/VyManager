@@ -23,23 +23,11 @@ import {
 } from "lucide-react";
 import { readSiteInstances, type SiteInstances } from "@/lib/api/site-instances";
 import { answeredMessage } from "@/lib/api-error";
+import { listRead, listReadFailed, type ListLoad } from "@/lib/list-load";
 import { hostPortText } from "@/components/sites/sites-form";
 import { cn } from "@/lib/utils";
 import { ViewInstanceAccessModal } from "./ViewInstanceAccessModal";
-
-/** The answer of one read of every site's instances, with the request it answers. */
-interface InstancesLoad {
-  reload: number;
-  sites: SiteInstances[];
-  error: string | null;
-}
-
-/** The instance the access sheet was opened for. */
-interface ViewedInstance {
-  id: string;
-  name: string;
-  siteName: string;
-}
+import { viewedInstance } from "./user-form";
 
 const NO_SITES: SiteInstances[] = [];
 
@@ -47,36 +35,40 @@ export function InstancesTab() {
   const t = useTranslations("userManagement");
   const tc = useTranslations("common");
 
-  // The sites and instances are read once, and again whenever `reload` is bumped.
+  // The sites and instances are read once, and again whenever `reload` is bumped. A failed read
+  // keeps the rows of the last good one, so a failure does not count as "the instance is gone".
   const [reload, setReload] = useState(0);
-  const [load, setLoad] = useState<InstancesLoad | null>(null);
+  const [load, setLoad] = useState<ListLoad<SiteInstances> | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
 
   useEffect(() => {
     let stale = false;
     readSiteInstances()
       .then((sites) => {
-        if (!stale) setLoad({ reload, sites, error: null });
+        if (!stale) setLoad(listRead(reload, sites));
       })
       .catch((err: unknown) => {
-        if (!stale) setLoad({ reload, sites: NO_SITES, error: answeredMessage(err, t("instances.loadFailed")) });
+        if (!stale) setLoad(listReadFailed(reload, answeredMessage(err, t("instances.loadFailed"))));
       });
     return () => {
       stale = true;
     };
   }, [reload, t]);
 
-  const sites = load?.sites ?? NO_SITES;
+  const sites = load?.rows ?? NO_SITES;
   const error = load?.error ?? null;
   const refreshing = load?.reload !== reload;
   const reloadInstances = () => setReload((count) => count + 1);
 
-  // The access sheet is mounted anew per open (`key`) for the instance it opened for.
-  const [viewer, setViewer] = useState<{ key: number; instance: ViewedInstance | null }>({ key: 0, instance: null });
+  // The access sheet is mounted anew per open (`key`) for an instance by id, read from the rows
+  // each render: it stays until a read that succeeded no longer lists that instance.
+  const [viewer, setViewer] = useState<{ key: number; instanceId: string | null }>({ key: 0, instanceId: null });
   const [viewerOpen, setViewerOpen] = useState(false);
+  const viewed = viewedInstance(sites, viewer.instanceId);
+  if (viewerOpen && !viewed) setViewerOpen(false);
 
-  const openViewer = (instance: ViewedInstance) => {
-    setViewer((previous) => ({ key: previous.key + 1, instance }));
+  const openViewer = (instanceId: string) => {
+    setViewer((previous) => ({ key: previous.key + 1, instanceId }));
     setViewerOpen(true);
   };
 
@@ -228,7 +220,7 @@ export function InstancesTab() {
                                 <Button
                                   variant="outline"
                                   size="sm"
-                                  onClick={() => openViewer({ id: instance.id, name: instance.name, siteName: site.name })}
+                                  onClick={() => openViewer(instance.id)}
                                   disabled={refreshing}
                                 >
                                   <Eye className="h-4 w-4 mr-1.5" />
@@ -248,12 +240,12 @@ export function InstancesTab() {
         )}
       </div>
 
-      {viewer.instance && (
+      {viewed && (
         <ViewInstanceAccessModal
           key={`access-${viewer.key}`}
           open={viewerOpen}
           onOpenChange={setViewerOpen}
-          instance={viewer.instance}
+          instance={viewed}
         />
       )}
     </>

@@ -16,6 +16,8 @@ import {
   accessConfirmSubjectPresent,
   assignmentGrantSeed,
   assignmentTargets,
+  buildUserUpdate,
+  changeTouchesCaller,
   emptyUserDraft,
   isSsoGrant,
   roleValueKey,
@@ -33,6 +35,7 @@ import {
   userManagementTabs,
   validateUserCreate,
   validateUserShared,
+  viewedInstance,
 } from "./user-form";
 
 class RecordingUserService extends UserManagementService {
@@ -231,6 +234,48 @@ describe("a user row", () => {
     assert.equal(searchMatches("viewer", texts), false);
     assert.equal(searchMatches("", texts), true);
     assert.equal(searchMatches("jane", [null, undefined, ""]), false);
+  });
+});
+
+describe("a change to the caller's own account", () => {
+  it("touches the session when it changes the role, the name or the email", () => {
+    assert.equal(changeTouchesCaller("user-1", "user-1", { site_role: SiteRole.VIEWER }), true);
+    assert.equal(changeTouchesCaller("user-1", "user-1", { name: "" }), true);
+    assert.equal(changeTouchesCaller("user-1", "user-1", { email: "new@example.com" }), true);
+  });
+
+  it("does not when nothing was sent, or the user is someone else, or the caller is not known", () => {
+    assert.equal(changeTouchesCaller("user-1", "user-1", null), false);
+    assert.equal(changeTouchesCaller("user-1", "user-1", {}), false);
+    assert.equal(changeTouchesCaller("user-2", "user-1", { site_role: SiteRole.VIEWER }), false);
+    assert.equal(changeTouchesCaller("user-1", null, { site_role: SiteRole.VIEWER }), false);
+    assert.equal(changeTouchesCaller("user-1", undefined, { name: "A" }), false);
+  });
+
+  it("is decided from what the edit dialog sends", () => {
+    const same = buildUserUpdate(storedUser, userDraftFrom(storedUser));
+    assert.equal(changeTouchesCaller(storedUser.id, storedUser.id, same), false);
+    const renamed = buildUserUpdate(storedUser, { ...userDraftFrom(storedUser), name: "Renamed" });
+    assert.equal(changeTouchesCaller(storedUser.id, storedUser.id, renamed), true);
+    assert.equal(changeTouchesCaller(storedUser.id, "someone-else", renamed), false);
+  });
+});
+
+describe("the instance of the access sheet", () => {
+  const sites = [
+    { site: { name: "Lab" }, instances: [{ id: "i1", name: "r1" }] },
+    { site: { name: "Edge" }, instances: [{ id: "i2", name: "r2" }, { id: "i3", name: "r3" }] },
+  ];
+
+  it("is found by id with its site's name, from the rows as they are now", () => {
+    assert.deepEqual(viewedInstance(sites, "i3"), { id: "i3", name: "r3", siteName: "Edge" });
+    assert.deepEqual(viewedInstance(sites, "i1"), { id: "i1", name: "r1", siteName: "Lab" });
+  });
+
+  it("is none once the rows no longer list it, or before one was opened", () => {
+    assert.equal(viewedInstance(sites, "gone"), null);
+    assert.equal(viewedInstance(sites, null), null);
+    assert.equal(viewedInstance([], "i1"), null);
   });
 });
 

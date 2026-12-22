@@ -17,6 +17,7 @@ import { Badge } from "@/components/ui/badge";
 import { type LucideIcon, Loader2, RefreshCw, Shield, Eye, Edit3, User, ChevronDown, ChevronRight, Server, Building2, Search, X, Network, Wifi, Router, Lock, Activity, Box, Waypoints, Globe, FileText, List, MapPin, Workflow, Radio, UserCircle, Power, ShieldCheck, ShieldAlert, GitBranch, Package, Terminal, ArrowLeftRight, MonitorSpeaker, Zap, Clock, Bot, Gauge, FolderUp, KeyRound } from "lucide-react";
 import { userManagementService, FeatureGroup, InstanceUserListItem } from "@/lib/api/user-management";
 import { answeredMessage } from "@/lib/api-error";
+import { listRead, listReadFailed, type ListLoad } from "@/lib/list-load";
 import { roleValueKey, searchMatches } from "./user-form";
 
 interface ViewInstanceAccessModalProps {
@@ -28,13 +29,6 @@ interface ViewInstanceAccessModalProps {
     name: string;
     siteName: string;
   };
-}
-
-/** The answer of one read of the instance's users, with the request it answers. */
-interface AccessUsersLoad {
-  reload: number;
-  users: InstanceUserListItem[];
-  error: string | null;
 }
 
 const NO_USERS: InstanceUserListItem[] = [];
@@ -172,9 +166,10 @@ export function ViewInstanceAccessModal({
     const key = roleValueKey(role);
     return key ? ta(key) : role;
   };
-  // The users are read while the sheet is open, and again whenever `reload` is bumped.
+  // The users are read while the sheet is open, and again whenever `reload` is bumped. A failed
+  // read keeps the users of the last good one.
   const [reload, setReload] = useState(0);
-  const [load, setLoad] = useState<AccessUsersLoad | null>(null);
+  const [load, setLoad] = useState<ListLoad<InstanceUserListItem> | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [expandedUserId, setExpandedUserId] = useState<string | null>(null);
 
@@ -184,17 +179,17 @@ export function ViewInstanceAccessModal({
     userManagementService
       .getInstanceUsers(instance.id)
       .then((users) => {
-        if (!stale) setLoad({ reload, users, error: null });
+        if (!stale) setLoad(listRead(reload, users));
       })
       .catch((err: unknown) => {
-        if (!stale) setLoad({ reload, users: NO_USERS, error: answeredMessage(err, t("viewAccess.loadFailed")) });
+        if (!stale) setLoad(listReadFailed(reload, answeredMessage(err, t("viewAccess.loadFailed"))));
       });
     return () => {
       stale = true;
     };
   }, [open, instance.id, reload, t]);
 
-  const users = load?.users ?? NO_USERS;
+  const users = load?.rows ?? NO_USERS;
   const error = load?.error ?? null;
   const refreshing = load?.reload !== reload;
   const reloadUsers = () => setReload((count) => count + 1);

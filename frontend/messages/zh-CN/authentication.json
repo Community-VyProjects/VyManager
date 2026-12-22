@@ -122,7 +122,8 @@
     "noSites": "没有匹配的站点",
     "noInstances": "没有匹配的实例",
     "loadFailed": "加载站点和实例失败",
-    "allGranted": "所有目标均已有授权。"
+    "allGranted": "所有目标均已有授权。",
+    "unknown": "未知目标"
   },
   "tree": {
     "allView": "全部可查看",

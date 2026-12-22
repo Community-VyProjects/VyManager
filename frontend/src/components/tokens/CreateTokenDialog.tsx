@@ -27,6 +27,7 @@ import {
 import { tokenService } from "@/lib/api/tokens";
 import { readSiteInstances, type SiteInstances } from "@/lib/api/site-instances";
 import { answeredMessage } from "@/lib/api-error";
+import { listRead, listReadFailed, type ListLoad } from "@/lib/list-load";
 import { copyText } from "@/lib/clipboard";
 import {
   TOKEN_EXPIRY_DAYS,
@@ -58,13 +59,6 @@ const ACCESS_MODES = [
   { value: "instances", label: "createToken.accessInstances" },
 ] as const satisfies readonly { value: TokenAccessMode; label: string }[];
 
-/** The sites and instances a token can be limited to, with the request the answer is for. */
-interface ScopeLoad {
-  reload: number;
-  sites: SiteInstances[];
-  error: string | null;
-}
-
 const toggled = (ids: string[], id: string) => (ids.includes(id) ? ids.filter((other) => other !== id) : [...ids, id]);
 
 /** The panel mounts this dialog anew per open, so every open starts from an empty draft. */
@@ -79,7 +73,7 @@ export function CreateTokenDialog({ open, onOpenChange, onCreated }: CreateToken
 
   // The sites and instances are read once a limited access mode is chosen, and again on a retry.
   const [scopeReload, setScopeReload] = useState(0);
-  const [scope, setScope] = useState<ScopeLoad | null>(null);
+  const [scope, setScope] = useState<ListLoad<SiteInstances> | null>(null);
   const limited = draft.accessMode !== "all";
   const scopeWanted = open && limited && (scope === null || scope.reload !== scopeReload);
 
@@ -88,10 +82,10 @@ export function CreateTokenDialog({ open, onOpenChange, onCreated }: CreateToken
     let stale = false;
     readSiteInstances()
       .then((sites) => {
-        if (!stale) setScope({ reload: scopeReload, sites, error: null });
+        if (!stale) setScope(listRead(scopeReload, sites));
       })
       .catch((err: unknown) => {
-        if (!stale) setScope({ reload: scopeReload, sites: [], error: answeredMessage(err, t("createToken.loadScopeFailed")) });
+        if (!stale) setScope(listReadFailed(scopeReload, answeredMessage(err, t("createToken.loadScopeFailed"))));
       });
     return () => {
       stale = true;
@@ -260,11 +254,11 @@ export function CreateTokenDialog({ open, onOpenChange, onCreated }: CreateToken
                         {tc("retry")}
                       </Button>
                     </div>
-                  ) : scope.sites.length === 0 ? (
+                  ) : scope.rows.length === 0 ? (
                     <p className="text-sm text-muted-foreground">{t("createToken.noSites")}</p>
                   ) : draft.accessMode === "sites" ? (
                     <div role="group" aria-label={t("createToken.accessSites")} className="space-y-2">
-                      {scope.sites.map(({ site }) => (
+                      {scope.rows.map(({ site }) => (
                         <label key={site.id} className="flex items-center gap-2 text-sm">
                           <Checkbox
                             checked={draft.siteIds.includes(site.id)}
@@ -277,7 +271,7 @@ export function CreateTokenDialog({ open, onOpenChange, onCreated }: CreateToken
                     </div>
                   ) : (
                     <div className="space-y-3">
-                      {scope.sites.map(({ site, instances }) => (
+                      {scope.rows.map(({ site, instances }) => (
                         <div key={site.id} role="group" aria-labelledby={`token-site-${site.id}`} className="space-y-1">
                           <p id={`token-site-${site.id}`} className="text-xs font-semibold text-muted-foreground">
                             {site.name}

@@ -147,9 +147,35 @@ export function siteRoleHintKey(role: SiteRole): "form.adminHint" | "form.viewer
   return role === SiteRole.ADMIN ? "form.adminHint" : "form.viewerHint";
 }
 
+/**
+ * Whether a saved change to a user changes what the caller's own session holds: their site role
+ * (which gates the administration screens) or the name and email the pages show. The session is
+ * read again after such a change.
+ */
+export function changeTouchesCaller(
+  userId: string,
+  callerId: string | null | undefined,
+  sent: UpdateUserRequest | null,
+): boolean {
+  if (!callerId || userId !== callerId || !sent) return false;
+  return sent.site_role !== undefined || sent.name !== undefined || sent.email !== undefined;
+}
+
 /** Whether a row offers Delete: the backend refuses the caller's own account, so that row has none. */
 export function userDeletable(userId: string, callerId: string | null | undefined): boolean {
   return !callerId || userId !== callerId;
+}
+
+/** The instance the access sheet shows, with its site's name, while the rows still list it. */
+export function viewedInstance(
+  sites: { site: { name: string }; instances: { id: string; name: string }[] }[],
+  instanceId: string | null,
+): { id: string; name: string; siteName: string } | null {
+  for (const { site, instances } of sites) {
+    const instance = instances.find((row) => row.id === instanceId);
+    if (instance) return { id: instance.id, name: instance.name, siteName: site.name };
+  }
+  return null;
 }
 
 /** Whether one of the shown texts of a row contains what was typed in a search box. */

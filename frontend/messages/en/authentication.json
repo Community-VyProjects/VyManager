@@ -122,7 +122,8 @@
     "noSites": "No matching sites",
     "noInstances": "No matching instances",
     "loadFailed": "Failed to load sites and instances",
-    "allGranted": "Every target already has a grant."
+    "allGranted": "Every target already has a grant.",
+    "unknown": "unknown target"
   },
   "tree": {
     "allView": "All view",

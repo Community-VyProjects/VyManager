@@ -68,8 +68,6 @@ const NO_TARGETS: GrantTargets = { sites: [], instances: [] };
 
 const strong = (chunks: ReactNode) => <strong>{chunks}</strong>;
 const dash = <span className="text-muted-foreground">—</span>;
-/** What stands for a target without a known name, also in a control's name and a question. */
-const UNKNOWN_NAME = "—";
 
 export function RoleMappingManager({
   provider,
@@ -161,15 +159,19 @@ export function RoleMappingManager({
 
   const busy = refreshing || savingSiteRole;
 
-  // A target whose name is not known (the targets read failed, or the target is gone) is shown as
-  // a dash, never as its raw id.
+  // A target whose name is not known (the targets are not read, or the target is gone) has no
+  // label: its cell shows a dash, never its raw id.
   const siteName = (id: string) => sites.find((s) => s.id === id)?.name ?? null;
   const instanceName = (id: string) => instances.find((i) => i.id === id)?.name ?? null;
-  const targetLabel = (mapping: RoleMapping) => {
+  const targetLabel = (mapping: RoleMapping): string | null => {
     const name = mapping.siteId ? siteName(mapping.siteId) : instanceName(mapping.instanceId ?? "");
-    if (name === null) return UNKNOWN_NAME;
+    if (name === null) return null;
     return mapping.siteId ? t("roleMapping.wholeSite", { site: name }) : name;
   };
+  // A row's controls and its questions name the target. Until the targets are read every one of
+  // them is disabled; a target that the read targets do not list (it was deleted) is named as
+  // unknown, so its stale grant can still be removed.
+  const targetName = (mapping: RoleMapping) => targetLabel(mapping) ?? t("target.unknown");
 
   const groupRows = selectedGroup ? mappings.filter((m) => m.claimValue === selectedGroup) : NO_MAPPINGS;
   const siteRoleRow = selectedGroup ? siteRoleRule(mappings, selectedGroup) : null;
@@ -593,7 +595,7 @@ export function RoleMappingManager({
                             variant="outline"
                             className="text-destructive hover:text-destructive"
                             onClick={() => openConfirm({ kind: "grants", group: selectedGroup, ids: selected })}
-                            disabled={busy}
+                            disabled={busy || !targetsReady}
                           >
                             {t("roleMapping.deleteSelected")}
                           </Button>
@@ -611,28 +613,31 @@ export function RoleMappingManager({
                           <Checkbox
                             checked={selected.length === grantRows.length}
                             onCheckedChange={(v) => setSelectedGrantIds(v === true ? grantIds : [])}
+                            disabled={!targetsReady}
                           />
                           {t("roleMapping.selectAll")}
                         </label>
                         {grantRows.map((m) => {
-                          const target = targetLabel(m);
+                          const label = targetLabel(m);
+                          const target = targetName(m);
                           return (
                             <div key={m.id} className="flex items-center justify-between gap-3 px-3 py-2">
                               <div className="flex items-center gap-2 text-sm flex-wrap">
                                 <Checkbox
                                   checked={selected.includes(m.id)}
                                   onCheckedChange={() => toggleGrantSel(m.id)}
+                                  disabled={!targetsReady}
                                   aria-label={t("grant.selectNamed", { target })}
                                 />
                                 {m.siteId ? (
                                   <span className="inline-flex items-center gap-1.5 rounded-md bg-blue-500/10 text-blue-600 dark:text-blue-400 px-2 py-0.5 font-medium">
                                     <Building2 className="h-3.5 w-3.5" />
-                                    {target === UNKNOWN_NAME ? dash : target}
+                                    {label ?? dash}
                                   </span>
                                 ) : (
                                   <span className="inline-flex items-center gap-1.5 rounded-md bg-muted px-2 py-0.5 font-medium">
                                     <Server className="h-3.5 w-3.5" />
-                                    {target === UNKNOWN_NAME ? dash : target}
+                                    {label ?? dash}
                                   </span>
                                 )}
                                 <span className="text-muted-foreground">→</span>
@@ -660,7 +665,7 @@ export function RoleMappingManager({
                                   className="px-2 text-muted-foreground hover:text-destructive"
                                   aria-label={t("grant.deleteNamed", { target })}
                                   onClick={() => openConfirm({ kind: "grant", group: selectedGroup, id: m.id, target })}
-                                  disabled={busy}
+                                  disabled={busy || !targetsReady}
                                 >
                                   <Trash2 className="h-3.5 w-3.5" />
                                 </Button>
