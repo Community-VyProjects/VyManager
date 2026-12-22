@@ -265,7 +265,7 @@ export function Sidebar() {
                   onOpenChange={() => toggleItem(item.title)}
                 >
                   <CollapsibleTrigger className="group flex w-full items-center justify-between rounded-md px-3 py-2 text-sm font-medium transition-all hover:bg-accent/50 hover:text-accent-foreground dark:hover:shadow-sm dark:hover:shadow-primary/5">
-                    <div className="flex items-center gap-3">
+                    <span className="flex items-center gap-3">
                       <Icon className={cn(
                         "h-4 w-4 transition-colors",
                         isActive ? "text-primary glow-text" : "text-muted-foreground group-hover:text-primary/80"
@@ -274,7 +274,7 @@ export function Sidebar() {
                         "transition-colors",
                         isActive ? "text-foreground" : "text-muted-foreground group-hover:text-foreground/80"
                       )}>{navTitle(item.title)}</span>
-                    </div>
+                    </span>
                     <ChevronDown
                       className={cn(
                         "h-4 w-4 text-muted-foreground transition-transform group-hover:text-foreground/60",

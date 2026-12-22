@@ -138,11 +138,20 @@ describe("the sites screens' catches", () => {
     assert.ok(admin.indexOf("{error ? (") < admin.indexOf(") : loading ? ("));
   });
 
+  it("re-read the session after the appliance's instance is saved or a backup is restored", () => {
+    const admin = readFileSync(ADMIN_PAGE, "utf8");
+    assert.match(admin, /const reloadAfterChange = \(\) => \{\n\s*reloadInstance\(\);\n\s*void loadSession\(\);\n\s*\};/);
+    assert.match(admin, /onSuccess=\{reloadAfterChange\}/);
+    assert.match(admin, /onRestored=\{reloadAfterChange\}/);
+  });
+
   it("put no block element inside a button", () => {
     const found: string[] = [];
-    for (const path of sources) {
+    // Also the sidebar and the key setup, and the Radix triggers that render a button.
+    const scanned = [...sources, "src/components/layout/Sidebar.tsx", "src/components/monitoring/SSHKeySetup.tsx"];
+    for (const path of scanned) {
       const source = readFileSync(path, "utf8");
-      for (const match of source.matchAll(/<(button|Button)\b[\s\S]*?<\/\1>/g)) {
+      for (const match of source.matchAll(/<(button|Button|CollapsibleTrigger|TabsTrigger|SelectTrigger|DropdownMenuTrigger)\b[\s\S]*?<\/\1>/g)) {
         if (/<(?:div|p|h[1-6])\b/.test(match[0])) found.push(`${path}:${source.slice(0, match.index).split("\n").length}`);
       }
     }

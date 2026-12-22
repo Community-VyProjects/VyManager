@@ -109,6 +109,11 @@ function AdministrationPageInner() {
   const instance = load?.instance ?? null;
   const error = load?.error ?? null;
   const reloadInstance = () => setReload((count) => count + 1);
+  // A saved instance or a restore also changes what the session shows (the sidebar's instance name and host).
+  const reloadAfterChange = () => {
+    reloadInstance();
+    void loadSession();
+  };
 
   const openEditor = (tab: InstanceEditorTab) => {
     if (!canManage) return;
@@ -253,7 +258,7 @@ function AdministrationPageInner() {
               if (open || !searchParams.get(INSTANCE_EDITOR_QUERY)) return;
               router.replace(administrationPathAfterEditorClose(searchParams.toString()));
             }}
-            onSuccess={reloadInstance}
+            onSuccess={reloadAfterChange}
             existing={instance}
             sites={sites}
           />
@@ -262,7 +267,7 @@ function AdministrationPageInner() {
           <BackupRestoreModal
             open={backupOpen}
             onOpenChange={setBackupOpen}
-            onRestored={reloadInstance}
+            onRestored={reloadAfterChange}
           />
         )}
       </div>
