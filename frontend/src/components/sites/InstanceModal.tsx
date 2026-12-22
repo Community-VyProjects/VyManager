@@ -36,8 +36,12 @@ import {
   commitConfirmSupported,
   draftCommitConfirmEnabled,
   emptyInstanceDraft,
+  generateApiKey,
   instanceDraftFrom,
   isSystemAdministrator,
+  httpConfirmProblem,
+  httpConfirmRequired,
+  httpWarningShown,
   sshKeyGenerationBlock,
   submitInstanceCreate,
   submitInstanceUpdate,
@@ -45,6 +49,8 @@ import {
   validateInstanceShared,
   type InstanceDraft,
 } from "./sites-form";
+import { HttpWarning } from "./HttpWarning";
+import { PrepareRouterBlock } from "./PrepareRouterBlock";
 
 interface InstanceModalProps {
   open: boolean;
@@ -52,7 +58,6 @@ interface InstanceModalProps {
   onSuccess: () => void;
   existing?: Instance | null;
   site?: Site | null;
-  sites?: Site[];
   initialTab?: InstanceEditorTab;
 }
 
@@ -63,7 +68,6 @@ export function InstanceModal({
   onSuccess,
   existing,
   site,
-  sites = [],
   initialTab = "basic",
 }: InstanceModalProps) {
   const t = useTranslations("sites");
@@ -71,9 +75,14 @@ export function InstanceModal({
   const { data: session, isPending: sessionPending } = useSession();
   const activeInstanceId = useSessionStore((state) => state.activeSession?.instance_id);
   const isEdit = modalIsEdit(existing);
+  // A new instance starts with a generated API key, shown in the commands of "Prepare the router".
+  const [generatedKey, setGeneratedKey] = useState<string | null>(() => (existing ? null : generateApiKey()));
   const [draft, setDraft] = useState<InstanceDraft>(() =>
-    existing ? instanceDraftFrom(existing) : emptyInstanceDraft(),
+    existing ? instanceDraftFrom(existing) : { ...emptyInstanceDraft(), apiKey: generatedKey ?? "" },
   );
+  // The host the plain-HTTP warning was confirmed for: another host asks again.
+  const [httpConfirmedHost, setHttpConfirmedHost] = useState<string | null>(null);
+  const httpConfirmed = httpConfirmedHost === draft.host.trim();
   const [loading, setLoading] = useState(false);
   // The SSH key setup is generating, installing or deleting a key.
   const [keyBusy, setKeyBusy] = useState(false);
@@ -94,9 +103,8 @@ export function InstanceModal({
 
     const write = modalWriteKind(existing ? { name: existing.id } : null);
     const validationError =
-      write.kind === "create"
-        ? validateInstanceCreate(draft, site?.id)
-        : validateInstanceShared(draft);
+      (write.kind === "create" ? validateInstanceCreate(draft, site?.id) : validateInstanceShared(draft)) ??
+      httpConfirmProblem(draft, httpConfirmed, existing);
     if (validationError) {
       setError(t(`validation.${validationError}`));
       return;
@@ -122,7 +130,6 @@ export function InstanceModal({
     }
   };
 
-  const canMoveSite = isEdit && sites.length > 1;
   const isAdmin = isEdit && isSystemAdministrator(session?.user);
   const keyGenerationBlock = existing
     ? sshKeyGenerationBlock({
@@ -188,30 +195,6 @@ export function InstanceModal({
                     rows={2}
                   />
                 </div>
-
-                {canMoveSite && existing && (
-                  <div className="space-y-2">
-                    <Label htmlFor="instance-site">{t("instanceModal.site")}</Label>
-                    <Select
-                      value={draft.siteId}
-                      onValueChange={(value) => patch({ siteId: value })}
-                      disabled={loading}
-                    >
-                      <SelectTrigger id="instance-site">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {sites.map((s) => (
-                          <SelectItem key={s.id} value={s.id}>
-                            {s.id === existing.site_id
-                              ? t("instanceModal.currentSiteOption", { name: s.name })
-                              : s.name}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                )}
 
                 <div className="space-y-2">
                   <Label htmlFor="instance-vyos-version">{t("instanceModal.vyosVersion")}</Label>
@@ -330,6 +313,15 @@ export function InstanceModal({
                     </Select>
                   </div>
 
+                  {httpWarningShown(draft) && (
+                    <HttpWarning
+                      confirmRequired={httpConfirmRequired(draft, existing)}
+                      confirmed={httpConfirmed}
+                      onConfirmedChange={(confirmed) => setHttpConfirmedHost(confirmed ? draft.host.trim() : null)}
+                      disabled={loading}
+                    />
+                  )}
+
                   <div className="space-y-2">
                     <Label htmlFor="instance-api-key" className={isEdit ? undefined : "required"}>
                       {isEdit ? t("instanceModal.newApiKey") : t("instanceModal.apiKey")}
@@ -344,6 +336,18 @@ export function InstanceModal({
                       required={!isEdit}
                     />
                   </div>
+
+                  {!isEdit && (
+                    <PrepareRouterBlock
+                      vyosVersion={draft.vyosVersion}
+                      apiKey={draft.apiKey}
+                      generatedKey={generatedKey}
+                      onGenerate={(apiKey) => {
+                        setGeneratedKey(apiKey);
+                        patch({ apiKey });
+                      }}
+                    />
+                  )}
 
                   <div className="flex items-center space-x-2">
                     <Checkbox

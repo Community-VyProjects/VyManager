@@ -995,7 +995,7 @@ async def update_site(request: Request, site_id: str, body: SiteUpdateRequest, c
             params.append(body.name)
             param_num += 1
 
-        if body.description is not None:
+        if "description" in body.model_fields_set:
             updates.append(f'description = ${param_num}')
             params.append(body.description)
             param_num += 1
@@ -1288,7 +1288,7 @@ async def update_instance(request: Request, instance_id: str, body: InstanceUpda
             params.append(body.name)
             param_num += 1
 
-        if body.description is not None:
+        if "description" in body.model_fields_set:
             updates.append(f'description = ${param_num}')
             params.append(body.description)
             param_num += 1
@@ -1340,7 +1340,7 @@ async def update_instance(request: Request, instance_id: str, body: InstanceUpda
             params.append(body.ssh_port)
             param_num += 1
 
-        if body.ssh_username is not None:
+        if "ssh_username" in body.model_fields_set:
             updates.append(f'"sshUsername" = ${param_num}')
             params.append(body.ssh_username)
             param_num += 1

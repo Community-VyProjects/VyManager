@@ -920,7 +920,6 @@ export default function SitesPage() {
             onSuccess={handleInstanceSuccess}
             existing={instanceEditor.existing}
             site={selectedSite}
-            sites={sites}
           />
           <MoveInstanceModal
             key={`move-${instanceMove.key}`}

@@ -43,7 +43,6 @@
     "port": "Port",
     "apiKey": "API Key",
     "apiKeyPlaceholder": "Your VyOS API key",
-    "apiKeyHint": "Set in VyOS with: {command}",
     "completing": "Completing Setup...",
     "complete": "Complete Setup",
     "skip": "Skip for now",

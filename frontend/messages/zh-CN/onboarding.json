@@ -43,7 +43,6 @@
     "port": "端口",
     "apiKey": "API 密钥",
     "apiKeyPlaceholder": "你的 VyOS API 密钥",
-    "apiKeyHint": "在 VyOS 中设置：{command}",
     "completing": "正在完成设置...",
     "complete": "完成设置",
     "skip": "暂时跳过",

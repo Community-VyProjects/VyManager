@@ -21,12 +21,21 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Loader2, AlertCircle, CheckCircle2, Building2, Server, User } from "lucide-react";
 import { signUp, signIn } from "@/lib/auth-client";
 import { sessionService } from "@/lib/api/session";
-import { ApiError } from "@/lib/types/api";
+import { answeredMessage } from "@/lib/api-error";
 import { postLoginPath } from "@/lib/appliance";
 import { BackupRestoreModal } from "@/components/session/BackupRestoreModal";
+import { HttpWarning } from "@/components/sites/HttpWarning";
+import { PrepareRouterBlock } from "@/components/sites/PrepareRouterBlock";
+import {
+  generateApiKey,
+  httpConfirmProblem,
+  httpConfirmRequired,
+  httpWarningShown,
+} from "@/components/sites/sites-form";
 
 export default function OnboardingPage() {
   const t = useTranslations("onboarding");
+  const ts = useTranslations("sites");
   const router = useRouter();
   const [step, setStep] = useState(1);
   const [restoreOpen, setRestoreOpen] = useState(false);
@@ -41,21 +50,17 @@ export default function OnboardingPage() {
   useEffect(() => {
     const checkOnboardingAccess = async () => {
       try {
-        console.log("[OnboardingPage] Checking if onboarding is needed...");
         const data = await sessionService.getOnboardingStatus();
 
         if (!data.needs_onboarding) {
-          console.log("[OnboardingPage] Onboarding not needed - redirecting to login");
           router.push("/login");
           return;
         }
         setAppliance(data.appliance === true);
 
         // Onboarding is allowed - show the form
-        console.log("[OnboardingPage] Onboarding needed - showing form");
         setIsCheckingAccess(false);
-      } catch (err) {
-        console.error("[OnboardingPage] Error checking onboarding access:", err);
+      } catch {
         router.push("/login");
       }
     };
@@ -88,6 +93,15 @@ export default function OnboardingPage() {
     protocol: "https",
     verifySsl: false,
   });
+  // The key "Prepare the router" generated last, and the host the plain-HTTP warning was confirmed for.
+  const [generatedKey, setGeneratedKey] = useState<string | null>(null);
+  const [httpConfirmedHost, setHttpConfirmedHost] = useState<string | null>(null);
+  const httpConfirmed = httpConfirmedHost === instanceData.host.trim();
+
+  const fillGeneratedKey = (apiKey: string) => {
+    setGeneratedKey(apiKey);
+    setInstanceData((data) => ({ ...data, apiKey }));
+  };
 
   const handleStep1 = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -133,7 +147,8 @@ export default function OnboardingPage() {
       return;
     }
 
-    // Just move to next step - don't create site yet
+    // Just move to next step - don't create site yet. The instance step starts with a generated API key.
+    if (!instanceData.apiKey) fillGeneratedKey(generateApiKey());
     setStep(3);
   };
 
@@ -144,6 +159,11 @@ export default function OnboardingPage() {
     // Validate instance data
     if (!instanceData.name.trim() || !instanceData.host.trim() || !instanceData.apiKey.trim()) {
       setError(t("errors.instanceFieldsRequired"));
+      return;
+    }
+    const httpProblem = httpConfirmProblem(instanceData, httpConfirmed);
+    if (httpProblem) {
+      setError(ts(`validation.${httpProblem}`));
       return;
     }
 
@@ -162,7 +182,6 @@ export default function OnboardingPage() {
     try {
       // SECURITY: Re-check onboarding status before creating account
       // Prevents race condition if someone else completed onboarding while form was open
-      console.log("[Onboarding] Validating onboarding is still needed...");
       const statusData = await sessionService.getOnboardingStatus();
       if (!statusData.needs_onboarding) {
         setError(t("errors.alreadyCompleted"));
@@ -173,7 +192,6 @@ export default function OnboardingPage() {
       }
 
       // Step 1: Create admin account
-      console.log("[Onboarding] Step 1/3: Creating admin account...");
       const signUpResult = await signUp.email({
         email: adminData.email,
         password: adminData.password,
@@ -187,10 +205,7 @@ export default function OnboardingPage() {
         return;
       }
 
-      console.log("[Onboarding] ✓ Admin account created");
-
       // Step 1.5: Sign in the newly created user to establish session
-      console.log("[Onboarding] Signing in...");
       const signInResult = await signIn.email({
         email: adminData.email,
         password: adminData.password,
@@ -203,8 +218,6 @@ export default function OnboardingPage() {
         return;
       }
 
-      console.log("[Onboarding] ✓ Session established");
-
       // Wait a moment for session cookie to be fully set
       await new Promise((resolve) => setTimeout(resolve, 500));
 
@@ -213,33 +226,26 @@ export default function OnboardingPage() {
 
       if (!appliance) {
       // Step 2: Create site
-      console.log("[Onboarding] Step 2/3: Creating site...");
       const createdSite = await sessionService.createSite({
         name: siteData.name,
         description: siteData.description || undefined,
       });
 
-      console.log("[Onboarding] ✓ Site created");
-
       if (withInstance) {
         // Step 3: Create instance
-        console.log("[Onboarding] Step 3/3: Creating VyOS instance...");
         await sessionService.createInstance({
           site_id: createdSite.id,
-          name: instanceData.name,
+          name: instanceData.name.trim(),
           description: instanceData.description || undefined,
-          host: instanceData.host,
+          // Trimmed, as the plain-HTTP check read it.
+          host: instanceData.host.trim(),
           port: instanceData.port,
-          api_key: instanceData.apiKey,
+          api_key: instanceData.apiKey.trim(),
           vyos_version: instanceData.vyosVersion,
           protocol: instanceData.protocol,
           verify_ssl: instanceData.verifySsl,
           is_active: true,
         });
-
-        console.log("[Onboarding] ✓ Instance created");
-      } else {
-        console.log("[Onboarding] Instance step skipped - add a router later in Site Manager");
       }
       }
 
@@ -254,8 +260,7 @@ export default function OnboardingPage() {
       router.push(postLoginPath(appliance));
       router.refresh();
     } catch (err) {
-      console.error("[Onboarding] Error:", err);
-      setError((err as ApiError).message || t("errors.setupFailed"));
+      setError(answeredMessage(err, t("errors.setupFailed")));
       setIsSubmitting(false); // Allow user to go back and fix issues
     } finally {
       setLoading(false);
@@ -569,20 +574,36 @@ export default function OnboardingPage() {
                     </div>
                   </div>
 
+                  {httpWarningShown(instanceData) && (
+                    <HttpWarning
+                      confirmRequired={httpConfirmRequired(instanceData)}
+                      confirmed={httpConfirmed}
+                      onConfirmedChange={(confirmed) =>
+                        setHttpConfirmedHost(confirmed ? instanceData.host.trim() : null)
+                      }
+                      disabled={loading || isSubmitting}
+                    />
+                  )}
+
                   <div className="space-y-2">
                     <Label htmlFor="apiKey">{t("instance.apiKey")}</Label>
                     <Input
                       id="apiKey"
                       type="password"
+                      autoComplete="new-password"
                       value={instanceData.apiKey}
                       onChange={(e) => setInstanceData({ ...instanceData, apiKey: e.target.value })}
                       placeholder={t("instance.apiKeyPlaceholder")}
                       required
                     />
-                    <p className="text-xs text-muted-foreground">
-                      {t("instance.apiKeyHint", { command: "set service https api keys id KEY key VALUE" })}
-                    </p>
                   </div>
+
+                  <PrepareRouterBlock
+                    vyosVersion={instanceData.vyosVersion}
+                    apiKey={instanceData.apiKey}
+                    generatedKey={generatedKey}
+                    onGenerate={fillGeneratedKey}
+                  />
                 </TabsContent>
               </Tabs>
 
