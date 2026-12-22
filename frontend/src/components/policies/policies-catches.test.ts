@@ -88,7 +88,7 @@ describe("the policies screens' catches", () => {
     assert.equal(DIALOGS.length, 13);
     for (const path of DIALOGS) {
       const source = read(path);
-      assert.match(source, /if \(!next && (?:saving|loading)\) return;/, path);
+      assert.match(source, /if \(!next && saving\) return;/, path);
       assert.match(source, /<Dialog open=\{open\} onOpenChange=\{handleOpenChange\}>/, path);
       assert.match(source, /<form noValidate onSubmit=\{handleSubmit\}/, path);
       assert.match(source, /<DialogDescription>/, path);
@@ -102,7 +102,7 @@ describe("the policies screens' catches", () => {
       const source = read(path);
       assert.match(
         source,
-        /\} catch \(err\) \{\n(?:\s*\/\/[^\n]*\n)?\s*(?:setError\(caughtMessage\(err, [^\n]+\)\);|const reason = caughtMessage\(err, [^\n]+\);\n\s*\/\/[^\n]*\n\s*setError\(\w+Created \? `\$\{t\("create\.ruleFailed", \{ name \}\)\}\\n\$\{reason\}` : reason\);)\n(?:\s*if \(\w+\) set\w+\("rule"\);\n)?\s*return;\n\s*\} finally \{\n\s*set(?:Saving|Loading)\(false\);\n\s*\}\n\s*onOpenChange\(false\);\n\s*onSuccess\(/,
+        /\} catch \(err\) \{\n(?:\s*\/\/[^\n]*\n)?\s*(?:setError\(caughtMessage\(err, [^\n]+\)\);|const reason = caughtMessage\(err, [^\n]+\);\n\s*\/\/[^\n]*\n\s*setError\(\w+Created \? `\$\{t\("create\.ruleFailed", \{ name \}\)\}\\n\$\{reason\}` : reason\);)\n(?:\s*if \(\w+\) set\w+\("rule"\);\n)?\s*return;\n\s*\} finally \{\n\s*setSaving\(false\);\n\s*\}\n\s*onOpenChange\(false\);\n\s*onSuccess\(/,
         path,
       );
     }
