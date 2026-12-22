@@ -20,6 +20,7 @@ import { PORT_RANGE } from "@/lib/validators/port-multi";
 import { natService, type CGNATExternalPool } from "@/lib/api/nat";
 import { caughtMessage } from "@/lib/api-error";
 import {
+  CGNAT_SEQ_RANGE,
   externalPoolProblem,
   type CGNATExternalPoolFields,
   type CGNATExternalRangeRow,
@@ -171,14 +172,17 @@ export function CGNATExternalPoolDialog({
                         disabled={saving}
                         className="font-mono text-sm"
                       />
-                      <Input
+                      <NumberField
+                        id={`cgnat-ext-seq-${rowIds[index]}`}
+                        label={t("cgnat.seqLabel", { number: index + 1 })}
                         value={row.seq}
-                        inputMode="numeric"
-                        onChange={(e) => setRow(index, { seq: e.target.value })}
-                        placeholder={t("cgnat.seq")}
-                        aria-label={t("cgnat.seqLabel", { number: index + 1 })}
+                        onChange={(seq) => setRow(index, { seq })}
+                        range={CGNAT_SEQ_RANGE}
                         disabled={saving}
-                        className="w-24 font-mono text-sm"
+                        className="w-32 shrink-0"
+                        labelClassName="sr-only"
+                        inputClassName="text-sm"
+                        mono
                       />
                       {fields.ranges.length > 1 && (
                         <Button
