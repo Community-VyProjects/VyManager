@@ -149,7 +149,7 @@ export function SiteUpdatesPanel({
               <>{t("updates.allUpToDate")}</>
             )}
           </span>
-          <div className="flex items-center gap-1.5 shrink-0">
+          <span className="flex items-center gap-1.5 shrink-0">
             {summary.with_updates > 0 && (
               <Badge variant="secondary" className="bg-amber-500/15 text-amber-600 dark:text-amber-400">
                 {t("updates.updatesBadge", { count: summary.with_updates })}
@@ -160,7 +160,7 @@ export function SiteUpdatesPanel({
                 {t("updates.unreachableBadge", { count: summary.unreachable })}
               </Badge>
             )}
-          </div>
+          </span>
         </button>
         <div className="flex items-center gap-1 shrink-0">
           <Button variant="ghost" size="sm" onClick={() => setOpen(true)}>
