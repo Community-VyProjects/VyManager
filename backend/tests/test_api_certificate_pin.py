@@ -97,12 +97,13 @@ class _Router:
             def log_message(self, format: str, *args: Any) -> None:
                 pass
 
-        self._context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-        self._context.minimum_version = ssl.TLSVersion.TLSv1_2
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.minimum_version = ssl.TLSVersion.TLSv1_2
         pem, self.fingerprint = _certificate(directory, "first")
-        self._context.load_cert_chain(pem)
+        context.load_cert_chain(pem)
         self._server = _QuietServer((HOST, 0), Handler)
-        self._server.socket = self._context.wrap_socket(self._server.socket, server_side=True)
+        self._server.socket = context.wrap_socket(self._server.socket, server_side=True)
+        self._context = context
         self.port = self._server.server_address[1]
         self.url = f"https://{HOST}:{self.port}"
         threading.Thread(target=self._server.serve_forever, daemon=True).start()
