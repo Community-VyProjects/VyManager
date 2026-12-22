@@ -5,8 +5,10 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useTranslations } from "next-intl";
 import type { PrefixListCapabilitiesResponse, PrefixListType } from "@/lib/api/prefix-list";
-import { descriptionMaxLength, ruleActions, type PrefixListRuleForm } from "@/lib/api/prefix-list-save-ops";
-import { geLeBounds } from "./prefix-list-rule-form";
+import { lengthRange, type PrefixListRuleForm } from "@/lib/api/prefix-list-save-ops";
+import { actionMessageKey } from "./prefix-list-rule-form";
+
+const PREFIX_EXAMPLE: Record<PrefixListType, string> = { ipv4: "192.168.1.0/24", ipv6: "2001:db8::/32" };
 
 interface PrefixListRuleFieldsProps {
   idPrefix: string;
@@ -15,8 +17,9 @@ interface PrefixListRuleFieldsProps {
   onChange: (form: PrefixListRuleForm) => void;
   /** Locked on edit: the rule number is the rule's identity. */
   ruleNumberLocked: boolean;
-  disabled: boolean;
-  capabilities: PrefixListCapabilitiesResponse | null;
+  /** The save runs: the surrounding fieldset locks the inputs, the Select needs it said. */
+  saving: boolean;
+  capabilities: PrefixListCapabilitiesResponse;
 }
 
 /** Every leaf of a prefix-list rule: number, action, description, prefix, ge, le. */
@@ -26,14 +29,17 @@ export function PrefixListRuleFields({
   form,
   onChange,
   ruleNumberLocked,
-  disabled,
+  saving,
   capabilities,
 }: PrefixListRuleFieldsProps) {
   const t = useTranslations("prefixList");
+  const tc = useTranslations("common");
   const set = (key: keyof PrefixListRuleForm, value: string) => onChange({ ...form, [key]: value });
-  const bounds = geLeBounds(listType, form.prefix, capabilities);
-  const actionLabel = (action: string) =>
-    action === "permit" ? t("form.permit") : action === "deny" ? t("form.deny") : action;
+  const lengths = tc("rangePlaceholder", lengthRange(capabilities, listType));
+  const actionLabel = (action: string) => {
+    const key = actionMessageKey(action);
+    return key ? t(key) : action;
+  };
 
   return (
     <div className="space-y-4">
@@ -45,19 +51,20 @@ export function PrefixListRuleFields({
             inputMode="numeric"
             value={form.rule_number}
             onChange={(e) => set("rule_number", e.target.value)}
-            disabled={disabled || ruleNumberLocked}
+            placeholder={tc("rangePlaceholder", capabilities.ranges.rule)}
+            disabled={ruleNumberLocked}
             className={ruleNumberLocked ? "bg-muted" : undefined}
           />
         </div>
 
         <div className="space-y-2">
           <Label htmlFor={`${idPrefix}-action`}>{t("form.action")} *</Label>
-          <Select value={form.action} onValueChange={(v) => set("action", v)} disabled={disabled}>
+          <Select value={form.action} onValueChange={(v) => set("action", v)} disabled={saving}>
             <SelectTrigger id={`${idPrefix}-action`}>
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              {ruleActions(capabilities).map((action) => (
+              {capabilities.values.rule_actions.map((action) => (
                 <SelectItem key={action} value={action}>
                   {actionLabel(action)}
                 </SelectItem>
@@ -72,21 +79,19 @@ export function PrefixListRuleFields({
         <Input
           id={`${idPrefix}-rule-description`}
           value={form.description}
-          maxLength={descriptionMaxLength(capabilities)}
+          maxLength={capabilities.description_max_length}
           onChange={(e) => set("description", e.target.value)}
-          placeholder={t("form.ruleDescriptionPlaceholder")}
-          disabled={disabled}
         />
       </div>
 
       <div className="space-y-2">
-        <Label htmlFor={`${idPrefix}-prefix`}>{t("form.prefixCidr")} *</Label>
+        <Label htmlFor={`${idPrefix}-prefix`}>{t("page.colPrefix")} *</Label>
         <Input
           id={`${idPrefix}-prefix`}
           value={form.prefix}
           onChange={(e) => set("prefix", e.target.value)}
-          placeholder={t("form.example", { value: listType === "ipv4" ? "192.168.1.0/24" : "2001:db8::/32" })}
-          disabled={disabled}
+          placeholder={t("form.example", { value: PREFIX_EXAMPLE[listType] })}
+          className="font-mono"
         />
       </div>
 
@@ -95,13 +100,10 @@ export function PrefixListRuleFields({
           <Label htmlFor={`${idPrefix}-ge`}>{t("form.geLabel")}</Label>
           <Input
             id={`${idPrefix}-ge`}
-            type="number"
             inputMode="numeric"
             value={form.ge}
             onChange={(e) => set("ge", e.target.value)}
-            disabled={disabled}
-            min={bounds.min}
-            max={bounds.max}
+            placeholder={lengths}
           />
         </div>
 
@@ -109,13 +111,10 @@ export function PrefixListRuleFields({
           <Label htmlFor={`${idPrefix}-le`}>{t("form.leLabel")}</Label>
           <Input
             id={`${idPrefix}-le`}
-            type="number"
             inputMode="numeric"
             value={form.le}
             onChange={(e) => set("le", e.target.value)}
-            disabled={disabled}
-            min={bounds.min}
-            max={bounds.max}
+            placeholder={lengths}
           />
         </div>
       </div>

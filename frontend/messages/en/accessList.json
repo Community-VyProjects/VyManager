@@ -1,5 +1,5 @@
 {
-  "ruleCount": "{count, plural, one {# rule} other {# rules}}",
+  "addRule": "Add Rule",
   "page": {
     "title": "Access Lists",
     "totals": "{ipv4} IPv4 · {ipv6} IPv6",
@@ -10,24 +10,18 @@
     "createList": "Create Access List",
     "noListsMatch": "No lists match your search",
     "noListsConfigured": "No access lists configured",
-    "createFirst": "Create your first access list",
-    "addRule": "Add Rule",
     "searchRules": "Search rules...",
     "noRulesMatch": "No Rules Match Search",
     "noRulesConfigured": "No Rules Configured",
     "adjustSearch": "Try adjusting your search criteria",
     "addRulesHint": "Add rules to this access list to control traffic filtering",
-    "addFirstRule": "Add First Rule",
-    "noSelection": "No Access List Selected",
     "createToStart": "Create an access list to get started",
-    "selectFromSidebar": "Select an access list from the sidebar to view its rules",
+    "colOrder": "Order",
     "colRule": "Rule",
-    "colAction": "Action",
-    "colSource": "Source",
-    "colDestination": "Destination",
     "editList": "Edit access list {name}",
     "deleteList": "Delete access list {name}",
-    "dragRule": "Drag rule {number}"
+    "dragRule": "Drag rule {number}",
+    "deleteRule": "Delete rule {number}"
   },
   "form": {
     "ruleNumber": "Rule Number",
@@ -35,52 +29,45 @@
     "permit": "Permit",
     "deny": "Deny",
     "ruleDescription": "Rule Description",
-    "ruleDescriptionPlaceholder": "Enter rule description (optional)",
     "source": "Source",
     "destination": "Destination",
-    "any": "Any",
     "host": "Host",
     "network": "Network",
     "hostAddress": "Host Address",
     "networkAddress": "Network Address",
     "inverseMask": "Inverse Mask",
-    "networkCidr": "Network (CIDR)",
-    "exactMatch": "Exact Match",
     "example": "e.g., {value}"
   },
-  "listErrors": {
-    "nameRequired": "Enter an access list number or name",
-    "numberInvalid": "The access list number must be a whole number from {min} to {max}",
-    "nameInvalid": "The access list name must not contain spaces or control characters",
-    "nameTaken": "An access list with this number or name already exists",
-    "descriptionTooLong": "Description must be one line of at most {max} characters"
-  },
-  "ruleErrors": {
-    "ruleNumberRequired": "Enter a rule number",
-    "ruleNumberRange": "Rule number must be a whole number from {min} to {max}",
-    "ruleNumberTaken": "This rule number is already in use",
-    "actionRequired": "Select an action",
-    "actionInvalid": "Action must be permit or deny",
-    "descriptionTooLong": "Description must be one line of at most {max} characters",
-    "sourceRequired": "Select a source",
-    "sourceHostInvalid": "The source host must be an IPv4 address (e.g. 192.168.1.1)",
-    "sourceNetworkInvalid": "The source network must be an IPv4 address (e.g. 192.168.1.0)",
-    "sourceNetworkInvalidIpv6": "The source network must be an IPv6 prefix with no host bits set (e.g. 2001:db8::/32)",
-    "sourceInverseMaskInvalid": "The source inverse mask must be an IPv4 address (e.g. 0.0.0.255)",
-    "destinationRequired": "Rules of an extended access list need a destination",
-    "destinationHostInvalid": "The destination host must be an IPv4 address (e.g. 10.0.0.1)",
-    "destinationNetworkInvalid": "The destination network must be an IPv4 address (e.g. 10.0.0.0)",
-    "destinationInverseMaskInvalid": "The destination inverse mask must be an IPv4 address (e.g. 0.0.0.255)"
+  "errors": {
+    "nameRequired": "Enter an access list number or name.",
+    "numberInvalid": "{name} is not an access list number: enter a whole number from {min} to {max}.",
+    "nameInvalid": "{name} is not a valid name: it must not contain spaces or control characters.",
+    "nameQuote": "{name} contains the quote character {character}, which a config value cannot hold.",
+    "nameTaken": "An access list {name} already exists.",
+    "descriptionQuote": "The description contains the quote character {character}, which a config value cannot hold.",
+    "descriptionTooLong": "The description is longer than {max} bytes.",
+    "descriptionMultiline": "The description must be a single line.",
+    "ruleNumberRequired": "Enter a rule number.",
+    "ruleNumberRange": "{value} is not a rule number: enter a whole number from {min} to {max}.",
+    "ruleNumberTaken": "Rule {rule} already exists in this list.",
+    "actionRequired": "Select an action.",
+    "actionInvalid": "{value} is not an action this device takes.",
+    "sourceRequired": "Select a source.",
+    "sourceHostInvalid": "The source host must be an IPv4 address such as 192.168.1.1.",
+    "sourceNetworkInvalid": "The source network must be an IPv4 address such as 192.168.1.0.",
+    "sourceNetworkInvalidIpv6": "The source network must be an IPv6 prefix with no host bits set, such as 2001:db8::/32.",
+    "sourceInverseMaskInvalid": "The source inverse mask must be an IPv4 address such as 0.0.0.255.",
+    "destinationRequired": "Rules of an extended access list need a destination.",
+    "destinationHostInvalid": "The destination host must be an IPv4 address such as 10.0.0.1.",
+    "destinationNetworkInvalid": "The destination network must be an IPv4 address such as 10.0.0.0.",
+    "destinationInverseMaskInvalid": "The destination inverse mask must be an IPv4 address such as 0.0.0.255."
   },
   "ruleModal": {
     "editTitle": "Edit Rule #{number}",
-    "addTitle": "Add Rule to {list}",
-    "editDescription": "Update this access list rule",
-    "addDescription": "Create a new rule for this access list",
+    "editDescription": "Rule {number} of access list {name}.",
+    "addDescription": "A new rule in access list {name}.",
     "updateFailed": "Failed to update rule",
-    "addFailed": "Failed to add rule",
-    "adding": "Adding...",
-    "addRule": "Add Rule"
+    "addFailed": "Failed to add rule"
   },
   "row": {
     "any": "Any",
@@ -96,40 +83,24 @@
   },
   "create": {
     "title": "Create {type} Access List",
-    "description": "Create a new access list with the first rule",
+    "description": "A new access list with its first rule.",
     "basic": "Basic",
     "firstRule": "First Rule",
     "listNumber": "Access List Number",
     "listName": "Access List Name",
-    "descriptionPlaceholder": "Enter access list description (optional)",
-    "failed": "Failed to create access list",
-    "submit": "Create Access List"
+    "failed": "Failed to create access list"
   },
   "edit": {
     "title": "Edit Access List",
-    "description": "Update the description for this access list",
-    "leaveEmpty": "Leave empty to remove the description",
-    "failed": "Failed to update access list",
-    "updating": "Updating...",
-    "submit": "Update Access List"
+    "description": "The description of {type} access list {name}.",
+    "failed": "Failed to update access list"
   },
-  "delete": {
-    "title": "Delete Access List",
-    "description": "Are you sure you want to delete this access list? This action cannot be undone.",
-    "warning": "This will permanently delete the access list and all its rules",
-    "warningDetail": "Any traffic filtering rules configured in this access list will be removed.",
-    "failed": "Failed to delete access list",
-    "submit": "Delete Access List"
-  },
-  "deleteRule": {
-    "title": "Delete Access List Rule",
-    "description": "Are you sure you want to delete this rule? This action cannot be undone.",
-    "ruleBadge": "Rule {number}",
-    "sourceLabel": "Source:",
-    "destinationLabel": "Destination:",
-    "warning": "This will permanently delete the rule",
-    "warningDetail": "Traffic filtering configured in this rule will be removed.",
-    "failed": "Failed to delete rule",
-    "submit": "Delete Rule"
+  "confirm": {
+    "deleteListTitle": "Delete Access List",
+    "deleteList": "Delete access list {name}?",
+    "deleteListFailed": "Failed to delete access list",
+    "deleteRuleTitle": "Delete Access List Rule",
+    "deleteRule": "Delete rule {number} from access list {name}?",
+    "deleteRuleFailed": "Failed to delete rule"
   }
 }

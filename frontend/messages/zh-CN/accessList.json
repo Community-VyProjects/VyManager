@@ -1,5 +1,5 @@
 {
-  "ruleCount": "{count} 条规则",
+  "addRule": "添加规则",
   "page": {
     "title": "访问列表",
     "totals": "{ipv4} 个 IPv4 · {ipv6} 个 IPv6",
@@ -10,24 +10,18 @@
     "createList": "创建访问列表",
     "noListsMatch": "没有匹配搜索的列表",
     "noListsConfigured": "尚未配置访问列表",
-    "createFirst": "创建你的第一个访问列表",
-    "addRule": "添加规则",
     "searchRules": "搜索规则...",
     "noRulesMatch": "没有匹配搜索的规则",
     "noRulesConfigured": "尚未配置规则",
     "adjustSearch": "请尝试调整搜索条件",
     "addRulesHint": "向此访问列表添加规则以控制流量过滤",
-    "addFirstRule": "添加第一条规则",
-    "noSelection": "未选择访问列表",
     "createToStart": "创建一个访问列表以开始使用",
-    "selectFromSidebar": "从侧边栏选择一个访问列表以查看其规则",
+    "colOrder": "顺序",
     "colRule": "规则",
-    "colAction": "动作",
-    "colSource": "源",
-    "colDestination": "目标",
     "editList": "编辑访问列表 {name}",
     "deleteList": "删除访问列表 {name}",
-    "dragRule": "拖动规则 {number}"
+    "dragRule": "拖动规则 {number}",
+    "deleteRule": "删除规则 {number}"
   },
   "form": {
     "ruleNumber": "规则编号",
@@ -35,52 +29,45 @@
     "permit": "允许",
     "deny": "拒绝",
     "ruleDescription": "规则描述",
-    "ruleDescriptionPlaceholder": "输入规则描述（可选）",
     "source": "源",
     "destination": "目标",
-    "any": "任意",
     "host": "主机",
     "network": "网络",
     "hostAddress": "主机地址",
     "networkAddress": "网络地址",
     "inverseMask": "通配符掩码",
-    "networkCidr": "网络（CIDR）",
-    "exactMatch": "精确匹配",
     "example": "例如：{value}"
   },
-  "listErrors": {
-    "nameRequired": "请输入访问列表编号或名称",
-    "numberInvalid": "访问列表编号必须是 {min} 到 {max} 之间的整数",
-    "nameInvalid": "访问列表名称不能包含空格或控制字符",
-    "nameTaken": "已存在相同编号或名称的访问列表",
-    "descriptionTooLong": "描述必须为单行且不超过 {max} 个字符"
-  },
-  "ruleErrors": {
-    "ruleNumberRequired": "请输入规则编号",
-    "ruleNumberRange": "规则编号必须是 {min} 到 {max} 之间的整数",
-    "ruleNumberTaken": "该规则编号已被使用",
-    "actionRequired": "请选择动作",
-    "actionInvalid": "动作必须是允许或拒绝",
-    "descriptionTooLong": "描述必须为单行且不超过 {max} 个字符",
-    "sourceRequired": "请选择源",
-    "sourceHostInvalid": "源主机必须是 IPv4 地址（例如 192.168.1.1）",
-    "sourceNetworkInvalid": "源网络必须是 IPv4 地址（例如 192.168.1.0）",
-    "sourceNetworkInvalidIpv6": "源网络必须是主机位为零的 IPv6 前缀（例如 2001:db8::/32）",
-    "sourceInverseMaskInvalid": "源通配符掩码必须是 IPv4 地址（例如 0.0.0.255）",
-    "destinationRequired": "扩展访问列表的规则需要目标",
-    "destinationHostInvalid": "目标主机必须是 IPv4 地址（例如 10.0.0.1）",
-    "destinationNetworkInvalid": "目标网络必须是 IPv4 地址（例如 10.0.0.0）",
-    "destinationInverseMaskInvalid": "目标通配符掩码必须是 IPv4 地址（例如 0.0.0.255）"
+  "errors": {
+    "nameRequired": "请输入访问列表编号或名称。",
+    "numberInvalid": "{name} 不是有效的访问列表编号：请输入 {min} 到 {max} 之间的整数。",
+    "nameInvalid": "{name} 不是有效的名称：不能包含空格或控制字符。",
+    "nameQuote": "{name} 包含引号字符 {character}，配置值不能包含引号。",
+    "nameTaken": "访问列表 {name} 已存在。",
+    "descriptionQuote": "描述包含引号字符 {character}，配置值不能包含引号。",
+    "descriptionTooLong": "描述超过 {max} 字节。",
+    "descriptionMultiline": "描述必须为单行。",
+    "ruleNumberRequired": "请输入规则编号。",
+    "ruleNumberRange": "{value} 不是有效的规则编号：请输入 {min} 到 {max} 之间的整数。",
+    "ruleNumberTaken": "此列表中已存在规则 {rule}。",
+    "actionRequired": "请选择动作。",
+    "actionInvalid": "此设备不接受动作 {value}。",
+    "sourceRequired": "请选择源。",
+    "sourceHostInvalid": "源主机必须是 IPv4 地址，例如 192.168.1.1。",
+    "sourceNetworkInvalid": "源网络必须是 IPv4 地址，例如 192.168.1.0。",
+    "sourceNetworkInvalidIpv6": "源网络必须是主机位为零的 IPv6 前缀，例如 2001:db8::/32。",
+    "sourceInverseMaskInvalid": "源通配符掩码必须是 IPv4 地址，例如 0.0.0.255。",
+    "destinationRequired": "扩展访问列表的规则需要目标。",
+    "destinationHostInvalid": "目标主机必须是 IPv4 地址，例如 10.0.0.1。",
+    "destinationNetworkInvalid": "目标网络必须是 IPv4 地址，例如 10.0.0.0。",
+    "destinationInverseMaskInvalid": "目标通配符掩码必须是 IPv4 地址，例如 0.0.0.255。"
   },
   "ruleModal": {
     "editTitle": "编辑规则 #{number}",
-    "addTitle": "向 {list} 添加规则",
-    "editDescription": "更新此访问列表规则",
-    "addDescription": "为此访问列表创建新规则",
+    "editDescription": "访问列表 {name} 的规则 {number}。",
+    "addDescription": "在访问列表 {name} 中添加新规则。",
     "updateFailed": "更新规则失败",
-    "addFailed": "添加规则失败",
-    "adding": "正在添加...",
-    "addRule": "添加规则"
+    "addFailed": "添加规则失败"
   },
   "row": {
     "any": "任意",
@@ -96,40 +83,24 @@
   },
   "create": {
     "title": "创建 {type} 访问列表",
-    "description": "创建新的访问列表及其第一条规则",
+    "description": "创建一个带有首条规则的访问列表。",
     "basic": "基本",
     "firstRule": "第一条规则",
     "listNumber": "访问列表编号",
     "listName": "访问列表名称",
-    "descriptionPlaceholder": "输入访问列表描述（可选）",
-    "failed": "创建访问列表失败",
-    "submit": "创建访问列表"
+    "failed": "创建访问列表失败"
   },
   "edit": {
     "title": "编辑访问列表",
-    "description": "更新此访问列表的描述",
-    "leaveEmpty": "留空以删除描述",
-    "failed": "更新访问列表失败",
-    "updating": "正在更新...",
-    "submit": "更新访问列表"
+    "description": "{type} 访问列表 {name} 的描述。",
+    "failed": "更新访问列表失败"
   },
-  "delete": {
-    "title": "删除访问列表",
-    "description": "确定要删除此访问列表吗？此操作无法撤销。",
-    "warning": "这将永久删除该访问列表及其所有规则",
-    "warningDetail": "此访问列表中配置的所有流量过滤规则都将被移除。",
-    "failed": "删除访问列表失败",
-    "submit": "删除访问列表"
-  },
-  "deleteRule": {
-    "title": "删除访问列表规则",
-    "description": "确定要删除此规则吗？此操作无法撤销。",
-    "ruleBadge": "规则 {number}",
-    "sourceLabel": "源：",
-    "destinationLabel": "目标：",
-    "warning": "这将永久删除该规则",
-    "warningDetail": "此规则中配置的流量过滤将被移除。",
-    "failed": "删除规则失败",
-    "submit": "删除规则"
+  "confirm": {
+    "deleteListTitle": "删除访问列表",
+    "deleteList": "确定要删除访问列表 {name} 吗？",
+    "deleteListFailed": "删除访问列表失败",
+    "deleteRuleTitle": "删除访问列表规则",
+    "deleteRule": "确定要从访问列表 {name} 中删除规则 {number} 吗？",
+    "deleteRuleFailed": "删除规则失败"
   }
 }

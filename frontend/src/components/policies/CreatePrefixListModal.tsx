@@ -1,12 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { AlertCircle } from "lucide-react";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { useTranslations } from "next-intl";
 import {
   prefixListService,
@@ -14,31 +14,34 @@ import {
   type PrefixListType,
 } from "@/lib/api/prefix-list";
 import {
-  descriptionMaxLength,
-  emptyRuleForm,
+  normalizeListForm,
+  normalizeRuleForm,
   prefixListProblem,
   prefixListRuleProblem,
   type PrefixListForm,
   type PrefixListRuleForm,
 } from "@/lib/api/prefix-list-save-ops";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 import { PrefixListRuleFields } from "./PrefixListRuleFields";
-import { familyLabel, suggestedRuleNumber } from "./prefix-list-rule-form";
+import { familyLabel, startingRuleForm } from "./prefix-list-rule-form";
+
+const NAME_EXAMPLE = "MY-PREFIXES";
 
 interface CreatePrefixListModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onSuccess: () => void;
+  /** Called with the name of the list the device now has. */
+  onSuccess: (name: string) => void;
   listType: PrefixListType;
   /** Names this family already has. */
   existingNames: string[];
-  capabilities: PrefixListCapabilitiesResponse | null;
+  capabilities: PrefixListCapabilitiesResponse;
 }
 
 /**
- * Create a list and its first rule. The list commit (list ops take no rule
- * number) runs first; when the rule commit then fails, the list stays created
- * and a retry sends only the rule.
+ * Create a list and its first rule. The batch route refuses a list op in a
+ * request that carries a rule number, so the list commit runs first; when the
+ * rule commit then fails, the list stays created and a retry sends only the rule.
  */
 export function CreatePrefixListModal({
   open,
@@ -49,133 +52,125 @@ export function CreatePrefixListModal({
   capabilities,
 }: CreatePrefixListModalProps) {
   const t = useTranslations("prefixList");
-  const tl = useTranslations("prefixList.listErrors");
-  const tr = useTranslations("prefixList.ruleErrors");
   const tc = useTranslations("common");
-  const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState("basic");
   const [listForm, setListForm] = useState<PrefixListForm>({ name: "", description: "" });
-  const [ruleForm, setRuleForm] = useState<PrefixListRuleForm>(() => ({
-    ...emptyRuleForm(suggestedRuleNumber([], capabilities)),
-    action: "permit",
-  }));
+  const [ruleForm, setRuleForm] = useState<PrefixListRuleForm>(() => startingRuleForm([], capabilities));
   /** The list name once its commit succeeded. */
   const [created, setCreated] = useState<string | null>(null);
-  const family = familyLabel(listType);
 
-  const handleSubmit = async () => {
+  const handleSubmit = async (event: FormEvent) => {
+    event.preventDefault();
     const listProblem = prefixListProblem(listForm, created ? null : existingNames, capabilities);
     if (listProblem) {
-      setError(tl(listProblem.key, { max: listProblem.max ?? "" }));
+      setError(t(`errors.${listProblem.key}`, { ...listProblem }));
       setActiveTab("basic");
       return;
     }
     const ruleProblem = prefixListRuleProblem(listType, null, ruleForm, capabilities, []);
     if (ruleProblem) {
-      setError(
-        tr(ruleProblem.key, {
-          min: ruleProblem.min ?? "",
-          max: ruleProblem.max ?? "",
-          length: ruleProblem.length ?? "",
-          rule: ruleProblem.rule ?? "",
-        }),
-      );
+      setError(t(`errors.${ruleProblem.key}`, { ...ruleProblem }));
       setActiveTab("rule");
       return;
     }
-    setLoading(true);
+    setSaving(true);
     setError(null);
+    const name = created ?? normalizeListForm(listForm).name;
+    // The list commit may succeed in this call; `created` is the value at the click.
+    let listCreated = created !== null;
     try {
-      const name = created ?? listForm.name.trim();
-      if (!created) {
+      if (!listCreated) {
         await prefixListService.createPrefixList(listType, listForm);
+        listCreated = true;
         setCreated(name);
       }
-      await prefixListService.saveRule(listType, name, Number(ruleForm.rule_number.trim()), null, ruleForm);
-      onOpenChange(false);
-      onSuccess();
+      await prefixListService.saveRule(listType, name, Number(normalizeRuleForm(ruleForm).rule_number), null, ruleForm);
     } catch (err) {
-      setError((err as ApiError).message || t("create.failed"));
+      setError(caughtMessage(err, listCreated ? t("ruleModal.addFailed") : t("create.failed")));
+      if (listCreated) setActiveTab("rule");
+      return;
     } finally {
-      setLoading(false);
+      setSaving(false);
     }
+    onOpenChange(false);
+    onSuccess(name);
   };
 
   const handleOpenChange = (next: boolean) => {
-    if (!next && loading) return;
+    if (!next && saving) return;
     onOpenChange(next);
     // A list committed without its rule is on the device: show it.
-    if (!next && created) onSuccess();
+    if (!next && created) onSuccess(created);
   };
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>{t("create.title", { type: family })}</DialogTitle>
+          <DialogTitle>{t("create.title", { type: familyLabel(listType) })}</DialogTitle>
           <DialogDescription>{t("create.description")}</DialogDescription>
         </DialogHeader>
 
-        <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
-          <TabsList className="grid w-full grid-cols-2">
-            <TabsTrigger value="basic">{t("create.basic")}</TabsTrigger>
-            <TabsTrigger value="rule">{t("create.firstRule")}</TabsTrigger>
-          </TabsList>
+        <form noValidate onSubmit={handleSubmit} className="min-w-0 space-y-4">
+          <fieldset disabled={saving} className="min-w-0">
+            <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
+              <TabsList className="grid w-full grid-cols-2">
+                <TabsTrigger value="basic">{t("create.basic")}</TabsTrigger>
+                <TabsTrigger value="rule">{t("create.firstRule")}</TabsTrigger>
+              </TabsList>
 
-          <TabsContent value="basic" className="space-y-4 mt-4">
-            <div className="space-y-2">
-              <Label htmlFor="prefix-list-name">{t("create.listName")} *</Label>
-              <Input
-                id="prefix-list-name"
-                value={listForm.name}
-                onChange={(e) => setListForm((prev) => ({ ...prev, name: e.target.value }))}
-                placeholder={t("form.example", { value: "MY-PREFIXES" })}
-                disabled={loading || created !== null}
-              />
-            </div>
+              <TabsContent value="basic" className="space-y-4 mt-4">
+                <div className="space-y-2">
+                  <Label htmlFor="prefix-list-name">{t("create.listName")} *</Label>
+                  <Input
+                    id="prefix-list-name"
+                    value={listForm.name}
+                    onChange={(e) => setListForm((prev) => ({ ...prev, name: e.target.value }))}
+                    placeholder={t("form.example", { value: NAME_EXAMPLE })}
+                    disabled={created !== null}
+                    className="font-mono"
+                  />
+                </div>
 
-            <div className="space-y-2">
-              <Label htmlFor="prefix-list-description">{tc("description")}</Label>
-              <Input
-                id="prefix-list-description"
-                value={listForm.description}
-                maxLength={descriptionMaxLength(capabilities)}
-                onChange={(e) => setListForm((prev) => ({ ...prev, description: e.target.value }))}
-                placeholder={t("create.descriptionPlaceholder")}
-                disabled={loading || created !== null}
-              />
-            </div>
-          </TabsContent>
+                <div className="space-y-2">
+                  <Label htmlFor="prefix-list-description">{tc("description")}</Label>
+                  <Input
+                    id="prefix-list-description"
+                    value={listForm.description}
+                    maxLength={capabilities.description_max_length}
+                    onChange={(e) => setListForm((prev) => ({ ...prev, description: e.target.value }))}
+                    disabled={created !== null}
+                  />
+                </div>
+              </TabsContent>
 
-          <TabsContent value="rule" className="mt-4">
-            <PrefixListRuleFields
-              idPrefix="prefix-list-create"
-              listType={listType}
-              form={ruleForm}
-              onChange={setRuleForm}
-              ruleNumberLocked={false}
-              disabled={loading}
-              capabilities={capabilities}
-            />
-          </TabsContent>
-        </Tabs>
+              <TabsContent value="rule" className="mt-4">
+                <PrefixListRuleFields
+                  idPrefix="prefix-list-create"
+                  listType={listType}
+                  form={ruleForm}
+                  onChange={setRuleForm}
+                  ruleNumberLocked={false}
+                  saving={saving}
+                  capabilities={capabilities}
+                />
+              </TabsContent>
+            </Tabs>
+          </fieldset>
 
-        {error && (
-          <div className="bg-destructive/10 border border-destructive/20 rounded-lg p-3 flex items-start gap-2">
-            <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-            <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
-          </div>
-        )}
+          <FormErrorLine message={error} />
 
-        <DialogFooter>
-          <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>
-            {tc("cancel")}
-          </Button>
-          <Button onClick={handleSubmit} disabled={loading}>
-            {loading ? tc("creating") : t("create.submit")}
-          </Button>
-        </DialogFooter>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>
+              {tc("cancel")}
+            </Button>
+            <Button type="submit" disabled={saving}>
+              {saving ? tc("creating") : t("page.createList")}
+            </Button>
+          </DialogFooter>
+        </form>
       </DialogContent>
     </Dialog>
   );

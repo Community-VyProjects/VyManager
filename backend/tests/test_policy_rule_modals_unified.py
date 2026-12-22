@@ -67,6 +67,15 @@ GONE = (
     "LargeCommunityListReorderBanner.tsx",
     "ExtCommunityListReorderBanner.tsx",
     "policy-list-rule-form.ts",
+    # The prefix-list, access-list, route-map and policy route pages confirm a delete in the shared dialog.
+    "DeleteAccessListModal.tsx",
+    "DeleteAccessListRuleModal.tsx",
+    "DeletePrefixListModal.tsx",
+    "DeletePrefixListRuleModal.tsx",
+    "DeleteRouteMapModal.tsx",
+    "DeleteRouteMapRuleModal.tsx",
+    "DeleteRoutePolicyModal.tsx",
+    "DeleteRouteRuleModal.tsx",
 )
 
 PAGE_IMPORTS = (

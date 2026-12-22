@@ -15,7 +15,6 @@
     "ruleNumberRequired": "规则编号为必填项",
     "ruleNumberRange": "规则编号必须是 {min} 到 {max} 之间的整数",
     "ruleNumberTaken": "该规则编号已在此策略中使用",
-    "descriptionTooLong": "描述最多 {max} 个字符",
     "sourceGroupConflict": "源只能使用地址组、网络组和域名组中的一个",
     "destinationGroupConflict": "目标只能使用地址组、网络组和域名组中的一个",
     "protocolInvalid": "协议必须是列表中的名称或 {min} 到 {max} 之间的整数",
@@ -60,8 +59,7 @@
     "set": "设置动作"
   },
   "basic": {
-    "ruleNumber": "规则编号 *",
-    "descriptionPlaceholder": "规则描述",
+    "ruleNumber": "规则编号",
     "action": "动作",
     "disable": "禁用此规则",
     "log": "为此规则启用日志"
@@ -89,11 +87,10 @@
     "inverse": "反向 GeoIP 匹配"
   },
   "protocol": {
-    "title": "协议",
     "protocol": "协议",
     "tcpMss": "TCP MSS",
     "tcpFlags": "TCP 标志",
-    "tcpFlagsNot": "TCP 标志（取反）",
+    "tcpFlagsNot": "未置位的 TCP 标志",
     "byNumber": "以数字输入协议"
   },
   "icmp": {
@@ -108,18 +105,18 @@
   "compare": {
     "ttlTitle": "TTL",
     "hopLimitTitle": "跳数限制",
-    "eq": "等于 (eq)",
-    "gt": "大于 (gt)",
-    "lt": "小于 (lt)"
+    "eq": "等于",
+    "gt": "大于",
+    "lt": "小于"
   },
   "packet": {
     "title": "数据包特征",
     "type": "数据包类型",
     "fragment": "分片",
     "length": "数据包长度",
-    "lengthExclude": "数据包长度（排除）",
+    "lengthExclude": "排除的数据包长度",
     "dscp": "DSCP",
-    "dscpExclude": "DSCP（排除）"
+    "dscpExclude": "排除的 DSCP"
   },
   "state": {
     "title": "连接状态与标记",
@@ -158,10 +155,6 @@
     "removeRecent": "移除最近匹配"
   },
   "actions": {
-    "connectionMark": "连接标记",
-    "mark": "标记",
-    "dscp": "DSCP",
-    "tcpMss": "TCP MSS",
     "routingTable": "路由表",
     "mainTable": "主路由表",
     "customTable": "自定义路由表"

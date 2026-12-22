@@ -1,6 +1,7 @@
 "use client";
 
 import { Button } from "@/components/ui/button";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Check, X, AlertCircle } from "lucide-react";
 import { useTranslations } from "next-intl";
 
@@ -17,7 +18,7 @@ export function AccessListReorderBanner({ onSave, onCancel, saving, count, error
   const t = useTranslations("accessList");
   const tc = useTranslations("common");
   return (
-    <div className="bg-blue-500/10 border-y border-blue-500/20 px-6 py-3">
+    <div className="bg-blue-500/10 border-y border-blue-500/20 px-6 py-3 space-y-2">
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-3">
           <AlertCircle className="h-5 w-5 text-blue-500" />
@@ -37,7 +38,7 @@ export function AccessListReorderBanner({ onSave, onCancel, saving, count, error
           </Button>
         </div>
       </div>
-      {error && <p className="mt-2 text-sm text-destructive whitespace-pre-wrap">{error}</p>}
+      <FormErrorLine message={error} />
     </div>
   );
 }

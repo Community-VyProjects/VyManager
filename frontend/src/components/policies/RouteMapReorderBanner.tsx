@@ -3,6 +3,7 @@
 import { AlertCircle, Check, X } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 
 interface RouteMapReorderBannerProps {
   onSave: () => void;
@@ -18,7 +19,7 @@ export function RouteMapReorderBanner({ onSave, onCancel, saving, count, error }
   const t = useTranslations("routeMap");
   const tc = useTranslations("common");
   return (
-    <div className="bg-primary/10 border-y border-primary/20 px-6 py-3">
+    <div className="bg-primary/10 border-y border-primary/20 px-6 py-3 space-y-2">
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-3">
           <AlertCircle className="h-5 w-5 text-primary" />
@@ -38,7 +39,7 @@ export function RouteMapReorderBanner({ onSave, onCancel, saving, count, error }
           </Button>
         </div>
       </div>
-      {error && <p className="mt-2 text-sm text-destructive whitespace-pre-wrap">{error}</p>}
+      <FormErrorLine message={error} />
     </div>
   );
 }

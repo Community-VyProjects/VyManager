@@ -7,14 +7,22 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useTranslations } from "next-intl";
 import type { AccessListCapabilitiesResponse, AccessListType } from "@/lib/api/access-list";
 import {
-  descriptionMaxLength,
   destinationChoices,
-  ruleActions,
   sourceChoices,
   type AccessListRuleForm,
   type DestinationChoice,
   type EndpointChoice,
 } from "@/lib/api/access-list-save-ops";
+import { actionMessageKey } from "./access-list-rule-form";
+
+const EXAMPLE = {
+  sourceHost: "192.168.1.1",
+  sourceNetwork: "192.168.1.0",
+  sourceNetwork6: "2001:db8::/32",
+  destinationHost: "10.0.0.1",
+  destinationNetwork: "10.0.0.0",
+  inverseMask: "0.0.0.255",
+};
 
 interface AccessListRuleFieldsProps {
   idPrefix: string;
@@ -25,8 +33,9 @@ interface AccessListRuleFieldsProps {
   onChange: (form: AccessListRuleForm) => void;
   /** Locked on edit: the rule number is the rule's identity. */
   ruleNumberLocked: boolean;
-  disabled: boolean;
-  capabilities: AccessListCapabilitiesResponse | null;
+  /** The save runs: the surrounding fieldset locks the inputs, the Radix controls need it said. */
+  saving: boolean;
+  capabilities: AccessListCapabilitiesResponse;
 }
 
 /**
@@ -41,7 +50,7 @@ export function AccessListRuleFields({
   form,
   onChange,
   ruleNumberLocked,
-  disabled,
+  saving,
   capabilities,
 }: AccessListRuleFieldsProps) {
   const t = useTranslations("accessList");
@@ -49,17 +58,18 @@ export function AccessListRuleFields({
   const set = <K extends keyof AccessListRuleForm>(key: K, value: AccessListRuleForm[K]) =>
     onChange({ ...form, [key]: value });
   const ipv4 = listType === "ipv4";
-  const actionLabel = (action: string) =>
-    action === "permit" ? t("form.permit") : action === "deny" ? t("form.deny") : action;
+  const actionLabel = (action: string) => {
+    const key = actionMessageKey(action);
+    return key ? t(key) : action;
+  };
   const choiceLabel: Record<DestinationChoice, string> = {
     none: tc("none"),
-    any: t("form.any"),
+    any: t("row.any"),
     host: t("form.host"),
     network: t("form.network"),
   };
   const destinations = destinationChoices(extended);
   const destination = destinations.includes(form.destination) ? form.destination : "";
-  const descriptionMax = descriptionMaxLength(capabilities);
 
   return (
     <div className="space-y-4">
@@ -71,19 +81,20 @@ export function AccessListRuleFields({
             inputMode="numeric"
             value={form.rule_number}
             onChange={(e) => set("rule_number", e.target.value)}
-            disabled={disabled || ruleNumberLocked}
+            placeholder={tc("rangePlaceholder", capabilities.ranges.rule)}
+            disabled={ruleNumberLocked}
             className={ruleNumberLocked ? "bg-muted" : undefined}
           />
         </div>
 
         <div className="space-y-2">
           <Label htmlFor={`${idPrefix}-action`}>{t("form.action")} *</Label>
-          <Select value={form.action} onValueChange={(v) => set("action", v)} disabled={disabled}>
+          <Select value={form.action} onValueChange={(v) => set("action", v)} disabled={saving}>
             <SelectTrigger id={`${idPrefix}-action`}>
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              {ruleActions(capabilities).map((action) => (
+              {capabilities.values.rule_actions.map((action) => (
                 <SelectItem key={action} value={action}>
                   {actionLabel(action)}
                 </SelectItem>
@@ -98,10 +109,8 @@ export function AccessListRuleFields({
         <Input
           id={`${idPrefix}-rule-description`}
           value={form.description}
-          maxLength={descriptionMax}
+          maxLength={capabilities.description_max_length}
           onChange={(e) => set("description", e.target.value)}
-          placeholder={t("form.ruleDescriptionPlaceholder")}
-          disabled={disabled}
         />
       </div>
 
@@ -111,7 +120,7 @@ export function AccessListRuleFields({
           <Select
             value={form.source}
             onValueChange={(v) => set("source", v as EndpointChoice)}
-            disabled={disabled}
+            disabled={saving}
           >
             <SelectTrigger id={`${idPrefix}-source`}>
               <SelectValue />
@@ -133,8 +142,7 @@ export function AccessListRuleFields({
               id={`${idPrefix}-source-host`}
               value={form.source_host}
               onChange={(e) => set("source_host", e.target.value)}
-              placeholder={t("form.example", { value: "192.168.1.1" })}
-              disabled={disabled}
+              placeholder={t("form.example", { value: EXAMPLE.sourceHost })}
             />
           </div>
         )}
@@ -147,8 +155,7 @@ export function AccessListRuleFields({
                 id={`${idPrefix}-source-network`}
                 value={form.source_network}
                 onChange={(e) => set("source_network", e.target.value)}
-                placeholder={t("form.example", { value: "192.168.1.0" })}
-                disabled={disabled}
+                placeholder={t("form.example", { value: EXAMPLE.sourceNetwork })}
               />
             </div>
             <div className="space-y-2">
@@ -157,8 +164,7 @@ export function AccessListRuleFields({
                 id={`${idPrefix}-source-mask`}
                 value={form.source_inverse_mask}
                 onChange={(e) => set("source_inverse_mask", e.target.value)}
-                placeholder={t("form.example", { value: "0.0.0.255" })}
-                disabled={disabled}
+                placeholder={t("form.example", { value: EXAMPLE.inverseMask })}
               />
             </div>
           </div>
@@ -167,13 +173,12 @@ export function AccessListRuleFields({
         {form.source === "network" && !ipv4 && (
           <>
             <div className="space-y-2">
-              <Label htmlFor={`${idPrefix}-source-network`}>{t("form.networkCidr")} *</Label>
+              <Label htmlFor={`${idPrefix}-source-network`}>{t("form.network")} *</Label>
               <Input
                 id={`${idPrefix}-source-network`}
                 value={form.source_network}
                 onChange={(e) => set("source_network", e.target.value)}
-                placeholder={t("form.example", { value: "2001:db8::/32" })}
-                disabled={disabled}
+                placeholder={t("form.example", { value: EXAMPLE.sourceNetwork6 })}
               />
             </div>
             <div className="flex items-center space-x-2">
@@ -181,10 +186,10 @@ export function AccessListRuleFields({
                 id={`${idPrefix}-source-exact-match`}
                 checked={form.source_exact_match}
                 onCheckedChange={(checked) => set("source_exact_match", checked === true)}
-                disabled={disabled}
+                disabled={saving}
               />
               <Label htmlFor={`${idPrefix}-source-exact-match`} className="font-normal cursor-pointer">
-                {t("form.exactMatch")}
+                {t("row.exactMatch")}
               </Label>
             </div>
           </>
@@ -201,7 +206,7 @@ export function AccessListRuleFields({
             <Select
               value={destination}
               onValueChange={(v) => set("destination", v as DestinationChoice)}
-              disabled={disabled}
+              disabled={saving}
             >
               <SelectTrigger id={`${idPrefix}-destination`}>
                 <SelectValue />
@@ -223,8 +228,7 @@ export function AccessListRuleFields({
                 id={`${idPrefix}-destination-host`}
                 value={form.destination_host}
                 onChange={(e) => set("destination_host", e.target.value)}
-                placeholder={t("form.example", { value: "10.0.0.1" })}
-                disabled={disabled}
+                placeholder={t("form.example", { value: EXAMPLE.destinationHost })}
               />
             </div>
           )}
@@ -237,8 +241,7 @@ export function AccessListRuleFields({
                   id={`${idPrefix}-destination-network`}
                   value={form.destination_network}
                   onChange={(e) => set("destination_network", e.target.value)}
-                  placeholder={t("form.example", { value: "10.0.0.0" })}
-                  disabled={disabled}
+                  placeholder={t("form.example", { value: EXAMPLE.destinationNetwork })}
                 />
               </div>
               <div className="space-y-2">
@@ -247,8 +250,7 @@ export function AccessListRuleFields({
                   id={`${idPrefix}-destination-mask`}
                   value={form.destination_inverse_mask}
                   onChange={(e) => set("destination_inverse_mask", e.target.value)}
-                  placeholder={t("form.example", { value: "0.0.0.255" })}
-                  disabled={disabled}
+                  placeholder={t("form.example", { value: EXAMPLE.inverseMask })}
                 />
               </div>
             </div>

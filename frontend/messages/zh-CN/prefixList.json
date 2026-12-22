@@ -1,5 +1,5 @@
 {
-  "ruleCount": "{count} 条规则",
+  "addRule": "添加规则",
   "page": {
     "title": "前缀列表",
     "totals": "{ipv4} 个 IPv4 · {ipv6} 个 IPv6",
@@ -10,25 +10,21 @@
     "createList": "创建前缀列表",
     "noListsMatch": "没有匹配搜索的列表",
     "noListsConfigured": "尚未配置前缀列表",
-    "createFirst": "创建你的第一个前缀列表",
-    "addRule": "添加规则",
     "searchRules": "搜索规则...",
     "noRulesMatch": "没有匹配搜索的规则",
     "noRulesConfigured": "尚未配置规则",
     "adjustSearch": "请尝试调整搜索条件",
     "addRulesHint": "向此前缀列表添加规则以控制路由过滤",
-    "addFirstRule": "添加第一条规则",
-    "noSelection": "未选择前缀列表",
     "createToStart": "创建一个前缀列表以开始使用",
-    "selectFromSidebar": "从侧边栏选择一个前缀列表以查看其规则",
+    "colOrder": "顺序",
     "colRule": "规则",
-    "colAction": "动作",
     "colPrefix": "前缀",
     "colGe": "GE",
     "colLe": "LE",
     "editList": "编辑前缀列表 {name}",
     "deleteList": "删除前缀列表 {name}",
-    "dragRule": "拖动规则 {number}"
+    "dragRule": "拖动规则 {number}",
+    "deleteRule": "删除规则 {number}"
   },
   "form": {
     "ruleNumber": "规则编号",
@@ -36,44 +32,38 @@
     "permit": "允许",
     "deny": "拒绝",
     "ruleDescription": "规则描述",
-    "ruleDescriptionPlaceholder": "输入规则描述（可选）",
-    "prefixCidr": "前缀（CIDR）",
     "example": "例如：{value}",
-    "geLabel": "GE（大于等于）",
-    "leLabel": "LE（小于等于）"
+    "geLabel": "GE，最小前缀长度",
+    "leLabel": "LE，最大前缀长度"
   },
-  "listErrors": {
-    "nameRequired": "请输入前缀列表名称",
-    "nameInvalid": "名称只能包含字母、数字、连字符和下划线",
-    "nameTaken": "已存在同名的前缀列表",
-    "descriptionTooLong": "描述不能超过 {max} 个字符"
-  },
-  "ruleErrors": {
-    "ruleNumberRequired": "请输入规则编号",
-    "ruleNumberRange": "规则编号必须是 {min} 到 {max} 之间的整数",
-    "ruleNumberTaken": "该规则编号已被使用",
-    "actionRequired": "请选择动作",
-    "actionInvalid": "动作必须是允许或拒绝",
-    "descriptionTooLong": "描述不能超过 {max} 个字符",
-    "prefixRequired": "请输入前缀",
-    "prefixInvalidIpv4": "前缀必须是 IPv4 网络前缀且主机位为零（例如 192.168.1.0/24）",
-    "prefixInvalidIpv6": "前缀必须是 IPv6 网络前缀且主机位为零（例如 2001:db8::/32）",
-    "geRange": "GE 必须是 {min} 到 {max} 之间的整数",
-    "leRange": "LE 必须是 {min} 到 {max} 之间的整数",
-    "geBelowLength": "GE 不能小于前缀长度 {length}",
-    "leBelowLength": "LE 不能小于前缀长度 {length}",
-    "geAboveLe": "GE 必须小于或等于 LE",
-    "ruleDuplicate": "规则 {rule} 已有相同的动作、描述、前缀、GE 和 LE"
+  "errors": {
+    "nameRequired": "请输入前缀列表名称。",
+    "nameInvalid": "{name} 不是有效的名称：只能使用字母、数字、连字符和下划线。",
+    "nameTaken": "名为 {name} 的前缀列表已存在。",
+    "descriptionQuote": "描述包含引号字符 {character}，配置值不能包含引号。",
+    "descriptionTooLong": "描述超过 {max} 字节。",
+    "descriptionMultiline": "描述必须为单行。",
+    "ruleNumberRequired": "请输入规则编号。",
+    "ruleNumberRange": "{value} 不是有效的规则编号：请输入 {min} 到 {max} 之间的整数。",
+    "ruleNumberTaken": "此列表中已存在规则 {rule}。",
+    "actionRequired": "请选择动作。",
+    "actionInvalid": "此设备不接受动作 {value}。",
+    "prefixRequired": "请输入前缀。",
+    "prefixInvalidIpv4": "{value} 不是主机位为零的 IPv4 网络，例如 192.168.1.0/24。",
+    "prefixInvalidIpv6": "{value} 不是主机位为零的 IPv6 网络，例如 2001:db8::/32。",
+    "geRange": "GE {value} 不是 {min} 到 {max} 之间的整数。",
+    "leRange": "LE {value} 不是 {min} 到 {max} 之间的整数。",
+    "geBelowLength": "GE 不能小于前缀长度 {length}。",
+    "leBelowLength": "LE 不能小于前缀长度 {length}。",
+    "geAboveLe": "GE 必须小于或等于 LE。",
+    "ruleDuplicate": "规则 {rule} 已有相同的动作、描述、前缀、GE 和 LE。"
   },
   "ruleModal": {
     "editTitle": "编辑规则 #{number}",
-    "addTitle": "向 {list} 添加规则",
-    "editDescription": "更新此前缀列表规则",
-    "addDescription": "为此前缀列表创建新规则",
+    "editDescription": "前缀列表 {name} 的规则 {number}。",
+    "addDescription": "在前缀列表 {name} 中添加新规则。",
     "updateFailed": "更新规则失败",
-    "addFailed": "添加规则失败",
-    "adding": "正在添加...",
-    "addRule": "添加规则"
+    "addFailed": "添加规则失败"
   },
   "banner": {
     "title": "正在调整顺序",
@@ -82,40 +72,23 @@
   },
   "create": {
     "title": "创建 {type} 前缀列表",
-    "description": "创建新的前缀列表及其第一条规则",
+    "description": "创建一个带有首条规则的前缀列表。",
     "basic": "基本",
     "firstRule": "第一条规则",
     "listName": "前缀列表名称",
-    "descriptionPlaceholder": "输入前缀列表描述（可选）",
-    "failed": "创建前缀列表失败",
-    "submit": "创建前缀列表"
+    "failed": "创建前缀列表失败"
   },
   "edit": {
     "title": "编辑前缀列表",
-    "description": "更新此前缀列表的描述",
-    "leaveEmpty": "留空以删除描述",
-    "failed": "更新前缀列表失败",
-    "updating": "正在更新...",
-    "submit": "更新前缀列表"
+    "description": "{type} 前缀列表 {name} 的描述。",
+    "failed": "更新前缀列表失败"
   },
-  "delete": {
-    "title": "删除前缀列表",
-    "description": "确定要删除此前缀列表吗？此操作无法撤销。",
-    "warning": "这将永久删除该前缀列表及其所有规则",
-    "warningDetail": "使用此前缀列表配置的所有路由过滤都将受到影响。",
-    "failed": "删除前缀列表失败",
-    "submit": "删除前缀列表"
-  },
-  "deleteRule": {
-    "title": "删除前缀列表规则",
-    "description": "确定要删除此规则吗？此操作无法撤销。",
-    "ruleBadge": "规则 {number}",
-    "prefixLabel": "前缀：",
-    "geLabel": "GE：",
-    "leLabel": "LE：",
-    "warning": "这将永久删除该规则",
-    "warningDetail": "此规则中配置的路由过滤将被移除。",
-    "failed": "删除规则失败",
-    "submit": "删除规则"
+  "confirm": {
+    "deleteListTitle": "删除前缀列表",
+    "deleteList": "确定要删除前缀列表 {name} 吗？",
+    "deleteListFailed": "删除前缀列表失败",
+    "deleteRuleTitle": "删除前缀列表规则",
+    "deleteRule": "确定要从前缀列表 {name} 中删除规则 {number} 吗？",
+    "deleteRuleFailed": "删除规则失败"
   }
 }

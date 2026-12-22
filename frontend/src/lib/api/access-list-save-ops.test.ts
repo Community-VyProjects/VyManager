@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
 import {
   accessListProblem,
   accessListRuleProblem,
@@ -327,18 +329,21 @@ describe("rule save checks", () => {
   it("rule number: required, strict digits, served range, free", () => {
     assert.deepEqual(check(form({ rule_number: "" })), { key: "ruleNumberRequired" });
     for (const n of ["0", "65536", "1.5", "+5", "1e2", "\u0663", "-1"]) {
-      assert.deepEqual(check(form({ rule_number: n })), { key: "ruleNumberRange", min: 1, max: 65535 }, n);
+      assert.deepEqual(check(form({ rule_number: n })), { key: "ruleNumberRange", value: n, min: 1, max: 65535 }, n);
     }
-    assert.deepEqual(check(form({ rule_number: "10" })), { key: "ruleNumberTaken" });
+    assert.deepEqual(check(form({ rule_number: "10" })), { key: "ruleNumberTaken", rule: 10 });
     assert.equal(check(form({ rule_number: "65535" })), null);
   });
 
-  it("rule number range falls back to the lab range when caps are absent", () => {
-    assert.deepEqual(accessListRuleProblem("ipv4", false, null, form({ rule_number: "70000" }), null, []), {
+  it("rule number range is the served one", () => {
+    const caps = { ...CAPS, ranges: { ...CAPS.ranges, rule: { min: 5, max: 9 } } };
+    assert.deepEqual(accessListRuleProblem("ipv4", false, null, form({ rule_number: "10" }), caps, []), {
       key: "ruleNumberRange",
-      min: 1,
-      max: 65535,
+      value: "10",
+      min: 5,
+      max: 9,
     });
+    assert.equal(accessListRuleProblem("ipv4", false, null, form({ rule_number: "9" }), caps, []), null);
   });
 
   it("edit does not recheck the locked rule number", () => {
@@ -347,13 +352,19 @@ describe("rule save checks", () => {
 
   it("action is required and from the served list", () => {
     assert.deepEqual(check(form({ action: "" })), { key: "actionRequired" });
-    assert.deepEqual(check(form({ action: "accept" })), { key: "actionInvalid" });
+    assert.deepEqual(check(form({ action: "accept" })), { key: "actionInvalid", value: "accept" });
   });
 
-  it("description is one line within the served length", () => {
+  it("description is one line within the served bytes, without a quote", () => {
     assert.deepEqual(check(form({ description: "x".repeat(256) })), { key: "descriptionTooLong", max: 255 });
-    assert.deepEqual(check(form({ description: "a\nb" })), { key: "descriptionTooLong", max: 255 });
     assert.equal(check(form({ description: "x".repeat(255) })), null);
+    assert.deepEqual(check(form({ description: "中".repeat(86) })), { key: "descriptionTooLong", max: 255 });
+    assert.equal(check(form({ description: "中".repeat(85) })), null);
+    assert.deepEqual(check(form({ description: "a\nb" })), { key: "descriptionMultiline" });
+    assert.deepEqual(check(form({ description: "it's" })), { key: "descriptionQuote", character: "'" });
+    assert.deepEqual(check(form({ description: 'a "b"' })), { key: "descriptionQuote", character: '"' });
+    // An edit checks it too.
+    assert.deepEqual(check({ ...ruleFormFrom(V4), description: "it's" }, "ipv4", false, V4), { key: "descriptionQuote", character: "'" });
   });
 
   it("source is required and from the family's choices", () => {
@@ -363,26 +374,26 @@ describe("rule save checks", () => {
 
   it("IPv4 host, network and inverse-mask are strict IPv4 addresses (no CIDR, no leading zeros)", () => {
     for (const bad of ["", "10.0.0", "010.0.0.1", "10.0.0.256", "10.0.0.0/24"]) {
-      assert.deepEqual(check(form({ source: "host", source_host: bad })), { key: "sourceHostInvalid" }, bad);
+      assert.deepEqual(check(form({ source: "host", source_host: bad })), { key: "sourceHostInvalid", value: bad }, bad);
       assert.deepEqual(
         check(form({ source: "network", source_network: bad, source_inverse_mask: "0.0.0.255" })),
-        { key: "sourceNetworkInvalid" },
+        { key: "sourceNetworkInvalid", value: bad },
         bad,
       );
       assert.deepEqual(
         check(form({ source: "network", source_network: "10.0.0.0", source_inverse_mask: bad })),
-        { key: "sourceInverseMaskInvalid" },
+        { key: "sourceInverseMaskInvalid", value: bad },
         bad,
       );
-      assert.deepEqual(check(form({ destination: "host", destination_host: bad })), { key: "destinationHostInvalid" }, bad);
+      assert.deepEqual(check(form({ destination: "host", destination_host: bad })), { key: "destinationHostInvalid", value: bad }, bad);
       assert.deepEqual(
         check(form({ destination: "network", destination_network: bad, destination_inverse_mask: "0.0.0.255" })),
-        { key: "destinationNetworkInvalid" },
+        { key: "destinationNetworkInvalid", value: bad },
         bad,
       );
       assert.deepEqual(
         check(form({ destination: "network", destination_network: "10.0.0.0", destination_inverse_mask: bad })),
-        { key: "destinationInverseMaskInvalid" },
+        { key: "destinationInverseMaskInvalid", value: bad },
         bad,
       );
     }
@@ -392,7 +403,7 @@ describe("rule save checks", () => {
     for (const bad of ["", "2001:db8::1/32", "fe80::%eth0/64", "2001:db8::/129", "::ffff:10.0.0.0/104", "2001:db8::/032", "10.0.0.0/8", "2001:db8::"]) {
       assert.deepEqual(
         check(form({ source: "network", source_network: bad }), "ipv6"),
-        { key: "sourceNetworkInvalidIpv6" },
+        { key: "sourceNetworkInvalidIpv6", value: bad },
         bad,
       );
     }
@@ -405,10 +416,10 @@ describe("rule save checks", () => {
     assert.equal(check(form({ destination: "any" }), "ipv4", true), null);
   });
 
-  it("extended lists come from the served ranges, with the lab ranges as fallback", () => {
+  it("extended lists come from the served ranges", () => {
     for (const n of ["100", "199", "2000", "2699"]) assert.equal(isExtendedList(CAPS, "ipv4", n), true, n);
     for (const n of ["0", "99", "200", "1999", "2700", "abc"]) assert.equal(isExtendedList(CAPS, "ipv4", n), false, n);
-    assert.equal(isExtendedList(null, "ipv4", "150"), true);
+    assert.equal(isExtendedList({ ...CAPS, extended_ranges: [] }, "ipv4", "150"), false);
     assert.equal(isExtendedList(CAPS, "ipv6", "150"), false);
     assert.equal(isExtendedList({ ...CAPS, extended_ranges: [{ min: 5, max: 6 }] }, "ipv4", "5"), true);
   });
@@ -420,7 +431,7 @@ describe("list save checks", () => {
     for (const name of ["ACL", "1.5", "-1", "4294967296", "\u0661", "1 2", "12345678901"]) {
       assert.deepEqual(
         accessListProblem("ipv4", { name, description: "" }, [], CAPS),
-        { key: "numberInvalid", min: 0, max: 4294967295 },
+        { key: "numberInvalid", name, min: 0, max: 4294967295 },
         name,
       );
     }
@@ -430,15 +441,17 @@ describe("list save checks", () => {
   });
 
   it("a configured list number or name is taken", () => {
-    assert.deepEqual(accessListProblem("ipv4", { name: " 1 ", description: "" }, ["1"], CAPS), { key: "nameTaken" });
-    assert.deepEqual(accessListProblem("ipv4", { name: "01", description: "" }, ["1"], CAPS), { key: "nameTaken" });
-    assert.deepEqual(accessListProblem("ipv6", { name: "ACL6", description: "" }, ["ACL6"], CAPS), { key: "nameTaken" });
+    assert.deepEqual(accessListProblem("ipv4", { name: " 1 ", description: "" }, ["1"], CAPS), { key: "nameTaken", name: "1" });
+    assert.deepEqual(accessListProblem("ipv4", { name: "01", description: "" }, ["1"], CAPS), { key: "nameTaken", name: "01" });
+    assert.deepEqual(accessListProblem("ipv6", { name: "ACL6", description: "" }, ["ACL6"], CAPS), { key: "nameTaken", name: "ACL6" });
     assert.equal(accessListProblem("ipv6", { name: "acl6", description: "" }, ["ACL6"], CAPS), null);
   });
 
-  it("IPv6 name: free text without whitespace", () => {
-    assert.deepEqual(accessListProblem("ipv6", { name: "MY ACL", description: "" }, [], CAPS), { key: "nameInvalid" });
-    assert.deepEqual(accessListProblem("ipv6", { name: "MY\u0001ACL", description: "" }, [], CAPS), { key: "nameInvalid" });
+  it("IPv6 name: free text without whitespace or a quote", () => {
+    assert.deepEqual(accessListProblem("ipv6", { name: "MY ACL", description: "" }, [], CAPS), { key: "nameInvalid", name: "MY ACL" });
+    assert.deepEqual(accessListProblem("ipv6", { name: "MY\u0001ACL", description: "" }, [], CAPS), { key: "nameInvalid", name: "MY\u0001ACL" });
+    assert.deepEqual(accessListProblem("ipv6", { name: "it's", description: "" }, [], CAPS), { key: "nameQuote", name: "it's", character: "'" });
+    assert.deepEqual(accessListProblem("ipv6", { name: 'a"b', description: "" }, [], CAPS), { key: "nameQuote", name: 'a"b', character: '"' });
     assert.deepEqual(accessListProblem("ipv6", { name: "", description: "" }, [], CAPS), { key: "nameRequired" });
     for (const name of ["ACL.6", "a:b", "访问", "x_y-z"]) {
       assert.equal(accessListProblem("ipv6", { name, description: "" }, [], CAPS), null, name);
@@ -451,6 +464,15 @@ describe("list save checks", () => {
       key: "descriptionTooLong",
       max: 255,
     });
+    assert.equal(accessListProblem("ipv4", { name: "1", description: "x".repeat(255) }, null, CAPS), null);
+    assert.deepEqual(accessListProblem("ipv6", { name: "A", description: "中".repeat(86) }, [], CAPS), { key: "descriptionTooLong", max: 255 });
+    assert.equal(accessListProblem("ipv6", { name: "A", description: "中".repeat(85) }, [], CAPS), null);
+    for (const quote of ["'", '"']) {
+      assert.deepEqual(accessListProblem("ipv4", { name: "1", description: `a${quote}b` }, null, CAPS), {
+        key: "descriptionQuote",
+        character: quote,
+      });
+    }
   });
 });
 
@@ -501,7 +523,7 @@ describe("client", () => {
   it("a failed commit throws the device error", async () => {
     const stub = stubPost({ success: false, error: "access-list 1 still in use" });
     try {
-      await assert.rejects(accessListService.deleteAccessList(LIST), { message: "access-list 1 still in use" });
+      await assert.rejects(accessListService.deleteAccessList(LIST.list_type, LIST.number), { message: "access-list 1 still in use" });
       assert.deepEqual(stub.calls[0][1], { list_type: "ipv4", name: "1", operations: [{ op: "delete_access_list" }] });
     } finally {
       stub.restore();
@@ -563,5 +585,53 @@ describe("client", () => {
     } finally {
       stub.restore();
     }
+  });
+});
+
+// ----------------------------------------------------------------------------
+// Op coverage: the client can emit every builder op
+// ----------------------------------------------------------------------------
+
+describe("op coverage", () => {
+  const full = rule({
+    description: "d",
+    source_network: "10.0.0.0",
+    source_inverse_mask: "0.0.0.255",
+    destination_network: "10.1.0.0",
+    destination_inverse_mask: "0.0.0.255",
+  });
+  const hosts = rule({ source_host: "10.0.0.1", destination_host: "10.0.0.2" });
+  const any = rule({ source_any: true, destination_any: true });
+  const none: AccessListRuleForm = { ...emptyRuleForm("10", "permit"), source: "any", destination: "none" };
+  const emitted = () => [
+    ...listCreateOps({ name: "100", description: "d" }),
+    ...listUpdateOps(LIST, { name: "1", description: "" }),
+    ...listDeleteOps(),
+    // Every leaf set on create, then swapped for the other choice, then cleared.
+    ...ruleSaveOps("ipv4", null, ruleFormFrom(full)),
+    ...ruleSaveOps("ipv4", null, ruleFormFrom(hosts)),
+    ...ruleSaveOps("ipv4", null, ruleFormFrom(any)),
+    ...ruleSaveOps("ipv4", full, ruleFormFrom(hosts)),
+    ...ruleSaveOps("ipv4", hosts, ruleFormFrom(any)),
+    ...ruleSaveOps("ipv4", any, ruleFormFrom(full)),
+    ...ruleSaveOps("ipv4", full, none),
+    ...ruleSaveOps("ipv4", hosts, none),
+    ...ruleSaveOps("ipv6", null, ruleFormFrom(V6)),
+    ...ruleSaveOps("ipv6", V6, { ...ruleFormFrom(V6), source_exact_match: false }),
+    ...ruleSaveOps("ipv6", V6, { ...ruleFormFrom(V6), source: "any" }),
+    ...ruleDeleteOps(),
+  ];
+
+  const BUILDER = fileURLToPath(new URL("../../../../backend/vyos_builders/access_list/access_list_batch_builder.py", import.meta.url));
+  const builder = [...readFileSync(BUILDER, "utf8").matchAll(/^\s+def ((?:set|delete|create)_\w+)\(/gm)].map((m) => m[1]);
+
+  it("reads the builder file", () => {
+    assert.ok(builder.length >= 15, String(builder.length));
+  });
+
+  it("every builder op is emitted, and nothing else", () => {
+    const client = new Set(emitted().map((op) => op.op));
+    assert.deepEqual(builder.filter((op) => !client.has(op)), []);
+    assert.deepEqual([...client].filter((op) => !builder.includes(op)), []);
   });
 });

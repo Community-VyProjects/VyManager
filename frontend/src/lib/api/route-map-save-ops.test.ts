@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
 import { apiClient } from "./client";
 import {
   routeMapService,
@@ -11,6 +13,10 @@ import {
   type SetActions,
 } from "./route-map";
 import {
+  FLAG_KEYS,
+  LIST_KEYS,
+  NO_DRAFTS,
+  SINGLE_KEYS,
   emptyRuleForm,
   mapCreateOps,
   mapDeleteOps,
@@ -20,6 +26,7 @@ import {
   ruleDeleteOps,
   ruleFormFrom,
   ruleSaveOps,
+  withDrafts,
   type RouteMapRuleForm,
 } from "./route-map-save-ops";
 
@@ -390,7 +397,6 @@ describe("rule ops", () => {
       { op: "set_match_source_peer", value: "192.0.2.1" },
     ]);
     assert.deepEqual(ruleSaveOps(null, form, CAPS14).slice(2), []);
-    assert.deepEqual(ruleSaveOps(null, form, null).slice(2), []);
   });
 });
 
@@ -495,9 +501,9 @@ describe("container deletes", () => {
   });
 
   it("a leaf the device version lacks is never deleted, and still keeps its parent", () => {
-    // Before capabilities load the 1.5-only leaves are gated; the stored value is left alone.
+    // On a device without the 1.5-only leaves they are gated; the stored value is left alone.
     const loaded = rule({ source_peer: "192.0.2.1", as_path: "ASP" });
-    assert.deepEqual(ruleSaveOps(loaded, { ...ruleFormFrom(loaded), match_as_path: "" }, null), [
+    assert.deepEqual(ruleSaveOps(loaded, { ...ruleFormFrom(loaded), match_as_path: "" }, CAPS14), [
       { op: "delete_match_as_path" },
     ]);
   });
@@ -512,9 +518,11 @@ describe("rule save checks", () => {
 
   it("rule number: required, in the served range, not taken", () => {
     assert.equal(check({ rule_number: "" })?.key, "ruleNumberRequired");
-    assert.deepEqual(check({ rule_number: "0" }), { key: "ruleNumberRange", rule: "0", min: 1, max: 65535, value: undefined });
+    assert.deepEqual(check({ rule_number: "0" }), { key: "ruleNumberRange", rule: "0", min: 1, max: 65535, value: "0" });
     assert.equal(check({ rule_number: "1e1" })?.key, "ruleNumberRange");
-    assert.equal(check({ rule_number: "010" })?.key, "ruleNumberRange");
+    assert.equal(check({ rule_number: "65536" })?.key, "ruleNumberRange");
+    // The shared range check reads digits as the number they spell: 010 is rule 10.
+    assert.equal(check({ rule_number: "010" }, CAPS15, [10])?.key, "ruleNumberTaken");
     assert.equal(check({}, CAPS15, [10])?.key, "ruleNumberTaken");
     assert.equal(check({}), null);
   });
@@ -607,7 +615,7 @@ describe("rule save checks", () => {
   });
 
   it("ranges come from capabilities (set table differs by version)", () => {
-    assert.deepEqual(check({ set_table: "201" }, CAPS14), { key: "tableRange", rule: "10", min: 1, max: 200, value: undefined });
+    assert.deepEqual(check({ set_table: "201" }, CAPS14), { key: "tableRange", rule: "10", min: 1, max: 200, value: "201" });
     assert.equal(check({ set_table: "201" }, CAPS15), null);
     assert.equal(check({ match_metric: "0" })?.key, "matchMetricRange");
     assert.equal(check({ set_distance: "256" })?.key, "distanceRange");
@@ -658,9 +666,97 @@ describe("route-map save checks", () => {
     assert.equal(routeMapProblem({ name: "rm-1.a+b", description: "" }, ["RM"], CAPS15), null);
   });
 
-  it("description: one line, at most the served length", () => {
-    assert.deepEqual(routeMapProblem({ name: "RM", description: "a\nb" }, null, CAPS15), { key: "descriptionTooLong", max: 255 });
-    assert.equal(routeMapProblem({ name: "RM", description: "x".repeat(256) }, null, CAPS15)?.key, "descriptionTooLong");
+  it("description: one line, at most the served bytes, no quote", () => {
+    assert.deepEqual(routeMapProblem({ name: "RM", description: "a\nb" }, null, CAPS15), { key: "descriptionMultiline" });
+    assert.deepEqual(routeMapProblem({ name: "RM", description: "x".repeat(256) }, null, CAPS15), { key: "descriptionTooLong", max: 255 });
+    assert.equal(routeMapProblem({ name: "RM", description: "x".repeat(255) }, null, CAPS15), null);
+    assert.deepEqual(routeMapProblem({ name: "RM", description: "中".repeat(86) }, [], CAPS15), { key: "descriptionTooLong", max: 255 });
+    assert.equal(routeMapProblem({ name: "RM", description: "中".repeat(85) }, [], CAPS15), null);
+    for (const quote of ["'", '"']) {
+      assert.deepEqual(routeMapProblem({ name: "RM", description: `a${quote}b` }, null, CAPS15), {
+        key: "descriptionQuote",
+        character: quote,
+      });
+      // The name pattern leaves no room for a quote.
+      assert.equal(routeMapProblem({ name: `R${quote}M`, description: "" }, [], CAPS15)?.key, "nameInvalid");
+    }
+  });
+});
+
+describe("quote and byte checks of a rule", () => {
+  const check = (form: Partial<RouteMapRuleForm>) => routeMapRuleProblem(null, createForm(form), CAPS15, []);
+  const WORDS = [
+    "call",
+    "match_as_path",
+    "match_community_list",
+    "match_extcommunity",
+    "match_large_community_list",
+    "match_source_peer",
+    "match_ip_address_access_list",
+    "match_ip_address_prefix_list",
+    "match_ipv6_address_access_list",
+    "match_ipv6_address_prefix_list",
+    "match_ip_nexthop_access_list",
+    "match_ip_nexthop_prefix_list",
+    "match_ipv6_nexthop_access_list",
+    "match_ipv6_nexthop_prefix_list",
+    "match_ip_route_source_access_list",
+    "match_ip_route_source_prefix_list",
+    "match_interface",
+    "match_source_vrf",
+    "set_community_delete",
+    "set_large_community_delete",
+  ] as const;
+
+  it("rule description: 255 bytes on one line, no quote", () => {
+    assert.equal(check({ description: "x".repeat(255) }), null);
+    assert.deepEqual(check({ description: "x".repeat(256) }), { key: "descriptionTooLong", rule: "10", args: { max: 255 } });
+    assert.equal(check({ description: "中".repeat(85) }), null);
+    assert.equal(check({ description: "中".repeat(86) })?.key, "descriptionTooLong");
+    assert.equal(check({ description: "a\nb" })?.key, "descriptionMultiline");
+    for (const quote of ["'", '"']) {
+      assert.deepEqual(check({ description: `a${quote}b` }), { key: "descriptionQuote", rule: "10", args: { character: quote } });
+    }
+  });
+
+  it("every free-text word refuses each quote", () => {
+    for (const key of WORDS) {
+      for (const quote of ["'", '"']) {
+        const value = `A${quote}B`;
+        assert.deepEqual(check({ [key]: value }), { key: "valueQuote", rule: "10", value, args: { character: quote } }, key);
+      }
+      assert.equal(check({ [key]: "A-B" })?.key === "valueQuote", false, key);
+    }
+  });
+});
+
+describe("chip drafts", () => {
+  const form = createForm({ set_community_add: ["65000:1"] });
+
+  it("typed text is saved once", () => {
+    const saved = withDrafts(form, { ...NO_DRAFTS, set_community_add: " 65000:2 " });
+    assert.deepEqual(saved.set_community_add, ["65000:1", "65000:2"]);
+    assert.deepEqual(ruleSaveOps(null, saved, CAPS15).slice(2), [{ op: "set_community_add", value: "65000:1" }, { op: "set_community_add", value: "65000:2" }]);
+    assert.equal(routeMapRuleProblem(null, saved, CAPS15, []), null);
+  });
+
+  it("a blank box changes nothing", () => {
+    assert.deepEqual(withDrafts(form, NO_DRAFTS), form);
+    assert.deepEqual(withDrafts(form, { ...NO_DRAFTS, set_community_add: "   " }), form);
+  });
+
+  it("a typed duplicate is not doubled", () => {
+    assert.deepEqual(withDrafts(form, { ...NO_DRAFTS, set_community_add: "65000:1" }).set_community_add, ["65000:1"]);
+  });
+
+  it("a typed invalid value is a problem on Save", () => {
+    const saved = withDrafts(form, { ...NO_DRAFTS, set_extcommunity_rt: "rt" });
+    assert.equal(routeMapRuleProblem(null, saved, CAPS15, [])?.key.startsWith("extcommunityRt"), true);
+    assert.equal(routeMapRuleProblem(null, withDrafts(form, { ...NO_DRAFTS, set_community_add: "x" }), CAPS15, [])?.key, "communityValueInvalid");
+  });
+
+  it("every list has a draft", () => {
+    assert.deepEqual(Object.keys(NO_DRAFTS).sort(), [...LIST_KEYS].sort());
   });
 });
 
@@ -702,7 +798,7 @@ describe("client", () => {
     try {
       await routeMapService.createRouteMap({ name: " RM ", description: "edge" });
       await routeMapService.updateRouteMap(MAP, { name: "RM", description: "" });
-      await routeMapService.deleteRouteMap(MAP);
+      await routeMapService.deleteRouteMap(MAP.name);
       assert.deepEqual(
         stub.calls.map(([, body]) => body),
         [
@@ -741,7 +837,7 @@ describe("client", () => {
   it("a failed commit with no error throws an empty message", async () => {
     const stub = stubPost({ success: false });
     try {
-      await assert.rejects(routeMapService.deleteRouteMap(MAP), { message: "" });
+      await assert.rejects(routeMapService.deleteRouteMap(MAP.name), { message: "" });
     } finally {
       stub.restore();
     }
@@ -755,5 +851,95 @@ describe("client", () => {
     } finally {
       stub.restore();
     }
+  });
+});
+
+// ----------------------------------------------------------------------------
+// Op coverage: the client can emit every builder op
+// ----------------------------------------------------------------------------
+
+describe("op coverage", () => {
+  const KEYS = [...SINGLE_KEYS, ...LIST_KEYS, ...FLAG_KEYS].filter((key) => key !== "rule_number" && key !== "action");
+  /** The stored rule that holds a value under every given form key. */
+  const stored = (keys: readonly string[]): RouteMapRule => {
+    const match: Record<string, unknown> = {};
+    const set: Record<string, unknown> = {};
+    const extra: Record<string, unknown> = {};
+    const FLAGS: Record<string, [Record<string, unknown>, string]> = {
+      on_match_next: [extra, "on_match_next"],
+      match_community_exact_match: [match, "community_exact_match"],
+      match_evpn_default_route: [match, "evpn_default_route"],
+      set_community_none: [set, "community_remove_all"],
+      set_large_community_none: [set, "large_community_remove_all"],
+      set_extcommunity_none: [set, "extcommunity_none"],
+      set_extcommunity_bandwidth_non_transitive: [set, "extcommunity_bandwidth_non_transitive"],
+      set_atomic_aggregate: [set, "atomic_aggregate"],
+      set_ipv6_nexthop_peer_address: [set, "ipv6_nexthop_peer_address"],
+      set_ipv6_nexthop_prefer_global: [set, "ipv6_nexthop_prefer_global"],
+      set_l3vpn_nexthop_encapsulation_gre: [set, "l3vpn_nexthop_encapsulation_gre"],
+    };
+    const LISTS: Record<string, string> = {
+      set_community_add: "community_add_values",
+      set_community_replace: "community_replace_values",
+      set_large_community_add: "large_community_add_values",
+      set_large_community_replace: "large_community_replace_values",
+      set_extcommunity_rt: "extcommunity_rt",
+      set_extcommunity_soo: "extcommunity_soo",
+    };
+    for (const key of keys) {
+      if (key in FLAGS) FLAGS[key][0][FLAGS[key][1]] = true;
+      else if (key in LISTS) set[LISTS[key]] = ["1"];
+      else if (key.startsWith("match_")) match[key.slice(6)] = "1";
+      else if (key.startsWith("set_")) set[key.slice(4)] = "1";
+      else extra[key] = "1";
+    }
+    return rule(match as Partial<MatchConditions>, set as Partial<SetActions>, extra as Partial<RouteMapRule>);
+  };
+  const FULL = stored(KEYS);
+  const cleared = (keys: readonly string[]): Partial<RouteMapRuleForm> => {
+    const blank = emptyRuleForm() as unknown as Record<string, unknown>;
+    return Object.fromEntries(keys.map((key) => [key, blank[key]]));
+  };
+  /** Every leading part of a key name: `set_community_add` gives `set`, `set_community`, `set_community_add`. */
+  const prefixes = [...new Set(KEYS.flatMap((key) => key.split("_").map((_, i, parts) => parts.slice(0, i + 1).join("_"))))];
+  const emitted = () => [
+    ...mapCreateOps({ name: "RM", description: "d" }),
+    ...mapUpdateOps(MAP, { name: "RM", description: "" }),
+    ...mapDeleteOps(),
+    ...ruleDeleteOps(),
+    // Every leaf set on create.
+    ...ruleSaveOps(null, { ...ruleFormFrom(FULL), rule_number: "10", action: "permit" }, CAPS15),
+    ...ruleSaveOps(null, createForm({ set_ip_nexthop: "peer-address" }), CAPS15),
+    ...ruleSaveOps(null, createForm({ set_ip_nexthop: "unchanged" }), CAPS15),
+    // Each leaf cleared alone (its own delete), alone on the rule (its top parent), and with its name group (the parent between).
+    ...KEYS.flatMap((key) => edit(FULL, cleared([key]))),
+    ...KEYS.flatMap((key) => edit(stored([key]), cleared([key]))),
+    ...prefixes.flatMap((prefix) => {
+      const group = KEYS.filter((key) => key.startsWith(prefix));
+      return [...edit(FULL, cleared(group)), ...edit(stored(group), cleared(group))];
+    }),
+  ];
+
+  const BUILDER = fileURLToPath(new URL("../../../../backend/vyos_builders/route_map/route_map_batch_builder.py", import.meta.url));
+  const builder = [...readFileSync(BUILDER, "utf8").matchAll(/^\s+def ((?:set|delete|create)_\w+)\(/gm)].map((m) => m[1]);
+
+  it("reads the builder file", () => {
+    assert.ok(builder.length >= 150, String(builder.length));
+  });
+
+  it("every builder op is emitted, and nothing else", () => {
+    const client = new Set(emitted().map((op) => op.op));
+    // The lab verify needs an action, so it is only replaced; the other two are the only leaf of their
+    // parent node, whose delete (`delete_match_large_community`, `delete_set_l3vpn_nexthop`) is sent instead.
+    const NEVER = ["delete_match_large_community_list", "delete_rule_action", "delete_set_l3vpn_nexthop_encapsulation_gre"];
+    assert.deepEqual(builder.filter((op) => !client.has(op)).sort(), NEVER);
+    assert.deepEqual([...client].filter((op) => !builder.includes(op)), []);
+  });
+
+  it("the full fixture fills every form field", () => {
+    const form = ruleFormFrom(FULL);
+    for (const key of SINGLE_KEYS) assert.notEqual(form[key], "", key);
+    for (const key of LIST_KEYS) assert.notDeepEqual(form[key], [], key);
+    for (const key of FLAG_KEYS) assert.equal(form[key], true, key);
   });
 });

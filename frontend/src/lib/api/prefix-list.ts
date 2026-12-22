@@ -1,10 +1,12 @@
 import { apiClient } from "./client";
 import { throwIfFailed } from "@/lib/api-error";
 import type { VyOSResponse } from "@/lib/types/api";
+import type { NumberRange } from "@/lib/validators/number-range";
 import {
   listCreateOps,
   listDeleteOps,
   listUpdateOps,
+  normalizeListForm,
   ruleDeleteOps,
   ruleSaveOps,
   type PrefixListForm,
@@ -45,11 +47,6 @@ export interface PrefixListConfigResponse {
 // Capabilities (GET /vyos/prefix-list/capabilities)
 // ============================================================================
 
-export interface PrefixListRange {
-  min: number;
-  max: number;
-}
-
 export type PrefixListRangeKey = "rule" | "prefix_length_ipv4" | "prefix_length_ipv6";
 
 export interface PrefixListCapabilitiesResponse {
@@ -59,7 +56,8 @@ export interface PrefixListCapabilitiesResponse {
     ipv6_prefix_lists: { supported: boolean };
   };
   values: { rule_actions: string[] };
-  ranges: Record<PrefixListRangeKey, PrefixListRange>;
+  ranges: Record<PrefixListRangeKey, NumberRange>;
+  /** In UTF-8 bytes, for the list and the rule description. */
   description_max_length: number;
   instance_name?: string;
   instance_id?: string;
@@ -115,7 +113,7 @@ export class PrefixListService {
   async createPrefixList(listType: PrefixListType, form: PrefixListForm): Promise<VyOSResponse> {
     return this.batchConfigure({
       list_type: listType,
-      name: form.name.trim(),
+      name: normalizeListForm(form).name,
       operations: listCreateOps(form),
     });
   }
@@ -129,10 +127,10 @@ export class PrefixListService {
     });
   }
 
-  async deletePrefixList(list: PrefixList): Promise<VyOSResponse> {
+  async deletePrefixList(listType: PrefixListType, name: string): Promise<VyOSResponse> {
     return this.batchConfigure({
-      list_type: list.list_type,
-      name: list.name,
+      list_type: listType,
+      name,
       operations: listDeleteOps(),
     });
   }

@@ -4,23 +4,28 @@
  */
 
 import type { GroupsConfigResponse } from "@/lib/api/types/firewall-groups";
-import type { GeoIPMatch, MatchConditions, RouteRange, RoutePolicyType } from "@/lib/api/route";
+import type { GeoIPMatch, MatchConditions, RoutePolicyType } from "@/lib/api/route";
 import type { RouteRuleForm } from "@/lib/api/route-save-ops";
 
 export type GroupKind = "" | "address" | "network" | "domain";
 export const GROUP_KINDS = ["address", "network", "domain"] as const;
 
-/** A free rule number: the next after the highest, else the lowest unused one. */
-export function nextRuleNumber(numbers: number[], range: RouteRange | null): string {
-  const min = range?.min ?? 1;
-  const max = range?.max ?? 999999;
-  if (numbers.length === 0) return String(Math.min(Math.max(100, min), max));
-  const next = Math.max(...numbers) + 1;
-  if (next <= max) return String(next);
-  for (let n = min; n <= max; n += 1) {
-    if (!numbers.includes(n)) return String(n);
-  }
-  return "";
+/** The family label the page and the dialogs show for a policy type. */
+export function policyFamilyLabel(policyType: RoutePolicyType): "IPv4" | "IPv6" {
+  return policyType === "route6" ? "IPv6" : "IPv4";
+}
+
+/** Rule problems whose text is the policy's own (`routePolicy.policyErrors`), shared with the policy dialogs. */
+const POLICY_ERROR_KEYS = ["descriptionQuote", "descriptionTooLong", "descriptionMultiline", "valueQuote"] as const;
+export type SharedPolicyErrorKey = (typeof POLICY_ERROR_KEYS)[number];
+
+export function isSharedPolicyError(key: string): key is SharedPolicyErrorKey {
+  return (POLICY_ERROR_KEYS as readonly string[]).includes(key);
+}
+
+/** The policy type a `?section=` query names, or null. */
+export function sectionPolicyType(section: string | null): RoutePolicyType | null {
+  return section === "route" || section === "route6" ? section : null;
 }
 
 /** A leaf value negated with a leading `!`. */

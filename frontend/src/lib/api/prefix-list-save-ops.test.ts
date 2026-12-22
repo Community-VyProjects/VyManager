@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
 import {
   emptyRuleForm,
   listCreateOps,
@@ -8,7 +10,6 @@ import {
   prefixListProblem,
   prefixLengthOf,
   prefixListRuleProblem,
-  reorderMoveCount,
   ruleDeleteOps,
   ruleFormFrom,
   ruleSaveOps,
@@ -144,9 +145,9 @@ describe("rule save checks", () => {
   it("rule number: required, strict digits, served range, free", () => {
     assert.deepEqual(check(form({ rule_number: "" })), { key: "ruleNumberRequired" });
     for (const n of ["0", "65536", "1.5", "+5", "1e2", "\u0663"]) {
-      assert.deepEqual(check(form({ rule_number: n })), { key: "ruleNumberRange", min: 1, max: 65535 }, n);
+      assert.deepEqual(check(form({ rule_number: n })), { key: "ruleNumberRange", value: n, min: 1, max: 65535 }, n);
     }
-    assert.deepEqual(check(form({ rule_number: "10" })), { key: "ruleNumberTaken" });
+    assert.deepEqual(check(form({ rule_number: "10" })), { key: "ruleNumberTaken", rule: 10 });
     assert.equal(check(form({ rule_number: "65535" })), null);
   });
 
@@ -156,18 +157,25 @@ describe("rule save checks", () => {
 
   it("action is required and from the served list", () => {
     assert.deepEqual(check(form({ action: "" })), { key: "actionRequired" });
-    assert.deepEqual(check(form({ action: "accept" })), { key: "actionInvalid" });
+    assert.deepEqual(check(form({ action: "accept" })), { key: "actionInvalid", value: "accept" });
   });
 
-  it("description length", () => {
+  it("description is one line within the served bytes, without a quote", () => {
     assert.deepEqual(check(form({ description: "x".repeat(256) })), { key: "descriptionTooLong", max: 255 });
     assert.equal(check(form({ description: "x".repeat(255) })), null);
+    assert.deepEqual(check(form({ description: "中".repeat(86) })), { key: "descriptionTooLong", max: 255 });
+    assert.equal(check(form({ description: "中".repeat(85) })), null);
+    assert.deepEqual(check(form({ description: "a\nb" })), { key: "descriptionMultiline" });
+    assert.deepEqual(check(form({ description: "it's" })), { key: "descriptionQuote", character: "'" });
+    assert.deepEqual(check(form({ description: 'a "b"' })), { key: "descriptionQuote", character: '"' });
+    // An edit checks it too.
+    assert.deepEqual(check({ ...ruleFormFrom(RULE), description: "it's" }, "ipv4", RULE), { key: "descriptionQuote", character: "'" });
   });
 
   it("prefix: required, family, host bits, zone index", () => {
     assert.deepEqual(check(form({ prefix: " " })), { key: "prefixRequired" });
     for (const p of ["10.0.0.1/8", "10.0.0.0", "10.0.0.0/33", "010.0.0.0/8", "10.0.0.0/08", "2001:db8::/32"]) {
-      assert.deepEqual(check(form({ prefix: p })), { key: "prefixInvalidIpv4" }, p);
+      assert.deepEqual(check(form({ prefix: p })), { key: "prefixInvalidIpv4", value: p }, p);
     }
     for (const p of [
       "2001:db8::1/32",
@@ -177,15 +185,19 @@ describe("rule save checks", () => {
       "::ffff:10.0.0.0/104",
       "64:ff9b::10.0.0.0/120",
     ]) {
-      assert.deepEqual(check(form({ prefix: p }), "ipv6"), { key: "prefixInvalidIpv6" }, p);
+      assert.deepEqual(check(form({ prefix: p }), "ipv6"), { key: "prefixInvalidIpv6", value: p }, p);
     }
   });
 
   it("ge / le use the served range of the family with strict digits", () => {
-    assert.deepEqual(check(form({ ge: "33" })), { key: "geRange", min: 0, max: 32 });
-    assert.deepEqual(check(form({ le: "-1" })), { key: "leRange", min: 0, max: 32 });
-    assert.deepEqual(check(form({ ge: "2.5" })), { key: "geRange", min: 0, max: 32 });
-    assert.deepEqual(check(form({ prefix: "2001:db8::/32", le: "129" }), "ipv6"), { key: "leRange", min: 0, max: 128 });
+    assert.deepEqual(check(form({ ge: "33" })), { key: "geRange", value: "33", min: 0, max: 32 });
+    assert.deepEqual(check(form({ le: "-1" })), { key: "leRange", value: "-1", min: 0, max: 32 });
+    assert.deepEqual(check(form({ ge: "2.5" })), { key: "geRange", value: "2.5", min: 0, max: 32 });
+    assert.deepEqual(check(form({ prefix: "2001:db8::/32", le: "129" }), "ipv6"), { key: "leRange", value: "129", min: 0, max: 128 });
+    // Text that is no number is a problem on Save, never a silent delete of the stored leaf (#2077).
+    assert.deepEqual(check({ ...ruleFormFrom(RULE), ge: "64e" }, "ipv4", RULE), { key: "geRange", value: "64e", min: 0, max: 32 });
+    assert.deepEqual(check({ ...ruleFormFrom(RULE), le: "64e" }, "ipv4", RULE), { key: "leRange", value: "64e", min: 0, max: 32 });
+    assert.deepEqual(ruleSaveOps(RULE, { ...ruleFormFrom(RULE), ge: "64e" }), [{ op: "set_rule_ge", value: "64e" }]);
     assert.equal(check(form({ prefix: "2001:db8::/32", le: "64" }), "ipv6"), null);
   });
 
@@ -248,23 +260,15 @@ describe("prefix helpers", () => {
   });
 });
 
-describe("reorder move count", () => {
-  it("counts only rules off their sorted slot", () => {
-    assert.equal(reorderMoveCount([10, 20, 30]), 0);
-    assert.equal(reorderMoveCount([20, 10, 30]), 2);
-    assert.equal(reorderMoveCount([30, 10, 20]), 3);
-    assert.equal(reorderMoveCount([10, 30, 20, 40]), 2);
-    assert.equal(reorderMoveCount([]), 0);
-  });
-});
-
 describe("list save checks", () => {
   it("create checks the name against the family's lists", () => {
     assert.deepEqual(prefixListProblem({ name: " ", description: "" }, [], CAPS), { key: "nameRequired" });
     for (const name of ["PL.1", "PL 1", "PL/1"]) {
-      assert.deepEqual(prefixListProblem({ name, description: "" }, [], CAPS), { key: "nameInvalid" }, name);
+      assert.deepEqual(prefixListProblem({ name, description: "" }, [], CAPS), { key: "nameInvalid", name }, name);
     }
-    assert.deepEqual(prefixListProblem({ name: "PL", description: "" }, ["PL"], CAPS), { key: "nameTaken" });
+    // The name pattern leaves no room for a quote.
+    assert.deepEqual(prefixListProblem({ name: "it's", description: "" }, [], CAPS), { key: "nameInvalid", name: "it's" });
+    assert.deepEqual(prefixListProblem({ name: "PL", description: "" }, ["PL"], CAPS), { key: "nameTaken", name: "PL" });
     assert.equal(prefixListProblem({ name: "a-B_9", description: "" }, ["PL"], CAPS), null);
   });
 
@@ -274,6 +278,15 @@ describe("list save checks", () => {
       key: "descriptionTooLong",
       max: 255,
     });
+    assert.equal(prefixListProblem({ name: "PL", description: "x".repeat(255) }, null, CAPS), null);
+    assert.deepEqual(prefixListProblem({ name: "PL", description: "中".repeat(86) }, [], CAPS), { key: "descriptionTooLong", max: 255 });
+    assert.equal(prefixListProblem({ name: "PL", description: "中".repeat(85) }, [], CAPS), null);
+    for (const quote of ["'", '"']) {
+      assert.deepEqual(prefixListProblem({ name: "PL", description: `a${quote}b` }, null, CAPS), {
+        key: "descriptionQuote",
+        character: quote,
+      });
+    }
   });
 });
 
@@ -323,7 +336,7 @@ describe("client", () => {
   it("a failed commit throws the device error", async () => {
     const stub = stubPost({ success: false, error: "prefix-list PL still in use" });
     try {
-      await assert.rejects(prefixListService.deletePrefixList(LIST), { message: "prefix-list PL still in use" });
+      await assert.rejects(prefixListService.deletePrefixList(LIST.list_type, LIST.name), { message: "prefix-list PL still in use" });
     } finally {
       stub.restore();
     }
@@ -363,5 +376,34 @@ describe("client", () => {
     } finally {
       stub.restore();
     }
+  });
+});
+
+// ----------------------------------------------------------------------------
+// Op coverage: the client can emit every builder op
+// ----------------------------------------------------------------------------
+
+describe("op coverage", () => {
+  const bare: PrefixListRule = { ...RULE, description: null, ge: null, le: null };
+  const emitted = () => [
+    ...listCreateOps({ name: "L", description: "d" }),
+    ...listUpdateOps(LIST, { name: "PL", description: "" }),
+    ...listDeleteOps(),
+    ...ruleSaveOps(null, form({ description: "d", ge: "16", le: "24" })),
+    ...ruleSaveOps(RULE, { ...ruleFormFrom(bare), rule_number: "10" }),
+    ...ruleDeleteOps(),
+  ];
+
+  const BUILDER = fileURLToPath(new URL("../../../../backend/vyos_builders/prefix_list/prefix_list_batch_builder.py", import.meta.url));
+  const builder = [...readFileSync(BUILDER, "utf8").matchAll(/^\s+def ((?:set|delete|create)_\w+)\(/gm)].map((m) => m[1]);
+
+  it("reads the builder file", () => {
+    assert.ok(builder.length >= 10, String(builder.length));
+  });
+
+  it("every builder op is emitted, and nothing else", () => {
+    const client = new Set(emitted().map((op) => op.op));
+    assert.deepEqual(builder.filter((op) => !client.has(op)), []);
+    assert.deepEqual([...client].filter((op) => !builder.includes(op)), []);
   });
 });

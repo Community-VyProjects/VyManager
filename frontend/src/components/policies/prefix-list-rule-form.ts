@@ -4,41 +4,33 @@
  */
 
 import type { PrefixListCapabilitiesResponse, PrefixListRule, PrefixListType } from "@/lib/api/prefix-list";
-import { lengthRange, prefixListRange, prefixLengthOf } from "@/lib/api/prefix-list-save-ops";
-import { nextRuleNumber } from "./route-rule-form";
-
-type Caps = PrefixListCapabilitiesResponse | null;
+import { emptyRuleForm, type PrefixListRuleForm } from "@/lib/api/prefix-list-save-ops";
+import { nextRuleNumber } from "@/lib/rule-list";
 
 /** The family label the page, the badges and the dialogs show. */
 export function familyLabel(listType: PrefixListType): "IPv4" | "IPv6" {
   return listType === "ipv6" ? "IPv6" : "IPv4";
 }
 
-/**
- * What a `?section=` request does: switch to that list type, "wait" while a
- * reorder save runs (it applies once the save ends), or null when it names
- * no list type or the type already shown.
- */
-export function sectionTarget(
-  section: string | null,
-  current: PrefixListType,
-  savingReorder: boolean,
-): PrefixListType | "wait" | null {
-  if (section !== "ipv4" && section !== "ipv6") return null;
-  if (section === current) return null;
-  return savingReorder ? "wait" : section;
+/** The list type a `?section=` query names, or null. */
+export function sectionListType(section: string | null): PrefixListType | null {
+  return section === "ipv4" || section === "ipv6" ? section : null;
 }
 
-/** A free rule number inside the served rule range. */
-export function suggestedRuleNumber(rules: PrefixListRule[], caps: Caps): string {
-  return nextRuleNumber(
-    rules.map((r) => r.rule_number),
-    prefixListRange(caps, "rule"),
-  );
+/** The message key of a served rule action, or null for one the catalog has no text for. */
+export function actionMessageKey(action: string | null): "form.permit" | "form.deny" | null {
+  return action === "permit" ? "form.permit" : action === "deny" ? "form.deny" : null;
 }
 
-/** The ge/le input bounds: from the typed prefix length up to the family maximum. */
-export function geLeBounds(listType: PrefixListType, prefix: string, caps: Caps): { min?: number; max?: number } {
-  const range = lengthRange(caps, listType);
-  return { min: prefixLengthOf(prefix) ?? range?.min, max: range?.max };
+/** The form of a new rule: a free number of the served range and the first served action. */
+export function startingRuleForm(rules: PrefixListRule[], caps: PrefixListCapabilitiesResponse): PrefixListRuleForm {
+  return {
+    ...emptyRuleForm(
+      nextRuleNumber(
+        rules.map((r) => r.rule_number),
+        caps.ranges.rule,
+      ),
+    ),
+    action: caps.values.rule_actions[0] ?? "",
+  };
 }

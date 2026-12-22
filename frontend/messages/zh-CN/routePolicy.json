@@ -1,31 +1,75 @@
 {
   "page": {
-    "loadFailed": "加载策略路由失败",
-    "saveOrderFailed": "保存规则顺序失败",
-    "errorTitle": "加载策略路由出错",
     "title": "策略路由",
     "summary": "{policies} 个策略 · {rules} 条规则",
-    "searchPolicies": "搜索策略...",
-    "createPolicy": "创建策略",
-    "noPoliciesMatch": "没有匹配搜索的策略",
-    "noPoliciesConfigured": "未配置 {family} 策略",
-    "createFirstPolicy": "创建你的第一个策略",
+    "errorLoading": "加载策略路由出错",
+    "loadFailed": "加载策略路由失败",
+    "reorderFailed": "保存规则顺序失败",
+    "searchLists": "搜索策略...",
+    "createList": "创建策略",
+    "noListsMatch": "没有匹配搜索的策略",
+    "noListsConfigured": "未配置 {family} 策略",
     "addRule": "添加规则",
     "searchRules": "搜索规则...",
     "appliedInterfaces": "应用到的接口",
     "manageInterfaces": "管理接口",
-    "noInterfaces": "未配置接口。点击“管理接口”来分配接口。",
+    "noInterfaces": "未分配接口",
     "noRulesMatch": "没有匹配搜索的规则",
-    "noRules": "未配置规则",
+    "noRulesConfigured": "未配置规则",
     "adjustSearch": "请尝试调整搜索条件",
     "addRulesHint": "向此策略添加规则以控制路由行为",
-    "addFirstRule": "添加第一条规则",
-    "ruleNumber": "规则编号",
-    "matchConditions": "匹配条件",
-    "setActions": "设置动作",
-    "noPolicySelected": "未选择策略",
     "createToStart": "创建一个策略以开始",
-    "selectFromSidebar": "从侧边栏选择一个策略以查看其规则"
+    "colOrder": "顺序",
+    "colRule": "规则",
+    "editList": "编辑策略 {name}",
+    "deleteList": "删除策略 {name}",
+    "dragRule": "拖动规则 {number}",
+    "editRule": "编辑规则 {number}",
+    "deleteRule": "删除规则 {number}"
+  },
+  "confirm": {
+    "deleteListTitle": "删除策略",
+    "deleteList": "确定要删除策略 {name} 吗？",
+    "deleteListFailed": "删除策略失败",
+    "deleteRuleTitle": "删除规则",
+    "deleteRule": "确定要从策略 {name} 中删除规则 {number} 吗？",
+    "deleteRuleFailed": "删除规则失败"
+  },
+  "defaultLog": "为未匹配的数据包启用默认日志",
+  "createPolicy": {
+    "title": "创建 {family} 策略",
+    "description": "为 {family} 流量新建一个策略路由。",
+    "createFailed": "创建策略失败",
+    "nameLabel": "策略名称"
+  },
+  "editPolicy": {
+    "title": "编辑策略",
+    "description": "策略 {name} 的描述和默认日志。",
+    "updateFailed": "更新策略失败"
+  },
+  "manageInterfaces": {
+    "title": "管理策略接口",
+    "description": "策略 {name} 所应用的接口。",
+    "updateFailed": "更新接口失败"
+  },
+  "policyErrors": {
+    "nameRequired": "请输入策略名称。",
+    "nameInvalid": "{value} 不是有效的名称：必须以字母或数字开头，且只能包含字母、数字、连字符、下划线和点。",
+    "nameTaken": "名为 {value} 的策略已存在。",
+    "descriptionQuote": "描述包含引号字符 {character}，配置值不能包含引号。",
+    "descriptionTooLong": "描述超过 {max} 字节。",
+    "descriptionMultiline": "描述必须为单行。",
+    "interfacePatternInvalid": "{value} 不是有效的接口模式：不能为空或包含空白字符。",
+    "valueQuote": "{value} 包含引号字符 {character}，配置值不能包含引号。"
+  },
+  "interfacesField": {
+    "interfaces": "接口",
+    "pattern": "接口模式"
+  },
+  "reorderBanner": {
+    "title": "规则顺序已更改",
+    "count": "将重新排序 {count} 条规则",
+    "saveOrder": "保存顺序"
   },
   "ruleRow": {
     "conditions": "{count} 个条件",
@@ -50,98 +94,22 @@
       "destinationGroupPort": "目标端口组",
       "sourcePort": "源端口",
       "destinationPort": "目标端口",
-      "protocol": "协议",
-      "tcpFlags": "TCP 标志",
       "tcpFlagsNot": "TCP 标志取反",
-      "icmpCode": "ICMP 代码",
-      "icmpType": "ICMP 类型",
       "icmpTypeName": "ICMP 名称",
-      "icmpv6Type": "ICMPv6 类型",
-      "fragment": "分片",
       "packetType": "包类型",
       "packetLength": "包长度",
       "packetLengthExclude": "排除包长度",
       "dscpExclude": "排除 DSCP",
       "state": "状态",
-      "mark": "标记",
       "connectionMark": "连接标记",
       "hopLimitEq": "跳数限制 =",
       "hopLimitGt": "跳数限制 >",
       "hopLimitLt": "跳数限制 <",
-      "monthDays": "每月日期",
-      "startDate": "开始日期",
-      "startTime": "开始时间",
-      "stopDate": "结束日期",
-      "stopTime": "结束时间",
-      "weekdays": "星期",
-      "limitBurst": "突发限制",
-      "limitRate": "速率限制",
       "recentCount": "近期次数",
       "recentTime": "近期时间"
     },
     "set": {
-      "connectionMark": "连接标记",
-      "mark": "标记",
       "table": "路由表"
     }
-  },
-  "reorderBanner": {
-    "title": "规则顺序已更改",
-    "count": "将重新排序 {count} 条规则",
-    "saveOrder": "保存顺序"
-  },
-  "createPolicy": {
-    "title": "创建 {family} 策略",
-    "description": "为 {family} 流量路由创建新的策略 {policyType}",
-    "createFailed": "创建策略失败",
-    "nameLabel": "策略名称 *",
-    "namePlaceholder": "例如 {example}",
-    "descriptionPlaceholder": "策略描述",
-    "interfaces": "接口",
-    "defaultLog": "为未匹配的数据包启用默认日志",
-    "submit": "创建策略"
-  },
-  "editPolicy": {
-    "title": "编辑策略：{name}",
-    "description": "更新策略配置",
-    "updateFailed": "更新策略失败",
-    "descriptionPlaceholder": "策略描述",
-    "defaultLog": "为未匹配的数据包启用默认日志",
-    "updating": "正在更新...",
-    "submit": "更新策略"
-  },
-  "deletePolicy": {
-    "title": "删除策略",
-    "description": "确定要删除此策略吗？",
-    "deleteFailed": "删除策略失败",
-    "warning": "警告",
-    "warningText": "{count, plural, one {删除策略 <mono>{name}</mono> 将移除与其关联的 # 条规则。此操作无法撤销。} other {删除策略 <mono>{name}</mono> 将移除与其关联的 # 条规则。此操作无法撤销。}}",
-    "submit": "删除策略"
-  },
-  "deleteRule": {
-    "title": "删除规则 {number}",
-    "description": "确定要从策略 {policyName} 中删除此规则吗？",
-    "deleteFailed": "删除规则失败",
-    "warning": "警告",
-    "warningText": "这将从策略 <mono>{policyName}</mono> 中永久删除规则 <mono>{number}</mono>。此操作无法撤销。",
-    "submit": "删除规则"
-  },
-  "manageInterfaces": {
-    "updateFailed": "更新接口失败",
-    "title": "管理策略接口",
-    "description": "选择要应用“{policyName}”策略的接口。",
-    "interfaces": "接口"
-  },
-  "policyErrors": {
-    "nameRequired": "策略名称为必填项",
-    "nameInvalid": "策略名称必须以字母或数字开头，且只能包含字母、数字、连字符、下划线和点",
-    "nameTaken": "已存在同名策略",
-    "descriptionTooLong": "描述最多 {max} 个字符",
-    "interfacePatternInvalid": "接口模式不能为空或包含空格"
-  },
-  "interfacesField": {
-    "pattern": "接口模式",
-    "patternPlaceholder": "模式，例如 {example}",
-    "add": "添加"
   }
 }

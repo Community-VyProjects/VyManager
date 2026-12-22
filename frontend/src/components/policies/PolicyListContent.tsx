@@ -30,7 +30,7 @@ import {
   type PolicyListKind,
   type PolicyListRule,
 } from "@/lib/api/policy-list";
-import { reorderMoveCount } from "@/lib/api/prefix-list-save-ops";
+import { reorderMoveCount } from "@/lib/rule-list";
 import { answeredRun, caughtMessage } from "@/lib/api-error";
 import { ruleDragAccessibility } from "@/lib/rule-drag-accessibility";
 import { usePermissions } from "@/hooks/usePermissions";

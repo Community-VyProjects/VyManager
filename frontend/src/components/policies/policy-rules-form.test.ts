@@ -8,7 +8,7 @@ import {
 import type { AccessListCapabilitiesResponse, AccessListRule } from "@/lib/api/access-list";
 import type { VyOSResponse } from "@/lib/types/api";
 import type { PrefixListCapabilitiesResponse, PrefixListRule } from "@/lib/api/prefix-list";
-import { familyLabel, geLeBounds, sectionTarget, suggestedRuleNumber } from "./prefix-list-rule-form";
+import { familyLabel, sectionListType, startingRuleForm } from "./prefix-list-rule-form";
 import {
   emptyLocalRouteDraft,
   localRouteDraftFrom,
@@ -16,7 +16,8 @@ import {
   submitLocalRouteUpdate,
   validateLocalRoute,
 } from "./local-route-form";
-import { endpointParts, suggestedRuleNumber as suggestedAccessRuleNumber } from "./access-list-rule-form";
+import { endpointParts, startingRuleForm as startingAccessRuleForm } from "./access-list-rule-form";
+import { policyFamilyLabel, sectionPolicyType } from "./route-rule-form";
 
 class RecordingLocal extends LocalRouteService {
   calls: LocalRouteBatchRequest[] = [];
@@ -130,6 +131,7 @@ describe("local route update", () => {
 
 describe("prefix-list form helpers", () => {
   const caps = {
+    values: { rule_actions: ["permit", "deny"] },
     ranges: {
       rule: { min: 1, max: 65535 },
       prefix_length_ipv4: { min: 0, max: 32 },
@@ -140,14 +142,17 @@ describe("prefix-list form helpers", () => {
     rule_number: n, action: "permit", description: null, prefix: "10.0.0.0/8", ge: null, le: null,
   });
 
-  it("a ?section= request switches type, waits for a reorder save, or does nothing", () => {
-    assert.equal(sectionTarget("ipv6", "ipv4", false), "ipv6");
-    assert.equal(sectionTarget("ipv4", "ipv6", false), "ipv4");
-    assert.equal(sectionTarget("ipv6", "ipv4", true), "wait");
-    assert.equal(sectionTarget("ipv6", "ipv6", false), null);
-    assert.equal(sectionTarget("ipv6", "ipv6", true), null);
-    assert.equal(sectionTarget(null, "ipv4", false), null);
-    assert.equal(sectionTarget("route", "ipv4", true), null);
+  it("a ?section= query names a list type, or nothing", () => {
+    assert.equal(sectionListType("ipv6"), "ipv6");
+    assert.equal(sectionListType("ipv4"), "ipv4");
+    assert.equal(sectionListType(null), null);
+    assert.equal(sectionListType("route"), null);
+    assert.equal(sectionPolicyType("route6"), "route6");
+    assert.equal(sectionPolicyType("route"), "route");
+    assert.equal(sectionPolicyType("ipv6"), null);
+    assert.equal(sectionPolicyType(null), null);
+    assert.equal(policyFamilyLabel("route"), "IPv4");
+    assert.equal(policyFamilyLabel("route6"), "IPv6");
   });
 
   it("family label", () => {
@@ -155,22 +160,20 @@ describe("prefix-list form helpers", () => {
     assert.equal(familyLabel("ipv6"), "IPv6");
   });
 
-  it("suggests a free rule number inside the served range", () => {
-    assert.equal(suggestedRuleNumber([], caps), "100");
-    assert.equal(suggestedRuleNumber([rule(10), rule(20)], caps), "21");
-    assert.equal(suggestedRuleNumber([rule(65535)], caps), "1");
-    assert.equal(suggestedRuleNumber([rule(5)], null), "6");
-  });
-
-  it("ge/le bounds start at the typed prefix length", () => {
-    assert.deepEqual(geLeBounds("ipv4", "10.0.0.0/16", caps), { min: 16, max: 32 });
-    assert.deepEqual(geLeBounds("ipv6", "", caps), { min: 0, max: 128 });
-    assert.deepEqual(geLeBounds("ipv4", "10.0.0.0", null), { min: undefined, max: undefined });
+  it("a new rule starts with a free number of the served range and the first served action", () => {
+    assert.equal(startingRuleForm([], caps).rule_number, "100");
+    assert.equal(startingRuleForm([rule(10), rule(20)], caps).rule_number, "21");
+    assert.equal(startingRuleForm([rule(65535)], caps).rule_number, "1");
+    assert.equal(startingRuleForm([], caps).action, "permit");
+    assert.equal(startingRuleForm([], { ...caps, values: { rule_actions: [] } }).action, "");
   });
 });
 
 describe("access-list form helpers", () => {
-  const caps = { ranges: { rule: { min: 1, max: 65535 }, ipv4_list: { min: 0, max: 4294967295 } } } as AccessListCapabilitiesResponse;
+  const caps = {
+    values: { rule_actions: ["permit", "deny"] },
+    ranges: { rule: { min: 1, max: 65535 }, ipv4_list: { min: 0, max: 4294967295 } },
+  } as AccessListCapabilitiesResponse;
   const rule = (over: Partial<AccessListRule> = {}): AccessListRule => ({
     rule_number: 10,
     action: "permit",
@@ -187,11 +190,11 @@ describe("access-list form helpers", () => {
     ...over,
   });
 
-  it("suggests a free rule number inside the served range, with the lab range when caps are absent", () => {
-    assert.equal(suggestedAccessRuleNumber([], caps), "100");
-    assert.equal(suggestedAccessRuleNumber([rule({ rule_number: 10 }), rule({ rule_number: 20 })], caps), "21");
-    assert.equal(suggestedAccessRuleNumber([rule({ rule_number: 65535 })], caps), "1");
-    assert.equal(suggestedAccessRuleNumber([rule({ rule_number: 65535 })], null), "1");
+  it("a new rule starts with a free number of the served range and the first served action", () => {
+    assert.equal(startingAccessRuleForm([], caps).rule_number, "100");
+    assert.equal(startingAccessRuleForm([rule({ rule_number: 10 }), rule({ rule_number: 20 })], caps).rule_number, "21");
+    assert.equal(startingAccessRuleForm([rule({ rule_number: 65535 })], caps).rule_number, "1");
+    assert.equal(startingAccessRuleForm([], caps).action, "permit");
   });
 
   it("shows every endpoint leaf the device holds", () => {
