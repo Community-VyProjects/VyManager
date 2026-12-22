@@ -62,6 +62,7 @@ NOT_LOADED = (
     "cannot be checked. Try again in a moment."
 )
 NO_CERTIFICATE = "The router's API presented no certificate; connection refused."
+LEFT = "The instance no longer uses this address; connection refused."
 
 # How long a failed load of the pins waits before it is tried again.
 LOAD_RETRY_SECONDS = 5.0
@@ -93,7 +94,7 @@ _retry: Optional[asyncio.Task] = None
 # Counts the loads started: of two that overlap, only the one started last is taken.
 _load = 0
 # What was forgotten while nothing was loaded, to be done once the table was read (see ``_forget``).
-_unloaded_forgets: List[Tuple[str, Optional[Endpoint], Optional[Delete], bool]] = []
+_unloaded_forgets: List[Tuple[str, Optional[Endpoint], Optional[Delete]]] = []
 
 
 def fingerprint(der: bytes) -> str:
@@ -102,15 +103,20 @@ def fingerprint(der: bytes) -> str:
     return ":".join(digest[at:at + 2] for at in range(0, len(digest), 2))
 
 
-def _check(endpoint: Endpoint, der: Optional[bytes]) -> None:
-    """Pin the certificate an endpoint presents, or refuse one that is not the pinned one."""
+def _check(context: "_PinnedContext", der: Optional[bytes]) -> None:
+    """Pin the certificate the context's endpoint presents, or refuse one that is not the pinned one."""
     if not der:
         raise ApiCertificateRefused(NO_CERTIFICATE)
+    endpoint = context.endpoint
     presented = fingerprint(der)
     not_queued = None
     with _lock:
         if not _loaded:
             raise ApiCertificateRefused(NOT_LOADED)
+        if _contexts.get(endpoint) is not context:
+            # The instance left this address, or was deleted, and something built before still
+            # connects there: it would pin whatever is at that address now, and send it the key.
+            raise ApiCertificateRefused(LEFT)
         pinned = _pins.get(endpoint)
         if pinned is None:
             _pins[endpoint] = presented
@@ -176,7 +182,7 @@ class _PinnedContext(ssl.SSLContext):
         return context
 
     def check(self, der: Optional[bytes]) -> None:
-        _check(self.endpoint, der)
+        _check(self, der)
 
 
 def verify_for(instance_id: str, host: str, port: Any, protocol: Optional[str], verify_ssl: Any) -> TlsVerify:
@@ -274,7 +280,7 @@ def _forget(instance_id: str, only: Optional[Endpoint], delete: Optional[Delete]
         if _loaded:
             not_queued = _drop(instance_id, only, delete, contexts)
         else:
-            _unloaded_forgets.append((instance_id, only, delete, contexts))
+            _unloaded_forgets.append((instance_id, only, delete))
             not_queued = _drop(instance_id, only, None, contexts)
     _writes.warn(not_queued)
 
@@ -309,13 +315,14 @@ async def forget_instance(instance_id: str) -> None:
 
 
 async def load_and_attach(pool: Any) -> int:
-    """Read every pin from the table and start writing new ones through; returns how many.
+    """Read every pin from the table and start writing new ones through; returns how many it read.
 
     At startup, and again after a restore replaced the table (``reload``).
     Nothing is accepted while this runs: a certificate pinned then would not be
     written, and would be gone once memory is replaced by what the table
     holds. Writes queued before are finished first. Of two loads that overlap
-    the one started last decides, whichever read ends first. Raises when the table
+    the one started last decides, whichever read ends first: the other's read
+    is not taken, and its failure changes nothing. Raises when the table
     cannot be read: memory is left empty and nothing is accepted until a later
     load succeeds (``start`` keeps trying).
     """
@@ -339,7 +346,7 @@ async def load_and_attach(pool: Any) -> int:
     with _lock:
         if load != _load:
             # Another load was started since (two restores close together): its read is the later one.
-            return len(rows)
+            return len(rows)  # read, and not taken
         _pins.clear()
         for row in rows:
             _pins[(row["instanceId"], row["host"], row["port"])] = row["fingerprint"]
@@ -347,12 +354,12 @@ async def load_and_attach(pool: Any) -> int:
         # Attached under the lock: no pin can be made in between and miss its write.
         _writes.attach(pool, loop)
         for forgotten in _unloaded_forgets:
-            not_queued.append(_drop(*forgotten))
+            # Its contexts went when it was forgotten; one built since is of the instance as it is now.
+            not_queued.append(_drop(*forgotten, contexts=False))
         _unloaded_forgets.clear()
-        count = len(_pins)
     for reason in not_queued:
         _writes.warn(reason)
-    return count
+    return len(rows)
 
 
 async def start(pool: Any) -> Optional[int]:

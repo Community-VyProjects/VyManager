@@ -304,6 +304,11 @@ def _der(text: str) -> bytes:
     return text.encode()
 
 
+def _present(endpoint: Tuple[str, str, int], der: bytes) -> None:
+    """A handshake with this endpoint ended, and this certificate was presented."""
+    cast(Any, api_cert.verify_for(*endpoint, "https", False)).check(der)
+
+
 def test_a_new_pin_is_written_to_the_table(router):
     pool = _Pool()
 
@@ -363,9 +368,9 @@ def test_the_writes_reach_the_table_in_the_order_memory_changed():
     async def scenario() -> None:
         await api_cert.load_and_attach(pool)
         # All three before the loop runs a single write.
-        api_cert._check(endpoint, _der("first certificate"))
+        _present(endpoint, _der("first certificate"))
         await api_cert.forget("inst-1")
-        api_cert._check(endpoint, _der("second certificate"))
+        _present(endpoint, _der("second certificate"))
         await api_cert.stop()
 
     asyncio.run(scenario())
@@ -381,7 +386,7 @@ def test_a_stop_finishes_the_writes_already_made():
 
     async def scenario() -> None:
         await api_cert.load_and_attach(pool)
-        api_cert._check(("inst-1", "192.0.2.1", 443), _der("certificate"))
+        _present(("inst-1", "192.0.2.1", 443), _der("certificate"))
         await api_cert.stop()  # the write was only handed to the loop: it has not started
 
     asyncio.run(scenario())
@@ -393,7 +398,7 @@ def test_a_reload_finishes_the_writes_made_before_it_reads_the_table():
 
     async def scenario() -> None:
         await api_cert.load_and_attach(pool)
-        api_cert._check(("inst-1", "192.0.2.1", 443), _der("certificate"))
+        _present(("inst-1", "192.0.2.1", 443), _der("certificate"))
         await api_cert.reload()
 
     asyncio.run(scenario())
@@ -407,8 +412,8 @@ def test_an_instance_moved_to_another_address_loses_the_pin_of_the_one_it_left()
     async def scenario() -> Tuple[Any, Any]:
         await api_cert.load_and_attach(pool)
         before = api_cert.verify_for(*old, "https", False)
-        api_cert._check(old, _der("old address"))
-        api_cert._check(new, _der("new address"))
+        _present(old, _der("old address"))
+        _present(new, _der("new address"))
         await api_cert.forget_endpoint("inst-1", "192.0.2.1", "443")
         await api_cert.stop()
         return before, api_cert.verify_for(*old, "https", False)
@@ -427,8 +432,8 @@ def test_a_deleted_instance_leaves_nothing_in_memory_and_queues_no_write():
     async def scenario() -> Tuple[Any, Any]:
         await api_cert.load_and_attach(pool)
         before = api_cert.verify_for(*endpoint, "https", False)
-        api_cert._check(endpoint, _der("certificate"))
-        api_cert._check(("inst-2", "192.0.2.1", 443), _der("certificate"))
+        _present(endpoint, _der("certificate"))
+        _present(("inst-2", "192.0.2.1", 443), _der("certificate"))
         await api_cert.forget_instance("inst-1")
         await api_cert.stop()
         return before, api_cert.verify_for(*endpoint, "https", False)
@@ -585,11 +590,57 @@ def test_what_is_forgotten_while_the_table_is_read_is_deleted_once_it_was():
         await api_cert.stop()
         return count
 
-    assert asyncio.run(scenario()) == 1
+    assert asyncio.run(scenario()) == 2  # read; one of them was forgotten meanwhile
     assert api_cert.pinned(*old) is None
     assert api_cert.pinned("inst-1", "192.0.2.2", 443) == "CC:DD"
     assert pool.executed == [(DELETE_ENDPOINT, old)]
     assert api_cert._unloaded_forgets == []
+
+
+def test_an_instance_moved_back_while_the_table_could_not_be_read_keeps_its_new_context():
+    """The forget is done once the table was read; the context built since is not the one it dropped."""
+    old = ("inst-1", "192.0.2.1", 443)
+    pool = _Pool([{"instanceId": "inst-1", "host": "192.0.2.1", "port": 443, "fingerprint": "AA:BB"}], fail=True)
+
+    async def scenario() -> Any:
+        with pytest.raises(RuntimeError):
+            await api_cert.load_and_attach(pool)
+        await api_cert.forget_endpoint(*old)
+        back = api_cert.verify_for(*old, "https", False)
+        pool.fail = False
+        await api_cert.load_and_attach(pool)
+        cast(Any, back).check(_der("certificate"))
+        await api_cert.stop()
+        return back
+
+    assert asyncio.run(scenario()) is api_cert.verify_for(*old, "https", False)
+    assert api_cert.pinned(*old) == api_cert.fingerprint(_der("certificate"))
+    assert [query.split()[0] for query, _ in pool.executed] == ["DELETE", "INSERT"]
+
+
+@pytest.mark.parametrize("forget", ["forget_endpoint", "forget_instance"])
+def test_what_was_built_for_an_address_the_instance_left_cannot_pin_it_again(router, loaded, forget):
+    """A service retired after the move, a poller that still holds it: none of them reaches the old address."""
+    old = api_cert.verify_for("inst-1", HOST, router.port, "https", False)
+    assert _post(router).status_code == 200
+    arguments = ("inst-1", HOST, router.port) if forget == "forget_endpoint" else ("inst-1",)
+    asyncio.run(getattr(api_cert, forget)(*arguments))
+    sent = len(router.requests)
+    with pytest.raises(requests.exceptions.SSLError) as refused:
+        api_cert.post(f"{router.url}/retrieve", verify=old, data={"key": "secret"}, timeout=5)
+    assert _refusal(refused.value).detail == api_cert.LEFT
+    assert api_cert.pinned("inst-1", HOST, router.port) is None
+    assert len(router.requests) == sent  # nothing was sent, the API key least of all
+    # The instance as it is now, moved back there, pins anew.
+    assert _post(router).status_code == 200
+    assert api_cert.pinned("inst-1", HOST, router.port) == router.fingerprint
+
+
+def test_a_reset_does_not_cut_off_the_service_the_instance_has(router, loaded):
+    held = api_cert.verify_for("inst-1", HOST, router.port, "https", False)
+    _post(router)
+    asyncio.run(api_cert.forget("inst-1"))
+    assert api_cert.post(f"{router.url}/retrieve", verify=held, data={"key": "secret"}, timeout=5).status_code == 200
 
 
 def test_what_is_forgotten_after_a_failed_read_waits_for_the_one_that_succeeds():
@@ -631,6 +682,33 @@ def test_of_two_loads_that_overlap_the_one_started_last_decides():
         await api_cert.load_and_attach(_Pool(later))
         release.set()
         await first
+        await api_cert.stop()
+
+    asyncio.run(scenario())
+    assert api_cert.loaded() is True
+    assert api_cert.pinned("inst-1", HOST, 443) == "CC:DD"
+
+
+def test_an_earlier_load_that_fails_after_a_later_one_loaded_changes_nothing():
+    later = [{"instanceId": "inst-1", "host": HOST, "port": 443, "fingerprint": "CC:DD"}]
+
+    async def scenario() -> None:
+        release = asyncio.Event()
+
+        class _FailsLate(_Pool):
+            async def fetch(self, query: str, *args: Any) -> list:
+                self.order.append("SELECT")
+                await release.wait()
+                raise RuntimeError("connection lost")
+
+        failing = _FailsLate()
+        first = asyncio.create_task(api_cert.load_and_attach(failing))
+        while failing.order != ["SELECT"]:
+            await asyncio.sleep(0)
+        await api_cert.load_and_attach(_Pool(later))
+        release.set()
+        with pytest.raises(RuntimeError):
+            await first
         await api_cert.stop()
 
     asyncio.run(scenario())
