@@ -158,7 +158,7 @@ export function RouteRuleRow({ rule, onEdit, onDelete, canWrite, dragDisabled, d
         )}
       </TableCell>
       <TableCell className="font-mono font-medium">{rule.rule_number}</TableCell>
-      <TableCell>{rule.description || "-"}</TableCell>
+      <TableCell>{rule.description || <span className="text-muted-foreground text-sm">—</span>}</TableCell>
       <TableCell>
         {matchCount > 0 ? (
           <TooltipProvider>
@@ -175,12 +175,18 @@ export function RouteRuleRow({ rule, onEdit, onDelete, canWrite, dragDisabled, d
                 className="p-2 max-w-[260px]"
               >
                 <div className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5">
-                  {activeMatchConditions.map(([key, value]) => (
-                    <div key={key} className="contents">
-                      <span className="text-xs text-muted-foreground whitespace-nowrap">{MATCH_LABELS[key] ?? key}:</span>
-                      <span className="text-xs font-mono truncate">{formatMatchValue(key, value)}</span>
-                    </div>
-                  ))}
+                  {activeMatchConditions.map(([key, value]) =>
+                    value === true ? (
+                      <span key={key} className="col-span-2 text-xs text-muted-foreground whitespace-nowrap">
+                        {MATCH_LABELS[key] ?? key}
+                      </span>
+                    ) : (
+                      <div key={key} className="contents">
+                        <span className="text-xs text-muted-foreground whitespace-nowrap">{MATCH_LABELS[key] ?? key}:</span>
+                        <span className="text-xs font-mono truncate">{formatMatchValue(key, value)}</span>
+                      </div>
+                    )
+                  )}
                 </div>
               </TooltipContent>
             </Tooltip>
