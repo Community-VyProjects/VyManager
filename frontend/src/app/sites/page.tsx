@@ -1,12 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
 import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Toaster } from "@/components/ui/toaster";
 import { Input } from "@/components/ui/input";
+import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import {
@@ -20,7 +22,6 @@ import {
   Building2,
   Users,
   Loader2,
-  AlertCircle,
   RefreshCw,
   Plus,
   Search,
@@ -36,10 +37,12 @@ import {
   Table,
   KeyRound,
   Key,
+  type LucideIcon,
 } from "lucide-react";
 import { useSession } from "@/lib/auth-client";
 import { signOutFully } from "@/lib/logout";
 import { Site, Instance, sessionService } from "@/lib/api/session";
+import { answeredMessage, answeredRun } from "@/lib/api-error";
 import { useSessionStore } from "@/store/session-store";
 import { useOrgStore } from "@/store/org-store";
 import { OrgSwitcher } from "@/components/organizations/OrgSwitcher";
@@ -49,11 +52,14 @@ import { SiteUpdatesPanel } from "@/components/sites/SiteUpdatesPanel";
 import { useSiteUpdates } from "@/hooks/useSiteUpdates";
 import { reachabilityOf } from "@/lib/api/system-updates";
 import { SiteModal } from "@/components/sites/SiteModal";
-import { DeleteSiteModal } from "@/components/sites/DeleteSiteModal";
 import { InstanceModal } from "@/components/sites/InstanceModal";
 import { MoveInstanceModal } from "@/components/sites/MoveInstanceModal";
-import { DeleteInstanceModal } from "@/components/sites/DeleteInstanceModal";
-import { isSystemAdministrator } from "@/components/sites/sites-form";
+import {
+  isSystemAdministrator,
+  siteDeleteQuestion,
+  sitesConfirmSubjectPresent,
+  type SitesConfirmSubject,
+} from "@/components/sites/sites-form";
 import { BackupRestoreModal } from "@/components/session/BackupRestoreModal";
 import { UserManagement } from "@/components/user-management/UserManagement";
 import { AuthenticationSettings } from "@/components/authentication/AuthenticationSettings";
@@ -62,14 +68,44 @@ import { ApiTokensPanel } from "@/components/tokens/ApiTokensPanel";
 import { ThemeSelector } from "@/components/ui/theme-selector";
 import { LanguageSelector } from "@/components/ui/language-selector";
 import { cn } from "@/lib/utils";
-import { ApiError } from "@/lib/types/api";
 import { hideSiteInventory } from "@/lib/appliance";
 
 type NavSection = "sites" | "user-management" | "authentication" | "api-tokens" | "organizations";
 
+/** The answer of one sites read, with the request it answers. */
+interface SitesLoad {
+  key: string;
+  orgId: string | null;
+  sites: Site[];
+  error: string | null;
+}
+
+/** The answer of one instances read, with the request it answers. */
+interface InstancesLoad {
+  key: string;
+  siteId: string;
+  instances: Instance[];
+  error: string | null;
+}
+
+/** A connect that is running, or the reason the last one failed. */
+interface ConnectState {
+  instanceId: string;
+  running: boolean;
+  error: string | null;
+  /** The lists the page showed when it started: its error is shown only while they are still the ones shown. */
+  shownKey: string;
+}
+
+const NO_SITES: Site[] = [];
+const NO_INSTANCES: Instance[] = [];
+
+const strong = (chunks: ReactNode) => <strong>{chunks}</strong>;
+
 export default function SitesPage() {
   const router = useRouter();
   const t = useTranslations("sites");
+  const tc = useTranslations("common");
 
   // Auth session
   const { data: session } = useSession();
@@ -77,7 +113,6 @@ export default function SitesPage() {
   // Zustand store
   const { activeSession, loadSession, connectToInstance, disconnectFromInstance, appliance } =
     useSessionStore();
-  const [modeReady, setModeReady] = useState(false);
 
   // Organization context (org UI is suppressed for single-team deployments)
   const { orgUiVisible, activeOrgId, loaded: orgsLoaded, loadOrganizations } =
@@ -85,19 +120,89 @@ export default function SitesPage() {
 
   // Navigation state
   const [selectedSection, setSelectedSection] = useState<NavSection>("sites");
-  const [selectedSite, setSelectedSite] = useState<Site | null>(null);
+  // The site the user picked; the site shown is derived from it and the loaded list.
+  const [pickedSiteId, setPickedSiteId] = useState<string | null>(null);
 
-  // Local state
-  const [sites, setSites] = useState<Site[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [instanceSearchQuery, setInstanceSearchQuery] = useState("");
   const [instanceViewMode, setInstanceViewMode] = useState<"cards" | "table">("cards");
 
-  // Instance state
-  const [instances, setInstances] = useState<Instance[]>([]);
-  const [instancesLoading, setInstancesLoading] = useState(false);
+  // Sites are read per organization, and again whenever `sitesReload` is bumped.
+  const [sitesReload, setSitesReload] = useState(0);
+  const [sitesLoad, setSitesLoad] = useState<SitesLoad | null>(null);
+  const sitesKey = `${activeOrgId ?? ""}:${sitesReload}`;
+
+  // Load the caller's organizations first; sites load (and reload) keyed on
+  // the active org so a multi-org user's site list is org-scoped.
+  useEffect(() => {
+    void loadOrganizations();
+  }, [loadOrganizations]);
+
+  useEffect(() => {
+    if (!orgsLoaded) return;
+    let stale = false;
+    Promise.all([sessionService.listSites(), loadSession()])
+      .then(([list]) => {
+        if (!stale) setSitesLoad({ key: sitesKey, orgId: activeOrgId, sites: list, error: null });
+      })
+      .catch((err: unknown) => {
+        if (stale) return;
+        setSitesLoad({
+          key: sitesKey,
+          orgId: activeOrgId,
+          sites: NO_SITES,
+          error: answeredMessage(err, t("page.loadSitesFailed")),
+        });
+      });
+    return () => {
+      stale = true;
+    };
+  }, [orgsLoaded, activeOrgId, sitesKey, loadSession, t]);
+
+  // The first answer also tells whether this deployment shows the site inventory at all.
+  const modeReady = sitesLoad !== null;
+  const sitesCurrent = sitesLoad !== null && sitesLoad.orgId === activeOrgId;
+  const sites = sitesCurrent ? sitesLoad.sites : NO_SITES;
+  const sitesError = sitesCurrent ? sitesLoad.error : null;
+  const sitesLoading = sitesLoad?.key !== sitesKey;
+
+  // After a reload the picked site is kept only while it is still listed, else the first is shown.
+  const selectedSite = sites.find((site) => site.id === pickedSiteId) ?? sites[0] ?? null;
+  const selectedSiteId = selectedSite?.id ?? null;
+
+  // Instances are read per shown site, and again whenever `instancesReload` is bumped.
+  const [instancesReload, setInstancesReload] = useState(0);
+  const [instancesLoad, setInstancesLoad] = useState<InstancesLoad | null>(null);
+  const instancesKey = `${selectedSiteId ?? ""}:${instancesReload}`;
+
+  useEffect(() => {
+    if (!selectedSiteId) return;
+    let stale = false;
+    sessionService
+      .listInstances(selectedSiteId)
+      .then((list) => {
+        if (!stale) setInstancesLoad({ key: instancesKey, siteId: selectedSiteId, instances: list, error: null });
+      })
+      .catch((err: unknown) => {
+        if (stale) return;
+        setInstancesLoad({
+          key: instancesKey,
+          siteId: selectedSiteId,
+          instances: NO_INSTANCES,
+          error: answeredMessage(err, t("page.loadInstancesFailed")),
+        });
+      });
+    return () => {
+      stale = true;
+    };
+  }, [selectedSiteId, instancesKey, t]);
+
+  const instancesCurrent = instancesLoad !== null && instancesLoad.siteId === selectedSiteId;
+  const instances = instancesCurrent ? instancesLoad.instances : NO_INSTANCES;
+  const instancesError = instancesCurrent ? instancesLoad.error : null;
+  const instancesLoading = selectedSiteId !== null && instancesLoad?.key !== instancesKey;
+
+  const reloadSites = () => setSitesReload((count) => count + 1);
 
   // Site-wide update/reachability fan-out (shared by the rollup panel and the
   // per-instance cards/table so the routers are only polled once).
@@ -107,150 +212,190 @@ export default function SitesPage() {
     error: updatesError,
     refresh: refreshUpdates,
     statusById: updatesStatusById,
-  } = useSiteUpdates(selectedSite?.id ?? null);
+  } = useSiteUpdates(selectedSiteId);
+
+  // The update and reachability rollup is read per site, not per list, so every re-read of the
+  // instances reads it again too.
+  const reloadInstances = () => {
+    setInstancesReload((count) => count + 1);
+    void refreshUpdates();
+  };
+  // The Refresh button, and a restore: a failed read of either list can be tried again.
+  const reloadAll = () => {
+    reloadSites();
+    reloadInstances();
+  };
+
+  // Every site and instance write, and backup and restore, need a System Administrator, whatever
+  // the role `GET /sites` reports on a site.
+  const canManage = isSystemAdministrator(session?.user);
 
   const reachabilityFor = useCallback(
     (instanceId: string) => reachabilityOf(updatesStatusById.get(instanceId)),
     [updatesStatusById]
   );
 
-  // Modal states
-  const [createSiteOpen, setCreateSiteOpen] = useState(false);
-  const [deleteSiteOpen, setDeleteSiteOpen] = useState(false);
-  const [siteToEdit, setSiteToEdit] = useState<Site | null>(null);
-  const [siteToDelete, setSiteToDelete] = useState<Site | null>(null);
-  const [instanceCount, setInstanceCount] = useState(0);
+  // Site and instance dialogs. Each subject stays set after its dialog closes, so the text does not
+  // change while it animates out; a new `key` per open mounts a dialog seeded from its subject.
+  const [siteEditor, setSiteEditor] = useState<{ key: number; existing: Site | null }>({ key: 0, existing: null });
+  const [siteEditorOpen, setSiteEditorOpen] = useState(false);
+  const [instanceEditor, setInstanceEditor] = useState<{ key: number; existing: Instance | null }>({ key: 0, existing: null });
+  const [instanceEditorOpen, setInstanceEditorOpen] = useState(false);
+  const [instanceMove, setInstanceMove] = useState<{ key: number; instance: Instance | null }>({ key: 0, instance: null });
+  const [instanceMoveOpen, setInstanceMoveOpen] = useState(false);
 
-  // Instance modals
-  const [createInstanceOpen, setCreateInstanceOpen] = useState(false);
-  const [editInstanceOpen, setEditInstanceOpen] = useState(false);
-  const [moveInstanceOpen, setMoveInstanceOpen] = useState(false);
-  const [deleteInstanceOpen, setDeleteInstanceOpen] = useState(false);
-  const [selectedInstance, setSelectedInstance] = useState<Instance | null>(null);
+  // Delete site, delete instance and disconnect share one confirm.
+  const [confirmSubject, setConfirmSubject] = useState<SitesConfirmSubject | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  // The instances of a site are being counted for its delete question.
+  const [counting, setCounting] = useState(false);
+
+  const [connect, setConnect] = useState<ConnectState | null>(null);
+  // A failed connect is shown on its row until the site shown changes, a list is reloaded, or a
+  // dialog for that instance opens.
+  const shownKey = `${sitesKey}|${instancesKey}`;
+  const connectError =
+    connect && !connect.running && connect.error !== null && connect.shownKey === shownKey
+      ? { instanceId: connect.instanceId, message: connect.error }
+      : null;
+  const forgetConnectError = (instanceId: string) =>
+    setConnect((current) => (current && !current.running && current.instanceId === instanceId ? null : current));
 
   // Full backup / restore
   const [backupRestoreOpen, setBackupRestoreOpen] = useState(false);
 
-  // Load the caller's organizations first; sites load (and reload) keyed on
-  // the active org so a multi-org user's site list is org-scoped.
-  useEffect(() => {
-    loadOrganizations();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  // While a reload, a count or a connect runs, nothing that starts a change or opens a dialog is offered:
+  // a dialog opened then would be seeded from the rows the reload is about to replace.
+  const refreshing = sitesLoading || instancesLoading;
+  const busy = refreshing || counting || connect?.running === true;
 
-  useEffect(() => {
-    if (orgsLoaded) loadData();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [orgsLoaded, activeOrgId]);
-
-  // Auto-select first site when sites load
-  useEffect(() => {
-    if (sites.length > 0 && !selectedSite) {
-      setSelectedSite(sites[0]);
-    }
-  }, [sites, selectedSite]);
-
-  // Load instances when site is selected
-  useEffect(() => {
-    if (selectedSite) {
-      loadInstances(selectedSite.id);
-    } else {
-      setInstances([]);
-    }
-  }, [selectedSite]);
-
-  const loadData = async () => {
-    setLoading(true);
-    setError(null);
+  const handleConnect = async (instance: Instance) => {
+    if (busy) return;
+    setConnect({ instanceId: instance.id, running: true, error: null, shownKey });
     try {
-      const [sitesData] = await Promise.all([
-        sessionService.listSites(),
-        loadSession(),
-      ]);
-      setSites(sitesData);
+      await connectToInstance(instance.id);
     } catch (err) {
-      setError((err as ApiError).message || t("page.loadDataFailed"));
-    } finally {
-      setLoading(false);
-      setModeReady(true);
+      setConnect({
+        instanceId: instance.id,
+        running: false,
+        error: answeredMessage(err, t("page.connectFailed")),
+        shownKey,
+      });
+      return;
     }
-  };
-
-  const loadInstances = async (siteId: string) => {
-    setInstancesLoading(true);
-    try {
-      const data = await sessionService.listInstances(siteId);
-      setInstances(data);
-    } catch (err) {
-      console.error("Error loading instances:", err);
-      setInstances([]);
-    } finally {
-      setInstancesLoading(false);
-    }
-  };
-
-  const handleConnect = async (instanceId: string) => {
-    await connectToInstance(instanceId);
-    // Redirect to dashboard on successful connection
+    setConnect(null);
     router.push("/");
-    // Note: If connection fails, error will propagate to InstanceCard component
   };
 
-  const handleDisconnect = async () => {
-    await disconnectFromInstance();
+  const openSiteEditor = (existing: Site | null) => {
+    if (!canManage) return;
+    setSiteEditor((previous) => ({ key: previous.key + 1, existing }));
+    setSiteEditorOpen(true);
   };
 
-  const handleEditSite = (site: Site) => {
-    setCreateSiteOpen(false);
-    setSiteToEdit(site);
+  const openInstanceEditor = (existing: Instance | null) => {
+    if (!canManage || !selectedSite) return;
+    if (existing) forgetConnectError(existing.id);
+    setInstanceEditor((previous) => ({ key: previous.key + 1, existing }));
+    setInstanceEditorOpen(true);
   };
 
-  const handleDeleteSite = async (site: Site) => {
-    // Count instances for this site
+  const openInstanceMove = (instance: Instance) => {
+    if (!canManage) return;
+    forgetConnectError(instance.id);
+    setInstanceMove((previous) => ({ key: previous.key + 1, instance }));
+    setInstanceMoveOpen(true);
+  };
+
+  const openConfirm = (subject: SitesConfirmSubject) => {
+    setConfirmSubject(subject);
+    setConfirmOpen(true);
+  };
+
+  const openDeleteSite = async (site: Site) => {
+    if (!canManage || busy) return;
+    // The count is taken now, so the reload after the delete cannot reword the question. A failed
+    // count asks the plain question.
+    let instanceCount: number | null = null;
+    setCounting(true);
     try {
-      const instances = await sessionService.listInstances(site.id);
-      setInstanceCount(instances.length);
+      instanceCount = (await sessionService.listInstances(site.id)).length;
     } catch {
-      setInstanceCount(0);
+      instanceCount = null;
+    } finally {
+      setCounting(false);
     }
-    setSiteToDelete(site);
-    setDeleteSiteOpen(true);
+    openConfirm({ kind: "site", id: site.id, name: site.name, instanceCount });
   };
+
+  const openDeleteInstance = (instance: Instance) => {
+    if (!canManage) return;
+    forgetConnectError(instance.id);
+    openConfirm({ kind: "instance", id: instance.id, name: instance.name });
+  };
+
+  const openDisconnect = (instance: Instance) => {
+    if (activeSession?.instance_id !== instance.id) return;
+    openConfirm({ kind: "disconnect", id: instance.id, name: instance.name });
+  };
+
+  const handleInstanceSuccess = () => {
+    reloadInstances();
+    void loadSession();
+  };
+
+  const pageConfirm = (subject: SitesConfirmSubject): PageConfirmAction => {
+    switch (subject.kind) {
+      case "site": {
+        const question = siteDeleteQuestion(subject.instanceCount);
+        return {
+          title: t("deleteSite"),
+          description:
+            question.key === "deleteConfirm"
+              ? t.rich("deleteConfirm", { name: subject.name, strong })
+              : t.rich("confirm.deleteSiteWithInstances", { name: subject.name, count: question.count, strong }),
+          confirmLabel: tc("delete"),
+          failedMessage: t("confirm.deleteSiteFailed"),
+          destructive: true,
+          run: answeredRun(() => sessionService.deleteSite(subject.id), t("confirm.deleteSiteFailed")),
+          onSuccess: reloadSites,
+        };
+      }
+      case "instance":
+        return {
+          title: t("deleteInstance"),
+          description: t.rich("deleteConfirm", { name: subject.name, strong }),
+          confirmLabel: tc("delete"),
+          failedMessage: t("confirm.deleteInstanceFailed"),
+          destructive: true,
+          run: answeredRun(() => sessionService.deleteInstance(subject.id), t("confirm.deleteInstanceFailed")),
+          onSuccess: handleInstanceSuccess,
+        };
+      case "disconnect":
+        return {
+          title: t("disconnect"),
+          description: t.rich("confirm.disconnect", { name: subject.name, strong }),
+          confirmLabel: t("disconnect"),
+          failedMessage: t("confirm.disconnectFailed"),
+          run: answeredRun(disconnectFromInstance, t("confirm.disconnectFailed")),
+        };
+    }
+  };
+
+  // The page stays mounted across a reload: a subject the reload dropped closes the confirm.
+  const subjectPresent =
+    !!confirmSubject &&
+    sitesConfirmSubjectPresent(confirmSubject, {
+      siteIds: sites.map((site) => site.id),
+      instanceIds: instances.map((instance) => instance.id),
+      activeInstanceId: activeSession?.instance_id ?? null,
+    });
+  if (confirmOpen && !subjectPresent) setConfirmOpen(false);
 
   const handleLogout = async () => {
     await signOutFully(activeSession ? () => disconnectFromInstance() : undefined);
     router.push("/login");
     router.refresh();
-  };
-
-  const handleEditInstance = (instance: Instance) => {
-    setSelectedInstance(instance);
-    setEditInstanceOpen(true);
-  };
-
-  const handleMoveInstance = (instance: Instance) => {
-    setSelectedInstance(instance);
-    setMoveInstanceOpen(true);
-  };
-
-  const handleDeleteInstance = (instance: Instance) => {
-    setSelectedInstance(instance);
-    setDeleteInstanceOpen(true);
-  };
-
-  const handleSiteSuccess = () => {
-    loadData();
-  };
-
-  const handleInstanceSuccess = () => {
-    if (selectedSite) {
-      loadInstances(selectedSite.id);
-    }
-    loadSession();
-  };
-
-  const handleRestored = () => {
-    loadData();
   };
 
   useEffect(() => {
@@ -281,6 +426,17 @@ export default function SitesPage() {
     return null;
   }
 
+  const navItems: { section: NavSection; icon: LucideIcon; label: string }[] = [
+    { section: "sites", icon: Building2, label: t("page.navSites") },
+    { section: "user-management", icon: Users, label: t("page.navUserManagement") },
+    { section: "authentication", icon: KeyRound, label: t("page.navAuthentication") },
+    { section: "api-tokens", icon: Key, label: t("page.navApiTokens") },
+    // Organizations (System Administrators only)
+    ...(isSystemAdministrator(session?.user)
+      ? [{ section: "organizations" as const, icon: Building2, label: t("page.navOrganizations") }]
+      : []),
+  ];
+
   return (
     <div className="flex h-screen overflow-hidden bg-background">
       {/* Left Navigation */}
@@ -307,7 +463,7 @@ export default function SitesPage() {
           <Separator />
 
           {/* Navigation Items */}
-          <ScrollArea className="flex-1 px-3">
+          <ScrollArea className="flex-1 px-3 min-h-0">
             <div className="space-y-1 py-3">
               {/* Organization switcher (multi-org users only) */}
               {orgUiVisible && (
@@ -315,142 +471,29 @@ export default function SitesPage() {
                   <OrgSwitcher />
                 </div>
               )}
-              {/* Sites */}
-              <button
-                onClick={() => setSelectedSection("sites")}
-                className={cn(
-                  "w-full text-left rounded-lg px-3 py-3 transition-all",
-                  selectedSection === "sites"
-                    ? "bg-accent text-accent-foreground shadow-sm"
-                    : "hover:bg-accent/50"
-                )}
-              >
-                <div className="flex items-center gap-3">
-                  <div className={cn(
-                    "rounded-md p-1.5",
-                    selectedSection === "sites" ? "bg-primary/10" : "bg-muted"
-                  )}>
-                    <Building2 className={cn(
-                      "h-4 w-4",
-                      selectedSection === "sites" ? "text-primary" : "text-muted-foreground"
-                    )} />
-                  </div>
-                  <span className="font-medium text-sm">{t("page.navSites")}</span>
-                  {selectedSection === "sites" && (
-                    <ChevronRight className="h-4 w-4 text-primary ml-auto" />
-                  )}
-                </div>
-              </button>
-
-              {/* User Management */}
-              <button
-                onClick={() => setSelectedSection("user-management")}
-                className={cn(
-                  "w-full text-left rounded-lg px-3 py-3 transition-all",
-                  selectedSection === "user-management"
-                    ? "bg-accent text-accent-foreground shadow-sm"
-                    : "hover:bg-accent/50"
-                )}
-              >
-                <div className="flex items-center gap-3">
-                  <div className={cn(
-                    "rounded-md p-1.5",
-                    selectedSection === "user-management" ? "bg-primary/10" : "bg-muted"
-                  )}>
-                    <Users className={cn(
-                      "h-4 w-4",
-                      selectedSection === "user-management" ? "text-primary" : "text-muted-foreground"
-                    )} />
-                  </div>
-                  <span className="font-medium text-sm">{t("page.navUserManagement")}</span>
-                  {selectedSection === "user-management" && (
-                    <ChevronRight className="h-4 w-4 text-primary ml-auto" />
-                  )}
-                </div>
-              </button>
-
-              {/* Authentication */}
-              <button
-                onClick={() => setSelectedSection("authentication")}
-                className={cn(
-                  "w-full text-left rounded-lg px-3 py-3 transition-all",
-                  selectedSection === "authentication"
-                    ? "bg-accent text-accent-foreground shadow-sm"
-                    : "hover:bg-accent/50"
-                )}
-              >
-                <div className="flex items-center gap-3">
-                  <div className={cn(
-                    "rounded-md p-1.5",
-                    selectedSection === "authentication" ? "bg-primary/10" : "bg-muted"
-                  )}>
-                    <KeyRound className={cn(
-                      "h-4 w-4",
-                      selectedSection === "authentication" ? "text-primary" : "text-muted-foreground"
-                    )} />
-                  </div>
-                  <span className="font-medium text-sm">{t("page.navAuthentication")}</span>
-                  {selectedSection === "authentication" && (
-                    <ChevronRight className="h-4 w-4 text-primary ml-auto" />
-                  )}
-                </div>
-              </button>
-
-              {/* API Tokens */}
-              <button
-                onClick={() => setSelectedSection("api-tokens")}
-                className={cn(
-                  "w-full text-left rounded-lg px-3 py-3 transition-all",
-                  selectedSection === "api-tokens"
-                    ? "bg-accent text-accent-foreground shadow-sm"
-                    : "hover:bg-accent/50"
-                )}
-              >
-                <div className="flex items-center gap-3">
-                  <div className={cn(
-                    "rounded-md p-1.5",
-                    selectedSection === "api-tokens" ? "bg-primary/10" : "bg-muted"
-                  )}>
-                    <Key className={cn(
-                      "h-4 w-4",
-                      selectedSection === "api-tokens" ? "text-primary" : "text-muted-foreground"
-                    )} />
-                  </div>
-                  <span className="font-medium text-sm">{t("page.navApiTokens")}</span>
-                  {selectedSection === "api-tokens" && (
-                    <ChevronRight className="h-4 w-4 text-primary ml-auto" />
-                  )}
-                </div>
-              </button>
-
-              {/* Organizations (System Administrators only) */}
-              {isSystemAdministrator(session?.user) && (
-                <button
-                  onClick={() => setSelectedSection("organizations")}
-                  className={cn(
-                    "w-full text-left rounded-lg px-3 py-3 transition-all",
-                    selectedSection === "organizations"
-                      ? "bg-accent text-accent-foreground shadow-sm"
-                      : "hover:bg-accent/50"
-                  )}
-                >
-                  <div className="flex items-center gap-3">
-                    <div className={cn(
-                      "rounded-md p-1.5",
-                      selectedSection === "organizations" ? "bg-primary/10" : "bg-muted"
-                    )}>
-                      <Building2 className={cn(
-                        "h-4 w-4",
-                        selectedSection === "organizations" ? "text-primary" : "text-muted-foreground"
-                      )} />
-                    </div>
-                    <span className="font-medium text-sm">{t("page.navOrganizations")}</span>
-                    {selectedSection === "organizations" && (
-                      <ChevronRight className="h-4 w-4 text-primary ml-auto" />
+              {navItems.map(({ section, icon: Icon, label }) => {
+                const current = selectedSection === section;
+                return (
+                  <button
+                    key={section}
+                    type="button"
+                    onClick={() => setSelectedSection(section)}
+                    aria-current={current ? "page" : undefined}
+                    className={cn(
+                      "flex w-full items-center gap-3 text-left rounded-lg px-3 py-3 transition-all",
+                      current
+                        ? "bg-accent text-accent-foreground shadow-sm"
+                        : "hover:bg-accent/50"
                     )}
-                  </div>
-                </button>
-              )}
+                  >
+                    <span className={cn("rounded-md p-1.5", current ? "bg-primary/10" : "bg-muted")}>
+                      <Icon className={cn("h-4 w-4", current ? "text-primary" : "text-muted-foreground")} />
+                    </span>
+                    <span className="font-medium text-sm">{label}</span>
+                    {current && <ChevronRight className="h-4 w-4 text-primary ml-auto" />}
+                  </button>
+                );
+              })}
             </div>
           </ScrollArea>
 
@@ -497,7 +540,7 @@ export default function SitesPage() {
             <div className="p-6 pb-4">
               <div className="flex items-center justify-between mb-4">
                 <div>
-                  <h2 className="text-lg font-semibold text-foreground">{t("page.sitesHeading")}</h2>
+                  <h2 className="text-lg font-semibold text-foreground">{t("page.navSites")}</h2>
                   <p className="text-sm text-muted-foreground mt-1">
                     {t("page.siteCount", { count: sites.length })}
                   </p>
@@ -505,11 +548,12 @@ export default function SitesPage() {
                 <Button
                   variant="outline"
                   size="icon"
-                  onClick={loadData}
-                  disabled={loading}
+                  onClick={reloadAll}
+                  disabled={busy}
                   className="h-8 w-8"
+                  aria-label={tc("refresh")}
                 >
-                  <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
+                  <RefreshCw className={`h-4 w-4 ${refreshing ? "animate-spin" : ""}`} />
                 </Button>
               </div>
 
@@ -517,6 +561,7 @@ export default function SitesPage() {
               <div className="relative">
                 <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                 <Input
+                  aria-label={t("page.searchSites")}
                   placeholder={t("page.searchSites")}
                   className="pl-9"
                   value={searchQuery}
@@ -525,45 +570,45 @@ export default function SitesPage() {
               </div>
 
               {/* Add Site Button */}
-              <Button
-                className="w-full mt-3 gap-2"
-                onClick={() => {
-                  setSiteToEdit(null);
-                  setCreateSiteOpen(true);
-                }}
-              >
-                <Plus className="h-4 w-4" />
-                {t("page.addSite")}
-              </Button>
+              {canManage && (
+                <Button
+                  className="w-full mt-3 gap-2"
+                  onClick={() => openSiteEditor(null)}
+                  disabled={busy}
+                >
+                  <Plus className="h-4 w-4" />
+                  {t("page.addSite")}
+                </Button>
+              )}
 
               {/* Backup & Restore */}
-              <div className="mt-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="w-full gap-2"
-                  onClick={() => setBackupRestoreOpen(true)}
-                >
-                  <Download className="h-3 w-3" />
-                  {t("page.backupRestore")}
-                </Button>
-              </div>
+              {canManage && (
+                <div className="mt-2">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="w-full gap-2"
+                    onClick={() => setBackupRestoreOpen(true)}
+                    disabled={busy}
+                  >
+                    <Download className="h-3 w-3" />
+                    {t("page.backupRestore")}
+                  </Button>
+                </div>
+              )}
             </div>
 
             <Separator />
 
             {/* Site List */}
-            <ScrollArea className="flex-1 px-3">
-              {loading ? (
+            <ScrollArea className="flex-1 px-3 min-h-0">
+              {!sitesCurrent ? (
                 <div className="flex items-center justify-center py-12">
                   <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
                 </div>
-              ) : error ? (
-                <div className="p-4">
-                  <div className="flex items-center gap-2 text-destructive text-sm">
-                    <AlertCircle className="h-4 w-4" />
-                    <span>{t("page.loadSitesFailed")}</span>
-                  </div>
+              ) : sitesError ? (
+                <div className="py-3">
+                  <FormErrorLine message={sitesError} />
                 </div>
               ) : filteredSites.length === 0 ? (
                 <div className="p-4 text-center">
@@ -585,73 +630,67 @@ export default function SitesPage() {
                       )}
                     <div
                       className={cn(
-                        "w-full rounded-lg transition-all relative group",
+                        "w-full rounded-lg transition-all relative",
                         selectedSite?.id === site.id
                           ? "bg-accent text-accent-foreground shadow-sm"
                           : "hover:bg-accent/50"
                       )}
                     >
                       <button
-                        onClick={() => setSelectedSite(site)}
-                        className="w-full text-left px-3 py-3 pr-10"
+                        type="button"
+                        onClick={() => setPickedSiteId(site.id)}
+                        aria-current={selectedSite?.id === site.id ? "true" : undefined}
+                        className="flex w-full items-start gap-3 text-left px-3 py-3 pr-10"
                       >
-                        <div className="flex items-start gap-3">
-                          <div className={cn(
-                            "mt-0.5 rounded-md p-1.5",
-                            selectedSite?.id === site.id ? "bg-primary/10" : "bg-muted"
-                          )}>
-                            <Building2 className={cn(
-                              "h-4 w-4",
-                              selectedSite?.id === site.id ? "text-primary" : "text-muted-foreground"
-                            )} />
-                          </div>
-                          <div className="flex-1 min-w-0">
-                            <div className="flex items-center justify-between gap-2 mb-1">
-                              <span className="font-medium text-sm truncate">
-                                {site.name}
-                              </span>
-                              {selectedSite?.id === site.id && (
-                                <ChevronRight className="h-4 w-4 text-primary flex-shrink-0" />
-                              )}
-                            </div>
-                            {site.description && (
-                              <p className="text-xs text-muted-foreground truncate">
-                                {site.description}
-                              </p>
+                        <span className={cn(
+                          "mt-0.5 rounded-md p-1.5",
+                          selectedSite?.id === site.id ? "bg-primary/10" : "bg-muted"
+                        )}>
+                          <Building2 className={cn(
+                            "h-4 w-4",
+                            selectedSite?.id === site.id ? "text-primary" : "text-muted-foreground"
+                          )} />
+                        </span>
+                        <span className="block flex-1 min-w-0">
+                          <span className="flex items-center justify-between gap-2 mb-1">
+                            <span className="font-medium text-sm truncate">
+                              {site.name}
+                            </span>
+                            {selectedSite?.id === site.id && (
+                              <ChevronRight className="h-4 w-4 text-primary flex-shrink-0" />
                             )}
-                          </div>
-                        </div>
+                          </span>
+                          {site.description && (
+                            <span className="block text-xs text-muted-foreground truncate">
+                              {site.description}
+                            </span>
+                          )}
+                        </span>
                       </button>
 
                       {/* Site Management Dropdown */}
-                      {site.role === "ADMIN" && (
+                      {canManage && (
                         <div className="absolute top-2 right-2">
                           <DropdownMenu>
-                            <DropdownMenuTrigger asChild onClick={(e) => e.stopPropagation()}>
+                            <DropdownMenuTrigger asChild>
                               <Button
                                 variant="ghost"
                                 size="sm"
-                                className="h-7 w-7 p-0 opacity-0 group-hover:opacity-100 transition-opacity"
+                                className="h-7 w-7 p-0"
+                                disabled={busy}
+                                aria-label={t("actionsFor", { name: site.name })}
                               >
                                 <MoreVertical className="h-4 w-4" />
                               </Button>
                             </DropdownMenuTrigger>
                             <DropdownMenuContent align="end">
-                              <DropdownMenuItem
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleEditSite(site);
-                                }}
-                              >
+                              <DropdownMenuItem onClick={() => openSiteEditor(site)}>
                                 <Pencil className="h-4 w-4 mr-2" />
                                 {t("editSite")}
                               </DropdownMenuItem>
                               <DropdownMenuSeparator />
                               <DropdownMenuItem
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleDeleteSite(site);
-                                }}
+                                onClick={() => void openDeleteSite(site)}
                                 className="text-destructive focus:text-destructive"
                               >
                                 <Trash2 className="h-4 w-4 mr-2" />
@@ -688,10 +727,11 @@ export default function SitesPage() {
                     )}
                   </div>
                   <div className="flex items-center gap-2">
-                    {selectedSite.role === "ADMIN" && (
+                    {canManage && (
                       <Button
                         className="gap-2"
-                        onClick={() => setCreateInstanceOpen(true)}
+                        onClick={() => openInstanceEditor(null)}
+                        disabled={busy}
                       >
                         <Plus className="h-4 w-4" />
                         {t("addInstance")}
@@ -719,6 +759,7 @@ export default function SitesPage() {
                     <div className="relative flex-1 max-w-sm">
                       <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                       <Input
+                        aria-label={t("page.searchInstances")}
                         placeholder={t("page.searchInstances")}
                         className="pl-9"
                         value={instanceSearchQuery}
@@ -733,6 +774,8 @@ export default function SitesPage() {
                         size="sm"
                         className="h-8 px-3"
                         onClick={() => setInstanceViewMode("cards")}
+                        aria-label={t("page.cardsView")}
+                        aria-pressed={instanceViewMode === "cards"}
                       >
                         <LayoutGrid className="h-4 w-4" />
                       </Button>
@@ -741,6 +784,8 @@ export default function SitesPage() {
                         size="sm"
                         className="h-8 px-3"
                         onClick={() => setInstanceViewMode("table")}
+                        aria-label={t("page.tableView")}
+                        aria-pressed={instanceViewMode === "table"}
                       >
                         <Table className="h-4 w-4" />
                       </Button>
@@ -751,10 +796,12 @@ export default function SitesPage() {
 
               {/* Instances Grid/Table */}
               <div className="flex-1 overflow-auto p-6">
-                {instancesLoading ? (
+                {!instancesCurrent ? (
                   <div className="flex items-center justify-center py-12">
                     <Loader2 className="h-8 w-8 animate-spin text-primary" />
                   </div>
+                ) : instancesError ? (
+                  <FormErrorLine message={instancesError} />
                 ) : instances.length === 0 ? (
                   <div className="flex items-center justify-center py-12">
                     <div className="text-center">
@@ -762,15 +809,9 @@ export default function SitesPage() {
                       <h3 className="text-lg font-semibold text-foreground mb-2">
                         {t("page.noInstances")}
                       </h3>
-                      <p className="text-sm text-muted-foreground mb-6">
+                      <p className="text-sm text-muted-foreground">
                         {t("page.noInstancesDescription")}
                       </p>
-                      {selectedSite.role === "ADMIN" && (
-                        <Button onClick={() => setCreateInstanceOpen(true)}>
-                          <Plus className="h-4 w-4 mr-2" />
-                          {t("page.addFirstInstance")}
-                        </Button>
-                      )}
                     </div>
                   </div>
                 ) : filteredInstances.length === 0 ? (
@@ -789,13 +830,16 @@ export default function SitesPage() {
                   <InstanceTableView
                     instances={filteredInstances}
                     isActiveInstance={(id) => activeSession?.instance_id === id}
-                    userRole={selectedSite.role}
+                    canManage={canManage}
                     reachability={reachabilityFor}
+                    connectingId={connect?.running ? connect.instanceId : null}
+                    connectError={connectError}
+                    busy={busy}
                     onConnect={handleConnect}
-                    onDisconnect={handleDisconnect}
-                    onEdit={handleEditInstance}
-                    onMove={handleMoveInstance}
-                    onDelete={handleDeleteInstance}
+                    onDisconnect={openDisconnect}
+                    onEdit={openInstanceEditor}
+                    onMove={openInstanceMove}
+                    onDelete={openDeleteInstance}
                   />
                 ) : (
                   <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -804,13 +848,16 @@ export default function SitesPage() {
                         key={instance.id}
                         instance={instance}
                         isActive={activeSession?.instance_id === instance.id}
-                        userRole={selectedSite.role}
+                        canManage={canManage}
                         reachability={reachabilityFor(instance.id)}
+                        connecting={connect?.running === true && connect.instanceId === instance.id}
+                        connectError={connectError?.instanceId === instance.id ? connectError.message : null}
+                        busy={busy}
                         onConnect={handleConnect}
-                        onDisconnect={handleDisconnect}
-                        onEdit={handleEditInstance}
-                        onMove={handleMoveInstance}
-                        onDelete={handleDeleteInstance}
+                        onDisconnect={openDisconnect}
+                        onEdit={openInstanceEditor}
+                        onMove={openInstanceMove}
+                        onDelete={openDeleteInstance}
                       />
                     ))}
                   </div>
@@ -850,64 +897,51 @@ export default function SitesPage() {
 
       {/* Site Modals */}
       <SiteModal
-        open={createSiteOpen || !!siteToEdit}
-        onOpenChange={(open) => {
-          if (!open) {
-            setCreateSiteOpen(false);
-            setSiteToEdit(null);
-          }
-        }}
-        onSuccess={handleSiteSuccess}
-        existing={siteToEdit}
-      />
-      <DeleteSiteModal
-        open={deleteSiteOpen}
-        onOpenChange={setDeleteSiteOpen}
-        onSuccess={handleSiteSuccess}
-        site={siteToDelete}
-        instanceCount={instanceCount}
+        key={`site-${siteEditor.key}`}
+        open={siteEditorOpen}
+        onOpenChange={setSiteEditorOpen}
+        onSuccess={reloadSites}
+        existing={siteEditor.existing}
       />
 
       {/* Instance Modals */}
       {selectedSite && (
         <>
           <InstanceModal
-            open={createInstanceOpen || editInstanceOpen}
-            onOpenChange={(open) => {
-              if (!open) {
-                setCreateInstanceOpen(false);
-                setEditInstanceOpen(false);
-              }
-            }}
+            key={`instance-${instanceEditor.key}`}
+            open={instanceEditorOpen}
+            onOpenChange={setInstanceEditorOpen}
             onSuccess={handleInstanceSuccess}
-            existing={editInstanceOpen ? selectedInstance : null}
+            existing={instanceEditor.existing}
             site={selectedSite}
             sites={sites}
           />
           <MoveInstanceModal
-            open={moveInstanceOpen}
-            onOpenChange={setMoveInstanceOpen}
+            key={`move-${instanceMove.key}`}
+            open={instanceMoveOpen}
+            onOpenChange={setInstanceMoveOpen}
             onSuccess={handleInstanceSuccess}
-            instance={selectedInstance}
+            instance={instanceMove.instance}
             currentSite={selectedSite}
             allSites={sites}
-          />
-          <DeleteInstanceModal
-            open={deleteInstanceOpen}
-            onOpenChange={setDeleteInstanceOpen}
-            onSuccess={handleInstanceSuccess}
-            instance={selectedInstance}
-            userRole={selectedSite.role}
           />
         </>
       )}
 
-      {/* Full Backup & Restore Modal */}
-      <BackupRestoreModal
-        open={backupRestoreOpen}
-        onOpenChange={setBackupRestoreOpen}
-        onRestored={handleRestored}
+      <PageConfirmDialog
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        action={confirmSubject && pageConfirm(confirmSubject)}
       />
+
+      {/* Full Backup & Restore Modal */}
+      {canManage && (
+        <BackupRestoreModal
+          open={backupRestoreOpen}
+          onOpenChange={setBackupRestoreOpen}
+          onRestored={reloadAll}
+        />
+      )}
 
       <Toaster />
     </div>

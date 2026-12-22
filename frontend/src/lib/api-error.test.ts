@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   answeredMessage,
+  answeredRun,
   backendIsReachable,
   caughtMessage,
   isDisconnectError,
@@ -91,6 +92,39 @@ describe("caughtMessage", () => {
     assert.equal(caughtMessage({ message: "x", status: 422, details: { detail: list } }, "translated"), "translated");
     assert.equal(caughtMessage(new Error(""), "translated"), "translated");
     assert.equal(caughtMessage(null, "translated"), "translated");
+  });
+});
+
+describe("answeredRun", () => {
+  it("resolves when the call does", async () => {
+    let called = 0;
+    await answeredRun(async () => {
+      called += 1;
+      return { success: true };
+    }, "Failed")();
+    assert.equal(called, 1);
+  });
+
+  it("throws the backend's own text as an Error", async () => {
+    const run = answeredRun(
+      () => Promise.reject({ message: "Site has active sessions", status: 409, details: { detail: "Site has active sessions" } }),
+      "Failed to delete site",
+    );
+    await assert.rejects(run, (err: unknown) => err instanceof Error && err.message === "Site has active sessions");
+  });
+
+  it("throws the translated fallback for what the client or the proxy made up", async () => {
+    for (const failure of [
+      { message: "HTTP error! status: 502", status: 502 },
+      { message: "Network error occurred", status: 0 },
+      { message: "Failed to proxy request to backend", status: 500, details: { error: "Failed to proxy request to backend" } },
+      { message: "[object Object]", status: 422, details: { detail: [{ msg: "field required" }] } },
+      new Error("fetch failed"),
+      null,
+    ]) {
+      const run = answeredRun(() => Promise.reject(failure), "删除站点失败");
+      await assert.rejects(run, (err: unknown) => err instanceof Error && err.message === "删除站点失败");
+    }
   });
 });
 

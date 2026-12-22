@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, type ReactNode } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname, useRouter } from "next/navigation";
@@ -14,6 +14,8 @@ import {
 import { ChevronDown, LogOut, User, Building2, Power, PowerOff, Bug } from "lucide-react";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Button } from "@/components/ui/button";
+import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
+import { answeredRun } from "@/lib/api-error";
 import { useSession } from "@/lib/auth-client";
 import { signOutFully } from "@/lib/logout";
 import { useSessionStore } from "@/store/session-store";
@@ -27,17 +29,34 @@ import { BugReportModal } from "@/components/bug-report/BugReportModal";
 import { getSidebarNavigation, type NavItem, type NavChild } from "@/lib/navigation";
 import { useNavTitle } from "@/i18n/nav-title";
 
+/** The parent menus that hold the page shown. */
+function activeParents(pathname: string, appliance: boolean): string[] {
+  return getSidebarNavigation({ appliance })
+    .filter((item) => item.children?.some((child) => pathname === child.href))
+    .map((item) => item.title);
+}
+
+const strong = (chunks: ReactNode) => <strong>{chunks}</strong>;
 
 export function Sidebar() {
   const t = useTranslations("sidebar");
+  // The disconnect confirm asks the sites page's question, from its catalog.
+  const ts = useTranslations("sites");
   const navTitle = useNavTitle();
   const pathname = usePathname();
   const router = useRouter();
-  const [openItems, setOpenItems] = useState<string[]>([]);
+  const { activeSession, loadSession, disconnectFromInstance, appliance } = useSessionStore();
+  // The open parent menus, with the route they were opened for: a navigation opens the parents of the new page.
+  const route = `${appliance}:${pathname}`;
+  const [menus, setMenus] = useState(() => ({ route, open: activeParents(pathname, appliance) }));
+  if (menus.route !== route) setMenus({ route, open: activeParents(pathname, appliance) });
+  const openItems = menus.open;
   const [bugReportOpen, setBugReportOpen] = useState(false);
   const { data: session } = useSession();
-  const { activeSession, loadSession, disconnectFromInstance, appliance } = useSessionStore();
   const { canRead } = usePermissions();
+  // The instance the disconnect confirm was opened for; it stays set after close so the text does not change.
+  const [disconnectSubject, setDisconnectSubject] = useState<{ id: string; name: string } | null>(null);
+  const [disconnectOpen, setDisconnectOpen] = useState(false);
 
   // Load active session on mount
   useEffect(() => {
@@ -49,28 +68,32 @@ export function Sidebar() {
     router.push("/login");
   };
 
-  // Initialize and update openItems based on current pathname
-  useEffect(() => {
-    const activeParents: string[] = [];
-    getSidebarNavigation({ appliance }).forEach((item) => {
-      if (item.children) {
-        const hasActiveChild = item.children.some((child) => pathname === child.href);
-        if (hasActiveChild) {
-          activeParents.push(item.title);
-        }
-      }
-    });
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- open the active route's parent menus on navigation
-    setOpenItems(activeParents);
-  }, [pathname, appliance]);
-
   const toggleItem = (title: string) => {
-    setOpenItems((prev) =>
-      prev.includes(title)
-        ? prev.filter((item) => item !== title)
-        : [...prev, title]
-    );
+    setMenus((previous) => ({
+      ...previous,
+      open: previous.open.includes(title)
+        ? previous.open.filter((item) => item !== title)
+        : [...previous.open, title],
+    }));
   };
+
+  const openDisconnect = () => {
+    if (!activeSession) return;
+    setDisconnectSubject({ id: activeSession.instance_id, name: activeSession.instance_name });
+    setDisconnectOpen(true);
+  };
+
+  const disconnectConfirm = (subject: { id: string; name: string }): PageConfirmAction => ({
+    title: ts("disconnect"),
+    description: ts.rich("confirm.disconnect", { name: subject.name, strong }),
+    confirmLabel: ts("disconnect"),
+    failedMessage: ts("confirm.disconnectFailed"),
+    run: answeredRun(disconnectFromInstance, ts("confirm.disconnectFailed")),
+    onSuccess: () => router.push("/sites"),
+  });
+
+  // The sidebar stays mounted: a session that ended or moved to another instance closes the confirm.
+  if (disconnectOpen && disconnectSubject?.id !== activeSession?.instance_id) setDisconnectOpen(false);
 
   /**
    * Filter navigation items based on user permissions.
@@ -242,7 +265,7 @@ export function Sidebar() {
                   onOpenChange={() => toggleItem(item.title)}
                 >
                   <CollapsibleTrigger className="group flex w-full items-center justify-between rounded-md px-3 py-2 text-sm font-medium transition-all hover:bg-accent/50 hover:text-accent-foreground dark:hover:shadow-sm dark:hover:shadow-primary/5">
-                    <div className="flex items-center gap-3">
+                    <span className="flex items-center gap-3">
                       <Icon className={cn(
                         "h-4 w-4 transition-colors",
                         isActive ? "text-primary glow-text" : "text-muted-foreground group-hover:text-primary/80"
@@ -251,7 +274,7 @@ export function Sidebar() {
                         "transition-colors",
                         isActive ? "text-foreground" : "text-muted-foreground group-hover:text-foreground/80"
                       )}>{navTitle(item.title)}</span>
-                    </div>
+                    </span>
                     <ChevronDown
                       className={cn(
                         "h-4 w-4 text-muted-foreground transition-transform group-hover:text-foreground/60",
@@ -352,18 +375,18 @@ export function Sidebar() {
             </div>
             <span
               className="h-2 w-2 rounded-full bg-primary animate-pulse glow-primary-subtle shrink-0"
+              role="img"
+              aria-label={t("connected")}
               title={t("connected")}
             />
             {!appliance && (
             <Button
-              onClick={async () => {
-                await disconnectFromInstance();
-                router.push("/sites");
-              }}
+              onClick={openDisconnect}
               variant="ghost"
               size="icon"
               className="h-7 w-7 shrink-0 text-muted-foreground hover:text-foreground"
-              title={t("disconnectInstance")}
+              title={t("disconnectFrom", { name: activeSession.instance_name })}
+              aria-label={t("disconnectFrom", { name: activeSession.instance_name })}
             >
               <PowerOff className="h-3.5 w-3.5" />
             </Button>
@@ -393,11 +416,18 @@ export function Sidebar() {
             size="icon"
             className="h-7 w-7 shrink-0 text-muted-foreground hover:text-foreground"
             title={t("logout")}
+            aria-label={t("logout")}
           >
             <LogOut className="h-3.5 w-3.5" />
           </Button>
         </div>
       </div>
+
+      <PageConfirmDialog
+        open={disconnectOpen}
+        onOpenChange={setDisconnectOpen}
+        action={disconnectSubject && disconnectConfirm(disconnectSubject)}
+      />
     </div>
   );
 }

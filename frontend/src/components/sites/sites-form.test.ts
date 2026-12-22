@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { describe, it } from "node:test";
 import ts from "typescript";
 import {
@@ -15,10 +15,14 @@ import {
   buildInstanceCreate,
   commitConfirmSupported,
   emptyInstanceDraft,
+  hostPortText,
   emptySiteDraft,
   instanceDraftFrom,
   isSystemAdministrator,
+  siteDeleteQuestion,
   siteDraftFrom,
+  sitesConfirmSubjectPresent,
+  sshKeyGenerationBlock,
   submitInstanceCreate,
   submitInstanceUpdate,
   submitSiteCreate,
@@ -369,6 +373,73 @@ describe("the System Administrator check", () => {
     assert.equal(isSystemAdministrator("ADMIN"), false);
   });
 
+  // Every site and instance write route refuses a user who is not a System Administrator, while
+  // GET /sites reports ADMIN on a site also for an instance grant or an org role.
+  it("is the only gate of a site or instance write: no control reads the role on a site", () => {
+    const files = [
+      "src/app/sites/page.tsx",
+      "src/app/administration/page.tsx",
+      "src/components/layout/Sidebar.tsx",
+      "src/components/monitoring/SSHKeySetup.tsx",
+      ...readdirSync("src/components/sites")
+        .filter((name) => name.endsWith(".tsx"))
+        .map((name) => `src/components/sites/${name}`),
+    ];
+    assert.ok(files.length > 8);
+    for (const path of files) {
+      const source = readFileSync(path, "utf8");
+      assert.doesNotMatch(source, /\.role\b|\brole\s*[!=]==?|\buserRole\b|"ADMIN"/, path);
+    }
+  });
+
+  it("gates every opener and control of the sites page on the one flag", () => {
+    const page = readFileSync("src/app/sites/page.tsx", "utf8");
+    assert.match(page, /const canManage = isSystemAdministrator\(session\?\.user\);/);
+    for (const [opener, guard] of [
+      ["openSiteEditor = (existing: Site | null)", "!canManage"],
+      ["openInstanceEditor = (existing: Instance | null)", "!canManage || !selectedSite"],
+      ["openInstanceMove = (instance: Instance)", "!canManage"],
+      ["openDeleteSite = async (site: Site)", "!canManage || busy"],
+      ["openDeleteInstance = (instance: Instance)", "!canManage"],
+    ]) {
+      assert.ok(page.includes(`const ${opener} => {\n    if (${guard}) return;`), opener);
+    }
+    // Add Site, the site menu, the one Add Instance button, Backup & Restore and its dialog.
+    const under = (needle: string) => {
+      const before = page.slice(0, page.indexOf(needle));
+      const gate = before.lastIndexOf("{canManage && (");
+      return gate >= 0 && !/\n\s*\)\}\n/.test(before.slice(gate + 1));
+    };
+    for (const needle of [
+      '{t("page.addSite")}',
+      'onClick={() => openSiteEditor(site)}',
+      'onClick={() => void openDeleteSite(site)}',
+      '{t("addInstance")}',
+      "setBackupRestoreOpen(true)",
+    ]) {
+      assert.equal(page.split(needle).length - 1, 1, needle);
+      assert.ok(under(needle), needle);
+    }
+    assert.equal(page.match(/canManage=\{canManage\}/g)?.length, 2);
+    for (const name of ["InstanceCard", "InstanceTableView"]) {
+      const source = readFileSync(`src/components/sites/${name}.tsx`, "utf8");
+      assert.match(source, /canManage: boolean;/, name);
+      assert.match(source, /\{canManage && \(\n\s*<DropdownMenu>/, name);
+      assert.equal(source.match(/<DropdownMenu>/g)?.length, 1, name);
+    }
+  });
+
+  it("gates the appliance's instance editor, its button and the editor asked for in the URL", () => {
+    const admin = readFileSync("src/app/administration/page.tsx", "utf8");
+    assert.equal(admin.match(/isSystemAdministrator\(session\?\.user\)/g)?.length, 1);
+    assert.match(admin, /const canManage = isSystemAdministrator\(session\?\.user\);/);
+    assert.match(admin, /const openEditor = \(tab: InstanceEditorTab\) => \{\n\s*if \(!canManage\) return;/);
+    assert.match(admin, /const editorToOpen = canManage \? instanceEditorToOpen\(editorTab, instance != null, honoredEdit\) : null;/);
+    assert.match(admin, /\{canManage && \(\n\s*<Button className="gap-2" onClick=\{\(\) => openEditor\("basic"\)\}>/);
+    assert.match(admin, /\{canManage && \(\n\s*<InstanceModal\n/);
+    assert.equal(admin.match(/openEditor\(/g)?.length, 2);
+  });
+
   it("is the one way the sites screens ask for that role", () => {
     for (const path of ["src/components/sites/InstanceModal.tsx", "src/app/sites/page.tsx"]) {
       const source = readFileSync(path, "utf8");
@@ -452,5 +523,209 @@ describe("the SSH key setup in the instance dialog", () => {
     const under = conditions(notice);
     assert.ok(under.includes("!(isAdmin)"));
     assert.ok(under.flatMap(parts).includes(`!${pendingName}`));
+  });
+});
+
+describe("the question a site delete asks", () => {
+  it("names the instances that go with the site when their count is known", () => {
+    assert.deepEqual(siteDeleteQuestion(1), { key: "confirm.deleteSiteWithInstances", count: 1 });
+    assert.deepEqual(siteDeleteQuestion(12), { key: "confirm.deleteSiteWithInstances", count: 12 });
+  });
+
+  it("is the plain one for a site without instances", () => {
+    assert.deepEqual(siteDeleteQuestion(0), { key: "deleteConfirm" });
+  });
+
+  it("is the plain one when the count could not be read: it claims nothing", () => {
+    assert.deepEqual(siteDeleteQuestion(null), { key: "deleteConfirm" });
+  });
+
+  it("has its words in every language, each one question naming the subject", () => {
+    for (const language of ["en", "zh-CN"]) {
+      const words = JSON.parse(readFileSync(`messages/${language}/sites.json`, "utf8"));
+      assert.match(words.deleteConfirm, /<strong>\{name\}<\/strong>/, language);
+      assert.doesNotMatch(words.deleteConfirm, /\{count/, language);
+      assert.match(words.confirm.deleteSiteWithInstances, /<strong>\{name\}<\/strong>/, language);
+      assert.match(words.confirm.deleteSiteWithInstances, /\{count, plural, /, language);
+    }
+  });
+});
+
+describe("whether a confirm's subject is still on the page", () => {
+  const view = { siteIds: ["s1", "s2"], instanceIds: ["i1", "i2"], activeInstanceId: "i2" };
+
+  it("looks a site up among the listed sites by its id", () => {
+    assert.equal(sitesConfirmSubjectPresent({ kind: "site", id: "s2", name: "Lab", instanceCount: 3 }, view), true);
+    assert.equal(sitesConfirmSubjectPresent({ kind: "site", id: "s9", name: "Lab", instanceCount: 3 }, view), false);
+    // An instance id is not a site id.
+    assert.equal(sitesConfirmSubjectPresent({ kind: "site", id: "i1", name: "Lab", instanceCount: null }, view), false);
+  });
+
+  it("looks an instance up among the shown site's instances by its id", () => {
+    assert.equal(sitesConfirmSubjectPresent({ kind: "instance", id: "i1", name: "edge" }, view), true);
+    assert.equal(sitesConfirmSubjectPresent({ kind: "instance", id: "i9", name: "edge" }, view), false);
+    assert.equal(sitesConfirmSubjectPresent({ kind: "instance", id: "s1", name: "edge" }, view), false);
+  });
+
+  it("keeps a disconnect only while that instance is the connected one", () => {
+    assert.equal(sitesConfirmSubjectPresent({ kind: "disconnect", id: "i2", name: "edge" }, view), true);
+    // Listed, but not the one the session is on.
+    assert.equal(sitesConfirmSubjectPresent({ kind: "disconnect", id: "i1", name: "edge" }, view), false);
+    assert.equal(
+      sitesConfirmSubjectPresent({ kind: "disconnect", id: "i2", name: "edge" }, { ...view, activeInstanceId: null }),
+      false,
+    );
+    // The connected instance need not be in the shown site's list.
+    assert.equal(
+      sitesConfirmSubjectPresent({ kind: "disconnect", id: "i7", name: "edge" }, { ...view, activeInstanceId: "i7" }),
+      true,
+    );
+  });
+
+  it("never matches by the name shown", () => {
+    assert.equal(sitesConfirmSubjectPresent({ kind: "site", id: "gone", name: "s1", instanceCount: 0 }, view), false);
+    assert.equal(sitesConfirmSubjectPresent({ kind: "instance", id: "gone", name: "i1" }, view), false);
+  });
+});
+
+describe("why an SSH key cannot be generated", () => {
+  const connected = { instanceId: "i1", activeInstanceId: "i1", savedUsername: "admin", draftUsername: "admin" };
+
+  it("is nothing for the connected instance while the username is the saved one", () => {
+    assert.equal(sshKeyGenerationBlock(connected), null);
+    // Padding is trimmed on save, and no saved name equals a blank field.
+    assert.equal(sshKeyGenerationBlock({ ...connected, draftUsername: " admin " }), null);
+    assert.equal(sshKeyGenerationBlock({ ...connected, savedUsername: null, draftUsername: "" }), null);
+    assert.equal(sshKeyGenerationBlock({ ...connected, savedUsername: undefined, draftUsername: "  " }), null);
+    assert.equal(sshKeyGenerationBlock({ ...connected, savedUsername: "", draftUsername: "" }), null);
+  });
+
+  it("asks to connect first when the session is on another instance or on none", () => {
+    // The key is installed through the session's active instance, whichever instance the dialog shows.
+    assert.equal(sshKeyGenerationBlock({ ...connected, activeInstanceId: "i2" }), "sshKeyConnectFirst");
+    assert.equal(sshKeyGenerationBlock({ ...connected, activeInstanceId: null }), "sshKeyConnectFirst");
+    assert.equal(sshKeyGenerationBlock({ ...connected, activeInstanceId: undefined }), "sshKeyConnectFirst");
+    // Also when the username was changed: connecting comes first.
+    assert.equal(sshKeyGenerationBlock({ ...connected, activeInstanceId: "i2", draftUsername: "ops" }), "sshKeyConnectFirst");
+  });
+
+  it("asks to save the username first while the draft differs from the saved one", () => {
+    // A key generated now would go to the typed user while the instance keeps the saved one.
+    assert.equal(sshKeyGenerationBlock({ ...connected, draftUsername: "ops" }), "sshKeySaveUsernameFirst");
+    assert.equal(sshKeyGenerationBlock({ ...connected, draftUsername: "" }), "sshKeySaveUsernameFirst");
+    assert.equal(sshKeyGenerationBlock({ ...connected, savedUsername: null, draftUsername: "ops" }), "sshKeySaveUsernameFirst");
+    assert.equal(sshKeyGenerationBlock({ ...connected, draftUsername: "Admin" }), "sshKeySaveUsernameFirst");
+  });
+
+  it("has a line in every language for each reason", () => {
+    for (const language of ["en", "zh-CN"]) {
+      const words = JSON.parse(readFileSync(`messages/${language}/sites.json`, "utf8")).instanceModal;
+      for (const key of ["sshKeyConnectFirst", "sshKeySaveUsernameFirst"]) {
+        assert.equal(typeof words[key], "string", `${language} ${key}`);
+        assert.ok(words[key].length > 0, `${language} ${key}`);
+      }
+    }
+  });
+
+  it("is what the instance dialog asks; the setup itself is always shown, with the saved username", () => {
+    const source = readFileSync("src/components/sites/InstanceModal.tsx", "utf8");
+    assert.match(source, /sshKeyGenerationBlock\(\{\n\s*instanceId: existing\.id,\n\s*activeInstanceId,\n\s*savedUsername: existing\.ssh_username,\n\s*draftUsername: draft\.sshUsername,\n\s*\}\)/);
+    assert.match(source, /const activeInstanceId = useSessionStore\(\(state\) => state\.activeSession\?\.instance_id\);/);
+    // The reason gates nothing in the dialog: it is handed to the setup, which keeps its status, commands and resets.
+    assert.match(source, /\{isAdmin \? \(\n\s*<SSHKeySetup\n\s*key=\{existing\.id\}\n\s*instanceId=\{existing\.id\}\n\s*instanceName=\{existing\.name\}\n\s*sshUsername=\{existing\.ssh_username\}\n\s*generationBlocked=\{keyGenerationBlock && t\(`instanceModal\.\$\{keyGenerationBlock\}`\)\}\n\s*onBusyChange=\{setKeyBusy\}\n\s*\/>/);
+    assert.equal(source.match(/\bkeyGenerationBlock\b/g)?.length, 3);
+    assert.doesNotMatch(source, /sshUsername=\{draft\./);
+  });
+
+  it("removes only Generate and Regenerate from the setup, and says why in their place", () => {
+    const source = readFileSync("src/components/monitoring/SSHKeySetup.tsx", "utf8");
+    // Each of the three controls that start a generation is rendered only when nothing blocks it.
+    const generators = [...source.matchAll(/onClick=\{handleGenerate\}/g)];
+    assert.equal(generators.length, 3);
+    for (const control of generators) {
+      const before = source.slice(0, control.index);
+      const button = before.lastIndexOf("<Button");
+      assert.match(before.slice(0, button), /!generationBlocked && \(\n\s*$/, `handleGenerate at ${control.index}`);
+    }
+    assert.match(source, /const handleGenerate = async \(\) => \{\n\s*if \(busy \|\| generationBlocked\) return;/);
+    // The reason is one line of one shape, shown in each of the three states.
+    assert.match(source, /const generationNote = generationBlocked \? \(\n\s*<p className="text-sm text-muted-foreground">\{generationBlocked\}<\/p>\n\s*\) : null;/);
+    assert.equal(source.match(/\{(?:[^{}\n]*&& )?generationNote\}/g)?.length, 3);
+    // Nothing else reads it: status, manual commands, Mark configured, Delete and Reset host key stay.
+    assert.equal(source.match(/\bgenerationBlocked\b/g)?.length, 8);
+    for (const kept of ["handleMarkConfigured", "handleDelete", "handleCopy", "setResetOpen(true)"]) {
+      const at = source.indexOf(`onClick={${kept.includes("(") ? `() => ${kept}` : kept}}`);
+      assert.ok(at >= 0, kept);
+    }
+    // The dialog's own notes use the same shape.
+    const modal = readFileSync("src/components/sites/InstanceModal.tsx", "utf8");
+    assert.match(modal, /<p className="text-sm text-muted-foreground">\{t\("instanceModal\.sshKeyAdminOnly"\)\}<\/p>/);
+  });
+});
+
+describe("the instance dialog while it saves or the key setup works", () => {
+  const source = readFileSync("src/components/sites/InstanceModal.tsx", "utf8");
+
+  it("does not close and does not save", () => {
+    assert.match(source, /const busy = loading \|\| keyBusy;/);
+    assert.match(source, /if \(!next && busy\) return;/);
+    assert.match(source, /e\.preventDefault\(\);\n\s*if \(busy\) return;/);
+    assert.match(source, /<Button type="submit" disabled=\{busy\}>/);
+    assert.match(source, /onClick=\{\(\) => handleOpenChange\(false\)\}\n\s*disabled=\{busy\}/);
+  });
+
+  it("does not change tab: the panel left would unmount, and the key setup with it", () => {
+    const triggers = [...source.matchAll(/<TabsTrigger\b[^>]*>/g)].map((match) => match[0]);
+    assert.equal(triggers.length, 3);
+    for (const trigger of triggers) assert.match(trigger, /disabled=\{busy\}/, trigger);
+    assert.doesNotMatch(source, /forceMount/);
+  });
+
+  it("is told by each change of the setup when it starts and ends, one change at a time", () => {
+    const setup = readFileSync("src/components/monitoring/SSHKeySetup.tsx", "utf8");
+    assert.match(setup, /const busy = generating \|\| marking \|\| deleting;/);
+    // Each change reports its start before its first await and its end in `finally`; no effect relays it.
+    for (const name of ["Generating", "Marking", "Deleting"]) {
+      assert.ok(setup.includes(`    onBusyChange?.(true);\n    try {\n      set${name}(true);`), name);
+      assert.ok(setup.includes(`    } finally {\n      set${name}(false);\n      onBusyChange?.(false);\n    }`), name);
+    }
+    assert.equal(setup.match(/onBusyChange\?\.\(/g)?.length, 6);
+    assert.doesNotMatch(setup, /useEffect\(\(\) => \{\n\s*onBusyChange/);
+    // A second change does not start while one runs.
+    for (const [handler, guard] of [
+      ["handleGenerate", "busy || generationBlocked"],
+      ["handleMarkConfigured", "busy"],
+      ["handleDelete", "busy"],
+    ]) {
+      assert.ok(setup.includes(`const ${handler} = async () => {\n    if (${guard}) return;`), handler);
+    }
+    assert.match(source, /onBusyChange=\{setKeyBusy\}/);
+  });
+});
+
+describe("a host and its port as shown", () => {
+  it("joins a name or an IPv4 address and the port with a colon", () => {
+    assert.equal(hostPortText("vyos.example.com", 443), "vyos.example.com:443");
+    assert.equal(hostPortText("192.0.2.1", 8443), "192.0.2.1:8443");
+    assert.equal(hostPortText("192.0.2.1", "8443"), "192.0.2.1:8443");
+  });
+
+  it("brackets an IPv6 address, so its last group is not read as the port", () => {
+    assert.equal(hostPortText("2001:db8::1", 443), "[2001:db8::1]:443");
+    assert.equal(hostPortText("::1", 443), "[::1]:443");
+  });
+
+  it("leaves an address that is already bracketed", () => {
+    assert.equal(hostPortText("[2001:db8::1]", 443), "[2001:db8::1]:443");
+  });
+
+  it("is what the card and the appliance's summary show", () => {
+    assert.match(readFileSync("src/components/sites/InstanceCard.tsx", "utf8"), /\{hostPortText\(instance\.host, instance\.port\)\}/);
+    assert.match(readFileSync("src/app/administration/page.tsx", "utf8"), /address: hostPortText\(instance\.host, instance\.port\),/);
+    for (const language of ["en", "zh-CN"]) {
+      const summary = JSON.parse(readFileSync(`messages/${language}/admin.json`, "utf8")).page.instanceSummary;
+      assert.match(summary, /^\{address\} · /, language);
+      assert.doesNotMatch(summary, /\{host\}|\{port\}/, language);
+    }
   });
 });

@@ -2,14 +2,15 @@
 
 export const dynamic = "force-dynamic";
 
-import { Suspense, useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Loader2, Pencil, Server, Users, KeyRound, Key, Download } from "lucide-react";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { Loader2, Pencil, RefreshCw, Server, Users, KeyRound, Key, Download } from "lucide-react";
 import {
   administrationPathAfterEditorClose,
   administrationTabFromSearch,
@@ -20,6 +21,8 @@ import {
   type InstanceEditorTab,
 } from "@/lib/query-tabs";
 import { hideSiteInventory } from "@/lib/appliance";
+import { answeredMessage } from "@/lib/api-error";
+import { useSession } from "@/lib/auth-client";
 import { useSessionStore } from "@/store/session-store";
 import { sessionService, type Instance, type Site } from "@/lib/api/session";
 import { UserManagement } from "@/components/user-management/UserManagement";
@@ -27,29 +30,56 @@ import { AuthenticationSettings } from "@/components/authentication/Authenticati
 import { ApiTokensPanel } from "@/components/tokens/ApiTokensPanel";
 import { BackupRestoreModal } from "@/components/session/BackupRestoreModal";
 import { InstanceModal } from "@/components/sites/InstanceModal";
+import { hostPortText, isSystemAdministrator } from "@/components/sites/sites-form";
+
+/** The answer of one read of this router's instance, with the request it answers. */
+interface InstanceLoad {
+  reload: number;
+  sites: Site[];
+  instance: Instance | null;
+  error: string | null;
+}
+
+const NO_SITES: Site[] = [];
+
+/** The sites, and the first instance of the first one: the only instance of an appliance. */
+async function readLocalInstance(): Promise<{ sites: Site[]; instance: Instance | null }> {
+  const sites = await sessionService.listSites();
+  const site = sites[0];
+  if (!site) return { sites, instance: null };
+  const instances = await sessionService.listInstances(site.id);
+  return { sites, instance: instances[0] ?? null };
+}
 
 function AdministrationPageInner() {
   const t = useTranslations("admin");
+  const tc = useTranslations("common");
   const router = useRouter();
   const searchParams = useSearchParams();
+  const { data: session } = useSession();
   const { appliance, loadSession } = useSessionStore();
   const [modeReady, setModeReady] = useState(false);
-  const tab: AdministrationTab =
+  // Editing the instance, and backup, preview and restore, need a System Administrator.
+  const canManage = isSystemAdministrator(session?.user);
+  const asked: AdministrationTab =
     administrationTabFromSearch((key) => searchParams.get(key)) ?? "instance";
+  const tab: AdministrationTab = asked === "backup" && !canManage ? "instance" : asked;
 
-  const [sites, setSites] = useState<Site[]>([]);
-  const [instance, setInstance] = useState<Instance | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  // The instance is read once the mode is known, and again whenever `reload` is bumped.
+  const [reload, setReload] = useState(0);
+  const [load, setLoad] = useState<InstanceLoad | null>(null);
+  // The editor is mounted anew per open (`key`), seeded from the instance shown then.
+  const [editor, setEditor] = useState<{ key: number; tab: InstanceEditorTab }>({ key: 0, tab: "basic" });
   const [editOpen, setEditOpen] = useState(false);
-  const [editorInitialTab, setEditorInitialTab] = useState<InstanceEditorTab>("basic");
   const [backupOpen, setBackupOpen] = useState(false);
-  const honoredEdit = useRef<string | null>(null);
+  const [honoredEdit, setHonoredEdit] = useState<string | null>(null);
   const editorTab = instanceEditorTabFromSearch((key) => searchParams.get(key));
 
   useEffect(() => {
     void loadSession().finally(() => setModeReady(true));
   }, [loadSession]);
+
+  const shown = modeReady && hideSiteInventory(appliance);
 
   useEffect(() => {
     if (!modeReady) return;
@@ -58,49 +88,52 @@ function AdministrationPageInner() {
     }
   }, [modeReady, appliance, router]);
 
-  const loadInstance = async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const siteList = await sessionService.listSites();
-      setSites(siteList);
-      const site = siteList[0];
-      if (!site) {
-        setInstance(null);
-        return;
-      }
-      const instances = await sessionService.listInstances(site.id);
-      setInstance(instances[0] ?? null);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : t("page.loadFailed"));
-    } finally {
-      setLoading(false);
-    }
+  useEffect(() => {
+    if (!shown) return;
+    let stale = false;
+    readLocalInstance()
+      .then((answer) => {
+        if (!stale) setLoad({ reload, ...answer, error: null });
+      })
+      .catch((err: unknown) => {
+        if (stale) return;
+        setLoad({ reload, sites: NO_SITES, instance: null, error: answeredMessage(err, t("page.loadFailed")) });
+      });
+    return () => {
+      stale = true;
+    };
+  }, [shown, reload, t]);
+
+  const loading = load?.reload !== reload;
+  const sites = load?.sites ?? NO_SITES;
+  const instance = load?.instance ?? null;
+  const error = load?.error ?? null;
+  const reloadInstance = () => setReload((count) => count + 1);
+  // A saved instance or a restore also changes what the session shows (the sidebar's instance and site names).
+  const reloadAfterChange = () => {
+    reloadInstance();
+    void loadSession();
   };
 
-  useEffect(() => {
-    if (!modeReady || !hideSiteInventory(appliance)) return;
-    void loadInstance();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- load once the mode is known; a language switch re-renders via router.refresh()
-  }, [modeReady, appliance]);
-
-  useEffect(() => {
-    if (!editorTab) {
-      honoredEdit.current = null;
-      return;
-    }
-    const tab = instanceEditorToOpen(editorTab, instance != null, honoredEdit.current);
-    if (!tab) return;
-    honoredEdit.current = tab;
-    setEditorInitialTab(tab);
+  const openEditor = (tab: InstanceEditorTab) => {
+    if (!canManage) return;
+    setEditor((previous) => ({ key: previous.key + 1, tab }));
     setEditOpen(true);
-  }, [editorTab, instance]);
+  };
+
+  // An editor asked for in the URL opens once per query value, after the instance has loaded.
+  const editorToOpen = canManage ? instanceEditorToOpen(editorTab, instance != null, honoredEdit) : null;
+  if (!editorTab && honoredEdit !== null) setHonoredEdit(null);
+  if (editorToOpen) {
+    setHonoredEdit(editorToOpen);
+    openEditor(editorToOpen);
+  }
 
   const setTab = (value: string) => {
     router.replace(`/administration?section=${value}`);
   };
 
-  if (!modeReady || !hideSiteInventory(appliance)) {
+  if (!shown) {
     return null;
   }
 
@@ -130,22 +163,33 @@ function AdministrationPageInner() {
             </TabsTrigger>
             <TabsTrigger value="tokens" className="flex items-center gap-2">
               <Key className="h-4 w-4" />
-              {t("page.tabs.tokens")}
+              {t("tokens.title")}
             </TabsTrigger>
-            <TabsTrigger value="backup" className="flex items-center gap-2">
-              <Download className="h-4 w-4" />
-              {t("page.tabs.backup")}
-            </TabsTrigger>
+            {canManage && (
+              <TabsTrigger value="backup" className="flex items-center gap-2">
+                <Download className="h-4 w-4" />
+                {t("page.tabs.backup")}
+              </TabsTrigger>
+            )}
           </TabsList>
 
           <TabsContent value="instance">
-            {loading ? (
+            {error ? (
+              // Kept while the retry runs, so the page does not flash back to the spinner.
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0 flex-1">
+                  <FormErrorLine message={error} />
+                </div>
+                <Button variant="ghost" size="sm" onClick={reloadInstance} disabled={loading}>
+                  <RefreshCw className={loading ? "h-4 w-4 animate-spin" : "h-4 w-4"} />
+                  {tc("retry")}
+                </Button>
+              </div>
+            ) : loading ? (
               <div className="flex items-center gap-2 text-sm text-muted-foreground">
                 <Loader2 className="h-4 w-4 animate-spin" />
                 {t("page.loadingInstance")}
               </div>
-            ) : error ? (
-              <p className="text-sm text-destructive">{error}</p>
             ) : !instance ? (
               <p className="text-sm text-muted-foreground">{t("page.noInstance")}</p>
             ) : (
@@ -159,22 +203,17 @@ function AdministrationPageInner() {
                 <CardContent className="space-y-3">
                   <p className="text-sm text-muted-foreground">
                     {t("page.instanceSummary", {
-                      host: instance.host,
-                      port: String(instance.port),
+                      address: hostPortText(instance.host, instance.port),
                       version: instance.vyos_version ?? "",
                       timeout: String(instance.timeout),
                     })}
                   </p>
-                  <Button
-                    className="gap-2"
-                    onClick={() => {
-                      setEditorInitialTab("basic");
-                      setEditOpen(true);
-                    }}
-                  >
-                    <Pencil className="h-4 w-4" />
-                    {t("page.editInstance")}
-                  </Button>
+                  {canManage && (
+                    <Button className="gap-2" onClick={() => openEditor("basic")}>
+                      <Pencil className="h-4 w-4" />
+                      {t("page.editInstance")}
+                    </Button>
+                  )}
                 </CardContent>
               </Card>
             )}
@@ -189,45 +228,48 @@ function AdministrationPageInner() {
           <TabsContent value="tokens">
             <ApiTokensPanel />
           </TabsContent>
-          <TabsContent value="backup">
-            <Card>
-              <CardHeader>
-                <CardTitle>{t("page.backupTitle")}</CardTitle>
-                <CardDescription>
-                  {t("page.backupDescription")}
-                </CardDescription>
-              </CardHeader>
-              <CardContent>
-                <Button className="gap-2" onClick={() => setBackupOpen(true)}>
-                  <Download className="h-4 w-4" />
-                  {t("page.backupTitle")}
-                </Button>
-              </CardContent>
-            </Card>
-          </TabsContent>
+          {canManage && (
+            <TabsContent value="backup">
+              <Card>
+                <CardHeader>
+                  <CardTitle>{t("page.backupTitle")}</CardTitle>
+                  <CardDescription>
+                    {t("page.backupDescription")}
+                  </CardDescription>
+                </CardHeader>
+                <CardContent>
+                  <Button className="gap-2" onClick={() => setBackupOpen(true)}>
+                    <Download className="h-4 w-4" />
+                    {t("page.backupTitle")}
+                  </Button>
+                </CardContent>
+              </Card>
+            </TabsContent>
+          )}
         </Tabs>
 
-        <InstanceModal
-          open={editOpen}
-          initialTab={editorInitialTab}
-          onOpenChange={(open) => {
-            setEditOpen(open);
-            if (open || !searchParams.get(INSTANCE_EDITOR_QUERY)) return;
-            router.replace(administrationPathAfterEditorClose(searchParams.toString()));
-          }}
-          onSuccess={() => {
-            void loadInstance();
-          }}
-          existing={instance}
-          sites={sites}
-        />
-        <BackupRestoreModal
-          open={backupOpen}
-          onOpenChange={setBackupOpen}
-          onRestored={() => {
-            void loadInstance();
-          }}
-        />
+        {canManage && (
+          <InstanceModal
+            key={`instance-${editor.key}`}
+            open={editOpen}
+            initialTab={editor.tab}
+            onOpenChange={(open) => {
+              setEditOpen(open);
+              if (open || !searchParams.get(INSTANCE_EDITOR_QUERY)) return;
+              router.replace(administrationPathAfterEditorClose(searchParams.toString()));
+            }}
+            onSuccess={reloadAfterChange}
+            existing={instance}
+            sites={sites}
+          />
+        )}
+        {canManage && (
+          <BackupRestoreModal
+            open={backupOpen}
+            onOpenChange={setBackupOpen}
+            onRestored={reloadAfterChange}
+          />
+        )}
       </div>
     </AppLayout>
   );

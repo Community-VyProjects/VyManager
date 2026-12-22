@@ -6,14 +6,13 @@
       "instance": "This router",
       "users": "Users",
       "authentication": "Authentication",
-      "tokens": "API Tokens",
       "backup": "Backup"
     },
     "loadFailed": "Failed to load instance",
     "loadingInstance": "Loading instance...",
     "noInstance": "No local instance is seeded.",
     "instanceDescription": "Edit API key, version, SSH, commit-confirm, and timeout. Inventory create/move/delete is not available on this device.",
-    "instanceSummary": "{host}:{port} · {version} · timeout {timeout}s",
+    "instanceSummary": "{address} · {version} · timeout {timeout}s",
     "editInstance": "Edit instance",
     "backupTitle": "Backup and restore",
     "backupDescription": "VyManager state (users, instance, grants, OIDC), not router config."

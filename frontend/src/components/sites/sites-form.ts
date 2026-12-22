@@ -1,5 +1,6 @@
 /**
- * Draft, validation and submit logic for the unified site and instance modals.
+ * Draft, validation and submit logic for the unified site and instance modals, and the
+ * decisions of the sites page's confirms and of the SSH key generation in the instance dialog.
  *
  * Create sends the fields the operator filled in. Update diffs the draft
  * against the stored record so an unchanged record sends nothing (except a
@@ -311,4 +312,93 @@ export async function submitInstanceUpdate(
   const data = buildInstanceUpdate(existing, draft);
   if (!data) return null;
   return service.updateInstance(existing.id, data);
+}
+
+// ============================================================================
+// Page confirms: delete a site, delete an instance, disconnect
+// ============================================================================
+
+/**
+ * What a page confirm was opened for. `id` is the stored row id the presence check reads;
+ * `name` is the text shown, taken when the confirm opens so a reload cannot reword it.
+ */
+export type SitesConfirmSubject =
+  | {
+      kind: "site";
+      id: string;
+      name: string;
+      /** The site's instances counted when the confirm opened; null when that read failed. */
+      instanceCount: number | null;
+    }
+  | { kind: "instance"; id: string; name: string }
+  | { kind: "disconnect"; id: string; name: string };
+
+/** What the page shows now, as far as a confirm's subject is concerned. */
+interface SitesConfirmView {
+  siteIds: readonly string[];
+  instanceIds: readonly string[];
+  activeInstanceId: string | null;
+}
+
+/** Whether the row a confirm was opened for is still there: a reload that dropped it closes the confirm. */
+export function sitesConfirmSubjectPresent(subject: SitesConfirmSubject, view: SitesConfirmView): boolean {
+  switch (subject.kind) {
+    case "site":
+      return view.siteIds.includes(subject.id);
+    case "instance":
+      return view.instanceIds.includes(subject.id);
+    case "disconnect":
+      return view.activeInstanceId === subject.id;
+  }
+}
+
+type SiteDeleteQuestion =
+  | { key: "deleteConfirm" }
+  | { key: "confirm.deleteSiteWithInstances"; count: number };
+
+/**
+ * The question a site delete asks: the one naming the instances that go with it only when the
+ * count is known and above zero. An unknown count asks the plain question, it claims nothing.
+ */
+export function siteDeleteQuestion(instanceCount: number | null): SiteDeleteQuestion {
+  return instanceCount !== null && instanceCount > 0
+    ? { key: "confirm.deleteSiteWithInstances", count: instanceCount }
+    : { key: "deleteConfirm" };
+}
+
+// ============================================================================
+// SSH key generation in the instance dialog
+// ============================================================================
+
+/** The message key (`instanceModal.*`) that says what to do before a key can be generated. */
+type SshKeyGenerationBlock = "sshKeyConnectFirst" | "sshKeySaveUsernameFirst";
+
+/**
+ * Why the instance dialog does not offer to generate an SSH key, or null when it does. A generated
+ * key is installed through the session's active instance and for the stored SSH username, so
+ * generation needs the instance to be the connected one and the draft's username to be the saved
+ * one. The rest of the key setup (status, manual commands, delete, host key) is per instance and
+ * is not gated.
+ */
+export function sshKeyGenerationBlock(args: {
+  instanceId: string;
+  activeInstanceId: string | null | undefined;
+  savedUsername: string | null | undefined;
+  draftUsername: string;
+}): SshKeyGenerationBlock | null {
+  if (args.activeInstanceId !== args.instanceId) return "sshKeyConnectFirst";
+  if (emptyToNull(args.draftUsername) !== emptyToNull(storedText(args.savedUsername))) {
+    return "sshKeySaveUsernameFirst";
+  }
+  return null;
+}
+
+// ============================================================================
+// Shown values
+// ============================================================================
+
+/** `host:port` as shown; an IPv6 literal gets brackets, so its last group is not read as the port. */
+export function hostPortText(host: string, port: number | string): string {
+  const bracketed = host.includes(":") && !host.startsWith("[") ? `[${host}]` : host;
+  return `${bracketed}:${port}`;
 }
