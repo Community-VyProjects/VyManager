@@ -51,9 +51,7 @@
   },
   "delete": {
     "deleteFailed": "删除 VRF 失败",
-    "description": "这将永久删除 VRF <strong>{name}</strong> 及其所有关联配置，包括协议、路由和服务。",
-    "typeToConfirm": "输入 <strong>{name}</strong> 以确认删除。",
-    "vrfName": "VRF 名称"
+    "description": "删除 VRF <strong>{name}</strong> 及其协议、路由和服务？"
   },
   "settings": {
     "saveFailed": "保存设置失败",

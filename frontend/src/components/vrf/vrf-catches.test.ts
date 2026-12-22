@@ -130,10 +130,9 @@ describe("the VRF and BGP dialogs", () => {
     assert.deepEqual(check("<Dialog open={open}>"), ["x.tsx:1 (no onOpenChange found)"]);
   });
 
-  it("keep the VRF dialogs open while they save or delete", () => {
+  it("keep the VRF dialogs open while they save", () => {
     const read = (name: string) => readFileSync(`src/components/vrf/${name}`, "utf8");
     assert.match(read("CreateVrfModal.tsx"), /const handleClose = \(isOpen: boolean\) => \{\n\s*if \(!isOpen && saving\) return;/);
-    assert.match(read("DeleteVrfModal.tsx"), /const handleClose = \(isOpen: boolean\) => \{\n\s*if \(!isOpen && deleting\) return;/);
     const failover = read("FailoverRouteModal.tsx");
     assert.match(failover, /const handleOpenChange = \(next: boolean\) => \{\n\s*if \(!next && saving\) return;/);
     assert.match(failover, /<Dialog open=\{open\} onOpenChange=\{handleOpenChange\}>/);

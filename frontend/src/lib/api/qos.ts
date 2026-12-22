@@ -286,7 +286,7 @@ class QoSService {
   }
 
   /** Deletes the policy and, in the same commit, the bindings that name it. */
-  async deletePolicy(policy: QoSPolicy, interfaces: QoSInterface[]): Promise<VyOSResponse> {
+  async deletePolicy(policy: Pick<QoSPolicy, "type" | "name">, interfaces: QoSInterface[]): Promise<VyOSResponse> {
     return this.batchConfigure(qosDeletePolicyOps(policy, interfaces));
   }
 

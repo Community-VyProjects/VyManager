@@ -22,7 +22,7 @@ import {
   qosBindingProblem,
   type QoSBindingDraft,
 } from "@/lib/api/qos-save-ops";
-import { thrownMessage } from "@/lib/api-error";
+import { caughtMessage } from "@/lib/api-error";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { useQoSText } from "./QoSFieldForm";
 
@@ -82,7 +82,7 @@ export function QoSInterfaceModal({
       onSuccess();
       onOpenChange(false);
     } catch (err) {
-      setError(thrownMessage(err, t("errors.saveBinding")));
+      setError(caughtMessage(err, t("errors.saveBinding")));
     } finally {
       setSaving(false);
     }

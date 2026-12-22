@@ -11,6 +11,7 @@ import {
   qosDeleteBindingOps,
   qosDeleteOps,
   qosDeletePolicyOps,
+  qosDeleteSubjectPresent,
   qosDeleteTmgOps,
   qosMatchDraft,
   qosNextId,
@@ -1180,6 +1181,32 @@ describe("bindings and deletes", () => {
       op("delete_policy", "limiter,lim"),
     ]);
     assert.deepEqual(record(qosDeletePolicyOps(lim, [])), [op("delete_policy", "limiter,lim")]);
+  });
+
+  it("a policy delete needs only the policy type and name", () => {
+    assert.deepEqual(record(qosDeletePolicyOps({ type: "limiter", name: "lim" }, [binding("eth2", "lim", "other")])), [
+      op("delete_interface_ingress", "eth2"),
+      op("delete_policy", "limiter,lim"),
+    ]);
+  });
+
+  it("a delete subject is present only while the loaded config still holds it", () => {
+    const policy = policyOf({ ...qosPolicyDraft(null, "shaper"), name: "shp" });
+    const group: QoSTrafficMatchGroup = { name: "voice", description: null, match_groups: [], matches: [] };
+    const config = { configured: true, policies: [policy], interfaces: [binding("eth0", "shp", null)], traffic_match_groups: [group] };
+    assert.equal(qosDeleteSubjectPresent(config, { kind: "policy", type: "shaper", name: "shp" }), true);
+    // The same name under another type is another policy.
+    assert.equal(qosDeleteSubjectPresent(config, { kind: "policy", type: "limiter", name: "shp" }), false);
+    assert.equal(qosDeleteSubjectPresent(config, { kind: "policy", type: "shaper", name: "gone" }), false);
+    assert.equal(qosDeleteSubjectPresent(config, { kind: "binding", name: "eth0" }), true);
+    assert.equal(qosDeleteSubjectPresent(config, { kind: "binding", name: "eth1" }), false);
+    assert.equal(qosDeleteSubjectPresent(config, { kind: "tmg", name: "voice" }), true);
+    assert.equal(qosDeleteSubjectPresent(config, { kind: "tmg", name: "shp" }), false);
+    assert.equal(qosDeleteSubjectPresent(config, { kind: "qos" }), true);
+    // A bare `qos` node is still there to delete; an absent one is not.
+    const bare = { configured: true, policies: [], interfaces: [], traffic_match_groups: [] };
+    assert.equal(qosDeleteSubjectPresent(bare, { kind: "qos" }), true);
+    assert.equal(qosDeleteSubjectPresent({ ...bare, configured: false }, { kind: "qos" }), false);
   });
 
   it("whole-object deletes", () => {

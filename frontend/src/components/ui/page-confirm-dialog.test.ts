@@ -41,6 +41,7 @@ const CALLERS = [
   "src/components/ospfv3/Ospfv3Content.tsx",
   "src/components/pim/PimContent.tsx",
   "src/components/pim6/Pim6Content.tsx",
+  "src/components/qos/QoSContent.tsx",
   "src/components/rip/RipContent.tsx",
   "src/components/ripng/RipngContent.tsx",
   "src/components/rpki/RpkiContent.tsx",
@@ -77,6 +78,7 @@ const CALLERS = [
   "src/components/system/settings/TaskSchedulerPanel.tsx",
   "src/components/system/settings/UserManagementPanel.tsx",
   "src/components/traffic-engineering/TrafficEngineeringContent.tsx",
+  "src/components/vrf/VrfContent.tsx",
   "src/components/vrf/VrfStaticRoutesTab.tsx",
 ];
 const REMOVED_COPIES = [
@@ -119,6 +121,7 @@ const REMOVED_COPIES = [
   "src/components/ospfv3/DeleteOspfv3Modal.tsx",
   "src/components/pim/DeletePimItemModal.tsx",
   "src/components/pim6/DeletePim6ItemModal.tsx",
+  "src/components/qos/QoSConfirmDeleteModal.tsx",
   "src/components/rip/DeleteRipModal.tsx",
   "src/components/ripng/DeleteRipngModal.tsx",
   "src/components/routing/DeleteArpEntryModal.tsx",
@@ -143,6 +146,7 @@ const REMOVED_COPIES = [
   "src/components/vpn/l2tp/DeleteConfirmModal.tsx",
   "src/components/vpn/DeleteInterfaceModal.tsx",
   "src/components/vpn/DeletePeerModal.tsx",
+  "src/components/vrf/DeleteVrfModal.tsx",
 ];
 
 describe("page confirm dialog", () => {
@@ -609,5 +613,38 @@ describe("page confirm dialog", () => {
     // The VRF client still answers a refused commit with success:false.
     assert.match(vrfTab, /throwIfFailed\(await vrfService\.deleteStatic\(subject\.vrf\)\);/);
     assert.match(failover, /run: \(\) => failoverService\.deleteRoute\(destination\),/);
+  });
+
+  it("builds the QoS deletes each render and closes the confirm when a refresh drops its subject", () => {
+    const page = read("src/components/qos/QoSContent.tsx");
+    assert.match(page, /<PageConfirmDialog\n\s*open=\{confirmOpen\}\n\s*onOpenChange=\{setConfirmOpen\}\n\s*action=\{confirmSubject && pageConfirm\(confirmSubject\)\}\n\s*\/>/);
+    assert.equal(page.match(/<PageConfirmDialog\b/g)?.length, 1);
+    assert.equal(page.match(/setConfirmSubject\(/g)?.length, 1);
+    assert.match(page, /const openDelete = \(subject: QoSDeleteSubject\) => \{\n\s*if \(!hasWrite\) return;/);
+    assert.match(page, /const subjectPresent = !!confirmSubject && qosDeleteSubjectPresent\(config, confirmSubject\);\n\s*if \(confirmOpen && !subjectPresent\) setConfirmOpen\(false\);/);
+    assert.match(page, /const shared = \{ destructive: true, onSuccess: \(\) => void reload\(\) \};/);
+    // The policy delete reads the bindings on screen, and each kind keeps its own failure text.
+    assert.match(page, /run: \(\) => qosService\.deletePolicy\(subject, config\.interfaces\),/);
+    for (const key of ["deletePolicy", "deleteBinding", "deleteGroup", "deleteQos"]) {
+      assert.equal(page.split(`failedMessage: t("errors.${key}"),`).length, 2, key);
+    }
+    assert.match(page, /new Intl\.ListFormat\(locale, \{ type: "conjunction" \}\)\.format\(bound\)/);
+    assert.doesNotMatch(page, /setDeleteSaving|setDeleteError|handleDelete|deleteTarget/);
+  });
+
+  it("names the VRF the confirm was opened for and closes it when another VRF is shown", () => {
+    const page = read("src/components/vrf/VrfContent.tsx");
+    assert.match(page, /<PageConfirmDialog\n\s*open=\{confirmOpen\}\n\s*onOpenChange=\{setConfirmOpen\}\n\s*action=\{confirmName === null \? null : deleteConfirm\(confirmName\)\}\n\s*\/>/);
+    assert.equal(page.match(/<PageConfirmDialog\b/g)?.length, 1);
+    assert.match(page, /const openDelete = \(\) => \{\n\s*if \(!canWrite\) return;\n\s*setConfirmName\(vrf\.name\);/);
+    assert.equal(page.match(/setConfirmName\(/g)?.length, 1);
+    assert.match(page, /if \(confirmOpen && confirmName !== vrf\.name\) setConfirmOpen\(false\);/);
+    // The VRF client answers a refused commit with success:false.
+    assert.match(page, /throwIfFailed\(await vrfService\.deleteVrf\(name\)\);/);
+    assert.match(page, /onSuccess: onVrfDeleted,/);
+    for (const locale of ["en", "zh-CN"]) {
+      const keys = Object.keys(JSON.parse(read(`messages/${locale}/vrf.json`)).delete);
+      assert.deepEqual(keys, ["deleteFailed", "description"], locale);
+    }
   });
 });
