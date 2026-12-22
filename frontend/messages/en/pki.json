@@ -89,6 +89,7 @@
     "copy": "Copy",
     "hide": "Hide",
     "reveal": "Reveal",
+    "revealFailed": "Failed to reveal the value",
     "crlEntries": "CRL Entries ({count})",
     "crlNumber": "CRL #{number}",
     "acmeConfig": "ACME Configuration",

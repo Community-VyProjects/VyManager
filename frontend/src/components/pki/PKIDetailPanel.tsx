@@ -13,6 +13,9 @@ import {
   SheetDescription,
 } from "@/components/ui/sheet";
 import { Copy, Check, Eye, EyeOff, Loader2, ShieldCheck, FileText, Key, Terminal, Lock } from "lucide-react";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { answeredMessage } from "@/lib/api-error";
+import { copyText } from "@/lib/clipboard";
 import { pkiService } from "@/lib/api/pki";
 import type {
   PKICA,
@@ -64,22 +67,9 @@ function CopyButton({ value, label }: { value: string; label?: string }) {
   const [copied, setCopied] = useState(false);
 
   const handleCopy = useCallback(async () => {
-    try {
-      await navigator.clipboard.writeText(value);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      const ta = document.createElement("textarea");
-      ta.value = value;
-      ta.style.position = "fixed";
-      ta.style.opacity = "0";
-      document.body.appendChild(ta);
-      ta.select();
-      document.execCommand("copy");
-      document.body.removeChild(ta);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    }
+    if (!(await copyText(value))) return;
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
   }, [value]);
 
   return (
@@ -109,6 +99,7 @@ function RevealableField({
   const [revealed, setRevealed] = useState(false);
   const [value, setValue] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const handleReveal = async () => {
     if (revealed) {
@@ -116,12 +107,17 @@ function RevealableField({
       return;
     }
     setLoading(true);
+    setError(null);
     try {
       const val = await pkiService.revealValue(itemType, itemName, field);
+      if (!val) {
+        setError(t("detail.revealFailed"));
+        return;
+      }
       setValue(val);
       setRevealed(true);
-    } catch {
-      setValue(null);
+    } catch (err) {
+      setError(answeredMessage(err, t("detail.revealFailed")));
     } finally {
       setLoading(false);
     }
@@ -146,6 +142,7 @@ function RevealableField({
           </Button>
         </div>
       </div>
+      <FormErrorLine message={error} />
       {revealed && value && (
         <pre className="text-xs font-mono bg-muted rounded-md p-3 max-h-48 overflow-auto break-all whitespace-pre-wrap border">
           {formatPem(value, pemField || field)}

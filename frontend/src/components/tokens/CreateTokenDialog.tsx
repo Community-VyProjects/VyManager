@@ -25,7 +25,8 @@ import {
 import { AlertCircle, Check, Copy, KeyRound } from "lucide-react";
 import { tokenService, type CreateTokenRequest } from "@/lib/api/tokens";
 import { sessionService, type Site, type Instance } from "@/lib/api/session";
-import { ApiError } from "@/lib/types/api";
+import { answeredMessage } from "@/lib/api-error";
+import { copyText } from "@/lib/clipboard";
 
 interface CreateTokenDialogProps {
   open: boolean;
@@ -139,21 +140,26 @@ export function CreateTokenDialog({ open, onOpenChange, onCreated }: CreateToken
       setCreatedToken(result.token);
       onCreated();
     } catch (err) {
-      setError((err as ApiError).message || t("createToken.createFailed"));
+      setError(answeredMessage(err, t("createToken.createFailed")));
     } finally {
       setSubmitting(false);
     }
   };
 
   const copyToken = async () => {
-    if (!createdToken) return;
-    await navigator.clipboard.writeText(createdToken);
+    if (!createdToken || !(await copyText(createdToken))) return;
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
 
+  // Closing waits for a create in flight: its answer holds the only copy of the token.
+  const handleOpenChange = (next: boolean) => {
+    if (!next && submitting) return;
+    onOpenChange(next);
+  };
+
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="max-w-lg max-h-[85vh] overflow-y-auto">
         {createdToken ? (
           <>
@@ -175,7 +181,7 @@ export function CreateTokenDialog({ open, onOpenChange, onCreated }: CreateToken
               </Button>
             </div>
             <DialogFooter>
-              <Button onClick={() => onOpenChange(false)}>{t("createToken.done")}</Button>
+              <Button onClick={() => handleOpenChange(false)}>{t("createToken.done")}</Button>
             </DialogFooter>
           </>
         ) : (
@@ -314,7 +320,7 @@ export function CreateTokenDialog({ open, onOpenChange, onCreated }: CreateToken
             </div>
 
             <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+              <Button type="button" variant="outline" onClick={() => handleOpenChange(false)}>
                 {tc("cancel")}
               </Button>
               <Button type="submit" disabled={submitting || !name.trim()}>

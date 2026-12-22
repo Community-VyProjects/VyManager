@@ -10,6 +10,7 @@
 import { apiClient } from "./client";
 import { orgQuery } from "./org-context";
 import { ApiError } from "@/lib/types/api";
+import { downloadBlob } from "@/lib/download";
 
 // ============================================================================
 // TypeScript Interfaces
@@ -182,6 +183,15 @@ export interface RestoreSummary {
 // Session Service
 // ============================================================================
 
+/**
+ * What a refused backup or restore request throws: the backend's own `detail` as an `Error`,
+ * else an `ApiError` with no text, for which the caller shows its translated message.
+ */
+function refusedAnswer(status: number, data: unknown): Error | ApiError {
+  const detail = data && typeof data === "object" ? (data as { detail?: unknown }).detail : null;
+  return typeof detail === "string" && detail.trim() ? new Error(detail) : { message: "", status };
+}
+
 export class SessionService {
   async getOnboardingStatus(): Promise<OnboardingStatus> {
     return apiClient.get<OnboardingStatus>("/session/onboarding-status");
@@ -310,7 +320,7 @@ export class SessionService {
 
     if (!response.ok) {
       const data = await response.json().catch(() => null);
-      throw new Error(data?.detail || `Backup failed: ${response.statusText}`);
+      throw refusedAnswer(response.status, data);
     }
 
     const contentDisposition = response.headers.get("Content-Disposition");
@@ -320,15 +330,7 @@ export class SessionService {
       if (match) filename = match[1];
     }
 
-    const blob = await response.blob();
-    const url = window.URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    window.URL.revokeObjectURL(url);
-    document.body.removeChild(a);
+    downloadBlob(filename, await response.blob());
   }
 
   /**
@@ -380,7 +382,7 @@ export class SessionService {
 
     const data = await response.json().catch(() => null);
     if (!response.ok) {
-      throw new Error(data?.detail || `Request failed: ${response.statusText}`);
+      throw refusedAnswer(response.status, data);
     }
     return data;
   }

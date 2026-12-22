@@ -13,7 +13,10 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import { Download, Search, Trash2, X } from "lucide-react";
+import { Copy, Download, Search, Trash2, X } from "lucide-react";
+import { copyText } from "@/lib/clipboard";
+import { downloadText, stampedFilename } from "@/lib/download";
+import { logCsv } from "@/lib/monitoring/log-csv";
 import { LogEntry, LogSeverity, parseLogLine, parseChunks } from "@/lib/monitoring/parsers";
 import { cn } from "@/lib/utils";
 
@@ -141,21 +144,12 @@ export function LogTable({ output, isRunning, onClear }: LogTableProps) {
   );
 
   const exportCSV = () => {
-    const headers = ["Timestamp", "Severity", "Hostname", "Process", "PID", "Message"];
-    const rows = filteredEntries.map((e) => [
-      e.timestamp, e.severity, e.hostname, e.process, e.pid,
-      `"${e.message.replace(/"/g, '""')}"`,
-    ]);
-    const csv = [headers.join(","), ...rows.map((r) => r.join(","))].join("\n");
-    const blob = new Blob([csv], { type: "text/csv" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `log-${new Date().toISOString().slice(0, 19).replace(/:/g, "-")}.csv`;
-    document.body.appendChild(a);
-    a.click();
-    URL.revokeObjectURL(url);
-    document.body.removeChild(a);
+    downloadText(stampedFilename("log", "csv"), logCsv(filteredEntries), "text/csv");
+  };
+
+  const copyValue = (value: string) => {
+    void copyText(value);
+    setContextMenu(null);
   };
 
   const handleClear = () => {
@@ -331,8 +325,8 @@ export function LogTable({ output, isRunning, onClear }: LogTableProps) {
               <Search className="h-3.5 w-3.5 text-muted-foreground" />
               {t("table.addToFilter")}
             </button>
-            <button className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-xs hover:bg-muted transition-colors text-left" onClick={() => { navigator.clipboard.writeText(contextMenu.value).catch(() => {}); setContextMenu(null); }}>
-              <Download className="h-3.5 w-3.5 text-muted-foreground" />
+            <button className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-xs hover:bg-muted transition-colors text-left" onClick={() => copyValue(contextMenu.value)}>
+              <Copy className="h-3.5 w-3.5 text-muted-foreground" />
               {t("table.copyValue")}
             </button>
           </div>

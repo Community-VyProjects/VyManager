@@ -89,6 +89,7 @@
     "copy": "复制",
     "hide": "隐藏",
     "reveal": "显示",
+    "revealFailed": "显示该值失败",
     "crlEntries": "CRL 条目（{count}）",
     "crlNumber": "CRL #{number}",
     "acmeConfig": "ACME 配置",

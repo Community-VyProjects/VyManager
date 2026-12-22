@@ -6,7 +6,8 @@ import { Button } from "@/components/ui/button";
 import { AlertCircle, Check, Copy, Key, Loader2, RefreshCw, Trash2 } from "lucide-react";
 import { monitoringService, SSHKeyStatus } from "@/lib/api/monitoring";
 import { systemSettingsService } from "@/lib/api/system-settings";
-import { thrownMessage } from "@/lib/api-error";
+import { caughtMessage } from "@/lib/api-error";
+import { copyText } from "@/lib/clipboard";
 import { opensshPublicKeyParts } from "@/lib/ssh-public-key";
 import { KEY_NAME, installGenerated } from "./ssh-key-install";
 
@@ -39,7 +40,7 @@ export function SSHKeySetup({ instanceId, sshUsername, onConfigured }: SSHKeySet
       setError(null);
       await refreshStatus();
     } catch (err: unknown) {
-      setError(thrownMessage(err, t("sshKey.loadFailed")));
+      setError(caughtMessage(err, t("sshKey.loadFailed")));
     } finally {
       setLoading(false);
     }
@@ -67,7 +68,7 @@ export function SSHKeySetup({ instanceId, sshUsername, onConfigured }: SSHKeySet
         onConfigured?.();
       }
     } catch (err: unknown) {
-      const message = thrownMessage(err, t("sshKey.generateFailed"));
+      const message = caughtMessage(err, t("sshKey.generateFailed"));
       setError(message);
       try {
         await refreshStatus();
@@ -80,22 +81,9 @@ export function SSHKeySetup({ instanceId, sshUsername, onConfigured }: SSHKeySet
   };
 
   const handleCopy = async () => {
-    if (!status?.public_key) return;
-    try {
-      await navigator.clipboard.writeText(status.public_key);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      // Fallback for non-secure contexts
-      const textArea = document.createElement("textarea");
-      textArea.value = status.public_key;
-      document.body.appendChild(textArea);
-      textArea.select();
-      document.execCommand("copy");
-      document.body.removeChild(textArea);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    }
+    if (!status?.public_key || !(await copyText(status.public_key))) return;
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
   };
 
   const handleMarkConfigured = async () => {
@@ -106,7 +94,7 @@ export function SSHKeySetup({ instanceId, sshUsername, onConfigured }: SSHKeySet
       await loadStatus();
       onConfigured?.();
     } catch (err: unknown) {
-      setError(thrownMessage(err, t("sshKey.markFailed")));
+      setError(caughtMessage(err, t("sshKey.markFailed")));
     } finally {
       setMarking(false);
     }
@@ -119,7 +107,7 @@ export function SSHKeySetup({ instanceId, sshUsername, onConfigured }: SSHKeySet
       await monitoringService.deleteSSHKey(instanceId);
       await loadStatus();
     } catch (err: unknown) {
-      setError(thrownMessage(err, t("sshKey.deleteFailed")));
+      setError(caughtMessage(err, t("sshKey.deleteFailed")));
     } finally {
       setDeleting(false);
     }
@@ -134,7 +122,7 @@ export function SSHKeySetup({ instanceId, sshUsername, onConfigured }: SSHKeySet
       await monitoringService.resetSSHHostKey(instanceId);
       setHostKeyReset(true);
     } catch (err: unknown) {
-      setError(thrownMessage(err, t("sshKey.resetHostKeyFailed")));
+      setError(caughtMessage(err, t("sshKey.resetHostKeyFailed")));
     } finally {
       setResettingHostKey(false);
     }
