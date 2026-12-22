@@ -18,6 +18,7 @@ import {
   matchGroupTypes,
   plain,
   type NATRuleFields,
+  type NATRuleKind,
 } from "./nat-save-ops";
 import { buildNatReorderItems } from "./nat-reorder";
 import { natService, type DestinationNATRule, type NATBatchRequest, type SourceNATRule, type StaticNATRule } from "./nat";
@@ -64,7 +65,7 @@ const STATIC: StaticNATRule = {
   log: true,
 };
 
-function ops(kind: "source" | "destination", original: SourceNATRule | DestinationNATRule | null, fields: NATRuleFields) {
+function ops(kind: NATRuleKind, original: SourceNATRule | DestinationNATRule | null, fields: NATRuleFields) {
   return kind === "source"
     ? sourceRuleOps(original as SourceNATRule | null, fields, FQDN)
     : destinationRuleOps(original as DestinationNATRule | null, fields, FQDN);

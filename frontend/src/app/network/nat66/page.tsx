@@ -48,13 +48,11 @@ import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { answeredMessage } from "@/lib/api-error";
-import { NAT66_FIRST_RULE, NAT66_RULE_RANGE, nextNAT66RuleNumber } from "@/lib/api/nat66-save-ops";
-
-type RuleType = "source" | "destination";
+import { NAT66_FIRST_RULE, NAT66_RULE_RANGE, nextNAT66RuleNumber, type NAT66RuleType } from "@/lib/api/nat66-save-ops";
 
 /** The rule a page confirm deletes. */
 interface ConfirmSubject {
-  type: RuleType;
+  type: NAT66RuleType;
   number: number;
 }
 
@@ -62,7 +60,7 @@ export default function NAT66Page() {
   const { canRead, canWrite, isLoading: permissionsLoading } = usePermissions();
   const t = useTranslations("nat66");
   const tc = useTranslations("common");
-  const [selectedType, setSelectedType] = useState<RuleType>("source");
+  const [selectedType, setSelectedType] = useState<NAT66RuleType>("source");
   const [config, setConfig] = useState<NAT66ConfigResponse | null>(null);
   const [capabilities, setCapabilities] = useState<NAT66Capabilities | null>(null);
   const [groupsConfig, setGroupsConfig] = useState<GroupsConfigResponse | null>(null);
@@ -121,14 +119,14 @@ export default function NAT66Page() {
   const destinationRules = config?.destination_rules ?? [];
   const hasWriteAccess = canWrite(FeatureGroup.NAT66);
   const groupsSupported = capabilities?.features?.groups?.supported ?? false;
-  const rulesOf = (type: RuleType): (NAT66SourceRule | NAT66DestinationRule)[] =>
+  const rulesOf = (type: NAT66RuleType): (NAT66SourceRule | NAT66DestinationRule)[] =>
     type === "source" ? sourceRules : destinationRules;
 
   const currentRules = rulesOf(selectedType);
 
   const nextRuleNumber = nextNAT66RuleNumber(currentRules);
 
-  const selectType = (type: RuleType) => {
+  const selectType = (type: NAT66RuleType) => {
     setSelectedType(type);
     setSearchQuery("");
   };

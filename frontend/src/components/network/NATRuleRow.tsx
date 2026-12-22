@@ -19,7 +19,6 @@ import type { GroupsConfigResponse } from "@/lib/api/types/firewall-groups";
 import { natGroupMembers } from "./nat-groups";
 import { cn } from "@/lib/utils";
 
-
 /** Members of a configured group, looked up by its CLI type (`address-group`, `interface-group`) and name. */
 type GroupMembers = (type: string, name: string) => string[];
 
