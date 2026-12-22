@@ -105,7 +105,7 @@
   },
   "apiCertificate": {
     "loadFailed": "Failed to load the pinned certificate",
-    "notPinned": "No certificate is pinned. The next connection pins the one the router presents.",
+    "notPinned": "No certificate is pinned.",
     "reset": "Reset pinned certificate",
     "resetConfirm": "Reset the pinned API certificate of <strong>{name}</strong>?",
     "resetFailed": "Failed to reset the pinned certificate",

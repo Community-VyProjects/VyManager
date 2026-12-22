@@ -367,6 +367,13 @@ def test_replace_restore_reinserts_pins_after_instance_cascade():
         conn=cast(asyncpg.Connection, conn),
     ))
     assert result.success is True
+    # The pinned API certificates are read again once the restore is committed, and a backup
+    # from before they were kept says that every router is pinned anew.
+    from utils import api_cert
+
+    assert request.state.after_commit.count(api_cert.reload) == 1
+    assert result.data is not None
+    assert any("holds no pinned API certificates" in warning for warning in result.data["warnings"])
     assert conn.cascaded is True
     assert conn.pin_after_cascade is True
     assert ("old", "9.9.9.9", 22) not in conn.pins
@@ -483,6 +490,11 @@ def test_merge_restore_upserts_pins_on_the_composite_key():
     assert result.success is True
     restored = result.data
     assert restored is not None
+    from utils import api_cert
+
+    assert request.state.after_commit.count(api_cert.reload) == 1
+    # A merge deletes no pin, so it has nothing to say about a backup without them.
+    assert not any("pinned API certificates" in warning for warning in restored["warnings"])
     assert restored["updated"]["ssh_host_keys"] == 1
     assert conn.pins[("inst-1", "10.0.0.1", 22)] == "ssh-ed25519 BBBB"
     assert 'ON CONFLICT ("id")' not in conn.host_key_sql
@@ -500,6 +512,106 @@ def test_host_key_merge_conflicts_on_the_composite_key():
     )
     assert 'ON CONFLICT ("instanceId", "host", "port")' in sql
     assert "ON CONFLICT (id)" not in sql
+
+
+def test_backup_keeps_api_certificate_pins_with_instances():
+    from routers.session.session import BACKUP_CONFLICT_KEYS, BACKUP_EXCLUDED_TABLES, BACKUP_TABLES, _build_insert
+
+    assert "api_certificate_pins" in BACKUP_TABLES
+    assert "api_certificate_pins" not in BACKUP_EXCLUDED_TABLES
+    assert BACKUP_TABLES.index("api_certificate_pins") > BACKUP_TABLES.index("instances")
+    sql = _build_insert(
+        "api_certificate_pins",
+        ["instanceId", "host", "port", "fingerprint"],
+        {"instanceId": "text", "host": "text", "port": "int4", "fingerprint": "text"},
+        merge=True,
+        conflict=BACKUP_CONFLICT_KEYS["api_certificate_pins"],
+    )
+    assert 'ON CONFLICT ("instanceId", "host", "port")' in sql
+
+
+def test_a_replace_restore_with_pinned_certificates_has_no_pin_warning():
+    """Only a backup without the table (made before the pins were kept) gets the warning."""
+    import asyncio
+    from types import SimpleNamespace
+    from typing import Any, cast
+
+    import asyncpg
+    from fastapi import Request, UploadFile
+    from backup_crypto import encrypt_backup
+    from routers.session.session import restore_backup
+
+    blob = encrypt_backup({
+        "format_version": 1,
+        "tables": {
+            "users": [{"id": "admin", "email": "a@example.com", "role": "ADMIN"}],
+            "sites": [{"id": "site-1", "name": "lab", "orgId": "default"}],
+            "instances": [{"id": "inst-1", "siteId": "site-1", "name": "lab", "host": "10.0.0.1"}],
+            "api_certificate_pins": [
+                {"instanceId": "inst-1", "host": "10.0.0.1", "port": 443, "fingerprint": "AA:BB"},
+            ],
+        },
+    }, "pw")
+
+    class _Upload:
+        async def read(self):
+            return blob
+
+    class _Conn:
+        def __init__(self):
+            self.pins: list = []
+
+        def transaction(self):
+            conn = self
+
+            class _Tx:
+                async def __aenter__(self):
+                    return conn
+
+                async def __aexit__(self, *args):
+                    return False
+
+            return _Tx()
+
+        async def fetchval(self, query, *args):
+            if "SELECT role" in query:
+                return "ADMIN"
+            if "COUNT" in query:
+                return 1
+            if 'INSERT INTO "api_certificate_pins"' in query:
+                self.pins.append(args)
+            return True
+
+        async def fetch(self, query, *args):
+            if query == 'SELECT id FROM "instances"':
+                return []
+            columns = {
+                "api_certificate_pins": [
+                    ("instanceId", "text"), ("host", "text"), ("port", "int4"), ("fingerprint", "text"),
+                ],
+            }
+            table = args[0] if args else ""
+            return [
+                {"column_name": name, "udt_name": udt}
+                for name, udt in columns.get(table, [("id", "text")])
+            ]
+
+        async def execute(self, query, *args):
+            return None
+
+    conn = _Conn()
+    request = SimpleNamespace(state=SimpleNamespace(user={"id": "admin"}))
+    result = asyncio.run(restore_backup(
+        cast(Request, request),
+        file=cast(UploadFile, _Upload()),
+        passphrase="pw",
+        mode="replace",
+        confirm="replace",
+        conn=cast(asyncpg.Connection, cast(Any, conn)),
+    ))
+    assert result.data is not None
+    assert not any("pinned API certificates" in warning for warning in result.data["warnings"])
+    assert [tuple(str(value) for value in pin) for pin in conn.pins] == [("inst-1", "10.0.0.1", "443", "AA:BB")]
 
 
 def test_backup_lists_layouts_after_users():

@@ -166,8 +166,11 @@ class RouterRefusedRead(ValueError):
         self.response = response
 
 
-def _certificate_refused(exc: BaseException) -> Optional[str]:
-    """Why the router's certificate was refused, when that is what a transport failure was; else None."""
+def certificate_refused(exc: BaseException) -> Optional[str]:
+    """Why the router's certificate was refused, when that is what a transport failure was; else None.
+
+    The text can be shown (``utils.api_cert``): it names no address and nothing of the request.
+    """
     for cause in _causes(exc):
         if isinstance(cause, api_cert.ApiCertificateRefused):
             return cause.detail
@@ -182,7 +185,7 @@ def _transport_failure(exc: Exception, endpoint: str) -> ApiResponse:
     broke after the request may have been sent.
     """
     logger.warning("VyOS API /%s request failed: %s", endpoint, type(exc).__name__, exc_info=True)
-    refused = _certificate_refused(exc)
+    refused = certificate_refused(exc)
     if refused is not None:
         return ApiResponse(status=503, request={}, result={}, error=refused)
     if any(isinstance(cause, _NOT_SENT_ERRORS) or _raised_in_handshake(cause) for cause in _causes(exc)):
@@ -1696,16 +1699,7 @@ class VyOSService:
             return cached
 
         # Fetch full config using pyvyos show() with JSON output
-        try:
-            response = self.device.show(path=["configuration", "json", "pretty"])
-        except _requests.exceptions.RequestException as exc:
-            refused = _certificate_refused(exc)
-            if refused is None:
-                raise
-            # Said in words that can be shown: every page reads the config first.
-            from fastapi import HTTPException
-
-            raise HTTPException(status_code=503, detail=refused) from exc
+        response = self.device.show(path=["configuration", "json", "pretty"])
 
         if response.status != 200 or response.error:
             self._router_answered(response.status, False)

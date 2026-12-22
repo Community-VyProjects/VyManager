@@ -17,9 +17,11 @@ in its handshake. httpx takes that as ``verify=``; requests takes it through
 router's API (REST, GraphQL, the site updates check) is checked the same way.
 
 The pins are kept in memory, loaded at startup and written through to the
-``api_certificate_pins`` table. The memory is the authority while the process
-lives. Until the table has been read, a connection that would need a pin is
-refused: a certificate accepted then could be another than the one pinned.
+``api_certificate_pins`` table, every write in the order memory was changed
+(``ordered_writes``). The memory is the authority while the process lives.
+Until the table has been read, and while it is read again after a restore, a
+connection that would need a pin is refused: a certificate accepted then
+could be another than the one pinned, and would not be kept.
 """
 
 import asyncio
@@ -38,6 +40,11 @@ from ordered_writes import OrderedWrites
 
 logger = logging.getLogger(__name__)
 
+# urllib3 warns about every HTTPS request made without a CA check. The only ones this process
+# makes are to a router whose certificate the pinned context checks itself. Said once, here:
+# changing the warning filters around each request is not safe between threads.
+warnings.filterwarnings("ignore", category=urllib3.exceptions.InsecureRequestWarning)
+
 # What requests and httpx are given as ``verify`` for a router's API.
 TlsVerify = Union[bool, ssl.SSLContext]
 
@@ -49,7 +56,7 @@ CHANGED = (
     "An administrator can reset the pinned certificate in the instance's connection settings."
 )
 NOT_LOADED = (
-    "The pinned API certificates have not been loaded yet, so the router's certificate "
+    "The pinned API certificates are being loaded, so the router's certificate "
     "cannot be checked. Try again in a moment."
 )
 NO_CERTIFICATE = "The router's API presented no certificate; connection refused."
@@ -74,11 +81,12 @@ class ApiCertificateRefused(ssl.SSLCertVerificationError):
 _lock = threading.Lock()
 _pins: Dict[Endpoint, str] = {}
 _contexts: Dict[Endpoint, "_PinnedContext"] = {}
+# False until the table was read, and again while it is read anew: nothing is accepted meanwhile.
 _loaded = False
 _writes = OrderedWrites("API certificate pins")
-# The pool the pins were last read from; ``reload`` reads them from it again.
+# The pool the pins are read from; ``reload`` reads them from it again.
 _pool: Optional[Any] = None
-# The load being tried again after it failed at startup (see ``start``).
+# The load being tried again after it failed (see ``start``).
 _retry: Optional[asyncio.Task] = None
 
 
@@ -103,17 +111,19 @@ def _check(endpoint: Endpoint, der: Optional[bytes]) -> None:
 
             async def write(pool: Any) -> None:
                 async with pool.acquire() as conn:
+                    # Memory had no pin, so whatever row is there is not one this process stands by.
                     await conn.execute(
                         """
                         INSERT INTO api_certificate_pins ("instanceId", host, port, fingerprint)
                         VALUES ($1, $2, $3, $4)
-                        ON CONFLICT ("instanceId", host, port) DO NOTHING
+                        ON CONFLICT ("instanceId", host, port)
+                        DO UPDATE SET fingerprint = EXCLUDED.fingerprint, "createdAt" = CURRENT_TIMESTAMP
                         """,
                         *endpoint,
                         presented,
                     )
 
-            # Under the lock, so a pin's insert is queued before anything later about it.
+            # Under the lock, so the writes are queued in the order memory was changed.
             not_queued = _writes.schedule(write)
     _writes.warn(not_queued)
     instance_id, host, port = endpoint
@@ -201,15 +211,12 @@ class _PinnedAdapter(HTTPAdapter):
 
 def request(method: str, url: str, *, verify: TlsVerify, **kwargs: Any) -> requests.Response:
     """``requests.request`` to a router's API, checked as ``verify_for`` said."""
-    with warnings.catch_warnings():
-        if verify is not True:
-            # No CA is asked; a pinned context checks the certificate itself.
-            warnings.simplefilter("ignore", urllib3.exceptions.InsecureRequestWarning)
-        if isinstance(verify, bool):
-            return requests.request(method, url, verify=verify, **kwargs)
-        with requests.Session() as session:
-            session.mount("https://", _PinnedAdapter(verify))
-            return session.request(method, url, verify=False, **kwargs)
+    if isinstance(verify, bool):
+        return requests.request(method, url, verify=verify, **kwargs)
+    with requests.Session() as session:
+        session.mount("https://", _PinnedAdapter(verify))
+        # No CA is asked: the pinned context checks the certificate itself, in the handshake.
+        return session.request(method, url, verify=False, **kwargs)
 
 
 def post(url: str, *, verify: TlsVerify, **kwargs: Any) -> requests.Response:
@@ -217,76 +224,117 @@ def post(url: str, *, verify: TlsVerify, **kwargs: Any) -> requests.Response:
     return request("POST", url, verify=verify, **kwargs)
 
 
+def loaded() -> bool:
+    """Whether the pins were read from the table: until then none is known and nothing is accepted."""
+    with _lock:
+        return _loaded
+
+
 def pinned(instance_id: str, host: str, port: Any) -> Optional[str]:
-    """The fingerprint pinned for this instance at this endpoint, or None."""
+    """The fingerprint pinned for this instance at this endpoint, or None (also while not ``loaded``)."""
     with _lock:
         return _pins.get((instance_id, host, int(port)))
 
 
-async def delete_pins(db_conn: Any, instance_id: str) -> None:
-    """Delete every pin of an instance from the table; ``forget`` follows once that is committed."""
-    await db_conn.execute(
-        'DELETE FROM api_certificate_pins WHERE "instanceId" = $1',
-        instance_id,
-    )
+def _forget(instance_id: str, only: Optional[Endpoint], delete: Optional[Tuple[str, tuple]], contexts: bool) -> None:
+    """Drop pins of an instance from memory (all, or ``only`` one endpoint's) and queue the delete of their rows.
+
+    In one step under the lock, so the delete is queued behind the insert of
+    every pin it drops and ahead of the insert of any pin made after it.
+    """
+    not_queued = None
+    with _lock:
+        for known in [*_pins]:
+            if known[0] == instance_id and only in (None, known):
+                del _pins[known]
+        if contexts:
+            for known in [*_contexts]:
+                if known[0] == instance_id and only in (None, known):
+                    del _contexts[known]
+        if delete is not None:
+            query, args = delete
+
+            async def write(pool: Any) -> None:
+                async with pool.acquire() as conn:
+                    await conn.execute(query, *args)
+
+            not_queued = _writes.schedule(write)
+    _writes.warn(not_queued)
 
 
 async def forget(instance_id: str) -> None:
-    """Drop an instance's pins from memory: its rows are gone (reset, or the instance was deleted).
+    """A site admin reset the pins of an instance: the next connection to each endpoint pins what it presents.
 
-    The next connection to each endpoint accepts the certificate it presents.
+    Its contexts stay: the instance's service was built with one, and goes on using it.
     """
-    with _lock:
-        for endpoint in [known for known in _pins if known[0] == instance_id]:
-            del _pins[endpoint]
+    _forget(
+        instance_id,
+        None,
+        ('DELETE FROM api_certificate_pins WHERE "instanceId" = $1', (instance_id,)),
+        contexts=False,
+    )
+
+
+async def forget_endpoint(instance_id: str, host: str, port: Any) -> None:
+    """The instance was moved to another address: the pin of the one it left goes, as its SSH host key pin does."""
+    endpoint = (instance_id, host, int(port))
+    _forget(
+        instance_id,
+        endpoint,
+        ('DELETE FROM api_certificate_pins WHERE "instanceId" = $1 AND host = $2 AND port = $3', endpoint),
+        contexts=True,
+    )
+
+
+async def forget_instance(instance_id: str) -> None:
+    """The instance row was deleted, and its pin rows with it: drop what memory holds for it."""
+    _forget(instance_id, None, None, contexts=True)
 
 
 async def load_and_attach(pool: Any) -> int:
     """Read every pin from the table and start writing new ones through; returns how many.
 
-    At startup, and again after a restore replaced the table (``reload``). Writes still
-    queued are finished first, and what is in memory is replaced by what the
-    table holds. Raises when the table cannot be read: memory is left as it was.
+    At startup, and again after a restore replaced the table (``reload``).
+    Nothing is accepted while this runs: a certificate pinned then would not be
+    written, and would be gone once memory is replaced by what the table
+    holds. Writes queued before are finished first. Raises when the table
+    cannot be read: memory is left empty and nothing is accepted until a later
+    load succeeds (``start`` keeps trying).
     """
     global _loaded, _pool
     loop = asyncio.get_running_loop()
+    with _lock:
+        _loaded = False
+        _pool = pool
     await _writes.flush_and_detach()
     try:
         async with pool.acquire() as conn:
             rows = await conn.fetch('SELECT "instanceId", host, port, fingerprint FROM api_certificate_pins')
     except BaseException:
         with _lock:
-            if _loaded:
-                # Not read again, so memory still stands: go on writing it through.
-                _writes.attach(pool, loop)
+            _pins.clear()
         raise
     with _lock:
         _pins.clear()
         for row in rows:
             _pins[(row["instanceId"], row["host"], row["port"])] = row["fingerprint"]
         _loaded = True
-        _pool = pool
         # Attached under the lock: no pin can be made in between and miss its write.
         _writes.attach(pool, loop)
     return len(rows)
 
 
-async def reload() -> None:
-    """Read the pins again after a restore replaced the table (once that is committed)."""
-    with _lock:
-        pool = _pool
-    if pool is not None:
-        await load_and_attach(pool)
-
-
 async def start(pool: Any) -> Optional[int]:
-    """Load the pins at startup; returns how many, or None when the table could not be read yet.
+    """Load the pins; returns how many, or None when the table could not be read and the load is being retried.
 
     Startup does not wait for the table: it comes from a migration the
-    frontend container runs, which can finish after the backend started. The
-    load is then tried again every LOAD_RETRY_SECONDS until it succeeds.
+    frontend container runs, which can finish after the backend started. No
+    router is reached without the pins, so a failed load is tried again every
+    LOAD_RETRY_SECONDS until it succeeds instead of waiting for a restart.
     """
     global _retry
+    if _retry is not None and not _retry.done():
+        return None  # the load being retried reads the table as it is by then
     try:
         return await load_and_attach(pool)
     except Exception:
@@ -305,6 +353,14 @@ async def _load_until_loaded(pool: Any) -> None:
             logger.warning("The pinned API certificates are still not loaded: %s", type(exc).__name__)
 
 
+async def reload() -> None:
+    """Read the pins again after a restore replaced the table (once that is committed)."""
+    with _lock:
+        pool = _pool
+    if pool is not None:
+        await start(pool)
+
+
 async def stop() -> None:
     """Stop a load still being retried and finish the writes already made (before the pool closes)."""
     global _retry
@@ -320,8 +376,14 @@ async def stop() -> None:
 
 def reset() -> None:
     """Forget everything in memory and stop writing through (tests, between cases)."""
-    global _loaded, _pool
+    global _loaded, _pool, _retry
     _writes.detach()
+    retry, _retry = _retry, None
+    if retry is not None and not retry.done():
+        try:
+            retry.cancel()
+        except RuntimeError:
+            pass  # its loop is closed: the task went with it
     with _lock:
         _pins.clear()
         _contexts.clear()

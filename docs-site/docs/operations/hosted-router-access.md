@@ -86,9 +86,10 @@ commit
 save
 ```
 
-On the WAN interface, let WireGuard in and keep everyone away from the API and SSH ports. These take the place of rules 10 and 11 above:
+On the WAN interface, let WireGuard in and keep everyone away from the API and SSH ports. If you added rules 10 and 11 of the previous section, delete them first (`delete firewall ipv4 input filter rule 10`, then rule 11): rule 10 would keep its source group.
 
 ```
+configure
 set firewall ipv4 input filter rule 10 description 'WireGuard'
 set firewall ipv4 input filter rule 10 action accept
 set firewall ipv4 input filter rule 10 inbound-interface name eth0
@@ -104,6 +105,8 @@ save
 ```
 
 `allowed-ips 10.99.0.1/32` means the router accepts only the VyManager host through the tunnel.
+
+If the router has an IPv6 address on the WAN, add the drop rule under `firewall ipv6 input filter` as well. Without it the API and SSH ports stay open over IPv6.
 
 ### VyManager host
 
@@ -145,15 +148,22 @@ In Site Manager, add the router with host `10.99.0.2`, HTTPS and port 443. The S
 
 Behind CGNAT, a dynamic address or another firewall, the router cannot be called. Let it start the tunnel instead and keep it open.
 
-Router, in place of `port 51820`:
+Router (this one takes `10.99.0.3`, and has no `port` of its own):
 
 ```
+configure
+set interfaces wireguard wg0 address 10.99.0.3/24
+set interfaces wireguard wg0 private-key '<router private key>'
+set interfaces wireguard wg0 peer vymanager public-key '<host public key>'
+set interfaces wireguard wg0 peer vymanager allowed-ips 10.99.0.1/32
 set interfaces wireguard wg0 peer vymanager address 203.0.113.10
 set interfaces wireguard wg0 peer vymanager port 51820
 set interfaces wireguard wg0 peer vymanager persistent-keepalive 25
+commit
+save
 ```
 
-`203.0.113.10` is the public address of the VyManager host. No WireGuard rule is needed on the router's WAN; keep the rule that drops the API and SSH ports there.
+`203.0.113.10` is the public address of the VyManager host. The router's WAN needs no rule that lets WireGuard in, as long as its input filter accepts the replies to traffic the router started (the default action is accept; a filter that drops by default needs a rule for established traffic). Keep the rule that drops the API and SSH ports there.
 
 VyManager host: give the interface a fixed port and leave the endpoint out of that router's peer:
 
@@ -169,4 +179,4 @@ PublicKey = <router public key>
 AllowedIPs = 10.99.0.3/32
 ```
 
-Open UDP port 51820 on the host's own firewall.
+Open UDP port 51820 on the host's own firewall. Add this instance with host `10.99.0.3`.

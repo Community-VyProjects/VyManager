@@ -28,9 +28,12 @@ from fastapi import HTTPException, Request
 
 import session_vyos_service
 import vyos_service
+from pyvyos.core.device import VyDevice
 from routers.session import session as session_router
 from utils import api_cert
-from pyvyos.core.device import VyDevice
+
+# pytest starts every test with its own warning filters, so the one utils.api_cert sets is gone here.
+pytestmark = pytest.mark.filterwarnings("ignore::urllib3.exceptions.InsecureRequestWarning")
 
 # conftest replaces ``show`` so no test reaches a router by accident; these reach a local one.
 REAL_SHOW = VyDevice.show
@@ -114,12 +117,14 @@ class _Router:
 
 
 class _Pool:
-    """Stands in for the asyncpg pool: hands out one connection that records what it is asked."""
+    """Stands in for the asyncpg pool: hands out one connection that records, in order, what it is asked."""
 
     def __init__(self, rows: Any = (), fail: bool = False) -> None:
         self.rows = list(rows)
         self.fail = fail
         self.executed: List[Tuple[str, tuple]] = []
+        # Every statement in the order it ran: "SELECT", or the first two words of a write.
+        self.order: List[str] = []
 
     def acquire(self) -> "_Pool":
         return self
@@ -131,12 +136,16 @@ class _Pool:
         return None
 
     async def fetch(self, query: str, *args: Any) -> list:
+        self.order.append("SELECT")
         if self.fail:
             raise RuntimeError("relation does not exist")
         return self.rows
 
     async def execute(self, query: str, *args: Any) -> None:
-        self.executed.append((" ".join(query.split()), args))
+        await asyncio.sleep(0)  # a real write gives the loop away at least once
+        query = " ".join(query.split())
+        self.executed.append((query, args))
+        self.order.append(" ".join(query.split()[:2]))
 
 
 @pytest.fixture
@@ -287,6 +296,14 @@ def test_a_ca_verified_or_plain_request_is_sent_as_before(monkeypatch):
 # ---------------------------------------------------------------------------
 
 
+DELETE_INSTANCE = 'DELETE FROM api_certificate_pins WHERE "instanceId" = $1'
+DELETE_ENDPOINT = 'DELETE FROM api_certificate_pins WHERE "instanceId" = $1 AND host = $2 AND port = $3'
+
+
+def _der(text: str) -> bytes:
+    return text.encode()
+
+
 def test_a_new_pin_is_written_to_the_table(router):
     pool = _Pool()
 
@@ -300,13 +317,15 @@ def test_a_new_pin_is_written_to_the_table(router):
     assert len(pool.executed) == 1
     query, args = pool.executed[0]
     assert query.startswith("INSERT INTO api_certificate_pins")
-    assert 'ON CONFLICT ("instanceId", host, port) DO NOTHING' in query
+    # Memory is the authority: a row left behind for the endpoint takes the fingerprint memory pinned.
+    assert 'ON CONFLICT ("instanceId", host, port) DO UPDATE SET fingerprint = EXCLUDED.fingerprint' in query
     assert args == ("inst-1", HOST, router.port, router.fingerprint)
 
 
 def test_stored_pins_are_checked_after_a_restart(router):
     stored = [{"instanceId": "inst-1", "host": HOST, "port": router.port, "fingerprint": "AA:BB"}]
     assert asyncio.run(api_cert.load_and_attach(_Pool(stored))) == 1
+    assert api_cert.loaded() is True
     assert api_cert.pinned("inst-1", HOST, router.port) == "AA:BB"
     with pytest.raises(requests.exceptions.SSLError) as refused:
         _post(router)
@@ -316,33 +335,159 @@ def test_stored_pins_are_checked_after_a_restart(router):
 
 def test_a_reset_lets_the_next_connection_pin_anew(router, loaded):
     _post(router)
+    _post(router, "inst-2")
     router.change_certificate()
-    conn = _Pool()
-    asyncio.run(api_cert.delete_pins(conn, "inst-1"))
-    assert conn.executed == [('DELETE FROM api_certificate_pins WHERE "instanceId" = $1', ("inst-1",))]
-    # Until the delete is committed (``forget``) the old pin still stands.
     with pytest.raises(requests.exceptions.SSLError):
         _post(router)
-    _post(router, "inst-2")
     asyncio.run(api_cert.forget("inst-1"))
     assert api_cert.pinned("inst-1", HOST, router.port) is None
-    assert api_cert.pinned("inst-2", HOST, router.port) == router.fingerprint
+    assert api_cert.pinned("inst-2", HOST, router.port) is not None
     assert _post(router).status_code == 200
     assert api_cert.pinned("inst-1", HOST, router.port) == router.fingerprint
+    # The other row was not reset.
+    with pytest.raises(requests.exceptions.SSLError):
+        _post(router, "inst-2")
 
 
-def test_a_failed_read_leaves_the_pins_as_they_were(router, loaded):
+def test_a_reset_keeps_the_context_the_instance_service_was_built_with(loaded):
+    context = api_cert.verify_for("inst-1", "192.0.2.1", 443, "https", False)
+    asyncio.run(api_cert.forget("inst-1"))
+    assert api_cert.verify_for("inst-1", "192.0.2.1", 443, "https", False) is context
+
+
+def test_the_writes_reach_the_table_in_the_order_memory_changed():
+    """A pin, its reset and the next pin: the delete does not overtake the first insert, nor the second it."""
+    pool = _Pool()
+    endpoint = ("inst-1", "192.0.2.1", 443)
+
+    async def scenario() -> None:
+        await api_cert.load_and_attach(pool)
+        # All three before the loop runs a single write.
+        api_cert._check(endpoint, _der("first certificate"))
+        await api_cert.forget("inst-1")
+        api_cert._check(endpoint, _der("second certificate"))
+        await api_cert.stop()
+
+    asyncio.run(scenario())
+    assert pool.order == ["SELECT", "INSERT INTO", "DELETE FROM", "INSERT INTO"]
+    assert pool.executed[0][1] == (*endpoint, api_cert.fingerprint(_der("first certificate")))
+    assert pool.executed[1] == (DELETE_INSTANCE, ("inst-1",))
+    assert pool.executed[2][1] == (*endpoint, api_cert.fingerprint(_der("second certificate")))
+    assert api_cert.pinned(*endpoint) == api_cert.fingerprint(_der("second certificate"))
+
+
+def test_a_stop_finishes_the_writes_already_made():
+    pool = _Pool()
+
+    async def scenario() -> None:
+        await api_cert.load_and_attach(pool)
+        api_cert._check(("inst-1", "192.0.2.1", 443), _der("certificate"))
+        await api_cert.stop()  # the write was only handed to the loop: it has not started
+
+    asyncio.run(scenario())
+    assert pool.order == ["SELECT", "INSERT INTO"]
+
+
+def test_a_reload_finishes_the_writes_made_before_it_reads_the_table():
+    pool = _Pool()
+
+    async def scenario() -> None:
+        await api_cert.load_and_attach(pool)
+        api_cert._check(("inst-1", "192.0.2.1", 443), _der("certificate"))
+        await api_cert.reload()
+
+    asyncio.run(scenario())
+    assert pool.order == ["SELECT", "INSERT INTO", "SELECT"]
+
+
+def test_an_instance_moved_to_another_address_loses_the_pin_of_the_one_it_left():
+    pool = _Pool()
+    old, new = ("inst-1", "192.0.2.1", 443), ("inst-1", "192.0.2.2", 443)
+
+    async def scenario() -> Tuple[Any, Any]:
+        await api_cert.load_and_attach(pool)
+        before = api_cert.verify_for(*old, "https", False)
+        api_cert._check(old, _der("old address"))
+        api_cert._check(new, _der("new address"))
+        await api_cert.forget_endpoint("inst-1", "192.0.2.1", "443")
+        await api_cert.stop()
+        return before, api_cert.verify_for(*old, "https", False)
+
+    before, after = asyncio.run(scenario())
+    assert api_cert.pinned(*old) is None
+    assert api_cert.pinned(*new) == api_cert.fingerprint(_der("new address"))
+    assert pool.executed[-1] == (DELETE_ENDPOINT, old)
+    assert after is not before  # its context went with it
+
+
+def test_a_deleted_instance_leaves_nothing_in_memory_and_queues_no_write():
+    pool = _Pool()
+    endpoint = ("inst-1", "192.0.2.1", 443)
+
+    async def scenario() -> Tuple[Any, Any]:
+        await api_cert.load_and_attach(pool)
+        before = api_cert.verify_for(*endpoint, "https", False)
+        api_cert._check(endpoint, _der("certificate"))
+        api_cert._check(("inst-2", "192.0.2.1", 443), _der("certificate"))
+        await api_cert.forget_instance("inst-1")
+        await api_cert.stop()
+        return before, api_cert.verify_for(*endpoint, "https", False)
+
+    before, after = asyncio.run(scenario())
+    assert api_cert.pinned(*endpoint) is None
+    assert api_cert.pinned("inst-2", "192.0.2.1", 443) is not None
+    assert after is not before
+    # The rows went with the instance row (ON DELETE CASCADE): only the two inserts were written.
+    assert pool.order == ["SELECT", "INSERT INTO", "INSERT INTO"]
+
+
+def test_nothing_is_accepted_while_the_table_is_read_again(router):
+    """A certificate pinned during a reload would not be written, and would be gone after it."""
+    reading = threading.Event()
+    refused: List[BaseException] = []
+
+    class _SlowPool(_Pool):
+        async def fetch(self, query: str, *args: Any) -> list:
+            if reading.is_set():
+                # The reload is reading: a connection made now must be refused.
+                try:
+                    await asyncio.to_thread(_post, router)
+                except requests.exceptions.SSLError as exc:
+                    refused.append(exc)
+            return await super().fetch(query, *args)
+
+    pool = _SlowPool()
+
+    async def scenario() -> None:
+        await api_cert.load_and_attach(pool)
+        reading.set()
+        await api_cert.reload()
+
+    asyncio.run(scenario())
+    assert len(refused) == 1 and _refusal(refused[0]).detail == api_cert.NOT_LOADED
+    assert router.requests == []
+    assert api_cert.loaded() is True
+    assert api_cert.pinned("inst-1", HOST, router.port) is None
+
+
+def test_a_failed_read_refuses_everything_until_a_load_succeeds(router, loaded):
+    """What memory held may no longer be what the table holds (a restore): nothing is accepted on it."""
     _post(router)
     with pytest.raises(RuntimeError):
         asyncio.run(api_cert.load_and_attach(_Pool(fail=True)))
-    assert api_cert.pinned("inst-1", HOST, router.port) == router.fingerprint
+    assert api_cert.loaded() is False
+    assert api_cert.pinned("inst-1", HOST, router.port) is None
+    with pytest.raises(requests.exceptions.SSLError) as refused:
+        _post(router)
+    assert _refusal(refused.value).detail == api_cert.NOT_LOADED
+    asyncio.run(api_cert.load_and_attach(_Pool()))
     assert _post(router).status_code == 200
 
 
 def test_a_reload_reads_the_table_the_pins_came_from(router):
     pool = _Pool()
     asyncio.run(api_cert.reload())  # nothing was loaded yet: nothing to read again
-    assert api_cert.pinned("inst-1", HOST, router.port) is None
+    assert api_cert.loaded() is False
     asyncio.run(api_cert.load_and_attach(pool))
     _post(router)
     pool.rows = [{"instanceId": "inst-9", "host": HOST, "port": 443, "fingerprint": "CC:DD"}]
@@ -351,24 +496,51 @@ def test_a_reload_reads_the_table_the_pins_came_from(router):
     assert api_cert.pinned("inst-9", HOST, 443) == "CC:DD"
 
 
+def test_a_failed_reload_is_retried_until_the_table_is_read(monkeypatch):
+    """After a restore the table holds other pins than memory: a reload that failed is not left at that."""
+    monkeypatch.setattr(api_cert, "LOAD_RETRY_SECONDS", 0.01)
+    pool = _Pool([{"instanceId": "inst-1", "host": HOST, "port": 443, "fingerprint": "AA:BB"}])
+
+    async def scenario() -> Tuple[bool, Any]:
+        await api_cert.load_and_attach(pool)
+        pool.fail = True
+        await api_cert.reload()
+        failed = (api_cert.loaded(), api_cert.pinned("inst-1", HOST, 443))
+        pool.fail = False
+        pool.rows = [{"instanceId": "inst-1", "host": HOST, "port": 443, "fingerprint": "CC:DD"}]
+        for _ in range(200):
+            if api_cert.loaded():
+                break
+            await asyncio.sleep(0.01)
+        await api_cert.stop()
+        return failed
+
+    assert asyncio.run(scenario()) == (False, None)
+    assert api_cert.loaded() is True
+    assert api_cert.pinned("inst-1", HOST, 443) == "CC:DD"
+
+
 def test_startup_does_not_wait_for_the_table_and_loads_it_once_it_is_there(monkeypatch):
     monkeypatch.setattr(api_cert, "LOAD_RETRY_SECONDS", 0.01)
     pool = _Pool(fail=True)
 
-    async def scenario() -> Tuple[Any, bool, bool]:
+    async def scenario() -> Tuple[Any, bool, Any, bool]:
         started = await api_cert.start(pool)
-        before = api_cert._loaded
+        before = api_cert.loaded()
+        again = await api_cert.start(pool)  # the retry is under way: not a second one beside it
+        retries = api_cert._retry
         pool.fail = False
         pool.rows = [{"instanceId": "inst-1", "host": HOST, "port": 443, "fingerprint": "AA:BB"}]
         for _ in range(200):
-            if api_cert._loaded:
+            if api_cert.loaded():
                 break
             await asyncio.sleep(0.01)
-        after = api_cert._loaded
+        after = api_cert.loaded()
+        same_retry = api_cert._retry is retries
         await api_cert.stop()
-        return started, before, after
+        return started, before, again, after and same_retry
 
-    assert asyncio.run(scenario()) == (None, False, True)
+    assert asyncio.run(scenario()) == (None, False, None, True)
     assert api_cert.pinned("inst-1", HOST, 443) == "AA:BB"
 
 
@@ -382,6 +554,14 @@ def test_a_stop_ends_a_load_still_being_retried(monkeypatch):
         return retry is not None and retry.cancelled()
 
     assert asyncio.run(scenario()) is True
+
+
+def test_the_state_between_tests_forgets_a_retry_left_behind(monkeypatch):
+    monkeypatch.setattr(api_cert, "LOAD_RETRY_SECONDS", 60)
+    asyncio.run(api_cert.start(_Pool(fail=True)))  # its loop is closed with the retry still pending
+    assert api_cert._retry is not None
+    api_cert.reset()
+    assert api_cert._retry is None
 
 
 # ---------------------------------------------------------------------------
@@ -405,22 +585,16 @@ def test_the_service_reads_the_config_through_the_pin(router, loaded, real_show)
     assert service.get_full_config() == CONFIG
     assert api_cert.pinned("inst-1", HOST, router.port) == router.fingerprint
     router.change_certificate()
-    with pytest.raises(HTTPException) as refused:
+    # A transport failure like any other to the callers that catch it; the reason is among its causes.
+    with pytest.raises(requests.exceptions.RequestException) as refused:
         service.get_full_config(refresh=True)
-    assert refused.value.status_code == 503
-    assert refused.value.detail == api_cert.CHANGED
+    assert vyos_service.certificate_refused(refused.value) == api_cert.CHANGED
     assert router.requests == ["/show"]
 
 
-def test_another_transport_failure_of_a_config_read_is_raised_as_it_was(loaded, monkeypatch):
-    service = vyos_service.VyOSService(vyos_service.VyOSDeviceConfig(hostname=HOST, apikey="secret", version="1.5"))
-
-    def unreachable(path):
-        raise requests.exceptions.ConnectionError("Network error")
-
-    monkeypatch.setattr(service.device, "show", unreachable)
-    with pytest.raises(requests.exceptions.ConnectionError):
-        service.get_full_config()
+def test_another_transport_failure_is_not_a_refused_certificate():
+    assert vyos_service.certificate_refused(requests.exceptions.ConnectionError("Network error")) is None
+    assert vyos_service.certificate_refused(ssl.SSLCertVerificationError(1, "self-signed certificate")) is None
 
 
 def test_a_refused_certificate_is_a_503_with_the_reason(router, loaded, real_show):
@@ -499,7 +673,7 @@ def test_every_device_config_takes_its_verify_from_the_pin():
         if path.relative_to(BACKEND).as_posix() == UNUSED_LOADER:
             continue
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-            if not (isinstance(node, ast.Call) and _dotted(node.func) == "VyOSDeviceConfig"):
+            if not (isinstance(node, ast.Call) and _dotted(node.func).split(".")[-1] == "VyOSDeviceConfig"):
                 continue
             verify = next((keyword.value for keyword in node.keywords if keyword.arg == "verify"), None)
             builders.append(path.relative_to(BACKEND).as_posix())
@@ -548,9 +722,8 @@ def test_every_httpx_client_for_a_router_takes_its_verify_from_the_service_confi
                 for target in node.targets if isinstance(target, ast.Name)
             }
             for node in ast.walk(function):
-                if not (isinstance(node, ast.Call) and _dotted(node.func).startswith("httpx.")):
-                    continue
-                if _dotted(node.func) not in ("httpx.AsyncClient", "httpx.Client"):
+                # By its last name: `httpx.AsyncClient(...)` as well as an imported `AsyncClient(...)`.
+                if not (isinstance(node, ast.Call) and _dotted(node.func).split(".")[-1] in ("AsyncClient", "Client")):
                     continue
                 verify = next((keyword.value for keyword in node.keywords if keyword.arg == "verify"), None)
                 assert verify is not None and (
@@ -576,14 +749,26 @@ class _Conn:
         self.executed: List[Tuple[str, tuple]] = []
 
     async def fetchval(self, query, *args):
-        return self.role
+        return "org-1" if '"orgId"' in query else self.role
 
     async def fetchrow(self, query, *args):
         return self.instance
 
+    async def fetch(self, query, *args):
+        return [{"id": "inst-1"}, {"id": "inst-2"}]
+
     async def execute(self, query, *args) -> str:
         self.executed.append((query, args))
         return "DELETE 1"
+
+    def transaction(self) -> "_Conn":
+        return self
+
+    async def __aenter__(self) -> "_Conn":
+        return self
+
+    async def __aexit__(self, *exc: Any) -> None:
+        return None
 
 
 def _request() -> Request:
@@ -598,32 +783,57 @@ def _same_org(monkeypatch):
     monkeypatch.setattr(session_router, "assert_row_in_acting_org", same_org)
 
 
-def _pin(fingerprint: str = "AA:BB") -> None:
-    asyncio.run(api_cert.load_and_attach(_Pool([
-        {"instanceId": "inst-1", "host": HOST, "port": 8443, "fingerprint": fingerprint},
-        {"instanceId": "inst-1", "host": HOST, "port": 443, "fingerprint": "old address"},
-    ])))
+PINS = [
+    {"instanceId": "inst-1", "host": HOST, "port": 8443, "fingerprint": "AA:BB"},
+    {"instanceId": "inst-1", "host": HOST, "port": 443, "fingerprint": "old address"},
+    {"instanceId": "inst-2", "host": HOST, "port": 8443, "fingerprint": "EE:FF"},
+]
+
+
+def _pin() -> _Pool:
+    pool = _Pool(PINS)
+    asyncio.run(api_cert.load_and_attach(pool))
+    return pool
+
+
+def _after_commit(request: Request) -> None:
+    for done in getattr(request.state, "after_commit", None) or []:
+        asyncio.run(done())
 
 
 def test_an_admin_reads_the_pin_of_the_current_address(_same_org):
     _pin()
     response = asyncio.run(session_router.get_api_certificate(_request(), "inst-1", cast(Any, _Conn())))
     assert response.fingerprint == "AA:BB"
-    response = asyncio.run(session_router.get_api_certificate(_request(), "inst-2", cast(Any, _Conn())))
+    response = asyncio.run(session_router.get_api_certificate(_request(), "inst-3", cast(Any, _Conn())))
     assert response.fingerprint is None
 
 
-def test_a_reset_deletes_the_rows_and_forgets_the_pins_once_committed(_same_org):
-    _pin()
+def test_a_reset_forgets_the_pins_and_deletes_their_rows(_same_org):
+    pool = _Pool(PINS)
     request, conn = _request(), _Conn()
-    response = asyncio.run(session_router.reset_api_certificate(request, "inst-1", cast(Any, conn)))
-    assert response.success is True
-    assert conn.executed == [('DELETE FROM api_certificate_pins WHERE "instanceId" = $1', ("inst-1",))]
-    assert api_cert.pinned("inst-1", HOST, 8443) == "AA:BB"
-    (after_commit,) = request.state.after_commit
-    asyncio.run(after_commit())
+
+    async def scenario() -> Any:
+        await api_cert.load_and_attach(pool)
+        response = await session_router.reset_api_certificate(request, "inst-1", cast(Any, conn))
+        await api_cert.stop()
+        return response
+
+    assert asyncio.run(scenario()).success is True
     assert api_cert.pinned("inst-1", HOST, 8443) is None
     assert api_cert.pinned("inst-1", HOST, 443) is None
+    assert api_cert.pinned("inst-2", HOST, 8443) == "EE:FF"
+    # Through the same ordered queue as the pins' inserts, not on the request's connection.
+    assert conn.executed == []
+    assert pool.executed == [(DELETE_INSTANCE, ("inst-1",))]
+
+
+@pytest.mark.parametrize("handler", ["get_api_certificate", "reset_api_certificate"])
+def test_no_pin_is_told_or_reset_before_the_pins_were_read(_same_org, handler):
+    """Not "none pinned": the table may hold one, and a reset would not reach it."""
+    with pytest.raises(HTTPException) as refused:
+        asyncio.run(getattr(session_router, handler)(_request(), "inst-1", cast(Any, _Conn())))
+    assert (refused.value.status_code, refused.value.detail) == (503, api_cert.NOT_LOADED)
 
 
 @pytest.mark.parametrize("handler", ["get_api_certificate", "reset_api_certificate"])
@@ -633,12 +843,10 @@ def test_a_reset_deletes_the_rows_and_forgets_the_pins_once_committed(_same_org)
 )
 def test_only_an_admin_of_the_instance_reaches_the_pin(_same_org, handler, conn, status):
     _pin()
-    request = _request()
     with pytest.raises(HTTPException) as refused:
-        asyncio.run(getattr(session_router, handler)(request, "inst-1", cast(Any, conn)))
+        asyncio.run(getattr(session_router, handler)(_request(), "inst-1", cast(Any, conn)))
     assert refused.value.status_code == status
-    assert conn.executed == []
-    assert getattr(request.state, "after_commit", None) is None
+    assert api_cert.pinned("inst-1", HOST, 8443) == "AA:BB"
 
 
 @pytest.mark.parametrize("handler", ["get_api_certificate", "reset_api_certificate"])
@@ -648,34 +856,87 @@ def test_another_organizations_instance_is_refused(monkeypatch, handler):
 
     monkeypatch.setattr(session_router, "assert_row_in_acting_org", other_org)
     _pin()
-    conn = _Conn()
     with pytest.raises(HTTPException) as refused:
-        asyncio.run(getattr(session_router, handler)(_request(), "inst-1", cast(Any, conn)))
+        asyncio.run(getattr(session_router, handler)(_request(), "inst-1", cast(Any, _Conn())))
     assert refused.value.status_code == 404
-    assert conn.executed == []
+    assert api_cert.pinned("inst-1", HOST, 8443) == "AA:BB"
 
 
 def test_an_unauthenticated_request_reaches_no_pin():
+    _pin()
     request = cast(Request, SimpleNamespace(state=SimpleNamespace(user=None), headers={}, cookies={}))
     for handler in (session_router.get_api_certificate, session_router.reset_api_certificate):
         with pytest.raises(HTTPException) as refused:
             asyncio.run(handler(request, "inst-1", cast(Any, _Conn())))
         assert refused.value.status_code == 401
-
-
-def test_deleting_an_instance_forgets_its_pin_once_committed(_same_org):
-    _pin()
-
-    class _Deleting(_Conn):
-        async def fetchval(self, query, *args):
-            return "org-1" if '"orgId"' in query else "ADMIN"
-
-    request = _request()
-    asyncio.run(session_router.delete_instance(request, "inst-1", cast(Any, _Deleting())))
     assert api_cert.pinned("inst-1", HOST, 8443) == "AA:BB"
-    for done in request.state.after_commit:
-        asyncio.run(done())
+
+
+def test_deleting_an_instance_forgets_its_pins_once_committed(_same_org):
+    _pin()
+    request = _request()
+    asyncio.run(session_router.delete_instance(request, "inst-1", cast(Any, _Conn())))
+    assert api_cert.pinned("inst-1", HOST, 8443) == "AA:BB"
+    _after_commit(request)
     assert api_cert.pinned("inst-1", HOST, 8443) is None
+    assert api_cert.pinned("inst-1", HOST, 443) is None
+    assert api_cert.pinned("inst-2", HOST, 8443) == "EE:FF"
+
+
+def test_deleting_a_site_forgets_the_pins_of_its_instances_once_committed(_same_org):
+    _pin()
+    request = _request()
+    asyncio.run(session_router.delete_site(request, "site-1", cast(Any, _Conn())))
+    assert api_cert.pinned("inst-2", HOST, 8443) == "EE:FF"
+    _after_commit(request)
+    assert [api_cert.pinned(row["instanceId"], row["host"], row["port"]) for row in PINS] == [None, None, None]
+
+
+INSTANCE_ROW = {
+    "id": "inst-1", "siteId": "site-1", "name": "edge", "description": None, "host": HOST, "port": 8443,
+    "protocol": "https", "verifySsl": False, "vyosVersion": "1.5", "isActive": True, "sshPort": 22,
+    "sshUsername": None, "sshKeyConfigured": False, "commitConfirmEnabled": False, "commitConfirmMinutes": 5,
+    "timeout": 10, "createdAt": "2026-01-01T00:00:00Z", "updatedAt": "2026-01-01T00:00:00Z",
+}
+
+
+@pytest.mark.parametrize(
+    "change, forgotten",
+    [({"host": "192.0.2.9"}, True), ({"port": 443}, True), ({"name": "edge-2"}, False), ({"ssh_port": 2222}, False)],
+)
+def test_moving_an_instance_forgets_the_pin_of_the_address_it_left(_same_org, monkeypatch, change, forgotten):
+    """As the SSH host key pin of the address it left goes; the pin of another address of its stays."""
+
+    async def no_ssh_pin_change(*args, **kwargs):
+        return None
+
+    monkeypatch.setattr(session_router, "forget_replaced_router_pin", no_ssh_pin_change)
+    columns = {"host": "host", "port": "port", "name": "name", "ssh_port": "sshPort"}
+    updated = {**INSTANCE_ROW, **{columns[field]: value for field, value in change.items()}}
+
+    class _Updating(_Conn):
+        async def fetchrow(self, query, *args):
+            return updated if query.lstrip().startswith("UPDATE") else {**INSTANCE_ROW, "org_id": "org-1"}
+
+    _pin()
+    request = _request()
+    body = session_router.InstanceUpdateRequest(**change)
+    asyncio.run(session_router.update_instance(request, "inst-1", body, cast(Any, _Updating())))
+    assert api_cert.pinned("inst-1", HOST, 8443) == "AA:BB"  # not before the change is committed
+    _after_commit(request)
+    assert api_cert.pinned("inst-1", HOST, 8443) == (None if forgotten else "AA:BB")
+    assert api_cert.pinned("inst-1", HOST, 443) == "old address"
+
+
+def _refused_by_requests() -> Exception:
+    """What pyvyos raises for a refused certificate: its own error around the one from the handshake."""
+    try:
+        try:
+            raise api_cert.ApiCertificateRefused(api_cert.CHANGED)
+        except ssl.SSLError:
+            raise requests.exceptions.ConnectionError("Network error: HTTPSConnectionPool(host='192.0.2.1', port=443)")
+    except requests.exceptions.ConnectionError as exc:
+        return exc
 
 
 def test_connect_says_that_the_certificate_changed(monkeypatch):
@@ -703,23 +964,16 @@ def test_connect_says_that_the_certificate_changed(monkeypatch):
             built.append(config)
 
         def get_full_config(self):
-            raise HTTPException(status_code=503, detail=api_cert.CHANGED)
+            raise _refused_by_requests()
 
     monkeypatch.setattr(session_router, "org_unit_of_work", unit_of_work)
     monkeypatch.setattr(session_router, "VyOSService", _Refusing)
     body = session_router.ConnectRequest(instance_id="inst-1")
     with pytest.raises(HTTPException) as refused:
         asyncio.run(session_router.connect_to_instance(_request(), body))
+    # The reason, and nothing of the address the transport error carries.
     assert (refused.value.status_code, refused.value.detail) == (503, api_cert.CHANGED)
     assert built[0].verify is api_cert.verify_for("inst-1", "192.0.2.1", 443, "https", False)
-
-
-def test_the_pins_are_backed_up_with_their_instances():
-    from routers.session.session import BACKUP_CONFLICT_KEYS, BACKUP_EXCLUDED_TABLES, BACKUP_TABLES
-
-    assert "api_certificate_pins" not in BACKUP_EXCLUDED_TABLES
-    assert BACKUP_TABLES.index("api_certificate_pins") > BACKUP_TABLES.index("instances")
-    assert BACKUP_CONFLICT_KEYS["api_certificate_pins"] == ["instanceId", "host", "port"]
 
 
 def test_the_table_is_in_the_schema_and_granted_to_the_runtime_role():

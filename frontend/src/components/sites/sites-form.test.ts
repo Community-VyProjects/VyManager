@@ -595,6 +595,29 @@ describe("the System Administrator check", () => {
   });
 });
 
+describe("the pinned API certificate in the instance dialog", () => {
+  it("is shown to an administrator editing an HTTPS instance saved without Verify SSL", () => {
+    const source = readFileSync("src/components/sites/InstanceModal.tsx", "utf8");
+    // The saved row decides, not the draft: the pin is of the settings in use.
+    assert.match(
+      source,
+      /\{isAdmin && existing && existing\.protocol === "https" && !existing\.verify_ssl && \(\n\s*<div className="border-t pt-4 space-y-3">\n\s*<p className="text-sm font-medium">\{t\("apiCertificate\.title"\)\}<\/p>\n\s*<ApiCertificatePin key=\{existing\.id\} instanceId=\{existing\.id\} instanceName=\{existing\.name\} \/>/,
+    );
+    assert.equal(source.match(/<ApiCertificatePin\b/g)?.length, 1);
+    assert.match(source, /const isAdmin = isEdit && isSystemAdministrator\(session\?\.user\);/);
+  });
+
+  it("reads and resets through the session service, and keeps the reset after a failed read", () => {
+    const pin = readFileSync("src/components/sites/ApiCertificatePin.tsx", "utf8");
+    assert.match(pin, /sessionService\s*\.getApiCertificate\(instanceId\)/);
+    assert.match(
+      pin,
+      /run: answeredRun\(\(\) => sessionService\.resetApiCertificate\(instanceId\), t\("apiCertificate\.resetFailed"\)\)/,
+    );
+    assert.match(pin, /\{\(fingerprint \|\| error\) && \(\n\s*<Button type="button" variant="outline" onClick=\{\(\) => setResetOpen\(true\)\}>/);
+  });
+});
+
 describe("the SSH key setup in the instance dialog", () => {
   // Its routes need a System Administrator (require_super_admin), whatever the user's role on the site.
   const source = readFileSync("src/components/sites/InstanceModal.tsx", "utf8");

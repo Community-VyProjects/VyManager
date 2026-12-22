@@ -47,21 +47,23 @@ export function ApiCertificatePin({ instanceId, instanceName }: ApiCertificatePi
     };
   }, [instanceId, t]);
 
+  if (loading) {
+    return <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />;
+  }
+
   return (
     <div className="space-y-3">
-      <p className="text-sm font-medium">{t("apiCertificate.title")}</p>
       <FormErrorLine message={error} />
-      {loading ? (
-        <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
-      ) : fingerprint ? (
-        <>
-          <pre className="rounded-lg bg-muted p-3 text-xs font-mono whitespace-pre-wrap break-all">{fingerprint}</pre>
-          <Button type="button" variant="outline" onClick={() => setResetOpen(true)}>
-            {t("apiCertificate.reset")}
-          </Button>
-        </>
+      {fingerprint ? (
+        <pre className="rounded-lg bg-muted p-3 text-xs font-mono whitespace-pre-wrap break-all">{fingerprint}</pre>
       ) : (
         !error && <p className="text-sm text-muted-foreground">{t("apiCertificate.notPinned")}</p>
+      )}
+      {/* Also after a failed read: what is pinned is not known then, and the reset does not need it. */}
+      {(fingerprint || error) && (
+        <Button type="button" variant="outline" onClick={() => setResetOpen(true)}>
+          {t("apiCertificate.reset")}
+        </Button>
       )}
 
       <PageConfirmDialog

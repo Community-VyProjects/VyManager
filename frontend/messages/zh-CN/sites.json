@@ -105,7 +105,7 @@
   },
   "apiCertificate": {
     "loadFailed": "加载已固定的证书失败",
-    "notPinned": "尚未固定证书。下次连接时将固定路由器出示的证书。",
+    "notPinned": "尚未固定证书。",
     "reset": "重置已固定的证书",
     "resetConfirm": "重置 <strong>{name}</strong> 的已固定 API 证书？",
     "resetFailed": "重置已固定的证书失败",

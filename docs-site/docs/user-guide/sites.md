@@ -22,7 +22,7 @@ For routers reached over the internet, see [Reaching routers from a hosted VyMan
 
 ## Fleet updates
 
-A rollup panel above the instance list summarizes `show system updates` across the site: how many routers have updates available, which are unreachable. A detail dialog lists per-instance status — up to date, update available with version, not configured, inactive, unreachable — with a re-check button. This is informational only; nothing here installs updates. The reachability dot on each instance card comes from the same poll.
+A rollup panel above the instance list summarizes `show system updates` across the site: how many routers have updates available, which are unreachable. A detail dialog lists per-instance status — up to date, update available with version, not configured, inactive, unreachable — with a re-check button. This is informational only; nothing here installs updates. The reachability dot on each instance card comes from the same poll. A router whose API certificate was refused shows as unreachable here; connecting to it says why.
 
 ## Backup and restore
 

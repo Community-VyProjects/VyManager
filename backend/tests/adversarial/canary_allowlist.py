@@ -68,10 +68,11 @@ PERMANENT_GLOBAL = {
         "keyed by the instance id and its endpoint. A pin is made inside a "
         "TLS handshake, on a threadpool worker or the event loop, with no "
         "request context, and all pins are loaded at startup, before any "
-        "request. It reads and writes api_certificate_pins only. A pin is "
-        "handed out (routers/session) only for an instance the caller's "
-        "organization owns, checked on an org-scoped connection, which is "
-        "also the connection a reset deletes the rows on.",
+        "request. Every write (a pin, a reset's delete) goes through one "
+        "ordered queue, so none overtakes another. It reads and writes "
+        "api_certificate_pins only. A pin is told or reset (routers/session) "
+        "only for an instance the caller's organization owns, checked on an "
+        "org-scoped connection first.",
     "rbac_permissions.py":
         "_acquire accepts a Pool on the short-lived /vyos permission "
         "path (the sanctioned request_scoped_conn design); flagged by "

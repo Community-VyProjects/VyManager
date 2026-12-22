@@ -23,7 +23,7 @@ from datetime import datetime, timedelta, timezone
 import asyncpg
 import json
 import os
-from vyos_service import VyOSService, VyOSDeviceConfig
+from vyos_service import VyOSService, VyOSDeviceConfig, certificate_refused
 from session_vyos_service import mark_changed, retire_marked
 from utils import api_cert
 from utils.ssh import forget_replaced_router_pin
@@ -433,9 +433,6 @@ async def connect_to_instance(request: Request, body: ConnectRequest):
             # Test connection by fetching config (this will raise exception if connection fails)
             await run_in_threadpool(vyos_service.get_full_config)
 
-        except HTTPException:
-            # The router's API certificate is not the pinned one: the detail says so.
-            raise
         except ValueError as e:
             # get_full_config raises ValueError with the VyOS reply text (a
             # rejected API key, an unparsable config), which the operator needs.
@@ -443,10 +440,13 @@ async def connect_to_instance(request: Request, body: ConnectRequest):
                 status_code=503,
                 detail=f"Failed to connect to VyOS instance: {e}. Please verify the host, port, API key, and network connectivity.",
             )
-        except Exception:
+        except Exception as exc:
             # Transport failures carry the device URL and requests internals;
-            # log them and return a fixed message.
+            # log them and return a fixed message, or why the certificate was refused.
             logger.exception("VyOS connection test failed for instance %s", body.instance_id)
+            refused = certificate_refused(exc)
+            if refused is not None:
+                raise HTTPException(status_code=503, detail=refused)
             raise HTTPException(
                 status_code=503,
                 detail="Failed to connect to VyOS instance: the VyOS API could not be reached. Please verify the host, port, API key, and network connectivity.",
@@ -1095,6 +1095,9 @@ async def delete_site(request: Request, site_id: str, conn: asyncpg.Connection =
         # The cascade removed the site's instances: their services and their
         # router registrations go once that is committed, as in delete_instance.
         _retire_once_committed(request, instance_ids)
+        # Their pinned API certificates went with the rows.
+        for instance_id in instance_ids:
+            after_commit(request, partial(api_cert.forget_instance, instance_id))
 
         return ApiResponse(
             success=True,
@@ -1410,6 +1413,11 @@ async def update_instance(request: Request, instance_id: str, body: InstanceUpda
                 instance["host"],
                 instance["sshPort"],
             )
+        if previous["host"] != instance["host"] or previous.get("port") != instance.get("port"):
+            # So does the API certificate pinned at the address it left, once this is committed.
+            after_commit(
+                request, partial(api_cert.forget_endpoint, instance_id, previous["host"], previous.get("port")),
+            )
 
         # A change of what the VyOS service is built from retires it, once that is committed.
         if body.api_key is not None or any(
@@ -1497,7 +1505,7 @@ async def delete_instance(request: Request, instance_id: str, conn: asyncpg.Conn
 
         _retire_once_committed(request, [instance_id])
         # Its pinned API certificate went with the row.
-        after_commit(request, partial(api_cert.forget, instance_id))
+        after_commit(request, partial(api_cert.forget_instance, instance_id))
 
         return ApiResponse(
             success=True,
@@ -1544,6 +1552,12 @@ async def _managed_instance(request: Request, conn: asyncpg.Connection, instance
     return instance
 
 
+def _require_pins_loaded() -> None:
+    """503 while the pins are being read: none is known then, and a reset would not reach the table."""
+    if not api_cert.loaded():
+        raise HTTPException(status_code=503, detail=api_cert.NOT_LOADED)
+
+
 @router.get("/instances/{instance_id}/api-certificate", response_model=ApiCertificateResponse)
 async def get_api_certificate(request: Request, instance_id: str, conn: asyncpg.Connection = Depends(org_conn_admin)):
     """
@@ -1553,6 +1567,7 @@ async def get_api_certificate(request: Request, instance_id: str, conn: asyncpg.
     """
     try:
         instance = await _managed_instance(request, conn, instance_id)
+        _require_pins_loaded()
         return ApiCertificateResponse(
             fingerprint=api_cert.pinned(instance_id, instance["host"], instance["port"]),
         )
@@ -1574,9 +1589,8 @@ async def reset_api_certificate(request: Request, instance_id: str, conn: asyncp
     reject_read_only_token(request)
     try:
         await _managed_instance(request, conn, instance_id)
-        await api_cert.delete_pins(conn, instance_id)
-        # Until the delete is committed the old pin goes on being checked.
-        after_commit(request, partial(api_cert.forget, instance_id))
+        _require_pins_loaded()
+        await api_cert.forget(instance_id)
         return ApiResponse(success=True, message="API certificate pin removed")
     except HTTPException:
         raise
@@ -1892,6 +1906,12 @@ async def restore_backup(
             "Encrypted SSH keys in this backup were created with a different "
             "SSH_ENCRYPTION_KEY and cannot be decrypted on this host. "
             "Re-run SSH key setup per instance to restore monitoring."
+        )
+    if mode == "replace" and tables.get("instances") and "api_certificate_pins" not in tables:
+        # A backup from before the pins were kept: the replace deletes the current ones with their instances.
+        warnings.append(
+            "This backup holds no pinned API certificates. "
+            "Each router's certificate is pinned again on its next connection."
         )
 
     inserted_counts: Dict[str, int] = {}
