@@ -17,3 +17,13 @@ export function utcDate(value: string): Date {
 export function utcTime(value: string): number {
   return utcDate(value).getTime();
 }
+
+/**
+ * The calendar day of a backend timestamp as the viewer reads it: in the app's language and in the
+ * viewer's own time zone. `timeZone` is left out in the browser, where the default is the viewer's
+ * zone; next-intl's `useFormatter` would use the zone of the frontend server instead (UTC in the
+ * container), which shows an evening in America as the next day.
+ */
+export function shownDay(value: string, locale: string, timeZone?: string): string {
+  return new Intl.DateTimeFormat(locale, { year: "numeric", month: "short", day: "numeric", timeZone }).format(utcDate(value));
+}

@@ -215,10 +215,14 @@ describe("the administration panels' catches", () => {
     assert.deepEqual(lines(/\.toLocale(?:Date|Time)?String\(/g), []);
     assert.deepEqual(lines(/\.join\(", ?"\)/g), []);
     for (const path of ["src/components/tokens/ApiTokensPanel.tsx", "src/components/user-management/ManageUserAccessView.tsx"]) {
-      assert.match(read(path), /const format = useFormatter\(\);/, path);
-      // The backend's timestamps are UTC without a zone: `new Date` would read them as local time.
-      assert.match(read(path), /format\.dateTime\(utcDate\(value\), \{ year: "numeric", month: "short", day: "numeric" \}\)/, path);
+      assert.match(read(path), /const locale = useLocale\(\);/, path);
+      // The backend's timestamps are UTC without a zone, and the day is the viewer's: `shownDay`
+      // reads them as UTC and formats in the browser's zone. next-intl's formatter would use the
+      // frontend server's zone.
+      assert.match(read(path), /shownDay\(value, locale\)/, path);
+      assert.doesNotMatch(read(path), /useFormatter|format\.dateTime/, path);
     }
+    assert.deepEqual(lines(/\buseFormatter\b/g), []);
     assert.deepEqual(lines(/\bnew Date\(|\bDate\.parse\(/g, inDirs), []);
     assert.match(read("src/components/tokens/token-form.ts"), /utcTime\(token\.expires_at\) < now/);
   });

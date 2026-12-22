@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";
-import { useFormatter, useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { KeyRound, Plus, RefreshCw } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -18,7 +18,7 @@ import {
 import { tokenService, type ApiTokenMetadata } from "@/lib/api/tokens";
 import { answeredMessage, answeredRun } from "@/lib/api-error";
 import { listRead, listReadFailed, type ListLoad } from "@/lib/list-load";
-import { utcDate } from "@/lib/utc-timestamp";
+import { shownDay } from "@/lib/utc-timestamp";
 import { cn } from "@/lib/utils";
 import { CreateTokenDialog } from "./CreateTokenDialog";
 import { tokenAccess, tokenRevocable, tokenStatus, type TokenStatus } from "./token-form";
@@ -37,7 +37,7 @@ const dash = <span className="text-muted-foreground">—</span>;
 export function ApiTokensPanel() {
   const t = useTranslations("admin");
   const tc = useTranslations("common");
-  const format = useFormatter();
+  const locale = useLocale();
 
   // The tokens are read once, and again whenever `reload` is bumped. A failed read keeps the tokens
   // of the last good one. `readAt` is when that good read arrived: expiry is judged against it.
@@ -100,9 +100,8 @@ export function ApiTokensPanel() {
   // revoked, closes the confirm.
   if (confirmOpen && !(revoking && tokenRevocable(tokens, revoking.id))) setConfirmOpen(false);
 
-  // The backend's timestamps are UTC without a zone.
-  const date = (value: string | null) =>
-    value ? format.dateTime(utcDate(value), { year: "numeric", month: "short", day: "numeric" }) : dash;
+  // The backend's timestamps are UTC without a zone; the day is shown in the viewer's zone.
+  const date = (value: string | null) => (value ? shownDay(value, locale) : dash);
 
   return (
     <div className="space-y-4">

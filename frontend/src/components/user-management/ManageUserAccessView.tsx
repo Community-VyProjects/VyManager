@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";
-import { useFormatter, useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { FormErrorLine } from "@/components/ui/form-error-line";
@@ -35,7 +35,7 @@ import {
 } from "@/lib/api/user-management";
 import { answeredMessage, answeredRun } from "@/lib/api-error";
 import { listRead, listReadFailed, type ListLoad } from "@/lib/list-load";
-import { utcDate } from "@/lib/utc-timestamp";
+import { shownDay } from "@/lib/utc-timestamp";
 import { grantTargetListed, readGrantTargets, stillListed, type GrantTargets } from "@/components/authentication/authentication-form";
 import { UserGrantDialog } from "./UserGrantDialog";
 import {
@@ -91,7 +91,7 @@ export function ManageUserAccessView({
   // The grant list's words are the role mapping view's.
   const ta = useTranslations("authentication");
   const tc = useTranslations("common");
-  const format = useFormatter();
+  const locale = useLocale();
   const roleLabel = (role: string) => {
     const key = roleValueKey(role);
     return key ? ta(key) : role;
@@ -313,8 +313,8 @@ export function ManageUserAccessView({
   if (confirmOpen && !subjectPresent) setConfirmOpen(false);
 
   const isAdmin = siteRole === SiteRole.ADMIN;
-  // The backend's timestamps are UTC without a zone.
-  const date = (value: string) => format.dateTime(utcDate(value), { year: "numeric", month: "short", day: "numeric" });
+  // The backend's timestamps are UTC without a zone; the day is shown in the viewer's zone.
+  const date = (value: string) => shownDay(value, locale);
 
   return (
     <div className="space-y-5">
