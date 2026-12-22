@@ -75,6 +75,8 @@ export function QoSContent() {
 
   // The subject stays set after close, so the text does not change while the dialog animates out.
   const [confirmSubject, setConfirmSubject] = useState<QoSDeleteSubject | null>(null);
+  // The interfaces a policy was bound to when its confirm opened: the reload after the delete must not reword it.
+  const [confirmBound, setConfirmBound] = useState<string[]>([]);
   const [confirmOpen, setConfirmOpen] = useState(false);
 
   const loadData = useCallback(
@@ -118,12 +120,6 @@ export function QoSContent() {
     setModalOpen(true);
   };
 
-  const openDelete = (subject: QoSDeleteSubject) => {
-    if (!hasWrite) return;
-    setConfirmSubject(subject);
-    setConfirmOpen(true);
-  };
-
   if (loading) {
     return (
       <div className="flex items-center justify-center h-full">
@@ -149,32 +145,34 @@ export function QoSContent() {
   const groupNames = config.traffic_match_groups.map((g) => g.name);
 
   const item = (chunks: ReactNode) => <span className="font-mono font-medium text-foreground">{chunks}</span>;
-  // Built each render: the policy delete reads the bindings on screen.
+  const openDelete = (subject: QoSDeleteSubject) => {
+    if (!hasWrite) return;
+    setConfirmSubject(subject);
+    setConfirmBound(
+      subject.kind === "policy" ? qosPolicyBindings(subject.name, config.interfaces).map((i) => i.name) : [],
+    );
+    setConfirmOpen(true);
+  };
+  // Built each render: the policy delete sends the bindings on screen.
   const pageConfirm = (subject: QoSDeleteSubject): PageConfirmAction => {
     const shared = { destructive: true, onSuccess: () => void reload() };
     switch (subject.kind) {
-      case "policy": {
-        const bound = qosPolicyBindings(subject.name, config.interfaces).map((i) => i.name);
+      case "policy":
         return {
           ...shared,
           title: t("delete.policyTitle"),
-          description: (
-            <>
-              <span className="block">{t.rich("delete.policyConfirm", { name: subject.name, item })}</span>
-              {bound.length > 0 && (
-                <span className="block mt-2">
-                  {t("delete.policyBound", {
-                    interfaces: new Intl.ListFormat(locale, { type: "conjunction" }).format(bound),
-                  })}
-                </span>
-              )}
-            </>
-          ),
+          description:
+            confirmBound.length > 0
+              ? t.rich("delete.policyBoundConfirm", {
+                  name: subject.name,
+                  interfaces: new Intl.ListFormat(locale, { type: "conjunction" }).format(confirmBound),
+                  item,
+                })
+              : t.rich("delete.policyConfirm", { name: subject.name, item }),
           confirmLabel: tc("delete"),
           failedMessage: t("errors.deletePolicy"),
           run: () => qosService.deletePolicy(subject, config.interfaces),
         };
-      }
       case "binding":
         return {
           ...shared,

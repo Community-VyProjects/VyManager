@@ -32,7 +32,7 @@
     "bindingTitle": "Remove Interface Binding",
     "groupTitle": "Delete Traffic Match Group",
     "policyConfirm": "Delete policy <item>{name}</item>?",
-    "policyBound": "It is bound to {interfaces}; those bindings are removed in the same commit.",
+    "policyBoundConfirm": "Delete policy <item>{name}</item> and its bindings on {interfaces}?",
     "bindingConfirm": "Remove the QoS policies from <item>{name}</item>?",
     "groupConfirm": "Delete traffic match group <item>{name}</item>?",
     "qosConfirm": "Delete the whole QoS configuration: every policy, interface binding and traffic match group?"

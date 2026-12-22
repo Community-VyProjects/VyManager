@@ -628,7 +628,27 @@ describe("page confirm dialog", () => {
     for (const key of ["deletePolicy", "deleteBinding", "deleteGroup", "deleteQos"]) {
       assert.equal(page.split(`failedMessage: t("errors.${key}"),`).length, 2, key);
     }
-    assert.match(page, /new Intl\.ListFormat\(locale, \{ type: "conjunction" \}\)\.format\(bound\)/);
+    // A bound policy is one question naming its interfaces, taken when the confirm opens so the reload does not reword it.
+    assert.match(page, /setConfirmBound\(\n\s*subject\.kind === "policy" \? qosPolicyBindings\(subject\.name, config\.interfaces\)\.map\(\(i\) => i\.name\) : \[\],\n\s*\);/);
+    assert.equal(page.match(/setConfirmBound\(/g)?.length, 1);
+    assert.match(page, /confirmBound\.length > 0\n\s*\? t\.rich\("delete\.policyBoundConfirm", \{\n\s*name: subject\.name,\n\s*interfaces: new Intl\.ListFormat\(locale, \{ type: "conjunction" \}\)\.format\(confirmBound\),\n\s*item,\n\s*\}\)\n\s*: t\.rich\("delete\.policyConfirm", \{ name: subject\.name, item \}\),/);
+    for (const locale of ["en", "zh-CN"]) {
+      const messages = JSON.parse(read(`messages/${locale}/qos.json`)).delete;
+      assert.deepEqual(Object.keys(messages), [
+        "policyTitle",
+        "bindingTitle",
+        "groupTitle",
+        "policyConfirm",
+        "policyBoundConfirm",
+        "bindingConfirm",
+        "groupConfirm",
+        "qosConfirm",
+      ], locale);
+      for (const key of ["policyConfirm", "policyBoundConfirm", "bindingConfirm", "groupConfirm", "qosConfirm"]) {
+        assert.match(messages[key], /[?？]$/, `${locale} ${key}`);
+      }
+      assert.match(messages.policyBoundConfirm, /\{interfaces\}/, locale);
+    }
     assert.doesNotMatch(page, /setDeleteSaving|setDeleteError|handleDelete|deleteTarget/);
   });
 
