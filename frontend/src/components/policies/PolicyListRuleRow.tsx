@@ -29,6 +29,7 @@ export function PolicyListRuleRow({ rule, onEdit, onDelete, canWrite, dragDisabl
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: rule.rule_number,
     disabled: !canWrite || dragDisabled,
+    attributes: { roleDescription: tc("ruleDrag.roleDescription") },
   });
 
   const style = {

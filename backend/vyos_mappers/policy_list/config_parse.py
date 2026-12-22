@@ -37,10 +37,14 @@ def parse_config(mapper: PolicyListMapper, full_config: Dict[str, Any]) -> Dict[
     return {lists_field: lists, "total": len(lists)}
 
 
+def _dict(value: Any) -> Dict[str, Any]:
+    return value if isinstance(value, dict) else {}
+
+
 def rule_trees(mapper: PolicyListMapper, full_config: Dict[str, Any], name: str) -> Optional[Dict[int, Any]]:
     """Raw rule subtrees of one list keyed by rule number, or None when the list is absent."""
-    lists = (full_config.get("policy") or {}).get(mapper.kind) or {}
+    lists = _dict(_dict(_dict(full_config).get("policy")).get(mapper.kind))
     if name not in lists:
         return None
-    rules = (lists[name] or {}).get("rule") or {}
-    return {int(number): tree for number, tree in rules.items()}
+    rules = _dict(_dict(lists[name]).get("rule"))
+    return {int(number): tree for number, tree in rules.items() if str(number).isdigit()}

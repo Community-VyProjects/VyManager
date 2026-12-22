@@ -675,11 +675,13 @@ describe("page confirm dialog", () => {
 
   it("confirms a policy list or rule delete in one dialog and closes it when a refresh drops the subject", () => {
     const page = read("src/components/policies/PolicyListContent.tsx");
-    assert.match(page, /\{hasWrite && <PageConfirmDialog open=\{confirmOpen\} onOpenChange=\{setConfirmOpen\} action=\{confirm\} \/>\}/);
+    // Only the subject is state; the action is built from it each render and stays while the dialog closes.
+    assert.match(page, /\{hasWrite && \(\n\s*<PageConfirmDialog\n\s*open=\{confirmOpen\}\n\s*onOpenChange=\{setConfirmOpen\}\n\s*action=\{confirmSubject && pageConfirm\(confirmSubject\)\}\n\s*\/>\n\s*\)\}/);
     assert.equal(page.match(/<PageConfirmDialog\b/g)?.length, 1);
-    assert.equal(page.match(/setConfirm\(/g)?.length, 1);
+    assert.doesNotMatch(page, /useState<PageConfirmAction|setConfirm\(/);
     assert.equal(page.match(/setConfirmSubject\(/g)?.length, 1);
-    assert.match(page, /const openConfirm = \(subject: ConfirmSubject\) => \{\n\s*if \(!hasWrite\) return;/);
+    assert.match(page, /const openConfirm = \(subject: ConfirmSubject\) => \{\n\s*if \(!hasWrite\) return;\n\s*setConfirmSubject\(subject\);\n\s*setConfirmOpen\(true\);\n\s*\};/);
+    assert.match(page, /const pageConfirm = \(\{ list, rule \}: ConfirmSubject\): PageConfirmAction =>\n\s*rule === null/);
     assert.match(page, /if \(confirmOpen && !subjectPresent\) setConfirmOpen\(false\);/);
     assert.equal(page.match(/openConfirm\(\{ list: /g)?.length, 2);
     // A refused commit throws from the client, so the dialog stays open with the device text.

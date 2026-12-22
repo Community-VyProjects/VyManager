@@ -6,6 +6,7 @@ import type {
   PolicyListRule,
 } from "./policy-list";
 import { saveIssue, rangeIssue, type SaveIssue } from "../save-issue";
+import { quoteIn } from "../validators/config-value";
 import { utf8Length } from "../validators/utf8-length";
 
 type Caps = PolicyListCapabilities;
@@ -68,8 +69,8 @@ export function normalizeListForm(form: PolicyListForm): PolicyListForm {
 // Emits
 // ============================================================================
 
-/** The kind with `_`: its list ops are `set_<ident>`, `delete_<ident>`, ... */
-const ident = (kind: PolicyListKind): string => kind.replaceAll("-", "_");
+/** The kind with `_`: its list ops are `set_<ident>`, `delete_<ident>`, and its config field is `<ident>s`. */
+export const policyListIdent = (kind: PolicyListKind): string => kind.replaceAll("-", "_");
 
 /** Single-value leaf: change = one set (replaces), clear = delete with no value. */
 function leaf(setOp: string, deleteOp: string, before: string, after: string): Op[] {
@@ -84,13 +85,14 @@ function required(setOp: string, before: string, after: string): Op[] {
 }
 
 function listDescriptionOps(kind: PolicyListKind, before: string, after: string): Op[] {
-  return leaf(`set_${ident(kind)}_description`, `delete_${ident(kind)}_description`, before, after);
+  const ident = policyListIdent(kind);
+  return leaf(`set_${ident}_description`, `delete_${ident}_description`, before, after);
 }
 
 /** A new list with its first rule; the request carries the rule number for the rule ops. */
 export function listCreateOps(kind: PolicyListKind, list: PolicyListForm, rule: PolicyListRuleForm): Op[] {
   return [
-    { op: `set_${ident(kind)}` },
+    { op: `set_${policyListIdent(kind)}` },
     ...listDescriptionOps(kind, "", normalizeListForm(list).description),
     ...ruleSaveOps(null, rule),
   ];
@@ -102,7 +104,7 @@ export function listUpdateOps(kind: PolicyListKind, original: PolicyList, update
 }
 
 export function listDeleteOps(kind: PolicyListKind): Op[] {
-  return [{ op: `delete_${ident(kind)}` }];
+  return [{ op: `delete_${policyListIdent(kind)}` }];
 }
 
 export function ruleDeleteOps(): Op[] {
@@ -127,8 +129,10 @@ export function ruleSaveOps(original: PolicyListRule | null, updated: PolicyList
 
 export type PolicyListProblemKey =
   | "nameRequired"
+  | "nameQuote"
   | "nameInvalid"
   | "nameTaken"
+  | "descriptionQuote"
   | "descriptionTooLong"
   | "descriptionMultiline";
 
@@ -138,19 +142,22 @@ export type PolicyListRuleProblemKey =
   | "ruleNumberTaken"
   | "actionRequired"
   | "actionInvalid"
+  | "descriptionQuote"
   | "descriptionTooLong"
   | "descriptionMultiline"
   | "regexRequired"
+  | "regexQuote"
   | "regexCharacter"
   | "regexExactParts"
-  | "regexMinParts"
-  | "regexPartsRange";
+  | "regexMinParts";
 
 /** The form field each problem belongs to, so the dialog shows it under that field. */
 export const LIST_PROBLEM_FIELD: Record<PolicyListProblemKey, keyof PolicyListForm> = {
   nameRequired: "name",
+  nameQuote: "name",
   nameInvalid: "name",
   nameTaken: "name",
+  descriptionQuote: "description",
   descriptionTooLong: "description",
   descriptionMultiline: "description",
 };
@@ -161,24 +168,35 @@ export const RULE_PROBLEM_FIELD: Record<PolicyListRuleProblemKey, keyof PolicyLi
   ruleNumberTaken: "rule_number",
   actionRequired: "action",
   actionInvalid: "action",
+  descriptionQuote: "description",
   descriptionTooLong: "description",
   descriptionMultiline: "description",
   regexRequired: "regex",
+  regexQuote: "regex",
   regexCharacter: "regex",
   regexExactParts: "regex",
   regexMinParts: "regex",
-  regexPartsRange: "regex",
 };
 
-/** The lab `.{0,N}` of a description counts bytes and takes no line break. */
-function descriptionIssue(description: string, caps: Caps): SaveIssue<"descriptionTooLong" | "descriptionMultiline"> | null {
+type DescriptionProblemKey = "descriptionQuote" | "descriptionTooLong" | "descriptionMultiline";
+
+/** The lab `.{0,N}` of a description counts bytes and takes no line break; no config value takes a quote. */
+function descriptionIssue(description: string, caps: Caps): SaveIssue<DescriptionProblemKey> | null {
+  const quote = quoteIn(description);
+  if (quote) return saveIssue("descriptionQuote", { value: description, character: quote });
   if (/[\r\n]/.test(description)) return saveIssue("descriptionMultiline");
   const max = caps.description_max_length;
   return utf8Length(description) > max ? saveIssue("descriptionTooLong", { max }) : null;
 }
 
-/** A rule regex outside the served format of the family, or null (also when any text is taken). */
-function regexFormatIssue(regex: string, caps: Caps): SaveIssue<PolicyListRuleProblemKey> | null {
+/**
+ * A rule regex the lab refuses, or null. A quote is refused in every family and
+ * is reported first, so a family whose served characters also exclude it shows
+ * one message; the served format follows (none served: any other text is taken).
+ */
+function regexIssue(regex: string, caps: Caps): SaveIssue<PolicyListRuleProblemKey> | null {
+  const quote = quoteIn(regex);
+  if (quote) return saveIssue("regexQuote", { value: regex, character: quote });
   const format = caps.regex_format;
   if (!format) return null;
   const stray = [...regex].find((character) => !format.characters.includes(character));
@@ -186,9 +204,8 @@ function regexFormatIssue(regex: string, caps: Caps): SaveIssue<PolicyListRulePr
   const parts = regex.split(":").length;
   const { min_parts: min, max_parts: max } = format;
   if (parts >= min && (max === null || parts <= max)) return null;
-  if (max === null) return saveIssue("regexMinParts", { value: regex, parts, min });
-  if (max === min) return saveIssue("regexExactParts", { value: regex, parts, min });
-  return saveIssue("regexPartsRange", { value: regex, parts, min, max });
+  // The served formats are an exact count or an open-ended minimum.
+  return saveIssue(max === min ? "regexExactParts" : "regexMinParts", { value: regex, parts, min });
 }
 
 /**
@@ -218,8 +235,8 @@ export function policyListRuleProblem(
   if (changed("action") && !caps.values.rule_actions.includes(f.action)) return saveIssue("actionInvalid", { value: f.action });
   if (!f.regex) return saveIssue("regexRequired");
   if (changed("regex")) {
-    const format = regexFormatIssue(f.regex, caps);
-    if (format) return format;
+    const refused = regexIssue(f.regex, caps);
+    if (refused) return refused;
   }
   return changed("description") ? descriptionIssue(f.description, caps) : null;
 }
@@ -233,6 +250,8 @@ export function policyListProblem(
   const f = normalizeListForm(form);
   if (existingNames) {
     if (!f.name) return saveIssue("nameRequired");
+    const quote = quoteIn(f.name);
+    if (quote) return saveIssue("nameQuote", { name: f.name, character: quote });
     if (caps.name_pattern !== null && !new RegExp(`^(?:${caps.name_pattern})$`).test(f.name)) {
       return saveIssue("nameInvalid", { name: f.name });
     }

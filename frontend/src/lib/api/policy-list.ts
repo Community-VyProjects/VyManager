@@ -6,6 +6,9 @@ import {
   listCreateOps,
   listDeleteOps,
   listUpdateOps,
+  normalizeListForm,
+  normalizeRuleForm,
+  policyListIdent,
   ruleDeleteOps,
   ruleSaveOps,
   type PolicyListForm,
@@ -109,7 +112,7 @@ export class PolicyListService<K extends PolicyListKind = PolicyListKind> {
   /** The lists of this family, read from its own config field. */
   async getLists(refresh: boolean = false): Promise<PolicyList[]> {
     const config: Record<string, unknown> = await this.getConfig(refresh);
-    const lists = config[`${this.kind.replaceAll("-", "_")}s`];
+    const lists = config[`${policyListIdent(this.kind)}s`];
     return Array.isArray(lists) ? (lists as PolicyList[]) : [];
   }
 
@@ -129,8 +132,8 @@ export class PolicyListService<K extends PolicyListKind = PolicyListKind> {
   /** The list and its first rule in one request, so one commit. */
   async createList(list: PolicyListForm, rule: PolicyListRuleForm): Promise<VyOSResponse> {
     return this.batchConfigure({
-      name: list.name.trim(),
-      rule_number: Number(rule.rule_number.trim()),
+      name: normalizeListForm(list).name,
+      rule_number: Number(normalizeRuleForm(rule).rule_number),
       operations: listCreateOps(this.kind, list, rule),
     });
   }

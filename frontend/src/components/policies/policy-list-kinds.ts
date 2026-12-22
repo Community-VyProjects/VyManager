@@ -3,8 +3,10 @@
  * Every emit and save check lives in `@/lib/api/policy-list-save-ops`.
  */
 
-import type { PolicyListKind } from "@/lib/api/policy-list";
+import type { PolicyListCapabilities, PolicyListKind } from "@/lib/api/policy-list";
+import { emptyRuleForm, type PolicyListRuleForm } from "@/lib/api/policy-list-save-ops";
 import { FeatureGroup } from "@/lib/api/user-management";
+import { nextRuleNumber } from "./route-rule-form";
 
 /** The `policyList.kinds.*` catalog section holding a family's own sentences. */
 export const KIND_MESSAGES = {
@@ -33,4 +35,9 @@ export const REGEX_EXAMPLE: Record<PolicyListKind, string> = {
 /** The catalog key of a served rule action, or null for one the catalog has no text for. */
 export function actionMessageKey(action: string): "permit" | "deny" | null {
   return action === "permit" || action === "deny" ? action : null;
+}
+
+/** The form a new rule opens with: the next free number of the served range and the first served action. */
+export function startingRuleForm(existingNumbers: number[], capabilities: PolicyListCapabilities): PolicyListRuleForm {
+  return emptyRuleForm(nextRuleNumber(existingNumbers, capabilities.ranges.rule), capabilities.values.rule_actions[0]);
 }

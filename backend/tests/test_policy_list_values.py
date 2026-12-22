@@ -4,7 +4,8 @@ Lab facts (VyOS 1.4 and 1.5, probed with set and commit): extcommunity-list and
 large-community-list names take ``[-_a-zA-Z0-9]+`` while as-path-list and
 community-list names have no validator; a rule number is 1-65535; a description
 is at most 255 bytes on one line; only the large-community-list ``regex`` has a
-validator, and 1.5 widened it.
+validator, and 1.5 widened it; a single or double quote is refused in every
+value (name, description, regex) at set.
 """
 
 from types import SimpleNamespace
@@ -142,7 +143,7 @@ def test_a_description_the_lab_refuses_is_refused(kind, version, text):
 @pytest.mark.parametrize("action", ["accept", "Permit", "", "permit "])
 def test_an_action_outside_the_lab_values_is_refused(kind, version, action):
     builder = BUILDERS[kind](version)
-    with pytest.raises(ValueError, match="action must be permit or deny"):
+    with pytest.raises(ValueError, match="^action must be one of: permit, deny$"):
         builder.set_rule_action("L1", "10", action)
     assert builder.is_empty()
 
@@ -154,6 +155,36 @@ def test_a_family_without_a_regex_validator_takes_any_text(kind, version, regex)
     builder = BUILDERS[kind](version)
     builder.set_rule_regex("L1", "10", regex)
     assert builder.get_operations()[0]["path"][-1] == regex
+
+
+@pytest.mark.parametrize("version", VERSIONS)
+@pytest.mark.parametrize("kind", KINDS)
+@pytest.mark.parametrize("quote", ["'", '"'])
+def test_a_quote_is_refused_in_every_value(kind, version, quote):
+    builder = BUILDERS[kind](version)
+    set_list, delete_list, set_description, _delete_description = _list_ops(kind)
+    name = f"Z{quote}P"
+    for op, args in [(set_list, ()), (delete_list, ()), ("set_rule", ("10",)), ("delete_rule", ("10",))]:
+        with pytest.raises(ValueError, match="name m"):
+            getattr(builder, op)(name, *args)
+    with pytest.raises(ValueError, match="^description must not contain a quote character$"):
+        getattr(builder, set_description)("L1", f"Bob{quote}s peers")
+    with pytest.raises(ValueError, match="^description must not contain a quote character$"):
+        builder.set_rule_description("L1", "10", f"a{quote}b")
+    with pytest.raises(ValueError, match="regex"):
+        builder.set_rule_regex("L1", "10", f"a{quote}b")
+    assert builder.is_empty()
+
+
+@pytest.mark.parametrize("version", VERSIONS)
+@pytest.mark.parametrize("kind", ["as-path-list", "community-list"])
+@pytest.mark.parametrize("quote", ["'", '"'])
+def test_a_quote_in_a_free_name_or_regex_names_the_quote(kind, version, quote):
+    builder = BUILDERS[kind](version)
+    with pytest.raises(ValueError, match=f"^{kind} name must not contain a quote character$"):
+        builder.set_rule("Z" + quote + "P", "10")
+    with pytest.raises(ValueError, match="^regex must not contain a quote character$"):
+        builder.set_rule_regex("L1", "10", "a" + quote + "b")
 
 
 # Each row: the value, what the 1.4 lab said, what the 1.5 lab said.
@@ -224,7 +255,7 @@ def test_capabilities_read_the_action_list_from_the_mapper(monkeypatch):
     builder = AsPathListBatchBuilder("1.5")
     monkeypatch.setattr(builder.mapper, "rule_action_values", lambda: ("permit",))
     assert builder.get_capabilities()["values"] == {"rule_actions": ["permit"]}
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="^action must be one of: permit$"):
         builder.set_rule_action("L1", "10", "deny")
 
 
@@ -265,7 +296,7 @@ def _client(monkeypatch, kind, service):
         ("large-community-list", VERSIONS[0], "L1", {"op": "set_rule_regex", "value": "1:2:3:4"},
          "regex is not a large-community-list pattern"),
         ("community-list", VERSIONS[1], "L1", {"op": "set_rule_action", "value": "accept"},
-         "action must be permit or deny"),
+         "action must be one of: permit, deny"),
     ],
 )
 def test_batch_answers_400_with_the_builder_text_and_commits_nothing(monkeypatch, kind, version, name, bad, detail):

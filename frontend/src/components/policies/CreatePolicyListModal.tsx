@@ -10,7 +10,7 @@ import { useTranslations } from "next-intl";
 import { POLICY_LIST_SERVICES, type PolicyListCapabilities, type PolicyListKind } from "@/lib/api/policy-list";
 import {
   LIST_PROBLEM_FIELD,
-  emptyRuleForm,
+  normalizeListForm,
   policyListProblem,
   policyListRuleProblem,
   type PolicyListForm,
@@ -21,8 +21,7 @@ import {
 import { caughtMessage } from "@/lib/api-error";
 import type { SaveIssue } from "@/lib/save-issue";
 import { PolicyListRuleFields } from "./PolicyListRuleFields";
-import { KIND_MESSAGES } from "./policy-list-kinds";
-import { nextRuleNumber } from "./route-rule-form";
+import { KIND_MESSAGES, startingRuleForm } from "./policy-list-kinds";
 
 interface CreatePolicyListModalProps {
   kind: PolicyListKind;
@@ -52,9 +51,7 @@ export function CreatePolicyListModal({
   const [listIssue, setListIssue] = useState<SaveIssue<PolicyListProblemKey> | null>(null);
   const [ruleIssue, setRuleIssue] = useState<SaveIssue<PolicyListRuleProblemKey> | null>(null);
   const [listForm, setListForm] = useState<PolicyListForm>({ name: "", description: "" });
-  const [ruleForm, setRuleForm] = useState<PolicyListRuleForm>(() =>
-    emptyRuleForm(nextRuleNumber([], capabilities.ranges.rule), capabilities.values.rule_actions[0]),
-  );
+  const [ruleForm, setRuleForm] = useState<PolicyListRuleForm>(() => startingRuleForm([], capabilities));
 
   const fieldError = (field: keyof PolicyListForm) =>
     listIssue && LIST_PROBLEM_FIELD[listIssue.problem] === field ? t(`errors.${listIssue.problem}`, listIssue.params) : null;
@@ -77,7 +74,7 @@ export function CreatePolicyListModal({
       setSaving(false);
     }
     onOpenChange(false);
-    onSuccess(listForm.name.trim());
+    onSuccess(normalizeListForm(listForm).name);
   };
 
   const handleOpenChange = (next: boolean) => {

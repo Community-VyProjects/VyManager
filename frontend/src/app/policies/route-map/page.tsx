@@ -264,16 +264,16 @@ export default function RouteMapPage() {
 
   /** Screen-reader text for a keyboard or pointer reorder, naming the rules by number. */
   const dragAnnouncements: Announcements = {
-    onDragStart: ({ active }) => t("dnd.start", { number: String(active.id) }),
+    onDragStart: ({ active }) => tc("ruleDrag.start", { number: String(active.id) }),
     onDragOver: ({ active, over }) =>
       over
-        ? t("dnd.over", { number: String(active.id), target: String(over.id) })
-        : t("dnd.overNone", { number: String(active.id) }),
+        ? tc("ruleDrag.over", { number: String(active.id), target: String(over.id) })
+        : tc("ruleDrag.overNone", { number: String(active.id) }),
     onDragEnd: ({ active, over }) =>
       over
-        ? t("dnd.end", { number: String(active.id), target: String(over.id) })
-        : t("dnd.endNone", { number: String(active.id) }),
-    onDragCancel: ({ active }) => t("dnd.cancel", { number: String(active.id) }),
+        ? tc("ruleDrag.end", { number: String(active.id), target: String(over.id) })
+        : tc("ruleDrag.endNone", { number: String(active.id) }),
+    onDragCancel: ({ active }) => tc("ruleDrag.cancel", { number: String(active.id) }),
   };
 
   const handleDragEnd = (event: DragEndEvent) => {
@@ -577,7 +577,7 @@ export default function RouteMapPage() {
                         collisionDetection={closestCenter}
                         onDragEnd={handleDragEnd}
                         accessibility={{
-                          screenReaderInstructions: { draggable: t("dnd.instructions") },
+                          screenReaderInstructions: { draggable: tc("ruleDrag.instructions") },
                           announcements: dragAnnouncements,
                         }}
                       >

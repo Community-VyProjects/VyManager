@@ -13,7 +13,7 @@ import {
   type PolicyListRule,
 } from "@/lib/api/policy-list";
 import {
-  emptyRuleForm,
+  normalizeRuleForm,
   policyListRuleProblem,
   ruleFormFrom,
   type PolicyListRuleForm,
@@ -23,7 +23,7 @@ import { caughtMessage } from "@/lib/api-error";
 import type { SaveIssue } from "@/lib/save-issue";
 import { lockedIdentity, modalIsEdit, modalWriteKind } from "@/lib/modal-mode";
 import { PolicyListRuleFields } from "./PolicyListRuleFields";
-import { nextRuleNumber } from "./route-rule-form";
+import { startingRuleForm } from "./policy-list-kinds";
 
 interface PolicyListRuleModalProps {
   kind: PolicyListKind;
@@ -53,12 +53,9 @@ export function PolicyListRuleModal({
   const [form, setForm] = useState<PolicyListRuleForm>(() =>
     existing
       ? ruleFormFrom(existing)
-      : emptyRuleForm(
-          nextRuleNumber(
-            list.rules.map((r) => r.rule_number),
-            capabilities.ranges.rule,
-          ),
-          capabilities.values.rule_actions[0],
+      : startingRuleForm(
+          list.rules.map((r) => r.rule_number),
+          capabilities,
         ),
   );
   const ruleNumber = lockedIdentity(existing, (r) => String(r.rule_number), form.rule_number);
@@ -71,7 +68,7 @@ export function PolicyListRuleModal({
     if (problem) return;
     // The write target is the stored rule number on edit, never the form.
     const write = modalWriteKind(existing ? { name: String(existing.rule_number) } : null);
-    const target = write.kind === "update" ? Number(write.name) : Number(form.rule_number.trim());
+    const target = write.kind === "update" ? Number(write.name) : Number(normalizeRuleForm(form).rule_number);
     setSaving(true);
     try {
       await POLICY_LIST_SERVICES[kind].saveRule(list.name, target, existing ?? null, form);
@@ -94,7 +91,7 @@ export function PolicyListRuleModal({
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>{isEdit ? t("ruleModal.editTitle", { number: ruleNumber.value }) : t("addRule")}</DialogTitle>
+          <DialogTitle>{isEdit ? t("editRule", { number: ruleNumber.value }) : t("addRule")}</DialogTitle>
           <DialogDescription>
             {isEdit
               ? t("ruleModal.editDescription", { number: ruleNumber.value, name: list.name })

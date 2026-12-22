@@ -63,4 +63,95 @@ describe("the policy list screens' catches", () => {
     }
     assert.deepEqual(lines(/type="number"/g), []);
   });
+
+  it("leave a failed save in its dialog: the catch shows the error and returns before the close", () => {
+    for (const path of sources.filter((name) => name.endsWith("Modal.tsx"))) {
+      const source = readFileSync(path, "utf8");
+      assert.match(
+        source,
+        /\} catch \(err\) \{\n\s*setError\(caughtMessage\(err, [^\n]+\)\);\n\s*return;\n\s*\} finally \{\n\s*setSaving\(false\);\n\s*\}\n\s*onOpenChange\(false\);\n\s*onSuccess\(/,
+        path,
+      );
+      // The close after a save is the only direct close; Cancel goes through the guarded handler.
+      assert.equal(source.match(/\bonOpenChange\(false\)/g)?.length, 1, path);
+      assert.equal(source.match(/\bonSuccess\(/g)?.length, 1, path);
+    }
+  });
+});
+
+describe("the policy list screen's reorder", () => {
+  const page = readFileSync(`${DIR}/PolicyListContent.tsx`, "utf8");
+  const row = readFileSync(`${DIR}/PolicyListRuleRow.tsx`, "utf8");
+
+  it("moves a rule from the keyboard", () => {
+    assert.match(page, /useSensor\(KeyboardSensor, \{ coordinateGetter: sortableKeyboardCoordinates \}\),/);
+    assert.match(page, /useSensor\(PointerSensor, /);
+  });
+
+  it("announces a move in the user's language", () => {
+    assert.match(
+      page,
+      /<DndContext\n\s*sensors=\{sensors\}\n\s*collisionDetection=\{closestCenter\}\n\s*onDragEnd=\{handleDragEnd\}\n\s*accessibility=\{\{\n\s*screenReaderInstructions: \{ draggable: tc\("ruleDrag\.instructions"\) \},\n\s*announcements: dragAnnouncements,\n\s*\}\}\n\s*>/,
+    );
+    assert.match(page, /const dragAnnouncements: Announcements = \{/);
+    const read = [...page.matchAll(/\btc\("ruleDrag\.(\w+)"/g)].map((match) => match[1]);
+    assert.deepEqual(read, ["start", "over", "overNone", "end", "endNone", "cancel", "instructions"]);
+    for (const handler of ["onDragStart", "onDragOver", "onDragEnd", "onDragCancel"]) {
+      assert.match(page, new RegExp(`\\b${handler}: \\(\\{ active(?:, over)? \\}\\) =>\\s+(?:over\\s+\\? )?tc\\("ruleDrag\\.`), handler);
+    }
+    // dnd-kit's own role description is the English word "sortable".
+    assert.match(row, /useSortable\(\{\n\s*id: rule\.rule_number,\n\s*disabled: !canWrite \|\| dragDisabled,\n\s*attributes: \{ roleDescription: tc\("ruleDrag\.roleDescription"\) \},\n\s*\}\);/);
+  });
+
+  it("keeps the drag text once, in the common catalog of both locales", () => {
+    const keys = ["instructions", "start", "over", "overNone", "end", "endNone", "cancel", "roleDescription"];
+    for (const locale of ["en", "zh-CN"]) {
+      const common = JSON.parse(readFileSync(`messages/${locale}/common.json`, "utf8"));
+      assert.deepEqual(Object.keys(common.ruleDrag), keys, locale);
+      assert.equal("dnd" in JSON.parse(readFileSync(`messages/${locale}/routeMap.json`, "utf8")), false, locale);
+      assert.equal("reorder" in JSON.parse(readFileSync(`messages/${locale}/policyList.json`, "utf8")), true, locale);
+    }
+    const routeMap = readFileSync("src/app/policies/route-map/page.tsx", "utf8");
+    assert.doesNotMatch(routeMap, /\bt\("dnd\./);
+    assert.equal(routeMap.match(/\btc\("ruleDrag\./g)?.length, 7);
+  });
+
+  it("keeps the pending order and shows the device error when the reorder is refused", () => {
+    assert.match(
+      page,
+      /\} catch \(err\) \{\n\s*setReorderError\(caughtMessage\(err, t\("reorder\.failed"\)\)\);\n\s*return;\n\s*\} finally \{\n\s*setSavingReorder\(false\);\n\s*\}\n\s*resetReorder\(\);\n\s*void reload\(\);\n\s*\};/,
+    );
+    assert.match(page, /<PolicyListReorderBanner\n[^/]*error=\{reorderError\}\n\s*\/>/);
+  });
+
+  it("locks every other write and the list switch while an order is pending or saving", () => {
+    assert.match(page, /const hasReorder = reorderedRules\.length > 0;/);
+    assert.match(page, /const writeDisabled = refreshing \|\| savingReorder;/);
+    const disabledOf = (opener: RegExp) => {
+      const at = page.search(opener);
+      assert.notEqual(at, -1, String(opener));
+      // The nearest `disabled` of the control: before its handler or after it, whichever the tag wrote.
+      const before = page.slice(0, at).lastIndexOf("disabled={");
+      const after = page.indexOf("disabled={", at);
+      const nearest = at - before < after - at ? before : after;
+      return page.slice(nearest, page.indexOf("}", nearest) + 1);
+    };
+    assert.equal(disabledOf(/onClick=\{\(\) => handleListSelect\(list\.name\)\}/), "disabled={savingReorder || hasReorder}");
+    for (const opener of [
+      /onClick=\{\(\) => openModal\("createList"\)\}/,
+      /onClick=\{\(\) => openModal\("editList", selectedListData\)\}/,
+      /onClick=\{\(\) => openModal\("createRule", selectedListData\)\}/,
+      /onClick=\{\(\) => openConfirm\(\{ list: list\.name, rule: null \}\)\}/,
+    ]) {
+      assert.equal(disabledOf(opener), "disabled={writeDisabled || hasReorder}", String(opener));
+    }
+    // The row's edit and delete buttons take `disabled`; its drag handle takes `dragDisabled`.
+    assert.match(page, /dragDisabled=\{writeDisabled \|\| ruleSearchQuery\.trim\(\) !== ""\}\n\s*disabled=\{writeDisabled \|\| hasReorder\}/);
+    assert.equal(row.match(/\n\s*disabled=\{disabled\}\n/g)?.length, 2);
+    assert.match(row, /disabled=\{dragDisabled\}/);
+  });
+
+  it("shows the add-rules hint only to a writer", () => {
+    assert.match(page, /\{\(ruleSearchQuery\.trim\(\) \|\| hasWrite\) && \(\n\s*<p [^>]*>\n\s*\{ruleSearchQuery\.trim\(\) \? t\("adjustSearch"\) : t\("addRulesHint"\)\}/);
+  });
 });

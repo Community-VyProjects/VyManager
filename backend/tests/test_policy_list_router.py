@@ -393,6 +393,53 @@ def test_reorder_moves_every_leaf_in_one_commit(monkeypatch, kind):
 
 
 @pytest.mark.parametrize("kind", KINDS)
+def test_reorder_leaves_a_rule_that_keeps_its_number_alone(monkeypatch, kind):
+    rules = {str(number): {"action": "permit", "regex": f"65000:{number}:1"} for number in (5, 10, 20)}
+    service = Service(config={"policy": {kind: {"LIST-B": {"rule": rules}}}})
+    client = _app(monkeypatch, kind, service)
+
+    response = _reorder(client, kind, [5, 20, 10])
+
+    assert response.status_code == 200, response.text
+    base = ["policy", kind, "LIST-B", "rule"]
+    assert service.executed == [
+        [
+            {"op": "delete", "path": base + ["20"]},
+            {"op": "delete", "path": base + ["10"]},
+            {"op": "set", "path": base + ["10"]},
+            {"op": "set", "path": base + ["10", "action", "permit"]},
+            {"op": "set", "path": base + ["10", "regex", "65000:20:1"]},
+            {"op": "set", "path": base + ["20"]},
+            {"op": "set", "path": base + ["20", "action", "permit"]},
+            {"op": "set", "path": base + ["20", "regex", "65000:10:1"]},
+        ]
+    ]
+
+
+@pytest.mark.parametrize("kind", KINDS)
+@pytest.mark.parametrize(
+    "config",
+    [{"policy": None}, {"policy": {"as-path-list": "x"}}, {"policy": []}, None],
+    ids=["no-policy", "scalar-family", "list-policy", "none"],
+)
+def test_reorder_on_an_unexpected_tree_is_404(monkeypatch, kind, config):
+    service = Service()
+    service.get_full_config = lambda refresh=False: config
+    client = _app(monkeypatch, kind, service)
+
+    assert _reorder(client, kind, [5, 20]).status_code == 404
+    assert service.executed == []
+
+
+def test_rule_trees_skips_a_rule_key_that_is_not_a_number():
+    mapper = cast(PolicyListMapper, CommandMapperRegistry.get_mapper("as_path_list", "1.5"))
+    config = {"policy": {"as-path-list": {"L1": {"rule": {"10": {"action": "permit"}, "x": {}}}, "L2": "bare"}}}
+
+    assert mapper.rule_trees(config, "L1") == {10: {"action": "permit"}}
+    assert mapper.rule_trees(config, "L2") == {}
+
+
+@pytest.mark.parametrize("kind", KINDS)
 def test_reorder_same_order_commits_nothing(monkeypatch, kind):
     service = _configured(kind)
     client = _app(monkeypatch, kind, service)

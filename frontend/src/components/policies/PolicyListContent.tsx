@@ -15,6 +15,7 @@ import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-
 import { Plus, Search, RefreshCw, AlertCircle, ListFilter, Trash2, Pencil } from "lucide-react";
 import {
   DndContext,
+  type Announcements,
   type DragEndEvent,
   closestCenter,
   KeyboardSensor,
@@ -81,8 +82,7 @@ export function PolicyListContent({ kind }: { kind: PolicyListKind }) {
   const [modalOpen, setModalOpen] = useState(false);
   const [modalKey, setModalKey] = useState(0);
 
-  // The delete confirm; the action stays set after close for the same reason.
-  const [confirm, setConfirm] = useState<PageConfirmAction | null>(null);
+  // The delete confirm; its action is built from the subject each render.
   const [confirmSubject, setConfirmSubject] = useState<ConfirmSubject | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
 
@@ -174,34 +174,33 @@ export function PolicyListContent({ kind }: { kind: PolicyListKind }) {
 
   const openConfirm = (subject: ConfirmSubject) => {
     if (!hasWrite) return;
-    const { list, rule } = subject;
     setConfirmSubject(subject);
-    setConfirm(
-      rule === null
-        ? {
-            title: t(`kinds.${family}.deleteList`),
-            description: t(`kinds.${family}.deleteListConfirm`, { name: list }),
-            confirmLabel: tc("delete"),
-            failedMessage: t(`kinds.${family}.deleteListFailed`),
-            destructive: true,
-            run: answeredRun(() => service.deleteList(list), t(`kinds.${family}.deleteListFailed`)),
-            onSuccess: () => {
-              setSelectedListName((selected) => (selected === list ? null : selected));
-              void reload();
-            },
-          }
-        : {
-            title: t("deleteRule"),
-            description: t("deleteRuleConfirm", { number: rule, name: list }),
-            confirmLabel: tc("delete"),
-            failedMessage: t("deleteRuleFailed"),
-            destructive: true,
-            run: answeredRun(() => service.deleteRule(list, rule), t("deleteRuleFailed")),
-            onSuccess: () => void reload(),
-          },
-    );
     setConfirmOpen(true);
   };
+
+  const pageConfirm = ({ list, rule }: ConfirmSubject): PageConfirmAction =>
+    rule === null
+      ? {
+          title: t(`kinds.${family}.deleteList`),
+          description: t(`kinds.${family}.deleteListConfirm`, { name: list }),
+          confirmLabel: tc("delete"),
+          failedMessage: t(`kinds.${family}.deleteListFailed`),
+          destructive: true,
+          run: answeredRun(() => service.deleteList(list), t(`kinds.${family}.deleteListFailed`)),
+          onSuccess: () => {
+            setSelectedListName((selected) => (selected === list ? null : selected));
+            void reload();
+          },
+        }
+      : {
+          title: t("deleteRule"),
+          description: t("deleteRuleConfirm", { number: rule, name: list }),
+          confirmLabel: tc("delete"),
+          failedMessage: t("deleteRuleFailed"),
+          destructive: true,
+          run: answeredRun(() => service.deleteRule(list, rule), t("deleteRuleFailed")),
+          onSuccess: () => void reload(),
+        };
 
   // The screen stays mounted across a reload: a subject the reload dropped closes the confirm.
   const confirmList = confirmSubject ? lists.find((l) => l.name === confirmSubject.list) : undefined;
@@ -212,6 +211,19 @@ export function PolicyListContent({ kind }: { kind: PolicyListKind }) {
   const resetReorder = () => {
     setReorderedRules([]);
     setReorderError(null);
+  };
+
+  const dragAnnouncements: Announcements = {
+    onDragStart: ({ active }) => tc("ruleDrag.start", { number: String(active.id) }),
+    onDragOver: ({ active, over }) =>
+      over
+        ? tc("ruleDrag.over", { number: String(active.id), target: String(over.id) })
+        : tc("ruleDrag.overNone", { number: String(active.id) }),
+    onDragEnd: ({ active, over }) =>
+      over
+        ? tc("ruleDrag.end", { number: String(active.id), target: String(over.id) })
+        : tc("ruleDrag.endNone", { number: String(active.id) }),
+    onDragCancel: ({ active }) => tc("ruleDrag.cancel", { number: String(active.id) }),
   };
 
   const handleDragEnd = (event: DragEndEvent) => {
@@ -457,22 +469,32 @@ export function PolicyListContent({ kind }: { kind: PolicyListKind }) {
                       <h3 className="text-lg font-semibold text-foreground mb-2">
                         {ruleSearchQuery.trim() ? t("noRulesMatch") : t("noRulesConfigured")}
                       </h3>
-                      <p className="text-sm text-muted-foreground text-center max-w-sm">
-                        {ruleSearchQuery.trim() ? t("adjustSearch") : t("addRulesHint")}
-                      </p>
+                      {(ruleSearchQuery.trim() || hasWrite) && (
+                        <p className="text-sm text-muted-foreground text-center max-w-sm">
+                          {ruleSearchQuery.trim() ? t("adjustSearch") : t("addRulesHint")}
+                        </p>
+                      )}
                     </CardContent>
                   </Card>
                 ) : (
                   <Card>
                     <ScrollArea className="h-[calc(100vh-350px)]">
-                      <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
+                      <DndContext
+                        sensors={sensors}
+                        collisionDetection={closestCenter}
+                        onDragEnd={handleDragEnd}
+                        accessibility={{
+                          screenReaderInstructions: { draggable: tc("ruleDrag.instructions") },
+                          announcements: dragAnnouncements,
+                        }}
+                      >
                         <Table>
                           <TableHeader>
                             <TableRow className="hover:bg-transparent">
                               <TableHead className="w-12">
                                 <span className="sr-only">{t("colOrder")}</span>
                               </TableHead>
-                              <TableHead>{t("colRule")}</TableHead>
+                              <TableHead>{t("ruleNumber")}</TableHead>
                               <TableHead>{t("action")}</TableHead>
                               <TableHead>{t("regex")}</TableHead>
                               <TableHead>{tc("description")}</TableHead>
@@ -551,7 +573,13 @@ export function PolicyListContent({ kind }: { kind: PolicyListKind }) {
         />
       )}
 
-      {hasWrite && <PageConfirmDialog open={confirmOpen} onOpenChange={setConfirmOpen} action={confirm} />}
+      {hasWrite && (
+        <PageConfirmDialog
+          open={confirmOpen}
+          onOpenChange={setConfirmOpen}
+          action={confirmSubject && pageConfirm(confirmSubject)}
+        />
+      )}
     </>
   );
 }

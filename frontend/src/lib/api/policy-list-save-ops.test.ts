@@ -12,6 +12,7 @@ import {
   listUpdateOps,
   normalizeListForm,
   normalizeRuleForm,
+  policyListIdent,
   policyListProblem,
   policyListRuleProblem,
   ruleDeleteOps,
@@ -131,6 +132,10 @@ describe("list ops", () => {
     assert.deepEqual(listUpdateOps("as-path-list", LIST, { name: "OTHER", description: "corp lists" }), []);
   });
 
+  it("the ident of a kind is its name with underscores", () => {
+    assert.deepEqual(KINDS.map(policyListIdent), ["as_path_list", "community_list", "extcommunity_list", "large_community_list"]);
+  });
+
   it("delete is the list delete of the family", () => {
     assert.deepEqual(
       KINDS.map((kind) => listDeleteOps(kind)),
@@ -226,6 +231,24 @@ describe("list save checks", () => {
     });
   });
 
+  it("no value takes a quote: the name and the description name the character", () => {
+    for (const character of ["'", '"']) {
+      const name = `L${character}1`;
+      assert.deepEqual(create(name), { problem: "nameQuote", params: { name, character } }, character);
+      // One message where the family also serves a tag regex, and before the taken check.
+      assert.deepEqual(create(name, "", TAG_NAME, [name]), { problem: "nameQuote", params: { name, character } }, character);
+      const description = `it${character}s`;
+      assert.deepEqual(create("L", description), { problem: "descriptionQuote", params: { value: description, character } }, character);
+      assert.deepEqual(
+        policyListProblem({ name: "L", description }, null, caps()),
+        { problem: "descriptionQuote", params: { value: description, character } },
+        character,
+      );
+    }
+    // A backslash and a backtick are config values the labs take.
+    assert.equal(create("L\\1`", "back\\slash `tick`"), null);
+  });
+
   it("edit skips the locked name and checks the description", () => {
     assert.equal(policyListProblem({ name: "", description: "d" }, null, caps({ name_pattern: TAG_NAME })), null);
     assert.deepEqual(policyListProblem({ name: "L", description: "中".repeat(86) }, null, caps()), {
@@ -237,8 +260,10 @@ describe("list save checks", () => {
   it("every problem names its field", () => {
     assert.deepEqual(LIST_PROBLEM_FIELD, {
       nameRequired: "name",
+      nameQuote: "name",
       nameInvalid: "name",
       nameTaken: "name",
+      descriptionQuote: "description",
       descriptionTooLong: "description",
       descriptionMultiline: "description",
     });
@@ -332,12 +357,54 @@ describe("rule save checks", () => {
     assert.equal(check(form({ regex: "65000:(:1" }), c), null);
   });
 
-  it("a bounded part count that is not exact names both bounds", () => {
-    const c = caps({ regex_format: { ...LARGE_1_4, min_parts: 2, max_parts: 3 } });
-    assert.equal(check(form({ regex: "1:2" }), c), null);
-    assert.deepEqual(check(form({ regex: "1:2:3:4" }), c), {
-      problem: "regexPartsRange",
-      params: { value: "1:2:3:4", parts: 4, min: 2, max: 3 },
+  it("no value takes a quote: the regex and the description name the character", () => {
+    for (const character of ["'", '"']) {
+      const regex = `65000${character}`;
+      assert.deepEqual(check(form({ regex })), { problem: "regexQuote", params: { value: regex, character } }, character);
+      const description = `a ${character}b${character}`;
+      assert.deepEqual(
+        check(form({ description })),
+        { problem: "descriptionQuote", params: { value: description, character } },
+        character,
+      );
+    }
+    // The first quote is the one named.
+    assert.deepEqual(check(form({ regex: `a"b'c` })), { problem: "regexQuote", params: { value: `a"b'c`, character: '"' } });
+    // A backslash and a backtick are config values the labs take.
+    assert.equal(check(form({ regex: "65000\\.1`", description: "back\\slash `tick`" })), null);
+  });
+
+  it("a quote in a large community regex is one message, the quote one", () => {
+    for (const format of [LARGE_1_4, LARGE_1_5]) {
+      for (const character of ["'", '"']) {
+        assert.equal(format.characters.includes(character), false);
+        // Also short of three parts: still only the quote is reported.
+        for (const regex of [`65000:1:${character}1`, `${character}65000:1`]) {
+          assert.deepEqual(
+            check(form({ regex }), caps({ regex_format: format })),
+            { problem: "regexQuote", params: { value: regex, character } },
+            regex,
+          );
+        }
+      }
+    }
+    // A backtick is outside the served characters, so the character message names it.
+    assert.deepEqual(check(form({ regex: "65000:1:`" }), caps({ regex_format: LARGE_1_4 })), {
+      problem: "regexCharacter",
+      params: { value: "65000:1:`", character: "`" },
+    });
+  });
+
+  it("an edit checks a quote only in the leaves it changes", () => {
+    const stored: PolicyListRule = { rule_number: 30, action: "permit", description: "it's", regex: 'a"b' };
+    assert.equal(check({ ...ruleFormFrom(stored), action: "deny" }, caps(), stored), null);
+    assert.deepEqual(check({ ...ruleFormFrom(stored), regex: "a'b" }, caps(), stored), {
+      problem: "regexQuote",
+      params: { value: "a'b", character: "'" },
+    });
+    assert.deepEqual(check({ ...ruleFormFrom(stored), description: 'say "x"' }, caps(), stored), {
+      problem: "descriptionQuote",
+      params: { value: 'say "x"', character: '"' },
     });
   });
 
@@ -369,13 +436,14 @@ describe("rule save checks", () => {
       ruleNumberTaken: "rule_number",
       actionRequired: "action",
       actionInvalid: "action",
+      descriptionQuote: "description",
       descriptionTooLong: "description",
       descriptionMultiline: "description",
       regexRequired: "regex",
+      regexQuote: "regex",
       regexCharacter: "regex",
       regexExactParts: "regex",
       regexMinParts: "regex",
-      regexPartsRange: "regex",
     });
   });
 });
@@ -410,6 +478,7 @@ describe("client", () => {
   it("create is one request: the list, its description and the first rule", async () => {
     const stub = stubPost({ success: true });
     try {
+      // Name and rule number go through the same normalizers the checks and the emits read.
       await asPathListService.createList({ name: " NEW ", description: " d " }, form({ rule_number: " 100 " }));
       assert.deepEqual(stub.calls, [
         [
@@ -594,14 +663,14 @@ describe("op coverage", () => {
       "set_rule_regex",
     ]);
     for (const kind of KINDS) {
-      const ident = kind.replaceAll("-", "_");
+      const ident = policyListIdent(kind);
       assert.equal(builderOps(`${ident}/${ident}_batch_builder.py`).length, 4, kind);
     }
   });
 
   for (const kind of KINDS) {
     it(`${kind}: every builder op is emitted, and nothing else`, () => {
-      const ident = kind.replaceAll("-", "_");
+      const ident = policyListIdent(kind);
       const builder = [...builderOps("policy_list/policy_list_batch_builder.py"), ...builderOps(`${ident}/${ident}_batch_builder.py`)];
       const client = emitted(kind);
       // The lab refuses a rule without a regex, so its delete is never sent.

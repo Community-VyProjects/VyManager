@@ -2,22 +2,22 @@
   "kinds": {
     "asPath": {
       "pageTitle": "AS 路径列表",
-      "loadFailed": "加载AS 路径列表失败",
-      "errorLoading": "加载AS 路径列表出错",
-      "noListsMatch": "没有匹配搜索的AS 路径列表",
-      "noListsConfigured": "未配置AS 路径列表",
-      "createToStart": "创建一个AS 路径列表以开始使用",
-      "createList": "创建AS 路径列表",
-      "createDescription": "创建一个带有首条规则的AS 路径列表。",
-      "createFailed": "创建AS 路径列表失败",
-      "editList": "编辑AS 路径列表",
-      "editListNamed": "编辑AS 路径列表 {name}",
+      "loadFailed": "加载 AS 路径列表失败",
+      "errorLoading": "加载 AS 路径列表出错",
+      "noListsMatch": "没有匹配搜索的 AS 路径列表",
+      "noListsConfigured": "未配置 AS 路径列表",
+      "createToStart": "创建一个 AS 路径列表以开始使用",
+      "createList": "创建 AS 路径列表",
+      "createDescription": "创建一个带有首条规则的 AS 路径列表。",
+      "createFailed": "创建 AS 路径列表失败",
+      "editList": "编辑 AS 路径列表",
+      "editListNamed": "编辑 AS 路径列表 {name}",
       "editDescription": "AS 路径列表 {name} 的描述。",
-      "updateFailed": "更新AS 路径列表失败",
-      "deleteList": "删除AS 路径列表",
-      "deleteListNamed": "删除AS 路径列表 {name}",
-      "deleteListConfirm": "确定要删除AS 路径列表 {name} 吗？",
-      "deleteListFailed": "删除AS 路径列表失败"
+      "updateFailed": "更新 AS 路径列表失败",
+      "deleteList": "删除 AS 路径列表",
+      "deleteListNamed": "删除 AS 路径列表 {name}",
+      "deleteListConfirm": "确定要删除 AS 路径列表 {name} 吗？",
+      "deleteListFailed": "删除 AS 路径列表失败"
     },
     "community": {
       "pageTitle": "团体列表",
@@ -89,7 +89,6 @@
   "adjustSearch": "请尝试调整搜索条件",
   "addRulesHint": "向此列表添加规则以过滤 BGP 路由",
   "colOrder": "顺序",
-  "colRule": "规则编号",
   "action": "动作",
   "regex": "正则表达式",
   "listName": "列表名称",
@@ -103,7 +102,6 @@
   "deleteRuleConfirm": "确定要从 {name} 中删除规则 {number} 吗？",
   "deleteRuleFailed": "删除规则失败",
   "ruleModal": {
-    "editTitle": "编辑规则 #{number}",
     "editDescription": "{name} 的规则 {number}。",
     "addDescription": "在 {name} 中添加新规则。",
     "addFailed": "创建规则失败",
@@ -117,8 +115,10 @@
   },
   "errors": {
     "nameRequired": "请输入列表名称。",
+    "nameQuote": "{name} 包含引号字符 {character}，配置值不能包含引号。",
     "nameInvalid": "{name} 不是有效的名称：只能使用字母、数字、连字符和下划线。",
     "nameTaken": "名为 {name} 的列表已存在。",
+    "descriptionQuote": "描述包含引号字符 {character}，配置值不能包含引号。",
     "descriptionTooLong": "描述超过 {max} 字节。",
     "descriptionMultiline": "描述必须为单行。",
     "ruleNumberRequired": "请输入规则编号。",
@@ -127,9 +127,9 @@
     "actionRequired": "请选择动作。",
     "actionInvalid": "此设备不接受动作 {value}。",
     "regexRequired": "请输入正则表达式。",
+    "regexQuote": "{value} 包含引号字符 {character}，配置值不能包含引号。",
     "regexCharacter": "{value} 包含“{character}”，此类列表不接受该字符。",
     "regexExactParts": "{value} 有 {parts} 个以冒号分隔的部分；此类列表需要恰好 {min} 个。",
-    "regexMinParts": "{value} 有 {parts} 个以冒号分隔的部分；此类列表至少需要 {min} 个。",
-    "regexPartsRange": "{value} 有 {parts} 个以冒号分隔的部分；此类列表需要 {min} 到 {max} 个。"
+    "regexMinParts": "{value} 有 {parts} 个以冒号分隔的部分；此类列表至少需要 {min} 个。"
   }
 }
