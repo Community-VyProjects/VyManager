@@ -961,3 +961,19 @@ describe("the administration panels' catalogs", () => {
     }
   });
 });
+
+describe("the last full pass's leftovers", () => {
+  it("reads an organization's members anew on every expand", () => {
+    const panel = read("src/components/organizations/OrgManagement.tsx");
+    const toggle = panel.slice(panel.indexOf("const toggleExpand = "), panel.indexOf("};", panel.indexOf("const toggleExpand = ")));
+    assert.match(toggle, /setMembersReload\(\(count\) => count \+ 1\);/);
+  });
+
+  it("searches the user management lists through the one helper", () => {
+    for (const path of ["InstancesTab.tsx", "UsersTab.tsx", "ViewInstanceAccessModal.tsx"]) {
+      const source = read(`src/components/user-management/${path}`);
+      assert.match(source, /searchMatches\(/, path);
+      assert.doesNotMatch(source, /toLowerCase\(\)\.includes\(/, path);
+    }
+  });
+});

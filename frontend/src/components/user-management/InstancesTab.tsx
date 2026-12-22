@@ -27,7 +27,7 @@ import { listRead, listReadFailed, type ListLoad } from "@/lib/list-load";
 import { hostPortText } from "@/components/sites/sites-form";
 import { cn } from "@/lib/utils";
 import { ViewInstanceAccessModal } from "./ViewInstanceAccessModal";
-import { viewedInstance } from "./user-form";
+import { searchMatches, viewedInstance } from "./user-form";
 
 const NO_SITES: SiteInstances[] = [];
 
@@ -72,21 +72,15 @@ export function InstancesTab() {
     setViewerOpen(true);
   };
 
-  const query = searchQuery.trim().toLowerCase();
+  const query = searchQuery.trim();
   const instanceCount = sites.reduce((count, group) => count + group.instances.length, 0);
   // Instances grouped by site, each group reduced to the rows the search matches.
   const shown = sites
     .map(({ site, instances }) => ({
       site,
-      instances: query
-        ? instances.filter(
-            (instance) =>
-              instance.name.toLowerCase().includes(query) ||
-              site.name.toLowerCase().includes(query) ||
-              instance.description?.toLowerCase().includes(query) ||
-              instance.host.toLowerCase().includes(query),
-          )
-        : instances,
+      instances: instances.filter((instance) =>
+        searchMatches(query, [instance.name, site.name, instance.description, instance.host]),
+      ),
     }))
     .filter((group) => group.instances.length > 0);
 

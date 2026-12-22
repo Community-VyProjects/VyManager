@@ -179,6 +179,9 @@ export function OrgManagement() {
 
   const toggleExpand = (id: string) => {
     setExpandedId(expandedOrgId === id ? null : id);
+    // Each expand is a new read, also of the organization that was open last: the rows of the
+    // earlier read are not offered as current while it runs.
+    setMembersReload((count) => count + 1);
     setAddUserId("");
     setAddRole("MEMBER");
     setMemberError(null);
