@@ -110,7 +110,7 @@ function UserForm({ existing, callerId, onCallerChanged, onSaved, onCancel, onBu
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
 
-    const validationError = isEdit ? validateUserShared(draft) : validateUserCreate(draft);
+    const validationError = existing ? validateUserShared(draft, existing.email) : validateUserCreate(draft);
     if (validationError) {
       setError(t(validationError, { min: PASSWORD_MIN }));
       return;

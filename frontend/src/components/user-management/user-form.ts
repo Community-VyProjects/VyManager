@@ -70,11 +70,15 @@ export type UserFormError =
  */
 const EMAIL_SHAPE = /^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/;
 
-/** What create and edit both check. An edit has no password fields, so this is all it checks. */
-export function validateUserShared(draft: UserDraft): UserFormError | null {
+/**
+ * What create and edit both check. An edit has no password fields, so this is all it checks.
+ * The shape is asked of an email the save would send: one the user already has (`storedEmail`,
+ * such as an SSO account's `root@localhost`) is not sent again and never blocks an edit.
+ */
+export function validateUserShared(draft: UserDraft, storedEmail?: string): UserFormError | null {
   const email = draft.email.trim();
   if (!email) return "form.emailRequired";
-  if (!EMAIL_SHAPE.test(email)) return "form.emailInvalid";
+  if (email !== storedEmail && !EMAIL_SHAPE.test(email)) return "form.emailInvalid";
   return null;
 }
 

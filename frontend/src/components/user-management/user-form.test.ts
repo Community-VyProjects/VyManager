@@ -196,6 +196,20 @@ describe("the password rule", () => {
     }
   });
 
+  it("never blocks an edit on the email the user already has", async () => {
+    // An SSO sign-in stores the provider's email as it came, such as one with no dot in its domain.
+    const sso = { ...storedUser, email: "root@localhost" };
+    const edited = { ...userDraftFrom(sso), name: "Root" };
+    assert.equal(validateUserShared(edited, sso.email), null);
+    const service = new RecordingUserService();
+    await submitUserUpdate(sso, edited, service);
+    assert.deepEqual(service.updated[0].data, { name: "Root" });
+    // A changed email is checked, also when it is changed to another one without a dot.
+    assert.equal(validateUserShared({ ...edited, email: "admin@localhost" }, sso.email), "form.emailInvalid");
+    assert.equal(validateUserShared({ ...edited, email: "root@example.com" }, sso.email), null);
+    assert.equal(validateUserShared({ ...edited, email: " " }, sso.email), "form.emailRequired");
+  });
+
   it("mirrors the backend's request models", { skip: !existsSync("../backend") }, () => {
     const models = readFileSync("../backend/routers/user_management.py", "utf8");
     assert.match(models, new RegExp(`password: str = Field\\(\\.\\.\\., min_length=${PASSWORD_MIN}\\)`));
