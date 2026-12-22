@@ -29,6 +29,7 @@ import { BackupRestoreModal } from "@/components/session/BackupRestoreModal";
 import { HttpWarning } from "@/components/sites/HttpWarning";
 import { PrepareRouterBlock } from "@/components/sites/PrepareRouterBlock";
 import {
+  adminEmailValid,
   NOTHING_CREATED,
   PASSWORD_BOUNDS,
   runSetup,
@@ -139,8 +140,7 @@ export default function OnboardingPage() {
       return;
     }
 
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!emailRegex.test(adminData.email)) {
+    if (!adminEmailValid(adminData.email)) {
       setError(t("errors.invalidEmail"));
       return;
     }

@@ -6,6 +6,8 @@
  * failed at a later step cannot start over. It continues from what is already created.
  */
 
+import { z } from "zod";
+
 import { PASSWORD_MIN } from "@/components/user-management/user-form";
 
 /** What earlier attempts of this page already created. */
@@ -23,8 +25,17 @@ export const NOTHING_CREATED: SetupProgress = { account: false, signedIn: false,
  */
 export const PASSWORD_BOUNDS: { min: number; max: number } = { min: PASSWORD_MIN, max: 128 };
 
+/**
+ * Whether the sign-up takes the address: the check Better Auth runs on the request (`z.email()`),
+ * so the account step refuses a bad address itself, before anything is sent.
+ */
+export function adminEmailValid(email: string): boolean {
+  return z.email().safeParse(email).success;
+}
+
 /** Why the sign-up was refused, as the message key (`onboarding.errors.*`) that says so. */
 export type SignUpRefusalKey =
+  | "alreadyCompleted"
   | "createAccountFailed"
   | "passwordTooShort"
   | "passwordTooLong"
@@ -36,20 +47,25 @@ const SIGN_UP_REFUSALS: ReadonlyMap<string, SignUpRefusalKey> = new Map([
   ["PASSWORD_TOO_SHORT", "passwordTooShort"],
   ["PASSWORD_TOO_LONG", "passwordTooLong"],
   ["INVALID_EMAIL", "invalidEmail"],
+  // An account exists: someone else completed onboarding meanwhile.
+  ["USER_ALREADY_EXISTS", "alreadyCompleted"],
+  ["USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL", "alreadyCompleted"],
 ]);
 
 /**
  * The page's own message for a refused sign-up, from the refusal's code and HTTP status: the
  * auth library's English text is never shown. A refusal it has no words for is the plain failure.
+ * The auth route answers 403 (with no code) once onboarding is complete.
  */
 export function signUpRefusalKey(refusal: { code?: string; status?: number }): SignUpRefusalKey {
   if (refusal.status === 429) return "tooManyAttempts";
+  if (refusal.status === 403) return "alreadyCompleted";
   return SIGN_UP_REFUSALS.get(refusal.code ?? "") ?? "createAccountFailed";
 }
 
 /** A step that answered no, as the message key (`onboarding.errors.*`) that says so. */
 export interface SetupRefusal {
-  key: "alreadyCompleted" | "signInFailed" | SignUpRefusalKey;
+  key: "signInFailed" | SignUpRefusalKey;
 }
 
 /** The requests of the setup. A request that fails throws; the two auth steps answer a refusal. */

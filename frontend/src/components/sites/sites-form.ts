@@ -114,7 +114,7 @@ export function siteDraftFrom(site: Site): SiteDraft {
   };
 }
 
-export function validateSiteDraft(draft: SiteDraft): SitesFormIssue | null {
+export function validateSiteDraft(draft: SiteDraft): SitesFormIssue<"siteNameRequired"> | null {
   if (!draft.name.trim()) return saveIssue("siteNameRequired");
   return null;
 }
@@ -508,7 +508,7 @@ export function httpConfirmProblem(
   endpoint: ApiEndpoint,
   confirmed: boolean,
   existing?: Instance | null,
-): SitesFormIssue | null {
+): SitesFormIssue<"httpConfirmRequired"> | null {
   return httpConfirmRequired(endpoint, existing) && !confirmed ? saveIssue("httpConfirmRequired") : null;
 }
 

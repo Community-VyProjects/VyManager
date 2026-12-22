@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import { readFileSync } from "node:fs";
 
 import {
+  adminEmailValid,
   NOTHING_CREATED,
   PASSWORD_BOUNDS,
   runSetup,
@@ -168,12 +169,27 @@ describe("the first-run setup", () => {
     assert.equal(signUpRefusalKey({ code: "PASSWORD_TOO_LONG", status: 400 }), "passwordTooLong");
     assert.equal(signUpRefusalKey({ code: "INVALID_EMAIL", status: 400 }), "invalidEmail");
     assert.equal(signUpRefusalKey({ status: 429 }), "tooManyAttempts");
-    assert.equal(signUpRefusalKey({ code: "FAILED_TO_CREATE_USER", status: 500 }), "createAccountFailed");
+    // An account that exists, or the auth route's 403 with no code: onboarding was completed meanwhile.
+    assert.equal(signUpRefusalKey({ code: "USER_ALREADY_EXISTS", status: 422 }), "alreadyCompleted");
+    assert.equal(signUpRefusalKey({ code: "USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL", status: 422 }), "alreadyCompleted");
+    assert.equal(signUpRefusalKey({ status: 403 }), "alreadyCompleted");
+    assert.equal(signUpRefusalKey({ code: "FAILED_TO_CREATE_USER", status: 422 }), "createAccountFailed");
+    // A request body the library refuses is not said to be any one field's fault.
+    assert.equal(signUpRefusalKey({ code: "VALIDATION_ERROR", status: 400 }), "createAccountFailed");
     assert.equal(signUpRefusalKey({ code: "constructor" }), "createAccountFailed");
     assert.equal(signUpRefusalKey({}), "createAccountFailed");
 
     assert.deepEqual(PASSWORD_BOUNDS, { min: 8, max: 128 });
     const page = readFileSync("src/app/onboarding/page.tsx", "utf8");
+    // The account step checks the address as the sign-up request does, so a bad one is refused
+    // there with its own message and never comes back as a refused request body.
+    for (const email of ["admin@example.c", "a..b@example.com", "admin@exa_mple.com", "ädmin@example.com", "admin", " admin@example.com", ""]) {
+      assert.equal(adminEmailValid(email), false, email);
+    }
+    assert.equal(adminEmailValid("admin@example.com"), true);
+    assert.match(page, /if \(!adminEmailValid\(adminData\.email\)\) \{\n\s*setError\(t\("errors\.invalidEmail"\)\);/);
+    assert.match(page, /email: adminData\.email,/);
+    assert.doesNotMatch(page, /emailRegex/);
     // The account step refuses both lengths before any request, with the bounds the messages name.
     assert.match(page, /adminData\.password\.length < PASSWORD_BOUNDS\.min\) \{\n\s*setError\(t\("errors\.passwordTooShort", PASSWORD_BOUNDS\)\);/);
     assert.match(page, /adminData\.password\.length > PASSWORD_BOUNDS\.max\) \{\n\s*setError\(t\("errors\.passwordTooLong", PASSWORD_BOUNDS\)\);/);
