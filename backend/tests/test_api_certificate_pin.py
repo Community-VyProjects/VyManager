@@ -17,6 +17,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, List, Tuple, cast
 
+import asyncpg
 import httpx
 import pytest
 import requests
@@ -323,9 +324,31 @@ def test_a_new_pin_is_written_to_the_table(router):
     assert query.startswith("INSERT INTO api_certificate_pins")
     # Memory is the authority: a row left behind for the endpoint takes the fingerprint memory pinned.
     assert 'ON CONFLICT ("instanceId", host, port) DO UPDATE SET fingerprint = EXCLUDED.fingerprint' in query
-    # Nothing for an instance deleted since the row that led here was read (its pin rows went with it).
-    assert "SELECT $1, $2, $3, $4 WHERE EXISTS (SELECT 1 FROM instances WHERE id = $1)" in query
     assert args == ("inst-1", HOST, router.port, router.fingerprint)
+
+
+def test_a_pin_of_an_instance_deleted_meanwhile_is_not_an_error_and_the_writes_go_on(router, caplog):
+    """A request that read the row before the delete made a first connection: its row has nowhere to go."""
+
+    class _InstanceGone(_Pool):
+        async def execute(self, query: str, *args: Any) -> None:
+            await super().execute(query, *args)
+            if args[0] == "inst-1":
+                raise asyncpg.ForeignKeyViolationError("api_certificate_pins_instanceId_fkey")
+
+    pool = _InstanceGone()
+
+    async def scenario() -> None:
+        await api_cert.load_and_attach(pool)
+        await asyncio.to_thread(_post, router)
+        await asyncio.to_thread(_post, router, "inst-2")
+        await api_cert.stop()
+
+    with caplog.at_level("INFO"):
+        asyncio.run(scenario())
+    assert [args[0] for _, args in pool.executed] == ["inst-1", "inst-2"]
+    assert [record.levelname for record in caplog.records if record.levelname in ("WARNING", "ERROR")] == []
+    assert "No API certificate pin kept for instance inst-1" in caplog.text
 
 
 def test_stored_pins_are_checked_after_a_restart(router):

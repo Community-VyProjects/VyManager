@@ -1523,7 +1523,7 @@ async def _managed_instance(
     """The endpoint of an instance a site ADMIN of its organization asks about; 403 or 404 otherwise.
 
     With ``lock`` the row is held until the unit of work ends: an update of the
-    instance that is not committed yet is waited for, and none starts meanwhile.
+    instance that is not committed yet is waited for, and none is applied meanwhile.
     """
     if not hasattr(request.state, "user") or not request.state.user:
         raise HTTPException(status_code=401, detail="Not authenticated")

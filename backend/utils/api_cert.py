@@ -39,6 +39,7 @@ import threading
 import warnings
 from typing import Any, Dict, Optional, Tuple, Union, cast
 
+import asyncpg
 import requests
 import urllib3
 from requests.adapters import HTTPAdapter
@@ -120,18 +121,21 @@ def _check(endpoint: Endpoint, der: Optional[bytes]) -> None:
 
             async def write(pool: Any) -> None:
                 async with pool.acquire() as conn:
-                    # Memory had no pin, so whatever row is there is not one this process stands by.
-                    # Nothing is written for an instance deleted since its row was read.
-                    await conn.execute(
-                        """
-                        INSERT INTO api_certificate_pins ("instanceId", host, port, fingerprint)
-                        SELECT $1, $2, $3, $4 WHERE EXISTS (SELECT 1 FROM instances WHERE id = $1)
-                        ON CONFLICT ("instanceId", host, port)
-                        DO UPDATE SET fingerprint = EXCLUDED.fingerprint, "createdAt" = CURRENT_TIMESTAMP
-                        """,
-                        *endpoint,
-                        presented,
-                    )
+                    try:
+                        # Memory had no pin, so whatever row is there is not one this process stands by.
+                        await conn.execute(
+                            """
+                            INSERT INTO api_certificate_pins ("instanceId", host, port, fingerprint)
+                            VALUES ($1, $2, $3, $4)
+                            ON CONFLICT ("instanceId", host, port)
+                            DO UPDATE SET fingerprint = EXCLUDED.fingerprint, "createdAt" = CURRENT_TIMESTAMP
+                            """,
+                            *endpoint,
+                            presented,
+                        )
+                    except asyncpg.ForeignKeyViolationError:
+                        # The instance was deleted since the row that led here was read: no row to keep.
+                        logger.info("No API certificate pin kept for instance %s: it was deleted", endpoint[0])
 
             # Under the lock, so the writes are queued in the order memory was changed.
             not_queued = _writes.schedule(write)
