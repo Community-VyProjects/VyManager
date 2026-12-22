@@ -426,3 +426,7 @@ jobs:
       - name: Run config-sync save-op tests
         working-directory: frontend
         run: npm run test:config-sync-save
+
+      - name: Run clipboard and download helper tests
+        working-directory: frontend
+        run: npm run test:browser-helpers

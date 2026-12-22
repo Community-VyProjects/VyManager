@@ -6,7 +6,8 @@ import { Button } from "@/components/ui/button";
 import { AlertCircle, Check, Copy, Key, Loader2, RefreshCw, Trash2 } from "lucide-react";
 import { monitoringService, SSHKeyStatus } from "@/lib/api/monitoring";
 import { systemSettingsService } from "@/lib/api/system-settings";
-import { thrownMessage } from "@/lib/api-error";
+import { answeredMessage, caughtMessage } from "@/lib/api-error";
+import { copyText } from "@/lib/clipboard";
 import { opensshPublicKeyParts } from "@/lib/ssh-public-key";
 import { KEY_NAME, installGenerated } from "./ssh-key-install";
 
@@ -18,6 +19,7 @@ interface SSHKeySetupProps {
 
 export function SSHKeySetup({ instanceId, sshUsername, onConfigured }: SSHKeySetupProps) {
   const t = useTranslations("monitoring");
+  const tc = useTranslations("common");
   const [status, setStatus] = useState<SSHKeyStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [generating, setGenerating] = useState(false);
@@ -39,7 +41,7 @@ export function SSHKeySetup({ instanceId, sshUsername, onConfigured }: SSHKeySet
       setError(null);
       await refreshStatus();
     } catch (err: unknown) {
-      setError(thrownMessage(err, t("sshKey.loadFailed")));
+      setError(answeredMessage(err, t("sshKey.loadFailed")));
     } finally {
       setLoading(false);
     }
@@ -67,7 +69,7 @@ export function SSHKeySetup({ instanceId, sshUsername, onConfigured }: SSHKeySet
         onConfigured?.();
       }
     } catch (err: unknown) {
-      const message = thrownMessage(err, t("sshKey.generateFailed"));
+      const message = caughtMessage(err, t("sshKey.generateFailed"));
       setError(message);
       try {
         await refreshStatus();
@@ -80,22 +82,9 @@ export function SSHKeySetup({ instanceId, sshUsername, onConfigured }: SSHKeySet
   };
 
   const handleCopy = async () => {
-    if (!status?.public_key) return;
-    try {
-      await navigator.clipboard.writeText(status.public_key);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      // Fallback for non-secure contexts
-      const textArea = document.createElement("textarea");
-      textArea.value = status.public_key;
-      document.body.appendChild(textArea);
-      textArea.select();
-      document.execCommand("copy");
-      document.body.removeChild(textArea);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    }
+    if (!status?.public_key || !(await copyText(status.public_key))) return;
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
   };
 
   const handleMarkConfigured = async () => {
@@ -106,7 +95,7 @@ export function SSHKeySetup({ instanceId, sshUsername, onConfigured }: SSHKeySet
       await loadStatus();
       onConfigured?.();
     } catch (err: unknown) {
-      setError(thrownMessage(err, t("sshKey.markFailed")));
+      setError(answeredMessage(err, t("sshKey.markFailed")));
     } finally {
       setMarking(false);
     }
@@ -119,7 +108,7 @@ export function SSHKeySetup({ instanceId, sshUsername, onConfigured }: SSHKeySet
       await monitoringService.deleteSSHKey(instanceId);
       await loadStatus();
     } catch (err: unknown) {
-      setError(thrownMessage(err, t("sshKey.deleteFailed")));
+      setError(answeredMessage(err, t("sshKey.deleteFailed")));
     } finally {
       setDeleting(false);
     }
@@ -134,13 +123,14 @@ export function SSHKeySetup({ instanceId, sshUsername, onConfigured }: SSHKeySet
       await monitoringService.resetSSHHostKey(instanceId);
       setHostKeyReset(true);
     } catch (err: unknown) {
-      setError(thrownMessage(err, t("sshKey.resetHostKeyFailed")));
+      setError(answeredMessage(err, t("sshKey.resetHostKeyFailed")));
     } finally {
       setResettingHostKey(false);
     }
   };
 
   const effectiveUsername = sshUsername || status?.ssh_username || "vyos";
+  const shownKey = status?.public_key ? opensshPublicKeyParts(status.public_key) : null;
 
   if (loading) {
     return (
@@ -213,6 +203,7 @@ export function SSHKeySetup({ instanceId, sshUsername, onConfigured }: SSHKeySet
                 variant="outline"
                 size="sm"
                 className="absolute top-2 right-2"
+                title={t("sshKey.copyPublicKey")}
                 onClick={handleCopy}
               >
                 {copied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
@@ -232,8 +223,8 @@ export function SSHKeySetup({ instanceId, sshUsername, onConfigured }: SSHKeySet
             </p>
             <pre className="rounded bg-background p-2 text-xs font-mono overflow-x-auto">
 {`configure
-set system login user ${effectiveUsername} authentication public-keys ${KEY_NAME} type ssh-ed25519
-set system login user ${effectiveUsername} authentication public-keys ${KEY_NAME} key ${status.public_key?.split(" ")[1] || "<KEY>"}
+set system login user ${effectiveUsername} authentication public-keys ${KEY_NAME} type ${shownKey?.type ?? "ssh-ed25519"}
+set system login user ${effectiveUsername} authentication public-keys ${KEY_NAME} key ${shownKey?.data ?? "<KEY>"}
 commit
 save`}
             </pre>
@@ -253,7 +244,7 @@ save`}
                 </>
               )}
             </Button>
-            <Button type="button" variant="outline" onClick={handleGenerate} disabled={generating}>
+            <Button type="button" variant="outline" onClick={handleGenerate} disabled={generating} title={t("sshKey.regenerate")}>
               <RefreshCw className="h-4 w-4" />
             </Button>
           </div>
@@ -276,7 +267,7 @@ save`}
               </>
             )}
           </Button>
-          <Button type="button" variant="destructive" onClick={handleDelete} disabled={deleting}>
+          <Button type="button" variant="destructive" onClick={handleDelete} disabled={deleting} title={tc("delete")}>
             {deleting ? (
               <Loader2 className="h-4 w-4 animate-spin" />
             ) : (

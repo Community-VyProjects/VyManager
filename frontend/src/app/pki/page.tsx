@@ -61,7 +61,7 @@ function PKIPageInner() {
   const t = useTranslations("pki");
   const tc = useTranslations("common");
   const searchParams = useSearchParams();
-  const { canRead, canWrite } = usePermissions();
+  const { canRead, canWrite, isLoading: permissionsLoading } = usePermissions();
   const hasRead = canRead(FeatureGroup.PKI);
   const hasWrite = canWrite(FeatureGroup.PKI);
 
@@ -174,6 +174,21 @@ function PKIPageInner() {
       setConfirmSaving(false);
     }
   };
+
+  // While permissions load, `loading && !config` below shows the loading view.
+  if (!hasRead && !permissionsLoading) {
+    return (
+      <AppLayout>
+        <div className="flex items-center justify-center h-[calc(100vh-200px)]">
+          <div className="text-center space-y-4">
+            <Lock className="h-12 w-12 text-muted-foreground mx-auto" />
+            <p className="text-lg font-medium">{t("page.accessDenied")}</p>
+            <p className="text-sm text-muted-foreground">{t("page.noPermission")}</p>
+          </div>
+        </div>
+      </AppLayout>
+    );
+  }
 
   // Loading state
   if (loading && !config) {
@@ -376,10 +391,10 @@ function PKIPageInner() {
                               </Button>
                               {hasWrite && (
                                 <>
-                                  <Button variant="ghost" size="icon" onClick={() => { setEditingCert(cert); setShowCertModal(true); }}>
+                                  <Button variant="ghost" size="icon" title={tc("edit")} onClick={() => { setEditingCert(cert); setShowCertModal(true); }}>
                                     <Pencil className="h-4 w-4" />
                                   </Button>
-                                  <Button variant="ghost" size="icon" onClick={() => setDeleteTarget({
+                                  <Button variant="ghost" size="icon" title={tc("delete")} onClick={() => setDeleteTarget({
                                     type: t("itemTypes.certificate"),
                                     name: cert.name,
                                     onDelete: () => pkiService.deleteCertificate(cert.name),
@@ -461,10 +476,10 @@ function PKIPageInner() {
                               </Button>
                               {hasWrite && (
                                 <>
-                                  <Button variant="ghost" size="icon" onClick={() => { setEditingCA(ca); setShowCAModal(true); }}>
+                                  <Button variant="ghost" size="icon" title={tc("edit")} onClick={() => { setEditingCA(ca); setShowCAModal(true); }}>
                                     <Pencil className="h-4 w-4" />
                                   </Button>
-                                  <Button variant="ghost" size="icon" onClick={() => setDeleteTarget({
+                                  <Button variant="ghost" size="icon" title={tc("delete")} onClick={() => setDeleteTarget({
                                     type: t("itemTypes.ca"),
                                     name: ca.name,
                                     onDelete: () => pkiService.deleteCA(ca.name),
@@ -539,10 +554,10 @@ function PKIPageInner() {
                               </Button>
                               {hasWrite && (
                                 <>
-                                  <Button variant="ghost" size="icon" onClick={() => { setEditingKeyPair(kp); setShowKeyPairModal(true); }}>
+                                  <Button variant="ghost" size="icon" title={tc("edit")} onClick={() => { setEditingKeyPair(kp); setShowKeyPairModal(true); }}>
                                     <Pencil className="h-4 w-4" />
                                   </Button>
-                                  <Button variant="ghost" size="icon" onClick={() => setDeleteTarget({
+                                  <Button variant="ghost" size="icon" title={tc("delete")} onClick={() => setDeleteTarget({
                                     type: t("itemTypes.keyPair"),
                                     name: kp.name,
                                     onDelete: () => pkiService.deleteKeyPair(kp.name),
@@ -605,10 +620,10 @@ function PKIPageInner() {
                               </Button>
                               {hasWrite && (
                                 <>
-                                  <Button variant="ghost" size="icon" onClick={() => { setEditingDH(dh); setShowDHModal(true); }}>
+                                  <Button variant="ghost" size="icon" title={tc("edit")} onClick={() => { setEditingDH(dh); setShowDHModal(true); }}>
                                     <Pencil className="h-4 w-4" />
                                   </Button>
-                                  <Button variant="ghost" size="icon" onClick={() => setDeleteTarget({
+                                  <Button variant="ghost" size="icon" title={tc("delete")} onClick={() => setDeleteTarget({
                                     type: t("itemTypes.dhParameters"),
                                     name: dh.name,
                                     onDelete: () => pkiService.deleteDH(dh.name),
@@ -685,10 +700,10 @@ function PKIPageInner() {
                               </Button>
                               {hasWrite && (
                                 <>
-                                  <Button variant="ghost" size="icon" onClick={() => { setEditingOpenSSH(ssh); setShowOpenSSHModal(true); }}>
+                                  <Button variant="ghost" size="icon" title={tc("edit")} onClick={() => { setEditingOpenSSH(ssh); setShowOpenSSHModal(true); }}>
                                     <Pencil className="h-4 w-4" />
                                   </Button>
-                                  <Button variant="ghost" size="icon" onClick={() => setDeleteTarget({
+                                  <Button variant="ghost" size="icon" title={tc("delete")} onClick={() => setDeleteTarget({
                                     type: t("itemTypes.openSSHKey"),
                                     name: ssh.name,
                                     onDelete: () => pkiService.deleteOpenSSH(ssh.name),
@@ -753,10 +768,10 @@ function PKIPageInner() {
                               </Button>
                               {hasWrite && (
                                 <>
-                                  <Button variant="ghost" size="icon" onClick={() => { setEditingOpenVPN(secret); setShowOpenVPNModal(true); }}>
+                                  <Button variant="ghost" size="icon" title={tc("edit")} onClick={() => { setEditingOpenVPN(secret); setShowOpenVPNModal(true); }}>
                                     <Pencil className="h-4 w-4" />
                                   </Button>
-                                  <Button variant="ghost" size="icon" onClick={() => setDeleteTarget({
+                                  <Button variant="ghost" size="icon" title={tc("delete")} onClick={() => setDeleteTarget({
                                     type: t("itemTypes.sharedSecret"),
                                     name: secret.name,
                                     onDelete: () => pkiService.deleteOpenVPNSecret(secret.name),
@@ -818,7 +833,7 @@ function PKIPageInner() {
       </div>
 
       {/* Detail Sheet */}
-      <PKIDetailSheet viewing={viewingItem} onClose={() => setViewingItem(null)} />
+      <PKIDetailSheet viewing={viewingItem} onClose={() => setViewingItem(null)} canReveal={hasWrite} />
 
       {/* Modals */}
       <CAModal
