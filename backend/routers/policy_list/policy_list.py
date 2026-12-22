@@ -1,6 +1,6 @@
 """Policy list router parameterized by list family (as-path and community lists)."""
 
-from typing import Any, Dict, List, Literal, Optional, cast
+from typing import Any, Dict, List, Optional, cast
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field, create_model, field_validator
@@ -40,7 +40,7 @@ KIND_BUILDER = {
 class PolicyListRule(BaseModel):
     rule_number: int
     description: Optional[str] = None
-    action: Literal["permit", "deny"] = "permit"
+    action: Optional[str] = None
     regex: Optional[str] = None
 
 

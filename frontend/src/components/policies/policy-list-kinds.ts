@@ -33,7 +33,7 @@ export const REGEX_EXAMPLE: Record<PolicyListKind, string> = {
 };
 
 /** The catalog key of a served rule action, or null for one the catalog has no text for. */
-export function actionMessageKey(action: string): "permit" | "deny" | null {
+export function actionMessageKey(action: string | null): "permit" | "deny" | null {
   return action === "permit" || action === "deny" ? action : null;
 }
 

@@ -25,7 +25,8 @@ export type PolicyListKind = "as-path-list" | "community-list" | "extcommunity-l
 export interface PolicyListRule {
   rule_number: number;
   description: string | null;
-  action: string;
+  /** Null only for a rule the device holds without one (the lab refuses to commit such a rule). */
+  action: string | null;
   regex: string | null;
 }
 

@@ -551,11 +551,53 @@ def test_parse_config_returns_the_client_shape(kind):
 
 
 @pytest.mark.parametrize("kind", KINDS)
-@pytest.mark.parametrize("config", [{}, {"policy": {}}, {"policy": {"route-map": {"X": {}}}}])
+@pytest.mark.parametrize(
+    "config",
+    [{}, {"policy": {}}, {"policy": {"route-map": {"X": {}}}}, {"policy": None}, {"policy": []}, {"policy": "x"}],
+)
 def test_unconfigured_parse_has_the_same_shape(kind, config):
     mapper = cast(PolicyListMapper, CommandMapperRegistry.get_mapper(KIND_SPEC[kind]["ident"], "1.4"))
 
     assert mapper.parse_config(config) == {KIND_SPEC[kind]["lists_field"]: [], "total": 0}
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_parse_reads_an_unexpected_node_as_empty_and_invents_no_leaf(monkeypatch, kind):
+    lists_field = KIND_SPEC[kind]["lists_field"]
+    config = {
+        "policy": {
+            kind: {
+                "BARE": "x",
+                "ODD": {"rule": {"10": {"regex": "65000:1:1"}, "x": {"action": "deny"}, "20": "y"}},
+                "FLAT": {"rule": []},
+            }
+        }
+    }
+    mapper = cast(PolicyListMapper, CommandMapperRegistry.get_mapper(KIND_SPEC[kind]["ident"], "1.5"))
+
+    parsed = mapper.parse_config(config)
+
+    assert parsed == {
+        lists_field: [
+            {"name": "BARE", "description": None, "rules": []},
+            {
+                "name": "ODD",
+                "description": None,
+                "rules": [
+                    # No action leaf on the device: none is shown, not a made-up permit.
+                    {"rule_number": 10, "description": None, "action": None, "regex": "65000:1:1"},
+                    {"rule_number": 20, "description": None, "action": None, "regex": None},
+                ],
+            },
+            {"name": "FLAT", "description": None, "rules": []},
+        ],
+        "total": 3,
+    }
+    # The same tree through the route and its response model.
+    service = Service(config=config)
+    response = _app(monkeypatch, kind, service).get(f"/vyos/{kind}/config")
+    assert response.status_code == 200, response.text
+    assert response.json() == parsed
 
 
 @pytest.mark.parametrize("kind", KINDS)

@@ -89,16 +89,13 @@ describe("the policy list screen's reorder", () => {
   });
 
   it("announces a move in the user's language", () => {
+    // One helper builds the instructions and announcements from the common catalog for every rule table.
     assert.match(
       page,
-      /<DndContext\n\s*sensors=\{sensors\}\n\s*collisionDetection=\{closestCenter\}\n\s*onDragEnd=\{handleDragEnd\}\n\s*accessibility=\{\{\n\s*screenReaderInstructions: \{ draggable: tc\("ruleDrag\.instructions"\) \},\n\s*announcements: dragAnnouncements,\n\s*\}\}\n\s*>/,
+      /<DndContext\n\s*sensors=\{sensors\}\n\s*collisionDetection=\{closestCenter\}\n\s*onDragEnd=\{handleDragEnd\}\n\s*accessibility=\{ruleDragAccessibility\(tc\)\}\n\s*>/,
     );
-    assert.match(page, /const dragAnnouncements: Announcements = \{/);
-    const read = [...page.matchAll(/\btc\("ruleDrag\.(\w+)"/g)].map((match) => match[1]);
-    assert.deepEqual(read, ["start", "over", "overNone", "end", "endNone", "cancel", "instructions"]);
-    for (const handler of ["onDragStart", "onDragOver", "onDragEnd", "onDragCancel"]) {
-      assert.match(page, new RegExp(`\\b${handler}: \\(\\{ active(?:, over)? \\}\\) =>\\s+(?:over\\s+\\? )?tc\\("ruleDrag\\.`), handler);
-    }
+    assert.match(page, /import \{ ruleDragAccessibility \} from "@\/lib\/rule-drag-accessibility";/);
+    assert.doesNotMatch(page, /Announcements|ruleDrag\./);
     // dnd-kit's own role description is the English word "sortable".
     assert.match(row, /useSortable\(\{\n\s*id: rule\.rule_number,\n\s*disabled: !canWrite \|\| dragDisabled,\n\s*attributes: \{ roleDescription: tc\("ruleDrag\.roleDescription"\) \},\n\s*\}\);/);
   });
@@ -111,9 +108,12 @@ describe("the policy list screen's reorder", () => {
       assert.equal("dnd" in JSON.parse(readFileSync(`messages/${locale}/routeMap.json`, "utf8")), false, locale);
       assert.equal("reorder" in JSON.parse(readFileSync(`messages/${locale}/policyList.json`, "utf8")), true, locale);
     }
+    const helper = readFileSync("src/lib/rule-drag-accessibility.ts", "utf8");
+    const read = [...helper.matchAll(/\btc\("ruleDrag\.(\w+)"/g)].map((match) => match[1]);
+    assert.deepEqual(read, ["instructions", "start", "over", "overNone", "end", "endNone", "cancel"]);
     const routeMap = readFileSync("src/app/policies/route-map/page.tsx", "utf8");
-    assert.doesNotMatch(routeMap, /\bt\("dnd\./);
-    assert.equal(routeMap.match(/\btc\("ruleDrag\./g)?.length, 7);
+    assert.match(routeMap, /accessibility=\{ruleDragAccessibility\(tc\)\}/);
+    assert.doesNotMatch(routeMap, /\bt\("dnd\.|Announcements|ruleDrag\./);
   });
 
   it("keeps the pending order and shows the device error when the reorder is refused", () => {

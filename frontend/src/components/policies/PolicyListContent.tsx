@@ -15,7 +15,6 @@ import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-
 import { Plus, Search, RefreshCw, AlertCircle, ListFilter, Trash2, Pencil } from "lucide-react";
 import {
   DndContext,
-  type Announcements,
   type DragEndEvent,
   closestCenter,
   KeyboardSensor,
@@ -33,6 +32,7 @@ import {
 } from "@/lib/api/policy-list";
 import { reorderMoveCount } from "@/lib/api/prefix-list-save-ops";
 import { answeredRun, caughtMessage } from "@/lib/api-error";
+import { ruleDragAccessibility } from "@/lib/rule-drag-accessibility";
 import { usePermissions } from "@/hooks/usePermissions";
 import { cn } from "@/lib/utils";
 import { CreatePolicyListModal } from "./CreatePolicyListModal";
@@ -154,7 +154,7 @@ export function PolicyListContent({ kind }: { kind: PolicyListKind }) {
   /** The action text the table shows, plus the raw values. */
   const ruleSearchText = (rule: PolicyListRule) => {
     const actionKey = actionMessageKey(rule.action);
-    return [String(rule.rule_number), rule.description ?? "", rule.action, actionKey ? t(actionKey) : "", rule.regex ?? ""]
+    return [String(rule.rule_number), rule.description ?? "", rule.action ?? "", actionKey ? t(actionKey) : "", rule.regex ?? ""]
       .join("\n")
       .toLowerCase();
   };
@@ -211,19 +211,6 @@ export function PolicyListContent({ kind }: { kind: PolicyListKind }) {
   const resetReorder = () => {
     setReorderedRules([]);
     setReorderError(null);
-  };
-
-  const dragAnnouncements: Announcements = {
-    onDragStart: ({ active }) => tc("ruleDrag.start", { number: String(active.id) }),
-    onDragOver: ({ active, over }) =>
-      over
-        ? tc("ruleDrag.over", { number: String(active.id), target: String(over.id) })
-        : tc("ruleDrag.overNone", { number: String(active.id) }),
-    onDragEnd: ({ active, over }) =>
-      over
-        ? tc("ruleDrag.end", { number: String(active.id), target: String(over.id) })
-        : tc("ruleDrag.endNone", { number: String(active.id) }),
-    onDragCancel: ({ active }) => tc("ruleDrag.cancel", { number: String(active.id) }),
   };
 
   const handleDragEnd = (event: DragEndEvent) => {
@@ -483,10 +470,7 @@ export function PolicyListContent({ kind }: { kind: PolicyListKind }) {
                         sensors={sensors}
                         collisionDetection={closestCenter}
                         onDragEnd={handleDragEnd}
-                        accessibility={{
-                          screenReaderInstructions: { draggable: tc("ruleDrag.instructions") },
-                          announcements: dragAnnouncements,
-                        }}
+                        accessibility={ruleDragAccessibility(tc)}
                       >
                         <Table>
                           <TableHeader>
