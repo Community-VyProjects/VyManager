@@ -148,6 +148,7 @@
     "generating": "正在生成...",
     "generate": "生成 SSH 密钥对",
     "publicKey": "公钥",
+    "copyPublicKey": "复制公钥",
     "installOnVyos": "在 VyOS 上安装",
     "runCommands": "在你的 VyOS 设备上运行以下命令：",
     "confirming": "正在确认...",

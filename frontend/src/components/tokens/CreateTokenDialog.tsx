@@ -57,6 +57,8 @@ export function CreateTokenDialog({ open, onOpenChange, onCreated }: CreateToken
   const [selectedInstances, setSelectedInstances] = useState<Set<string>>(new Set());
 
   const [loadingScope, setLoadingScope] = useState(false);
+  // An empty list is only "none" after a load that succeeded.
+  const [scopeLoaded, setScopeLoaded] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [createdToken, setCreatedToken] = useState<string | null>(null);
@@ -95,8 +97,12 @@ export function CreateTokenDialog({ open, onOpenChange, onCreated }: CreateToken
         });
         setSites(loadedSites);
         setInstancesBySite(map);
+        setScopeLoaded(true);
       } catch {
-        if (!cancelled) setError(t("createToken.loadScopeFailed"));
+        if (!cancelled) {
+          setScopeLoaded(false);
+          setError(t("createToken.loadScopeFailed"));
+        }
       } finally {
         if (!cancelled) setLoadingScope(false);
       }
@@ -183,7 +189,7 @@ export function CreateTokenDialog({ open, onOpenChange, onCreated }: CreateToken
               <code className="flex-1 break-all rounded-md bg-muted px-3 py-2 text-sm font-mono">
                 {createdToken}
               </code>
-              <Button type="button" variant="outline" size="icon" onClick={copyToken}>
+              <Button type="button" variant="outline" size="icon" onClick={copyToken} title={t("createToken.copyToken")}>
                 {copied ? <Check className="h-4 w-4 text-green-500" /> : <Copy className="h-4 w-4" />}
               </Button>
             </div>
@@ -285,7 +291,7 @@ export function CreateTokenDialog({ open, onOpenChange, onCreated }: CreateToken
                           {s.name}
                         </label>
                       ))}
-                      {sites.length === 0 && (
+                      {scopeLoaded && sites.length === 0 && (
                         <p className="text-sm text-muted-foreground">{t("createToken.noSites")}</p>
                       )}
                     </div>
@@ -310,7 +316,7 @@ export function CreateTokenDialog({ open, onOpenChange, onCreated }: CreateToken
                           )}
                         </div>
                       ))}
-                      {sites.length === 0 && (
+                      {scopeLoaded && sites.length === 0 && (
                         <p className="text-sm text-muted-foreground">{t("createToken.noInstances")}</p>
                       )}
                     </div>

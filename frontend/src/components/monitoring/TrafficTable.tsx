@@ -340,7 +340,7 @@ export function TrafficTable({
       const terms = search.trim().toLowerCase().split(/\s+/);
       result = result.filter((e) => {
         const haystack = `${e.srcIp} ${e.srcPort} ${e.dstIp} ${e.dstPort} ${e.proto} ${e.flags} ${e.info}`.toLowerCase();
-        return terms.every((t) => haystack.includes(t));
+        return terms.every((term) => haystack.includes(term));
       });
     }
     return result;
@@ -511,7 +511,7 @@ export function TrafficTable({
                     }
                     onContextMenu={(e) => handleContextMenu(e, entry.srcIp || entry.info)}
                     className={cn(
-                      "cursor-pointer text-xs",
+                      "group cursor-pointer text-xs",
                       isSelected && "bg-muted/60"
                     )}
                   >

@@ -19,6 +19,7 @@ interface SSHKeySetupProps {
 
 export function SSHKeySetup({ instanceId, sshUsername, onConfigured }: SSHKeySetupProps) {
   const t = useTranslations("monitoring");
+  const tc = useTranslations("common");
   const [status, setStatus] = useState<SSHKeyStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [generating, setGenerating] = useState(false);
@@ -202,6 +203,7 @@ export function SSHKeySetup({ instanceId, sshUsername, onConfigured }: SSHKeySet
                 variant="outline"
                 size="sm"
                 className="absolute top-2 right-2"
+                title={t("sshKey.copyPublicKey")}
                 onClick={handleCopy}
               >
                 {copied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
@@ -242,7 +244,7 @@ save`}
                 </>
               )}
             </Button>
-            <Button type="button" variant="outline" onClick={handleGenerate} disabled={generating}>
+            <Button type="button" variant="outline" onClick={handleGenerate} disabled={generating} title={t("sshKey.regenerate")}>
               <RefreshCw className="h-4 w-4" />
             </Button>
           </div>
@@ -265,7 +267,7 @@ save`}
               </>
             )}
           </Button>
-          <Button type="button" variant="destructive" onClick={handleDelete} disabled={deleting}>
+          <Button type="button" variant="destructive" onClick={handleDelete} disabled={deleting} title={tc("delete")}>
             {deleting ? (
               <Loader2 className="h-4 w-4 animate-spin" />
             ) : (

@@ -148,6 +148,7 @@
     "generating": "Generating...",
     "generate": "Generate SSH Keypair",
     "publicKey": "Public Key",
+    "copyPublicKey": "Copy public key",
     "installOnVyos": "Install on VyOS",
     "runCommands": "Run the following commands on your VyOS device:",
     "confirming": "Confirming...",
