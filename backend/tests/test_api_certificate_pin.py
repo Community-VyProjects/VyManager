@@ -323,6 +323,8 @@ def test_a_new_pin_is_written_to_the_table(router):
     assert query.startswith("INSERT INTO api_certificate_pins")
     # Memory is the authority: a row left behind for the endpoint takes the fingerprint memory pinned.
     assert 'ON CONFLICT ("instanceId", host, port) DO UPDATE SET fingerprint = EXCLUDED.fingerprint' in query
+    # Nothing for an instance deleted since the row that led here was read (its pin rows went with it).
+    assert "SELECT $1, $2, $3, $4 WHERE EXISTS (SELECT 1 FROM instances WHERE id = $1)" in query
     assert args == ("inst-1", HOST, router.port, router.fingerprint)
 
 
@@ -548,57 +550,11 @@ def test_the_state_between_tests_forgets_a_retry_left_behind(monkeypatch):
     assert api_cert._retry is None
 
 
-def test_what_is_forgotten_while_the_table_is_read_is_deleted_once_it_was():
-    """Nothing can be queued then, and the read may still return the row."""
-    old = ("inst-1", "192.0.2.1", 443)
-    rows = [
-        {"instanceId": "inst-1", "host": "192.0.2.1", "port": 443, "fingerprint": "AA:BB"},
-        {"instanceId": "inst-1", "host": "192.0.2.2", "port": 443, "fingerprint": "CC:DD"},
-    ]
-
-    class _ForgetsWhileRead(_Pool):
-        async def fetch(self, query: str, *args: Any) -> list:
-            read = await super().fetch(query, *args)
-            await api_cert.forget(*old)
-            return read
-
-    pool = _ForgetsWhileRead(rows)
-
-    async def scenario() -> int:
-        count = await api_cert.load_and_attach(pool)
-        await api_cert.stop()
-        return count
-
-    assert asyncio.run(scenario()) == 2  # read; one of them was forgotten meanwhile
-    assert api_cert.pinned(*old) is None
-    assert api_cert.pinned("inst-1", "192.0.2.2", 443) == "CC:DD"
-    assert pool.executed == [(DELETE_ENDPOINT, old)]
-    assert api_cert._unloaded_forgets == []
-
-
 def test_a_reset_does_not_cut_off_the_service_the_instance_has(router, loaded):
     held = api_cert.verify_for("inst-1", HOST, router.port, "https", False)
     _post(router)
     asyncio.run(api_cert.forget("inst-1", HOST, router.port))
     assert api_cert.post(f"{router.url}/retrieve", verify=held, data={"key": "secret"}, timeout=5).status_code == 200
-
-
-def test_what_is_forgotten_after_a_failed_read_waits_for_the_one_that_succeeds():
-    old = ("inst-1", "192.0.2.1", 443)
-    pool = _Pool([{"instanceId": "inst-1", "host": "192.0.2.1", "port": 443, "fingerprint": "AA:BB"}], fail=True)
-
-    async def scenario() -> None:
-        with pytest.raises(RuntimeError):
-            await api_cert.load_and_attach(pool)
-        await api_cert.forget(*old)
-        assert pool.executed == []
-        pool.fail = False
-        await api_cert.load_and_attach(pool)
-        await api_cert.stop()
-
-    asyncio.run(scenario())
-    assert api_cert.pinned(*old) is None
-    assert pool.executed == [(DELETE_ENDPOINT, old)]
 
 
 def test_of_two_loads_that_overlap_the_one_started_last_decides():
@@ -839,11 +795,13 @@ class _Conn:
         self.role = role
         self.instance = {"host": HOST, "port": 8443, "org_id": "org-1"} if instance == "found" else instance
         self.executed: List[Tuple[str, tuple]] = []
+        self.rows_asked: List[str] = []
 
     async def fetchval(self, query, *args):
         return "org-1" if '"orgId"' in query else self.role
 
     async def fetchrow(self, query, *args):
+        self.rows_asked.append(query)
         return self.instance
 
     async def fetch(self, query, *args):
@@ -918,6 +876,15 @@ def test_a_reset_forgets_the_pin_of_the_current_address_and_deletes_its_row(_sam
     # Through the same ordered queue as the pins' inserts, not on the request's connection.
     assert conn.executed == []
     assert pool.executed == [(DELETE_ENDPOINT, ("inst-1", HOST, 8443))]
+
+
+def test_the_reset_holds_the_instance_row_and_the_read_does_not(_same_org):
+    """A move still being committed is waited for: the pin reset is the one of the address the instance is at."""
+    _pin()
+    read, reset = _Conn(), _Conn()
+    asyncio.run(session_router.get_api_certificate(_request(), "inst-1", cast(Any, read)))
+    asyncio.run(session_router.reset_api_certificate(_request(), "inst-1", cast(Any, reset)))
+    assert [conn.rows_asked[-1].endswith(" FOR UPDATE OF i") for conn in (read, reset)] == [False, True]
 
 
 @pytest.mark.parametrize("handler", ["get_api_certificate", "reset_api_certificate"])

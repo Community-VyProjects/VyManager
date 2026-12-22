@@ -37,7 +37,7 @@ import logging
 import ssl
 import threading
 import warnings
-from typing import Any, Dict, List, Optional, Tuple, Union, cast
+from typing import Any, Dict, Optional, Tuple, Union, cast
 
 import requests
 import urllib3
@@ -97,8 +97,6 @@ _pool: Optional[Any] = None
 _retry: Optional[asyncio.Task] = None
 # Counts the loads started: of two that overlap, only the one started last is taken.
 _load = 0
-# The pins reset while nothing was loaded, to be dropped again once the table was read (see ``forget``).
-_unloaded_forgets: List[Endpoint] = []
 
 
 def fingerprint(der: bytes) -> str:
@@ -123,10 +121,11 @@ def _check(endpoint: Endpoint, der: Optional[bytes]) -> None:
             async def write(pool: Any) -> None:
                 async with pool.acquire() as conn:
                     # Memory had no pin, so whatever row is there is not one this process stands by.
+                    # Nothing is written for an instance deleted since its row was read.
                     await conn.execute(
                         """
                         INSERT INTO api_certificate_pins ("instanceId", host, port, fingerprint)
-                        VALUES ($1, $2, $3, $4)
+                        SELECT $1, $2, $3, $4 WHERE EXISTS (SELECT 1 FROM instances WHERE id = $1)
                         ON CONFLICT ("instanceId", host, port)
                         DO UPDATE SET fingerprint = EXCLUDED.fingerprint, "createdAt" = CURRENT_TIMESTAMP
                         """,
@@ -247,11 +246,17 @@ def pinned(instance_id: str, host: str, port: Any) -> Optional[str]:
         return _pins.get((instance_id, host, int(port)))
 
 
-def _drop(endpoint: Endpoint, write: bool) -> Optional[str]:
-    """Holding the lock: drop a pin from memory and, to ``write``, queue the delete of its row; why not, if not queued."""
-    _pins.pop(endpoint, None)
-    if not write:
-        return None
+async def forget(instance_id: str, host: str, port: Any) -> None:
+    """A site admin reset the pin of an instance at the address it is at: the next connection there pins anew.
+
+    The pin goes from memory and the delete of its row is queued in one step
+    under the lock, so the delete is queued behind the insert of the pin it
+    drops and ahead of the insert of any pin made after it. Not for when the
+    pins are not ``loaded``: nothing can be queued then, and the caller says
+    so instead. The context stays: the instance's service was built with it,
+    and goes on using it.
+    """
+    endpoint = (instance_id, host, int(port))
 
     async def delete(pool: Any) -> None:
         async with pool.acquire() as conn:
@@ -259,26 +264,9 @@ def _drop(endpoint: Endpoint, write: bool) -> Optional[str]:
                 'DELETE FROM api_certificate_pins WHERE "instanceId" = $1 AND host = $2 AND port = $3', *endpoint,
             )
 
-    return _writes.schedule(delete)
-
-
-async def forget(instance_id: str, host: str, port: Any) -> None:
-    """A site admin reset the pin of an instance at the address it is at: the next connection there pins anew.
-
-    The pin goes from memory and the delete of its row is queued in one step
-    under the lock, so the delete is queued behind the insert of the pin it
-    drops and ahead of the insert of any pin made after it. While the table is
-    being read nothing can be queued, and what is read may still hold the pin:
-    it is dropped again, and its row deleted, once it was. The context stays:
-    the instance's service was built with it, and goes on using it.
-    """
-    endpoint = (instance_id, host, int(port))
     with _lock:
-        if _loaded:
-            not_queued = _drop(endpoint, write=True)
-        else:
-            _unloaded_forgets.append(endpoint)
-            not_queued = _drop(endpoint, write=False)
+        _pins.pop(endpoint, None)
+        not_queued = _writes.schedule(delete)
     _writes.warn(not_queued)
 
 
@@ -310,7 +298,6 @@ async def load_and_attach(pool: Any) -> int:
             if load == _load:
                 _pins.clear()
         raise
-    not_queued = []
     with _lock:
         if load != _load:
             # Another load was started since (two restores close together): its read is the later one.
@@ -321,11 +308,6 @@ async def load_and_attach(pool: Any) -> int:
         _loaded = True
         # Attached under the lock: no pin can be made in between and miss its write.
         _writes.attach(pool, loop)
-        for forgotten in _unloaded_forgets:
-            not_queued.append(_drop(forgotten, write=True))
-        _unloaded_forgets.clear()
-    for reason in not_queued:
-        _writes.warn(reason)
     return len(rows)
 
 
@@ -387,6 +369,5 @@ def reset() -> None:
     with _lock:
         _pins.clear()
         _contexts.clear()
-        _unloaded_forgets.clear()
         _loaded = False
         _pool = None

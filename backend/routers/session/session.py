@@ -1517,8 +1517,14 @@ class ApiCertificateResponse(BaseModel):
     fingerprint: Optional[str] = None
 
 
-async def _managed_instance(request: Request, conn: asyncpg.Connection, instance_id: str) -> asyncpg.Record:
-    """The endpoint of an instance a site ADMIN of its organization asks about; 403 or 404 otherwise."""
+async def _managed_instance(
+    request: Request, conn: asyncpg.Connection, instance_id: str, lock: bool = False,
+) -> asyncpg.Record:
+    """The endpoint of an instance a site ADMIN of its organization asks about; 403 or 404 otherwise.
+
+    With ``lock`` the row is held until the unit of work ends: an update of the
+    instance that is not committed yet is waited for, and none starts meanwhile.
+    """
     if not hasattr(request.state, "user") or not request.state.user:
         raise HTTPException(status_code=401, detail="Not authenticated")
     user_role = await conn.fetchval(
@@ -1532,7 +1538,8 @@ async def _managed_instance(request: Request, conn: asyncpg.Connection, instance
         )
     instance = await conn.fetchrow(
         'SELECT i.host, i.port, s."orgId" AS org_id'
-        ' FROM instances i JOIN sites s ON i."siteId" = s.id WHERE i.id = $1',
+        ' FROM instances i JOIN sites s ON i."siteId" = s.id WHERE i.id = $1'
+        + (" FOR UPDATE OF i" if lock else ""),
         instance_id,
     )
     if instance is None or instance["org_id"] is None:
@@ -1577,7 +1584,8 @@ async def reset_api_certificate(request: Request, instance_id: str, conn: asyncp
     """
     reject_read_only_token(request)
     try:
-        instance = await _managed_instance(request, conn, instance_id)
+        # The address the instance is at, not one a move still being committed leaves: that pin stays.
+        instance = await _managed_instance(request, conn, instance_id, lock=True)
         _require_pins_loaded()
         await api_cert.forget(instance_id, instance["host"], instance["port"])
         return ApiResponse(success=True, message="API certificate pin removed")
