@@ -31,6 +31,10 @@ export type FeaturePermsMap = Record<string, { canEdit: boolean; canView: boolea
 interface FeaturePermissionTreeProps {
   value: FeaturePermsMap;
   onChange: (next: FeaturePermsMap) => void;
+  /** The id of the text that names this picker in the dialog. */
+  labelledBy: string;
+  /** The dialog is saving. */
+  disabled?: boolean;
 }
 
 /**
@@ -39,7 +43,7 @@ interface FeaturePermissionTreeProps {
  * single "Allow" for binary features). Checking a parent cascades to children.
  * Shared by the SSO and user-access grant editors.
  */
-export function FeaturePermissionTree({ value, onChange }: FeaturePermissionTreeProps) {
+export function FeaturePermissionTree({ value, onChange, labelledBy, disabled = false }: FeaturePermissionTreeProps) {
   const t = useTranslations("authentication");
   const tc = useTranslations("common");
   const featureName = (f: FeatureGroup) => t(`features.${f}` as const);
@@ -90,7 +94,7 @@ export function FeaturePermissionTree({ value, onChange }: FeaturePermissionTree
   };
 
   return (
-    <div className="space-y-2">
+    <div className="space-y-2" role="group" aria-labelledby={labelledBy}>
       <div className="flex items-center gap-2">
         <div className="flex gap-1">
           <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => applyAll("view")}>
@@ -100,7 +104,7 @@ export function FeaturePermissionTree({ value, onChange }: FeaturePermissionTree
             {t("tree.allEdit")}
           </Button>
           <Button type="button" size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => applyAll("clear")}>
-            {t("tree.clear")}
+            {tc("clear")}
           </Button>
         </div>
         <div className="relative flex-1">
@@ -108,6 +112,7 @@ export function FeaturePermissionTree({ value, onChange }: FeaturePermissionTree
           <Input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
+            aria-label={t("tree.filterPlaceholder")}
             placeholder={t("tree.filterPlaceholder")}
             className="h-7 pl-7 text-xs"
           />
@@ -147,17 +152,17 @@ export function FeaturePermissionTree({ value, onChange }: FeaturePermissionTree
                         </span>
                         {item.binary ? (
                           <label className="flex items-center gap-1.5 cursor-pointer text-xs text-muted-foreground">
-                            <Checkbox checked={p.canView} onCheckedChange={() => toggleBinary(key)} />
+                            <Checkbox checked={p.canView} onCheckedChange={() => toggleBinary(key)} disabled={disabled} />
                             {t("tree.allow")}
                           </label>
                         ) : (
                           <div className="flex items-center gap-4">
                             <label className="flex items-center gap-1.5 cursor-pointer text-xs text-muted-foreground">
-                              <Checkbox checked={p.canView} onCheckedChange={() => togglePerm(key, "canView")} />
+                              <Checkbox checked={p.canView} onCheckedChange={() => togglePerm(key, "canView")} disabled={disabled} />
                               {t("tree.view")}
                             </label>
                             <label className="flex items-center gap-1.5 cursor-pointer text-xs text-muted-foreground">
-                              <Checkbox checked={p.canEdit} onCheckedChange={() => togglePerm(key, "canEdit")} />
+                              <Checkbox checked={p.canEdit} onCheckedChange={() => togglePerm(key, "canEdit")} disabled={disabled} />
                               {tc("edit")}
                             </label>
                           </div>

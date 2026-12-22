@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { useTranslations } from "next-intl";
+import { Check, Copy, KeyRound, RefreshCw } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -11,9 +12,10 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Checkbox } from "@/components/ui/checkbox";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import {
   Select,
@@ -22,11 +24,20 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { AlertCircle, Check, Copy, KeyRound } from "lucide-react";
-import { tokenService, type CreateTokenRequest } from "@/lib/api/tokens";
-import { sessionService, type Site, type Instance } from "@/lib/api/session";
+import { tokenService } from "@/lib/api/tokens";
+import { sessionService, type Instance, type Site } from "@/lib/api/session";
 import { answeredMessage } from "@/lib/api-error";
 import { copyText } from "@/lib/clipboard";
+import {
+  TOKEN_EXPIRY_DAYS,
+  TOKEN_NAME_MAX,
+  emptyTokenDraft,
+  tokenCreateRequest,
+  tokenDraftProblem,
+  type TokenAccessMode,
+  type TokenDraft,
+  type TokenExpiry,
+} from "./token-form";
 
 interface CreateTokenDialogProps {
   open: boolean;
@@ -34,115 +45,78 @@ interface CreateTokenDialogProps {
   onCreated: () => void;
 }
 
-type AccessMode = "all" | "sites" | "instances";
+const EXPIRY_LABELS = {
+  "0": "createToken.expiryNever",
+  "30": "createToken.expiry30",
+  "90": "createToken.expiry90",
+  "365": "createToken.expiry365",
+} as const satisfies Record<TokenExpiry, string>;
 
-const EXPIRY_OPTIONS = [
-  { label: "createToken.expiryNever", value: "0" },
-  { label: "createToken.expiry30", value: "30" },
-  { label: "createToken.expiry90", value: "90" },
-  { label: "createToken.expiry365", value: "365" },
-] as const;
+const ACCESS_MODES = [
+  { value: "all", label: "createToken.accessAll" },
+  { value: "sites", label: "createToken.accessSites" },
+  { value: "instances", label: "createToken.accessInstances" },
+] as const satisfies readonly { value: TokenAccessMode; label: string }[];
 
+/** The sites and instances a token can be limited to, with the request the answer is for. */
+interface ScopeLoad {
+  reload: number;
+  sites: { site: Site; instances: Instance[] }[];
+  error: string | null;
+}
+
+async function readScope(): Promise<ScopeLoad["sites"]> {
+  const sites = await sessionService.listSites();
+  const lists = await Promise.all(sites.map((site) => sessionService.listInstances(site.id)));
+  return sites.map((site, index) => ({ site, instances: lists[index] }));
+}
+
+const toggled = (ids: string[], id: string) => (ids.includes(id) ? ids.filter((other) => other !== id) : [...ids, id]);
+
+/** The panel mounts this dialog anew per open, so every open starts from an empty draft. */
 export function CreateTokenDialog({ open, onOpenChange, onCreated }: CreateTokenDialogProps) {
   const t = useTranslations("admin");
   const tc = useTranslations("common");
-  const [name, setName] = useState("");
-  const [expiry, setExpiry] = useState("0");
-  const [readOnly, setReadOnly] = useState(true);
-  const [accessMode, setAccessMode] = useState<AccessMode>("all");
-
-  const [sites, setSites] = useState<Site[]>([]);
-  const [instancesBySite, setInstancesBySite] = useState<Record<string, Instance[]>>({});
-  const [selectedSites, setSelectedSites] = useState<Set<string>>(new Set());
-  const [selectedInstances, setSelectedInstances] = useState<Set<string>>(new Set());
-
-  const [loadingScope, setLoadingScope] = useState(false);
-  // An empty list is only "none" after a load that succeeded.
-  const [scopeLoaded, setScopeLoaded] = useState(false);
+  const [draft, setDraft] = useState<TokenDraft>(emptyTokenDraft);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [createdToken, setCreatedToken] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
-  // Reset everything whenever the dialog is opened fresh.
-  useEffect(() => {
-    if (open) {
-      setName("");
-      setExpiry("0");
-      setReadOnly(true);
-      setAccessMode("all");
-      setSelectedSites(new Set());
-      setSelectedInstances(new Set());
-      setError(null);
-      setCreatedToken(null);
-      setCopied(false);
-    }
-  }, [open]);
+  // The sites and instances are read once a limited access mode is chosen, and again on a retry.
+  const [scopeReload, setScopeReload] = useState(0);
+  const [scope, setScope] = useState<ScopeLoad | null>(null);
+  const limited = draft.accessMode !== "all";
+  const scopeWanted = open && limited && (scope === null || scope.reload !== scopeReload);
 
-  // Lazily load sites (and their instances) when a scoped mode is chosen.
   useEffect(() => {
-    if (!open || accessMode === "all" || sites.length > 0) return;
-    let cancelled = false;
-    setLoadingScope(true);
-    (async () => {
-      try {
-        const loadedSites = await sessionService.listSites();
-        const instanceLists = await Promise.all(
-          loadedSites.map((s) => sessionService.listInstances(s.id))
-        );
-        if (cancelled) return;
-        const map: Record<string, Instance[]> = {};
-        loadedSites.forEach((s, i) => {
-          map[s.id] = instanceLists[i];
-        });
-        setSites(loadedSites);
-        setInstancesBySite(map);
-        setScopeLoaded(true);
-      } catch {
-        if (!cancelled) {
-          setScopeLoaded(false);
-          setError(t("createToken.loadScopeFailed"));
-        }
-      } finally {
-        if (!cancelled) setLoadingScope(false);
-      }
-    })();
+    if (!scopeWanted) return;
+    let stale = false;
+    readScope()
+      .then((sites) => {
+        if (!stale) setScope({ reload: scopeReload, sites, error: null });
+      })
+      .catch((err: unknown) => {
+        if (!stale) setScope({ reload: scopeReload, sites: [], error: answeredMessage(err, t("createToken.loadScopeFailed")) });
+      });
     return () => {
-      cancelled = true;
+      stale = true;
     };
-  }, [open, accessMode, sites.length, t]);
+  }, [scopeWanted, scopeReload, t]);
 
-  const toggle = (set: Set<string>, id: string): Set<string> => {
-    const next = new Set(set);
-    if (next.has(id)) next.delete(id);
-    else next.add(id);
-    return next;
-  };
+  const patch = (fields: Partial<TokenDraft>) => setDraft((current) => ({ ...current, ...fields }));
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError(null);
-
-    if (accessMode === "sites" && selectedSites.size === 0) {
-      setError(t("createToken.selectSite"));
+  const handleSubmit = async (event: FormEvent) => {
+    event.preventDefault();
+    const problem = tokenDraftProblem(draft);
+    if (problem) {
+      setError(t(problem, { max: TOKEN_NAME_MAX }));
       return;
     }
-    if (accessMode === "instances" && selectedInstances.size === 0) {
-      setError(t("createToken.selectInstance"));
-      return;
-    }
-
-    const body: CreateTokenRequest = {
-      name: name.trim(),
-      expires_in_days: expiry === "0" ? null : Number(expiry),
-      scopes: readOnly ? ["read"] : [],
-      allowed_site_ids: accessMode === "sites" ? [...selectedSites] : [],
-      allowed_instance_ids: accessMode === "instances" ? [...selectedInstances] : [],
-    };
-
     setSubmitting(true);
+    setError(null);
     try {
-      const result = await tokenService.create(body);
+      const result = await tokenService.create(tokenCreateRequest(draft));
       setCreatedToken(result.token);
       onCreated();
     } catch (err) {
@@ -158,7 +132,8 @@ export function CreateTokenDialog({ open, onOpenChange, onCreated }: CreateToken
     setTimeout(() => setCopied(false), 2000);
   };
 
-  // Closing waits for a create in flight: its answer holds the only copy of the token.
+  // Closing waits for a create in flight: its answer holds the only copy of the token. Once the
+  // token is shown nothing runs, so that view always closes.
   const handleOpenChange = (next: boolean) => {
     if (!next && submitting) return;
     onOpenChange(next);
@@ -181,57 +156,56 @@ export function CreateTokenDialog({ open, onOpenChange, onCreated }: CreateToken
                 <KeyRound className="h-5 w-5" />
                 {t("createToken.createdTitle")}
               </DialogTitle>
-              <DialogDescription>
-                {t("createToken.createdDescription")}
-              </DialogDescription>
+              <DialogDescription>{t("createToken.createdDescription")}</DialogDescription>
             </DialogHeader>
             <div className="flex items-center gap-2">
-              <code className="flex-1 break-all rounded-md bg-muted px-3 py-2 text-sm font-mono">
-                {createdToken}
-              </code>
-              <Button type="button" variant="outline" size="icon" onClick={copyToken} title={t("createToken.copyToken")}>
+              <code className="flex-1 break-all rounded-md bg-muted px-3 py-2 text-sm font-mono">{createdToken}</code>
+              <Button type="button" variant="outline" size="icon" onClick={copyToken} aria-label={t("createToken.copyToken")}>
                 {copied ? <Check className="h-4 w-4 text-green-500" /> : <Copy className="h-4 w-4" />}
               </Button>
             </div>
             <DialogFooter>
-              <Button onClick={() => handleOpenChange(false)}>{t("createToken.done")}</Button>
+              <Button type="button" onClick={() => handleOpenChange(false)}>
+                {t("createToken.done")}
+              </Button>
             </DialogFooter>
           </>
         ) : (
-          <form onSubmit={handleSubmit}>
+          <form onSubmit={handleSubmit} className="min-w-0 space-y-4">
             <DialogHeader>
               <DialogTitle className="flex items-center gap-2">
                 <KeyRound className="h-5 w-5" />
                 {t("createToken.title")}
               </DialogTitle>
-              <DialogDescription>
-                {t("createToken.description")}
-              </DialogDescription>
+              <DialogDescription>{t("createToken.description")}</DialogDescription>
             </DialogHeader>
 
-            <div className="space-y-4 py-4">
+            <fieldset disabled={submitting} className="min-w-0 space-y-4">
               <div className="space-y-2">
                 <Label htmlFor="token-name">{tc("name")}</Label>
                 <Input
                   id="token-name"
                   placeholder={t("createToken.namePlaceholder")}
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  maxLength={100}
-                  required
+                  value={draft.name}
+                  onChange={(event) => patch({ name: event.target.value })}
+                  maxLength={TOKEN_NAME_MAX}
                 />
               </div>
 
               <div className="space-y-2">
-                <Label>{t("createToken.expiry")}</Label>
-                <Select value={expiry} onValueChange={setExpiry}>
-                  <SelectTrigger>
+                <Label htmlFor="token-expiry">{t("createToken.expiry")}</Label>
+                <Select
+                  value={draft.expiry}
+                  onValueChange={(value) => patch({ expiry: value as TokenExpiry })}
+                  disabled={submitting}
+                >
+                  <SelectTrigger id="token-expiry">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    {EXPIRY_OPTIONS.map((o) => (
-                      <SelectItem key={o.value} value={o.value}>
-                        {t(o.label)}
+                    {TOKEN_EXPIRY_DAYS.map((days) => (
+                      <SelectItem key={days} value={days}>
+                        {t(EXPIRY_LABELS[days])}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -241,102 +215,107 @@ export function CreateTokenDialog({ open, onOpenChange, onCreated }: CreateToken
               <div className="flex items-start gap-2">
                 <Checkbox
                   id="token-readonly"
-                  checked={readOnly}
-                  onCheckedChange={(c) => setReadOnly(c === true)}
+                  checked={draft.readOnly}
+                  onCheckedChange={(checked) => patch({ readOnly: checked === true })}
+                  disabled={submitting}
                 />
                 <div className="grid gap-1 leading-none">
                   <Label htmlFor="token-readonly">{t("tokens.scopeReadOnly")}</Label>
-                  <p className="text-xs text-muted-foreground">
-                    {t("createToken.readOnlyHint")}
-                  </p>
+                  <p className="text-xs text-muted-foreground">{t("createToken.readOnlyHint")}</p>
                 </div>
               </div>
 
               <div className="space-y-2">
-                <Label>{t("tokens.colAccess")}</Label>
-                <RadioGroup value={accessMode} onValueChange={(v) => setAccessMode(v as AccessMode)}>
-                  <div className="flex items-center gap-2">
-                    <RadioGroupItem value="all" id="access-all" />
-                    <Label htmlFor="access-all" className="font-normal">
-                      {t("createToken.accessAll")}
-                    </Label>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <RadioGroupItem value="sites" id="access-sites" />
-                    <Label htmlFor="access-sites" className="font-normal">
-                      {t("createToken.accessSites")}
-                    </Label>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <RadioGroupItem value="instances" id="access-instances" />
-                    <Label htmlFor="access-instances" className="font-normal">
-                      {t("createToken.accessInstances")}
-                    </Label>
-                  </div>
+                <p id="token-access-label" className="text-sm font-medium leading-none">
+                  {t("tokens.colAccess")}
+                </p>
+                <RadioGroup
+                  aria-labelledby="token-access-label"
+                  value={draft.accessMode}
+                  onValueChange={(value) => patch({ accessMode: value as TokenAccessMode })}
+                  disabled={submitting}
+                >
+                  {ACCESS_MODES.map((mode) => (
+                    <div key={mode.value} className="flex items-center gap-2">
+                      <RadioGroupItem value={mode.value} id={`token-access-${mode.value}`} />
+                      <Label htmlFor={`token-access-${mode.value}`} className="font-normal">
+                        {t(mode.label)}
+                      </Label>
+                    </div>
+                  ))}
                 </RadioGroup>
               </div>
 
-              {accessMode !== "all" && (
+              {limited && (
                 <div className="rounded-md border p-3">
-                  {loadingScope ? (
-                    <p className="text-sm text-muted-foreground">{t("tokens.loading")}</p>
-                  ) : accessMode === "sites" ? (
-                    <div className="space-y-2">
-                      {sites.map((s) => (
-                        <label key={s.id} className="flex items-center gap-2 text-sm">
+                  {scope === null ? (
+                    <p className="text-sm text-muted-foreground">{tc("loading")}</p>
+                  ) : scope.error ? (
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="min-w-0 flex-1">
+                        <FormErrorLine message={scope.error} />
+                      </div>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setScopeReload((count) => count + 1)}
+                        disabled={scope.reload !== scopeReload}
+                      >
+                        <RefreshCw className={scope.reload !== scopeReload ? "h-4 w-4 animate-spin" : "h-4 w-4"} />
+                        {tc("retry")}
+                      </Button>
+                    </div>
+                  ) : scope.sites.length === 0 ? (
+                    <p className="text-sm text-muted-foreground">{t("createToken.noSites")}</p>
+                  ) : draft.accessMode === "sites" ? (
+                    <div role="group" aria-label={t("createToken.accessSites")} className="space-y-2">
+                      {scope.sites.map(({ site }) => (
+                        <label key={site.id} className="flex items-center gap-2 text-sm">
                           <Checkbox
-                            checked={selectedSites.has(s.id)}
-                            onCheckedChange={() => setSelectedSites((prev) => toggle(prev, s.id))}
+                            checked={draft.siteIds.includes(site.id)}
+                            onCheckedChange={() => patch({ siteIds: toggled(draft.siteIds, site.id) })}
+                            disabled={submitting}
                           />
-                          {s.name}
+                          {site.name}
                         </label>
                       ))}
-                      {scopeLoaded && sites.length === 0 && (
-                        <p className="text-sm text-muted-foreground">{t("createToken.noSites")}</p>
-                      )}
                     </div>
                   ) : (
                     <div className="space-y-3">
-                      {sites.map((s) => (
-                        <div key={s.id} className="space-y-1">
-                          <p className="text-xs font-semibold text-muted-foreground">{s.name}</p>
-                          {(instancesBySite[s.id] ?? []).map((inst) => (
-                            <label key={inst.id} className="flex items-center gap-2 pl-2 text-sm">
+                      {scope.sites.map(({ site, instances }) => (
+                        <div key={site.id} role="group" aria-labelledby={`token-site-${site.id}`} className="space-y-1">
+                          <p id={`token-site-${site.id}`} className="text-xs font-semibold text-muted-foreground">
+                            {site.name}
+                          </p>
+                          {instances.map((instance) => (
+                            <label key={instance.id} className="flex items-center gap-2 pl-2 text-sm">
                               <Checkbox
-                                checked={selectedInstances.has(inst.id)}
-                                onCheckedChange={() =>
-                                  setSelectedInstances((prev) => toggle(prev, inst.id))
-                                }
+                                checked={draft.instanceIds.includes(instance.id)}
+                                onCheckedChange={() => patch({ instanceIds: toggled(draft.instanceIds, instance.id) })}
+                                disabled={submitting}
                               />
-                              {inst.name}
+                              {instance.name}
                             </label>
                           ))}
-                          {(instancesBySite[s.id] ?? []).length === 0 && (
+                          {instances.length === 0 && (
                             <p className="pl-2 text-xs text-muted-foreground">{t("createToken.noInstancesInSite")}</p>
                           )}
                         </div>
                       ))}
-                      {scopeLoaded && sites.length === 0 && (
-                        <p className="text-sm text-muted-foreground">{t("createToken.noInstances")}</p>
-                      )}
                     </div>
                   )}
                 </div>
               )}
 
-              {error && (
-                <div className="flex items-center gap-2 text-sm text-destructive">
-                  <AlertCircle className="h-4 w-4" />
-                  {error}
-                </div>
-              )}
-            </div>
+              <FormErrorLine message={error} />
+            </fieldset>
 
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={submitting}>
                 {tc("cancel")}
               </Button>
-              <Button type="submit" disabled={submitting || !name.trim()}>
+              <Button type="submit" disabled={submitting}>
                 {submitting ? tc("creating") : t("createToken.submit")}
               </Button>
             </DialogFooter>

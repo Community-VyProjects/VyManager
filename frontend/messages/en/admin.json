@@ -4,8 +4,6 @@
     "subtitle": "Users, authentication, tokens, backup, and this router's instance settings.",
     "tabs": {
       "instance": "This router",
-      "users": "Users",
-      "authentication": "Authentication",
       "backup": "Backup"
     },
     "loadFailed": "Failed to load instance",
@@ -21,12 +19,11 @@
     "title": "Organizations",
     "subtitle": "Tenant boundaries for sites, instances and access. System Administrators only.",
     "new": "New Organization",
-    "loading": "Loading…",
     "loadFailed": "Failed to load organizations",
     "loadMembersFailed": "Failed to load members",
     "createFailed": "Failed to create organization",
     "enforcementOffWarning": "More than one organization exists, but organization enforcement (ORG_ENFORCEMENT) is off, so they are not isolated from each other.",
-    "deleteConfirm": "Delete organization \"{name}\"? This cannot be undone.",
+    "deleteConfirm": "Delete organization <strong>{name}</strong>?",
     "deleteFailed": "Failed to delete organization",
     "addMemberFailed": "Failed to add member",
     "changeRoleFailed": "Failed to change role",
@@ -35,11 +32,21 @@
     "loadingMembers": "Loading members…",
     "noMembers": "No members yet.",
     "removeMember": "Remove member",
-    "addUserPlaceholder": "Add a user…",
     "allMembers": "All users are members",
-    "namePlaceholder": "Organization name",
-    "descriptionPlaceholder": "Description (optional)",
-    "create": "Create"
+    "create": "Create",
+    "edit": "Edit organization",
+    "newDescription": "The identifier is derived from the name and stays the same afterwards.",
+    "editDescription": "The identifier <strong>{id}</strong> stays the same.",
+    "nameRequired": "Organization name is required",
+    "updateFailed": "Failed to update organization",
+    "memberCount": "{count, plural, one {# member} other {# members}}",
+    "editNamed": "Edit organization {name}",
+    "deleteNamed": "Delete organization {name}",
+    "user": "User",
+    "selectUser": "Select a user",
+    "roleOf": "Role of {name}",
+    "removeMemberNamed": "Remove member {name}",
+    "removeMemberConfirm": "Remove <strong>{email}</strong> from organization <strong>{name}</strong>?"
   },
   "orgRoles": {
     "OWNER": "OWNER",
@@ -61,19 +68,18 @@
     "colAccess": "Access",
     "colLastUsed": "Last used",
     "colExpires": "Expires",
-    "loading": "Loading…",
     "empty": "No tokens yet. Create one to get started.",
     "scopeReadOnly": "Read-only",
     "scopeFull": "Full",
-    "accessInstances": "{count, plural, one {# instance} other {# instances}}",
     "accessSites": "{count, plural, one {# site} other {# sites}}",
     "accessAll": "All",
     "statusRevoked": "Revoked",
     "statusExpired": "Expired",
     "statusActive": "Active",
     "revoke": "Revoke",
-    "revokeTitle": "Revoke “{name}”?",
-    "revokeDescription": "Any client using this token will immediately lose access. This cannot be undone."
+    "revokeTitle": "Revoke token",
+    "revokeConfirm": "Revoke token <strong>{name}</strong>?",
+    "revokeNamed": "Revoke token {name}"
   },
   "createToken": {
     "title": "Create API token",
@@ -98,7 +104,8 @@
     "accessInstances": "Specific instances",
     "noSites": "No sites available.",
     "noInstancesInSite": "No instances.",
-    "noInstances": "No instances available.",
-    "submit": "Create token"
+    "submit": "Create token",
+    "nameRequired": "Token name is required",
+    "nameTooLong": "Token name must be at most {max} characters"
   }
 }

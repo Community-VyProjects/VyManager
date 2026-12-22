@@ -1,0 +1,275 @@
+/**
+ * Decisions of the authentication panel, its provider dialogs and the role mapping view, kept out
+ * of React so they can be tested.
+ */
+
+import {
+  WELL_KNOWN_PROVIDERS,
+  type OAuthProviderConfig,
+  type RoleMapping,
+  type SaveProviderInput,
+  type SiteRoleValue,
+  type UpdateProviderInput,
+  type WellKnownProvider,
+} from "@/lib/api/oauth";
+import { sessionService } from "@/lib/api/session";
+import type { InstanceOption, SiteOption } from "./TargetSelector";
+
+// ---------------------------------------------------------------------------
+// Providers
+// ---------------------------------------------------------------------------
+
+/** The claim the backend reads groups from when a provider names none. */
+export const DEFAULT_GROUPS_CLAIM = "groups";
+
+/** Providers whose discovery document sits on the customer's own host, with an example of its URL. */
+const DISCOVERY_EXAMPLES: Record<string, string> = {
+  auth0: "https://YOUR_DOMAIN.auth0.com/.well-known/openid-configuration",
+  okta: "https://YOUR_DOMAIN.okta.com/.well-known/openid-configuration",
+  keycloak: "https://keycloak.example.com/realms/REALM/.well-known/openid-configuration",
+  authentik: "https://authentik.example.com/application/o/APP_SLUG/.well-known/openid-configuration",
+  authelia: "https://auth.example.com/.well-known/openid-configuration",
+  "custom-oidc": "https://idp.example.com/.well-known/openid-configuration",
+};
+
+/** Whether the discovery URL of this provider has to be typed: it has no fixed one. */
+export function needsDiscoveryUrl(providerId: string): boolean {
+  return providerId in DISCOVERY_EXAMPLES;
+}
+
+/** An example discovery URL of a provider that needs one typed, else null. */
+export function discoveryExample(providerId: string): string | null {
+  return DISCOVERY_EXAMPLES[providerId] ?? null;
+}
+
+/** The catalogue entries the Add dialog offers: those not configured yet. */
+export function addableProviders(configuredIds: string[]): WellKnownProvider[] {
+  return WELL_KNOWN_PROVIDERS.filter((provider) => !configuredIds.includes(provider.providerId));
+}
+
+/** The catalogue entry of a configured provider; one the catalogue does not know is shown as a custom one. */
+export function catalogueEntryFor(config: OAuthProviderConfig, customDescription: string): WellKnownProvider {
+  return (
+    WELL_KNOWN_PROVIDERS.find((provider) => provider.providerId === config.providerId) ?? {
+      providerId: config.providerId,
+      displayName: config.displayName,
+      description: customDescription,
+      defaultScopes: config.scopes ?? "openid email profile",
+      iconKey: "custom",
+    }
+  );
+}
+
+/**
+ * A provider as the screens keep it. The backend's single-provider answer carries the stored
+ * client secret; nothing shows it, so it is dropped as soon as the answer arrives.
+ */
+export function withoutSecret(config: OAuthProviderConfig): OAuthProviderConfig {
+  const kept = { ...config };
+  delete kept.clientSecret;
+  return kept;
+}
+
+export interface ProviderDraft {
+  clientId: string;
+  /** Typed anew; the stored secret is never loaded into the form. */
+  clientSecret: string;
+  discoveryUrl: string;
+  authorizationUrl: string;
+  tokenUrl: string;
+  userInfoUrl: string;
+  scopes: string;
+}
+
+/** A new provider starts from the catalogue's endpoints; an edit from the stored ones. */
+export function providerDraftFrom(provider: WellKnownProvider, existing: OAuthProviderConfig | null): ProviderDraft {
+  if (!existing) {
+    return {
+      clientId: "",
+      clientSecret: "",
+      discoveryUrl: provider.discoveryUrl ?? "",
+      authorizationUrl: provider.authorizationUrl ?? "",
+      tokenUrl: provider.tokenUrl ?? "",
+      userInfoUrl: provider.userInfoUrl ?? "",
+      scopes: provider.defaultScopes,
+    };
+  }
+  return {
+    clientId: existing.clientId ?? "",
+    clientSecret: "",
+    discoveryUrl: existing.discoveryUrl ?? provider.discoveryUrl ?? "",
+    authorizationUrl: existing.authorizationUrl ?? "",
+    tokenUrl: existing.tokenUrl ?? "",
+    userInfoUrl: existing.userInfoUrl ?? "",
+    scopes: existing.scopes ?? provider.defaultScopes,
+  };
+}
+
+/** Message keys (namespace `authentication`) of what stops a provider save. */
+export type ProviderDraftProblem = "form.clientIdRequired" | "form.clientSecretRequired" | "form.discoveryRequired";
+
+/** An edit may leave the secret blank: the stored one is kept. */
+export function providerDraftProblem(
+  provider: Pick<WellKnownProvider, "providerId">,
+  draft: ProviderDraft,
+  editing: boolean,
+): ProviderDraftProblem | null {
+  if (!draft.clientId.trim()) return "form.clientIdRequired";
+  if (!editing && !draft.clientSecret.trim()) return "form.clientSecretRequired";
+  if (needsDiscoveryUrl(provider.providerId) && !draft.discoveryUrl.trim()) return "form.discoveryRequired";
+  return null;
+}
+
+const filled = (value: string): string | undefined => value.trim() || undefined;
+
+/** A new provider is saved disabled; it is enabled from its card. */
+export function providerCreateInput(
+  provider: Pick<WellKnownProvider, "providerId" | "displayName">,
+  draft: ProviderDraft,
+): SaveProviderInput {
+  return {
+    providerId: provider.providerId,
+    displayName: provider.displayName,
+    clientId: draft.clientId.trim(),
+    clientSecret: draft.clientSecret.trim(),
+    enabled: false,
+    discoveryUrl: filled(draft.discoveryUrl),
+    authorizationUrl: filled(draft.authorizationUrl),
+    tokenUrl: filled(draft.tokenUrl),
+    userInfoUrl: filled(draft.userInfoUrl),
+    scopes: filled(draft.scopes),
+  };
+}
+
+/**
+ * An edit sends every endpoint as text: the backend clears a field sent empty and keeps one left
+ * out, so a cleared endpoint has to be sent. The secret is sent only when one was typed.
+ */
+export function providerUpdateInput(draft: ProviderDraft): UpdateProviderInput {
+  const secret = draft.clientSecret.trim();
+  return {
+    clientId: draft.clientId.trim(),
+    ...(secret ? { clientSecret: secret } : {}),
+    discoveryUrl: draft.discoveryUrl.trim(),
+    authorizationUrl: draft.authorizationUrl.trim(),
+    tokenUrl: draft.tokenUrl.trim(),
+    userInfoUrl: draft.userInfoUrl.trim(),
+    scopes: draft.scopes.trim(),
+  };
+}
+
+/** What the panel's confirm was opened for: the provider id, the name its question shows, and the change. */
+export interface ProviderConfirmSubject {
+  kind: "remove" | "enable" | "disable";
+  providerId: string;
+  name: string;
+}
+
+/** Whether the change can still be made: the provider is listed, and not already in the asked state. */
+export function providerConfirmSubjectPresent(
+  subject: ProviderConfirmSubject,
+  configs: Pick<OAuthProviderConfig, "providerId" | "enabled">[],
+): boolean {
+  const config = configs.find((candidate) => candidate.providerId === subject.providerId);
+  if (!config) return false;
+  if (subject.kind === "enable") return !config.enabled;
+  if (subject.kind === "disable") return config.enabled;
+  return true;
+}
+
+// ---------------------------------------------------------------------------
+// Grants (role mapping and user access share the editor and the target picker)
+// ---------------------------------------------------------------------------
+
+export interface GrantTargets {
+  sites: SiteOption[];
+  instances: InstanceOption[];
+}
+
+/** Every site and instance a grant can name. One unreadable site fails the read: a part list would hide targets. */
+export async function readGrantTargets(): Promise<GrantTargets> {
+  const sites = await sessionService.listSites();
+  const lists = await Promise.all(sites.map((site) => sessionService.listInstances(site.id)));
+  return {
+    sites: sites.map((site) => ({ id: site.id, name: site.name })),
+    instances: sites.flatMap((site, index) =>
+      lists[index].map((instance) => ({ id: instance.id, name: instance.name, siteId: site.id, siteName: site.name })),
+    ),
+  };
+}
+
+/** The targets of one kind that already hold a grant, so an Add does not offer them again. */
+export function takenTargetIds(
+  grants: { instanceId: string | null; siteId: string | null }[],
+  targetType: "instance" | "site",
+): string[] {
+  const ids = grants.map((grant) => (targetType === "site" ? grant.siteId : grant.instanceId));
+  return ids.filter((id): id is string => !!id);
+}
+
+/** The ids of a multi-row removal that are still listed: a retry after a part failure skips the removed ones. */
+export function stillListed(ids: string[], listedIds: string[]): string[] {
+  return ids.filter((id) => listedIds.includes(id));
+}
+
+// ---------------------------------------------------------------------------
+// Role mapping
+// ---------------------------------------------------------------------------
+
+/** The Select value for "no site role". */
+export const SITE_ROLE_NONE = "__none__";
+
+/** The group names on screen: every mapped claim value, plus the one just added that has no rule yet. */
+export function groupNames(mappings: Pick<RoleMapping, "claimValue">[], added: string | null): string[] {
+  const names = new Set(mappings.map((mapping) => mapping.claimValue));
+  if (added) names.add(added);
+  return [...names].sort((a, b) => a.localeCompare(b));
+}
+
+/** The rule that gives a group its site role: the one without an instance or site target. */
+export function siteRoleRule<Rule extends Pick<RoleMapping, "claimValue" | "siteRole" | "instanceId" | "siteId">>(
+  mappings: Rule[],
+  group: string,
+): Rule | null {
+  return (
+    mappings.find((rule) => rule.claimValue === group && !!rule.siteRole && !rule.instanceId && !rule.siteId) ?? null
+  );
+}
+
+/** What choosing a site role sends. Only `remove` deletes a rule, so only that one is asked first. */
+export type SiteRoleChange =
+  | { kind: "none" }
+  | { kind: "remove"; mappingId: string }
+  | { kind: "update"; mappingId: string; siteRole: SiteRoleValue }
+  | { kind: "create"; siteRole: SiteRoleValue };
+
+export function siteRoleChange(rule: Pick<RoleMapping, "id" | "siteRole"> | null, value: string): SiteRoleChange {
+  if (value === SITE_ROLE_NONE) return rule ? { kind: "remove", mappingId: rule.id } : { kind: "none" };
+  const siteRole = value as SiteRoleValue;
+  if (!rule) return { kind: "create", siteRole };
+  return rule.siteRole === siteRole ? { kind: "none" } : { kind: "update", mappingId: rule.id, siteRole };
+}
+
+/** What the role mapping view's confirm was opened for: rule ids, and the names its question shows. */
+export type RoleMappingConfirmSubject =
+  | { kind: "group"; group: string }
+  | { kind: "siteRole"; group: string; mappingId: string }
+  | { kind: "grant"; group: string; id: string; target: string }
+  | { kind: "grants"; group: string; ids: string[] };
+
+/** Whether the subject is still listed: the group has rules, the rule exists, one of the selected rules is left. */
+export function roleMappingConfirmSubjectPresent(
+  subject: RoleMappingConfirmSubject,
+  mappings: Pick<RoleMapping, "id" | "claimValue">[],
+): boolean {
+  switch (subject.kind) {
+    case "group":
+      return mappings.some((mapping) => mapping.claimValue === subject.group);
+    case "siteRole":
+      return mappings.some((mapping) => mapping.id === subject.mappingId);
+    case "grant":
+      return mappings.some((mapping) => mapping.id === subject.id);
+    case "grants":
+      return stillListed(subject.ids, mappings.map((mapping) => mapping.id)).length > 0;
+  }
+}

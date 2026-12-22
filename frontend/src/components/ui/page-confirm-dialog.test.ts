@@ -21,6 +21,8 @@ const CALLERS = [
   "src/app/vpn/l2tp/page.tsx",
   "src/app/vpn/openvpn/page.tsx",
   "src/app/vpn/wireguard/page.tsx",
+  "src/components/authentication/AuthenticationSettings.tsx",
+  "src/components/authentication/RoleMappingManager.tsx",
   "src/components/babel/BabelContent.tsx",
   "src/components/bfd/BfdContent.tsx",
   "src/components/bgp/BgpContent.tsx",
@@ -40,6 +42,7 @@ const CALLERS = [
   "src/components/mpls/MplsContent.tsx",
   "src/components/nhrp/NhrpContent.tsx",
   "src/components/openfabric/OpenfabricContent.tsx",
+  "src/components/organizations/OrgManagement.tsx",
   "src/components/ospf/OspfContent.tsx",
   "src/components/ospfv3/Ospfv3Content.tsx",
   "src/components/pim/PimContent.tsx",
@@ -80,7 +83,10 @@ const CALLERS = [
   "src/components/system/settings/SyslogPanel.tsx",
   "src/components/system/settings/TaskSchedulerPanel.tsx",
   "src/components/system/settings/UserManagementPanel.tsx",
+  "src/components/tokens/ApiTokensPanel.tsx",
   "src/components/traffic-engineering/TrafficEngineeringContent.tsx",
+  "src/components/user-management/ManageUserAccessView.tsx",
+  "src/components/user-management/UsersTab.tsx",
   "src/components/vrf/VrfContent.tsx",
   "src/components/vrf/VrfStaticRoutesTab.tsx",
 ];
@@ -147,6 +153,7 @@ const REMOVED_COPIES = [
   "src/components/sites/DeleteSiteModal.tsx",
   "src/components/system/settings/SettingsConfirmDialog.tsx",
   "src/components/traffic-engineering/DeleteTeItemModal.tsx",
+  "src/components/user-management/DeleteUserModal.tsx",
   "src/components/vpn/ipsec/DeleteConfirmModal.tsx",
   "src/components/vpn/l2tp/DeleteConfirmModal.tsx",
   "src/components/vpn/DeleteInterfaceModal.tsx",
@@ -755,5 +762,71 @@ describe("page confirm dialog", () => {
       assert.match(words.resetHostKeyConfirm, /^[^.。?？]*<strong>\{name\}<\/strong>[^.。?？]*[?？]$/, locale);
       for (const gone of ["resettingHostKey", "resetHostKeyHelp"]) assert.equal(gone in words, false, `${locale} ${gone}`);
     }
+  });
+
+  it("asks the administration panels' removals in one confirm each, with the subject taken when it opens", () => {
+    const PANELS = [
+      "src/components/authentication/AuthenticationSettings.tsx",
+      "src/components/authentication/RoleMappingManager.tsx",
+      "src/components/organizations/OrgManagement.tsx",
+      "src/components/tokens/ApiTokensPanel.tsx",
+      "src/components/user-management/ManageUserAccessView.tsx",
+      "src/components/user-management/UsersTab.tsx",
+    ];
+    for (const file of PANELS) {
+      const src = read(file);
+      assert.equal(src.match(/<PageConfirmDialog\b/g)?.length, 1, file);
+      assert.match(src, /<PageConfirmDialog\n\s*open=\{confirmOpen\}\n\s*onOpenChange=\{setConfirmOpen\}\n\s*action=\{(\w+) && \w+Confirm\(\1\)\}\n\s*\/>/, file);
+      // One opener sets the subject, and nothing clears it, so the text holds while the dialog closes.
+      assert.equal(src.match(/\bset(?:ConfirmSubject|Revoking|Removing)\(/g)?.length, 1, file);
+      // The panel stays mounted across its reloads: a subject they dropped closes the confirm.
+      assert.match(src, /\n  if \(confirmOpen && ![^\n]*\) setConfirmOpen\(false\);\n/, file);
+      assert.doesNotMatch(src, /window\.confirm|cannotBeUndone/, file);
+    }
+
+    const tokens = read("src/components/tokens/ApiTokensPanel.tsx");
+    assert.match(tokens, /const openRevoke = \(token: ApiTokenMetadata\) => \{\n\s*setRevoking\(\{ id: token\.id, name: token\.name \}\);\n\s*setConfirmOpen\(true\);/);
+    assert.match(tokens, /if \(confirmOpen && !\(revoking && tokenRevocable\(tokens, revoking\.id\)\)\) setConfirmOpen\(false\);/);
+    assert.match(tokens, /run: answeredRun\(\(\) => tokenService\.revoke\(subject\.id\), t\("tokens\.revokeFailed"\)\),\n\s*onSuccess: reloadTokens,/);
+
+    const users = read("src/components/user-management/UsersTab.tsx");
+    assert.match(users, /setRemoving\(\{ id: user\.id, name: user\.name \|\| user\.email, instanceCount: user\.instance_count \}\);\n\s*setConfirmOpen\(true\);/);
+    assert.match(users, /if \(confirmOpen && !users\.some\(\(user\) => user\.id === removing\?\.id\)\) setConfirmOpen\(false\);/);
+    assert.match(users, /run: answeredRun\(\(\) => userManagementService\.deleteUser\(subject\.id\), t\("users\.deleteFailed"\)\),\n\s*onSuccess: reloadUsers,/);
+
+    const access = read("src/components/user-management/ManageUserAccessView.tsx");
+    assert.match(access, /if \(confirmOpen && !\(confirmSubject && accessConfirmSubjectPresent\(confirmSubject, manualIds\)\)\) setConfirmOpen\(false\);/);
+    assert.match(access, /openConfirm\(\{ kind: "grants", ids: selected \}\)/);
+    assert.match(access, /openConfirm\(\{ kind: "grant", id: a\.id, target \}\)/);
+    assert.match(access, /description: ta\.rich\("grant\.deleteSelectedConfirm", \{ name, count: subject\.ids\.length, strong \}\),/);
+
+    const providers = read("src/components/authentication/AuthenticationSettings.tsx");
+    assert.match(providers, /setConfirmSubject\(\{ kind, providerId: provider\.providerId, name: provider\.displayName \}\);\n\s*setConfirmOpen\(true\);/);
+    assert.match(providers, /const subjectPresent = !!confirmSubject && providerConfirmSubjectPresent\(confirmSubject, configs\);/);
+    // Enable and disable are asked too, and a failed removal shows in the dialog.
+    assert.match(providers, /onClick=\{\(\) => openConfirm\(provider\.enabled \? "disable" : "enable", provider\)\}/);
+    assert.match(providers, /onClick=\{\(\) => openConfirm\("remove", provider\)\}/);
+    assert.equal(providers.match(/oauthConfigService\.(?:toggleProvider|deleteProvider)\(/g)?.length, 3);
+    assert.match(providers, /run: answeredRun\(\(\) => oauthConfigService\.deleteProvider\(subject\.providerId\), t\("confirm\.removeFailed"\)\),\n\s*onSuccess: reloadConfigs,/);
+    assert.match(providers, /run: answeredRun\(\(\) => oauthConfigService\.toggleProvider\(subject\.providerId, true\), t\("confirm\.enableFailed"\)\),/);
+    assert.match(providers, /destructive: true,\n\s*run: answeredRun\(\(\) => oauthConfigService\.toggleProvider\(subject\.providerId, false\), t\("confirm\.disableFailed"\)\),/);
+    assert.equal(providers.match(/destructive: true,/g)?.length, 2);
+
+    const mapping = read("src/components/authentication/RoleMappingManager.tsx");
+    assert.match(mapping, /const subjectPresent = !!confirmSubject && roleMappingConfirmSubjectPresent\(confirmSubject, mappings\);/);
+    // A rule is deleted only from the confirm's run; "None" on a group with a site role asks first.
+    assert.equal(mapping.match(/oauthConfigService\.deleteMapping\(/g)?.length, 2);
+    assert.match(mapping, /if \(change\.kind === "remove"\) \{\n\s*openConfirm\(\{ kind: "siteRole", group: selectedGroup, mappingId: change\.mappingId \}\);\n\s*return;\n\s*\}/);
+    assert.match(mapping, /openConfirm\(\{ kind: "group", group \}\);/);
+    assert.match(mapping, /openConfirm\(\{ kind: "grants", group: selectedGroup, ids: selected \}\)/);
+    assert.match(mapping, /openConfirm\(\{ kind: "grant", group: selectedGroup, id: m\.id, target \}\)/);
+    assert.equal(mapping.match(/destructive: true,/g)?.length, 4);
+
+    const orgs = read("src/components/organizations/OrgManagement.tsx");
+    assert.match(orgs, /orgConfirmSubjectPresent\(confirmSubject, \{\n\s*orgIds: orgs\.map\(\(org\) => org\.id\),\n\s*expandedOrgId,\n\s*memberIds: members\.map\(\(member\) => member\.userId\),\n\s*\}\);\n\s*if \(confirmOpen && !subjectPresent\) setConfirmOpen\(false\);/);
+    assert.match(orgs, /openConfirm\(\{ kind: "organization", id: org\.id, name: org\.name \}\)/);
+    assert.match(orgs, /run: answeredRun\(\(\) => orgManagementService\.remove\(subject\.id\), t\("orgs\.deleteFailed"\)\),\n\s*onSuccess: reloadAll,/);
+    assert.equal(orgs.match(/orgManagementService\.removeMember\(/g)?.length, 1);
+    assert.equal(orgs.match(/destructive: true,/g)?.length, 2);
   });
 });

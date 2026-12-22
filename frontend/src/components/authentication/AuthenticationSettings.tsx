@@ -1,11 +1,12 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import {
   Loader2,
-  AlertCircle,
   RefreshCw,
   Settings,
   Trash2,
@@ -20,93 +21,133 @@ import {
   OAuthProviderConfig,
   WELL_KNOWN_PROVIDERS,
 } from "@/lib/api/oauth";
+import { answeredMessage, answeredRun } from "@/lib/api-error";
 import { ProviderIcon, useProviderDescription } from "./ProviderIcon";
 import { AddProviderModal } from "./AddProviderModal";
 import { ConfigureProviderModal } from "./ConfigureProviderModal";
 import { RoleMappingManager } from "./RoleMappingManager";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
+import { providerConfirmSubjectPresent, type ProviderConfirmSubject } from "./authentication-form";
 import { cn } from "@/lib/utils";
+
+/** The answer of one read of the providers, with the request it answers. */
+interface ProvidersLoad {
+  reload: number;
+  configs: OAuthProviderConfig[];
+  error: string | null;
+}
+
+const NO_CONFIGS: OAuthProviderConfig[] = [];
+
+const strong = (chunks: ReactNode) => <strong>{chunks}</strong>;
 
 export function AuthenticationSettings() {
   const t = useTranslations("authentication");
   const tc = useTranslations("common");
   const describe = useProviderDescription();
-  const [configs, setConfigs] = useState<OAuthProviderConfig[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
 
-  const [addOpen, setAddOpen] = useState(false);
-  const [editProvider, setEditProvider] = useState<OAuthProviderConfig | null>(null);
-  const [roleMappingProvider, setRoleMappingProvider] = useState<OAuthProviderConfig | null>(null);
-  const [deleteProvider, setDeleteProvider] = useState<OAuthProviderConfig | null>(null);
-  const [togglingId, setTogglingId] = useState<string | null>(null);
+  // The providers are read once, and again whenever `reload` is bumped.
+  const [reload, setReload] = useState(0);
+  const [load, setLoad] = useState<ProvidersLoad | null>(null);
 
-  const loadConfigs = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      setConfigs(await oauthConfigService.listProviders());
-    } catch (err) {
-      setError(err instanceof Error ? err.message : t("loadFailed"));
-    } finally {
-      setLoading(false);
-    }
-  }, [t]);
-
-  useEffect(() => { loadConfigs(); }, [loadConfigs]);
-
-  const handleToggle = async (provider: OAuthProviderConfig) => {
-    setTogglingId(provider.providerId);
-    try {
-      await oauthConfigService.toggleProvider(provider.providerId, !provider.enabled);
-      await loadConfigs();
-    } catch (err) {
-      console.error("Toggle failed:", err);
-    } finally {
-      setTogglingId(null);
-    }
-  };
-
-  const handleDelete = async () => {
-    if (!deleteProvider) return;
-    try {
-      await oauthConfigService.deleteProvider(deleteProvider.providerId);
-      await loadConfigs();
-    } catch (err) {
-      console.error("Delete failed:", err);
-    } finally {
-      setDeleteProvider(null);
-    }
-  };
-
-  const getProviderMeta = (providerId: string) =>
-    WELL_KNOWN_PROVIDERS.find((p) => p.providerId === providerId);
-
-  const editWellKnown = editProvider
-    ? (getProviderMeta(editProvider.providerId) ?? {
-        providerId: editProvider.providerId,
-        displayName: editProvider.displayName,
-        description: t("customProvider"),
-        defaultScopes: editProvider.scopes ?? "openid email profile",
-        iconKey: "custom",
+  useEffect(() => {
+    let stale = false;
+    oauthConfigService
+      .listProviders()
+      .then((configs) => {
+        if (!stale) setLoad({ reload, configs, error: null });
       })
-    : null;
+      .catch((err: unknown) => {
+        if (!stale) setLoad({ reload, configs: NO_CONFIGS, error: answeredMessage(err, t("loadFailed")) });
+      });
+    return () => {
+      stale = true;
+    };
+  }, [reload, t]);
+
+  const configs = load?.configs ?? NO_CONFIGS;
+  const error = load?.error ?? null;
+  // While a reload runs, nothing that opens a dialog is offered: it would be seeded from the
+  // providers the reload is about to replace.
+  const refreshing = load?.reload !== reload;
+  const reloadConfigs = () => setReload((count) => count + 1);
+
+  // The dialogs are mounted anew per open (`key`). The provider an edit opened for stays set after
+  // the dialog closes.
+  const [addKey, setAddKey] = useState(0);
+  const [addOpen, setAddOpen] = useState(false);
+  const [editor, setEditor] = useState<{ key: number; config: OAuthProviderConfig | null }>({ key: 0, config: null });
+  const [editorOpen, setEditorOpen] = useState(false);
+
+  // Remove, enable and disable share one confirm.
+  const [confirmSubject, setConfirmSubject] = useState<ProviderConfirmSubject | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+
+  // The role mapping view is shown for a provider by id, read from the current list each render:
+  // when a reload drops that provider, the list is shown again.
+  const [roleMappingId, setRoleMappingId] = useState<string | null>(null);
+  const roleMappingProvider = configs.find((config) => config.providerId === roleMappingId) ?? null;
+
+  const openAdd = () => {
+    setAddKey((key) => key + 1);
+    setAddOpen(true);
+  };
+
+  const openEditor = (config: OAuthProviderConfig) => {
+    setEditor((previous) => ({ key: previous.key + 1, config }));
+    setEditorOpen(true);
+  };
+
+  const openConfirm = (kind: ProviderConfirmSubject["kind"], provider: OAuthProviderConfig) => {
+    setConfirmSubject({ kind, providerId: provider.providerId, name: provider.displayName });
+    setConfirmOpen(true);
+  };
+
+  const pageConfirm = (subject: ProviderConfirmSubject): PageConfirmAction => {
+    switch (subject.kind) {
+      case "remove":
+        return {
+          title: t("removeTitle"),
+          description: t.rich("confirm.remove", { name: subject.name, strong }),
+          confirmLabel: tc("remove"),
+          failedMessage: t("confirm.removeFailed"),
+          destructive: true,
+          run: answeredRun(() => oauthConfigService.deleteProvider(subject.providerId), t("confirm.removeFailed")),
+          onSuccess: reloadConfigs,
+        };
+      case "enable":
+        return {
+          title: t("confirm.enableTitle"),
+          description: t.rich("confirm.enable", { name: subject.name, strong }),
+          confirmLabel: t("enable"),
+          failedMessage: t("confirm.enableFailed"),
+          run: answeredRun(() => oauthConfigService.toggleProvider(subject.providerId, true), t("confirm.enableFailed")),
+          onSuccess: reloadConfigs,
+        };
+      case "disable":
+        return {
+          title: t("confirm.disableTitle"),
+          description: t.rich("confirm.disable", { name: subject.name, strong }),
+          confirmLabel: t("disable"),
+          failedMessage: t("confirm.disableFailed"),
+          destructive: true,
+          run: answeredRun(() => oauthConfigService.toggleProvider(subject.providerId, false), t("confirm.disableFailed")),
+          onSuccess: reloadConfigs,
+        };
+    }
+  };
+
+  // The panel stays mounted across its reloads: a provider they dropped, or already show in the
+  // asked state, closes the confirm.
+  const subjectPresent = !!confirmSubject && providerConfirmSubjectPresent(confirmSubject, configs);
+  if (confirmOpen && !subjectPresent) setConfirmOpen(false);
 
   if (roleMappingProvider) {
     return (
       <RoleMappingManager
+        key={roleMappingProvider.providerId}
         provider={roleMappingProvider}
-        onBack={() => setRoleMappingProvider(null)}
-        onProviderChanged={loadConfigs}
+        onBack={() => setRoleMappingId(null)}
+        onProviderChanged={reloadConfigs}
       />
     );
   }
@@ -125,29 +166,33 @@ export function AuthenticationSettings() {
           <Button
             variant="outline"
             size="icon"
-            onClick={loadConfigs}
-            disabled={loading}
+            onClick={reloadConfigs}
+            disabled={refreshing}
             className="h-9 w-9"
+            aria-label={tc("refresh")}
           >
-            <RefreshCw className={cn("h-4 w-4", loading && "animate-spin")} />
+            <RefreshCw className={cn("h-4 w-4", refreshing && "animate-spin")} />
           </Button>
-          <Button onClick={() => setAddOpen(true)} className="gap-2">
+          <Button onClick={openAdd} className="gap-2" disabled={refreshing}>
             <Plus className="h-4 w-4" />
             {t("addProvider")}
           </Button>
         </div>
       </div>
 
-      {/* Error */}
-      {error && (
-        <div className="flex items-center gap-2 rounded-lg bg-destructive/10 border border-destructive/30 px-4 py-3 text-sm text-destructive">
-          <AlertCircle className="h-4 w-4 shrink-0" />
-          {error}
-        </div>
-      )}
-
       {/* Content */}
-      {loading ? (
+      {error ? (
+        // Kept while the retry runs, so the panel does not flash back to the spinner.
+        <div className="flex items-center justify-between gap-3">
+          <div className="min-w-0 flex-1">
+            <FormErrorLine message={error} />
+          </div>
+          <Button variant="ghost" size="sm" onClick={reloadConfigs} disabled={refreshing}>
+            <RefreshCw className={refreshing ? "h-4 w-4 animate-spin" : "h-4 w-4"} />
+            {tc("retry")}
+          </Button>
+        </div>
+      ) : load === null ? (
         <div className="flex items-center justify-center py-20">
           <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
         </div>
@@ -161,7 +206,7 @@ export function AuthenticationSettings() {
           <p className="text-sm text-muted-foreground mb-6 max-w-xs">
             {t("emptyDescription")}
           </p>
-          <Button onClick={() => setAddOpen(true)} className="gap-2">
+          <Button onClick={openAdd} className="gap-2" disabled={refreshing}>
             <Plus className="h-4 w-4" />
             {t("addProvider")}
           </Button>
@@ -169,9 +214,8 @@ export function AuthenticationSettings() {
       ) : (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {configs.map((provider) => {
-            const meta = getProviderMeta(provider.providerId);
+            const meta = WELL_KNOWN_PROVIDERS.find((known) => known.providerId === provider.providerId);
             const iconKey = meta?.iconKey ?? "custom";
-            const isToggling = togglingId === provider.providerId;
 
             return (
               <div
@@ -219,7 +263,8 @@ export function AuthenticationSettings() {
                     size="sm"
                     variant="outline"
                     className="flex-1 gap-1.5 text-xs"
-                    onClick={() => setEditProvider(provider)}
+                    onClick={() => openEditor(provider)}
+                    disabled={refreshing}
                   >
                     <Settings className="h-3.5 w-3.5" />
                     {tc("edit")}
@@ -229,24 +274,19 @@ export function AuthenticationSettings() {
                     size="sm"
                     variant={provider.enabled ? "secondary" : "outline"}
                     className="flex-1 text-xs"
-                    disabled={isToggling}
-                    onClick={() => handleToggle(provider)}
+                    onClick={() => openConfirm(provider.enabled ? "disable" : "enable", provider)}
+                    disabled={refreshing}
                   >
-                    {isToggling ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : provider.enabled ? (
-                      t("disable")
-                    ) : (
-                      t("enable")
-                    )}
+                    {provider.enabled ? t("disable") : t("enable")}
                   </Button>
 
                   <Button
                     size="sm"
                     variant="ghost"
                     className="px-2 text-muted-foreground hover:text-foreground"
-                    onClick={() => setRoleMappingProvider(provider)}
-                    title={t("roleMappingTooltip")}
+                    aria-label={t("roleMappingFor", { name: provider.displayName })}
+                    onClick={() => setRoleMappingId(provider.providerId)}
+                    disabled={refreshing}
                   >
                     <Users className="h-3.5 w-3.5" />
                   </Button>
@@ -255,7 +295,9 @@ export function AuthenticationSettings() {
                     size="sm"
                     variant="ghost"
                     className="px-2 text-muted-foreground hover:text-destructive"
-                    onClick={() => setDeleteProvider(provider)}
+                    aria-label={tc("removeValue", { value: provider.displayName })}
+                    onClick={() => openConfirm("remove", provider)}
+                    disabled={refreshing}
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                   </Button>
@@ -266,48 +308,29 @@ export function AuthenticationSettings() {
         </div>
       )}
 
-      {/* Add provider modal */}
       <AddProviderModal
+        key={`add-${addKey}`}
         open={addOpen}
         onOpenChange={setAddOpen}
         existingProviderIds={configs.map((c) => c.providerId)}
-        onSaved={loadConfigs}
+        onSaved={reloadConfigs}
       />
 
-      {/* Edit modal */}
-      {editProvider && editWellKnown && (
+      {editor.config && (
         <ConfigureProviderModal
-          open={!!editProvider}
-          onOpenChange={(open) => { if (!open) setEditProvider(null); }}
-          provider={editWellKnown}
-          existingConfig={editProvider}
-          onSaved={loadConfigs}
+          key={`edit-${editor.key}`}
+          open={editorOpen}
+          onOpenChange={setEditorOpen}
+          config={editor.config}
+          onSaved={reloadConfigs}
         />
       )}
 
-      {/* Delete confirm */}
-      <AlertDialog open={!!deleteProvider} onOpenChange={(open) => { if (!open) setDeleteProvider(null); }}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t("removeTitle")}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {t.rich("removeDescription", {
-                name: deleteProvider?.displayName ?? "",
-                strong: (chunks) => <strong>{chunks}</strong>,
-              })}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>{tc("cancel")}</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={handleDelete}
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-            >
-              {t("remove")}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <PageConfirmDialog
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        action={confirmSubject && pageConfirm(confirmSubject)}
+      />
     </div>
   );
 }

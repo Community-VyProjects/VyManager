@@ -1,15 +1,17 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
-  DialogDescription,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -18,13 +20,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Loader2, AlertCircle } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import {
   userManagementService,
   UserInstanceAssignment,
   InstanceRole,
   FeaturePermission,
 } from "@/lib/api/user-management";
+import { answeredMessage } from "@/lib/api-error";
 import {
   FeaturePermissionTree,
   FeaturePermsMap,
@@ -35,6 +38,8 @@ import {
   SiteOption,
   TargetType,
 } from "@/components/authentication/TargetSelector";
+import { takenTargetIds } from "@/components/authentication/authentication-form";
+import { assignmentTargets } from "./user-form";
 
 interface UserGrantDialogProps {
   open: boolean;
@@ -46,6 +51,9 @@ interface UserGrantDialogProps {
   bulkEdit?: UserInstanceAssignment[] | null;
   sites: SiteOption[];
   instances: InstanceOption[];
+  /** The user's grants: an Add does not offer a target that already has one. */
+  granted: UserInstanceAssignment[];
+  /** Called after every change to the grants, also the part of a save that failed later. */
   onSaved: () => void;
 }
 
@@ -55,6 +63,7 @@ function permsToList(perms: FeaturePermsMap): FeaturePermission[] {
     .map(([feature, p]) => ({ feature: feature as FeaturePermission["feature"], can_edit: p.canEdit, can_view: p.canView }));
 }
 
+/** The view mounts this dialog anew per open, so its fields are seeded from the grant it opened for. */
 export function UserGrantDialog({
   open,
   onOpenChange,
@@ -63,59 +72,60 @@ export function UserGrantDialog({
   bulkEdit,
   sites,
   instances,
+  granted,
   onSaved,
 }: UserGrantDialogProps) {
   const t = useTranslations("userManagement");
+  // The grant editor's own words are the role mapping editor's.
+  const ta = useTranslations("authentication");
   const tc = useTranslations("common");
-  const [targetType, setTargetType] = useState<TargetType>("instance");
-  const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const [role, setRole] = useState<InstanceRole>(InstanceRole.VIEWER);
-  const [perms, setPerms] = useState<FeaturePermsMap>({});
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
   const isBulk = !!bulkEdit && bulkEdit.length > 0;
   const isEditing = !!existing;
-
-  useEffect(() => {
-    if (!open) return;
-    setError(null);
-    setSaving(false);
-    const seed = bulkEdit?.[0] ?? existing;
-    if (seed) {
-      setTargetType(seed.is_site_grant ? "site" : "instance");
-      setSelectedIds(isBulk ? [] : [seed.is_site_grant ? seed.site_id : seed.instance_id ?? ""]);
-      setRole((seed.role as InstanceRole) ?? InstanceRole.VIEWER);
-      const p: FeaturePermsMap = {};
-      for (const fp of seed.feature_permissions ?? [])
-        p[fp.feature] = { canEdit: fp.can_edit, canView: fp.can_view };
-      setPerms(p);
-    } else {
-      setTargetType("instance");
-      setSelectedIds([]);
-      setRole(InstanceRole.VIEWER);
-      setPerms({});
-    }
-  }, [open, existing, bulkEdit, isBulk]);
+  const seed = bulkEdit?.[0] ?? existing;
+  const [targetType, setTargetType] = useState<TargetType>(() => (seed?.is_site_grant ? "site" : "instance"));
+  const [selectedIds, setSelectedIds] = useState<string[]>(() =>
+    seed && !isBulk ? [seed.is_site_grant ? seed.site_id : seed.instance_id ?? ""] : [],
+  );
+  const [role, setRole] = useState<InstanceRole>(() => seed?.role ?? InstanceRole.VIEWER);
+  const [perms, setPerms] = useState<FeaturePermsMap>(() =>
+    Object.fromEntries(
+      (seed?.feature_permissions ?? []).map((item) => [item.feature, { canEdit: item.can_edit, canView: item.can_view }]),
+    ),
+  );
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  // The backend has no update for a grant: an edit removes the row and creates it again. The rows
+  // already removed are remembered, so a retry after a failed create does not remove them twice.
+  const [removedIds, setRemovedIds] = useState<string[]>([]);
 
   const usesPerms = role === InstanceRole.OPERATOR || role === InstanceRole.VIEWER;
+
+  const handleOpenChange = (next: boolean) => {
+    if (!next && saving) return;
+    onOpenChange(next);
+  };
 
   const toggleTarget = (id: string) =>
     setSelectedIds((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]));
 
   const save = async () => {
     if (!isBulk && selectedIds.length === 0) {
-      setError(targetType === "site" ? t("grant.selectSite") : t("grant.selectInstance"));
+      setError(targetType === "site" ? ta("grant.selectSite") : ta("grant.selectInstance"));
       return;
     }
     const feature_permissions = usesPerms ? permsToList(perms) : undefined;
 
     setSaving(true);
     setError(null);
+    const removed = [...removedIds];
+    let changed = false;
     try {
-      // No update endpoint: editing = remove the old row(s), then re-create.
       const reassign = async (a: UserInstanceAssignment) => {
-        await userManagementService.removeAssignment(a.id);
+        if (!removed.includes(a.id)) {
+          await userManagementService.removeAssignment(a.id);
+          removed.push(a.id);
+          changed = true;
+        }
         await userManagementService.assignUser({
           user_id: userId,
           instance_ids: a.is_site_grant ? [] : [a.instance_id!],
@@ -141,7 +151,9 @@ export function UserGrantDialog({
       onSaved();
       onOpenChange(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("grant.saveFailed"));
+      setError(answeredMessage(err, ta("grant.saveFailed")));
+      setRemovedIds(removed);
+      if (changed) onSaved();
     } finally {
       setSaving(false);
     }
@@ -150,48 +162,41 @@ export function UserGrantDialog({
   const roleAndFeatures = (
     <div className="space-y-4">
       <div className="space-y-1.5">
-        <Label>{t("grant.role")}</Label>
-        <Select value={role} onValueChange={(v) => setRole(v as InstanceRole)}>
-          <SelectTrigger>
+        <Label htmlFor="user-grant-role">{tc("role")}</Label>
+        <Select value={role} onValueChange={(v) => setRole(v as InstanceRole)} disabled={saving}>
+          <SelectTrigger id="user-grant-role">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value={InstanceRole.ADMIN}>{t("grant.roleAdmin")}</SelectItem>
-            <SelectItem value={InstanceRole.OPERATOR}>{t("grant.roleOperator")}</SelectItem>
-            <SelectItem value={InstanceRole.VIEWER}>{t("grant.roleViewer")}</SelectItem>
+            <SelectItem value={InstanceRole.ADMIN}>{ta("grant.roleAdmin")}</SelectItem>
+            <SelectItem value={InstanceRole.OPERATOR}>{ta("grant.roleOperator")}</SelectItem>
+            <SelectItem value={InstanceRole.VIEWER}>{ta("grant.roleViewer")}</SelectItem>
           </SelectContent>
         </Select>
       </div>
       {usesPerms && (
         <div className="space-y-1.5">
-          <Label>{t("grant.featurePermissions")}</Label>
-          <FeaturePermissionTree value={perms} onChange={setPerms} />
+          <p id="user-grant-features" className="text-sm font-medium leading-none">
+            {ta("grant.featurePermissions")}
+          </p>
+          <FeaturePermissionTree value={perms} onChange={setPerms} labelledBy="user-grant-features" disabled={saving} />
         </div>
       )}
     </div>
   );
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-3xl max-h-[90vh] overflow-y-auto">
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogContent className="sm:max-w-3xl max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>
-            {isBulk ? t("grant.editBulkTitle", { count: bulkEdit!.length }) : isEditing ? t("grant.editTitle") : t("grant.addTitle")}
+            {isBulk ? ta("grant.editBulkTitle", { count: bulkEdit?.length ?? 0 }) : isEditing ? ta("grant.editTitle") : ta("grant.addTitle")}
           </DialogTitle>
-          <DialogDescription>
-            {isBulk
-              ? t("grant.bulkDescription")
-              : t("grant.description")}
-          </DialogDescription>
+          <DialogDescription>{isBulk ? t("grant.bulkDescription") : t("grant.description")}</DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4 mt-1">
-          {error && (
-            <div className="flex items-center gap-2 rounded-lg bg-destructive/10 border border-destructive/30 px-3 py-2 text-sm text-destructive">
-              <AlertCircle className="h-4 w-4 shrink-0" />
-              {error}
-            </div>
-          )}
+        <fieldset disabled={saving} className="min-w-0 space-y-4">
+          <FormErrorLine message={error} />
 
           {isBulk ? (
             roleAndFeatures
@@ -208,29 +213,31 @@ export function UserGrantDialog({
                 sites={sites}
                 instances={instances}
                 lockedToId={isEditing ? selectedIds[0] : null}
+                excludedIds={takenTargetIds(assignmentTargets(granted), targetType)}
+                disabled={saving}
               />
               {roleAndFeatures}
             </div>
           )}
+        </fieldset>
 
-          <div className="flex justify-end gap-2 pt-1">
-            <Button variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>
-              {tc("cancel")}
-            </Button>
-            <Button onClick={save} disabled={saving}>
-              {saving ? (
-                <>
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                  {tc("saving")}
-                </>
-              ) : isBulk || isEditing ? (
-                t("grant.save")
-              ) : (
-                t("grant.addTitle")
-              )}
-            </Button>
-          </div>
-        </div>
+        <DialogFooter>
+          <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>
+            {tc("cancel")}
+          </Button>
+          <Button type="button" onClick={save} disabled={saving}>
+            {saving ? (
+              <>
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                {tc("saving")}
+              </>
+            ) : isBulk || isEditing ? (
+              ta("grant.save")
+            ) : (
+              ta("grant.addTitle")
+            )}
+          </Button>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );

@@ -4,14 +4,15 @@ import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
 import { useSessionStore } from "@/store/session-store";
 import { userManagementService, FeatureGroup, PermissionLevel } from "@/lib/api/user-management";
-import { ApiError } from "@/lib/types/api";
+import { answeredMessage } from "@/lib/api-error";
 
 interface PermissionsState {
+  /** The instance this answer is for ("" without one); null before the first answer. */
+  answeredFor: string | null;
   permissions: Record<string, string>;
   hasActiveSession: boolean;
   instanceId?: string;
-  isLoading: boolean;
-  // Backend message as-is, or `{ key }` for the built-in fallback translated on render.
+  // The backend's own message, or `{ key }` for the built-in fallback translated on render.
   error: string | { key: "fetchFailed" } | null;
 }
 
@@ -35,39 +36,45 @@ interface PermissionsState {
 export function usePermissions() {
   const t = useTranslations("miscLib");
   const { activeSession } = useSessionStore();
+  const instanceKey = activeSession?.instance_id ?? "";
   const [state, setState] = useState<PermissionsState>({
+    answeredFor: null,
     permissions: {},
     hasActiveSession: false,
-    isLoading: true,
     error: null,
   });
 
+  // Read when the component mounts and again when the active instance changes.
   useEffect(() => {
-    const fetchPermissions = async () => {
-      try {
-        setState((prev) => ({ ...prev, isLoading: true, error: null }));
-
-        const response = await userManagementService.getMyPermissions();
-
+    let stale = false;
+    userManagementService
+      .getMyPermissions()
+      .then((response) => {
+        if (stale) return;
         setState({
+          answeredFor: instanceKey,
           permissions: response.permissions,
           hasActiveSession: response.has_active_session,
           instanceId: response.instance_id,
-          isLoading: false,
           error: null,
         });
-      } catch (error) {
-        setState((prev) => ({
-          ...prev,
-          isLoading: false,
-          error: (error as ApiError).message || { key: "fetchFailed" },
+      })
+      .catch((err: unknown) => {
+        if (stale) return;
+        // The permissions of the last answer stay; only the failure is added.
+        setState((previous) => ({
+          ...previous,
+          answeredFor: instanceKey,
+          error: answeredMessage(err, "") || { key: "fetchFailed" },
         }));
-      }
+      });
+    return () => {
+      stale = true;
     };
+  }, [instanceKey]);
 
-    // Fetch permissions when component mounts or active session changes
-    fetchPermissions();
-  }, [activeSession?.instance_id]); // Re-fetch when instance changes
+  const isLoading = state.answeredFor !== instanceKey;
+  const error = isLoading ? null : state.error;
 
   /**
    * Check if user has a specific permission level for a feature
@@ -120,11 +127,8 @@ export function usePermissions() {
     permissions: state.permissions,
     hasActiveSession: state.hasActiveSession,
     instanceId: state.instanceId,
-    isLoading: state.isLoading,
-    error:
-      state.error !== null && typeof state.error === "object"
-        ? t(`permissions.${state.error.key}`)
-        : state.error,
+    isLoading,
+    error: error !== null && typeof error === "object" ? t(`permissions.${error.key}`) : error,
     hasPermission,
     canRead,
     canWrite,

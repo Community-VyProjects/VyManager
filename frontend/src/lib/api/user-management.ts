@@ -1,5 +1,4 @@
 import { apiClient } from "./client";
-import { ApiError } from "@/lib/types/api";
 
 // ============================================================================
 // TypeScript Interfaces (matching backend Pydantic models)
@@ -260,12 +259,7 @@ export class UserManagementService {
    * Available to any authenticated user (not admin-only).
    */
   async getMyPermissions(): Promise<MyPermissionsResponse> {
-    try {
-      return await apiClient.get<MyPermissionsResponse>("/user-management/my-permissions");
-    } catch (error) {
-      const errorMessage = ((error as ApiError).details as { detail?: string })?.detail || (error as ApiError).message || "Failed to fetch permissions";
-      throw new Error(errorMessage);
-    }
+    return apiClient.get<MyPermissionsResponse>("/user-management/my-permissions");
   }
 
   // ==========================================================================
@@ -277,12 +271,7 @@ export class UserManagementService {
    * ADMIN only
    */
   async listUsers(): Promise<UserListItem[]> {
-    try {
-      return await apiClient.get<UserListItem[]>("/user-management/users");
-    } catch (error) {
-      const errorMessage = ((error as ApiError).details as { detail?: string })?.detail || (error as ApiError).message || "Failed to fetch users";
-      throw new Error(errorMessage);
-    }
+    return apiClient.get<UserListItem[]>("/user-management/users");
   }
 
   /**
@@ -290,12 +279,7 @@ export class UserManagementService {
    * ADMIN only
    */
   async getUser(userId: string): Promise<UserDetail> {
-    try {
-      return await apiClient.get<UserDetail>(`/user-management/users/${userId}`);
-    } catch (error) {
-      const errorMessage = ((error as ApiError).details as { detail?: string })?.detail || (error as ApiError).message || "Failed to fetch user";
-      throw new Error(errorMessage);
-    }
+    return apiClient.get<UserDetail>(`/user-management/users/${userId}`);
   }
 
   /**
@@ -303,14 +287,9 @@ export class UserManagementService {
    * ADMIN only
    */
   async getUserAssignments(userId: string): Promise<UserInstanceAssignment[]> {
-    try {
-      return await apiClient.get<UserInstanceAssignment[]>(
-        `/user-management/users/${userId}/assignments`
-      );
-    } catch (error) {
-      const errorMessage = ((error as ApiError).details as { detail?: string })?.detail || (error as ApiError).message || "Failed to fetch user assignments";
-      throw new Error(errorMessage);
-    }
+    return apiClient.get<UserInstanceAssignment[]>(
+      `/user-management/users/${userId}/assignments`
+    );
   }
 
   /**
@@ -318,12 +297,7 @@ export class UserManagementService {
    * ADMIN only
    */
   async createUser(data: CreateUserRequest): Promise<UserDetail> {
-    try {
-      return await apiClient.post<UserDetail>("/user-management/users", data);
-    } catch (error) {
-      const errorMessage = ((error as ApiError).details as { detail?: string })?.detail || (error as ApiError).message || "Failed to create user";
-      throw new Error(errorMessage);
-    }
+    return apiClient.post<UserDetail>("/user-management/users", data);
   }
 
   /**
@@ -331,12 +305,7 @@ export class UserManagementService {
    * ADMIN only
    */
   async updateUser(userId: string, data: UpdateUserRequest): Promise<UserDetail> {
-    try {
-      return await apiClient.put<UserDetail>(`/user-management/users/${userId}`, data);
-    } catch (error) {
-      const errorMessage = ((error as ApiError).details as { detail?: string })?.detail || (error as ApiError).message || "Failed to update user";
-      throw new Error(errorMessage);
-    }
+    return apiClient.put<UserDetail>(`/user-management/users/${userId}`, data);
   }
 
   /**
@@ -344,14 +313,9 @@ export class UserManagementService {
    * ADMIN only
    */
   async deleteUser(userId: string): Promise<{ success: boolean; message: string }> {
-    try {
-      return await apiClient.delete<{ success: boolean; message: string }>(
-        `/user-management/users/${userId}`
-      );
-    } catch (error) {
-      const errorMessage = ((error as ApiError).details as { detail?: string })?.detail || (error as ApiError).message || "Failed to delete user";
-      throw new Error(errorMessage);
-    }
+    return apiClient.delete<{ success: boolean; message: string }>(
+      `/user-management/users/${userId}`
+    );
   }
 
   // ==========================================================================
@@ -364,15 +328,10 @@ export class UserManagementService {
    * ADMIN only
    */
   async assignUser(data: AssignUserRequest): Promise<{ success: boolean; assignments_created: number }> {
-    try {
-      return await apiClient.post<{ success: boolean; assignments_created: number }>(
-        "/user-management/assignments",
-        data
-      );
-    } catch (error) {
-      const errorMessage = ((error as ApiError).details as { detail?: string })?.detail || (error as ApiError).message || "Failed to assign user";
-      throw new Error(errorMessage);
-    }
+    return apiClient.post<{ success: boolean; assignments_created: number }>(
+      "/user-management/assignments",
+      data
+    );
   }
 
   /**
@@ -380,14 +339,9 @@ export class UserManagementService {
    * ADMIN only
    */
   async removeAssignment(assignmentId: string): Promise<{ success: boolean; message: string }> {
-    try {
-      return await apiClient.delete<{ success: boolean; message: string }>(
-        `/user-management/assignments/${assignmentId}`
-      );
-    } catch (error) {
-      const errorMessage = ((error as ApiError).details as { detail?: string })?.detail || (error as ApiError).message || "Failed to remove assignment";
-      throw new Error(errorMessage);
-    }
+    return apiClient.delete<{ success: boolean; message: string }>(
+      `/user-management/assignments/${assignmentId}`
+    );
   }
 
   // ==========================================================================
@@ -399,39 +353,9 @@ export class UserManagementService {
    * ADMIN only
    */
   async getInstanceUsers(instanceId: string): Promise<InstanceUserListItem[]> {
-    try {
-      return await apiClient.get<InstanceUserListItem[]>(
-        `/user-management/instances/${instanceId}/users`
-      );
-    } catch (error) {
-      const errorMessage = ((error as ApiError).details as { detail?: string })?.detail || (error as ApiError).message || "Failed to fetch instance users";
-      throw new Error(errorMessage);
-    }
-  }
-
-  // ==========================================================================
-  // Helper Methods
-  // ==========================================================================
-
-  /**
-   * Get display name for a feature group
-   */
-  getFeatureGroupDisplayName(feature: FeatureGroup | string): string {
-    const displayNames: Record<string, string> = {
-      [FeatureGroup.FIREWALL]: "Firewall",
-      [FeatureGroup.NAT]: "NAT",
-      [FeatureGroup.DHCP]: "DHCP",
-      [FeatureGroup.INTERFACES]: "Interfaces",
-      [FeatureGroup.OPENVPN]: "OpenVPN",
-    };
-    return displayNames[feature] || feature;
-  }
-
-  /**
-   * Get all feature groups
-   */
-  getAllFeatureGroups(): FeatureGroup[] {
-    return Object.values(FeatureGroup);
+    return apiClient.get<InstanceUserListItem[]>(
+      `/user-management/instances/${instanceId}/users`
+    );
   }
 }
 
