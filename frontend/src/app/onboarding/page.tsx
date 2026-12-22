@@ -136,11 +136,12 @@ export default function OnboardingPage() {
       return;
     }
 
-    // Just move to next step - don't create user yet
+    // An appliance has no site or instance step: the account is all there is to create.
     if (appliance) {
       await completeOnboarding(false);
       return;
     }
+    // Just move to next step - don't create user yet
     setStep(2);
   };
 
