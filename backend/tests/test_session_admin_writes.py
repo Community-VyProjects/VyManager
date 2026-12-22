@@ -40,7 +40,7 @@ def _request(scopes=None) -> Request:
 
 
 def _writes(request: Request, conn: Any) -> dict:
-    """Every write of the router that changes sites, instances, sessions or policy, ready to await."""
+    """Every route of the router that changes sites, instances, sessions or policy, or exports their secrets, ready to await."""
     router = session_router
     return {
         "create_site": lambda: router.create_site(request, router.SiteCreateRequest.model_validate({"name": "HQ"}), conn),
@@ -55,6 +55,9 @@ def _writes(request: Request, conn: Any) -> dict:
         "delete_instance": lambda: router.delete_instance(request, "inst-1", conn),
         "revoke_auth_session": lambda: router.revoke_auth_session(
             request, router.RevokeSessionRequest(session_token="t"), conn
+        ),
+        "create_backup": lambda: router.create_backup(
+            request, router.BackupRequest.model_validate({"passphrase": "a long passphrase"}), conn
         ),
         "restore_backup": lambda: router.restore_backup(
             request, file=cast(Any, None), passphrase="p", mode="replace", confirm="replace", conn=conn

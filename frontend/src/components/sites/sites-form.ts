@@ -24,6 +24,7 @@ import {
 } from "@/lib/api/session";
 import { isIPv4Address } from "@/lib/validators/ipv4-address";
 import { ipv6Groups } from "@/lib/validators/ipv6-address";
+import { isIPv6LinkLocal } from "@/lib/validators/ipv6-link-local";
 import { randomHex } from "@/lib/random-hex";
 
 /**
@@ -409,18 +410,16 @@ export function isPrivateHost(host: string): boolean {
   const mappedTail = /^::ffff:([0-9.]+)$/i.exec(address)?.[1];
   if (mappedTail !== undefined) return isIPv4Address(mappedTail) && isPrivateIPv4(mappedTail.split(".").map(Number));
   // A link-local address may name its interface (`fe80::1%eth0`).
-  const zone = address.indexOf("%");
-  const groups = ipv6Groups(zone > 0 && zone < address.length - 1 ? address.slice(0, zone) : address);
+  if (isIPv6LinkLocal(address)) return true;
+  const groups = ipv6Groups(address);
   if (!groups) return false;
-  const linkLocal = (groups[0] & 0xffc0) === 0xfe80;
-  if (zone !== -1) return linkLocal;
   const leadingZeros = (count: number) => groups.slice(0, count).every((group) => group === 0);
   if (leadingZeros(5) && groups[5] === 0xffff) {
     return isPrivateIPv4([groups[6] >> 8, groups[6] & 0xff, groups[7] >> 8, groups[7] & 0xff]);
   }
   const loopback = leadingZeros(7) && groups[7] === 1;
   const uniqueLocal = (groups[0] & 0xfe00) === 0xfc00;
-  return loopback || linkLocal || uniqueLocal;
+  return loopback || uniqueLocal;
 }
 
 /** RFC 1918, loopback or link-local, from the four octets. */

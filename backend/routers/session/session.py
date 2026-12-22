@@ -1671,6 +1671,8 @@ def _build_insert(
 @router.post("/backup")
 async def create_backup(request: Request, body: BackupRequest, conn: asyncpg.Connection = Depends(org_conn_admin)):
     """Create an encrypted full backup of all VyManager configuration."""
+    # The backup holds every router's API key under a passphrase the caller picks.
+    reject_read_only_token(request, "This API token is read-only and cannot export a backup.")
     try:
         await _require_backup_admin(conn, request)
 
