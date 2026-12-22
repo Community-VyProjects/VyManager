@@ -14,11 +14,11 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import type { SourceNATRule, DestinationNATRule, NATRuleTranslation, StaticNATRule } from "@/lib/api/nat";
+import type { ListNATType } from "@/lib/api/nat-reorder";
 import type { GroupsConfigResponse } from "@/lib/api/types/firewall-groups";
 import { natGroupMembers } from "./nat-groups";
 import { cn } from "@/lib/utils";
 
-type RuleType = "source" | "destination" | "static";
 
 /** Members of a configured group, looked up by its CLI type (`address-group`, `interface-group`) and name. */
 type GroupMembers = (type: string, name: string) => string[];
@@ -29,7 +29,7 @@ function groupMembersOf(config: GroupsConfigResponse | null): GroupMembers {
 
 interface NATRuleRowProps {
   rule: SourceNATRule | DestinationNATRule | StaticNATRule;
-  ruleType: RuleType;
+  ruleType: ListNATType;
   onEdit: () => void;
   onDelete: () => void;
   isDragging?: boolean;

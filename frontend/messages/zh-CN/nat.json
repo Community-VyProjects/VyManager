@@ -76,7 +76,7 @@
     "failed": "删除 NAT 规则失败",
     "excluded": "已排除",
     "logging": "记录日志",
-    "title": "删除{type}规则 {number}",
+    "title": "删除{type} 规则 {number}",
     "noFacts": "此规则没有其他设置。"
   },
   "cgnat": {

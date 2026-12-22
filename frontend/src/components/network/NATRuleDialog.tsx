@@ -611,17 +611,19 @@ export function NATRuleDialog({
                     {fields.backends.map((backend, index) => (
                       <div key={backend.name} className="flex items-center gap-2">
                         <code className="flex-1 text-sm font-mono">{backend.name}</code>
-                        <Input
-                          aria-label={t("form.backendWeightOf", { name: backend.name })}
-                          inputMode="numeric"
+                        <NumberField
+                          id={`load-balance-weight-${index}`}
+                          label={t("form.backendWeightOf", { name: backend.name })}
                           value={backend.weight}
-                          onChange={(e) =>
+                          onChange={(weight) =>
                             update({
-                              backends: fields.backends.map((row, i) => (i === index ? { ...row, weight: e.target.value } : row)),
+                              backends: fields.backends.map((row, i) => (i === index ? { ...row, weight } : row)),
                             })
                           }
-                          placeholder={tc("rangePlaceholder", NAT_RANGES.weight)}
-                          className="w-32 font-mono"
+                          range={NAT_RANGES.weight}
+                          className="w-32"
+                          labelClassName="sr-only"
+                          mono
                         />
                         <Button
                           type="button"

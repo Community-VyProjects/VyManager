@@ -4,6 +4,7 @@ import {
   buildNatReorderItems,
   type NATReorderItem,
   type ReorderableNATRule,
+  type ListNATType,
   type ReorderNATType,
 } from "./nat-reorder";
 import {
@@ -205,7 +206,7 @@ export interface NATBatchOperation {
 export interface NATBatchRequest {
   rule_number?: number;
   item_name?: string;
-  nat_type: "source" | "destination" | "static" | "cgnat";
+  nat_type: ReorderNATType;
   operations: NATBatchOperation[];
 }
 
@@ -242,7 +243,7 @@ class NATService {
 
   /** POST one rule batch; an empty one is not sent. */
   private async ruleBatch(
-    natType: "source" | "destination" | "static",
+    natType: ListNATType,
     ruleNumber: number,
     operations: NATBatchOperation[]
   ): Promise<VyOSResponse> {
@@ -287,7 +288,7 @@ class NATService {
    * After deletion, renumbers all rules sequentially starting from 100.
    */
   async deleteAndCompactRules(
-    natType: "source" | "destination" | "static",
+    natType: ListNATType,
     ruleNumber: number
   ): Promise<VyOSResponse> {
     // Fetch config BEFORE deleting so the delete + compaction happen in ONE commit

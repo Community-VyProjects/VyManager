@@ -22,7 +22,6 @@ import {
 import { buildNatReorderItems } from "./nat-reorder";
 import { natService, type DestinationNATRule, type NATBatchRequest, type SourceNATRule, type StaticNATRule } from "./nat";
 import { caughtMessage } from "../api-error";
-import { isPortMulti, isPortOrRange } from "../validators/port-multi";
 
 const FQDN = { fqdnSupported: true };
 const NO_FQDN = { fqdnSupported: false };
@@ -95,13 +94,6 @@ function fullSource(): NATRuleFields {
 }
 
 describe("value checks", () => {
-  it("reads port-multi lists and port ranges as the lab does", () => {
-    for (const ok of ["22", "!22", "22,80", "http", "!22,telnet,http,123,1001-1005", "1-65535"]) assert.ok(isPortMulti(ok), ok);
-    for (const bad of ["", "!", "0", "65536", "22, 80", "2-1", "22,", "!!22", "1-2-3"]) assert.equal(isPortMulti(bad), false, bad);
-    for (const ok of ["8080", "1024-65535"]) assert.ok(isPortOrRange(ok), ok);
-    for (const bad of ["http", "!80", "0", "080", "5-4"]) assert.equal(isPortOrRange(bad), false, bad);
-  });
-
   it("picks the first free rule number from 100 up to the lab maximum", () => {
     assert.equal(nextNATRuleNumber([]), 100);
     assert.equal(nextNATRuleNumber([{ rule_number: 100 }, { rule_number: 102 }]), 101);

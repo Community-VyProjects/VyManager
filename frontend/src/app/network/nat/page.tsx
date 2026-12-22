@@ -36,7 +36,12 @@ import { useLocale, useTranslations } from "next-intl";
 import { DndContext, type DragStartEvent, type DragEndEvent, closestCenter, DragOverlay, PointerSensor, useSensor, useSensors } from "@dnd-kit/core";
 import { SortableContext, verticalListSortingStrategy, arrayMove } from "@dnd-kit/sortable";
 import { natService, type NATConfigResponse, type NATCapabilities, type SourceNATRule, type DestinationNATRule, type StaticNATRule } from "@/lib/api/nat";
-import { buildNatReorderItems, type ReorderableNATRule, type ListNATType } from "@/lib/api/nat-reorder";
+import {
+  buildNatReorderItems,
+  type ListNATType,
+  type ReorderableNATRule,
+  type ReorderNATType,
+} from "@/lib/api/nat-reorder";
 import { NAT_FIRST_RULE, NAT_RANGES, nextNATRuleNumber } from "@/lib/api/nat-save-ops";
 import { firewallGroupsService } from "@/lib/api/firewall-groups";
 import type { GroupsConfigResponse } from "@/lib/api/types/firewall-groups";
@@ -55,8 +60,7 @@ import { CGNATView } from "@/components/network/CGNATView";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 
-type RuleType = "source" | "destination" | "static" | "cgnat";
-const RULE_TYPES: RuleType[] = ["source", "destination", "static", "cgnat"];
+const RULE_TYPES: ReorderNATType[] = ["source", "destination", "static", "cgnat"];
 
 /** The rule a modal edits (null for a new one), per rule type. */
 type RuleModal =
@@ -90,13 +94,13 @@ function NATPageInner() {
 
   // The user's pick, kept with the `?type=` it overrode: a new deep link wins again.
   const requestedType = searchParams.get("type");
-  const [typePick, setTypePick] = useState<{ type: RuleType; query: string | null } | null>(null);
+  const [typePick, setTypePick] = useState<{ type: ReorderNATType; query: string | null } | null>(null);
   const cgnatSupported = capabilities?.nat_types?.cgnat?.supported ?? false;
-  const wantedType: RuleType =
+  const wantedType: ReorderNATType =
     typePick && typePick.query === requestedType
       ? typePick.type
-      : RULE_TYPES.includes(requestedType as RuleType)
-        ? (requestedType as RuleType)
+      : RULE_TYPES.includes(requestedType as ReorderNATType)
+        ? (requestedType as ReorderNATType)
         : "source";
 
   // Drag and drop: an unsaved order belongs to the list it was dragged in.
@@ -108,7 +112,7 @@ function NATPageInner() {
   // An unsaved order pins its list: neither a picker nor a new `?type=` (search, back/forward) may hide it,
   // or a save in the other list would reload and drop it.
   // `nat cgnat` exists only where the capability says so (1.5); a deep link elsewhere shows source NAT.
-  const selectedType: RuleType = reorder
+  const selectedType: ReorderNATType = reorder
     ? reorder.type
     : wantedType === "cgnat" && !cgnatSupported
       ? "source"
@@ -176,7 +180,7 @@ function NATPageInner() {
     void fetchConfig(false);
   }, [fetchConfig, permissionsLoading]);
 
-  const pickType = (type: RuleType) => setTypePick({ type, query: requestedType });
+  const pickType = (type: ReorderNATType) => setTypePick({ type, query: requestedType });
 
   const sourceRules = config ? config.source_rules : [];
   const destinationRules = config ? config.destination_rules : [];
@@ -200,7 +204,7 @@ function NATPageInner() {
   // While an order is unsaved, a save elsewhere would reload and drop it.
   const writeBusy = loading || pendingOrder !== null || savingReorder;
   // The pickers of the other lists are off while an order is unsaved (the list is pinned above) or saving.
-  const typeLocked = (type: RuleType) => savingReorder || (reorder !== null && type !== reorder.type);
+  const typeLocked = (type: ReorderNATType) => savingReorder || (reorder !== null && type !== reorder.type);
   // The source/destination dialogs need the capabilities (fqdn, value lists): without them an edit
   // could set an address beside a stored fqdn. Static rules and deletes do not.
   const ruleDialogBlocked = listType !== "static" && capabilities === null;
@@ -1046,7 +1050,7 @@ function NATPageInner() {
           open={ruleModalOpen}
           onOpenChange={setRuleModalOpen}
           existing={ruleModal.rule}
-          ruleNumber={nextRuleNumber}
+          ruleNumber={nextNATRuleNumber(rulesOf("source"))}
           capabilities={capabilities}
           groups={groupsConfig}
           onSuccess={() => void reload()}
@@ -1059,7 +1063,7 @@ function NATPageInner() {
           open={ruleModalOpen}
           onOpenChange={setRuleModalOpen}
           existing={ruleModal.rule}
-          ruleNumber={nextRuleNumber}
+          ruleNumber={nextNATRuleNumber(rulesOf("destination"))}
           capabilities={capabilities}
           groups={groupsConfig}
           onSuccess={() => void reload()}
@@ -1072,7 +1076,7 @@ function NATPageInner() {
           open={ruleModalOpen}
           onOpenChange={setRuleModalOpen}
           existing={ruleModal.rule}
-          ruleNumber={nextRuleNumber}
+          ruleNumber={nextNATRuleNumber(rulesOf("static"))}
           onSuccess={() => void reload()}
         />
       )}
