@@ -31,15 +31,14 @@ def test_unified_modals_exist_with_existing_prop():
     assert "existing?: SourceNATRule | null" in source
     assert "existing?: DestinationNATRule | null" in dest
     assert "existing?: StaticNATRule | null" in static
-    assert "const isEdit = !!existing" in source
-    assert "const isEdit = !!existing" in dest
+    # Source and destination share one rule dialog; create and edit are one save.
+    shared = (NET / "NATRuleDialog.tsx").read_text()
+    assert "const isEdit = !!existing" in shared
+    assert "<NATRuleDialog" in source and "<NATRuleDialog" in dest
     assert "const isEdit = !!existing" in static
-    assert "createSourceRule" in source
-    assert "updateSourceRule" in source
-    assert "createDestinationRule" in dest
-    assert "updateDestinationRule" in dest
-    assert "createStaticRule" in static
-    assert "updateStaticRule" in static
+    assert "natService.saveSourceRule(original," in source
+    assert "natService.saveDestinationRule(original," in dest
+    assert "natService.saveStaticRule(original," in static
 
 
 def test_nat_page_uses_unified_modals():

@@ -4,6 +4,8 @@ import { useState, useEffect, useCallback } from "react";
 import { useTranslations } from "next-intl";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { Card, CardContent } from "@/components/ui/card";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import {
   Table,
   TableBody,
@@ -32,70 +34,141 @@ import {
   type NAT64SourceRule,
   type NAT64TranslationPool,
 } from "@/lib/api/nat64";
+import {
+  NAT64_FIRST_POOL,
+  NAT64_FIRST_RULE,
+  NAT64_NUMBER_RANGE,
+  nextNAT64PoolNumber,
+  nextNAT64RuleNumber,
+} from "@/lib/api/nat64-save-ops";
 import { cn } from "@/lib/utils";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { NAT64RuleDialog } from "@/components/network/NAT64RuleDialog";
 import { NAT64PoolDialog } from "@/components/network/NAT64PoolDialog";
-import { NAT64DeleteDialog } from "@/components/network/NAT64DeleteDialog";
-import { NAT64ToggleDialog } from "@/components/network/NAT64ToggleDialog";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
-import type { ApiError } from "@/lib/types/api";
+import { answeredMessage } from "@/lib/api-error";
+
+/** What a page confirm was opened for: a rule delete, a pool delete, or a rule enable/disable. */
+type ConfirmSubject =
+  | { kind: "rule"; rule: number }
+  | { kind: "pool"; rule: number; pool: number }
+  | { kind: "toggle"; rule: number; disable: boolean };
 
 export default function NAT64Page() {
   const { canRead, canWrite, isLoading: permissionsLoading } = usePermissions();
   const t = useTranslations("nat64");
   const tc = useTranslations("common");
   const [config, setConfig] = useState<NAT64ConfigResponse | null>(null);
-  const [selectedRule, setSelectedRule] = useState<NAT64SourceRule | null>(null);
+  const [selectedNumber, setSelectedNumber] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  // Dialog states
+  // Dialogs: the subject stays after close, the key remounts the dialog on every open.
   const [ruleDialogOpen, setRuleDialogOpen] = useState(false);
   const [editingRule, setEditingRule] = useState<NAT64SourceRule | null>(null);
   const [poolDialogOpen, setPoolDialogOpen] = useState(false);
   const [editingPool, setEditingPool] = useState<NAT64TranslationPool | null>(null);
-  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
-  const [toggleDialogOpen, setToggleDialogOpen] = useState(false);
-  const [deleteTarget, setDeleteTarget] = useState<{
-    type: "rule" | "pool";
-    rule: NAT64SourceRule;
-    pool?: NAT64TranslationPool;
-  } | null>(null);
+  const [dialogKey, setDialogKey] = useState(0);
+  const [confirmSubject, setConfirmSubject] = useState<ConfirmSubject | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
 
-  const fetchConfig = useCallback(async (refresh = false) => {
+  const fetchConfig = useCallback(async (refresh: boolean) => {
     try {
-      setLoading(true);
+      setConfig(await nat64Service.getConfig(refresh));
       setError(null);
-      const data = await nat64Service.getConfig(refresh);
-      setConfig(data);
-      // Update selectedRule with fresh data; a rule cleared meanwhile stays cleared.
-      setSelectedRule((current) =>
-        current
-          ? data.source_rules.find((r) => r.rule_number === current.rule_number) ?? null
-          : null
-      );
     } catch (err) {
-      setError((err as ApiError).message || t("page.loadFailed"));
+      setError(answeredMessage(err, t("page.loadFailed")));
     } finally {
       setLoading(false);
     }
   }, [t]);
 
+  /** Reload after a change or on Refresh; the page stays mounted behind the spinner. */
+  const reload = () => {
+    setLoading(true);
+    return fetchConfig(true);
+  };
+
   useEffect(() => {
-    fetchConfig();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    void fetchConfig(false);
+  }, [fetchConfig]);
 
   const rules = config?.source_rules ?? [];
   const hasWriteAccess = canWrite(FeatureGroup.NAT64);
+  // The rule on screen comes from the config each render, so a reload shows its new pools.
+  const selectedRule = rules.find((r) => r.rule_number === selectedNumber) ?? null;
+  const nextRuleNumber = nextNAT64RuleNumber(rules);
+  const nextPoolNumber = selectedRule ? nextNAT64PoolNumber(selectedRule) : null;
 
-  const getNextRuleNumber = () =>
-    Math.max(...rules.map((r) => r.rule_number), 99) + 1;
+  const openRuleDialog = (rule: NAT64SourceRule | null) => {
+    if (!hasWriteAccess) return;
+    setEditingRule(rule);
+    setDialogKey((key) => key + 1);
+    setRuleDialogOpen(true);
+  };
 
-  const getNextPoolNumber = (rule: NAT64SourceRule) =>
-    Math.max(...rule.translation_pools.map((p) => p.pool_number), 0) + 1;
+  const openPoolDialog = (pool: NAT64TranslationPool | null) => {
+    if (!hasWriteAccess) return;
+    setEditingPool(pool);
+    setDialogKey((key) => key + 1);
+    setPoolDialogOpen(true);
+  };
+
+  const openConfirm = (subject: ConfirmSubject) => {
+    if (!hasWriteAccess) return;
+    setConfirmSubject(subject);
+    setConfirmOpen(true);
+  };
+
+  /** The change the confirm runs, built each render from the config on screen. */
+  const pageConfirm = (subject: ConfirmSubject): PageConfirmAction => {
+    const rule = rules.find((r) => r.rule_number === subject.rule);
+    const number = String(subject.rule);
+    if (subject.kind === "toggle") {
+      return {
+        title: subject.disable ? t("toggleDialog.disableTitle", { number }) : t("toggleDialog.enableTitle", { number }),
+        description: subject.disable ? t("toggleDialog.disableMessage", { number }) : t("toggleDialog.enableMessage", { number }),
+        confirmLabel: subject.disable ? t("page.disable") : t("page.enable"),
+        failedMessage: t("page.toggleFailed"),
+        run: () => nat64Service.toggleRuleDisable(subject.rule, !subject.disable),
+        onSuccess: () => void reload(),
+      };
+    }
+    if (subject.kind === "pool") {
+      return {
+        title: t("deleteDialog.poolTitle", { number: String(subject.pool) }),
+        description: t("deleteDialog.poolMessage", { pool: String(subject.pool), rule: number }),
+        confirmLabel: tc("delete"),
+        failedMessage: tc("deleteFailed"),
+        destructive: true,
+        run: () => nat64Service.deletePool(subject.rule, subject.pool),
+        onSuccess: () => void reload(),
+      };
+    }
+    return {
+      title: t("deleteDialog.ruleTitle", { number }),
+      description: t("deleteDialog.ruleMessage", { rule: number, pools: rule?.translation_pools.length ?? 0 }),
+      confirmLabel: tc("delete"),
+      failedMessage: tc("deleteFailed"),
+      destructive: true,
+      // Delete and renumber the rest from 100 in one commit.
+      run: () => nat64Service.deleteAndCompactRules(subject.rule),
+      // Renumbering moves another rule into the deleted number: show none rather than that one.
+      onSuccess: () => {
+        setSelectedNumber(null);
+        void reload();
+      },
+    };
+  };
+
+  // The page stays mounted across a reload: one that drops the subject (or applies the toggle) closes the confirm.
+  const confirmRule = confirmSubject && rules.find((r) => r.rule_number === confirmSubject.rule);
+  const subjectPresent =
+    !!confirmRule &&
+    (confirmSubject?.kind !== "pool" || confirmRule.translation_pools.some((p) => p.pool_number === confirmSubject.pool)) &&
+    (confirmSubject?.kind !== "toggle" || confirmRule.disable !== confirmSubject.disable);
+  if (confirmOpen && !subjectPresent) setConfirmOpen(false);
 
   // Permission checks
   if (permissionsLoading) {
@@ -141,7 +214,7 @@ export default function NAT64Page() {
                 <Button
                   variant="outline"
                   size="icon"
-                  onClick={() => fetchConfig(true)}
+                  onClick={() => void reload()}
                   disabled={loading}
                   className="h-8 w-8"
                 >
@@ -153,30 +226,32 @@ export default function NAT64Page() {
               <Button
                 className="w-full gap-2"
                 size="sm"
-                onClick={() => {
-                  setEditingRule(null);
-                  setRuleDialogOpen(true);
-                }}
+                onClick={() => openRuleDialog(null)}
+                disabled={loading || nextRuleNumber === null}
               >
                 <Plus className="h-4 w-4" />
                 {t("page.addRule")}
               </Button>
             )}
+            {hasWriteAccess && config && nextRuleNumber === null && (
+              <div className="mt-2">
+                <FormErrorLine
+                  message={t("page.ruleNumbersExhausted", { min: NAT64_FIRST_RULE, max: NAT64_NUMBER_RANGE.max })}
+                />
+              </div>
+            )}
           </div>
 
           <Separator />
 
-          <ScrollArea className="flex-1 px-3">
+          <ScrollArea className="flex-1 px-3 min-h-0">
             {loading ? (
               <div className="flex items-center justify-center py-12">
                 <LoadingSpinner message="" size="sm" />
               </div>
             ) : error ? (
               <div className="p-4">
-                <div className="flex items-center gap-2 text-destructive text-sm">
-                  <AlertCircle className="h-4 w-4" />
-                  <span>{error}</span>
-                </div>
+                <FormErrorLine message={error} />
               </div>
             ) : rules.length === 0 ? (
               <div className="p-6 text-center text-muted-foreground text-sm">
@@ -187,7 +262,7 @@ export default function NAT64Page() {
                 {rules.map((rule) => (
                   <button
                     key={rule.rule_number}
-                    onClick={() => setSelectedRule(rule)}
+                    onClick={() => setSelectedNumber(rule.rule_number)}
                     className={cn(
                       "w-full text-left rounded-lg px-3 py-3 transition-all",
                       selectedRule?.rule_number === rule.rule_number
@@ -224,7 +299,7 @@ export default function NAT64Page() {
                                 variant="outline"
                                 className="text-xs h-5 bg-yellow-500/10 text-yellow-600 dark:text-yellow-400 border-yellow-500/20"
                               >
-                                {t("page.disabledBadge")}
+                                {tc("disabled")}
                               </Badge>
                             )}
                             {selectedRule?.rule_number === rule.rule_number && (
@@ -284,7 +359,10 @@ export default function NAT64Page() {
                         variant="outline"
                         size="sm"
                         className="gap-2"
-                        onClick={() => setToggleDialogOpen(true)}
+                        disabled={loading}
+                        onClick={() =>
+                          openConfirm({ kind: "toggle", rule: selectedRule.rule_number, disable: !selectedRule.disable })
+                        }
                       >
                         <Power className="h-4 w-4" />
                         {selectedRule.disable ? t("page.enable") : t("page.disable")}
@@ -293,10 +371,8 @@ export default function NAT64Page() {
                         variant="outline"
                         size="sm"
                         className="gap-2"
-                        onClick={() => {
-                          setEditingRule(selectedRule);
-                          setRuleDialogOpen(true);
-                        }}
+                        disabled={loading}
+                        onClick={() => openRuleDialog(selectedRule)}
                       >
                         <Pencil className="h-4 w-4" />
                         {tc("edit")}
@@ -305,10 +381,8 @@ export default function NAT64Page() {
                         variant="outline"
                         size="sm"
                         className="gap-2 text-destructive hover:text-destructive hover:bg-destructive/10"
-                        onClick={() => {
-                          setDeleteTarget({ type: "rule", rule: selectedRule });
-                          setDeleteDialogOpen(true);
-                        }}
+                        disabled={loading}
+                        onClick={() => openConfirm({ kind: "rule", rule: selectedRule.rule_number })}
                       >
                         <Trash2 className="h-4 w-4" />
                         {tc("delete")}
@@ -323,7 +397,7 @@ export default function NAT64Page() {
                     <CardContent className="pt-6">
                       <p className="text-xs text-muted-foreground mb-1">{t("page.sourcePrefix")}</p>
                       <code className="text-sm font-mono bg-muted/50 px-2 py-1 rounded">
-                        {selectedRule.source_prefix || t("page.notSet")}
+                        {selectedRule.source_prefix || tc("notSet")}
                       </code>
                     </CardContent>
                   </Card>
@@ -331,7 +405,7 @@ export default function NAT64Page() {
                     <CardContent className="pt-6">
                       <p className="text-xs text-muted-foreground mb-1">{t("page.matchMark")}</p>
                       <code className="text-sm font-mono bg-muted/50 px-2 py-1 rounded">
-                        {selectedRule.match_mark || t("page.none")}
+                        {selectedRule.match_mark || tc("shown.none")}
                       </code>
                     </CardContent>
                   </Card>
@@ -355,28 +429,35 @@ export default function NAT64Page() {
                   {hasWriteAccess && (
                     <Button
                       size="sm"
-                      onClick={() => {
-                        setEditingPool(null);
-                        setPoolDialogOpen(true);
-                      }}
+                      onClick={() => openPoolDialog(null)}
+                      disabled={loading || nextPoolNumber === null}
                     >
                       <Plus className="h-4 w-4 mr-1" />
                       {t("page.addPool")}
                     </Button>
                   )}
                 </div>
+                {hasWriteAccess && nextPoolNumber === null && (
+                  <div className="mb-4">
+                    <FormErrorLine
+                      message={t("page.poolNumbersExhausted", { min: NAT64_FIRST_POOL, max: NAT64_NUMBER_RANGE.max })}
+                    />
+                  </div>
+                )}
                 <div className="rounded-lg border border-border bg-card">
                   <Table>
                     <TableHeader>
                       <TableRow>
                         <TableHead className="w-[80px]">{t("page.poolNumber")}</TableHead>
                         <TableHead>{t("page.address")}</TableHead>
-                        <TableHead>{t("page.port")}</TableHead>
+                        <TableHead>{tc("port")}</TableHead>
                         <TableHead>{t("page.protocol")}</TableHead>
                         <TableHead>{tc("description")}</TableHead>
                         <TableHead className="w-[100px]">{tc("status")}</TableHead>
                         {hasWriteAccess && (
-                          <TableHead className="w-[100px]" />
+                          <TableHead className="w-[100px]">
+                            <span className="sr-only">{tc("actions")}</span>
+                          </TableHead>
                         )}
                       </TableRow>
                     </TableHeader>
@@ -427,7 +508,7 @@ export default function NAT64Page() {
                                   !pool.protocol?.udp &&
                                   !pool.protocol?.icmp && (
                                     <span className="text-muted-foreground text-sm">
-                                      {t("page.protocolAll")}
+                                      {tc("shown.all")}
                                     </span>
                                   )}
                               </div>
@@ -441,28 +522,27 @@ export default function NAT64Page() {
                                   variant="outline"
                                   className="bg-yellow-500/10 text-yellow-600 dark:text-yellow-400 border-yellow-500/20"
                                 >
-                                  {t("page.disabledBadge")}
+                                  {tc("disabled")}
                                 </Badge>
                               ) : (
                                 <Badge
                                   variant="outline"
                                   className="bg-green-500/10 text-green-600 dark:text-green-400 border-green-500/20"
                                 >
-                                  {t("page.enabledBadge")}
+                                  {tc("enabled")}
                                 </Badge>
                               )}
                             </TableCell>
                             {hasWriteAccess && (
                               <TableCell>
-                                <div className="flex items-center justify-end gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                                <div className="flex items-center justify-end gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
                                   <Button
                                     variant="ghost"
                                     size="icon"
                                     className="h-8 w-8"
-                                    onClick={() => {
-                                      setEditingPool(pool);
-                                      setPoolDialogOpen(true);
-                                    }}
+                                    aria-label={t("page.editPool", { number: String(pool.pool_number) })}
+                                    disabled={loading}
+                                    onClick={() => openPoolDialog(pool)}
                                   >
                                     <Pencil className="h-3.5 w-3.5" />
                                   </Button>
@@ -470,14 +550,11 @@ export default function NAT64Page() {
                                     variant="ghost"
                                     size="icon"
                                     className="h-8 w-8 text-destructive hover:text-destructive hover:bg-destructive/10"
-                                    onClick={() => {
-                                      setDeleteTarget({
-                                        type: "pool",
-                                        rule: selectedRule,
-                                        pool,
-                                      });
-                                      setDeleteDialogOpen(true);
-                                    }}
+                                    aria-label={t("page.deletePool", { number: String(pool.pool_number) })}
+                                    disabled={loading}
+                                    onClick={() =>
+                                      openConfirm({ kind: "pool", rule: selectedRule.rule_number, pool: pool.pool_number })
+                                    }
                                   >
                                     <Trash2 className="h-3.5 w-3.5" />
                                   </Button>
@@ -510,46 +587,33 @@ export default function NAT64Page() {
         </div>
       </div>
 
-      {/* Rule Dialog */}
-      <NAT64RuleDialog
-        open={ruleDialogOpen}
-        onOpenChange={setRuleDialogOpen}
-        rule={editingRule}
-        nextRuleNumber={getNextRuleNumber()}
-        onSuccess={() => fetchConfig(true)}
-      />
-
-      {/* Pool Dialog */}
-      {selectedRule && (
+      {/* Dialogs: mounted for writers only, remounted on every open */}
+      {hasWriteAccess && (
+        <NAT64RuleDialog
+          key={`rule-${dialogKey}`}
+          open={ruleDialogOpen}
+          onOpenChange={setRuleDialogOpen}
+          rule={editingRule}
+          nextRuleNumber={nextRuleNumber}
+          onSuccess={() => void reload()}
+        />
+      )}
+      {hasWriteAccess && selectedRule && (
         <NAT64PoolDialog
+          key={`pool-${dialogKey}`}
           open={poolDialogOpen}
           onOpenChange={setPoolDialogOpen}
           ruleNumber={selectedRule.rule_number}
           pool={editingPool}
-          nextPoolNumber={getNextPoolNumber(selectedRule)}
-          onSuccess={() => fetchConfig(true)}
+          nextPoolNumber={nextPoolNumber}
+          onSuccess={() => void reload()}
         />
       )}
 
-      {/* Delete Dialog */}
-      <NAT64DeleteDialog
-        open={deleteDialogOpen}
-        onOpenChange={setDeleteDialogOpen}
-        target={deleteTarget}
-        onSuccess={() => {
-          if (deleteTarget?.type === "rule") {
-            setSelectedRule(null);
-          }
-          fetchConfig(true);
-        }}
-      />
-
-      {/* Enable / Disable Dialog */}
-      <NAT64ToggleDialog
-        open={toggleDialogOpen}
-        onOpenChange={setToggleDialogOpen}
-        rule={selectedRule}
-        onSuccess={() => fetchConfig(true)}
+      <PageConfirmDialog
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        action={confirmSubject && pageConfirm(confirmSubject)}
       />
     </AppLayout>
   );

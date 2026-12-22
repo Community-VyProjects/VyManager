@@ -27,6 +27,13 @@ class NATBatchBuilder(BatchBuilder):
     def _mapper(self) -> NATMapper:
         return cast(NATMapper, self.mappers[self.mapper_key])
 
+    def _group_path(self, method: str, rule_number: int, group_type: str, *args: Any) -> List[str]:
+        """Path under ``source|destination group <group_type>``; ValueError for a type neither lab has."""
+        mapper = self._mapper()
+        if group_type not in mapper.group_types():
+            raise ValueError(f"Group type {group_type!r} is not a NAT match group type")
+        return getattr(mapper, method)(rule_number, group_type, *args)
+
     def _versioned_path(self, node: str, method: str, *args: Any) -> List[str]:
         """Path under a 1.5-only node; ValueError where the node does not exist."""
         mapper = self._mapper()
@@ -97,8 +104,8 @@ class NATBatchBuilder(BatchBuilder):
         self, rule_number: int, group_type: str, group_name: str
     ) -> "NATBatchBuilder":
         """Set source rule destination group."""
-        path = self._mapper().get_source_rule_destination_group(
-            rule_number, group_type, group_name
+        path = self._group_path(
+            "get_source_rule_destination_group", rule_number, group_type, group_name
         )
         return self.add_set(path)
 
@@ -106,9 +113,7 @@ class NATBatchBuilder(BatchBuilder):
         self, rule_number: int, group_type: str
     ) -> "NATBatchBuilder":
         """Delete source rule destination group."""
-        path = self._mapper().get_source_rule_destination_group_path(
-            rule_number, group_type
-        )
+        path = self._group_path("get_source_rule_destination_group_path", rule_number, group_type)
         return self.add_delete(path)
 
     def set_source_rule_destination_port(
@@ -163,6 +168,13 @@ class NATBatchBuilder(BatchBuilder):
         )
         return self.add_delete(path)
 
+    def delete_source_rule_load_balance_hash_value(
+        self, rule_number: int, hash_value: str
+    ) -> "NATBatchBuilder":
+        """Delete one ``load-balance hash`` value (the leaf is ``multi:``)."""
+        path = self._mapper().get_source_rule_load_balance_hash(rule_number, hash_value)
+        return self.add_delete(path)
+
     def set_source_rule_load_balance_backend(
         self, rule_number: int, backend: str
     ) -> "NATBatchBuilder":
@@ -189,6 +201,11 @@ class NATBatchBuilder(BatchBuilder):
     def delete_source_rule_log(self, rule_number: int) -> "NATBatchBuilder":
         """Delete source rule log flag."""
         path = self._mapper().get_source_rule_log(rule_number)
+        return self.add_delete(path)
+
+    def delete_source_rule_outbound_interface(self, rule_number: int) -> "NATBatchBuilder":
+        """Delete source rule outbound-interface (the name or group under it)."""
+        path = self._mapper().get_source_rule_outbound_interface(rule_number)
         return self.add_delete(path)
 
     def set_source_rule_outbound_interface_name(
@@ -257,8 +274,8 @@ class NATBatchBuilder(BatchBuilder):
         self, rule_number: int, group_type: str, group_name: str
     ) -> "NATBatchBuilder":
         """Set source rule source group."""
-        path = self._mapper().get_source_rule_source_group(
-            rule_number, group_type, group_name
+        path = self._group_path(
+            "get_source_rule_source_group", rule_number, group_type, group_name
         )
         return self.add_set(path)
 
@@ -266,9 +283,7 @@ class NATBatchBuilder(BatchBuilder):
         self, rule_number: int, group_type: str
     ) -> "NATBatchBuilder":
         """Delete source rule source group."""
-        path = self._mapper().get_source_rule_source_group_path(
-            rule_number, group_type
-        )
+        path = self._group_path("get_source_rule_source_group_path", rule_number, group_type)
         return self.add_delete(path)
 
     def set_source_rule_source_port(
@@ -461,8 +476,8 @@ class NATBatchBuilder(BatchBuilder):
         self, rule_number: int, group_type: str, group_name: str
     ) -> "NATBatchBuilder":
         """Set destination rule destination group."""
-        path = self._mapper().get_destination_rule_destination_group(
-            rule_number, group_type, group_name
+        path = self._group_path(
+            "get_destination_rule_destination_group", rule_number, group_type, group_name
         )
         return self.add_set(path)
 
@@ -470,9 +485,7 @@ class NATBatchBuilder(BatchBuilder):
         self, rule_number: int, group_type: str
     ) -> "NATBatchBuilder":
         """Delete destination rule destination group."""
-        path = self._mapper().get_destination_rule_destination_group_path(
-            rule_number, group_type
-        )
+        path = self._group_path("get_destination_rule_destination_group_path", rule_number, group_type)
         return self.add_delete(path)
 
     def set_destination_rule_destination_port(
@@ -531,6 +544,13 @@ class NATBatchBuilder(BatchBuilder):
         )
         return self.add_delete(path)
 
+    def delete_destination_rule_load_balance_hash_value(
+        self, rule_number: int, hash_value: str
+    ) -> "NATBatchBuilder":
+        """Delete one ``load-balance hash`` value (the leaf is ``multi:``)."""
+        path = self._mapper().get_destination_rule_load_balance_hash(rule_number, hash_value)
+        return self.add_delete(path)
+
     def set_destination_rule_load_balance_backend(
         self, rule_number: int, backend: str
     ) -> "NATBatchBuilder":
@@ -557,6 +577,11 @@ class NATBatchBuilder(BatchBuilder):
     def delete_destination_rule_log(self, rule_number: int) -> "NATBatchBuilder":
         """Delete destination rule log flag."""
         path = self._mapper().get_destination_rule_log(rule_number)
+        return self.add_delete(path)
+
+    def delete_destination_rule_inbound_interface(self, rule_number: int) -> "NATBatchBuilder":
+        """Delete destination rule inbound-interface (the name or group under it)."""
+        path = self._mapper().get_destination_rule_inbound_interface(rule_number)
         return self.add_delete(path)
 
     def set_destination_rule_inbound_interface_name(
@@ -631,8 +656,8 @@ class NATBatchBuilder(BatchBuilder):
         self, rule_number: int, group_type: str, group_name: str
     ) -> "NATBatchBuilder":
         """Set destination rule source group."""
-        path = self._mapper().get_destination_rule_source_group(
-            rule_number, group_type, group_name
+        path = self._group_path(
+            "get_destination_rule_source_group", rule_number, group_type, group_name
         )
         return self.add_set(path)
 
@@ -640,9 +665,7 @@ class NATBatchBuilder(BatchBuilder):
         self, rule_number: int, group_type: str
     ) -> "NATBatchBuilder":
         """Delete destination rule source group."""
-        path = self._mapper().get_destination_rule_source_group_path(
-            rule_number, group_type
-        )
+        path = self._group_path("get_destination_rule_source_group_path", rule_number, group_type)
         return self.add_delete(path)
 
     def set_destination_rule_source_port(
@@ -755,6 +778,16 @@ class NATBatchBuilder(BatchBuilder):
         path = self._mapper().get_destination_rule_translation_options_port_mapping_path(
             rule_number
         )
+        return self.add_delete(path)
+
+    def set_destination_rule_translation_redirect(self, rule_number: int) -> "NATBatchBuilder":
+        """Set the destination rule translation redirect node (redirect to the router, port unchanged)."""
+        path = self._mapper().get_destination_rule_translation_redirect(rule_number)
+        return self.add_set(path)
+
+    def delete_destination_rule_translation_redirect(self, rule_number: int) -> "NATBatchBuilder":
+        """Delete the destination rule translation redirect node, its port included."""
+        path = self._mapper().get_destination_rule_translation_redirect(rule_number)
         return self.add_delete(path)
 
     def set_destination_rule_translation_redirect_port(
@@ -881,6 +914,11 @@ class NATBatchBuilder(BatchBuilder):
         path = self._mapper().get_static_rule_translation_address_path(
             rule_number
         )
+        return self.add_delete(path)
+
+    def delete_static_rule_translation(self, rule_number: int) -> "NATBatchBuilder":
+        """Delete the static rule translation node (the address alone leaves an empty node the commit rejects)."""
+        path = self._mapper().get_static_rule_translation(rule_number)
         return self.add_delete(path)
 
     # ========================================================================
@@ -1041,12 +1079,12 @@ class NATBatchBuilder(BatchBuilder):
 
     def get_capabilities(self) -> Dict[str, Any]:
         """Get capabilities for the current VyOS version."""
-        versioned = self._mapper().versioned_nodes()
+        mapper = self._mapper()
+        versioned = mapper.versioned_nodes()
         cgnat_supported = CGNAT_NODE in versioned
         fqdn_supported = FQDN_NODE in versioned
 
         capabilities = {
-            "version": self.version,
             "nat_types": {
                 "source": {
                     "supported": True,
@@ -1067,10 +1105,14 @@ class NATBatchBuilder(BatchBuilder):
             },
             "features": {
                 "fqdn": {"supported": fqdn_supported, "description": "FQDN-based matching for source/destination"},
-                "translation_options": {"supported": True, "description": "Translation address-mapping and port-mapping options"},
-                "translation_redirect": {"supported": True, "description": "Destination NAT redirect port"},
-                "load_balance_weight": {"supported": True, "description": "Backend weight for load balancing"},
-                "static_log": {"supported": True, "description": "Logging for static NAT rules"},
+            },
+            "values": {
+                "protocols": mapper.protocols(),
+                "packet_types": mapper.packet_types(),
+                "load_balance_hashes": mapper.load_balance_hashes(),
+                "address_mappings": mapper.address_mappings(),
+                "port_mappings": mapper.port_mappings(),
+                "group_types": mapper.group_types(),
             },
             "operations": {
                 "source_nat": [
@@ -1094,12 +1136,14 @@ class NATBatchBuilder(BatchBuilder):
                     "delete_source_rule_exclude",
                     "set_source_rule_load_balance_hash",
                     "delete_source_rule_load_balance_hash",
+                    "delete_source_rule_load_balance_hash_value",
                     "set_source_rule_load_balance_backend",
                     "delete_source_rule_load_balance_backend",
                     "set_source_rule_load_balance_backend_weight",
                     "delete_source_rule_load_balance_backend_weight",
                     "set_source_rule_log",
                     "delete_source_rule_log",
+                    "delete_source_rule_outbound_interface",
                     "set_source_rule_outbound_interface_name",
                     "delete_source_rule_outbound_interface_name",
                     "set_source_rule_outbound_interface_group",
@@ -1144,12 +1188,14 @@ class NATBatchBuilder(BatchBuilder):
                     "delete_destination_rule_exclude",
                     "set_destination_rule_load_balance_hash",
                     "delete_destination_rule_load_balance_hash",
+                    "delete_destination_rule_load_balance_hash_value",
                     "set_destination_rule_load_balance_backend",
                     "delete_destination_rule_load_balance_backend",
                     "set_destination_rule_load_balance_backend_weight",
                     "delete_destination_rule_load_balance_backend_weight",
                     "set_destination_rule_log",
                     "delete_destination_rule_log",
+                    "delete_destination_rule_inbound_interface",
                     "set_destination_rule_inbound_interface_name",
                     "delete_destination_rule_inbound_interface_name",
                     "set_destination_rule_inbound_interface_group",
@@ -1172,6 +1218,8 @@ class NATBatchBuilder(BatchBuilder):
                     "delete_destination_rule_translation_options_address_mapping",
                     "set_destination_rule_translation_options_port_mapping",
                     "delete_destination_rule_translation_options_port_mapping",
+                    "set_destination_rule_translation_redirect",
+                    "delete_destination_rule_translation_redirect",
                     "set_destination_rule_translation_redirect_port",
                     "delete_destination_rule_translation_redirect_port",
                 ],
@@ -1188,6 +1236,7 @@ class NATBatchBuilder(BatchBuilder):
                     "delete_static_rule_log",
                     "set_static_rule_translation_address",
                     "delete_static_rule_translation_address",
+                    "delete_static_rule_translation",
                 ],
                 "cgnat": [
                     "delete_cgnat",

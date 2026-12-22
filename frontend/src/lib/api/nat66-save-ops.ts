@@ -6,9 +6,24 @@ import type {
   NAT66SourceRule,
 } from "./nat66";
 import { isPortProtocol } from "../validators/port-protocol";
+import { isPortMulti, isPortOrRange } from "../validators/port-multi";
+import { utf8Length } from "../validators/utf8-length";
+import { firstFreeNumber, type NumberRange } from "../validators/number-range";
+
+/** `description` is `.{0,255}`, counted in UTF-8 bytes. */
+export const NAT66_DESCRIPTION_MAX = 255;
+
+/** `nat66 source|destination rule <n>`: u32 1-999999 on both labs. */
+export const NAT66_RULE_RANGE: NumberRange = { min: 1, max: 999999 };
+/** First number a new rule gets (rules compact to 100, 101, ... on delete). */
+export const NAT66_FIRST_RULE = 100;
+
+/** First free rule number from 100 upward; null when every number up to the lab maximum is used. */
+export function nextNAT66RuleNumber(rules: readonly { rule_number: number }[]): number | null {
+  return firstFreeNumber(rules.map((rule) => rule.rule_number), NAT66_FIRST_RULE, NAT66_RULE_RANGE);
+}
 
 export type NAT66RuleType = "source" | "destination";
-export type NAT66Side = "source" | "destination";
 
 /** Group matches of which 1.5 verify allows one per side. */
 const EXCLUSIVE_GROUPS: readonly (keyof NAT66RuleGroup)[] = ["address_group", "domain_group", "network_group"];
@@ -37,7 +52,12 @@ export interface NAT66RuleFields {
   log: boolean;
 }
 
-export type NAT66RuleProblem = "translationRequired" | "oneAddressGroup";
+export type NAT66RuleProblem =
+  | "translationRequired"
+  | "oneAddressGroup"
+  | "descriptionTooLong"
+  | "portListInvalid"
+  | "portInvalid";
 
 /** Text leaf as both the save check and the emit read it. */
 function text(value: string | null | undefined): string {
@@ -100,12 +120,23 @@ export function sideFields(
   };
 }
 
+/** The value the save sends when it differs from the stored one; null when unchanged or cleared. */
+function changed(before: string | null | undefined, after: string): string | null {
+  const value = text(after);
+  return value && value !== text(before) ? value : null;
+}
+
 /**
  * A rule the lab commit would reject: both rule types need a translation
  * address unless they are exclude rules (1.4 and 1.5), and 1.5 allows one
- * address, domain or network group per side.
+ * address, domain or network group per side. A description takes 255 bytes,
+ * a match port is a `port-multi` list and the translation port a port or range;
+ * only values the save adds or changes are checked.
  */
-export function nat66RuleProblem(fields: NAT66RuleFields): NAT66RuleProblem | null {
+export function nat66RuleProblem(
+  fields: NAT66RuleFields,
+  current: NAT66SourceRule | NAT66DestinationRule | null = null,
+): NAT66RuleProblem | null {
   if (!fields.exclude && !text(fields.translationAddress)) {
     return "translationRequired";
   }
@@ -113,13 +144,21 @@ export function nat66RuleProblem(fields: NAT66RuleFields): NAT66RuleProblem | nu
     const exclusive = EXCLUSIVE_GROUPS.filter((key) => effectiveGroup(fields, key, side.groups[key]));
     if (exclusive.length > 1) return "oneAddressGroup";
   }
+  const description = changed(current?.description, fields.description);
+  if (description !== null && utf8Length(description) > NAT66_DESCRIPTION_MAX) return "descriptionTooLong";
+  for (const side of ["source", "destination"] as const) {
+    const port = changed(current?.[side]?.port, effectivePort(fields, fields[side].port));
+    if (port !== null && !isPortMulti(port)) return "portListInvalid";
+  }
+  const translationPort = changed(current?.translation?.port, effectivePort(fields, fields.translationPort));
+  if (translationPort !== null && !isPortOrRange(translationPort)) return "portInvalid";
   return null;
 }
 
 function sideOps(
   ops: NAT66BatchOperation[],
   ruleType: NAT66RuleType,
-  side: NAT66Side,
+  side: NAT66RuleType,
   before: NAT66RuleMatch | null | undefined,
   fields: NAT66RuleFields,
   groupTypes: readonly string[],

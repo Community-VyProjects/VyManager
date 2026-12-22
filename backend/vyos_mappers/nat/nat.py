@@ -6,12 +6,16 @@ destination rule ``fqdn`` matches exist only on 1.5; their path methods live on
 it reads one of those paths, so 1.4 gets a ``ValueError``.
 """
 
-from typing import Dict, FrozenSet, List, Tuple
+from typing import Any, Dict, FrozenSet, List, Tuple
 
 from ..base import BaseFeatureMapper
+from ..ip_protocols import IP_PROTOCOLS, PROTOCOL_KEYWORDS
 
 CGNAT_NODE = "nat cgnat"
 FQDN_NODE = "nat rule fqdn"
+
+# Children of a source/destination rule ``source group`` / ``destination group`` on both labs.
+NAT_GROUP_TYPES: Tuple[str, ...] = ("address-group", "domain-group", "mac-group", "network-group", "port-group")
 
 
 class NATMapper(BaseFeatureMapper):
@@ -70,6 +74,37 @@ class NATMapper(BaseFeatureMapper):
     def require_node(self, node: str) -> None:
         if node not in self.versioned_nodes():
             raise ValueError(f"{node} is not supported on this device")
+
+    def parse_config(self, full_config: Dict[str, Any]) -> Dict[str, Any]:
+        from .config_parse import parse_config as parse_nat_config
+
+        return parse_nat_config(self, full_config)
+
+    # ==================== Allowed values (lab ``allowed:`` lists) ====================
+
+    def protocols(self) -> List[str]:
+        """Rule ``protocol`` values on both labs: ``all tcp_udp`` plus the shared IP protocol names."""
+        return [*PROTOCOL_KEYWORDS, *IP_PROTOCOLS]
+
+    def packet_types(self) -> List[str]:
+        """Source and destination rule ``packet-type`` values on both labs."""
+        return ["broadcast", "host", "multicast", "other"]
+
+    def load_balance_hashes(self) -> List[str]:
+        """Source and destination rule ``load-balance hash`` values on both labs (``multi:``)."""
+        return ["source-address", "destination-address", "source-port", "destination-port", "random"]
+
+    def address_mappings(self) -> List[str]:
+        """``translation options address-mapping`` values on both labs."""
+        return ["persistent", "random"]
+
+    def port_mappings(self) -> List[str]:
+        """``translation options port-mapping`` values on both labs."""
+        return ["random", "none"]
+
+    def group_types(self) -> List[str]:
+        """Group types under source and destination rule ``source|destination group`` on both labs."""
+        return list(NAT_GROUP_TYPES)
 
     # ==================== Source NAT Commands ====================
 
@@ -144,6 +179,10 @@ class NATMapper(BaseFeatureMapper):
     def get_source_rule_log(self, rule_number: int) -> List[str]:
         """Get command path for source rule log."""
         return ["nat", "source", "rule", str(rule_number), "log"]
+
+    def get_source_rule_outbound_interface(self, rule_number: int) -> List[str]:
+        """Source rule outbound-interface node; deleting it clears ``name`` or ``group``."""
+        return ["nat", "source", "rule", str(rule_number), "outbound-interface"]
 
     def get_source_rule_outbound_interface_name(self, rule_number: int, interface: str) -> List[str]:
         """Get command path for source rule outbound-interface name."""
@@ -307,6 +346,10 @@ class NATMapper(BaseFeatureMapper):
         """Get command path for destination rule log."""
         return ["nat", "destination", "rule", str(rule_number), "log"]
 
+    def get_destination_rule_inbound_interface(self, rule_number: int) -> List[str]:
+        """Destination rule inbound-interface node; deleting it clears ``name`` or ``group``."""
+        return ["nat", "destination", "rule", str(rule_number), "inbound-interface"]
+
     def get_destination_rule_inbound_interface_name(self, rule_number: int, interface: str) -> List[str]:
         """Get command path for destination rule inbound-interface name."""
         return ["nat", "destination", "rule", str(rule_number), "inbound-interface", "name", interface]
@@ -387,6 +430,10 @@ class NATMapper(BaseFeatureMapper):
         """Get command path for destination rule translation options port-mapping (for deletion)."""
         return ["nat", "destination", "rule", str(rule_number), "translation", "options", "port-mapping"]
 
+    def get_destination_rule_translation_redirect(self, rule_number: int) -> List[str]:
+        """Get command path for the destination rule translation redirect node (a redirect to the router itself)."""
+        return ["nat", "destination", "rule", str(rule_number), "translation", "redirect"]
+
     def get_destination_rule_translation_redirect_port(self, rule_number: int, port: str) -> List[str]:
         """Get command path for destination rule translation redirect port."""
         return ["nat", "destination", "rule", str(rule_number), "translation", "redirect", "port", port]
@@ -436,6 +483,10 @@ class NATMapper(BaseFeatureMapper):
     def get_static_rule_log(self, rule_number: int) -> List[str]:
         """Get command path for static rule log."""
         return ["nat", "static", "rule", str(rule_number), "log"]
+
+    def get_static_rule_translation(self, rule_number: int) -> List[str]:
+        """Get command path for the static rule translation node."""
+        return ["nat", "static", "rule", str(rule_number), "translation"]
 
     def get_static_rule_translation_address(self, rule_number: int, address: str) -> List[str]:
         """Get command path for static rule translation address."""

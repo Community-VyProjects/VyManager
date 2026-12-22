@@ -15,13 +15,13 @@ import { Label } from "@/components/ui/label";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { natService, type CGNATConfig, type CGNATRule } from "@/lib/api/nat";
+import { caughtMessage } from "@/lib/api-error";
 import {
   nextCGNATRuleNumber,
   poolsUsedByOtherRules,
   ruleProblem,
   type CGNATRuleFields,
 } from "@/lib/api/cgnat-save-ops";
-import type { ApiError } from "@/lib/types/api";
 
 interface CGNATRuleDialogProps {
   open: boolean;
@@ -66,7 +66,7 @@ export function CGNATRuleDialog({ open, onOpenChange, rule, config, onSuccess }:
     try {
       await natService.saveCGNATRule(rule, ruleNumber, fields);
     } catch (err) {
-      setError((err as ApiError).message || tc("operationFailed"));
+      setError(caughtMessage(err, tc("operationFailed")));
       return;
     } finally {
       setSaving(false);
@@ -77,45 +77,49 @@ export function CGNATRuleDialog({ open, onOpenChange, rule, config, onSuccess }:
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="max-w-md max-h-[85vh] overflow-y-auto">
-        <form onSubmit={handleSave} noValidate className="space-y-4">
-          <DialogHeader>
-            <DialogTitle>{rule ? t("cgnat.editRule") : t("cgnat.createRule")}</DialogTitle>
-            <DialogDescription>{t("cgnat.ruleDescription")}</DialogDescription>
-          </DialogHeader>
+      <DialogContent className="max-w-md max-h-[85vh] flex flex-col overflow-hidden">
+        <DialogHeader>
+          <DialogTitle>{rule ? t("cgnat.editRule") : t("cgnat.createRule")}</DialogTitle>
+          <DialogDescription>{t("cgnat.ruleDescription")}</DialogDescription>
+        </DialogHeader>
 
-          <FormErrorLine message={error} />
+        <form onSubmit={handleSave} noValidate className="flex flex-col flex-1 min-h-0 gap-4">
+          <div className="flex-1 min-h-0 overflow-y-auto pr-4">
+            <div className="space-y-4">
+              <FormErrorLine message={error} />
 
-          <div className="space-y-2">
-            <Label>{t("fields.ruleNumber")}</Label>
-            <div className="flex items-center h-10 px-3 rounded-md border bg-muted/50 font-mono text-sm">
-              {ruleNumber ?? "—"}
-              {!rule && <span className="ml-2 text-muted-foreground text-xs">{t("cgnat.autoAssigned")}</span>}
+              <div className="space-y-2">
+                <Label>{t("fields.ruleNumber")}</Label>
+                <div className="flex items-center h-10 px-3 rounded-md border bg-muted/50 font-mono text-sm">
+                  {ruleNumber ?? "—"}
+                  {!rule && <span className="ml-2 text-muted-foreground text-xs">{t("cgnat.autoAssigned")}</span>}
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="cgnat-rule-source-pool">{t("cgnat.sourcePoolInternal")}</Label>
+                <NamedListSelect
+                  id="cgnat-rule-source-pool"
+                  value={fields.sourcePool}
+                  names={internalNames}
+                  onValueChange={(sourcePool) => setFields((f) => ({ ...f, sourcePool }))}
+                  noneLabel={t("cgnat.selectInternalPool")}
+                  disabled={saving}
+                />
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="cgnat-rule-translation-pool">{t("cgnat.translationPoolExternal")}</Label>
+                <NamedListSelect
+                  id="cgnat-rule-translation-pool"
+                  value={fields.translationPool}
+                  names={externalNames}
+                  onValueChange={(translationPool) => setFields((f) => ({ ...f, translationPool }))}
+                  noneLabel={t("cgnat.selectExternalPool")}
+                  disabled={saving}
+                />
+              </div>
             </div>
-          </div>
-
-          <div className="space-y-2">
-            <Label htmlFor="cgnat-rule-source-pool">{t("cgnat.sourcePoolInternal")}</Label>
-            <NamedListSelect
-              id="cgnat-rule-source-pool"
-              value={fields.sourcePool}
-              names={internalNames}
-              onValueChange={(sourcePool) => setFields((f) => ({ ...f, sourcePool }))}
-              noneLabel={t("cgnat.selectInternalPool")}
-              disabled={saving}
-            />
-          </div>
-
-          <div className="space-y-2">
-            <Label htmlFor="cgnat-rule-translation-pool">{t("cgnat.translationPoolExternal")}</Label>
-            <NamedListSelect
-              id="cgnat-rule-translation-pool"
-              value={fields.translationPool}
-              names={externalNames}
-              onValueChange={(translationPool) => setFields((f) => ({ ...f, translationPool }))}
-              noneLabel={t("cgnat.selectExternalPool")}
-              disabled={saving}
-            />
           </div>
 
           <DialogFooter>

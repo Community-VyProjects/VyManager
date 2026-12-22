@@ -13,23 +13,50 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import type { SourceNATRule, DestinationNATRule, StaticNATRule } from "@/lib/api/nat";
-import type { FirewallGroup } from "@/lib/api/types/firewall-groups";
+import type { SourceNATRule, DestinationNATRule, NATRuleTranslation, StaticNATRule } from "@/lib/api/nat";
+import type { ListNATType } from "@/lib/api/nat-reorder";
+import type { GroupsConfigResponse } from "@/lib/api/types/firewall-groups";
+import { natGroupMembers } from "./nat-groups";
 import { cn } from "@/lib/utils";
 
-type RuleType = "source" | "destination" | "static";
+/** Members of a configured group, looked up by its CLI type (`address-group`, `interface-group`) and name. */
+type GroupMembers = (type: string, name: string) => string[];
+
+function groupMembersOf(config: GroupsConfigResponse | null): GroupMembers {
+  return (type, name) => natGroupMembers(config, type, name);
+}
 
 interface NATRuleRowProps {
   rule: SourceNATRule | DestinationNATRule | StaticNATRule;
-  ruleType: RuleType;
+  ruleType: ListNATType;
   onEdit: () => void;
   onDelete: () => void;
   isDragging?: boolean;
   canWrite?: boolean;
-  groups?: FirewallGroup[];
+  /** Edit and Delete are off while the list reloads or an order is unsaved. */
+  actionsDisabled?: boolean;
+  /** Edit only (Delete stays on): the source/destination dialogs need the capabilities. */
+  editDisabled?: boolean;
+  /** Dragging is off while the list reloads or an order is saved. */
+  dragDisabled?: boolean;
+  /** Configured firewall groups for the member tooltips; null when not loaded or not readable. */
+  groups?: GroupsConfigResponse | null;
 }
 
-export function NATRuleRow({ rule, ruleType, onEdit, onDelete, isDragging, canWrite = true, groups = [] }: NATRuleRowProps) {
+export function NATRuleRow({
+  rule,
+  ruleType,
+  onEdit,
+  onDelete,
+  isDragging,
+  canWrite = false,
+  actionsDisabled = false,
+  editDisabled = false,
+  dragDisabled = false,
+  groups = null,
+}: NATRuleRowProps) {
+  const t = useTranslations("nat");
+  const draggable = canWrite && !dragDisabled;
   const {
     attributes,
     listeners,
@@ -38,7 +65,7 @@ export function NATRuleRow({ rule, ruleType, onEdit, onDelete, isDragging, canWr
     transition,
     isDragging: isSortableDragging,
     isOver,
-  } = useSortable({ id: rule.rule_number });
+  } = useSortable({ id: rule.rule_number, disabled: !draggable });
 
   const style = {
     transform: CSS.Transform.toString(transform),
@@ -60,17 +87,18 @@ export function NATRuleRow({ rule, ruleType, onEdit, onDelete, isDragging, canWr
       {/* Drag Handle */}
       <TableCell className="w-[40px] p-0">
         <div
-          {...(canWrite ? attributes : {})}
-          {...(canWrite ? listeners : {})}
+          {...(draggable ? attributes : {})}
+          {...(draggable ? listeners : {})}
+          aria-label={draggable ? t("ruleRow.drag", { number: String(rule.rule_number) }) : undefined}
           className={cn(
             "h-full flex items-center justify-center px-2",
-            canWrite && "cursor-grab active:cursor-grabbing hover:bg-primary/10 group/drag",
-            !canWrite && "cursor-not-allowed opacity-50"
+            draggable && "cursor-grab active:cursor-grabbing hover:bg-primary/10 group/drag",
+            !draggable && "cursor-not-allowed opacity-50"
           )}
         >
           <GripVertical className={cn(
             "h-4 w-4 text-muted-foreground transition-colors",
-            canWrite && "group-hover/drag:text-primary"
+            draggable && "group-hover/drag:text-primary"
           )} />
         </div>
       </TableCell>
@@ -81,18 +109,22 @@ export function NATRuleRow({ rule, ruleType, onEdit, onDelete, isDragging, canWr
       </TableCell>
 
       {/* Rule Type Specific Content */}
-      {ruleType === "source" && <SourceNATContent rule={rule as SourceNATRule} groups={groups} />}
-      {ruleType === "destination" && <DestinationNATContent rule={rule as DestinationNATRule} groups={groups} />}
+      {ruleType === "source" && <SourceNATContent rule={rule as SourceNATRule} getGroupMembers={groupMembersOf(groups)} />}
+      {ruleType === "destination" && (
+        <DestinationNATContent rule={rule as DestinationNATRule} getGroupMembers={groupMembersOf(groups)} />
+      )}
       {ruleType === "static" && <StaticNATContent rule={rule as StaticNATRule} />}
 
       {/* Actions */}
       <TableCell>
         {canWrite && (
-          <div className="flex items-center justify-end gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+          <div className="flex items-center justify-end gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
             <Button
               variant="ghost"
               size="icon"
               className="h-8 w-8"
+              aria-label={t("ruleRow.edit", { number: String(rule.rule_number) })}
+              disabled={actionsDisabled || editDisabled}
               onClick={onEdit}
             >
               <Pencil className="h-3.5 w-3.5" />
@@ -101,6 +133,8 @@ export function NATRuleRow({ rule, ruleType, onEdit, onDelete, isDragging, canWr
               variant="ghost"
               size="icon"
               className="h-8 w-8 text-destructive hover:text-destructive hover:bg-destructive/10"
+              aria-label={t("ruleRow.delete", { number: String(rule.rule_number) })}
+              disabled={actionsDisabled}
               onClick={onDelete}
             >
               <Trash2 className="h-3.5 w-3.5" />
@@ -150,19 +184,20 @@ function GroupTooltipBadge({ name, inv, members, isPort }: { name: string; inv: 
 
 interface NATEndpointCellProps {
   address?: string | null;
+  fqdn?: string | null;
   port?: string | null;
   group?: Record<string, string> | null;
-  getGroupMembers: (name: string) => string[];
+  getGroupMembers: GroupMembers;
 }
 
-function NATEndpointCell({ address, port, group, getGroupMembers }: NATEndpointCellProps) {
-  const t = useTranslations("nat");
+function NATEndpointCell({ address, fqdn, port, group, getGroupMembers }: NATEndpointCellProps) {
+  const tc = useTranslations("common");
   const addressGroups = group ? Object.entries(group).filter(([t]) => t !== "port-group") : [];
   const portGroupEntry = group?.["port-group"];
-  const hasAnything = address || addressGroups.length > 0 || port || portGroupEntry;
+  const hasAnything = address || fqdn || addressGroups.length > 0 || port || portGroupEntry;
 
   if (!hasAnything) {
-    return <span className="text-sm text-muted-foreground">{t("values.any")}</span>;
+    return <span className="text-sm text-muted-foreground">{tc("shown.any")}</span>;
   }
 
   return (
@@ -170,10 +205,13 @@ function NATEndpointCell({ address, port, group, getGroupMembers }: NATEndpointC
       {address && (
         <code className="text-xs bg-muted/50 px-2 py-1 rounded font-mono">{address}</code>
       )}
-      {addressGroups.map(([t, name]) => {
+      {fqdn && (
+        <code className="text-xs bg-muted/50 px-2 py-1 rounded font-mono break-all">{fqdn}</code>
+      )}
+      {addressGroups.map(([type, name]) => {
         const inv = name.startsWith("!");
         const display = inv ? name.substring(1) : name;
-        return <GroupTooltipBadge key={t} name={display} inv={inv} members={getGroupMembers(name)} />;
+        return <GroupTooltipBadge key={type} name={display} inv={inv} members={getGroupMembers(type, name)} />;
       })}
       {port && (
         <code className="text-xs bg-blue-500/10 text-blue-500 px-2 py-1 rounded font-mono">{port}</code>
@@ -181,21 +219,31 @@ function NATEndpointCell({ address, port, group, getGroupMembers }: NATEndpointC
       {portGroupEntry && (() => {
         const inv = portGroupEntry.startsWith("!");
         const display = inv ? portGroupEntry.substring(1) : portGroupEntry;
-        return <GroupTooltipBadge name={display} inv={inv} members={getGroupMembers(portGroupEntry)} isPort />;
+        return <GroupTooltipBadge name={display} inv={inv} members={getGroupMembers("port-group", portGroupEntry)} isPort />;
       })()}
     </div>
   );
 }
 
-function SourceNATContent({ rule, groups }: { rule: SourceNATRule; groups: FirewallGroup[] }) {
+/**
+ * A rule's translation as its table cell and the drag preview show it: `address:port`, then the
+ * redirect of a destination rule (it sends the match to the router itself, with or without a port).
+ */
+export function natTranslationText(translation: NATRuleTranslation | null | undefined, redirectLabel: string): string {
+  const target =
+    translation?.address || translation?.port
+      ? `${translation.address || "-"}${translation.port ? `:${translation.port}` : ""}`
+      : "";
+  const redirect = translation?.redirect
+    ? `${redirectLabel}${translation.redirect.port ? ` :${translation.redirect.port}` : ""}`
+    : "";
+  return [target, redirect].filter(Boolean).join(" ") || "-";
+}
+
+function SourceNATContent({ rule, getGroupMembers }: { rule: SourceNATRule; getGroupMembers: GroupMembers }) {
   const t = useTranslations("nat");
   const tc = useTranslations("common");
   const isMasquerade = rule.translation?.address === "masquerade";
-
-  const getGroupMembers = (groupName: string): string[] => {
-    const cleanName = groupName.startsWith("!") ? groupName.substring(1) : groupName;
-    return groups.find((g) => g.name === cleanName)?.members || [];
-  };
 
   return (
     <>
@@ -205,12 +253,13 @@ function SourceNATContent({ rule, groups }: { rule: SourceNATRule; groups: Firew
             {rule.protocol}
           </span>
         ) : (
-          <span className="text-sm text-muted-foreground">{t("values.all")}</span>
+          <span className="text-sm text-muted-foreground">{tc("shown.all")}</span>
         )}
       </TableCell>
       <TableCell>
         <NATEndpointCell
           address={rule.source?.address}
+          fqdn={rule.source?.fqdn}
           port={rule.source?.port}
           group={rule.source?.group}
           getGroupMembers={getGroupMembers}
@@ -219,6 +268,7 @@ function SourceNATContent({ rule, groups }: { rule: SourceNATRule; groups: Firew
       <TableCell>
         <NATEndpointCell
           address={rule.destination?.address}
+          fqdn={rule.destination?.fqdn}
           port={rule.destination?.port}
           group={rule.destination?.group}
           getGroupMembers={getGroupMembers}
@@ -231,8 +281,7 @@ function SourceNATContent({ rule, groups }: { rule: SourceNATRule; groups: Firew
           </Badge>
         ) : (
           <code className="text-xs bg-green-500/10 text-green-600 dark:text-green-400 px-2 py-1 rounded font-mono">
-            {rule.translation?.address || "-"}
-            {rule.translation?.port && `:${rule.translation.port}`}
+            {natTranslationText(rule.translation, t("fields.redirect"))}
           </code>
         )}
       </TableCell>
@@ -242,11 +291,11 @@ function SourceNATContent({ rule, groups }: { rule: SourceNATRule; groups: Firew
             const g = rule.outbound_interface.group;
             const inv = g.startsWith("!");
             const display = inv ? g.substring(1) : g;
-            return <GroupTooltipBadge name={display} inv={inv} members={getGroupMembers(g)} />;
+            return <GroupTooltipBadge name={display} inv={inv} members={getGroupMembers("interface-group", g)} />;
           })()
         ) : (
           <Badge variant="outline" className="font-mono text-xs">
-            {rule.outbound_interface?.name || t("values.any")}
+            {rule.outbound_interface?.name || tc("shown.any")}
           </Badge>
         )}
       </TableCell>
@@ -264,19 +313,16 @@ function SourceNATContent({ rule, groups }: { rule: SourceNATRule; groups: Firew
               : "bg-green-500/10 text-green-500 border-green-500/20"
           }
         >
-          {rule.disable ? t("ruleRow.disabled") : t("ruleRow.enabled")}
+          {rule.disable ? tc("disabled") : tc("enabled")}
         </Badge>
       </TableCell>
     </>
   );
 }
 
-function DestinationNATContent({ rule, groups }: { rule: DestinationNATRule; groups: FirewallGroup[] }) {
+function DestinationNATContent({ rule, getGroupMembers }: { rule: DestinationNATRule; getGroupMembers: GroupMembers }) {
   const t = useTranslations("nat");
-  const getGroupMembers = (groupName: string): string[] => {
-    const cleanName = groupName.startsWith("!") ? groupName.substring(1) : groupName;
-    return groups.find((g) => g.name === cleanName)?.members || [];
-  };
+  const tc = useTranslations("common");
 
   return (
     <>
@@ -286,12 +332,13 @@ function DestinationNATContent({ rule, groups }: { rule: DestinationNATRule; gro
             {rule.protocol}
           </span>
         ) : (
-          <span className="text-sm text-muted-foreground">{t("values.all")}</span>
+          <span className="text-sm text-muted-foreground">{tc("shown.all")}</span>
         )}
       </TableCell>
       <TableCell>
         <NATEndpointCell
           address={rule.source?.address}
+          fqdn={rule.source?.fqdn}
           port={rule.source?.port}
           group={rule.source?.group}
           getGroupMembers={getGroupMembers}
@@ -300,6 +347,7 @@ function DestinationNATContent({ rule, groups }: { rule: DestinationNATRule; gro
       <TableCell>
         <NATEndpointCell
           address={rule.destination?.address}
+          fqdn={rule.destination?.fqdn}
           port={rule.destination?.port}
           group={rule.destination?.group}
           getGroupMembers={getGroupMembers}
@@ -307,8 +355,7 @@ function DestinationNATContent({ rule, groups }: { rule: DestinationNATRule; gro
       </TableCell>
       <TableCell>
         <code className="text-xs bg-green-500/10 text-green-600 dark:text-green-400 px-2 py-1 rounded font-mono">
-          {rule.translation?.address || "-"}
-          {rule.translation?.port && `:${rule.translation.port}`}
+          {natTranslationText(rule.translation, t("fields.redirect"))}
         </code>
       </TableCell>
       <TableCell>
@@ -317,11 +364,11 @@ function DestinationNATContent({ rule, groups }: { rule: DestinationNATRule; gro
             const g = rule.inbound_interface.group;
             const inv = g.startsWith("!");
             const display = inv ? g.substring(1) : g;
-            return <GroupTooltipBadge name={display} inv={inv} members={getGroupMembers(g)} />;
+            return <GroupTooltipBadge name={display} inv={inv} members={getGroupMembers("interface-group", g)} />;
           })()
         ) : (
           <Badge variant="outline" className="font-mono text-xs">
-            {rule.inbound_interface?.name || t("values.any")}
+            {rule.inbound_interface?.name || tc("shown.any")}
           </Badge>
         )}
       </TableCell>
@@ -339,7 +386,7 @@ function DestinationNATContent({ rule, groups }: { rule: DestinationNATRule; gro
               : "bg-green-500/10 text-green-500 border-green-500/20"
           }
         >
-          {rule.disable ? t("ruleRow.disabled") : t("ruleRow.enabled")}
+          {rule.disable ? tc("disabled") : tc("enabled")}
         </Badge>
       </TableCell>
     </>
@@ -347,7 +394,7 @@ function DestinationNATContent({ rule, groups }: { rule: DestinationNATRule; gro
 }
 
 function StaticNATContent({ rule }: { rule: StaticNATRule }) {
-  const t = useTranslations("nat");
+  const tc = useTranslations("common");
   return (
     <>
       <TableCell>
@@ -362,7 +409,7 @@ function StaticNATContent({ rule }: { rule: StaticNATRule }) {
       </TableCell>
       <TableCell>
         <Badge variant="outline" className="font-mono text-xs">
-          {rule.inbound_interface || t("values.any")}
+          {rule.inbound_interface || tc("shown.any")}
         </Badge>
       </TableCell>
       <TableCell>

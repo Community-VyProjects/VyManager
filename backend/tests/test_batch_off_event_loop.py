@@ -34,6 +34,7 @@ OFFLOADED = [
 # Same offload, added for the remaining config readers and the batch
 # handlers in those files. Ids include the path so they stay unique.
 REMAINING_OFFLOADED = [
+    ("get_nat_config", "routers/nat/nat.py", "get_full_config", 1),
     ("get_config", "routers/nat64/nat64.py", "get_full_config", 1),
     ("batch_configure", "routers/nat64/nat64.py", "execute_batch", 1),
     ("reorder_nat64_rules", "routers/nat64/nat64.py", "execute_batch", 1),

@@ -33,14 +33,17 @@ const backendOnly: DestinationNATRule = {
   load_balance: { backends: [{ name: "10.0.0.2", weight: "50" }] },
 };
 
-const items = buildNatReorderItems("destination", [redirectOnly, backendOnly], [10, 20]);
+// Each rule goes back exactly as GET /config returned it, minus its number.
+const items = buildNatReorderItems([redirectOnly, backendOnly], [10, 20]);
 assert(items[0].old_number === 20 && items[0].new_number === 10, "number mapping lost");
-assert(items[0].rule_data.translation_redirect_port === "8080", "redirect port dropped");
-assert(items[0].rule_data.inbound_interface_name === "eth2", "inbound interface dropped");
-assert(!("translation_address" in items[0].rule_data), "empty translation address should be omitted");
+const redirectData = items[0].rule_data as Record<string, unknown>;
+assert(!("rule_number" in redirectData), "rule_number must not be sent");
+assert(JSON.stringify(redirectData.translation) === JSON.stringify({ redirect: { port: "8080" } }), "redirect port dropped");
+assert(JSON.stringify(redirectData.inbound_interface) === JSON.stringify({ name: "eth2" }), "inbound interface dropped");
+assert(!("translation_address" in redirectData), "no flattened keys may be sent");
+const backendData = items[1].rule_data as Record<string, unknown>;
 assert(
-  Array.isArray(items[1].rule_data.load_balance_backends) &&
-    (items[1].rule_data.load_balance_backends as { name: string }[])[0]?.name === "10.0.0.2",
+  JSON.stringify(backendData.load_balance) === JSON.stringify({ backends: [{ name: "10.0.0.2", weight: "50" }] }),
   "load-balance backend dropped",
 );
 
@@ -51,8 +54,10 @@ const portOnly: SourceNATRule = {
   log: false,
   translation: { port: "443" },
 };
-const sourceItems = buildNatReorderItems("source", [portOnly], [30]);
-assert(sourceItems[0].rule_data.translation_port === "443", "source translation port dropped");
+const sourceItems = buildNatReorderItems([portOnly], [30]);
+const { rule_number: _number, ...portData } = portOnly;
+void _number;
+assert(JSON.stringify(sourceItems[0].rule_data) === JSON.stringify(portData), "source rule changed on the way out");
 
 async function main(): Promise<void> {
   const originalPost = apiClient.post.bind(apiClient);

@@ -183,7 +183,7 @@ BATCH_BODY = {
 }
 REORDER_BODY = {
     "nat_type": "destination",
-    "rules": [{"old_number": 10, "new_number": 20, "rule_data": {"destination_fqdn": FQDN}}],
+    "rules": [{"old_number": 10, "new_number": 20, "rule_data": {"destination": {"fqdn": FQDN}}}],
 }
 
 
@@ -232,14 +232,23 @@ def test_modal_gates_both_fqdn_choices_on_capability(modal):
     text = (NET / f"{modal}.tsx").read_text()
     assert "fqdnSupported: boolean;" in text
     assert re.search(rf"export function {modal}\(\{{[^}}]*\bfqdnSupported\b[^}}]*\}}", text)
-    for prefix in ("source", "dest"):
-        gated = re.search(
-            r"\{fqdnSupported && \(\s*<div[^>]*>\s*"
-            rf'<RadioGroupItem value="fqdn" id="{prefix}-fqdn" />',
-            text,
-        )
-        assert gated, f"{modal} {prefix} FQDN radio is not gated"
-    assert text.count('value="fqdn"') == 2
+    # The modal hands the gate to the shared dialog, which renders one side editor per side.
+    assert "fqdnSupported={fqdnSupported}" in text
+    assert "{ fqdnSupported })" in text
+    shared = (NET / "NATRuleDialog.tsx").read_text()
+    gated = re.search(
+        r"\{fqdnSupported && \(\s*<div[^>]*>\s*"
+        r'<RadioGroupItem value="fqdn" id=\{`\$\{idPrefix\}-fqdn`\} />',
+        shared,
+    )
+    assert gated, f"{modal} FQDN radio is not gated"
+    assert shared.count('value="fqdn"') == 1
+    side_editor = re.search(
+        r'\{\(\["source", "destination"\] as const\)\.map\(\(side\) => \(\s*<TabsContent[^>]*>\s*<NATSideEditor(.*?)/>',
+        shared,
+        re.S,
+    )
+    assert side_editor and "fqdnSupported={fqdnSupported}" in side_editor.group(1)
 
 
 def test_page_passes_fqdn_capability_to_both_modals():

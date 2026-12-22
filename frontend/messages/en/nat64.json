@@ -7,27 +7,25 @@
     "addRule": "Add Rule",
     "noRulesSidebar": "No NAT64 rules configured. Add a rule to get started.",
     "ruleTitle": "Rule {number}",
-    "disabledBadge": "disabled",
-    "enabledBadge": "enabled",
     "poolCount": "{count, plural, one {# pool} other {# pools}}",
     "toggleFailed": "Toggle failed",
     "enable": "Enable",
     "disable": "Disable",
     "sourcePrefix": "Source Prefix",
-    "notSet": "not set",
     "matchMark": "Match Mark",
-    "none": "none",
     "translationPools": "Translation Pools",
     "addPool": "Add Pool",
     "poolNumber": "Pool #",
     "address": "Address",
-    "port": "Port",
     "protocol": "Protocol",
-    "protocolAll": "all",
     "noPools": "No translation pools configured",
     "emptyTitle": "NAT64 Translation",
     "emptyNoRules": "No rules configured. Add a NAT64 source rule to translate IPv6 traffic to IPv4 destinations.",
-    "emptySelect": "Select a rule from the sidebar to view its details and translation pools."
+    "emptySelect": "Select a rule from the sidebar to view its details and translation pools.",
+    "ruleNumbersExhausted": "Every rule number from {min} to {max} is in use",
+    "poolNumbersExhausted": "Every pool number from {min} to {max} is in use",
+    "editPool": "Edit pool {number}",
+    "deletePool": "Delete pool {number}"
   },
   "ruleDialog": {
     "editTitle": "Edit Rule {number}",
@@ -36,29 +34,23 @@
     "ruleNumber": "Rule Number",
     "autoAssigned": "(auto-assigned)",
     "descriptionPlaceholder": "IPv6 to IPv4 translation",
-    "sourcePrefix": "Source Prefix",
-    "matchMark": "Match Mark",
-    "matchMarkPlaceholder": "Optional firewall mark",
     "disableRule": "Disable rule",
     "sourcePrefixRequired": "Source prefix is required",
-    "matchMarkRange": "Match mark must be a number from {min} to {max}"
+    "matchMarkRange": "Match mark must be a number from {min} to {max}",
+    "sourcePrefixInvalid": "Source prefix must be an IPv6 prefix"
   },
   "poolDialog": {
     "editTitle": "Edit Pool {pool} (Rule {rule})",
     "addTitle": "Add Pool to Rule {rule}",
     "description": "Configure an IPv4 translation pool for NAT64 address mapping.",
     "poolNumber": "Pool Number",
-    "autoAssigned": "(auto-assigned)",
-    "address": "Address",
     "descriptionPlaceholder": "Translation pool description",
-    "port": "Port",
-    "protocol": "Protocol",
     "disablePool": "Disable pool",
     "addressRequired": "Address is required",
-    "portRequired": "Port is required"
+    "portRequired": "Port is required",
+    "portInvalid": "Port must be a port or port range"
   },
   "deleteDialog": {
-    "deleteFailed": "Delete failed",
     "ruleTitle": "Delete Rule {number}",
     "poolTitle": "Delete Pool {number}",
     "ruleMessage": "This will permanently delete Rule {rule}{pools, plural, =0 {} one { and its # translation pool} other { and its # translation pools}}. Remaining rules will be renumbered starting from 100.",
@@ -69,5 +61,6 @@
     "disableTitle": "Disable Rule {number}",
     "enableMessage": "Rule {number} will start translating traffic.",
     "disableMessage": "Rule {number} will stop translating traffic until it is enabled again."
-  }
+  },
+  "descriptionTooLong": "Description must be at most {max} bytes"
 }

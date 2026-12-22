@@ -1,104 +1,44 @@
 import type {
+  CGNATRule,
   DestinationNATRule,
   SourceNATRule,
   StaticNATRule,
 } from "./nat";
 
 export type ReorderableNATRule = SourceNATRule | DestinationNATRule | StaticNATRule;
-export type ReorderNATType = "source" | "destination" | "static";
+/** The rule lists the NAT page edits and drags (CGNAT has its own view). */
+export type ListNATType = "source" | "destination" | "static";
+export type ReorderNATType = ListNATType | "cgnat";
+
+/** A rule without its number, per rule type. */
+type WithoutNumber<R> = R extends { rule_number: number } ? Omit<R, "rule_number"> : never;
+
+/** A rule as `GET /config` returned it, without its number: the reorder route re-sets exactly these leaves. */
+export type NATRuleData = WithoutNumber<ReorderableNATRule | CGNATRule>;
 
 export interface NATReorderItem {
   old_number: number;
-  new_number: number;
-  rule_data: Record<string, unknown>;
+  /** null deletes the rule without re-creating it. */
+  new_number: number | null;
+  /** null only for a delete-only item. */
+  rule_data: NATRuleData | null;
 }
 
-export function flattenSourceRule(rule: SourceNATRule): Record<string, unknown> {
-  const data: Record<string, unknown> = {};
-  if (rule.description) data.description = rule.description;
-  if (rule.source?.address) data.source_address = rule.source.address;
-  if (rule.source?.fqdn) data.source_fqdn = rule.source.fqdn;
-  if (rule.source?.port) data.source_port = rule.source.port;
-  if (rule.source?.group) data.source_group = rule.source.group;
-  if (rule.destination?.address) data.destination_address = rule.destination.address;
-  if (rule.destination?.fqdn) data.destination_fqdn = rule.destination.fqdn;
-  if (rule.destination?.port) data.destination_port = rule.destination.port;
-  if (rule.destination?.group) data.destination_group = rule.destination.group;
-  if (rule.outbound_interface) {
-    const key = Object.keys(rule.outbound_interface)[0];
-    if (key === "name") data.outbound_interface_name = rule.outbound_interface[key];
-    else if (key === "group") data.outbound_interface_group = rule.outbound_interface[key];
-  }
-  if (rule.protocol) data.protocol = rule.protocol;
-  if (rule.packet_type) data.packet_type = rule.packet_type;
-  if (rule.translation?.address) data.translation_address = rule.translation.address;
-  if (rule.translation?.port) data.translation_port = rule.translation.port;
-  if (rule.translation?.options?.address_mapping) data.translation_options_address_mapping = rule.translation.options.address_mapping;
-  if (rule.translation?.options?.port_mapping) data.translation_options_port_mapping = rule.translation.options.port_mapping;
-  if (rule.load_balance?.hash) data.load_balance_hash = rule.load_balance.hash;
-  if (rule.load_balance?.backends?.length) data.load_balance_backends = rule.load_balance.backends;
-  if (rule.disable) data.disable = true;
-  if (rule.exclude) data.exclude = true;
-  if (rule.log) data.log = true;
-  return data;
-}
-
-export function flattenDestinationRule(rule: DestinationNATRule): Record<string, unknown> {
-  const data: Record<string, unknown> = {};
-  if (rule.description) data.description = rule.description;
-  if (rule.source?.address) data.source_address = rule.source.address;
-  if (rule.source?.fqdn) data.source_fqdn = rule.source.fqdn;
-  if (rule.source?.port) data.source_port = rule.source.port;
-  if (rule.source?.group) data.source_group = rule.source.group;
-  if (rule.destination?.address) data.destination_address = rule.destination.address;
-  if (rule.destination?.fqdn) data.destination_fqdn = rule.destination.fqdn;
-  if (rule.destination?.port) data.destination_port = rule.destination.port;
-  if (rule.destination?.group) data.destination_group = rule.destination.group;
-  if (rule.inbound_interface) {
-    const key = Object.keys(rule.inbound_interface)[0];
-    if (key === "name") data.inbound_interface_name = rule.inbound_interface[key];
-    else if (key === "group") data.inbound_interface_group = rule.inbound_interface[key];
-  }
-  if (rule.protocol) data.protocol = rule.protocol;
-  if (rule.packet_type) data.packet_type = rule.packet_type;
-  if (rule.translation?.address) data.translation_address = rule.translation.address;
-  if (rule.translation?.port) data.translation_port = rule.translation.port;
-  if (rule.translation?.options?.address_mapping) data.translation_options_address_mapping = rule.translation.options.address_mapping;
-  if (rule.translation?.options?.port_mapping) data.translation_options_port_mapping = rule.translation.options.port_mapping;
-  if (rule.translation?.redirect?.port) data.translation_redirect_port = rule.translation.redirect.port;
-  if (rule.load_balance?.hash) data.load_balance_hash = rule.load_balance.hash;
-  if (rule.load_balance?.backends?.length) data.load_balance_backends = rule.load_balance.backends;
-  if (rule.disable) data.disable = true;
-  if (rule.exclude) data.exclude = true;
-  if (rule.log) data.log = true;
-  return data;
-}
-
-export function flattenStaticRule(rule: StaticNATRule): Record<string, unknown> {
-  const data: Record<string, unknown> = {};
-  if (rule.description) data.description = rule.description;
-  if (rule.destination?.address) data.destination_address = rule.destination.address;
-  if (rule.inbound_interface) data.inbound_interface = rule.inbound_interface;
-  if (rule.translation?.address) data.translation_address = rule.translation.address;
-  if (rule.log) data.log = true;
-  return data;
-}
-
-function ruleData(natType: ReorderNATType, rule: ReorderableNATRule): Record<string, unknown> {
-  if (natType === "source") return flattenSourceRule(rule as SourceNATRule);
-  if (natType === "destination") return flattenDestinationRule(rule as DestinationNATRule);
-  return flattenStaticRule(rule as StaticNATRule);
+/** The rule's data without its number. */
+export function natRuleData<R extends ReorderableNATRule | CGNATRule>(rule: R): WithoutNumber<R> {
+  const { rule_number: _number, ...data } = rule;
+  void _number;
+  return data as unknown as WithoutNumber<R>;
 }
 
 /** Drag-save payload. Callers must not build a second field list. */
 export function buildNatReorderItems(
-  natType: ReorderNATType,
-  orderedRules: ReorderableNATRule[],
+  orderedRules: readonly (ReorderableNATRule | CGNATRule)[],
   newNumbers: number[],
 ): NATReorderItem[] {
   return orderedRules.map((rule, i) => ({
     old_number: rule.rule_number,
     new_number: newNumbers[i],
-    rule_data: ruleData(natType, rule),
+    rule_data: natRuleData(rule),
   }));
 }

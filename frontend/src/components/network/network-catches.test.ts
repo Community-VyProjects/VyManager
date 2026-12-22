@@ -10,6 +10,7 @@ const sources = [
     .filter((name) => name.endsWith(".tsx"))
     .map((name) => `src/components/network/${name}`),
   "src/app/network/nat/page.tsx",
+  "src/app/network/nat64/page.tsx",
   "src/app/network/nat66/page.tsx",
 ];
 
@@ -18,7 +19,7 @@ describe("the network screens' catches", () => {
     const inline: string[] = [];
     for (const path of sources) {
       const source = readFileSync(path, "utf8");
-      for (const match of source.matchAll(/\binstanceof\s+Error\b|\bthrownMessage\(/g)) {
+      for (const match of source.matchAll(/\binstanceof\s+Error\b|\bthrownMessage\(|\bas ApiError\)\.message\b/g)) {
         inline.push(`${path}:${source.slice(0, match.index).split("\n").length}`);
       }
     }
