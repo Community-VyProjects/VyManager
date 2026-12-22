@@ -129,7 +129,7 @@ export function LogTable({ output, isRunning, onClear }: LogTableProps) {
       const terms = search.trim().toLowerCase().split(/\s+/);
       result = result.filter((e) => {
         const haystack = `${e.timestamp} ${e.process} ${e.message} ${e.severity} ${t(`log.severities.${e.severity}`)}`.toLowerCase();
-        return terms.every((t) => haystack.includes(t));
+        return terms.every((term) => haystack.includes(term));
       });
     }
     return result;

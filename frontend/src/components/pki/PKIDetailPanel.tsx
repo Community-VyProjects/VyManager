@@ -126,7 +126,17 @@ function RevealableField({
     }
   };
 
-  if (!isMasked || !canReveal) return null;
+  if (!isMasked) return null;
+
+  // Without write permission the route refuses: say the value is stored, offer no Reveal.
+  if (!canReveal) {
+    return (
+      <div className="flex items-center justify-between">
+        <span className="text-sm font-medium">{label}</span>
+        <Badge variant="secondary" className="bg-green-500/10 text-green-600">{t("shared.present")}</Badge>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-2">

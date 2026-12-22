@@ -87,16 +87,13 @@ export function BackupRestoreModal({
 
   const busy = backupLoading || restoreLoading || previewLoading;
 
-  const close = () => {
-    reset();
-    onOpenChange(false);
-  };
-
   // Esc and an outside click wait for a request in flight, so its answer is not lost.
   const handleOpenChange = (next: boolean) => {
-    if (next) onOpenChange(true);
-    else if (!busy) close();
+    if (!next && busy) return;
+    onOpenChange(next);
   };
+
+  const close = () => onOpenChange(false);
 
   // -- Backup --
   const handleBackup = async () => {
@@ -166,7 +163,8 @@ export function BackupRestoreModal({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="sm:max-w-[560px]">
+      {/* The form is cleared once the dialog has closed, so a shown result does not flip back to the empty form while it fades out. */}
+      <DialogContent className="sm:max-w-[560px] max-h-[90vh] overflow-y-auto" onCloseAutoFocus={reset}>
         <DialogHeader>
           <DialogTitle>{t("backup.title")}</DialogTitle>
         </DialogHeader>
@@ -203,7 +201,7 @@ export function BackupRestoreModal({
                 value={backupPass}
                 onChange={(e) => setBackupPass(e.target.value)}
                 placeholder={t("backup.passPlaceholder")}
-                disabled={backupLoading}
+                disabled={busy}
               />
             </div>
             <div className="space-y-2">
@@ -214,7 +212,7 @@ export function BackupRestoreModal({
                 autoComplete="new-password"
                 value={backupConfirm}
                 onChange={(e) => setBackupConfirm(e.target.value)}
-                disabled={backupLoading}
+                disabled={busy}
               />
             </div>
 
@@ -224,7 +222,7 @@ export function BackupRestoreModal({
               <Button variant="outline" onClick={close} disabled={busy}>
                 {tc("cancel")}
               </Button>
-              <Button onClick={handleBackup} disabled={backupLoading}>
+              <Button onClick={handleBackup} disabled={busy}>
                 {backupLoading ? (
                   <>
                     <Loader2 className="mr-2 h-4 w-4 animate-spin" />
@@ -258,7 +256,7 @@ export function BackupRestoreModal({
                     type="file"
                     accept=".vymgr"
                     onChange={handleFileChange}
-                    disabled={restoreLoading}
+                    disabled={busy}
                   />
                   {file && (
                     <div className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -279,7 +277,7 @@ export function BackupRestoreModal({
                       setRestorePass(e.target.value);
                       setPreview(null);
                     }}
-                    disabled={restoreLoading}
+                    disabled={busy}
                   />
                 </div>
 
@@ -288,6 +286,7 @@ export function BackupRestoreModal({
                   <RadioGroup
                     value={mode}
                     onValueChange={(v) => setMode(v as RestoreMode)}
+                    disabled={busy}
                     className="gap-2"
                   >
                     <label className="flex items-start gap-3 rounded-lg border border-border p-3 cursor-pointer">
@@ -348,7 +347,7 @@ export function BackupRestoreModal({
                     <Button
                       variant={mode === "replace" ? "destructive" : "default"}
                       onClick={handleRestore}
-                      disabled={restoreLoading}
+                      disabled={busy}
                     >
                       {restoreLoading ? (
                         <>
@@ -363,7 +362,7 @@ export function BackupRestoreModal({
                       )}
                     </Button>
                   ) : (
-                    <Button onClick={handlePreview} disabled={!file || !restorePass || previewLoading}>
+                    <Button onClick={handlePreview} disabled={!file || !restorePass || busy}>
                       {previewLoading ? (
                         <>
                           <Loader2 className="mr-2 h-4 w-4 animate-spin" />

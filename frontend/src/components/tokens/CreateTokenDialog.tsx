@@ -153,19 +153,21 @@ export function CreateTokenDialog({ open, onOpenChange, onCreated }: CreateToken
   };
 
   // Closing waits for a create in flight: its answer holds the only copy of the token.
-  // The shown token does not outlive the dialog.
   const handleOpenChange = (next: boolean) => {
     if (!next && submitting) return;
-    if (!next) {
-      setCreatedToken(null);
-      setCopied(false);
-    }
     onOpenChange(next);
+  };
+
+  // The shown token does not outlive the dialog. Cleared once the dialog has closed, so the
+  // form does not flash back while it fades out.
+  const forgetToken = () => {
+    setCreatedToken(null);
+    setCopied(false);
   };
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="max-w-lg max-h-[85vh] overflow-y-auto">
+      <DialogContent className="max-w-lg max-h-[85vh] overflow-y-auto" onCloseAutoFocus={forgetToken}>
         {createdToken ? (
           <>
             <DialogHeader>

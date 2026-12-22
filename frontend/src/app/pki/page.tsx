@@ -61,7 +61,7 @@ function PKIPageInner() {
   const t = useTranslations("pki");
   const tc = useTranslations("common");
   const searchParams = useSearchParams();
-  const { canRead, canWrite } = usePermissions();
+  const { canRead, canWrite, isLoading: permissionsLoading } = usePermissions();
   const hasRead = canRead(FeatureGroup.PKI);
   const hasWrite = canWrite(FeatureGroup.PKI);
 
@@ -174,6 +174,21 @@ function PKIPageInner() {
       setConfirmSaving(false);
     }
   };
+
+  // While permissions load, `loading && !config` below shows the loading view.
+  if (!hasRead && !permissionsLoading) {
+    return (
+      <AppLayout>
+        <div className="flex items-center justify-center h-[calc(100vh-200px)]">
+          <div className="text-center space-y-4">
+            <Lock className="h-12 w-12 text-muted-foreground mx-auto" />
+            <p className="text-lg font-medium">{t("page.accessDenied")}</p>
+            <p className="text-sm text-muted-foreground">{t("page.noPermission")}</p>
+          </div>
+        </div>
+      </AppLayout>
+    );
+  }
 
   // Loading state
   if (loading && !config) {
