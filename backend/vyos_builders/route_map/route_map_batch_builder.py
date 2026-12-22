@@ -14,6 +14,8 @@ import unicodedata
 from typing import Any, Dict, List, Tuple, cast
 
 from vyos_builders.base import BatchBuilder
+from vyos_builders.value_checks import DESCRIPTION_MAX_LENGTH, choice, unquoted
+from vyos_builders.value_checks import description as _description
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.route_map.route_map import (
     MATCH_RPKI_EXTCOMMUNITY,
@@ -57,7 +59,6 @@ RANGES: Dict[str, Dict[str, int]] = {
     "evpn_rd_asn4": {"min": 65536, "max": U32_MAX},
     "evpn_rd_asn4_value": {"min": 0, "max": 65535},
 }
-DESCRIPTION_MAX_LENGTH = 255
 
 # Lab route-map name regex.
 _NAME = re.compile(r"[-_a-zA-Z0-9][\w\-\.\+]*", re.ASCII)
@@ -85,12 +86,6 @@ def _part(key: str, value: str) -> bool:
     return bounds["min"] <= int(value) <= bounds["max"]
 
 
-def _choice(label: str, value: str, allowed: Tuple[str, ...]) -> str:
-    if value not in allowed:
-        raise ValueError(f"{label} must be one of: {', '.join(allowed)}")
-    return value
-
-
 def _name(value: str, label: str = "route-map name") -> str:
     if not _NAME.fullmatch(value):
         raise ValueError(f"{label} must start with a letter, digit, hyphen or underscore "
@@ -107,7 +102,7 @@ def _word(label: str, value: str) -> str:
     """
     if not value or any(ch.isspace() or unicodedata.category(ch) == "Cc" for ch in value):
         raise ValueError(f"{label} must not be empty or contain whitespace or control characters")
-    return value
+    return unquoted(label, value)
 
 
 def _route_distinguisher(value: str) -> str:
@@ -134,13 +129,6 @@ def _route_distinguisher(value: str) -> str:
             f"match evpn rd must be ASN:NN (0-65535:0-{U32_MAX}), ASN4:NN (65536-{U32_MAX}:0-65535) "
             "or IPv4:NN (0-65535)"
         )
-    return value
-
-
-def _description(value: str) -> str:
-    # Lab regex `.{0,255}`: `.` takes no line break.
-    if len(value) > DESCRIPTION_MAX_LENGTH or "\n" in value or "\r" in value:
-        raise ValueError(f"description must be one line of at most {DESCRIPTION_MAX_LENGTH} characters")
     return value
 
 
@@ -305,7 +293,7 @@ class RouteMapBatchBuilder(BatchBuilder):
 
     def set_rule_action(self, name: str, rule: str, action: str) -> "RouteMapBatchBuilder":
         mapper = self._rule(name, rule)
-        return self.add_set(mapper.get_rule_action(name, rule, _choice("action", action, mapper.rule_actions())))
+        return self.add_set(mapper.get_rule_action(name, rule, choice("action", action, mapper.rule_actions())))
 
     def delete_rule_action(self, name: str, rule: str) -> "RouteMapBatchBuilder":
         return self.add_delete(self._rule(name, rule).get_rule_action_path(name, rule))
@@ -415,7 +403,7 @@ class RouteMapBatchBuilder(BatchBuilder):
 
     def set_match_origin(self, name: str, rule: str, origin: str) -> "RouteMapBatchBuilder":
         mapper = self._rule(name, rule)
-        return self.add_set(mapper.get_match_origin(name, rule, _choice("match origin", origin, mapper.origins())))
+        return self.add_set(mapper.get_match_origin(name, rule, choice("match origin", origin, mapper.origins())))
 
     def delete_match_origin(self, name: str, rule: str) -> "RouteMapBatchBuilder":
         return self.add_delete(self._rule(name, rule).get_match_origin_path(name, rule))
@@ -428,7 +416,7 @@ class RouteMapBatchBuilder(BatchBuilder):
 
     def set_match_rpki(self, name: str, rule: str, rpki: str) -> "RouteMapBatchBuilder":
         mapper = self._rule(name, rule)
-        return self.add_set(mapper.get_match_rpki(name, rule, _choice("match rpki", rpki, mapper.rpki_states())))
+        return self.add_set(mapper.get_match_rpki(name, rule, choice("match rpki", rpki, mapper.rpki_states())))
 
     def delete_match_rpki(self, name: str, rule: str) -> "RouteMapBatchBuilder":
         return self.add_delete(self._rule(name, rule).get_match_rpki_path(name, rule))
@@ -437,7 +425,7 @@ class RouteMapBatchBuilder(BatchBuilder):
         mapper = self._rule(name, rule)
         # The node check runs first, so 1.4 names the missing node.
         path = self._versioned_path(MATCH_RPKI_EXTCOMMUNITY, "get_match_rpki_extcommunity", name, rule, state)
-        _choice("match rpki-extcommunity", state, mapper.rpki_states())
+        choice("match rpki-extcommunity", state, mapper.rpki_states())
         return self.add_set(path)
 
     def delete_match_rpki_extcommunity(self, name: str, rule: str) -> "RouteMapBatchBuilder":
@@ -479,7 +467,7 @@ class RouteMapBatchBuilder(BatchBuilder):
 
     def set_match_evpn_route_type(self, name: str, rule: str, route_type: str) -> "RouteMapBatchBuilder":
         mapper = self._rule(name, rule)
-        value = _choice("match evpn route-type", route_type, mapper.evpn_route_types())
+        value = choice("match evpn route-type", route_type, mapper.evpn_route_types())
         return self.add_set(mapper.get_match_evpn_route_type(name, rule, value))
 
     def delete_match_evpn_route_type(self, name: str, rule: str) -> "RouteMapBatchBuilder":
@@ -595,7 +583,7 @@ class RouteMapBatchBuilder(BatchBuilder):
 
     def set_match_ip_nexthop_type(self, name: str, rule: str, nh_type: str) -> "RouteMapBatchBuilder":
         mapper = self._rule(name, rule)
-        value = _choice("match ip nexthop type", nh_type, mapper.nexthop_types())
+        value = choice("match ip nexthop type", nh_type, mapper.nexthop_types())
         return self.add_set(mapper.get_match_ip_nexthop_type(name, rule, value))
 
     def delete_match_ip_nexthop_type(self, name: str, rule: str) -> "RouteMapBatchBuilder":
@@ -631,7 +619,7 @@ class RouteMapBatchBuilder(BatchBuilder):
 
     def set_match_ipv6_nexthop_type(self, name: str, rule: str, nh_type: str) -> "RouteMapBatchBuilder":
         mapper = self._rule(name, rule)
-        value = _choice("match ipv6 nexthop type", nh_type, mapper.nexthop_types())
+        value = choice("match ipv6 nexthop type", nh_type, mapper.nexthop_types())
         return self.add_set(mapper.get_match_ipv6_nexthop_type(name, rule, value))
 
     def delete_match_ipv6_nexthop_type(self, name: str, rule: str) -> "RouteMapBatchBuilder":
@@ -677,7 +665,7 @@ class RouteMapBatchBuilder(BatchBuilder):
 
     def set_match_protocol(self, name: str, rule: str, protocol: str) -> "RouteMapBatchBuilder":
         mapper = self._rule(name, rule)
-        value = _choice("match protocol", protocol, mapper.protocols())
+        value = choice("match protocol", protocol, mapper.protocols())
         return self.add_set(mapper.get_match_protocol(name, rule, value))
 
     def delete_match_protocol(self, name: str, rule: str) -> "RouteMapBatchBuilder":
@@ -918,7 +906,7 @@ class RouteMapBatchBuilder(BatchBuilder):
 
     def set_origin(self, name: str, rule: str, origin: str) -> "RouteMapBatchBuilder":
         mapper = self._rule(name, rule)
-        return self.add_set(mapper.get_set_origin(name, rule, _choice("set origin", origin, mapper.origins())))
+        return self.add_set(mapper.get_set_origin(name, rule, choice("set origin", origin, mapper.origins())))
 
     def delete_set_origin(self, name: str, rule: str) -> "RouteMapBatchBuilder":
         return self.add_delete(self._rule(name, rule).get_set_origin_path(name, rule))
@@ -1043,7 +1031,7 @@ class RouteMapBatchBuilder(BatchBuilder):
 
     def set_metric_type(self, name: str, rule: str, metric_type: str) -> "RouteMapBatchBuilder":
         mapper = self._rule(name, rule)
-        value = _choice("set metric-type", metric_type, mapper.metric_types())
+        value = choice("set metric-type", metric_type, mapper.metric_types())
         return self.add_set(mapper.get_set_metric_type(name, rule, value))
 
     def delete_set_metric_type(self, name: str, rule: str) -> "RouteMapBatchBuilder":

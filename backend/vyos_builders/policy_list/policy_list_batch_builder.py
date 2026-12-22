@@ -10,30 +10,16 @@ import re
 from typing import Any, Dict, Self, cast
 
 from vyos_builders.base import BatchBuilder
+from vyos_builders.value_checks import DESCRIPTION_MAX_LENGTH, choice, unquoted
+from vyos_builders.value_checks import description as _description
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.policy_list import KIND_SPEC, POLICY_LIST_KINDS, PolicyListMapper
 
 # Lab syntax bounds (the same for every family, on 1.4 and 1.5).
 RANGES: Dict[str, Dict[str, int]] = {"rule": {"min": 1, "max": 65535}}
-# The lab regex `.{0,255}` counts bytes: 85 three-byte characters pass, 86 do not.
-DESCRIPTION_MAX_LENGTH = 255
 
 # ASCII: a Unicode digit is not a number the lab takes.
 _DECIMAL = re.compile(r"\d{1,6}", re.ASCII)
-
-
-def _unquoted(label: str, value: str) -> str:
-    # Both labs refuse a single or double quote in any value at set.
-    if "'" in value or '"' in value:
-        raise ValueError(f"{label} must not contain a quote character")
-    return value
-
-
-def _description(value: str) -> str:
-    # `.` takes no line break.
-    if len(value.encode("utf-8")) > DESCRIPTION_MAX_LENGTH or "\n" in value or "\r" in value:
-        raise ValueError(f"description must be one line of at most {DESCRIPTION_MAX_LENGTH} bytes")
-    return _unquoted("description", value)
 
 
 class PolicyListBatchBuilder(BatchBuilder):
@@ -57,7 +43,7 @@ class PolicyListBatchBuilder(BatchBuilder):
         pattern = self.mapper.name_pattern
         if pattern is not None and not re.fullmatch(pattern, name, re.ASCII):
             raise ValueError(f"{self.kind} name may only contain letters, digits, hyphen and underscore")
-        return _unquoted(f"{self.kind} name", name)
+        return unquoted(f"{self.kind} name", name)
 
     def _rule(self, rule: str) -> str:
         bounds = RANGES["rule"]
@@ -68,7 +54,7 @@ class PolicyListBatchBuilder(BatchBuilder):
     def _regex(self, value: str) -> str:
         fmt = self.mapper.regex_format()
         if fmt is None:
-            return _unquoted("regex", value)
+            return unquoted("regex", value)
         parts = len(value.split(":"))
         too_many = fmt["max_parts"] is not None and parts > fmt["max_parts"]
         if parts < fmt["min_parts"] or too_many or not set(value) <= set(fmt["characters"]):
@@ -112,9 +98,7 @@ class PolicyListBatchBuilder(BatchBuilder):
 
     def set_rule_action(self, name: str, rule: str, action: str) -> Self:
         """Set the rule action (permit or deny)."""
-        actions = self.mapper.rule_action_values()
-        if action not in actions:
-            raise ValueError(f"action must be one of: {', '.join(actions)}")
+        action = choice("action", action, self.mapper.rule_action_values())
         return self.add_set(self.mapper.get_rule_action(self._name(name), self._rule(rule), action))
 
     def set_rule_description(self, name: str, rule: str, description: str) -> Self:
