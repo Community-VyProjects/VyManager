@@ -3,8 +3,9 @@
  */
 
 import type { ApiTokenMetadata, CreateTokenRequest } from "@/lib/api/tokens";
+import { utcTime } from "@/lib/utc-timestamp";
 
-/** The longest name the backend's `TokenCreateRequest` accepts. */
+/** The longest name the backend's `TokenCreateRequest` accepts; the name field takes no more. */
 export const TOKEN_NAME_MAX = 100;
 
 /** The lifetimes the dialog offers, in days ("0" = no expiry); the backend accepts 1 to 3650. */
@@ -32,16 +33,14 @@ export const emptyTokenDraft = (): TokenDraft => ({
 });
 
 /** Message keys (namespace `admin`) of what stops a create. */
-export type TokenDraftProblem =
+type TokenDraftProblem =
   | "createToken.nameRequired"
-  | "createToken.nameTooLong"
   | "createToken.selectSite"
   | "createToken.selectInstance";
 
 export function tokenDraftProblem(draft: TokenDraft): TokenDraftProblem | null {
   const name = draft.name.trim();
   if (!name) return "createToken.nameRequired";
-  if (name.length > TOKEN_NAME_MAX) return "createToken.nameTooLong";
   if (draft.accessMode === "sites" && draft.siteIds.length === 0) return "createToken.selectSite";
   if (draft.accessMode === "instances" && draft.instanceIds.length === 0) return "createToken.selectInstance";
   return null;
@@ -60,15 +59,15 @@ export function tokenCreateRequest(draft: TokenDraft): CreateTokenRequest {
 
 export type TokenStatus = "revoked" | "expired" | "active";
 
-/** `now` is the time the list was read (milliseconds). */
+/** `now` is the time the list was read (milliseconds). The backend's timestamps are UTC without a zone. */
 export function tokenStatus(token: Pick<ApiTokenMetadata, "revoked_at" | "expires_at">, now: number): TokenStatus {
   if (token.revoked_at) return "revoked";
-  if (token.expires_at && new Date(token.expires_at).getTime() < now) return "expired";
+  if (token.expires_at && utcTime(token.expires_at) < now) return "expired";
   return "active";
 }
 
 /** What a token may reach: the instances it names, else the sites it names, else everything its owner can. */
-export type TokenAccess = { kind: "instances" | "sites"; count: number } | { kind: "all" };
+type TokenAccess = { kind: "instances" | "sites"; count: number } | { kind: "all" };
 
 export function tokenAccess(token: Pick<ApiTokenMetadata, "allowed_instance_ids" | "allowed_site_ids">): TokenAccess {
   if (token.allowed_instance_ids.length > 0) return { kind: "instances", count: token.allowed_instance_ids.length };

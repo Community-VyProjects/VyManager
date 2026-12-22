@@ -123,6 +123,40 @@ describe("the administration clients' failures", () => {
   });
 });
 
+describe("the user and token clients' requests", () => {
+  it("escape the ids they put into a path", async () => {
+    everyCall(() => Promise.resolve([]));
+    await userManagementService.getUser("u/1");
+    await userManagementService.getUserAssignments("u 1");
+    await userManagementService.updateUser("u?1", { name: "A" });
+    await userManagementService.deleteUser("u#1");
+    await userManagementService.removeAssignment("a/1");
+    await userManagementService.getInstanceUsers("i/1");
+    await tokenService.revoke("t/1");
+    assert.deepEqual(
+      calls.map((call) => `${call.method} ${call.endpoint}`),
+      [
+        "get /user-management/users/u%2F1",
+        "get /user-management/users/u%201/assignments",
+        "put /user-management/users/u%3F1",
+        "delete /user-management/users/u%231",
+        "delete /user-management/assignments/a%2F1",
+        "get /user-management/instances/i%2F1/users",
+        "delete /tokens/t%2F1",
+      ],
+    );
+  });
+
+  it("put every id into a path escaped, in all four clients", () => {
+    for (const file of ["user-management", "oauth", "organizations", "tokens"]) {
+      const source = readFileSync(`src/lib/api/${file}.ts`, "utf8");
+      for (const match of source.matchAll(/\$\{([^}]*)\}/g)) {
+        assert.match(match[1], /^(?:encodeURIComponent|providerPath)\(\w+\)$/, `${file}: ${match[0]}`);
+      }
+    }
+  });
+});
+
 describe("the OAuth client's requests", () => {
   it("go to the oauth-config route, which forwards to the backend, with the ids escaped", async () => {
     everyCall(() => Promise.resolve({ provider: {}, providers: [], mapping: {}, mappings: [] }));

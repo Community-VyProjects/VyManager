@@ -17,17 +17,11 @@ import {
 } from "@/components/ui/table";
 import { tokenService, type ApiTokenMetadata } from "@/lib/api/tokens";
 import { answeredMessage, answeredRun } from "@/lib/api-error";
+import { listRead, listReadFailed, type ListLoad } from "@/lib/list-load";
+import { utcDate } from "@/lib/utc-timestamp";
 import { cn } from "@/lib/utils";
 import { CreateTokenDialog } from "./CreateTokenDialog";
 import { tokenAccess, tokenRevocable, tokenStatus, type TokenStatus } from "./token-form";
-
-/** The answer of one read of the tokens, with the request it answers and the time it arrived. */
-interface TokensLoad {
-  reload: number;
-  tokens: ApiTokenMetadata[];
-  at: number;
-  error: string | null;
-}
 
 const NO_TOKENS: ApiTokenMetadata[] = [];
 
@@ -45,27 +39,30 @@ export function ApiTokensPanel() {
   const tc = useTranslations("common");
   const format = useFormatter();
 
-  // The tokens are read once, and again whenever `reload` is bumped.
+  // The tokens are read once, and again whenever `reload` is bumped. A failed read keeps the tokens
+  // of the last good one. `readAt` is when that good read arrived: expiry is judged against it.
   const [reload, setReload] = useState(0);
-  const [load, setLoad] = useState<TokensLoad | null>(null);
+  const [load, setLoad] = useState<ListLoad<ApiTokenMetadata> | null>(null);
+  const [readAt, setReadAt] = useState(0);
 
   useEffect(() => {
     let stale = false;
     tokenService
       .list()
       .then((tokens) => {
-        if (!stale) setLoad({ reload, tokens, at: Date.now(), error: null });
+        if (stale) return;
+        setLoad(listRead(reload, tokens));
+        setReadAt(Date.now());
       })
       .catch((err: unknown) => {
-        if (stale) return;
-        setLoad({ reload, tokens: NO_TOKENS, at: Date.now(), error: answeredMessage(err, t("tokens.loadFailed")) });
+        if (!stale) setLoad(listReadFailed(reload, answeredMessage(err, t("tokens.loadFailed"))));
       });
     return () => {
       stale = true;
     };
   }, [reload, t]);
 
-  const tokens = load?.tokens ?? NO_TOKENS;
+  const tokens = load?.rows ?? NO_TOKENS;
   const error = load?.error ?? null;
   // While a reload runs, nothing that opens a dialog is offered.
   const refreshing = load?.reload !== reload;
@@ -99,11 +96,13 @@ export function ApiTokensPanel() {
     onSuccess: reloadTokens,
   });
 
-  // The panel stays mounted across its reloads: a token they dropped, or show as revoked, closes the confirm.
+  // The panel stays mounted across its reloads: a token that a read no longer lists, or shows as
+  // revoked, closes the confirm.
   if (confirmOpen && !(revoking && tokenRevocable(tokens, revoking.id))) setConfirmOpen(false);
 
+  // The backend's timestamps are UTC without a zone.
   const date = (value: string | null) =>
-    value ? format.dateTime(new Date(value), { year: "numeric", month: "short", day: "numeric" }) : dash;
+    value ? format.dateTime(utcDate(value), { year: "numeric", month: "short", day: "numeric" }) : dash;
 
   return (
     <div className="space-y-4">
@@ -174,7 +173,7 @@ export function ApiTokensPanel() {
                 </TableRow>
               ) : (
                 tokens.map((token) => {
-                  const status = STATUS[tokenStatus(token, load.at)];
+                  const status = STATUS[tokenStatus(token, readAt)];
                   const access = tokenAccess(token);
                   const readOnly = token.scopes.includes("read");
                   return (

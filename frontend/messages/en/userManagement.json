@@ -21,7 +21,6 @@
     "manageAccess": "Manage Access",
     "deleteUser": "Delete User",
     "deleteConfirm": "Delete user <strong>{name}</strong>?",
-    "deleteWithAccessConfirm": "{count, plural, one {Delete user <strong>{name}</strong> and their access to # instance?} other {Delete user <strong>{name}</strong> and their access to # instances?}}",
     "deleteFailed": "Failed to delete user",
     "actionsFor": "Actions for {name}"
   },
@@ -33,15 +32,13 @@
     "createFailed": "Failed to create user",
     "editTitle": "Edit User",
     "createTitle": "Create User",
-    "editDescription": "Leave the password empty to keep the current one.",
+    "editDescription": "Passwords are changed through the password reset flow.",
     "createDescription": "You can assign them to instances later.",
     "email": "Email",
     "siteRole": "Site Role",
     "adminHint": "Can manage sites, instances, and users",
     "viewerHint": "Read-only access to assigned sites and instances",
-    "newPassword": "New Password",
     "passwordHint": "Must be at least {min} characters",
-    "confirmNewPassword": "Confirm New Password",
     "confirmPassword": "Confirm Password",
     "updating": "Updating...",
     "updateSubmit": "Update User",
@@ -57,7 +54,10 @@
     "viaSso": "via SSO",
     "managedInRoleMapping": "Managed in Role Mapping",
     "back": "Back to users",
-    "createdUpdated": "Created {created} · Updated {updated}"
+    "createdUpdated": "Created {created} · Updated {updated}",
+    "demoteTitle": "Change site role",
+    "demoteConfirm": "Change <strong>{name}</strong> from Admin to Viewer?",
+    "demoteSelfConfirm": "Change your own account <strong>{name}</strong> from Admin to Viewer?"
   },
   "grant": {
     "bulkDescription": "Apply one role and feature set to the selected grants.",

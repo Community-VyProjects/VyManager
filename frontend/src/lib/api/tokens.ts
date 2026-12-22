@@ -36,7 +36,7 @@ class TokenService {
   }
 
   async revoke(id: string): Promise<{ success: boolean }> {
-    return apiClient.delete<{ success: boolean }>(`/tokens/${id}`);
+    return apiClient.delete<{ success: boolean }>(`/tokens/${encodeURIComponent(id)}`);
   }
 }
 

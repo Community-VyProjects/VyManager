@@ -33,31 +33,30 @@ import {
   UserInstanceAssignment,
   SiteRole,
 } from "@/lib/api/user-management";
-import { answeredMessage } from "@/lib/api-error";
+import { answeredMessage, answeredRun } from "@/lib/api-error";
+import { listRead, listReadFailed, type ListLoad } from "@/lib/list-load";
+import { utcDate } from "@/lib/utc-timestamp";
 import { readGrantTargets, stillListed, type GrantTargets } from "@/components/authentication/authentication-form";
 import { UserGrantDialog } from "./UserGrantDialog";
 import {
   accessConfirmSubjectPresent,
+  demotionQuestionKey,
   isSsoGrant,
   roleValueKey,
   shownSiteRole,
+  siteRoleChangeAsks,
+  siteRoleLocked,
   type AccessConfirmSubject,
 } from "./user-form";
 
 interface ManageUserAccessViewProps {
   /** Read by the tab from its current list each render; the tab keys this view on the user's id. */
   user: UserListItem;
+  /** Who is signed in: taking their own administrator role away has its own question. */
+  callerId: string | null;
   onBack: () => void;
   /** Called after any change so the parent user list can refresh. */
   onChanged: () => void;
-}
-
-/** The answer of one read of the user's record and grants, with the request it answers. */
-interface AccessLoad {
-  reload: number;
-  detail: UserDetail | null;
-  assignments: UserInstanceAssignment[];
-  error: string | null;
 }
 
 /** The sites and instances a grant can name, with the request the answer is for. */
@@ -71,7 +70,7 @@ const NO_TARGETS: GrantTargets = { sites: [], instances: [] };
 
 const strong = (chunks: ReactNode) => <strong>{chunks}</strong>;
 
-export function ManageUserAccessView({ user, onBack, onChanged }: ManageUserAccessViewProps) {
+export function ManageUserAccessView({ user, callerId, onBack, onChanged }: ManageUserAccessViewProps) {
   const t = useTranslations("userManagement");
   // The grant list's words are the role mapping view's.
   const ta = useTranslations("authentication");
@@ -82,21 +81,22 @@ export function ManageUserAccessView({ user, onBack, onChanged }: ManageUserAcce
     return key ? ta(key) : role;
   };
 
-  // The user's record and grants, and the targets a grant can name, are read together and again
-  // whenever `reload` is bumped. The targets are a second read with its own error line.
+  // The user's grants, and the targets a grant can name, are read together and again whenever
+  // `reload` is bumped. The targets are a second read with its own error line. A failed read keeps
+  // the grants of the last good one, so a failure does not count as "the grant is gone".
   const [reload, setReload] = useState(0);
-  const [load, setLoad] = useState<AccessLoad | null>(null);
+  const [load, setLoad] = useState<ListLoad<UserInstanceAssignment> | null>(null);
   const [targetsLoad, setTargetsLoad] = useState<TargetsLoad | null>(null);
 
   useEffect(() => {
     let stale = false;
-    Promise.all([userManagementService.getUser(user.id), userManagementService.getUserAssignments(user.id)])
-      .then(([detail, assignments]) => {
-        if (!stale) setLoad({ reload, detail, assignments, error: null });
+    userManagementService
+      .getUserAssignments(user.id)
+      .then((assignments) => {
+        if (!stale) setLoad(listRead(reload, assignments));
       })
       .catch((err: unknown) => {
-        if (stale) return;
-        setLoad({ reload, detail: null, assignments: NO_ASSIGNMENTS, error: answeredMessage(err, t("access.loadFailed")) });
+        if (!stale) setLoad(listReadFailed(reload, answeredMessage(err, t("access.loadFailed"))));
       });
     readGrantTargets()
       .then((targets) => {
@@ -110,8 +110,27 @@ export function ManageUserAccessView({ user, onBack, onChanged }: ManageUserAcce
     };
   }, [user.id, reload, t, ta]);
 
-  const assignments = load?.assignments ?? NO_ASSIGNMENTS;
-  const detail = load?.detail ?? null;
+  // The user's record is read on its own, with the grants: only the created/updated line under the
+  // name shows it. That line is decoration, so when this read fails the line is left out and
+  // nothing else changes.
+  const [detail, setDetail] = useState<UserDetail | null>(null);
+
+  useEffect(() => {
+    let stale = false;
+    userManagementService
+      .getUser(user.id)
+      .then((record) => {
+        if (!stale) setDetail(record);
+      })
+      .catch(() => {
+        if (!stale) setDetail(null);
+      });
+    return () => {
+      stale = true;
+    };
+  }, [user.id, reload]);
+
+  const assignments = load?.rows ?? NO_ASSIGNMENTS;
   const error = load?.error ?? null;
   const targetsError = targetsLoad?.error ?? null;
   const targetsReady = targetsLoad !== null && targetsLoad.error === null;
@@ -124,7 +143,7 @@ export function ManageUserAccessView({ user, onBack, onChanged }: ManageUserAcce
     onChanged();
   };
 
-  // The site role is saved as soon as it is chosen: an edit, not a removal.
+  // Giving the administrator role is saved as soon as it is chosen; taking it away is asked first.
   const [roleChange, setRoleChange] = useState<{ from: SiteRole; to: SiteRole } | null>(null);
   const [savingSiteRole, setSavingSiteRole] = useState(false);
   const [siteRoleError, setSiteRoleError] = useState<string | null>(null);
@@ -140,21 +159,38 @@ export function ManageUserAccessView({ user, onBack, onChanged }: ManageUserAcce
   }>({ key: 0, existing: null, bulk: null });
   const [grantEditorOpen, setGrantEditorOpen] = useState(false);
 
-  // Removing one grant and removing the selected grants share one confirm.
+  // Removing one grant, removing the selected grants and a demotion share one confirm.
   const [confirmSubject, setConfirmSubject] = useState<AccessConfirmSubject | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
 
   const busy = refreshing || savingSiteRole;
+  // The SSO group mapping sets this user's site role on every login: it is not edited here.
+  const roleLocked = siteRoleLocked(user);
+
+  const openConfirm = (subject: AccessConfirmSubject) => {
+    setConfirmSubject(subject);
+    setConfirmOpen(true);
+  };
+
+  // The stored role changed: the Select shows it, and the user's record and the user list are read again.
+  const siteRoleChanged = (next: SiteRole) => {
+    setRoleChange({ from: user.site_role, to: next });
+    reloadAfterChange();
+  };
 
   const changeSiteRole = async (value: string) => {
     const next = value as SiteRole;
-    if (next === siteRole || busy) return;
-    setSavingSiteRole(true);
+    if (next === siteRole || busy || roleLocked) return;
     setSiteRoleError(null);
+    // The Select keeps showing the stored role until the demotion is confirmed and saved.
+    if (siteRoleChangeAsks(siteRole, next)) {
+      openConfirm({ kind: "demote", self: user.id === callerId });
+      return;
+    }
+    setSavingSiteRole(true);
     try {
       await userManagementService.updateUser(user.id, { site_role: next });
-      setRoleChange({ from: user.site_role, to: next });
-      onChanged();
+      siteRoleChanged(next);
     } catch (err) {
       setSiteRoleError(answeredMessage(err, t("access.siteRoleFailed")));
     } finally {
@@ -184,31 +220,45 @@ export function ManageUserAccessView({ user, onBack, onChanged }: ManageUserAcce
     setGrantEditorOpen(true);
   };
 
-  const openConfirm = (subject: AccessConfirmSubject) => {
-    setConfirmSubject(subject);
-    setConfirmOpen(true);
-  };
-
   const targetLabel = (grant: UserInstanceAssignment) =>
     grant.is_site_grant ? ta("roleMapping.wholeSite", { site: grant.site_name }) : grant.instance_name ?? grant.site_name;
 
   // The grants are removed one by one. When one fails, the list is read again and the confirm
-  // stays open with the failure: a retry removes the ones that are left.
+  // stays open with the failure, now asking about the ones that are left: a retry removes those.
   const removeGrants = async (ids: string[], failed: string) => {
-    let removed = 0;
+    const left = stillListed(ids, manualIds);
+    const asked = left.length;
     try {
-      for (const id of stillListed(ids, manualIds)) {
-        await userManagementService.removeAssignment(id);
-        removed += 1;
+      while (left.length > 0) {
+        await userManagementService.removeAssignment(left[0]);
+        left.shift();
       }
     } catch (err) {
-      if (removed > 0) reloadAfterChange();
-      throw new Error(answeredMessage(err, failed));
+      const message = answeredMessage(err, failed);
+      if (left.length < asked) {
+        if (ids.length > 1) openConfirm({ kind: "grants", ids: [...left] });
+        reloadAfterChange();
+      }
+      throw new Error(message);
     }
   };
 
   const pageConfirm = (subject: AccessConfirmSubject): PageConfirmAction => {
     const name = user.name || user.email;
+    if (subject.kind === "demote") {
+      return {
+        title: t("access.demoteTitle"),
+        description: t.rich(demotionQuestionKey(subject.self), { name, strong }),
+        confirmLabel: tc("apply"),
+        failedMessage: t("access.siteRoleFailed"),
+        destructive: true,
+        run: answeredRun(
+          () => userManagementService.updateUser(user.id, { site_role: SiteRole.VIEWER }),
+          t("access.siteRoleFailed"),
+        ),
+        onSuccess: () => siteRoleChanged(SiteRole.VIEWER),
+      };
+    }
     if (subject.kind === "grant") {
       return {
         title: ta("grant.deleteTitle"),
@@ -231,11 +281,13 @@ export function ManageUserAccessView({ user, onBack, onChanged }: ManageUserAcce
     };
   };
 
-  // The view stays mounted across its reloads: a subject they dropped closes the confirm.
-  if (confirmOpen && !(confirmSubject && accessConfirmSubjectPresent(confirmSubject, manualIds))) setConfirmOpen(false);
+  // The view stays mounted across its reloads: a subject that a read no longer lists closes the confirm.
+  const subjectPresent = !!confirmSubject && accessConfirmSubjectPresent(confirmSubject, { grantIds: manualIds, siteRole });
+  if (confirmOpen && !subjectPresent) setConfirmOpen(false);
 
   const isAdmin = siteRole === SiteRole.ADMIN;
-  const date = (value: string) => format.dateTime(new Date(value), { year: "numeric", month: "short", day: "numeric" });
+  // The backend's timestamps are UTC without a zone.
+  const date = (value: string) => format.dateTime(utcDate(value), { year: "numeric", month: "short", day: "numeric" });
 
   return (
     <div className="space-y-5">
@@ -264,7 +316,7 @@ export function ManageUserAccessView({ user, onBack, onChanged }: ManageUserAcce
         <div className="flex flex-wrap items-end gap-4">
           <div className="space-y-1.5">
             <Label htmlFor="access-site-role">{t("form.siteRole")}</Label>
-            <Select value={siteRole} onValueChange={changeSiteRole} disabled={!!user.sso_role_managed || busy}>
+            <Select value={siteRole} onValueChange={changeSiteRole} disabled={roleLocked || busy}>
               <SelectTrigger id="access-site-role" className="w-48">
                 <SelectValue />
               </SelectTrigger>
@@ -275,7 +327,7 @@ export function ManageUserAccessView({ user, onBack, onChanged }: ManageUserAcce
             </Select>
           </div>
           {savingSiteRole && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground mb-2" />}
-          {user.sso_role_managed && (
+          {roleLocked && (
             <p className="inline-flex items-center gap-1.5 text-xs text-muted-foreground mb-2">
               <Lock className="h-3 w-3" />
               {t("access.siteRoleSso")}
@@ -340,7 +392,7 @@ export function ManageUserAccessView({ user, onBack, onChanged }: ManageUserAcce
                   size="sm"
                   variant="outline"
                   onClick={() => openGrantEditor(null, rows.filter((r) => selected.includes(r.id)))}
-                  disabled={busy}
+                  disabled={busy || !targetsReady}
                 >
                   {ta("roleMapping.editSelected")}
                 </Button>
@@ -427,7 +479,7 @@ export function ManageUserAccessView({ user, onBack, onChanged }: ManageUserAcce
                           className="px-2"
                           aria-label={ta("grant.editNamed", { target })}
                           onClick={() => openGrantEditor(a)}
-                          disabled={busy}
+                          disabled={busy || !targetsReady}
                         >
                           <Pencil className="h-3.5 w-3.5" />
                         </Button>

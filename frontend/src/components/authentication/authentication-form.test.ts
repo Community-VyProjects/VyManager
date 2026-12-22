@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { WELL_KNOWN_PROVIDERS, type OAuthProviderConfig, type RoleMapping } from "@/lib/api/oauth";
 import {
@@ -6,7 +7,12 @@ import {
   addableProviders,
   catalogueEntryFor,
   discoveryExample,
+  featurePermsFrom,
+  grantFeatures,
+  grantTargets,
+  grantUsesFeatures,
   groupNames,
+  mappingGrantSeed,
   needsDiscoveryUrl,
   providerConfirmSubjectPresent,
   providerCreateInput,
@@ -206,6 +212,74 @@ describe("grant targets", () => {
     assert.deepEqual(stillListed(["a", "b", "c"], ["c", "a"]), ["a", "c"]);
     assert.deepEqual(stillListed(["a"], []), []);
   });
+
+  it("lists every site and every instance with its site, from the sites with their instances", () => {
+    const read = [
+      { site: { id: "s1", name: "Lab" }, instances: [{ id: "i1", name: "r1" }, { id: "i2", name: "r2" }] },
+      { site: { id: "s2", name: "Edge" }, instances: [] },
+    ] as unknown as Parameters<typeof grantTargets>[0];
+    assert.deepEqual(grantTargets(read), {
+      sites: [
+        { id: "s1", name: "Lab" },
+        { id: "s2", name: "Edge" },
+      ],
+      instances: [
+        { id: "i1", name: "r1", siteId: "s1", siteName: "Lab" },
+        { id: "i2", name: "r2", siteId: "s1", siteName: "Lab" },
+      ],
+    });
+    assert.deepEqual(grantTargets([]), { sites: [], instances: [] });
+  });
+});
+
+describe("the grant editor's choice", () => {
+  const features = [
+    { feature: "FIREWALL", canEdit: true, canView: true },
+    { feature: "NAT", canEdit: false, canView: true },
+  ];
+
+  it("is seeded from a rule's target, role and features", () => {
+    assert.deepEqual(mappingGrantSeed(rule({ instanceId: "i1", instanceRole: "OPERATOR", featurePermissions: features })), {
+      targetType: "instance",
+      targetId: "i1",
+      role: "OPERATOR",
+      features,
+    });
+    assert.deepEqual(mappingGrantSeed(rule({ siteId: "s1", instanceRole: "ADMIN" })), {
+      targetType: "site",
+      targetId: "s1",
+      role: "ADMIN",
+      features: [],
+    });
+    // A rule without an instance role is edited as the least one.
+    assert.equal(mappingGrantSeed(rule({ instanceId: "i1" })).role, "VIEWER");
+  });
+
+  it("round-trips the features through the tree", () => {
+    const perms = featurePermsFrom(features);
+    assert.deepEqual(perms, { FIREWALL: { canEdit: true, canView: true }, NAT: { canEdit: false, canView: true } });
+    assert.deepEqual(grantFeatures("OPERATOR", perms), features);
+    assert.deepEqual(grantFeatures("VIEWER", perms), features);
+  });
+
+  it("leaves out a feature with nothing ticked", () => {
+    assert.deepEqual(grantFeatures("VIEWER", { NAT: { canEdit: false, canView: false }, VRF: { canEdit: false, canView: true } }), [
+      { feature: "VRF", canEdit: false, canView: true },
+    ]);
+  });
+
+  it("is an empty feature list for ADMIN, which the backend stores in place of the old set", () => {
+    assert.equal(grantUsesFeatures("ADMIN"), false);
+    assert.equal(grantUsesFeatures("OPERATOR"), true);
+    assert.equal(grantUsesFeatures("VIEWER"), true);
+    // An empty list, never null: the role mapping update keeps the stored features for a null.
+    assert.deepEqual(grantFeatures("ADMIN", featurePermsFrom(features)), []);
+  });
+
+  it("mirrors how the backend reads a missing feature list", { skip: !existsSync("../backend") }, () => {
+    const handler = readFileSync("../backend/routers/oauth_config/oauth_config.py", "utf8");
+    assert.match(handler, /_fp_bind\(body\.featurePermissions\)\s+if body\.featurePermissions is not None\s+else existing\["featurePermissions"\]/);
+  });
 });
 
 describe("role mapping", () => {
@@ -216,11 +290,18 @@ describe("role mapping", () => {
     rule({ id: "m4", claimValue: "ops", siteRole: "VIEWER" }),
   ];
 
-  it("lists every mapped group once, with the group just added", () => {
-    assert.deepEqual(groupNames(mappings, null), ["admins", "ops"]);
-    assert.deepEqual(groupNames(mappings, "guests"), ["admins", "guests", "ops"]);
-    assert.deepEqual(groupNames(mappings, "ops"), ["admins", "ops"]);
-    assert.deepEqual(groupNames([], null), []);
+  it("lists every mapped group once, with the groups that exist only in the panel", () => {
+    assert.deepEqual(groupNames(mappings, []), ["admins", "ops"]);
+    assert.deepEqual(groupNames(mappings, ["guests"]), ["admins", "guests", "ops"]);
+    assert.deepEqual(groupNames(mappings, ["zeta", "guests"]), ["admins", "guests", "ops", "zeta"]);
+    assert.deepEqual(groupNames(mappings, ["ops"]), ["admins", "ops"]);
+    assert.deepEqual(groupNames([], []), []);
+  });
+
+  it("keeps a group whose only rule, its site role, was removed", () => {
+    const left = mappings.filter((mapping) => mapping.claimValue !== "admins");
+    assert.deepEqual(groupNames(left, []), ["ops"]);
+    assert.deepEqual(groupNames(left, ["admins"]), ["admins", "ops"]);
   });
 
   it("finds a group's site role in the rule without a target", () => {

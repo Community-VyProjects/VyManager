@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   UserManagementService,
+  FeatureGroup,
+  InstanceRole,
   SiteRole,
   type CreateUserRequest,
   type UpdateUserRequest,
@@ -12,6 +14,7 @@ import { existsSync, readFileSync } from "node:fs";
 import {
   PASSWORD_MIN,
   accessConfirmSubjectPresent,
+  assignmentGrantSeed,
   assignmentTargets,
   emptyUserDraft,
   isSsoGrant,
@@ -20,8 +23,14 @@ import {
   siteRoleHintKey,
   submitUserCreate,
   submitUserUpdate,
-  userDeleteQuestion,
+  demotionQuestionKey,
+  searchMatches,
+  shownUserManagementTab,
+  siteRoleChangeAsks,
+  siteRoleLocked,
+  userDeletable,
   userDraftFrom,
+  userManagementTabs,
   validateUserCreate,
   validateUserShared,
 } from "./user-form";
@@ -95,13 +104,13 @@ describe("user update", () => {
     assert.equal(service.updated.length, 0);
   });
 
-  it("deletes a cleared name", async () => {
+  it("clears a cleared name with an empty text, which the backend stores", async () => {
     const service = new RecordingUserService();
     const draft = userDraftFrom(storedUser);
-    draft.name = "";
+    draft.name = "  ";
     await submitUserUpdate(storedUser, draft, service);
     assert.equal(service.updated.length, 1);
-    assert.deepEqual(service.updated[0].data, { name: null });
+    assert.deepEqual(service.updated[0].data, { name: "" });
   });
 
   it("does not emit a delete for an already-empty name", async () => {
@@ -112,23 +121,34 @@ describe("user update", () => {
     assert.equal(service.updated.length, 0);
   });
 
-  it("omits a blank password so the stored secret is not resent", async () => {
+  it("never carries a password: the backend refuses every update that has one", async () => {
     const service = new RecordingUserService();
     const draft = userDraftFrom(storedUser);
     draft.name = "changed";
-    await submitUserUpdate(storedUser, draft, service);
-    assert.equal(service.updated.length, 1);
-    assert.equal("password" in service.updated[0].data, false);
-    assert.deepEqual(service.updated[0].data, { name: "changed" });
-  });
-
-  it("sends a new password when the operator filled one in", async () => {
-    const service = new RecordingUserService();
-    const draft = userDraftFrom(storedUser);
+    draft.email = "changed@example.com";
+    draft.siteRole = SiteRole.ADMIN;
     draft.password = "newsecret";
     draft.confirmPassword = "newsecret";
     await submitUserUpdate(storedUser, draft, service);
-    assert.deepEqual(service.updated[0].data, { password: "newsecret" });
+    assert.equal(service.updated.length, 1);
+    assert.equal("password" in service.updated[0].data, false);
+    assert.deepEqual(service.updated[0].data, { name: "changed", email: "changed@example.com", site_role: SiteRole.ADMIN });
+    // A draft that differs only by a password sends nothing.
+    const passwordOnly = { ...userDraftFrom(storedUser), password: "newsecret", confirmPassword: "newsecret" };
+    assert.equal(await submitUserUpdate(storedUser, passwordOnly, service), null);
+    assert.equal(service.updated.length, 1);
+  });
+
+  it("never sends the site role of a user whose role the SSO mapping sets", async () => {
+    const service = new RecordingUserService();
+    const managed = { ...storedUser, sso_role_managed: true };
+    const draft = { ...userDraftFrom(managed), siteRole: SiteRole.ADMIN, name: "changed" };
+    await submitUserUpdate(managed, draft, service);
+    assert.deepEqual(service.updated[0].data, { name: "changed" });
+    assert.equal(siteRoleLocked(managed), true);
+    assert.equal(siteRoleLocked(storedUser), false);
+    assert.equal(siteRoleLocked({ sso_role_managed: false }), false);
+    assert.equal(siteRoleLocked(null), false);
   });
 
   it("writes the stored id when the draft name was altered", async () => {
@@ -152,14 +172,21 @@ describe("the password rule", () => {
   it("takes a password of the shortest length and refuses one shorter", () => {
     assert.equal(validateUserCreate(draft("x".repeat(PASSWORD_MIN))), null);
     assert.equal(validateUserCreate(draft("x".repeat(PASSWORD_MIN - 1))), "form.passwordTooShort");
-    assert.equal(validateUserShared(draft("x".repeat(PASSWORD_MIN - 1))), "form.passwordTooShort");
-    assert.equal(validateUserShared(draft("x".repeat(PASSWORD_MIN), "other")), "form.passwordMismatch");
+    assert.equal(validateUserCreate(draft("x".repeat(PASSWORD_MIN), "other")), "form.passwordMismatch");
+    assert.equal(validateUserCreate(draft("")), "form.passwordTooShort");
+  });
+
+  it("is not checked on an edit, which has no password fields", () => {
+    assert.equal(validateUserShared(draft("short", "other")), null);
+    assert.equal(validateUserShared({ ...draft(""), email: "  " }), "form.emailRequired");
+    assert.equal(validateUserCreate({ ...draft("x".repeat(PASSWORD_MIN)), email: "" }), "form.emailRequired");
   });
 
   it("mirrors the backend's request models", { skip: !existsSync("../backend") }, () => {
     const models = readFileSync("../backend/routers/user_management.py", "utf8");
     assert.match(models, new RegExp(`password: str = Field\\(\\.\\.\\., min_length=${PASSWORD_MIN}\\)`));
-    assert.match(models, new RegExp(`password: Optional\\[str\\] = Field\\(None, min_length=${PASSWORD_MIN}\\)`));
+    // An update with any password is refused, which is why the edit dialog has no password field.
+    assert.match(models, /if body\.password is not None:[\s\S]{0,160}?status_code=400,\s*detail="Password updates not supported/);
   });
 });
 
@@ -186,11 +213,58 @@ describe("role labels", () => {
   });
 });
 
-describe("the user delete question", () => {
-  it("names the instance count only for a user who still has access", () => {
-    assert.deepEqual(userDeleteQuestion(0), { key: "users.deleteConfirm" });
-    assert.deepEqual(userDeleteQuestion(1), { key: "users.deleteWithAccessConfirm", count: 1 });
-    assert.deepEqual(userDeleteQuestion(7), { key: "users.deleteWithAccessConfirm", count: 7 });
+describe("a user row", () => {
+  it("offers no delete on the caller's own row, which the backend refuses", () => {
+    assert.equal(userDeletable("user-1", "user-1"), false);
+    assert.equal(userDeletable("user-2", "user-1"), true);
+    // Before the session is known every row keeps its delete; the backend still refuses the own one.
+    assert.equal(userDeletable("user-1", null), true);
+    assert.equal(userDeletable("user-1", undefined), true);
+  });
+
+  it("is found by any of its shown texts, also the translated role", () => {
+    const texts = ["Jane Doe", "jane@example.com", "ADMIN", "管理员"];
+    assert.equal(searchMatches("jane", texts), true);
+    assert.equal(searchMatches("  EXAMPLE.com ", texts), true);
+    assert.equal(searchMatches("admin", texts), true);
+    assert.equal(searchMatches("管理", texts), true);
+    assert.equal(searchMatches("viewer", texts), false);
+    assert.equal(searchMatches("", texts), true);
+    assert.equal(searchMatches("jane", [null, undefined, ""]), false);
+  });
+});
+
+describe("the user management tabs", () => {
+  it("offer users and instances to a System Administrator only, two-factor to everyone", () => {
+    assert.deepEqual(userManagementTabs({ administrator: true, showInstances: true }), ["users", "two-factor", "instances"]);
+    assert.deepEqual(userManagementTabs({ administrator: true, showInstances: false }), ["users", "two-factor"]);
+    assert.deepEqual(userManagementTabs({ administrator: false, showInstances: true }), ["two-factor"]);
+    assert.deepEqual(userManagementTabs({ administrator: false, showInstances: false }), ["two-factor"]);
+  });
+
+  it("show the picked tab while it is offered, else the first offered one", () => {
+    const all = userManagementTabs({ administrator: true, showInstances: true });
+    const own = userManagementTabs({ administrator: false, showInstances: true });
+    assert.equal(shownUserManagementTab(null, all), "users");
+    assert.equal(shownUserManagementTab("instances", all), "instances");
+    assert.equal(shownUserManagementTab(null, own), "two-factor");
+    // The session arrived, or the role was taken away, after a tab was picked.
+    assert.equal(shownUserManagementTab("users", own), "two-factor");
+    assert.equal(shownUserManagementTab("instances", ["users", "two-factor"]), "users");
+  });
+});
+
+describe("a site role change", () => {
+  it("asks first only when it takes the administrator role away", () => {
+    assert.equal(siteRoleChangeAsks(SiteRole.ADMIN, SiteRole.VIEWER), true);
+    assert.equal(siteRoleChangeAsks(SiteRole.VIEWER, SiteRole.ADMIN), false);
+    assert.equal(siteRoleChangeAsks(SiteRole.ADMIN, SiteRole.ADMIN), false);
+    assert.equal(siteRoleChangeAsks(SiteRole.VIEWER, SiteRole.VIEWER), false);
+  });
+
+  it("has its own question for the caller's own account", () => {
+    assert.equal(demotionQuestionKey(false), "access.demoteConfirm");
+    assert.equal(demotionQuestionKey(true), "access.demoteSelfConfirm");
   });
 });
 
@@ -208,16 +282,44 @@ describe("a user's grants", () => {
     );
   });
 
+  it("seed the grant editor with their target, role and features", () => {
+    assert.deepEqual(
+      assignmentGrantSeed({
+        is_site_grant: false,
+        site_id: "s1",
+        instance_id: "i1",
+        role: InstanceRole.OPERATOR,
+        feature_permissions: [{ feature: FeatureGroup.FIREWALL, can_edit: true, can_view: true }],
+      }),
+      {
+        targetType: "instance",
+        targetId: "i1",
+        role: "OPERATOR",
+        features: [{ feature: FeatureGroup.FIREWALL, canEdit: true, canView: true }],
+      },
+    );
+    assert.deepEqual(
+      assignmentGrantSeed({ is_site_grant: true, site_id: "s2", instance_id: null, role: InstanceRole.ADMIN, feature_permissions: [] }),
+      { targetType: "site", targetId: "s2", role: "ADMIN", features: [] },
+    );
+  });
+
   it("are read-only when the SSO group mapping made them", () => {
     assert.equal(isSsoGrant({ assigned_by: "sso" }), true);
     assert.equal(isSsoGrant({ assigned_by: "user-1" }), false);
   });
 
   it("keep their confirm while the grant, or one of the selected grants, is listed", () => {
-    assert.equal(accessConfirmSubjectPresent({ kind: "grant", id: "g1", target: "r1" }, ["g1", "g2"]), true);
-    assert.equal(accessConfirmSubjectPresent({ kind: "grant", id: "g3", target: "r1" }, ["g1", "g2"]), false);
-    assert.equal(accessConfirmSubjectPresent({ kind: "grants", ids: ["g3", "g2"] }, ["g1", "g2"]), true);
-    assert.equal(accessConfirmSubjectPresent({ kind: "grants", ids: ["g3"] }, ["g1", "g2"]), false);
-    assert.equal(accessConfirmSubjectPresent({ kind: "grants", ids: [] }, ["g1", "g2"]), false);
+    const shown = { grantIds: ["g1", "g2"], siteRole: SiteRole.VIEWER };
+    assert.equal(accessConfirmSubjectPresent({ kind: "grant", id: "g1", target: "r1" }, shown), true);
+    assert.equal(accessConfirmSubjectPresent({ kind: "grant", id: "g3", target: "r1" }, shown), false);
+    assert.equal(accessConfirmSubjectPresent({ kind: "grants", ids: ["g3", "g2"] }, shown), true);
+    assert.equal(accessConfirmSubjectPresent({ kind: "grants", ids: ["g3"] }, shown), false);
+    assert.equal(accessConfirmSubjectPresent({ kind: "grants", ids: [] }, shown), false);
+  });
+
+  it("keep the demotion's confirm while the user is still a System Administrator", () => {
+    assert.equal(accessConfirmSubjectPresent({ kind: "demote", self: false }, { grantIds: [], siteRole: SiteRole.ADMIN }), true);
+    assert.equal(accessConfirmSubjectPresent({ kind: "demote", self: true }, { grantIds: [], siteRole: SiteRole.VIEWER }), false);
   });
 });

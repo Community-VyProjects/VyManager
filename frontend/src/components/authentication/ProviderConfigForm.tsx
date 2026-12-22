@@ -72,7 +72,7 @@ export function ProviderConfigForm({ provider, existing, onSaved, onCancel, onBu
   };
 
   return (
-    <form onSubmit={handleSubmit} className="min-w-0 space-y-4">
+    <form onSubmit={handleSubmit} noValidate className="min-w-0 space-y-4">
       <fieldset disabled={saving} className="min-w-0 space-y-4">
         {/* The callback URL has to be registered at the provider first. */}
         <CallbackUrlBox providerId={provider.providerId} />

@@ -33,10 +33,11 @@ import {
   RoleMapping,
 } from "@/lib/api/oauth";
 import { answeredMessage, answeredRun } from "@/lib/api-error";
+import { listRead, listReadFailed, type ListLoad } from "@/lib/list-load";
+import { DEFAULT_GROUPS_CLAIM } from "@/lib/sso-role-mapping";
 import { roleValueKey } from "@/components/user-management/user-form";
 import { GrantEditorDialog } from "./GrantEditorDialog";
 import {
-  DEFAULT_GROUPS_CLAIM,
   SITE_ROLE_NONE,
   groupNames,
   readGrantTargets,
@@ -56,13 +57,6 @@ interface RoleMappingManagerProps {
   onProviderChanged: () => void;
 }
 
-/** The answer of one read of the provider's rules, with the request it answers. */
-interface MappingsLoad {
-  reload: number;
-  mappings: RoleMapping[];
-  error: string | null;
-}
-
 /** The sites and instances a grant can name, with the request the answer is for. */
 interface TargetsLoad extends GrantTargets {
   reload: number;
@@ -74,6 +68,8 @@ const NO_TARGETS: GrantTargets = { sites: [], instances: [] };
 
 const strong = (chunks: ReactNode) => <strong>{chunks}</strong>;
 const dash = <span className="text-muted-foreground">—</span>;
+/** What stands for a target without a known name, also in a control's name and a question. */
+const UNKNOWN_NAME = "—";
 
 export function RoleMappingManager({
   provider,
@@ -94,9 +90,10 @@ export function RoleMappingManager({
   const [settingsError, setSettingsError] = useState<string | null>(null);
 
   // The rules, and the targets a grant can name, are read together and again whenever `reload` is
-  // bumped. The targets are a second read with its own error line.
+  // bumped. The targets are a second read with its own error line. A failed read keeps the rules
+  // of the last good one, so a failure does not count as "the group or the grant is gone".
   const [reload, setReload] = useState(0);
-  const [load, setLoad] = useState<MappingsLoad | null>(null);
+  const [load, setLoad] = useState<ListLoad<RoleMapping> | null>(null);
   const [targetsLoad, setTargetsLoad] = useState<TargetsLoad | null>(null);
 
   useEffect(() => {
@@ -104,10 +101,10 @@ export function RoleMappingManager({
     oauthConfigService
       .listMappings(provider.providerId)
       .then((mappings) => {
-        if (!stale) setLoad({ reload, mappings, error: null });
+        if (!stale) setLoad(listRead(reload, mappings));
       })
       .catch((err: unknown) => {
-        if (!stale) setLoad({ reload, mappings: NO_MAPPINGS, error: answeredMessage(err, t("roleMapping.loadFailed")) });
+        if (!stale) setLoad(listReadFailed(reload, answeredMessage(err, t("roleMapping.loadFailed"))));
       });
     readGrantTargets()
       .then((targets) => {
@@ -122,7 +119,7 @@ export function RoleMappingManager({
     };
   }, [provider.providerId, reload, t]);
 
-  const mappings = load?.mappings ?? NO_MAPPINGS;
+  const mappings = load?.rows ?? NO_MAPPINGS;
   const error = load?.error ?? null;
   const sites = targetsLoad?.sites ?? NO_TARGETS.sites;
   const instances = targetsLoad?.instances ?? NO_TARGETS.instances;
@@ -132,12 +129,15 @@ export function RoleMappingManager({
   const refreshing = load?.reload !== reload || targetsLoad?.reload !== reload;
   const reloadMappings = () => setReload((count) => count + 1);
 
-  // A group typed here has no rule until a site role or a grant is saved for it.
-  const [addedGroup, setAddedGroup] = useState<string | null>(null);
+  // The groups that exist only in this panel: one typed here has no rule until a site role or a
+  // grant is saved for it, and one whose site role was removed may be left without a rule.
+  const [panelGroups, setPanelGroups] = useState<string[]>([]);
   const [pickedGroup, setPickedGroup] = useState<string | null>(null);
   const [addingGroup, setAddingGroup] = useState(false);
   const [newGroupName, setNewGroupName] = useState("");
-  const groups = groupNames(mappings, addedGroup);
+  const groups = groupNames(mappings, panelGroups);
+  const keepGroup = (group: string) => setPanelGroups((names) => (names.includes(group) ? names : [...names, group]));
+  const dropGroup = (group: string) => setPanelGroups((names) => names.filter((name) => name !== group));
   // The picked group stays shown only while it is still listed.
   const selectedGroup = pickedGroup !== null && groups.includes(pickedGroup) ? pickedGroup : null;
 
@@ -161,12 +161,15 @@ export function RoleMappingManager({
 
   const busy = refreshing || savingSiteRole;
 
-  const siteName = (id: string) => sites.find((s) => s.id === id)?.name ?? id;
-  const instanceName = (id: string) => instances.find((i) => i.id === id)?.name ?? id;
-  const targetLabel = (mapping: RoleMapping) =>
-    mapping.siteId
-      ? t("roleMapping.wholeSite", { site: siteName(mapping.siteId) })
-      : instanceName(mapping.instanceId ?? "");
+  // A target whose name is not known (the targets read failed, or the target is gone) is shown as
+  // a dash, never as its raw id.
+  const siteName = (id: string) => sites.find((s) => s.id === id)?.name ?? null;
+  const instanceName = (id: string) => instances.find((i) => i.id === id)?.name ?? null;
+  const targetLabel = (mapping: RoleMapping) => {
+    const name = mapping.siteId ? siteName(mapping.siteId) : instanceName(mapping.instanceId ?? "");
+    if (name === null) return UNKNOWN_NAME;
+    return mapping.siteId ? t("roleMapping.wholeSite", { site: name }) : name;
+  };
 
   const groupRows = selectedGroup ? mappings.filter((m) => m.claimValue === selectedGroup) : NO_MAPPINGS;
   const siteRoleRow = selectedGroup ? siteRoleRule(mappings, selectedGroup) : null;
@@ -175,7 +178,7 @@ export function RoleMappingManager({
   // Stable, meaningful order: whole-site grants first, then instances, each by
   // display name (id as final tiebreaker so rows never jump after an edit).
   const sortKey = (m: RoleMapping) =>
-    m.siteId ? `0:${siteName(m.siteId)}` : `1:${instanceName(m.instanceId ?? "")}`;
+    m.siteId ? `0:${siteName(m.siteId) ?? ""}` : `1:${instanceName(m.instanceId ?? "") ?? ""}`;
   const grantRows = groupRows
     .filter((m) => m.instanceId || m.siteId)
     .sort((a, b) => sortKey(a).localeCompare(sortKey(b)) || a.id.localeCompare(b.id));
@@ -258,24 +261,30 @@ export function RoleMappingManager({
   // A group that has no rule yet exists only on this screen: it goes without a question.
   const openDeleteGroup = (group: string) => {
     if (!mappings.some((mapping) => mapping.claimValue === group)) {
-      setAddedGroup(null);
+      dropGroup(group);
       return;
     }
     openConfirm({ kind: "group", group });
   };
 
   // The rules are deleted one by one. When one fails, the list is read again and the confirm stays
-  // open with the failure: a retry deletes the ones that are left.
-  const deleteRules = async (ids: string[], failed: string) => {
-    let deleted = 0;
+  // open with the failure; `onPartFailure` gets the ids that are left, so a question that shows a
+  // count asks about those. A retry deletes the ones that are left.
+  const deleteRules = async (ids: string[], failed: string, onPartFailure?: (left: string[]) => void) => {
+    const left = stillListed(ids, mappings.map((mapping) => mapping.id));
+    const asked = left.length;
     try {
-      for (const id of stillListed(ids, mappings.map((mapping) => mapping.id))) {
-        await oauthConfigService.deleteMapping(provider.providerId, id);
-        deleted += 1;
+      while (left.length > 0) {
+        await oauthConfigService.deleteMapping(provider.providerId, left[0]);
+        left.shift();
       }
     } catch (err) {
-      if (deleted > 0) reloadMappings();
-      throw new Error(answeredMessage(err, failed));
+      const message = answeredMessage(err, failed);
+      if (left.length < asked) {
+        onPartFailure?.([...left]);
+        reloadMappings();
+      }
+      throw new Error(message);
     }
   };
 
@@ -294,7 +303,7 @@ export function RoleMappingManager({
               t("roleMapping.deleteGroupFailed"),
             ),
           onSuccess: () => {
-            if (addedGroup === subject.group) setAddedGroup(null);
+            dropGroup(subject.group);
             reloadMappings();
           },
         };
@@ -309,7 +318,11 @@ export function RoleMappingManager({
             () => oauthConfigService.deleteMapping(provider.providerId, subject.mappingId),
             tu("access.siteRoleFailed"),
           ),
-          onSuccess: reloadMappings,
+          // A group without grants has no rule left: it stays listed and selected as a panel-only group.
+          onSuccess: () => {
+            keepGroup(subject.group);
+            reloadMappings();
+          },
         };
       case "grant":
         return {
@@ -328,13 +341,16 @@ export function RoleMappingManager({
           confirmLabel: tc("delete"),
           failedMessage: t("roleMapping.deleteGrantsFailed"),
           destructive: true,
-          run: () => deleteRules(subject.ids, t("roleMapping.deleteGrantsFailed")),
+          run: () =>
+            deleteRules(subject.ids, t("roleMapping.deleteGrantsFailed"), (left) =>
+              openConfirm({ kind: "grants", group: subject.group, ids: left }),
+            ),
           onSuccess: reloadMappings,
         };
     }
   };
 
-  // The view stays mounted across its reloads: a subject they dropped closes the confirm.
+  // The view stays mounted across its reloads: a subject that a read no longer lists closes the confirm.
   const subjectPresent = !!confirmSubject && roleMappingConfirmSubjectPresent(confirmSubject, mappings);
   if (confirmOpen && !subjectPresent) setConfirmOpen(false);
 
@@ -342,7 +358,7 @@ export function RoleMappingManager({
     const name = newGroupName.trim();
     if (!name) return;
     // A name that is already listed selects that group.
-    if (!groups.includes(name)) setAddedGroup(name);
+    if (!groups.includes(name)) keepGroup(name);
     selectGroup(name);
     setNewGroupName("");
     setAddingGroup(false);
@@ -568,7 +584,7 @@ export function RoleMappingManager({
                             size="sm"
                             variant="outline"
                             onClick={() => openGrantEditor(null, grantRows.filter((g) => selected.includes(g.id)))}
-                            disabled={busy}
+                            disabled={busy || !targetsReady}
                           >
                             {t("roleMapping.editSelected")}
                           </Button>
@@ -611,12 +627,12 @@ export function RoleMappingManager({
                                 {m.siteId ? (
                                   <span className="inline-flex items-center gap-1.5 rounded-md bg-blue-500/10 text-blue-600 dark:text-blue-400 px-2 py-0.5 font-medium">
                                     <Building2 className="h-3.5 w-3.5" />
-                                    {target}
+                                    {target === UNKNOWN_NAME ? dash : target}
                                   </span>
                                 ) : (
                                   <span className="inline-flex items-center gap-1.5 rounded-md bg-muted px-2 py-0.5 font-medium">
                                     <Server className="h-3.5 w-3.5" />
-                                    {target}
+                                    {target === UNKNOWN_NAME ? dash : target}
                                   </span>
                                 )}
                                 <span className="text-muted-foreground">→</span>
@@ -634,7 +650,7 @@ export function RoleMappingManager({
                                   className="px-2"
                                   aria-label={t("grant.editNamed", { target })}
                                   onClick={() => openGrantEditor(m)}
-                                  disabled={busy}
+                                  disabled={busy || !targetsReady}
                                 >
                                   <Pencil className="h-3.5 w-3.5" />
                                 </Button>

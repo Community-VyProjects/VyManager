@@ -54,7 +54,6 @@
     "MEMBER": "成员"
   },
   "switcher": {
-    "switch": "切换组织",
     "organization": "组织"
   },
   "tokens": {
@@ -105,7 +104,6 @@
     "noSites": "没有可用的站点。",
     "noInstancesInSite": "没有实例。",
     "submit": "创建令牌",
-    "nameRequired": "令牌名称为必填项",
-    "nameTooLong": "令牌名称不能超过 {max} 个字符"
+    "nameRequired": "令牌名称为必填项"
   }
 }

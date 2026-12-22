@@ -5,16 +5,7 @@ import { useTranslations } from "next-intl";
 import { useSessionStore } from "@/store/session-store";
 import { userManagementService, FeatureGroup, PermissionLevel } from "@/lib/api/user-management";
 import { answeredMessage } from "@/lib/api-error";
-
-interface PermissionsState {
-  /** The instance this answer is for ("" without one); null before the first answer. */
-  answeredFor: string | null;
-  permissions: Record<string, string>;
-  hasActiveSession: boolean;
-  instanceId?: string;
-  // The backend's own message, or `{ key }` for the built-in fallback translated on render.
-  error: string | { key: "fetchFailed" } | null;
-}
+import { NO_PERMISSIONS, permissionsAfterFailure, type PermissionsState } from "./permissions-state";
 
 /**
  * usePermissions Hook
@@ -37,12 +28,7 @@ export function usePermissions() {
   const t = useTranslations("miscLib");
   const { activeSession } = useSessionStore();
   const instanceKey = activeSession?.instance_id ?? "";
-  const [state, setState] = useState<PermissionsState>({
-    answeredFor: null,
-    permissions: {},
-    hasActiveSession: false,
-    error: null,
-  });
+  const [state, setState] = useState<PermissionsState>(NO_PERMISSIONS);
 
   // Read when the component mounts and again when the active instance changes.
   useEffect(() => {
@@ -61,12 +47,10 @@ export function usePermissions() {
       })
       .catch((err: unknown) => {
         if (stale) return;
-        // The permissions of the last answer stay; only the failure is added.
-        setState((previous) => ({
-          ...previous,
-          answeredFor: instanceKey,
-          error: answeredMessage(err, "") || { key: "fetchFailed" },
-        }));
+        // The last answer stays only when it was for this instance.
+        setState((previous) =>
+          permissionsAfterFailure(previous, instanceKey, answeredMessage(err, "") || { key: "fetchFailed" }),
+        );
       });
     return () => {
       stale = true;

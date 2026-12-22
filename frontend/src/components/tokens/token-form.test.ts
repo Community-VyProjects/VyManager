@@ -23,10 +23,9 @@ describe("a token draft", () => {
 
   it("needs a name the backend takes", () => {
     assert.equal(tokenDraftProblem(draft({ name: "   " })), "createToken.nameRequired");
+    assert.equal(tokenDraftProblem(draft({ name: "" })), "createToken.nameRequired");
+    // The name field takes no more than the longest name, so length is not a problem of the draft.
     assert.equal(tokenDraftProblem(draft({ name: "x".repeat(TOKEN_NAME_MAX) })), null);
-    assert.equal(tokenDraftProblem(draft({ name: "x".repeat(TOKEN_NAME_MAX + 1) })), "createToken.nameTooLong");
-    // Spaces around the name are not sent, so they do not count.
-    assert.equal(tokenDraftProblem(draft({ name: ` ${"x".repeat(TOKEN_NAME_MAX)} ` })), null);
   });
 
   it("needs a pick for the access mode chosen, and only for that one", () => {
@@ -72,6 +71,14 @@ describe("a listed token", () => {
     assert.equal(tokenStatus({ revoked_at: null, expires_at: "2026-05-31T23:59:59Z" }, now), "expired");
     assert.equal(tokenStatus({ revoked_at: null, expires_at: "2026-06-01T00:00:01Z" }, now), "active");
     assert.equal(tokenStatus({ revoked_at: null, expires_at: null }, now), "active");
+  });
+
+  it("reads the backend's timestamps, which carry no zone, as UTC", () => {
+    // What the backend sends: `timestamp without time zone`, serialized without `Z`.
+    assert.equal(tokenStatus({ revoked_at: null, expires_at: "2026-05-31T23:59:59" }, now), "expired");
+    assert.equal(tokenStatus({ revoked_at: null, expires_at: "2026-06-01T00:00:01" }, now), "active");
+    assert.equal(tokenStatus({ revoked_at: null, expires_at: "2026-06-01T00:00:00.500000" }, now), "active");
+    assert.equal(tokenStatus({ revoked_at: null, expires_at: "2026-05-31T23:59:59.999999" }, now), "expired");
   });
 
   it("reaches the instances it names, else the sites it names, else everything", () => {

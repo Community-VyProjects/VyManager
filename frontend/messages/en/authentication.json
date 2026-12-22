@@ -8,7 +8,6 @@
   "emptyDescription": "Add an OAuth provider to let users sign in with their existing accounts.",
   "enable": "Enable",
   "disable": "Disable",
-  "removeTitle": "Remove provider",
   "providerDescriptions": {
     "google": "Sign in with Google accounts",
     "github": "Sign in with GitHub accounts",
@@ -131,7 +130,10 @@
     "filterPlaceholder": "Filter features…",
     "noMatches": "No matching features",
     "allow": "Allow",
-    "view": "View"
+    "view": "View",
+    "viewNamed": "View {feature}",
+    "editNamed": "Edit {feature}",
+    "allowNamed": "Allow {feature}"
   },
   "categories": {
     "vyosConfiguration": "VyOS Configuration",
@@ -251,6 +253,7 @@
   "roleMappingFor": "Role mapping for {name}",
   "backToProviders": "Back to providers",
   "confirm": {
+    "removeTitle": "Remove provider",
     "remove": "Remove provider <strong>{name}</strong>?",
     "removeFailed": "Failed to remove provider",
     "enableTitle": "Enable provider",

@@ -43,7 +43,7 @@ interface InstanceLoad {
 const NO_SITES: Site[] = [];
 
 /** The tabs only a System Administrator is offered. */
-const MANAGER_TABS: AdministrationTab[] = ["users", "authentication", "backup"];
+const MANAGER_TABS: AdministrationTab[] = ["authentication", "backup"];
 
 /** The sites, and the first instance of the first one: the only instance of an appliance. */
 async function readLocalInstance(): Promise<{ sites: Site[]; instance: Instance | null }> {
@@ -65,9 +65,10 @@ function AdministrationPageInner() {
   const { data: session } = useSession();
   const { appliance, loadSession } = useSessionStore();
   const [modeReady, setModeReady] = useState(false);
-  // Editing the instance, user management, authentication, and backup, preview and restore need a
-  // System Administrator: every one of their backend routes refuses anyone else. API tokens are
-  // each user's own.
+  // Editing the instance, authentication, and backup, preview and restore need a System
+  // Administrator: every one of their backend routes refuses anyone else. The users tab holds each
+  // user's own two-factor settings (the panel gates its users and instances tabs itself), and API
+  // tokens are each user's own.
   const canManage = isSystemAdministrator(session?.user);
   const asked: AdministrationTab =
     administrationTabFromSearch((key) => searchParams.get(key)) ?? "instance";
@@ -162,12 +163,10 @@ function AdministrationPageInner() {
               <Server className="h-4 w-4" />
               {t("page.tabs.instance")}
             </TabsTrigger>
-            {canManage && (
-              <TabsTrigger value="users" className="flex items-center gap-2">
-                <Users className="h-4 w-4" />
-                {tu("tabs.users")}
-              </TabsTrigger>
-            )}
+            <TabsTrigger value="users" className="flex items-center gap-2">
+              <Users className="h-4 w-4" />
+              {tu("tabs.users")}
+            </TabsTrigger>
             {canManage && (
               <TabsTrigger value="authentication" className="flex items-center gap-2">
                 <KeyRound className="h-4 w-4" />
@@ -232,11 +231,9 @@ function AdministrationPageInner() {
             )}
           </TabsContent>
 
-          {canManage && (
-            <TabsContent value="users">
-              <UserManagement />
-            </TabsContent>
-          )}
+          <TabsContent value="users">
+            <UserManagement />
+          </TabsContent>
           {canManage && (
             <TabsContent value="authentication">
               <AuthenticationSettings />

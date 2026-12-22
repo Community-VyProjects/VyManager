@@ -25,7 +25,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { tokenService } from "@/lib/api/tokens";
-import { sessionService, type Instance, type Site } from "@/lib/api/session";
+import { readSiteInstances, type SiteInstances } from "@/lib/api/site-instances";
 import { answeredMessage } from "@/lib/api-error";
 import { copyText } from "@/lib/clipboard";
 import {
@@ -61,14 +61,8 @@ const ACCESS_MODES = [
 /** The sites and instances a token can be limited to, with the request the answer is for. */
 interface ScopeLoad {
   reload: number;
-  sites: { site: Site; instances: Instance[] }[];
+  sites: SiteInstances[];
   error: string | null;
-}
-
-async function readScope(): Promise<ScopeLoad["sites"]> {
-  const sites = await sessionService.listSites();
-  const lists = await Promise.all(sites.map((site) => sessionService.listInstances(site.id)));
-  return sites.map((site, index) => ({ site, instances: lists[index] }));
 }
 
 const toggled = (ids: string[], id: string) => (ids.includes(id) ? ids.filter((other) => other !== id) : [...ids, id]);
@@ -92,7 +86,7 @@ export function CreateTokenDialog({ open, onOpenChange, onCreated }: CreateToken
   useEffect(() => {
     if (!scopeWanted) return;
     let stale = false;
-    readScope()
+    readSiteInstances()
       .then((sites) => {
         if (!stale) setScope({ reload: scopeReload, sites, error: null });
       })
@@ -110,7 +104,7 @@ export function CreateTokenDialog({ open, onOpenChange, onCreated }: CreateToken
     event.preventDefault();
     const problem = tokenDraftProblem(draft);
     if (problem) {
-      setError(t(problem, { max: TOKEN_NAME_MAX }));
+      setError(t(problem));
       return;
     }
     setSubmitting(true);
@@ -171,7 +165,7 @@ export function CreateTokenDialog({ open, onOpenChange, onCreated }: CreateToken
             </DialogFooter>
           </>
         ) : (
-          <form onSubmit={handleSubmit} className="min-w-0 space-y-4">
+          <form onSubmit={handleSubmit} noValidate className="min-w-0 space-y-4">
             <DialogHeader>
               <DialogTitle className="flex items-center gap-2">
                 <KeyRound className="h-5 w-5" />

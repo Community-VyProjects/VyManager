@@ -33,23 +33,17 @@ import {
 } from "lucide-react";
 import { userManagementService, UserListItem } from "@/lib/api/user-management";
 import { answeredMessage, answeredRun } from "@/lib/api-error";
+import { useSession } from "@/lib/auth-client";
+import { listRead, listReadFailed, type ListLoad } from "@/lib/list-load";
 import { cn } from "@/lib/utils";
 import { UserModal } from "./UserModal";
 import { ManageUserAccessView } from "./ManageUserAccessView";
-import { roleValueKey, userDeleteQuestion } from "./user-form";
+import { roleValueKey, searchMatches, userDeletable } from "./user-form";
 
-/** The answer of one read of the users, with the request it answers. */
-interface UsersLoad {
-  reload: number;
-  users: UserListItem[];
-  error: string | null;
-}
-
-/** The user a delete was opened for: the row id, and the name and access count its question shows. */
+/** The user a delete was opened for: the row id, and the name its question shows. */
 interface UserToRemove {
   id: string;
   name: string;
-  instanceCount: number;
 }
 
 const NO_USERS: UserListItem[] = [];
@@ -60,14 +54,17 @@ export function UsersTab() {
   const t = useTranslations("userManagement");
   const ta = useTranslations("authentication");
   const tc = useTranslations("common");
+  // Who is signed in: their own row has no Delete, and their own demotion has its own question.
+  const callerId = useSession().data?.user?.id ?? null;
   const roleLabel = (role: string) => {
     const key = roleValueKey(role);
     return key ? ta(key) : role;
   };
 
-  // The users are read once, and again whenever `reload` is bumped.
+  // The users are read once, and again whenever `reload` is bumped. A failed read keeps the users
+  // of the last good one, so the access view of a user is not left because a reload failed.
   const [reload, setReload] = useState(0);
-  const [load, setLoad] = useState<UsersLoad | null>(null);
+  const [load, setLoad] = useState<ListLoad<UserListItem> | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
 
   useEffect(() => {
@@ -75,17 +72,17 @@ export function UsersTab() {
     userManagementService
       .listUsers()
       .then((users) => {
-        if (!stale) setLoad({ reload, users, error: null });
+        if (!stale) setLoad(listRead(reload, users));
       })
       .catch((err: unknown) => {
-        if (!stale) setLoad({ reload, users: NO_USERS, error: answeredMessage(err, t("users.loadFailed")) });
+        if (!stale) setLoad(listReadFailed(reload, answeredMessage(err, t("users.loadFailed"))));
       });
     return () => {
       stale = true;
     };
   }, [reload, t]);
 
-  const users = load?.users ?? NO_USERS;
+  const users = load?.rows ?? NO_USERS;
   const error = load?.error ?? null;
   // While a reload runs, nothing that opens a dialog is offered: it would be seeded from the rows
   // the reload is about to replace.
@@ -100,8 +97,8 @@ export function UsersTab() {
   const [removing, setRemoving] = useState<UserToRemove | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
 
-  // The access view is shown for a user by id, read from the current list each render: when a
-  // reload drops that user, the list is shown again.
+  // The access view is shown for a user by id, read from the list each render: when a reload that
+  // succeeded no longer lists that user, the list is shown again.
   const [accessUserId, setAccessUserId] = useState<string | null>(null);
   const accessUser = users.find((user) => user.id === accessUserId) ?? null;
 
@@ -111,27 +108,21 @@ export function UsersTab() {
   };
 
   const openRemove = (user: UserListItem) => {
-    setRemoving({ id: user.id, name: user.name || user.email, instanceCount: user.instance_count });
+    setRemoving({ id: user.id, name: user.name || user.email });
     setConfirmOpen(true);
   };
 
-  const removeConfirm = (subject: UserToRemove): PageConfirmAction => {
-    const question = userDeleteQuestion(subject.instanceCount);
-    return {
-      title: t("users.deleteUser"),
-      description:
-        question.key === "users.deleteConfirm"
-          ? t.rich("users.deleteConfirm", { name: subject.name, strong })
-          : t.rich("users.deleteWithAccessConfirm", { name: subject.name, count: question.count, strong }),
-      confirmLabel: tc("delete"),
-      failedMessage: t("users.deleteFailed"),
-      destructive: true,
-      run: answeredRun(() => userManagementService.deleteUser(subject.id), t("users.deleteFailed")),
-      onSuccess: reloadUsers,
-    };
-  };
+  const removeConfirm = (subject: UserToRemove): PageConfirmAction => ({
+    title: t("users.deleteUser"),
+    description: t.rich("users.deleteConfirm", { name: subject.name, strong }),
+    confirmLabel: tc("delete"),
+    failedMessage: t("users.deleteFailed"),
+    destructive: true,
+    run: answeredRun(() => userManagementService.deleteUser(subject.id), t("users.deleteFailed")),
+    onSuccess: reloadUsers,
+  });
 
-  // The tab stays mounted across its reloads: a user they dropped closes the confirm.
+  // The tab stays mounted across its reloads: a user that a read no longer lists closes the confirm.
   if (confirmOpen && !users.some((user) => user.id === removing?.id)) setConfirmOpen(false);
 
   if (accessUser) {
@@ -139,21 +130,18 @@ export function UsersTab() {
       <ManageUserAccessView
         key={accessUser.id}
         user={accessUser}
+        callerId={callerId}
         onBack={() => setAccessUserId(null)}
         onChanged={reloadUsers}
       />
     );
   }
 
-  const query = searchQuery.trim().toLowerCase();
-  const filteredUsers = query
-    ? users.filter(
-        (user) =>
-          user.name?.toLowerCase().includes(query) ||
-          user.email.toLowerCase().includes(query) ||
-          user.site_role.toLowerCase().includes(query),
-      )
-    : users;
+  const query = searchQuery.trim();
+  // A role is found by the label the table shows, in the language it is shown in.
+  const filteredUsers = users.filter((user) =>
+    searchMatches(query, [user.name, user.email, user.site_role, roleLabel(user.site_role)]),
+  );
 
   return (
     <>
@@ -295,13 +283,16 @@ export function UsersTab() {
                                 <Pencil className="h-4 w-4 mr-2" />
                                 {t("form.editTitle")}
                               </DropdownMenuItem>
-                              <DropdownMenuItem
-                                onClick={() => openRemove(user)}
-                                className="text-destructive focus:text-destructive"
-                              >
-                                <Trash2 className="h-4 w-4 mr-2" />
-                                {t("users.deleteUser")}
-                              </DropdownMenuItem>
+                              {/* The backend refuses a delete of the caller's own account. */}
+                              {userDeletable(user.id, callerId) && (
+                                <DropdownMenuItem
+                                  onClick={() => openRemove(user)}
+                                  className="text-destructive focus:text-destructive"
+                                >
+                                  <Trash2 className="h-4 w-4 mr-2" />
+                                  {t("users.deleteUser")}
+                                </DropdownMenuItem>
+                              )}
                             </DropdownMenuContent>
                           </DropdownMenu>
                         </TableCell>

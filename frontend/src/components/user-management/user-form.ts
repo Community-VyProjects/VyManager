@@ -1,12 +1,14 @@
 /**
- * Draft, validation and submit logic for the unified user modal.
+ * Draft, validation and submit logic for the unified user modal, and the decisions of the user
+ * management tabs.
  *
  * Create sends the fields the operator filled in. Update diffs the draft
  * against the stored record so an unchanged record sends nothing, a cleared
- * optional name is sent as null, and an already-empty one is omitted. The
- * write target is the stored id, never a draft identity field. Name is a
- * mutable label, not identity. A blank password on edit is omitted so the
- * stored secret is never resent.
+ * optional name is sent as an empty text (the backend keeps the stored name
+ * for a null), and an already-empty one is omitted. The write target is the
+ * stored id, never a draft identity field. Name is a mutable label, not
+ * identity. An update never carries a password: the backend refuses every
+ * update that has one and points to the password reset flow.
  */
 
 import {
@@ -19,6 +21,7 @@ import {
   type UserInstanceAssignment,
   type UserListItem,
 } from "@/lib/api/user-management";
+import type { GrantSeed } from "@/components/authentication/authentication-form";
 
 const emptyToNull = (value: string): string | null => value.trim() || null;
 
@@ -50,7 +53,7 @@ export function userDraftFrom(user: UserListItem): UserDraft {
   };
 }
 
-/** The shortest password the backend's `CreateUserRequest` and `UpdateUserRequest` accept. */
+/** The shortest password the backend's `CreateUserRequest` accepts. */
 export const PASSWORD_MIN = 8;
 
 /** Message keys (namespace `userManagement`) returned by the validators. */
@@ -59,23 +62,26 @@ export type UserFormError =
   | "form.passwordTooShort"
   | "form.passwordMismatch";
 
+/** What create and edit both check. An edit has no password fields, so this is all it checks. */
 export function validateUserShared(draft: UserDraft): UserFormError | null {
   if (!draft.email.trim()) return "form.emailRequired";
-  if (draft.password) {
-    if (draft.password.length < PASSWORD_MIN) return "form.passwordTooShort";
-    if (draft.password !== draft.confirmPassword) return "form.passwordMismatch";
-  }
   return null;
 }
 
 export function validateUserCreate(draft: UserDraft): UserFormError | null {
   const shared = validateUserShared(draft);
   if (shared) return shared;
-  if (!draft.password || draft.password.length < PASSWORD_MIN) {
-    return "form.passwordTooShort";
-  }
+  if (draft.password.length < PASSWORD_MIN) return "form.passwordTooShort";
   if (draft.password !== draft.confirmPassword) return "form.passwordMismatch";
   return null;
+}
+
+/**
+ * Whether the site role is set by the SSO group mapping on every login. The edit dialog and the
+ * access view both lock the field then, and nothing sends a site role for such a user.
+ */
+export function siteRoleLocked(user: Pick<UserListItem, "sso_role_managed"> | null | undefined): boolean {
+  return !!user?.sso_role_managed;
 }
 
 /**
@@ -109,16 +115,13 @@ export function buildUserUpdate(
 ): UpdateUserRequest | null {
   const data: UpdateUserRequest = {};
 
-  const nextName = emptyToNull(draft.name);
-  const previousName = emptyToNull(storedText(existing.name));
-  if (nextName !== previousName) data.name = nextName;
+  const nextName = draft.name.trim();
+  if (nextName !== storedText(existing.name).trim()) data.name = nextName;
 
   const email = draft.email.trim();
   if (email !== existing.email) data.email = email;
 
-  if (draft.siteRole !== existing.site_role) data.site_role = draft.siteRole;
-
-  if (draft.password) data.password = draft.password;
+  if (!siteRoleLocked(existing) && draft.siteRole !== existing.site_role) data.site_role = draft.siteRole;
 
   return Object.keys(data).length === 0 ? null : data;
 }
@@ -144,16 +147,47 @@ export function siteRoleHintKey(role: SiteRole): "form.adminHint" | "form.viewer
   return role === SiteRole.ADMIN ? "form.adminHint" : "form.viewerHint";
 }
 
-/**
- * What a user delete asks (message keys, namespace `userManagement`): a user who still has access
- * to instances is asked about with their number, taken when the confirm opens.
- */
-export type UserDeleteQuestion =
-  | { key: "users.deleteConfirm" }
-  | { key: "users.deleteWithAccessConfirm"; count: number };
+/** Whether a row offers Delete: the backend refuses the caller's own account, so that row has none. */
+export function userDeletable(userId: string, callerId: string | null | undefined): boolean {
+  return !callerId || userId !== callerId;
+}
 
-export function userDeleteQuestion(instanceCount: number): UserDeleteQuestion {
-  return instanceCount > 0 ? { key: "users.deleteWithAccessConfirm", count: instanceCount } : { key: "users.deleteConfirm" };
+/** Whether one of the shown texts of a row contains what was typed in a search box. */
+export function searchMatches(query: string, texts: (string | null | undefined)[]): boolean {
+  const wanted = query.trim().toLowerCase();
+  return !wanted || texts.some((text) => !!text && text.toLowerCase().includes(wanted));
+}
+
+export type UserManagementTab = "users" | "two-factor" | "instances";
+
+/**
+ * The tabs of the user management panel. Users and instances call routes only a System
+ * Administrator may use; two-factor is each user's own. An appliance has no instance inventory.
+ */
+export function userManagementTabs(viewer: { administrator: boolean; showInstances: boolean }): UserManagementTab[] {
+  return [
+    ...(viewer.administrator ? (["users"] as const) : []),
+    "two-factor",
+    ...(viewer.administrator && viewer.showInstances ? (["instances"] as const) : []),
+  ];
+}
+
+/** The tab shown: the picked one while it is offered, else the first offered one. */
+export function shownUserManagementTab(picked: UserManagementTab | null, offered: UserManagementTab[]): UserManagementTab {
+  return picked !== null && offered.includes(picked) ? picked : offered[0];
+}
+
+/**
+ * Whether a site role change is asked first. Taking ADMIN away removes a System Administrator
+ * from every administration screen, so it is asked; giving it is an edit and is sent at once.
+ */
+export function siteRoleChangeAsks(from: SiteRole, to: SiteRole): boolean {
+  return from === SiteRole.ADMIN && to !== SiteRole.ADMIN;
+}
+
+/** What that confirm asks (namespace `userManagement`): the caller's own account has its own question. */
+export function demotionQuestionKey(self: boolean): "access.demoteSelfConfirm" | "access.demoteConfirm" {
+  return self ? "access.demoteSelfConfirm" : "access.demoteConfirm";
 }
 
 /**
@@ -175,18 +209,42 @@ export function assignmentTargets(
   );
 }
 
+/** A user's grant as the grant editor's seed. */
+export function assignmentGrantSeed(
+  grant: Pick<UserInstanceAssignment, "is_site_grant" | "site_id" | "instance_id" | "role" | "feature_permissions">,
+): GrantSeed {
+  return {
+    targetType: grant.is_site_grant ? "site" : "instance",
+    targetId: grant.is_site_grant ? grant.site_id : grant.instance_id ?? "",
+    role: `${grant.role}`,
+    features: (grant.feature_permissions ?? []).map((item) => ({
+      feature: item.feature,
+      canEdit: item.can_edit,
+      canView: item.can_view,
+    })),
+  };
+}
+
 /** Grants made by the SSO group mapping are managed in Role Mapping, not here. */
 export function isSsoGrant(assignment: Pick<UserInstanceAssignment, "assigned_by">): boolean {
   return assignment.assigned_by === "sso";
 }
 
-/** What the access view's confirm was opened for: grant ids, and the target name its question shows. */
+/** What the access view's confirm was opened for: grant ids and the target name its question shows, or a demotion. */
 export type AccessConfirmSubject =
   | { kind: "grant"; id: string; target: string }
-  | { kind: "grants"; ids: string[] };
+  | { kind: "grants"; ids: string[] }
+  | { kind: "demote"; self: boolean };
 
-/** Whether the subject is still listed: the grant, or at least one of the selected grants. */
-export function accessConfirmSubjectPresent(subject: AccessConfirmSubject, grantIds: string[]): boolean {
-  if (subject.kind === "grant") return grantIds.includes(subject.id);
-  return subject.ids.some((id) => grantIds.includes(id));
+/**
+ * Whether the subject is still there: the grant listed, at least one of the selected grants
+ * listed, the user still a System Administrator.
+ */
+export function accessConfirmSubjectPresent(
+  subject: AccessConfirmSubject,
+  shown: { grantIds: string[]; siteRole: SiteRole },
+): boolean {
+  if (subject.kind === "demote") return shown.siteRole === SiteRole.ADMIN;
+  if (subject.kind === "grant") return shown.grantIds.includes(subject.id);
+  return subject.ids.some((id) => shown.grantIds.includes(id));
 }

@@ -8,7 +8,6 @@
   "emptyDescription": "添加 OAuth 提供商，让用户使用已有账户登录。",
   "enable": "启用",
   "disable": "禁用",
-  "removeTitle": "移除提供商",
   "providerDescriptions": {
     "google": "使用 Google 账户登录",
     "github": "使用 GitHub 账户登录",
@@ -131,7 +130,10 @@
     "filterPlaceholder": "筛选功能…",
     "noMatches": "没有匹配的功能",
     "allow": "允许",
-    "view": "查看"
+    "view": "查看",
+    "viewNamed": "查看 {feature}",
+    "editNamed": "编辑 {feature}",
+    "allowNamed": "允许 {feature}"
   },
   "categories": {
     "vyosConfiguration": "VyOS 配置",
@@ -251,6 +253,7 @@
   "roleMappingFor": "{name} 的角色映射",
   "backToProviders": "返回提供商列表",
   "confirm": {
+    "removeTitle": "移除提供商",
     "remove": "移除提供商 <strong>{name}</strong>？",
     "removeFailed": "移除提供商失败",
     "enableTitle": "启用提供商",

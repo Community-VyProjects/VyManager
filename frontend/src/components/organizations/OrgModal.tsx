@@ -29,6 +29,7 @@ interface OrgModalProps {
 }
 
 const strong = (chunks: ReactNode) => <strong>{chunks}</strong>;
+const muted = (chunks: ReactNode) => <span className="text-muted-foreground text-xs">{chunks}</span>;
 
 export function OrgModal({ open, onOpenChange, existing, onSaved }: OrgModalProps) {
   const t = useTranslations("admin");
@@ -76,7 +77,7 @@ export function OrgModal({ open, onOpenChange, existing, onSaved }: OrgModalProp
             {existing ? t.rich("orgs.editDescription", { id: existing.id, strong }) : t("orgs.newDescription")}
           </DialogDescription>
         </DialogHeader>
-        <form onSubmit={handleSubmit} className="min-w-0 space-y-4">
+        <form onSubmit={handleSubmit} noValidate className="min-w-0 space-y-4">
           <fieldset disabled={saving} className="min-w-0 space-y-4">
             <FormErrorLine message={error} />
             <div className="space-y-2">
@@ -89,9 +90,7 @@ export function OrgModal({ open, onOpenChange, existing, onSaved }: OrgModalProp
               />
             </div>
             <div className="space-y-2">
-              <Label htmlFor="org-description">
-                {tc("description")} <span className="text-muted-foreground text-xs">({tc("optional")})</span>
-              </Label>
+              <Label htmlFor="org-description">{tc.rich("optionalField", { label: tc("description"), muted })}</Label>
               <Input
                 id="org-description"
                 value={draft.description}

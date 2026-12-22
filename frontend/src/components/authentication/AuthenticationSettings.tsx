@@ -22,19 +22,13 @@ import {
   WELL_KNOWN_PROVIDERS,
 } from "@/lib/api/oauth";
 import { answeredMessage, answeredRun } from "@/lib/api-error";
+import { listIsCurrent, listRead, listReadFailed, type ListLoad } from "@/lib/list-load";
 import { ProviderIcon, useProviderDescription } from "./ProviderIcon";
 import { AddProviderModal } from "./AddProviderModal";
 import { ConfigureProviderModal } from "./ConfigureProviderModal";
 import { RoleMappingManager } from "./RoleMappingManager";
 import { providerConfirmSubjectPresent, type ProviderConfirmSubject } from "./authentication-form";
 import { cn } from "@/lib/utils";
-
-/** The answer of one read of the providers, with the request it answers. */
-interface ProvidersLoad {
-  reload: number;
-  configs: OAuthProviderConfig[];
-  error: string | null;
-}
 
 const NO_CONFIGS: OAuthProviderConfig[] = [];
 
@@ -45,27 +39,32 @@ export function AuthenticationSettings() {
   const tc = useTranslations("common");
   const describe = useProviderDescription();
 
-  // The providers are read once, and again whenever `reload` is bumped.
+  // The providers are read once, and again whenever `reload` is bumped. A failed read keeps the
+  // providers of the last good one, so the role mapping view of a provider is not left because a
+  // reload failed.
   const [reload, setReload] = useState(0);
-  const [load, setLoad] = useState<ProvidersLoad | null>(null);
+  const [load, setLoad] = useState<ListLoad<OAuthProviderConfig> | null>(null);
 
   useEffect(() => {
     let stale = false;
     oauthConfigService
       .listProviders()
       .then((configs) => {
-        if (!stale) setLoad({ reload, configs, error: null });
+        if (!stale) setLoad(listRead(reload, configs));
       })
       .catch((err: unknown) => {
-        if (!stale) setLoad({ reload, configs: NO_CONFIGS, error: answeredMessage(err, t("loadFailed")) });
+        if (!stale) setLoad(listReadFailed(reload, answeredMessage(err, t("loadFailed"))));
       });
     return () => {
       stale = true;
     };
   }, [reload, t]);
 
-  const configs = load?.configs ?? NO_CONFIGS;
+  const configs = load?.rows ?? NO_CONFIGS;
   const error = load?.error ?? null;
+  // Adding needs the providers as the backend holds them now: the Add dialog leaves out the
+  // configured ones, and saving one of those again would overwrite its secret and settings.
+  const listed = listIsCurrent(load);
   // While a reload runs, nothing that opens a dialog is offered: it would be seeded from the
   // providers the reload is about to replace.
   const refreshing = load?.reload !== reload;
@@ -82,8 +81,8 @@ export function AuthenticationSettings() {
   const [confirmSubject, setConfirmSubject] = useState<ProviderConfirmSubject | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
 
-  // The role mapping view is shown for a provider by id, read from the current list each render:
-  // when a reload drops that provider, the list is shown again.
+  // The role mapping view is shown for a provider by id, read from the list each render: when a
+  // reload that succeeded no longer lists that provider, the list is shown again.
   const [roleMappingId, setRoleMappingId] = useState<string | null>(null);
   const roleMappingProvider = configs.find((config) => config.providerId === roleMappingId) ?? null;
 
@@ -106,7 +105,7 @@ export function AuthenticationSettings() {
     switch (subject.kind) {
       case "remove":
         return {
-          title: t("removeTitle"),
+          title: t("confirm.removeTitle"),
           description: t.rich("confirm.remove", { name: subject.name, strong }),
           confirmLabel: tc("remove"),
           failedMessage: t("confirm.removeFailed"),
@@ -136,8 +135,8 @@ export function AuthenticationSettings() {
     }
   };
 
-  // The panel stays mounted across its reloads: a provider they dropped, or already show in the
-  // asked state, closes the confirm.
+  // The panel stays mounted across its reloads: a provider that a read no longer lists, or shows
+  // in the asked state already, closes the confirm.
   const subjectPresent = !!confirmSubject && providerConfirmSubjectPresent(confirmSubject, configs);
   if (confirmOpen && !subjectPresent) setConfirmOpen(false);
 
@@ -173,7 +172,7 @@ export function AuthenticationSettings() {
           >
             <RefreshCw className={cn("h-4 w-4", refreshing && "animate-spin")} />
           </Button>
-          <Button onClick={openAdd} className="gap-2" disabled={refreshing}>
+          <Button onClick={openAdd} className="gap-2" disabled={refreshing || !listed}>
             <Plus className="h-4 w-4" />
             {t("addProvider")}
           </Button>
@@ -206,7 +205,7 @@ export function AuthenticationSettings() {
           <p className="text-sm text-muted-foreground mb-6 max-w-xs">
             {t("emptyDescription")}
           </p>
-          <Button onClick={openAdd} className="gap-2" disabled={refreshing}>
+          <Button onClick={openAdd} className="gap-2" disabled={refreshing || !listed}>
             <Plus className="h-4 w-4" />
             {t("addProvider")}
           </Button>

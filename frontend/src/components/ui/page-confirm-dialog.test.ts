@@ -790,12 +790,22 @@ describe("page confirm dialog", () => {
     assert.match(tokens, /run: answeredRun\(\(\) => tokenService\.revoke\(subject\.id\), t\("tokens\.revokeFailed"\)\),\n\s*onSuccess: reloadTokens,/);
 
     const users = read("src/components/user-management/UsersTab.tsx");
-    assert.match(users, /setRemoving\(\{ id: user\.id, name: user\.name \|\| user\.email, instanceCount: user\.instance_count \}\);\n\s*setConfirmOpen\(true\);/);
+    assert.match(users, /setRemoving\(\{ id: user\.id, name: user\.name \|\| user\.email \}\);\n\s*setConfirmOpen\(true\);/);
+    // One question for every user: the list's instance count leaves out whole-site grants.
+    assert.match(users, /description: t\.rich\("users\.deleteConfirm", \{ name: subject\.name, strong \}\),/);
+    assert.doesNotMatch(users, /instanceCount: user\b/);
     assert.match(users, /if \(confirmOpen && !users\.some\(\(user\) => user\.id === removing\?\.id\)\) setConfirmOpen\(false\);/);
     assert.match(users, /run: answeredRun\(\(\) => userManagementService\.deleteUser\(subject\.id\), t\("users\.deleteFailed"\)\),\n\s*onSuccess: reloadUsers,/);
 
     const access = read("src/components/user-management/ManageUserAccessView.tsx");
-    assert.match(access, /if \(confirmOpen && !\(confirmSubject && accessConfirmSubjectPresent\(confirmSubject, manualIds\)\)\) setConfirmOpen\(false\);/);
+    assert.match(access, /const subjectPresent = !!confirmSubject && accessConfirmSubjectPresent\(confirmSubject, \{ grantIds: manualIds, siteRole \}\);\n\s*if \(confirmOpen && !subjectPresent\) setConfirmOpen\(false\);/);
+    // Taking the administrator role away is asked first; the Select keeps the stored role meanwhile.
+    assert.match(access, /if \(siteRoleChangeAsks\(siteRole, next\)\) \{\n\s*openConfirm\(\{ kind: "demote", self: user\.id === callerId \}\);\n\s*return;\n\s*\}/);
+    assert.match(access, /description: t\.rich\(demotionQuestionKey\(subject\.self\), \{ name, strong \}\),/);
+    assert.match(access, /destructive: true,\n\s*run: answeredRun\(\n\s*\(\) => userManagementService\.updateUser\(user\.id, \{ site_role: SiteRole\.VIEWER \}\),\n\s*t\("access\.siteRoleFailed"\),\n\s*\),\n\s*onSuccess: \(\) => siteRoleChanged\(SiteRole\.VIEWER\),/);
+    assert.match(access, /<Select value=\{siteRole\} onValueChange=\{changeSiteRole\} /);
+    assert.equal(access.match(/userManagementService\.updateUser\(/g)?.length, 2);
+    assert.equal(access.match(/destructive: true,/g)?.length, 3);
     assert.match(access, /openConfirm\(\{ kind: "grants", ids: selected \}\)/);
     assert.match(access, /openConfirm\(\{ kind: "grant", id: a\.id, target \}\)/);
     assert.match(access, /description: ta\.rich\("grant\.deleteSelectedConfirm", \{ name, count: subject\.ids\.length, strong \}\),/);

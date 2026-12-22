@@ -426,15 +426,14 @@ export default function SitesPage() {
     return null;
   }
 
-  // User management, authentication and organizations are System Administrator screens: every one
-  // of their backend routes refuses anyone else. API tokens are each user's own.
+  // Authentication and organizations are System Administrator screens: every one of their backend
+  // routes refuses anyone else. User management holds each user's own two-factor settings (the
+  // panel gates its users and instances tabs itself), and API tokens are each user's own.
   const navItems: { section: NavSection; icon: LucideIcon; label: string }[] = [
     { section: "sites", icon: Building2, label: t("page.navSites") },
+    { section: "user-management", icon: Users, label: t("page.navUserManagement") },
     ...(canManage
-      ? [
-          { section: "user-management" as const, icon: Users, label: t("page.navUserManagement") },
-          { section: "authentication" as const, icon: KeyRound, label: t("page.navAuthentication") },
-        ]
+      ? [{ section: "authentication" as const, icon: KeyRound, label: t("page.navAuthentication") }]
       : []),
     { section: "api-tokens", icon: Key, label: t("page.navApiTokens") },
     ...(canManage

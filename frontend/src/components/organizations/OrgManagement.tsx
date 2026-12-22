@@ -32,6 +32,7 @@ import {
 } from "@/lib/api/organizations";
 import { userManagementService, type UserListItem } from "@/lib/api/user-management";
 import { answeredMessage, answeredRun } from "@/lib/api-error";
+import { listRead, listReadFailed, type ListLoad } from "@/lib/list-load";
 import { cn } from "@/lib/utils";
 import { useOrgStore } from "@/store/org-store";
 import { OrgModal } from "./OrgModal";
@@ -48,19 +49,7 @@ const NO_ORGS: Organization[] = [];
 const NO_USERS: UserListItem[] = [];
 const NO_MEMBERS: OrgMember[] = [];
 
-/** The answer of one read, with the request it answers. */
-interface OrgsLoad {
-  reload: number;
-  orgs: Organization[];
-  error: string | null;
-}
-
-interface UsersLoad {
-  reload: number;
-  users: UserListItem[];
-  error: string | null;
-}
-
+/** The answer of one read of an organization's members, with the request it answers. */
 interface MembersLoad {
   key: string;
   orgId: string;
@@ -78,42 +67,43 @@ export function OrgManagement() {
   const loadOrganizations = useOrgStore((state) => state.loadOrganizations);
 
   // The organizations and the users the member picker offers are read together, and again whenever
-  // `reload` is bumped. Each answer is kept with the request it answers.
+  // `reload` is bumped. Each answer is kept with the request it answers. A failed read keeps the
+  // rows of the last good one, so a failure does not count as "the organization is gone".
   const [reload, setReload] = useState(0);
-  const [orgsLoad, setOrgsLoad] = useState<OrgsLoad | null>(null);
-  const [usersLoad, setUsersLoad] = useState<UsersLoad | null>(null);
+  const [orgsLoad, setOrgsLoad] = useState<ListLoad<Organization> | null>(null);
+  const [usersLoad, setUsersLoad] = useState<ListLoad<UserListItem> | null>(null);
 
   useEffect(() => {
     let stale = false;
     orgManagementService
       .list()
       .then((orgs) => {
-        if (!stale) setOrgsLoad({ reload, orgs, error: null });
+        if (!stale) setOrgsLoad(listRead(reload, orgs));
       })
       .catch((err: unknown) => {
-        if (!stale) setOrgsLoad({ reload, orgs: NO_ORGS, error: answeredMessage(err, t("orgs.loadFailed")) });
+        if (!stale) setOrgsLoad(listReadFailed(reload, answeredMessage(err, t("orgs.loadFailed"))));
       });
     userManagementService
       .listUsers()
       .then((users) => {
-        if (!stale) setUsersLoad({ reload, users, error: null });
+        if (!stale) setUsersLoad(listRead(reload, users));
       })
       .catch((err: unknown) => {
-        if (!stale) setUsersLoad({ reload, users: NO_USERS, error: answeredMessage(err, tu("users.loadFailed")) });
+        if (!stale) setUsersLoad(listReadFailed(reload, answeredMessage(err, tu("users.loadFailed"))));
       });
     return () => {
       stale = true;
     };
   }, [reload, t, tu]);
 
-  const orgs = orgsLoad?.orgs ?? NO_ORGS;
+  const orgs = orgsLoad?.rows ?? NO_ORGS;
   const orgsError = orgsLoad?.error ?? null;
   const orgsLoading = orgsLoad?.reload !== reload;
-  const users = usersLoad?.users ?? NO_USERS;
+  const users = usersLoad?.rows ?? NO_USERS;
   const usersError = usersLoad?.error ?? null;
   const usersLoading = usersLoad?.reload !== reload;
 
-  // The organization the user expanded stays expanded only while it is still listed.
+  // The organization the user expanded stays expanded until a read that succeeded no longer lists it.
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const expanded = orgs.find((org) => org.id === expandedId) ?? null;
   const expandedOrgId = expanded?.id ?? null;
@@ -133,12 +123,14 @@ export function OrgManagement() {
       })
       .catch((err: unknown) => {
         if (stale) return;
-        setMembersLoad({
+        const error = answeredMessage(err, t("orgs.loadMembersFailed"));
+        // The members of the last good read of this organization stay beside the error.
+        setMembersLoad((previous) => ({
           key: membersKey,
           orgId: expandedOrgId,
-          members: NO_MEMBERS,
-          error: answeredMessage(err, t("orgs.loadMembersFailed")),
-        });
+          members: previous?.orgId === expandedOrgId ? previous.members : NO_MEMBERS,
+          error,
+        }));
       });
     return () => {
       stale = true;
@@ -352,9 +344,10 @@ export function OrgManagement() {
                       )}
                     </span>
                   </button>
-                  <Badge variant="secondary" className="gap-1" aria-label={t("orgs.memberCount", { count: org.memberCount })}>
-                    <Users className="h-3 w-3" />
-                    {org.memberCount}
+                  <Badge variant="secondary" className="gap-1">
+                    <Users className="h-3 w-3" aria-hidden="true" />
+                    <span aria-hidden="true">{org.memberCount}</span>
+                    <span className="sr-only">{t("orgs.memberCount", { count: org.memberCount })}</span>
                   </Badge>
                   <Button
                     variant="ghost"

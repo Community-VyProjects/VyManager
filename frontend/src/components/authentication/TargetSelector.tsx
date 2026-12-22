@@ -159,7 +159,7 @@ export function TargetSelector({
                 <CollapsibleTrigger className="flex items-center gap-2 w-full px-3 py-1.5 text-xs font-medium text-muted-foreground hover:bg-muted/50">
                   <ChevronRight className={`h-3.5 w-3.5 transition-transform ${isOpen ? "rotate-90" : ""}`} />
                   {siteName}
-                  <span className="ml-1">({list.length})</span>
+                  <span className="ml-auto tabular-nums">{list.length}</span>
                 </CollapsibleTrigger>
                 <CollapsibleContent>
                   {list.map((i) => (

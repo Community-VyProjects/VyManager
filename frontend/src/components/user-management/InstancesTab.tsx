@@ -21,17 +21,11 @@ import {
   Building2,
   Eye,
 } from "lucide-react";
-import { sessionService, type Instance, type Site } from "@/lib/api/session";
+import { readSiteInstances, type SiteInstances } from "@/lib/api/site-instances";
 import { answeredMessage } from "@/lib/api-error";
 import { hostPortText } from "@/components/sites/sites-form";
 import { cn } from "@/lib/utils";
 import { ViewInstanceAccessModal } from "./ViewInstanceAccessModal";
-
-/** The instances of one site. */
-interface SiteInstances {
-  site: Site;
-  instances: Instance[];
-}
 
 /** The answer of one read of every site's instances, with the request it answers. */
 interface InstancesLoad {
@@ -48,13 +42,6 @@ interface ViewedInstance {
 }
 
 const NO_SITES: SiteInstances[] = [];
-
-/** Every site with its instances. One unreadable site fails the read: a part list would hide instances. */
-async function readSiteInstances(): Promise<SiteInstances[]> {
-  const sites = await sessionService.listSites();
-  const lists = await Promise.all(sites.map((site) => sessionService.listInstances(site.id)));
-  return sites.map((site, index) => ({ site, instances: lists[index] }));
-}
 
 export function InstancesTab() {
   const t = useTranslations("userManagement");
@@ -176,7 +163,7 @@ export function InstancesTab() {
                       <Building2 className="h-4 w-4 text-muted-foreground" />
                       <h4 className="text-sm font-semibold text-foreground">{site.name}</h4>
                       <span className="text-xs text-muted-foreground">
-                        ({tc("instanceCount", { count: instances.length })})
+                        {tc("instanceCount", { count: instances.length })}
                       </span>
                     </div>
 

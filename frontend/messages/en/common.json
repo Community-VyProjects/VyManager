@@ -109,5 +109,6 @@
   "addUser": "Add User",
   "notConfigured": "Not configured",
   "instanceCount": "{count, plural, one {# instance} other {# instances}}",
-  "role": "Role"
+  "role": "Role",
+  "optionalField": "{label} <muted>(optional)</muted>"
 }

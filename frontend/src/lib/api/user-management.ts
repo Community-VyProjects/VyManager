@@ -32,9 +32,9 @@ export interface CreateUserRequest {
 }
 
 export interface UpdateUserRequest {
-  name?: string | null;
+  /** An empty text clears the name; the backend keeps the stored one when the field is left out. */
+  name?: string;
   email?: string;
-  password?: string; // min 8 characters if provided
   site_role?: SiteRole; // ADMIN or VIEWER
 }
 
@@ -279,7 +279,7 @@ export class UserManagementService {
    * ADMIN only
    */
   async getUser(userId: string): Promise<UserDetail> {
-    return apiClient.get<UserDetail>(`/user-management/users/${userId}`);
+    return apiClient.get<UserDetail>(`/user-management/users/${encodeURIComponent(userId)}`);
   }
 
   /**
@@ -288,7 +288,7 @@ export class UserManagementService {
    */
   async getUserAssignments(userId: string): Promise<UserInstanceAssignment[]> {
     return apiClient.get<UserInstanceAssignment[]>(
-      `/user-management/users/${userId}/assignments`
+      `/user-management/users/${encodeURIComponent(userId)}/assignments`
     );
   }
 
@@ -305,7 +305,7 @@ export class UserManagementService {
    * ADMIN only
    */
   async updateUser(userId: string, data: UpdateUserRequest): Promise<UserDetail> {
-    return apiClient.put<UserDetail>(`/user-management/users/${userId}`, data);
+    return apiClient.put<UserDetail>(`/user-management/users/${encodeURIComponent(userId)}`, data);
   }
 
   /**
@@ -314,7 +314,7 @@ export class UserManagementService {
    */
   async deleteUser(userId: string): Promise<{ success: boolean; message: string }> {
     return apiClient.delete<{ success: boolean; message: string }>(
-      `/user-management/users/${userId}`
+      `/user-management/users/${encodeURIComponent(userId)}`
     );
   }
 
@@ -340,7 +340,7 @@ export class UserManagementService {
    */
   async removeAssignment(assignmentId: string): Promise<{ success: boolean; message: string }> {
     return apiClient.delete<{ success: boolean; message: string }>(
-      `/user-management/assignments/${assignmentId}`
+      `/user-management/assignments/${encodeURIComponent(assignmentId)}`
     );
   }
 
@@ -354,7 +354,7 @@ export class UserManagementService {
    */
   async getInstanceUsers(instanceId: string): Promise<InstanceUserListItem[]> {
     return apiClient.get<InstanceUserListItem[]>(
-      `/user-management/instances/${instanceId}/users`
+      `/user-management/instances/${encodeURIComponent(instanceId)}/users`
     );
   }
 }

@@ -141,28 +141,42 @@ export function FeaturePermissionTree({ value, onChange, labelledBy, disabled = 
                   {cat.items.map((item) => {
                     const key = item.feature as string;
                     const p = value[key] ?? { canEdit: false, canView: false };
+                    const feature = featureName(item.feature);
                     return (
                       <div
                         key={key}
                         className="flex items-center justify-between py-1.5 text-sm border-t border-border/50"
                         style={{ paddingLeft: `${28 + (q ? 0 : item.depth * 16)}px`, paddingRight: "12px" }}
                       >
-                        <span className="text-foreground">
-                          {featureName(item.feature)}
-                        </span>
+                        <span className="text-foreground">{feature}</span>
                         {item.binary ? (
                           <label className="flex items-center gap-1.5 cursor-pointer text-xs text-muted-foreground">
-                            <Checkbox checked={p.canView} onCheckedChange={() => toggleBinary(key)} disabled={disabled} />
+                            <Checkbox
+                              checked={p.canView}
+                              onCheckedChange={() => toggleBinary(key)}
+                              disabled={disabled}
+                              aria-label={t("tree.allowNamed", { feature })}
+                            />
                             {t("tree.allow")}
                           </label>
                         ) : (
                           <div className="flex items-center gap-4">
                             <label className="flex items-center gap-1.5 cursor-pointer text-xs text-muted-foreground">
-                              <Checkbox checked={p.canView} onCheckedChange={() => togglePerm(key, "canView")} disabled={disabled} />
+                              <Checkbox
+                                checked={p.canView}
+                                onCheckedChange={() => togglePerm(key, "canView")}
+                                disabled={disabled}
+                                aria-label={t("tree.viewNamed", { feature })}
+                              />
                               {t("tree.view")}
                             </label>
                             <label className="flex items-center gap-1.5 cursor-pointer text-xs text-muted-foreground">
-                              <Checkbox checked={p.canEdit} onCheckedChange={() => togglePerm(key, "canEdit")} disabled={disabled} />
+                              <Checkbox
+                                checked={p.canEdit}
+                                onCheckedChange={() => togglePerm(key, "canEdit")}
+                                disabled={disabled}
+                                aria-label={t("tree.editNamed", { feature })}
+                              />
                               {tc("edit")}
                             </label>
                           </div>

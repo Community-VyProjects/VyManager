@@ -118,20 +118,19 @@ const MODALS: { file: string; parent: string; opener: RegExp; mount: RegExp }[] 
 const SAVING: Record<string, string> = {
   "src/components/tokens/CreateTokenDialog.tsx": "submitting",
   "src/components/organizations/OrgModal.tsx": "saving",
-  "src/components/user-management/UserModal.tsx": "loading",
-  "src/components/user-management/UserGrantDialog.tsx": "saving",
+  "src/components/user-management/UserModal.tsx": "busy",
   "src/components/authentication/AddProviderModal.tsx": "busy",
   "src/components/authentication/ConfigureProviderModal.tsx": "busy",
-  "src/components/authentication/GrantEditorDialog.tsx": "saving",
+  // The one grant editor behind UserGrantDialog and GrantEditorDialog.
+  "src/components/authentication/GrantEditor.tsx": "saving",
 };
 
 /** The files that hold a form's fields, with their saving flag: the dialogs with fields of their own, and the provider form. */
 const FORMS: Record<string, string> = {
   "src/components/tokens/CreateTokenDialog.tsx": "submitting",
   "src/components/organizations/OrgModal.tsx": "saving",
-  "src/components/user-management/UserModal.tsx": "loading",
-  "src/components/user-management/UserGrantDialog.tsx": "saving",
-  "src/components/authentication/GrantEditorDialog.tsx": "saving",
+  "src/components/user-management/UserModal.tsx": "saving",
+  "src/components/authentication/GrantEditor.tsx": "saving",
   "src/components/authentication/ProviderConfigForm.tsx": "saving",
 };
 
@@ -143,6 +142,7 @@ describe("the administration panels' catches", () => {
       "authentication/CallbackUrlBox.tsx",
       "authentication/ConfigureProviderModal.tsx",
       "authentication/FeaturePermissionTree.tsx",
+      "authentication/GrantEditor.tsx",
       "authentication/GrantEditorDialog.tsx",
       "authentication/ProviderConfigForm.tsx",
       "authentication/ProviderIcon.tsx",
@@ -184,9 +184,17 @@ describe("the administration panels' catches", () => {
       for (const match of source.matchAll(/\.catch\(\((\w+)(?:: unknown)?\) => \{([\s\S]*?)\n\s*\}\)/g)) {
         assert.match(match[2], new RegExp(`answeredMessage\\(${match[1]}, `), `${path}: ${match[0]}`);
       }
-      // No catch drops the failure, as a `catch {` or a `.catch(() => ...)` does.
-      assert.doesNotMatch(source, /\bcatch \{|\.catch\(\(\) =>/, path);
+      // No catch drops the failure, as a `catch {` or a `.catch(() => ...)` does. The one exception
+      // is the access view's read of the user record, which only feeds a line of decoration.
+      assert.doesNotMatch(source, /\bcatch \{/, path);
+      const dropped = source.match(/\.catch\(\(\) =>/g)?.length ?? 0;
+      assert.equal(dropped, path === "src/components/user-management/ManageUserAccessView.tsx" ? 1 : 0, path);
     }
+    const access = read("src/components/user-management/ManageUserAccessView.tsx");
+    assert.match(access, /\.getUser\(user\.id\)\n\s*\.then\(\(record\) => \{\n\s*if \(!stale\) setDetail\(record\);\n\s*\}\)\n\s*\.catch\(\(\) => \{\n\s*if \(!stale\) setDetail\(null\);/);
+    // The grants are read on their own, so the record's failure cannot replace them.
+    assert.doesNotMatch(access, /Promise\.all\(/);
+    assert.match(access, /\{detail && \(\n\s*<p className="text-xs text-muted-foreground">\n\s*\{t\("access\.createdUpdated", /);
   });
 
   it("do not log a failure instead of showing it, and ask through no browser dialog", () => {
@@ -208,7 +216,31 @@ describe("the administration panels' catches", () => {
     assert.deepEqual(lines(/\.join\(", ?"\)/g), []);
     for (const path of ["src/components/tokens/ApiTokensPanel.tsx", "src/components/user-management/ManageUserAccessView.tsx"]) {
       assert.match(read(path), /const format = useFormatter\(\);/, path);
-      assert.match(read(path), /format\.dateTime\(new Date\(value\), \{ year: "numeric", month: "short", day: "numeric" \}\)/, path);
+      // The backend's timestamps are UTC without a zone: `new Date` would read them as local time.
+      assert.match(read(path), /format\.dateTime\(utcDate\(value\), \{ year: "numeric", month: "short", day: "numeric" \}\)/, path);
+    }
+    assert.deepEqual(lines(/\bnew Date\(|\bDate\.parse\(/g, inDirs), []);
+    assert.match(read("src/components/tokens/token-form.ts"), /utcTime\(token\.expires_at\) < now/);
+  });
+
+  it("leave validation to the validators, not to the browser", () => {
+    // A native check shows the browser's own text, in the browser's language.
+    assert.deepEqual(lines(/\brequired(?:=|\s|\/|>)|\bminLength=|\bpattern=/g, screens), []);
+    for (const path of screens) {
+      for (const match of read(path).matchAll(/<form\b[^>]*>/g)) {
+        assert.match(match[0], /^<form onSubmit=\{handleSubmit\} noValidate className="min-w-0 /, path);
+      }
+    }
+  });
+
+  it("build no brackets around a translated text in the markup", () => {
+    assert.deepEqual(lines(/\(\{t[a-z]?(?:\.rich)?\(|\(\{[\w.]+\}\)/g, screens), []);
+    for (const path of ["src/components/user-management/UserModal.tsx", "src/components/organizations/OrgModal.tsx"]) {
+      assert.match(read(path), /tc\.rich\("optionalField", \{ label: tc\("\w+"\), muted \}\)/, path);
+    }
+    for (const locale of ["en", "zh-CN"]) {
+      const text: string = JSON.parse(read(`messages/${locale}/common.json`)).optionalField;
+      assert.match(text, /^\{label\} ?<muted>[(（][^()（）]+[)）]<\/muted>$/, locale);
     }
   });
 
@@ -278,14 +310,21 @@ describe("the administration panels' dialogs", () => {
       );
       assert.match(source, /handleOpenChange\(false\)/, path);
       assert.match(source, /<DialogDescription\b/, path);
+      // The dialog shows a save failure itself.
+      assert.match(read(path === "src/components/authentication/AddProviderModal.tsx" || path === "src/components/authentication/ConfigureProviderModal.tsx" ? "src/components/authentication/ProviderConfigForm.tsx" : path), /<FormErrorLine message=\{error\} \/>/, path);
       // A growing dialog scrolls as a whole.
       assert.doesNotMatch(source, /\bScrollArea\b/, path);
     }
-    // The provider form reports its save from the handler that starts it and from its `finally`.
-    const form = read("src/components/authentication/ProviderConfigForm.tsx");
-    assert.match(form, /setSaving\(true\);\n\s*onBusyChange\(true\);/);
-    assert.match(form, /\} finally \{\n\s*setSaving\(false\);\n\s*onBusyChange\(false\);\n\s*\}/);
-    for (const path of ["src/components/authentication/AddProviderModal.tsx", "src/components/authentication/ConfigureProviderModal.tsx"]) {
+    // A form inside a dialog reports its save from the handler that starts it and from its `finally`.
+    for (const path of ["src/components/authentication/ProviderConfigForm.tsx", "src/components/user-management/UserModal.tsx"]) {
+      assert.match(read(path), /setSaving\(true\);\n\s*onBusyChange\(true\);/, path);
+      assert.match(read(path), /\} finally \{\n\s*setSaving\(false\);\n\s*onBusyChange\(false\);\n\s*\}/, path);
+    }
+    for (const path of [
+      "src/components/authentication/AddProviderModal.tsx",
+      "src/components/authentication/ConfigureProviderModal.tsx",
+      "src/components/user-management/UserModal.tsx",
+    ]) {
       assert.match(read(path), /onBusyChange=\{setBusy\}/, path);
     }
     // The sheet that only reads has a description too, and scrolls in a plain block.
@@ -308,9 +347,6 @@ describe("the administration panels' dialogs", () => {
       for (const tag of tags(path, ["Input", "Textarea", "input"])) {
         assert.equal(tag.attributes.includes("disabled"), false, `${path}:${tag.line} <${tag.name}>`);
       }
-      for (const match of source.matchAll(/<form\b[^>]*>/g)) {
-        assert.match(match[0], /^<form onSubmit=\{handleSubmit\} className="min-w-0 /, path);
-      }
     }
     // The pickers pass the lock on to their own Radix controls.
     for (const path of ["src/components/authentication/TargetSelector.tsx", "src/components/authentication/FeaturePermissionTree.tsx"]) {
@@ -328,10 +364,101 @@ describe("the administration panels' dialogs", () => {
     // Only the typed draft's secret is read; the stored provider's never is.
     for (const path of screens) assert.doesNotMatch(read(path), /(?<!\bdraft|"form)\.clientSecret\b/, path);
     assert.match(read("src/components/authentication/ConfigureProviderModal.tsx"), /stored: withoutSecret\(stored\)/);
+    // A typed secret lives in a form rendered inside the dialog's content, which unmounts when the
+    // dialog closes: the dialog component itself, mounted until the next open, holds none.
+    const userDialog = user.slice(user.indexOf("export function UserModal("), user.indexOf("\nfunction UserForm("));
+    assert.ok(userDialog.length > 0);
+    assert.doesNotMatch(userDialog, /\bdraft\b|UserDraft|password/i);
+    assert.match(userDialog, /<DialogContent>[\s\S]*?<UserForm\n[\s\S]*?<\/DialogContent>/);
+    assert.match(user, /\nfunction UserForm\([^\n]*\n(?:.*\n){1,8}?\s*const \[draft, setDraft\] = useState<UserDraft>\(/);
+    for (const path of ["src/components/authentication/AddProviderModal.tsx", "src/components/authentication/ConfigureProviderModal.tsx"]) {
+      const dialog = read(path);
+      assert.doesNotMatch(dialog, /\bdraft\b|ProviderDraft|clientSecret/, path);
+      assert.match(dialog, /<DialogContent\b[\s\S]*?<ProviderConfigForm\n[\s\S]*?<\/DialogContent>/, path);
+    }
+    assert.match(form, /const \[draft, setDraft\] = useState<ProviderDraft>\(/);
     // The token shown once is forgotten when its dialog has closed.
     const token = read("src/components/tokens/CreateTokenDialog.tsx");
     assert.match(token, /onCloseAutoFocus=\{forgetToken\}/);
     assert.match(token, /const forgetToken = \(\) => \{\n\s*setCreatedToken\(null\);/);
+  });
+});
+
+describe("the grant editor", () => {
+  const EDITOR = "src/components/authentication/GrantEditor.tsx";
+  const WRAPPERS = ["src/components/authentication/GrantEditorDialog.tsx", "src/components/user-management/UserGrantDialog.tsx"];
+
+  it("is one component, which the role mapping and the user access dialogs both render", () => {
+    for (const path of WRAPPERS) {
+      const source = read(path);
+      assert.equal(source.match(/<GrantEditor\n/g)?.length, 1, path);
+      // Only the save and the description differ; the fields are the editor's.
+      assert.doesNotMatch(source, /<Dialog\b|<fieldset\b|<TargetSelector\b|<FeaturePermissionTree\b|<Select\b|\buseState\b/, path);
+      assert.match(source, /\n      save=\{save\}\n\s*onSaved=\{onSaved\}/, path);
+      assert.doesNotMatch(source, /export type \{/, path);
+    }
+    const editor = read(EDITOR);
+    for (const tag of ["TargetSelector", "FeaturePermissionTree"]) assert.equal(tags(EDITOR, [tag]).length, 1, tag);
+    assert.match(editor, /excludedIds=\{takenTargetIds\(granted, targetType\)\}/);
+    assert.match(editor, /lockedToId=\{isEditing \? selectedIds\[0\] : null\}/);
+  });
+
+  it("reloads the list for whatever a failed save already changed", () => {
+    const editor = read(EDITOR);
+    assert.match(editor, /\} catch \(err\) \{\n\s*setError\(answeredMessage\(err, t\("grant\.saveFailed"\)\)\);[\s\S]*?if \(changed\) onSaved\(\);\n\s*return;\n\s*\} finally \{\n\s*setSaving\(false\);\n\s*\}\n\s*onSaved\(\);\n\s*onOpenChange\(false\);/);
+    assert.match(editor, /if \(saved\.length > 0\) setSelectedIds\(\(ids\) => ids\.filter\(\(id\) => !saved\.includes\(id\)\)\);/);
+    // Every call that changes a grant reports it, also inside a bulk edit.
+    const mapping = read(WRAPPERS[0]);
+    assert.equal(mapping.match(/await oauthConfigService\.updateMapping\([\s\S]*?\}\);\n\s*progress\.changed\(\);/g)?.length, 2);
+    assert.match(mapping, /await oauthConfigService\.createMapping\([\s\S]*?\}\);\n\s*progress\.targetSaved\(id\);/);
+    const access = read(WRAPPERS[1]);
+    assert.match(access, /await userManagementService\.removeAssignment\(grant\.id\);\n\s*removedIds\.current\.push\(grant\.id\);\n\s*progress\.changed\(\);/);
+    assert.equal(access.match(/await userManagementService\.assignUser\(\{[\s\S]*?\}\);\n\s*progress\.changed\(\);/g)?.length, 2);
+  });
+
+  it("always sends the feature list, so a grant changed to ADMIN loses its old features", () => {
+    const mapping = read(WRAPPERS[0]);
+    assert.equal(mapping.match(/featurePermissions: choice\.features,/g)?.length, 3);
+    assert.doesNotMatch(mapping, /featurePermissions: null|\? null/);
+    assert.match(read(EDITOR), /features: grantFeatures\(role, perms\) \}/);
+  });
+});
+
+describe("the administration panels' names for assistive technology", () => {
+  it("name every feature checkbox with its feature", () => {
+    const path = "src/components/authentication/FeaturePermissionTree.tsx";
+    const boxes = tags(path, ["Checkbox"]);
+    assert.equal(boxes.length, 3);
+    for (const box of boxes) assert.ok(box.attributes.includes("aria-label"), `${path}:${box.line}`);
+    for (const key of ["viewNamed", "editNamed", "allowNamed"]) {
+      assert.match(read(path), new RegExp(`aria-label=\\{t\\("tree\\.${key}", \\{ feature \\}\\)\\}`), key);
+      for (const locale of ["en", "zh-CN"]) {
+        assert.match(JSON.parse(read(`messages/${locale}/authentication.json`)).tree[key], /\{feature\}/, `${locale} ${key}`);
+      }
+    }
+  });
+
+  it("put a name a plain element would drop into hidden text, and hide no visible name", () => {
+    for (const path of screens) {
+      // A badge is a plain span: an `aria-label` on it is ignored.
+      for (const tag of tags(path, ["Badge", "span", "p", "div"])) {
+        assert.equal(tag.attributes.includes("aria-label") && !tag.attributes.includes("role"), false, `${path}:${tag.line} <${tag.name}>`);
+      }
+    }
+    const orgs = read("src/components/organizations/OrgManagement.tsx");
+    assert.match(orgs, /<span aria-hidden="true">\{org\.memberCount\}<\/span>\n\s*<span className="sr-only">\{t\("orgs\.memberCount", \{ count: org\.memberCount \}\)\}<\/span>/);
+    // The switcher's button is named by the organization it shows.
+    const switcher = read("src/components/organizations/OrgSwitcher.tsx");
+    assert.doesNotMatch(switcher, /aria-label/);
+    assert.match(switcher, /<span className="block truncate font-medium text-foreground">\n\s*\{active\?\.name\}/);
+  });
+
+  it("show a dash for a grant target whose name is not known, never its id", () => {
+    const mapping = read("src/components/authentication/RoleMappingManager.tsx");
+    assert.match(mapping, /const siteName = \(id: string\) => sites\.find\(\(s\) => s\.id === id\)\?\.name \?\? null;/);
+    assert.match(mapping, /const instanceName = \(id: string\) => instances\.find\(\(i\) => i\.id === id\)\?\.name \?\? null;/);
+    assert.match(mapping, /if \(name === null\) return UNKNOWN_NAME;/);
+    assert.equal(mapping.match(/\{target === UNKNOWN_NAME \? dash : target\}/g)?.length, 2);
   });
 });
 
@@ -355,10 +482,14 @@ describe("the administration panels' reloads", () => {
       for (const effect of effects) {
         assert.match(effect[1], /let stale = false;/, path);
         assert.match(effect[1], /return \(\) => \{\n\s*stale = true;\n\s*\};$/, path);
-        // Every setter of the effect sits behind the stale check of a `.then` or `.catch`.
+        // Every setter of the effect sits behind the stale check of its `.then` or `.catch`.
         for (const setter of effect[1].matchAll(/^.*\bset[A-Z]\w*\(.*$/gm)) {
           const before = effect[1].slice(0, setter.index);
-          assert.ok(/if \(!stale\) set[A-Z]\w*\(/.test(setter[0]) || /if \(stale\) return;\n\s*$/.test(before), `${path}: ${setter[0].trim()}`);
+          const callback = before.slice(Math.max(before.lastIndexOf(".then("), before.lastIndexOf(".catch(")));
+          assert.ok(
+            /if \(!stale\) set[A-Z]\w*\(/.test(setter[0]) || /^\.(?:then|catch)\([^\n]*\n\s*if \(stale\) return;\n/.test(callback),
+            `${path}: ${setter[0].trim()}`,
+          );
         }
       }
     }
@@ -400,7 +531,11 @@ describe("the administration panels' reloads", () => {
       const source = read(path);
       assert.match(source, /readGrantTargets\(\)\n\s*\.then\(\(targets\) => \{/, path);
       assert.match(source, /answeredMessage\(err, ta?\("target\.loadFailed"\)\)/, path);
-      assert.match(source, /disabled=\{busy \|\| !targetsReady\}/, path);
+      // Add, Edit and Edit selected all need the targets: the editor lists and names them.
+      assert.equal(source.match(/disabled=\{busy \|\| !targetsReady\}/g)?.length, 3, path);
+      for (const opener of [/openGrantEditor\(null\)\}/, /openGrantEditor\(null, \w+\.filter\(/, /openGrantEditor\([am]\)\}/]) {
+        assert.match(source, new RegExp(`${opener.source}[^\\n]*\\n\\s*disabled=\\{busy \\|\\| !targetsReady\\}`), path);
+      }
       assert.match(source, /<FormErrorLine message=\{targetsError\} \/>/, path);
     }
     const orgs = read("src/components/organizations/OrgManagement.tsx");
@@ -409,6 +544,40 @@ describe("the administration panels' reloads", () => {
     const token = read("src/components/tokens/CreateTokenDialog.tsx");
     assert.match(token, /answeredMessage\(err, t\("createToken\.loadScopeFailed"\)\)/);
     assert.match(token, /<FormErrorLine message=\{scope\.error\} \/>/);
+  });
+
+  it("read the sites and their instances through the one helper", () => {
+    assert.deepEqual(lines(/sessionService|listSites\(|listInstances\(/g, inDirs), []);
+    assert.match(read("src/components/authentication/authentication-form.ts"), /return grantTargets\(await readSiteInstances\(\)\);/);
+    assert.match(read("src/components/user-management/InstancesTab.tsx"), /\n    readSiteInstances\(\)\n\s*\.then\(/);
+    assert.match(read("src/components/tokens/CreateTokenDialog.tsx"), /\n    readSiteInstances\(\)\n\s*\.then\(/);
+  });
+
+  it("keep the last good rows when a read fails, so a failure never counts as gone", () => {
+    const KEPT: Record<string, number> = {
+      "src/components/tokens/ApiTokensPanel.tsx": 1,
+      "src/components/organizations/OrgManagement.tsx": 2,
+      "src/components/user-management/UsersTab.tsx": 1,
+      "src/components/user-management/ManageUserAccessView.tsx": 1,
+      "src/components/authentication/AuthenticationSettings.tsx": 1,
+      "src/components/authentication/RoleMappingManager.tsx": 1,
+    };
+    for (const [path, reads] of Object.entries(KEPT)) {
+      const source = read(path);
+      assert.equal(source.match(/if \(!stale\) set\w*Load\(listReadFailed\(reload, answeredMessage\(err, /g)?.length, reads, path);
+      assert.equal(source.match(/\bset\w*Load\(listRead\(reload, \w+\)\);/g)?.length, reads, path);
+      assert.equal(source.match(/= \w*[lL]oad\?\.rows \?\? NO_[A-Z]+;/g)?.length, reads, path);
+    }
+    // The members of an expanded organization are kept the same way, per organization.
+    const orgs = read("src/components/organizations/OrgManagement.tsx");
+    assert.match(orgs, /members: previous\?\.orgId === expandedOrgId \? previous\.members : NO_MEMBERS,/);
+    // Adding a provider needs the list as the backend holds it: a save of a configured one overwrites it.
+    const auth = read("src/components/authentication/AuthenticationSettings.tsx");
+    assert.match(auth, /const listed = listIsCurrent\(load\);/);
+    assert.equal(auth.match(/<Button onClick=\{openAdd\} className="gap-2" disabled=\{refreshing \|\| !listed\}>/g)?.length, 2);
+    assert.equal(auth.match(/onClick=\{openAdd\}/g)?.length, 2);
+    // The empty state is for a read that succeeded and listed nothing.
+    assert.match(auth, /\{error \? \([\s\S]*?\) : load === null \? \([\s\S]*?\) : configs\.length === 0 \? \(/);
   });
 
   it("keep a sub-view's subject by id and leave the view when a reload drops it", () => {
@@ -420,21 +589,43 @@ describe("the administration panels' reloads", () => {
     assert.match(auth, /if \(roleMappingProvider\) \{\n\s*return \(\n\s*<RoleMappingManager\n\s*key=\{roleMappingProvider\.providerId\}/);
   });
 
+  it("keep a group listed and selected when its site role is removed, and take the claim default from one place", () => {
+    const mapping = read("src/components/authentication/RoleMappingManager.tsx");
+    assert.match(mapping, /const groups = groupNames\(mappings, panelGroups\);/);
+    assert.match(mapping, /onSuccess: \(\) => \{\n\s*keepGroup\(subject\.group\);\n\s*reloadMappings\(\);\n\s*\},/);
+    assert.match(mapping, /import \{ DEFAULT_GROUPS_CLAIM \} from "@\/lib\/sso-role-mapping";/);
+    assert.deepEqual(lines(/DEFAULT_GROUPS_CLAIM =/g, inDirs), []);
+  });
+
+  it("ask a part-failed bulk delete again about the grants that are left", () => {
+    const mapping = read("src/components/authentication/RoleMappingManager.tsx");
+    assert.match(mapping, /if \(left\.length < asked\) \{\n\s*onPartFailure\?\.\(\[\.\.\.left\]\);\n\s*reloadMappings\(\);\n\s*\}/);
+    assert.match(mapping, /\(left\) =>\n\s*openConfirm\(\{ kind: "grants", group: subject\.group, ids: left \}\),/);
+    const access = read("src/components/user-management/ManageUserAccessView.tsx");
+    assert.match(access, /if \(left\.length < asked\) \{\n\s*if \(ids\.length > 1\) openConfirm\(\{ kind: "grants", ids: \[\.\.\.left\] \}\);\n\s*reloadAfterChange\(\);\n\s*\}/);
+    for (const source of [mapping, access]) {
+      assert.match(source, /count: subject\.ids\.length, strong \}\),/);
+    }
+  });
+
   it("answer usePermissions with the backend's text or the keyed fallback", () => {
     const hook = read(HOOK);
-    assert.match(hook, /error: answeredMessage\(err, ""\) \|\| \{ key: "fetchFailed" \},/);
+    // A failure for another instance than the last answer leaves no permissions.
+    assert.match(hook, /permissionsAfterFailure\(previous, instanceKey, answeredMessage\(err, ""\) \|\| \{ key: "fetchFailed" \}\),/);
+    assert.doesNotMatch(hook, /\.\.\.previous/);
     assert.match(hook, /const isLoading = state\.answeredFor !== instanceKey;/);
   });
 });
 
 describe("the System Administrator screens", () => {
-  it("are offered on the sites page to a System Administrator only, API tokens to everyone", () => {
+  it("are offered on the sites page to a System Administrator only, user management and API tokens to everyone", () => {
     const page = read(SITES_PAGE);
     assert.equal(page.match(/isSystemAdministrator\(/g)?.length, 1);
     assert.match(page, /const canManage = isSystemAdministrator\(session\?\.user\);/);
+    // User management holds each user's own two-factor settings, so its entry is for everyone.
     assert.match(
       page,
-      /\.\.\.\(canManage\n\s*\? \[\n\s*\{ section: "user-management" as const, [^\n]*\n\s*\{ section: "authentication" as const, [^\n]*\n\s*\]\n\s*: \[\]\),\n\s*\{ section: "api-tokens", /,
+      /\n    \{ section: "user-management", icon: Users, [^\n]*\n\s*\.\.\.\(canManage\n\s*\? \[\{ section: "authentication" as const, [^\n]*\]\n\s*: \[\]\),\n\s*\{ section: "api-tokens", /,
     );
     assert.match(page, /\.\.\.\(canManage\n\s*\? \[\{ section: "organizations" as const, /);
     // A section that is not offered is not rendered either: the one shown is taken from the offered ones.
@@ -451,23 +642,77 @@ describe("the System Administrator screens", () => {
     }
   });
 
-  it("are offered on the appliance page to a System Administrator only, API tokens to everyone", () => {
+  it("are offered on the appliance page to a System Administrator only, the users tab and API tokens to everyone", () => {
     const page = read(ADMIN_PAGE);
     assert.equal(page.match(/isSystemAdministrator\(/g)?.length, 1);
-    assert.match(page, /const MANAGER_TABS: AdministrationTab\[\] = \["users", "authentication", "backup"\];/);
+    assert.match(page, /const MANAGER_TABS: AdministrationTab\[\] = \["authentication", "backup"\];/);
     // A tab asked for in the URL that is not offered resolves to the instance while rendering.
     assert.match(page, /const tab: AdministrationTab = MANAGER_TABS\.includes\(asked\) && !canManage \? "instance" : asked;/);
-    for (const [value, panel] of [["users", "UserManagement"], ["authentication", "AuthenticationSettings"]]) {
-      assert.match(page, new RegExp(`\\{canManage && \\(\\n\\s*<TabsTrigger value="${value}" `), value);
-      assert.match(page, new RegExp(`\\{canManage && \\(\\n\\s*<TabsContent value="${value}">\\n\\s*<${panel} />`), value);
+    assert.match(page, /\{canManage && \(\n\s*<TabsTrigger value="authentication" /);
+    assert.match(page, /\{canManage && \(\n\s*<TabsContent value="authentication">\n\s*<AuthenticationSettings \/>/);
+    // The users tab holds each user's own two-factor settings, and tokens are each user's own.
+    for (const [value, panel] of [["users", "UserManagement"], ["tokens", "ApiTokensPanel"]]) {
+      assert.match(page, new RegExp(`\\n            <TabsTrigger value="${value}" `), value);
+      assert.match(page, new RegExp(`\\n          <TabsContent value="${value}">\\n\\s*<${panel} />`), value);
+    }
+    for (const panel of ["UserManagement", "AuthenticationSettings", "ApiTokensPanel"]) {
       assert.equal(page.split(`<${panel} />`).length - 1, 1, panel);
     }
-    assert.match(page, /\n          <TabsContent value="tokens">\n\s*<ApiTokensPanel \/>/);
-    assert.match(page, /\n            <TabsTrigger value="tokens" /);
+    // The tabs are titled as their panels are.
+    assert.match(page, /\{tu\("tabs\.users"\)\}/);
+    assert.match(page, /\{ta\("title"\)\}/);
   });
 
-  it("check no role inside the panels: the pages' gate is the one check", () => {
-    assert.deepEqual(lines(/isSystemAdministrator|session\?\.user|useSession\(/g, inDirs), []);
+  it("gate the users and instances tabs inside user management, and leave two-factor to everyone", () => {
+    const panel = read("src/components/user-management/UserManagement.tsx");
+    assert.match(panel, /const administrator = isSystemAdministrator\(session\?\.user\);/);
+    assert.match(panel, /const offered = userManagementTabs\(\{ administrator, showInstances: !hideSiteInventory\(appliance\) \}\);/);
+    // The shown tab is resolved while rendering from the offered ones, never through an effect.
+    assert.match(panel, /const shownTab = shownUserManagementTab\(pickedTab, offered\);/);
+    assert.doesNotMatch(panel, /\buseEffect\b/);
+    assert.match(panel, /<Tabs value=\{shownTab\} onValueChange=\{\(value\) => setPickedTab\(value as UserManagementTab\)\}>/);
+    assert.match(panel, /\{offered\.map\(\(tab\) => \{[\s\S]*?<TabsTrigger key=\{tab\} value=\{tab\} /);
+    assert.match(panel, /\{offered\.includes\("users"\) && \(\n\s*<TabsContent value="users">\n\s*<UsersTab \/>/);
+    assert.match(panel, /\{offered\.includes\("instances"\) && \(\n\s*<TabsContent value="instances">\n\s*<InstancesTab \/>/);
+    assert.match(panel, /\n        <TabsContent value="two-factor" [^\n]*\n\s*<TwoFactorSettings \/>\n\s*<TwoFactorPolicyCard \/>/);
+    // The shared tabs, not a hand-built row of buttons.
+    assert.match(panel, /import \{ Tabs, TabsContent, TabsList, TabsTrigger \} from "@\/components\/ui\/tabs";/);
+    assert.doesNotMatch(panel, /<button\b|aria-pressed/);
+  });
+
+  it("check a role nowhere else inside the panels, and read the caller only to spare a refused delete", () => {
+    const ROLE = "src/components/user-management/UserManagement.tsx";
+    const CALLER = "src/components/user-management/UsersTab.tsx";
+    for (const path of inDirs) {
+      const source = read(path);
+      assert.equal(source.match(/isSystemAdministrator\(/g)?.length ?? 0, path === ROLE ? 1 : 0, path);
+      assert.equal(source.match(/\buseSession\(/g)?.length ?? 0, path === ROLE || path === CALLER ? 1 : 0, path);
+      assert.equal(source.match(/session\?\.user/g)?.length ?? 0, path === ROLE ? 1 : 0, path);
+    }
+    const users = read(CALLER);
+    // The caller's identity, never the caller's role.
+    assert.match(users, /const callerId = useSession\(\)\.data\?\.user\?\.id \?\? null;/);
+    assert.doesNotMatch(users, /useSession\(\)\.data\?\.user\?\.(?!id\b)/);
+    // The backend refuses a delete of the caller's own account, so that row offers none.
+    assert.match(users, /\{userDeletable\(user\.id, callerId\) && \(\n\s*<DropdownMenuItem\n\s*onClick=\{\(\) => openRemove\(user\)\}/);
+    assert.equal(users.match(/openRemove\(user\)/g)?.length, 1);
+    assert.match(users, /<ManageUserAccessView\n\s*key=\{accessUser\.id\}\n\s*user=\{accessUser\}\n\s*callerId=\{callerId\}/);
+  });
+
+  it("lock the site role of a user whose role the SSO mapping sets, in the dialog and in the access view", () => {
+    const modal = read("src/components/user-management/UserModal.tsx");
+    assert.match(modal, /const roleLocked = siteRoleLocked\(existing\);/);
+    assert.match(modal, /disabled=\{saving \|\| roleLocked\}/);
+    const access = read("src/components/user-management/ManageUserAccessView.tsx");
+    assert.match(access, /const roleLocked = siteRoleLocked\(user\);/);
+    assert.match(access, /disabled=\{roleLocked \|\| busy\}/);
+    for (const source of [modal, access]) {
+      assert.match(source, /\{roleLocked [?&]+ \(\n\s*<p className="[^"]*">\n\s*<Lock className="h-3 w-3" \/>\n\s*\{t\("access\.siteRoleSso"\)\}/);
+      assert.doesNotMatch(source, /sso_role_managed/);
+    }
+    // An edit has no password field: the backend refuses every update that carries one.
+    assert.match(modal, /\{!isEdit && \(\n\s*<>\n\s*<div className="space-y-2">\n\s*<Label htmlFor="user-password">/);
+    assert.doesNotMatch(modal, /newPassword|placeholder="/);
   });
 });
 
@@ -494,7 +739,26 @@ describe("the administration panels' catalogs", () => {
         assert.equal(gone in auth.roleMapping, false, `${locale} ${gone}`);
       }
       assert.ok(users.roles.admin && users.roles.viewer && users.form.siteRole && users.access.siteRoleFailed, locale);
+      // The confirm's title sits with the confirm's other texts.
+      assert.equal("removeTitle" in auth, false, locale);
+      assert.deepEqual(Object.keys(auth.confirm).slice(0, 3), ["removeTitle", "remove", "removeFailed"], locale);
     }
+  });
+
+  it("carry no key of a control or a message that cannot show", () => {
+    for (const locale of ["en", "zh-CN"]) {
+      const admin = catalog(locale, "admin");
+      const users = catalog(locale, "userManagement");
+      // An edit has no password fields; the delete asks one question for every user.
+      for (const gone of ["newPassword", "confirmNewPassword", "keepCurrent"]) assert.equal(gone in users.form, false, `${locale} ${gone}`);
+      assert.equal("deleteWithAccessConfirm" in users.users, false, locale);
+      assert.doesNotMatch(users.form.editDescription, /empty|留空/, locale);
+      // The name field takes no more than the longest name; the switcher is named by what it shows.
+      assert.equal("nameTooLong" in admin.createToken, false, locale);
+      assert.deepEqual(Object.keys(admin.switcher), ["organization"], locale);
+    }
+    assert.match(read("src/components/tokens/CreateTokenDialog.tsx"), /maxLength=\{TOKEN_NAME_MAX\}/);
+    assert.doesNotMatch(read("src/components/tokens/token-form.ts"), /nameTooLong/);
   });
 
   it("ask each confirm one question that names its subject, in both languages", () => {
@@ -503,7 +767,8 @@ describe("the administration panels' catalogs", () => {
       ["admin", "orgs.deleteConfirm", ["name"]],
       ["admin", "orgs.removeMemberConfirm", ["email", "name"]],
       ["userManagement", "users.deleteConfirm", ["name"]],
-      ["userManagement", "users.deleteWithAccessConfirm", ["name"]],
+      ["userManagement", "access.demoteConfirm", ["name"]],
+      ["userManagement", "access.demoteSelfConfirm", ["name"]],
       ["authentication", "confirm.remove", ["name"]],
       ["authentication", "confirm.enable", ["name"]],
       ["authentication", "confirm.disable", ["name"]],
@@ -522,11 +787,8 @@ describe("the administration panels' catalogs", () => {
         const branches = text.match(/\b(?:one|other) \{/g)?.length ?? 1;
         assert.equal(text.match(/[?？]/g)?.length, branches, `${locale} ${key}`);
       }
-      for (const key of ["users.deleteWithAccessConfirm", "grant.deleteSelectedConfirm"]) {
-        const name = key.startsWith("users") ? "userManagement" : "authentication";
-        const text: string = key.split(".").reduce((node, part) => node[part], catalog(locale, name));
-        assert.match(text, /^\{count, plural, one \{.*#.*\} other \{.*#.*\}\}$/, `${locale} ${key}`);
-      }
+      const selected: string = catalog(locale, "authentication").grant.deleteSelectedConfirm;
+      assert.match(selected, /^\{count, plural, one \{.*#.*\} other \{.*#.*\}\}$/, locale);
     }
   });
 

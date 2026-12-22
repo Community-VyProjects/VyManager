@@ -54,7 +54,6 @@
     "MEMBER": "MEMBER"
   },
   "switcher": {
-    "switch": "Switch organization",
     "organization": "Organization"
   },
   "tokens": {
@@ -105,7 +104,6 @@
     "noSites": "No sites available.",
     "noInstancesInSite": "No instances.",
     "submit": "Create token",
-    "nameRequired": "Token name is required",
-    "nameTooLong": "Token name must be at most {max} characters"
+    "nameRequired": "Token name is required"
   }
 }

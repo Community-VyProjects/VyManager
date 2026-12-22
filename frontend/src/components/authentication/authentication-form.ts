@@ -6,21 +6,20 @@
 import {
   WELL_KNOWN_PROVIDERS,
   type OAuthProviderConfig,
+  type InstanceRoleValue,
   type RoleMapping,
   type SaveProviderInput,
   type SiteRoleValue,
   type UpdateProviderInput,
   type WellKnownProvider,
 } from "@/lib/api/oauth";
-import { sessionService } from "@/lib/api/session";
-import type { InstanceOption, SiteOption } from "./TargetSelector";
+import { readSiteInstances, type SiteInstances } from "@/lib/api/site-instances";
+import type { FeaturePermsMap } from "./FeaturePermissionTree";
+import type { InstanceOption, SiteOption, TargetType } from "./TargetSelector";
 
 // ---------------------------------------------------------------------------
 // Providers
 // ---------------------------------------------------------------------------
-
-/** The claim the backend reads groups from when a provider names none. */
-export const DEFAULT_GROUPS_CLAIM = "groups";
 
 /** Providers whose discovery document sits on the customer's own host, with an example of its URL. */
 const DISCOVERY_EXAMPLES: Record<string, string> = {
@@ -106,7 +105,7 @@ export function providerDraftFrom(provider: WellKnownProvider, existing: OAuthPr
 }
 
 /** Message keys (namespace `authentication`) of what stops a provider save. */
-export type ProviderDraftProblem = "form.clientIdRequired" | "form.clientSecretRequired" | "form.discoveryRequired";
+type ProviderDraftProblem = "form.clientIdRequired" | "form.clientSecretRequired" | "form.discoveryRequired";
 
 /** An edit may leave the secret blank: the stored one is kept. */
 export function providerDraftProblem(
@@ -186,16 +185,78 @@ export interface GrantTargets {
   instances: InstanceOption[];
 }
 
-/** Every site and instance a grant can name. One unreadable site fails the read: a part list would hide targets. */
-export async function readGrantTargets(): Promise<GrantTargets> {
-  const sites = await sessionService.listSites();
-  const lists = await Promise.all(sites.map((site) => sessionService.listInstances(site.id)));
+/** The sites and instances a grant can name, from the sites with their instances. */
+export function grantTargets(read: SiteInstances[]): GrantTargets {
   return {
-    sites: sites.map((site) => ({ id: site.id, name: site.name })),
-    instances: sites.flatMap((site, index) =>
-      lists[index].map((instance) => ({ id: instance.id, name: instance.name, siteId: site.id, siteName: site.name })),
+    sites: read.map(({ site }) => ({ id: site.id, name: site.name })),
+    instances: read.flatMap(({ site, instances }) =>
+      instances.map((instance) => ({ id: instance.id, name: instance.name, siteId: site.id, siteName: site.name })),
     ),
   };
+}
+
+/** Every site and instance a grant can name. One unreadable site fails the read: a part list would hide targets. */
+export async function readGrantTargets(): Promise<GrantTargets> {
+  return grantTargets(await readSiteInstances());
+}
+
+/** One feature of a grant, as the grant editor hands it to its save. */
+interface GrantFeature {
+  feature: string;
+  canEdit: boolean;
+  canView: boolean;
+}
+
+/** The grant an edit opened for (the first one of a bulk edit), in the editor's own terms. */
+export interface GrantSeed {
+  targetType: TargetType;
+  targetId: string;
+  role: InstanceRoleValue;
+  features: GrantFeature[];
+}
+
+/** What the grant editor hands to its save. */
+export interface GrantChoice {
+  targetType: TargetType;
+  /** The picked targets of an Add, or the one target of an edit; unused by a bulk edit. */
+  targetIds: string[];
+  role: InstanceRoleValue;
+  /** The features of an OPERATOR or VIEWER grant; empty for ADMIN, which has every feature. */
+  features: GrantFeature[];
+}
+
+/** A role mapping rule as the editor's seed. */
+export function mappingGrantSeed(
+  rule: Pick<RoleMapping, "siteId" | "instanceId" | "instanceRole" | "featurePermissions">,
+): GrantSeed {
+  return {
+    targetType: rule.siteId ? "site" : "instance",
+    targetId: rule.siteId ?? rule.instanceId ?? "",
+    role: rule.instanceRole ?? "VIEWER",
+    features: rule.featurePermissions ?? [],
+  };
+}
+
+/** Only OPERATOR and VIEWER grants carry a feature set. */
+export function grantUsesFeatures(role: InstanceRoleValue): boolean {
+  return role === "OPERATOR" || role === "VIEWER";
+}
+
+/**
+ * The feature list a save sends: the ticked features, and an empty list for ADMIN. The list is
+ * always sent, never left out: the role mapping update keeps the stored set for a missing one, so
+ * a grant changed to ADMIN would keep its old features.
+ */
+export function grantFeatures(role: InstanceRoleValue, perms: FeaturePermsMap): GrantFeature[] {
+  if (!grantUsesFeatures(role)) return [];
+  return Object.entries(perms)
+    .filter(([, perm]) => perm.canEdit || perm.canView)
+    .map(([feature, perm]) => ({ feature, canEdit: perm.canEdit, canView: perm.canView }));
+}
+
+/** The editor's tree state for a seed's features. */
+export function featurePermsFrom(features: GrantFeature[]): FeaturePermsMap {
+  return Object.fromEntries(features.map((item) => [item.feature, { canEdit: item.canEdit, canView: item.canView }]));
 }
 
 /** The targets of one kind that already hold a grant, so an Add does not offer them again. */
@@ -219,10 +280,12 @@ export function stillListed(ids: string[], listedIds: string[]): string[] {
 /** The Select value for "no site role". */
 export const SITE_ROLE_NONE = "__none__";
 
-/** The group names on screen: every mapped claim value, plus the one just added that has no rule yet. */
-export function groupNames(mappings: Pick<RoleMapping, "claimValue">[], added: string | null): string[] {
-  const names = new Set(mappings.map((mapping) => mapping.claimValue));
-  if (added) names.add(added);
+/**
+ * The group names on screen: every mapped claim value, plus the groups that exist only in the
+ * panel (typed in, or left without a rule when their site role was removed).
+ */
+export function groupNames(mappings: Pick<RoleMapping, "claimValue">[], panelOnly: string[]): string[] {
+  const names = new Set([...mappings.map((mapping) => mapping.claimValue), ...panelOnly]);
   return [...names].sort((a, b) => a.localeCompare(b));
 }
 
@@ -237,7 +300,7 @@ export function siteRoleRule<Rule extends Pick<RoleMapping, "claimValue" | "site
 }
 
 /** What choosing a site role sends. Only `remove` deletes a rule, so only that one is asked first. */
-export type SiteRoleChange =
+type SiteRoleChange =
   | { kind: "none" }
   | { kind: "remove"; mappingId: string }
   | { kind: "update"; mappingId: string; siteRole: SiteRoleValue }

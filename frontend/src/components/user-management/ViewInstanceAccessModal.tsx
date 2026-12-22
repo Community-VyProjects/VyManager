@@ -17,7 +17,7 @@ import { Badge } from "@/components/ui/badge";
 import { type LucideIcon, Loader2, RefreshCw, Shield, Eye, Edit3, User, ChevronDown, ChevronRight, Server, Building2, Search, X, Network, Wifi, Router, Lock, Activity, Box, Waypoints, Globe, FileText, List, MapPin, Workflow, Radio, UserCircle, Power, ShieldCheck, ShieldAlert, GitBranch, Package, Terminal, ArrowLeftRight, MonitorSpeaker, Zap, Clock, Bot, Gauge, FolderUp, KeyRound } from "lucide-react";
 import { userManagementService, FeatureGroup, InstanceUserListItem } from "@/lib/api/user-management";
 import { answeredMessage } from "@/lib/api-error";
-import { roleValueKey } from "./user-form";
+import { roleValueKey, searchMatches } from "./user-form";
 
 interface ViewInstanceAccessModalProps {
   open: boolean;
@@ -199,15 +199,11 @@ export function ViewInstanceAccessModal({
   const refreshing = load?.reload !== reload;
   const reloadUsers = () => setReload((count) => count + 1);
 
-  const query = searchQuery.trim().toLowerCase();
-  const filteredUsers = query
-    ? users.filter(
-        (user) =>
-          user.user_name?.toLowerCase().includes(query) ||
-          user.user_email.toLowerCase().includes(query) ||
-          user.role.toLowerCase().includes(query),
-      )
-    : users;
+  const query = searchQuery.trim();
+  // A role is found by the label the list shows, in the language it is shown in.
+  const filteredUsers = users.filter((user) =>
+    searchMatches(query, [user.user_name, user.user_email, user.role, roleLabel(user.role)]),
+  );
 
   const toggleUserExpand = (userId: string) => {
     setExpandedUserId(expandedUserId === userId ? null : userId);

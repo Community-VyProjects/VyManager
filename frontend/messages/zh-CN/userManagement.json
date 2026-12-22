@@ -21,7 +21,6 @@
     "manageAccess": "管理访问权限",
     "deleteUser": "删除用户",
     "deleteConfirm": "删除用户 <strong>{name}</strong>？",
-    "deleteWithAccessConfirm": "{count, plural, one {删除用户 <strong>{name}</strong> 及其对 # 个实例的访问权限？} other {删除用户 <strong>{name}</strong> 及其对 # 个实例的访问权限？}}",
     "deleteFailed": "删除用户失败",
     "actionsFor": "{name} 的操作"
   },
@@ -33,15 +32,13 @@
     "createFailed": "创建用户失败",
     "editTitle": "编辑用户",
     "createTitle": "创建用户",
-    "editDescription": "密码留空则保留当前密码。",
+    "editDescription": "密码通过密码重置流程修改。",
     "createDescription": "你可以稍后将其分配到实例。",
     "email": "邮箱",
     "siteRole": "站点角色",
     "adminHint": "可管理站点、实例和用户",
     "viewerHint": "对已分配的站点和实例拥有只读访问权限",
-    "newPassword": "新密码",
     "passwordHint": "至少需要 {min} 个字符",
-    "confirmNewPassword": "确认新密码",
     "confirmPassword": "确认密码",
     "updating": "正在更新...",
     "updateSubmit": "更新用户",
@@ -57,7 +54,10 @@
     "viaSso": "通过 SSO",
     "managedInRoleMapping": "在角色映射中管理",
     "back": "返回用户列表",
-    "createdUpdated": "创建于 {created} · 更新于 {updated}"
+    "createdUpdated": "创建于 {created} · 更新于 {updated}",
+    "demoteTitle": "更改站点角色",
+    "demoteConfirm": "将 <strong>{name}</strong> 从管理员改为只读用户？",
+    "demoteSelfConfirm": "将你自己的账户 <strong>{name}</strong> 从管理员改为只读用户？"
   },
   "grant": {
     "bulkDescription": "将同一角色和功能权限应用到所选授权。",
