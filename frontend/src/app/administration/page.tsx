@@ -109,7 +109,7 @@ function AdministrationPageInner() {
   const instance = load?.instance ?? null;
   const error = load?.error ?? null;
   const reloadInstance = () => setReload((count) => count + 1);
-  // A saved instance or a restore also changes what the session shows (the sidebar's instance name and host).
+  // A saved instance or a restore also changes what the session shows (the sidebar's instance and site names).
   const reloadAfterChange = () => {
     reloadInstance();
     void loadSession();
