@@ -184,12 +184,12 @@ export interface RestoreSummary {
 // ============================================================================
 
 /**
- * What a refused backup or restore request throws: the backend's own `detail` as an `Error`,
- * else an `ApiError` with no text, for which the caller shows its translated message.
+ * A refused backup or restore answer in the shape `apiClient` throws, so the caller's
+ * `answeredMessage` reads the backend's `detail` from it. A 2xx answer with no JSON body
+ * gets the same shape.
  */
-function refusedAnswer(status: number, data: unknown): Error | ApiError {
-  const detail = data && typeof data === "object" ? (data as { detail?: unknown }).detail : null;
-  return typeof detail === "string" && detail.trim() ? new Error(detail) : { message: "", status };
+function refusedAnswer(status: number, data: unknown): ApiError {
+  return { message: `HTTP error! status: ${status}`, status, details: data };
 }
 
 export class SessionService {
@@ -326,7 +326,7 @@ export class SessionService {
     const contentDisposition = response.headers.get("Content-Disposition");
     let filename = "vymanager_backup.vymgr";
     if (contentDisposition) {
-      const match = contentDisposition.match(/filename="?([^"]+)"?/);
+      const match = contentDisposition.match(/filename="?([^";]+)"?/);
       if (match) filename = match[1];
     }
 
@@ -381,7 +381,7 @@ export class SessionService {
     });
 
     const data = await response.json().catch(() => null);
-    if (!response.ok) {
+    if (!response.ok || !data) {
       throw refusedAnswer(response.status, data);
     }
     return data;

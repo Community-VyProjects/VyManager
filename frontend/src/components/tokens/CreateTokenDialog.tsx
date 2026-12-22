@@ -86,7 +86,7 @@ export function CreateTokenDialog({ open, onOpenChange, onCreated }: CreateToken
       try {
         const loadedSites = await sessionService.listSites();
         const instanceLists = await Promise.all(
-          loadedSites.map((s) => sessionService.listInstances(s.id).catch(() => []))
+          loadedSites.map((s) => sessionService.listInstances(s.id))
         );
         if (cancelled) return;
         const map: Record<string, Instance[]> = {};
@@ -153,8 +153,13 @@ export function CreateTokenDialog({ open, onOpenChange, onCreated }: CreateToken
   };
 
   // Closing waits for a create in flight: its answer holds the only copy of the token.
+  // The shown token does not outlive the dialog.
   const handleOpenChange = (next: boolean) => {
     if (!next && submitting) return;
+    if (!next) {
+      setCreatedToken(null);
+      setCopied(false);
+    }
     onOpenChange(next);
   };
 
@@ -320,7 +325,7 @@ export function CreateTokenDialog({ open, onOpenChange, onCreated }: CreateToken
             </div>
 
             <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => handleOpenChange(false)}>
+              <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={submitting}>
                 {tc("cancel")}
               </Button>
               <Button type="submit" disabled={submitting || !name.trim()}>

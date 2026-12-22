@@ -12,10 +12,10 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Button } from "@/components/ui/button";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import {
-  AlertCircle,
   AlertTriangle,
   CheckCircle,
   Download,
@@ -29,6 +29,7 @@ import {
   type BackupPreview,
   type RestoreSummary,
 } from "@/lib/api/session";
+import { answeredMessage } from "@/lib/api-error";
 import { useSessionStore } from "@/store/session-store";
 
 interface BackupRestoreModalProps {
@@ -84,9 +85,17 @@ export function BackupRestoreModal({
     setPreviewLoading(false);
   };
 
-  const handleClose = (next: boolean) => {
-    if (!next) reset();
-    onOpenChange(next);
+  const busy = backupLoading || restoreLoading || previewLoading;
+
+  const close = () => {
+    reset();
+    onOpenChange(false);
+  };
+
+  // Esc and an outside click wait for a request in flight, so its answer is not lost.
+  const handleOpenChange = (next: boolean) => {
+    if (next) onOpenChange(true);
+    else if (!busy) close();
   };
 
   // -- Backup --
@@ -103,9 +112,9 @@ export function BackupRestoreModal({
     setBackupError(null);
     try {
       await sessionService.backup(backupPass);
-      handleClose(false);
+      close();
     } catch (err) {
-      setBackupError(err instanceof Error ? err.message : t("backup.failed"));
+      setBackupError(answeredMessage(err, t("backup.failed")));
     } finally {
       setBackupLoading(false);
     }
@@ -131,7 +140,7 @@ export function BackupRestoreModal({
     try {
       setPreview(await sessionService.previewBackup(file, restorePass));
     } catch (err) {
-      setRestoreError(err instanceof Error ? err.message : t("restore.readFailed"));
+      setRestoreError(answeredMessage(err, t("restore.readFailed")));
     } finally {
       setPreviewLoading(false);
     }
@@ -146,7 +155,7 @@ export function BackupRestoreModal({
       setSummary(result);
       onRestored?.();
     } catch (err) {
-      setRestoreError(err instanceof Error ? err.message : t("restore.failed"));
+      setRestoreError(answeredMessage(err, t("restore.failed")));
     } finally {
       setRestoreLoading(false);
     }
@@ -156,7 +165,7 @@ export function BackupRestoreModal({
     Object.values(counts).reduce((a, b) => a + b, 0);
 
   return (
-    <Dialog open={open} onOpenChange={handleClose}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="sm:max-w-[560px]">
         <DialogHeader>
           <DialogTitle>{t("backup.title")}</DialogTitle>
@@ -190,6 +199,7 @@ export function BackupRestoreModal({
               <Input
                 id="backup-pass"
                 type="password"
+                autoComplete="new-password"
                 value={backupPass}
                 onChange={(e) => setBackupPass(e.target.value)}
                 placeholder={t("backup.passPlaceholder")}
@@ -201,16 +211,17 @@ export function BackupRestoreModal({
               <Input
                 id="backup-confirm"
                 type="password"
+                autoComplete="new-password"
                 value={backupConfirm}
                 onChange={(e) => setBackupConfirm(e.target.value)}
                 disabled={backupLoading}
               />
             </div>
 
-            {backupError && <ErrorBox message={backupError} />}
+            <FormErrorLine message={backupError} />
 
             <DialogFooter>
-              <Button variant="outline" onClick={() => handleClose(false)} disabled={backupLoading}>
+              <Button variant="outline" onClick={close} disabled={busy}>
                 {tc("cancel")}
               </Button>
               <Button onClick={handleBackup} disabled={backupLoading}>
@@ -262,6 +273,7 @@ export function BackupRestoreModal({
                   <Input
                     id="restore-pass"
                     type="password"
+                    autoComplete="new-password"
                     value={restorePass}
                     onChange={(e) => {
                       setRestorePass(e.target.value);
@@ -326,10 +338,10 @@ export function BackupRestoreModal({
                   </div>
                 )}
 
-                {restoreError && <ErrorBox message={restoreError} />}
+                <FormErrorLine message={restoreError} />
 
                 <DialogFooter>
-                  <Button variant="outline" onClick={() => handleClose(false)} disabled={restoreLoading}>
+                  <Button variant="outline" onClick={close} disabled={busy}>
                     {tc("cancel")}
                   </Button>
                   {preview ? (
@@ -369,17 +381,6 @@ export function BackupRestoreModal({
         </Tabs>
       </DialogContent>
     </Dialog>
-  );
-}
-
-function ErrorBox({ message }: { message: string }) {
-  return (
-    <div className="rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-      <div className="flex items-start gap-3">
-        <AlertCircle className="h-5 w-5 text-destructive flex-shrink-0 mt-0.5" />
-        <p className="text-sm text-destructive">{message}</p>
-      </div>
-    </div>
   );
 }
 

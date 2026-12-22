@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { copyText } from "./clipboard.ts";
 import { downloadBlob, downloadText, stampedFilename } from "./download.ts";
 import { logCsv } from "./monitoring/log-csv.ts";
+import { parseLogLine } from "./monitoring/parsers.ts";
 
 // Copy and file download each have one helper. The source check at the end
 // catches a screen growing its own clipboard or object-URL code again.
@@ -18,7 +19,8 @@ const realNavigator = Object.getOwnPropertyDescriptor(globalThis, "navigator");
 const realDocument = Object.getOwnPropertyDescriptor(globalThis, "document");
 const realUrl = globals.URL;
 // `copyText` asks whether the focused node is an HTMLElement; Node has no such class.
-globals.HTMLElement ??= class {};
+class FakeElement {}
+globals.HTMLElement ??= FakeElement;
 
 function setGlobal(name: "navigator" | "document", value: unknown): void {
   Object.defineProperty(globalThis, name, { value, configurable: true, writable: true });
@@ -33,7 +35,7 @@ afterEach(() => {
 });
 
 /** A document whose anchors and textareas record what was done to them. */
-function fakeDocument(copyResult: boolean | Error) {
+function fakeDocument(copyResult: boolean | Error, focused: unknown = null) {
   const steps: string[] = [];
   const made: Array<Record<string, unknown>> = [];
   const body = {
@@ -42,7 +44,7 @@ function fakeDocument(copyResult: boolean | Error) {
   };
   const doc = {
     body,
-    activeElement: null,
+    activeElement: focused,
     createElement: (tag: string) => {
       const node: Record<string, unknown> = {
         tag,
@@ -81,6 +83,25 @@ describe("copyText", () => {
       assert.equal(made[0].value, "abc");
       assert.deepEqual(steps, ["append textarea", "focus textarea", "select textarea", "exec copy", "remove textarea"]);
     }
+  });
+
+  it("copies from inside an open dialog and hands the focus back", async () => {
+    const steps: string[] = [];
+    const dialog = {
+      appendChild: (node: { tag: string }) => steps.push(`dialog append ${node.tag}`),
+      removeChild: (node: { tag: string }) => steps.push(`dialog remove ${node.tag}`),
+    };
+    const Element = globals.HTMLElement as new () => object;
+    const button = Object.assign(new Element(), {
+      closest: (selector: string) => (selector === '[role="dialog"]' ? dialog : null),
+      focus: () => steps.push("focus button"),
+    });
+    const { doc, steps: bodySteps } = fakeDocument(true, button);
+    setGlobal("navigator", {});
+    setGlobal("document", doc);
+    assert.equal(await copyText("abc"), true);
+    assert.deepEqual(steps, ["dialog append textarea", "dialog remove textarea", "focus button"]);
+    assert.deepEqual(bodySteps, ["focus textarea", "select textarea", "exec copy"]);
   });
 
   it("resolves false, and never rejects, when nothing copies", async () => {
@@ -162,6 +183,16 @@ describe("logCsv", () => {
   it("keeps a comma, a quote and a line break inside their field", () => {
     const csv = logCsv([{ ...entry, process: "a,b", message: 'said "hi"\nagain' }]);
     assert.equal(csv.split("\n").slice(1).join("\n"), '"Dec 21 19:05:49","error","vyos","a,b","42","said ""hi""\nagain"');
+  });
+
+  it("exports a parsed journald line that has no hostname with an empty column", () => {
+    const parsed = parseLogLine("Jun 14 15:47:56 openvpn[1234]: Initialization Sequence Completed", 7);
+    if (!parsed) return assert.fail("the line did not parse");
+    assert.equal(parsed.hostname, "");
+    assert.equal(
+      logCsv([parsed]).split("\n")[1],
+      '"Jun 14 15:47:56","info","","openvpn","1234","Initialization Sequence Completed"',
+    );
   });
 
   it("marks a value a spreadsheet would run as a formula", () => {

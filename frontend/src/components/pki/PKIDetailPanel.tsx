@@ -62,7 +62,7 @@ function formatPem(value: string, field: string): string {
 // Shared helpers
 // ============================================================================
 
-function CopyButton({ value, label }: { value: string; label?: string }) {
+function CopyButton({ value }: { value: string }) {
   const t = useTranslations("pki");
   const [copied, setCopied] = useState(false);
 
@@ -75,7 +75,7 @@ function CopyButton({ value, label }: { value: string; label?: string }) {
   return (
     <Button variant="ghost" size="sm" onClick={handleCopy} className="h-7 px-2 text-xs">
       {copied ? <Check className="h-3 w-3 mr-1 text-green-600" /> : <Copy className="h-3 w-3 mr-1" />}
-      {copied ? t("detail.copied") : label || t("detail.copy")}
+      {copied ? t("detail.copied") : t("detail.copy")}
     </Button>
   );
 }
@@ -86,6 +86,7 @@ function RevealableField({
   field,
   label,
   isMasked,
+  canReveal,
   pemField,
 }: {
   itemType: string;
@@ -93,6 +94,7 @@ function RevealableField({
   field: string;
   label: string;
   isMasked: boolean;
+  canReveal: boolean;
   pemField?: string;
 }) {
   const t = useTranslations("pki");
@@ -104,6 +106,7 @@ function RevealableField({
   const handleReveal = async () => {
     if (revealed) {
       setRevealed(false);
+      setValue(null);
       return;
     }
     setLoading(true);
@@ -123,7 +126,7 @@ function RevealableField({
     }
   };
 
-  if (!isMasked) return null;
+  if (!isMasked || !canReveal) return null;
 
   return (
     <div className="space-y-2">
@@ -184,7 +187,7 @@ function DetailRow({ label, value }: { label: string; value: string | null | und
 // Detail content for each PKI entity type
 // ============================================================================
 
-function CADetail({ item }: { item: PKICA }) {
+function CADetail({ item, canReveal }: { item: PKICA; canReveal: boolean }) {
   const t = useTranslations("pki");
   const tc = useTranslations("common");
   return (
@@ -200,7 +203,7 @@ function CADetail({ item }: { item: PKICA }) {
       {item.certificate && item.certificate !== "***" && (
         <ValueField label={t("shared.certificate")} value={item.certificate} pemField="certificate" />
       )}
-      <RevealableField itemType="ca" itemName={item.name} field="private_key" label={t("shared.privateKey")} isMasked={!!item.private_key} />
+      <RevealableField canReveal={canReveal} itemType="ca" itemName={item.name} field="private_key" label={t("shared.privateKey")} isMasked={!!item.private_key} />
       {item.crl?.length > 0 && (
         <div className="space-y-2">
           <span className="text-sm font-medium">{t("detail.crlEntries", { count: item.crl.length })}</span>
@@ -224,7 +227,7 @@ function CADetail({ item }: { item: PKICA }) {
   );
 }
 
-function CertDetail({ item }: { item: PKICertificate }) {
+function CertDetail({ item, canReveal }: { item: PKICertificate; canReveal: boolean }) {
   const t = useTranslations("pki");
   const tc = useTranslations("common");
   return (
@@ -243,7 +246,7 @@ function CertDetail({ item }: { item: PKICertificate }) {
       {item.certificate && item.certificate !== "***" && (
         <ValueField label={t("shared.certificate")} value={item.certificate} pemField="certificate" />
       )}
-      <RevealableField itemType="certificate" itemName={item.name} field="private_key" label={t("shared.privateKey")} isMasked={!!item.private_key} />
+      <RevealableField canReveal={canReveal} itemType="certificate" itemName={item.name} field="private_key" label={t("shared.privateKey")} isMasked={!!item.private_key} />
       {item.acme && (
         <>
           <Separator />
@@ -277,7 +280,7 @@ function CertDetail({ item }: { item: PKICertificate }) {
   );
 }
 
-function KeyPairDetail({ item }: { item: PKIKeyPair }) {
+function KeyPairDetail({ item, canReveal }: { item: PKIKeyPair; canReveal: boolean }) {
   const t = useTranslations("pki");
   return (
     <div className="space-y-4">
@@ -287,21 +290,21 @@ function KeyPairDetail({ item }: { item: PKIKeyPair }) {
       {item.public_key && item.public_key !== "***" && (
         <ValueField label={t("shared.publicKey")} value={item.public_key} pemField="public_key" />
       )}
-      <RevealableField itemType="key_pair" itemName={item.name} field="private_key" label={t("shared.privateKey")} isMasked={!!item.private_key} />
+      <RevealableField canReveal={canReveal} itemType="key_pair" itemName={item.name} field="private_key" label={t("shared.privateKey")} isMasked={!!item.private_key} />
     </div>
   );
 }
 
-function DHDetail({ item }: { item: PKIDH }) {
+function DHDetail({ item, canReveal }: { item: PKIDH; canReveal: boolean }) {
   const t = useTranslations("pki");
   return (
     <div className="space-y-4">
-      <RevealableField itemType="dh" itemName={item.name} field="parameters" label={t("shared.dhParameters")} isMasked={!!item.parameters} />
+      <RevealableField canReveal={canReveal} itemType="dh" itemName={item.name} field="parameters" label={t("shared.dhParameters")} isMasked={!!item.parameters} />
     </div>
   );
 }
 
-function OpenSSHDetail({ item }: { item: PKIOpenSSH }) {
+function OpenSSHDetail({ item, canReveal }: { item: PKIOpenSSH; canReveal: boolean }) {
   const t = useTranslations("pki");
   return (
     <div className="space-y-4">
@@ -312,17 +315,17 @@ function OpenSSHDetail({ item }: { item: PKIOpenSSH }) {
       {item.public_key && item.public_key !== "***" && (
         <ValueField label={t("shared.publicKey")} value={item.public_type ? `${item.public_type} ${item.public_key}` : item.public_key} />
       )}
-      <RevealableField itemType="openssh" itemName={item.name} field="private_key" label={t("shared.privateKey")} isMasked={!!item.private_key} pemField="openssh_private_key" />
+      <RevealableField canReveal={canReveal} itemType="openssh" itemName={item.name} field="private_key" label={t("shared.privateKey")} isMasked={!!item.private_key} pemField="openssh_private_key" />
     </div>
   );
 }
 
-function OpenVPNDetail({ item }: { item: PKIOpenVPNSharedSecret }) {
+function OpenVPNDetail({ item, canReveal }: { item: PKIOpenVPNSharedSecret; canReveal: boolean }) {
   const t = useTranslations("pki");
   return (
     <div className="space-y-4">
       <DetailRow label={t("shared.version")} value={item.version} />
-      <RevealableField itemType="openvpn" itemName={item.name} field="key" label={t("detail.sharedSecretKey")} isMasked={!!item.key} />
+      <RevealableField canReveal={canReveal} itemType="openvpn" itemName={item.name} field="key" label={t("detail.sharedSecretKey")} isMasked={!!item.key} />
     </div>
   );
 }
@@ -356,9 +359,11 @@ const TYPE_META: Record<string, { labelKey: "ca" | "certificate" | "dh" | "keyPa
 interface PKIDetailSheetProps {
   viewing: PKIViewingItem | null;
   onClose: () => void;
+  /** The reveal route takes PKI write permission; without it the control could only fail. */
+  canReveal: boolean;
 }
 
-export function PKIDetailSheet({ viewing, onClose }: PKIDetailSheetProps) {
+export function PKIDetailSheet({ viewing, onClose, canReveal }: PKIDetailSheetProps) {
   const t = useTranslations("pki");
   const meta = viewing ? TYPE_META[viewing.type] : null;
   const Icon = meta?.icon;
@@ -376,12 +381,12 @@ export function PKIDetailSheet({ viewing, onClose }: PKIDetailSheetProps) {
               <SheetDescription>{t(`detail.types.${meta.labelKey}`)}</SheetDescription>
             </SheetHeader>
             <Separator className="my-4" />
-            {viewing.type === "ca" && <CADetail item={viewing.item} />}
-            {viewing.type === "certificate" && <CertDetail item={viewing.item} />}
-            {viewing.type === "dh" && <DHDetail item={viewing.item} />}
-            {viewing.type === "key_pair" && <KeyPairDetail item={viewing.item} />}
-            {viewing.type === "openssh" && <OpenSSHDetail item={viewing.item} />}
-            {viewing.type === "openvpn" && <OpenVPNDetail item={viewing.item} />}
+            {viewing.type === "ca" && <CADetail item={viewing.item} canReveal={canReveal} />}
+            {viewing.type === "certificate" && <CertDetail item={viewing.item} canReveal={canReveal} />}
+            {viewing.type === "dh" && <DHDetail item={viewing.item} canReveal={canReveal} />}
+            {viewing.type === "key_pair" && <KeyPairDetail item={viewing.item} canReveal={canReveal} />}
+            {viewing.type === "openssh" && <OpenSSHDetail item={viewing.item} canReveal={canReveal} />}
+            {viewing.type === "openvpn" && <OpenVPNDetail item={viewing.item} canReveal={canReveal} />}
           </>
         )}
       </SheetContent>

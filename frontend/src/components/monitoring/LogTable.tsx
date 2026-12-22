@@ -45,10 +45,11 @@ const SEVERITY_ORDER: LogSeverity[] = [
 ];
 
 function SeverityBadge({ severity }: { severity: LogSeverity }) {
+  const t = useTranslations("monitoring");
   const style = SEVERITY_STYLES[severity];
   return (
-    <Badge variant="outline" className={cn("text-[10px] px-1.5 py-0 font-medium capitalize", style)}>
-      {severity}
+    <Badge variant="outline" className={cn("text-[10px] px-1.5 py-0 font-medium", style)}>
+      {t(`log.severities.${severity}`)}
     </Badge>
   );
 }
@@ -127,12 +128,12 @@ export function LogTable({ output, isRunning, onClear }: LogTableProps) {
     if (search.trim()) {
       const terms = search.trim().toLowerCase().split(/\s+/);
       result = result.filter((e) => {
-        const haystack = `${e.timestamp} ${e.process} ${e.message} ${e.severity}`.toLowerCase();
+        const haystack = `${e.timestamp} ${e.process} ${e.message} ${e.severity} ${t(`log.severities.${e.severity}`)}`.toLowerCase();
         return terms.every((t) => haystack.includes(t));
       });
     }
     return result;
-  }, [entries, severityFilter, search]);
+  }, [entries, severityFilter, search, t]);
 
   const errorCount = useMemo(
     () =>
@@ -184,13 +185,13 @@ export function LogTable({ output, isRunning, onClear }: LogTableProps) {
               key={sev}
               onClick={() => setSeverityFilter(severityFilter === sev ? null : sev)}
               className={cn(
-                "inline-flex items-center gap-0.5 rounded border px-1.5 py-0.5 text-[10px] font-medium capitalize transition-colors",
+                "inline-flex items-center gap-0.5 rounded border px-1.5 py-0.5 text-[10px] font-medium transition-colors",
                 severityFilter === sev
                   ? SEVERITY_STYLES[sev]
                   : "border-border text-muted-foreground hover:text-foreground hover:bg-muted"
               )}
             >
-              {sev} {severityCounts[sev]}
+              {t(`log.severities.${sev}`)} {severityCounts[sev]}
             </button>
           ))}
         </div>
@@ -289,7 +290,7 @@ export function LogTable({ output, isRunning, onClear }: LogTableProps) {
             <div className="grid grid-cols-2 gap-x-6 gap-y-2 sm:grid-cols-4">
               {[
                 { label: t("table.timestamp"), value: selectedEntry.timestamp },
-                { label: t("log.severity"), value: selectedEntry.severity },
+                { label: t("log.severity"), value: t(`log.severities.${selectedEntry.severity}`) },
                 { label: t("log.hostname"), value: selectedEntry.hostname || "—" },
                 { label: t("log.process"), value: selectedEntry.pid ? `${selectedEntry.process}[${selectedEntry.pid}]` : selectedEntry.process },
               ].map(({ label, value }) => (

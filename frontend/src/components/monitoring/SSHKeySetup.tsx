@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { AlertCircle, Check, Copy, Key, Loader2, RefreshCw, Trash2 } from "lucide-react";
 import { monitoringService, SSHKeyStatus } from "@/lib/api/monitoring";
 import { systemSettingsService } from "@/lib/api/system-settings";
-import { caughtMessage } from "@/lib/api-error";
+import { answeredMessage, caughtMessage } from "@/lib/api-error";
 import { copyText } from "@/lib/clipboard";
 import { opensshPublicKeyParts } from "@/lib/ssh-public-key";
 import { KEY_NAME, installGenerated } from "./ssh-key-install";
@@ -40,7 +40,7 @@ export function SSHKeySetup({ instanceId, sshUsername, onConfigured }: SSHKeySet
       setError(null);
       await refreshStatus();
     } catch (err: unknown) {
-      setError(caughtMessage(err, t("sshKey.loadFailed")));
+      setError(answeredMessage(err, t("sshKey.loadFailed")));
     } finally {
       setLoading(false);
     }
@@ -94,7 +94,7 @@ export function SSHKeySetup({ instanceId, sshUsername, onConfigured }: SSHKeySet
       await loadStatus();
       onConfigured?.();
     } catch (err: unknown) {
-      setError(caughtMessage(err, t("sshKey.markFailed")));
+      setError(answeredMessage(err, t("sshKey.markFailed")));
     } finally {
       setMarking(false);
     }
@@ -107,7 +107,7 @@ export function SSHKeySetup({ instanceId, sshUsername, onConfigured }: SSHKeySet
       await monitoringService.deleteSSHKey(instanceId);
       await loadStatus();
     } catch (err: unknown) {
-      setError(caughtMessage(err, t("sshKey.deleteFailed")));
+      setError(answeredMessage(err, t("sshKey.deleteFailed")));
     } finally {
       setDeleting(false);
     }
@@ -122,13 +122,14 @@ export function SSHKeySetup({ instanceId, sshUsername, onConfigured }: SSHKeySet
       await monitoringService.resetSSHHostKey(instanceId);
       setHostKeyReset(true);
     } catch (err: unknown) {
-      setError(caughtMessage(err, t("sshKey.resetHostKeyFailed")));
+      setError(answeredMessage(err, t("sshKey.resetHostKeyFailed")));
     } finally {
       setResettingHostKey(false);
     }
   };
 
   const effectiveUsername = sshUsername || status?.ssh_username || "vyos";
+  const shownKey = status?.public_key ? opensshPublicKeyParts(status.public_key) : null;
 
   if (loading) {
     return (
@@ -220,8 +221,8 @@ export function SSHKeySetup({ instanceId, sshUsername, onConfigured }: SSHKeySet
             </p>
             <pre className="rounded bg-background p-2 text-xs font-mono overflow-x-auto">
 {`configure
-set system login user ${effectiveUsername} authentication public-keys ${KEY_NAME} type ssh-ed25519
-set system login user ${effectiveUsername} authentication public-keys ${KEY_NAME} key ${status.public_key?.split(" ")[1] || "<KEY>"}
+set system login user ${effectiveUsername} authentication public-keys ${KEY_NAME} type ${shownKey?.type ?? "ssh-ed25519"}
+set system login user ${effectiveUsername} authentication public-keys ${KEY_NAME} key ${shownKey?.data ?? "<KEY>"}
 commit
 save`}
             </pre>

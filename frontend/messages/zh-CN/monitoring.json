@@ -65,6 +65,17 @@
     "filterEntries": "过滤记录…",
     "exportCsv": "导出 CSV",
     "severity": "严重级别",
+    "severities": {
+      "emergency": "紧急",
+      "alert": "警报",
+      "critical": "严重",
+      "error": "错误",
+      "warning": "警告",
+      "notice": "通知",
+      "info": "信息",
+      "debug": "调试",
+      "unknown": "未知"
+    },
     "process": "进程",
     "message": "消息",
     "hostname": "主机名",

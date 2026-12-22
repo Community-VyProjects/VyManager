@@ -818,7 +818,7 @@ function PKIPageInner() {
       </div>
 
       {/* Detail Sheet */}
-      <PKIDetailSheet viewing={viewingItem} onClose={() => setViewingItem(null)} />
+      <PKIDetailSheet viewing={viewingItem} onClose={() => setViewingItem(null)} canReveal={hasWrite} />
 
       {/* Modals */}
       <CAModal
