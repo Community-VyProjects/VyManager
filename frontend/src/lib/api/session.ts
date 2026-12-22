@@ -10,6 +10,7 @@
 import { apiClient } from "./client";
 import { orgQuery } from "./org-context";
 import { ApiError } from "@/lib/types/api";
+import { downloadBlob } from "@/lib/download";
 
 // ============================================================================
 // TypeScript Interfaces
@@ -182,6 +183,15 @@ export interface RestoreSummary {
 // Session Service
 // ============================================================================
 
+/**
+ * A refused backup or restore answer in the shape `apiClient` throws, so the caller's
+ * `answeredMessage` reads the backend's `detail` from it. A 2xx answer with no JSON body
+ * gets the same shape.
+ */
+function refusedAnswer(status: number, data: unknown): ApiError {
+  return { message: `HTTP error! status: ${status}`, status, details: data };
+}
+
 export class SessionService {
   async getOnboardingStatus(): Promise<OnboardingStatus> {
     return apiClient.get<OnboardingStatus>("/session/onboarding-status");
@@ -310,25 +320,17 @@ export class SessionService {
 
     if (!response.ok) {
       const data = await response.json().catch(() => null);
-      throw new Error(data?.detail || `Backup failed: ${response.statusText}`);
+      throw refusedAnswer(response.status, data);
     }
 
     const contentDisposition = response.headers.get("Content-Disposition");
     let filename = "vymanager_backup.vymgr";
     if (contentDisposition) {
-      const match = contentDisposition.match(/filename="?([^"]+)"?/);
+      const match = contentDisposition.match(/filename="?([^";]+)"?/);
       if (match) filename = match[1];
     }
 
-    const blob = await response.blob();
-    const url = window.URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    window.URL.revokeObjectURL(url);
-    document.body.removeChild(a);
+    downloadBlob(filename, await response.blob());
   }
 
   /**
@@ -379,8 +381,8 @@ export class SessionService {
     });
 
     const data = await response.json().catch(() => null);
-    if (!response.ok) {
-      throw new Error(data?.detail || `Request failed: ${response.statusText}`);
+    if (!response.ok || !data) {
+      throw refusedAnswer(response.status, data);
     }
     return data;
   }

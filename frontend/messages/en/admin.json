@@ -85,6 +85,7 @@
     "createFailed": "Failed to create token.",
     "createdTitle": "Token created",
     "createdDescription": "Copy it now — for security it will not be shown again.",
+    "copyToken": "Copy token",
     "done": "Done",
     "namePlaceholder": "e.g. mcp-server",
     "expiry": "Expiry",

@@ -13,7 +13,10 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import { Download, Search, Trash2, X } from "lucide-react";
+import { Copy, Download, Search, Trash2, X } from "lucide-react";
+import { copyText } from "@/lib/clipboard";
+import { downloadText, stampedFilename } from "@/lib/download";
+import { logCsv } from "@/lib/monitoring/log-csv";
 import { LogEntry, LogSeverity, parseLogLine, parseChunks } from "@/lib/monitoring/parsers";
 import { cn } from "@/lib/utils";
 
@@ -42,10 +45,11 @@ const SEVERITY_ORDER: LogSeverity[] = [
 ];
 
 function SeverityBadge({ severity }: { severity: LogSeverity }) {
+  const t = useTranslations("monitoring");
   const style = SEVERITY_STYLES[severity];
   return (
-    <Badge variant="outline" className={cn("text-[10px] px-1.5 py-0 font-medium capitalize", style)}>
-      {severity}
+    <Badge variant="outline" className={cn("text-[10px] px-1.5 py-0 font-medium", style)}>
+      {t(`log.severities.${severity}`)}
     </Badge>
   );
 }
@@ -124,12 +128,12 @@ export function LogTable({ output, isRunning, onClear }: LogTableProps) {
     if (search.trim()) {
       const terms = search.trim().toLowerCase().split(/\s+/);
       result = result.filter((e) => {
-        const haystack = `${e.timestamp} ${e.process} ${e.message} ${e.severity}`.toLowerCase();
-        return terms.every((t) => haystack.includes(t));
+        const haystack = `${e.timestamp} ${e.process} ${e.message} ${e.severity} ${t(`log.severities.${e.severity}`)}`.toLowerCase();
+        return terms.every((term) => haystack.includes(term));
       });
     }
     return result;
-  }, [entries, severityFilter, search]);
+  }, [entries, severityFilter, search, t]);
 
   const errorCount = useMemo(
     () =>
@@ -141,21 +145,12 @@ export function LogTable({ output, isRunning, onClear }: LogTableProps) {
   );
 
   const exportCSV = () => {
-    const headers = ["Timestamp", "Severity", "Hostname", "Process", "PID", "Message"];
-    const rows = filteredEntries.map((e) => [
-      e.timestamp, e.severity, e.hostname, e.process, e.pid,
-      `"${e.message.replace(/"/g, '""')}"`,
-    ]);
-    const csv = [headers.join(","), ...rows.map((r) => r.join(","))].join("\n");
-    const blob = new Blob([csv], { type: "text/csv" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `log-${new Date().toISOString().slice(0, 19).replace(/:/g, "-")}.csv`;
-    document.body.appendChild(a);
-    a.click();
-    URL.revokeObjectURL(url);
-    document.body.removeChild(a);
+    downloadText(stampedFilename("log", "csv"), logCsv(filteredEntries), "text/csv");
+  };
+
+  const copyValue = (value: string) => {
+    void copyText(value);
+    setContextMenu(null);
   };
 
   const handleClear = () => {
@@ -190,13 +185,13 @@ export function LogTable({ output, isRunning, onClear }: LogTableProps) {
               key={sev}
               onClick={() => setSeverityFilter(severityFilter === sev ? null : sev)}
               className={cn(
-                "inline-flex items-center gap-0.5 rounded border px-1.5 py-0.5 text-[10px] font-medium capitalize transition-colors",
+                "inline-flex items-center gap-0.5 rounded border px-1.5 py-0.5 text-[10px] font-medium transition-colors",
                 severityFilter === sev
                   ? SEVERITY_STYLES[sev]
                   : "border-border text-muted-foreground hover:text-foreground hover:bg-muted"
               )}
             >
-              {sev} {severityCounts[sev]}
+              {t(`log.severities.${sev}`)} {severityCounts[sev]}
             </button>
           ))}
         </div>
@@ -295,7 +290,7 @@ export function LogTable({ output, isRunning, onClear }: LogTableProps) {
             <div className="grid grid-cols-2 gap-x-6 gap-y-2 sm:grid-cols-4">
               {[
                 { label: t("table.timestamp"), value: selectedEntry.timestamp },
-                { label: t("log.severity"), value: selectedEntry.severity },
+                { label: t("log.severity"), value: t(`log.severities.${selectedEntry.severity}`) },
                 { label: t("log.hostname"), value: selectedEntry.hostname || "—" },
                 { label: t("log.process"), value: selectedEntry.pid ? `${selectedEntry.process}[${selectedEntry.pid}]` : selectedEntry.process },
               ].map(({ label, value }) => (
@@ -331,8 +326,8 @@ export function LogTable({ output, isRunning, onClear }: LogTableProps) {
               <Search className="h-3.5 w-3.5 text-muted-foreground" />
               {t("table.addToFilter")}
             </button>
-            <button className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-xs hover:bg-muted transition-colors text-left" onClick={() => { navigator.clipboard.writeText(contextMenu.value).catch(() => {}); setContextMenu(null); }}>
-              <Download className="h-3.5 w-3.5 text-muted-foreground" />
+            <button className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-xs hover:bg-muted transition-colors text-left" onClick={() => copyValue(contextMenu.value)}>
+              <Copy className="h-3.5 w-3.5 text-muted-foreground" />
               {t("table.copyValue")}
             </button>
           </div>

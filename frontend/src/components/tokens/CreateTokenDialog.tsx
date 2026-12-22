@@ -25,7 +25,8 @@ import {
 import { AlertCircle, Check, Copy, KeyRound } from "lucide-react";
 import { tokenService, type CreateTokenRequest } from "@/lib/api/tokens";
 import { sessionService, type Site, type Instance } from "@/lib/api/session";
-import { ApiError } from "@/lib/types/api";
+import { answeredMessage } from "@/lib/api-error";
+import { copyText } from "@/lib/clipboard";
 
 interface CreateTokenDialogProps {
   open: boolean;
@@ -56,6 +57,8 @@ export function CreateTokenDialog({ open, onOpenChange, onCreated }: CreateToken
   const [selectedInstances, setSelectedInstances] = useState<Set<string>>(new Set());
 
   const [loadingScope, setLoadingScope] = useState(false);
+  // An empty list is only "none" after a load that succeeded.
+  const [scopeLoaded, setScopeLoaded] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [createdToken, setCreatedToken] = useState<string | null>(null);
@@ -85,7 +88,7 @@ export function CreateTokenDialog({ open, onOpenChange, onCreated }: CreateToken
       try {
         const loadedSites = await sessionService.listSites();
         const instanceLists = await Promise.all(
-          loadedSites.map((s) => sessionService.listInstances(s.id).catch(() => []))
+          loadedSites.map((s) => sessionService.listInstances(s.id))
         );
         if (cancelled) return;
         const map: Record<string, Instance[]> = {};
@@ -94,8 +97,12 @@ export function CreateTokenDialog({ open, onOpenChange, onCreated }: CreateToken
         });
         setSites(loadedSites);
         setInstancesBySite(map);
+        setScopeLoaded(true);
       } catch {
-        if (!cancelled) setError(t("createToken.loadScopeFailed"));
+        if (!cancelled) {
+          setScopeLoaded(false);
+          setError(t("createToken.loadScopeFailed"));
+        }
       } finally {
         if (!cancelled) setLoadingScope(false);
       }
@@ -139,22 +146,34 @@ export function CreateTokenDialog({ open, onOpenChange, onCreated }: CreateToken
       setCreatedToken(result.token);
       onCreated();
     } catch (err) {
-      setError((err as ApiError).message || t("createToken.createFailed"));
+      setError(answeredMessage(err, t("createToken.createFailed")));
     } finally {
       setSubmitting(false);
     }
   };
 
   const copyToken = async () => {
-    if (!createdToken) return;
-    await navigator.clipboard.writeText(createdToken);
+    if (!createdToken || !(await copyText(createdToken))) return;
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
 
+  // Closing waits for a create in flight: its answer holds the only copy of the token.
+  const handleOpenChange = (next: boolean) => {
+    if (!next && submitting) return;
+    onOpenChange(next);
+  };
+
+  // The shown token does not outlive the dialog. Cleared once the dialog has closed, so the
+  // form does not flash back while it fades out.
+  const forgetToken = () => {
+    setCreatedToken(null);
+    setCopied(false);
+  };
+
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg max-h-[85vh] overflow-y-auto">
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogContent className="max-w-lg max-h-[85vh] overflow-y-auto" onCloseAutoFocus={forgetToken}>
         {createdToken ? (
           <>
             <DialogHeader>
@@ -170,12 +189,12 @@ export function CreateTokenDialog({ open, onOpenChange, onCreated }: CreateToken
               <code className="flex-1 break-all rounded-md bg-muted px-3 py-2 text-sm font-mono">
                 {createdToken}
               </code>
-              <Button type="button" variant="outline" size="icon" onClick={copyToken}>
+              <Button type="button" variant="outline" size="icon" onClick={copyToken} title={t("createToken.copyToken")}>
                 {copied ? <Check className="h-4 w-4 text-green-500" /> : <Copy className="h-4 w-4" />}
               </Button>
             </div>
             <DialogFooter>
-              <Button onClick={() => onOpenChange(false)}>{t("createToken.done")}</Button>
+              <Button onClick={() => handleOpenChange(false)}>{t("createToken.done")}</Button>
             </DialogFooter>
           </>
         ) : (
@@ -272,7 +291,7 @@ export function CreateTokenDialog({ open, onOpenChange, onCreated }: CreateToken
                           {s.name}
                         </label>
                       ))}
-                      {sites.length === 0 && (
+                      {scopeLoaded && sites.length === 0 && (
                         <p className="text-sm text-muted-foreground">{t("createToken.noSites")}</p>
                       )}
                     </div>
@@ -297,7 +316,7 @@ export function CreateTokenDialog({ open, onOpenChange, onCreated }: CreateToken
                           )}
                         </div>
                       ))}
-                      {sites.length === 0 && (
+                      {scopeLoaded && sites.length === 0 && (
                         <p className="text-sm text-muted-foreground">{t("createToken.noInstances")}</p>
                       )}
                     </div>
@@ -314,7 +333,7 @@ export function CreateTokenDialog({ open, onOpenChange, onCreated }: CreateToken
             </div>
 
             <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+              <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={submitting}>
                 {tc("cancel")}
               </Button>
               <Button type="submit" disabled={submitting || !name.trim()}>

@@ -85,6 +85,7 @@
     "createFailed": "创建令牌失败。",
     "createdTitle": "令牌已创建",
     "createdDescription": "请立即复制——出于安全考虑，令牌仅显示一次。",
+    "copyToken": "复制令牌",
     "done": "完成",
     "namePlaceholder": "例如 mcp-server",
     "expiry": "过期时间",
