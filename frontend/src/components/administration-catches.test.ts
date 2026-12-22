@@ -383,7 +383,9 @@ describe("the administration panels' reloads", () => {
   it("read the lists a change also moves", () => {
     const orgs = read("src/components/organizations/OrgManagement.tsx");
     // A member change moves the member counts; an organization change moves the picker's list.
-    assert.match(orgs, /const reloadAll = \(\) => \{\n\s*setReload\(\(count\) => count \+ 1\);\n\s*setMembersReload\(\(count\) => count \+ 1\);\n\s*\};/);
+    // Any of them can move the caller's own memberships, which the organization switcher lists.
+    assert.match(orgs, /const reloadAll = \(\) => \{\n\s*setReload\(\(count\) => count \+ 1\);\n\s*setMembersReload\(\(count\) => count \+ 1\);\n\s*void loadOrganizations\(\);\n\s*\};/);
+    assert.match(orgs, /await orgManagementService\.setMemberRole\(orgId, userId, role\);\n\s*setMembersReload\(\(count\) => count \+ 1\);\n\s*void loadOrganizations\(\);/);
     assert.equal(orgs.match(/onSuccess: reloadAll,/g)?.length, 2);
     assert.match(orgs, /await orgManagementService\.addMember\(orgId, pickedUserId, addRole\);[\s\S]*?reloadAll\(\);/);
     // A grant change moves the access count in the user list.

@@ -33,6 +33,7 @@ import {
 import { userManagementService, type UserListItem } from "@/lib/api/user-management";
 import { answeredMessage, answeredRun } from "@/lib/api-error";
 import { cn } from "@/lib/utils";
+import { useOrgStore } from "@/store/org-store";
 import { OrgModal } from "./OrgModal";
 import {
   DEFAULT_ORG_ID,
@@ -74,6 +75,7 @@ export function OrgManagement() {
   const tc = useTranslations("common");
   // The member picker lists the users of the user management screen.
   const tu = useTranslations("userManagement");
+  const loadOrganizations = useOrgStore((state) => state.loadOrganizations);
 
   // The organizations and the users the member picker offers are read together, and again whenever
   // `reload` is bumped. Each answer is kept with the request it answers.
@@ -148,10 +150,12 @@ export function OrgManagement() {
   const membersError = membersCurrent ? membersLoad.error : null;
   const membersLoading = expandedOrgId !== null && membersLoad?.key !== membersKey;
 
-  // A member change also changes the member counts, and a retry reads every list again.
+  // A member change also changes the member counts, and a retry reads every list again. The
+  // caller's own memberships (the organization switcher) can change with any of them.
   const reloadAll = () => {
     setReload((count) => count + 1);
     setMembersReload((count) => count + 1);
+    void loadOrganizations();
   };
 
   // The last create was flagged by the backend: its organizations are not isolated. The notice
@@ -228,6 +232,7 @@ export function OrgManagement() {
     try {
       await orgManagementService.setMemberRole(orgId, userId, role);
       setMembersReload((count) => count + 1);
+      void loadOrganizations();
     } catch (err) {
       setMemberError({ orgId, message: answeredMessage(err, t("orgs.changeRoleFailed")) });
     } finally {
