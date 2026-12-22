@@ -30,7 +30,7 @@ import logging
 import ssl
 import threading
 import warnings
-from typing import Any, Dict, Optional, Tuple, Union, cast
+from typing import Any, Dict, List, Optional, Tuple, Union, cast
 
 import requests
 import urllib3
@@ -50,6 +50,8 @@ TlsVerify = Union[bool, ssl.SSLContext]
 
 # Instance id, host and port: an instance moved to another address is pinned there anew.
 Endpoint = Tuple[str, str, int]
+# A delete of pin rows: the statement and its arguments.
+Delete = Tuple[str, tuple]
 
 CHANGED = (
     "The router's API certificate changed; connection refused. "
@@ -88,6 +90,10 @@ _writes = OrderedWrites("API certificate pins")
 _pool: Optional[Any] = None
 # The load being tried again after it failed (see ``start``).
 _retry: Optional[asyncio.Task] = None
+# Counts the loads started: of two that overlap, only the one started last is taken.
+_load = 0
+# What was forgotten while nothing was loaded, to be done once the table was read (see ``_forget``).
+_unloaded_forgets: List[Tuple[str, Optional[Endpoint], Optional[Delete], bool]] = []
 
 
 def fingerprint(der: bytes) -> str:
@@ -236,29 +242,40 @@ def pinned(instance_id: str, host: str, port: Any) -> Optional[str]:
         return _pins.get((instance_id, host, int(port)))
 
 
-def _forget(instance_id: str, only: Optional[Endpoint], delete: Optional[Tuple[str, tuple]], contexts: bool) -> None:
+def _drop(instance_id: str, only: Optional[Endpoint], delete: Optional[Delete], contexts: bool) -> Optional[str]:
+    """Holding the lock: drop the pins from memory and queue the delete of their rows; why not, if not queued."""
+    for known in [*_pins]:
+        if known[0] == instance_id and only in (None, known):
+            del _pins[known]
+    if contexts:
+        for known in [*_contexts]:
+            if known[0] == instance_id and only in (None, known):
+                del _contexts[known]
+    if delete is None:
+        return None
+    query, args = delete
+
+    async def write(pool: Any) -> None:
+        async with pool.acquire() as conn:
+            await conn.execute(query, *args)
+
+    return _writes.schedule(write)
+
+
+def _forget(instance_id: str, only: Optional[Endpoint], delete: Optional[Delete], contexts: bool) -> None:
     """Drop pins of an instance from memory (all, or ``only`` one endpoint's) and queue the delete of their rows.
 
     In one step under the lock, so the delete is queued behind the insert of
-    every pin it drops and ahead of the insert of any pin made after it.
+    every pin it drops and ahead of the insert of any pin made after it. While
+    the table is being read nothing can be queued, and what is read may still
+    hold the pins: they are dropped again, and their rows deleted, once it was.
     """
-    not_queued = None
     with _lock:
-        for known in [*_pins]:
-            if known[0] == instance_id and only in (None, known):
-                del _pins[known]
-        if contexts:
-            for known in [*_contexts]:
-                if known[0] == instance_id and only in (None, known):
-                    del _contexts[known]
-        if delete is not None:
-            query, args = delete
-
-            async def write(pool: Any) -> None:
-                async with pool.acquire() as conn:
-                    await conn.execute(query, *args)
-
-            not_queued = _writes.schedule(write)
+        if _loaded:
+            not_queued = _drop(instance_id, only, delete, contexts)
+        else:
+            _unloaded_forgets.append((instance_id, only, delete, contexts))
+            not_queued = _drop(instance_id, only, None, contexts)
     _writes.warn(not_queued)
 
 
@@ -297,31 +314,45 @@ async def load_and_attach(pool: Any) -> int:
     At startup, and again after a restore replaced the table (``reload``).
     Nothing is accepted while this runs: a certificate pinned then would not be
     written, and would be gone once memory is replaced by what the table
-    holds. Writes queued before are finished first. Raises when the table
+    holds. Writes queued before are finished first. Of two loads that overlap
+    the one started last decides, whichever read ends first. Raises when the table
     cannot be read: memory is left empty and nothing is accepted until a later
     load succeeds (``start`` keeps trying).
     """
-    global _loaded, _pool
+    global _load, _loaded, _pool
     loop = asyncio.get_running_loop()
     with _lock:
         _loaded = False
         _pool = pool
+        _load += 1
+        load = _load
     await _writes.flush_and_detach()
     try:
         async with pool.acquire() as conn:
             rows = await conn.fetch('SELECT "instanceId", host, port, fingerprint FROM api_certificate_pins')
     except BaseException:
         with _lock:
-            _pins.clear()
+            if load == _load:
+                _pins.clear()
         raise
+    not_queued = []
     with _lock:
+        if load != _load:
+            # Another load was started since (two restores close together): its read is the later one.
+            return len(rows)
         _pins.clear()
         for row in rows:
             _pins[(row["instanceId"], row["host"], row["port"])] = row["fingerprint"]
         _loaded = True
         # Attached under the lock: no pin can be made in between and miss its write.
         _writes.attach(pool, loop)
-    return len(rows)
+        for forgotten in _unloaded_forgets:
+            not_queued.append(_drop(*forgotten))
+        _unloaded_forgets.clear()
+        count = len(_pins)
+    for reason in not_queued:
+        _writes.warn(reason)
+    return count
 
 
 async def start(pool: Any) -> Optional[int]:
@@ -378,14 +409,10 @@ def reset() -> None:
     """Forget everything in memory and stop writing through (tests, between cases)."""
     global _loaded, _pool, _retry
     _writes.detach()
-    retry, _retry = _retry, None
-    if retry is not None and not retry.done():
-        try:
-            retry.cancel()
-        except RuntimeError:
-            pass  # its loop is closed: the task went with it
+    _retry = None  # its loop ended with the test that started it, and the task with the loop
     with _lock:
         _pins.clear()
         _contexts.clear()
+        _unloaded_forgets.clear()
         _loaded = False
         _pool = None

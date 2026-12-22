@@ -558,10 +558,84 @@ def test_a_stop_ends_a_load_still_being_retried(monkeypatch):
 
 def test_the_state_between_tests_forgets_a_retry_left_behind(monkeypatch):
     monkeypatch.setattr(api_cert, "LOAD_RETRY_SECONDS", 60)
-    asyncio.run(api_cert.start(_Pool(fail=True)))  # its loop is closed with the retry still pending
-    assert api_cert._retry is not None
+    asyncio.run(api_cert.start(_Pool(fail=True)))  # the loop cancels the retry as it ends
+    assert api_cert._retry is not None and api_cert._retry.done()
     api_cert.reset()
     assert api_cert._retry is None
+
+
+def test_what_is_forgotten_while_the_table_is_read_is_deleted_once_it_was():
+    """Nothing can be queued then, and the read may still return the row."""
+    old = ("inst-1", "192.0.2.1", 443)
+    rows = [
+        {"instanceId": "inst-1", "host": "192.0.2.1", "port": 443, "fingerprint": "AA:BB"},
+        {"instanceId": "inst-1", "host": "192.0.2.2", "port": 443, "fingerprint": "CC:DD"},
+    ]
+
+    class _ForgetsWhileRead(_Pool):
+        async def fetch(self, query: str, *args: Any) -> list:
+            read = await super().fetch(query, *args)
+            await api_cert.forget_endpoint(*old)
+            return read
+
+    pool = _ForgetsWhileRead(rows)
+
+    async def scenario() -> int:
+        count = await api_cert.load_and_attach(pool)
+        await api_cert.stop()
+        return count
+
+    assert asyncio.run(scenario()) == 1
+    assert api_cert.pinned(*old) is None
+    assert api_cert.pinned("inst-1", "192.0.2.2", 443) == "CC:DD"
+    assert pool.executed == [(DELETE_ENDPOINT, old)]
+    assert api_cert._unloaded_forgets == []
+
+
+def test_what_is_forgotten_after_a_failed_read_waits_for_the_one_that_succeeds():
+    old = ("inst-1", "192.0.2.1", 443)
+    pool = _Pool([{"instanceId": "inst-1", "host": "192.0.2.1", "port": 443, "fingerprint": "AA:BB"}], fail=True)
+
+    async def scenario() -> None:
+        with pytest.raises(RuntimeError):
+            await api_cert.load_and_attach(pool)
+        await api_cert.forget_endpoint(*old)
+        assert pool.executed == []
+        pool.fail = False
+        await api_cert.load_and_attach(pool)
+        await api_cert.stop()
+
+    asyncio.run(scenario())
+    assert api_cert.pinned(*old) is None
+    assert pool.executed == [(DELETE_ENDPOINT, old)]
+
+
+def test_of_two_loads_that_overlap_the_one_started_last_decides():
+    """Two restores close together: the first read must not replace what the second, later one found."""
+    earlier = [{"instanceId": "inst-1", "host": HOST, "port": 443, "fingerprint": "AA:BB"}]
+    later = [{"instanceId": "inst-1", "host": HOST, "port": 443, "fingerprint": "CC:DD"}]
+
+    async def scenario() -> None:
+        release = asyncio.Event()
+
+        class _Held(_Pool):
+            async def fetch(self, query: str, *args: Any) -> list:
+                read = await super().fetch(query, *args)
+                await release.wait()
+                return read
+
+        held = _Held(earlier)
+        first = asyncio.create_task(api_cert.load_and_attach(held))
+        while held.order != ["SELECT"]:
+            await asyncio.sleep(0)
+        await api_cert.load_and_attach(_Pool(later))
+        release.set()
+        await first
+        await api_cert.stop()
+
+    asyncio.run(scenario())
+    assert api_cert.loaded() is True
+    assert api_cert.pinned("inst-1", HOST, 443) == "CC:DD"
 
 
 # ---------------------------------------------------------------------------
@@ -923,6 +997,12 @@ def test_moving_an_instance_forgets_the_pin_of_the_address_it_left(_same_org, mo
     body = session_router.InstanceUpdateRequest(**change)
     asyncio.run(session_router.update_instance(request, "inst-1", body, cast(Any, _Updating())))
     assert api_cert.pinned("inst-1", HOST, 8443) == "AA:BB"  # not before the change is committed
+    if forgotten:
+        # After the service that still connects to the old address was retired, as on a delete:
+        # dropped before, the pin would be made anew by a write of that service still under way.
+        done = request.state.after_commit
+        assert [getattr(call, "func", None) for call in done][-1] is api_cert.forget_endpoint
+        assert len(done) == 2
     _after_commit(request)
     assert api_cert.pinned("inst-1", HOST, 8443) == (None if forgotten else "AA:BB")
     assert api_cert.pinned("inst-1", HOST, 443) == "old address"

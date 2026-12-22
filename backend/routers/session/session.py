@@ -1413,17 +1413,18 @@ async def update_instance(request: Request, instance_id: str, body: InstanceUpda
                 instance["host"],
                 instance["sshPort"],
             )
-        if previous["host"] != instance["host"] or previous.get("port") != instance.get("port"):
-            # So does the API certificate pinned at the address it left, once this is committed.
-            after_commit(
-                request, partial(api_cert.forget_endpoint, instance_id, previous["host"], previous.get("port")),
-            )
 
         # A change of what the VyOS service is built from retires it, once that is committed.
         if body.api_key is not None or any(
             previous.get(column) != instance.get(column) for column in _SERVICE_COLUMNS
         ):
             _retire_once_committed(request, [instance_id])
+        if previous["host"] != instance["host"] or previous.get("port") != instance.get("port"):
+            # The API certificate pinned at the address it left goes too, after the service that
+            # still connects there was retired: a pin dropped before would be made anew by it.
+            after_commit(
+                request, partial(api_cert.forget_endpoint, instance_id, previous["host"], previous.get("port")),
+            )
 
         return InstanceResponse(
             id=instance["id"],

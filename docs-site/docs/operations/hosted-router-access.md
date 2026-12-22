@@ -86,10 +86,12 @@ commit
 save
 ```
 
-On the WAN interface, let WireGuard in and keep everyone away from the API and SSH ports. If you added rules 10 and 11 of the previous section, delete them first (`delete firewall ipv4 input filter rule 10`, then rule 11): rule 10 would keep its source group.
+On the WAN interface, let WireGuard in and keep everyone away from the API and SSH ports. The two `delete` lines are for a router that has rules 10 and 11 of the previous section: rule 10 would keep its source group. Leave them out otherwise.
 
 ```
 configure
+delete firewall ipv4 input filter rule 10
+delete firewall ipv4 input filter rule 11
 set firewall ipv4 input filter rule 10 description 'WireGuard'
 set firewall ipv4 input filter rule 10 action accept
 set firewall ipv4 input filter rule 10 inbound-interface name eth0
@@ -106,7 +108,7 @@ save
 
 `allowed-ips 10.99.0.1/32` means the router accepts only the VyManager host through the tunnel.
 
-If the router has an IPv6 address on the WAN, add the drop rule under `firewall ipv6 input filter` as well. Without it the API and SSH ports stay open over IPv6.
+If the router has an IPv6 address on the WAN, add the drop rule under `firewall ipv6 input filter` as well, and delete the IPv6 accept rule of the previous section if you added it. Without the drop rule the API and SSH ports stay open over IPv6.
 
 ### VyManager host
 
