@@ -32,10 +32,7 @@ ROUTES = [
     (
         "routers.as_path_list.as_path_list",
         "/vyos/as-path-list/reorder",
-        {
-            "as_path_list_name": "AP1",
-            "rules": [{"old_number": 10, "new_number": 20, "rule_data": {"rule_number": 10, "action": "permit", "regex": "65000"}}],
-        },
+        {"name": "AP1", "rule_numbers": [20, 10]},
     ),
     (
         "routers.system.system",
@@ -64,6 +61,11 @@ def client_for(monkeypatch, module, error):
     class Service:
         def get_version(self):
             return ROLLING
+
+        def get_full_config(self, refresh=False):
+            # The reorder route reads the rules it moves before it commits.
+            rule = {"action": "permit", "regex": "65000"}
+            return {"policy": {"as-path-list": {"AP1": {"rule": {"10": rule, "20": rule}}}}}
 
         def execute_batch(self, batch):
             calls.append(batch)

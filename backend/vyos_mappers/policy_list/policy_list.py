@@ -1,6 +1,6 @@
 """Policy list mapper parameterized by list family (as-path and community lists)."""
 
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from ..base import BaseFeatureMapper
 
@@ -15,37 +15,48 @@ KIND_SPEC = {
     "as-path-list": {
         "ident": "as_path_list",
         "lists_field": "as_path_lists",
-        "name_field": "as_path_list_name",
         "label": "AS path list",
     },
     "community-list": {
         "ident": "community_list",
         "lists_field": "community_lists",
-        "name_field": "community_list_name",
         "label": "community list",
     },
     "extcommunity-list": {
         "ident": "extcommunity_list",
         "lists_field": "extcommunity_lists",
-        "name_field": "extcommunity_list_name",
         "label": "extcommunity list",
     },
     "large-community-list": {
         "ident": "large_community_list",
         "lists_field": "large_community_lists",
-        "name_field": "large_community_list_name",
         "label": "large community list",
     },
 }
 
 
+# Lab ``allowed:`` of a rule's ``action`` (every family, both versions).
+RULE_ACTIONS: Tuple[str, ...] = ("permit", "deny")
+# Lab tag regex of an extcommunity-list and a large-community-list name.
+ALPHANUMERIC_NAME = "[-_a-zA-Z0-9]+"
+
+
 class PolicyListMapper(BaseFeatureMapper):
-    """Mapper for the policy list families (identical on 1.4 and 1.5).
+    """Mapper for the policy list families (the command tree is the same on 1.4 and 1.5).
 
     Each family subclass sets ``kind`` to its ``policy`` node.
     """
 
     kind: str = ""
+    # Lab tag regex of the list name; None where the lab node has no validator.
+    name_pattern: Optional[str] = None
+
+    def rule_action_values(self) -> Tuple[str, ...]:
+        return RULE_ACTIONS
+
+    def regex_format(self) -> Optional[Dict[str, Any]]:
+        """What the lab validator of a rule ``regex`` takes; None where the leaf has none."""
+        return None
 
     def __init__(self, version: str):
         if self.kind not in POLICY_LIST_KINDS:
@@ -56,6 +67,25 @@ class PolicyListMapper(BaseFeatureMapper):
         from .config_parse import parse_config as parse_policy_list_config
 
         return parse_policy_list_config(self, full_config)
+
+    def rule_trees(self, full_config: Dict[str, Any], name: str) -> Optional[Dict[int, Any]]:
+        """Raw rule subtrees of one list (reorder), or None when the list is absent."""
+        from .config_parse import rule_trees
+
+        return rule_trees(self, full_config, name)
+
+    def rule_tree_paths(self, name: str, rule: str, tree: Any) -> List[List[str]]:
+        """Set paths that recreate a rule from its config subtree (reorder).
+
+        Every rule leaf is a single value, so one path per leaf.
+        """
+        base = self.get_rule_path(name, rule)
+        node = tree if isinstance(tree, dict) else {}
+        paths = [base]
+        for leaf, value in node.items():
+            if isinstance(value, (str, int)) and not isinstance(value, bool):
+                paths.append(base + [str(leaf), str(value)])
+        return paths
 
     def _path(self, *parts: str) -> List[str]:
         return ["policy", self.kind, *parts]
