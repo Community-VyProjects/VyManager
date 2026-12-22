@@ -38,7 +38,7 @@ import {
   emptyInstanceDraft,
   instanceDraftFrom,
   isSystemAdministrator,
-  sshKeySetupOffer,
+  sshKeyGenerationBlock,
   submitInstanceCreate,
   submitInstanceUpdate,
   validateInstanceCreate,
@@ -56,22 +56,8 @@ interface InstanceModalProps {
   initialTab?: InstanceEditorTab;
 }
 
-/**
- * Create or edit an instance. The form is seeded when it mounts, so every open mounts a new one,
- * whichever page opens the dialog.
- */
-export function InstanceModal(props: InstanceModalProps) {
-  const { open } = props;
-  const [shownOpen, setShownOpen] = useState(open);
-  const [formKey, setFormKey] = useState(0);
-  if (open !== shownOpen) {
-    setShownOpen(open);
-    if (open) setFormKey((key) => key + 1);
-  }
-  return <InstanceDialog key={formKey} {...props} />;
-}
-
-function InstanceDialog({
+/** Create or edit an instance. The draft is seeded when the dialog mounts: each caller mounts a new one per open. */
+export function InstanceModal({
   open,
   onOpenChange,
   onSuccess,
@@ -138,8 +124,8 @@ function InstanceDialog({
 
   const canMoveSite = isEdit && sites.length > 1;
   const isAdmin = isEdit && isSystemAdministrator(session?.user);
-  const keySetup = existing
-    ? sshKeySetupOffer({
+  const keyGenerationBlock = existing
+    ? sshKeyGenerationBlock({
         instanceId: existing.id,
         activeInstanceId,
         savedUsername: existing.ssh_username,
@@ -171,10 +157,11 @@ function InstanceDialog({
         <form onSubmit={handleSubmit} className="space-y-4">
           <fieldset disabled={loading}>
             <Tabs defaultValue={initialTab} className="w-full">
+              {/* A tab change unmounts the panel left: none while a save or a key change runs. */}
               <TabsList className="grid w-full grid-cols-3">
-                <TabsTrigger value="basic">{t("instanceModal.tabBasic")}</TabsTrigger>
-                <TabsTrigger value="connection">{t("instanceModal.tabConnection")}</TabsTrigger>
-                <TabsTrigger value="ssh">{t("instanceModal.tabSsh")}</TabsTrigger>
+                <TabsTrigger value="basic" disabled={busy}>{t("instanceModal.tabBasic")}</TabsTrigger>
+                <TabsTrigger value="connection" disabled={busy}>{t("instanceModal.tabConnection")}</TabsTrigger>
+                <TabsTrigger value="ssh" disabled={busy}>{t("instanceModal.tabSsh")}</TabsTrigger>
               </TabsList>
 
               <TabsContent value="basic" className="space-y-4 mt-4">
@@ -312,7 +299,7 @@ function InstanceDialog({
                 </div>
 
                 <div className="space-y-2">
-                  <Label htmlFor="instance-port">{isEdit ? t("instanceModal.apiPort") : tc("port")}</Label>
+                  <Label htmlFor="instance-port">{t("instanceModal.apiPort")}</Label>
                   <Input
                     id="instance-port"
                     type="number"
@@ -414,31 +401,21 @@ function InstanceDialog({
                 </div>
 
                 {isEdit && existing && !sessionPending && (
-                  isAdmin ? (
-                    <div className="border-t pt-4 space-y-3">
-                      <p className="text-sm font-medium">{t("instanceModal.sshKey")}</p>
-                      {keySetup === "offered" ? (
-                        <SSHKeySetup
-                          key={existing.id}
-                          instanceId={existing.id}
-                          sshUsername={existing.ssh_username}
-                          onBusyChange={setKeyBusy}
-                        />
-                      ) : (
-                        keySetup && (
-                          <p className="text-sm text-muted-foreground">
-                            {t(`instanceModal.${keySetup}`)}
-                          </p>
-                        )
-                      )}
-                    </div>
-                  ) : (
-                    <div className="rounded-lg border bg-muted/50 p-3 border-t mt-2">
-                      <p className="text-sm text-muted-foreground">
-                        {t("instanceModal.sshKeyAdminOnly")}
-                      </p>
-                    </div>
-                  )
+                  <div className="border-t pt-4 space-y-3">
+                    <p className="text-sm font-medium">{t("instanceModal.sshKey")}</p>
+                    {isAdmin ? (
+                      <SSHKeySetup
+                        key={existing.id}
+                        instanceId={existing.id}
+                        instanceName={existing.name}
+                        sshUsername={existing.ssh_username}
+                        generationBlocked={keyGenerationBlock && t(`instanceModal.${keyGenerationBlock}`)}
+                        onBusyChange={setKeyBusy}
+                      />
+                    ) : (
+                      <p className="text-sm text-muted-foreground">{t("instanceModal.sshKeyAdminOnly")}</p>
+                    )}
+                  </div>
                 )}
               </TabsContent>
             </Tabs>

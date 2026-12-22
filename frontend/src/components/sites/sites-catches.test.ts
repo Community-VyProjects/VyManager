@@ -7,11 +7,14 @@ import { describe, it } from "node:test";
 // error lines are the shared FormErrorLine, not a hand-styled block.
 const DIR = "src/components/sites";
 const PAGE = "src/app/sites/page.tsx";
+// The appliance's page opens the same instance dialog.
+const ADMIN_PAGE = "src/app/administration/page.tsx";
 const sources = [
   ...readdirSync(DIR)
     .filter((name) => name.endsWith(".tsx"))
     .map((name) => `${DIR}/${name}`),
   PAGE,
+  ADMIN_PAGE,
 ];
 
 const lines = (pattern: RegExp, files = sources) => {
@@ -31,6 +34,7 @@ describe("the sites screens' catches", () => {
       assert.ok(sources.includes(`${DIR}/${name}.tsx`), name);
     }
     assert.ok(sources.includes(PAGE));
+    assert.ok(sources.includes(ADMIN_PAGE));
   });
 
   it("do not read the thrown message themselves", () => {
@@ -71,5 +75,62 @@ describe("the sites screens' catches", () => {
     for (const name of ["InstanceModal", "MoveInstanceModal", "SiteModal"]) {
       assert.deepEqual(lines(/\buseEffect\b/g, [`${DIR}/${name}.tsx`]), [], name);
     }
+  });
+
+  it("mount each dialog anew per open, since its draft is seeded when it mounts", () => {
+    const page = readFileSync(PAGE, "utf8");
+    // The opener bumps the counter the dialog is keyed on.
+    assert.match(page, /setSiteEditor\(\(previous\) => \(\{ key: previous\.key \+ 1, existing \}\)\);/);
+    assert.match(page, /<SiteModal\n\s*key=\{`site-\$\{siteEditor\.key\}`\}/);
+    assert.match(page, /setInstanceEditor\(\(previous\) => \(\{ key: previous\.key \+ 1, existing \}\)\);/);
+    assert.match(page, /<InstanceModal\n\s*key=\{`instance-\$\{instanceEditor\.key\}`\}/);
+    assert.match(page, /setInstanceMove\(\(previous\) => \(\{ key: previous\.key \+ 1, instance \}\)\);/);
+    assert.match(page, /<MoveInstanceModal\n\s*key=\{`move-\$\{instanceMove\.key\}`\}/);
+    const admin = readFileSync(ADMIN_PAGE, "utf8");
+    // One opener bumps the key; the button and the URL-asked editor both go through it.
+    assert.equal(admin.match(/setEditor\(\(previous\) => \(\{ key: previous\.key \+ 1, tab \}\)\);/g)?.length, 1);
+    assert.equal(admin.match(/setEditOpen\(true\)/g)?.length, 1);
+    assert.match(admin, /if \(editorToOpen\) \{\n\s*setHonoredEdit\(editorToOpen\);\n\s*openEditor\(editorToOpen\);/);
+    assert.match(admin, /<InstanceModal\n\s*key=\{`instance-\$\{editor\.key\}`\}/);
+    // No dialog remounts itself: one mechanism.
+    for (const name of ["InstanceModal", "MoveInstanceModal", "SiteModal"]) {
+      const source = readFileSync(`${DIR}/${name}.tsx`, "utf8");
+      assert.doesNotMatch(source, /\bformKey\b|\bshownOpen\b/, name);
+      assert.equal(source.match(/^export function /gm)?.length, 1, name);
+    }
+  });
+
+  it("offer Backup & Restore to a System Administrator only, as its routes require", () => {
+    for (const [path, opener] of [[PAGE, "setBackupRestoreOpen(true)"], [ADMIN_PAGE, "setBackupOpen(true)"]]) {
+      const source = readFileSync(path, "utf8");
+      assert.match(source, /const canBackup = isSystemAdministrator\(session\?\.user\);/, path);
+      assert.match(source, /\{canBackup && \(\n\s*<BackupRestoreModal\n/, path);
+      assert.equal(source.match(/<BackupRestoreModal\b/g)?.length, 1, path);
+      // The one control that opens it sits under the same gate.
+      assert.equal(source.split(opener).length - 1, 1, path);
+      const before = source.slice(0, source.indexOf(opener));
+      const gate = before.lastIndexOf("{canBackup && (");
+      assert.ok(gate >= 0, path);
+      assert.doesNotMatch(before.slice(gate + 1), /\n\s*\)\}\n/, path);
+    }
+  });
+
+  it("read the lists again from Refresh, and the update rollup with every change of the instances", () => {
+    const page = readFileSync(PAGE, "utf8");
+    assert.match(page, /const reloadAll = \(\) => \{\n\s*reloadSites\(\);\n\s*reloadInstances\(\);\n\s*\};/);
+    assert.match(page, /onClick=\{reloadAll\}\n\s*disabled=\{busy\}/);
+    assert.match(page, /const handleInstanceSuccess = \(\) => \{\n\s*reloadInstances\(\);\n\s*void refreshUpdates\(\);/);
+    assert.match(page, /const handleRestored = \(\) => \{\n\s*reloadAll\(\);\n\s*void refreshUpdates\(\);/);
+  });
+
+  it("put no block element inside a button", () => {
+    const found: string[] = [];
+    for (const path of sources) {
+      const source = readFileSync(path, "utf8");
+      for (const match of source.matchAll(/<(button|Button)\b[\s\S]*?<\/\1>/g)) {
+        if (/<(?:div|p|h[1-6])\b/.test(match[0])) found.push(`${path}:${source.slice(0, match.index).split("\n").length}`);
+      }
+    }
+    assert.deepEqual(found, []);
   });
 });

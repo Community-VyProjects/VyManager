@@ -29,6 +29,9 @@ import {
 } from "@/lib/api/system-updates";
 import { cn } from "@/lib/utils";
 
+/** Between the parts of one line; the same mark in every language. */
+const PART_SEPARATOR = " · ";
+
 interface SiteUpdatesPanelProps {
   summary: SiteUpdatesSummary | null;
   loading: boolean;
@@ -187,11 +190,13 @@ export function SiteUpdatesPanel({
               {t("updates.dialogTitle")}
             </DialogTitle>
             <DialogDescription>
-              {t("updates.dialogDescription", { withUpdates: summary.with_updates, total: summary.total })}
-              {summary.unreachable > 0 ? t("updates.unreachableSuffix", { count: summary.unreachable }) : ""}
-              {summary.not_configured > 0
-                ? t("updates.notConfiguredSuffix", { count: summary.not_configured })
-                : ""}
+              {[
+                t("updates.dialogDescription", { withUpdates: summary.with_updates, total: summary.total }),
+                ...(summary.unreachable > 0 ? [t("updates.unreachableBadge", { count: summary.unreachable })] : []),
+                ...(summary.not_configured > 0
+                  ? [t("updates.notConfiguredCount", { count: summary.not_configured })]
+                  : []),
+              ].join(PART_SEPARATOR)}
             </DialogDescription>
           </DialogHeader>
 
@@ -200,8 +205,8 @@ export function SiteUpdatesPanel({
             <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               autoFocus
-              aria-label={t("updates.searchPlaceholder")}
-              placeholder={t("updates.searchPlaceholder")}
+              aria-label={t("page.searchInstances")}
+              placeholder={t("page.searchInstances")}
               className="pl-9"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
@@ -223,8 +228,7 @@ export function SiteUpdatesPanel({
                   <div className="min-w-0">
                     <p className="text-sm font-medium truncate">{inst.name}</p>
                     <p className="text-xs text-muted-foreground truncate">
-                      {inst.host}
-                      {inst.current_version ? ` · v${inst.current_version}` : ""}
+                      {[inst.host, ...(inst.current_version ? [`v${inst.current_version}`] : [])].join(PART_SEPARATOR)}
                     </p>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">

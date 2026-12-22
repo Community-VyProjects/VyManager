@@ -1,6 +1,6 @@
 /**
  * Draft, validation and submit logic for the unified site and instance modals, and the
- * decisions of the sites page's confirms and of the SSH key setup in the instance dialog.
+ * decisions of the sites page's confirms and of the SSH key generation in the instance dialog.
  *
  * Create sends the fields the operator filled in. Update diffs the draft
  * against the stored record so an unchanged record sends nothing (except a
@@ -334,7 +334,7 @@ export type SitesConfirmSubject =
   | { kind: "disconnect"; id: string; name: string };
 
 /** What the page shows now, as far as a confirm's subject is concerned. */
-export interface SitesConfirmView {
+interface SitesConfirmView {
   siteIds: readonly string[];
   instanceIds: readonly string[];
   activeInstanceId: string | null;
@@ -352,7 +352,7 @@ export function sitesConfirmSubjectPresent(subject: SitesConfirmSubject, view: S
   }
 }
 
-export type SiteDeleteQuestion =
+type SiteDeleteQuestion =
   | { key: "deleteConfirm" }
   | { key: "confirm.deleteSiteWithInstances"; count: number };
 
@@ -367,26 +367,38 @@ export function siteDeleteQuestion(instanceCount: number | null): SiteDeleteQues
 }
 
 // ============================================================================
-// SSH key setup in the instance dialog
+// SSH key generation in the instance dialog
 // ============================================================================
 
-export type SshKeySetupOffer = "offered" | "sshKeyConnectFirst" | "sshKeySaveUsernameFirst";
+/** The message key (`instanceModal.*`) that says what to do before a key can be generated. */
+type SshKeyGenerationBlock = "sshKeyConnectFirst" | "sshKeySaveUsernameFirst";
 
 /**
- * Whether the instance dialog offers the SSH key setup. The key is installed through the session's
- * active instance and for the stored SSH username, so the setup is offered only for the connected
- * instance and only while the draft's username is the saved one; otherwise the answer is the
- * message key (`instanceModal.*`) that says what to do first.
+ * Why the instance dialog does not offer to generate an SSH key, or null when it does. A generated
+ * key is installed through the session's active instance and for the stored SSH username, so
+ * generation needs the instance to be the connected one and the draft's username to be the saved
+ * one. The rest of the key setup (status, manual commands, delete, host key) is per instance and
+ * is not gated.
  */
-export function sshKeySetupOffer(args: {
+export function sshKeyGenerationBlock(args: {
   instanceId: string;
   activeInstanceId: string | null | undefined;
   savedUsername: string | null | undefined;
   draftUsername: string;
-}): SshKeySetupOffer {
+}): SshKeyGenerationBlock | null {
   if (args.activeInstanceId !== args.instanceId) return "sshKeyConnectFirst";
   if (emptyToNull(args.draftUsername) !== emptyToNull(storedText(args.savedUsername))) {
     return "sshKeySaveUsernameFirst";
   }
-  return "offered";
+  return null;
+}
+
+// ============================================================================
+// Shown values
+// ============================================================================
+
+/** `host:port` as shown; an IPv6 literal gets brackets, so its last group is not read as the port. */
+export function hostPortText(host: string, port: number | string): string {
+  const bracketed = host.includes(":") && !host.startsWith("[") ? `[${host}]` : host;
+  return `${bracketed}:${port}`;
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { Check, Copy, Key, Loader2, RefreshCw, Trash2 } from "lucide-react";
@@ -15,13 +15,28 @@ import { KEY_NAME, installGenerated } from "./ssh-key-install";
 
 interface SSHKeySetupProps {
   instanceId: string;
+  /** Named in the host key reset question. */
+  instanceName: string;
+  /** The saved SSH username: the manual commands and a generated key are for this user. */
   sshUsername?: string | null;
-  onConfigured?: () => void;
+  /**
+   * Why a key cannot be generated here (a translated line), or null. A generated key is installed
+   * through the session's active instance; everything else in the setup is per instance and stays.
+   */
+  generationBlocked: string | null;
   /** Told while a key is being generated, installed, marked or deleted, so the dialog around it stays open. */
   onBusyChange?: (busy: boolean) => void;
 }
 
-export function SSHKeySetup({ instanceId, sshUsername, onConfigured, onBusyChange }: SSHKeySetupProps) {
+const strong = (chunks: ReactNode) => <strong>{chunks}</strong>;
+
+export function SSHKeySetup({
+  instanceId,
+  instanceName,
+  sshUsername,
+  generationBlocked,
+  onBusyChange,
+}: SSHKeySetupProps) {
   const t = useTranslations("monitoring");
   const tc = useTranslations("common");
   const [status, setStatus] = useState<SSHKeyStatus | null>(null);
@@ -73,23 +88,26 @@ export function SSHKeySetup({ instanceId, sshUsername, onConfigured, onBusyChang
   // One change at a time: its buttons wait, and the dialog around the setup is told.
   const busy = generating || marking || deleting;
 
+  // The report follows the state itself, so a run that ends cannot clear it for one still running.
+  useEffect(() => {
+    onBusyChange?.(busy);
+    return () => onBusyChange?.(false);
+  }, [busy, onBusyChange]);
+
   const handleGenerate = async () => {
+    if (busy || generationBlocked) return;
     try {
-      onBusyChange?.(true);
       setGenerating(true);
       setError(null);
       const generated = await monitoringService.generateSSHKey(instanceId);
       const parsed = opensshPublicKeyParts(generated.public_key);
-      const outcome = await installGenerated(
+      await installGenerated(
         parsed,
         (key) => systemSettingsService.addSshKey(effectiveUsername, KEY_NAME, key.type, key.data),
         () => monitoringService.markKeyConfigured(instanceId, true),
         t("sshKey.installFailed"),
       );
       await loadStatus();
-      if (outcome.configured) {
-        onConfigured?.();
-      }
     } catch (err: unknown) {
       const message = caughtMessage(err, t("sshKey.generateFailed"));
       setError(message);
@@ -100,7 +118,6 @@ export function SSHKeySetup({ instanceId, sshUsername, onConfigured, onBusyChang
       }
     } finally {
       setGenerating(false);
-      onBusyChange?.(false);
     }
   };
 
@@ -111,24 +128,22 @@ export function SSHKeySetup({ instanceId, sshUsername, onConfigured, onBusyChang
   };
 
   const handleMarkConfigured = async () => {
+    if (busy) return;
     try {
-      onBusyChange?.(true);
       setMarking(true);
       setError(null);
       await monitoringService.markKeyConfigured(instanceId, true);
       await loadStatus();
-      onConfigured?.();
     } catch (err: unknown) {
       setError(answeredMessage(err, t("sshKey.markFailed")));
     } finally {
       setMarking(false);
-      onBusyChange?.(false);
     }
   };
 
   const handleDelete = async () => {
+    if (busy) return;
     try {
-      onBusyChange?.(true);
       setDeleting(true);
       setError(null);
       await monitoringService.deleteSSHKey(instanceId);
@@ -137,12 +152,22 @@ export function SSHKeySetup({ instanceId, sshUsername, onConfigured, onBusyChang
       setError(answeredMessage(err, t("sshKey.deleteFailed")));
     } finally {
       setDeleting(false);
-      onBusyChange?.(false);
     }
+  };
+
+  // The earlier "cleared" line goes only when a reset really runs, not when its question is cancelled.
+  const resetHostKey = () => {
+    setHostKeyReset(false);
+    return monitoringService.resetSSHHostKey(instanceId);
   };
 
   const effectiveUsername = sshUsername || status?.ssh_username || "vyos";
   const shownKey = status?.public_key ? opensshPublicKeyParts(status.public_key) : null;
+
+  // Shown where Generate or Regenerate would be.
+  const generationNote = generationBlocked ? (
+    <p className="text-sm text-muted-foreground">{generationBlocked}</p>
+  ) : null;
 
   if (loading) {
     return (
@@ -178,7 +203,8 @@ export function SSHKeySetup({ instanceId, sshUsername, onConfigured, onBusyChang
       </div>
 
       {/* Step 1: Generate Key */}
-      {!status?.has_key && (
+      {!status?.has_key && generationNote}
+      {!status?.has_key && !generationBlocked && (
         <Button type="button" onClick={handleGenerate} disabled={busy} className="w-full">
           {generating ? (
             <>
@@ -250,36 +276,42 @@ save`}
                 </>
               )}
             </Button>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={handleGenerate}
-              disabled={busy}
-              title={t("sshKey.regenerate")}
-              aria-label={t("sshKey.regenerate")}
-            >
-              <RefreshCw className={generating ? "h-4 w-4 animate-spin" : "h-4 w-4"} />
-            </Button>
+            {!generationBlocked && (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={handleGenerate}
+                disabled={busy}
+                title={t("sshKey.regenerate")}
+                aria-label={t("sshKey.regenerate")}
+              >
+                <RefreshCw className={generating ? "h-4 w-4 animate-spin" : "h-4 w-4"} />
+              </Button>
+            )}
           </div>
+          {generationNote}
         </div>
       )}
 
       {/* Configured: show management options */}
+      {status?.configured && generationNote}
       {status?.configured && (
         <div className="flex gap-2">
-          <Button type="button" variant="outline" onClick={handleGenerate} disabled={busy} className="flex-1">
-            {generating ? (
-              <>
-                <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                {t("sshKey.regenerating")}
-              </>
-            ) : (
-              <>
-                <RefreshCw className="h-4 w-4 mr-2" />
-                {t("sshKey.regenerate")}
-              </>
-            )}
-          </Button>
+          {!generationBlocked && (
+            <Button type="button" variant="outline" onClick={handleGenerate} disabled={busy} className="flex-1">
+              {generating ? (
+                <>
+                  <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                  {t("sshKey.regenerating")}
+                </>
+              ) : (
+                <>
+                  <RefreshCw className="h-4 w-4 mr-2" />
+                  {t("sshKey.regenerate")}
+                </>
+              )}
+            </Button>
+          )}
           <Button
             type="button"
             variant="destructive"
@@ -298,17 +330,13 @@ save`}
       )}
 
       <div className="space-y-2 border-t pt-3">
-        <p className="text-xs text-muted-foreground">{t("sshKey.resetHostKeyHelp")}</p>
         {hostKeyReset && (
           <p className="text-sm">{t("sshKey.resetHostKeyDone")}</p>
         )}
         <Button
           type="button"
           variant="outline"
-          onClick={() => {
-            setHostKeyReset(false);
-            setResetOpen(true);
-          }}
+          onClick={() => setResetOpen(true)}
           disabled={busy}
         >
           {t("sshKey.resetHostKey")}
@@ -320,11 +348,14 @@ save`}
         onOpenChange={setResetOpen}
         action={{
           title: t("sshKey.resetHostKey"),
-          description: t("sshKey.resetHostKeyConfirm"),
+          description: t.rich("sshKey.resetHostKeyConfirm", { name: instanceName, strong }),
           confirmLabel: t("sshKey.resetHostKey"),
           failedMessage: t("sshKey.resetHostKeyFailed"),
-          run: answeredRun(() => monitoringService.resetSSHHostKey(instanceId), t("sshKey.resetHostKeyFailed")),
-          onSuccess: () => setHostKeyReset(true),
+          run: answeredRun(resetHostKey, t("sshKey.resetHostKeyFailed")),
+          onSuccess: () => {
+            setError(null);
+            setHostKeyReset(true);
+          },
         }}
       />
     </div>

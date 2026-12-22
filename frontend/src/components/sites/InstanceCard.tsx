@@ -15,6 +15,7 @@ import { Server, Power, PowerOff, Loader2, MoreVertical, Pencil, Trash2, MoveRig
 import { Instance } from "@/lib/api/session";
 import { ReachabilityState } from "@/lib/api/system-updates";
 import { ReachabilityDot } from "./ReachabilityDot";
+import { hostPortText } from "./sites-form";
 
 interface InstanceCardProps {
   instance: Instance;
@@ -78,7 +79,7 @@ export function InstanceCard({
           <div className="min-w-0">
             <h3 className="font-semibold text-foreground break-words">{instance.name}</h3>
             <p className="text-sm text-muted-foreground break-all">
-              {instance.host}:{instance.port}
+              {hostPortText(instance.host, instance.port)}
             </p>
           </div>
         </div>

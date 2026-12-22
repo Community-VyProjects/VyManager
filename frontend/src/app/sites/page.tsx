@@ -93,6 +93,8 @@ interface ConnectState {
   instanceId: string;
   running: boolean;
   error: string | null;
+  /** The lists the page showed when it started: its error is shown only while they are still the ones shown. */
+  shownKey: string;
 }
 
 const NO_SITES: Site[] = [];
@@ -202,6 +204,11 @@ export default function SitesPage() {
 
   const reloadSites = () => setSitesReload((count) => count + 1);
   const reloadInstances = () => setInstancesReload((count) => count + 1);
+  // The Refresh button: a failed read of either list can be tried again.
+  const reloadAll = () => {
+    reloadSites();
+    reloadInstances();
+  };
 
   // Site-wide update/reachability fan-out (shared by the rollup panel and the
   // per-instance cards/table so the routers are only polled once).
@@ -222,7 +229,7 @@ export default function SitesPage() {
   // change while it animates out; a new `key` per open mounts a dialog seeded from its subject.
   const [siteEditor, setSiteEditor] = useState<{ key: number; existing: Site | null }>({ key: 0, existing: null });
   const [siteEditorOpen, setSiteEditorOpen] = useState(false);
-  const [instanceEditor, setInstanceEditor] = useState<Instance | null>(null);
+  const [instanceEditor, setInstanceEditor] = useState<{ key: number; existing: Instance | null }>({ key: 0, existing: null });
   const [instanceEditorOpen, setInstanceEditorOpen] = useState(false);
   const [instanceMove, setInstanceMove] = useState<{ key: number; instance: Instance | null }>({ key: 0, instance: null });
   const [instanceMoveOpen, setInstanceMoveOpen] = useState(false);
@@ -234,6 +241,15 @@ export default function SitesPage() {
   const [counting, setCounting] = useState(false);
 
   const [connect, setConnect] = useState<ConnectState | null>(null);
+  // A failed connect is shown on its row until the site shown changes, a list is reloaded, or a
+  // dialog for that instance opens.
+  const shownKey = `${sitesKey}|${instancesKey}`;
+  const connectError =
+    connect && !connect.running && connect.error !== null && connect.shownKey === shownKey
+      ? { instanceId: connect.instanceId, message: connect.error }
+      : null;
+  const forgetConnectError = (instanceId: string) =>
+    setConnect((current) => (current && !current.running && current.instanceId === instanceId ? null : current));
 
   // Full backup / restore
   const [backupRestoreOpen, setBackupRestoreOpen] = useState(false);
@@ -245,7 +261,7 @@ export default function SitesPage() {
 
   const handleConnect = async (instance: Instance) => {
     if (busy) return;
-    setConnect({ instanceId: instance.id, running: true, error: null });
+    setConnect({ instanceId: instance.id, running: true, error: null, shownKey });
     try {
       await connectToInstance(instance.id);
     } catch (err) {
@@ -253,6 +269,7 @@ export default function SitesPage() {
         instanceId: instance.id,
         running: false,
         error: answeredMessage(err, t("page.connectFailed")),
+        shownKey,
       });
       return;
     }
@@ -268,12 +285,14 @@ export default function SitesPage() {
 
   const openInstanceEditor = (existing: Instance | null) => {
     if (selectedSite?.role !== "ADMIN") return;
-    setInstanceEditor(existing);
+    if (existing) forgetConnectError(existing.id);
+    setInstanceEditor((previous) => ({ key: previous.key + 1, existing }));
     setInstanceEditorOpen(true);
   };
 
   const openInstanceMove = (instance: Instance) => {
     if (selectedSite?.role !== "ADMIN") return;
+    forgetConnectError(instance.id);
     setInstanceMove((previous) => ({ key: previous.key + 1, instance }));
     setInstanceMoveOpen(true);
   };
@@ -301,6 +320,7 @@ export default function SitesPage() {
 
   const openDeleteInstance = (instance: Instance) => {
     if (selectedSite?.role !== "ADMIN") return;
+    forgetConnectError(instance.id);
     openConfirm({ kind: "instance", id: instance.id, name: instance.name });
   };
 
@@ -309,8 +329,10 @@ export default function SitesPage() {
     openConfirm({ kind: "disconnect", id: instance.id, name: instance.name });
   };
 
+  // The update and reachability rollup is read per site, not per list: it is read again with the list.
   const handleInstanceSuccess = () => {
     reloadInstances();
+    void refreshUpdates();
     void loadSession();
   };
 
@@ -369,9 +391,12 @@ export default function SitesPage() {
   };
 
   const handleRestored = () => {
-    reloadSites();
-    reloadInstances();
+    reloadAll();
+    void refreshUpdates();
   };
+
+  // Backup, preview and restore need a System Administrator, whatever the role on a site.
+  const canBackup = isSystemAdministrator(session?.user);
 
   useEffect(() => {
     if (!modeReady) return;
@@ -455,19 +480,17 @@ export default function SitesPage() {
                     onClick={() => setSelectedSection(section)}
                     aria-current={current ? "page" : undefined}
                     className={cn(
-                      "w-full text-left rounded-lg px-3 py-3 transition-all",
+                      "flex w-full items-center gap-3 text-left rounded-lg px-3 py-3 transition-all",
                       current
                         ? "bg-accent text-accent-foreground shadow-sm"
                         : "hover:bg-accent/50"
                     )}
                   >
-                    <div className="flex items-center gap-3">
-                      <div className={cn("rounded-md p-1.5", current ? "bg-primary/10" : "bg-muted")}>
-                        <Icon className={cn("h-4 w-4", current ? "text-primary" : "text-muted-foreground")} />
-                      </div>
-                      <span className="font-medium text-sm">{label}</span>
-                      {current && <ChevronRight className="h-4 w-4 text-primary ml-auto" />}
-                    </div>
+                    <span className={cn("rounded-md p-1.5", current ? "bg-primary/10" : "bg-muted")}>
+                      <Icon className={cn("h-4 w-4", current ? "text-primary" : "text-muted-foreground")} />
+                    </span>
+                    <span className="font-medium text-sm">{label}</span>
+                    {current && <ChevronRight className="h-4 w-4 text-primary ml-auto" />}
                   </button>
                 );
               })}
@@ -525,12 +548,12 @@ export default function SitesPage() {
                 <Button
                   variant="outline"
                   size="icon"
-                  onClick={reloadSites}
-                  disabled={sitesLoading}
+                  onClick={reloadAll}
+                  disabled={busy}
                   className="h-8 w-8"
-                  aria-label={t("page.refreshSites")}
+                  aria-label={tc("refresh")}
                 >
-                  <RefreshCw className={`h-4 w-4 ${sitesLoading ? "animate-spin" : ""}`} />
+                  <RefreshCw className={`h-4 w-4 ${refreshing ? "animate-spin" : ""}`} />
                 </Button>
               </div>
 
@@ -557,18 +580,20 @@ export default function SitesPage() {
               </Button>
 
               {/* Backup & Restore */}
-              <div className="mt-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="w-full gap-2"
-                  onClick={() => setBackupRestoreOpen(true)}
-                  disabled={busy}
-                >
-                  <Download className="h-3 w-3" />
-                  {t("page.backupRestore")}
-                </Button>
-              </div>
+              {canBackup && (
+                <div className="mt-2">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="w-full gap-2"
+                    onClick={() => setBackupRestoreOpen(true)}
+                    disabled={busy}
+                  >
+                    <Download className="h-3 w-3" />
+                    {t("page.backupRestore")}
+                  </Button>
+                </div>
+              )}
             </div>
 
             <Separator />
@@ -613,34 +638,32 @@ export default function SitesPage() {
                         type="button"
                         onClick={() => setPickedSiteId(site.id)}
                         aria-current={selectedSite?.id === site.id ? "true" : undefined}
-                        className="w-full text-left px-3 py-3 pr-10"
+                        className="flex w-full items-start gap-3 text-left px-3 py-3 pr-10"
                       >
-                        <div className="flex items-start gap-3">
-                          <div className={cn(
-                            "mt-0.5 rounded-md p-1.5",
-                            selectedSite?.id === site.id ? "bg-primary/10" : "bg-muted"
-                          )}>
-                            <Building2 className={cn(
-                              "h-4 w-4",
-                              selectedSite?.id === site.id ? "text-primary" : "text-muted-foreground"
-                            )} />
-                          </div>
-                          <div className="flex-1 min-w-0">
-                            <div className="flex items-center justify-between gap-2 mb-1">
-                              <span className="font-medium text-sm truncate">
-                                {site.name}
-                              </span>
-                              {selectedSite?.id === site.id && (
-                                <ChevronRight className="h-4 w-4 text-primary flex-shrink-0" />
-                              )}
-                            </div>
-                            {site.description && (
-                              <p className="text-xs text-muted-foreground truncate">
-                                {site.description}
-                              </p>
+                        <span className={cn(
+                          "mt-0.5 rounded-md p-1.5",
+                          selectedSite?.id === site.id ? "bg-primary/10" : "bg-muted"
+                        )}>
+                          <Building2 className={cn(
+                            "h-4 w-4",
+                            selectedSite?.id === site.id ? "text-primary" : "text-muted-foreground"
+                          )} />
+                        </span>
+                        <span className="block flex-1 min-w-0">
+                          <span className="flex items-center justify-between gap-2 mb-1">
+                            <span className="font-medium text-sm truncate">
+                              {site.name}
+                            </span>
+                            {selectedSite?.id === site.id && (
+                              <ChevronRight className="h-4 w-4 text-primary flex-shrink-0" />
                             )}
-                          </div>
-                        </div>
+                          </span>
+                          {site.description && (
+                            <span className="block text-xs text-muted-foreground truncate">
+                              {site.description}
+                            </span>
+                          )}
+                        </span>
                       </button>
 
                       {/* Site Management Dropdown */}
@@ -814,9 +837,7 @@ export default function SitesPage() {
                     userRole={selectedSite.role}
                     reachability={reachabilityFor}
                     connectingId={connect?.running ? connect.instanceId : null}
-                    connectError={
-                      connect?.error ? { instanceId: connect.instanceId, message: connect.error } : null
-                    }
+                    connectError={connectError}
                     busy={busy}
                     onConnect={handleConnect}
                     onDisconnect={openDisconnect}
@@ -834,7 +855,7 @@ export default function SitesPage() {
                         userRole={selectedSite.role}
                         reachability={reachabilityFor(instance.id)}
                         connecting={connect?.running === true && connect.instanceId === instance.id}
-                        connectError={connect?.instanceId === instance.id ? connect.error : null}
+                        connectError={connectError?.instanceId === instance.id ? connectError.message : null}
                         busy={busy}
                         onConnect={handleConnect}
                         onDisconnect={openDisconnect}
@@ -891,10 +912,11 @@ export default function SitesPage() {
       {selectedSite && (
         <>
           <InstanceModal
+            key={`instance-${instanceEditor.key}`}
             open={instanceEditorOpen}
             onOpenChange={setInstanceEditorOpen}
             onSuccess={handleInstanceSuccess}
-            existing={instanceEditor}
+            existing={instanceEditor.existing}
             site={selectedSite}
             sites={sites}
           />
@@ -917,11 +939,13 @@ export default function SitesPage() {
       />
 
       {/* Full Backup & Restore Modal */}
-      <BackupRestoreModal
-        open={backupRestoreOpen}
-        onOpenChange={setBackupRestoreOpen}
-        onRestored={handleRestored}
-      />
+      {canBackup && (
+        <BackupRestoreModal
+          open={backupRestoreOpen}
+          onOpenChange={setBackupRestoreOpen}
+          onRestored={handleRestored}
+        />
+      )}
 
       <Toaster />
     </div>

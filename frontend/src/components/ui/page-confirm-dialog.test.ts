@@ -134,8 +134,6 @@ const REMOVED_COPIES = [
   "src/components/routing/DeleteStaticRouteModal.tsx",
   "src/components/rpki/DeleteRpkiItemModal.tsx",
   "src/components/service/broadcast-relay/DeleteBroadcastRelayInstanceModal.tsx",
-  "src/components/sites/DeleteInstanceModal.tsx",
-  "src/components/sites/DeleteSiteModal.tsx",
   "src/components/service/dhcp-server/DeleteDHCPModal.tsx",
   "src/components/service/dhcp-server/DeleteStaticMappingModal.tsx",
   "src/components/service/event-handler/DeleteEventModal.tsx",
@@ -145,6 +143,8 @@ const REMOVED_COPIES = [
   "src/components/service/pppoe-server/DeleteConfirmModal.tsx",
   "src/components/service/router-advert/DeleteRouterAdvertInterfaceModal.tsx",
   "src/components/service/tftp-server/DeleteListenAddressModal.tsx",
+  "src/components/sites/DeleteInstanceModal.tsx",
+  "src/components/sites/DeleteSiteModal.tsx",
   "src/components/system/settings/SettingsConfirmDialog.tsx",
   "src/components/traffic-engineering/DeleteTeItemModal.tsx",
   "src/components/vpn/ipsec/DeleteConfirmModal.tsx",
@@ -737,16 +737,23 @@ describe("page confirm dialog", () => {
     }
   });
 
-  it("asks before the SSH key setup forgets the pinned host key", () => {
+  it("asks before the SSH key setup forgets the pinned host key, naming the instance", () => {
     const setup = read("src/components/monitoring/SSHKeySetup.tsx");
     assert.equal(setup.match(/<PageConfirmDialog\b/g)?.length, 1);
     assert.doesNotMatch(setup, /window\.confirm/);
-    assert.match(setup, /description: t\("sshKey\.resetHostKeyConfirm"\),/);
-    assert.match(setup, /run: answeredRun\(\(\) => monitoringService\.resetSSHHostKey\(instanceId\), t\("sshKey\.resetHostKeyFailed"\)\),\n\s*onSuccess: \(\) => setHostKeyReset\(true\),/);
+    assert.match(setup, /description: t\.rich\("sshKey\.resetHostKeyConfirm", \{ name: instanceName, strong \}\),/);
+    // The earlier "cleared" line goes when a reset runs, not when its question opens or is cancelled.
+    assert.match(setup, /const resetHostKey = \(\) => \{\n\s*setHostKeyReset\(false\);\n\s*return monitoringService\.resetSSHHostKey\(instanceId\);\n\s*\};/);
+    assert.match(setup, /onClick=\{\(\) => setResetOpen\(true\)\}/);
+    assert.equal(setup.match(/setHostKeyReset\(false\)/g)?.length, 1);
+    // A reset that worked also clears the setup's earlier error.
+    assert.match(setup, /run: answeredRun\(resetHostKey, t\("sshKey\.resetHostKeyFailed"\)\),\n\s*onSuccess: \(\) => \{\n\s*setError\(null\);\n\s*setHostKeyReset\(true\);\n\s*\},/);
+    const modal = read("src/components/sites/InstanceModal.tsx");
+    assert.match(modal, /instanceName=\{existing\.name\}/);
     for (const locale of ["en", "zh-CN"]) {
       const words = JSON.parse(read(`messages/${locale}/monitoring.json`)).sshKey;
-      assert.match(words.resetHostKeyConfirm, /^[^.。?？]*[?？]$/, locale);
-      assert.equal("resettingHostKey" in words, false, locale);
+      assert.match(words.resetHostKeyConfirm, /^[^.。?？]*<strong>\{name\}<\/strong>[^.。?？]*[?？]$/, locale);
+      for (const gone of ["resettingHostKey", "resetHostKeyHelp"]) assert.equal(gone in words, false, `${locale} ${gone}`);
     }
   });
 });

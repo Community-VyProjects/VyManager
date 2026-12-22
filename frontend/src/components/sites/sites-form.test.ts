@@ -15,13 +15,14 @@ import {
   buildInstanceCreate,
   commitConfirmSupported,
   emptyInstanceDraft,
+  hostPortText,
   emptySiteDraft,
   instanceDraftFrom,
   isSystemAdministrator,
   siteDeleteQuestion,
   siteDraftFrom,
   sitesConfirmSubjectPresent,
-  sshKeySetupOffer,
+  sshKeyGenerationBlock,
   submitInstanceCreate,
   submitInstanceUpdate,
   submitSiteCreate,
@@ -520,36 +521,36 @@ describe("whether a confirm's subject is still on the page", () => {
   });
 });
 
-describe("whether the SSH key setup is offered", () => {
+describe("why an SSH key cannot be generated", () => {
   const connected = { instanceId: "i1", activeInstanceId: "i1", savedUsername: "admin", draftUsername: "admin" };
 
-  it("is offered for the connected instance while the username is the saved one", () => {
-    assert.equal(sshKeySetupOffer(connected), "offered");
+  it("is nothing for the connected instance while the username is the saved one", () => {
+    assert.equal(sshKeyGenerationBlock(connected), null);
     // Padding is trimmed on save, and no saved name equals a blank field.
-    assert.equal(sshKeySetupOffer({ ...connected, draftUsername: " admin " }), "offered");
-    assert.equal(sshKeySetupOffer({ ...connected, savedUsername: null, draftUsername: "" }), "offered");
-    assert.equal(sshKeySetupOffer({ ...connected, savedUsername: undefined, draftUsername: "  " }), "offered");
-    assert.equal(sshKeySetupOffer({ ...connected, savedUsername: "", draftUsername: "" }), "offered");
+    assert.equal(sshKeyGenerationBlock({ ...connected, draftUsername: " admin " }), null);
+    assert.equal(sshKeyGenerationBlock({ ...connected, savedUsername: null, draftUsername: "" }), null);
+    assert.equal(sshKeyGenerationBlock({ ...connected, savedUsername: undefined, draftUsername: "  " }), null);
+    assert.equal(sshKeyGenerationBlock({ ...connected, savedUsername: "", draftUsername: "" }), null);
   });
 
   it("asks to connect first when the session is on another instance or on none", () => {
     // The key is installed through the session's active instance, whichever instance the dialog shows.
-    assert.equal(sshKeySetupOffer({ ...connected, activeInstanceId: "i2" }), "sshKeyConnectFirst");
-    assert.equal(sshKeySetupOffer({ ...connected, activeInstanceId: null }), "sshKeyConnectFirst");
-    assert.equal(sshKeySetupOffer({ ...connected, activeInstanceId: undefined }), "sshKeyConnectFirst");
+    assert.equal(sshKeyGenerationBlock({ ...connected, activeInstanceId: "i2" }), "sshKeyConnectFirst");
+    assert.equal(sshKeyGenerationBlock({ ...connected, activeInstanceId: null }), "sshKeyConnectFirst");
+    assert.equal(sshKeyGenerationBlock({ ...connected, activeInstanceId: undefined }), "sshKeyConnectFirst");
     // Also when the username was changed: connecting comes first.
-    assert.equal(sshKeySetupOffer({ ...connected, activeInstanceId: "i2", draftUsername: "ops" }), "sshKeyConnectFirst");
+    assert.equal(sshKeyGenerationBlock({ ...connected, activeInstanceId: "i2", draftUsername: "ops" }), "sshKeyConnectFirst");
   });
 
   it("asks to save the username first while the draft differs from the saved one", () => {
     // A key generated now would go to the typed user while the instance keeps the saved one.
-    assert.equal(sshKeySetupOffer({ ...connected, draftUsername: "ops" }), "sshKeySaveUsernameFirst");
-    assert.equal(sshKeySetupOffer({ ...connected, draftUsername: "" }), "sshKeySaveUsernameFirst");
-    assert.equal(sshKeySetupOffer({ ...connected, savedUsername: null, draftUsername: "ops" }), "sshKeySaveUsernameFirst");
-    assert.equal(sshKeySetupOffer({ ...connected, draftUsername: "Admin" }), "sshKeySaveUsernameFirst");
+    assert.equal(sshKeyGenerationBlock({ ...connected, draftUsername: "ops" }), "sshKeySaveUsernameFirst");
+    assert.equal(sshKeyGenerationBlock({ ...connected, draftUsername: "" }), "sshKeySaveUsernameFirst");
+    assert.equal(sshKeyGenerationBlock({ ...connected, savedUsername: null, draftUsername: "ops" }), "sshKeySaveUsernameFirst");
+    assert.equal(sshKeyGenerationBlock({ ...connected, draftUsername: "Admin" }), "sshKeySaveUsernameFirst");
   });
 
-  it("has a line in every language for each answer that is not the setup", () => {
+  it("has a line in every language for each reason", () => {
     for (const language of ["en", "zh-CN"]) {
       const words = JSON.parse(readFileSync(`messages/${language}/sites.json`, "utf8")).instanceModal;
       for (const key of ["sshKeyConnectFirst", "sshKeySaveUsernameFirst"]) {
@@ -559,13 +560,46 @@ describe("whether the SSH key setup is offered", () => {
     }
   });
 
-  it("is what the instance dialog asks, giving the setup the saved username and holding the dialog while it works", () => {
+  it("is what the instance dialog asks; the setup itself is always shown, with the saved username", () => {
     const source = readFileSync("src/components/sites/InstanceModal.tsx", "utf8");
-    assert.match(source, /sshKeySetupOffer\(\{\n\s*instanceId: existing\.id,\n\s*activeInstanceId,\n\s*savedUsername: existing\.ssh_username,\n\s*draftUsername: draft\.sshUsername,\n\s*\}\)/);
+    assert.match(source, /sshKeyGenerationBlock\(\{\n\s*instanceId: existing\.id,\n\s*activeInstanceId,\n\s*savedUsername: existing\.ssh_username,\n\s*draftUsername: draft\.sshUsername,\n\s*\}\)/);
     assert.match(source, /const activeInstanceId = useSessionStore\(\(state\) => state\.activeSession\?\.instance_id\);/);
-    assert.match(source, /\{keySetup === "offered" \? \(\n\s*<SSHKeySetup\n\s*key=\{existing\.id\}\n\s*instanceId=\{existing\.id\}\n\s*sshUsername=\{existing\.ssh_username\}\n\s*onBusyChange=\{setKeyBusy\}\n\s*\/>/);
+    // The reason gates nothing in the dialog: it is handed to the setup, which keeps its status, commands and resets.
+    assert.match(source, /\{isAdmin \? \(\n\s*<SSHKeySetup\n\s*key=\{existing\.id\}\n\s*instanceId=\{existing\.id\}\n\s*instanceName=\{existing\.name\}\n\s*sshUsername=\{existing\.ssh_username\}\n\s*generationBlocked=\{keyGenerationBlock && t\(`instanceModal\.\$\{keyGenerationBlock\}`\)\}\n\s*onBusyChange=\{setKeyBusy\}\n\s*\/>/);
+    assert.equal(source.match(/\bkeyGenerationBlock\b/g)?.length, 3);
     assert.doesNotMatch(source, /sshUsername=\{draft\./);
-    // A key install in flight: no close, no save.
+  });
+
+  it("removes only Generate and Regenerate from the setup, and says why in their place", () => {
+    const source = readFileSync("src/components/monitoring/SSHKeySetup.tsx", "utf8");
+    // Each of the three controls that start a generation is rendered only when nothing blocks it.
+    const generators = [...source.matchAll(/onClick=\{handleGenerate\}/g)];
+    assert.equal(generators.length, 3);
+    for (const control of generators) {
+      const before = source.slice(0, control.index);
+      const button = before.lastIndexOf("<Button");
+      assert.match(before.slice(0, button), /!generationBlocked && \(\n\s*$/, `handleGenerate at ${control.index}`);
+    }
+    assert.match(source, /const handleGenerate = async \(\) => \{\n\s*if \(busy \|\| generationBlocked\) return;/);
+    // The reason is one line of one shape, shown in each of the three states.
+    assert.match(source, /const generationNote = generationBlocked \? \(\n\s*<p className="text-sm text-muted-foreground">\{generationBlocked\}<\/p>\n\s*\) : null;/);
+    assert.equal(source.match(/\{(?:[^{}\n]*&& )?generationNote\}/g)?.length, 3);
+    // Nothing else reads it: status, manual commands, Mark configured, Delete and Reset host key stay.
+    assert.equal(source.match(/\bgenerationBlocked\b/g)?.length, 8);
+    for (const kept of ["handleMarkConfigured", "handleDelete", "handleCopy", "setResetOpen(true)"]) {
+      const at = source.indexOf(`onClick={${kept.includes("(") ? `() => ${kept}` : kept}}`);
+      assert.ok(at >= 0, kept);
+    }
+    // The dialog's own notes use the same shape.
+    const modal = readFileSync("src/components/sites/InstanceModal.tsx", "utf8");
+    assert.match(modal, /<p className="text-sm text-muted-foreground">\{t\("instanceModal\.sshKeyAdminOnly"\)\}<\/p>/);
+  });
+});
+
+describe("the instance dialog while it saves or the key setup works", () => {
+  const source = readFileSync("src/components/sites/InstanceModal.tsx", "utf8");
+
+  it("does not close and does not save", () => {
     assert.match(source, /const busy = loading \|\| keyBusy;/);
     assert.match(source, /if \(!next && busy\) return;/);
     assert.match(source, /e\.preventDefault\(\);\n\s*if \(busy\) return;/);
@@ -573,15 +607,53 @@ describe("whether the SSH key setup is offered", () => {
     assert.match(source, /onClick=\{\(\) => handleOpenChange\(false\)\}\n\s*disabled=\{busy\}/);
   });
 
-  it("is told by the setup around every change it makes", () => {
-    const source = readFileSync("src/components/monitoring/SSHKeySetup.tsx", "utf8");
-    for (const [handler, flag] of [["handleGenerate", "Generating"], ["handleMarkConfigured", "Marking"], ["handleDelete", "Deleting"]]) {
-      const start = source.indexOf(`const ${handler} = async () => {`);
-      assert.ok(start >= 0, handler);
-      const body = source.slice(start, source.indexOf("\n  };\n", start));
-      assert.match(body, new RegExp(`try \\{\\n\\s*onBusyChange\\?\\.\\(true\\);\\n\\s*set${flag}\\(true\\);`), handler);
-      assert.match(body, new RegExp(`finally \\{\\n\\s*set${flag}\\(false\\);\\n\\s*onBusyChange\\?\\.\\(false\\);\\n\\s*\\}$`), handler);
+  it("does not change tab: the panel left would unmount, and the key setup with it", () => {
+    const triggers = [...source.matchAll(/<TabsTrigger\b[^>]*>/g)].map((match) => match[0]);
+    assert.equal(triggers.length, 3);
+    for (const trigger of triggers) assert.match(trigger, /disabled=\{busy\}/, trigger);
+    assert.doesNotMatch(source, /forceMount/);
+  });
+
+  it("is told by the setup from its busy state, which no ended run can clear for another", () => {
+    const setup = readFileSync("src/components/monitoring/SSHKeySetup.tsx", "utf8");
+    assert.match(setup, /const busy = generating \|\| marking \|\| deleting;/);
+    assert.match(setup, /useEffect\(\(\) => \{\n\s*onBusyChange\?\.\(busy\);\n\s*return \(\) => onBusyChange\?\.\(false\);\n\s*\}, \[busy, onBusyChange\]\);/);
+    assert.equal(setup.match(/onBusyChange\?\.\(/g)?.length, 2);
+    // A second change does not start while one runs.
+    for (const [handler, guard] of [
+      ["handleGenerate", "busy || generationBlocked"],
+      ["handleMarkConfigured", "busy"],
+      ["handleDelete", "busy"],
+    ]) {
+      assert.ok(setup.includes(`const ${handler} = async () => {\n    if (${guard}) return;`), handler);
     }
-    assert.match(source, /const busy = generating \|\| marking \|\| deleting;/);
+    assert.match(source, /onBusyChange=\{setKeyBusy\}/);
+  });
+});
+
+describe("a host and its port as shown", () => {
+  it("joins a name or an IPv4 address and the port with a colon", () => {
+    assert.equal(hostPortText("vyos.example.com", 443), "vyos.example.com:443");
+    assert.equal(hostPortText("192.0.2.1", 8443), "192.0.2.1:8443");
+    assert.equal(hostPortText("192.0.2.1", "8443"), "192.0.2.1:8443");
+  });
+
+  it("brackets an IPv6 address, so its last group is not read as the port", () => {
+    assert.equal(hostPortText("2001:db8::1", 443), "[2001:db8::1]:443");
+    assert.equal(hostPortText("::1", 443), "[::1]:443");
+  });
+
+  it("leaves an address that is already bracketed", () => {
+    assert.equal(hostPortText("[2001:db8::1]", 443), "[2001:db8::1]:443");
+  });
+
+  it("is what the card and the appliance's summary show", () => {
+    assert.match(readFileSync("src/components/sites/InstanceCard.tsx", "utf8"), /\{hostPortText\(instance\.host, instance\.port\)\}/);
+    assert.match(readFileSync("src/app/administration/page.tsx", "utf8"), /address: hostPortText\(instance\.host, instance\.port\),/);
+    for (const language of ["en", "zh-CN"]) {
+      const summary = JSON.parse(readFileSync(`messages/${language}/admin.json`, "utf8")).page.instanceSummary;
+      assert.match(summary, /^\{address\} · /, language);
+      assert.doesNotMatch(summary, /\{host\}|\{port\}/, language);
+    }
   });
 });
