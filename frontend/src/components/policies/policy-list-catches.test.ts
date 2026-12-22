@@ -79,6 +79,26 @@ describe("the policy list screens' catches", () => {
   });
 });
 
+describe("the policy list dialogs' taken checks", () => {
+  const page = readFileSync(`${DIR}/PolicyListContent.tsx`, "utf8");
+  const create = readFileSync(`${DIR}/CreatePolicyListModal.tsx`, "utf8");
+  const ruleModal = readFileSync(`${DIR}/PolicyListRuleModal.tsx`, "utf8");
+
+  it("checks a new list name against the loaded lists: a create on a taken name would merge into that list", () => {
+    assert.match(page, /<CreatePolicyListModal\n[^/]*\n\s*existingNames=\{lists\.map\(\(l\) => l\.name\)\}\n/);
+    assert.match(create, /const listProblem = policyListProblem\(listForm, existingNames, capabilities\);/);
+    assert.equal(create.match(/policyListProblem\(/g)?.length, 1);
+  });
+
+  it("checks a new rule number against the list's loaded rules: a create on a taken number would overwrite that rule", () => {
+    assert.match(page, /<PolicyListRuleModal\n[^/]*\n\s*list=\{modal\.list\}\n\s*existing=\{modal\.kind === "editRule" \? modal\.rule : null\}\n/);
+    assert.match(ruleModal, /const problem = policyListRuleProblem\(existing \?\? null, form, capabilities, list\.rules\);/);
+    assert.equal(ruleModal.match(/policyListRuleProblem\(/g)?.length, 1);
+    // A new list has no rules yet.
+    assert.match(create, /const ruleProblem = policyListRuleProblem\(null, ruleForm, capabilities, \[\]\);/);
+  });
+});
+
 describe("the policy list screen's reorder", () => {
   const page = readFileSync(`${DIR}/PolicyListContent.tsx`, "utf8");
   const row = readFileSync(`${DIR}/PolicyListRuleRow.tsx`, "utf8");
@@ -114,6 +134,16 @@ describe("the policy list screen's reorder", () => {
     const routeMap = readFileSync("src/app/policies/route-map/page.tsx", "utf8");
     assert.match(routeMap, /accessibility=\{ruleDragAccessibility\(tc\)\}/);
     assert.doesNotMatch(routeMap, /\bt\("dnd\.|Announcements|ruleDrag\./);
+  });
+
+  it("drops the pending order when a rule is dragged back, and counts the rules that move", () => {
+    assert.match(
+      page,
+      /const next = arrayMove\(currentRules, oldIndex, newIndex\);\n\s*\/\/[^\n]*\n\s*if \(reorderMoveCount\(next\.map\(\(r\) => r\.rule_number\)\) === 0\) resetReorder\(\);\n\s*else setReorderedRules\(next\);/,
+    );
+    assert.equal(page.match(/setReorderedRules\(/g)?.length, 3);
+    assert.match(page, /const resetReorder = \(\) => \{\n\s*setReorderedRules\(\[\]\);/);
+    assert.match(page, /<PolicyListReorderBanner\n[^/]*count=\{reorderMoveCount\(reorderedRules\.map\(\(r\) => r\.rule_number\)\)\}\n/);
   });
 
   it("keeps the pending order and shows the device error when the reorder is refused", () => {

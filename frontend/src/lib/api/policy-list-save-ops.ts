@@ -183,7 +183,7 @@ type DescriptionProblemKey = "descriptionQuote" | "descriptionTooLong" | "descri
 /** The lab `.{0,N}` of a description counts bytes and takes no line break; no config value takes a quote. */
 function descriptionIssue(description: string, caps: Caps): SaveIssue<DescriptionProblemKey> | null {
   const quote = quoteIn(description);
-  if (quote) return saveIssue("descriptionQuote", { value: description, character: quote });
+  if (quote) return saveIssue("descriptionQuote", { character: quote });
   if (/[\r\n]/.test(description)) return saveIssue("descriptionMultiline");
   const max = caps.description_max_length;
   return utf8Length(description) > max ? saveIssue("descriptionTooLong", { max }) : null;

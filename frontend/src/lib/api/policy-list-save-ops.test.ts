@@ -238,10 +238,10 @@ describe("list save checks", () => {
       // One message where the family also serves a tag regex, and before the taken check.
       assert.deepEqual(create(name, "", TAG_NAME, [name]), { problem: "nameQuote", params: { name, character } }, character);
       const description = `it${character}s`;
-      assert.deepEqual(create("L", description), { problem: "descriptionQuote", params: { value: description, character } }, character);
+      assert.deepEqual(create("L", description), { problem: "descriptionQuote", params: { character } }, character);
       assert.deepEqual(
         policyListProblem({ name: "L", description }, null, caps()),
-        { problem: "descriptionQuote", params: { value: description, character } },
+        { problem: "descriptionQuote", params: { character } },
         character,
       );
     }
@@ -364,7 +364,7 @@ describe("rule save checks", () => {
       const description = `a ${character}b${character}`;
       assert.deepEqual(
         check(form({ description })),
-        { problem: "descriptionQuote", params: { value: description, character } },
+        { problem: "descriptionQuote", params: { character } },
         character,
       );
     }
@@ -404,7 +404,7 @@ describe("rule save checks", () => {
     });
     assert.deepEqual(check({ ...ruleFormFrom(stored), description: 'say "x"' }, caps(), stored), {
       problem: "descriptionQuote",
-      params: { value: 'say "x"', character: '"' },
+      params: { character: '"' },
     });
   });
 
@@ -445,6 +445,52 @@ describe("rule save checks", () => {
       regexExactParts: "regex",
       regexMinParts: "regex",
     });
+  });
+});
+
+describe("save check texts", () => {
+  const large14 = caps({ regex_format: LARGE_1_4 });
+  const large15 = caps({ regex_format: LARGE_1_5 });
+  const list = (name: string, description = "", pattern: string | null = null) =>
+    policyListProblem({ name, description }, ["ASP"], caps({ name_pattern: pattern }));
+  const rule = (over: Partial<PolicyListRuleForm>, c: PolicyListCapabilities = caps()) =>
+    policyListRuleProblem(null, form({ rule_number: "20", ...over }), c, [RULE]);
+  // One issue of every problem the two checks return.
+  const issues = [
+    list(""),
+    list("L'1"),
+    list("a b", "", TAG_NAME),
+    list("ASP"),
+    list("L", "it's"),
+    list("L", "x".repeat(256)),
+    list("L", "a\nb"),
+    rule({ rule_number: "" }),
+    rule({ rule_number: "0" }),
+    rule({ rule_number: "10" }),
+    rule({ action: "" }),
+    rule({ action: "accept" }),
+    rule({ regex: "" }),
+    rule({ regex: "a'b" }),
+    rule({ regex: "rt:1:1" }, large14),
+    rule({ regex: "1:1" }, large14),
+    rule({ regex: "1:1" }, large15),
+  ];
+
+  it("covers every problem key", () => {
+    const keys = [...new Set([...Object.keys(LIST_PROBLEM_FIELD), ...Object.keys(RULE_PROBLEM_FIELD)])];
+    assert.deepEqual(issues.map((issue) => issue?.problem).sort(), keys.sort());
+  });
+
+  it("each text of both locales reads exactly the values its problem carries", () => {
+    for (const locale of ["en", "zh-CN"]) {
+      const { errors } = JSON.parse(readFileSync(`messages/${locale}/policyList.json`, "utf8"));
+      for (const issue of issues) {
+        assert.ok(issue);
+        // `{name}` or `{parts, plural, ...}`; the `{# part}` inside a plural is not a value.
+        const read = [...new Set([...String(errors[issue.problem]).matchAll(/\{(\w+)(?=[,}])/g)].map((match) => match[1]))];
+        assert.deepEqual(read.sort(), Object.keys(issue.params).sort(), `${locale} ${issue.problem}`);
+      }
+    }
   });
 });
 

@@ -239,7 +239,7 @@ def test_unknown_or_internal_op_is_400(monkeypatch, kind, op):
 
 
 @pytest.mark.parametrize("kind", KINDS)
-@pytest.mark.parametrize("name", ["", None])
+@pytest.mark.parametrize("name", ["", "   ", None])
 def test_blank_list_name_is_rejected(monkeypatch, kind, name):
     service = Service()
     client = _app(monkeypatch, kind, service)

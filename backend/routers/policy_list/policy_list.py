@@ -55,8 +55,15 @@ class PolicyListBatchOperation(BaseModel):
     value: Optional[str] = Field(None, description="Operation value")
 
 
+def _not_blank(value: str) -> str:
+    if not value.strip():
+        raise ValueError("name must not be blank")
+    return value
+
+
 class PolicyListBatchRequest(BaseModel):
     name: str = Field(..., min_length=1, description="List name")
+    _name_not_blank = field_validator("name")(_not_blank)
     rule_number: Optional[int] = Field(
         None,
         ge=0,
@@ -71,12 +78,7 @@ class PolicyListReorderRequest(BaseModel):
     name: str = Field(..., min_length=1, description="List name")
     rule_numbers: List[int] = Field(..., min_length=1)
 
-    @field_validator("name")
-    @classmethod
-    def name_not_blank(cls, value: str) -> str:
-        if not value.strip():
-            raise ValueError("name must not be blank")
-        return value
+    _name_not_blank = field_validator("name")(_not_blank)
 
     @field_validator("rule_numbers")
     @classmethod
