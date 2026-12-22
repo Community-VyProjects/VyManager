@@ -179,6 +179,7 @@ class _PinnedContext(ssl.SSLContext):
     def __new__(cls, endpoint: Endpoint) -> "_PinnedContext":
         context = super().__new__(cls, ssl.PROTOCOL_TLS_CLIENT)
         context.endpoint = endpoint
+        context.minimum_version = ssl.TLSVersion.TLSv1_2
         context.check_hostname = False
         context.verify_mode = ssl.CERT_NONE
         return context

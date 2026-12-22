@@ -98,6 +98,7 @@ class _Router:
                 pass
 
         self._context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        self._context.minimum_version = ssl.TLSVersion.TLSv1_2
         pem, self.fingerprint = _certificate(directory, "first")
         self._context.load_cert_chain(pem)
         self._server = _QuietServer((HOST, 0), Handler)
