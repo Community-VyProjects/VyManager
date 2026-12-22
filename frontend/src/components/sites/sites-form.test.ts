@@ -18,7 +18,10 @@ import {
   emptySiteDraft,
   instanceDraftFrom,
   isSystemAdministrator,
+  siteDeleteQuestion,
   siteDraftFrom,
+  sitesConfirmSubjectPresent,
+  sshKeySetupOffer,
   submitInstanceCreate,
   submitInstanceUpdate,
   submitSiteCreate,
@@ -452,5 +455,133 @@ describe("the SSH key setup in the instance dialog", () => {
     const under = conditions(notice);
     assert.ok(under.includes("!(isAdmin)"));
     assert.ok(under.flatMap(parts).includes(`!${pendingName}`));
+  });
+});
+
+describe("the question a site delete asks", () => {
+  it("names the instances that go with the site when their count is known", () => {
+    assert.deepEqual(siteDeleteQuestion(1), { key: "confirm.deleteSiteWithInstances", count: 1 });
+    assert.deepEqual(siteDeleteQuestion(12), { key: "confirm.deleteSiteWithInstances", count: 12 });
+  });
+
+  it("is the plain one for a site without instances", () => {
+    assert.deepEqual(siteDeleteQuestion(0), { key: "deleteConfirm" });
+  });
+
+  it("is the plain one when the count could not be read: it claims nothing", () => {
+    assert.deepEqual(siteDeleteQuestion(null), { key: "deleteConfirm" });
+  });
+
+  it("has its words in every language, each one question naming the subject", () => {
+    for (const language of ["en", "zh-CN"]) {
+      const words = JSON.parse(readFileSync(`messages/${language}/sites.json`, "utf8"));
+      assert.match(words.deleteConfirm, /<strong>\{name\}<\/strong>/, language);
+      assert.doesNotMatch(words.deleteConfirm, /\{count/, language);
+      assert.match(words.confirm.deleteSiteWithInstances, /<strong>\{name\}<\/strong>/, language);
+      assert.match(words.confirm.deleteSiteWithInstances, /\{count, plural, /, language);
+    }
+  });
+});
+
+describe("whether a confirm's subject is still on the page", () => {
+  const view = { siteIds: ["s1", "s2"], instanceIds: ["i1", "i2"], activeInstanceId: "i2" };
+
+  it("looks a site up among the listed sites by its id", () => {
+    assert.equal(sitesConfirmSubjectPresent({ kind: "site", id: "s2", name: "Lab", instanceCount: 3 }, view), true);
+    assert.equal(sitesConfirmSubjectPresent({ kind: "site", id: "s9", name: "Lab", instanceCount: 3 }, view), false);
+    // An instance id is not a site id.
+    assert.equal(sitesConfirmSubjectPresent({ kind: "site", id: "i1", name: "Lab", instanceCount: null }, view), false);
+  });
+
+  it("looks an instance up among the shown site's instances by its id", () => {
+    assert.equal(sitesConfirmSubjectPresent({ kind: "instance", id: "i1", name: "edge" }, view), true);
+    assert.equal(sitesConfirmSubjectPresent({ kind: "instance", id: "i9", name: "edge" }, view), false);
+    assert.equal(sitesConfirmSubjectPresent({ kind: "instance", id: "s1", name: "edge" }, view), false);
+  });
+
+  it("keeps a disconnect only while that instance is the connected one", () => {
+    assert.equal(sitesConfirmSubjectPresent({ kind: "disconnect", id: "i2", name: "edge" }, view), true);
+    // Listed, but not the one the session is on.
+    assert.equal(sitesConfirmSubjectPresent({ kind: "disconnect", id: "i1", name: "edge" }, view), false);
+    assert.equal(
+      sitesConfirmSubjectPresent({ kind: "disconnect", id: "i2", name: "edge" }, { ...view, activeInstanceId: null }),
+      false,
+    );
+    // The connected instance need not be in the shown site's list.
+    assert.equal(
+      sitesConfirmSubjectPresent({ kind: "disconnect", id: "i7", name: "edge" }, { ...view, activeInstanceId: "i7" }),
+      true,
+    );
+  });
+
+  it("never matches by the name shown", () => {
+    assert.equal(sitesConfirmSubjectPresent({ kind: "site", id: "gone", name: "s1", instanceCount: 0 }, view), false);
+    assert.equal(sitesConfirmSubjectPresent({ kind: "instance", id: "gone", name: "i1" }, view), false);
+  });
+});
+
+describe("whether the SSH key setup is offered", () => {
+  const connected = { instanceId: "i1", activeInstanceId: "i1", savedUsername: "admin", draftUsername: "admin" };
+
+  it("is offered for the connected instance while the username is the saved one", () => {
+    assert.equal(sshKeySetupOffer(connected), "offered");
+    // Padding is trimmed on save, and no saved name equals a blank field.
+    assert.equal(sshKeySetupOffer({ ...connected, draftUsername: " admin " }), "offered");
+    assert.equal(sshKeySetupOffer({ ...connected, savedUsername: null, draftUsername: "" }), "offered");
+    assert.equal(sshKeySetupOffer({ ...connected, savedUsername: undefined, draftUsername: "  " }), "offered");
+    assert.equal(sshKeySetupOffer({ ...connected, savedUsername: "", draftUsername: "" }), "offered");
+  });
+
+  it("asks to connect first when the session is on another instance or on none", () => {
+    // The key is installed through the session's active instance, whichever instance the dialog shows.
+    assert.equal(sshKeySetupOffer({ ...connected, activeInstanceId: "i2" }), "sshKeyConnectFirst");
+    assert.equal(sshKeySetupOffer({ ...connected, activeInstanceId: null }), "sshKeyConnectFirst");
+    assert.equal(sshKeySetupOffer({ ...connected, activeInstanceId: undefined }), "sshKeyConnectFirst");
+    // Also when the username was changed: connecting comes first.
+    assert.equal(sshKeySetupOffer({ ...connected, activeInstanceId: "i2", draftUsername: "ops" }), "sshKeyConnectFirst");
+  });
+
+  it("asks to save the username first while the draft differs from the saved one", () => {
+    // A key generated now would go to the typed user while the instance keeps the saved one.
+    assert.equal(sshKeySetupOffer({ ...connected, draftUsername: "ops" }), "sshKeySaveUsernameFirst");
+    assert.equal(sshKeySetupOffer({ ...connected, draftUsername: "" }), "sshKeySaveUsernameFirst");
+    assert.equal(sshKeySetupOffer({ ...connected, savedUsername: null, draftUsername: "ops" }), "sshKeySaveUsernameFirst");
+    assert.equal(sshKeySetupOffer({ ...connected, draftUsername: "Admin" }), "sshKeySaveUsernameFirst");
+  });
+
+  it("has a line in every language for each answer that is not the setup", () => {
+    for (const language of ["en", "zh-CN"]) {
+      const words = JSON.parse(readFileSync(`messages/${language}/sites.json`, "utf8")).instanceModal;
+      for (const key of ["sshKeyConnectFirst", "sshKeySaveUsernameFirst"]) {
+        assert.equal(typeof words[key], "string", `${language} ${key}`);
+        assert.ok(words[key].length > 0, `${language} ${key}`);
+      }
+    }
+  });
+
+  it("is what the instance dialog asks, giving the setup the saved username and holding the dialog while it works", () => {
+    const source = readFileSync("src/components/sites/InstanceModal.tsx", "utf8");
+    assert.match(source, /sshKeySetupOffer\(\{\n\s*instanceId: existing\.id,\n\s*activeInstanceId,\n\s*savedUsername: existing\.ssh_username,\n\s*draftUsername: draft\.sshUsername,\n\s*\}\)/);
+    assert.match(source, /const activeInstanceId = useSessionStore\(\(state\) => state\.activeSession\?\.instance_id\);/);
+    assert.match(source, /\{keySetup === "offered" \? \(\n\s*<SSHKeySetup\n\s*key=\{existing\.id\}\n\s*instanceId=\{existing\.id\}\n\s*sshUsername=\{existing\.ssh_username\}\n\s*onBusyChange=\{setKeyBusy\}\n\s*\/>/);
+    assert.doesNotMatch(source, /sshUsername=\{draft\./);
+    // A key install in flight: no close, no save.
+    assert.match(source, /const busy = loading \|\| keyBusy;/);
+    assert.match(source, /if \(!next && busy\) return;/);
+    assert.match(source, /e\.preventDefault\(\);\n\s*if \(busy\) return;/);
+    assert.match(source, /<Button type="submit" disabled=\{busy\}>/);
+    assert.match(source, /onClick=\{\(\) => handleOpenChange\(false\)\}\n\s*disabled=\{busy\}/);
+  });
+
+  it("is told by the setup around every change it makes", () => {
+    const source = readFileSync("src/components/monitoring/SSHKeySetup.tsx", "utf8");
+    for (const [handler, flag] of [["handleGenerate", "Generating"], ["handleMarkConfigured", "Marking"], ["handleDelete", "Deleting"]]) {
+      const start = source.indexOf(`const ${handler} = async () => {`);
+      assert.ok(start >= 0, handler);
+      const body = source.slice(start, source.indexOf("\n  };\n", start));
+      assert.match(body, new RegExp(`try \\{\\n\\s*onBusyChange\\?\\.\\(true\\);\\n\\s*set${flag}\\(true\\);`), handler);
+      assert.match(body, new RegExp(`finally \\{\\n\\s*set${flag}\\(false\\);\\n\\s*onBusyChange\\?\\.\\(false\\);\\n\\s*\\}$`), handler);
+    }
+    assert.match(source, /const busy = generating \|\| marking \|\| deleting;/);
   });
 });

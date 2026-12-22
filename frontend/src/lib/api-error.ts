@@ -48,6 +48,20 @@ export function caughtMessage(err: unknown, fallback: string): string {
 }
 
 /**
+ * A confirm's `run` for a plain API call: a failure is thrown as an `Error` carrying the backend's
+ * own text, else `failed` (pass a translated one), never the API client's English.
+ */
+export function answeredRun(call: () => Promise<unknown>, failed: string): () => Promise<void> {
+  return async () => {
+    try {
+      await call();
+    } catch (err) {
+      throw new Error(answeredMessage(err, failed));
+    }
+  };
+}
+
+/**
  * The error a rejected commit (HTTP 200, `success: false`) throws: an ApiError whose
  * `details.detail` is the device's text, the field `caughtMessage` shows (an empty one falls
  * back to the caller's translated text).

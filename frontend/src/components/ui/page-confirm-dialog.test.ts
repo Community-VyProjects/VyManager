@@ -16,6 +16,7 @@ const CALLERS = [
   "src/app/routing/static-failover/static-routes/page.tsx",
   "src/app/service/ipoe-server/page.tsx",
   "src/app/service/pppoe-server/page.tsx",
+  "src/app/sites/page.tsx",
   "src/app/vpn/ipsec/page.tsx",
   "src/app/vpn/l2tp/page.tsx",
   "src/app/vpn/openvpn/page.tsx",
@@ -34,6 +35,8 @@ const CALLERS = [
   "src/components/interfaces/PseudoEthernetModal.tsx",
   "src/components/interfaces/VirtualEthernetModal.tsx",
   "src/components/isis/IsisContent.tsx",
+  "src/components/layout/Sidebar.tsx",
+  "src/components/monitoring/SSHKeySetup.tsx",
   "src/components/mpls/MplsContent.tsx",
   "src/components/nhrp/NhrpContent.tsx",
   "src/components/openfabric/OpenfabricContent.tsx",
@@ -131,6 +134,8 @@ const REMOVED_COPIES = [
   "src/components/routing/DeleteStaticRouteModal.tsx",
   "src/components/rpki/DeleteRpkiItemModal.tsx",
   "src/components/service/broadcast-relay/DeleteBroadcastRelayInstanceModal.tsx",
+  "src/components/sites/DeleteInstanceModal.tsx",
+  "src/components/sites/DeleteSiteModal.tsx",
   "src/components/service/dhcp-server/DeleteDHCPModal.tsx",
   "src/components/service/dhcp-server/DeleteStaticMappingModal.tsx",
   "src/components/service/event-handler/DeleteEventModal.tsx",
@@ -665,6 +670,83 @@ describe("page confirm dialog", () => {
     for (const locale of ["en", "zh-CN"]) {
       const keys = Object.keys(JSON.parse(read(`messages/${locale}/vrf.json`)).delete);
       assert.deepEqual(keys, ["deleteFailed", "description"], locale);
+    }
+  });
+
+  it("asks the sites page's deletes and disconnect in one confirm, with the texts taken when it opens", () => {
+    const page = read("src/app/sites/page.tsx");
+    assert.match(page, /<PageConfirmDialog\n\s*open=\{confirmOpen\}\n\s*onOpenChange=\{setConfirmOpen\}\n\s*action=\{confirmSubject && pageConfirm\(confirmSubject\)\}\n\s*\/>/);
+    assert.equal(page.match(/<PageConfirmDialog\b/g)?.length, 1);
+    assert.equal(page.match(/setConfirmSubject\(/g)?.length, 1);
+    // Each opener keeps the gate its control is shown under.
+    assert.match(page, /const openDeleteSite = async \(site: Site\) => \{\n\s*if \(site\.role !== "ADMIN" \|\| busy\) return;/);
+    assert.match(page, /const openDeleteInstance = \(instance: Instance\) => \{\n\s*if \(selectedSite\?\.role !== "ADMIN"\) return;/);
+    assert.match(page, /const openDisconnect = \(instance: Instance\) => \{\n\s*if \(activeSession\?\.instance_id !== instance\.id\) return;/);
+    // The subject holds the row id and the name and count it was opened with, so a reload cannot reword it.
+    assert.match(page, /openConfirm\(\{ kind: "site", id: site\.id, name: site\.name, instanceCount \}\);/);
+    assert.match(page, /openConfirm\(\{ kind: "instance", id: instance\.id, name: instance\.name \}\);/);
+    assert.match(page, /openConfirm\(\{ kind: "disconnect", id: instance\.id, name: instance\.name \}\);/);
+    // The page stays mounted across its reloads: a subject they dropped closes the confirm.
+    assert.match(page, /sitesConfirmSubjectPresent\(confirmSubject, \{\n\s*siteIds: sites\.map\(\(site\) => site\.id\),\n\s*instanceIds: instances\.map\(\(instance\) => instance\.id\),\n\s*activeInstanceId: activeSession\?\.instance_id \?\? null,\n\s*\}\);\n\s*if \(confirmOpen && !subjectPresent\) setConfirmOpen\(false\);/);
+    assert.match(page, /run: answeredRun\(\(\) => sessionService\.deleteSite\(subject\.id\), t\("confirm\.deleteSiteFailed"\)\),\n\s*onSuccess: reloadSites,/);
+    assert.match(page, /run: answeredRun\(\(\) => sessionService\.deleteInstance\(subject\.id\), t\("confirm\.deleteInstanceFailed"\)\),\n\s*onSuccess: handleInstanceSuccess,/);
+    assert.match(page, /run: answeredRun\(disconnectFromInstance, t\("confirm\.disconnectFailed"\)\),/);
+    assert.equal(page.match(/destructive: true,/g)?.length, 2);
+    // The card and the table only ask the page; nothing in the directory ends the session itself.
+    assert.equal(page.match(/onDisconnect=\{openDisconnect\}/g)?.length, 2);
+    for (const file of ["InstanceCard.tsx", "InstanceTableView.tsx"]) {
+      const src = read(`src/components/sites/${file}`);
+      assert.match(src, /onClick=\{\(\) => onDisconnect\(instance\)\}/, file);
+      assert.doesNotMatch(src, /disconnectFromInstance|sessionService/, file);
+    }
+    for (const locale of ["en", "zh-CN"]) {
+      const messages = JSON.parse(read(`messages/${locale}/sites.json`));
+      assert.deepEqual(Object.keys(messages.confirm), [
+        "deleteInstanceFailed",
+        "deleteSiteFailed",
+        "deleteSiteWithInstances",
+        "disconnect",
+        "disconnectFailed",
+      ], locale);
+      for (const text of [messages.deleteConfirm, messages.confirm.deleteSiteWithInstances, messages.confirm.disconnect]) {
+        assert.match(text, /^[^.。]*<strong>\{name\}<\/strong>[^.。]*[?？]$/, `${locale} ${text}`);
+      }
+      assert.match(messages.confirm.deleteSiteWithInstances, /\{count, plural, /, locale);
+      for (const gone of ["cannotBeUndone", "deleteSiteModal", "deleteInstanceModal", "disconnecting"]) {
+        assert.equal(gone in messages, false, `${locale} ${gone}`);
+      }
+    }
+  });
+
+  it("asks before the sidebar ends the router session, with the sites page's question", () => {
+    const sidebar = read("src/components/layout/Sidebar.tsx");
+    assert.match(sidebar, /<PageConfirmDialog\n\s*open=\{disconnectOpen\}\n\s*onOpenChange=\{setDisconnectOpen\}\n\s*action=\{disconnectSubject && disconnectConfirm\(disconnectSubject\)\}\n\s*\/>/);
+    assert.equal(sidebar.match(/<PageConfirmDialog\b/g)?.length, 1);
+    assert.equal(sidebar.match(/setDisconnectSubject\(/g)?.length, 1);
+    assert.match(sidebar, /const openDisconnect = \(\) => \{\n\s*if \(!activeSession\) return;\n\s*setDisconnectSubject\(\{ id: activeSession\.instance_id, name: activeSession\.instance_name \}\);/);
+    assert.match(sidebar, /if \(disconnectOpen && disconnectSubject\?\.id !== activeSession\?\.instance_id\) setDisconnectOpen\(false\);/);
+    // The power icon only opens the confirm; the session ends in its `run`, and the page changes after it.
+    assert.match(sidebar, /onClick=\{openDisconnect\}/);
+    assert.equal(sidebar.match(/disconnectFromInstance\b/g)?.length, 3);
+    assert.match(sidebar, /run: answeredRun\(disconnectFromInstance, ts\("confirm\.disconnectFailed"\)\),\n\s*onSuccess: \(\) => router\.push\("\/sites"\),/);
+    assert.match(sidebar, /description: ts\.rich\("confirm\.disconnect", \{ name: subject\.name, strong \}\),/);
+    for (const locale of ["en", "zh-CN"]) {
+      const keys = Object.keys(JSON.parse(read(`messages/${locale}/sidebar.json`)));
+      assert.equal(keys.includes("disconnectFrom"), true, locale);
+      assert.equal(keys.some((key) => /confirm|failed/i.test(key)), false, locale);
+    }
+  });
+
+  it("asks before the SSH key setup forgets the pinned host key", () => {
+    const setup = read("src/components/monitoring/SSHKeySetup.tsx");
+    assert.equal(setup.match(/<PageConfirmDialog\b/g)?.length, 1);
+    assert.doesNotMatch(setup, /window\.confirm/);
+    assert.match(setup, /description: t\("sshKey\.resetHostKeyConfirm"\),/);
+    assert.match(setup, /run: answeredRun\(\(\) => monitoringService\.resetSSHHostKey\(instanceId\), t\("sshKey\.resetHostKeyFailed"\)\),\n\s*onSuccess: \(\) => setHostKeyReset\(true\),/);
+    for (const locale of ["en", "zh-CN"]) {
+      const words = JSON.parse(read(`messages/${locale}/monitoring.json`)).sshKey;
+      assert.match(words.resetHostKeyConfirm, /^[^.。?？]*[?？]$/, locale);
+      assert.equal("resettingHostKey" in words, false, locale);
     }
   });
 });

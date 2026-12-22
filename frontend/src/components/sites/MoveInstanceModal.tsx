@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import {
   Dialog,
@@ -11,6 +11,7 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -19,8 +20,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { AlertCircle, MoveRight, Loader2 } from "lucide-react";
+import { MoveRight, Loader2 } from "lucide-react";
 import { sessionService, Site, Instance } from "@/lib/api/session";
+import { answeredMessage } from "@/lib/api-error";
 
 interface MoveInstanceModalProps {
   open: boolean;
@@ -31,6 +33,7 @@ interface MoveInstanceModalProps {
   allSites: Site[];
 }
 
+/** Move an instance to another site. It starts with no destination: the page mounts a new one per open. */
 export function MoveInstanceModal({
   open,
   onOpenChange,
@@ -45,21 +48,15 @@ export function MoveInstanceModal({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Reset form when modal opens
-  useEffect(() => {
-    if (open) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- seed form state when the modal opens
-      setDestinationSiteId("");
-      setError(null);
-      setLoading(false);
-    }
-  }, [open]);
+  // A move in flight keeps the dialog open, so a failed move still shows its error.
+  const handleOpenChange = (next: boolean) => {
+    if (!next && loading) return;
+    onOpenChange(next);
+  };
 
-  const handleMove = async () => {
-    if (!instance || !destinationSiteId) {
-      setError(t("moveInstanceModal.selectDestination"));
-      return;
-    }
+  const handleMove = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (loading || !instance || !destinationSiteId) return;
 
     setLoading(true);
     setError(null);
@@ -68,34 +65,26 @@ export function MoveInstanceModal({
       await sessionService.updateInstance(instance.id, {
         site_id: destinationSiteId,
       });
-
-      handleClose();
       onSuccess();
+      onOpenChange(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("moveInstanceModal.failed"));
+      setError(answeredMessage(err, t("moveInstanceModal.failed")));
+    } finally {
       setLoading(false);
     }
   };
 
-  const handleClose = () => {
-    setDestinationSiteId("");
-    setError(null);
-    setLoading(false);
-    onOpenChange(false);
-  };
+  if (!instance || !currentSite) return null;
 
-  // Filter available sites - only show sites where user has ADMIN role
-  // and exclude the current site
+  // Only sites where the user is ADMIN, without the one the instance is in.
   const availableSites = allSites.filter(
     (site) =>
-      site.id !== currentSite?.id &&
+      site.id !== currentSite.id &&
       site.role === "ADMIN"
   );
 
-  if (!instance || !currentSite) return null;
-
   return (
-    <Dialog open={open} onOpenChange={handleClose}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="sm:max-w-[500px]">
         <DialogHeader>
           <DialogTitle>{t("moveInstanceModal.title")}</DialogTitle>
@@ -104,10 +93,9 @@ export function MoveInstanceModal({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4 py-4">
-          {/* Current Site */}
+        <form onSubmit={handleMove} className="space-y-4">
           <div className="space-y-2">
-            <Label>{t("moveInstanceModal.currentSite")}</Label>
+            <p className="text-sm font-medium">{t("moveInstanceModal.currentSite")}</p>
             <div className="rounded-lg border border-border bg-muted/50 p-3">
               <p className="font-medium text-sm">{currentSite.name}</p>
               {currentSite.description && (
@@ -118,22 +106,21 @@ export function MoveInstanceModal({
             </div>
           </div>
 
-          {/* Destination Site */}
-          <div className="space-y-2">
-            <Label htmlFor="destination-site">{t("moveInstanceModal.destinationSite")}</Label>
-            {availableSites.length === 0 ? (
-              <div className="rounded-lg border border-border bg-muted/50 p-4 text-center">
-                <p className="text-sm text-muted-foreground">
-                  {t("moveInstanceModal.noOtherSites")}
-                </p>
-              </div>
-            ) : (
+          {availableSites.length === 0 ? (
+            <p className="text-sm text-muted-foreground">
+              {t("moveInstanceModal.noOtherSites")}
+            </p>
+          ) : (
+            <fieldset disabled={loading} className="space-y-2">
+              <Label htmlFor="move-instance-destination" className="required">
+                {t("moveInstanceModal.destinationSite")}
+              </Label>
               <Select
                 value={destinationSiteId}
                 onValueChange={setDestinationSiteId}
                 disabled={loading}
               >
-                <SelectTrigger id="destination-site">
+                <SelectTrigger id="move-instance-destination">
                   <SelectValue placeholder={t("moveInstanceModal.selectPlaceholder")} />
                 </SelectTrigger>
                 <SelectContent>
@@ -151,59 +138,38 @@ export function MoveInstanceModal({
                   ))}
                 </SelectContent>
               </Select>
-            )}
-          </div>
-
-          {/* Warning */}
-          <div className="rounded-lg bg-yellow-500/10 border border-yellow-500/20 p-3">
-            <div className="flex items-start gap-3">
-              <AlertCircle className="h-5 w-5 text-yellow-600 flex-shrink-0 mt-0.5" />
-              <div className="flex-1">
-                <p className="text-sm font-medium text-yellow-700 dark:text-yellow-400">
-                  {t("moveInstanceModal.important")}
-                </p>
-                <p className="text-xs text-muted-foreground mt-1">
-                  {t("moveInstanceModal.importantText")}
-                </p>
-              </div>
-            </div>
-          </div>
-
-          {/* Error Display */}
-          {error && (
-            <div className="rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-              <div className="flex items-start gap-3">
-                <AlertCircle className="h-5 w-5 text-destructive flex-shrink-0 mt-0.5" />
-                <div className="flex-1">
-                  <p className="text-sm font-medium text-destructive">{t("moveInstanceModal.error")}</p>
-                  <p className="text-sm text-destructive mt-1">{error}</p>
-                </div>
-              </div>
-            </div>
+            </fieldset>
           )}
-        </div>
 
-        <DialogFooter>
-          <Button variant="outline" onClick={handleClose} disabled={loading}>
-            {tc("cancel")}
-          </Button>
-          <Button
-            onClick={handleMove}
-            disabled={loading || !destinationSiteId || availableSites.length === 0}
-          >
-            {loading ? (
-              <>
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                {t("moveInstanceModal.moving")}
-              </>
-            ) : (
-              <>
-                <MoveRight className="mr-2 h-4 w-4" />
-                {t("moveInstanceModal.moveButton")}
-              </>
-            )}
-          </Button>
-        </DialogFooter>
+          <FormErrorLine message={error} />
+
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => handleOpenChange(false)}
+              disabled={loading}
+            >
+              {tc("cancel")}
+            </Button>
+            <Button
+              type="submit"
+              disabled={loading || !destinationSiteId || availableSites.length === 0}
+            >
+              {loading ? (
+                <>
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  {t("moveInstanceModal.moving")}
+                </>
+              ) : (
+                <>
+                  <MoveRight className="mr-2 h-4 w-4" />
+                  {t("moveInstanceModal.moveButton")}
+                </>
+              )}
+            </Button>
+          </DialogFooter>
+        </form>
       </DialogContent>
     </Dialog>
   );

@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Input } from "@/components/ui/input";
 import {
   ArrowUpCircle,
@@ -37,7 +38,8 @@ interface SiteUpdatesPanelProps {
 
 function statusBadge(
   inst: InstanceUpdateStatus,
-  t: ReturnType<typeof useTranslations<"sites">>
+  t: ReturnType<typeof useTranslations<"sites">>,
+  tc: ReturnType<typeof useTranslations<"common">>
 ) {
   switch (inst.status) {
     case "ok":
@@ -56,21 +58,21 @@ function statusBadge(
       return (
         <Badge variant="outline" className="text-muted-foreground">
           <MinusCircle className="h-3 w-3" />
-          {t("updates.notConfigured")}
+          {tc("notConfigured")}
         </Badge>
       );
     case "inactive":
       return (
         <Badge variant="outline" className="text-muted-foreground">
           <MinusCircle className="h-3 w-3" />
-          {t("inactive")}
+          {t("reachability.inactive")}
         </Badge>
       );
     default: // unreachable | error
       return (
         <Badge variant="secondary" className="bg-destructive/15 text-destructive">
           <AlertTriangle className="h-3 w-3" />
-          {t("unreachable")}
+          {t("reachability.unreachable")}
         </Badge>
       );
   }
@@ -112,10 +114,9 @@ export function SiteUpdatesPanel({
 
   if (error && !summary) {
     return (
-      <div className="flex items-center justify-between gap-3 rounded-lg border border-border bg-card px-4 py-2.5">
-        <div className="flex items-center gap-2 text-sm text-destructive">
-          <AlertTriangle className="h-4 w-4" />
-          {error}
+      <div className="flex items-center justify-between gap-3">
+        <div className="min-w-0 flex-1">
+          <FormErrorLine message={error} />
         </div>
         <Button variant="ghost" size="sm" onClick={onRefresh} disabled={loading}>
           <RefreshCw className={cn("h-4 w-4", loading && "animate-spin")} />
@@ -134,6 +135,7 @@ export function SiteUpdatesPanel({
       {/* Compact summary bar — opens the modal for the full, searchable list. */}
       <div className="flex items-center justify-between gap-3 rounded-lg border border-border bg-card px-4 py-2.5">
         <button
+          type="button"
           className="flex items-center gap-3 text-left min-w-0"
           onClick={() => setOpen(true)}
         >
@@ -170,6 +172,7 @@ export function SiteUpdatesPanel({
             onClick={onRefresh}
             disabled={loading}
             title={t("updates.recheckTitle")}
+            aria-label={t("updates.recheckTitle")}
           >
             <RefreshCw className={cn("h-4 w-4", loading && "animate-spin")} />
           </Button>
@@ -197,6 +200,7 @@ export function SiteUpdatesPanel({
             <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               autoFocus
+              aria-label={t("updates.searchPlaceholder")}
               placeholder={t("updates.searchPlaceholder")}
               className="pl-9"
               value={query}
@@ -224,7 +228,7 @@ export function SiteUpdatesPanel({
                     </p>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
-                    {statusBadge(inst, t)}
+                    {statusBadge(inst, t, tc)}
                   </div>
                 </div>
               ))

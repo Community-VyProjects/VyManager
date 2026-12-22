@@ -1,7 +1,9 @@
 "use client";
 
+import { Fragment } from "react";
 import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import {
   Table,
   TableBody,
@@ -18,7 +20,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Badge } from "@/components/ui/badge";
-import { MoreVertical, Power, PowerOff, Pencil, Trash2, MoveRight } from "lucide-react";
+import { Loader2, MoreVertical, Power, PowerOff, Pencil, Trash2, MoveRight } from "lucide-react";
 import { ReachabilityState } from "@/lib/api/system-updates";
 import { Instance } from "@/lib/api/session";
 import { ReachabilityDot } from "./ReachabilityDot";
@@ -28,18 +30,29 @@ interface InstanceTableViewProps {
   isActiveInstance: (instanceId: string) => boolean;
   userRole: string;
   reachability?: (instanceId: string) => ReachabilityState;
-  onConnect: (instanceId: string) => void;
-  onDisconnect: () => void;
+  /** The instance being connected to. */
+  connectingId: string | null;
+  /** Why the last connect failed, and for which instance. */
+  connectError: { instanceId: string; message: string } | null;
+  /** A reload or a connect is running: the controls that start a change wait for it. */
+  busy: boolean;
+  onConnect: (instance: Instance) => void;
+  onDisconnect: (instance: Instance) => void;
   onEdit: (instance: Instance) => void;
   onMove: (instance: Instance) => void;
   onDelete: (instance: Instance) => void;
 }
+
+const COLUMNS = 6;
 
 export function InstanceTableView({
   instances,
   isActiveInstance,
   userRole,
   reachability,
+  connectingId,
+  connectError,
+  busy,
   onConnect,
   onDisconnect,
   onEdit,
@@ -55,24 +68,18 @@ export function InstanceTableView({
           <TableRow>
             <TableHead>{tc("name")}</TableHead>
             <TableHead>{t("host")}</TableHead>
-            <TableHead>{t("port")}</TableHead>
+            <TableHead>{tc("port")}</TableHead>
             <TableHead>{t("instanceTable.version")}</TableHead>
             <TableHead>{tc("status")}</TableHead>
             <TableHead className="text-right">{tc("actions")}</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
-          {instances.length === 0 ? (
-            <TableRow>
-              <TableCell colSpan={6} className="text-center text-muted-foreground">
-                {t("instanceTable.noInstancesFound")}
-              </TableCell>
-            </TableRow>
-          ) : (
-            instances.map((instance) => {
-              const isConnected = isActiveInstance(instance.id);
-              return (
-                <TableRow key={instance.id}>
+          {instances.map((instance) => {
+            const isConnected = isActiveInstance(instance.id);
+            return (
+              <Fragment key={instance.id}>
+                <TableRow>
                   <TableCell>
                     <div>
                       <p className="font-medium">{instance.name}</p>
@@ -99,16 +106,17 @@ export function InstanceTableView({
                             {t("connected")}
                           </span>
                         </>
-                      ) : instance.is_active ? (
+                      ) : (
                         <ReachabilityDot
-                          state={reachability ? reachability(instance.id) : "unknown"}
+                          state={
+                            !instance.is_active
+                              ? "inactive"
+                              : reachability
+                                ? reachability(instance.id)
+                                : "unknown"
+                          }
                           showLabel
                         />
-                      ) : (
-                        <>
-                          <div className="h-2 w-2 rounded-full bg-destructive" />
-                          <span className="text-xs text-destructive">{t("inactive")}</span>
-                        </>
                       )}
                     </div>
                   </TableCell>
@@ -119,7 +127,8 @@ export function InstanceTableView({
                         <Button
                           variant="outline"
                           size="sm"
-                          onClick={onDisconnect}
+                          onClick={() => onDisconnect(instance)}
+                          disabled={busy}
                           className="gap-2"
                         >
                           <PowerOff className="h-3 w-3" />
@@ -129,12 +138,21 @@ export function InstanceTableView({
                         <Button
                           variant="default"
                           size="sm"
-                          onClick={() => onConnect(instance.id)}
-                          disabled={!instance.is_active}
+                          onClick={() => onConnect(instance)}
+                          disabled={busy || !instance.is_active}
                           className="gap-2"
                         >
-                          <Power className="h-3 w-3" />
-                          {t("connect")}
+                          {connectingId === instance.id ? (
+                            <>
+                              <Loader2 className="h-3 w-3 animate-spin" />
+                              {t("connecting")}
+                            </>
+                          ) : (
+                            <>
+                              <Power className="h-3 w-3" />
+                              {t("connect")}
+                            </>
+                          )}
                         </Button>
                       )}
 
@@ -142,7 +160,13 @@ export function InstanceTableView({
                       {userRole === "ADMIN" && (
                         <DropdownMenu>
                           <DropdownMenuTrigger asChild>
-                            <Button variant="ghost" size="sm" className="h-8 w-8 p-0">
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="h-8 w-8 p-0"
+                              disabled={busy}
+                              aria-label={t("actionsFor", { name: instance.name })}
+                            >
                               <MoreVertical className="h-4 w-4" />
                             </Button>
                           </DropdownMenuTrigger>
@@ -169,9 +193,16 @@ export function InstanceTableView({
                     </div>
                   </TableCell>
                 </TableRow>
-              );
-            })
-          )}
+                {connectError?.instanceId === instance.id && (
+                  <TableRow>
+                    <TableCell colSpan={COLUMNS}>
+                      <FormErrorLine message={connectError.message} />
+                    </TableCell>
+                  </TableRow>
+                )}
+              </Fragment>
+            );
+          })}
         </TableBody>
       </Table>
     </div>

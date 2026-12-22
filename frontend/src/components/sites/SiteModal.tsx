@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import {
   Dialog,
@@ -11,12 +11,13 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { AlertCircle, Loader2, Building2 } from "lucide-react";
+import { Loader2, Building2 } from "lucide-react";
 import type { Site } from "@/lib/api/session";
-import { ApiError } from "@/lib/types/api";
+import { answeredMessage } from "@/lib/api-error";
 import { modalIsEdit, modalWriteKind } from "@/lib/modal-mode";
 import {
   emptySiteDraft,
@@ -34,6 +35,7 @@ interface SiteModalProps {
   existing?: Site | null;
 }
 
+/** Create or edit a site. The draft is seeded when the dialog mounts: the page mounts a new one per open. */
 export function SiteModal({
   open,
   onOpenChange,
@@ -43,24 +45,21 @@ export function SiteModal({
   const t = useTranslations("sites");
   const tc = useTranslations("common");
   const isEdit = modalIsEdit(existing);
-  const [draft, setDraft] = useState<SiteDraft>(emptySiteDraft());
+  const [draft, setDraft] = useState<SiteDraft>(() => (existing ? siteDraftFrom(existing) : emptySiteDraft()));
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (!open) return;
-    if (existing) {
-      setDraft(siteDraftFrom(existing));
-    } else {
-      setDraft(emptySiteDraft());
-    }
-    setError(null);
-  }, [open, existing]);
+  // A save in flight keeps the dialog open, so a failed save still shows its error.
+  const handleOpenChange = (next: boolean) => {
+    if (!next && loading) return;
+    onOpenChange(next);
+  };
 
   const patch = (fields: Partial<SiteDraft>) => setDraft((d) => ({ ...d, ...fields }));
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loading) return;
 
     const validationError = validateSiteDraft(draft);
     if (validationError) {
@@ -81,17 +80,14 @@ export function SiteModal({
       onSuccess();
       onOpenChange(false);
     } catch (err) {
-      setError(
-        (err as ApiError).message ||
-          (isEdit ? t("siteModal.updateFailed") : t("siteModal.createFailed")),
-      );
+      setError(answeredMessage(err, isEdit ? t("siteModal.updateFailed") : t("siteModal.createFailed")));
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="sm:max-w-[500px]">
         <DialogHeader>
           <div className="flex items-center gap-2">
@@ -109,54 +105,39 @@ export function SiteModal({
           </div>
         </DialogHeader>
 
-        <form onSubmit={handleSubmit}>
-          <div className="space-y-4 py-4">
-            {error && (
-              <div className="rounded-lg border border-destructive/20 bg-destructive/10 p-3">
-                <div className="flex items-start gap-2">
-                  <AlertCircle className="h-5 w-5 text-destructive flex-shrink-0 mt-0.5" />
-                  <p className="text-sm text-destructive">{error}</p>
-                </div>
-              </div>
-            )}
-
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <fieldset disabled={loading} className="space-y-4">
             <div className="space-y-2">
-              <Label htmlFor="name" className="required">
+              <Label htmlFor="site-name" className="required">
                 {t("siteModal.nameLabel")}
               </Label>
               <Input
-                id="name"
+                id="site-name"
                 value={draft.name}
                 onChange={(e) => patch({ name: e.target.value })}
                 placeholder={t("siteModal.namePlaceholder")}
-                disabled={loading}
                 required
               />
-              {!isEdit && (
-                <p className="text-xs text-muted-foreground">
-                  {t("siteModal.nameHint")}
-                </p>
-              )}
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="description">{t("descriptionOptional")}</Label>
+              <Label htmlFor="site-description">{t("descriptionOptional")}</Label>
               <Textarea
-                id="description"
+                id="site-description"
                 value={draft.description}
                 onChange={(e) => patch({ description: e.target.value })}
-                placeholder={t("siteModal.descriptionPlaceholder")}
                 rows={3}
-                disabled={loading}
               />
             </div>
-          </div>
+          </fieldset>
+
+          <FormErrorLine message={error} />
 
           <DialogFooter>
             <Button
               type="button"
               variant="outline"
-              onClick={() => onOpenChange(false)}
+              onClick={() => handleOpenChange(false)}
               disabled={loading}
             >
               {tc("cancel")}
