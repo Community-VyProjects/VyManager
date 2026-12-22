@@ -6,8 +6,8 @@ import type {
   PolicyListRule,
 } from "./policy-list";
 import { saveIssue, rangeIssue, type SaveIssue } from "../save-issue";
-import { quoteIn } from "../validators/config-value";
-import { utf8Length } from "../validators/utf8-length";
+import { hasWhitespaceOrControl, quoteIn } from "../validators/config-value";
+import { descriptionIssue } from "../validators/description";
 
 type Caps = PolicyListCapabilities;
 type Op = PolicyListBatchOperation;
@@ -131,6 +131,7 @@ export type PolicyListProblemKey =
   | "nameRequired"
   | "nameQuote"
   | "nameInvalid"
+  | "nameWhitespace"
   | "nameTaken"
   | "descriptionQuote"
   | "descriptionTooLong"
@@ -156,6 +157,7 @@ export const LIST_PROBLEM_FIELD: Record<PolicyListProblemKey, keyof PolicyListFo
   nameRequired: "name",
   nameQuote: "name",
   nameInvalid: "name",
+  nameWhitespace: "name",
   nameTaken: "name",
   descriptionQuote: "description",
   descriptionTooLong: "description",
@@ -177,17 +179,6 @@ export const RULE_PROBLEM_FIELD: Record<PolicyListRuleProblemKey, keyof PolicyLi
   regexExactParts: "regex",
   regexMinParts: "regex",
 };
-
-type DescriptionProblemKey = "descriptionQuote" | "descriptionTooLong" | "descriptionMultiline";
-
-/** The lab `.{0,N}` of a description counts bytes and takes no line break; no config value takes a quote. */
-function descriptionIssue(description: string, caps: Caps): SaveIssue<DescriptionProblemKey> | null {
-  const quote = quoteIn(description);
-  if (quote) return saveIssue("descriptionQuote", { character: quote });
-  if (/[\r\n]/.test(description)) return saveIssue("descriptionMultiline");
-  const max = caps.description_max_length;
-  return utf8Length(description) > max ? saveIssue("descriptionTooLong", { max }) : null;
-}
 
 /**
  * A rule regex the lab refuses, or null. A quote is refused in every family and
@@ -238,7 +229,7 @@ export function policyListRuleProblem(
     const refused = regexIssue(f.regex, caps);
     if (refused) return refused;
   }
-  return changed("description") ? descriptionIssue(f.description, caps) : null;
+  return changed("description") ? descriptionIssue(f.description, caps.description_max_length) : null;
 }
 
 /** A list create or edit the lab would reject, or null. `existingNames` is null on edit (the name is locked). */
@@ -255,7 +246,9 @@ export function policyListProblem(
     if (caps.name_pattern !== null && !new RegExp(`^(?:${caps.name_pattern})$`).test(f.name)) {
       return saveIssue("nameInvalid", { name: f.name });
     }
+    // A family without a tag regex takes any text at set, but the commit fails on whitespace in the name.
+    if (caps.name_pattern === null && hasWhitespaceOrControl(f.name)) return saveIssue("nameWhitespace", { name: f.name });
     if (existingNames.includes(f.name)) return saveIssue("nameTaken", { name: f.name });
   }
-  return descriptionIssue(f.description, caps);
+  return descriptionIssue(f.description, caps.description_max_length);
 }

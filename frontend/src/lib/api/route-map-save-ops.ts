@@ -3,20 +3,23 @@ import type {
   RouteMap,
   RouteMapBatchOperation,
   RouteMapCapabilities,
-  RouteMapRange,
   RouteMapRangeKey,
   RouteMapRule,
   SetActions,
 } from "./route-map";
+import { withPendingValue } from "../multi-value-pending";
+import { quoteIn } from "../validators/config-value";
+import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
 import { canonicalPrefix, isIPAddress } from "../validators/ip-address";
 import { isIPv4Address } from "../validators/ipv4-address";
 import { isIPv6Address } from "../validators/ipv6-address";
+import { inRange, type NumberRange } from "../validators/number-range";
 
-type Caps = RouteMapCapabilities | null;
+type Caps = RouteMapCapabilities;
 type Op = RouteMapBatchOperation;
 
-/** Lab tag syntax of a route-map name (`[-_a-zA-Z0-9][\w\-\.\+]*`, ASCII). */
-export const ROUTE_MAP_NAME_PATTERN = /^[-_a-zA-Z0-9][\w\-.+]*$/;
+/** Lab tag syntax of a route-map name (`[-_a-zA-Z0-9][\w\-\.\+]*`, ASCII); it takes no quote character. */
+const ROUTE_MAP_NAME_PATTERN = /^[-_a-zA-Z0-9][\w\-.+]*$/;
 
 // ============================================================================
 // Forms
@@ -199,6 +202,25 @@ export function mapFormFrom(routeMap: RouteMap): RouteMapForm {
   return { name: routeMap.name, description: str(routeMap.description) };
 }
 
+/** Text typed into a list's add box but never added; merged into the list on save. */
+export type RouteMapRuleDrafts = Record<ListKey, string>;
+
+export const NO_DRAFTS: RouteMapRuleDrafts = {
+  set_community_add: "",
+  set_community_replace: "",
+  set_large_community_add: "",
+  set_large_community_replace: "",
+  set_extcommunity_rt: "",
+  set_extcommunity_soo: "",
+};
+
+/** The form with each pending add-box text appended to its list, once. */
+export function withDrafts(form: RouteMapRuleForm, drafts: RouteMapRuleDrafts): RouteMapRuleForm {
+  const saved = { ...form };
+  for (const key of LIST_KEYS) saved[key] = withPendingValue(form[key], drafts[key]);
+  return saved;
+}
+
 // ============================================================================
 // Normalizer (read by both the save check and the emit)
 // ============================================================================
@@ -343,7 +365,7 @@ function section(del: string, children: Node[]): Node {
  * the edit leaves empty and nothing under it.
  */
 function ruleTree(caps: Caps): Node[] {
-  const features = caps?.features;
+  const features = caps.features;
   return [
     { kind: "single", key: "description", set: "set_rule_description", del: "delete_rule_description" },
     { kind: "single", key: "call", set: "set_rule_call", del: "delete_rule_call" },
@@ -378,10 +400,10 @@ function ruleTree(caps: Caps): Node[] {
       m("origin"),
       m("peer", canonicalPrefix),
       m("rpki"),
-      gate(features?.match_rpki_extcommunity?.supported === true, m("rpki_extcommunity")),
-      gate(features?.match_source_peer?.supported === true, m("source_peer", canonicalPrefix)),
+      gate(features.match_rpki_extcommunity.supported === true, m("rpki_extcommunity")),
+      gate(features.match_source_peer.supported === true, m("source_peer", canonicalPrefix)),
       gate(
-        features?.match_evpn?.supported === true,
+        features.match_evpn.supported === true,
         section("delete_match_evpn", [
           {
             kind: "flag",
@@ -532,7 +554,9 @@ export type RouteMapRuleProblemKey =
   | "ruleNumberRange"
   | "ruleNumberTaken"
   | "actionRequired"
-  | "descriptionTooLong"
+  | "actionInvalid"
+  | DescriptionProblemKey
+  | "valueQuote"
   | "continueRange"
   | "continueNotAfterRule"
   | "onMatchGotoRange"
@@ -583,74 +607,84 @@ export type RouteMapRuleProblemKey =
 
 export interface RouteMapRuleProblem {
   key: RouteMapRuleProblemKey;
-  /** The rule the problem is in (its number as typed). */
-  rule: string;
+  /** The rule the problem is in; absent where the number itself or the description is the problem. */
+  rule?: string;
   min?: number;
   max?: number;
+  /** The refused text. */
   value?: string;
+  /** The form field a refused name was loaded into or picked in (valueQuote). */
+  field?: PickedNameKey;
   /** Further message arguments (the three route-distinguisher forms and their bounds). */
   args?: Record<string, number | string>;
 }
 
-export type RouteMapProblemKey = "nameRequired" | "nameInvalid" | "nameTaken" | "descriptionTooLong";
+type RouteMapProblemKey = "nameRequired" | "nameInvalid" | "nameTaken" | DescriptionProblemKey;
 
-export interface RouteMapProblem {
+interface RouteMapProblem {
   key: RouteMapProblemKey;
   max?: number;
+  name?: string;
+  /** The quote character a description holds (descriptionQuote). */
+  character?: string;
 }
 
-/** A served range, or null before capabilities load (the check then takes any digits). */
-export function routeMapRange(caps: Caps, key: RouteMapRangeKey): RouteMapRange | null {
-  const range = caps?.ranges?.[key];
-  return range && typeof range.min === "number" && typeof range.max === "number" ? range : null;
-}
+/** A part of a composite value (`ASN:NN`, an AS list): ASCII digits without a leading zero, at most 10. */
+const WHOLE = /^(0|[1-9][0-9]{0,9})$/;
 
-export function descriptionMaxLength(caps: Caps): number | undefined {
-  return caps?.description_max_length || undefined;
-}
+/** A part of a composite value: a whole number inside its served range. */
+const partInRange = (part: string, range: NumberRange): boolean => WHOLE.test(part) && inRange(part, range);
 
-export function ruleActions(caps: Caps): string[] {
-  return caps?.values?.rule_actions || [];
-}
-
-/** Decimal digits with no leading zero (at most 10, as the builder takes them). */
-const DECIMAL = /^(0|[1-9][0-9]{0,9})$/;
-
-function inRange(value: string, range: RouteMapRange | null): boolean {
-  if (!DECIMAL.test(value)) return false;
-  if (!range) return true;
-  const n = Number(value);
-  return n >= range.min && n <= range.max;
-}
-
-/** One line, at most the served length in code points (as the builder counts). */
-function descriptionValid(value: string, caps: Caps): boolean {
-  const max = descriptionMaxLength(caps);
-  return !/[\r\n]/.test(value) && (max === undefined || [...value].length <= max);
-}
+/**
+ * Fields holding the name of a configured object (a list, peer, interface, VRF or route-map), loaded
+ * from the device or chosen in a picker. The builder passes each through as one CLI word; the only
+ * check is the quote the labs refuse in any config value.
+ */
+export const PICKED_NAME_KEYS = [
+  "call",
+  "match_as_path",
+  "match_community_list",
+  "match_extcommunity",
+  "match_large_community_list",
+  "match_source_peer",
+  "match_ip_address_access_list",
+  "match_ip_address_prefix_list",
+  "match_ipv6_address_access_list",
+  "match_ipv6_address_prefix_list",
+  "match_ip_nexthop_access_list",
+  "match_ip_nexthop_prefix_list",
+  "match_ipv6_nexthop_access_list",
+  "match_ipv6_nexthop_prefix_list",
+  "match_ip_route_source_access_list",
+  "match_ip_route_source_prefix_list",
+  "match_interface",
+  "match_source_vrf",
+  "set_community_delete",
+  "set_large_community_delete",
+] as const satisfies readonly SingleKey[];
+export type PickedNameKey = (typeof PICKED_NAME_KEYS)[number];
 
 /** Space-separated AS numbers in the served range (a comma list is rejected by the lab). */
 function asListValid(value: string, caps: Caps): boolean {
-  const range = routeMapRange(caps, "as_number");
-  return value.split(" ").every((asn) => inRange(asn, range));
+  return value.split(" ").every((asn) => partInRange(asn, caps.ranges.as_number));
 }
 
-function partsInRange(value: string, count: number, range: RouteMapRange | null): boolean {
+function partsInRange(value: string, count: number, range: NumberRange): boolean {
   const parts = value.split(":");
-  return parts.length === count && parts.every((part) => inRange(part, range));
+  return parts.length === count && parts.every((part) => partInRange(part, range));
 }
 
 /** `AA:NN` or a well-known community from the served list. */
 function communityValid(value: string, caps: Caps): boolean {
-  if ((caps?.values?.community_well_known || []).includes(value)) return true;
-  return partsInRange(value, 2, routeMapRange(caps, "community_part"));
+  if (caps.values.community_well_known.includes(value)) return true;
+  return partsInRange(value, 2, caps.ranges.community_part);
 }
 
 /** Why an `ASN:NN` / `IPv4:NN` value fails: its format, or the part out of its served range. */
-type PartProblem = { kind: "format" } | { kind: "range"; part: string; min?: number; max?: number };
+type PartProblem = { kind: "format" } | { kind: "range"; part: string; min: number; max: number };
 
-function partProblem(part: string, range: RouteMapRange | null): PartProblem | null {
-  return inRange(part, range) ? null : { kind: "range", part, min: range?.min, max: range?.max };
+function partProblem(part: string, range: NumberRange): PartProblem | null {
+  return partInRange(part, range) ? null : { kind: "range", part, ...range };
 }
 
 /** `ASN:NN` or `IPv4:NN` (set extcommunity rt|soo). */
@@ -658,15 +692,14 @@ function extcommunityProblem(value: string, caps: Caps): PartProblem | null {
   const at = value.lastIndexOf(":");
   const head = value.slice(0, at);
   const tail = value.slice(at + 1);
-  if (at <= 0 || !DECIMAL.test(tail)) return { kind: "format" };
-  if (DECIMAL.test(head)) {
+  if (at <= 0 || !WHOLE.test(tail)) return { kind: "format" };
+  if (WHOLE.test(head)) {
     return (
-      partProblem(head, routeMapRange(caps, "extcommunity_asn")) ??
-      partProblem(tail, routeMapRange(caps, "extcommunity_asn_value"))
+      partProblem(head, caps.ranges.extcommunity_asn) ?? partProblem(tail, caps.ranges.extcommunity_asn_value)
     );
   }
   if (!isIPv4Address(head)) return { kind: "format" };
-  return partProblem(tail, routeMapRange(caps, "extcommunity_ip_value"));
+  return partProblem(tail, caps.ranges.extcommunity_ip_value);
 }
 
 /** `ASN:NN`, `ASN4:NN` or `IPv4:NN` (match evpn rd), each part in its served range. */
@@ -674,23 +707,23 @@ function routeDistinguisherValid(value: string, caps: Caps): boolean {
   const at = value.lastIndexOf(":");
   const head = value.slice(0, at);
   const tail = value.slice(at + 1);
-  if (at <= 0 || !DECIMAL.test(tail)) return false;
-  if (DECIMAL.test(head)) {
-    const asn2 = inRange(head, routeMapRange(caps, "extcommunity_asn")) && inRange(tail, routeMapRange(caps, "extcommunity_asn_value"));
-    const asn4 = inRange(head, routeMapRange(caps, "evpn_rd_asn4")) && inRange(tail, routeMapRange(caps, "evpn_rd_asn4_value"));
+  if (at <= 0 || !WHOLE.test(tail)) return false;
+  const { ranges } = caps;
+  if (WHOLE.test(head)) {
+    const asn2 = inRange(head, ranges.extcommunity_asn) && inRange(tail, ranges.extcommunity_asn_value);
+    const asn4 = inRange(head, ranges.evpn_rd_asn4) && inRange(tail, ranges.evpn_rd_asn4_value);
     return asn2 || asn4;
   }
-  return isIPv4Address(head) && inRange(tail, routeMapRange(caps, "extcommunity_ip_value"));
+  return isIPv4Address(head) && inRange(tail, ranges.extcommunity_ip_value);
 }
 
 /** The bounds the route-distinguisher message names. */
 function routeDistinguisherArgs(caps: Caps): Record<string, number | string> {
-  const bound = (key: RouteMapRangeKey) => routeMapRange(caps, key) ?? { min: "", max: "" };
-  const asn = bound("extcommunity_asn");
-  const asnValue = bound("extcommunity_asn_value");
-  const asn4 = bound("evpn_rd_asn4");
-  const asn4Value = bound("evpn_rd_asn4_value");
-  const ipValue = bound("extcommunity_ip_value");
+  const asn = caps.ranges.extcommunity_asn;
+  const asnValue = caps.ranges.extcommunity_asn_value;
+  const asn4 = caps.ranges.evpn_rd_asn4;
+  const asn4Value = caps.ranges.evpn_rd_asn4_value;
+  const ipValue = caps.ranges.extcommunity_ip_value;
   return {
     asnMin: asn.min,
     asnMax: asn.max,
@@ -708,7 +741,7 @@ function routeDistinguisherArgs(caps: Caps): Record<string, number | string> {
 /** `[+-]<number>` or `[+-]rtt`. */
 function metricValid(value: string, caps: Caps): boolean {
   const body = value.startsWith("+") || value.startsWith("-") ? value.slice(1) : value;
-  return body === "rtt" || inRange(body, routeMapRange(caps, "metric"));
+  return body === "rtt" || partInRange(body, caps.ranges.metric);
 }
 
 /**
@@ -729,23 +762,30 @@ export function routeMapRuleProblem(
     rule,
     ...extra,
   });
-  const rangeProblem = (key: RouteMapRuleProblemKey, rangeKey: RouteMapRangeKey, value?: string) => {
-    const range = routeMapRange(caps, rangeKey);
-    return problem(key, { min: range?.min, max: range?.max, value });
-  };
+  const rangeProblem = (key: RouteMapRuleProblemKey, rangeKey: RouteMapRangeKey, value: string) =>
+    problem(key, { ...caps.ranges[rangeKey], value });
   const checkRange = (key: SingleKey, rangeKey: RouteMapRangeKey, problemKey: RouteMapRuleProblemKey) =>
-    f[key] && !inRange(f[key], routeMapRange(caps, rangeKey)) ? rangeProblem(problemKey, rangeKey) : null;
+    !inRange(f[key], caps.ranges[rangeKey]) ? rangeProblem(problemKey, rangeKey, f[key]) : null;
   const checkValue = (key: SingleKey, ok: (v: string) => boolean, problemKey: RouteMapRuleProblemKey) =>
     f[key] && !ok(f[key]) ? problem(problemKey) : null;
 
   if (!original) {
-    if (!f.rule_number) return problem("ruleNumberRequired");
-    if (!inRange(f.rule_number, routeMapRange(caps, "rule"))) return rangeProblem("ruleNumberRange", "rule");
+    if (!f.rule_number) return { key: "ruleNumberRequired" };
+    if (!inRange(f.rule_number, caps.ranges.rule)) return { key: "ruleNumberRange", value: f.rule_number, ...caps.ranges.rule };
     if (existingRuleNumbers.includes(Number(f.rule_number))) return problem("ruleNumberTaken");
   }
   // Lab verify: every rule needs an action.
   if (!f.action) return problem("actionRequired");
-  if (!descriptionValid(f.description, caps)) return problem("descriptionTooLong", { max: descriptionMaxLength(caps) });
+  // A stored action is not rechecked: only a picked one must be a served value.
+  if (f.action !== (original?.action ?? "") && !caps.values.rule_actions.includes(f.action)) {
+    return problem("actionInvalid", { value: f.action });
+  }
+  const described = descriptionIssue(f.description, caps.description_max_length);
+  if (described) return { key: described.problem, args: described.params };
+  for (const field of PICKED_NAME_KEYS) {
+    const quote = quoteIn(f[field]);
+    if (quote) return problem("valueQuote", { field, value: f[field], args: { character: quote } });
+  }
 
   // Lab: continue and on-match goto must point past the rule itself.
   const own = Number(rule);
@@ -756,7 +796,7 @@ export function routeMapRuleProblem(
     f.on_match_goto && Number(f.on_match_goto) <= own ? problem("onMatchGotoNotAfterRule") : null,
   ];
 
-  const evpn = caps?.features?.match_evpn?.supported === true;
+  const evpn = caps.features.match_evpn.supported === true;
   const match = [
     checkRange("match_local_preference", "match_local_preference", "matchLocalPreferenceRange"),
     checkRange("match_metric", "match_metric", "matchMetricRange"),
@@ -773,23 +813,23 @@ export function routeMapRuleProblem(
     checkValue("match_ipv6_nexthop_address", isIPv6Address, "ipv6NexthopAddressInvalid"),
   ];
 
-  const asRange = routeMapRange(caps, "as_number");
+  const asRange = caps.ranges.as_number;
   const asPath = [
     f.set_as_path_exclude && f.set_as_path_exclude !== "all" && !asListValid(f.set_as_path_exclude, caps)
-      ? problem("asPathExcludeInvalid", { min: asRange?.min, max: asRange?.max })
+      ? problem("asPathExcludeInvalid", { ...asRange, value: f.set_as_path_exclude })
       : null,
     f.set_as_path_prepend && !asListValid(f.set_as_path_prepend, caps)
-      ? problem("asPathPrependInvalid", { min: asRange?.min, max: asRange?.max })
+      ? problem("asPathPrependInvalid", { ...asRange, value: f.set_as_path_prepend })
       : null,
     checkRange("set_as_path_prepend_last_as", "as_path_prepend_last_as", "asPathPrependLastAsRange"),
     // Lab (exclusive devices): prepend together with prepend-last-as fails the commit.
-    caps?.as_path_prepend_exclusive === true && f.set_as_path_prepend && f.set_as_path_prepend_last_as
+    caps.as_path_prepend_exclusive === true && f.set_as_path_prepend && f.set_as_path_prepend_last_as
       ? problem("asPathPrependWithLastAs")
       : null,
   ];
 
-  const communityRange = routeMapRange(caps, "community_part");
-  const largeRange = routeMapRange(caps, "large_community_part");
+  const communityRange = caps.ranges.community_part;
+  const largeRange = caps.ranges.large_community_part;
   const badCommunity = [...f.set_community_add, ...f.set_community_replace].find((v) => !communityValid(v, caps));
   const badLarge = [...f.set_large_community_add, ...f.set_large_community_replace].find(
     (v) => !partsInRange(v, 3, largeRange),
@@ -805,8 +845,8 @@ export function routeMapRuleProblem(
     }
     return null;
   };
-  const bandwidthRange = routeMapRange(caps, "extcommunity_bandwidth");
-  const bandwidthKeywords = caps?.values?.extcommunity_bandwidth_keywords || [];
+  const bandwidthRange = caps.ranges.extcommunity_bandwidth;
+  const bandwidthKeywords = caps.values.extcommunity_bandwidth_keywords;
   const communities = [
     // Lab: `none` excludes `add` and `replace`; `add` excludes `replace`.
     f.set_community_none && (f.set_community_add.length > 0 || f.set_community_replace.length > 0)
@@ -814,7 +854,7 @@ export function routeMapRuleProblem(
       : null,
     f.set_community_add.length > 0 && f.set_community_replace.length > 0 ? problem("communityAddReplaceConflict") : null,
     badCommunity
-      ? problem("communityValueInvalid", { value: badCommunity, min: communityRange?.min, max: communityRange?.max })
+      ? problem("communityValueInvalid", { value: badCommunity, ...communityRange })
       : null,
     f.set_large_community_none && (f.set_large_community_add.length > 0 || f.set_large_community_replace.length > 0)
       ? problem("largeCommunityNoneConflict")
@@ -822,7 +862,7 @@ export function routeMapRuleProblem(
     f.set_large_community_add.length > 0 && f.set_large_community_replace.length > 0
       ? problem("largeCommunityAddReplaceConflict")
       : null,
-    badLarge ? problem("largeCommunityValueInvalid", { value: badLarge, min: largeRange?.min, max: largeRange?.max }) : null,
+    badLarge ? problem("largeCommunityValueInvalid", { value: badLarge, ...largeRange }) : null,
     // Lab: extcommunity `none` excludes rt, soo and bandwidth; non-transitive needs a bandwidth.
     f.set_extcommunity_none &&
     (f.set_extcommunity_rt.length > 0 || f.set_extcommunity_soo.length > 0 || f.set_extcommunity_bandwidth)
@@ -831,7 +871,7 @@ export function routeMapRuleProblem(
     f.set_extcommunity_bandwidth &&
     !bandwidthKeywords.includes(f.set_extcommunity_bandwidth) &&
     !inRange(f.set_extcommunity_bandwidth, bandwidthRange)
-      ? problem("extcommunityBandwidthInvalid", { min: bandwidthRange?.min, max: bandwidthRange?.max })
+      ? problem("extcommunityBandwidthInvalid", { ...bandwidthRange, value: f.set_extcommunity_bandwidth })
       : null,
     f.set_extcommunity_bandwidth_non_transitive && !f.set_extcommunity_bandwidth
       ? problem("bandwidthNonTransitiveNeedsBandwidth")
@@ -855,7 +895,7 @@ export function routeMapRuleProblem(
     checkValue("set_evpn_gateway_ipv4", isIPv4Address, "evpnGatewayIpv4Invalid"),
     checkValue("set_evpn_gateway_ipv6", isIPv6Address, "evpnGatewayIpv6Invalid"),
     checkRange("set_distance", "distance", "distanceRange"),
-    f.set_metric && !metricValid(f.set_metric, caps) ? rangeProblem("metricInvalid", "metric") : null,
+    f.set_metric && !metricValid(f.set_metric, caps) ? rangeProblem("metricInvalid", "metric", f.set_metric) : null,
     checkValue("set_src", isIPAddress, "srcInvalid"),
     checkRange("set_table", "table", "tableRange"),
     checkRange("set_tag", "tag", "setTagRange"),
@@ -872,10 +912,10 @@ export function routeMapProblem(form: RouteMapForm, existingNames: string[] | nu
   const f = normalizeMapForm(form);
   if (existingNames) {
     if (!f.name) return { key: "nameRequired" };
-    if (!ROUTE_MAP_NAME_PATTERN.test(f.name)) return { key: "nameInvalid" };
+    if (!ROUTE_MAP_NAME_PATTERN.test(f.name)) return { key: "nameInvalid", name: f.name };
     // VyOS tag names are case-sensitive: the taken check is exact.
-    if (existingNames.includes(f.name)) return { key: "nameTaken" };
+    if (existingNames.includes(f.name)) return { key: "nameTaken", name: f.name };
   }
-  if (!descriptionValid(f.description, caps)) return { key: "descriptionTooLong", max: descriptionMaxLength(caps) };
-  return null;
+  const described = descriptionIssue(f.description, caps.description_max_length);
+  return described ? { key: described.problem, ...described.params } : null;
 }

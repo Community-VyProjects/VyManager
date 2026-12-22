@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { TableRow, TableCell } from "@/components/ui/table";
 import type { PolicyListRule } from "@/lib/api/policy-list";
 import { useTranslations } from "next-intl";
-import { actionMessageKey } from "./policy-list-kinds";
+import { actionMessageKey } from "@/lib/rule-list";
 
 interface PolicyListRuleRowProps {
   rule: PolicyListRule;

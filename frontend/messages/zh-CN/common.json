@@ -120,5 +120,11 @@
     "endNone": "规则 {number} 已放下。",
     "cancel": "已取消移动规则 {number}。",
     "roleDescription": "可排序规则"
+  },
+  "ruleReorder": {
+    "title": "规则顺序已更改",
+    "renumbered": "{count} 条规则将被重新编号",
+    "save": "保存顺序",
+    "saving": "正在保存顺序..."
   }
 }

@@ -14,15 +14,14 @@ import { InterfaceSelect } from "@/components/ui/interface-select";
 import { VrfSelect } from "@/components/ui/vrf-select";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { NumberField } from "@/components/ui/number-field";
+import { actionMessageKey } from "@/lib/rule-list";
 import type { RouteMapCapabilities, RouteMapRangeKey } from "@/lib/api/route-map";
 import {
-  descriptionMaxLength,
   IP_NEXTHOP_PEER_ADDRESS,
   IP_NEXTHOP_UNCHANGED,
-  routeMapRange,
-  ruleActions,
   type FlagKey,
   type ListKey,
+  type RouteMapRuleDrafts,
   type RouteMapRuleForm,
   type SingleKey,
 } from "@/lib/api/route-map-save-ops";
@@ -33,14 +32,27 @@ interface RouteMapRuleFieldsProps {
   idPrefix: string;
   form: RouteMapRuleForm;
   onChange: Dispatch<SetStateAction<RouteMapRuleForm>>;
+  /** Text typed into the list add boxes but not added; the save merges it. */
+  drafts: RouteMapRuleDrafts;
+  onDraftsChange: Dispatch<SetStateAction<RouteMapRuleDrafts>>;
   /** The rule number is the stored one on edit. */
   ruleNumberLocked: boolean;
-  disabled: boolean;
-  capabilities: RouteMapCapabilities | null;
+  /** The save runs: every field is locked. */
+  saving: boolean;
+  capabilities: RouteMapCapabilities;
   pickers: RouteMapPickers;
   tab: RouteMapRuleTab;
   onTabChange: (tab: RouteMapRuleTab) => void;
 }
+
+const EXAMPLE = {
+  ipv4: "192.0.2.1",
+  ipv6: "2001:db8::1",
+  linkLocal: "fe80::1",
+  asExclude: "65001 65002",
+  asPrepend: "65001 65001",
+  metric: "+10",
+};
 
 type NexthopMode = "none" | "address" | typeof IP_NEXTHOP_PEER_ADDRESS | typeof IP_NEXTHOP_UNCHANGED;
 
@@ -59,8 +71,10 @@ export function RouteMapRuleFields({
   idPrefix,
   form,
   onChange,
+  drafts,
+  onDraftsChange,
   ruleNumberLocked,
-  disabled,
+  saving,
   capabilities: caps,
   pickers,
   tab,
@@ -69,9 +83,8 @@ export function RouteMapRuleFields({
   const t = useTranslations("routeMapRuleModal");
   const tm = useTranslations("routeMap");
   const tc = useTranslations("common");
-  const values = caps?.values;
-  const features = caps?.features;
-  const bandwidthKeywords = values?.extcommunity_bandwidth_keywords || [];
+  const { values, features, ranges } = caps;
+  const bandwidthKeywords = values.extcommunity_bandwidth_keywords;
   const [nexthopMode, setNexthopMode] = useState<NexthopMode>(() => nexthopModeOf(form.set_ip_nexthop.trim()));
   const [bandwidthMode, setBandwidthMode] = useState<string>(() => {
     const value = form.set_extcommunity_bandwidth.trim();
@@ -82,11 +95,6 @@ export function RouteMapRuleFields({
   const set = <K extends keyof RouteMapRuleForm>(key: K, value: RouteMapRuleForm[K]) =>
     onChange((prev) => ({ ...prev, [key]: value }));
   const id = (key: string) => `${idPrefix}-${key.replace(/_/g, "-")}`;
-
-  const rangeHint = (key: RouteMapRangeKey): string | undefined => {
-    const range = routeMapRange(caps, key);
-    return range ? tc("rangePlaceholder", { min: range.min, max: range.max }) : undefined;
-  };
 
   const textField = (key: SingleKey, label: string, placeholder?: string) => (
     <div className="space-y-2">
@@ -107,7 +115,7 @@ export function RouteMapRuleFields({
       label={label}
       value={form[key]}
       onChange={(value) => set(key, value)}
-      range={routeMapRange(caps, rangeKey)}
+      range={ranges[rangeKey]}
       mono
     />
   );
@@ -115,7 +123,14 @@ export function RouteMapRuleFields({
   const pick = (key: SingleKey, label: string, names: string[], labels?: Record<string, string>) => (
     <div className="space-y-2">
       <Label htmlFor={id(key)}>{label}</Label>
-      <NamedListSelect id={id(key)} value={form[key]} names={names} labels={labels} onValueChange={(v) => set(key, v)} />
+      <NamedListSelect
+        id={id(key)}
+        value={form[key]}
+        names={names}
+        labels={labels}
+        onValueChange={(v) => set(key, v)}
+        disabled={saving}
+      />
     </div>
   );
 
@@ -133,12 +148,18 @@ export function RouteMapRuleFields({
       label={label}
       values={form[key]}
       onChange={(next) => set(key, next)}
+      draft={drafts[key]}
+      onDraftChange={(typed) => onDraftsChange((prev) => ({ ...prev, [key]: typed }))}
       placeholder={t("example", { value: example })}
+      disabled={saving}
       suggestions={suggestions}
     />
   );
 
-  const actionLabels: Record<string, string> = { permit: t("permit"), deny: t("deny") };
+  const actionLabel = (action: string) => {
+    const key = actionMessageKey(action);
+    return key ? t(key) : action;
+  };
   const excludeAll = form.set_as_path_exclude.trim() === "all";
 
   return (
@@ -150,7 +171,7 @@ export function RouteMapRuleFields({
         <TabsTrigger value="advanced">{t("tabAdvanced")}</TabsTrigger>
       </TabsList>
 
-      <fieldset disabled={disabled} className="min-w-0">
+      <fieldset disabled={saving} className="min-w-0">
         {/* Basic */}
         <TabsContent value="basic" className="space-y-4 mt-4">
           <div className="grid grid-cols-2 gap-4">
@@ -159,22 +180,22 @@ export function RouteMapRuleFields({
               label={t("ruleNumber")}
               value={form.rule_number}
               onChange={(value) => set("rule_number", value)}
-              range={routeMapRange(caps, "rule")}
+              range={ranges.rule}
               disabled={ruleNumberLocked}
               mono
             />
             <div className="space-y-2">
               <Label htmlFor={id("action")}>{tm("page.colAction")}</Label>
               {/* Required by the lab: no empty item. */}
-              <Select value={form.action || undefined} onValueChange={(v) => set("action", v)}>
+              <Select value={form.action} onValueChange={(v) => set("action", v)} disabled={saving}>
                 <SelectTrigger id={id("action")}>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {[...ruleActions(caps), ...(form.action && !ruleActions(caps).includes(form.action) ? [form.action] : [])].map(
+                  {[...values.rule_actions, ...(form.action && !values.rule_actions.includes(form.action) ? [form.action] : [])].map(
                     (action) => (
                       <SelectItem key={action} value={action}>
-                        {actionLabels[action] ?? action}
+                        {actionLabel(action)}
                       </SelectItem>
                     ),
                   )}
@@ -187,7 +208,7 @@ export function RouteMapRuleFields({
             <Input
               id={id("description")}
               value={form.description}
-              maxLength={descriptionMaxLength(caps)}
+              maxLength={caps.description_max_length}
               onChange={(e) => set("description", e.target.value)}
             />
           </div>
@@ -201,7 +222,7 @@ export function RouteMapRuleFields({
               <AccordionContent className="space-y-4 pt-4">
                 <div className="grid grid-cols-2 gap-4">
                   {pick("match_as_path", t("field.asPathList"), pickers.asPathLists)}
-                  {pick("match_origin", t("field.origin"), values?.origins || [])}
+                  {pick("match_origin", t("field.origin"), values.origins)}
                   <div className="space-y-2">
                     {pick("match_community_list", t("field.communityList"), pickers.communityLists)}
                     {flagField("match_community_exact_match", t("field.exactMatch"))}
@@ -209,13 +230,13 @@ export function RouteMapRuleFields({
                   {pick("match_extcommunity", t("field.extendedCommunity"), pickers.extcommunityLists)}
                   {pick("match_large_community_list", t("field.largeCommunityList"), pickers.largeCommunityLists)}
                   {numberField("match_local_preference", t("field.localPreference"), "match_local_preference")}
-                  {numberField("match_metric", t("field.metricMed"), "match_metric")}
-                  {textField("match_peer", t("field.peerAddress"), t("example", { value: "192.0.2.1" }))}
-                  {features?.match_source_peer?.supported === true &&
+                  {numberField("match_metric", t("field.metric"), "match_metric")}
+                  {textField("match_peer", t("field.peerAddress"), t("example", { value: EXAMPLE.ipv4 }))}
+                  {features.match_source_peer.supported === true &&
                     pick("match_source_peer", t("field.sourcePeer"), pickers.bgpPeers)}
-                  {pick("match_rpki", t("field.rpki"), values?.rpki_states || [])}
-                  {features?.match_rpki_extcommunity?.supported === true &&
-                    pick("match_rpki_extcommunity", t("field.rpkiExtcommunity"), values?.rpki_states || [])}
+                  {pick("match_rpki", t("field.rpki"), values.rpki_states)}
+                  {features.match_rpki_extcommunity.supported === true &&
+                    pick("match_rpki_extcommunity", t("field.rpkiExtcommunity"), values.rpki_states)}
                 </div>
               </AccordionContent>
             </AccordionItem>
@@ -247,16 +268,16 @@ export function RouteMapRuleFields({
                 <div className="grid grid-cols-2 gap-4">
                   {pick("match_ip_nexthop_access_list", t("field.accessList"), pickers.ipv4AccessLists)}
                   {pick("match_ip_nexthop_prefix_list", t("field.prefixList"), pickers.ipv4PrefixLists)}
-                  {textField("match_ip_nexthop_address", t("field.address"), t("example", { value: "192.0.2.1" }))}
+                  {textField("match_ip_nexthop_address", t("field.address"), t("example", { value: EXAMPLE.ipv4 }))}
                   {numberField("match_ip_nexthop_prefix_len", t("field.prefixLength"), "ip_prefix_len")}
-                  {pick("match_ip_nexthop_type", t("field.nexthopType"), values?.nexthop_types || [])}
+                  {pick("match_ip_nexthop_type", t("field.nexthopType"), values.nexthop_types)}
                 </div>
                 <h4 className="text-sm font-medium">{t("field.ipv6Nexthop")}</h4>
                 <div className="grid grid-cols-2 gap-4">
                   {pick("match_ipv6_nexthop_access_list", t("field.accessList"), pickers.ipv6AccessLists)}
                   {pick("match_ipv6_nexthop_prefix_list", t("field.prefixList"), pickers.ipv6PrefixLists)}
-                  {textField("match_ipv6_nexthop_address", t("field.address"), t("example", { value: "2001:db8::1" }))}
-                  {pick("match_ipv6_nexthop_type", t("field.nexthopType"), values?.nexthop_types || [])}
+                  {textField("match_ipv6_nexthop_address", t("field.address"), t("example", { value: EXAMPLE.ipv6 }))}
+                  {pick("match_ipv6_nexthop_type", t("field.nexthopType"), values.nexthop_types)}
                 </div>
               </AccordionContent>
             </AccordionItem>
@@ -275,10 +296,10 @@ export function RouteMapRuleFields({
                       onValueChange={(v) => set("match_interface", v)}
                       noneOption={{ label: tc("none"), value: "" }}
                       placeholder={tc("selectInterface")}
-                      disabled={disabled}
+                      disabled={saving}
                     />
                   </div>
-                  {pick("match_protocol", t("field.protocol"), values?.protocols || [])}
+                  {pick("match_protocol", t("field.protocol"), values.protocols)}
                   <div className="space-y-2">
                     <Label htmlFor={id("match_source_vrf")}>{t("field.sourceVrf")}</Label>
                     <VrfSelect
@@ -286,7 +307,7 @@ export function RouteMapRuleFields({
                       value={form.match_source_vrf}
                       onValueChange={(v) => set("match_source_vrf", v)}
                       extraOptions={[{ label: tc("default"), value: "default" }]}
-                      disabled={disabled}
+                      disabled={saving}
                     />
                   </div>
                   {numberField("match_tag", t("field.tag"), "match_tag")}
@@ -309,7 +330,7 @@ export function RouteMapRuleFields({
                       id={id("set_as_path_exclude")}
                       value={excludeAll ? "" : form.set_as_path_exclude}
                       onChange={(e) => set("set_as_path_exclude", e.target.value)}
-                      placeholder={t("example", { value: "65001 65002" })}
+                      placeholder={t("example", { value: EXAMPLE.asExclude })}
                       disabled={excludeAll}
                       className="font-mono"
                     />
@@ -324,7 +345,7 @@ export function RouteMapRuleFields({
                       </Label>
                     </div>
                   </div>
-                  {textField("set_as_path_prepend", t("field.prependAs"), t("example", { value: "65001 65001" }))}
+                  {textField("set_as_path_prepend", t("field.prependAs"), t("example", { value: EXAMPLE.asPrepend }))}
                   {numberField("set_as_path_prepend_last_as", t("field.prependLastAs"), "as_path_prepend_last_as")}
                 </div>
               </AccordionContent>
@@ -335,8 +356,8 @@ export function RouteMapRuleFields({
               <AccordionContent className="space-y-6 pt-4">
                 <div className="space-y-4">
                   <h4 className="text-sm font-medium">{t("field.standardCommunity")}</h4>
-                  {listField("set_community_add", t("field.communityAdd"), "65000:100", values?.community_well_known)}
-                  {listField("set_community_replace", t("field.communityReplace"), "65000:100", values?.community_well_known)}
+                  {listField("set_community_add", t("field.communityAdd"), "65000:100", values.community_well_known)}
+                  {listField("set_community_replace", t("field.communityReplace"), "65000:100", values.community_well_known)}
                   {pick("set_community_delete", t("field.communityDelete"), pickers.communityLists)}
                   {flagField("set_community_none", t("field.communityNone"))}
                 </div>
@@ -379,7 +400,7 @@ export function RouteMapRuleFields({
                       aria-label={t("field.bandwidthMbps")}
                       value={form.set_extcommunity_bandwidth}
                       inputMode="numeric"
-                      placeholder={rangeHint("extcommunity_bandwidth")}
+                      placeholder={tc("rangePlaceholder", ranges.extcommunity_bandwidth)}
                       onChange={(e) => set("set_extcommunity_bandwidth", e.target.value)}
                       className="font-mono"
                     />
@@ -398,10 +419,10 @@ export function RouteMapRuleFields({
                 {flagField("set_atomic_aggregate", t("field.atomicAggregate"))}
                 <div className="grid grid-cols-2 gap-4">
                   {numberField("set_aggregator_as", t("field.aggregatorAs"), "aggregator_as")}
-                  {textField("set_aggregator_ip", t("field.aggregatorIp"), t("example", { value: "192.0.2.1" }))}
+                  {textField("set_aggregator_ip", t("field.aggregatorIp"), t("example", { value: EXAMPLE.ipv4 }))}
                   {numberField("set_local_preference", t("field.localPreference"), "local_preference")}
-                  {pick("set_origin", t("field.origin"), values?.origins || [])}
-                  {textField("set_originator_id", t("field.originatorId"), t("example", { value: "192.0.2.1" }))}
+                  {pick("set_origin", t("field.origin"), values.origins)}
+                  {textField("set_originator_id", t("field.originatorId"), t("example", { value: EXAMPLE.ipv4 }))}
                   {numberField("set_weight", t("field.weight"), "weight")}
                 </div>
               </AccordionContent>
@@ -443,15 +464,15 @@ export function RouteMapRuleFields({
                       aria-label={t("field.ipv4Nexthop")}
                       value={form.set_ip_nexthop}
                       onChange={(e) => set("set_ip_nexthop", e.target.value)}
-                      placeholder={t("example", { value: "192.0.2.1" })}
+                      placeholder={t("example", { value: EXAMPLE.ipv4 })}
                       className="font-mono"
                     />
                   )}
                 </div>
                 <h4 className="text-sm font-medium">{t("field.ipv6Nexthop")}</h4>
                 <div className="grid grid-cols-2 gap-4">
-                  {textField("set_ipv6_nexthop_global", t("field.globalAddress"), t("example", { value: "2001:db8::1" }))}
-                  {textField("set_ipv6_nexthop_local", t("field.linkLocalAddress"), t("example", { value: "fe80::1" }))}
+                  {textField("set_ipv6_nexthop_global", t("field.globalAddress"), t("example", { value: EXAMPLE.ipv6 }))}
+                  {textField("set_ipv6_nexthop_local", t("field.linkLocalAddress"), t("example", { value: EXAMPLE.linkLocal }))}
                 </div>
                 {flagField("set_ipv6_nexthop_peer_address", t("field.usePeerAddress"))}
                 {flagField("set_ipv6_nexthop_prefer_global", t("field.preferGlobal"))}
@@ -467,9 +488,9 @@ export function RouteMapRuleFields({
               <AccordionContent className="space-y-4 pt-4">
                 <div className="grid grid-cols-2 gap-4">
                   {numberField("set_distance", t("field.adminDistance"), "distance")}
-                  {textField("set_metric", t("field.metric"), t("example", { value: "+10" }))}
-                  {pick("set_metric_type", t("field.metricType"), values?.metric_types || [])}
-                  {textField("set_src", tc("sourceAddress"), t("example", { value: "192.0.2.1" }))}
+                  {textField("set_metric", t("field.metric"), t("example", { value: EXAMPLE.metric }))}
+                  {pick("set_metric_type", t("field.metricType"), values.metric_types)}
+                  {textField("set_src", tc("sourceAddress"), t("example", { value: EXAMPLE.ipv4 }))}
                   {numberField("set_table", t("field.routingTable"), "table")}
                   {numberField("set_tag", t("field.tag"), "tag")}
                 </div>

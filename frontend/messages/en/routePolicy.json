@@ -1,31 +1,70 @@
 {
   "page": {
-    "loadFailed": "Failed to load route policies",
-    "saveOrderFailed": "Failed to save rule order",
-    "errorTitle": "Error Loading Route Policies",
     "title": "Policy Route",
     "summary": "{policies, plural, one {# policy} other {# policies}} · {rules, plural, one {# rule} other {# rules}}",
-    "searchPolicies": "Search policies...",
-    "createPolicy": "Create Policy",
-    "noPoliciesMatch": "No policies match your search",
-    "noPoliciesConfigured": "No {family} policies configured",
-    "createFirstPolicy": "Create your first policy",
+    "errorLoading": "Error Loading Route Policies",
+    "loadFailed": "Failed to load route policies",
+    "reorderFailed": "Failed to save rule order",
+    "searchLists": "Search policies...",
+    "createList": "Create Policy",
+    "noListsMatch": "No policies match your search",
+    "noListsConfigured": "No {family} policies configured",
     "addRule": "Add Rule",
     "searchRules": "Search rules...",
     "appliedInterfaces": "Applied Interfaces",
     "manageInterfaces": "Manage Interfaces",
-    "noInterfaces": "No interfaces configured. Click \"Manage Interfaces\" to assign interfaces.",
+    "noInterfaces": "No interfaces assigned",
     "noRulesMatch": "No Rules Match Search",
-    "noRules": "No Rules Configured",
+    "noRulesConfigured": "No Rules Configured",
     "adjustSearch": "Try adjusting your search criteria",
     "addRulesHint": "Add rules to this policy to control routing behavior",
-    "addFirstRule": "Add First Rule",
-    "ruleNumber": "Rule #",
-    "matchConditions": "Match Conditions",
-    "setActions": "Set Actions",
-    "noPolicySelected": "No Policy Selected",
     "createToStart": "Create a policy to get started",
-    "selectFromSidebar": "Select a policy from the sidebar to view its rules"
+    "colOrder": "Order",
+    "colRule": "Rule",
+    "editList": "Edit policy {name}",
+    "deleteList": "Delete policy {name}",
+    "dragRule": "Drag rule {number}",
+    "editRule": "Edit rule {number}",
+    "deleteRule": "Delete rule {number}"
+  },
+  "confirm": {
+    "deleteListTitle": "Delete Policy",
+    "deleteList": "Delete policy {name}?",
+    "deleteListFailed": "Failed to delete policy",
+    "deleteRuleTitle": "Delete Rule",
+    "deleteRule": "Delete rule {number} from policy {name}?",
+    "deleteRuleFailed": "Failed to delete rule"
+  },
+  "defaultLog": "Enable default logging for unmatched packets",
+  "createPolicy": {
+    "title": "Create {family} Policy",
+    "description": "A new policy route for {family} traffic.",
+    "createFailed": "Failed to create policy",
+    "nameLabel": "Policy Name"
+  },
+  "editPolicy": {
+    "title": "Edit Policy",
+    "description": "The description and default logging of policy {name}.",
+    "updateFailed": "Failed to update policy"
+  },
+  "manageInterfaces": {
+    "title": "Manage Policy Interfaces",
+    "description": "The interfaces policy {name} is applied to.",
+    "updateFailed": "Failed to update interfaces"
+  },
+  "policyErrors": {
+    "nameRequired": "Enter a policy name.",
+    "nameInvalid": "{value} is not a valid name: it must start with a letter or digit and contain only letters, digits, hyphens, underscores and dots.",
+    "nameTaken": "A policy named {value} already exists.",
+    "descriptionQuote": "The description contains the quote character {character}, which a config value cannot hold.",
+    "descriptionTooLong": "The description is longer than {max} bytes.",
+    "descriptionMultiline": "The description must be a single line.",
+    "interfacePatternInvalid": "{value} is not a valid interface pattern: it must not be empty or contain whitespace.",
+    "valueQuote": "{value} contains the quote character {character}, which a config value cannot hold."
+  },
+  "interfacesField": {
+    "interfaces": "Interfaces",
+    "pattern": "Interface pattern"
   },
   "ruleRow": {
     "conditions": "{count, plural, one {# condition} other {# conditions}}",
@@ -50,98 +89,26 @@
       "destinationGroupPort": "Dst Group Port",
       "sourcePort": "Src Port",
       "destinationPort": "Dst Port",
-      "protocol": "Protocol",
-      "tcpFlags": "TCP Flags",
       "tcpFlagsNot": "TCP Flags Not",
-      "icmpCode": "ICMP Code",
-      "icmpType": "ICMP Type",
       "icmpTypeName": "ICMP Name",
-      "icmpv6Type": "ICMPv6 Type",
-      "fragment": "Fragment",
       "packetType": "Pkt Type",
       "packetLength": "Pkt Length",
       "packetLengthExclude": "Pkt Len Excl",
       "dscpExclude": "DSCP Excl",
       "state": "State",
-      "mark": "Mark",
       "connectionMark": "Conn Mark",
+      "ttlEq": "TTL =",
+      "ttlGt": "TTL >",
+      "ttlLt": "TTL <",
       "hopLimitEq": "Hop Limit =",
       "hopLimitGt": "Hop Limit >",
       "hopLimitLt": "Hop Limit <",
-      "monthDays": "Month Days",
-      "startDate": "Start Date",
-      "startTime": "Start Time",
-      "stopDate": "Stop Date",
-      "stopTime": "Stop Time",
-      "weekdays": "Weekdays",
-      "limitBurst": "Limit Burst",
-      "limitRate": "Limit Rate",
+      "utc": "UTC",
       "recentCount": "Recent Count",
       "recentTime": "Recent Time"
     },
     "set": {
-      "connectionMark": "Conn Mark",
-      "mark": "Mark",
       "table": "Table"
     }
-  },
-  "reorderBanner": {
-    "title": "Rule Order Changed",
-    "count": "{count, plural, one {# rule} other {# rules}} will be reordered",
-    "saveOrder": "Save Order"
-  },
-  "createPolicy": {
-    "title": "Create {family} Policy",
-    "description": "Create a new policy {policyType} for {family} traffic routing",
-    "createFailed": "Failed to create policy",
-    "nameLabel": "Policy Name *",
-    "namePlaceholder": "e.g. {example}",
-    "descriptionPlaceholder": "Policy description",
-    "interfaces": "Interfaces",
-    "defaultLog": "Enable default logging for unmatched packets",
-    "submit": "Create Policy"
-  },
-  "editPolicy": {
-    "title": "Edit Policy: {name}",
-    "description": "Update policy configuration",
-    "updateFailed": "Failed to update policy",
-    "descriptionPlaceholder": "Policy description",
-    "defaultLog": "Enable default logging for unmatched packets",
-    "updating": "Updating...",
-    "submit": "Update Policy"
-  },
-  "deletePolicy": {
-    "title": "Delete Policy",
-    "description": "Are you sure you want to delete this policy?",
-    "deleteFailed": "Failed to delete policy",
-    "warning": "Warning",
-    "warningText": "{count, plural, one {Deleting policy <mono>{name}</mono> will remove the # rule associated with it. This action cannot be undone.} other {Deleting policy <mono>{name}</mono> will remove all # rules associated with it. This action cannot be undone.}}",
-    "submit": "Delete Policy"
-  },
-  "deleteRule": {
-    "title": "Delete Rule {number}",
-    "description": "Are you sure you want to delete this rule from policy {policyName}?",
-    "deleteFailed": "Failed to delete rule",
-    "warning": "Warning",
-    "warningText": "This will permanently delete rule <mono>{number}</mono> from policy <mono>{policyName}</mono>. This action cannot be undone.",
-    "submit": "Delete Rule"
-  },
-  "manageInterfaces": {
-    "updateFailed": "Failed to update interfaces",
-    "title": "Manage Policy Interfaces",
-    "description": "Select interfaces to apply the \"{policyName}\" policy to.",
-    "interfaces": "Interfaces"
-  },
-  "policyErrors": {
-    "nameRequired": "Policy name is required",
-    "nameInvalid": "Policy name must start with a letter or digit and contain only letters, digits, hyphens, underscores and dots",
-    "nameTaken": "A policy with this name already exists",
-    "descriptionTooLong": "Description must be at most {max} characters",
-    "interfacePatternInvalid": "An interface pattern cannot be empty or contain spaces"
-  },
-  "interfacesField": {
-    "pattern": "Interface pattern",
-    "patternPlaceholder": "Pattern, e.g. {example}",
-    "add": "Add"
   }
 }

@@ -1,60 +1,56 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { AlertCircle, ListFilter } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { useTranslations } from "next-intl";
 import { accessListService, type AccessList, type AccessListCapabilitiesResponse } from "@/lib/api/access-list";
-import {
-  accessListProblem,
-  descriptionMaxLength,
-  listFormFrom,
-  type AccessListForm,
-} from "@/lib/api/access-list-save-ops";
-import type { ApiError } from "@/lib/types/api";
-import { familyLabel } from "./prefix-list-rule-form";
+import { listFormFrom, accessListProblem, type AccessListForm } from "@/lib/api/access-list-save-ops";
+import { caughtMessage } from "@/lib/api-error";
+import { familyLabel } from "@/lib/rule-list";
 
 interface EditAccessListModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
   accessList: AccessList;
-  capabilities: AccessListCapabilitiesResponse | null;
+  capabilities: AccessListCapabilitiesResponse;
 }
 
+/** Edit the description of a list; its name is its identity and its rules have their own dialog. */
 export function EditAccessListModal({ open, onOpenChange, onSuccess, accessList, capabilities }: EditAccessListModalProps) {
   const t = useTranslations("accessList");
-  const tl = useTranslations("accessList.listErrors");
   const tc = useTranslations("common");
-  const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [form, setForm] = useState<AccessListForm>(() => listFormFrom(accessList));
 
-  const handleSubmit = async () => {
+  const handleSubmit = async (event: FormEvent) => {
+    event.preventDefault();
     const problem = accessListProblem(accessList.list_type, form, null, capabilities);
     if (problem) {
-      setError(tl(problem.key, { min: problem.min ?? "", max: problem.max ?? "" }));
+      setError(t(`errors.${problem.key}`, { ...problem }));
       return;
     }
-    setLoading(true);
+    setSaving(true);
     setError(null);
     try {
       await accessListService.updateAccessList(accessList, form);
-      onOpenChange(false);
-      onSuccess();
     } catch (err) {
-      setError((err as ApiError).message || t("edit.failed"));
+      setError(caughtMessage(err, t("edit.failed")));
+      return;
     } finally {
-      setLoading(false);
+      setSaving(false);
     }
+    onOpenChange(false);
+    onSuccess();
   };
 
   const handleOpenChange = (next: boolean) => {
-    if (!next && loading) return;
+    if (!next && saving) return;
     onOpenChange(next);
   };
 
@@ -63,48 +59,33 @@ export function EditAccessListModal({ open, onOpenChange, onSuccess, accessList,
       <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{t("edit.title")}</DialogTitle>
-          <DialogDescription>{t("edit.description")}</DialogDescription>
+          <DialogDescription>
+            {t("edit.description", { type: familyLabel(accessList.list_type), name: accessList.number })}
+          </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4 py-4">
-          <div className="border rounded-lg p-4">
-            <div className="flex items-center gap-2">
-              <ListFilter className="h-4 w-4 text-muted-foreground" />
-              <span className="font-mono text-sm font-medium">{accessList.number}</span>
-              <Badge variant="outline">{familyLabel(accessList.list_type)}</Badge>
-              <Badge variant="secondary">{t("ruleCount", { count: accessList.rules.length })}</Badge>
-            </div>
-          </div>
-
-          <div className="space-y-2">
+        <form noValidate onSubmit={handleSubmit} className="min-w-0 space-y-4">
+          <fieldset disabled={saving} className="min-w-0 space-y-2">
             <Label htmlFor="access-list-edit-description">{tc("description")}</Label>
             <Input
               id="access-list-edit-description"
               value={form.description}
-              maxLength={descriptionMaxLength(capabilities)}
+              maxLength={capabilities.description_max_length}
               onChange={(e) => setForm((prev) => ({ ...prev, description: e.target.value }))}
-              placeholder={t("create.descriptionPlaceholder")}
-              disabled={loading}
             />
-            <p className="text-xs text-muted-foreground">{t("edit.leaveEmpty")}</p>
-          </div>
-        </div>
+          </fieldset>
 
-        {error && (
-          <div className="bg-destructive/10 border border-destructive/20 rounded-lg p-3 flex items-start gap-3">
-            <AlertCircle className="h-5 w-5 text-destructive flex-shrink-0 mt-0.5" />
-            <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
-          </div>
-        )}
+          <FormErrorLine message={error} />
 
-        <DialogFooter>
-          <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>
-            {tc("cancel")}
-          </Button>
-          <Button onClick={handleSubmit} disabled={loading}>
-            {loading ? t("edit.updating") : t("edit.submit")}
-          </Button>
-        </DialogFooter>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>
+              {tc("cancel")}
+            </Button>
+            <Button type="submit" disabled={saving}>
+              {saving ? tc("saving") : tc("saveChanges")}
+            </Button>
+          </DialogFooter>
+        </form>
       </DialogContent>
     </Dialog>
   );

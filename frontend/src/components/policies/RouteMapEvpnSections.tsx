@@ -8,14 +8,14 @@ import { NamedListSelect } from "@/components/ui/named-list-select";
 import { NumberField } from "@/components/ui/number-field";
 import { AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import type { RouteMapCapabilities } from "@/lib/api/route-map";
-import { routeMapRange, type RouteMapRuleForm } from "@/lib/api/route-map-save-ops";
+import type { RouteMapRuleForm } from "@/lib/api/route-map-save-ops";
 import { evpnRouteTypeLabel } from "./route-map-evpn";
 
 interface EvpnSectionProps {
   idPrefix: string;
   form: RouteMapRuleForm;
   set: <K extends keyof RouteMapRuleForm>(key: K, value: RouteMapRuleForm[K]) => void;
-  capabilities: RouteMapCapabilities | null;
+  capabilities: RouteMapCapabilities;
 }
 
 /**
@@ -25,9 +25,8 @@ interface EvpnSectionProps {
  */
 export function RouteMapEvpnMatchSection({ idPrefix, form, set, capabilities }: EvpnSectionProps) {
   const t = useTranslations("routeMapRuleModal");
-  const evpn = capabilities?.features?.match_evpn;
-  if (evpn?.supported !== true) return null;
-  const routeTypes = capabilities?.values?.evpn_route_types || [];
+  if (capabilities.features.match_evpn.supported !== true) return null;
+  const routeTypes = capabilities.values.evpn_route_types;
   const labels = Object.fromEntries(
     routeTypes.map((type) => {
       const label = evpnRouteTypeLabel(type);
@@ -56,7 +55,7 @@ export function RouteMapEvpnMatchSection({ idPrefix, form, set, capabilities }: 
             label={t("evpn.vni")}
             value={form.match_evpn_vni}
             onChange={(v) => set("match_evpn_vni", v)}
-            range={routeMapRange(capabilities, "evpn_vni")}
+            range={capabilities.ranges.evpn_vni}
             mono
           />
           <div className="space-y-2">

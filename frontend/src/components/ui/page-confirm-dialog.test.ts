@@ -13,6 +13,10 @@ const read = (file: string) => readFileSync(join(FRONTEND, file), "utf8");
 const SHARED = "src/components/ui/page-confirm-dialog.tsx";
 const CALLERS = [
   "src/app/network/interfaces/page.tsx",
+  "src/app/policies/access-list/page.tsx",
+  "src/app/policies/prefix-list/page.tsx",
+  "src/app/policies/route-map/page.tsx",
+  "src/app/policies/route/page.tsx",
   "src/app/routing/static-failover/static-routes/page.tsx",
   "src/app/service/ipoe-server/page.tsx",
   "src/app/service/pppoe-server/page.tsx",
@@ -131,6 +135,8 @@ const REMOVED_COPIES = [
   "src/components/ospfv3/DeleteOspfv3Modal.tsx",
   "src/components/pim/DeletePimItemModal.tsx",
   "src/components/pim6/DeletePim6ItemModal.tsx",
+  "src/components/policies/DeleteAccessListModal.tsx",
+  "src/components/policies/DeleteAccessListRuleModal.tsx",
   "src/components/policies/DeleteAsPathListModal.tsx",
   "src/components/policies/DeleteAsPathListRuleModal.tsx",
   "src/components/policies/DeleteCommunityListModal.tsx",
@@ -139,6 +145,12 @@ const REMOVED_COPIES = [
   "src/components/policies/DeleteExtCommunityListRuleModal.tsx",
   "src/components/policies/DeleteLargeCommunityListModal.tsx",
   "src/components/policies/DeleteLargeCommunityListRuleModal.tsx",
+  "src/components/policies/DeletePrefixListModal.tsx",
+  "src/components/policies/DeletePrefixListRuleModal.tsx",
+  "src/components/policies/DeleteRouteMapModal.tsx",
+  "src/components/policies/DeleteRouteMapRuleModal.tsx",
+  "src/components/policies/DeleteRoutePolicyModal.tsx",
+  "src/components/policies/DeleteRouteRuleModal.tsx",
   "src/components/qos/QoSConfirmDeleteModal.tsx",
   "src/components/rip/DeleteRipModal.tsx",
   "src/components/ripng/DeleteRipngModal.tsx",
@@ -700,6 +712,48 @@ describe("page confirm dialog", () => {
       }
       assert.match(messages.deleteRuleConfirm, /[?？]$/, locale);
       for (const value of ["{number}", "{name}"]) assert.ok(messages.deleteRuleConfirm.includes(value), `${locale} ${value}`);
+    }
+  });
+
+  it("confirms a prefix-list, access-list, route-map or policy route delete, and a rule delete, in one dialog per page", () => {
+    const HOSTS = [
+      { file: "prefix-list", catalog: "prefixList", service: "prefixListService", deleteList: "deletePrefixList", args: "type, list", list: "deleteList" },
+      { file: "access-list", catalog: "accessList", service: "accessListService", deleteList: "deleteAccessList", args: "type, list", list: "deleteList" },
+      { file: "route-map", catalog: "routeMap", service: "routeMapService", deleteList: "deleteRouteMap", args: "routeMap", list: "deleteMap" },
+      { file: "route", catalog: "routePolicy", service: "routeService", deleteList: "deletePolicy", args: "type, list", list: "deleteList" },
+    ];
+    for (const host of HOSTS) {
+      const page = read(`src/app/policies/${host.file}/page.tsx`);
+      // Only the subject is state; the action is built from it each render and stays while the dialog closes.
+      assert.match(page, /\{hasWrite && \(\n\s*<PageConfirmDialog\n\s*open=\{confirmOpen\}\n\s*onOpenChange=\{setConfirmOpen\}\n\s*action=\{confirmSubject && pageConfirm\(confirmSubject\)\}\n\s*\/>\n\s*\)\}/, host.file);
+      assert.equal(page.match(/<PageConfirmDialog\b/g)?.length, 1, host.file);
+      assert.doesNotMatch(page, /useState<PageConfirmAction|setConfirm\(/, host.file);
+      assert.equal(page.match(/setConfirmSubject\(/g)?.length, 1, host.file);
+      assert.match(page, /const openConfirm = \(subject: ConfirmSubject\) => \{\n\s*if \(!hasWrite\) return;\n\s*setConfirmSubject\(subject\);\n\s*setConfirmOpen\(true\);\n\s*\};/, host.file);
+      assert.match(page, /if \(confirmOpen && !subjectPresent\) setConfirmOpen\(false\);/, host.file);
+      assert.equal(page.match(/openConfirm\(\{/g)?.length, 2, host.file);
+      // A refused commit throws from the client, so the dialog stays open with the device text.
+      assert.ok(page.includes(`run: answeredRun(() => ${host.service}.${host.deleteList}(${host.args}), t("confirm.${host.list}Failed")),`), host.file);
+      assert.ok(page.includes(`run: answeredRun(() => ${host.service}.deleteRule(${host.args}, rule), t("confirm.deleteRuleFailed")),`), host.file);
+      assert.equal(page.match(/destructive: true,/g)?.length, 2, host.file);
+      assert.equal(page.match(/confirmLabel: tc\("delete"\),/g)?.length, 2, host.file);
+      // A deleted list drops the selection; both deletes re-read without the spinner.
+      assert.match(page, /onSuccess: \(\) => \{\n\s*setSelected\w*\(\(\w+\) => \(.* \? null : \w+\)\);\n\s*void reload\(\);/, host.file);
+      assert.match(page, /onSuccess: \(\) => void reload\(\),/, host.file);
+      const client = read(`src/lib/api/${host.file}.ts`);
+      assert.match(client, /return throwIfFailed\(await apiClient\.post<VyOSResponse>\("\/vyos\/[a-z-]+\/batch", request\)\);/, host.file);
+      for (const locale of ["en", "zh-CN"]) {
+        const { confirm } = JSON.parse(read(`messages/${locale}/${host.catalog}.json`));
+        assert.deepEqual(
+          Object.keys(confirm),
+          [`${host.list}Title`, host.list, `${host.list}Failed`, "deleteRuleTitle", "deleteRule", "deleteRuleFailed"],
+          `${locale} ${host.catalog}`,
+        );
+        // The question only, naming its subject.
+        assert.match(confirm[host.list], /\{name\}.*[?？]$/, `${locale} ${host.catalog}`);
+        assert.match(confirm.deleteRule, /[?？]$/, `${locale} ${host.catalog}`);
+        for (const value of ["{number}", "{name}"]) assert.ok(confirm.deleteRule.includes(value), `${locale} ${host.catalog} ${value}`);
+      }
     }
   });
 

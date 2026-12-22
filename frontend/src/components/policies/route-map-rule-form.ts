@@ -4,19 +4,27 @@
  */
 
 import type { RouteMapCapabilities, RouteMapRule } from "@/lib/api/route-map";
-import { routeMapRange, type RouteMapRuleProblem, type RouteMapRuleProblemKey } from "@/lib/api/route-map-save-ops";
-import { nextRuleNumber } from "./route-rule-form";
-
-type Caps = RouteMapCapabilities | null;
+import {
+  emptyRuleForm,
+  type PickedNameKey,
+  type RouteMapRuleForm,
+  type RouteMapRuleProblem,
+  type RouteMapRuleProblemKey,
+} from "@/lib/api/route-map-save-ops";
+import { nextRuleNumber } from "@/lib/rule-list";
+import type { DescriptionProblemKey } from "@/lib/validators/description";
 
 /** The tabs of the rule field set. */
 export type RouteMapRuleTab = "basic" | "match" | "set" | "advanced";
 
-/** A free rule number inside the served rule range. */
-export function suggestedRuleNumber(rules: RouteMapRule[], caps: Caps): string {
-  return nextRuleNumber(
-    rules.map((r) => r.rule_number),
-    routeMapRange(caps, "rule"),
+/** The form of a new rule: a free number of the served range and the first served action. */
+export function startingRuleForm(rules: RouteMapRule[], caps: RouteMapCapabilities): RouteMapRuleForm {
+  return emptyRuleForm(
+    nextRuleNumber(
+      rules.map((r) => r.rule_number),
+      caps.ranges.rule,
+    ),
+    caps.values.rule_actions[0] ?? "",
   );
 }
 
@@ -58,7 +66,10 @@ const BASIC: RouteMapRuleProblemKey[] = [
   "ruleNumberRange",
   "ruleNumberTaken",
   "actionRequired",
+  "actionInvalid",
+  "descriptionQuote",
   "descriptionTooLong",
+  "descriptionMultiline",
 ];
 const ADVANCED: RouteMapRuleProblemKey[] = [
   "continueRange",
@@ -80,15 +91,54 @@ const MATCH: RouteMapRuleProblemKey[] = [
   "ipv6NexthopAddressInvalid",
 ];
 
+/** The label (`routeMapRuleModal`) of each field that holds a picked name, for the message of a refused one. */
+export const PICKED_NAME_LABEL = {
+  call: "field.callRouteMap",
+  match_as_path: "field.asPathList",
+  match_community_list: "field.communityList",
+  match_extcommunity: "field.extendedCommunity",
+  match_large_community_list: "field.largeCommunityList",
+  match_source_peer: "field.sourcePeer",
+  match_ip_address_access_list: "field.accessList",
+  match_ip_address_prefix_list: "field.prefixList",
+  match_ipv6_address_access_list: "field.accessList",
+  match_ipv6_address_prefix_list: "field.prefixList",
+  match_ip_nexthop_access_list: "field.accessList",
+  match_ip_nexthop_prefix_list: "field.prefixList",
+  match_ipv6_nexthop_access_list: "field.accessList",
+  match_ipv6_nexthop_prefix_list: "field.prefixList",
+  match_ip_route_source_access_list: "field.routeSourceAccessList",
+  match_ip_route_source_prefix_list: "field.routeSourcePrefixList",
+  match_interface: "field.interface",
+  match_source_vrf: "field.sourceVrf",
+  set_community_delete: "field.communityDelete",
+  set_large_community_delete: "field.largeCommunityDelete",
+} as const satisfies Record<PickedNameKey, string>;
+
 /** The tab holding the field a save check names, so the submit can switch to it. */
-export function problemTab(key: RouteMapRuleProblemKey): RouteMapRuleTab {
+export function problemTab({ key, field }: Pick<RouteMapRuleProblem, "key" | "field">): RouteMapRuleTab {
+  if (field) return field === "call" ? "advanced" : field.startsWith("set_") ? "set" : "match";
   if (BASIC.includes(key)) return "basic";
   if (ADVANCED.includes(key)) return "advanced";
   if (MATCH.includes(key)) return "match";
   return "set";
 }
 
-/** The message arguments of a rule save check (every message may name the rule). */
-export function ruleProblemArgs(problem: RouteMapRuleProblem): Record<string, string | number> {
-  return { ...problem.args, rule: problem.rule, min: problem.min ?? "", max: problem.max ?? "", value: problem.value ?? "" };
+const DESCRIPTION: string[] = ["descriptionQuote", "descriptionTooLong", "descriptionMultiline"] satisfies DescriptionProblemKey[];
+
+/** A description problem: its text is the route-map's own (`routeMap.mapErrors`), shared with the map dialogs. */
+export function isDescriptionProblem(key: string): key is DescriptionProblemKey {
+  return DESCRIPTION.includes(key);
+}
+
+/** The message arguments of a rule save check; `field` is the translated label of the field it names. */
+export function ruleProblemArgs(problem: RouteMapRuleProblem, field: string): Record<string, string | number> {
+  return {
+    rule: problem.rule ?? "",
+    min: problem.min ?? "",
+    max: problem.max ?? "",
+    value: problem.value ?? "",
+    field,
+    ...problem.args,
+  };
 }

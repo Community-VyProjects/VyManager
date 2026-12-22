@@ -1,5 +1,4 @@
 {
-  "ruleCount": "{count, plural, one {# rule} other {# rules}}",
   "page": {
     "loadFailed": "Failed to load route-map configuration",
     "reorderFailed": "Failed to save reordered rules",
@@ -18,54 +17,50 @@
     "createRouteMap": "Create Route Map",
     "noMatch": "No route-maps match your search",
     "noneConfigured": "No route-maps configured",
-    "createFirst": "Create your first route-map",
     "addRule": "Add Rule",
     "searchRules": "Search rules...",
     "noRulesMatch": "No Rules Match Search",
     "noRules": "No Rules Configured",
     "adjustSearch": "Try adjusting your search criteria",
     "addRulesHint": "Add rules to this route-map to control route matching and modification",
-    "addFirstRule": "Add First Rule",
+    "colOrder": "Order",
     "colRule": "Rule",
     "colAction": "Action",
     "colMatch": "Match Conditions",
     "colSet": "Set Actions",
-    "noSelection": "No Route Map Selected",
     "createToStart": "Create a route-map to get started",
-    "selectFromSidebar": "Select a route-map from the sidebar to view its rules",
     "editRouteMap": "Edit route-map {name}",
     "deleteRouteMap": "Delete route-map {name}",
-    "dragRule": "Drag rule {number}"
+    "dragRule": "Drag rule {number}",
+    "deleteRule": "Delete rule {number}"
   },
   "create": {
-    "description": "Create a route-map and its first rule",
+    "description": "A new route-map with its first rule.",
     "routeMapStep": "Route Map",
     "firstRuleStep": "First Rule",
     "failed": "Failed to create route-map",
-    "ruleFailed": "The route-map was created, but its first rule could not be added"
+    "ruleFailed": "Route-map {name} was created, but its first rule could not be added."
   },
   "edit": {
     "title": "Edit Route Map",
-    "description": "Change the route-map description",
+    "description": "The description of route-map {name}.",
     "failed": "Failed to update route-map"
   },
-  "delete": {
-    "title": "Delete Route Map",
-    "description": "Delete this route-map and all of its rules? This cannot be undone.",
-    "willDelete": "This will delete {count, plural, one {# rule} other {# rules}}",
-    "failed": "Failed to delete route-map"
-  },
-  "deleteRule": {
-    "title": "Delete Rule",
-    "description": "Delete this rule from route-map {name}? The other rules keep their numbers.",
-    "ruleBadge": "Rule {number}",
-    "failed": "Failed to delete rule"
+  "confirm": {
+    "deleteMapTitle": "Delete Route Map",
+    "deleteMap": "Delete route-map {name}?",
+    "deleteMapFailed": "Failed to delete route-map",
+    "deleteRuleTitle": "Delete Rule",
+    "deleteRule": "Delete rule {number} from route-map {name}?",
+    "deleteRuleFailed": "Failed to delete rule"
   },
   "mapErrors": {
-    "nameRequired": "Enter a route-map name",
-    "nameInvalid": "The name must start with a letter, digit, hyphen or underscore and contain only letters, digits, hyphens, underscores, dots and plus signs",
-    "nameTaken": "A route-map with this name already exists",
-    "descriptionTooLong": "Description must be one line of at most {max} characters"
+    "nameRequired": "Enter a route-map name.",
+    "nameInvalid": "{name} is not a valid name: it must start with a letter, digit, hyphen or underscore and contain only letters, digits, hyphens, underscores, dots and plus signs.",
+    "nameTaken": "A route-map named {name} already exists.",
+    "descriptionQuote": "The description contains the quote character {character}, which a config value cannot hold.",
+    "descriptionTooLong": "The description is longer than {max} bytes.",
+    "descriptionMultiline": "The description must be a single line."
   },
   "row": {
     "conditions": "{count, plural, one {# condition} other {# conditions}}",
@@ -77,10 +72,5 @@
     "community": "Community",
     "ipPrefix": "IP Prefix",
     "ipv6Prefix": "IPv6 Prefix"
-  },
-  "reorder": {
-    "title": "Reorder in Progress",
-    "renumber": "{count, plural, one {# rule} other {# rules}} will be renumbered",
-    "saveOrder": "Save Order"
   }
 }

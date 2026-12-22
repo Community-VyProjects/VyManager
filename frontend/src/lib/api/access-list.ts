@@ -1,10 +1,12 @@
 import { apiClient } from "./client";
 import { throwIfFailed } from "@/lib/api-error";
 import type { VyOSResponse } from "@/lib/types/api";
+import type { NumberRange } from "@/lib/validators/number-range";
 import {
   listCreateOps,
   listDeleteOps,
   listUpdateOps,
+  normalizeListForm,
   ruleDeleteOps,
   ruleSaveOps,
   type AccessListForm,
@@ -43,7 +45,7 @@ export interface AccessList {
   rules: AccessListRule[];
 }
 
-export interface AccessListConfigResponse {
+interface AccessListConfigResponse {
   ipv4_lists: AccessList[];
   ipv6_lists: AccessList[];
   total_ipv4: number;
@@ -54,12 +56,7 @@ export interface AccessListConfigResponse {
 // Capabilities (GET /vyos/access-list/capabilities)
 // ============================================================================
 
-export interface AccessListRange {
-  min: number;
-  max: number;
-}
-
-export type AccessListRangeKey = "rule" | "ipv4_list";
+type AccessListRangeKey = "rule" | "ipv4_list";
 
 export interface AccessListCapabilitiesResponse {
   version: string;
@@ -68,9 +65,10 @@ export interface AccessListCapabilitiesResponse {
     ipv6_access_lists: { supported: boolean };
   };
   values: { rule_actions: string[] };
-  ranges: Record<AccessListRangeKey, AccessListRange>;
+  ranges: Record<AccessListRangeKey, NumberRange>;
   /** IPv4 list numbers whose rules need a destination. */
-  extended_ranges: AccessListRange[];
+  extended_ranges: NumberRange[];
+  /** In UTF-8 bytes, for the list and the rule description. */
   description_max_length: number;
   instance_name?: string;
   instance_id?: string;
@@ -100,7 +98,7 @@ const NO_CHANGES: VyOSResponse = { success: true };
 // API Service
 // ============================================================================
 
-export class AccessListService {
+class AccessListService {
   async getCapabilities(): Promise<AccessListCapabilitiesResponse> {
     return apiClient.get<AccessListCapabilitiesResponse>("/vyos/access-list/capabilities");
   }
@@ -127,7 +125,7 @@ export class AccessListService {
   async createAccessList(listType: AccessListType, form: AccessListForm): Promise<VyOSResponse> {
     return this.batchConfigure({
       list_type: listType,
-      name: form.name.trim(),
+      name: normalizeListForm(form).name,
       operations: listCreateOps(form),
     });
   }
@@ -141,10 +139,10 @@ export class AccessListService {
     });
   }
 
-  async deleteAccessList(list: AccessList): Promise<VyOSResponse> {
+  async deleteAccessList(listType: AccessListType, name: string): Promise<VyOSResponse> {
     return this.batchConfigure({
-      list_type: list.list_type,
-      name: list.number,
+      list_type: listType,
+      name,
       operations: listDeleteOps(),
     });
   }

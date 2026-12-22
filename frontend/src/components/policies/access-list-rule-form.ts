@@ -4,21 +4,22 @@
  */
 
 import type { AccessListCapabilitiesResponse, AccessListRule } from "@/lib/api/access-list";
-import { accessListRange } from "@/lib/api/access-list-save-ops";
-import { nextRuleNumber } from "./route-rule-form";
+import { emptyRuleForm, type AccessListRuleForm } from "@/lib/api/access-list-save-ops";
+import { nextRuleNumber } from "@/lib/rule-list";
 
-type Caps = AccessListCapabilitiesResponse | null;
-
-/** A free rule number inside the served rule range. */
-export function suggestedRuleNumber(rules: AccessListRule[], caps: Caps): string {
-  return nextRuleNumber(
-    rules.map((r) => r.rule_number),
-    accessListRange(caps, "rule"),
+/** The form of a new rule: a free number of the served range and the first served action. */
+export function startingRuleForm(rules: AccessListRule[], caps: AccessListCapabilitiesResponse): AccessListRuleForm {
+  return emptyRuleForm(
+    nextRuleNumber(
+      rules.map((r) => r.rule_number),
+      caps.ranges.rule,
+    ),
+    caps.values.rule_actions[0] ?? "",
   );
 }
 
 /** One displayed source or destination leaf; `key` is the `accessList.row` message. */
-export type EndpointPart =
+type EndpointPart =
   | { key: "any" }
   | { key: "host"; address: string }
   | { key: "network"; address: string }

@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { useTranslations } from "next-intl";
 import { FormErrorLine } from "@/components/ui/form-error-line";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -25,16 +25,18 @@ import {
   type RouteRangeKey,
 } from "@/lib/api/route";
 import {
-  descriptionMaxLength,
+  NO_DRAFTS,
   emptyRuleForm,
-  routeRange,
+  normalizeRuleForm,
   routeRuleProblem,
   ruleFormFrom,
-  type ListKey,
+  withDrafts,
+  type ChipKey,
+  type RouteRuleDrafts,
   type RouteRuleForm,
-  type RouteRuleProblem,
   type SingleKey,
 } from "@/lib/api/route-save-ops";
+import { nextRuleNumber } from "@/lib/rule-list";
 import { firewallGroupsService } from "@/lib/api/firewall-groups";
 import type { GroupsConfigResponse } from "@/lib/api/types/firewall-groups";
 import { caughtMessage } from "@/lib/api-error";
@@ -42,8 +44,8 @@ import {
   groupKindOf,
   groupNames,
   joinInverted,
+  isSharedPolicyError,
   joinLimitRate,
-  nextRuleNumber,
   splitInverted,
   splitLimitRate,
   type GroupKind,
@@ -55,7 +57,7 @@ interface RouteRuleModalProps {
   onSuccess: () => void;
   policyType: RoutePolicyType;
   policyName: string;
-  capabilities: RouteCapabilitiesResponse | null;
+  capabilities: RouteCapabilitiesResponse;
   /** The stored rule on edit; null on create. */
   existing: PolicyRouteRule | null;
   /** Rule numbers the policy already has (a new rule may not reuse one). */
@@ -65,6 +67,8 @@ interface RouteRuleModalProps {
 type TableMode = "none" | "main" | "custom";
 
 interface CheckboxGroupProps {
+  /** Id of the heading that names the group. */
+  labelledBy: string;
   idPrefix: string;
   options: string[];
   selected: string[];
@@ -74,10 +78,10 @@ interface CheckboxGroupProps {
 }
 
 /** One checkbox per capability value; a stored value the list lacks stays shown. */
-function CheckboxGroup({ idPrefix, options, selected, onChange, disabled, labels }: CheckboxGroupProps) {
+function CheckboxGroup({ labelledBy, idPrefix, options, selected, onChange, disabled, labels }: CheckboxGroupProps) {
   const extra = selected.filter((value) => !options.includes(value));
   return (
-    <div className="flex flex-wrap gap-x-4 gap-y-2">
+    <div role="group" aria-labelledby={labelledBy} className="flex flex-wrap gap-x-4 gap-y-2">
       {[...options, ...extra].map((value) => {
         const id = `${idPrefix}-${value}`;
         return (
@@ -111,12 +115,12 @@ export function RouteRuleModal({
   existingRuleNumbers,
 }: RouteRuleModalProps) {
   const t = useTranslations("routeRuleModal");
+  const tp = useTranslations("routePolicy");
   const tc = useTranslations("common");
   const isEdit = modalIsEdit(existing);
-  const family = policyType === "route" ? "IPv4" : "IPv6";
 
   const [form, setForm] = useState<RouteRuleForm>(() =>
-    modalIsEdit(existing) ? ruleFormFrom(existing) : emptyRuleForm(nextRuleNumber(existingRuleNumbers, routeRange(caps, "rule"))),
+    modalIsEdit(existing) ? ruleFormFrom(existing) : emptyRuleForm(nextRuleNumber(existingRuleNumbers, caps.ranges.rule)),
   );
   const [sourceGroupKind, setSourceGroupKind] = useState<GroupKind>(() => groupKindOf(form, "source"));
   const [destinationGroupKind, setDestinationGroupKind] = useState<GroupKind>(() =>
@@ -127,7 +131,8 @@ export function RouteRuleModal({
   );
   const [protocolByNumber, setProtocolByNumber] = useState(() => /^\d+$/.test(form.protocol));
   const [icmpv6ByNumber, setIcmpv6ByNumber] = useState(() => /^\d+$/.test(form.icmpv6_type));
-  const [loading, setLoading] = useState(false);
+  const [drafts, setDrafts] = useState<RouteRuleDrafts>(NO_DRAFTS);
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [groups, setGroups] = useState<GroupsConfigResponse | null>(null);
   const [groupsError, setGroupsError] = useState<string | null>(null);
@@ -148,11 +153,11 @@ export function RouteRuleModal({
   }, [t]);
 
   const names = groupNames(groups, policyType);
-  const values = caps?.values;
-  const geoipOn = caps?.features?.geoip_matching?.supported === true;
-  const tcpMssOn = caps?.features?.tcp_mss_matching?.supported === true;
-  const vrfOn = caps?.features?.vrf_routing?.supported === true;
-  const rateUnits = caps?.features?.limit_rate?.units || [];
+  const { values, ranges } = caps;
+  const geoipOn = caps.features.geoip_matching.supported === true;
+  const tcpMssOn = caps.features.tcp_mss_matching.supported === true;
+  const vrfOn = caps.features.vrf_routing.supported === true;
+  const rateUnits = caps.features.limit_rate.units;
   const loadedRecent = existing && (existing.match.recent_count || existing.match.recent_time) ? existing.match : null;
   // 1.4 cannot set a rate; a loaded one is shown read-only so it can still be removed.
   const loadedRate14 = rateUnits.length === 0 && existing?.match.limit_rate ? existing.match.limit_rate : null;
@@ -161,44 +166,38 @@ export function RouteRuleModal({
   const set = <K extends keyof RouteRuleForm>(key: K, value: RouteRuleForm[K]) =>
     setForm((prev) => ({ ...prev, [key]: value }));
 
-  const problemMessage = (problem: RouteRuleProblem): string =>
-    t(`errors.${problem.key}`, {
-      min: problem.min ?? "",
-      max: problem.max ?? "",
-      value: problem.value ?? "",
-    });
-
-  const handleSubmit = async () => {
-    const problem = routeRuleProblem(policyType, existing, form, caps, existingRuleNumbers);
+  const handleSubmit = async (event: FormEvent) => {
+    event.preventDefault();
+    const saved = withDrafts(form, drafts);
+    const problem = routeRuleProblem(policyType, existing, saved, caps, existingRuleNumbers);
     if (problem) {
-      setError(problemMessage(problem));
+      const args = { min: "", max: "", value: "", rule: "", ...problem };
+      setError(isSharedPolicyError(problem.key) ? tp(`policyErrors.${problem.key}`, args) : t(`errors.${problem.key}`, args));
       return;
     }
-    setLoading(true);
+    // The stored rule number, not the form field, picks the rule an edit writes.
+    const write = modalWriteKind(existing ? { name: String(existing.rule_number) } : null);
+    const ruleNumber = write.kind === "update" ? Number(write.name) : Number(normalizeRuleForm(saved, caps).rule_number);
+    setSaving(true);
     setError(null);
     try {
-      // The stored rule number, not the form field, picks the rule an edit writes.
-      const write = modalWriteKind(existing ? { name: String(existing.rule_number) } : null);
-      const ruleNumber = write.kind === "update" ? Number(write.name) : Number(form.rule_number.trim());
-      await routeService.saveRule(policyType, policyName, ruleNumber, existing, form, caps);
-      onOpenChange(false);
-      onSuccess();
+      await routeService.saveRule(policyType, policyName, ruleNumber, existing, saved, caps);
     } catch (err) {
       setError(caughtMessage(err, isEdit ? t("errors.updateFailed") : t("errors.createFailed")));
+      return;
     } finally {
-      setLoading(false);
+      setSaving(false);
     }
+    onOpenChange(false);
+    onSuccess();
   };
 
   const handleOpenChange = (next: boolean) => {
-    if (!next && loading) return;
+    if (!next && saving) return;
     onOpenChange(next);
   };
 
-  const rangeHint = (key: RouteRangeKey): string | undefined => {
-    const range = routeRange(caps, key);
-    return range ? tc("rangePlaceholder", { min: range.min, max: range.max }) : undefined;
-  };
+  const rangeHint = (key: RouteRangeKey): string => tc("rangePlaceholder", ranges[key]);
 
   // A text leaf; `rangeKey` shows the bounds of a leaf that also takes a range or a `!` (match mark, tcp mss).
   const textField = (key: SingleKey, label: string, placeholder?: string, rangeKey?: RouteRangeKey) => (
@@ -209,7 +208,6 @@ export function RouteRuleModal({
         value={form[key]}
         onChange={(e) => set(key, e.target.value)}
         placeholder={placeholder ?? (rangeKey ? rangeHint(rangeKey) : undefined)}
-        disabled={loading}
         className="font-mono"
       />
     </div>
@@ -221,18 +219,20 @@ export function RouteRuleModal({
       label={label}
       value={form[key]}
       onChange={(value) => set(key, value)}
-      range={routeRange(caps, rangeKey)}
-      disabled={loading}
+      range={ranges[rangeKey]}
       mono
     />
   );
 
-  const listField = (key: ListKey, label: string, rangeKey?: RouteRangeKey) => (
+  const listField = (key: ChipKey, label: string, rangeKey: RouteRangeKey) => (
     <MultiValueInput
       label={label}
       values={form[key]}
       onChange={(next) => set(key, next)}
-      placeholder={rangeKey ? rangeHint(rangeKey) : undefined}
+      draft={drafts[key]}
+      onDraftChange={(typed) => setDrafts((prev) => ({ ...prev, [key]: typed }))}
+      placeholder={rangeHint(rangeKey)}
+      disabled={saving}
     />
   );
 
@@ -242,7 +242,7 @@ export function RouteRuleModal({
         id={`rr-${key}-invert`}
         checked={inverted}
         onCheckedChange={(checked) => set(key, joinInverted(name, checked === true))}
-        disabled={loading || !name}
+        disabled={saving || !name}
       />
       <Label htmlFor={`rr-${key}-invert`} className="text-sm font-normal cursor-pointer">
         {t("invertMatch")}
@@ -260,7 +260,6 @@ export function RouteRuleModal({
           value={name}
           onChange={(e) => set(key, joinInverted(e.target.value, inverted))}
           placeholder={t("examplePlaceholder", { example })}
-          disabled={loading}
           className="font-mono"
         />
         {invertCheckbox(key, name, inverted)}
@@ -278,7 +277,7 @@ export function RouteRuleModal({
           value={name}
           names={options}
           onValueChange={(next) => set(key, joinInverted(next, inverted))}
-          disabled={loading}
+          disabled={saving}
         />
         {invertCheckbox(key, name, inverted)}
       </div>
@@ -290,7 +289,7 @@ export function RouteRuleModal({
     if (!protocolByNumber) {
       return (
         <div className="space-y-2">
-          {groupPick("protocol", t("protocol.protocol"), values?.protocols || [])}
+          {groupPick("protocol", t("protocol.protocol"), values.protocols)}
           {protocolByNumberToggle}
         </div>
       );
@@ -313,7 +312,7 @@ export function RouteRuleModal({
           setProtocolByNumber(checked === true);
           set("protocol", "");
         }}
-        disabled={loading}
+        disabled={saving}
       />
       <Label htmlFor="rr-protocol-by-number" className="text-sm font-normal cursor-pointer">
         {t("protocol.byNumber")}
@@ -342,11 +341,14 @@ export function RouteRuleModal({
         {textField(`${side}_port`, tc("port"), t("examplePlaceholder", { example: "80,443,8000-9000" }))}
 
         <div className="space-y-2">
-          <Label>{t("groups.addressGroupKind")}</Label>
+          <p id={`rr-${side}-kind-label`} className="text-sm font-medium leading-none">
+            {t("groups.addressGroupKind")}
+          </p>
           <RadioGroup
+            aria-labelledby={`rr-${side}-kind-label`}
             value={kind || "none"}
             onValueChange={(v) => changeKind(v === "none" ? "" : (v as GroupKind))}
-            disabled={loading}
+            disabled={saving}
           >
             {(["none", "address", "network", "domain"] as const).map((value) => (
               <div key={value} className="flex items-center space-x-2">
@@ -376,7 +378,7 @@ export function RouteRuleModal({
                 id={`rr-${side}-geoip-inverse`}
                 checked={form[`${side}_geoip_inverse`]}
                 onCheckedChange={(checked) => set(`${side}_geoip_inverse`, checked === true)}
-                disabled={loading}
+                disabled={saving}
               />
               <Label htmlFor={`rr-${side}-geoip-inverse`} className="text-sm font-normal cursor-pointer">
                 {t("geoip.inverse")}
@@ -392,7 +394,7 @@ export function RouteRuleModal({
     <div className="space-y-3">
       <h3 className="font-semibold text-sm">{title}</h3>
       <div className="grid grid-cols-3 gap-4">
-        {(values?.compare_ops || []).map((cmp) =>
+        {(values.compare_ops).map((cmp) =>
           cmp === "eq" || cmp === "gt" || cmp === "lt" ? (
             <div key={cmp}>{numberField(`${prefix}_${cmp}`, t(`compare.${cmp}`), "ttl")}</div>
           ) : null,
@@ -415,21 +417,20 @@ export function RouteRuleModal({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
+      <DialogContent className="max-w-4xl max-h-[85vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>
-            {isEdit
-              ? t("title.edit", { number: lockedRule.value, policyName })
-              : t("title.create", { policyName })}
-          </DialogTitle>
+          <DialogTitle>{isEdit ? t("editTitle", { number: lockedRule.value }) : tp("page.addRule")}</DialogTitle>
           <DialogDescription>
-            {isEdit ? t("description.edit", { family }) : t("description.create", { family })}
+            {isEdit
+              ? t("editDescription", { number: lockedRule.value, name: policyName })
+              : t("addDescription", { name: policyName })}
           </DialogDescription>
         </DialogHeader>
 
-        <FormErrorLine message={error || groupsError} />
+        <form noValidate onSubmit={handleSubmit} className="min-w-0 space-y-4">
+        <FormErrorLine message={groupsError} />
 
-        <fieldset disabled={loading} className="contents">
+        <fieldset disabled={saving} className="min-w-0">
         <Tabs defaultValue="basic" className="w-full">
           <TabsList className="grid w-full grid-cols-4">
             <TabsTrigger value="basic">{t("tabs.basic")}</TabsTrigger>
@@ -446,18 +447,16 @@ export function RouteRuleModal({
                 label={t("basic.ruleNumber")}
                 value={lockedRule.value}
                 onChange={(value) => set("rule_number", value)}
-                range={routeRange(caps, "rule")}
-                disabled={loading || lockedRule.disabled}
+                range={ranges.rule}
+                disabled={lockedRule.disabled}
               />
               <div className="space-y-2">
                 <Label htmlFor="rr-description">{tc("description")}</Label>
                 <Input
                   id="rr-description"
-                  placeholder={t("basic.descriptionPlaceholder")}
                   value={form.description}
-                  maxLength={descriptionMaxLength(caps)}
+                  maxLength={caps.description_max_length}
                   onChange={(e) => set("description", e.target.value)}
-                  disabled={loading}
                 />
               </div>
               <div className="space-y-2">
@@ -465,9 +464,9 @@ export function RouteRuleModal({
                 <NamedListSelect
                   id="rr-action"
                   value={form.action}
-                  names={values?.rule_actions || []}
+                  names={values.rule_actions}
                   onValueChange={(v) => set("action", v)}
-                  disabled={loading}
+                  disabled={saving}
                 />
               </div>
             </div>
@@ -477,7 +476,7 @@ export function RouteRuleModal({
                   id="rr-disable"
                   checked={form.disable}
                   onCheckedChange={(checked) => set("disable", checked === true)}
-                  disabled={loading}
+                  disabled={saving}
                 />
                 <Label htmlFor="rr-disable" className="text-sm font-normal cursor-pointer">
                   {t("basic.disable")}
@@ -488,7 +487,7 @@ export function RouteRuleModal({
                   id="rr-log"
                   checked={form.log}
                   onCheckedChange={(checked) => set("log", checked === true)}
-                  disabled={loading}
+                  disabled={saving}
                 />
                 <Label htmlFor="rr-log" className="text-sm font-normal cursor-pointer">
                   {t("basic.log")}
@@ -505,29 +504,30 @@ export function RouteRuleModal({
             </div>
 
             <div className="space-y-4">
-              <h3 className="font-semibold text-sm">{t("protocol.title")}</h3>
               <div className="grid grid-cols-2 gap-4">
                 {protocolField()}
                 {tcpMssOn && textField("tcp_mss", t("protocol.tcpMss"), undefined, "tcp_mss")}
               </div>
               <div className="space-y-2">
-                <Label>{t("protocol.tcpFlags")}</Label>
+                <p id="rr-tcp-flag-label" className="text-sm font-medium leading-none">{t("protocol.tcpFlags")}</p>
                 <CheckboxGroup
+                  labelledBy="rr-tcp-flag-label"
                   idPrefix="rr-tcp-flag"
-                  options={values?.tcp_flags || []}
+                  options={values.tcp_flags}
                   selected={form.tcp_flags}
                   onChange={(next) => set("tcp_flags", next)}
-                  disabled={loading}
+                  disabled={saving}
                 />
               </div>
               <div className="space-y-2">
-                <Label>{t("protocol.tcpFlagsNot")}</Label>
+                <p id="rr-tcp-flag-not-label" className="text-sm font-medium leading-none">{t("protocol.tcpFlagsNot")}</p>
                 <CheckboxGroup
+                  labelledBy="rr-tcp-flag-not-label"
                   idPrefix="rr-tcp-flag-not"
-                  options={values?.tcp_flags || []}
+                  options={values.tcp_flags}
                   selected={form.tcp_flags_not}
                   onChange={(next) => set("tcp_flags_not", next)}
-                  disabled={loading}
+                  disabled={saving}
                 />
               </div>
             </div>
@@ -543,9 +543,9 @@ export function RouteRuleModal({
                     <NamedListSelect
                       id="rr-icmp-type-name"
                       value={form.icmp_type_name}
-                      names={values?.icmp_type_names || []}
+                      names={values.icmp_type_names}
                       onValueChange={(v) => set("icmp_type_name", v)}
-                      disabled={loading}
+                      disabled={saving}
                     />
                   </div>
                 </div>
@@ -563,9 +563,9 @@ export function RouteRuleModal({
                         <NamedListSelect
                           id="rr-icmpv6-type"
                           value={form.icmpv6_type}
-                          names={values?.icmpv6_types || []}
+                          names={values.icmpv6_types}
                           onValueChange={(v) => set("icmpv6_type", v)}
-                          disabled={loading}
+                          disabled={saving}
                         />
                       </div>
                     )}
@@ -577,7 +577,7 @@ export function RouteRuleModal({
                           setIcmpv6ByNumber(checked === true);
                           set("icmpv6_type", "");
                         }}
-                        disabled={loading}
+                        disabled={saving}
                       />
                       <Label htmlFor="rr-icmpv6-by-number" className="text-sm font-normal cursor-pointer">
                         {t("icmp.v6ByNumber")}
@@ -603,19 +603,20 @@ export function RouteRuleModal({
                   <NamedListSelect
                     id="rr-packet-type"
                     value={form.packet_type}
-                    names={values?.packet_types || []}
+                    names={values.packet_types}
                     onValueChange={(v) => set("packet_type", v)}
-                    disabled={loading}
+                    disabled={saving}
                   />
                 </div>
                 <div className="space-y-2">
-                  <Label>{t("packet.fragment")}</Label>
+                  <p id="rr-fragment-label" className="text-sm font-medium leading-none">{t("packet.fragment")}</p>
                   <CheckboxGroup
+                    labelledBy="rr-fragment-label"
                     idPrefix="rr-fragment"
-                    options={values?.fragments || []}
+                    options={values.fragments}
                     selected={form.fragment}
                     onChange={(next) => set("fragment", next)}
-                    disabled={loading}
+                    disabled={saving}
                   />
                 </div>
                 {listField("packet_length", t("packet.length"), "packet_length")}
@@ -628,23 +629,25 @@ export function RouteRuleModal({
             <div className="space-y-4">
               <h3 className="font-semibold text-sm">{t("state.title")}</h3>
               <div className="space-y-2">
-                <Label>{t("state.connectionState")}</Label>
+                <p id="rr-state-label" className="text-sm font-medium leading-none">{t("state.connectionState")}</p>
                 <CheckboxGroup
+                  labelledBy="rr-state-label"
                   idPrefix="rr-state"
-                  options={values?.states || []}
+                  options={values.states}
                   selected={form.state}
                   onChange={(next) => set("state", next)}
-                  disabled={loading}
+                  disabled={saving}
                 />
               </div>
               <div className="space-y-2">
-                <Label>{t("state.ipsec")}</Label>
+                <p id="rr-ipsec-label" className="text-sm font-medium leading-none">{t("state.ipsec")}</p>
                 <CheckboxGroup
+                  labelledBy="rr-ipsec-label"
                   idPrefix="rr-ipsec"
-                  options={caps?.features?.ipsec_matching?.values || []}
+                  options={caps.features.ipsec_matching.values}
                   selected={form.ipsec}
                   onChange={(next) => set("ipsec", next)}
-                  disabled={loading}
+                  disabled={saving}
                 />
               </div>
               <div className="grid grid-cols-2 gap-4">
@@ -664,13 +667,14 @@ export function RouteRuleModal({
                 {textField("time_stoptime", t("time.stopTime"), t("examplePlaceholder", { example: "18:00:00" }))}
               </div>
               <div className="space-y-2">
-                <Label>{t("time.weekdays")}</Label>
+                <p id="rr-weekday-label" className="text-sm font-medium leading-none">{t("time.weekdays")}</p>
                 <CheckboxGroup
+                  labelledBy="rr-weekday-label"
                   idPrefix="rr-weekday"
-                  options={values?.weekdays || []}
+                  options={values.weekdays}
                   selected={form.time_weekdays}
                   onChange={(next) => set("time_weekdays", next)}
-                  disabled={loading}
+                  disabled={saving}
                   labels={weekdayLabels}
                 />
               </div>
@@ -679,7 +683,7 @@ export function RouteRuleModal({
                   id="rr-time-utc"
                   checked={form.time_utc}
                   onCheckedChange={(checked) => set("time_utc", checked === true)}
-                  disabled={loading}
+                  disabled={saving}
                 />
                 <Label htmlFor="rr-time-utc" className="text-sm font-normal cursor-pointer">
                   {t("time.utc")}
@@ -701,14 +705,13 @@ export function RouteRuleModal({
                         inputMode="numeric"
                         placeholder={rangeHint("limit_rate")}
                         onChange={(e) => set("limit_rate", joinLimitRate(e.target.value, rate.unit || rateUnits[0]))}
-                        disabled={loading}
                         className="font-mono"
                       />
                       <div className="w-40">
                         <Select
                           value={rate.unit || rateUnits[0]}
                           onValueChange={(unit) => set("limit_rate", joinLimitRate(rate.count, unit))}
-                          disabled={loading || !rate.count}
+                          disabled={saving || !rate.count}
                         >
                           <SelectTrigger id="rr-limit-rate-unit" aria-label={t("limit.unit")}>
                             <SelectValue />
@@ -734,7 +737,7 @@ export function RouteRuleModal({
                       id="rr-rate-remove"
                       checked={!form.limit_rate}
                       onCheckedChange={(checked) => set("limit_rate", checked === true ? "" : loadedRate14)}
-                      disabled={loading}
+                      disabled={saving}
                     />
                     <Label htmlFor="rr-rate-remove" className="text-sm font-normal cursor-pointer">
                       {t("limit.removeRate")}
@@ -761,7 +764,7 @@ export function RouteRuleModal({
                           recent_time: checked === true ? "" : (loadedRecent.recent_time ?? ""),
                         }))
                       }
-                      disabled={loading}
+                      disabled={saving}
                     />
                     <Label htmlFor="rr-recent-remove" className="text-sm font-normal cursor-pointer">
                       {t("limit.removeRecent")}
@@ -775,22 +778,25 @@ export function RouteRuleModal({
           {/* Set actions */}
           <TabsContent value="set" className="space-y-6">
             <div className="grid grid-cols-2 gap-4">
-              {numberField("set_connection_mark", t("actions.connectionMark"), "set_connection_mark")}
-              {numberField("set_mark", t("actions.mark"), "set_mark")}
-              {numberField("set_dscp", t("actions.dscp"), "set_dscp")}
-              {numberField("set_tcp_mss", t("actions.tcpMss"), "set_tcp_mss")}
+              {numberField("set_connection_mark", t("state.connectionMark"), "set_connection_mark")}
+              {numberField("set_mark", t("state.mark"), "set_mark")}
+              {numberField("set_dscp", t("packet.dscp"), "set_dscp")}
+              {numberField("set_tcp_mss", t("protocol.tcpMss"), "set_tcp_mss")}
             </div>
 
             <div className="space-y-2">
-              <Label>{t("actions.routingTable")}</Label>
+              <p id="rr-set-table-label" className="text-sm font-medium leading-none">
+                {t("actions.routingTable")}
+              </p>
               <RadioGroup
+                aria-labelledby="rr-set-table-label"
                 value={tableMode}
                 onValueChange={(v) => {
                   const mode = v as TableMode;
                   setTableMode(mode);
                   set("set_table", mode === "main" ? "main" : "");
                 }}
-                disabled={loading}
+                disabled={saving}
               >
                 {(["none", "main", "custom"] as const).map((mode) => (
                   <div key={mode} className="flex items-center space-x-2">
@@ -809,7 +815,6 @@ export function RouteRuleModal({
                   inputMode="numeric"
                   placeholder={rangeHint("set_table")}
                   onChange={(e) => set("set_table", e.target.value)}
-                  disabled={loading}
                   className="font-mono"
                 />
               )}
@@ -823,7 +828,7 @@ export function RouteRuleModal({
                   value={form.set_vrf}
                   onValueChange={(v) => set("set_vrf", v)}
                   extraOptions={[{ label: tc("default"), value: "default" }]}
-                  disabled={loading}
+                  disabled={saving}
                 />
               </div>
             )}
@@ -831,14 +836,17 @@ export function RouteRuleModal({
         </Tabs>
         </fieldset>
 
-        <div className="flex justify-end gap-2 mt-4">
-          <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>
+        <FormErrorLine message={error} />
+
+        <DialogFooter>
+          <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>
             {tc("cancel")}
           </Button>
-          <Button onClick={handleSubmit} disabled={loading}>
-            {loading ? tc("saving") : isEdit ? tc("saveChanges") : t("buttons.createRule")}
+          <Button type="submit" disabled={saving}>
+            {saving ? tc("saving") : isEdit ? tc("saveChanges") : tp("page.addRule")}
           </Button>
-        </div>
+        </DialogFooter>
+        </form>
       </DialogContent>
     </Dialog>
   );

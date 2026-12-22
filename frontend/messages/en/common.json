@@ -120,5 +120,11 @@
     "endNone": "Rule {number} dropped.",
     "cancel": "Moving rule {number} cancelled.",
     "roleDescription": "sortable rule"
+  },
+  "ruleReorder": {
+    "title": "Rule Order Changed",
+    "renumbered": "{count, plural, one {# rule} other {# rules}} will be renumbered",
+    "save": "Save Order",
+    "saving": "Saving Order..."
   }
 }

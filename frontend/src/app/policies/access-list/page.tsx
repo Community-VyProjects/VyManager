@@ -14,9 +14,20 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { LoadingSpinner } from "@/components/ui/loading-spinner";
+import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { Plus, Search, RefreshCw, AlertCircle, ListFilter, Trash2, Pencil } from "lucide-react";
-import { DndContext, type DragEndEvent, closestCenter, PointerSensor, useSensor, useSensors } from "@dnd-kit/core";
-import { SortableContext, verticalListSortingStrategy, arrayMove } from "@dnd-kit/sortable";
+import {
+  DndContext,
+  type DragEndEvent,
+  closestCenter,
+  KeyboardSensor,
+  PointerSensor,
+  useSensor,
+  useSensors,
+} from "@dnd-kit/core";
+import { SortableContext, verticalListSortingStrategy, arrayMove, sortableKeyboardCoordinates } from "@dnd-kit/sortable";
 import {
   accessListService,
   type AccessList,
@@ -24,28 +35,45 @@ import {
   type AccessListRule,
   type AccessListType,
 } from "@/lib/api/access-list";
-import { reorderMoveCount } from "@/lib/api/prefix-list-save-ops";
-import { familyLabel, sectionTarget } from "@/components/policies/prefix-list-rule-form";
+import { actionMessageKey, familyLabel, reorderMoveCount, sectionType } from "@/lib/rule-list";
+import { answeredRun, caughtMessage } from "@/lib/api-error";
+import { ruleDragAccessibility } from "@/lib/rule-drag-accessibility";
 import { endpointParts } from "@/components/policies/access-list-rule-form";
-import type { ApiError } from "@/lib/types/api";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { usePermissions } from "@/hooks/usePermissions";
 import { cn } from "@/lib/utils";
-import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { CreateAccessListModal } from "@/components/policies/CreateAccessListModal";
 import { EditAccessListModal } from "@/components/policies/EditAccessListModal";
-import { DeleteAccessListModal } from "@/components/policies/DeleteAccessListModal";
 import { AccessListRuleModal } from "@/components/policies/AccessListRuleModal";
-import { DeleteAccessListRuleModal } from "@/components/policies/DeleteAccessListRuleModal";
 import { AccessListRuleRow } from "@/components/policies/AccessListRuleRow";
-import { AccessListReorderBanner } from "@/components/policies/AccessListReorderBanner";
+import { RuleReorderBanner } from "@/components/policies/RuleReorderBanner";
 
-type ModalKind = "createList" | "editList" | "deleteList" | "createRule" | "editRule" | "deleteRule";
+type ModalKind = "createList" | "editList" | "createRule" | "editRule";
 
+const LIST_TYPES = ["ipv4", "ipv6"] as const satisfies readonly AccessListType[];
+
+/** The open dialog's subject, held as it was when the dialog opened. */
 interface ModalState {
   kind: ModalKind;
+  /** The family a create dialog writes to, and the names that family holds. */
+  type: AccessListType;
+  names: string[];
   list: AccessList | null;
   rule: AccessListRule | null;
+}
+
+/** What a delete confirm removes: a list, or one rule of it. */
+interface ConfirmSubject {
+  type: AccessListType;
+  list: string;
+  rule: number | null;
+}
+
+/** An unsaved drag order, with the list it belongs to. */
+interface PendingReorder {
+  type: AccessListType;
+  list: string;
+  rules: AccessListRule[];
 }
 
 function AccessListPageInner() {
@@ -61,12 +89,16 @@ function AccessListPageInner() {
   const [capabilities, setCapabilities] = useState<AccessListCapabilitiesResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  /** A failed first load replaces the screen; a failed re-read is a line above it. */
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [reloadError, setReloadError] = useState<string | null>(null);
 
-  const [selectedListType, setSelectedListType] = useState<AccessListType>(() =>
-    searchParams.get("section") === "ipv6" ? "ipv6" : "ipv4",
-  );
-  const [selectedListName, setSelectedListName] = useState<string | null>(null);
+  // The list type comes from the URL (`?section=`, set by the sidebar or a search hit). The
+  // user's own tab pick wins until the URL changes again.
+  const url = searchParams.toString();
+  const [typePick, setTypePick] = useState<{ value: AccessListType; url: string } | null>(null);
+  const requestedType = typePick?.url === url ? typePick.value : (sectionType(searchParams.get("section"), LIST_TYPES) ?? "ipv4");
+  const [selected, setSelected] = useState<{ type: AccessListType; name: string } | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [ruleSearchQuery, setRuleSearchQuery] = useState("");
 
@@ -75,39 +107,47 @@ function AccessListPageInner() {
   const [modalOpen, setModalOpen] = useState(false);
   const [modalKey, setModalKey] = useState(0);
 
-  const [reorderedRules, setReorderedRules] = useState<AccessListRule[]>([]);
+  // The delete confirm; its action is built from the subject each render.
+  const [confirmSubject, setConfirmSubject] = useState<ConfirmSubject | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+
+  const [reorder, setReorder] = useState<PendingReorder | null>(null);
   const [savingReorder, setSavingReorder] = useState(false);
   const [reorderError, setReorderError] = useState<string | null>(null);
 
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 8 } }));
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  );
 
   const applyConfig = useCallback(async (refresh: boolean) => {
     const [config, caps] = await Promise.all([accessListService.getConfig(refresh), accessListService.getCapabilities()]);
     setIpv4Lists(config.ipv4_lists);
     setIpv6Lists(config.ipv6_lists);
     setCapabilities(caps);
-    setReorderedRules([]);
+    setReorder(null);
     setReorderError(null);
-    setError(null);
   }, []);
 
   const loadData = useCallback(async () => {
     try {
       await applyConfig(false);
+      setLoadError(null);
     } catch (err) {
-      setError((err as ApiError).message || t("page.loadFailed"));
+      setLoadError(caughtMessage(err, t("page.loadFailed")));
     } finally {
       setLoading(false);
     }
   }, [applyConfig, t]);
 
-  /** Re-read after a save without swapping the page (and open dialogs) for the spinner. */
+  /** Re-read from the device without swapping the page (and open dialogs) for the spinner. */
   const reload = useCallback(async () => {
     setRefreshing(true);
     try {
       await applyConfig(true);
+      setReloadError(null);
     } catch (err) {
-      setError((err as ApiError).message || t("page.loadFailed"));
+      setReloadError(caughtMessage(err, t("page.loadFailed")));
     } finally {
       setRefreshing(false);
     }
@@ -117,10 +157,20 @@ function AccessListPageInner() {
     void loadData();
   }, [loadData]);
 
-  const lists = selectedListType === "ipv4" ? ipv4Lists : ipv6Lists;
-  const selectedListData = lists.find((l) => l.number === selectedListName) ?? lists[0];
-  const hasReorder = reorderedRules.length > 0;
-  const currentRules = hasReorder ? reorderedRules : selectedListData?.rules || [];
+  const retry = () => {
+    setLoading(true);
+    void loadData();
+  };
+
+  const listsOf = (type: AccessListType) => (type === "ipv4" ? ipv4Lists : ipv6Lists);
+  // An unsaved order holds its list type and list on screen: a `?section=` request applies
+  // once it is saved or cancelled, so a refused save always has its banner.
+  const selectedListType = reorder?.type ?? requestedType;
+  const lists = listsOf(selectedListType);
+  const selectedName = reorder?.list ?? (selected?.type === selectedListType ? selected.name : null);
+  const selectedListData = lists.find((l) => l.number === selectedName) ?? lists[0];
+  const hasReorder = reorder !== null;
+  const currentRules = reorder?.rules ?? selectedListData?.rules ?? [];
   const writeDisabled = refreshing || savingReorder;
 
   const filteredLists = lists.filter((list) => {
@@ -131,11 +181,11 @@ function AccessListPageInner() {
 
   /** The action and endpoint text the table shows, plus the raw values. */
   const ruleSearchText = (rule: AccessListRule) => {
-    const action = rule.action === "permit" ? t("form.permit") : rule.action === "deny" ? t("form.deny") : "";
+    const actionKey = actionMessageKey(rule.action);
     const endpoints = (["source", "destination"] as const).flatMap((which) =>
       endpointParts(rule, which).map((part) => tr(part.key, part)),
     );
-    return [String(rule.rule_number), rule.description ?? "", rule.action ?? "", action, ...endpoints]
+    return [String(rule.rule_number), rule.description ?? "", rule.action ?? "", actionKey ? t(`form.${actionKey}`) : "", ...endpoints]
       .join("\n")
       .toLowerCase();
   };
@@ -147,97 +197,108 @@ function AccessListPageInner() {
   });
 
   const openModal = (kind: ModalKind, list: AccessList | null = null, rule: AccessListRule | null = null) => {
-    setModal({ kind, list, rule });
+    if (!hasWrite) return;
+    setModal({ kind, type: selectedListType, names: lists.map((l) => l.number), list, rule });
     setModalKey((key) => key + 1);
     setModalOpen(true);
   };
 
-  const resetReorder = useCallback(() => {
-    setReorderedRules([]);
+  const openConfirm = (subject: ConfirmSubject) => {
+    if (!hasWrite) return;
+    setConfirmSubject(subject);
+    setConfirmOpen(true);
+  };
+
+  const pageConfirm = ({ type, list, rule }: ConfirmSubject): PageConfirmAction =>
+    rule === null
+      ? {
+          title: t("confirm.deleteListTitle"),
+          description: t("confirm.deleteList", { name: list }),
+          confirmLabel: tc("delete"),
+          failedMessage: t("confirm.deleteListFailed"),
+          destructive: true,
+          run: answeredRun(() => accessListService.deleteAccessList(type, list), t("confirm.deleteListFailed")),
+          onSuccess: () => {
+            setSelected((current) => (current?.type === type && current.name === list ? null : current));
+            void reload();
+          },
+        }
+      : {
+          title: t("confirm.deleteRuleTitle"),
+          description: t("confirm.deleteRule", { number: rule, name: list }),
+          confirmLabel: tc("delete"),
+          failedMessage: t("confirm.deleteRuleFailed"),
+          destructive: true,
+          run: answeredRun(() => accessListService.deleteRule(type, list, rule), t("confirm.deleteRuleFailed")),
+          onSuccess: () => void reload(),
+        };
+
+  // The page stays mounted across a reload: a subject the reload dropped closes the confirm.
+  const confirmList = confirmSubject ? listsOf(confirmSubject.type).find((l) => l.number === confirmSubject.list) : undefined;
+  const subjectPresent =
+    !!confirmList && (confirmSubject?.rule == null || confirmList.rules.some((r) => r.rule_number === confirmSubject.rule));
+  if (confirmOpen && !subjectPresent) setConfirmOpen(false);
+
+  const resetReorder = () => {
+    setReorder(null);
     setReorderError(null);
-  }, []);
-
-  /** Tab click and `?section=` both switch here: the pending reorder, selection and searches belong to the old type. */
-  const switchListType = useCallback(
-    (type: AccessListType) => {
-      resetReorder();
-      setSelectedListType(type);
-      setSelectedListName(null);
-      setSearchQuery("");
-      setRuleSearchQuery("");
-    },
-    [resetReorder],
-  );
-
-  // A `?section=` request (sidebar nav, search hit) is held until it applies,
-  // so a reorder save in flight delays it instead of dropping it, and a later
-  // tab click is not undone when the save ends.
-  const [requestedSection, setRequestedSection] = useState<string | null>(null);
-  useEffect(() => {
-    setRequestedSection(searchParams.get("section"));
-  }, [searchParams]);
-  useEffect(() => {
-    if (requestedSection === null) return;
-    const target = sectionTarget(requestedSection, selectedListType, savingReorder);
-    if (target === "wait") return;
-    setRequestedSection(null);
-    if (target) switchListType(target);
-  }, [requestedSection, selectedListType, savingReorder, switchListType]);
+  };
 
   const handleDragEnd = (event: DragEndEvent) => {
     const { active, over } = event;
-    if (!over || active.id === over.id) return;
+    if (!selectedListData || !over || active.id === over.id) return;
     const oldIndex = currentRules.findIndex((r) => r.rule_number === active.id);
     const newIndex = currentRules.findIndex((r) => r.rule_number === over.id);
     if (oldIndex !== -1 && newIndex !== -1 && oldIndex !== newIndex) {
       const next = arrayMove(currentRules, oldIndex, newIndex);
       // Dragged back to the stored order: nothing left to save.
       if (reorderMoveCount(next.map((r) => r.rule_number)) === 0) resetReorder();
-      else setReorderedRules(next);
+      else setReorder({ type: selectedListType, list: selectedListData.number, rules: next });
     }
   };
 
   const handleSaveReorder = async () => {
-    if (!selectedListData || !hasReorder) return;
+    if (!hasWrite || !reorder) return;
     setSavingReorder(true);
     setReorderError(null);
     try {
       // Every rule of the list, in the new order.
       await accessListService.reorderRules(
-        selectedListType,
-        selectedListData.number,
-        reorderedRules.map((r) => r.rule_number),
+        reorder.type,
+        reorder.list,
+        reorder.rules.map((r) => r.rule_number),
       );
-      resetReorder();
-      void reload();
     } catch (err) {
-      setReorderError((err as ApiError).message || t("page.reorderFailed"));
+      setReorderError(caughtMessage(err, t("page.reorderFailed")));
+      return;
     } finally {
       setSavingReorder(false);
     }
+    resetReorder();
+    void reload();
   };
 
   const handleTabChange = (value: string) => {
-    if (savingReorder || value === selectedListType) return;
-    switchListType(value as AccessListType);
-  };
-
-  const handleListSelect = (number: string) => {
-    resetReorder();
-    setSelectedListName(number);
+    const type = sectionType(value, LIST_TYPES);
+    if (hasReorder || !type || type === selectedListType) return;
+    setTypePick({ value: type, url });
+    setSearchQuery("");
     setRuleSearchQuery("");
   };
 
-  const handleListDeleted = () => {
-    if (selectedListData && modal?.list?.number === selectedListData.number) setSelectedListName(null);
-    resetReorder();
+  const handleListSelect = (name: string) => {
+    setSelected({ type: selectedListType, name });
+    setRuleSearchQuery("");
+  };
+
+  /** The created list is selected in the family its dialog was opened for. */
+  const handleListCreated = (type: AccessListType, name: string) => {
+    setSelected({ type, name });
+    setRuleSearchQuery("");
     void reload();
   };
 
-  const afterSave = () => {
-    resetReorder();
-    void reload();
-  };
+  const afterSave = () => void reload();
 
   const ruleIds = filteredRules.map((r) => r.rule_number);
   const family = familyLabel(selectedListType);
@@ -252,16 +313,16 @@ function AccessListPageInner() {
     );
   }
 
-  if (error) {
+  if (loadError !== null) {
     return (
       <AppLayout>
         <div className="flex items-center justify-center h-full">
           <div className="text-center space-y-4">
             <AlertCircle className="h-12 w-12 text-destructive mx-auto" />
             <h2 className="text-xl font-semibold text-foreground">{t("page.errorLoading")}</h2>
-            <p className="text-muted-foreground max-w-md whitespace-pre-wrap">{error}</p>
-            <Button onClick={() => void reload()} variant="outline" disabled={refreshing}>
-              <RefreshCw className={cn("h-4 w-4 mr-2", refreshing && "animate-spin")} />
+            <p className="text-muted-foreground max-w-md whitespace-pre-wrap">{loadError}</p>
+            <Button onClick={retry} variant="outline">
+              <RefreshCw className="h-4 w-4 mr-2" />
               {tc("retry")}
             </Button>
           </div>
@@ -270,10 +331,17 @@ function AccessListPageInner() {
     );
   }
 
+  const refreshButton = (
+    <Button onClick={() => void reload()} variant="outline" size="sm" disabled={refreshing || savingReorder}>
+      <RefreshCw className={cn("h-4 w-4 mr-2", refreshing && "animate-spin")} />
+      {tc("refresh")}
+    </Button>
+  );
+
   return (
     <AppLayout>
       <div className="flex h-full">
-        {/* Left Sidebar - Access Lists */}
+        {/* Left sidebar: the lists */}
         <div className="w-80 border-r border-border bg-card/50 flex flex-col">
           <div className="p-6 pb-4 shrink-0">
             <div className="flex items-center gap-3 mb-6">
@@ -290,10 +358,10 @@ function AccessListPageInner() {
 
             <Tabs value={selectedListType} onValueChange={handleTabChange} className="mb-4">
               <TabsList className="grid w-full grid-cols-2">
-                <TabsTrigger value="ipv4" disabled={savingReorder}>
+                <TabsTrigger value="ipv4" disabled={hasReorder}>
                   {familyLabel("ipv4")}
                 </TabsTrigger>
-                <TabsTrigger value="ipv6" disabled={savingReorder}>
+                <TabsTrigger value="ipv6" disabled={hasReorder}>
                   {familyLabel("ipv6")}
                 </TabsTrigger>
               </TabsList>
@@ -328,60 +396,43 @@ function AccessListPageInner() {
           <ScrollArea className="flex-1 px-3 min-h-0">
             <div className="space-y-1 py-3">
               {filteredLists.length === 0 ? (
-                <div className="px-2 py-8 text-center">
-                  <p className="text-sm text-muted-foreground">
-                    {searchQuery.trim() ? t("page.noListsMatch") : t("page.noListsConfigured")}
-                  </p>
-                  {!searchQuery.trim() && hasWrite && (
-                    <Button
-                      variant="link"
-                      size="sm"
-                      onClick={() => openModal("createList")}
-                      className="mt-2"
-                      disabled={writeDisabled}
-                    >
-                      {t("page.createFirst")}
-                    </Button>
-                  )}
-                </div>
+                <p className="px-2 py-8 text-center text-sm text-muted-foreground">
+                  {searchQuery.trim() ? t("page.noListsMatch") : t("page.noListsConfigured")}
+                </p>
               ) : (
                 filteredLists.map((list) => (
                   <div
                     key={list.number}
                     className={cn(
                       "group relative rounded-lg transition-all",
-                      selectedListData?.number === list.number
-                        ? "bg-accent text-accent-foreground shadow-sm"
-                        : "hover:bg-accent/50"
+                      selectedListData?.number === list.number ? "bg-accent text-accent-foreground shadow-sm" : "hover:bg-accent/50",
                     )}
                   >
                     <button
+                      type="button"
                       onClick={() => handleListSelect(list.number)}
-                      disabled={savingReorder}
+                      disabled={hasReorder}
                       className="w-full text-left px-3 py-2.5 pr-10 disabled:cursor-not-allowed disabled:opacity-60"
                     >
-                      <div className="flex items-center justify-between mb-1">
+                      <span className="flex items-center justify-between mb-1">
                         <span className="font-medium text-sm font-mono truncate">{list.number}</span>
                         <Badge variant="secondary" className="ml-2 shrink-0">
                           {list.rules.length}
                         </Badge>
-                      </div>
+                      </span>
                       {list.description && (
-                        <p className="text-xs text-muted-foreground truncate">{list.description}</p>
+                        <span className="block text-xs text-muted-foreground truncate">{list.description}</span>
                       )}
                     </button>
                     {hasWrite && (
-                      <div className="absolute right-2 top-2.5 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity">
+                      <div className="absolute right-2 top-2.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
                         <Button
                           variant="ghost"
                           size="sm"
                           className="h-7 w-7 p-0 text-destructive hover:text-destructive"
                           aria-label={t("page.deleteList", { name: list.number })}
                           disabled={writeDisabled || hasReorder}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            openModal("deleteList", list);
-                          }}
+                          onClick={() => openConfirm({ type: selectedListType, list: list.number, rule: null })}
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </Button>
@@ -394,8 +445,13 @@ function AccessListPageInner() {
           </ScrollArea>
         </div>
 
-        {/* Main Content Area - Rules Table */}
+        {/* Main area: the rules of the selected list */}
         <div className="flex-1 flex flex-col">
+          {reloadError !== null && (
+            <div className="px-6 pt-4">
+              <FormErrorLine message={reloadError} />
+            </div>
+          )}
           {selectedListData ? (
             <>
               <div className="p-6 pb-4 border-b border-border">
@@ -421,10 +477,7 @@ function AccessListPageInner() {
                     )}
                   </div>
                   <div className="flex items-center gap-3">
-                    <Button onClick={() => void reload()} variant="outline" size="sm" disabled={refreshing || savingReorder}>
-                      <RefreshCw className={cn("h-4 w-4 mr-2", refreshing && "animate-spin")} />
-                      {tc("refresh")}
-                    </Button>
+                    {refreshButton}
                     {hasWrite && (
                       <Button
                         onClick={() => openModal("createRule", selectedListData)}
@@ -432,7 +485,7 @@ function AccessListPageInner() {
                         disabled={writeDisabled || hasReorder}
                       >
                         <Plus className="h-4 w-4 mr-2" />
-                        {t("page.addRule")}
+                        {t("addRule")}
                       </Button>
                     )}
                   </div>
@@ -450,12 +503,12 @@ function AccessListPageInner() {
                 </div>
               </div>
 
-              {hasReorder && (
-                <AccessListReorderBanner
+              {reorder && (
+                <RuleReorderBanner
                   onSave={handleSaveReorder}
                   onCancel={resetReorder}
                   saving={savingReorder}
-                  count={reorderMoveCount(reorderedRules.map((r) => r.rule_number))}
+                  count={reorderMoveCount(reorder.rules.map((r) => r.rule_number))}
                   error={reorderError}
                 />
               )}
@@ -468,30 +521,33 @@ function AccessListPageInner() {
                       <h3 className="text-lg font-semibold text-foreground mb-2">
                         {ruleSearchQuery.trim() ? t("page.noRulesMatch") : t("page.noRulesConfigured")}
                       </h3>
-                      <p className="text-sm text-muted-foreground mb-4 text-center max-w-sm">
-                        {ruleSearchQuery.trim() ? t("page.adjustSearch") : t("page.addRulesHint")}
-                      </p>
-                      {!ruleSearchQuery.trim() && hasWrite && (
-                        <Button onClick={() => openModal("createRule", selectedListData)} disabled={writeDisabled}>
-                          <Plus className="h-4 w-4 mr-2" />
-                          {t("page.addFirstRule")}
-                        </Button>
+                      {(ruleSearchQuery.trim() || hasWrite) && (
+                        <p className="text-sm text-muted-foreground text-center max-w-sm">
+                          {ruleSearchQuery.trim() ? t("page.adjustSearch") : t("page.addRulesHint")}
+                        </p>
                       )}
                     </CardContent>
                   </Card>
                 ) : (
                   <Card>
                     <ScrollArea className="h-[calc(100vh-350px)]">
-                      <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
+                      <DndContext
+                        sensors={sensors}
+                        collisionDetection={closestCenter}
+                        onDragEnd={handleDragEnd}
+                        accessibility={ruleDragAccessibility(tc)}
+                      >
                         <Table>
                           <TableHeader>
                             <TableRow className="hover:bg-transparent">
-                              <TableHead className="w-12"></TableHead>
+                              <TableHead className="w-12">
+                                <span className="sr-only">{t("page.colOrder")}</span>
+                              </TableHead>
                               <TableHead>{t("page.colRule")}</TableHead>
-                              <TableHead>{t("page.colAction")}</TableHead>
+                              <TableHead>{t("form.action")}</TableHead>
                               <TableHead>{tc("description")}</TableHead>
-                              <TableHead>{t("page.colSource")}</TableHead>
-                              {selectedListType === "ipv4" && <TableHead>{t("page.colDestination")}</TableHead>}
+                              <TableHead>{t("form.source")}</TableHead>
+                              {selectedListType === "ipv4" && <TableHead>{t("form.destination")}</TableHead>}
                               <TableHead className="text-right">{tc("actions")}</TableHead>
                             </TableRow>
                           </TableHeader>
@@ -503,7 +559,9 @@ function AccessListPageInner() {
                                   rule={rule}
                                   listType={selectedListType}
                                   onEdit={(r) => openModal("editRule", selectedListData, r)}
-                                  onDelete={(r) => openModal("deleteRule", selectedListData, r)}
+                                  onDelete={(r) =>
+                                    openConfirm({ type: selectedListType, list: selectedListData.number, rule: r.rule_number })
+                                  }
                                   canWrite={hasWrite}
                                   dragDisabled={writeDisabled || ruleSearchQuery.trim() !== ""}
                                   disabled={writeDisabled || hasReorder}
@@ -522,35 +580,28 @@ function AccessListPageInner() {
             <div className="flex-1 flex items-center justify-center">
               <div className="text-center space-y-4">
                 <ListFilter className="h-16 w-16 text-muted-foreground mx-auto" />
-                <h2 className="text-xl font-semibold text-foreground">{t("page.noSelection")}</h2>
-                <p className="text-muted-foreground max-w-md">
-                  {lists.length === 0 ? t("page.createToStart") : t("page.selectFromSidebar")}
-                </p>
-                {lists.length === 0 && hasWrite && (
-                  <Button onClick={() => openModal("createList")} disabled={writeDisabled}>
-                    <Plus className="h-4 w-4 mr-2" />
-                    {t("page.createList")}
-                  </Button>
-                )}
+                <h2 className="text-xl font-semibold text-foreground">{t("page.noListsConfigured")}</h2>
+                {hasWrite && <p className="text-muted-foreground max-w-md">{t("page.createToStart")}</p>}
+                {refreshButton}
               </div>
             </div>
           )}
         </div>
       </div>
 
-      {modal?.kind === "createList" && (
+      {hasWrite && capabilities && modal?.kind === "createList" && (
         <CreateAccessListModal
           key={modalKey}
           open={modalOpen}
           onOpenChange={setModalOpen}
-          onSuccess={afterSave}
-          listType={selectedListType}
-          existingNames={lists.map((l) => l.number)}
+          onSuccess={(name) => handleListCreated(modal.type, name)}
+          listType={modal.type}
+          existingNames={modal.names}
           capabilities={capabilities}
         />
       )}
 
-      {modal?.kind === "editList" && modal.list && (
+      {hasWrite && capabilities && modal?.kind === "editList" && modal.list && (
         <EditAccessListModal
           key={modalKey}
           open={modalOpen}
@@ -561,17 +612,7 @@ function AccessListPageInner() {
         />
       )}
 
-      {modal?.kind === "deleteList" && modal.list && (
-        <DeleteAccessListModal
-          key={modalKey}
-          open={modalOpen}
-          onOpenChange={setModalOpen}
-          onSuccess={handleListDeleted}
-          accessList={modal.list}
-        />
-      )}
-
-      {(modal?.kind === "createRule" || modal?.kind === "editRule") && modal.list && (
+      {hasWrite && capabilities && (modal?.kind === "createRule" || modal?.kind === "editRule") && modal.list && (
         <AccessListRuleModal
           key={modalKey}
           open={modalOpen}
@@ -583,15 +624,11 @@ function AccessListPageInner() {
         />
       )}
 
-      {modal?.kind === "deleteRule" && modal.list && modal.rule && (
-        <DeleteAccessListRuleModal
-          key={modalKey}
-          open={modalOpen}
-          onOpenChange={setModalOpen}
-          onSuccess={afterSave}
-          rule={modal.rule}
-          listName={modal.list.number}
-          listType={modal.list.list_type}
+      {hasWrite && (
+        <PageConfirmDialog
+          open={confirmOpen}
+          onOpenChange={setConfirmOpen}
+          action={confirmSubject && pageConfirm(confirmSubject)}
         />
       )}
     </AppLayout>

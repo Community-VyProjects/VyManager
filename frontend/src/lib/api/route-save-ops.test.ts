@@ -1,15 +1,26 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
 import {
+  CHIP_KEYS,
+  FLAG_KEYS,
+  LIST_KEYS,
+  NO_DRAFTS,
+  SINGLE_KEYS,
   emptyRuleForm,
-  interfacesWithPending,
   policyCreateOps,
+  policyDeleteOps,
   policyFormFrom,
   policyProblem,
   policyUpdateOps,
   ruleFormFrom,
   routeRuleProblem,
+  ruleDeleteOps,
   ruleSaveOps,
+  withDrafts,
+  withInterfaceDraft,
+  type PolicyForm,
   type RouteRuleForm,
 } from "./route-save-ops";
 import {
@@ -541,7 +552,7 @@ describe("ruleSaveOps edit", () => {
     ]);
   });
 
-  it("a loaded 1.5 leaf the device does not offer keeps its parent section (caps null or flag off)", () => {
+  it("a loaded 1.5 leaf the device does not offer keeps its parent section", () => {
     // The loaded rule holds geoip, tcp mss and set vrf; the form clears every modelled sibling.
     const loaded = bareRule();
     loaded.match.source_address = "10.0.0.0/8";
@@ -550,19 +561,17 @@ describe("ruleSaveOps edit", () => {
     loaded.match.tcp_flags = ["syn"];
     loaded.match.tcp_mss = "1400";
     loaded.set = { ...loaded.set, table: "100", vrf: "BLUE" };
-    for (const caps of [null, CAPS14]) {
-      const form = ruleFormFrom(loaded);
-      form.source_address = "";
-      form.tcp_flags = [];
-      form.set_table = "";
-      assert.deepEqual(ruleSaveOps("route", loaded, form, caps), [
-        { op: "delete_match_source_address" },
-        { op: "delete_match_tcp_flags" },
-        { op: "delete_table" },
-      ]);
-      // Unchanged: nothing, and the gated leaves are never sent.
-      assert.deepEqual(ruleSaveOps("route", loaded, ruleFormFrom(loaded), caps), []);
-    }
+    const gated = ruleFormFrom(loaded);
+    gated.source_address = "";
+    gated.tcp_flags = [];
+    gated.set_table = "";
+    assert.deepEqual(ruleSaveOps("route", loaded, gated, CAPS14), [
+      { op: "delete_match_source_address" },
+      { op: "delete_match_tcp_flags" },
+      { op: "delete_table" },
+    ]);
+    // Unchanged: nothing, and the gated leaves are never sent.
+    assert.deepEqual(ruleSaveOps("route", loaded, ruleFormFrom(loaded), CAPS14), []);
     // With the flags on, clearing the last children does delete the section.
     const form = ruleFormFrom(loaded);
     form.source_address = "";
@@ -691,9 +700,9 @@ describe("routeRuleProblem", () => {
   it("checks the rule number on create", () => {
     assert.equal(key(emptyRuleForm(" ")), "ruleNumberRequired");
     for (const value of ["0", "1000000", "1.5", "1e2", "-1"]) {
-      assert.deepEqual(problem(emptyRuleForm(value)), { key: "ruleNumberRange", min: 1, max: 999999, value: undefined });
+      assert.deepEqual(problem(emptyRuleForm(value)), { key: "ruleNumberRange", min: 1, max: 999999, value });
     }
-    assert.equal(key(emptyRuleForm(" 10 "), CAPS15, "route", [10]), "ruleNumberTaken");
+    assert.deepEqual(problem(emptyRuleForm(" 10 "), CAPS15, "route", [10]), { key: "ruleNumberTaken", rule: 10 });
     assert.equal(key(emptyRuleForm("11"), CAPS15, "route", [10]), null);
     assert.equal(routeRuleProblem("route", bareRule(10), emptyRuleForm("10"), CAPS15, [10]), null);
   });
@@ -794,7 +803,7 @@ describe("routeRuleProblem", () => {
     for (const value of ["256", "-1", "1.5", "1e3", "!", "!!6", "bogus", "!bogus", "!1.5"]) {
       const f = base();
       f.protocol = value;
-      assert.deepEqual(problem(f), { key: "protocolInvalid", min: 0, max: 255, value: undefined }, value);
+      assert.deepEqual(problem(f), { key: "protocolInvalid", min: 0, max: 255 }, value);
     }
     for (const value of ["!6", "!253", "!300"]) {
       const f = base();
@@ -838,7 +847,7 @@ describe("routeRuleProblem", () => {
     }
     for (const value of ["256", "-1", "1.5", "abc", "1e3", "+5", "echo"]) {
       f.icmpv6_type = value;
-      assert.deepEqual(problem(f, CAPS15, "route6"), { key: "icmpv6TypeInvalid", min: 0, max: 255, value: undefined }, value);
+      assert.deepEqual(problem(f, CAPS15, "route6"), { key: "icmpv6TypeInvalid", min: 0, max: 255 }, value);
     }
   });
 
@@ -1098,31 +1107,137 @@ describe("policy ops", () => {
     assert.deepEqual(policyProblem(form("P", "x".repeat(256)), null, CAPS15), { key: "descriptionTooLong", max: 255 });
     assert.equal(policyProblem(form(""), null, CAPS15), null);
   });
-});
 
-describe("interfacesWithPending", () => {
-  it("adds a typed pattern on submit, once, and rejects an invalid one", () => {
-    assert.deepEqual(interfacesWithPending(["eth0"], ""), ["eth0"]);
-    assert.deepEqual(interfacesWithPending(["eth0"], "   "), ["eth0"]);
-    assert.deepEqual(interfacesWithPending(["eth0"], " eth* "), ["eth0", "eth*"]);
-    assert.deepEqual(interfacesWithPending(["eth0", "eth*"], "eth*"), ["eth0", "eth*"]);
-    assert.equal(interfacesWithPending(["eth0"], "eth 1"), null);
+  it("description: 255 bytes on one line, no quote", () => {
+    const form = (description: string): PolicyForm => ({ name: "P", description, default_log: false, interfaces: [] });
+    assert.equal(policyProblem(form("x".repeat(255)), [], CAPS15), null);
+    assert.deepEqual(policyProblem(form("x".repeat(256)), [], CAPS15), { key: "descriptionTooLong", max: 255 });
+    assert.equal(policyProblem(form("中".repeat(85)), null, CAPS15), null);
+    assert.deepEqual(policyProblem(form("中".repeat(86)), null, CAPS15), { key: "descriptionTooLong", max: 255 });
+    for (const quote of ["'", '"']) {
+      assert.deepEqual(policyProblem(form(`a${quote}b`), null, CAPS15), { key: "descriptionQuote", character: quote });
+      // The name pattern leaves no room for a quote.
+      assert.equal(policyProblem({ ...form(""), name: `P${quote}` }, [], CAPS15)?.key, "nameInvalid");
+    }
   });
 
-  it("the pending pattern reaches the create and update ops", () => {
-    const pending = interfacesWithPending([], "eth*")!;
-    assert.deepEqual(policyCreateOps({ name: "P", description: "", default_log: false, interfaces: pending }), [
+  it("an added interface is a pattern without whitespace or a quote; a stored one is not rechecked", () => {
+    const form = (interfaces: string[]): PolicyForm => ({ name: "P", description: "", default_log: false, interfaces });
+    assert.equal(policyProblem(form(["eth0", "eth*"]), [], CAPS15), null);
+    assert.deepEqual(policyProblem(form(["eth 1"]), [], CAPS15), { key: "interfacePatternInvalid", value: "eth 1" });
+    for (const quote of ["'", '"']) {
+      const value = `eth${quote}`;
+      assert.deepEqual(policyProblem(form([value]), null, CAPS15), { key: "valueQuote", value, character: quote });
+      assert.equal(policyProblem(form([value]), null, CAPS15, [value]), null);
+    }
+  });
+});
+
+describe("quote and byte checks of a rule", () => {
+  const check = (change: Partial<RouteRuleForm>) => routeRuleProblem("route", null, { ...emptyRuleForm("10"), ...change }, CAPS15, []);
+
+  it("rule description: 255 bytes on one line, no quote", () => {
+    assert.equal(check({ description: "x".repeat(255) }), null);
+    assert.deepEqual(check({ description: "x".repeat(256) }), { key: "descriptionTooLong", max: 255 });
+    assert.equal(check({ description: "中".repeat(85) }), null);
+    assert.deepEqual(check({ description: "中".repeat(86) }), { key: "descriptionTooLong", max: 255 });
+    for (const quote of ["'", '"']) {
+      assert.deepEqual(check({ description: `a${quote}b` }), { key: "descriptionQuote", character: quote });
+    }
+    // An edit checks it too.
+    const stored = bareRule(10);
+    assert.equal(routeRuleProblem("route", stored, { ...ruleFormFrom(stored), description: "it's" }, CAPS15, [10])?.key, "descriptionQuote");
+  });
+
+  it("every free-text value refuses each quote", () => {
+    const TEXT = [
+      "source_address",
+      "destination_address",
+      "source_mac_address",
+      "source_port",
+      "destination_port",
+      "source_group_address",
+      "source_group_network",
+      "source_group_domain",
+      "source_group_mac",
+      "source_group_port",
+      "destination_group_address",
+      "destination_group_network",
+      "destination_group_domain",
+      "destination_group_mac",
+      "destination_group_port",
+      "time_monthdays",
+      "time_startdate",
+      "time_stopdate",
+      "time_starttime",
+      "time_stoptime",
+      "set_vrf",
+    ] as const;
+    for (const key of TEXT) {
+      for (const quote of ["'", '"']) {
+        const value = `a${quote}b`;
+        assert.deepEqual(check({ [key]: value }), { key: "valueQuote", value, character: quote }, key);
+      }
+    }
+  });
+});
+
+describe("chip drafts", () => {
+  const form = { ...emptyRuleForm("10"), dscp: ["10"] };
+
+  it("typed text is saved once", () => {
+    const saved = withDrafts(form, { ...NO_DRAFTS, dscp: " 20 " });
+    assert.deepEqual(saved.dscp, ["10", "20"]);
+    assert.deepEqual(names(ruleSaveOps("route", null, saved, CAPS15)), ["create_rule", "set_match_dscp", "set_match_dscp"]);
+    assert.equal(routeRuleProblem("route", null, saved, CAPS15, []), null);
+  });
+
+  it("a blank box changes nothing", () => {
+    assert.deepEqual(withDrafts(form, NO_DRAFTS), form);
+    assert.deepEqual(withDrafts(form, { ...NO_DRAFTS, dscp: "  " }), form);
+  });
+
+  it("a typed duplicate is not doubled", () => {
+    assert.deepEqual(withDrafts(form, { ...NO_DRAFTS, dscp: "10" }).dscp, ["10"]);
+  });
+
+  it("a typed invalid value is a problem on Save", () => {
+    assert.equal(routeRuleProblem("route", null, withDrafts(form, { ...NO_DRAFTS, dscp: "64" }), CAPS15, [])?.key, "dscpRange");
+    assert.equal(routeRuleProblem("route", null, withDrafts(form, { ...NO_DRAFTS, connection_mark: "x" }), CAPS15, [])?.key, "connectionMarkRange");
+  });
+
+  it("every chip list has a draft", () => {
+    assert.deepEqual(Object.keys(NO_DRAFTS).sort(), [...CHIP_KEYS].sort());
+  });
+});
+
+describe("the typed interface pattern", () => {
+  const form = (interfaces: string[]): PolicyForm => ({ name: "P", description: "", default_log: false, interfaces });
+
+  it("is added on submit, once; a blank box changes nothing; an invalid one is a problem on Save", () => {
+    assert.deepEqual(withInterfaceDraft(form(["eth0"]), "").interfaces, ["eth0"]);
+    assert.deepEqual(withInterfaceDraft(form(["eth0"]), "   ").interfaces, ["eth0"]);
+    assert.deepEqual(withInterfaceDraft(form(["eth0"]), " eth* ").interfaces, ["eth0", "eth*"]);
+    assert.deepEqual(withInterfaceDraft(form(["eth0", "eth*"]), "eth*").interfaces, ["eth0", "eth*"]);
+    assert.deepEqual(policyProblem(withInterfaceDraft(form(["eth0"]), "eth 1"), null, CAPS15, ["eth0"]), {
+      key: "interfacePatternInvalid",
+      value: "eth 1",
+    });
+  });
+
+  it("reaches the create and update ops", () => {
+    assert.deepEqual(policyCreateOps(withInterfaceDraft(form([]), "eth*")), [
       { op: "create_policy" },
       { op: "set_interface_policy", value: "eth*" },
     ]);
     const policy: PolicyRoute = {
       name: "P", policy_type: "route", description: null, default_log: false, interfaces: ["eth0"], rules: [],
     };
-    const form = { ...policyFormFrom(policy), interfaces: interfacesWithPending(policy.interfaces, "wg*")! };
-    assert.deepEqual(policyUpdateOps(policy, form), [{ op: "set_interface_policy", value: "wg*" }]);
+    assert.deepEqual(policyUpdateOps(policy, withInterfaceDraft(policyFormFrom(policy), "wg*")), [
+      { op: "set_interface_policy", value: "wg*" },
+    ]);
     // Nothing pending and nothing changed: no ops (Save stays off).
-    const same = { ...policyFormFrom(policy), interfaces: interfacesWithPending(policy.interfaces, "")! };
-    assert.deepEqual(policyUpdateOps(policy, same), []);
+    assert.deepEqual(policyUpdateOps(policy, withInterfaceDraft(policyFormFrom(policy), "")), []);
   });
 });
 
@@ -1149,7 +1264,7 @@ describe("routeService", () => {
     };
     await service.createPolicy("route", { name: " NEW ", description: "", default_log: false, interfaces: [] });
     await service.updatePolicy(policy, { name: "x", description: "d", default_log: false, interfaces: [] });
-    await service.deletePolicy(policy);
+    await service.deletePolicy(policy.policy_type, policy.name);
     const form = emptyRuleForm(" 20 ");
     form.action = "drop";
     await service.saveRule("route", "PBR", 20, null, form, CAPS15);
@@ -1225,5 +1340,183 @@ describe("batchConfigure and reorder", () => {
     await withPost({ success: false, error: "bad" }, async () => {
       await assert.rejects(routeService.reorderRules("route", "PBR", [1]), { message: "bad" });
     });
+  });
+});
+
+// ----------------------------------------------------------------------------
+// Op coverage: the client can emit every builder op
+// ----------------------------------------------------------------------------
+
+describe("op coverage", () => {
+  const KEYS = ["action", "description", "disable", "log", ...SINGLE_KEYS, ...LIST_KEYS, ...FLAG_KEYS] as const;
+  const blank = emptyRuleForm() as unknown as Record<string, unknown>;
+  const cleared = (rule: PolicyRouteRule, keys: readonly string[]): RouteRuleForm => ({
+    ...ruleFormFrom(rule),
+    ...Object.fromEntries(keys.map((key) => [key, blank[key]])),
+  });
+  /** Every leading part of a key name: `source_group_port` gives `source`, `source_group`, `source_group_port`. */
+  const prefixes = [...new Set(KEYS.flatMap((key) => key.split("_").map((_, i, parts) => parts.slice(0, i + 1).join("_"))))];
+  /** The full rule of a family, once per address-group kind of each side. */
+  const fullRules = (["route", "route6"] as const).flatMap((family) =>
+    (["address", "network", "domain"] as const).map((kind) => {
+      const rule = fullRule(family);
+      for (const side of ["source", "destination"] as const) {
+        for (const other of ["address", "network", "domain"] as const) rule.match[`${side}_group_${other}`] = null;
+        rule.match[`${side}_group_${kind}`] = "GROUP";
+      }
+      return [family, rule] as const;
+    }),
+  );
+  const policy: PolicyRoute = { name: "P", policy_type: "route", description: "d", default_log: true, interfaces: ["eth0"], rules: [] };
+  const emitted = () => [
+    ...policyCreateOps({ name: "P", description: "d", default_log: true, interfaces: ["eth0"] }),
+    ...policyUpdateOps(policy, { name: "P", description: "", default_log: false, interfaces: [] }),
+    ...policyDeleteOps(),
+    ...ruleDeleteOps(),
+    ...fullRules.flatMap(([family, rule]) => [
+      // Every leaf set on create, then cleared alone, with its name group, and all at once.
+      ...ruleSaveOps(family, null, ruleFormFrom(rule), CAPS15),
+      ...KEYS.flatMap((key) => ruleSaveOps(family, rule, cleared(rule, [key]), CAPS15)),
+      ...prefixes.flatMap((prefix) => ruleSaveOps(family, rule, cleared(rule, KEYS.filter((key) => key.startsWith(prefix))), CAPS15)),
+      ...ruleSaveOps(family, rule, cleared(rule, KEYS), CAPS15),
+      // One value of a list removed, the other kept.
+      ...(["tcp_flags", "tcp_flags_not", "fragment", "ipsec", "state"] as const).flatMap((field) => {
+        const stored = { ...rule, match: { ...rule.match, [field]: [...(rule.match[field] ?? []), "other"] } };
+        return ruleSaveOps(family, stored, ruleFormFrom(rule), CAPS15);
+      }),
+      // Each match leaf held alone, and beside one other leaf, then cleared.
+      ...(Object.keys(rule.match) as (keyof MatchConditions)[]).flatMap((field) =>
+        [bareRule(), { ...bareRule(), description: "d", set: { ...bareRule().set, mark: "1" } }].flatMap((base) => {
+          const alone = { ...base, match: { ...emptyMatch(), [field]: rule.match[field], protocol: rule.match.protocol } };
+          const bare = { ...base, match: { ...emptyMatch(), [field]: rule.match[field] } };
+          return [alone, bare].flatMap((stored) => [
+            ...ruleSaveOps(family, stored, cleared(stored, KEYS.filter((key) => key !== "protocol" && key !== "description" && key !== "set_mark")), CAPS15),
+            ...ruleSaveOps(family, stored, cleared(stored, KEYS.filter((key) => key !== "description" && key !== "set_mark")), CAPS15),
+          ]);
+        }),
+      ),
+    ]),
+  ];
+
+  const BUILDER = fileURLToPath(new URL("../../../../backend/vyos_builders/route/route_batch_builder.py", import.meta.url));
+  const builder = [...readFileSync(BUILDER, "utf8").matchAll(/^\s+def ((?:set|delete|create)_\w+)\(/gm)].map((m) => m[1]);
+
+  it("reads the builder file", () => {
+    assert.ok(builder.length >= 120, String(builder.length));
+  });
+
+  it("every builder op is emitted, and nothing else", () => {
+    const client = new Set(emitted().map((op) => op.op));
+    // An icmpv6 type is the only leaf of its node, whose delete is sent instead. The screen shows a loaded
+    // `recent` match and can only remove it whole (`delete_match_recent`): its two leaves have no control.
+    const NEVER = [
+      "delete_match_icmpv6_type",
+      "delete_match_recent_count",
+      "delete_match_recent_time",
+      "set_match_recent_count",
+      "set_match_recent_time",
+    ];
+    assert.deepEqual(builder.filter((op) => !client.has(op)).sort(), NEVER);
+    assert.deepEqual([...client].filter((op) => !builder.includes(op)), []);
+  });
+});
+
+/** The values a catalog text reads (`{name}`, `{count, plural, ...}`); the `{# rule}` inside a plural is not one. */
+const textValues = (text: unknown) => [...new Set([...String(text).matchAll(/\{(\w+)(?=[,}])/g)].map((m) => m[1]))].sort();
+const catalog = (locale: string, name: string) => JSON.parse(readFileSync(`messages/${locale}/${name}.json`, "utf8"));
+/** The values a flat problem carries. */
+const carried = (problem: object) => Object.entries(problem).filter(([name, value]) => name !== "key" && value !== undefined).map(([name]) => name).sort();
+
+describe("save check texts", () => {
+  const rule = (over: Partial<RouteRuleForm>, family: "route" | "route6" = "route", caps = CAPS15) =>
+    routeRuleProblem(family, null, { ...emptyRuleForm("20"), ...over }, caps, [10]);
+  const policy = (over: Partial<PolicyForm>) =>
+    policyProblem({ name: "P", description: "", default_log: false, interfaces: [], ...over }, ["PBR"], CAPS15);
+  // One problem of every key the two checks return. The description and quote texts are the policy's.
+  const POLICY = {
+    nameRequired: policy({ name: "" }),
+    nameInvalid: policy({ name: "a b" }),
+    nameTaken: policy({ name: "PBR" }),
+    descriptionQuote: policy({ description: "it's" }),
+    descriptionTooLong: policy({ description: "x".repeat(256) }),
+    descriptionMultiline: policy({ description: "a\nb" }),
+    interfacePatternInvalid: policy({ interfaces: ["eth 1"] }),
+    valueQuote: policy({ interfaces: ["eth'"] }),
+  };
+  const SHARED = {
+    descriptionQuote: rule({ description: "it's" }),
+    descriptionTooLong: rule({ description: "x".repeat(256) }),
+    descriptionMultiline: rule({ description: "a\nb" }),
+    valueQuote: rule({ source_address: "a'b" }),
+  };
+  const RULE = {
+    ruleNumberRequired: rule({ rule_number: "" }),
+    ruleNumberRange: rule({ rule_number: "0" }),
+    ruleNumberTaken: rule({ rule_number: "10" }),
+    sourceGroupConflict: rule({ source_group_address: "A", source_group_network: "N" }),
+    destinationGroupConflict: rule({ destination_group_address: "A", destination_group_domain: "D" }),
+    protocolInvalid: rule({ protocol: "256" }),
+    protocolNumberNegated: rule({ protocol: "!6" }),
+    portNeedsProtocol: rule({ source_port: "80" }),
+    tcpNeedsProtocolTcp: rule({ tcp_flags: ["syn"] }),
+    tcpFlagConflict: rule({ protocol: "tcp", tcp_flags: ["syn"], tcp_flags_not: ["syn"] }),
+    setTcpMssNeedsSyn: rule({ set_tcp_mss: "1400" }),
+    icmpNeedsProtocolIcmp: rule({ icmp_type: "8" }),
+    icmpv6NeedsProtocolIcmpv6: rule({ icmpv6_type: "echo-request" }, "route6"),
+    icmpv6TypeInvalid: rule({ protocol: "icmpv6", icmpv6_type: "256" }, "route6"),
+    icmpCodeRange: rule({ protocol: "icmp", icmp_type: "8", icmp_code: "256" }),
+    icmpTypeRange: rule({ protocol: "icmp", icmp_type: "256" }),
+    icmpTypeNameConflict: rule({ protocol: "icmp", icmp_type_name: "echo-request", icmp_type: "8" }),
+    icmpCodeNeedsType: rule({ protocol: "icmp", icmp_code: "0" }),
+    ttlRange: rule({ ttl_eq: "256" }),
+    hopLimitRange: rule({ hop_limit_gt: "256" }, "route6"),
+    tcpMssRange: rule({ protocol: "tcp", tcp_mss: "0" }),
+    packetLengthRange: rule({ packet_length: ["0"] }),
+    dscpRange: rule({ dscp: ["64"] }),
+    markRange: rule({ mark: "x" }),
+    connectionMarkRange: rule({ connection_mark: ["1-2"] }),
+    negationNotAllowed: rule({ dscp: ["!10"] }),
+    limitBurstRange: rule({ limit_burst: "x" }),
+    limitRateInvalid: rule({ limit_rate: "10/fortnight" }),
+    limitRateUnsupported: rule({ limit_rate: "10/second" }, "route", CAPS14),
+    geoipCountryUnknown: rule({ source_geoip_country_code: ["zz"] }),
+    geoipAsnRange: rule({ source_geoip_asn: ["0"] }),
+    geoipAsnCountryConflict: rule({ source_geoip_asn: ["64512"], source_geoip_country_code: ["de"] }),
+    weekdayInvalid: rule({ time_weekdays: ["Someday"] }),
+    setConnectionMarkRange: rule({ set_connection_mark: "x" }),
+    setDscpRange: rule({ set_dscp: "64" }),
+    setMarkRange: rule({ set_mark: "0" }),
+    setTableRange: rule({ set_table: "201" }),
+    setTcpMssRange: rule({ protocol: "tcp", tcp_flags: ["syn"], set_tcp_mss: "1" }),
+    setVrfTableConflict: rule({ set_vrf: "BLUE", set_table: "100" }),
+  };
+  /** Catalog entries that are not a save check: the fallbacks of a failed request. */
+  const FALLBACKS = ["updateFailed", "createFailed", "groupsLoadFailed"];
+
+  it("has one problem of every key, and the catalogs no other error", () => {
+    for (const problems of [POLICY, SHARED, RULE]) {
+      for (const [key, problem] of Object.entries(problems)) assert.equal(problem?.key, key, key);
+    }
+    for (const locale of ["en", "zh-CN"]) {
+      assert.deepEqual(Object.keys(catalog(locale, "routePolicy").policyErrors).sort(), Object.keys(POLICY).sort(), locale);
+      assert.deepEqual(
+        Object.keys(catalog(locale, "routeRuleModal").errors).filter((key) => !FALLBACKS.includes(key)).sort(),
+        Object.keys(RULE).sort(),
+        locale,
+      );
+    }
+  });
+
+  it("each text of both locales reads exactly the values its problem carries", () => {
+    for (const locale of ["en", "zh-CN"]) {
+      const { policyErrors } = catalog(locale, "routePolicy");
+      const { errors } = catalog(locale, "routeRuleModal");
+      for (const [texts, problems] of [[policyErrors, POLICY], [policyErrors, SHARED], [errors, RULE]] as const) {
+        for (const [key, problem] of Object.entries(problems)) {
+          assert.ok(problem, key);
+          assert.deepEqual(textValues(texts[key]), carried(problem), `${locale} ${key}`);
+        }
+      }
+    }
   });
 });

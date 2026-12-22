@@ -1,21 +1,15 @@
 {
-  "title": {
-    "edit": "Edit Rule {number} - Policy: {policyName}",
-    "create": "Create Rule for Policy: {policyName}"
-  },
-  "description": {
-    "edit": "Update the {family} policy rule",
-    "create": "Add a new rule to the {family} policy"
-  },
+  "editTitle": "Edit Rule #{number}",
+  "editDescription": "Rule {number} of policy {name}.",
+  "addDescription": "A new rule in policy {name}.",
   "examplePlaceholder": "e.g. {example}",
   "errors": {
     "updateFailed": "Failed to update rule",
-    "createFailed": "Failed to create rule",
+    "createFailed": "Failed to add rule",
     "groupsLoadFailed": "Failed to load firewall groups",
-    "ruleNumberRequired": "Rule number is required",
-    "ruleNumberRange": "Rule number must be a whole number from {min} to {max}",
-    "ruleNumberTaken": "This rule number is already used in the policy",
-    "descriptionTooLong": "Description must be at most {max} characters",
+    "ruleNumberRequired": "Enter a rule number",
+    "ruleNumberRange": "{value} is not a rule number: enter a whole number from {min} to {max}",
+    "ruleNumberTaken": "Rule {rule} already exists in this policy",
     "sourceGroupConflict": "Source can use only one of address group, network group and domain group",
     "destinationGroupConflict": "Destination can use only one of address group, network group and domain group",
     "protocolInvalid": "Protocol must be a name from the list or a whole number from {min} to {max}",
@@ -60,8 +54,7 @@
     "set": "Set Actions"
   },
   "basic": {
-    "ruleNumber": "Rule Number *",
-    "descriptionPlaceholder": "Rule description",
+    "ruleNumber": "Rule Number",
     "action": "Action",
     "disable": "Disable this rule",
     "log": "Enable logging for this rule"
@@ -89,11 +82,10 @@
     "inverse": "Inverse GeoIP match"
   },
   "protocol": {
-    "title": "Protocol",
     "protocol": "Protocol",
     "tcpMss": "TCP MSS",
     "tcpFlags": "TCP Flags",
-    "tcpFlagsNot": "TCP Flags (Not)",
+    "tcpFlagsNot": "TCP Flags Not Set",
     "byNumber": "Enter the protocol as a number"
   },
   "icmp": {
@@ -108,18 +100,18 @@
   "compare": {
     "ttlTitle": "TTL",
     "hopLimitTitle": "Hop Limit",
-    "eq": "Equal to (eq)",
-    "gt": "Greater than (gt)",
-    "lt": "Less than (lt)"
+    "eq": "Equal to",
+    "gt": "Greater than",
+    "lt": "Less than"
   },
   "packet": {
     "title": "Packet Characteristics",
     "type": "Packet Type",
     "fragment": "Fragment",
     "length": "Packet Length",
-    "lengthExclude": "Packet Length (Exclude)",
+    "lengthExclude": "Excluded Packet Length",
     "dscp": "DSCP",
-    "dscpExclude": "DSCP (Exclude)"
+    "dscpExclude": "Excluded DSCP"
   },
   "state": {
     "title": "Connection State & Marks",
@@ -158,15 +150,8 @@
     "removeRecent": "Remove recent match"
   },
   "actions": {
-    "connectionMark": "Connection Mark",
-    "mark": "Mark",
-    "dscp": "DSCP",
-    "tcpMss": "TCP MSS",
     "routingTable": "Routing Table",
     "mainTable": "Main table",
     "customTable": "Custom table"
-  },
-  "buttons": {
-    "createRule": "Create Rule"
   }
 }

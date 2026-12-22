@@ -6,7 +6,7 @@
 import type { PolicyListCapabilities, PolicyListKind } from "@/lib/api/policy-list";
 import { emptyRuleForm, type PolicyListRuleForm } from "@/lib/api/policy-list-save-ops";
 import { FeatureGroup } from "@/lib/api/user-management";
-import { nextRuleNumber } from "./route-rule-form";
+import { nextRuleNumber } from "@/lib/rule-list";
 
 /** The `policyList.kinds.*` catalog section holding a family's own sentences. */
 export const KIND_MESSAGES = {
@@ -31,11 +31,6 @@ export const REGEX_EXAMPLE: Record<PolicyListKind, string> = {
   "extcommunity-list": "rt 65000:100",
   "large-community-list": "65000:100:200",
 };
-
-/** The catalog key of a served rule action, or null for one the catalog has no text for. */
-export function actionMessageKey(action: string | null): "permit" | "deny" | null {
-  return action === "permit" || action === "deny" ? action : null;
-}
 
 /** The form a new rule opens with: the next free number of the served range and the first served action. */
 export function startingRuleForm(existingNumbers: number[], capabilities: PolicyListCapabilities): PolicyListRuleForm {

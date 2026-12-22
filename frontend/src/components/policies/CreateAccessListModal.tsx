@@ -1,12 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { AlertCircle } from "lucide-react";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { useTranslations } from "next-intl";
 import {
   accessListService,
@@ -16,32 +16,34 @@ import {
 import {
   accessListProblem,
   accessListRuleProblem,
-  descriptionMaxLength,
-  emptyRuleForm,
   isExtendedList,
-  ruleActions,
+  normalizeListForm,
+  normalizeRuleForm,
   type AccessListForm,
   type AccessListRuleForm,
 } from "@/lib/api/access-list-save-ops";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 import { AccessListRuleFields } from "./AccessListRuleFields";
-import { suggestedRuleNumber } from "./access-list-rule-form";
-import { familyLabel } from "./prefix-list-rule-form";
+import { startingRuleForm } from "./access-list-rule-form";
+import { familyLabel } from "@/lib/rule-list";
+
+const NAME_EXAMPLE = { ipv6: "MY-ACL" };
 
 interface CreateAccessListModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onSuccess: () => void;
+  /** Called with the name of the list the device now has. */
+  onSuccess: (name: string) => void;
   listType: AccessListType;
-  /** Numbers (IPv4) or names (IPv6) this family already has. */
+  /** Names this family already has. */
   existingNames: string[];
-  capabilities: AccessListCapabilitiesResponse | null;
+  capabilities: AccessListCapabilitiesResponse;
 }
 
 /**
- * Create a list and its first rule. The list commit (list ops take no rule
- * number) runs first; when the rule commit then fails, the list stays created
- * and a retry sends only the rule.
+ * Create a list and its first rule. The batch route refuses a list op in a
+ * request that carries a rule number, so the list commit runs first; when the
+ * rule commit then fails, the list stays created and a retry sends only the rule.
  */
 export function CreateAccessListModal({
   open,
@@ -52,132 +54,135 @@ export function CreateAccessListModal({
   capabilities,
 }: CreateAccessListModalProps) {
   const t = useTranslations("accessList");
-  const tl = useTranslations("accessList.listErrors");
-  const tr = useTranslations("accessList.ruleErrors");
   const tc = useTranslations("common");
-  const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState("basic");
   const [listForm, setListForm] = useState<AccessListForm>({ name: "", description: "" });
-  const [ruleForm, setRuleForm] = useState<AccessListRuleForm>(() =>
-    emptyRuleForm(suggestedRuleNumber([], capabilities), ruleActions(capabilities)[0]),
-  );
+  const [ruleForm, setRuleForm] = useState<AccessListRuleForm>(() => startingRuleForm([], capabilities));
   /** The list name once its commit succeeded. */
   const [created, setCreated] = useState<string | null>(null);
-  const family = familyLabel(listType);
   const ipv4 = listType === "ipv4";
   const extended = isExtendedList(capabilities, listType, created ?? listForm.name);
 
-  const handleSubmit = async () => {
+  const handleSubmit = async (event: FormEvent) => {
+    event.preventDefault();
     const listProblem = accessListProblem(listType, listForm, created ? null : existingNames, capabilities);
     if (listProblem) {
-      setError(tl(listProblem.key, { min: listProblem.min ?? "", max: listProblem.max ?? "" }));
+      setError(t(`errors.${listProblem.key}`, { ...listProblem }));
       setActiveTab("basic");
       return;
     }
     const ruleProblem = accessListRuleProblem(listType, extended, null, ruleForm, capabilities, []);
     if (ruleProblem) {
-      setError(tr(ruleProblem.key, { min: ruleProblem.min ?? "", max: ruleProblem.max ?? "" }));
+      setError(t(`errors.${ruleProblem.key}`, { ...ruleProblem }));
       setActiveTab("rule");
       return;
     }
-    setLoading(true);
+    setSaving(true);
     setError(null);
+    const name = created ?? normalizeListForm(listForm).name;
     // The list commit may succeed in this call; `created` is the value at the click.
     let listCreated = created !== null;
     try {
-      const name = created ?? listForm.name.trim();
-      if (!created) {
+      if (!listCreated) {
         await accessListService.createAccessList(listType, listForm);
         listCreated = true;
         setCreated(name);
       }
-      await accessListService.saveRule(listType, name, Number(ruleForm.rule_number.trim()), null, ruleForm);
-      onOpenChange(false);
-      onSuccess();
+      await accessListService.saveRule(listType, name, Number(normalizeRuleForm(listType, ruleForm).rule_number), null, ruleForm);
     } catch (err) {
-      setError((err as ApiError).message || (listCreated ? t("ruleModal.addFailed") : t("create.failed")));
+      const reason = caughtMessage(err, listCreated ? t("ruleModal.addFailed") : t("create.failed"));
+      // The list is on the device: say so above the device's reason for the rule.
+      setError(listCreated ? `${t("create.ruleFailed", { name })}\n${reason}` : reason);
+      if (listCreated) setActiveTab("rule");
+      return;
     } finally {
-      setLoading(false);
+      setSaving(false);
     }
+    onOpenChange(false);
+    onSuccess(name);
   };
 
   const handleOpenChange = (next: boolean) => {
-    if (!next && loading) return;
+    if (!next && saving) return;
     onOpenChange(next);
     // A list committed without its rule is on the device: show it.
-    if (!next && created) onSuccess();
+    if (!next && created) onSuccess(created);
   };
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>{t("create.title", { type: family })}</DialogTitle>
+          <DialogTitle>{t("create.title", { type: familyLabel(listType) })}</DialogTitle>
           <DialogDescription>{t("create.description")}</DialogDescription>
         </DialogHeader>
 
-        <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
-          <TabsList className="grid w-full grid-cols-2">
-            <TabsTrigger value="basic">{t("create.basic")}</TabsTrigger>
-            <TabsTrigger value="rule">{t("create.firstRule")}</TabsTrigger>
-          </TabsList>
+        <form noValidate onSubmit={handleSubmit} className="min-w-0 space-y-4">
+          <fieldset disabled={saving} className="min-w-0">
+            <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
+              <TabsList className="grid w-full grid-cols-2">
+                <TabsTrigger value="basic">{t("create.basic")}</TabsTrigger>
+                <TabsTrigger value="rule">{t("create.firstRule")}</TabsTrigger>
+              </TabsList>
 
-          <TabsContent value="basic" className="space-y-4 mt-4">
-            <div className="space-y-2">
-              <Label htmlFor="access-list-name">{ipv4 ? t("create.listNumber") : t("create.listName")} *</Label>
-              <Input
-                id="access-list-name"
-                inputMode={ipv4 ? "numeric" : undefined}
-                value={listForm.name}
-                onChange={(e) => setListForm((prev) => ({ ...prev, name: e.target.value }))}
-                placeholder={t("form.example", { value: ipv4 ? "100" : "MY-ACL" })}
-                disabled={loading || created !== null}
-              />
-            </div>
+              <TabsContent value="basic" className="space-y-4 mt-4">
+                <div className="space-y-2">
+                  <Label htmlFor="access-list-name">{ipv4 ? t("create.listNumber") : t("create.listName")} *</Label>
+                  <Input
+                    id="access-list-name"
+                    inputMode={ipv4 ? "numeric" : undefined}
+                    value={listForm.name}
+                    onChange={(e) => setListForm((prev) => ({ ...prev, name: e.target.value }))}
+                    placeholder={
+                      ipv4
+                        ? tc("rangePlaceholder", capabilities.ranges.ipv4_list)
+                        : t("form.example", { value: NAME_EXAMPLE.ipv6 })
+                    }
+                    disabled={created !== null}
+                    className="font-mono"
+                  />
+                </div>
 
-            <div className="space-y-2">
-              <Label htmlFor="access-list-description">{tc("description")}</Label>
-              <Input
-                id="access-list-description"
-                value={listForm.description}
-                maxLength={descriptionMaxLength(capabilities)}
-                onChange={(e) => setListForm((prev) => ({ ...prev, description: e.target.value }))}
-                placeholder={t("create.descriptionPlaceholder")}
-                disabled={loading || created !== null}
-              />
-            </div>
-          </TabsContent>
+                <div className="space-y-2">
+                  <Label htmlFor="access-list-description">{tc("description")}</Label>
+                  <Input
+                    id="access-list-description"
+                    value={listForm.description}
+                    maxLength={capabilities.description_max_length}
+                    onChange={(e) => setListForm((prev) => ({ ...prev, description: e.target.value }))}
+                    disabled={created !== null}
+                  />
+                </div>
+              </TabsContent>
 
-          <TabsContent value="rule" className="mt-4">
-            <AccessListRuleFields
-              idPrefix="access-list-create"
-              listType={listType}
-              extended={extended}
-              form={ruleForm}
-              onChange={setRuleForm}
-              ruleNumberLocked={false}
-              disabled={loading}
-              capabilities={capabilities}
-            />
-          </TabsContent>
-        </Tabs>
+              <TabsContent value="rule" className="mt-4">
+                <AccessListRuleFields
+                  idPrefix="access-list-create"
+                  listType={listType}
+                  extended={extended}
+                  form={ruleForm}
+                  onChange={setRuleForm}
+                  ruleNumberLocked={false}
+                  saving={saving}
+                  capabilities={capabilities}
+                />
+              </TabsContent>
+            </Tabs>
+          </fieldset>
 
-        {error && (
-          <div className="bg-destructive/10 border border-destructive/20 rounded-lg p-3 flex items-start gap-2">
-            <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-            <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
-          </div>
-        )}
+          <FormErrorLine message={error} />
 
-        <DialogFooter>
-          <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>
-            {tc("cancel")}
-          </Button>
-          <Button onClick={handleSubmit} disabled={loading}>
-            {loading ? tc("creating") : t("create.submit")}
-          </Button>
-        </DialogFooter>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>
+              {tc("cancel")}
+            </Button>
+            <Button type="submit" disabled={saving}>
+              {saving ? tc("creating") : t("page.createList")}
+            </Button>
+          </DialogFooter>
+        </form>
       </DialogContent>
     </Dialog>
   );

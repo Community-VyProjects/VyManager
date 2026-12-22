@@ -1,5 +1,5 @@
 {
-  "ruleCount": "{count, plural, one {# rule} other {# rules}}",
+  "addRule": "Add Rule",
   "page": {
     "title": "Prefix Lists",
     "totals": "{ipv4} IPv4 · {ipv6} IPv6",
@@ -10,25 +10,21 @@
     "createList": "Create Prefix List",
     "noListsMatch": "No lists match your search",
     "noListsConfigured": "No prefix lists configured",
-    "createFirst": "Create your first prefix list",
-    "addRule": "Add Rule",
     "searchRules": "Search rules...",
     "noRulesMatch": "No Rules Match Search",
     "noRulesConfigured": "No Rules Configured",
     "adjustSearch": "Try adjusting your search criteria",
     "addRulesHint": "Add rules to this prefix list to control route filtering",
-    "addFirstRule": "Add First Rule",
-    "noSelection": "No Prefix List Selected",
     "createToStart": "Create a prefix list to get started",
-    "selectFromSidebar": "Select a prefix list from the sidebar to view its rules",
+    "colOrder": "Order",
     "colRule": "Rule",
-    "colAction": "Action",
     "colPrefix": "Prefix",
     "colGe": "GE",
     "colLe": "LE",
     "editList": "Edit prefix list {name}",
     "deleteList": "Delete prefix list {name}",
-    "dragRule": "Drag rule {number}"
+    "dragRule": "Drag rule {number}",
+    "deleteRule": "Delete rule {number}"
   },
   "form": {
     "ruleNumber": "Rule Number",
@@ -36,86 +32,59 @@
     "permit": "Permit",
     "deny": "Deny",
     "ruleDescription": "Rule Description",
-    "ruleDescriptionPlaceholder": "Enter rule description (optional)",
-    "prefixCidr": "Prefix (CIDR)",
     "example": "e.g., {value}",
-    "geLabel": "GE (Greater-than-or-equal)",
-    "leLabel": "LE (Less-than-or-equal)"
+    "geLabel": "GE, the minimum prefix length",
+    "leLabel": "LE, the maximum prefix length"
   },
-  "listErrors": {
-    "nameRequired": "Enter a prefix list name",
-    "nameInvalid": "The name may only contain letters, digits, hyphens and underscores",
-    "nameTaken": "A prefix list with this name already exists",
-    "descriptionTooLong": "Description must be at most {max} characters"
-  },
-  "ruleErrors": {
-    "ruleNumberRequired": "Enter a rule number",
-    "ruleNumberRange": "Rule number must be a whole number from {min} to {max}",
-    "ruleNumberTaken": "This rule number is already in use",
-    "actionRequired": "Select an action",
-    "actionInvalid": "Action must be permit or deny",
-    "descriptionTooLong": "Description must be at most {max} characters",
-    "prefixRequired": "Enter a prefix",
-    "prefixInvalidIpv4": "Prefix must be an IPv4 network with no host bits set (e.g. 192.168.1.0/24)",
-    "prefixInvalidIpv6": "Prefix must be an IPv6 network with no host bits set (e.g. 2001:db8::/32)",
-    "geRange": "GE must be a whole number from {min} to {max}",
-    "leRange": "LE must be a whole number from {min} to {max}",
-    "geBelowLength": "GE cannot be less than the prefix length {length}",
-    "leBelowLength": "LE cannot be less than the prefix length {length}",
-    "geAboveLe": "GE must be less than or equal to LE",
-    "ruleDuplicate": "Rule {rule} already has the same action, description, prefix, GE and LE"
+  "errors": {
+    "nameRequired": "Enter a prefix list name.",
+    "nameInvalid": "{name} is not a valid name: use only letters, digits, hyphens and underscores.",
+    "nameTaken": "A prefix list named {name} already exists.",
+    "descriptionQuote": "The description contains the quote character {character}, which a config value cannot hold.",
+    "descriptionTooLong": "The description is longer than {max} bytes.",
+    "descriptionMultiline": "The description must be a single line.",
+    "ruleNumberRequired": "Enter a rule number.",
+    "ruleNumberRange": "{value} is not a rule number: enter a whole number from {min} to {max}.",
+    "ruleNumberTaken": "Rule {rule} already exists in this list.",
+    "actionRequired": "Select an action.",
+    "actionInvalid": "{value} is not an action this device takes.",
+    "prefixRequired": "Enter a prefix.",
+    "prefixInvalidIpv4": "{value} is not an IPv4 network with no host bits set, such as 192.168.1.0/24.",
+    "prefixInvalidIpv6": "{value} is not an IPv6 network with no host bits set, such as 2001:db8::/32.",
+    "geRange": "GE {value} is not a whole number from {min} to {max}.",
+    "leRange": "LE {value} is not a whole number from {min} to {max}.",
+    "geBelowLength": "GE cannot be less than the prefix length {length}.",
+    "leBelowLength": "LE cannot be less than the prefix length {length}.",
+    "geAboveLe": "GE must be less than or equal to LE.",
+    "ruleDuplicate": "Rule {rule} already has the same action, description, prefix, GE and LE."
   },
   "ruleModal": {
     "editTitle": "Edit Rule #{number}",
-    "addTitle": "Add Rule to {list}",
-    "editDescription": "Update this prefix list rule",
-    "addDescription": "Create a new rule for this prefix list",
+    "editDescription": "Rule {number} of prefix list {name}.",
+    "addDescription": "A new rule in prefix list {name}.",
     "updateFailed": "Failed to update rule",
-    "addFailed": "Failed to add rule",
-    "adding": "Adding...",
-    "addRule": "Add Rule"
-  },
-  "banner": {
-    "title": "Reorder in Progress",
-    "renumbered": "{count, plural, one {# rule will be renumbered} other {# rules will be renumbered}}",
-    "saveOrder": "Save Order"
+    "addFailed": "Failed to add rule"
   },
   "create": {
     "title": "Create {type} Prefix List",
-    "description": "Create a new prefix list with the first rule",
+    "description": "A new prefix list with its first rule.",
     "basic": "Basic",
     "firstRule": "First Rule",
     "listName": "Prefix List Name",
-    "descriptionPlaceholder": "Enter prefix list description (optional)",
     "failed": "Failed to create prefix list",
-    "submit": "Create Prefix List"
+    "ruleFailed": "Prefix list {name} was created, but its first rule could not be added."
   },
   "edit": {
     "title": "Edit Prefix List",
-    "description": "Update the description for this prefix list",
-    "leaveEmpty": "Leave empty to remove the description",
-    "failed": "Failed to update prefix list",
-    "updating": "Updating...",
-    "submit": "Update Prefix List"
+    "description": "The description of {type} prefix list {name}.",
+    "failed": "Failed to update prefix list"
   },
-  "delete": {
-    "title": "Delete Prefix List",
-    "description": "Are you sure you want to delete this prefix list? This action cannot be undone.",
-    "warning": "This will permanently delete the prefix list and all its rules",
-    "warningDetail": "Any route filtering configured with this prefix list will be affected.",
-    "failed": "Failed to delete prefix list",
-    "submit": "Delete Prefix List"
-  },
-  "deleteRule": {
-    "title": "Delete Prefix List Rule",
-    "description": "Are you sure you want to delete this rule? This action cannot be undone.",
-    "ruleBadge": "Rule {number}",
-    "prefixLabel": "Prefix:",
-    "geLabel": "GE:",
-    "leLabel": "LE:",
-    "warning": "This will permanently delete the rule",
-    "warningDetail": "Route filtering configured in this rule will be removed.",
-    "failed": "Failed to delete rule",
-    "submit": "Delete Rule"
+  "confirm": {
+    "deleteListTitle": "Delete Prefix List",
+    "deleteList": "Delete prefix list {name}?",
+    "deleteListFailed": "Failed to delete prefix list",
+    "deleteRuleTitle": "Delete Prefix List Rule",
+    "deleteRule": "Delete rule {number} from prefix list {name}?",
+    "deleteRuleFailed": "Failed to delete rule"
   }
 }

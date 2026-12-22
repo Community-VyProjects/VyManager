@@ -108,15 +108,13 @@
     "updateFailed": "更新规则失败"
   },
   "reorder": {
-    "title": "规则顺序已更改",
-    "renumbered": "{count} 条规则将被重新编号",
-    "saveOrder": "保存顺序",
     "failed": "保存规则顺序失败"
   },
   "errors": {
     "nameRequired": "请输入列表名称。",
     "nameQuote": "{name} 包含引号字符 {character}，配置值不能包含引号。",
     "nameInvalid": "{name} 不是有效的名称：只能使用字母、数字、连字符和下划线。",
+    "nameWhitespace": "{name} 不是有效的名称：不能包含空格或控制字符。",
     "nameTaken": "名为 {name} 的列表已存在。",
     "descriptionQuote": "描述包含引号字符 {character}，配置值不能包含引号。",
     "descriptionTooLong": "描述超过 {max} 字节。",

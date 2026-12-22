@@ -12,7 +12,8 @@ import {
   type PolicyListRuleProblemKey,
 } from "@/lib/api/policy-list-save-ops";
 import type { SaveIssue } from "@/lib/save-issue";
-import { REGEX_EXAMPLE, actionMessageKey } from "./policy-list-kinds";
+import { actionMessageKey } from "@/lib/rule-list";
+import { REGEX_EXAMPLE } from "./policy-list-kinds";
 
 interface PolicyListRuleFieldsProps {
   idPrefix: string;

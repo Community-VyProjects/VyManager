@@ -4,8 +4,8 @@ Provides all batch operations for ``policy prefix-list`` (list type ipv4) and
 ``policy prefix-list6`` (list type ipv6). The templates are the same on VyOS
 1.4 and 1.5. A list name outside the lab regex, a rule number, ge or le
 outside the lab range, a prefix the lab validator rejects (host bits set,
-zone index, a dotted IPv4 tail in an IPv6 prefix), an action outside permit/deny, or a description over 255
-characters raises ValueError before the op is queued.
+zone index, a dotted IPv4 tail in an IPv6 prefix), an action outside the lab values, a description over 255
+bytes, or a quote character in a description raises ValueError before the op is queued.
 """
 
 import ipaddress
@@ -13,6 +13,8 @@ import re
 from typing import Any, Dict, cast
 
 from vyos_builders.base import BatchBuilder
+from vyos_builders.value_checks import DESCRIPTION_MAX_LENGTH, choice
+from vyos_builders.value_checks import description as _description
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.prefix_list.prefix_list import PrefixListMapper
 
@@ -23,12 +25,11 @@ RANGES: Dict[str, Dict[str, int]] = {
     "prefix_length_ipv4": {"min": 0, "max": 32},
     "prefix_length_ipv6": {"min": 0, "max": 128},
 }
-DESCRIPTION_MAX_LENGTH = 255
 
 # Lab tag regex of a prefix-list / prefix-list6 name.
 _NAME = re.compile(r"[-_a-zA-Z0-9]+", re.ASCII)
 # ASCII: a Unicode digit is not a number the lab takes.
-_DECIMAL = re.compile(r"\d{1,6}", re.ASCII)
+_DECIMAL = re.compile(r"\d{1,10}", re.ASCII)
 # Prefix length as the lab takes it: no leading zero (/016 is rejected).
 _PREFIX_LENGTH = re.compile(r"0|[1-9]\d{0,2}", re.ASCII)
 
@@ -67,13 +68,6 @@ def _prefix(list_type: str, value: str) -> str:
             ipaddress.IPv4Network(value, strict=True)
     except ValueError:
         raise ValueError(f"prefix must be an {family} prefix with no host bits set") from None
-    return value
-
-
-def _description(value: str) -> str:
-    # Lab regex `.{0,255}`: `.` takes no line break.
-    if len(value) > DESCRIPTION_MAX_LENGTH or "\n" in value or "\r" in value:
-        raise ValueError(f"description must be one line of at most {DESCRIPTION_MAX_LENGTH} characters")
     return value
 
 
@@ -140,8 +134,7 @@ class PrefixListBatchBuilder(BatchBuilder):
 
     def set_rule_action(self, list_type: str, name: str, rule: str, value: str) -> "PrefixListBatchBuilder":
         mapper = self._rule(list_type, name, rule)
-        if value not in mapper.rule_action_values():
-            raise ValueError("action must be permit or deny")
+        value = choice("action", value, mapper.rule_action_values())
         return self.add_set(mapper.get_rule_action(list_type, name, rule, value))
 
     def set_rule_description(self, list_type: str, name: str, rule: str, value: str) -> "PrefixListBatchBuilder":

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { PolicyListCapabilities } from "@/lib/api/policy-list";
-import { actionMessageKey, startingRuleForm } from "./policy-list-kinds";
+import { startingRuleForm } from "./policy-list-kinds";
 
 function caps(over: Partial<PolicyListCapabilities> = {}): PolicyListCapabilities {
   return {
@@ -29,13 +29,5 @@ describe("startingRuleForm", () => {
 
   it("takes whichever action the device serves first", () => {
     assert.equal(startingRuleForm([], caps({ values: { rule_actions: ["deny", "permit"] } })).action, "deny");
-  });
-});
-
-describe("actionMessageKey", () => {
-  it("names the catalog key of a served action and nothing else", () => {
-    assert.equal(actionMessageKey("permit"), "permit");
-    assert.equal(actionMessageKey("deny"), "deny");
-    assert.equal(actionMessageKey("accept"), null);
   });
 });
