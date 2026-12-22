@@ -681,11 +681,16 @@ describe("the instance dialog while it saves or the key setup works", () => {
     assert.doesNotMatch(source, /forceMount/);
   });
 
-  it("is told by the setup from its busy state, which no ended run can clear for another", () => {
+  it("is told by each change of the setup when it starts and ends, one change at a time", () => {
     const setup = readFileSync("src/components/monitoring/SSHKeySetup.tsx", "utf8");
     assert.match(setup, /const busy = generating \|\| marking \|\| deleting;/);
-    assert.match(setup, /useEffect\(\(\) => \{\n\s*onBusyChange\?\.\(busy\);\n\s*return \(\) => onBusyChange\?\.\(false\);\n\s*\}, \[busy, onBusyChange\]\);/);
-    assert.equal(setup.match(/onBusyChange\?\.\(/g)?.length, 2);
+    // Each change reports its start before its first await and its end in `finally`; no effect relays it.
+    for (const name of ["Generating", "Marking", "Deleting"]) {
+      assert.ok(setup.includes(`    onBusyChange?.(true);\n    try {\n      set${name}(true);`), name);
+      assert.ok(setup.includes(`    } finally {\n      set${name}(false);\n      onBusyChange?.(false);\n    }`), name);
+    }
+    assert.equal(setup.match(/onBusyChange\?\.\(/g)?.length, 6);
+    assert.doesNotMatch(setup, /useEffect\(\(\) => \{\n\s*onBusyChange/);
     // A second change does not start while one runs.
     for (const [handler, guard] of [
       ["handleGenerate", "busy || generationBlocked"],

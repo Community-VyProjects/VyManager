@@ -84,19 +84,15 @@ export function InstanceCard({
         </div>
 
         <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2">
-          {/* Reachability (API + creds) — shown for active instances we poll */}
-          {instance.is_active && reachability && (
-            <ReachabilityDot state={reachability} showLabel />
-          )}
+          {/* Reachability (API + creds) of an instance we poll; an inactive one says so the same way */}
+          {instance.is_active
+            ? reachability && <ReachabilityDot state={reachability} showLabel />
+            : !isActive && <ReachabilityDot state="inactive" showLabel />}
 
-          {/* Status Badge */}
           {isActive && (
             <Badge variant="default" className="bg-primary">
               {t("connected")}
             </Badge>
-          )}
-          {!instance.is_active && !isActive && (
-            <Badge variant="secondary">{t("reachability.inactive")}</Badge>
           )}
 
           {/* Instance Management Dropdown */}

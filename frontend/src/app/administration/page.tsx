@@ -158,7 +158,7 @@ function AdministrationPageInner() {
             </TabsTrigger>
             <TabsTrigger value="tokens" className="flex items-center gap-2">
               <Key className="h-4 w-4" />
-              {t("page.tabs.tokens")}
+              {t("tokens.title")}
             </TabsTrigger>
             {canManage && (
               <TabsTrigger value="backup" className="flex items-center gap-2">

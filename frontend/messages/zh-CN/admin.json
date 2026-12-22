@@ -6,7 +6,6 @@
       "instance": "此路由器",
       "users": "用户",
       "authentication": "认证",
-      "tokens": "API 令牌",
       "backup": "备份"
     },
     "loadFailed": "加载实例失败",

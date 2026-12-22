@@ -85,17 +85,13 @@ export function SSHKeySetup({
     };
   }, [instanceId, t]);
 
-  // One change at a time: its buttons wait, and the dialog around the setup is told.
+  // One change at a time: its buttons wait, and each change tells the dialog around the setup when
+  // it starts and when it ends. The dialog keeps the setup mounted meanwhile.
   const busy = generating || marking || deleting;
-
-  // The report follows the state itself, so a run that ends cannot clear it for one still running.
-  useEffect(() => {
-    onBusyChange?.(busy);
-    return () => onBusyChange?.(false);
-  }, [busy, onBusyChange]);
 
   const handleGenerate = async () => {
     if (busy || generationBlocked) return;
+    onBusyChange?.(true);
     try {
       setGenerating(true);
       setError(null);
@@ -118,6 +114,7 @@ export function SSHKeySetup({
       }
     } finally {
       setGenerating(false);
+      onBusyChange?.(false);
     }
   };
 
@@ -129,6 +126,7 @@ export function SSHKeySetup({
 
   const handleMarkConfigured = async () => {
     if (busy) return;
+    onBusyChange?.(true);
     try {
       setMarking(true);
       setError(null);
@@ -138,11 +136,13 @@ export function SSHKeySetup({
       setError(answeredMessage(err, t("sshKey.markFailed")));
     } finally {
       setMarking(false);
+      onBusyChange?.(false);
     }
   };
 
   const handleDelete = async () => {
     if (busy) return;
+    onBusyChange?.(true);
     try {
       setDeleting(true);
       setError(null);
@@ -152,6 +152,7 @@ export function SSHKeySetup({
       setError(answeredMessage(err, t("sshKey.deleteFailed")));
     } finally {
       setDeleting(false);
+      onBusyChange?.(false);
     }
   };
 

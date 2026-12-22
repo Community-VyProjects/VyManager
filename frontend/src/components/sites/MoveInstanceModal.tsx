@@ -121,14 +121,7 @@ export function MoveInstanceModal({
                 <SelectContent>
                   {availableSites.map((site) => (
                     <SelectItem key={site.id} value={site.id}>
-                      <div>
-                        <p className="font-medium">{site.name}</p>
-                        {site.description && (
-                          <p className="text-xs text-muted-foreground">
-                            {site.description}
-                          </p>
-                        )}
-                      </div>
+                      {site.name}
                     </SelectItem>
                   ))}
                 </SelectContent>

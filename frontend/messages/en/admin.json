@@ -6,7 +6,6 @@
       "instance": "This router",
       "users": "Users",
       "authentication": "Authentication",
-      "tokens": "API Tokens",
       "backup": "Backup"
     },
     "loadFailed": "Failed to load instance",
