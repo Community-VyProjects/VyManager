@@ -185,7 +185,7 @@ class InstanceCreateRequest(BaseModel):
     host: str = Field(..., min_length=1, description="VyOS device IP or hostname")
     port: int = Field(default=443, ge=1, le=65535, description="VyOS API port")
     api_key: str = Field(..., min_length=1, description="VyOS API key")
-    vyos_version: str = Field(..., description="VyOS version (1.4 or 1.5)")
+    vyos_version: str = Field(..., min_length=1, description="VyOS version (1.4 or 1.5)")
     protocol: Literal["http", "https"] = Field(default="https", description="Protocol (http or https)")
     verify_ssl: bool = Field(default=False, description="Verify SSL certificate")
     is_active: bool = Field(default=True, description="Whether instance is active")
@@ -204,7 +204,7 @@ class InstanceUpdateRequest(BaseModel):
     host: Optional[str] = Field(None, min_length=1, description="VyOS device IP or hostname")
     port: Optional[int] = Field(None, ge=1, le=65535, description="VyOS API port")
     api_key: Optional[str] = Field(None, min_length=1, description="VyOS API key")
-    vyos_version: Optional[str] = Field(None, description="VyOS version (1.4 or 1.5)")
+    vyos_version: Optional[str] = Field(None, min_length=1, description="VyOS version (1.4 or 1.5)")
     protocol: Optional[Literal["http", "https"]] = Field(None, description="Protocol (http or https)")
     verify_ssl: Optional[bool] = Field(None, description="Verify SSL certificate")
     is_active: Optional[bool] = Field(None, description="Whether instance is active")
@@ -884,7 +884,6 @@ async def create_site(request: Request, body: SiteCreateRequest, conn: asyncpg.C
     Create a new site.
 
     Only site ADMIN users can create sites.
-    During onboarding (no sites exist), any authenticated user can create the first site.
     """
     if not hasattr(request.state, "user") or not request.state.user:
         raise HTTPException(status_code=401, detail="Not authenticated")
@@ -894,21 +893,17 @@ async def create_site(request: Request, body: SiteCreateRequest, conn: asyncpg.C
     user_id = user["id"]
 
     try:
-        # Check if this is the first site (onboarding)
-        site_count = await conn.fetchval("SELECT COUNT(*) FROM sites")
-        is_first_site = site_count == 0
+        # Check user is site ADMIN. Onboarding's first user is one before it creates the first site.
+        user_role = await conn.fetchval(
+            "SELECT role FROM users WHERE id = $1",
+            user_id
+        )
 
-        # If not first site, verify user is site ADMIN
-        if not is_first_site:
-            user_role = await conn.fetchval(
-                "SELECT role FROM users WHERE id = $1",
-                user_id
+        if user_role != "ADMIN":
+            raise HTTPException(
+                status_code=403,
+                detail="Only site ADMIN users can create sites"
             )
-            if user_role != "ADMIN":
-                raise HTTPException(
-                    status_code=403,
-                    detail="Only site ADMIN users can create sites"
-                )
 
         # Generate site ID
         import secrets

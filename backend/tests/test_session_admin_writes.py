@@ -6,6 +6,7 @@ then receives the router's stored API key. The handlers now refuse it before any
 """
 
 import asyncio
+from datetime import datetime, timezone
 from types import SimpleNamespace
 from typing import Any, cast
 
@@ -15,6 +16,8 @@ from fastapi.routing import APIRoute
 from pydantic import ValidationError
 
 from routers.session import session as session_router
+
+NOW = datetime(2026, 1, 1, tzinfo=timezone.utc)
 
 INSTANCE_FIELDS = {
     "site_id": "site-1",
@@ -113,7 +116,7 @@ def test_the_write_list_covers_every_site_and_instance_write_route():
 
 @pytest.mark.parametrize(
     "fields",
-    [{"site_id": ""}, {"host": ""}, {"api_key": ""}, {"protocol": "ftp"}, {"protocol": ""}, {"name": ""}],
+    [{"site_id": ""}, {"host": ""}, {"api_key": ""}, {"vyos_version": ""}, {"protocol": "ftp"}, {"protocol": ""}, {"name": ""}],
 )
 def test_an_instance_update_refuses_an_empty_or_unknown_value(fields):
     with pytest.raises(ValidationError):
@@ -122,7 +125,7 @@ def test_an_instance_update_refuses_an_empty_or_unknown_value(fields):
 
 @pytest.mark.parametrize(
     "fields",
-    [{"site_id": ""}, {"host": ""}, {"api_key": ""}, {"protocol": "ftp"}, {"name": ""}],
+    [{"site_id": ""}, {"host": ""}, {"api_key": ""}, {"vyos_version": ""}, {"protocol": "ftp"}, {"name": ""}],
 )
 def test_an_instance_create_refuses_an_empty_or_unknown_value(fields):
     with pytest.raises(ValidationError):
@@ -192,3 +195,47 @@ def test_updating_a_site_deleted_meanwhile_is_not_found(monkeypatch):
             asyncio.run(session_router.update_site(_request(), "site-1", body, cast(Any, _Conn())))
         assert missing.value.status_code == 404
         assert missing.value.detail == "Site not found"
+
+
+@pytest.mark.parametrize("site_count", [0, 3])
+@pytest.mark.parametrize("role", ["USER", None])
+def test_only_an_admin_creates_a_site_even_when_none_exists(role, site_count):
+    """No first-site exception (#2144): onboarding's first user is ADMIN before it creates the site."""
+
+    class _Conn:
+        def __init__(self):
+            self.inserts: list[str] = []
+
+        async def fetchval(self, query, *args):
+            return site_count if "COUNT" in query else role
+
+        async def fetchrow(self, query, *args):
+            self.inserts.append(query)
+            return None
+
+    conn = _Conn()
+    body = session_router.SiteCreateRequest.model_validate({"name": "HQ"})
+    with pytest.raises(HTTPException) as refused:
+        asyncio.run(session_router.create_site(_request(), body, cast(Any, conn)))
+    assert refused.value.status_code == 403
+    assert refused.value.detail == "Only site ADMIN users can create sites"
+    assert conn.inserts == []
+
+
+def test_an_admin_creates_the_first_site():
+    class _Conn:
+        def __init__(self):
+            self.inserts: list[tuple] = []
+
+        async def fetchval(self, query, *args):
+            return 0 if "COUNT" in query else "ADMIN"
+
+        async def fetchrow(self, query, *args):
+            self.inserts.append(args)
+            return {"id": args[0], "name": "HQ", "description": None, "createdAt": NOW, "updatedAt": NOW}
+
+    conn = _Conn()
+    body = session_router.SiteCreateRequest.model_validate({"name": "HQ"})
+    site = asyncio.run(session_router.create_site(_request(), body, cast(Any, conn)))
+    assert site.name == "HQ"
+    assert len(conn.inserts) == 1
