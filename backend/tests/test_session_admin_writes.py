@@ -56,6 +56,7 @@ def _writes(request: Request, conn: Any) -> dict:
             request, "inst-1", router.InstanceUpdateRequest.model_validate({"host": "198.51.100.9", "protocol": "http"}), conn
         ),
         "delete_instance": lambda: router.delete_instance(request, "inst-1", conn),
+        "reset_api_certificate": lambda: router.reset_api_certificate(request, "inst-1", conn),
         "revoke_auth_session": lambda: router.revoke_auth_session(
             request, router.RevokeSessionRequest(session_token="t"), conn
         ),
@@ -111,7 +112,7 @@ def test_the_write_list_covers_every_site_and_instance_write_route():
         and {"POST", "PUT", "PATCH", "DELETE"} & (route.methods or set())
         and ("/sites" in route.path or "/instances" in route.path)
     }
-    assert routed == {name for name in WRITES if name.endswith(("_site", "_instance"))}
+    assert routed == {name for name in WRITES if name.endswith(("_site", "_instance", "_api_certificate"))}
 
 
 @pytest.mark.parametrize(

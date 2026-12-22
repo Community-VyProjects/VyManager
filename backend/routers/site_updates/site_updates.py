@@ -35,6 +35,7 @@ from fastapi_permissions import require_read_permission
 from org_scope import org_enforcement_enabled, org_id_from_state, request_scoped_conn
 from rbac_permissions import FeatureGroup, PermissionLevel, check_permission
 from system_updates import SystemUpdatesInfo, parse_system_updates
+from utils import api_cert
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.system.updates import SystemUpdatesMapper
 from vyos_service import VyOSDeviceConfig, VyOSService
@@ -116,13 +117,15 @@ def _check_one_instance(inst: asyncpg.Record) -> InstanceUpdateStatus:
     )
 
     try:
+        protocol = inst["protocol"] or "https"
+        port = inst["port"] or 443
         config = VyOSDeviceConfig(
             hostname=inst["host"],
             apikey=inst["apiKey"] or "",
             version=inst["vyosVersion"] or "1.5",
-            protocol=inst["protocol"] or "https",
-            port=inst["port"] or 443,
-            verify=inst["verifySsl"] or False,
+            protocol=protocol,
+            port=port,
+            verify=api_cert.verify_for(inst["id"], inst["host"], port, protocol, inst["verifySsl"]),
             timeout=inst["timeout"] or 10,
         )
         service = VyOSService(config)

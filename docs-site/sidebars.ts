@@ -68,6 +68,7 @@ const sidebars: SidebarsConfig = {
         'operations/backups',
         'operations/upgrades',
         'operations/reverse-proxy',
+        'operations/hosted-router-access',
         'operations/troubleshooting',
       ],
     },

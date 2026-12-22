@@ -86,7 +86,7 @@ def test_1_4_batch_with_flag_on_commits_once_without_a_timer(monkeypatch):
     service.device.configure_multiple_op = lambda op_path: sent.append(op_path) or ApiResponse(
         status=200, request={}, result={}, error=False,
     )
-    monkeypatch.setattr("vyos_service._requests.post", _no_confirm_post)
+    monkeypatch.setattr("vyos_service.api_cert.post", _no_confirm_post)
 
     response = service.execute_batch(_batch("1.4"))
 
@@ -120,7 +120,7 @@ def test_1_5_and_rolling_batch_arms_the_timer(monkeypatch, version):
         posted.append((url, data["data"]))
         return _JsonResp(200, {"success": True, "data": "Initialized commit-confirm", "error": None})
 
-    monkeypatch.setattr("vyos_service._requests.post", _post)
+    monkeypatch.setattr("vyos_service.api_cert.post", _post)
 
     response = service.execute_batch(_batch(version))
 
@@ -134,7 +134,7 @@ def test_1_5_and_rolling_batch_arms_the_timer(monkeypatch, version):
 def test_rejected_commit_confirm_returns_the_vyos_error_not_a_transport_error(monkeypatch):
     service = _service("1.5")
     monkeypatch.setattr(
-        "vyos_service._requests.post",
+        "vyos_service.api_cert.post",
         lambda url, data, verify, timeout: _JsonResp(
             400, {"success": False, "error": "[[service dhcp-server]] failed\nCommit failed\n", "data": None},
         ),
@@ -164,7 +164,7 @@ def test_unreachable_api_returns_a_fixed_message_without_the_url(monkeypatch):
         reason = urllib3.exceptions.NewConnectionError(HTTPSConnection("lab", 443), "Failed to establish a new connection: [Errno 111] Connection refused")
         raise requests.exceptions.ConnectionError(urllib3.exceptions.MaxRetryError(pool, url, reason))
 
-    monkeypatch.setattr("vyos_service._requests.post", _refused)
+    monkeypatch.setattr("vyos_service.api_cert.post", _refused)
 
     response = _service("1.5").execute_batch(_batch("1.5"))
 
@@ -179,7 +179,7 @@ def test_dropped_connection_returns_a_fixed_message_without_the_url(monkeypatch)
     def _dropped(url, data, verify, timeout):
         raise requests.exceptions.ConnectionError(f"('Connection aborted.', RemoteDisconnected()) {url}")
 
-    monkeypatch.setattr("vyos_service._requests.post", _dropped)
+    monkeypatch.setattr("vyos_service.api_cert.post", _dropped)
 
     response = _service("1.5").execute_batch(_batch("1.5"))
 
@@ -191,7 +191,7 @@ def test_non_json_reply_is_a_502_with_an_unknown_outcome(monkeypatch):
     """An unparsable reply says nothing about the commit, so the timer may be armed."""
     from vyos_service import UNANSWERED_COMMIT_CONFIRM_NOTICE
 
-    monkeypatch.setattr("vyos_service._requests.post", lambda url, data, verify, timeout: _JsonResp(502, None))
+    monkeypatch.setattr("vyos_service.api_cert.post", lambda url, data, verify, timeout: _JsonResp(502, None))
 
     response = _service("1.5").execute_batch(_batch("1.5"))
 
@@ -204,7 +204,7 @@ def test_rejected_confirm_returns_the_vyos_error_and_keeps_the_timer(monkeypatch
     service = _service("1.5")  # registers the instance with its router first
     commit_confirm_state.set_active("inst-1451", 3)
     monkeypatch.setattr(
-        "vyos_service._requests.post",
+        "vyos_service.api_cert.post",
         lambda url, data, verify, timeout: _JsonResp(
             400, {"success": False, "error": "'confirm' is not a valid operation", "data": None},
         ),
@@ -221,7 +221,7 @@ def test_confirm_clears_the_timer(monkeypatch):
     service = _service("1.5")  # registers the instance with its router first
     commit_confirm_state.set_active("inst-1451", 3)
     monkeypatch.setattr(
-        "vyos_service._requests.post",
+        "vyos_service.api_cert.post",
         lambda url, data, verify, timeout: _JsonResp(200, {"success": True, "data": "Reload timer stopped\n"}),
     )
 
@@ -438,7 +438,7 @@ def test_commit_confirm_url_brackets_an_ipv6_host(monkeypatch):
         urls.append(url)
         return _JsonResp(200, {"success": True, "data": "", "error": None})
 
-    monkeypatch.setattr("vyos_service._requests.post", post)
+    monkeypatch.setattr("vyos_service.api_cert.post", post)
     service = VyOSService(VyOSDeviceConfig(
         hostname="fd00::1", apikey="key", version="1.5", instance_id="inst-1451",
         commit_confirm_enabled=True, commit_confirm_minutes=3,

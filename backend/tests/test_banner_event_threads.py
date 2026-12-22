@@ -189,7 +189,7 @@ def _confirm_service(monkeypatch, status_code, body):
 
     service = VyOSService(VyOSDeviceConfig(hostname="lab", apikey="key", version="1.5", instance_id="inst-1703"))
     commit_confirm_state.set_active("inst-1703", 3)
-    monkeypatch.setattr("vyos_service._requests.post", lambda url, data, verify, timeout: _JsonResp(status_code, body))
+    monkeypatch.setattr("vyos_service.api_cert.post", lambda url, data, verify, timeout: _JsonResp(status_code, body))
     emitted = []
     monkeypatch.setattr("vyos_service.event_manager.emit", lambda *args: emitted.append(args[:2]))
     return service, emitted

@@ -2,14 +2,12 @@ import json
 import logging
 import os
 import time
-import warnings
 from abc import ABC
 from dataclasses import dataclass
 from typing import Tuple, List, Union, Dict, Any, Optional
 import ipaddress
 
 import requests
-import urllib3
 from requests.exceptions import (
     HTTPError,
     ConnectionError,
@@ -17,6 +15,8 @@ from requests.exceptions import (
     RequestException,
     JSONDecodeError,
 )
+
+from utils.api_cert import TlsVerify, request as send_request
 
 logger = logging.getLogger("pyvyos")
 
@@ -50,7 +50,7 @@ class RestClient(ABC):
     apikey: str
     protocol: str
     port: int
-    verify: bool
+    verify: TlsVerify
     timeout: int
 
     def __init__(
@@ -59,7 +59,7 @@ class RestClient(ABC):
         apikey: str,
         protocol: str = "https",
         port: int = 443,
-        verify: bool = False,
+        verify: TlsVerify = False,
         timeout: int = 10,
     ):
         """
@@ -68,7 +68,7 @@ class RestClient(ABC):
             apikey: API key for authentication
             protocol: Protocol (http/https)
             port: Access port
-            verify: Verify SSL certificates
+            verify: Verify SSL certificates, or the context that checks the pinned certificate
             timeout: Request timeout in seconds
         """
         super().__init__()
@@ -302,27 +302,16 @@ class RestClient(ABC):
         cls,
         url: str,
         method: str,
-        verify: bool,
+        verify: TlsVerify,
         timeout: int,
         payload: Dict,
         headers: Dict,
     ) -> requests.Response:
         """Sends HTTP request with error handling."""
         try:
-            if not verify:
-                with warnings.catch_warnings():
-                    warnings.simplefilter("ignore", urllib3.exceptions.InsecureRequestWarning)
-                    return requests.request(
-                        method=method.upper(),
-                        url=url,
-                        verify=verify,
-                        data=payload,
-                        timeout=timeout,
-                        headers=headers,
-                    )
-            return requests.request(
-                method=method.upper(),
-                url=url,
+            return send_request(
+                method.upper(),
+                url,
                 verify=verify,
                 data=payload,
                 timeout=timeout,

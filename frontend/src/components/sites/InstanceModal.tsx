@@ -54,6 +54,7 @@ import {
   type GeneratedApiKey,
   type InstanceDraft,
 } from "./sites-form";
+import { ApiCertificatePin } from "./ApiCertificatePin";
 import { HttpWarning } from "./HttpWarning";
 import { PrepareRouterBlock } from "./PrepareRouterBlock";
 
@@ -367,6 +368,14 @@ export function InstanceModal({
                   onChange={(timeout) => patch({ timeout })}
                   range={INSTANCE_RANGES.timeout}
                 />
+
+                {/* Pinned only where no CA vouches for the certificate: HTTPS with "Verify SSL" off, as saved. */}
+                {isAdmin && existing && existing.protocol === "https" && !existing.verify_ssl && (
+                  <div className="border-t pt-4 space-y-3">
+                    <p className="text-sm font-medium">{t("apiCertificate.title")}</p>
+                    <ApiCertificatePin key={existing.id} instanceId={existing.id} instanceName={existing.name} />
+                  </div>
+                )}
               </TabsContent>
 
               <TabsContent value="ssh" className="space-y-4 mt-4">

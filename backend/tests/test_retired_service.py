@@ -338,7 +338,7 @@ def test_a_rollback_timer_armed_while_the_row_is_changed_is_the_old_routers(old,
             return {"success": True, "data": "", "error": None}
 
     held = _Held(_Posted())
-    monkeypatch.setattr("vyos_service._requests.post", held)
+    monkeypatch.setattr("vyos_service.api_cert.post", held)
     commit = _thread(lambda: old.execute_batch(_Batch()).status)
     retired = None
     try:

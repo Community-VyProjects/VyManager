@@ -10,6 +10,7 @@ import device_keys
 import session_vyos_service
 import vyos_service
 from pyvyos.core.device import VyDevice
+from utils import api_cert
 from pyvyos.core.rest_client import ApiResponse
 
 
@@ -31,6 +32,7 @@ def _reset_router_state() -> None:
         commit_confirm_state._known_actions.clear()
     commit_confirm_state.detach_store()
     candidate_state.reset()
+    api_cert.reset()
     config_revisions.reset()
     with config_state._lock:
         config_state._saved_config_snapshots.clear()

@@ -29,7 +29,7 @@ class _Reply:
 def armed(monkeypatch):
     """A timer Alice started on the row's router; ``sent`` lists what reached the router."""
     sent, emitted, noted, deleted = [], [], [], []
-    monkeypatch.setattr("vyos_service._requests.post", lambda url, data, verify, timeout: (sent.append(url), _Reply())[1])
+    monkeypatch.setattr("vyos_service.api_cert.post", lambda url, data, verify, timeout: (sent.append(url), _Reply())[1])
     monkeypatch.setattr("vyos_service.event_manager.emit", lambda *args: emitted.append(args[1]))
     monkeypatch.setattr("vyos_service.config_commits.confirmed", lambda *args, **kwargs: noted.append(kwargs.get("actor_id")))
     monkeypatch.setattr(commit_confirm_state._store, "delete", lambda session: deleted.append(session.device_key))
