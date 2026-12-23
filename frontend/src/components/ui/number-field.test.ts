@@ -187,12 +187,15 @@ describe("shared range check", () => {
       const source = read(`src/lib/api/${name}-save-ops.ts`);
       assert.doesNotMatch(source, /from "\.\/ndp-proxy-save-ops"/, name);
       assert.doesNotMatch(source, /function (inRange|outOfRange|wholeIn|parsePort|integer|ospfv3Int)\b/, name);
-      // No file compares a value with a bound itself, in either order, destructured or through a path;
-      // qosNextId walks a range to find a free id, so its body is left out. An arrow (`=> r.max`) is not a compare.
+      // No file compares a value with a bound itself. qosNextId walks a range to find a free id, so its
+      // body is left out. These patterns catch a bound read through a path (`range.min`, `range?.max`,
+      // `caps.ranges.mtu.max`) on either side of the operator, and a destructured `min` on either side;
+      // a bare `> max` is left alone, because QoS and router-advert compare a leaf with a local `max`.
       const checked = name === "qos" ? source.replace(/export function qosNextId\([\s\S]*?\n}\n/, "") : source;
-      assert.doesNotMatch(checked, /(?<!=)[<>]=?\s*(\w+\.)+(min|max)\b(?!\()/, name);
-      assert.doesNotMatch(checked, /\b(\w+\.)+(min|max)\s*[<>]=?\s/, name);
-      assert.doesNotMatch(checked, /[<>]=?\s*min\b[^;\n]*[<>]=?\s*max\b/, name);
+      assert.doesNotMatch(checked, /(?<![=<>])[<>]=?\s*(\w+\??\.)+(min|max)\b(?!\s*\()/, name);
+      assert.doesNotMatch(checked, /(\w+\??\.)+(min|max)\s*[<>]=?/, name);
+      assert.doesNotMatch(checked, /<=?\s*min\b(?!\s*\()/, name);
+      assert.doesNotMatch(checked, /\bmin\s*<=?\s/, name);
       // Nor checks digits itself before a compare: the whole-number test is the shared helper's.
       if (name === "nhrp") assert.doesNotMatch(source, /\\d\+\$\/\.test\(/, name);
       assert.doesNotMatch(source, privateRange, name);

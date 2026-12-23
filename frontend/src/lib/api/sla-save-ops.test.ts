@@ -10,7 +10,6 @@ import {
 } from "./sla-save-ops";
 import { slaService, type SLAConfig } from "./sla";
 import { apiClient } from "./client";
-import { parseWhole } from "../validators/number-range";
 
 const RANGE = { min: 1, max: 65535 };
 
@@ -31,11 +30,13 @@ function save(original: SLAConfig, patch: Partial<SLADraft>) {
 }
 
 describe("ports", () => {
-  it("parses whole numbers only; blank is the default port", () => {
-    assert.equal(parseWhole(""), null);
-    assert.equal(parseWhole(" 862 "), 862);
-    assert.ok(Number.isNaN(parseWhole("1e3") as number));
-    assert.ok(Number.isNaN(parseWhole("86.1") as number));
+  it("reads an enabled server's port as a whole number; blank is the default port", () => {
+    const port = (owampPort: string) =>
+      normalizeSlaDraft({ owampEnabled: true, owampPort, twampEnabled: false, twampPort: "" }).owamp_server.port;
+    assert.equal(port(""), null);
+    assert.equal(port(" 862 "), 862);
+    assert.ok(Number.isNaN(port("1e3") as number));
+    assert.ok(Number.isNaN(port("86.1") as number));
   });
 
   it("checks an enabled server's port against the capability range", () => {

@@ -99,7 +99,7 @@ export function pimProblemArgs(problem: { min?: number; max?: number }): { min: 
   return { min: String(problem.min ?? ""), max: String(problem.max ?? "") };
 }
 
-/** Served builder RANGES, keyed by the feature's range keys (PIM and PIMv6 share these helpers). */
+/** Served builder RANGES, keyed by the feature's range keys (PIM, PIMv6, NHRP, OpenFabric and OSPFv3 share these helpers). */
 export type RangeCaps<K extends string> = { ranges?: Partial<Record<K, NumberRange>> } | null | undefined;
 
 type Caps = Pick<PimCapabilities, "ranges"> | null | undefined;
