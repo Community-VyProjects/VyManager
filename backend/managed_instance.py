@@ -91,8 +91,9 @@ async def write_ssh_key(
     """Write the instance row's SSH key columns; whether the row was written.
 
     ``keypair`` None clears the stored key; ``username`` None clears the SSH
-    username. UNCHANGED leaves a column as it is. With ``as_read`` the row is only written while it still is as
-    that says: False for an instance deleted or edited meanwhile.
+    username. UNCHANGED leaves a column as it is. With ``as_read`` the row is
+    only written while it still is as that says: False for an instance deleted
+    or edited meanwhile.
     """
     values: List[Any] = [instance_id]
 
@@ -114,6 +115,7 @@ async def write_ssh_key(
         assignments.append(f'"sshKeyConfigured" = {param(configured)}')
     if username is not UNCHANGED:
         assignments.append(f'"sshUsername" = {param(username)}')
+    assignments.append('"updatedAt" = NOW()')
     where = "id = $1"
     if as_read is not None:
         where += (
@@ -122,7 +124,7 @@ async def write_ssh_key(
             f""" AND COALESCE("sshUsername", '') = {param(as_read.ssh_username or "")}"""
         )
     written = await conn.fetchval(
-        f'UPDATE instances SET {", ".join([*assignments, '"updatedAt" = NOW()'])} WHERE {where} RETURNING id',
+        f'UPDATE instances SET {", ".join(assignments)} WHERE {where} RETURNING id',
         *values,
     )
     return written is not None
