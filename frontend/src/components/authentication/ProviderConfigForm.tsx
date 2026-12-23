@@ -79,6 +79,17 @@ export function ProviderConfigForm({ provider, existing, onSaved, onCancel, onBu
 
         <FormErrorLine message={error} />
 
+        <div className="space-y-1.5">
+          <Label htmlFor="provider-display-name">{t("form.displayName")}</Label>
+          <Input
+            id="provider-display-name"
+            value={draft.displayName}
+            onChange={(event) => patch({ displayName: event.target.value })}
+            placeholder={provider.displayName}
+          />
+          <p className="text-xs text-muted-foreground">{t("form.displayNameHint")}</p>
+        </div>
+
         {/* A provider without a fixed discovery document: its URL is typed. */}
         {example !== null && (
           <div className="space-y-1.5">

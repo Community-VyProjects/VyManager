@@ -36,6 +36,8 @@
     "clientSecretRequired": "客户端密钥为必填项",
     "discoveryRequired": "此提供商必须填写发现 URL",
     "saveProviderFailed": "保存提供商失败",
+    "displayName": "显示名称",
+    "displayNameHint": "显示在登录页面上",
     "discoveryUrl": "发现 URL",
     "clientId": "客户端 ID",
     "clientSecret": "客户端密钥",

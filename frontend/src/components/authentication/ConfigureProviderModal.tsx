@@ -82,7 +82,7 @@ export function ConfigureProviderModal({ open, onOpenChange, config, onSaved }: 
               <ProviderIcon iconKey={provider.iconKey} className="h-6 w-6" />
             </div>
             <div>
-              <DialogTitle>{t("form.configureTitle", { name: provider.displayName })}</DialogTitle>
+              <DialogTitle>{t("form.configureTitle", { name: config.displayName })}</DialogTitle>
               <DialogDescription className="mt-0.5">
                 {describe(provider)}
               </DialogDescription>

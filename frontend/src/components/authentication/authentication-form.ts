@@ -65,6 +65,8 @@ export function withoutSecret(config: OAuthProviderConfig): OAuthProviderConfig 
 }
 
 export interface ProviderDraft {
+  /** The name on the login page and the provider's card. */
+  displayName: string;
   clientId: string;
   /** Typed anew; the stored secret is never loaded into the form. */
   clientSecret: string;
@@ -79,6 +81,7 @@ export interface ProviderDraft {
 export function providerDraftFrom(provider: WellKnownProvider, existing: OAuthProviderConfig | null): ProviderDraft {
   if (!existing) {
     return {
+      displayName: provider.displayName,
       clientId: "",
       clientSecret: "",
       discoveryUrl: provider.discoveryUrl ?? "",
@@ -89,6 +92,7 @@ export function providerDraftFrom(provider: WellKnownProvider, existing: OAuthPr
     };
   }
   return {
+    displayName: existing.displayName,
     clientId: existing.clientId ?? "",
     clientSecret: "",
     discoveryUrl: existing.discoveryUrl ?? provider.discoveryUrl ?? "",
@@ -161,7 +165,7 @@ export function providerCreateInput(
   const stored = providerStored(provider, draft);
   return {
     providerId: provider.providerId,
-    displayName: provider.displayName,
+    displayName: draft.displayName.trim() || provider.displayName,
     clientId: draft.clientId.trim(),
     clientSecret: draft.clientSecret.trim(),
     enabled: false,
@@ -174,20 +178,22 @@ export function providerCreateInput(
 }
 
 /**
- * An edit sends an endpoint, or the scopes, only when what the save would store differs from what
- * is stored: the backend keeps a field left out, and clears one sent as an empty text. So a field
+ * An edit sends the name, an endpoint, or the scopes only when what the save would store differs
+ * from what is stored: the backend keeps a field left out, and clears one sent as an empty text. So a field
  * left as it was sends nothing, a blanked one sends the catalogue's value, and an empty text goes
  * out only for an endpoint that had a value, has no catalogue value, and that
  * `providerDraftProblem` found the set complete without. The secret is sent only when one was typed.
  */
 export function providerUpdateInput(
-  provider: CatalogueDefaults,
-  existing: Pick<OAuthProviderConfig, Endpoint | "scopes">,
+  provider: Pick<WellKnownProvider, "displayName"> & CatalogueDefaults,
+  existing: Pick<OAuthProviderConfig, "displayName" | Endpoint | "scopes">,
   draft: ProviderDraft,
 ): UpdateProviderInput {
+  const displayName = draft.displayName.trim() || provider.displayName;
   const secret = draft.clientSecret.trim();
   const stored = providerStored(provider, draft);
   const input: UpdateProviderInput = {
+    ...(displayName !== existing.displayName ? { displayName } : {}),
     clientId: draft.clientId.trim(),
     ...(secret ? { clientSecret: secret } : {}),
   };
