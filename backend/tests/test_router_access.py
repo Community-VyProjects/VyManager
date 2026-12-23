@@ -17,6 +17,7 @@ import commit_confirm_state
 import config_commits
 import device_keys
 import router_access
+import ssh_key_manager
 import vyos_service
 from config_candidate import kinds, tree
 from pyvyos.core.rest_client import ApiResponse
@@ -156,7 +157,7 @@ def test_a_key_stored_under_another_master_key_is_not_usable(monkeypatch, master
 
 
 def test_the_plan_of_a_row_with_its_own_user_does_not_open_its_key(monkeypatch):
-    monkeypatch.setattr(router_access, "decrypt_private_key", lambda *args: pytest.fail("opened"))
+    monkeypatch.setattr(router_access, "open_private_key", lambda *args: pytest.fail("opened"))
 
     assert [change.id for change in router_access.plan(config(), "1.5", row(username="netops", keypair=KEYPAIR))] == ["graphql"]
 
@@ -392,9 +393,8 @@ def test_the_key_made_for_the_row_is_the_one_sent_and_the_one_the_login_uses(sto
 
     _steps, _configured, store = provision(svc, row(), events)
 
-    made = asyncssh.import_private_key(
-        router_access.decrypt_private_key(store.keypair.encrypted_private_key, store.keypair.nonce, ROW).decode()
-    )
+    made = ssh_key_manager.open_private_key(store.keypair.encrypted_private_key, store.keypair.nonce, ROW)
+    assert made is not None
     assert store.keypair.public_key.startswith("ssh-ed25519 ")
     assert ssh.logins[0]["client_keys"][0].public_data == made.public_data
     assert made.export_public_key().decode().split()[1] == svc.device.commits[0][-1]["path"][-1]
@@ -1486,7 +1486,7 @@ def test_a_login_with_the_stored_key_is_only_for_a_row_of_the_managed_user(ssh, 
 
 def test_a_row_is_made_from_a_record_as_the_database_gives_it():
     record = {
-        "id": ROW, "host": HOST, "sshPort": 2222, "sshUsername": "", "sshPublicKey": KEYPAIR.public_key,
+        "instance_id": ROW, "host": HOST, "sshPort": 2222, "sshUsername": "", "sshPublicKey": KEYPAIR.public_key,
         "sshEncryptedPrivKey": KEYPAIR.encrypted_private_key, "sshKeyNonce": KEYPAIR.nonce, "sshKeyConfigured": None,
         "name": "edge",
     }
@@ -1494,4 +1494,4 @@ def test_a_row_is_made_from_a_record_as_the_database_gives_it():
     made = router_access.Row.of(record)
 
     assert made == router_access.Row(ROW, HOST, 2222, None, KEYPAIR.public_key, "enc", "nonce", False)
-    assert set(router_access.ROW_COLUMNS.replace('"', "").split(", ")) == set(record) - {"name"}
+    assert set(router_access.ROW_COLUMNS.replace('"', "").replace("id AS ", "").split(", ")) == set(record) - {"name"}

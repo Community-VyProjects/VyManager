@@ -11,6 +11,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.testclient import TestClient
 
 import device_keys
+import managed_instance
 import router_access
 import commit_confirm_state
 import config_commits
@@ -18,6 +19,7 @@ import session_vyos_service
 import vyos_service
 from middleware.session import _SecureStr
 from routers.session import router_access as routes
+from tests import instance_rows
 from tests import test_staged_save as staged_save
 from tests.test_router_access import (
     GRAPHQL_OPS, HOST, KEY_NAME, KEYS, REJECTED, ROUTER, ROW, Router, config, held, ssh_ops, unanswered,
@@ -61,38 +63,20 @@ class Database:
 
     async def fetchrow(self, query, instance_id):
         self.read_in_a_run.append(instance_id in router_access._running)
-        return dict(self.row) if self.row is not None and instance_id == self.row["id"] else None
+        if self.row is None or instance_id != self.row["id"]:
+            return None
+        return instance_rows.select(self.row, query)
 
     async def fetchval(self, query, *args):
         if "FROM users" in query:
             return self.roles.get(args[0])
-        return self._update(" ".join(query.split()), *args)
-
-    def _update(self, query, instance_id, host, ssh_port, public_key, username, *values):
-        """An UPDATE of the instance row that is still as the five first parameters say; its id, or None."""
-        assert query.startswith("UPDATE instances SET ") and query.endswith(
-            ' WHERE id = $1 AND host = $2 AND "sshPort" = $3 AND "sshPublicKey" IS NOT DISTINCT FROM $4'
-            " AND COALESCE(\"sshUsername\", '') = $5 RETURNING id"
-        )
+        # Every write of the row is one of the run's, held to the row as it was read.
+        assert "IS NOT DISTINCT FROM" in query
         self.on_write()
-        row = self.row
-        as_read = (instance_id, host, ssh_port, public_key, username)
-        if row is None or (row["id"], row["host"], row["sshPort"], row["sshPublicKey"], row["sshUsername"] or "") != as_read:
-            return None
-        self.writes.append(query)
-        if '"sshPublicKey" = NULL' in query:
-            assert values == () and '"sshUsername" = NULL' in query
-            row.update(sshPublicKey=None, sshEncryptedPrivKey=None, sshKeyNonce=None, sshKeyConfigured=False, sshUsername=None)
-        elif '"sshPublicKey" = $6' in query:
-            assert '"sshEncryptedPrivKey" = $7, "sshKeyNonce" = $8' in query and '"sshUsername" = $9' in query
-            row.update(
-                sshPublicKey=values[0], sshEncryptedPrivKey=values[1], sshKeyNonce=values[2],
-                sshKeyConfigured=False, sshUsername=values[3],
-            )
-        else:
-            assert '"sshKeyConfigured" = true, "sshUsername" = $6' in query
-            row.update(sshKeyConfigured=True, sshUsername=values[0])
-        return row["id"]
+        written = instance_rows.update(self.row, query, args)
+        if written is not None:
+            self.writes.append(" ".join(query.split()))
+        return written
 
 
 @pytest.fixture
@@ -220,7 +204,7 @@ def test_another_organizations_instance_is_a_404(client, database, lab, monkeypa
         asked.append(org_id)
         raise HTTPException(status_code=404, detail="Not found")
 
-    monkeypatch.setattr(routes, "assert_row_in_acting_org", other_org)
+    monkeypatch.setattr(managed_instance, "assert_row_in_acting_org", other_org)
 
     assert call(client, method, headers=ADMIN).status_code == 404
     assert asked == ["org-1"] and lab.reads == 0 and lab.built_from == []

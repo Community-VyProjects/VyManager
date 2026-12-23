@@ -11,7 +11,7 @@ import logging
 from fastapi import Request
 from starlette.middleware.base import BaseHTTPMiddleware
 import asyncpg
-from typing import Optional
+from typing import Any, Dict, Mapping, Optional
 from session_cookie import get_session_cookie, verify_session_cookie
 import device_keys
 
@@ -57,6 +57,49 @@ def token_allows_instance(request: Request, instance_id: str, site_id: str) -> b
     return instance_id in allowed_instances or site_id in allowed_sites
 
 
+# The columns of an instance a VyOS service is built from (``service_instance``), on the ``instances`` table as ``i``.
+SERVICE_COLUMNS = """
+        i.id as instance_id,
+        i.name as instance_name,
+        i.host,
+        i.port,
+        i."apiKey" as api_key,
+        i."isActive" as is_active,
+        i."siteId" as site_id,
+        i."vyosVersion" as vyos_version,
+        i.protocol,
+        i."verifySsl" as verify_ssl,
+        i."commitConfirmEnabled" as commit_confirm_enabled,
+        i."commitConfirmMinutes" as commit_confirm_minutes,
+        i.timeout
+"""
+
+
+def service_instance(record: Mapping[str, Any], row_read: int) -> Dict[str, Any]:
+    """The instance a VyOS service is built from, of a record that holds ``SERVICE_COLUMNS``.
+
+    ``row_read`` is ``device_keys.read_time()`` taken before the record was
+    read: a change of the row's settings after it makes the service stale.
+    The API key is wrapped in ``_SecureStr`` so it never appears in logs.
+    Legacy username/password fields are omitted (always empty, never used).
+    """
+    return {
+        "id": record["instance_id"],
+        "name": record["instance_name"],
+        "host": record["host"],
+        "port": record["port"],
+        "api_key": _SecureStr(record["api_key"] or ""),
+        "is_active": record["is_active"],
+        "vyos_version": record["vyos_version"],
+        "protocol": record["protocol"],
+        "verify_ssl": record["verify_ssl"],
+        "commit_confirm_enabled": record["commit_confirm_enabled"] or False,
+        "commit_confirm_minutes": record["commit_confirm_minutes"] or 5,
+        "timeout": record["timeout"] or 10,
+        device_keys.ROW_READ: row_read,
+    }
+
+
 class SessionMiddleware(BaseHTTPMiddleware):
     """
     Middleware to resolve active VyOS instance for authenticated users.
@@ -83,20 +126,7 @@ class SessionMiddleware(BaseHTTPMiddleware):
         super().__init__(app)
 
     # Shared SELECT projection so cookie and token resolution yield identical rows.
-    _INSTANCE_COLUMNS = """
-        i.id as instance_id,
-        i.name as instance_name,
-        i.host,
-        i.port,
-        i."apiKey" as api_key,
-        i."isActive" as is_active,
-        i."siteId" as site_id,
-        i."vyosVersion" as vyos_version,
-        i.protocol,
-        i."verifySsl" as verify_ssl,
-        i."commitConfirmEnabled" as commit_confirm_enabled,
-        i."commitConfirmMinutes" as commit_confirm_minutes,
-        i.timeout,
+    _INSTANCE_COLUMNS = SERVICE_COLUMNS + """,
         s.name as site_name,
         s."orgId" as org_id,
         o.name as org_name
@@ -284,23 +314,7 @@ class SessionMiddleware(BaseHTTPMiddleware):
 
                 if session:
                     # User has an active session - inject instance details.
-                    # api_key is wrapped in _SecureStr so it never appears in logs.
-                    # Legacy username/password fields are omitted (always empty, never used).
-                    request.state.instance = {
-                        "id": session["instance_id"],
-                        "name": session["instance_name"],
-                        "host": session["host"],
-                        "port": session["port"],
-                        "api_key": _SecureStr(session["api_key"] or ""),
-                        "is_active": session["is_active"],
-                        "vyos_version": session.get("vyos_version"),
-                        "protocol": session.get("protocol"),
-                        "verify_ssl": session.get("verify_ssl"),
-                        "commit_confirm_enabled": session.get("commit_confirm_enabled") or False,
-                        "commit_confirm_minutes": session.get("commit_confirm_minutes") or 5,
-                        "timeout": session.get("timeout") or 10,
-                        device_keys.ROW_READ: row_read,
-                    }
+                    request.state.instance = service_instance(session, row_read)
                     request.state.site = {
                         "id": session["site_id"],
                         "name": session["site_name"],

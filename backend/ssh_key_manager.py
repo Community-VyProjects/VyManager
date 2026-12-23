@@ -11,9 +11,11 @@ keys rotate per instance.
 
 import os
 import base64
+from dataclasses import dataclass
 from typing import Dict, Optional
 
-from cryptography.exceptions import UnsupportedAlgorithm
+import asyncssh
+from cryptography.exceptions import InvalidTag, UnsupportedAlgorithm
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -130,3 +132,31 @@ def decrypt_private_key(
             pass  # fall back to the raw master (un-migrated ciphertext)
 
     return AESGCM(master_key()).decrypt(nonce, encrypted, None)
+
+
+@dataclass(frozen=True)
+class Keypair:
+    """An instance's SSH keypair as its row stores it (``generate_keypair``)."""
+
+    public_key: str
+    encrypted_private_key: str
+    nonce: str
+
+
+def open_private_key(
+    encrypted_b64: Optional[str], nonce_b64: Optional[str], instance_id: str,
+) -> Optional[asyncssh.SSHKey]:
+    """The private key an instance's row stores, ready for a login; None when it stores none that opens.
+
+    A key encrypted under another ``SSH_ENCRYPTION_KEY``, a damaged one, and
+    any key while ``SSH_ENCRYPTION_KEY`` is missing or malformed do not open.
+    Nothing is logged: the caller says what a key that does not open means.
+    """
+    if not encrypted_b64 or not nonce_b64:
+        return None
+    try:
+        pem = decrypt_private_key(encrypted_b64, nonce_b64, instance_id)
+        return asyncssh.import_private_key(pem.decode("utf-8"))
+    except (ValueError, InvalidTag, asyncssh.KeyImportError):
+        # ValueError covers bad base64, a bad nonce length, a PEM that is not UTF-8, and a missing master key.
+        return None

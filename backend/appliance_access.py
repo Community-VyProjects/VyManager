@@ -24,8 +24,9 @@ import asyncpg
 
 import appliance_mode
 import router_access
+from managed_instance import write_ssh_key
 from org_scope import org_scoped_conn
-from ssh_key_manager import keypair_from_pem
+from ssh_key_manager import Keypair, keypair_from_pem
 
 logger = logging.getLogger(__name__)
 
@@ -43,14 +44,14 @@ def _open_conn(pool: asyncpg.Pool) -> router_access.OpenConn:
     return lambda: org_scoped_conn(pool, appliance_mode.ORG_ID, True)
 
 
-def _handed_keypair(path: Path) -> Optional[router_access.Keypair]:
+def _handed_keypair(path: Path) -> Optional[Keypair]:
     """The keypair of the file as a row stores one; None when the file holds no key that can be stored.
 
     Only an unencrypted key of the type the managed user's keys have is
     one, and none is while ``SSH_ENCRYPTION_KEY`` is missing or malformed.
     """
     try:
-        return router_access.Keypair(**keypair_from_pem(path.read_bytes(), appliance_mode.INSTANCE_ID))
+        return Keypair(**keypair_from_pem(path.read_bytes(), appliance_mode.INSTANCE_ID))
     except (OSError, ValueError) as exc:
         # The text of the error can quote the file: only its kind is logged.
         logger.error("The SSH key the installer left cannot be stored: %s", type(exc).__name__)
@@ -101,15 +102,8 @@ async def take_handed_key(pool: asyncpg.Pool) -> bool:
             elif row.key_configured and opens:
                 logger.warning("This router's instance has an SSH key that works: the installer's SSH key is not stored")
             elif row.public_key != keypair.public_key or not opens:
-                await conn.execute(
-                    """
-                    UPDATE instances
-                    SET "sshPublicKey" = $2, "sshEncryptedPrivKey" = $3, "sshKeyNonce" = $4,
-                        "sshKeyConfigured" = false, "sshUsername" = $5, "updatedAt" = NOW()
-                    WHERE id = $1
-                    """,
-                    row.instance_id, keypair.public_key, keypair.encrypted_private_key, keypair.nonce,
-                    router_access.MANAGED_USER,
+                await write_ssh_key(
+                    conn, row.instance_id, keypair=keypair, configured=False, username=router_access.MANAGED_USER,
                 )
                 stored = True
     _delete(path)

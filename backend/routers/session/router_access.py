@@ -18,9 +18,10 @@ from starlette.concurrency import run_in_threadpool
 import device_keys
 import router_access
 from commit_confirm_state import Actor
-from fastapi_permissions import reject_read_only_token, require_super_admin
-from middleware.session import _SecureStr, token_allows_instance
-from org_scope import assert_row_in_acting_org, independent_org_conn, org_unit_of_work
+from fastapi_permissions import reject_read_only_token
+from managed_instance import managed_instance
+from middleware.session import service_instance
+from org_scope import independent_org_conn, org_unit_of_work
 from session_vyos_service import instance_service
 from vyos_service import VyOSService
 
@@ -97,55 +98,22 @@ class _Target:
 
 
 async def _target(request: Request, instance_id: str, inactive_too: bool = False) -> _Target:
-    """The instance a site ADMIN of its organization asks about, with its service; 401, 403 or 404 otherwise.
+    """The instance a site ADMIN of its organization asks about, with its service (``managed_instance``).
 
-    An API token restricted to instances or sites is held to them here: these
-    routes are outside the session middleware, which does that for the active
-    instance. An instance that is not active is refused (400), as connecting
-    to it is, unless ``inactive_too``: the removal, since an instance set
-    inactive and then deleted would leave its key on the router with no row
-    holding it. The database is let go before anything is asked of the router.
+    An instance that is not active is refused (400), as connecting to it is,
+    unless ``inactive_too``: the removal, since an instance set inactive and
+    then deleted would leave its key on the router with no row holding it.
+    The database is let go before anything is asked of the router.
 
     Also raises the 409 of ``settings_changed`` (``instance_service``) for a
     row that was changed while it was read.
     """
     row_read = device_keys.read_time()
     async with org_unit_of_work(request) as conn:
-        await require_super_admin(request)
-        found = await conn.fetchrow(
-            """
-            SELECT i.id, i."siteId", i.name, i."isActive", i.host, i.port, i."apiKey", i.protocol, i."verifySsl",
-                   i."vyosVersion", i.timeout, i."commitConfirmEnabled", i."commitConfirmMinutes",
-                   i."sshPort", i."sshUsername", i."sshPublicKey", i."sshEncryptedPrivKey",
-                   i."sshKeyNonce", i."sshKeyConfigured", s."orgId" AS org_id
-            FROM instances i JOIN sites s ON i."siteId" = s.id
-            WHERE i.id = $1
-            """,
-            instance_id,
-        )
-        if found is None or found["org_id"] is None:
-            raise HTTPException(status_code=404, detail="Instance not found")
-        await assert_row_in_acting_org(request, conn, found["org_id"])
-    if not token_allows_instance(request, found["id"], found["siteId"]):
-        raise HTTPException(status_code=404, detail="Instance not found")
-    if not found["isActive"] and not inactive_too:
-        raise HTTPException(status_code=400, detail=f"Instance '{found['name']}' is not active")
-    service = instance_service(
-        {
-            "id": found["id"],
-            "host": found["host"],
-            "port": found["port"],
-            "api_key": _SecureStr(found["apiKey"] or ""),
-            "vyos_version": found["vyosVersion"],
-            "protocol": found["protocol"],
-            "verify_ssl": found["verifySsl"],
-            "commit_confirm_enabled": found["commitConfirmEnabled"],
-            "commit_confirm_minutes": found["commitConfirmMinutes"],
-            "timeout": found["timeout"],
-            device_keys.ROW_READ: row_read,
-        },
-        found["org_id"],
-    )
+        found = await managed_instance(request, conn, instance_id)
+    if not found["is_active"] and not inactive_too:
+        raise HTTPException(status_code=400, detail=f"Instance '{found['instance_name']}' is not active")
+    service = instance_service(service_instance(found, row_read), found["org_id"])
     user = request.state.user
     return _Target(
         row=router_access.Row.of(found),

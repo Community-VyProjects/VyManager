@@ -115,3 +115,60 @@ def test_keypair_from_pem_refuses_what_is_not_an_unencrypted_ed25519_key():
     for pem in refused:
         with pytest.raises(ValueError):
             skm.keypair_from_pem(pem, "inst-r")
+
+
+# ---------------------------------------------------------------------------
+# open_private_key: the one way a stored key is opened for a login (#2197)
+# ---------------------------------------------------------------------------
+
+
+def test_a_stored_key_opens_for_its_instance():
+    kp = skm.generate_keypair("inst-open")
+    key = skm.open_private_key(kp["encrypted_private_key"], kp["nonce"], "inst-open")
+    assert key is not None
+    assert key.export_public_key().decode().split()[:2] == kp["public_key"].split()[:2]
+
+
+@pytest.mark.parametrize("encrypted, nonce", [(None, "n"), ("e", None), ("", ""), (None, None)])
+def test_no_stored_key_opens_nothing(encrypted, nonce):
+    assert skm.open_private_key(encrypted, nonce, "inst-open") is None
+
+
+def test_a_key_stored_under_another_master_key_does_not_open(monkeypatch):
+    kp = skm.generate_keypair("inst-open")
+    monkeypatch.setenv("SSH_ENCRYPTION_KEY", "22" * 32)
+    assert skm.open_private_key(kp["encrypted_private_key"], kp["nonce"], "inst-open") is None
+
+
+def test_no_key_opens_while_the_master_key_is_missing(monkeypatch):
+    kp = skm.generate_keypair("inst-open")
+    monkeypatch.delenv("SSH_ENCRYPTION_KEY")
+    assert skm.open_private_key(kp["encrypted_private_key"], kp["nonce"], "inst-open") is None
+
+
+@pytest.mark.parametrize("encrypted", [
+    "not base64!",
+    base64.b64encode(b"short").decode(),
+])
+def test_a_damaged_key_does_not_open(encrypted):
+    kp = skm.generate_keypair("inst-open")
+    assert skm.open_private_key(encrypted, kp["nonce"], "inst-open") is None
+
+
+def test_a_stored_text_that_is_no_key_does_not_open():
+    stored = skm.encrypt_private_key_pem(PEM, "inst-open")
+    assert skm.open_private_key(stored["encrypted_private_key"], stored["nonce"], "inst-open") is None
+
+
+def test_the_ssh_routers_open_a_stored_key_only_through_open_private_key():
+    """No second copy of decrypt-and-import: every login opens the key the same way."""
+    from pathlib import Path
+
+    backend = Path(__file__).resolve().parent.parent
+    for name in (
+        "router_access.py", "routers/monitoring/monitoring.py", "routers/console/console.py",
+        "routers/container/container.py",
+    ):
+        source = (backend / name).read_text()
+        assert "decrypt_private_key" not in source and "import_private_key" not in source, name
+        assert "open_private_key(" in source, name

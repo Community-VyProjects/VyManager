@@ -799,6 +799,8 @@ def test_the_middleware_takes_the_read_time_before_it_reads_the_row(old):
         return {
             "instance_id": ROW, "instance_name": "edge", "host": "a.lab", "port": 443, "api_key": "k-old",
             "is_active": True, "site_id": "site-1", "site_name": "lab", "user_role": "ADMIN", "org_id": None,
+            "vyos_version": "1.5", "protocol": "https", "verify_ssl": False, "commit_confirm_enabled": False,
+            "commit_confirm_minutes": 5, "timeout": 10,
         }
 
     async def handler(request):

@@ -155,8 +155,7 @@ def test_monitoring_logs_pending_task_teardown_error(monkeypatch, caplog):
     monkeypatch.setattr(monitoring, "ws_org_conn", org_conn)
     monkeypatch.setattr(monitoring, "check_permission", allowed)
     monkeypatch.setattr(monitoring, "build_command", lambda name, params: "show version")
-    monkeypatch.setattr(monitoring, "decrypt_private_key", lambda *args: b"pem")
-    monkeypatch.setattr(monitoring.asyncssh, "import_private_key", lambda pem: object())
+    monkeypatch.setattr(monitoring, "open_private_key", lambda *args: object())
     monkeypatch.setattr(monitoring, "connect_ssh", connect)
     monkeypatch.setattr(
         monitoring, "watch_stream_revocation", revocation_watch_that_fails_on_cancel
