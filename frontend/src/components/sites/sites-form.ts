@@ -30,6 +30,7 @@ import { inRange, type NumberRange } from "@/lib/validators/number-range";
 import { PORT_RANGE } from "@/lib/validators/port-multi";
 import { saveIssue, type SaveIssue } from "@/lib/save-issue";
 import { randomHex } from "@/lib/random-hex";
+import type { KeyRemoval } from "./router-access";
 
 /**
  * Whether the signed-in user is a System Administrator: the deployment-wide
@@ -363,6 +364,8 @@ export type SitesConfirmSubject =
       name: string;
       /** The site's instances counted when the confirm opened; null when that read failed. */
       instanceCount: number | null;
+      /** The instances whose key the delete offers to take off their routers, as listed then. */
+      keyRemovals: KeyRemoval[];
     }
   | {
       kind: "instance";
@@ -414,14 +417,6 @@ export function siteDeleteQuestion(instanceCount: number | null): SiteDeleteQues
 type SshKeyGenerationBlock = "sshKeyConnectFirst" | "sshKeySaveUsernameFirst";
 
 /**
- * Whether the SSH username typed differs from the saved one. What a key or the router's setup
- * acts on is the saved row, so both wait for the save.
- */
-export function sshUsernameUnsaved(savedUsername: string | null | undefined, draftUsername: string): boolean {
-  return emptyToNull(draftUsername) !== emptyToNull(storedText(savedUsername));
-}
-
-/**
  * Why the instance dialog does not offer to generate an SSH key, or null when it does. A generated
  * key is installed through the session's active instance and for the stored SSH username, so
  * generation needs the instance to be the connected one and the draft's username to be the saved
@@ -435,8 +430,32 @@ export function sshKeyGenerationBlock(args: {
   draftUsername: string;
 }): SshKeyGenerationBlock | null {
   if (args.activeInstanceId !== args.instanceId) return "sshKeyConnectFirst";
-  if (sshUsernameUnsaved(args.savedUsername, args.draftUsername)) return "sshKeySaveUsernameFirst";
+  if (emptyToNull(args.draftUsername) !== emptyToNull(storedText(args.savedUsername))) {
+    return "sshKeySaveUsernameFirst";
+  }
   return null;
+}
+
+/** What the router's setup reads from the saved row: how the router is reached, over the API and over SSH. */
+const SETUP_FIELDS: readonly (keyof InstanceUpdateRequest)[] = [
+  "host",
+  "port",
+  "protocol",
+  "api_key",
+  "verify_ssl",
+  "timeout",
+  "is_active",
+  "ssh_port",
+  "ssh_username",
+];
+
+/**
+ * Whether the draft changes a field the router's setup reads. The setup acts on the saved row, so
+ * it waits for the save: it would otherwise reach the router the form no longer describes.
+ */
+export function setupFieldsUnsaved(existing: Instance, draft: InstanceDraft): boolean {
+  const data = buildInstanceUpdate(existing, draft);
+  return data !== null && SETUP_FIELDS.some((field) => field in data);
 }
 
 // ============================================================================

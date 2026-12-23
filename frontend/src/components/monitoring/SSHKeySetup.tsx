@@ -1,16 +1,16 @@
 "use client";
 
-import { useState, useEffect, type ReactNode } from "react";
+import { useState, useEffect } from "react";
 import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { Check, Copy, Key, Loader2, RefreshCw, Trash2 } from "lucide-react";
 import { FormErrorLine } from "@/components/ui/form-error-line";
-import { PageConfirmDialog } from "@/components/ui/page-confirm-dialog";
 import { monitoringService, SSHKeyStatus } from "@/lib/api/monitoring";
 import { systemSettingsService } from "@/lib/api/system-settings";
-import { answeredMessage, answeredRun, caughtMessage } from "@/lib/api-error";
+import { answeredMessage, caughtMessage } from "@/lib/api-error";
 import { copyText } from "@/lib/clipboard";
 import { opensshPublicKeyParts } from "@/lib/ssh-public-key";
+import { SshHostKeyReset } from "./SshHostKeyReset";
 import { KEY_NAME, installGenerated } from "./ssh-key-install";
 
 interface SSHKeySetupProps {
@@ -28,8 +28,6 @@ interface SSHKeySetupProps {
   onBusyChange?: (busy: boolean) => void;
 }
 
-const strong = (chunks: ReactNode) => <strong>{chunks}</strong>;
-
 export function SSHKeySetup({
   instanceId,
   instanceName,
@@ -44,8 +42,6 @@ export function SSHKeySetup({
   const [generating, setGenerating] = useState(false);
   const [marking, setMarking] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [resetOpen, setResetOpen] = useState(false);
-  const [hostKeyReset, setHostKeyReset] = useState(false);
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -154,12 +150,6 @@ export function SSHKeySetup({
       setDeleting(false);
       onBusyChange?.(false);
     }
-  };
-
-  // The earlier "cleared" line goes only when a reset really runs, not when its question is cancelled.
-  const resetHostKey = () => {
-    setHostKeyReset(false);
-    return monitoringService.resetSSHHostKey(instanceId);
   };
 
   const effectiveUsername = sshUsername || status?.ssh_username || "vyos";
@@ -330,35 +320,15 @@ save`}
         </div>
       )}
 
-      <div className="space-y-2 border-t pt-3">
-        {hostKeyReset && (
-          <p className="text-sm">{t("sshKey.resetHostKeyDone")}</p>
-        )}
-        <Button
-          type="button"
-          variant="outline"
-          onClick={() => setResetOpen(true)}
+      <div className="border-t pt-3">
+        {/* A reset that worked also clears the setup's earlier error. */}
+        <SshHostKeyReset
+          instanceId={instanceId}
+          instanceName={instanceName}
           disabled={busy}
-        >
-          {t("sshKey.resetHostKey")}
-        </Button>
+          onReset={() => setError(null)}
+        />
       </div>
-
-      <PageConfirmDialog
-        open={resetOpen}
-        onOpenChange={setResetOpen}
-        action={{
-          title: t("sshKey.resetHostKey"),
-          description: t.rich("sshKey.resetHostKeyConfirm", { name: instanceName, strong }),
-          confirmLabel: t("sshKey.resetHostKey"),
-          failedMessage: t("sshKey.resetHostKeyFailed"),
-          run: answeredRun(resetHostKey, t("sshKey.resetHostKeyFailed")),
-          onSuccess: () => {
-            setError(null);
-            setHostKeyReset(true);
-          },
-        }}
-      />
     </div>
   );
 }

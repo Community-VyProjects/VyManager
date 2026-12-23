@@ -82,10 +82,13 @@ export type RouterAccessReason =
   | "conflict"
   | "commit_confirm_pending"
   | "not_staged"
+  | "already_pending"
   | "confirm_failed"
   | "ssh_unreachable"
   | "ssh_login"
   | "ssh_host_key"
+  | "key_storage"
+  | "instance_changed"
   | "busy";
 
 /** A failure of the router's setup: `detail` is the router's own text, when it sent one. */
@@ -98,7 +101,7 @@ export interface RouterAccessChange {
   id: RouterAccessChangeId;
   /** False: the router already holds it. */
   needed: boolean;
-  /** The set commands as text. */
+  /** The set commands as text; none for a change that is not needed. */
   commands: string[];
 }
 
@@ -116,8 +119,11 @@ export interface RouterAccessPlan {
   changes: RouterAccessChange[];
 }
 
-/** The changes the user accepted; one that is not needed is not sent to the router. */
-export type RouterAccessRequest = Record<RouterAccessChangeId, boolean>;
+/**
+ * What the apply call asks for: each change the user saw as needed and accepted, and whether the
+ * SSH login is tried when the instance's key is on the router afterwards.
+ */
+export type RouterAccessRequest = Record<RouterAccessChangeId, boolean> & { test_ssh: boolean };
 
 export type RouterAccessStepId = "api" | "commit" | "confirm" | "ssh";
 

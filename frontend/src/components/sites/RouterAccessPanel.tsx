@@ -1,23 +1,29 @@
 "use client";
 
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { Check, Loader2, Minus, X, type LucideIcon } from "lucide-react";
+import { SshHostKeyReset } from "@/components/monitoring/SshHostKeyReset";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Label } from "@/components/ui/label";
+import { PageConfirmDialog } from "@/components/ui/page-confirm-dialog";
 import { sessionService, type RouterAccessPlan, type RouterAccessResult } from "@/lib/api/session";
 import { answeredMessage } from "@/lib/api-error";
 import {
   ALL_ACCEPTED,
   MANAGED_SSH_USER,
+  ROW_AFTER_REMOVAL,
   failureText,
   nextAction,
   planView,
+  removalStopText,
+  removeRouterKey,
   resultView,
   routerAccessRequest,
+  rowOfPlan,
   setupFinished,
   sshStatus,
   sshUserKind,
@@ -29,14 +35,21 @@ import {
 
 interface RouterAccessPanelProps {
   instanceId: string;
+  /** Named in the questions the panel asks. */
+  instanceName: string;
   /**
-   * The saved row of an instance being edited: the panel starts with its SSH state and a button
-   * that reads the plan. Without it the instance was just added, and its plan is read at once.
+   * The row of an instance being edited, as it is now: the panel starts with its SSH state and a
+   * button that reads the plan. Without it the instance was just added, and its plan is read at once.
    */
   saved?: SshRow;
+  /**
+   * Told the row's SSH fields each time the router's setup read or changed them. A function that
+   * stays the same between renders (a state setter): each new one reads the plan again.
+   */
+  onRowChange?: (row: SshRow) => void;
   /** Why the setup cannot run now (a translated line), or null. */
   blocked?: string | null;
-  /** Told after the setup ran: the instance's SSH fields may have changed. */
+  /** Told after a run or a removal: the instance's row may have changed. */
   onChanged?: () => void;
   /** Told while the setup runs, so the dialog around the panel stays open. */
   onBusyChange?: (busy: boolean) => void;
@@ -51,6 +64,8 @@ interface PlanAnswer {
   error: string | null;
 }
 
+const strong = (chunks: ReactNode) => <strong>{chunks}</strong>;
+
 const STEP_ICON: Record<StepView["status"], LucideIcon> = { ok: Check, failed: X, skipped: Minus };
 const STEP_TONE: Record<StepView["status"], string> = {
   ok: "text-green-600 dark:text-green-400",
@@ -61,11 +76,13 @@ const STEP_TONE: Record<StepView["status"], string> = {
 /**
  * What VyManager sets up on an instance's router: the plan read from the router, the changes with
  * their opt-outs, and each step's result after they are applied. Nothing is sent before the apply
- * button is pressed.
+ * button is pressed. For an instance on the managed user it also takes the setup off again.
  */
 export function RouterAccessPanel({
   instanceId,
+  instanceName,
   saved,
+  onRowChange,
   blocked = null,
   onChanged,
   onBusyChange,
@@ -81,6 +98,7 @@ export function RouterAccessPanel({
   const [result, setResult] = useState<RouterAccessResult | null>(null);
   const [applying, setApplying] = useState(false);
   const [applyError, setApplyError] = useState<string | null>(null);
+  const [removeOpen, setRemoveOpen] = useState(false);
 
   useEffect(() => {
     if (request === 0) return;
@@ -88,7 +106,9 @@ export function RouterAccessPanel({
     sessionService
       .getRouterAccess(instanceId)
       .then((plan) => {
-        if (!stale) setAnswer({ request, plan, error: null });
+        if (stale) return;
+        setAnswer({ request, plan, error: null });
+        onRowChange?.(rowOfPlan(plan));
       })
       .catch((err: unknown) => {
         if (!stale) setAnswer({ request, plan: null, error: answeredMessage(err, t("routerAccess.loadFailed")) });
@@ -96,7 +116,7 @@ export function RouterAccessPanel({
     return () => {
       stale = true;
     };
-  }, [instanceId, request, t]);
+  }, [instanceId, request, t, onRowChange]);
 
   const loading = request > 0 && answer?.request !== request;
   const plan = loading ? null : (answer?.plan ?? null);
@@ -108,7 +128,6 @@ export function RouterAccessPanel({
 
   const readPlan = () => setRequest((count) => count + 1);
 
-  // Also the retry after a failed step: the same call with the same choices.
   const apply = async () => {
     if (!plan || applying) return;
     onBusyChange?.(true);
@@ -116,18 +135,26 @@ export function RouterAccessPanel({
       setApplying(true);
       setApplyError(null);
       setResult(await sessionService.applyRouterAccess(instanceId, routerAccessRequest(plan, choices)));
-      onChanged?.();
     } catch (err: unknown) {
       setApplyError(answeredMessage(err, t("routerAccess.applyFailed")));
     } finally {
       setApplying(false);
       onBusyChange?.(false);
+      // Also after a call that failed: the backend may have stored a key before it did. The plan read
+      // again says what the router and the row hold now, which a retry goes by.
+      readPlan();
+      onChanged?.();
     }
   };
 
-  const status = saved
-    ? sshStatus(sshUserKind(saved), result?.key_configured ?? plan?.key_configured ?? saved.ssh_key_configured)
-    : null;
+  const remove = async () => {
+    const stop = await removeRouterKey(instanceId);
+    if (!stop) return;
+    throw new Error(removalStopText(stop, { reason: reasonText, removeFailed: t("routerAccess.removeFailed") }));
+  };
+
+  const managed = saved !== undefined && sshUserKind(saved) === "managed";
+  const status = saved ? sshStatus(saved, outcome) : null;
   const next = nextAction({ saved, asked: request > 0, loadFailed: loadError !== null, plan: shown, result: outcome });
   const nextLabel = (label: NextAction["label"]) =>
     label === "retry" ? tc("retry") : label === "apply" ? tc("apply") : t(`routerAccess.${label}`);
@@ -137,7 +164,7 @@ export function RouterAccessPanel({
       {status && (
         <div className="flex items-center gap-2 text-sm font-medium">
           <span
-            className={`h-2 w-2 shrink-0 rounded-full ${status === "sshWorks" ? "bg-green-500" : "bg-yellow-500"}`}
+            className={`h-2 w-2 shrink-0 rounded-full ${status === "sshUnavailable" ? "bg-yellow-500" : "bg-green-500"}`}
           />
           {t(`routerAccess.${status}`)}
         </div>
@@ -146,7 +173,7 @@ export function RouterAccessPanel({
       {loading && <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />}
       <FormErrorLine message={loadError} />
 
-      {!outcome && shown?.kind === "apiFailed" && <FormErrorLine message={failureText(shown.failure, reasonText)} />}
+      {shown?.kind === "apiFailed" && <FormErrorLine message={failureText(shown.failure, reasonText)} />}
       {!outcome && shown && shown.kind !== "apiFailed" && <p className="text-sm">{t("routerAccess.apiOk")}</p>}
       {!outcome && shown?.kind === "nothingToDo" && <p className="text-sm">{t("routerAccess.nothingToDo")}</p>}
 
@@ -170,13 +197,15 @@ export function RouterAccessPanel({
                   </div>
                 ) : (
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-sm font-medium">{t(`routerAccess.changes.${change.id}`, { user })}</span>
+                    <span className="text-sm font-medium">{t(`routerAccess.inPlace.${change.id}`, { user })}</span>
                     <Badge variant="outline">{t("routerAccess.alreadyInPlace")}</Badge>
                   </div>
                 )}
-                <pre className="rounded bg-muted p-2 text-xs font-mono whitespace-pre-wrap break-all">
-                  {change.commands.join("\n")}
-                </pre>
+                {change.commands.length > 0 && (
+                  <pre className="rounded bg-muted p-2 text-xs font-mono whitespace-pre-wrap break-all">
+                    {change.commands.join("\n")}
+                  </pre>
+                )}
               </li>
             ))}
           </ul>
@@ -200,13 +229,27 @@ export function RouterAccessPanel({
           })}
         </ul>
       )}
-      {outcome?.sshFailed && <p className="text-sm">{t("routerAccess.sshRetry")}</p>}
 
       <FormErrorLine message={applyError} />
-      {blocked && next && <p className="text-sm text-muted-foreground">{blocked}</p>}
+      {blocked && (next || managed) && <p className="text-sm text-muted-foreground">{blocked}</p>}
 
-      {(next || onClose) && (
-        <div className="flex justify-end gap-2">
+      {/* The manual key setup, which holds this reset for the other rows, is not shown for the managed user. */}
+      {(managed || outcome?.hostKeyRefused) && (
+        <SshHostKeyReset instanceId={instanceId} instanceName={instanceName} disabled={applying} />
+      )}
+
+      {(next || managed || onClose) && (
+        <div className="flex flex-wrap justify-end gap-2">
+          {managed && (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setRemoveOpen(true)}
+              disabled={applying || loading || blocked !== null}
+            >
+              {t("routerAccess.remove")}
+            </Button>
+          )}
           {onClose && (
             <Button
               type="button"
@@ -229,6 +272,27 @@ export function RouterAccessPanel({
           )}
         </div>
       )}
+
+      <PageConfirmDialog
+        open={removeOpen}
+        onOpenChange={setRemoveOpen}
+        action={{
+          title: t("routerAccess.remove"),
+          description: t.rich("routerAccess.removeConfirm", { name: instanceName, user, strong }),
+          confirmLabel: t("routerAccess.remove"),
+          failedMessage: t("routerAccess.removeFailed"),
+          destructive: true,
+          run: remove,
+          // The row is no longer the managed user's: the panel starts over from it.
+          onSuccess: () => {
+            setResult(null);
+            setAnswer(null);
+            setRequest(0);
+            onRowChange?.(ROW_AFTER_REMOVAL);
+            onChanged?.();
+          },
+        }}
+      />
     </div>
   );
 }

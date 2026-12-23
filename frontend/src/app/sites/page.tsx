@@ -64,8 +64,12 @@ import {
 import {
   MANAGED_SSH_USER,
   deleteInstance,
+  deleteSite,
   deleteStopText,
   keyRemovalOffered,
+  siteDeleteStopText,
+  siteKeyRemovals,
+  type RouterAccessReasonKey,
 } from "@/components/sites/router-access";
 import { BackupRestoreModal } from "@/components/session/BackupRestoreModal";
 import { UserManagement } from "@/components/user-management/UserManagement";
@@ -258,7 +262,7 @@ export default function SitesPage() {
   // Delete site, delete instance and disconnect share one confirm.
   const [confirmSubject, setConfirmSubject] = useState<SitesConfirmSubject | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
-  // Whether an instance delete takes the instance's key off its router first: ticked each time a confirm opens.
+  // Whether a delete takes the keys of what it deletes off their routers first: ticked each time a confirm opens.
   const [removeKey, setRemoveKey] = useState(true);
   // The instances of a site are being counted for its delete question.
   const [counting, setCounting] = useState(false);
@@ -328,18 +332,24 @@ export default function SitesPage() {
 
   const openDeleteSite = async (site: Site) => {
     if (!canManage || busy) return;
-    // The count is taken now, so the reload after the delete cannot reword the question. A failed
-    // count asks the plain question.
-    let instanceCount: number | null = null;
+    // The instances are read now, so the reload after the delete cannot reword the question. A failed
+    // read asks the plain question and offers no removal.
+    let listed: Instance[] | null = null;
     setCounting(true);
     try {
-      instanceCount = (await sessionService.listInstances(site.id)).length;
+      listed = await sessionService.listInstances(site.id);
     } catch {
-      instanceCount = null;
+      listed = null;
     } finally {
       setCounting(false);
     }
-    openConfirm({ kind: "site", id: site.id, name: site.name, instanceCount });
+    openConfirm({
+      kind: "site",
+      id: site.id,
+      name: site.name,
+      instanceCount: listed?.length ?? null,
+      keyRemovals: siteKeyRemovals(listed ?? []),
+    });
   };
 
   const openDeleteInstance = (instance: Instance) => {
@@ -363,6 +373,13 @@ export default function SitesPage() {
     void loadSession();
   };
 
+  // The lines a delete that stopped at a key removal, or after one, is told in.
+  const removalTexts = {
+    reason: (key: RouterAccessReasonKey) => t(`routerAccess.reasons.${key}`),
+    removeFailed: t("routerAccess.removeFailed"),
+    untick: t("routerAccess.removeUntick"),
+  };
+
   const pageConfirm = (subject: SitesConfirmSubject): PageConfirmAction => {
     switch (subject.kind) {
       case "site": {
@@ -373,10 +390,32 @@ export default function SitesPage() {
             question.key === "deleteConfirm"
               ? t.rich("deleteConfirm", { name: subject.name, strong })
               : t.rich("confirm.deleteSiteWithInstances", { name: subject.name, count: question.count, strong }),
+          option:
+            subject.keyRemovals.length > 0
+              ? {
+                  label: t("routerAccess.removeKeys", { user: MANAGED_SSH_USER }),
+                  checked: removeKey,
+                  onCheckedChange: setRemoveKey,
+                }
+              : undefined,
           confirmLabel: tc("delete"),
           failedMessage: t("confirm.deleteSiteFailed"),
           destructive: true,
-          run: answeredRun(() => sessionService.deleteSite(subject.id), t("confirm.deleteSiteFailed")),
+          // A key a router does not give up deletes nothing: the box can be unticked to delete anyway.
+          run: async () => {
+            const stop = await deleteSite(subject.id, removeKey ? subject.keyRemovals : []);
+            if (!stop) return;
+            // The instances whose key is gone show it.
+            if (stop.removed > 0) reloadInstances();
+            throw new Error(
+              siteDeleteStopText(stop, {
+                ...removalTexts,
+                forInstance: (name, failure) => t("routerAccess.removeFailedFor", { name, failure }),
+                deleteFailed: t("confirm.deleteSiteFailed"),
+                keyRemoved: t("routerAccess.keysRemovedSiteKept", { count: stop.removed }),
+              }),
+            );
+          },
           onSuccess: reloadSites,
         };
       }
@@ -394,15 +433,16 @@ export default function SitesPage() {
           confirmLabel: tc("delete"),
           failedMessage: t("confirm.deleteInstanceFailed"),
           destructive: true,
-          // A key the router does not give up deletes nothing: the box can be unticked to delete anyway.
           run: async () => {
             const stop = await deleteInstance(subject.id, subject.keyRemovalOffered && removeKey);
             if (!stop) return;
+            // The instance is still listed, without its key.
+            if (stop.at === "delete" && stop.keyRemoved) handleInstanceSuccess();
             throw new Error(
               deleteStopText(stop, {
-                reason: (key) => t(`routerAccess.reasons.${key}`),
-                removeFailed: t("routerAccess.removeFailed"),
+                ...removalTexts,
                 deleteFailed: t("confirm.deleteInstanceFailed"),
+                keyRemoved: t("routerAccess.keyRemovedInstanceKept"),
               }),
             );
           },

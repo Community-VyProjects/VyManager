@@ -34,13 +34,18 @@ class Database:
     def __init__(self):
         self.roles = {"u-alice": "ADMIN", "u-viewer": "USER"}
         self.row = {
-            "id": ROW, "siteId": "site-1", "org_id": "org-1", "host": HOST, "port": 443, "apiKey": "k",
+            "id": ROW, "siteId": "site-1", "org_id": "org-1", "name": "edge", "isActive": True,
+            "host": HOST, "port": 443, "apiKey": "k",
             "protocol": "https", "verifySsl": False, "vyosVersion": "1.5", "timeout": 10,
             "commitConfirmEnabled": False, "commitConfirmMinutes": 5, "sshPort": 2222, "sshUsername": None,
             "sshPublicKey": None, "sshEncryptedPrivKey": None, "sshKeyNonce": None, "sshKeyConfigured": False,
         }
         self.open = 0
         self.writes = []
+        # For each read of the row: whether a run for the instance was in progress then.
+        self.read_in_a_run = []
+        # Called before each write to the row: an edit or a delete made in between.
+        self.on_write: Any = lambda: None
 
     @contextlib.asynccontextmanager
     async def unit_of_work(self, request):
@@ -52,29 +57,40 @@ class Database:
             request.state.org_conn = None
             self.open -= 1
 
-    async def fetchval(self, query, user_id):
-        assert "FROM users" in query
-        return self.roles.get(user_id)
-
     async def fetchrow(self, query, instance_id):
-        return self.row if self.row is not None and instance_id == self.row["id"] else None
+        self.read_in_a_run.append(instance_id in router_access._running)
+        return dict(self.row) if self.row is not None and instance_id == self.row["id"] else None
 
-    async def execute(self, query, *args):
-        assert query.lstrip().startswith("UPDATE instances") and args[-1] == ROW
-        self.writes.append(" ".join(query.split()))
-        managed = args[-2]
+    async def fetchval(self, query, *args):
+        if "FROM users" in query:
+            return self.roles.get(args[0])
+        return self._update(" ".join(query.split()), *args)
+
+    def _update(self, query, instance_id, host, ssh_port, public_key, username, *values):
+        """An UPDATE of the instance row that is still as the five first parameters say; its id, or None."""
+        assert query.startswith("UPDATE instances SET ") and query.endswith(
+            ' WHERE id = $1 AND host = $2 AND "sshPort" = $3 AND "sshPublicKey" IS NOT DISTINCT FROM $4'
+            " AND COALESCE(\"sshUsername\", '') = $5 RETURNING id"
+        )
+        self.on_write()
+        row = self.row
+        as_read = (instance_id, host, ssh_port, public_key, username)
+        if row is None or (row["id"], row["host"], row["sshPort"], row["sshPublicKey"], row["sshUsername"] or "") != as_read:
+            return None
+        self.writes.append(query)
         if '"sshPublicKey" = NULL' in query:
-            self.row.update(sshPublicKey=None, sshEncryptedPrivKey=None, sshKeyNonce=None, sshKeyConfigured=False)
-            if self.row["sshUsername"] == managed:
-                self.row["sshUsername"] = None
-        elif '"sshPublicKey" = $1' in query:
-            self.row.update(
-                sshPublicKey=args[0], sshEncryptedPrivKey=args[1], sshKeyNonce=args[2],
-                sshKeyConfigured=False, sshUsername=managed,
+            assert values == () and '"sshUsername" = NULL' in query
+            row.update(sshPublicKey=None, sshEncryptedPrivKey=None, sshKeyNonce=None, sshKeyConfigured=False, sshUsername=None)
+        elif '"sshPublicKey" = $6' in query:
+            assert '"sshEncryptedPrivKey" = $7, "sshKeyNonce" = $8' in query and '"sshUsername" = $9' in query
+            row.update(
+                sshPublicKey=values[0], sshEncryptedPrivKey=values[1], sshKeyNonce=values[2],
+                sshKeyConfigured=False, sshUsername=values[3],
             )
         else:
-            assert '"sshKeyConfigured" = true' in query
-            self.row.update(sshKeyConfigured=True, sshUsername=managed)
+            assert '"sshKeyConfigured" = true, "sshUsername" = $6' in query
+            row.update(sshKeyConfigured=True, sshUsername=values[0])
+        return row["id"]
 
 
 @pytest.fixture
@@ -126,7 +142,11 @@ def ssh(monkeypatch, database):
         server.logins.append(kwargs)
         if server.error is not None:
             raise server.error
-        return SimpleNamespace(close=lambda: None)
+
+        async def wait_closed():
+            return None
+
+        return SimpleNamespace(close=lambda: None, wait_closed=wait_closed)
 
     monkeypatch.setattr(router_access, "connect_ssh", connect)
     return server
@@ -260,6 +280,16 @@ def test_the_plan_of_a_new_row_lists_both_changes_and_writes_nothing(client, dat
     assert untouched(database, lab)
 
 
+@pytest.mark.parametrize("method", METHODS)
+def test_an_instance_that_is_not_active_is_refused_as_connecting_to_it_is(client, database, lab, method):
+    database.row["isActive"] = False
+
+    answer = call(client, method, headers=ADMIN)
+
+    assert (answer.status_code, answer.json()["detail"]) == (400, "Instance 'edge' is not active")
+    assert lab.reads == 0 and lab.built_from == [] and untouched(database, lab)
+
+
 def test_the_plan_of_a_row_with_its_own_user_offers_graphql_only(client, database, lab):
     database.row.update(sshUsername="netops", sshKeyConfigured=True)
     lab.live = config(graphql={})
@@ -267,7 +297,7 @@ def test_the_plan_of_a_row_with_its_own_user_offers_graphql_only(client, databas
     plan = call(client, "GET", headers=ADMIN).json()
 
     assert (plan["ssh_username"], plan["custom_user"], plan["key_configured"]) == ("netops", True, True)
-    assert [(change["id"], change["needed"]) for change in plan["changes"]] == [("graphql", False)]
+    assert plan["changes"] == [{"id": "graphql", "needed": False, "commands": []}]
 
 
 def test_the_plan_says_the_stored_key_is_on_the_router(client, database, lab):
@@ -278,7 +308,15 @@ def test_the_plan_says_the_stored_key_is_on_the_router(client, database, lab):
 
     assert (plan["ssh_username"], plan["has_key"]) == ("vymanager", True)
     assert [(change["id"], change["needed"]) for change in plan["changes"]] == [("graphql", True), ("ssh", False)]
-    assert plan["changes"][1]["commands"][1].endswith(" key AAAAbody")
+    assert plan["changes"][1]["commands"] == []
+
+
+def test_the_plan_shows_the_stored_key_the_router_lacks(client, database, lab):
+    database.row.update(sshUsername="vymanager", sshPublicKey="ssh-ed25519 AAAAbody", sshEncryptedPrivKey="e", sshKeyNonce="n")
+
+    plan = call(client, "GET", headers=ADMIN).json()
+
+    assert plan["changes"][1]["needed"] is True and plan["changes"][1]["commands"][1].endswith(" key AAAAbody")
 
 
 def test_a_key_without_its_private_half_is_no_key(client, database, lab):
@@ -384,12 +422,17 @@ def test_a_change_that_was_not_accepted_is_not_made(client, database, lab, ssh):
     assert untouched(database, lab) and ssh.logins == []
 
 
-def test_a_stored_key_that_already_works_for_another_user_is_kept_until_the_managed_login_works(client, database, lab, ssh):
+def stored_keypair(database, **columns):
     keypair = router_access.generate_keypair(ROW)
     database.row.update(
         sshPublicKey=keypair["public_key"], sshEncryptedPrivKey=keypair["encrypted_private_key"],
-        sshKeyNonce=keypair["nonce"], sshKeyConfigured=True,
+        sshKeyNonce=keypair["nonce"], **columns,
     )
+    return keypair
+
+
+def test_a_stored_key_that_already_works_for_another_user_is_kept_until_the_managed_login_works(client, database, lab, ssh):
+    keypair = stored_keypair(database, sshKeyConfigured=True)
     ssh.error = ConnectionRefusedError()
 
     assert call(client, "POST", headers=ADMIN).json()["key_configured"] is True
@@ -399,6 +442,91 @@ def test_a_stored_key_that_already_works_for_another_user_is_kept_until_the_mana
     call(client, "POST", headers=ADMIN)
 
     assert (database.row["sshUsername"], database.row["sshPublicKey"]) == ("vymanager", keypair["public_key"])
+
+
+def test_a_public_key_stored_without_its_private_half_is_replaced(client, database, lab, ssh):
+    database.row.update(sshPublicKey="ssh-ed25519 AAAAbody")
+
+    answer = call(client, "POST", headers=ADMIN).json()
+
+    assert answer["key_configured"] is True
+    assert database.row["sshPublicKey"] != "ssh-ed25519 AAAAbody" and database.row["sshEncryptedPrivKey"]
+
+
+def test_the_login_is_tried_for_a_key_on_the_router_without_accepting_a_change(client, database, lab, ssh):
+    keypair = stored_keypair(database, sshUsername="vymanager")
+    lab.live = config(keys={KEY_NAME: held(keypair["public_key"].split()[1])})
+
+    answer = call(client, "POST", headers=ADMIN, json={"test_ssh": True}).json()
+
+    # GraphQL is lacking, and was not accepted.
+    assert [step["status"] for step in answer["steps"]] == ["ok", "skipped", "skipped", "ok"]
+    assert answer["key_configured"] is True and database.row["sshKeyConfigured"] is True
+    assert (lab.checks, lab.commits, len(ssh.logins)) == ([], [], 1)
+
+
+EDITS = [
+    ("host", "moved.lab"), ("sshPort", 22), ("sshUsername", "netops"), ("sshPublicKey", "ssh-ed25519 AAAAother"),
+]
+
+
+@pytest.mark.parametrize("column, value", EDITS[:3] + [("deleted", None)])
+def test_a_row_edited_or_deleted_before_its_key_is_stored_gets_none_and_nothing_is_sent(
+    client, database, lab, ssh, column, value,
+):
+    def meanwhile():
+        if column == "deleted":
+            database.row = None
+        else:
+            database.row[column] = value
+
+    database.on_write = meanwhile
+
+    answer = call(client, "POST", headers=ADMIN).json()
+
+    assert [(step["status"], step["reason"]) for step in answer["steps"]] == [
+        ("ok", None), ("skipped", None), ("skipped", None), ("failed", "instance_changed"),
+    ]
+    assert answer["key_configured"] is False and untouched(database, lab) and ssh.logins == []
+    assert database.row is None or database.row["sshPublicKey"] is None
+
+
+@pytest.mark.parametrize("column, value", EDITS)
+def test_a_row_edited_during_the_login_is_not_told_its_key_works(client, database, lab, ssh, column, value):
+    keypair = stored_keypair(database, sshUsername="vymanager")
+    lab.live = config(graphql={}, keys={KEY_NAME: held(keypair["public_key"].split()[1])})
+    database.on_write = lambda: database.row.update({column: value})
+
+    answer = call(client, "POST", headers=ADMIN).json()
+
+    assert answer["steps"][3] == {"id": "ssh", "status": "failed", "reason": "instance_changed", "detail": None}
+    assert answer["key_configured"] is False and len(ssh.logins) == 1
+    assert database.row["sshKeyConfigured"] is False and database.writes == []
+
+
+@pytest.mark.parametrize("master_key", [None, "not-hex"])
+def test_a_master_key_that_is_missing_or_malformed_is_a_failed_step_not_a_500(
+    client, database, lab, ssh, monkeypatch, master_key,
+):
+    if master_key is None:
+        monkeypatch.delenv("SSH_ENCRYPTION_KEY")
+    else:
+        monkeypatch.setenv("SSH_ENCRYPTION_KEY", master_key)
+
+    answer = call(client, "POST", headers=ADMIN)
+
+    assert answer.status_code == 200
+    assert answer.json()["steps"][3] == {"id": "ssh", "status": "failed", "reason": "key_storage", "detail": None}
+    assert untouched(database, lab)
+
+
+@pytest.mark.parametrize("method", ["POST", "DELETE"])
+def test_the_row_is_read_once_the_run_has_its_turn(client, database, lab, ssh, method):
+    """Not before: a run that starts as another ends then reads the row that one left."""
+    call(client, method, headers=ADMIN)
+
+    assert database.read_in_a_run == [True]
+    assert ROW not in router_access._running
 
 
 @pytest.mark.parametrize("method", ["POST", "DELETE"])
@@ -415,8 +543,16 @@ def test_a_second_run_for_the_instance_is_answered_busy(client, database, lab, s
     else:
         assert answer.json() == {"success": False, "reason": "busy", "detail": None}
     assert lab.reads == 0 and untouched(database, lab)
-    # The run that was turned away did not end the other one's turn.
-    assert call(client, method, headers=ADMIN).json().get("reason") is None
+    # The run that was turned away did not leave the instance busy: the next one is started.
+    after = call(client, method, headers=ADMIN).json()
+    assert (after["steps"][0] if method == "POST" else after)["reason"] != "busy"
+
+
+@pytest.mark.parametrize("method", ["POST", "DELETE"])
+@pytest.mark.parametrize("headers, status", [({}, 401), ({"x-user": "u-viewer"}, 403)])
+def test_a_caller_who_may_not_is_not_told_that_a_run_is_in_progress(client, database, lab, method, headers, status):
+    with router_access.exclusive(ROW):
+        assert call(client, method, headers=headers).status_code == status
 
 
 @pytest.mark.parametrize("method, run", [("GET", "read_config"), ("POST", "provision"), ("DELETE", "remove")])
@@ -443,9 +579,11 @@ def test_an_unexpected_error_is_logged_and_answered_in_fixed_words(client, lab, 
 
     assert (answer.status_code, answer.json()) == (500, {"detail": "Internal server error"})
     assert [record.exc_info is not None for record in caplog.records] == [True]
-    # The run is over: the next one is not turned away as busy.
-    with router_access.exclusive(ROW) as free:
-        assert free is True
+    if method != "GET":
+        # The run is over: the next one is not turned away as busy. (The plan takes no turn.)
+        monkeypatch.undo()
+        after = call(client, method, headers=ADMIN).json()
+        assert "busy" not in (after.get("reason"), *[step["reason"] for step in after.get("steps", [])])
 
 
 # ---------------------------------------------------------------------------
@@ -525,6 +663,19 @@ def test_the_removal_leaves_the_key_of_a_row_with_no_ssh_username(client, databa
 
     assert answer.json()["success"] is True
     assert key_columns(database) == before and database.writes == []
+
+
+@pytest.mark.parametrize("column, value", EDITS[:2] + EDITS[3:])
+def test_the_key_of_a_row_edited_during_the_removal_is_not_forgotten(client, database, lab, column, value):
+    """Another key stored meanwhile is not the one that was taken off the router."""
+    managed_row(database)
+    lab.live = config(keys={KEY_NAME: held()})
+    database.on_write = lambda: database.row.update({column: value})
+
+    answer = call(client, "DELETE", headers=ADMIN).json()
+
+    assert answer == {"success": False, "reason": "instance_changed", "detail": None}
+    assert len(lab.commits) == 1 and database.writes == [] and database.row["sshEncryptedPrivKey"] == "e"
 
 
 def test_the_routes_are_part_of_the_application():

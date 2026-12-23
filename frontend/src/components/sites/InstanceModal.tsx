@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { useTranslations } from "next-intl";
 import {
   Dialog,
@@ -47,8 +47,8 @@ import {
   httpConfirmedHostAfter,
   httpConfirmRequired,
   httpWarningShown,
+  setupFieldsUnsaved,
   sshKeyGenerationBlock,
-  sshUsernameUnsaved,
   submitInstanceCreate,
   submitInstanceUpdate,
   validateInstanceCreate,
@@ -60,7 +60,7 @@ import { ApiCertificatePin } from "./ApiCertificatePin";
 import { HttpWarning } from "./HttpWarning";
 import { PrepareRouterBlock } from "./PrepareRouterBlock";
 import { RouterAccessPanel } from "./RouterAccessPanel";
-import { sshUserKind } from "./router-access";
+import { sshUserKind, type SshRow } from "./router-access";
 
 interface InstanceModalProps {
   open: boolean;
@@ -107,14 +107,28 @@ export function InstanceModal({
   const busy = loading || keyBusy || routerBusy;
   // The instance this dialog created: its router's setup is shown in place of the form.
   const [added, setAdded] = useState<Instance | null>(null);
+  // The SSH fields the router's setup changes, as they are now: the setup writes them while the dialog is open.
+  const [sshRow, setSshRow] = useState<SshRow>(() => ({
+    ssh_username: existing?.ssh_username,
+    ssh_key_configured: existing?.ssh_key_configured ?? false,
+  }));
+  // The row the dialog edits and saves against.
+  const current = existing ? { ...existing, ...sshRow } : null;
+  const userKind = sshUserKind(sshRow);
+  // The setup runs only while the username typed is the saved one, so taking the row's loses nothing typed.
+  const takeSshRow = useCallback((row: SshRow) => {
+    setSshRow(row);
+    setDraft((d) => ({ ...d, sshUsername: row.ssh_username ?? "" }));
+  }, []);
   // The SSH username and the manual key setup: open for an instance that has an SSH user or key of its own.
-  const [advancedOpen, setAdvancedOpen] = useState(() => !!existing && sshUserKind(existing) !== "managed");
+  const [advancedOpen, setAdvancedOpen] = useState(
+    () => userKind === "custom" || (userKind === "unset" && sshRow.ssh_key_configured),
+  );
 
   // A save, a key install or a router setup in flight keeps the dialog open, so its failure is still shown.
   const handleOpenChange = (next: boolean) => {
     if (!next && busy) return;
-    // Read again only now: the draft is diffed against the row it was seeded from, and a row re-read under
-    // the open dialog would make an SSH username the setup wrote look like one the user cleared.
+    // Read again only now: the caller's list is not re-read under the dialog that edits a row of it.
     if (!next && routerChanged) onSuccess();
     onOpenChange(next);
   };
@@ -139,14 +153,15 @@ export function InstanceModal({
 
     try {
       let created: Instance | null = null;
-      if (write.kind === "update" && existing) {
-        await submitInstanceUpdate(existing, draft);
+      if (write.kind === "update" && current) {
+        await submitInstanceUpdate(current, draft);
       } else if (site) {
         created = await submitInstanceCreate(draft, site.id);
       }
       onSuccess();
-      // Only a System Administrator gets this far: the create route refuses anyone else, as the setup's routes do.
-      if (created) setAdded(created);
+      // Only a System Administrator gets this far: the create route refuses anyone else, as the setup's routes
+      // do. They refuse an inactive instance as well, so one created inactive has no setup step.
+      if (created?.is_active) setAdded(created);
       else onOpenChange(false);
     } catch (err) {
       setError(
@@ -162,7 +177,7 @@ export function InstanceModal({
     ? sshKeyGenerationBlock({
         instanceId: existing.id,
         activeInstanceId,
-        savedUsername: existing.ssh_username,
+        savedUsername: sshRow.ssh_username,
         draftUsername: draft.sshUsername,
       })
     : null;
@@ -199,6 +214,7 @@ export function InstanceModal({
         {added ? (
           <RouterAccessPanel
             instanceId={added.id}
+            instanceName={added.name}
             onChanged={() => setRouterChanged(true)}
             onBusyChange={setRouterBusy}
             onClose={() => handleOpenChange(false)}
@@ -424,19 +440,17 @@ export function InstanceModal({
                     range={INSTANCE_RANGES.port}
                   />
 
-                  {isAdmin && existing && !sessionPending && (
+                  {isAdmin && current && !sessionPending && (
                     // One change at a time: the router's setup waits for a key change, and the key setup below for it.
                     <fieldset disabled={keyBusy} className="min-w-0 border-t pt-4 space-y-3">
                       <p className="text-sm font-medium">{t("routerAccess.title")}</p>
                       <RouterAccessPanel
-                        key={existing.id}
-                        instanceId={existing.id}
-                        saved={existing}
-                        blocked={
-                          sshUsernameUnsaved(existing.ssh_username, draft.sshUsername)
-                            ? t("routerAccess.saveUsernameFirst")
-                            : null
-                        }
+                        key={current.id}
+                        instanceId={current.id}
+                        instanceName={current.name}
+                        saved={sshRow}
+                        onRowChange={takeSshRow}
+                        blocked={setupFieldsUnsaved(current, draft) ? t("routerAccess.saveFirst") : null}
                         onChanged={() => setRouterChanged(true)}
                         onBusyChange={setRouterBusy}
                       />
@@ -459,13 +473,14 @@ export function InstanceModal({
                             id="instance-ssh-username"
                             value={draft.sshUsername}
                             onChange={(e) => patch({ sshUsername: e.target.value })}
-                            placeholder={tc("defaultPlaceholder", { value: "vyos" })}
-                            // The key being installed goes to the saved username: it stays as it is meanwhile.
-                            disabled={keyBusy}
+                            // The key being installed goes to the saved username: it stays as it is meanwhile. The
+                            // managed user's name changes only once its key is removed from the router.
+                            disabled={keyBusy || userKind === "managed"}
                           />
                         </div>
 
-                        {isEdit && existing && !sessionPending && (
+                        {/* Not for the managed user: a key generated here would replace the one the router's setup installed. */}
+                        {isEdit && existing && !sessionPending && userKind !== "managed" && (
                           <div className="border-t pt-4 space-y-3">
                             <p className="text-sm font-medium">{t("instanceModal.sshKey")}</p>
                             {isAdmin ? (
@@ -473,7 +488,7 @@ export function InstanceModal({
                                 key={existing.id}
                                 instanceId={existing.id}
                                 instanceName={existing.name}
-                                sshUsername={existing.ssh_username}
+                                sshUsername={sshRow.ssh_username}
                                 generationBlocked={keyGenerationBlock && t(`instanceModal.${keyGenerationBlock}`)}
                                 onBusyChange={setKeyBusy}
                               />

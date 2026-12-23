@@ -312,7 +312,8 @@ export default function OnboardingPage() {
               </div>
               <div className={`h-1 w-16 ${step >= 3 ? "bg-primary" : "bg-muted"}`} />
               <div className={`flex items-center justify-center h-10 w-10 rounded-full ${step >= 3 ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"}`}>
-                <Server className="h-5 w-5" />
+                {/* The router's setup that follows belongs to the instance step: it shows as done meanwhile. */}
+                {step > 3 ? <CheckCircle2 className="h-5 w-5" /> : <Server className="h-5 w-5" />}
               </div>
             </div>
           </div>
@@ -649,7 +650,11 @@ export default function OnboardingPage() {
                   {ts("routerAccess.addedDescription", { name: instanceData.name.trim() })}
                 </p>
               </div>
-              <RouterAccessPanel instanceId={addedInstanceId} onClose={openApp} />
+              <RouterAccessPanel
+                instanceId={addedInstanceId}
+                instanceName={instanceData.name.trim()}
+                onClose={openApp}
+              />
             </div>
           )}
         </CardContent>

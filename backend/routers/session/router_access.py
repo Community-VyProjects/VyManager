@@ -40,7 +40,8 @@ class RouterAccessChange(BaseModel):
     id: str
     # False: the router already holds it.
     needed: bool
-    # The set commands as text. The key is the stored public key's, or a placeholder before one is made.
+    # The set commands as text, none for a change that is not needed. The key is the stored public
+    # key's, or a placeholder before one is made.
     commands: List[str]
 
 
@@ -56,10 +57,13 @@ class RouterAccessPlan(BaseModel):
 
 
 class RouterAccessRequest(BaseModel):
-    """The changes the user accepted. One that is left out was not accepted."""
+    """What the user asked for. A field that is left out was not asked for."""
 
+    # Make this change if the router lacks it: sent true only for a change the user saw as needed and accepted.
     graphql: bool = False
     ssh: bool = False
+    # Try the SSH login when the instance's key is on the router, also when ``ssh`` is false.
+    test_ssh: bool = False
 
 
 class RouterAccessStep(BaseModel):
@@ -92,14 +96,18 @@ async def _target(request: Request, instance_id: str) -> _Target:
 
     An API token restricted to instances or sites is held to them here: these
     routes are outside the session middleware, which does that for the active
-    instance. The database is let go before anything is asked of the router.
+    instance. An instance that is not active is refused (400), as connecting
+    to it is. The database is let go before anything is asked of the router.
+
+    Also raises the 409 of ``settings_changed`` (``instance_service``) for a
+    row that was changed while it was read.
     """
     row_read = device_keys.read_time()
     async with org_unit_of_work(request) as conn:
         await require_super_admin(request)
         found = await conn.fetchrow(
             """
-            SELECT i.id, i."siteId", i.host, i.port, i."apiKey", i.protocol, i."verifySsl",
+            SELECT i.id, i."siteId", i.name, i."isActive", i.host, i.port, i."apiKey", i.protocol, i."verifySsl",
                    i."vyosVersion", i.timeout, i."commitConfirmEnabled", i."commitConfirmMinutes",
                    i."sshPort", i."sshUsername", i."sshPublicKey", i."sshEncryptedPrivKey",
                    i."sshKeyNonce", i."sshKeyConfigured", s."orgId" AS org_id
@@ -113,13 +121,8 @@ async def _target(request: Request, instance_id: str) -> _Target:
         await assert_row_in_acting_org(request, conn, found["org_id"])
     if not token_allows_instance(request, found["id"], found["siteId"]):
         raise HTTPException(status_code=404, detail="Instance not found")
-    keypair = None
-    if found["sshPublicKey"] and found["sshEncryptedPrivKey"] and found["sshKeyNonce"]:
-        keypair = router_access.Keypair(
-            public_key=found["sshPublicKey"],
-            encrypted_private_key=found["sshEncryptedPrivKey"],
-            nonce=found["sshKeyNonce"],
-        )
+    if not found["isActive"]:
+        raise HTTPException(status_code=400, detail=f"Instance '{found['name']}' is not active")
     service = instance_service(
         {
             "id": found["id"],
@@ -143,7 +146,9 @@ async def _target(request: Request, instance_id: str) -> _Target:
             host=found["host"],
             ssh_port=found["sshPort"],
             ssh_username=found["sshUsername"] or None,
-            keypair=keypair,
+            public_key=found["sshPublicKey"],
+            encrypted_private_key=found["sshEncryptedPrivKey"],
+            key_nonce=found["sshKeyNonce"],
             key_configured=bool(found["sshKeyConfigured"]),
         ),
         service=service,
@@ -151,50 +156,47 @@ async def _target(request: Request, instance_id: str) -> _Target:
     )
 
 
+# The row a write is for: still the instance, at the address and with the key and SSH user, the run read.
+_AS_READ = (
+    'id = $1 AND host = $2 AND "sshPort" = $3 '
+    'AND "sshPublicKey" IS NOT DISTINCT FROM $4 AND COALESCE("sshUsername", \'\') = $5'
+)
+
+
 class _RowStore:
     """``router_access.Store`` on the instance row: each write is a short unit of work of its own."""
 
-    def __init__(self, request: Request, instance_id: str) -> None:
+    def __init__(self, request: Request) -> None:
         self._request = request
-        self._instance_id = instance_id
 
-    async def save_keypair(self, keypair: router_access.Keypair) -> None:
+    async def _write(self, row: router_access.Row, assignments: str, *values: Optional[str]) -> bool:
+        """Set these columns (parameters from ``$6``) on the row if it is still as ``row`` says."""
         async with org_unit_of_work(self._request) as conn:
-            await conn.execute(
-                """
-                UPDATE instances
-                SET "sshPublicKey" = $1, "sshEncryptedPrivKey" = $2, "sshKeyNonce" = $3,
-                    "sshKeyConfigured" = false, "sshUsername" = $4, "updatedAt" = NOW()
-                WHERE id = $5
-                """,
-                keypair.public_key, keypair.encrypted_private_key, keypair.nonce,
-                router_access.MANAGED_USER, self._instance_id,
+            written = await conn.fetchval(
+                f'UPDATE instances SET {assignments}, "updatedAt" = NOW() WHERE {_AS_READ} RETURNING id',
+                row.instance_id, row.host, row.ssh_port, row.public_key, row.ssh_username or "", *values,
             )
+        return written is not None
 
-    async def key_works(self) -> None:
-        async with org_unit_of_work(self._request) as conn:
-            await conn.execute(
-                """
-                UPDATE instances
-                SET "sshKeyConfigured" = true, "sshUsername" = $1, "updatedAt" = NOW()
-                WHERE id = $2
-                """,
-                router_access.MANAGED_USER, self._instance_id,
-            )
+    async def save_keypair(self, row: router_access.Row, keypair: router_access.Keypair) -> bool:
+        return await self._write(
+            row,
+            '"sshPublicKey" = $6, "sshEncryptedPrivKey" = $7, "sshKeyNonce" = $8, '
+            '"sshKeyConfigured" = false, "sshUsername" = $9',
+            keypair.public_key, keypair.encrypted_private_key, keypair.nonce, router_access.MANAGED_USER,
+        )
 
-    async def clear_key(self) -> None:
-        async with org_unit_of_work(self._request) as conn:
-            await conn.execute(
-                """
-                UPDATE instances
-                SET "sshPublicKey" = NULL, "sshEncryptedPrivKey" = NULL, "sshKeyNonce" = NULL,
-                    "sshKeyConfigured" = false,
-                    "sshUsername" = CASE WHEN "sshUsername" = $1 THEN NULL ELSE "sshUsername" END,
-                    "updatedAt" = NOW()
-                WHERE id = $2
-                """,
-                router_access.MANAGED_USER, self._instance_id,
-            )
+    async def key_works(self, row: router_access.Row) -> bool:
+        return await self._write(
+            row, '"sshKeyConfigured" = true, "sshUsername" = $6', router_access.MANAGED_USER,
+        )
+
+    async def clear_key(self, row: router_access.Row) -> bool:
+        return await self._write(
+            row,
+            '"sshPublicKey" = NULL, "sshEncryptedPrivKey" = NULL, "sshKeyNonce" = NULL, '
+            '"sshKeyConfigured" = false, "sshUsername" = NULL',
+        )
 
 
 @router.get("/instances/{instance_id}/router-access", response_model=RouterAccessPlan)
@@ -254,8 +256,9 @@ async def apply_router_access(request: Request, instance_id: str, body: RouterAc
     """
     reject_read_only_token(request)
     try:
-        target = await _target(request, instance_id)
+        # Before the row is read: a run that starts as another ends reads the row that one left.
         with router_access.exclusive(instance_id) as free:
+            target = await _target(request, instance_id)
             if not free:
                 return _result(router_access.busy_steps(), target.row.key_configured)
             accepted = [
@@ -263,8 +266,8 @@ async def apply_router_access(request: Request, instance_id: str, body: RouterAc
                 if wanted
             ]
             steps, key_configured = await router_access.provision(
-                target.service, target.row, target.actor, accepted,
-                _RowStore(request, instance_id), lambda: independent_org_conn(request),
+                target.service, target.row, target.actor, accepted, body.test_ssh,
+                _RowStore(request), lambda: independent_org_conn(request),
             )
         return _result(steps, key_configured)
     except HTTPException:
@@ -285,18 +288,17 @@ async def remove_router_access(request: Request, instance_id: str):
     """
     reject_read_only_token(request)
     try:
-        target = await _target(request, instance_id)
-        if target.row.custom_user:
-            raise HTTPException(
-                status_code=400,
-                detail="This instance uses its own SSH user, which VyManager did not set up on the router.",
-            )
+        # Before the row is read, as in apply_router_access.
         with router_access.exclusive(instance_id) as free:
+            target = await _target(request, instance_id)
+            if target.row.custom_user:
+                raise HTTPException(
+                    status_code=400,
+                    detail="This instance uses its own SSH user, which VyManager did not set up on the router.",
+                )
             if not free:
                 return RouterAccessRemoval(success=False, reason=router_access.BUSY)
-            failure = await router_access.remove(
-                target.service, target.row, target.actor, _RowStore(request, instance_id),
-            )
+            failure = await router_access.remove(target.service, target.row, target.actor, _RowStore(request))
         if failure is not None:
             return RouterAccessRemoval(success=False, reason=failure.reason, detail=failure.detail)
         return RouterAccessRemoval(success=True)
