@@ -11,6 +11,7 @@ import {
   ospfv3RedistributeOps,
   type Ospfv3ParametersDraft,
 } from "./ospfv3-save-ops";
+import type { NumberRange } from "../validators/number-range";
 
 // ============================================================================
 // TypeScript Interfaces (matching backend Pydantic models)
@@ -144,7 +145,7 @@ export interface Ospfv3Capabilities {
     distance: Ospfv3Feature;
     auto_cost: Ospfv3Feature;
   };
-  ranges: Partial<Record<Ospfv3RangeKey, { min: number; max: number }>>;
+  ranges: Partial<Record<Ospfv3RangeKey, NumberRange>>;
   instance_name?: string;
   instance_id?: string;
 }

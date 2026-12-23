@@ -1,6 +1,5 @@
 import type {
   BatchOperation,
-  NumericRange,
   QoSCapabilities,
   QoSClass,
   QoSConfig,
@@ -11,6 +10,7 @@ import type {
   QoSPrecedence,
   QoSTrafficMatchGroup,
 } from "./qos";
+import { inRange, type NumberRange } from "../validators/number-range";
 
 // ============================================================================
 // Lab facts the capabilities do not carry
@@ -310,7 +310,7 @@ export function qosBindingDraft(binding: QoSInterface | null): QoSBindingDraft {
 }
 
 /** The next id in `range` used by neither a draft row nor a stored entry. */
-export function qosNextId(range: NumericRange, used: readonly string[]): string {
+export function qosNextId(range: NumberRange, used: readonly string[]): string {
   for (let id = range.min; id <= range.max; id += 1) {
     if (!used.includes(String(id))) return String(id);
   }
@@ -729,12 +729,6 @@ export function qosValueList(leaf: string, caps: QoSCapabilities): string[] | nu
   return null;
 }
 
-function wholeIn(value: string, range: NumericRange): boolean {
-  if (!/^\d+$/.test(value)) return false;
-  const n = Number(value);
-  return n >= range.min && n <= range.max;
-}
-
 export type QoSWhere =
   | { kind: "policy" | "group" | "match"; name: string }
   | { kind: "class" | "precedence"; id: string }
@@ -795,10 +789,10 @@ function leafProblem(
     if (value === undefined || value === before[leaf] || range === null) continue;
     const names = qosNameList(leaf, caps);
     if (names) {
-      if (!names.includes(value) && !wholeIn(value, range)) {
+      if (!names.includes(value) && !inRange(value, range)) {
         return problem("leafNameOrNumber", where, { min: range.min, max: range.max }, leaf);
       }
-    } else if (!wholeIn(value, range)) {
+    } else if (!inRange(value, range)) {
       return problem("leafRange", where, { min: range.min, max: range.max }, leaf);
     }
   }
@@ -910,7 +904,7 @@ export function qosPolicyProblem(
     const seen = new Set<string>();
     for (const p of after.precedences) {
       if (!p.id) return problem("precedenceRequired", []);
-      if (!wholeIn(p.id, range)) return problem("precedenceInvalid", [], { id: p.id, min: range.min, max: range.max });
+      if (!inRange(p.id, range)) return problem("precedenceInvalid", [], { id: p.id, min: range.min, max: range.max });
       if (seen.has(p.id)) return problem("precedenceDuplicate", [], { id: p.id });
       seen.add(p.id);
     }
@@ -927,7 +921,7 @@ export function qosPolicyProblem(
     const seen = new Set<string>();
     for (const c of after.classes) {
       if (!c.id) return problem("classIdRequired", []);
-      if (!range || !wholeIn(c.id, range)) {
+      if (!range || !inRange(c.id, range)) {
         return problem("classIdInvalid", [], { id: c.id, min: range?.min ?? 0, max: range?.max ?? 0 });
       }
       if (seen.has(c.id)) return problem("classIdDuplicate", [], { id: c.id });

@@ -680,7 +680,7 @@ describe("shared range check", () => {
   it("is the shared helper, with no private digit check or range type", () => {
     const SRC = fileURLToPath(new URL("../..", import.meta.url));
     const ops = readFileSync(join(SRC, "lib/api/pim-save-ops.ts"), "utf8");
-    assert.match(ops, /import \{ inRange, type NumberRange \} from "\.\.\/validators\/number-range";/);
+    assert.match(ops, /import \{ ANY_WHOLE, inRange, type NumberRange \} from "\.\.\/validators\/number-range";/);
     assert.doesNotMatch(ops, /\\d\{1,10\}|n < range\.min|n > range\.max|\{ min: number; max: number \}/);
     for (const client of ["pim.ts", "pim6.ts", "openfabric.ts", "nhrp.ts"]) {
       const source = readFileSync(join(SRC, "lib/api", client), "utf8");

@@ -175,21 +175,22 @@ describe("shared range check", () => {
     assert.doesNotMatch(read("src/lib/api/ripng.ts"), /\{ min: number; max: number \}/);
   });
 
-  it("is the only range check in the service, multicast and VRF RPKI save-ops", () => {
-    const files = [
+  it("is the only range check in the save-ops moved onto it since", () => {
+    const features = [
       "ndp-proxy", "dhcp-relay", "dhcpv6-relay", "router-advert", "sla", "ssh", "tftp-server",
       "pim", "pim6", "openfabric", "nhrp", "igmp-proxy", "vrf-rpki",
+      "high-availability", "nat64", "qos", "ospf", "ospfv3", "isis",
     ];
-    for (const name of files) {
+    // A private range type: the inline shape, or a declared type that holds only min and max.
+    const privateRange = /\{ min: number; max: number \}|(interface|type) \w+ (= )?\{\s*min: number;\s*max: number;?\s*\}/;
+    for (const name of features) {
       const source = read(`src/lib/api/${name}-save-ops.ts`);
       assert.doesNotMatch(source, /from "\.\/ndp-proxy-save-ops"/, name);
-      assert.doesNotMatch(source, /function (inRange|outOfRange|parsePort|integer)\b/, name);
-      assert.doesNotMatch(source, /[<>]=? ?\w+\.(min|max)\b/, name);
-      assert.doesNotMatch(source, /\{ min: number; max: number \}|^(export )?(interface|type) \w*Range\b/m, name);
-    }
-    for (const name of ["ndp-proxy", "dhcp-relay", "dhcpv6-relay", "router-advert", "sla", "ssh", "pim", "pim6", "openfabric", "nhrp"]) {
-      const source = read(`src/lib/api/${name}.ts`);
-      assert.doesNotMatch(source, /\{ min: number; max: number \}|^(export )?(interface|type) \w*Range\b/m, name);
+      assert.doesNotMatch(source, /function (inRange|outOfRange|wholeIn|parsePort|integer|ospfv3Int)\b/, name);
+      // qosNextId walks a range to find a free id; no other file compares a value with a bound itself.
+      if (name !== "qos") assert.doesNotMatch(source, /[<>]=? ?\w+\.(min|max)\b/, name);
+      assert.doesNotMatch(source, privateRange, name);
+      if (name !== "vrf-rpki") assert.doesNotMatch(read(`src/lib/api/${name}.ts`), privateRange, name);
     }
     assert.doesNotMatch(read("src/lib/api/ndp-proxy-save-ops.ts"), /export \{ parseWhole \}|outOfRange\(/);
   });

@@ -1,4 +1,4 @@
-import { firstFreeNumber, type NumberRange } from "../validators/number-range";
+import { firstFreeNumber, inRange, type NumberRange } from "../validators/number-range";
 import { isIPv6Prefix } from "../validators/ipv6-prefix";
 import { isPortOrRange } from "../validators/port-multi";
 import { utf8Length } from "../validators/utf8-length";
@@ -108,9 +108,8 @@ export function nat64RuleProblem(
   const prefix = changed(current?.source_prefix, fields.sourcePrefix);
   if (prefix !== null && !isIPv6Prefix(prefix)) return "sourcePrefixInvalid";
   const mark = changed(current?.match_mark, fields.matchMark);
-  if (mark !== null && (!/^[1-9]\d{0,9}$/.test(mark) || Number(mark) > MATCH_MARK_RANGE.max)) {
-    return "matchMarkRange";
-  }
+  // The mark is sent as typed (not normalized), so the leading-zero refusal stays beside the range check.
+  if (mark !== null && (!inRange(mark, MATCH_MARK_RANGE) || mark.startsWith("0"))) return "matchMarkRange";
   if (descriptionTooLong(current?.description, fields.description)) return "descriptionTooLong";
   return null;
 }

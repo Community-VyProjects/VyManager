@@ -14,17 +14,18 @@ import {
   ospfv3DistanceProblem,
   ospfv3GracefulRestartOps,
   ospfv3GracefulRestartProblem,
-  ospfv3Int,
   ospfv3InterfaceOps,
   ospfv3InterfaceProblem,
   ospfv3ParametersOps,
   ospfv3ParametersProblem,
+  ospfv3Range,
   ospfv3RangeMode,
   ospfv3RangesWithDraft,
   ospfv3RedistributeOps,
   ospfv3RedistributeProblem,
   ospfv3RouterIdsWithDraft,
 } from "./ospfv3-save-ops";
+import { parseWhole } from "../validators/number-range";
 import { apiClient } from "./client";
 import {
   ospfv3Service,
@@ -141,7 +142,7 @@ describe("global parameters", () => {
     assert.deepEqual(ospfv3ParametersProblem({ ...draft, auto_cost_reference_bandwidth: 4294968 }, CAPS), {
       key: "referenceBandwidthRange", min: 1, max: 4294967,
     });
-    assert.deepEqual(ospfv3ParametersProblem({ ...draft, auto_cost_reference_bandwidth: ospfv3Int("1e3") }, CAPS)?.key,
+    assert.deepEqual(ospfv3ParametersProblem({ ...draft, auto_cost_reference_bandwidth: parseWhole("1e3") }, CAPS)?.key,
       "referenceBandwidthRange");
   });
 });
@@ -655,5 +656,89 @@ describe("page deletes", () => {
 
   it("offers no delete for an area only an interface names", () => {
     assert.equal(ospfv3DeleteSubjectPresent(loaded, { kind: "area", name: "2" }), false);
+  });
+});
+
+describe("shared range check", () => {
+  // The redistribute metric is held as text, so every typed form reaches the check.
+  const metric = (value: string) => ospfv3RedistributeProblem({ protocol: "connected", metric: value }, CAPS);
+  const metricProblem = { key: "metricRange", min: 0, max: 16777214 };
+  const areaId = (value: string, caps: Parameters<typeof ospfv3AreaProblem>[1] = CAPS) =>
+    ospfv3AreaProblem(area({ area_id: value }), caps);
+  const ifaceArea = (value: string) => ospfv3InterfaceProblem(iface({ area: value }), CAPS);
+
+  it("takes a blank and both edges of the served range", () => {
+    for (const ok of ["", "   ", "0", "16777214", " 5 ", "007"]) assert.equal(metric(ok), null, ok);
+  });
+
+  it("refuses a value outside the range or not a plain whole number", () => {
+    for (const bad of ["16777215", "+5", "-5", "1e3", "1.5", "5 5", "00000000005", "12345678901"]) {
+      assert.deepEqual(metric(bad), metricProblem, bad);
+    }
+  });
+
+  it("refuses the value under a minimum above zero", () => {
+    const cost = (value: number | null) => ospfv3InterfaceProblem(iface({ cost: value }), CAPS);
+    for (const ok of [null, 1, 65535]) assert.equal(cost(ok), null, String(ok));
+    for (const bad of [0, 65536, 1.5, -1, NaN, 12345678901]) {
+      assert.deepEqual(cost(bad), { key: "costRange", min: 1, max: 65535 }, String(bad));
+    }
+    assert.equal(ospfv3GracefulRestartProblem(gr({ enabled: true, grace_period: 5 }), CAPS), null);
+    assert.equal(ospfv3GracefulRestartProblem(gr({ enabled: true, grace_period: 1800 }), CAPS), null);
+    for (const bad of [4, 1801]) {
+      assert.deepEqual(ospfv3GracefulRestartProblem(gr({ enabled: true, grace_period: bad }), CAPS), {
+        key: "gracePeriodRange", min: 5, max: 1800,
+      }, String(bad));
+    }
+  });
+
+  it("still needs a whole number of at most 10 digits where no range is served", () => {
+    for (const caps of [null, undefined, { ranges: {} }]) {
+      const unserved = (value: string) => ospfv3RedistributeProblem({ protocol: "connected", metric: value }, caps);
+      assert.equal(ospfv3Range(caps, "metric"), null);
+      for (const ok of ["", " ", "0", "16777215", " 7 ", "4294967296", "9999999999"]) assert.equal(unserved(ok), null, ok);
+      for (const bad of ["+5", "-1", "1e3", "1.5", "abc", "12345678901"]) {
+        assert.deepEqual(unserved(bad), { key: "metricRange", min: undefined, max: undefined }, bad);
+      }
+    }
+    assert.deepEqual(ospfv3Range(CAPS, "metric"), { min: 0, max: 16777214 });
+  });
+
+  it("takes an area ID as a whole number in range or an IPv4 address", () => {
+    for (const ok of ["0", "4294967295", " 7 ", "007", "0.0.0.0", "255.255.255.255"]) {
+      assert.equal(areaId(ok), null, ok);
+      assert.equal(ifaceArea(ok), null, ok);
+    }
+    for (const bad of ["4294967296", "+5", "-5", "1e3", "1.5", "5 5", "00000000005", "12345678901", "1.2.3", "256.0.0.1"]) {
+      assert.deepEqual(areaId(bad), { key: "areaIdInvalid", min: 0, max: 4294967295 }, bad);
+      assert.deepEqual(ifaceArea(bad), { key: "interfaceAreaInvalid", min: 0, max: 4294967295 }, bad);
+    }
+  });
+
+  it("keeps the blank area ID answers: required for an area, unset for an interface", () => {
+    assert.deepEqual(areaId("  "), { key: "areaIdRequired" });
+    assert.equal(ifaceArea("  "), null);
+  });
+
+  it("takes any whole area ID of at most 10 digits where no range is served", () => {
+    for (const ok of ["0", "4294967296", "9999999999", "10.0.0.1"]) assert.equal(areaId(ok, null), null, ok);
+    for (const bad of ["12345678901", "1e3", "-1", "backbone"]) {
+      assert.deepEqual(areaId(bad, null), { key: "areaIdInvalid", min: undefined, max: undefined }, bad);
+    }
+  });
+
+  it("is the shared helper, with no private digit check, range type or whole-number parser", () => {
+    const SRC = fileURLToPath(new URL("../..", import.meta.url));
+    const ops = readFileSync(join(SRC, "lib/api/ospfv3-save-ops.ts"), "utf8");
+    assert.match(ops, /import \{ ANY_WHOLE, inRange, type NumberRange \} from "\.\.\/validators\/number-range";/);
+    assert.doesNotMatch(ops, /\\d\+\$|\\d\{1,10\}|< range\.min|> range\.max|\{ min: number; max: number \}|ospfv3Int\b/);
+    const client = readFileSync(join(SRC, "lib/api/ospfv3.ts"), "utf8");
+    assert.doesNotMatch(client, /\{ min: number; max: number \}/);
+    assert.match(client, /import type \{ NumberRange \} from "\.\.\/validators\/number-range";/);
+    for (const screen of ["Ospfv3Content.tsx", "Ospfv3InterfaceModal.tsx"]) {
+      const source = readFileSync(join(SRC, "components/ospfv3", screen), "utf8");
+      assert.doesNotMatch(source, /ospfv3Int\b/, screen);
+      assert.match(source, /import \{ parseWhole \} from "@\/lib\/validators\/number-range";/, screen);
+    }
   });
 });

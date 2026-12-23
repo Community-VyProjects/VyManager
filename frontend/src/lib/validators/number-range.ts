@@ -23,6 +23,9 @@ export function inRange(value: string, range: NumberRange): boolean {
   return n >= range.min && n <= range.max;
 }
 
+/** Every whole number `inRange` reads: the range of a leaf whose bounds are not served. */
+export const ANY_WHOLE: NumberRange = { min: 0, max: Number.POSITIVE_INFINITY };
+
 /**
  * True for an empty value or a plain decimal inside the range, for a `--float` leaf. Digits with an
  * optional fractional part only, so a sign, exponent or bare point never passes; surrounding spaces are ignored.

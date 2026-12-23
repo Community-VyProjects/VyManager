@@ -5,7 +5,8 @@ import { NumberField } from "@/components/ui/number-field";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { Plus, Trash2 } from "lucide-react";
-import type { NumericRange, QoSCapabilities, QoSLeafTable } from "@/lib/api/qos";
+import type { QoSCapabilities, QoSLeafTable } from "@/lib/api/qos";
+import type { NumberRange } from "@/lib/validators/number-range";
 import { qosMatchDraft, type QoSClassDraft, type QoSMatchDraft } from "@/lib/api/qos-save-ops";
 import { qosOrderedLeaves } from "./qos-form";
 import { QoSFieldForm, withLeaf } from "./QoSFieldForm";
@@ -21,7 +22,7 @@ interface QoSClassEditorProps {
   /** Class (or default) leaves of this policy type on this device. */
   table: QoSLeafTable;
   /** Class id range of this policy type (classes only). */
-  idRange?: NumericRange;
+  idRange?: NumberRange;
   capabilities: QoSCapabilities;
   /** Configured traffic-match-group names (1.5). */
   groupNames: string[];

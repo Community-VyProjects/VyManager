@@ -1,4 +1,5 @@
-import type { NumericRange, QoSCapabilities, QoSLeafTable } from "@/lib/api/qos";
+import type { QoSCapabilities, QoSLeafTable } from "@/lib/api/qos";
+import type { NumberRange } from "@/lib/validators/number-range";
 import { qosNameList, qosValueList } from "@/lib/api/qos-save-ops";
 
 /**
@@ -92,7 +93,7 @@ export function qosOrderedLeaves(table: QoSLeafTable, keep: (leaf: string) => bo
 
 export type QoSFieldKind = "text" | "number" | "nameOrNumber" | "select" | "interface";
 
-export function qosFieldKind(leaf: string, range: NumericRange | null, caps: QoSCapabilities): QoSFieldKind {
+export function qosFieldKind(leaf: string, range: NumberRange | null, caps: QoSCapabilities): QoSFieldKind {
   if (leaf === "interface") return "interface";
   if (qosValueList(leaf, caps)) return "select";
   if (qosNameList(leaf, caps)) return "nameOrNumber";

@@ -9,7 +9,7 @@ import type {
 import { isIPv4Prefix } from "../validators/ipv4-prefix";
 import { isIPv4Address } from "../validators/ipv4-address";
 import { isIPv4Multicast } from "../validators/multicast-address";
-import { inRange, type NumberRange } from "../validators/number-range";
+import { ANY_WHOLE, inRange, type NumberRange } from "../validators/number-range";
 
 type Op = PimBatchOperation;
 type Scalar = string | number | null | undefined;
@@ -111,10 +111,10 @@ export function pimRange<K extends string = PimRangeKey>(
   return range && typeof range.min === "number" && typeof range.max === "number" ? range : null;
 }
 
-/** A key with no served range still takes a whole number only (NHRP serves some ranges on one version). */
-const ANY_WHOLE: NumberRange = { min: 0, max: Number.POSITIVE_INFINITY };
-
-/** A blank value passes; otherwise a plain decimal inside the served range (no parseInt). */
+/**
+ * A blank value passes; otherwise a plain decimal inside the served range (no parseInt). A key with
+ * no served range still takes a whole number only (NHRP serves some ranges on one version).
+ */
 export function rangeProblem<K extends string, P extends string>(
   caps: RangeCaps<K>, key: NoInfer<K>, problem: P, value: Scalar,
 ): { key: P; min?: number; max?: number } | null {

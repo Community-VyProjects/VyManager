@@ -33,7 +33,6 @@ import {
 import {
   qosService,
   type BatchOperation,
-  type NumericRange,
   type QoSCapabilities,
   type QoSClass,
   type QoSInterface,
@@ -44,13 +43,14 @@ import {
   type QoSTrafficMatchGroup,
 } from "./qos";
 import { apiClient } from "./client";
+import type { NumberRange } from "../validators/number-range";
 
 // ---------------------------------------------------------------------------
 // Capabilities as QoSBatchBuilder.get_capabilities() serves them (1.4 / 1.5)
 // ---------------------------------------------------------------------------
 
 const U32 = 4294967295;
-const r = (min: number, max: number): NumericRange => ({ min, max });
+const r = (min: number, max: number): NumberRange => ({ min, max });
 const CODEL: QoSLeafTable = { "codel-quantum": r(0, 1048576), flows: r(1, 65536), interval: r(0, U32), target: r(0, U32) };
 
 function curves(): QoSLeafTable {
@@ -194,7 +194,7 @@ const CAPS14 = caps(false);
 // Fixtures: a valid sample for every leaf, and draft -> config (the parse)
 // ---------------------------------------------------------------------------
 
-function sample(leaf: string, range: NumericRange | null): string {
+function sample(leaf: string, range: NumberRange | null): string {
   if (range) return String(range.min === 0 ? 1 : range.min);
   if (leaf === "description" || leaf.endsWith("/description")) return "a, b";
   if (leaf === "exceed" || leaf === "not-exceed") return "drop";
@@ -881,6 +881,53 @@ describe("policy save checks", () => {
     });
   });
 
+  it("leaf range edges", () => {
+    const leaf = (name: string, value: string) => {
+      const d = named("shaper", "s");
+      d.classes = [{ id: "2", values: { [name]: value }, matchGroups: [], matches: [] }];
+      return key(qosPolicyProblem(null, d, CAPS15, []));
+    };
+    assert.deepEqual(CAPS15.leaves.class.shaper.flows, { min: 1, max: 65536 });
+    // A blank leaf is unset: the normalizer drops it before the check.
+    for (const ok of ["", "  ", "1", "65536", " 5 ", "0000000005"]) assert.equal(leaf("flows", ok), null, ok);
+    for (const bad of ["0", "65537", "+1", "-1", "1e3", "1.5", "1 0", "12345678901"]) {
+      assert.equal(leaf("flows", bad), "leafRange", bad);
+    }
+    // More than 10 digits never passes, leading zeros included (the shared digit cap).
+    assert.equal(leaf("flows", "00000000005"), "leafRange");
+
+    assert.deepEqual(CAPS15.leaves.class.shaper["set-dscp"], { min: 0, max: 63 });
+    for (const ok of ["", "0", "63", " 46 ", "EF"]) assert.equal(leaf("set-dscp", ok), null, ok);
+    for (const bad of ["64", "+1", "-1", "1e1", "1.5", "12345678901"]) {
+      assert.equal(leaf("set-dscp", bad), "leafNameOrNumber", bad);
+    }
+  });
+
+  it("class id and precedence id range edges", () => {
+    const cls = (id: string) => {
+      const d = named("shaper", "s");
+      d.classes = [{ id, values: { bandwidth: "1mbit" }, matchGroups: [], matches: [] }];
+      return key(qosPolicyProblem(null, d, CAPS15, []));
+    };
+    assert.deepEqual(CAPS15.leaves.class_id.shaper, { min: 2, max: 4095 });
+    for (const ok of ["2", "4095", " 10 "]) assert.equal(cls(ok), null, ok);
+    for (const bad of ["1", "4096", "+2", "-2", "1e3", "2.5", "2 0", "12345678901", "00000000002"]) {
+      assert.equal(cls(bad), "classIdInvalid", bad);
+    }
+    // Required: a blank id keeps its own answer ahead of the range check.
+    for (const blank of ["", "  "]) assert.equal(cls(blank), "classIdRequired", blank);
+
+    const prec = (id: string) => {
+      const d = named("random-detect", "rd");
+      d.precedences = [{ id, values: { "queue-limit": "40" } }];
+      return key(qosPolicyProblem(null, d, CAPS15, []));
+    };
+    assert.deepEqual(CAPS15.leaves.precedence_id, { min: 0, max: 7 });
+    for (const ok of ["0", "7", " 3 "]) assert.equal(prec(ok), null, ok);
+    for (const bad of ["8", "+1", "-1", "1e0", "1.5", "12345678901"]) assert.equal(prec(bad), "precedenceInvalid", bad);
+    for (const blank of ["", "  "]) assert.equal(prec(blank), "precedenceRequired", blank);
+  });
+
   it("a loaded value outside the client checks does not block an unrelated edit", () => {
     const d = named("shaper", "s");
     d.classes = [{ id: "2", values: { "set-dscp": "odd" }, matchGroups: [], matches: [] }];
@@ -1218,6 +1265,8 @@ describe("bindings and deletes", () => {
   it("next free id skips rows and stored entries", () => {
     assert.equal(qosNextId(r(2, 4095), ["2", "3", "5"]), "4");
     assert.equal(qosNextId(r(0, 1), ["0", "1"]), "");
+    // Ids are compared as text, as the device keys them: "02" does not take 2.
+    assert.equal(qosNextId(r(2, 4095), ["02", "3"]), "2");
   });
 });
 

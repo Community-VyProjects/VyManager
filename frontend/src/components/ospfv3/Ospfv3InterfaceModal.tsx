@@ -25,7 +25,8 @@ import { NamedListSelect } from "@/components/ui/named-list-select";
 import { Loader2 } from "lucide-react";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import type { Ospfv3Interface, Ospfv3Capabilities, Ospfv3RangeKey } from "@/lib/api/ospfv3";
-import { ospfv3Int, ospfv3InterfaceProblem, ospfv3ProblemArgs, ospfv3Range } from "@/lib/api/ospfv3-save-ops";
+import { ospfv3InterfaceProblem, ospfv3ProblemArgs, ospfv3Range } from "@/lib/api/ospfv3-save-ops";
+import { parseWhole } from "@/lib/validators/number-range";
 import { isRefused } from "@/lib/refused-reads";
 import { caughtMessage } from "@/lib/api-error";
 import { showService, InterfaceName } from "@/lib/api/show";
@@ -108,19 +109,19 @@ export function Ospfv3InterfaceModal({
   const buildConfig = (): Ospfv3Interface => ({
     name: name.trim(),
     area: area.trim() || null,
-    cost: ospfv3Int(cost),
-    priority: ospfv3Int(priority),
-    hello_interval: ospfv3Int(helloInterval),
-    dead_interval: ospfv3Int(deadInterval),
-    retransmit_interval: ospfv3Int(retransmitInterval),
-    transmit_delay: ospfv3Int(transmitDelay),
+    cost: parseWhole(cost),
+    priority: parseWhole(priority),
+    hello_interval: parseWhole(helloInterval),
+    dead_interval: parseWhole(deadInterval),
+    retransmit_interval: parseWhole(retransmitInterval),
+    transmit_delay: parseWhole(transmitDelay),
     network: network || null,
     passive,
     bfd,
     bfd_profile: bfd ? bfdProfile || null : null,
     mtu_ignore: mtuIgnore,
-    ifmtu: ospfv3Int(ifmtu),
-    instance_id: ospfv3Int(instanceId),
+    ifmtu: parseWhole(ifmtu),
+    instance_id: parseWhole(instanceId),
   });
 
   const handleSubmit = async () => {

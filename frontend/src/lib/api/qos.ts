@@ -1,5 +1,6 @@
 import { apiClient } from "./client";
 import { throwIfFailed } from "@/lib/api-error";
+import type { NumberRange } from "../validators/number-range";
 import {
   qosBindingSaveOps,
   qosDeleteBindingOps,
@@ -141,14 +142,8 @@ export interface QoSConfig {
   traffic_match_groups: QoSTrafficMatchGroup[];
 }
 
-/** A type alias (not an interface) so it passes as ICU message values. */
-export type NumericRange = {
-  min: number;
-  max: number;
-};
-
 /** Leaf name ("/"-joined) -> range of a numeric leaf, or null for a text/enum leaf. */
-export type QoSLeafTable = Record<string, NumericRange | null>;
+export type QoSLeafTable = Record<string, NumberRange | null>;
 
 /** Mirrors QoSBatchBuilder.get_capabilities(). */
 export interface QoSCapabilities {
@@ -175,8 +170,8 @@ export interface QoSCapabilities {
     policy_flags: Record<string, string[]>;
     class: Record<string, QoSLeafTable>;
     default: Record<string, QoSLeafTable>;
-    class_id: Record<string, NumericRange>;
-    precedence_id: NumericRange;
+    class_id: Record<string, NumberRange>;
+    precedence_id: NumberRange;
     precedence: QoSLeafTable;
     match: QoSLeafTable;
     match_flags: string[];

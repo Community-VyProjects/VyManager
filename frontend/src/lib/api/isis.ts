@@ -1,6 +1,7 @@
 import { apiClient } from "./client";
 import { throwIfFailed } from "@/lib/api-error";
 import type { IsisFeatureFlags } from "../isis-feature-flags";
+import type { NumberRange } from "../validators/number-range";
 import {
   isisCreateInterfaceOps,
   isisDefaultInfoOps,
@@ -247,7 +248,7 @@ export interface IsisCapabilities {
   features: Record<keyof IsisFeatureFlags, IsisFeature> & {
     redistribute: IsisFeature & { protocols: { ipv4: string[]; ipv6: string[] } };
   };
-  lsp_refresh_interval: { min: number; max: number };
+  lsp_refresh_interval: NumberRange;
   /** FRR defaults of the LSP timers (the same on both versions). */
   lsp_timer_defaults: IsisLspTimerDefaults;
   /** Whether verify cross-checks the LSP timers (1.5 only). */

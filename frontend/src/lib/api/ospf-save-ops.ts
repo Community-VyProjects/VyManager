@@ -1,4 +1,5 @@
 import { isIPv4Address } from "../validators/ipv4-address";
+import { inRange, type NumberRange } from "../validators/number-range";
 import type {
   OspfAccessList,
   OspfArea,
@@ -108,6 +109,9 @@ export interface OspfAuthDraft {
   password: string;
 }
 
+/** Lab bounds of an authentication md5 key-id. */
+export const OSPF_MD5_KEY_ID: NumberRange = { min: 1, max: 255 };
+
 export const EMPTY_AUTH: OspfAuthentication = { md5_key_ids: {}, plaintext_password: null, null: false };
 
 export function ospfAuthMode(auth: OspfAuthentication | null | undefined): OspfAuthMode {
@@ -169,8 +173,7 @@ export function ospfAuthProblem(
     const seen = new Set<string>();
     for (const row of rows) {
       if (!row.id) return "md5KeyIdRequired";
-      const id = Number(row.id);
-      if (!/^\d+$/.test(row.id) || id < 1 || id > 255) return "md5KeyIdRange";
+      if (!inRange(row.id, OSPF_MD5_KEY_ID)) return "md5KeyIdRange";
       if (seen.has(row.id)) return "md5KeyIdDuplicate";
       seen.add(row.id);
       if (!row.value) return "md5KeyValueRequired";
@@ -285,13 +288,11 @@ const INTERFACE_LEAVES: [keyof OspfInterface, string][] = [
 ];
 
 /** Lab range of interface and virtual-link retransmit-window (1.5 only). */
-export const OSPF_RETRANSMIT_WINDOW = { min: 20, max: 1000 };
+export const OSPF_RETRANSMIT_WINDOW: NumberRange = { min: 20, max: 1000 };
 
+/** Unset passes. A number the form could not parse arrives as NaN and fails. */
 function retransmitWindowBad(value: number | string | null | undefined): boolean {
-  const text = ospfNum(value);
-  if (text === null) return false;
-  const n = Number(text);
-  return !Number.isInteger(n) || n < OSPF_RETRANSMIT_WINDOW.min || n > OSPF_RETRANSMIT_WINDOW.max;
+  return !inRange(ospfText(value), OSPF_RETRANSMIT_WINDOW);
 }
 
 /** Error key under ``interfaceModal`` for an interface the lab would reject. */

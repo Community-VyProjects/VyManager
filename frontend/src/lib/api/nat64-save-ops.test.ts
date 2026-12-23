@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  MATCH_MARK_RANGE,
   buildPoolCreateOps,
   buildPoolUpdateOps,
   buildRuleCreateOps,
@@ -81,6 +82,28 @@ describe("nat64RuleProblem", () => {
     for (const mark of ["", "1", " 2147483647 "]) {
       assert.equal(nat64RuleProblem({ ...ruleFields(RULE), matchMark: mark }), null, mark);
     }
+  });
+
+  it("match mark range edges", () => {
+    const mark = (value: string, current: NAT64SourceRule | null = null) =>
+      nat64RuleProblem({ ...ruleFields(RULE), matchMark: value }, current);
+    assert.deepEqual(MATCH_MARK_RANGE, { min: 1, max: 2147483647 });
+    for (const ok of ["", "  ", "1", "2147483647", " 42 "]) assert.equal(mark(ok), null, ok);
+    for (const bad of ["0", "2147483648", "+1", "-1", "1e3", "1.5", "1 0", "12345678901", "9999999999"]) {
+      assert.equal(mark(bad), "matchMarkRange", bad);
+    }
+  });
+
+  it("refuses a leading zero, which the save would send as typed", () => {
+    const fields = { ...ruleFields(RULE), matchMark: "07" };
+    assert.equal(nat64RuleProblem(fields), "matchMarkRange");
+    assert.equal(nat64RuleProblem({ ...fields, matchMark: "0000000001" }), "matchMarkRange");
+    assert.deepEqual(buildRuleUpdateOps(RULE, fields), [{ op: "set_source_rule_match_mark", value: "07" }]);
+  });
+
+  it("does not check a stored mark the save leaves alone", () => {
+    const stored = { ...RULE, match_mark: "010" };
+    assert.equal(nat64RuleProblem(ruleFields(stored), stored), null);
   });
 });
 

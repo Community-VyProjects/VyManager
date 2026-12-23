@@ -54,7 +54,6 @@ import {
   ospfv3DeleteSubjectPresent,
   ospfv3DistanceProblem,
   ospfv3GracefulRestartProblem,
-  ospfv3Int,
   ospfv3ParametersProblem,
   ospfv3ProblemArgs,
   ospfv3Range,
@@ -62,6 +61,7 @@ import {
   type Ospfv3DeleteSubject,
   type Ospfv3Problem,
 } from "@/lib/api/ospfv3-save-ops";
+import { parseWhole } from "@/lib/validators/number-range";
 import { routeMapService } from "@/lib/api/route-map";
 import { bfdService } from "@/lib/api/bfd";
 import { accessListService } from "@/lib/api/access-list";
@@ -371,7 +371,7 @@ export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
       router_id: routerId.trim() || null,
       log_adjacency_changes: logAdjChanges,
       log_adjacency_changes_detail: logAdjChanges && logAdjDetail,
-      auto_cost_reference_bandwidth: ospfv3Int(refBandwidth),
+      auto_cost_reference_bandwidth: parseWhole(refBandwidth),
     };
     const problem = ospfv3ParametersProblem(draft, capabilities);
     if (problem) {
@@ -411,8 +411,8 @@ export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
     const draft = {
       enabled: diEnabled,
       always: diAlways,
-      metric: ospfv3Int(diMetric),
-      metric_type: ospfv3Int(diMetricType),
+      metric: parseWhole(diMetric),
+      metric_type: parseWhole(diMetricType),
       route_map: diRouteMap || null,
     };
     const problem = ospfv3DefaultInformationProblem(draft, capabilities);
@@ -470,22 +470,22 @@ export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
       helperRouterIds = pending.ids;
     }
     const distance = {
-      global_value: ospfv3Int(distGlobal),
+      global_value: parseWhole(distGlobal),
       ospfv3: {
-        external: ospfv3Int(distExternal),
-        inter_area: ospfv3Int(distInterArea),
-        intra_area: ospfv3Int(distIntraArea),
+        external: parseWhole(distExternal),
+        inter_area: parseWhole(distInterArea),
+        intra_area: parseWhole(distIntraArea),
       },
     };
     const gracefulRestart = {
       enabled: grEnabled,
-      grace_period: ospfv3Int(grPeriod),
+      grace_period: parseWhole(grPeriod),
       helper: {
         enable: grHelperEnable,
         router_ids: grHelperEnable ? helperRouterIds : [],
         lsa_check_disable: grHelperLsaCheck,
         planned_only: grHelperPlannedOnly,
-        supported_grace_time: ospfv3Int(grHelperGraceTime),
+        supported_grace_time: parseWhole(grHelperGraceTime),
       },
     };
     const problem = ospfv3DistanceProblem(distance, capabilities)

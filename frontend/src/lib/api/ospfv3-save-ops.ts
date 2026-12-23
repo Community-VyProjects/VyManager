@@ -14,6 +14,7 @@ import type {
 import { isIPv4Address } from "../validators/ipv4-address";
 import { isIPv6Prefix } from "../validators/ipv6-prefix";
 import { canonicalPrefix } from "../validators/ip-address";
+import { ANY_WHOLE, inRange, type NumberRange } from "../validators/number-range";
 
 type Op = Ospfv3BatchOperation;
 type Scalar = string | number | null | undefined;
@@ -29,13 +30,6 @@ export function ospfv3Text(value: Scalar): string {
 function ospfv3Num(value: Scalar): string | null {
   const text = ospfv3Text(value);
   return text === "" ? null : text;
-}
-
-/** Form text to a model number: null when blank, NaN when not a plain decimal. */
-export function ospfv3Int(value: string): number | null {
-  const text = value.trim();
-  if (text === "") return null;
-  return /^\d+$/.test(text) ? Number(text) : NaN;
 }
 
 function withTarget(target: string | undefined, value?: string): string | undefined {
@@ -123,21 +117,16 @@ export function ospfv3ProblemArgs(problem: Ospfv3Problem): { min: string; max: s
 
 type Caps = Pick<Ospfv3Capabilities, "ranges"> | null | undefined;
 
-export function ospfv3Range(caps: Caps, key: Ospfv3RangeKey): { min: number; max: number } | null {
+export function ospfv3Range(caps: Caps, key: Ospfv3RangeKey): NumberRange | null {
   const range = caps?.ranges?.[key];
   return range && typeof range.min === "number" && typeof range.max === "number" ? range : null;
 }
 
-/** A blank value passes; otherwise a plain decimal inside the served range. */
+/** A blank value passes; otherwise a plain decimal inside the served range, or any whole number when none is served. */
 function rangeProblem(caps: Caps, key: Ospfv3RangeKey, problem: Ospfv3ProblemKey, value: Scalar): Ospfv3Problem | null {
-  const text = ospfv3Num(value);
-  if (text === null) return null;
   const range = ospfv3Range(caps, key);
-  const n = Number(text);
-  if (!/^\d+$/.test(text) || (range && (n < range.min || n > range.max))) {
-    return { key: problem, min: range?.min, max: range?.max };
-  }
-  return null;
+  if (inRange(ospfv3Text(value), range ?? ANY_WHOLE)) return null;
+  return { key: problem, min: range?.min, max: range?.max };
 }
 
 function first(...problems: (Ospfv3Problem | null)[]): Ospfv3Problem | null {
@@ -150,13 +139,10 @@ function areaIdProblem(caps: Caps, key: "areaIdInvalid" | "interfaceAreaInvalid"
   return { key, min: range?.min, max: range?.max };
 }
 
-/** Area ID as the lab takes it: a decimal in range or an IPv4 address. */
+/** Area ID as the lab takes it: a decimal in range or an IPv4 address. The callers check a blank first. */
 function areaIdOk(caps: Caps, value: string): boolean {
-  if (/^\d+$/.test(value)) {
-    const range = ospfv3Range(caps, "area_id");
-    return !range || (Number(value) >= range.min && Number(value) <= range.max);
-  }
-  return isIPv4Address(value);
+  // A dotted address is never a whole number and a whole number never an address.
+  return inRange(value, ospfv3Range(caps, "area_id") ?? ANY_WHOLE) || isIPv4Address(value);
 }
 
 // ============================================================================

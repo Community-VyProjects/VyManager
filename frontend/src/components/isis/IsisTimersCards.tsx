@@ -18,10 +18,10 @@ import {
   isisTimersForm,
   isisTimersProblem,
   type IsisProblem,
-  type IsisRange,
   type IsisSpfDelayForm,
   type IsisTimersForm,
 } from "@/lib/api/isis-save-ops";
+import type { NumberRange } from "@/lib/validators/number-range";
 import { isisLdpSyncSupported, isisLspRefreshRange } from "@/lib/isis-feature-flags";
 import { IsisSectionCard } from "./IsisSectionCard";
 import { useIsisSection } from "./useIsisSection";
@@ -54,7 +54,7 @@ export function IsisTimersCard({
     value === undefined ? tc("default") : t("fields.defaultValue", { value: String(value) });
 
   type TimerKey = "lsp_mtu" | "lsp_gen_interval" | "lsp_refresh_interval" | "max_lsp_lifetime" | "spf_interval";
-  const fields: { key: TimerKey; label: string; range: IsisRange; placeholder: string }[] = [
+  const fields: { key: TimerKey; label: string; range: NumberRange; placeholder: string }[] = [
     { key: "lsp_mtu", label: t("advanced.lspMtu"), range: ISIS_LSP_MTU, placeholder: defaultText(1497) },
     { key: "lsp_gen_interval", label: t("advanced.lspGenInterval"), range: ISIS_LSP_GEN_INTERVAL,
       placeholder: defaultText(defaults?.lsp_gen_interval) },

@@ -1,8 +1,12 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
 import {
   EMPTY_AUTH,
   MASKED_SECRET,
+  OSPF_MD5_KEY_ID,
+  OSPF_RETRANSMIT_WINDOW,
   ospfAccessListOps,
   ospfAdvancedProblem,
   ospfAreaModeProblem,
@@ -545,5 +549,64 @@ describe("page deletes", () => {
   it("matches a redistributed table by its table id", () => {
     assert.equal(ospfDeleteSubjectPresent(loaded, { kind: "redistribute", entry: { protocol: "table", table: "10" } }), true);
     assert.equal(ospfDeleteSubjectPresent(loaded, { kind: "redistribute", entry: { protocol: "table", table: "20" } }), false);
+  });
+});
+
+describe("shared range check", () => {
+  const keyId = (id: string) => {
+    const draft = ospfAuthDraft(null);
+    draft.mode = "md5";
+    draft.keys = [{ id, value: "secret" }];
+    return ospfAuthProblem(null, draft);
+  };
+
+  it("takes an md5 key id at both edges of 1-255, with spaces or a leading zero as before", () => {
+    assert.deepEqual(OSPF_MD5_KEY_ID, { min: 1, max: 255 });
+    for (const ok of ["1", "255", " 7 ", "007", "0000000255"]) assert.equal(keyId(ok), null, ok);
+  });
+
+  it("refuses an md5 key id outside the range or not a plain whole number", () => {
+    for (const bad of ["0", "256", "+5", "-5", "1e2", "1.5", "5 5", "0x10", "00000000005", "12345678901"]) {
+      assert.equal(keyId(bad), "md5KeyIdRange", bad);
+    }
+  });
+
+  it("keeps the blank key id check of its own before the range", () => {
+    const draft = ospfAuthDraft(null);
+    draft.mode = "md5";
+    draft.keys = [{ id: "  ", value: "secret" }];
+    assert.equal(ospfAuthProblem(null, draft), "md5KeyIdRequired");
+  });
+
+  it("still reads a padded key id as its own key, sent as typed", () => {
+    const draft = ospfAuthDraft(null);
+    draft.mode = "md5";
+    draft.keys = [{ id: "1", value: "a" }, { id: "01", value: "b" }];
+    assert.equal(ospfAuthProblem(null, draft), null);
+    assert.deepEqual(Object.keys(ospfAuthFromDraft(draft).md5_key_ids), ["1", "01"]);
+  });
+
+  it("takes an unset retransmit-window and both edges of 20-1000", () => {
+    assert.deepEqual(OSPF_RETRANSMIT_WINDOW, { min: 20, max: 1000 });
+    for (const ok of [null, undefined, 20, 21, 999, 1000]) {
+      assert.equal(ospfInterfaceProblem(iface({ retransmit_window: ok })), null, String(ok));
+    }
+  });
+
+  it("refuses a retransmit-window outside the range or not a whole number", () => {
+    for (const bad of [0, 19, 1001, -50, 20.5, 1e21, 12345678901, NaN, Infinity]) {
+      assert.equal(ospfInterfaceProblem(iface({ retransmit_window: bad })), "retransmitWindowRange", String(bad));
+      const link = { address: "192.0.2.1", retransmit_window: bad, authentication: { ...EMPTY_AUTH } };
+      assert.equal(ospfAreaProblem(area({ virtual_links: [link] })), "retransmitWindowRange", String(bad));
+    }
+    const edge = { address: "192.0.2.1", retransmit_window: 1000, authentication: { ...EMPTY_AUTH } };
+    assert.equal(ospfAreaProblem(area({ virtual_links: [edge] })), null);
+  });
+
+  it("is the shared helper, with no private digit check", () => {
+    const ops = readFileSync(fileURLToPath(new URL("./ospf-save-ops.ts", import.meta.url)), "utf8");
+    assert.match(ops, /import \{ inRange, type NumberRange \} from "\.\.\/validators\/number-range";/);
+    assert.match(ops, /export const OSPF_RETRANSMIT_WINDOW: NumberRange = /);
+    assert.doesNotMatch(ops, /\\d\+\$|\\d\{1,10\}|Number\.isInteger|id < 1|id > 255|\{ min: number; max: number \}/);
   });
 });
