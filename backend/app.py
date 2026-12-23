@@ -217,9 +217,6 @@ async def lifespan(app: FastAPI):
     print("🚀 Starting VyManager API (Multi-Instance Architecture)")
     print("=" * 60)
 
-    # Whether this start stored the SSH key the appliance installer left (appliance_access).
-    handed_key = False
-
     # Initialize database connection pool
     print("\n📦 Initializing database connection...")
     try:
@@ -250,8 +247,7 @@ async def lifespan(app: FastAPI):
             except Exception as seed_err:
                 print(f"  ✗ Appliance seed failed: {seed_err}")
             try:
-                handed_key = await appliance_access.take_handed_key(db_pool)
-                if handed_key:
+                if await appliance_access.take_handed_key(db_pool):
                     print("  ✓ SSH key from the installer stored")
             except Exception as key_err:
                 # Not the error's text: it is not known what it quotes.
@@ -293,10 +289,10 @@ async def lifespan(app: FastAPI):
         else:
             print(f"  ✓ Pinned API certificates loaded ({pins})")
 
-    # The installer's key is on the router: try the login, which pins the host key and marks the key as working.
-    if db_pool and handed_key:
-        appliance_login_task = asyncio.create_task(appliance_access.confirm_handed_key(db_pool))
-        print("  ✓ SSH login with the installer's key started")
+    # This router's SSH login is tried while its instance holds a key that is not known to work,
+    # as the one the installer left: that pins the host key and marks the key as working.
+    if db_pool and appliance_mode.is_appliance():
+        appliance_login_task = asyncio.create_task(appliance_access.try_login(db_pool))
 
     # Start SSE banner poller
     poller_task = start_poller(app.state)

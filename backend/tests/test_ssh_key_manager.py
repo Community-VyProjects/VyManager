@@ -62,3 +62,56 @@ def test_encrypt_helper_round_trips():
         base64.b64decode(out["nonce"]),
         base64.b64decode(out["encrypted_private_key"]), None)
     assert got == PEM
+
+
+def _openssh(private_key, encryption=None):
+    from cryptography.hazmat.primitives import serialization
+
+    return private_key.private_bytes(
+        serialization.Encoding.PEM, serialization.PrivateFormat.OpenSSH,
+        encryption or serialization.NoEncryption(),
+    )
+
+
+def test_keypair_from_pem_gives_the_public_half_and_the_pem_back_decrypted():
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    private_key = Ed25519PrivateKey.generate()
+    pem = _openssh(private_key)
+
+    kp = skm.keypair_from_pem(pem, "inst-p")
+
+    assert set(kp) == {"public_key", "encrypted_private_key", "nonce"}
+    assert kp["public_key"].encode() == private_key.public_key().public_bytes(
+        serialization.Encoding.OpenSSH, serialization.PublicFormat.OpenSSH)
+    assert skm.decrypt_private_key(kp["encrypted_private_key"], kp["nonce"], "inst-p") == pem
+
+
+def test_generate_keypair_stores_the_private_half_of_its_public_key():
+    from cryptography.hazmat.primitives import serialization
+
+    kp = skm.generate_keypair("inst-g")
+    pem = skm.decrypt_private_key(kp["encrypted_private_key"], kp["nonce"], "inst-g")
+    private_key = serialization.load_ssh_private_key(pem, password=None)
+
+    assert kp["public_key"].startswith("ssh-ed25519 ")
+    assert kp["public_key"].encode() == private_key.public_key().public_bytes(
+        serialization.Encoding.OpenSSH, serialization.PublicFormat.OpenSSH)
+
+
+def test_keypair_from_pem_refuses_what_is_not_an_unencrypted_ed25519_key():
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    ed25519 = Ed25519PrivateKey.generate()
+    refused = [
+        b"",
+        PEM,
+        _openssh(rsa.generate_private_key(public_exponent=65537, key_size=2048)),
+        _openssh(ed25519, serialization.BestAvailableEncryption(b"passphrase")),
+    ]
+    for pem in refused:
+        with pytest.raises(ValueError):
+            skm.keypair_from_pem(pem, "inst-r")

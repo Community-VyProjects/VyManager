@@ -34,7 +34,7 @@ In the Docker Compose deployment, both the backend and frontend containers read 
 | `VYMANAGER_APPLIANCE_PORT` | no | `443` | VyOS API port. |
 | `VYMANAGER_APPLIANCE_PROTOCOL` | no | `https` | `http` or `https`. |
 | `VYMANAGER_APPLIANCE_VERIFY_SSL` | no | false | Verify the router TLS certificate. |
-| `VYMANAGER_APPLIANCE_SSH_KEY_FILE` | no | none | File with the SSH private key `install-vyos.sh` made for the `vymanager` login user. The backend stores the key encrypted on the seeded instance at its first start and deletes the file. |
+| `VYMANAGER_APPLIANCE_SSH_KEY_FILE` | no | none | Appliance mode only. File with the SSH private key `install-vyos.sh` made for the `vymanager` login user. A start that finds the file stores the key encrypted on the seeded instance and deletes the file. The file stays only while the seeded instance cannot be read or written. |
 | `GITHUB_BUG_REPORT_CLIENT_ID` | no | `Ov23lignyrCHrXxi5tg7` | GitHub OAuth app (device flow) used by the in-app bug reporter. The default is the public VyManager OAuth app; only forks need to change it. |
 | `GITHUB_BUG_REPORT_REPO` | no | `Community-VyProjects/VyManager` | Repository (`owner/repo`) that in-app bug reports are filed against. |
 | `GITHUB_BUG_REPORT_SCOPE` | no | `public_repo` | OAuth scope requested for bug reports. Use `repo` only if the target repository is private. |

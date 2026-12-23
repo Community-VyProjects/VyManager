@@ -148,16 +148,7 @@ async def _target(request: Request, instance_id: str, inactive_too: bool = False
     )
     user = request.state.user
     return _Target(
-        row=router_access.Row(
-            instance_id=found["id"],
-            host=found["host"],
-            ssh_port=found["sshPort"],
-            ssh_username=found["sshUsername"] or None,
-            public_key=found["sshPublicKey"],
-            encrypted_private_key=found["sshEncryptedPrivKey"],
-            key_nonce=found["sshKeyNonce"],
-            key_configured=bool(found["sshKeyConfigured"]),
-        ),
+        row=router_access.Row.of(found),
         service=service,
         actor=Actor(user_id=user.get("id"), name=user.get("name") or user.get("email"), org_id=found["org_id"]),
     )

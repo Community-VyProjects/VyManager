@@ -13,6 +13,7 @@ import os
 import base64
 from typing import Dict, Optional
 
+from cryptography.exceptions import UnsupportedAlgorithm
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -56,25 +57,45 @@ def encrypt_private_key_pem(private_key_pem: bytes, instance_id: str) -> Dict[st
     }
 
 
-def generate_keypair(instance_id: str) -> Dict[str, str]:
+def keypair_from_pem(private_key_pem: bytes, instance_id: str) -> Dict[str, str]:
     """
-    Generate an Ed25519 keypair for SSH authentication, private key encrypted
-    under the instance's derived key.
+    The keypair of an unencrypted OpenSSH Ed25519 private key, private key
+    encrypted under the instance's derived key.
 
     Returns:
         Dict with:
             - public_key: OpenSSH-format public key string
             - encrypted_private_key: Base64-encoded AES-256-GCM encrypted PEM
             - nonce: Base64-encoded nonce used for encryption
+
+    Raises ValueError for anything else than such a key, and when
+    SSH_ENCRYPTION_KEY is missing or malformed.
     """
-    private_key = Ed25519PrivateKey.generate()
+    try:
+        private_key = serialization.load_ssh_private_key(private_key_pem, password=None)
+    except (UnsupportedAlgorithm, TypeError) as exc:
+        # A key type this build does not read, or a key under a passphrase.
+        raise ValueError("not an unencrypted Ed25519 private key") from exc
+    if not isinstance(private_key, Ed25519PrivateKey):
+        raise ValueError("not an Ed25519 private key")
 
     # Serialize public key in OpenSSH format
     public_key_bytes = private_key.public_key().public_bytes(
         encoding=serialization.Encoding.OpenSSH,
         format=serialization.PublicFormat.OpenSSH
     )
-    public_key_str = public_key_bytes.decode("utf-8")
+
+    result = encrypt_private_key_pem(private_key_pem, instance_id)
+    result["public_key"] = public_key_bytes.decode("utf-8")
+    return result
+
+
+def generate_keypair(instance_id: str) -> Dict[str, str]:
+    """
+    Generate an Ed25519 keypair for SSH authentication, private key encrypted
+    under the instance's derived key. Returns what keypair_from_pem returns.
+    """
+    private_key = Ed25519PrivateKey.generate()
 
     # Serialize private key in PEM format (unencrypted in memory)
     private_key_pem = private_key.private_bytes(
@@ -83,9 +104,7 @@ def generate_keypair(instance_id: str) -> Dict[str, str]:
         encryption_algorithm=serialization.NoEncryption()
     )
 
-    result = encrypt_private_key_pem(private_key_pem, instance_id)
-    result["public_key"] = public_key_str
-    return result
+    return keypair_from_pem(private_key_pem, instance_id)
 
 
 def decrypt_private_key(

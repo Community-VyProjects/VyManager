@@ -26,7 +26,8 @@ MAGENTA='\033[35m'
 # UI Helpers
 # ============================================================================
 banner() {
-  clear
+  # Without a terminal (cloud-init, ssh without a tty) there is nothing to clear.
+  clear 2>/dev/null || true
   echo -e "${CYAN}${BOLD}"
   echo "  ╔═══════════════════════════════════════════════╗"
   echo "  ║             VyManager Installer               ║"
@@ -238,7 +239,7 @@ for arg in "$@"; do
 done
 
 if [[ "$MODE" == "--self-test" ]]; then
-  got="$(DEFAULTS=1; prompt v "Frontend port" "3000" </dev/null >/dev/null; echo "$v")"
+  got="$(DEFAULTS=1; prompt v "Frontend port" "3000" <<<"3001" >/dev/null; echo "$v")"
   [[ "$got" == "3000" ]] || fail "--defaults should take a default without asking"
   got="$(DEFAULTS=1; prompt v "Application URL" <<<"https://vym.example.com" >/dev/null; echo "$v")"
   [[ "$got" == "https://vym.example.com" ]] || fail "--defaults should still ask for a value with no default"
@@ -254,7 +255,7 @@ if [[ "$MODE" == "--self-test" ]]; then
   [[ -z "$got" ]] || fail "--defaults should offer no URL when the host address is unknown"
   got="$(DEFAULTS=0; default_app_url 192.0.2.10)"
   [[ "$got" == "http://localhost:3000" ]] || fail "without --defaults the URL default should be unchanged"
-  echo "self-test ok"
+  echo "self-test ok (--defaults $([[ $DEFAULTS -eq 1 ]] && echo on || echo off))"
   exit 0
 fi
 
@@ -262,6 +263,11 @@ banner
 
 # Pre-flight checks
 [[ $EUID -ne 0 ]] && fail "Please run as root: ${BOLD}sudo bash install.sh${RESET}"
+
+# A second run would write new secrets over the ones the database and the stored keys were made with.
+if [[ -e "${INSTALL_DIR}/.env" ]]; then
+  fail "VyManager is already installed in ${INSTALL_DIR}. To update it: cd ${INSTALL_DIR} && docker compose pull && docker compose up -d"
+fi
 
 detect_distro
 success "Detected: ${BOLD}${DISTRO}${RESET}"
@@ -308,7 +314,10 @@ echo
 # ──────────────────────────────────────────────────────────────────────────────
 step 3 "Create installation directory"
 # ──────────────────────────────────────────────────────────────────────────────
+# Both files hold secrets: nothing in the directory is readable by another account.
+umask 077
 mkdir -p "${INSTALL_DIR}"
+chmod 700 "${INSTALL_DIR}"
 success "Created ${INSTALL_DIR}"
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -435,9 +444,6 @@ TRUSTED_ORIGINS=${TRUSTED_ORIGINS}
 DATABASE_URL=${DB_URL}
 EOF
 success ".env"
-
-chmod 600 "${INSTALL_DIR}/.env"
-success "Env file secured (chmod 600)"
 
 # ──────────────────────────────────────────────────────────────────────────────
 step 5 "Pull images & start VyManager"

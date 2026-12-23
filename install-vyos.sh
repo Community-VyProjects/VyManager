@@ -46,6 +46,15 @@ HANDOFF_KEY="${HANDOFF_DIR}/ssh_key"
 HANDOFF_MOUNT="/handoff"
 BACKEND_UID=1000
 
+# Router paths. The tests run the script against a copy of them under a prefix.
+ROOT="${VYMANAGER_INSTALL_ROOT:-}"
+CLI_API="${ROOT}/bin/cli-shell-api"
+VBASH="${ROOT}/bin/vbash"
+VYATTA="${ROOT}/opt/vyatta"
+VERSION_JSON="${ROOT}/usr/share/vyos/version.json"
+# Stands in for a value quote_val refuses; add_set stops the run when it sees it.
+BAD_VALUE="<refused value>"
+
 CMDFILE=""
 KEY_TMP=""
 SSH_PUB=""
@@ -72,7 +81,7 @@ prompt() {
     read -r input || true
     while [ -z "$input" ]; do
       echo -n "  ! This field is required: "
-      read -r input || true
+      read -r input || fail "No answer for: ${prompt_text}"
     done
   fi
   printf -v "$var_name" "%s" "$input"
@@ -93,11 +102,11 @@ prompt_yn() {
 }
 
 exists_active() {
-  /bin/cli-shell-api existsActive "$@" >/dev/null 2>&1
+  "$CLI_API" existsActive "$@" >/dev/null 2>&1
 }
 
 active_value() {
-  /bin/cli-shell-api returnActiveValue "$@" 2>/dev/null || true
+  "$CLI_API" returnActiveValue "$@" 2>/dev/null || true
 }
 
 iface_owning_ip() {
@@ -105,7 +114,7 @@ iface_owning_ip() {
 }
 
 load_nat_dest_rules() {
-  NAT_USED_RULES="$(/bin/cli-shell-api listNodes nat destination rule 2>/dev/null | tr -s '[:space:]' ' ')"
+  NAT_USED_RULES="$("$CLI_API" listNodes nat destination rule 2>/dev/null | tr -s '[:space:]' ' ')"
 }
 
 nat_rule_taken() {
@@ -281,9 +290,11 @@ build_app_url() {
 }
 
 quote_val() {
+  # Runs inside $(...), where an exit ends only the subshell: add_set stops the run.
   case "$1" in
     *"'"*|*"\`"*|*\\*|*$'\n'*|*'$'*|*';'*|*'|'*)
-      fail "Value contains a character that cannot be put in a set command"
+      printf "%s" "$BAD_VALUE"
+      return 1
       ;;
   esac
   printf "'%s'" "$1"
@@ -300,6 +311,9 @@ redact_set_line() {
 }
 
 add_set() {
+  case "$*" in
+    *"$BAD_VALUE"*) fail "Value contains a character that cannot be put in a set command" ;;
+  esac
   SET_CMDS+=("set $*")
 }
 
@@ -347,23 +361,18 @@ hand_over_key() {
   cleanup_key_tmp
 }
 
-drop_handoff() {
+cleanup() {
+  # Runs on every exit of the process that asks and of the one that commits.
   # A key this run handed over is not left on disk when its commit did not go through.
-  if [ "${VYMANAGER_INSTALL_HANDOFF:-0}" = "1" ]; then
+  cleanup_cmds
+  cleanup_key_tmp
+  if [ "$COMMITTED" -ne 1 ] && [ "${VYMANAGER_INSTALL_HANDOFF:-0}" = "1" ]; then
     sudo rm -f "$HANDOFF_KEY"
   fi
 }
 
-cleanup() {
-  cleanup_cmds
-  cleanup_key_tmp
-  if [ "$COMMITTED" -ne 1 ]; then
-    drop_handoff
-  fi
-}
-
 require_vyos() {
-  if [ ! -f /usr/share/vyos/version.json ] && [ ! -d /opt/vyatta ]; then
+  if [ ! -f "$VERSION_JSON" ] && [ ! -d "$VYATTA" ]; then
     fail "This script runs on a VyOS router. For Linux, use install.sh."
   fi
   if [ "$(id -u)" -eq 0 ]; then
@@ -373,8 +382,8 @@ require_vyos() {
 
 detect_vyos_family() {
   local ver=""
-  if [ -f /usr/share/vyos/version.json ]; then
-    ver="$(python3 -c "import json; print(json.load(open('/usr/share/vyos/version.json')).get('version',''))" 2>/dev/null || true)"
+  if [ -f "$VERSION_JSON" ]; then
+    ver="$(python3 -c "import json, sys; print(json.load(open(sys.argv[1])).get('version',''))" "$VERSION_JSON" 2>/dev/null || true)"
   fi
   case "$ver" in
     1.4*) echo "1.4" ;;
@@ -421,7 +430,7 @@ https_port_now() {
 
 list_vrfs() {
   if exists_active vrf; then
-    /bin/cli-shell-api listNodes vrf name 2>/dev/null || true
+    "$CLI_API" listNodes vrf name 2>/dev/null || true
   fi
 }
 
@@ -454,7 +463,7 @@ apply_config() {
   # vyatta runner directly.
   set +eu
   # shellcheck disable=SC1091
-  source /opt/vyatta/etc/functions/script-template
+  source "${VYATTA}/etc/functions/script-template"
   shopt -s expand_aliases
   echo "  > Opening configure session"
   eval "$(vyatta_configure)"
@@ -464,10 +473,9 @@ apply_config() {
   # quote_val keeps shell syntax out of its values.
   local line
   while IFS= read -r line; do
-    if ! eval "/opt/vyatta/sbin/my_set ${line#set }"; then
+    if ! eval "\"\${VYATTA}/sbin/my_set\" ${line#set }"; then
       echo "  x Failed while applying set commands. Discarding." >&2
       vyatta_cfg_run discard
-      drop_handoff
       exit 1
     fi
   done < "$CMDFILE"
@@ -475,12 +483,15 @@ apply_config() {
   if ! vyatta_cfg_run commit; then
     echo "  x commit failed. Discarding." >&2
     vyatta_cfg_run discard
-    drop_handoff
     echo "  Pulled images, if any, were left in place." >&2
     exit 1
   fi
+  COMMITTED=1
   echo "  > save"
-  vyatta_cfg_run save
+  if ! vyatta_cfg_run save; then
+    echo "  x save failed. The commit is active but is lost at the next reboot. Run save in configure." >&2
+    exit 1
+  fi
 }
 
 SELF="$0"
@@ -500,13 +511,12 @@ done
 
 if [ "$MODE" = "--apply" ]; then
   CMDFILE="${VYMANAGER_INSTALL_CMDS:-}"
+  trap cleanup EXIT
   [ -n "$CMDFILE" ] && [ -f "$CMDFILE" ] || fail "Internal error: missing command file"
   if [ "$(id -g -n)" != "vyattacfg" ]; then
-    trap - EXIT
-    exec sg vyattacfg -c "/bin/vbash \"${SELF}\" --apply"
+    exec sg vyattacfg -c "\"${VBASH}\" \"${SELF}\" --apply"
   fi
   apply_config
-  cleanup_cmds
   echo
   info "commit; save completed."
   exit 0
@@ -550,6 +560,9 @@ if [ "$MODE" = "--self-test" ]; then
   if (quote_val "bad'value") >/dev/null 2>&1; then
     fail "quote_val should reject quotes"
   fi
+  if (add_set "container network x vrf $(quote_val 'a;b')") >/dev/null 2>&1; then
+    fail "add_set should stop at a value quote_val refuses"
+  fi
   line="set container name vymanager-backend environment DATABASE_URL value '$(build_database_url SecretPass1 172.31.255.2)'"
   red="$(redact_set_line "$line")"
   case "$red" in
@@ -572,8 +585,11 @@ if [ "$MODE" = "--self-test" ]; then
   NAT_USED_RULES="9000 9001"
   got="$(next_free_nat_rule)"
   [ "$got" = "9002" ] || fail "next_free_nat_rule"
-  got="$(DEFAULTS=1; prompt v "Web UI port" "3000" </dev/null >/dev/null; echo "$v")"
+  got="$(DEFAULTS=1; prompt v "Web UI port" "3000" <<<"3001" >/dev/null; echo "$v")"
   [ "$got" = "3000" ] || fail "--defaults should take a default without asking"
+  if (DEFAULTS=1; prompt v "IP for the web UI" </dev/null >/dev/null 2>&1); then
+    fail "a required value with no answer should stop the run"
+  fi
   got="$(DEFAULTS=1; prompt v "IP for the web UI" <<<"192.0.2.7" >/dev/null; echo "$v")"
   [ "$got" = "192.0.2.7" ] || fail "--defaults should still ask for a value with no default"
   got="$(DEFAULTS=0; prompt v "Web UI port" "3000" <<<"3001" >/dev/null; echo "$v")"
@@ -587,11 +603,14 @@ if [ "$MODE" = "--self-test" ]; then
   key_dir="$KEY_TMP"
   cleanup_key_tmp
   [ ! -e "$key_dir" ] || fail "cleanup_key_tmp should leave nothing"
-  echo "self-test ok"
+  echo "self-test ok (--defaults $([ "$DEFAULTS" -eq 1 ] && echo on || echo off))"
   exit 0
 fi
 
 require_vyos
+# Only a key this run hands over is this run's to delete.
+unset VYMANAGER_INSTALL_HANDOFF
+trap cleanup EXIT
 
 echo
 echo "  VyManager on-box installer"
@@ -610,7 +629,7 @@ HTTPS_PORT="$(https_port_now)"
 RAW_IPS="$(list_host_ips)"
 ROUTES="$(host_routes)"
 if exists_active container network "$NET_NAME"; then
-  EXIST_P4="$(/bin/cli-shell-api returnActiveValues container network "$NET_NAME" prefix 2>/dev/null | tr -d "'" | tr -s '[:space:]' '\n' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+/' | head -n 1 || true)"
+  EXIST_P4="$("$CLI_API" returnActiveValues container network "$NET_NAME" prefix 2>/dev/null | tr -d "'" | tr -s '[:space:]' '\n' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+/' | head -n 1 || true)"
   [ -n "$EXIST_P4" ] || fail "container network vymanager has no IPv4 prefix"
   PREFIX_LINE="$(iputil from-v4-prefix "$EXIST_P4")" || fail "Could not reuse container network prefix ${EXIST_P4}"
 else
@@ -725,6 +744,9 @@ else
   fi
   prompt PULL_VRF "VRF to pull images (also used for the container network)"
   [ -n "$PULL_VRF" ] || fail "A VRF is required when the default table cannot reach ghcr.io"
+  case "$PULL_VRF" in
+    *[!a-zA-Z0-9._-]*) fail "VRF name is invalid" ;;
+  esac
 fi
 NET_VRF="${PULL_VRF:-}"
 
@@ -736,9 +758,9 @@ echo
 info "No firewall, source NAT, or zone-policy is written."
 echo
 
-# --- SSH: enable only if missing; never change listen-address, port, or keys
+# --- SSH: enable only if missing; never change listen-address or port
 if exists_active service ssh; then
-  info "service ssh is already present. Leaving listen-address, port, and keys unchanged."
+  info "service ssh is already present. Leaving its listen-address and port unchanged."
 else
   add_set "service ssh"
 fi
@@ -789,22 +811,21 @@ SSH_KEY="$(rand_hex 32)"
 DB_URL="$(build_database_url "$DB_PASS" "$PG_ADDR")"
 
 # --- VyManager's own login user: key only. The console, monitoring and
-# containers pages log in as it. Never touches another user or service ssh.
+# containers pages log in as it. Adds its key to that user only.
 if [ "$STACK_EXISTS" -eq 0 ]; then
-  trap cleanup EXIT
   make_key
   info "Adding the login user ${SSH_USER} (key only). VyManager logs in as it for the console, monitoring and containers."
   add_set "system login user ${SSH_USER} authentication public-keys ${SSH_KEY_NAME} type ssh-ed25519"
   add_set "system login user ${SSH_USER} authentication public-keys ${SSH_KEY_NAME} key $(quote_val "$SSH_PUB")"
 else
-  info "Not adding the ${SSH_USER} login user on a re-run. Set SSH up under Administration, This router."
+  info "Not adding the ${SSH_USER} login user on a re-run. If SSH is unavailable, set it up under Administration, This router."
 fi
 
 NET_HAS_V6=0
 if [ "$STACK_EXISTS" -eq 0 ]; then
   if exists_active container network "$NET_NAME"; then
     info "Container network ${NET_NAME} already exists. Not changing VRF or IPv4 prefix."
-    EXIST_PFX="$(/bin/cli-shell-api returnActiveValues container network "$NET_NAME" prefix 2>/dev/null | tr -d "'" || true)"
+    EXIST_PFX="$("$CLI_API" returnActiveValues container network "$NET_NAME" prefix 2>/dev/null | tr -d "'" || true)"
     if echo "$EXIST_PFX" | grep -qF "$V6_PREFIX"; then
       NET_HAS_V6=1
     elif [ "$UI_IS_V6" -eq 1 ]; then
@@ -909,16 +930,12 @@ while [ "$i" -lt "${#SET_CMDS[@]}" ]; do
   printf "%s\n" "${SET_CMDS[$i]}" >> "$CMDFILE"
   i=$((i + 1))
 done
-trap cleanup EXIT
 export VYMANAGER_INSTALL_CMDS="$CMDFILE"
 
 if [ "$(id -g -n)" != "vyattacfg" ]; then
-  exec sg vyattacfg -c "/bin/vbash \"${SELF}\" --apply"
+  exec sg vyattacfg -c "\"${VBASH}\" \"${SELF}\" --apply"
 fi
 apply_config
-COMMITTED=1
-cleanup_cmds
-trap - EXIT
 
 echo
 info "VyManager containers will come up after commit (frontend migrates on start)."

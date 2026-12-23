@@ -90,6 +90,10 @@ BUSY = "busy"
 
 Operations = List[Dict[str, Any]]
 Config = Dict[str, Any]
+# Opens a short database connection that may read and write the instance's row, committed when it is left.
+OpenConn = Callable[[], AsyncContextManager[Any]]
+# The columns of an instance row a ``Row`` is made from (``Row.of``).
+ROW_COLUMNS = 'id, host, "sshPort", "sshUsername", "sshPublicKey", "sshEncryptedPrivKey", "sshKeyNonce", "sshKeyConfigured"'
 # What to send to a router, given its config as read with its write lock held; nothing: nothing is sent.
 Decide = Callable[[Config], Operations]
 
@@ -115,6 +119,20 @@ class Row:
     encrypted_private_key: Optional[str]
     key_nonce: Optional[str]
     key_configured: bool
+
+    @classmethod
+    def of(cls, record: Any) -> "Row":
+        """The row of a database record that holds ``ROW_COLUMNS``."""
+        return cls(
+            instance_id=record["id"],
+            host=record["host"],
+            ssh_port=record["sshPort"],
+            ssh_username=record["sshUsername"] or None,
+            public_key=record["sshPublicKey"],
+            encrypted_private_key=record["sshEncryptedPrivKey"],
+            key_nonce=record["sshKeyNonce"],
+            key_configured=bool(record["sshKeyConfigured"]),
+        )
 
     @property
     def custom_user(self) -> bool:
@@ -209,10 +227,10 @@ _AS_READ = (
 class RowStore:
     """``Store`` on the instance row: each write is a short unit of work of its own.
 
-    ``unit_of_work`` opens one: a connection that may write the row, committed when it is left.
+    ``unit_of_work`` opens one.
     """
 
-    def __init__(self, unit_of_work: Callable[[], AsyncContextManager[Any]]) -> None:
+    def __init__(self, unit_of_work: OpenConn) -> None:
         self._unit_of_work = unit_of_work
 
     async def _write(self, row: Row, assignments: str, *values: Optional[str]) -> bool:
@@ -554,7 +572,7 @@ def usable_keypair(row: Row) -> Optional[Keypair]:
     return row.keypair if _private_key(row) is not None else None
 
 
-async def _ssh_login(row: Row, private_key: asyncssh.SSHKey, open_conn: Callable[[], Any]) -> Optional[Failure]:
+async def _ssh_login(row: Row, private_key: asyncssh.SSHKey, open_conn: OpenConn) -> Optional[Failure]:
     """Log in as the managed user with the instance's key and hang up; None when that worked."""
     try:
         connection = await asyncio.wait_for(
@@ -615,7 +633,7 @@ async def provision(
     accepted: Sequence[str],
     test_ssh: bool,
     store: Store,
-    open_conn: Callable[[], Any],
+    open_conn: OpenConn,
 ) -> Tuple[List[Step], Row]:
     """Apply the accepted changes the router still lacks, then try the SSH login.
 
@@ -690,7 +708,7 @@ async def provision(
     return [api, commit, confirm, Step(SSH_STEP, OK)], row.working()
 
 
-async def login_with_stored_key(row: Row, store: Store, open_conn: Callable[[], Any]) -> Optional[Failure]:
+async def login_with_stored_key(row: Row, store: Store, open_conn: OpenConn) -> Optional[Failure]:
     """Try the SSH login with the key the row stores and tell the row when it worked; None, or why it did not.
 
     For a key that reached the router without a run: the appliance's
@@ -699,8 +717,11 @@ async def login_with_stored_key(row: Row, store: Store, open_conn: Callable[[], 
     run, no login is tried while a rollback timer is pending on the router
     (``_timer_pending``), a stored key that does not open is ``KEY_STORAGE``,
     and a row edited before it could be told is ``INSTANCE_CHANGED``.
-    ``open_conn`` is as in ``provision``.
+    ``open_conn`` is as in ``provision``. Only for a row of the managed
+    user: the login is that user's, and a row that is told is given it.
     """
+    if row.ssh_username != MANAGED_USER:
+        raise ValueError("not a row of the managed user")
     waiting = _timer_pending(row.instance_id)
     if waiting is not None:
         return waiting

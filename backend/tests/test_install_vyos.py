@@ -103,16 +103,13 @@ def test_install_vyos_adds_the_login_user_the_backend_manages_with_the_seeded_in
     assert [line for line in commands if "service ssh" in line] == ['add_set "service ssh"']
 
 
-def test_install_vyos_hands_the_private_key_over_in_a_file_only_the_backend_reads():
-    text = SCRIPT.read_text()
+def test_install_vyos_hands_the_private_key_to_where_the_backend_looks_as_the_user_it_runs_as():
     commands = set_commands()
+    # The stack's volumes are guarded from the Containers page by their path.
     assert appliance_mode.is_stack_volume_path(constant("HANDOFF_DIR"))
     assert constant("HANDOFF_KEY") == constant("HANDOFF_DIR") + "/ssh_key"
     # The backend's uid is a login account on the router: the directory above its own is root's alone.
     assert constant("HANDOFF_DIR").startswith(constant("VOL_HANDOFF") + "/")
-    assert 'sudo chown root:root "$VOL_HANDOFF"\n  sudo chmod 700 "$VOL_HANDOFF"\n' in text
-    assert 'sudo chmod 700 "$HANDOFF_DIR"\n' in text
-    assert 'sudo install -m 600 -o "$BACKEND_UID" -g "$BACKEND_UID" "${KEY_TMP}/ssh_key" "$HANDOFF_KEY"\n' in text
     uid = constant("BACKEND_UID")
     assert f"USER {uid}:{uid}" in (ROOT / "backend/Dockerfile").read_text()
     assert (
@@ -123,27 +120,45 @@ def test_install_vyos_hands_the_private_key_over_in_a_file_only_the_backend_read
     assert (
         'add_set "container name vymanager-backend volume handoff destination $(quote_val "$HANDOFF_MOUNT")"'
     ) in commands
-    # The private key is in no set command, and a commit that did not go through leaves none on disk.
-    assert [line for line in commands if "KEY_TMP" in line or "HANDOFF_KEY" in line] == []
-    apply = text.split("apply_config() {", 1)[1].split("\n}\n", 1)[0]
-    assert apply.count("drop_handoff") == apply.count("exit 1") == 2
 
 
 @pytest.mark.parametrize("script", [SCRIPT, LINUX_SCRIPT], ids=["install-vyos.sh", "install.sh"])
-def test_installers_self_test_and_refuse_an_option_they_do_not_know(script):
-    proc = subprocess.run(["bash", str(script), "--self-test"], check=False, capture_output=True, text=True)
-    assert proc.returncode == 0, proc.stderr + proc.stdout
-    assert "self-test ok" in proc.stdout
+def test_installers_self_test_and_read_their_one_option(script):
+    for options, state in ((["--self-test"], "off"), (["--self-test", "--defaults"], "on"), (["--defaults", "--self-test"], "on")):
+        proc = subprocess.run(["bash", str(script), *options], check=False, capture_output=True, text=True)
+        assert proc.returncode == 0, proc.stderr + proc.stdout
+        assert f"self-test ok (--defaults {state})" in proc.stdout
     proc = subprocess.run(["bash", str(script), "--default"], check=False, capture_output=True, text=True)
     assert proc.returncode == 1
     assert "Unknown option --default" in proc.stdout + proc.stderr
 
 
-def test_install_vyos_still_asks_once_before_commit_with_defaults():
-    text = SCRIPT.read_text()
-    confirm = text.split("prompt_yn() {", 1)[1].split("\n}\n", 1)[0]
-    assert "DEFAULTS" not in confirm
-    assert text.count('prompt_yn "Commit this list and save?" "n"') == 1
+def test_install_sh_with_defaults_asks_for_the_url_only_when_the_host_address_is_unknown():
+    """install.sh needs root and Docker, so its questions are read from its text; the self-test runs the parts."""
+    text = LINUX_SCRIPT.read_text()
+    main = text.split("\nbanner\n", 1)[1]
+    assert (
+        'prompt       APP_URL       "Application URL (e.g. https://vymanager.example.com)" '
+        '"$(default_app_url "$(host_address)")"\n'
+    ) in main
+    assert 'prompt       FRONTEND_PORT "Frontend port" "3000"\n' in main
+    assert 'prompt       BACKEND_PORT  "Backend port" "8000"\n' in main
+    assert 'prompt DB_USER "PostgreSQL username" "vymanager"\n' in main
+    assert 'if [[ $DEFAULTS -eq 1 ]] || prompt_yn "Generate random secrets automatically?" "y"; then\n' in main
+    assert main.count("prompt ") + main.count("prompt_yn ") + main.count("prompt_secret ") == 7
+
+
+def test_install_sh_refuses_a_second_run_and_keeps_its_secrets_from_other_accounts():
+    main = LINUX_SCRIPT.read_text().split("\nbanner\n", 1)[1]
+    refused = main.index('if [[ -e "${INSTALL_DIR}/.env" ]]; then\n  fail "VyManager is already installed')
+    private = main.index('umask 077\nmkdir -p "${INSTALL_DIR}"\nchmod 700 "${INSTALL_DIR}"\n')
+    # Before anything is asked or installed, and before either file is written.
+    assert refused < main.index("install_docker\n") < main.index("prompt ") < private
+    assert private < main.index('cat > "${INSTALL_DIR}/docker-compose.yml"') < main.index('cat > "${INSTALL_DIR}/.env"')
+
+
+def test_install_sh_does_not_need_a_terminal():
+    assert "  clear 2>/dev/null || true\n" in LINUX_SCRIPT.read_text()
 
 
 def test_the_install_pages_lead_with_the_defaults_command():
@@ -153,15 +168,7 @@ def test_the_install_pages_lead_with_the_defaults_command():
     for page in (readme, vyos_page):
         assert "less install-vyos.sh\nvbash install-vyos.sh --defaults\n" in page
         assert "vbash install-vyos.sh\n" not in page
-    assert "bash install.sh --defaults\n" in readme and "bash install.sh\n" not in readme
-    assert "sudo bash install.sh --defaults\n" in docker_page and "bash install.sh\n" not in docker_page
+    for page in (readme, docker_page):
+        assert "sudo bash install.sh --defaults\n" in page and "bash install.sh\n" not in page
     for script in (SCRIPT, LINUX_SCRIPT):
         assert "--defaults" in script.read_text().split("\nset -e", 1)[0].split("\nif [ -n", 1)[0]
-
-
-def test_install_vyos_stops_at_a_set_command_the_router_refuses():
-    """The set alias of a configure session answers 0 for a refused command (both labs), my_set does not."""
-    apply = SCRIPT.read_text().split("apply_config() {", 1)[1].split("\n}\n", 1)[0]
-    assert 'if ! eval "/opt/vyatta/sbin/my_set ${line#set }"; then' in apply
-    assert 'done < "$CMDFILE"' in apply
-    assert "source \"$CMDFILE\"" not in apply

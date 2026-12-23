@@ -1475,3 +1475,23 @@ def test_no_login_with_the_stored_key_is_tried_while_a_rollback_timer_is_pending
 def test_a_row_edited_before_the_login_with_the_stored_key_is_noted_is_not_told(ssh, events):
     assert login(row(username="vymanager", keypair=OPENS), events, gone=("key_works",)) == ("instance_changed", None)
     assert events == ["ssh", "ssh closed"]
+
+
+@pytest.mark.parametrize("username", [None, "admin"])
+def test_a_login_with_the_stored_key_is_only_for_a_row_of_the_managed_user(ssh, events, username):
+    with pytest.raises(ValueError, match="managed user"):
+        login(row(username=username, keypair=OPENS), events)
+    assert events == [] and ssh.logins == []
+
+
+def test_a_row_is_made_from_a_record_as_the_database_gives_it():
+    record = {
+        "id": ROW, "host": HOST, "sshPort": 2222, "sshUsername": "", "sshPublicKey": KEYPAIR.public_key,
+        "sshEncryptedPrivKey": KEYPAIR.encrypted_private_key, "sshKeyNonce": KEYPAIR.nonce, "sshKeyConfigured": None,
+        "name": "edge",
+    }
+
+    made = router_access.Row.of(record)
+
+    assert made == router_access.Row(ROW, HOST, 2222, None, KEYPAIR.public_key, "enc", "nonce", False)
+    assert set(router_access.ROW_COLUMNS.replace('"', "").split(", ")) == set(record) - {"name"}

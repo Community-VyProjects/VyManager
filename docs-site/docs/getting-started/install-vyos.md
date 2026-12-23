@@ -41,7 +41,7 @@ From a clone of the `beta` branch:
 vbash install-vyos.sh --defaults
 ```
 
-With `--defaults` the script takes every value it detected or has a default for and asks one question: yes or no to the `set` list. A value it cannot detect is still asked, and only that one. Leave the flag off to be asked for each value in [Prompts](#prompts).
+With `--defaults` the script takes every value it detected or has a default for, and asks yes or no to the `set` list. A value it cannot detect is still asked, and only that one. Leave the flag off to be asked for each value in [Prompts](#prompts).
 
 Run it from a normal `vbash` prompt, not from `configure`. The script opens its own configure session. Nested configure hangs after the image pull and never commits.
 
@@ -54,7 +54,7 @@ Without `--defaults` the script asks for each of these, with its default filled 
 1. **Family:** 1.4 or 1.5 (detected).
 2. **IP for the web UI:** one address already on this router, not `0.0.0.0`. This becomes `http://<ip>:<port>`. You do not type a URL. No default when the router has no usable address.
 3. **UI port:** default `3000`. Cannot be `8000` or the HTTPS API port. If something on the box already owns 3000, pick another port. No default when the HTTPS API port is 3000.
-4. **Inbound interface for dest NAT:** the NIC your browser traffic arrives on. Default is the interface that owns the UI IP.
+4. **Inbound interface for dest NAT:** the NIC your browser traffic arrives on. Default is the interface that owns the UI IP. No default when no interface owns it.
 5. **Two dest NAT rule numbers:** labels in the NAT table. Defaults start at 9000 if those numbers are free. They must differ, and they must not already exist.
 6. **VRF:** only if `ghcr.io` is unreachable from the default table. That VRF is used for the image pull and the container network. It has no default.
 
@@ -68,11 +68,11 @@ Re-run is safe when the stack already exists: it will not rewrite container env 
 
 Console, monitoring, and containers work over SSH. The installer sets that up, so nothing is left to do in the UI:
 
-- It generates an SSH keypair on the router and adds a login user `vymanager` that holds the public key. The user has no password. Both `set` lines are in the list you confirm.
-- It hands the private key to the backend once, in a file only root and the backend container can reach (`/config/containers/vymanager-handoff/backend/ssh_key`). On its first start the backend stores the key encrypted in its database and deletes the file. If the commit fails, the installer deletes the file.
-- The backend then logs in over SSH as `vymanager`, which pins the router's SSH host key.
+- It generates an SSH keypair on the router and puts the public key under a login user `vymanager`. If the router has no such user, the two `set` lines create it, with no password. Both lines are in the list you confirm.
+- It hands the private key to the backend once, in the file `/config/containers/vymanager-handoff/backend/ssh_key`. The file is mode 600 and owned by uid 1000, the user the backend container runs as, in a directory whose parent only root can enter. The backend stores the key encrypted in its database and deletes the file when it starts. If the installer stops before the commit went through, it deletes the file itself.
+- The backend then logs in over SSH as `vymanager`. The first login pins the router's SSH host key.
 
-If that login fails (SSH on another port, a firewall between the container network and the router), the UI still works. Fix the cause, then retry under Administration, This router, Edit instance, SSH tab.
+If that login fails (SSH on another port, a firewall between the container network and the router), the UI still works. Fix the cause, then restart the backend container or retry under Administration, This router, Edit instance, SSH tab.
 
 ## Dest NAT (why those prompts exist)
 
@@ -96,7 +96,7 @@ What dest NAT is **not**:
 
 - Not source NAT / masquerade. Outbound internet from the router is unchanged.
 - Not a firewall rule. If a firewall or zone-policy drops 3000 or 8000, the page will not load. The installer does not write firewall, source NAT, or zone-policy. Those stay yours.
-- Not a change to SSH or `service https`. Existing listen-address, port, and keys are left alone.
+- Not a change to `service ssh` or `service https`. An existing listen-address or port is left alone.
 
 Rule numbers (9000 / 9001 or whatever you picked) are only IDs in `nat destination`. They do not have to match the UI port.
 

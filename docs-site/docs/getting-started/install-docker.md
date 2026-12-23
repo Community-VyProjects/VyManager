@@ -25,11 +25,13 @@ The repository ships an installer script that installs Docker if needed, generat
 sudo bash install.sh --defaults
 ```
 
-Run it as root from a clone or download of the repository. With `--defaults` it asks nothing: the frontend is on port 3000, the backend on 8000, the database user is `vymanager`, and the application URL is `http://<host address>:3000`, where the host address is the one this host reaches other networks from. It asks for the URL only when it cannot detect that address.
+Run it as root from a clone or download of the repository. With `--defaults` the frontend is on port 3000, the backend on 8000, the database user is `vymanager`, and the application URL is `http://<host address>:3000`, where the host address is the one this host reaches other networks from. It asks for the URL when it cannot detect that address, and for nothing else.
 
 Leave the flag off to be asked for the URL, both ports, the database user, and whether to generate the secrets. Do that when the URL is a hostname or behind a reverse proxy.
 
 After it finishes, open the application URL it printed and continue with [First run](first-run).
+
+The script stops when `/opt/vymanager/.env` already exists: a second run would replace the secrets the database and the stored SSH keys were made with. To update an install, see [Upgrades](../operations/upgrades).
 
 ## Option B: manual compose setup
 
