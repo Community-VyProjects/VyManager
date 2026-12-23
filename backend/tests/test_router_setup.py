@@ -613,6 +613,33 @@ def test_a_routed_source_needs_an_untouched_way_or_a_rollback_timer(ports, lan, 
     assert refused(_hosted("1.5", lan, **ports), choice(STATIC, **changed)) is None
 
 
+@pytest.mark.parametrize("protocols", [
+    # Its next hop is on the LAN to be: the route is dormant until then.
+    {"static": {"route": {"192.0.2.0/24": {"next-hop": {"192.168.1.254": {}}}}}},
+    {"static": {"route": {"192.0.2.0/24": {"interface": {"eth1": {}}}}}},
+    {"static": {"table": {"10": {"route": {"0.0.0.0/0": {"next-hop": {"192.168.1.254": {}}}}}}}},
+    {"ospf": {"area": {"0": {"network": "192.168.1.0/24"}}}},
+])
+def test_a_route_the_new_lan_could_wake_needs_a_rollback_timer(protocols):
+    default = HOSTED["protocols"]["static"]["route"]
+    static = {**protocols.get("static", {}), "route": {**default, **protocols.get("static", {}).get("route", {})}}
+    made = config(**{**HOSTED, "protocols": {**protocols, "static": static}})
+
+    def on(version, lan=()):
+        return router(version, made, OUTSIDE, eth0=[f"{ADDRESS}/24"], eth1=list(lan))
+
+    assert refused(on("1.4"), choice(STATIC)) == router_setup.ROUTE_UNSAFE
+    assert refused(on("1.5"), choice(STATIC)) is None
+
+
+def test_a_lan_that_stays_as_it_is_wakes_nothing():
+    lan = {"eth0": {"address": f"{ADDRESS}/24"}, "eth1": {"address": "192.168.1.1/24"}}
+    routes = {**HOSTED["protocols"]["static"]["route"], "203.0.113.0/24": {"next-hop": {"192.168.1.254": {}}}}
+    made = config(interfaces={"ethernet": lan}, protocols={"static": {"route": routes}})
+
+    assert refused(router("1.4", made, OUTSIDE, eth0=[f"{ADDRESS}/24"]), choice(STATIC)) is None
+
+
 def test_the_same_address_moved_to_a_vlan_is_another_way():
     moved = router_setup.Wan(
         "eth0", router_setup.WanMode.STATIC, vlan=35, address=IPv4Interface(f"{ADDRESS}/24"), gateway=GATEWAY,

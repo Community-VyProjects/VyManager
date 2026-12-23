@@ -600,13 +600,19 @@ def _leaves_ipv4_routing(router: Router, choice: Choice) -> bool:
 
     Not worked out from what is sent: a route depends on leases, sessions,
     next hops and what is disabled. So the WAN has to stay as it is but for
-    IPv6, and the LAN port has to stay as it is or to have had no address.
+    IPv6. The LAN port has to stay as it is; or it had no address and the
+    router no route but its default one, which its new network could wake.
     """
     wan = [*_wan_operations(router, choice), *_default_route(router.config, router.version, choice.wan.gateway)]
     if any("ipv6" not in operation["path"] and "dhcpv6-options" not in operation["path"] for operation in wan):
         return False
+    if not _lan_operations(router, choice):
+        return True
     in_use = _ethernet(router.config, choice.lan_port).get("address") or router.shown.get(choice.lan_port)
-    return not in_use or not _lan_operations(router, choice)
+    protocols = wan_access.as_dict(router.config.get("protocols"))
+    static = wan_access.as_dict(protocols.get("static"))
+    routed = set(protocols) - {"static"} or "table" in static or set(wan_access.as_dict(static.get("route"))) - {DEFAULT_ROUTE}
+    return not in_use and not routed
 
 
 def _way_back(router: Router, choice: Choice, source: str) -> Optional[Refusal]:
