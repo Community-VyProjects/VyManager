@@ -57,7 +57,8 @@ vyatta_cfg_run() {
       echo commit >> "$FAKE/session.log"
       if [ -f "$FAKE/commit-waits" ]; then
         echo "$$" > "$FAKE/commit-started"
-        while :; do sleep 0.1; done
+        # One child that an interrupt ends, and that holds none of the run's pipes.
+        sleep 3600 > /dev/null 2>&1 < /dev/null
       fi
       if [ -f "$FAKE/nothing-to-commit" ]; then
         echo "No configuration changes to commit"
@@ -93,12 +94,19 @@ esac
 
 CURL = '#!/bin/bash\n[ ! -f "$FAKE/ghcr-down" ]\n'
 ID = '#!/bin/bash\ncase "$*" in "-u") echo 1002 ;; "-g -n") cat "$FAKE/group" ;; *) exit 2 ;; esac\n'
-# Runs the command in the group asked for, as the real one does.
-SG = (
-    '#!/bin/bash\necho "$*" >> "$FAKE/sg.log"\n[ -f "$FAKE/sg-fails" ] && exit 1\n'
-    'while [ -f "$FAKE/sg-waits" ]; do sleep 0.1; done\n'
-    'echo "$1" > "$FAKE/group"\nexec bash -c "$3"\n'
-)
+# Runs the command in the group asked for, as the real one does. With ``sg-swaps`` it puts a link to
+# another directory under the name of the list's directory once the command has ended.
+SG = r"""#!/bin/bash
+echo "$*" >> "$FAKE/sg.log"
+[ -f "$FAKE/sg-fails" ] && exit 1
+[ -f "$FAKE/sg-waits" ] && sleep 3600 > /dev/null 2>&1 < /dev/null
+echo "$1" > "$FAKE/group"
+[ -f "$FAKE/sg-swaps" ] || exec bash -c "$3"
+bash -c "$3"
+rc=$?
+ln -s "$FAKE/planted" "$VYMANAGER_INSTALL_CMDS"
+exit "$rc"
+"""
 
 
 class Router:
@@ -140,11 +148,11 @@ class Router:
         env.update(PATH=f"{self.bin}:{env['PATH']}", FAKE=str(self.fake), VYMANAGER_INSTALL_ROOT=str(self.root))
         return env
 
-    def run(self, *options: str, answers: str = "y\n", extra_env=None) -> subprocess.CompletedProcess:
+    def run(self, *options: str, answers: str = "y\n", extra_env=None, cwd=None) -> subprocess.CompletedProcess:
         env = self.env()
         env.update(extra_env or {})
         return subprocess.run(
-            ["bash", str(SCRIPT), *options], input=answers, capture_output=True, text=True, env=env, timeout=60,
+            ["bash", str(SCRIPT), *options], input=answers, capture_output=True, text=True, env=env, timeout=60, cwd=cwd,
         )
 
     def log(self, name: str) -> list:
@@ -499,12 +507,49 @@ def test_a_committing_process_that_cannot_take_the_list_under_its_own_name_commi
 
 
 def test_the_committing_process_without_a_directory_commits_nothing_and_leaves_no_key(router):
+    """Not even a list that happens to lie where it was started."""
     router.group = "vyattacfg"
-    proc = router.run("--apply", extra_env=hand_a_key(router))
+    started_in = command_dir(router)
+    proc = router.run("--apply", extra_env=hand_a_key(router), cwd=started_in)
 
     assert proc.returncode == 1 and "missing command file" in proc.stderr + proc.stdout
     assert router.sets == [] and router.log("session.log") == []
-    assert nothing_left(router)
+    assert [path.name for path in started_in.iterdir()] == ["cmds"]
+    assert not router.handed_key.exists()
+
+
+def planted_list(router) -> Path:
+    """A list in a directory that is not the one the run made."""
+    planted = router.fake / "planted"
+    planted.mkdir()
+    (planted / "cmds").write_text("set system host-name 'planted'\n")
+    return planted
+
+
+def test_the_committing_process_takes_no_list_through_a_link_under_the_directory_name(router):
+    """The name was given up and taken again: what is under it now is not this run's list."""
+    router.group = "vyattacfg"
+    link = router.root / "tmp/vymanager-install.given-up"
+    link.symlink_to(planted_list(router))
+    proc = router.run("--apply", extra_env={"VYMANAGER_INSTALL_CMDS": str(link), **hand_a_key(router)})
+
+    assert proc.returncode == 1 and "missing command file" in proc.stderr + proc.stdout
+    assert router.sets == [] and router.log("session.log") == []
+    assert [path.name for path in (router.fake / "planted").iterdir()] == ["cmds"]
+    assert not router.handed_key.exists()
+
+
+def test_a_list_put_under_the_directory_name_after_the_commit_does_not_undo_the_run(router):
+    """The committing process removed the directory; a list under that name afterwards is not a failed start."""
+    planted_list(router)
+    router.flag("sg-swaps")
+    proc = router.run("--defaults")
+
+    assert proc.returncode == 0, proc.stderr
+    assert "commit; save completed." in proc.stdout and "Could not switch" not in proc.stdout + proc.stderr
+    assert router.log("session.log") == ["commit", "save"]
+    assert router.handed_key.exists()
+    assert [path.name for path in (router.fake / "planted").iterdir()] == ["cmds"]
 
 
 def test_a_committing_process_killed_outright_leaves_no_secrets_on_disk(router):

@@ -57,6 +57,7 @@ VERSION_JSON="${ROOT}/usr/share/vyos/version.json"
 BAD_VALUE="<refused value>"
 
 CMDDIR=""
+CMDNAME="cmds"
 CMDFILE=""
 KEY_TMP=""
 SSH_PUB=""
@@ -332,16 +333,23 @@ add_network_gateway_if_15() {
   fi
 }
 
+in_cmd_dir() {
+  # Runs a command inside the directory this run made for the list, and in no
+  # other: once that directory is gone, its name in the shared temporary
+  # directory is any account's to take.
+  [ -n "${CMDDIR:-}" ] && [ ! -L "$CMDDIR" ] || return 1
+  ( cd -P -- "$CMDDIR" 2>/dev/null && [ -O . ] && "$@" )
+}
+
 cleanup_cmds() {
-  if [ -n "${CMDFILE:-}" ] && [ -f "$CMDFILE" ]; then
-    rm -f "$CMDFILE"
-  fi
+  in_cmd_dir rm -f "$CMDNAME" 2>/dev/null || true
   cleanup_cmd_dir
 }
 
 cleanup_cmd_dir() {
-  # Goes once it is empty: the other process may still hold its copy of the list in it.
-  if [ -n "${CMDDIR:-}" ] && [ -d "$CMDDIR" ]; then
+  # Goes once it is empty: the other process may still hold its copy of the list
+  # in it. A directory of another account under the name is not removed by this.
+  if [ -n "${CMDDIR:-}" ]; then
     rmdir "$CMDDIR" 2>/dev/null || true
   fi
 }
@@ -380,7 +388,7 @@ cleanup() {
   if [ "$HANDED_ON" -eq 1 ]; then
     # The committing process takes the command file under another name once it
     # cleans up for itself. Whoever still finds the first name owns the cleanup.
-    if rm "$CMDFILE" 2>/dev/null && [ "${VYMANAGER_INSTALL_HANDOFF:-0}" = "1" ]; then
+    if in_cmd_dir rm "$CMDNAME" 2>/dev/null && [ "${VYMANAGER_INSTALL_HANDOFF:-0}" = "1" ]; then
       sudo rm -f "$HANDOFF_KEY"
     fi
     cleanup_cmd_dir
@@ -524,13 +532,13 @@ done
 
 if [ "$MODE" = "--apply" ]; then
   CMDDIR="${VYMANAGER_INSTALL_CMDS:-}"
-  trap cleanup EXIT
-  [ -n "$CMDDIR" ] || fail "Internal error: missing command file"
   # The name is set before the move, so an exit right after it finds the file.
-  CMDFILE="${CMDDIR}/cmds.run"
+  CMDNAME="cmds.run"
+  trap cleanup EXIT
   # Once the list is under this name this process cleans up, and the asking one
   # no longer does. The list is gone when the asking process cleaned up first.
-  mv -T "${CMDDIR}/cmds" "$CMDFILE" 2>/dev/null || fail "Internal error: missing command file"
+  in_cmd_dir mv -T cmds "$CMDNAME" 2>/dev/null || fail "Internal error: missing command file"
+  CMDFILE="${CMDDIR}/${CMDNAME}"
   [ "$(id -g -n)" = "vyattacfg" ] || fail "Internal error: not in group vyattacfg"
   apply_config
   echo
@@ -941,7 +949,7 @@ fi
 
 # A directory of this user's own (700): no other account can put a name in it.
 CMDDIR="$(mktemp -d "${ROOT}/tmp/vymanager-install.XXXXXX")"
-CMDFILE="${CMDDIR}/cmds"
+CMDFILE="${CMDDIR}/${CMDNAME}"
 install -m 600 /dev/null "$CMDFILE"
 i=0
 while [ "$i" -lt "${#SET_CMDS[@]}" ]; do
@@ -956,12 +964,12 @@ if [ "$(id -g -n)" != "vyattacfg" ]; then
   HANDED_ON=1
   rc=0
   sg vyattacfg -c "\"${VBASH}\" \"${SELF}\" --apply" || rc=$?
-  if [ -e "$CMDFILE" ]; then
+  if in_cmd_dir test -e "$CMDNAME"; then
     fail "Could not switch to group vyattacfg. Nothing was committed."
   fi
   # It ran, and it decided whether the handed key stays. Its copy of the list is
   # still there only when it was ended by a signal it cannot catch (SIGKILL).
-  rm -f "${CMDFILE}.run"
+  in_cmd_dir rm -f "${CMDNAME}.run" || true
   exit "$rc"
 fi
 apply_config
