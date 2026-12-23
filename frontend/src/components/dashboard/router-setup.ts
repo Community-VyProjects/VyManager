@@ -11,6 +11,7 @@ import type {
   WanMode,
 } from "@/lib/api/router-setup";
 import { FeatureGroup } from "@/lib/api/user-management";
+import { reasonKey, type RouterAccessReasonKey } from "@/components/sites/router-access";
 import { withPendingValue } from "@/lib/multi-value-pending";
 import { quoteIn } from "@/lib/validators/config-value";
 import { canonicalAddress, isIPAddress } from "@/lib/validators/ip-address";
@@ -355,7 +356,7 @@ export function sectionPages(id: SectionId, commands: string[]): SetupPage[] {
 // Reasons
 // ============================================================================
 
-/** The message key (`routerSetup.reasons.*`) of each reason code. */
+/** The message key (`routerSetup.reasons.*`) of each reason only this setup gives, or tells in its own words. */
 const REASON_KEYS = {
   not_offered: "notOffered",
   wan_port: "wanPort",
@@ -367,25 +368,22 @@ const REASON_KEYS = {
   unzoned: "unzoned",
   ui_elsewhere: "uiElsewhere",
   no_hardware_offload: "noHardwareOffload",
-  unreachable: "unreachable",
-  refused: "refused",
-  certificate: "certificate",
-  rejected: "rejected",
   outcome_unknown: "outcomeUnknown",
-  conflict: "conflict",
-  commit_confirm_pending: "commitConfirmPending",
-  not_staged: "notStaged",
-  already_pending: "alreadyPending",
-  busy: "busy",
 } as const;
 
-export type SetupReasonKey = (typeof REASON_KEYS)[keyof typeof REASON_KEYS] | "unknown";
+type OwnReason = keyof typeof REASON_KEYS;
+
+/** The translated reasons: this setup's own, and those of every commit VyManager makes for a setup. */
+export interface ReasonTexts {
+  own: (key: (typeof REASON_KEYS)[OwnReason]) => string;
+  shared: (key: RouterAccessReasonKey) => string;
+}
 
 /** A failure as text: the translated reason, and what it is about or the router's own lines under it. */
-export function setupFailureText(failure: RouterSetupFailure, reasonText: (key: SetupReasonKey) => string): string {
-  const known = failure.reason !== null && Object.hasOwn(REASON_KEYS, failure.reason);
-  const reason = reasonText(known ? REASON_KEYS[failure.reason as keyof typeof REASON_KEYS] : "unknown");
-  return failure.detail ? `${reason}\n${failure.detail}` : reason;
+export function setupFailureText({ reason, detail }: RouterSetupFailure, text: ReasonTexts): string {
+  const own = reason !== null && Object.hasOwn(REASON_KEYS, reason);
+  const told = own ? text.own(REASON_KEYS[reason as OwnReason]) : text.shared(reasonKey(reason));
+  return detail ? `${told}\n${detail}` : told;
 }
 
 // ============================================================================

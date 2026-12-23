@@ -18,6 +18,8 @@ import {
   type SetupDraft,
 } from "./router-setup";
 
+const keys = { own: (key: string) => key, shared: (key: string) => key };
+
 const port = (name: string, configured: string[] = [], addresses: string[] = configured) => ({
   name, description: null, configured, addresses,
 });
@@ -170,8 +172,9 @@ test("the review names the pages whose settings a part holds", () => {
 });
 
 test("a reason is told in words with what it is about, never as its code", () => {
-  const text = (reason: string | null, detail: string | null = null) => setupFailureText({ reason, detail }, (key) => key);
+  const text = (reason: string | null, detail: string | null = null) => setupFailureText({ reason, detail }, keys);
   assert.equal(text("cut_off", "eth0: 192.0.2.1"), "cutOff\neth0: 192.0.2.1");
+  assert.equal(text("already_pending"), "alreadyPending");
   assert.equal(text("made_up"), "unknown");
   assert.equal(text(null), "unknown");
 });
@@ -188,7 +191,7 @@ test("every reason the backend's setup gives has a message", (t) => {
   const reasons = codes.filter((code) => code.includes("_") || code === "unzoned");
   assert.ok(reasons.includes("lan_overlap"));
   for (const code of reasons) {
-    assert.notEqual(setupFailureText({ reason: code, detail: null }, (key) => key), "unknown", code);
+    assert.notEqual(setupFailureText({ reason: code, detail: null }, keys), "unknown", code);
   }
 });
 

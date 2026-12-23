@@ -60,6 +60,7 @@ export function RouterSetupWizard({ open, onOpenChange, offer }: RouterSetupWiza
   const t = useTranslations("routerSetup");
   const tc = useTranslations("common");
   const tn = useTranslations("navigation");
+  const ts = useTranslations("sites");
   const [draft, setDraft] = useState<SetupDraft>(() =>
     initialDraft(offer, Intl.DateTimeFormat().resolvedOptions().timeZone),
   );
@@ -123,7 +124,10 @@ export function RouterSetupWizard({ open, onOpenChange, offer }: RouterSetupWiza
   };
 
   const failure = (answer: RouterSetupPreview | RouterSetupResult) =>
-    setupFailureText(answer, (key) => t(`reasons.${key}`));
+    setupFailureText(answer, {
+      own: (key) => t(`reasons.${key}`),
+      shared: (key) => ts(`routerAccess.reasons.${key}`),
+    });
 
   const goOn = async () => {
     const problem = stepProblem(step, offer, draft);
@@ -361,9 +365,9 @@ export function RouterSetupWizard({ open, onOpenChange, offer }: RouterSetupWiza
                   {(["simple", "zones"] as const).map((style) => (
                     <div key={style} className="flex items-start gap-3 rounded-lg border p-3">
                       <RadioGroupItem id={`setup-firewall-${style}`} value={style} className="mt-0.5" />
-                      <Label htmlFor={`setup-firewall-${style}`} className="space-y-1">
-                        <span className="block">{t(`styles.${style}`)}</span>
-                        <span className="block text-xs font-normal text-muted-foreground">{t(`styles.${style}Text`)}</span>
+                      <Label htmlFor={`setup-firewall-${style}`} className="flex-col items-start gap-1">
+                        <span>{t(`styles.${style}`)}</span>
+                        <span className="text-xs font-normal text-muted-foreground">{t(`styles.${style}Text`)}</span>
                       </Label>
                     </div>
                   ))}
