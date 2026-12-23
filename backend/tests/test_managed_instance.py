@@ -239,7 +239,7 @@ KEY_COLUMNS = ('"sshPublicKey" =', '"sshEncryptedPrivKey" =', '"sshKeyNonce" =',
     ("routers/session/router_access.py", KEY_COLUMNS + ('"sshUsername" =',)),
 ])
 def test_the_key_columns_are_written_only_by_write_ssh_key(name, columns):
-    """One writer: no other backend module sets the SSH key columns itself."""
+    """None of these modules sets the SSH key columns itself: they go through write_ssh_key."""
     from pathlib import Path
 
     source = (Path(__file__).resolve().parent.parent / name).read_text()
@@ -258,6 +258,11 @@ ROUTES = [
     ("delete_ssh_key", ()),
     ("reset_ssh_host_key", ()),
 ]
+# The method each write route is served under.
+METHODS = {
+    "generate_ssh_key": "POST", "mark_ssh_key_configured": "POST", "delete_ssh_key": "DELETE",
+    "reset_ssh_host_key": "POST",
+}
 WRITES = [route for route in ROUTES if route[0] != "get_ssh_key_status"]
 
 
@@ -279,7 +284,7 @@ def test_a_token_scoped_elsewhere_reaches_no_ssh_key_route(database, name, body,
 def test_a_read_only_token_changes_no_ssh_key(database, name, body):
     before = dict(database.row)
     with pytest.raises(HTTPException) as refused:
-        route(name, request(api_token_scopes=["read"]), *body)
+        route(name, request(api_token_scopes=["read"], method=METHODS[name]), *body)
     assert refused.value.status_code == 403 and "read-only" in refused.value.detail
     assert database.row == before and database.pins_forgotten == [] and database.queries == []
 
@@ -291,6 +296,14 @@ def test_a_user_who_is_not_site_admin_reaches_no_ssh_key_route(database, name, b
         route(name, request(user="u-user"), *body)
     assert refused.value.status_code == 403
     assert database.row == before and database.pins_forgotten == []
+
+
+def test_the_write_methods_are_the_routes_own():
+    served = {
+        route.endpoint.__name__: method
+        for route in monitoring.router.routes for method in getattr(route, "methods", ())
+    }
+    assert {name: served[name] for name in METHODS} == METHODS
 
 
 def test_a_read_only_token_reads_the_ssh_key_status(database):

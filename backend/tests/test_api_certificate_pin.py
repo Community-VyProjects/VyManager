@@ -961,6 +961,23 @@ def test_a_token_scoped_to_other_instances_reaches_no_pin(_same_org, handler):
     assert api_cert.pinned("inst-1", HOST, 8443) == "AA:BB"
 
 
+def test_a_read_only_token_reads_the_pin_and_does_not_reset_it(_same_org):
+    _pin()
+    read = _request()
+    read.state.api_token_scopes = ["read"]
+    cast(Any, read).method = "GET"
+    assert asyncio.run(session_router.get_api_certificate(read, "inst-1", cast(Any, _Conn()))).fingerprint == "AA:BB"
+
+    reset = _request()
+    reset.state.api_token_scopes = ["read"]
+    cast(Any, reset).method = "POST"
+    conn = _Conn()
+    with pytest.raises(HTTPException) as refused:
+        asyncio.run(session_router.reset_api_certificate(reset, "inst-1", cast(Any, conn)))
+    assert refused.value.status_code == 403 and "read-only" in refused.value.detail
+    assert conn.rows_asked == [] and api_cert.pinned("inst-1", HOST, 8443) == "AA:BB"
+
+
 def test_an_unauthenticated_request_reaches_no_pin():
     _pin()
     request = cast(Request, SimpleNamespace(state=SimpleNamespace(user=None), headers={}, cookies={}))

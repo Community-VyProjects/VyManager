@@ -2291,7 +2291,6 @@ async def set_two_factor_policy(
     conn: asyncpg.Connection = Depends(org_conn_admin),
 ):
     """Admin toggle: password users in this org must enroll 2FA."""
-    reject_read_only_token(request)
     await require_super_admin(request)
     org_id = pick_two_factor_policy_org(
         getattr(request.state, "acting_org_id", None),
