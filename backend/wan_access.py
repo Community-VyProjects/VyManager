@@ -97,11 +97,11 @@ def _family_of(address: str) -> str:
 # The router's interfaces
 # ============================================================================
 
-def _dict(node: Any) -> Dict[str, Any]:
+def as_dict(node: Any) -> Dict[str, Any]:
     return node if isinstance(node, dict) else {}
 
 
-def _values(leaf: Any) -> List[str]:
+def as_values(leaf: Any) -> List[str]:
     if leaf is None:
         return []
     return [str(value) for value in leaf] if isinstance(leaf, (list, dict)) else [str(leaf)]
@@ -110,16 +110,24 @@ def _values(leaf: Any) -> List[str]:
 def _with_vlans(name: str, node: Dict[str, Any]) -> Iterator[Tuple[str, Dict[str, Any]]]:
     yield name, node
     for kind in ("vif", "vif-s", "vif-c"):
-        for vlan, child in _dict(node.get(kind)).items():
-            yield from _with_vlans(f"{name}.{vlan}", _dict(child))
+        for vlan, child in as_dict(node.get(kind)).items():
+            yield from _with_vlans(f"{name}.{vlan}", as_dict(child))
 
 
 def _interfaces(config: Config) -> Iterator[Tuple[str, str, Dict[str, Any]]]:
     """Every configured interface and VLAN, with the type it is configured under and its node."""
-    for kind, named in _dict(config.get("interfaces")).items():
-        for name, node in _dict(named).items():
-            for full_name, full_node in _with_vlans(name, _dict(node)):
+    for kind, named in as_dict(config.get("interfaces")).items():
+        for name, node in as_dict(named).items():
+            for full_name, full_node in _with_vlans(name, as_dict(node)):
                 yield kind, full_name, full_node
+
+
+def bridge_and_bond_members(config: Config) -> Set[str]:
+    return {
+        member
+        for kind, _name, node in _interfaces(config) if kind in ("bridge", "bonding")
+        for member in as_values(as_dict(node.get("member")).get("interface"))
+    }
 
 
 def interfaces(config: Config) -> List[InterfaceName]:
@@ -130,12 +138,10 @@ def interfaces(config: Config) -> List[InterfaceName]:
     one.
     """
     every = list(_interfaces(config))
-    members: Set[str] = set()
+    members = bridge_and_bond_members(config)
     for kind, _name, node in every:
-        if kind in ("bridge", "bonding"):
-            members.update(_values(_dict(node.get("member")).get("interface")))
-        elif kind == "pppoe":
-            members.update(_values(node.get("source-interface")))
+        if kind == "pppoe":
+            members.update(as_values(node.get("source-interface")))
     return sorted(
         (
             InterfaceName(name=name, type=kind, description=node.get("description") or None)
@@ -151,18 +157,31 @@ def _api_port(config: Config, version: str) -> str:
     return str(https["port"] or DEFAULT_API_PORT)
 
 
-def _ports(config: Config, version: str) -> List[str]:
+def management_ports(config: Config, version: str) -> List[str]:
     """The API port, then the SSH ports, as the router listens on them."""
     ssh = cast(SSHMapper, CommandMapperRegistry.get_mapper("ssh", version)).parse_config(config)
     return list(dict.fromkeys([_api_port(config, version), *(ssh["ports"] or [DEFAULT_SSH_PORT])]))
 
 
+class ApiConnection(NamedTuple):
+    """The two ends of VyManager's API connection as the router sees them; None for one that is not known."""
+
+    source: Optional[str] = None
+    # The router's own address it goes to.
+    reached: Optional[str] = None
+
+
 def source_of(service: VyOSService, config: Config) -> Optional[str]:
-    """The address the router sees this very API connection come from; None when it is not known.
+    """The address the router sees this very API connection come from (``api_connection``)."""
+    return api_connection(service, config).source
+
+
+def api_connection(service: VyOSService, config: Config) -> ApiConnection:
+    """The addresses this very API connection runs between.
 
     The router lists its connections while it answers the call, so the one
-    the call runs on is among those on the API port. It is known when they
-    all come from one address that is shown in full. Waits for the router.
+    the call runs on is among those on the API port. An end is known when it
+    is the same on all of them and shown in full. Waits for the router.
     """
     version = service.get_version()
     mapper = cast(SystemConnectionsMapper, CommandMapperRegistry.get_mapper("system_connections", version))
@@ -173,12 +192,18 @@ def source_of(service: VyOSService, config: Config) -> Optional[str]:
             "Connections of the router of instance %s could not be read: %s",
             service.config.instance_id, type(exc).__name__,
         )
-        return None
+        return ApiConnection()
     if response.status != 200 or response.error or not isinstance(response.result, str):
-        return None
+        return ApiConnection()
     port = _api_port(config, version)
-    remote = {found.remote_address for found in parse_established(response.result) if found.local_port == port}
-    return remote.pop() if len(remote) == 1 else None
+    connections = [found for found in parse_established(response.result) if found.local_port == port]
+    return ApiConnection(
+        _only({found.remote_address for found in connections}), _only({found.local_address for found in connections}),
+    )
+
+
+def _only(addresses: Set[Optional[str]]) -> Optional[str]:
+    return addresses.pop() if len(addresses) == 1 else None
 
 
 # ============================================================================
@@ -213,10 +238,10 @@ class _Rule:
         self.enabled = "disable" not in node
         self.action = str(node.get("action") or "")
         self._source = node.get("source") or None
-        self._states = _values(node.get("state"))
+        self._states = as_values(node.get("state"))
         self._protocol = str(node.get("protocol") or "")
-        self._inbound = _dict(node.get("inbound-interface"))
-        self._destination = _dict(node.get("destination"))
+        self._inbound = as_dict(node.get("inbound-interface"))
+        self._destination = as_dict(node.get("destination"))
         # Nothing but the source, the interface, the protocol and the port narrows it.
         self._plain = (
             set(node) <= _READ_LEAVES and not self._states
@@ -291,6 +316,10 @@ class _Family:
         )
 
 
+def _input_filter(config: Config, family: str) -> Dict[str, Any]:
+    return as_dict(as_dict(as_dict(as_dict(config.get("firewall")).get(family)).get(CHAIN)).get("filter"))
+
+
 def _families(config: Config, version: str) -> List[_Family]:
     groups = cast(
         FirewallGroupsMapper, CommandMapperRegistry.get_mapper("firewall_groups", version),
@@ -298,9 +327,9 @@ def _families(config: Config, version: str) -> List[_Family]:
     found = []
     for family, key in zip(FAMILIES, ("address_groups", "ipv6_address_groups")):
         # Read as the router holds it: _Rule has to see every leaf of a rule, also one no parser knows.
-        chain = _dict(_dict(_dict(_dict(config.get("firewall")).get(family)).get(CHAIN)).get("filter"))
+        chain = _input_filter(config, family)
         rules = sorted(
-            (_Rule(number, _dict(node)) for number, node in _dict(chain.get("rule")).items()),
+            (_Rule(number, as_dict(node)) for number, node in as_dict(chain.get("rule")).items()),
             key=lambda rule: rule.number,
         )
         group = next((group for group in groups[key] if group["name"] == GROUP), {"members": [], "included_groups": []})
@@ -321,13 +350,35 @@ def _families(config: Config, version: str) -> List[_Family]:
 def limited_on(config: Config, version: str) -> List[str]:
     """The interfaces on which the ports are limited to the group's members already."""
     families = _families(config, version)
-    ports = _ports(config, version)
+    ports = management_ports(config, version)
     if not any(family.lets_in(list(family.members)) for family in families):
         return []
     return [
         interface.name for interface in interfaces(config)
         if all(family.limited_on(interface.name, ports, family.lets_in(list(family.members))) for family in families)
     ]
+
+
+def lets_in(config: Config, version: str) -> Set[str]:
+    """The families whose group ``GROUP`` holds someone."""
+    return {family.name for family in _families(config, version) if family.lets_in(list(family.members))}
+
+
+def group_operations(config: Config, version: str, added: str) -> Operations:
+    """What adds one address to the group and leaves the others in it; nothing when it is a member."""
+    family = next(family for family in _families(config, version) if family.name == _family_of(added))
+    return _group_operations(version, family, [*family.members, *([added] if added not in family.members else [])])
+
+
+def own_rules(config: Config) -> Dict[str, List[int]]:
+    """The input filter rules that carry the limit's own descriptions, by family."""
+    return {
+        family: sorted(
+            int(number) for number, node in as_dict(_input_filter(config, family).get("rule")).items()
+            if as_dict(node).get("description") in (ACCEPT_DESCRIPTION, DROP_DESCRIPTION)
+        )
+        for family in FAMILIES
+    }
 
 
 def addresses(config: Config, version: str, source: Optional[str]) -> List[str]:
@@ -400,7 +451,7 @@ def operations(config: Config, version: str, limit: Limit, source: Optional[str]
     refused = refusal(config, version, limit, source)
     if refused is not None:
         return refused
-    ports = _ports(config, version)
+    ports = management_ports(config, version)
     found: Operations = []
     for family in _families(config, version):
         listed = [address for address in limit.addresses if _family_of(address) == family.name]

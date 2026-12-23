@@ -272,7 +272,7 @@ export function wanLimitOf(draft: WanDraft): RouterAccessWanLimit {
 }
 
 /** Whether a value is one address a host can have, as the backend takes it. */
-function isHostAddress(value: string): boolean {
+export function isHostAddress(value: string): boolean {
   if (!isIPAddress(value) || isIPv4Multicast(value) || isIPv6Multicast(value)) return false;
   return value !== "0.0.0.0" && canonicalAddress(value) !== canonicalAddress("::");
 }

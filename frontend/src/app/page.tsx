@@ -36,6 +36,7 @@ import { TransceiverHealthCard } from "@/components/dashboard/TransceiverHealthC
 import { FirewallHitsCard } from "@/components/dashboard/FirewallHitsCard";
 import { AddCardModal } from "@/components/dashboard/AddCardModal";
 import { ConnectFirstInstance } from "@/components/dashboard/ConnectFirstInstance";
+import { RouterSetupPrompt } from "@/components/dashboard/RouterSetupPrompt";
 import {
   DndContext,
   DragEndEvent,
@@ -535,6 +536,7 @@ export default function Home() {
               </p>
             </div>
             <div className="flex items-center gap-2">
+              <RouterSetupPrompt key={activeSession.instance_id} instanceId={activeSession.instance_id} />
               {canEditDashboard && (
                 <>
                   {hasUnsavedChanges && (

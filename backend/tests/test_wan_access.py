@@ -630,3 +630,29 @@ def test_a_run_without_the_limit_arms_no_timer(posting, ssh, history, events):
     provision(svc, row(), events)
 
     assert svc.posts == [] and len(svc.device.commits) == 1
+
+
+# ---------------------------------------------------------------------------
+# The address VyManager goes to
+# ---------------------------------------------------------------------------
+
+
+def _table(*locals_: str) -> str:
+    return "Proto Recv-Q Send-Q Local Address           Foreign Address         State\n" + "".join(
+        f"tcp        0      0 {local:<23} {ME}:5{number}        ESTABLISHED\n" for number, local in enumerate(locals_)
+    )
+
+
+@pytest.mark.parametrize("ends, found", [
+    ((f"{WAN}:443",), WAN),
+    ((f"{WAN}:443", f"{WAN}:443"), WAN),
+    ((f"{WAN}:443", "192.168.1.1:443"), None),  # which one is this call's cannot be told
+    ((f"{WAN}:22",), None),
+    ((f"::ffff:{WAN}:443",), None),  # as wide as the column: it may be cut off
+    (("::ffff:10.0.0.1:443",), "10.0.0.1"),
+    ((), None),
+])
+def test_the_address_vymanager_goes_to_is_known_when_every_connection_has_it(ends, found):
+    live = router()
+
+    assert wan_access.api_connection(reached(live, connections=_table(*ends)), live).reached == found
