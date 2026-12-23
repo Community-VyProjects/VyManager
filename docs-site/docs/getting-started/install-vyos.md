@@ -60,7 +60,7 @@ Without `--defaults` the script asks for each of these, with its default filled 
 
 Then it shows the URL and the proposed `set` list (secrets redacted). Yes commits and saves. No aborts with no configure session.
 
-If commit fails, the configure session is discarded. Images that already pulled may stay.
+The installer does not see a `set` the router refuses or a commit that fails: it goes on, saves, and reports that it completed. Read the router's own output above that line. Only a commit with nothing to do is reported and discarded. Images that already pulled may stay.
 
 Re-run is safe when the stack already exists: it will not rewrite container env or images, and it does not add the `vymanager` login user. It can still add dest NAT if those rule numbers are free, which is how you fix a box that has containers but no UI reachability.
 
@@ -69,7 +69,7 @@ Re-run is safe when the stack already exists: it will not rewrite container env 
 Console, monitoring, and containers work over SSH. The installer sets that up, so nothing is left to do in the UI:
 
 - It generates an SSH keypair on the router and puts the public key under a login user `vymanager`. If the router has no such user, the two `set` lines create it, with no password. Both lines are in the list you confirm.
-- It hands the private key to the backend once, in the file `/config/containers/vymanager-handoff/backend/ssh_key`. The file is mode 600 and owned by uid 1000, the user the backend container runs as, in a directory whose parent only root can enter. The backend stores the key encrypted in its database and deletes the file when it starts. If the installer stops before the commit went through, it deletes the file itself.
+- It hands the private key to the backend once, in the file `/config/containers/vymanager-handoff/backend/ssh_key`. The file is mode 600 and owned by uid 1000, the user the backend container runs as, in a directory whose parent only root can enter. The backend stores the key encrypted in its database and deletes the file when it starts. If the installer ends before the router's commit command returns, it deletes the file itself. After a commit that failed without the installer seeing it, the file stays until the backend starts, the installer is run again, or you remove it.
 - The backend then logs in over SSH as `vymanager`. The first login pins the router's SSH host key.
 
 If that login fails (SSH on another port, a firewall between the container network and the router), the UI still works. Fix the cause, then restart the backend container or retry under Administration, This router, Edit instance, SSH tab.

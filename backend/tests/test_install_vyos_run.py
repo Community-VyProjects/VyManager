@@ -4,7 +4,6 @@ The script takes its router paths under ``VYMANAGER_INSTALL_ROOT``; the commands
 ``ip``, ``curl``, ``id``, ``sg``) are stand-ins on ``PATH``. ``ssh-keygen`` and ``python3`` are the real ones.
 """
 
-import glob
 import json
 import os
 import shutil
@@ -105,7 +104,7 @@ class Router:
         self.root = base / "root"
         self.bin = base / "bin"
         for path in (self.fake, self.bin, self.root / "bin", self.root / "usr/share/vyos",
-                     self.root / "opt/vyatta/etc/functions"):
+                     self.root / "opt/vyatta/etc/functions", self.root / "tmp"):
             path.mkdir(parents=True)
         self._program(self.root / "bin/cli-shell-api", CLI_API)
         (self.root / "bin/vbash").symlink_to(shutil.which("bash") or "/bin/bash")
@@ -119,16 +118,11 @@ class Router:
             "service https api keys id lab key labkey",
         ]
         self.group = "users"
-        self.before = self._temp_files()
 
     @staticmethod
     def _program(path: Path, text: str) -> None:
         path.write_text(textwrap.dedent(text))
         path.chmod(0o755)
-
-    @staticmethod
-    def _temp_files() -> set:
-        return set(glob.glob("/tmp/vymanager-key.*") + glob.glob("/tmp/vymanager-install.*"))
 
     def flag(self, name: str, text: str = "") -> None:
         (self.fake / name).write_text(text)
@@ -162,7 +156,8 @@ class Router:
 
     @property
     def left_in_tmp(self) -> set:
-        return self._temp_files() - self.before
+        """This router's own temporary directory, so another run on the host is not counted."""
+        return {path.name for path in (self.root / "tmp").iterdir()}
 
 
 @pytest.fixture
@@ -334,7 +329,7 @@ def test_the_key_is_handed_over_only_after_yes_into_a_directory_of_roots_own(rou
         f"chown root:root {handoff}", f"chmod 700 {handoff}",
         f"chown 1000:1000 {handoff}/backend", f"chmod 700 {handoff}/backend",
     ]
-    assert sudo[start + 5].startswith("install -m 600 -o 1000 -g 1000 /tmp/vymanager-key.")
+    assert sudo[start + 5].startswith(f"install -m 600 -o 1000 -g 1000 {router.root}/tmp/vymanager-key.")
     assert sudo[start + 5].endswith(f"/ssh_key {handoff}/backend/ssh_key")
     assert len(sudo) == start + 6
 

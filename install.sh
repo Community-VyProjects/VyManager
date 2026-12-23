@@ -81,7 +81,7 @@ prompt_yn() {
   local hint="Y/n"
   [[ "$default" == "n" ]] && hint="y/N"
   echo -en "  ${CYAN}?${RESET} ${prompt_text} ${DIM}(${hint})${RESET}: "
-  read -r input || fail "No answer for: ${prompt_text}"
+  read -r input || true
   input="${input:-$default}"
   [[ "${input,,}" == "y" ]]
 }
@@ -245,8 +245,21 @@ if [[ "$MODE" == "--self-test" ]]; then
   [[ "$got" == "https://vym.example.com" ]] || fail "--defaults should still ask for a value with no default"
   got="$(DEFAULTS=0; prompt v "Frontend port" "3000" <<<"3001" >/dev/null; echo "$v")"
   [[ "$got" == "3001" ]] || fail "without --defaults a default should still be asked"
-  got="$( (DEFAULTS=1; prompt v "Application URL" </dev/null) 2>&1 || true)"
-  [[ "$got" == *"No answer for: Application URL"* ]] || fail "a question with no answer should say so and stop"
+  # Each read of a value, at the end of input: errexit is on inside, as it is in a real run.
+  set +e
+  ended=(
+    "$(set -e; DEFAULTS=0; prompt v "Q" "3000" </dev/null 2>&1)"
+    "$(set -e; prompt v "Q" </dev/null 2>&1)"
+    "$(set -e; prompt v "Q" <<<"" 2>&1)"
+    "$(set -e; prompt_secret v "Q" </dev/null 2>&1)"
+    "$(set -e; prompt_secret v "Q" <<<"" 2>&1)"
+  )
+  set -e
+  for got in "${ended[@]}"; do
+    [[ "$got" == *"No answer for: Q"* ]] || fail "a question with no answer should say so and stop"
+  done
+  prompt_yn "Q" "y" </dev/null >/dev/null || fail "a yes/no question with no answer should take its default"
+  if prompt_yn "Q" "n" </dev/null >/dev/null; then fail "a yes/no question with no answer should take its default"; fi
   got="$(echo "1.1.1.1 via 192.0.2.1 dev eth0 src 192.0.2.10 uid 0" | route_source)"
   [[ "$got" == "192.0.2.10" ]] || fail "route_source should give the source address"
   got="$(echo "" | route_source)"

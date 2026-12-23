@@ -19,8 +19,9 @@
 # Prints the exact set list and requires yes before commit; save.
 # Does not write firewall, source NAT, or zone-policy.
 # Writes dest NAT (not container ports): VyOS cannot publish ports on a
-# user-defined container network. On failure the configure session is
-# discarded. Pulled images may stay.
+# user-defined container network. A commit the router does not start is
+# discarded. A refused set or a failed commit is not seen (#2202). Pulled
+# images may stay.
 
 if [ -n "${BASH_VERSION:-}" ]; then
   set -eu
@@ -336,7 +337,7 @@ cleanup_cmds() {
 }
 
 make_key() {
-  KEY_TMP="$(mktemp -d /tmp/vymanager-key.XXXXXX)"
+  KEY_TMP="$(mktemp -d "${ROOT}/tmp/vymanager-key.XXXXXX")"
   ssh-keygen -q -t ed25519 -N "" -C "$SSH_KEY_NAME" -f "${KEY_TMP}/ssh_key"
   SSH_PUB="$(awk '{print $2}' "${KEY_TMP}/ssh_key.pub")"
   [ -n "$SSH_PUB" ] || fail "Could not generate an SSH key"
@@ -363,7 +364,8 @@ hand_over_key() {
 
 cleanup() {
   # Runs on every exit of the process that asks and of the one that commits.
-  # A key this run handed over is not left on disk when its commit did not go through.
+  # A key this run handed over is deleted unless the router's commit call returned
+  # without saying that there was nothing to commit.
   cleanup_cmds
   cleanup_key_tmp
   if [ "$COMMITTED" -ne 1 ] && [ "${VYMANAGER_INSTALL_HANDOFF:-0}" = "1" ]; then
@@ -915,7 +917,7 @@ if [ "$STACK_EXISTS" -eq 0 ]; then
   hand_over_key
 fi
 
-CMDFILE="$(mktemp /tmp/vymanager-install.XXXXXX)"
+CMDFILE="$(mktemp "${ROOT}/tmp/vymanager-install.XXXXXX")"
 chmod 600 "$CMDFILE"
 i=0
 while [ "$i" -lt "${#SET_CMDS[@]}" ]; do
