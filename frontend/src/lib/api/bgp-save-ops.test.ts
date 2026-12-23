@@ -285,7 +285,11 @@ describe("bgpAfVpn", () => {
 
   it("reads route distinguishers and targets as the lab validator", () => {
     for (const ok of ["65001:100", "0:4294967295", "4200000000:65535", "192.0.2.1:65535"]) assert.ok(isRdOrRouteTarget(ok), ok);
-    for (const bad of ["4200000000:65536", "192.0.2.1:65536", "4294967296:1", "300.0.0.1:1", "a:1", ":1", "1:"]) {
+    for (const ok of [" 65001:100 ", "65535:4294967295", "65536:65535", "007:0100"]) assert.ok(isRdOrRouteTarget(ok), ok);
+    for (const bad of [
+      "4200000000:65536", "192.0.2.1:65536", "4294967296:1", "300.0.0.1:1", "a:1", ":1", "1:",
+      "65535:4294967296", "65536:65536", "65001 :100", "65001: 100", "1e3:1", "-1:1", "+1:1", "1.5:1", "12345678901:1", "1:12345678901",
+    ]) {
       assert.ok(!isRdOrRouteTarget(bad), bad);
     }
   });

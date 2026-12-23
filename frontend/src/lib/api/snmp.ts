@@ -1,5 +1,6 @@
 import { apiClient } from "./client";
 import { throwIfFailed } from "@/lib/api-error";
+import type { NumberRange } from "@/lib/validators/number-range";
 import {
   snmpCommunitySaveOps,
   snmpDeleteCommunityOps,
@@ -127,12 +128,6 @@ export interface SNMPConfig {
   v3: SNMPv3;
 }
 
-/** A type alias (not an interface) so it passes as ICU message values. */
-export type NumericRange = {
-  min: number;
-  max: number;
-};
-
 interface Feature {
   supported: boolean;
   description: string;
@@ -145,15 +140,15 @@ export interface SNMPCapabilities {
     protocol: Feature & { values: string[]; default: string };
     oid_enable: Feature & { multi_value: boolean; values: string[] };
     smux_peer: Feature & { multi_value: boolean };
-    listen_address: Feature & { default_port: string; port_range: NumericRange };
+    listen_address: Feature & { default_port: string; port_range: NumberRange };
     community: Feature & {
       authorization_values: string[];
       default_authorization: string;
       name_max_length: number;
     };
-    mib: Feature & { interface_prefixes: string[]; interface_max_range: NumericRange };
+    mib: Feature & { interface_prefixes: string[]; interface_max_range: NumberRange };
     script_extensions: Feature;
-    trap_target: Feature & { default_port: string; port_range: NumericRange };
+    trap_target: Feature & { default_port: string; port_range: NumberRange };
     v3: Feature & {
       auth_types: string[];
       default_auth_type: string;
@@ -168,7 +163,7 @@ export interface SNMPCapabilities {
       trap_protocol_values: string[];
       default_trap_protocol: string;
       default_trap_port: string;
-      port_range: NumericRange;
+      port_range: NumberRange;
       password_min_length: number;
     };
   };

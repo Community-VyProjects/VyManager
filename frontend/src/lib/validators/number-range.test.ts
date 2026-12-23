@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { ANY_WHOLE, decimalInRange, firstFreeNumber, firstRangeProblem, inRange, parseWhole } from "./number-range.ts";
+import { ANY_WHOLE, decimalInRange, firstFreeNumber, firstRangeProblem, inRange, parseWhole, wholeText } from "./number-range.ts";
 
 const RANGE = { min: 1, max: 16 };
 const U32 = { min: 0, max: 4294967295 };
@@ -11,6 +11,29 @@ describe("parseWhole", () => {
     assert.equal(parseWhole("  "), null);
     assert.equal(parseWhole(" 0800 "), 800);
     for (const bad of ["800ms", "1e3", "-1", "1.5", "0x10"]) assert.ok(Number.isNaN(parseWhole(bad) as number), bad);
+  });
+});
+
+describe("wholeText", () => {
+  it("trims and drops the leading zeros of a whole number", () => {
+    const cases: [string | null | undefined, string][] = [
+      ["", ""], ["  ", ""], [null, ""], [undefined, ""],
+      ["7", "7"], [" 7 ", "7"], ["007", "7"], ["0", "0"], ["000", "0"], ["0100", "100"],
+      ["00000000007", "7"], ["12345678901234567890123", "12345678901234567890123"],
+    ];
+    for (const [typed, sent] of cases) assert.equal(wholeText(typed), sent, String(typed));
+  });
+
+  it("leaves any other text as typed for the check to refuse", () => {
+    for (const other of ["-07", "+07", "07.0", "0e1", "0x07", "07ms", "0 7", "infinity", "all"]) {
+      assert.equal(wholeText(` ${other} `), other, other);
+    }
+  });
+
+  it("makes a padded number equal its stored value and pass the range it is in", () => {
+    assert.equal(wholeText("007"), String(7));
+    assert.equal(inRange(wholeText("00000000007"), RANGE), true);
+    assert.equal(inRange(wholeText("0017"), RANGE), false);
   });
 });
 

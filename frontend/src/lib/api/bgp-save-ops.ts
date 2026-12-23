@@ -215,12 +215,8 @@ function normalVpn(form: BgpAfVpnForm): BgpAfVpnForm {
   };
 }
 
-const U16 = 65535;
-const U32 = 4294967295;
-
-function u32(value: string, max: number): boolean {
-  return /^\d{1,10}$/.test(value) && Number(value) <= max;
-}
+const U16: NumberRange = { min: 0, max: 65535 };
+const U32: NumberRange = { min: 0, max: 4294967295 };
 
 /**
  * A route distinguisher or one route target as the lab's bgp-rd-rt validator
@@ -228,12 +224,13 @@ function u32(value: string, max: number): boolean {
  * or `GHJK:MN` (4-byte AS, 2-byte number).
  */
 export function isRdOrRouteTarget(value: string): boolean {
-  const match = /^(.+):(\d{1,10})$/.exec(value.trim());
+  // Neither part holds a space or is empty, so the shared check's trimming and blank pass never apply.
+  const match = /^(\S+):(\d{1,10})$/.exec(value.trim());
   if (!match) return false;
   const [, head, tail] = match;
-  if (head.includes(".")) return isIPv4Address(head) && u32(tail, U16);
-  if (!u32(head, U32)) return false;
-  return Number(head) <= U16 ? u32(tail, U32) : u32(tail, U16);
+  if (head.includes(".")) return isIPv4Address(head) && inRange(tail, U16);
+  if (!inRange(head, U32)) return false;
+  return inRange(tail, inRange(head, U16) ? U32 : U16);
 }
 
 export type BgpAfVpnProblemKey =

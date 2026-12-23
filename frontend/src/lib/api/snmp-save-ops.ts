@@ -1,6 +1,5 @@
 import type {
   BatchOperation,
-  NumericRange,
   SNMPCapabilities,
   SNMPCommunity,
   SNMPConfig,
@@ -15,7 +14,7 @@ import type {
   SNMPv3ViewOid,
 } from "./snmp";
 import { canonicalPrefix, isIPAddress, isIPPrefix } from "@/lib/validators/ip-address";
-import { inRange } from "@/lib/validators/number-range";
+import { inRange, type NumberRange } from "@/lib/validators/number-range";
 import { utf8Length } from "@/lib/validators/utf8-length";
 import { withPendingValue } from "@/lib/multi-value-pending";
 
@@ -536,7 +535,7 @@ export type SNMPGeneralProblem =
   | { key: "trapSourceInvalid"; values: { value: string } }
   | { key: "engineIdInvalid"; values: { value: string } }
   | { key: "engineIdInUse"; values: NoValues }
-  | { key: "mibInterfaceMaxRange"; values: NumericRange }
+  | { key: "mibInterfaceMaxRange"; values: NumberRange }
   | { key: `rekeyAuth${SecretIssue}`; values: { name: string; min: number } }
   | { key: `rekeyPrivacy${SecretIssue}`; values: { name: string; min: number } };
 
@@ -585,7 +584,7 @@ export type SNMPListenAddressProblem =
   | { key: "addressRequired"; values: NoValues }
   | { key: "addressInvalid"; values: { value: string } }
   | { key: "addressExists"; values: { address: string } }
-  | { key: "portRange"; values: NumericRange };
+  | { key: "portRange"; values: NumberRange };
 
 /** `existing` are the configured listen addresses (Add rejects a taken one). */
 export function snmpListenAddressProblem(
@@ -691,7 +690,7 @@ export type SNMPTrapTargetProblem =
   | { key: "addressExists"; values: { address: string } }
   | { key: "communityRequired"; values: NoValues }
   | { key: "communityMasked"; values: NoValues }
-  | { key: "portRange"; values: NumericRange };
+  | { key: "portRange"; values: NumberRange };
 
 export function snmpTrapTargetProblem(
   original: SNMPTrapTarget | null,
@@ -852,7 +851,7 @@ export type SNMPv3TrapTargetProblem =
   | { key: "addressRequired"; values: NoValues }
   | { key: "addressInvalid"; values: { value: string } }
   | { key: "addressExists"; values: { address: string } }
-  | { key: "portRange"; values: NumericRange }
+  | { key: "portRange"; values: NumberRange }
   | { key: "authRekeyRequired"; values: { address: string } }
   | { key: "privacyRekeyRequired"; values: { address: string } }
   | CredentialProblem;
