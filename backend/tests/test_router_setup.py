@@ -700,6 +700,22 @@ def test_a_source_in_the_network_of_an_unconnected_port_is_no_neighbour():
     assert refused(_off(on, "eth2"), choice(STATIC)) == router_setup.ROUTE_UNSAFE
 
 
+def test_an_unconnected_port_is_no_way_back_after_the_setup_either():
+    """The source is routed before and after, and the way there stays as it is."""
+    near = wan_access.ApiConnection("10.5.0.9", ADDRESS)
+    on = router("1.4", config(**HOSTED), near, eth0=[f"{ADDRESS}/24"], eth1=[], eth2=["10.5.0.1/24"])
+
+    assert refused(_off(on, "eth2"), choice(STATIC)) is None
+
+
+def test_the_lease_of_a_wan_without_a_link_is_no_way_back_either():
+    near = wan_access.ApiConnection("198.51.100.200", "10.255.0.1")
+    made = config(interfaces={"ethernet": {"eth0": {"address": "dhcp"}, "eth1": {}}})
+    on = router("1.4", made, near, eth0=[f"{ADDRESS}/24"], eth1=[], dum0=["10.255.0.1/32"])
+
+    assert refused(_off(on, "eth0"), choice()) is None
+
+
 @pytest.mark.parametrize("version", VERSIONS)
 def test_a_disabled_lan_port_does_not_answer_until_the_setup_enables_it(version):
     ports = {"eth0": {"address": f"{ADDRESS}/24"}, "eth1": {"address": "192.168.1.1/24", "disable": {}}}
