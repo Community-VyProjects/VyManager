@@ -115,7 +115,7 @@ def test_an_instance_with_commit_confirm_commits_the_changes_with_a_rollback_tim
     svc.config.commit_confirm_enabled = True
     armed = []
 
-    def with_confirm(sent, instance_id, **_):
+    def with_confirm(sent, instance_id):
         armed.append((sent.get_operations(), instance_id, candidate_state.staging_feature.get()))
         return reply()
 
@@ -134,11 +134,11 @@ def test_a_commit_says_when_the_rollback_timer_it_armed_runs_out(stored, monkeyp
 
     svc.config.commit_confirm_enabled = True
 
-    def armed(sent, instance_id, **_):
+    def armed(sent, instance_id):
         commit_confirm_state.set_active(instance_id, 10)
         return reply()
 
-    def lost(sent, instance_id, **_):
+    def lost(sent, instance_id):
         answer = ApiResponse(status=504, request={}, result={}, error="no answer")
         svc._note_failed_commit(instance_id, sent.get_operations(), answer, commit_confirm=True)
         return answer
@@ -163,7 +163,7 @@ def test_a_timer_that_has_run_out_when_the_commit_is_done_is_still_the_commits(s
     change = stage(svc, HOST_NAME)
     svc.config.commit_confirm_enabled = True
 
-    def armed_long_ago(sent, instance_id, **_):
+    def armed_long_ago(sent, instance_id):
         commit_confirm_state.set_active(instance_id, 1, armed_seconds_ago=61)
         return reply()
 
@@ -201,7 +201,7 @@ def test_a_confirmation_after_a_restart_still_names_the_timer_as_its_entry_store
     svc.config.commit_confirm_enabled = True
     saved = []
 
-    def armed(sent, instance_id, **_):
+    def armed(sent, instance_id):
         session = commit_confirm_state.set_active(instance_id, 10)
         # Finer than the columns hold, and what a database would round up.
         session.expires_at = session.expires_at.replace(microsecond=123999)
@@ -1138,7 +1138,7 @@ def test_a_commit_with_a_rollback_timer_that_is_rejected_is_taken_back_with_a_pl
     svc.config.commit_confirm_enabled = True
     router(svc, (None, reply()))
 
-    def with_confirm(sent, instance_id, **_):
+    def with_confirm(sent, instance_id):
         svc.live = LANDED
         rejected = reply(REJECTED)
         svc._note_failed_commit(instance_id, sent.get_operations(), rejected, commit_confirm=True)

@@ -16,6 +16,7 @@ import {
   type RouterAccessResult,
   type RouterAccessStepId,
   type RouterAccessWanLimit,
+  type RouterAccessWanPreview,
   type SessionService,
 } from "@/lib/api/session";
 import { answeredMessage } from "@/lib/api-error";
@@ -276,14 +277,56 @@ function isHostAddress(value: string): boolean {
   return value !== "0.0.0.0" && canonicalAddress(value) !== canonicalAddress("::");
 }
 
-/** The first address of a limit that is none, or null. */
-export function wanAddressProblem(limit: RouterAccessWanLimit): string | null {
-  return limit.addresses.find((address) => !isHostAddress(address)) ?? null;
+/**
+ * The first value of a draft to report as no address, or null. What is in the add box is reported
+ * once the user has left it: until then it may be half typed.
+ */
+export function wanAddressProblem(draft: WanDraft, leftBox: boolean): string | null {
+  const values = leftBox ? wanLimitOf(draft).addresses : draft.addresses;
+  return values.find((address) => !isHostAddress(address)) ?? null;
 }
 
 /** Whether a limit is filled in, so that its commands can be asked for. */
 export function wanComplete(limit: RouterAccessWanLimit): boolean {
-  return limit.interface !== "" && limit.addresses.length > 0 && wanAddressProblem(limit) === null;
+  return limit.interface !== "" && limit.addresses.length > 0 && limit.addresses.every(isHostAddress);
+}
+
+/** The router's answer to one choice of the limit, with the plan it was made on. */
+export interface WanAnswer {
+  plan: RouterAccessPlan;
+  /** The limit it answers, as JSON. */
+  asked: string;
+  preview: RouterAccessWanPreview | null;
+  error: string | null;
+}
+
+/** What is known of the choice on screen. */
+export interface WanPreview {
+  /** What it would send; null while that is not known. */
+  preview: RouterAccessWanPreview | null;
+  error: string | null;
+  /** The router is being asked. */
+  loading: boolean;
+  /** The limit that can be applied: its commands are on screen. */
+  limit: RouterAccessWanLimit | null;
+}
+
+/** The JSON a limit is asked for with, null for one that is not filled in or not picked. */
+export function wanAsked(draft: WanDraft | null): string | null {
+  const limit = draft && wanLimitOf(draft);
+  return limit && wanComplete(limit) ? JSON.stringify(limit) : null;
+}
+
+/** What `answer` says of the choice on screen: nothing when it is of another choice or an older read of the router. */
+export function wanPreviewOf(plan: RouterAccessPlan | null, asked: string | null, answer: WanAnswer | null): WanPreview {
+  const current = asked !== null && answer?.plan === plan && answer.asked === asked ? answer : null;
+  const preview = current?.preview ?? null;
+  return {
+    preview,
+    error: current?.error ?? null,
+    loading: plan !== null && asked !== null && current === null,
+    limit: asked !== null && preview?.reason === null ? (JSON.parse(asked) as RouterAccessWanLimit) : null,
+  };
 }
 
 // ============================================================================

@@ -68,7 +68,7 @@ UNANSWERED_COMMIT_CONFIRM_NOTICE = (
     "may be active. If the change is live, confirm it before the timer runs out."
 )
 
-# The least a commit that asks for a rollback timer waits for the router's answer (commit_staged),
+# The least a commit that asks for a rollback timer waits for the router's answer,
 # whatever the instance's timeout. A first firewall commit takes longer than the default 10 s on
 # both labs; giving up on its answer would leave the timer to take back a change that is fine.
 PATIENT_COMMIT_SECONDS = 60
@@ -847,7 +847,7 @@ class VyOSService:
             and self.config.instance_id
             and commit_confirm_state.supports_commit_confirm(self.config.version)
         ):
-            return self.execute_batch_with_confirm(batch, self.config.instance_id, patient=rollback)
+            return self.execute_batch_with_confirm(batch, self.config.instance_id)
 
         if batch.is_empty():
             raise ValueError("Cannot execute empty batch")
@@ -1254,7 +1254,7 @@ class VyOSService:
         # the read a commit-confirm makes before it arms its timer.
         sent = () if response.status in (401, 403, 503) else tuple(ids)
         if response.status != 200:
-            reverted, left, settled = self._take_back(instance_id, live, known, operations, response)
+            reverted, left, settled = self._take_back(instance_id, live, known, operations, response, rollback)
             return StagedCommit(
                 response=response, reverted=reverted, left=left, router=router, sent=sent,
                 unknown=bool(sent) and not settled, confirm_until=confirm_until, changes=tuple(changes),
@@ -1271,6 +1271,7 @@ class VyOSService:
         known: Any,
         operations: List[Dict[str, Any]],
         response: ApiResponse,
+        patient: bool,
     ) -> Tuple[bool, List[Dict[str, Any]], bool]:
         """Undo what a rejected commit of staged changes left on the router.
 
@@ -1283,7 +1284,7 @@ class VyOSService:
         can turn one leaf into another next to it when it commits (a user's
         ``plaintext-password`` becomes its ``encrypted-password``). Nothing
         else is touched, so a change made elsewhere on the router meanwhile
-        stays.
+        stays. ``patient`` as for commit_operations: undoing takes as long.
 
         Not after a lost answer (502/504: the commit may still be landing),
         nor when the router was not reached or refused the key.
@@ -1319,7 +1320,7 @@ class VyOSService:
                     # Nothing of it is there, whatever the failed commit was noted as.
                     self._replace_notice(response, None)
                     return False, [], True
-                undone = self.commit_operations(undo)
+                undone = self.commit_operations(undo, patient=patient)
                 if undone.status in (502, 504):
                     # It may still be landing, so a read now proves nothing (as after any lost answer).
                     clear_managed_config(instance_id)
@@ -1448,9 +1449,7 @@ class VyOSService:
             )
         return ApiResponse(status=200, request={}, result=body.get("data") or {}, error=False)
 
-    def execute_batch_with_confirm(
-        self, batch: BatchOperations, instance_id: str, patient: bool = False,
-    ) -> ApiResponse:
+    def execute_batch_with_confirm(self, batch: BatchOperations, instance_id: str) -> ApiResponse:
         """
         Execute a batch using VyOS commit-confirm.
 
@@ -1458,8 +1457,8 @@ class VyOSService:
         timer. The caller must confirm via confirm_commit() before the timer
         expires, otherwise VyOS will revert the changes. execute_batch is the
         only caller and the only place that checks the instance flag and the
-        version; this method never calls back into execute_batch. ``patient``
-        waits PATIENT_COMMIT_SECONDS for the answer.
+        version; this method never calls back into execute_batch. The
+        answer is waited for PATIENT_COMMIT_SECONDS.
 
         Raises:
             HTTPException 409: If a commit-confirm is already pending on this router.
@@ -1488,7 +1487,7 @@ class VyOSService:
             response = self._configure(lambda: self._post_api(
                 "configure",
                 {"commands": operations, "confirm_time": confirm_time_minutes},
-                patient=patient,
+                patient=True,
             ))
             # The router arms its timer when the commit ends. For a commit it runs after its
             # reply that is some time ago by now, and the countdown runs from the earliest it

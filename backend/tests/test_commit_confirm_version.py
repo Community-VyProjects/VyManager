@@ -102,7 +102,7 @@ def test_1_4_empty_batch_stays_a_value_error():
 
 def test_1_4_batch_with_flag_on_never_reaches_the_confirm_path(monkeypatch):
     service = _service("1.4")
-    service.execute_batch_with_confirm = lambda batch, instance_id, **_: pytest.fail("1.4 has no commit-confirm")
+    service.execute_batch_with_confirm = lambda batch, instance_id: pytest.fail("1.4 has no commit-confirm")
     service.device.configure_multiple_op = lambda op_path: ApiResponse(
         status=200, request={}, result={}, error=False,
     )

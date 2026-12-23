@@ -20,6 +20,7 @@ import router_access
 import wan_access
 from appliance_mode import is_appliance
 from commit_confirm_state import Actor
+from interface_show import InterfaceName
 from managed_instance import managed_instance
 from middleware.session import service_instance
 from org_scope import independent_org_conn, org_unit_of_work
@@ -48,16 +49,10 @@ class RouterAccessChange(BaseModel):
     commands: List[str]
 
 
-class RouterAccessInterface(BaseModel):
-    name: str
-    type: str
-    description: Optional[str] = None
-
-
 class RouterAccessWan(BaseModel):
     """What the user picks the WAN limit from."""
 
-    interfaces: List[RouterAccessInterface]
+    interfaces: List[InterfaceName]
     # Who keeps access, to start from: those the router already lets in, and VyManager's own when the router shows it.
     addresses: List[str]
 
@@ -73,6 +68,8 @@ class RouterAccessPlan(BaseModel):
     changes: List[RouterAccessChange]
     # With a change ``wan`` that is needed.
     wan: Optional[RouterAccessWan] = None
+    # The interfaces the WAN limit is in place on.
+    wan_limited_on: List[str] = []
 
 
 # An address as the router writes it.
@@ -175,10 +172,7 @@ def _wan(service: VyOSService, config: router_access.Config) -> RouterAccessWan:
     """What the WAN limit can be picked from. Waits for the router."""
     source = wan_access.source_of(service, config)
     return RouterAccessWan(
-        interfaces=[
-            RouterAccessInterface(name=interface.name, type=interface.type, description=interface.description)
-            for interface in wan_access.interfaces(config)
-        ],
+        interfaces=wan_access.interfaces(config),
         addresses=wan_access.addresses(config, service.get_version(), source),
     )
 
@@ -198,7 +192,7 @@ async def get_router_access(request: Request, instance_id: str):
     try:
         target = await _target(request, instance_id)
         row = target.row
-        wan = None
+        wan, limited_on = None, []
         config = await run_in_threadpool(router_access.read_config, target.service)
         if isinstance(config, router_access.Failure):
             api, changes = RouterAccessApi(ok=False, reason=config.reason, detail=config.detail), []
@@ -210,6 +204,8 @@ async def get_router_access(request: Request, instance_id: str):
             ]
             if any(change.id == router_access.WAN and change.needed for change in changes):
                 wan = await run_in_threadpool(_wan, target.service, config)
+            elif any(change.id == router_access.WAN for change in changes):
+                limited_on = wan_access.limited_on(config, target.service.get_version())
         return RouterAccessPlan(
             managed_user=router_access.MANAGED_USER,
             ssh_username=row.ssh_username,
@@ -220,6 +216,7 @@ async def get_router_access(request: Request, instance_id: str):
             api=api,
             changes=changes,
             wan=wan,
+            wan_limited_on=limited_on,
         )
     except HTTPException:
         raise
@@ -230,8 +227,7 @@ async def get_router_access(request: Request, instance_id: str):
 
 @router.get("/instances/{instance_id}/router-access/wan", response_model=RouterAccessWanPreview)
 async def preview_wan_limit(
-    request: Request, instance_id: str, interface: Annotated[str, Query(min_length=1)],
-    address: Annotated[List[Address], Query(min_length=1, max_length=64)],
+    request: Request, instance_id: str, choice: Annotated[RouterAccessWanLimit, Query()],
 ):
     """
     The commands that would limit the API and SSH ports on a WAN interface to these addresses; nothing is written.
@@ -241,13 +237,12 @@ async def preview_wan_limit(
     try:
         target = await _target(request, instance_id)
         _refuse_on_appliance()
-        limit = wan_access.Limit(interface, tuple(dict.fromkeys(address)))
 
         def decide():
             config = router_access.read_config(target.service)
             if isinstance(config, router_access.Failure):
                 return config
-            return router_access.wan_change(target.service, config, limit)
+            return router_access.wan_change(target.service, config, choice.limit)
 
         decided = await run_in_threadpool(decide)
         if isinstance(decided, router_access.Failure):

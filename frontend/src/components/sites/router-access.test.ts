@@ -42,8 +42,10 @@ import {
   sshUnavailable,
   sshUserKind,
   wanAddressProblem,
+  wanAsked,
   wanComplete,
   wanLimitOf,
+  wanPreviewOf,
   type PlanView,
   type ResultView,
 } from "./router-access";
@@ -98,6 +100,7 @@ const plan = (changes: RouterAccessChange[], fields: Partial<RouterAccessPlan> =
   api: { ok: true, reason: null, detail: null },
   changes,
   wan: null,
+  wan_limited_on: [],
   ...fields,
 });
 
@@ -731,6 +734,7 @@ describe("what a plan shows", () => {
 });
 
 describe("the WAN limit", () => {
+  const NO_ADDRESSES = ["203.0.113.0/24", "office", "0.0.0.0", "::", "0::0", "224.0.0.1", "ff02::1", "fe80::1%eth0"];
   const wan = (needed: boolean): RouterAccessChange => ({ id: "wan", needed, commands: [] });
   const limit = { interface: "eth0", addresses: ["203.0.113.10"] };
   const done = { has_key: true, key_configured: true, ssh_username: "vymanager" };
@@ -779,21 +783,55 @@ describe("the WAN limit", () => {
     assert.equal(wanComplete(limit), true);
     assert.equal(wanComplete({ ...limit, interface: "" }), false);
     assert.equal(wanComplete({ ...limit, addresses: [] }), false);
-    for (const address of ["203.0.113.0/24", "office", "0.0.0.0", "::", "0::0", "224.0.0.1", "ff02::1", "fe80::1%eth0"]) {
-      assert.equal(wanAddressProblem({ ...limit, addresses: ["203.0.113.10", address] }), address);
+    for (const address of NO_ADDRESSES) {
       assert.equal(wanComplete({ ...limit, addresses: ["203.0.113.10", address] }), false);
     }
   });
 
-  it("asks the router for the commands of the choice on screen and drops the answer to an older one", () => {
-    const fields = readFileSync("src/components/sites/WanLimitFields.tsx", "utf8");
-    assert.equal(fields.match(/previewWanLimit\(/g)?.length, 1);
-    assert.match(fields, /const key = asked && `\$\{request\} \$\{asked\}`;/);
-    assert.match(fields, /const current = key !== null && answer\?\.key === key \? answer : null;/);
-    assert.match(fields, /limit: preview && preview\.reason === null \? limit : null/);
-    assert.match(fields, /stale = true;\n\s*clearTimeout\(timer\);/);
+  it("names a value that is no address, and the one in the add box only once the user has left it", () => {
+    const draft = { interface: "", addresses: ["203.0.113.10"], typed: "" };
+    for (const address of NO_ADDRESSES) {
+      assert.equal(wanAddressProblem({ ...draft, addresses: ["203.0.113.10", address] }, false), address);
+      assert.equal(wanAddressProblem({ ...draft, typed: address }, false), null);
+      assert.equal(wanAddressProblem({ ...draft, typed: address }, true), address);
+    }
+    assert.equal(wanAddressProblem({ ...draft, typed: "2001:db8::1" }, true), null);
+  });
+
+  it("asks for a limit that is picked and filled in", () => {
+    assert.equal(wanAsked(null), null);
+    assert.equal(wanAsked({ interface: "eth0", addresses: [], typed: "203" }), null);
+    assert.equal(wanAsked({ interface: "eth0", addresses: [], typed: "203.0.113.10" }), JSON.stringify(limit));
+  });
+
+  it("takes an answer for the choice on screen and the plan it was made on only", () => {
+    const read = plan([wan(true)]);
+    const asked = JSON.stringify(limit);
+    const preview = { commands: ["set x"], reason: null, detail: null };
+    const answer = { plan: read, asked, preview, error: null };
+    const unknown = { preview: null, error: null, limit: null };
+    assert.deepEqual(wanPreviewOf(read, asked, answer), { preview, error: null, loading: false, limit });
+    assert.deepEqual(wanPreviewOf(read, asked, null), { ...unknown, loading: true });
+    // Another choice, and the same choice on a plan read later, also one that reads the same.
+    const other = JSON.stringify({ ...limit, interface: "eth1" });
+    assert.deepEqual(wanPreviewOf(read, other, answer), { ...unknown, loading: true });
+    assert.deepEqual(wanPreviewOf(plan([wan(true)]), asked, answer), { ...unknown, loading: true });
+    // Not picked or not filled in, and no plan on screen: nothing is asked.
+    assert.deepEqual(wanPreviewOf(read, null, answer), { ...unknown, loading: false });
+    assert.deepEqual(wanPreviewOf(null, asked, answer), { ...unknown, loading: false });
+    // A refused choice and a failed call cannot be applied.
+    const refused = { commands: [], reason: "wan_cut_off" as const, detail: "203.0.113.9" };
+    assert.deepEqual(wanPreviewOf(read, asked, { ...answer, preview: refused }), {
+      preview: refused, error: null, loading: false, limit: null,
+    });
+    assert.deepEqual(wanPreviewOf(read, asked, { ...answer, preview: null, error: "no" }), {
+      ...unknown, error: "no", loading: false,
+    });
+  });
+
+  it("starts over after a removal", () => {
     const panel = readFileSync("src/components/sites/RouterAccessPanel.tsx", "utf8");
-    assert.match(panel, /useWanPreview\(instanceId, choices\.wan \? wanDraft : null, request\)/);
+    assert.match(panel, /setAnswer\(null\);\s*setChoices\(INITIAL_CHOICES\);\s*setWanEdited\(null\);\s*setRequest\(0\);/);
     assert.match(panel, /planView\(plan, choices, wanPreview\.limit\)/);
   });
 });
@@ -1150,7 +1188,7 @@ describe("the router setup panel's source", () => {
   it("shows no command block for a change the router already holds, under a title that claims no more", () => {
     const panel = readFileSync(PANEL, "utf8");
     assert.match(panel, /\{change\.commands\.length > 0 && \(\n\s*<pre /);
-    assert.match(panel, /\{t\(`routerAccess\.inPlace\.\$\{change\.id\}`, \{ user \}\)\}<\/span>\n\s*<Badge variant="outline">\{t\("routerAccess\.alreadyInPlace"\)\}<\/Badge>/);
+    assert.match(panel, /\{t\(`routerAccess\.inPlace\.\$\{change\.id\}`, \{ user, interfaces: [^}]+\}\)\}<\/span>\n\s*<Badge variant="outline">\{t\("routerAccess\.alreadyInPlace"\)\}<\/Badge>/);
     for (const language of ["en", "zh-CN"]) {
       const words = JSON.parse(readFileSync(`messages/${language}/sites.json`, "utf8")).routerAccess;
       // A GraphQL node with another authentication type is "already on the router" too.
@@ -1213,7 +1251,7 @@ describe("the router setup's lines", () => {
     ["done", []],
     ["inPlace.graphql", []],
     ["inPlace.ssh", ["user"]],
-    ["inPlace.wan", []],
+    ["inPlace.wan", ["interfaces"]],
     ["keyRemovedInstanceKept", []],
     ["keysRemovedSiteKept", ["count"]],
     ["loadFailed", []],

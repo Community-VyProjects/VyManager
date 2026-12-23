@@ -10,7 +10,7 @@ Every write in VyManager is a VyOS commit: the batch is applied to the running c
 
 ## Behavior
 
-Commit-confirm is a per-instance setting (Site Manager → edit instance): an on/off flag and a timer in minutes (default 5). It requires VyOS 1.5; on 1.4, or with the flag off, writes are plain commits.
+Commit-confirm is a per-instance setting (Site Manager → edit instance): an on/off flag and a timer in minutes (default 5). It requires VyOS 1.5; on 1.4, or with the flag off, writes are plain commits. The one exception is the WAN limit of the [router setup](../operations/hosted-router-access#from-vymanager), which arms the timer on 1.5 also with the flag off.
 
 When enabled, every batch commit arms a rollback timer on the router in the same operation. If nobody confirms before the timer expires, VyOS reverts the change — a misconfigured firewall rule that locks you out undoes itself.
 

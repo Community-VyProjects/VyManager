@@ -2,78 +2,68 @@
 
 import { useEffect, useId, useState } from "react";
 import { useTranslations } from "next-intl";
+import { Loader2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { Label } from "@/components/ui/label";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
-import {
-  sessionService,
-  type RouterAccessWan,
-  type RouterAccessWanLimit,
-  type RouterAccessWanPreview,
-} from "@/lib/api/session";
+import { sessionService, type RouterAccessPlan, type RouterAccessWan, type RouterAccessWanLimit } from "@/lib/api/session";
 import { answeredMessage } from "@/lib/api-error";
 import {
   failureText,
   wanAddressProblem,
-  wanComplete,
-  wanLimitOf,
+  wanAsked,
+  wanPreviewOf,
   type RouterAccessReasonKey,
+  type WanAnswer,
   type WanDraft,
+  type WanPreview,
 } from "./router-access";
 
 /** The wait after the last keystroke before the router is asked. */
 const PREVIEW_DELAY_MS = 400;
 
-interface PreviewAnswer {
-  /** The choice it answers. */
-  key: string;
-  preview: RouterAccessWanPreview | null;
-  error: string | null;
-}
-
-export interface WanPreview {
-  /** What the choice on screen would send; null while it is not known. */
-  preview: RouterAccessWanPreview | null;
-  error: string | null;
-  /** The limit that can be applied: its commands are on screen. */
-  limit: RouterAccessWanLimit | null;
-}
-
 /**
  * The commands of the WAN limit being filled in, asked again whenever the choice or the plan
- * (`request`) changes. `draft` is null while the limit is not picked.
+ * changes, and by `retry` after a call that failed. `draft` is null while the limit is not picked.
  */
-export function useWanPreview(instanceId: string, draft: WanDraft | null, request: number): WanPreview {
+export function useWanPreview(
+  instanceId: string,
+  plan: RouterAccessPlan | null,
+  draft: WanDraft | null,
+): WanPreview & { retry: () => void } {
   const t = useTranslations("sites");
-  const [answer, setAnswer] = useState<PreviewAnswer | null>(null);
-  const limit = draft && wanLimitOf(draft);
-  const asked = limit && wanComplete(limit) ? JSON.stringify(limit) : null;
-  const key = asked && `${request} ${asked}`;
+  const [answer, setAnswer] = useState<WanAnswer | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const asked = wanAsked(draft);
 
   useEffect(() => {
-    if (asked === null || key === null) return;
+    if (plan === null || asked === null) return;
     let stale = false;
     const timer = setTimeout(() => {
       sessionService
         .previewWanLimit(instanceId, JSON.parse(asked) as RouterAccessWanLimit)
         .then((preview) => {
-          if (!stale) setAnswer({ key, preview, error: null });
+          if (!stale) setAnswer({ plan, asked, preview, error: null });
         })
         .catch((err: unknown) => {
-          if (!stale) setAnswer({ key, preview: null, error: answeredMessage(err, t("routerAccess.wan.previewFailed")) });
+          if (stale) return;
+          setAnswer({ plan, asked, preview: null, error: answeredMessage(err, t("routerAccess.wan.previewFailed")) });
         });
     }, PREVIEW_DELAY_MS);
     return () => {
       stale = true;
       clearTimeout(timer);
     };
-  }, [instanceId, asked, key, t]);
+  }, [instanceId, plan, asked, attempt, t]);
 
-  const current = key !== null && answer?.key === key ? answer : null;
-  const preview = current?.preview ?? null;
-  return { preview, error: current?.error ?? null, limit: preview && preview.reason === null ? limit : null };
+  const retry = () => {
+    setAnswer(null);
+    setAttempt((count) => count + 1);
+  };
+  return { ...wanPreviewOf(plan, asked, answer), retry };
 }
 
 interface WanLimitFieldsProps {
@@ -82,15 +72,20 @@ interface WanLimitFieldsProps {
   /** Changes these fields of the draft and keeps the others as they are by then: adding an address changes two in turn. */
   onEdit: (fields: Partial<WanDraft>) => void;
   shown: WanPreview;
+  /** Asks the router again after a call that failed. */
+  onRetry: () => void;
   reasonText: (key: RouterAccessReasonKey) => string;
   disabled: boolean;
 }
 
 /** The WAN interface, the addresses that keep access, and the commands this choice sends. */
-export function WanLimitFields({ offer, draft, onEdit, shown, reasonText, disabled }: WanLimitFieldsProps) {
+export function WanLimitFields({ offer, draft, onEdit, shown, onRetry, reasonText, disabled }: WanLimitFieldsProps) {
   const t = useTranslations("sites");
+  const tc = useTranslations("common");
   const id = useId();
-  const invalid = wanAddressProblem(wanLimitOf(draft));
+  // The add box's text as it was when the user last left the box.
+  const [leftWith, setLeftWith] = useState("");
+  const invalid = wanAddressProblem(draft, leftWith === draft.typed);
   const { preview } = shown;
 
   return (
@@ -106,18 +101,26 @@ export function WanLimitFields({ offer, draft, onEdit, shown, reasonText, disabl
           disabled={disabled}
         />
       </div>
-      <MultiValueInput
-        id={`${id}-addresses`}
-        label={t("routerAccess.wan.addresses")}
-        values={draft.addresses}
-        onChange={(addresses) => onEdit({ addresses })}
-        draft={draft.typed}
-        onDraftChange={(typed) => onEdit({ typed })}
-        disabled={disabled}
-      />
+      <div onBlur={() => setLeftWith(draft.typed)}>
+        <MultiValueInput
+          id={`${id}-addresses`}
+          label={t("routerAccess.wan.addresses")}
+          values={draft.addresses}
+          onChange={(addresses) => onEdit({ addresses })}
+          draft={draft.typed}
+          onDraftChange={(typed) => onEdit({ typed })}
+          disabled={disabled}
+        />
+      </div>
       <FormErrorLine message={invalid === null ? null : t("routerAccess.wan.addressInvalid", { value: invalid })} />
       <p className="text-sm text-muted-foreground">{t("routerAccess.wan.addressChange")}</p>
+      {shown.loading && <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />}
       <FormErrorLine message={shown.error ?? (preview?.reason ? failureText(preview, reasonText) : null)} />
+      {(shown.error !== null || preview?.reason) && (
+        <Button type="button" variant="outline" size="sm" onClick={onRetry} disabled={disabled}>
+          {tc("retry")}
+        </Button>
+      )}
       {preview?.reason === null && preview.commands.length === 0 && (
         <Badge variant="outline">{t("routerAccess.alreadyInPlace")}</Badge>
       )}

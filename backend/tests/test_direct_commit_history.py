@@ -305,7 +305,7 @@ def test_a_lost_answer_that_may_have_armed_a_rollback_timer_is_history_also_for_
     device_keys.rejected("inst-stage")
     svc.config.commit_confirm_enabled = True
 
-    def lost(sent, instance_id, **_):
+    def lost(sent, instance_id):
         unanswered = answer(504, "no answer")
         svc._note_failed_commit(instance_id, sent.get_operations(), unanswered, commit_confirm=True)
         return unanswered
@@ -391,11 +391,11 @@ def test_a_commit_made_at_once_with_a_rollback_timer_says_when_it_runs_out(svc, 
         commit_confirm_state, "set_active", lambda *args, **more: (sessions.append(set_active(*args, **more)), sessions[-1])[1],
     )
 
-    def armed(sent, instance_id, **_):
+    def armed(sent, instance_id):
         commit_confirm_state.set_active(instance_id, 1, armed_seconds_ago=61)  # run out already
         return reply()
 
-    def lost(sent, instance_id, **_):
+    def lost(sent, instance_id):
         unanswered = answer(504, "no answer")
         svc._note_failed_commit(instance_id, sent.get_operations(), unanswered, commit_confirm=True)
         return unanswered

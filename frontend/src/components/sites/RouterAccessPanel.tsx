@@ -148,7 +148,7 @@ export function RouterAccessPanel({
   const loadError = loading ? null : (answer?.error ?? null);
   const wanOffer = plan?.wan ?? null;
   const wanDraft = wanOffer && (wanEdited ?? { interface: "", addresses: wanOffer.addresses, typed: "" });
-  const wanPreview = useWanPreview(instanceId, choices.wan ? wanDraft : null, request);
+  const wanPreview = useWanPreview(instanceId, plan, choices.wan ? wanDraft : null);
   const shown = plan && planView(plan, choices, wanPreview.limit);
   const outcome = result && resultView(result);
   const user = plan?.managed_user ?? MANAGED_SSH_USER;
@@ -247,7 +247,7 @@ export function RouterAccessPanel({
                   </div>
                 ) : (
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-sm font-medium">{t(`routerAccess.inPlace.${change.id}`, { user })}</span>
+                    <span className="text-sm font-medium">{t(`routerAccess.inPlace.${change.id}`, { user, interfaces: plan?.wan_limited_on.join(", ") ?? "" })}</span>
                     <Badge variant="outline">{t("routerAccess.alreadyInPlace")}</Badge>
                   </div>
                 )}
@@ -262,6 +262,7 @@ export function RouterAccessPanel({
                     draft={wanDraft}
                     onEdit={(fields) => setWanEdited((kept) => ({ ...(kept ?? wanDraft), ...fields }))}
                     shown={wanPreview}
+                    onRetry={wanPreview.retry}
                     reasonText={reasonText}
                     disabled={applying}
                   />
@@ -349,6 +350,8 @@ export function RouterAccessPanel({
           onSuccess: () => {
             setResult(null);
             setAnswer(null);
+            setChoices(INITIAL_CHOICES);
+            setWanEdited(null);
             setRequest(0);
             onRowChange?.(ROW_AFTER_REMOVAL);
             onChanged?.();

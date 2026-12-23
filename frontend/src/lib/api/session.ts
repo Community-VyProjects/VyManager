@@ -144,6 +144,8 @@ export interface RouterAccessPlan {
   changes: RouterAccessChange[];
   /** With a change `wan` that is needed. */
   wan: RouterAccessWan | null;
+  /** The interfaces the WAN limit is in place on. */
+  wan_limited_on: string[];
 }
 
 /**
@@ -439,7 +441,7 @@ export class SessionService {
   /** The commands that would set a WAN limit on an instance's router; nothing is written. */
   async previewWanLimit(instanceId: string, limit: RouterAccessWanLimit): Promise<RouterAccessWanPreview> {
     const query = new URLSearchParams({ interface: limit.interface });
-    for (const address of limit.addresses) query.append("address", address);
+    for (const address of limit.addresses) query.append("addresses", address);
     return apiClient.get<RouterAccessWanPreview>(`/session/instances/${instanceId}/router-access/wan?${query}`);
   }
 

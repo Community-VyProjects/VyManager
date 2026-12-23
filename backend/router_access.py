@@ -92,10 +92,6 @@ SSH_HOST_KEY = "ssh_host_key"
 KEY_STORAGE = "key_storage"
 INSTANCE_CHANGED = "instance_changed"
 BUSY = "busy"
-WAN_INTERFACE = wan_access.INTERFACE
-WAN_NO_ROOM = wan_access.NO_ROOM
-WAN_CUT_OFF = wan_access.CUT_OFF
-WAN_SOURCE_UNKNOWN = wan_access.SOURCE_UNKNOWN
 
 Operations = List[Dict[str, Any]]
 Config = Dict[str, Any]
@@ -317,7 +313,7 @@ def plan(config: Config, version: str, row: Row) -> List[Change]:
     a row with no key. A change that is not lacking has no commands.
 
     The WAN limit is lacking unless it is in place on some interface
-    (``wan_access.in_place``), and is left out for a router with no interface
+    (``wan_access.limited_on``), and is left out for a router with no interface
     it can be on. Its operations wait for the user's choice (``wan_change``),
     so there are none here. An appliance is never offered it: its traffic
     stays on the box.
@@ -335,7 +331,7 @@ def plan(config: Config, version: str, row: Row) -> List[Change]:
             Change(SSH, not on_router, ssh_operations(version, row.instance_id, body or KEY_PLACEHOLDER))
         )
     if not is_appliance() and wan_access.interfaces(config):
-        changes.append(Change(WAN, not wan_access.in_place(config, version), []))
+        changes.append(Change(WAN, not wan_access.limited_on(config, version), []))
     return changes
 
 
@@ -643,12 +639,11 @@ async def provision(
 
     ``accepted`` names the changes to make if the router lacks them
     (``GRAPHQL``, ``SSH``); one that is not named is never sent. ``wan`` is
-    the WAN limit to set, None when the user did not pick it: the whole
-    commit then gets a rollback timer where the router's version has one, so
-    a list that shuts VyManager out is taken back, and a limit that cannot be
-    set (``wan_access.refusal``) fails the commit step with nothing sent.
-    ``test_ssh``
-    asks for the login also when the SSH change is not accepted.
+    the WAN limit the user picked, None for none. With one, the whole commit
+    gets a rollback timer where the router's version has it, so a list that
+    shuts VyManager out is taken back; one that cannot be set
+    (``wan_access.refusal``) fails the commit step with nothing sent.
+    ``test_ssh`` asks for the login also when the SSH change is not accepted.
     ``open_conn`` gives a short database connection for the host key pin
     (``utils.ssh.connect``). Returns the four steps in order and the row as
     the run left it: its SSH username and whether its key is known to work

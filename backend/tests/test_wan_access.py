@@ -18,7 +18,7 @@ from tests.test_router_access import ROW, answered, config, provision, row, serv
 from tests.test_staged_save import reply
 from vyos_mappers import CommandMapperRegistry
 
-Limit, Source = wan_access.Limit, wan_access.Source
+Limit = wan_access.Limit
 _master_key, stored, events, ssh, history = setup._master_key, setup.stored, setup.events, setup.ssh, setup.history
 
 VERSIONS = ["1.4", "1.5"]
@@ -115,7 +115,7 @@ def member(address: str, op: str = "set") -> str:
 
 @pytest.mark.parametrize("version", VERSIONS)
 def test_an_open_router_lets_the_addresses_in_and_drops_everyone_else_in_both_families(version):
-    decided = wan_access.operations(router(), version, Limit("eth0", (ME, OFFICE)), Source(ME, "eth0"))
+    decided = wan_access.operations(router(), version, Limit("eth0", (ME, OFFICE)), ME)
 
     # No IPv6 address is listed, and the ports are open over IPv6 all the same: only the drop rule there.
     assert lines(decided) == [member(ME), member(OFFICE), *rules("ipv4", 10, 11), *rules("ipv6", None, 10)]
@@ -123,7 +123,7 @@ def test_an_open_router_lets_the_addresses_in_and_drops_everyone_else_in_both_fa
 
 @pytest.mark.parametrize("version", VERSIONS)
 def test_each_address_goes_to_the_group_of_its_family(version):
-    decided = wan_access.operations(router(), version, Limit("eth0", (ME, ME6)), Source(ME, "eth0"))
+    decided = wan_access.operations(router(), version, Limit("eth0", (ME, ME6)), ME)
 
     assert lines(decided) == [member(ME), *rules("ipv4", 10, 11), member(ME6), *rules("ipv6", 10, 11)]
 
@@ -131,7 +131,7 @@ def test_each_address_goes_to_the_group_of_its_family(version):
 def test_a_filter_that_drops_by_default_gets_the_accept_rule_only():
     closed = {family: {"input": {"filter": {"default-action": "drop"}}} for family in ("ipv4", "ipv6")}
 
-    assert lines(wan_access.operations(router(closed), "1.5", Limit("eth0", (ME,)), Source())) == [
+    assert lines(wan_access.operations(router(closed), "1.5", Limit("eth0", (ME,)), None)) == [
         member(ME), *rules("ipv4", 10, None),
     ]
 
@@ -139,7 +139,7 @@ def test_a_filter_that_drops_by_default_gets_the_accept_rule_only():
 def test_each_family_goes_by_its_own_default():
     half = {"ipv4": {"input": {"filter": {"default-action": "drop"}}}}
 
-    assert lines(wan_access.operations(router(half), "1.5", Limit("eth0", (ME,)), Source())) == [
+    assert lines(wan_access.operations(router(half), "1.5", Limit("eth0", (ME,)), None)) == [
         member(ME), *rules("ipv4", 10, None), *rules("ipv6", None, 10),
     ]
 
@@ -150,7 +150,7 @@ def test_the_rules_go_before_every_rule_the_filter_has():
         "20": {"action": "accept"}, "5": {"action": "accept", "disable": {}},
     }}}}}
 
-    decided = lines(wan_access.operations(router(open_rule), "1.5", Limit("eth0", (ME,)), Source()))
+    decided = lines(wan_access.operations(router(open_rule), "1.5", Limit("eth0", (ME,)), None))
 
     assert decided[1:12] == rules("ipv4", 3, 4)
 
@@ -159,7 +159,7 @@ def test_the_rules_go_before_every_rule_the_filter_has():
 def test_a_filter_with_no_number_left_before_its_first_rule_is_refused(first, refused):
     full = {"ipv4": {"input": {"filter": {"rule": {str(first): {"action": "accept"}}}}}}
 
-    decided = wan_access.operations(router(full), "1.5", Limit("eth0", (ME,)), Source())
+    decided = wan_access.operations(router(full), "1.5", Limit("eth0", (ME,)), None)
 
     if refused:
         assert decided == wan_access.Refusal("wan_no_room", "firewall ipv4 input filter")
@@ -170,7 +170,7 @@ def test_a_filter_with_no_number_left_before_its_first_rule_is_refused(first, re
 def test_the_ports_are_the_ones_the_router_listens_on():
     live = router(https={"port": "8443"}, ssh_ports=["22", "2222"])
 
-    decided = lines(wan_access.operations(live, "1.5", Limit("eth0", (ME,)), Source()))
+    decided = lines(wan_access.operations(live, "1.5", Limit("eth0", (ME,)), None))
 
     assert decided[1:12] == rules("ipv4", 10, 11, ports="8443,22,2222")
     assert decided[12:] == rules("ipv6", None, 10, ports="8443,22,2222")
@@ -194,8 +194,8 @@ def limited(members: Any = (ME,), interface: str = "eth0", first: int = 10, **po
 def test_what_the_limit_sends_is_found_in_place_and_not_sent_again():
     live = router(limited())
 
-    assert wan_access.in_place(live, "1.5") is True
-    assert wan_access.operations(live, "1.5", Limit("eth0", (ME,)), Source()) == []
+    assert wan_access.limited_on(live, "1.5") == ["eth0"]
+    assert wan_access.operations(live, "1.5", Limit("eth0", (ME,)), None) == []
 
 
 def without(live: Any, *path: str) -> Any:
@@ -217,7 +217,7 @@ def without(live: Any, *path: str) -> Any:
     router(limited(interface="wg0")),  # an interface that is not a WAN of this router
 ])
 def test_a_limit_with_a_part_missing_is_not_in_place(live):
-    assert wan_access.in_place(live, "1.5") is False
+    assert wan_access.limited_on(live, "1.5") == []
 
 
 @pytest.mark.parametrize("change", [
@@ -227,7 +227,81 @@ def test_a_drop_rule_that_does_not_drop_everyone_is_no_limit(change):
     live = router(limited())
     live["firewall"]["ipv4"]["input"]["filter"]["rule"]["11"].update(change)
 
-    assert wan_access.in_place(live, "1.5") is False
+    assert wan_access.limited_on(live, "1.5") == []
+
+
+@pytest.mark.parametrize("match", [
+    {"recent": {"count": "3"}}, {"limit": {"rate": "1/second"}}, {"time": {"starttime": "08:00:00"}},
+    {"destination": {"port": "443,22", "address": "192.0.2.1"}}, {"tcp": {"flags": {"syn": {}}}}, {"packet-length": "60"},
+    {"ipsec": {"match-ipsec-in": {}}}, {"mark": "1"}, {"fib": {"x": {}}}, {"a-leaf-of-a-later-vyos": {}},
+    {"inbound-interface": {"group": "WAN"}}, {"destination": {"port": "443"}},
+])
+def test_a_drop_rule_that_matches_some_packets_only_is_no_limit(match):
+    live = router(limited())
+    live["firewall"]["ipv4"]["input"]["filter"]["rule"]["11"].update(match)
+
+    assert wan_access.limited_on(live, "1.5") == []
+
+
+OPENING = [
+    {"action": "accept"},
+    {"action": "accept", "inbound-interface": {"name": "eth0"}},
+    {"action": "accept", "inbound-interface": {"name": "eth*"}},
+    {"action": "accept", "inbound-interface": {"name": "!eth1"}},
+    {"action": "accept", "inbound-interface": {"group": "WAN"}},
+    {"action": "accept", "protocol": "tcp", "destination": {"port": "20-30"}},
+    {"action": "accept", "protocol": "tcp", "destination": {"port": "ssh"}},
+    {"action": "accept", "protocol": "tcp_udp", "destination": {"group": {"port-group": "MGMT"}}},
+    {"action": "accept", "protocol": "!udp"},
+    {"action": "accept", "state": ["new", "established"]},
+    {"action": "accept", "source": {"address": OFFICE}},
+    {"action": "jump", "jump-target": "WAN_LOCAL"},
+    {"action": "return"},
+]
+HARMLESS = [
+    {"action": "accept", "disable": {}},
+    {"action": "accept", "state": ["established", "related"]},
+    {"action": "accept", "state": "established"},
+    {"action": "accept", "protocol": "udp"},
+    {"action": "accept", "protocol": "icmp"},
+    {"action": "accept", "inbound-interface": {"name": "eth1"}},
+    {"action": "accept", "protocol": "tcp", "destination": {"port": "80,8000-9000"}},
+    {"action": "drop", "state": "invalid"},
+    {"action": "continue"},
+]
+
+
+@pytest.mark.parametrize("before, limited_there", [(rule, []) for rule in OPENING] + [(rule, ["eth0"]) for rule in HARMLESS])
+def test_a_rule_ahead_of_the_limit_that_may_let_others_in_undoes_it(before, limited_there):
+    live = router(limited())
+    live["firewall"]["ipv4"]["input"]["filter"]["rule"]["5"] = before
+
+    assert wan_access.limited_on(live, "1.5") == limited_there
+    # Behind the drop rule it is not reached.
+    chain = live["firewall"]["ipv4"]["input"]["filter"]["rule"]
+    chain["20"] = chain.pop("5")
+    assert wan_access.limited_on(live, "1.5") == ["eth0"]
+
+
+@pytest.mark.parametrize("other, drop", [(rule, 19) for rule in OPENING] + [(rule, None) for rule in HARMLESS])
+def test_a_filter_that_drops_by_default_and_lets_others_in_gets_the_drop_rule_too(other, drop):
+    chain = {"default-action": "drop", "rule": {"20": other}}
+    live = router({"ipv4": {"input": {"filter": chain}}, "ipv6": {"input": {"filter": {"default-action": "drop"}}}})
+
+    decided = wan_access.operations(live, "1.5", Limit("eth0", (ME,)), ME)
+
+    assert lines(decided) == [member(ME), *rules("ipv4", 18 if drop else 19, drop)]
+
+
+@pytest.mark.parametrize("closing", [
+    {"action": "drop"}, {"action": "reject", "protocol": "all"}, {"action": "drop", "inbound-interface": {"name": "eth0"}},
+    {"action": "drop", "protocol": "tcp_udp", "destination": {"port": "1-1024"}, "log": {}},
+])
+def test_a_wider_drop_rule_of_the_users_closes_the_ports_as_well(closing):
+    live = router(limited())
+    live["firewall"]["ipv4"]["input"]["filter"]["rule"]["11"] = closing
+
+    assert wan_access.limited_on(live, "1.5") == ["eth0"]
 
 
 def test_a_drop_rule_above_the_accept_rule_is_no_limit():
@@ -235,7 +309,7 @@ def test_a_drop_rule_above_the_accept_rule_is_no_limit():
     chain = live["firewall"]["ipv4"]["input"]["filter"]["rule"]
     chain["9"] = chain.pop("11")
 
-    assert wan_access.in_place(live, "1.5") is False
+    assert wan_access.limited_on(live, "1.5") == []
 
 
 def test_a_family_that_drops_by_default_is_limited_without_a_drop_rule():
@@ -244,31 +318,41 @@ def test_a_family_that_drops_by_default_is_limited_without_a_drop_rule():
     del live["firewall"]["ipv4"]["input"]["filter"]["rule"]["11"]
     live["firewall"]["ipv4"]["input"]["filter"]["default-action"] = "drop"
 
-    assert wan_access.in_place(live, "1.5") is True
+    assert wan_access.limited_on(live, "1.5") == ["eth0"]
 
 
 def test_the_group_becomes_the_listed_addresses_and_keeps_a_range_the_list_cannot_show():
     live = router(limited(members=[ME, "192.0.2.1", "192.0.2.10-192.0.2.20"]))
 
-    assert wan_access.addresses(live, "1.5", Source()) == [ME, "192.0.2.1"]
-    assert lines(wan_access.operations(live, "1.5", Limit("eth0", (ME, OFFICE)), Source())) == [
+    assert wan_access.addresses(live, "1.5", None) == [ME, "192.0.2.1"]
+    assert lines(wan_access.operations(live, "1.5", Limit("eth0", (ME, OFFICE)), None)) == [
         member(OFFICE), member("192.0.2.1", "delete"),
     ]
+
+
+def test_a_group_that_includes_another_lets_its_members_in():
+    live = router(limited(members=[]))
+    live["firewall"]["group"]["address-group"]["VYMANAGER"] = {"include": "OFFICES"}
+
+    assert wan_access.limited_on(live, "1.5") == ["eth0"]
+    # Nobody is listed for IPv4, and those of the other group keep their accept rule.
+    decided = lines(wan_access.operations(router({"group": live["firewall"]["group"]}), "1.5", Limit("eth0", (ME6,)), None))
+    assert decided[:11] == rules("ipv4", 10, 11)
 
 
 def test_a_member_is_compared_as_an_address_and_deleted_as_the_router_spells_it():
     live = router({"group": {"ipv6-address-group": {"VYMANAGER": {"address": ["2001:DB8:0::10", "2001:DB8::1"]}}}})
 
-    decided = lines(wan_access.operations(live, "1.5", Limit("eth0", (ME6,)), Source()))
+    decided = lines(wan_access.operations(live, "1.5", Limit("eth0", (ME6,)), None))
 
     assert [line for line in decided if "group ipv6-address-group" in line] == [member("2001:DB8::1", "delete")]
 
 
 def test_the_list_starts_with_who_is_let_in_and_the_address_vymanager_comes_from():
-    assert wan_access.addresses(router(), "1.5", Source()) == []
-    assert wan_access.addresses(router(), "1.5", Source(ME)) == [ME]
-    assert wan_access.addresses(router(limited(members=[OFFICE])), "1.5", Source(ME)) == [OFFICE, ME]
-    assert wan_access.addresses(router(limited(members=[ME])), "1.5", Source(ME)) == [ME]
+    assert wan_access.addresses(router(), "1.5", None) == []
+    assert wan_access.addresses(router(), "1.5", ME) == [ME]
+    assert wan_access.addresses(router(limited(members=[OFFICE])), "1.5", ME) == [OFFICE, ME]
+    assert wan_access.addresses(router(limited(members=[ME])), "1.5", ME) == [ME]
 
 
 # ---------------------------------------------------------------------------
@@ -280,11 +364,11 @@ def test_the_wan_is_an_interface_a_rule_on_arriving_traffic_can_name():
     live = router(interfaces={
         "ethernet": {
             "eth0": {"description": "uplink", "vif": {"10": {}}, "vif-s": {"20": {"vif-c": {"30": {"description": "isp"}}}}},
-            "eth1": {}, "eth2": {}, "eth3": {"vrf": "MGMT"},
+            "eth1": {}, "eth2": {}, "eth3": {"vrf": "MGMT"}, "eth4": {},
         },
         "bridge": {"br0": {"member": {"interface": {"eth1": {}}}}},
         "bonding": {"bond0": {"member": {"interface": ["eth2"]}}},
-        "pppoe": {"pppoe0": {}},
+        "pppoe": {"pppoe0": {"source-interface": "eth4"}},
         "wireguard": {"wg0": {}}, "loopback": {"lo": {}}, "dummy": {"dum0": {}},
     })
 
@@ -298,7 +382,7 @@ def test_the_wan_is_an_interface_a_rule_on_arriving_traffic_can_name():
 
 @pytest.mark.parametrize("interface", ["eth9", "lo", ""])
 def test_an_interface_that_is_not_offered_is_refused(interface):
-    decided = wan_access.operations(router(), "1.5", Limit(interface, (ME,)), Source(ME, "eth0"))
+    decided = wan_access.operations(router(), "1.5", Limit(interface, (ME,)), ME)
 
     assert decided == wan_access.Refusal("wan_interface")
 
@@ -310,16 +394,16 @@ def test_an_interface_that_is_not_offered_is_refused(interface):
 
 @pytest.mark.parametrize("version", VERSIONS)
 @pytest.mark.parametrize("connections, found", [
-    (netstat(f"{ME}:50026"), Source(ME, "eth0")),
-    (netstat(f"{ME}:50026", f"{ME}:50030"), Source(ME, "eth0")),
-    (netstat(f"::ffff:{ME}:50026"), Source(None, "eth0")),  # too long for the table: it may be cut
-    (netstat(f"::ffff:{ME}:80"), Source(ME, "eth0")),
-    (netstat(f"{ME}:50026", "192.0.2.66:1234"), Source(None, "eth0")),  # which of them is VyManager is not known
-    (netstat(), Source()),
-    (answered(200, None), Source()),
-    (answered(200, netstat(f"{ME}:1"), error="no"), Source()),
-    (unanswered(503), Source()),
-    (requests.exceptions.ConnectTimeout("no"), Source()),
+    (netstat(f"{ME}:50026"), ME),
+    (netstat(f"{ME}:50026", f"{ME}:50030"), ME),
+    (netstat(f"::ffff:{ME}:50026"), None),  # too long for the table: it may be cut
+    (netstat(f"::ffff:{ME}:80"), ME),
+    (netstat(f"{ME}:50026", "192.0.2.66:1234"), None),  # which of them is VyManager is not known
+    (netstat(), None),
+    (answered(200, None), None),
+    (answered(200, netstat(f"{ME}:1"), error="no"), None),
+    (unanswered(503), None),
+    (requests.exceptions.ConnectTimeout("no"), None),
 ])
 def test_the_address_is_the_one_the_router_sees_the_api_call_come_from(version, connections, found):
     live = router()
@@ -330,14 +414,8 @@ def test_the_address_is_the_one_the_router_sees_the_api_call_come_from(version, 
 def test_the_api_port_is_the_routers_own():
     live = router(https={"port": "8443"})
 
-    assert wan_access.source_of(reached(live, connections=netstat(f"{ME}:5", port=8443)), live) == Source(ME, "eth0")
-    assert wan_access.source_of(reached(live, connections=netstat(f"{ME}:5")), live) == Source()
-
-
-def test_an_address_the_config_does_not_hold_arrives_on_no_known_interface():
-    live = router(interfaces={"ethernet": {"eth0": {"address": "dhcp"}}})
-
-    assert wan_access.source_of(reached(live, connections=netstat(f"{ME}:5")), live) == Source(ME, None)
+    assert wan_access.source_of(reached(live, connections=netstat(f"{ME}:5", port=8443)), live) == ME
+    assert wan_access.source_of(reached(live, connections=netstat(f"{ME}:5")), live) == None
 
 
 @pytest.mark.parametrize("version", VERSIONS)
@@ -353,25 +431,41 @@ def test_an_address_netstat_may_have_cut_is_not_read(version, remote, address):
 
     (found,) = mapper.parse_established(table)
 
-    assert (found.local_address, found.local_port, found.remote_address) == ("2001:db8::1", "443", address)
+    assert (found.local_port, found.remote_address) == ("443", address)
     assert mapper.get_connections_show_path() == CONNECTIONS
 
 
 @pytest.mark.parametrize("version, source, refused", [
-    ("1.5", Source(ME, "eth0"), None),
-    ("1.4", Source(ME, "eth0"), None),
-    ("1.5", Source("192.0.2.9", "eth0"), ("wan_cut_off", "192.0.2.9")),
-    ("1.4", Source("192.0.2.9", None), ("wan_cut_off", "192.0.2.9")),
-    # It arrives on the LAN or through a tunnel: the WAN can be closed to it.
-    ("1.4", Source("192.168.1.9", "eth1"), None),
+    ("1.5", ME, None),
+    ("1.4", ME, None),
+    ("1.5", "192.0.2.9", ("wan_cut_off", "192.0.2.9")),
+    ("1.4", "192.0.2.9", ("wan_cut_off", "192.0.2.9")),
+    # In the LAN's own network: it arrives there, and the WAN can be closed to it.
+    ("1.4", "192.168.1.9", None),
+    ("1.5", "198.51.100.9", ("wan_cut_off", "198.51.100.9")),  # in the WAN's
     # Not known: the rollback timer takes a wrong list back, and 1.4 has none.
-    ("1.5", Source(), None),
-    ("1.4", Source(), ("wan_source_unknown", None)),
+    ("1.5", None, None),
+    ("1.4", None, ("wan_source_unknown", None)),
 ])
 def test_a_list_that_would_lock_vymanager_out_is_refused(version, source, refused):
     decided = wan_access.operations(router(), version, Limit("eth0", (ME,)), source)
 
     assert (tuple(decided) if isinstance(decided, wan_access.Refusal) else None) == refused
+
+
+def test_a_router_address_vymanager_connects_to_does_not_prove_where_it_arrives():
+    """A packet for an address on a dummy or the LAN can come in on the WAN, so its sender has to be listed."""
+    live = router(interfaces={
+        "ethernet": {"eth0": {"address": "dhcp"}, "eth1": {"address": "192.0.2.1/24"}, "eth2": {"address": "192.0.2.2/24"}},
+        "dummy": {"dum0": {"address": f"{WAN}/32"}},
+    })
+    svc = reached(live, "1.4", netstat(f"{ME}:5"))
+    source = wan_access.source_of(svc, live)
+
+    assert wan_access.operations(live, "1.4", Limit("eth0", (OFFICE,)), source) == wan_access.Refusal("wan_cut_off", ME)
+    # In the networks of two interfaces: which it arrives on is not known.
+    refused = wan_access.operations(live, "1.4", Limit("eth0", (OFFICE,)), "192.0.2.9")
+    assert refused == wan_access.Refusal("wan_cut_off", "192.0.2.9")
 
 
 @pytest.mark.parametrize("typed, written", [
@@ -465,7 +559,7 @@ def test_the_commit_has_a_rollback_timer_also_with_commit_confirm_off(posting, s
 
     assert [step[:2] for step in steps] == [("api", "ok"), ("commit", "ok"), ("confirm", "ok"), ("ssh", "skipped")]
     assert svc.posts == [("configure", 5, True), ("config-file", None, False)]
-    assert wan_access.in_place(svc.device.live, "1.5") is True
+    assert wan_access.limited_on(svc.device.live, "1.5") == ["eth0"]
     assert commit_confirm_state.blocking(ROW) is None and len(history) == 1
 
 
@@ -493,7 +587,25 @@ def test_a_version_without_a_timer_commits_a_list_the_router_vouches_for(posting
     steps = run(svc, Limit("eth0", (ME,)))
 
     assert [step[1] for step in steps] == ["ok", "ok", "skipped", "skipped"]
-    assert svc.posts == [("configure", None, True)] and wan_access.in_place(svc.device.live, "1.4") is True
+    assert svc.posts == [("configure", None, True)] and wan_access.limited_on(svc.device.live, "1.4") == ["eth0"]
+
+
+def test_undoing_a_rejected_limit_waits_as_long_as_setting_it(posting, ssh, history):
+    svc = posting("1.5")
+    send, waits = svc._post_api, []
+
+    def half_rejected(endpoint, data, patient=False):
+        waits.append(patient)
+        answer = send(endpoint, data, patient)
+        # The first commit is live and rejected all the same; the undo after it goes through.
+        return answer if len(waits) > 1 else answered(400, None, error="commit failed")
+
+    svc._post_api = half_rejected
+
+    steps = run(svc, Limit("eth0", (ME,)))
+
+    assert (steps[1][:2], waits) == (("commit", "failed"), [True, True])
+    assert wan_access.limited_on(svc.device.live, "1.5") == []
 
 
 @pytest.mark.parametrize("version", VERSIONS)

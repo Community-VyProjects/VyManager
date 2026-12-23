@@ -126,7 +126,7 @@
     "changes": {
       "graphql": "Enable GraphQL with key authentication",
       "ssh": "Create the login user {user} with this instance's SSH key",
-      "wan": "Limit the API and SSH ports on the WAN to the addresses below"
+      "wan": "Limit the API and SSH ports on the WAN to the addresses you list"
     },
     "changesTitle": "Changes VyManager makes on the router",
     "check": "Check the router",
@@ -134,7 +134,7 @@
     "inPlace": {
       "graphql": "GraphQL API",
       "ssh": "Login user {user} with this instance's SSH key",
-      "wan": "API and SSH ports limited on the WAN"
+      "wan": "API and SSH ports limited on {interfaces}"
     },
     "keyRemovedInstanceKept": "The key was removed from the router, but the instance was not deleted.",
     "keysRemovedSiteKept": "Keys already removed from their routers: {count}. The site was not deleted.",
@@ -161,7 +161,7 @@
       "wanCutOff": "The router sees VyManager come from an address that is not in the list, so VyManager would lock itself out. Add this address:",
       "wanInterface": "The router no longer has this interface, or it cannot be used as the WAN here. Pick another one.",
       "wanNoRoom": "The new rules have to go before the first rule of the input filter, and no number is free there. Renumber the filter's rules, then try again.",
-      "wanSourceUnknown": "The router does not show which address VyManager comes from, and this VyOS version cannot roll a commit back by itself. Nothing is sent, so that VyManager does not lock itself out. Try again, or add the rules from the LAN or the console."
+      "wanSourceUnknown": "The router does not show which address VyManager comes from, and the API of this VyOS version has no rollback timer. Nothing is sent, so that VyManager does not lock itself out. Try again, or add the rules from the LAN or the console."
     },
     "remove": "Remove from the router",
     "removeConfirm": "Remove the key of <strong>{name}</strong> from the router, and the {user} user when no other key is left under it?",
@@ -190,7 +190,7 @@
     "testSsh": "Try the SSH login",
     "title": "Router setup",
     "wan": {
-      "addressChange": "When VyManager's address changes, it loses its access from the WAN until the rule is edited from the LAN or the console.",
+      "addressChange": "When VyManager's address changes, it loses its access from the WAN until the address is changed in the firewall group VYMANAGER, from the LAN or the console.",
       "addressInvalid": "{value} is not the IPv4 or IPv6 address of a host",
       "addresses": "VyManager's address and any other that keeps access",
       "interface": "WAN interface",

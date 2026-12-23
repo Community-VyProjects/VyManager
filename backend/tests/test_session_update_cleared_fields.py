@@ -65,6 +65,9 @@ class _Conn:
             return {**self.row, "org_id": "org-1"}
         if query.lstrip().startswith("UPDATE"):
             self.updates.append((query, args))
+        elif '"sshUsername"' not in query:
+            # The columns a SELECT does not name are not in its row.
+            return {column: value for column, value in self.row.items() if column != "sshUsername"}
         return self.row
 
     def written(self, column: str) -> object:

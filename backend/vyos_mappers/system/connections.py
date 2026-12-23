@@ -17,9 +17,8 @@ _ESTABLISHED = "ESTABLISHED"
 
 @dataclass(frozen=True)
 class Connection:
-    """One established TCP connection of the router. An address the table does not show in full is None."""
+    """One established TCP connection of the router; ``remote_address`` is None when the table may not show it in full."""
 
-    local_address: Optional[str]
     local_port: str
     remote_address: Optional[str]
 
@@ -53,5 +52,5 @@ class SystemConnectionsMapper(BaseFeatureMapper):
             if len(columns) != 6 or not columns[0].startswith("tcp") or columns[5] != _ESTABLISHED:
                 continue
             local, remote = columns[3], columns[4]
-            found.append(Connection(_address(local), local.rpartition(":")[2], _address(remote)))
+            found.append(Connection(local.rpartition(":")[2], _address(remote)))
         return found

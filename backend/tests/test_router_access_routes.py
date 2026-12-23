@@ -263,6 +263,7 @@ def test_the_plan_of_a_new_row_lists_both_changes_and_writes_nothing(client, dat
             ]},
         ],
         "wan": None,
+        "wan_limited_on": [],
     }
     assert untouched(database, lab)
 
@@ -823,7 +824,7 @@ def test_a_rollback_timer_pending_on_the_router_stops_the_run_until_it_is_gone(c
 # ---------------------------------------------------------------------------
 
 PREVIEW = f"{URL}/wan"
-CHOICE = {"interface": "eth0", "address": ["203.0.113.10"]}
+CHOICE = {"interface": "eth0", "addresses": ["203.0.113.10"]}
 
 
 @pytest.fixture
@@ -862,11 +863,12 @@ def test_the_preview_gives_the_commands_the_run_then_sends(client, database, wan
     assert router_access.command_lines(wan_lab.commits[0]) == preview.json()["commands"]
     # With the limit in place there is nothing left to pick.
     again = call(client, "GET", headers=ADMIN).json()
-    assert (again["changes"][-1], again["wan"]) == ({"id": "wan", "needed": False, "commands": []}, None)
+    assert again["changes"][-1] == {"id": "wan", "needed": False, "commands": []}
+    assert (again["wan"], again["wan_limited_on"]) == (None, ["eth0"])
 
 
 def test_the_preview_says_why_a_choice_cannot_be_made(client, wan_lab):
-    refused = client.get(PREVIEW, params={**CHOICE, "address": ["192.0.2.1"]}, headers=ADMIN).json()
+    refused = client.get(PREVIEW, params={**CHOICE, "addresses": ["192.0.2.1"]}, headers=ADMIN).json()
     assert refused == {"commands": [], "reason": "wan_cut_off", "detail": "203.0.113.10"}
 
     wan_lab.read_answer = unanswered(401)
@@ -880,12 +882,11 @@ def test_the_preview_is_for_a_site_admin(client, wan_lab, headers, status):
 
 
 @pytest.mark.parametrize("choice", [
-    {"interface": "", "address": ["203.0.113.10"]}, {"interface": "eth0"}, {"interface": "eth0", "address": ["office"]},
+    {"interface": "", "addresses": ["203.0.113.10"]}, {"interface": "eth0"}, {"interface": "eth0", "addresses": ["office"]},
 ])
 def test_a_choice_that_is_none_is_a_422(client, wan_lab, choice):
     assert client.get(PREVIEW, params=choice, headers=ADMIN).status_code == 422
-    body = {"interface": choice["interface"], "addresses": choice.get("address", [])}
-    assert call(client, "POST", headers=ADMIN, json={"wan": body}).status_code == 422
+    assert call(client, "POST", headers=ADMIN, json={"wan": choice}).status_code == 422
     assert wan_lab.reads == 0
 
 

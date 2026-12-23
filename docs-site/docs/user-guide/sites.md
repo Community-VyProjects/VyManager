@@ -44,7 +44,7 @@ An instance that is created inactive gets no setup step: VyManager does not set 
 
 ## The SSH tab
 
-The SSH tab of the instance dialog shows the router setup with the state of the SSH login. **Set up** (**Retry** after a failed login, **Check the router** once it works) reads the router and offers the same changes as above. Save changes to the address, ports, protocol, API key, Verify SSL, timeout, VyOS version, commit-confirm settings, active flag or SSH username first; the setup works from the saved instance.
+The SSH tab of the instance dialog shows the router setup with the state of the SSH login. **Set up** (**Retry** after a failed login, **Check the router** once it works or for an SSH user of your own) reads the router and offers the same changes as above. Save changes to the address, ports, protocol, API key, Verify SSL, timeout, VyOS version, commit-confirm settings, active flag or SSH username first; the setup works from the saved instance.
 
 Once the setup has run, the instance logs in as `vymanager`. The tab then also offers **Remove from the router**, which deletes this instance's key from the router (and the `vymanager` user when no other key is left under it) and clears the key VyManager stored, and **Reset host key** for a router whose SSH host key changed. If the removal says the router's answer was lost, the router may still have carried it out: press it again, and VyManager reads the router first and finishes what is left.
 
