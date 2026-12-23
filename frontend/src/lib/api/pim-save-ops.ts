@@ -32,7 +32,7 @@ function withTarget(target: string | undefined, value?: string): string | undefi
   return value === undefined ? target : `${target},${value}`;
 }
 
-/** What `leaf` and `wholeLeaf` push; every feature's batch operation list takes it. */
+/** What `leaf`, `wholeLeaf` and `flag` push; every feature's batch operation list takes it. */
 type LeafOp = { op: string; value?: string | null };
 
 /** Set a single-value leaf when it changed, delete it when it was cleared. */
@@ -57,9 +57,9 @@ export function wholeLeaf(ops: LeafOp[], setOp: string, deleteOp: string, target
 }
 
 /** Set or delete a valueless leaf when the flag changed. */
-export function flag(ops: Op[], setOp: string, deleteOp: string, target: string | undefined,
-  before: boolean | null | undefined, after: boolean): void {
-  if (!!before === after) return;
+export function flag(ops: LeafOp[], setOp: string, deleteOp: string, target: string | undefined,
+  before: boolean | null | undefined, after: boolean | null | undefined): void {
+  if (!!before === !!after) return;
   const op = after ? setOp : deleteOp;
   ops.push(target === undefined ? { op } : { op, value: target });
 }

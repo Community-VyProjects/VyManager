@@ -409,7 +409,8 @@ export function bgpNeighborInterfaceProblem(
   context: BgpNeighborInterfaceContext,
 ): BgpSaveProblem<BgpNeighborInterfaceProblemKey> | null {
   if (form.mode === "none") return null;
-  const remoteAs = text(form.remoteAs);
+  // The text `bgpNeighborInterfaceFromForm` sends: a number in one spelling, a word as typed.
+  const remoteAs = wholeText(form.remoteAs);
   if (!remoteAs && !text(form.peerGroup)) return { key: "neighborModal.interfaceSessionRequired" };
   if (
     remoteAs

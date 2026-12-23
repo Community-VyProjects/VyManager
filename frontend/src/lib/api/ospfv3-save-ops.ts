@@ -15,7 +15,7 @@ import { isIPv4Address } from "../validators/ipv4-address";
 import { isIPv6Prefix } from "../validators/ipv6-prefix";
 import { canonicalPrefix } from "../validators/ip-address";
 import { ANY_WHOLE, inRange, wholeText, type NumberRange } from "../validators/number-range";
-import { leaf, pimRange, rangeProblem, wholeLeaf } from "./pim-save-ops";
+import { flag, leaf, pimRange, rangeProblem, wholeLeaf } from "./pim-save-ops";
 
 type Op = Ospfv3BatchOperation;
 type Scalar = string | number | null | undefined;
@@ -31,20 +31,6 @@ export function ospfv3Text(value: Scalar): string {
 function ospfv3Num(value: Scalar): string | null {
   const text = ospfv3Text(value);
   return text === "" ? null : text;
-}
-
-/** Set or delete a valueless leaf when the flag changed. */
-function flag(
-  ops: Op[],
-  setOp: string,
-  deleteOp: string,
-  target: string | undefined,
-  before: boolean | null | undefined,
-  after: boolean | null | undefined,
-): void {
-  if (!!before === !!after) return;
-  const op = after ? setOp : deleteOp;
-  ops.push(target === undefined ? { op } : { op, value: target });
 }
 
 function keyed<T>(items: T[], key: (item: T) => string): Map<string, T> {

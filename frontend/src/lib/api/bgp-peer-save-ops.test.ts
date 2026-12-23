@@ -68,6 +68,12 @@ describe("bgpNeighborInterface", () => {
     assert.deepEqual(bgpNeighborInterfaceOps("eth1", v6, typed("0065002", "v6only")), [
       { op: "set_neighbor_interface_v6only_remote_as", value: "eth1,65002" },
     ]);
+    // The check reads the number the save sends, whatever its padding.
+    const check = (remoteAs: string) => bgpNeighborInterfaceProblem({ mode: "standard", remoteAs, peerGroup: "" }, CTX);
+    assert.equal(check("00000065001"), null);
+    assert.equal(check("04294967294"), null);
+    assert.equal(check("04294967295")?.key, "neighborModal.interfaceRemoteAsInvalid");
+    assert.equal(check("000")?.key, "neighborModal.interfaceRemoteAsInvalid");
     // A word is not a number and stays as typed.
     assert.deepEqual(typed(" internal "), iface({ remote_as: "internal" }));
     assert.deepEqual(bgpNeighborInterfaceOps("eth1", iface({ remote_as: "65001" }), typed("")), [

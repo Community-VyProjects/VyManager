@@ -17,7 +17,7 @@ import type {
 import { isIPv4Address } from "../validators/ipv4-address";
 import { canonicalPrefix, isIPPrefix } from "../validators/ip-address";
 import { inRange, wholeOrNull, wholeText, type NumberRange } from "../validators/number-range";
-import { leaf, wholeLeaf } from "./pim-save-ops";
+import { flag, leaf, wholeLeaf } from "./pim-save-ops";
 
 /** Passwords load from GET /config as this mask. The emit never sends it back. */
 export const MASKED_SECRET = "***";
@@ -45,19 +45,6 @@ function withTarget(target: string | undefined, value?: string): string | undefi
 
 function push(ops: Op[], op: string, value?: string): void {
   ops.push(value === undefined ? { op } : { op, value });
-}
-
-/** Set a valueless leaf when turned on, delete it when turned off. */
-function flag(
-  ops: Op[],
-  setOp: string,
-  deleteOp: string,
-  target: string | undefined,
-  before: boolean | null | undefined,
-  after: boolean | null | undefined,
-): void {
-  if (!!before === !!after) return;
-  push(ops, after ? setOp : deleteOp, target);
 }
 
 function keyed<T>(items: T[], key: (item: T) => Scalar): Map<string, T> {

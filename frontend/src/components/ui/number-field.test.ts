@@ -254,13 +254,17 @@ describe("shared whole-number normalizer", () => {
     // a regex that removes leading zeros;
     /replace\(\/\^0[+*]/,
     // a function whose whole body renames the shared helper (with a trim or `String()` at most);
-    /\{\s*return whole(Text|OrNull)\((\w+\()?\w+\)?\)( \|\| null)?;\s*\}/,
+    /\{\s*return whole(Text|OrNull)\((\w+\()?\w+(\.trim\(\))?\)?\)( \|\| null)?;\s*\}/,
+    // the same rename as an arrow or an alias;
+    /const \w+ = (\([^)]*\)[^=]*=> whole(Text|OrNull)\((\w+\()?\w+(\.trim\(\))?\)?\)( \|\| null)?|whole(Text|OrNull));/,
     // the helpers declared again, as a function or an arrow.
     /(function|const) (wholeText|wholeOrNull|wholeLeaf)\b/,
   ];
-  // The one home of each helper. power-schedule.ts reads the minutes of a clock time (`05` of
-  // `12:05`) with a zero-stripping regex: a parse of a fixed two-digit field, not a typed whole number.
-  const HOMES = ["src/lib/validators/number-range.ts", "src/lib/api/pim-save-ops.ts", "src/lib/api/power-schedule.ts"];
+  // The zero-stripping regex shape. power-schedule.ts reads the minutes of a clock time (`05` of
+  // `12:05`) with one: a parse of a fixed two-digit field, not a typed whole number.
+  const ZERO_STRIP = COPIES[2];
+  // The one home of each helper.
+  const HOMES = ["src/lib/validators/number-range.ts", "src/lib/api/pim-save-ops.ts"];
 
   /** Every source file under `dir`, tests left out. */
   function sources(dir: string): string[] {
@@ -281,14 +285,17 @@ describe("shared whole-number normalizer", () => {
     for (const file of files) {
       if (HOMES.includes(file)) continue;
       const source = read(file);
-      for (const copy of COPIES) assert.doesNotMatch(source, copy, file);
+      for (const copy of COPIES) {
+        if (copy === ZERO_STRIP && file === "src/lib/api/power-schedule.ts") continue;
+        assert.doesNotMatch(source, copy, file);
+      }
     }
     // The homes hold exactly their own declarations.
     const shared = read("src/lib/validators/number-range.ts");
     assert.equal(shared.match(/(function|const) (wholeText|wholeOrNull|wholeLeaf)\b/g)?.join(), "function wholeText,function wholeOrNull");
     const pim = read("src/lib/api/pim-save-ops.ts");
     assert.equal(pim.match(/(function|const) (wholeText|wholeOrNull|wholeLeaf)\b/g)?.join(), "function wholeLeaf");
-    for (const copy of COPIES.slice(0, 4)) assert.doesNotMatch(pim, copy);
+    for (const copy of COPIES.slice(0, -1)) assert.doesNotMatch(pim, copy);
   });
 
   it("the copy shapes catch the copies this replaced", () => {
@@ -304,6 +311,10 @@ describe("shared whole-number normalizer", () => {
       'function vlanId(value: string): string {\n  return wholeText(value);\n}',
       'function wholeLeaf(ops: Op[]): void {',
       'const wholeText = (value: string) => value;',
+      'function teNumber(value: string): string {\n  return wholeText(value.trim());\n}',
+      'const ospfWhole = (v: Scalar) => wholeText(v);',
+      'const whole = (v: string): string | null => wholeOrNull(v.trim());',
+      'export const ospfWhole = wholeText;',
     ];
     for (const copy of copies) assert.ok(COPIES.some((shape) => shape.test(copy)), copy);
     // A call inside a larger body is not a copy.
@@ -311,6 +322,11 @@ describe("shared whole-number normalizer", () => {
       'return { port: wholeOrNull(draft.port) };',
       'return wholeText(text(value)) === wholeText(stored) ? null : value;',
       'if (x) { return leaf(ops, wholeText(a), wholeText(b)); }',
+      'const bit = wholeText(fields.bitPosition);',
+      'const number = wholeText(name);',
+      'const port = wholeOrNull(draft.port);',
+      'const ids = rows.map((row) => wholeText(row.id));',
+      'const taken = used.map(wholeText);',
     ]) {
       assert.ok(!COPIES.some((shape) => shape.test(fine)), fine);
     }
