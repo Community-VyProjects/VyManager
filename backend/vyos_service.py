@@ -76,7 +76,7 @@ PATIENT_COMMIT_SECONDS = 60
 # router setup (240 operations) takes the labs 19 s to check and 48 s to commit, and a small
 # router has a fraction of their processors.
 PATIENT_SECONDS_PER_OPERATION = 1
-# A save of more operations than this is checked with that patience too: the router checks about
+# A save of more operations than this is checked and committed with that patience too: the router checks about
 # ten in a second, so the default timeout of 10 s would give up on a large one.
 LARGE_SAVE = 30
 
@@ -616,7 +616,8 @@ class VyOSService:
         action of its own; execute_batch notes its own, and a commit of staged
         changes is noted by commit_staged's caller.
 
-        ``patient`` waits PATIENT_COMMIT_SECONDS for the answer. pyvyos has one
+        ``patient`` waits PATIENT_COMMIT_SECONDS for the answer, as a batch of
+        more than LARGE_SAVE operations always does. pyvyos has one
         timeout for all its calls, so the request does not go through it then.
 
         Raises HTTPException 409 while a commit-confirm is pending on the router.
@@ -632,7 +633,7 @@ class VyOSService:
 
     def _commit_operations(self, operations: List[Dict[str, Any]], patient: bool) -> ApiResponse:
         before = self._before_background_commit(operations)
-        if patient:
+        if patient or len(operations) > LARGE_SAVE:
             response = self._configure(lambda: self._post_api("configure", operations, patient=True))
             self._finish_background_commit(operations, before, response)
             return response

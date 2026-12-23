@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import test from "node:test";
 import type { RouterSetupOffer } from "@/lib/api/router-setup";
 import {
@@ -36,7 +36,7 @@ function offer(changed: Partial<RouterSetupOffer> = {}): RouterSetupOffer {
     name_servers: [],
     default_gateway: null,
     ranges: { vlan: { min: 1, max: 4094 }, lan_prefix: { min: 8, max: 29 }, prefix_length: { min: 32, max: 64 } },
-    limits: { authentication_username: 128, authentication_password: 128 },
+    limits: { authentication_username: 128, authentication_password: 128, name_servers: 8 },
     rollback: true,
     ...changed,
   };
@@ -119,9 +119,37 @@ test("each WAN type is checked for its own fields only", () => {
   assert.equal(wan({ nameServers: [] }), "nameServerRequired");
   assert.equal(wan({ nameServers: [], nameServerTyped: "9.9.9.9" }), null);
   assert.equal(wan({ nameServerTyped: "dns" }), "nameServer");
-  assert.equal(problem({ ...isp, username: "" }), "username");
-  assert.equal(problem({ ...isp, password: "it's" }), "password");
-  assert.equal(problem({ ...isp, password: "x".repeat(129) }), "tooLong");
+  for (const server of ["0.0.0.0", "::", "224.0.0.1"]) assert.equal(wan({ nameServers: [server] }), "nameServer", server);
+  assert.equal(wan({ nameServers: Array.from({ length: 9 }, (_, i) => `192.0.2.${i + 1}`) }), "nameServerCount");
+});
+
+test("a PPPoE account is checked field by field, and for what would end its value on the router", () => {
+  const on = offer({ limits: { authentication_username: 128, authentication_password: 512 } });
+  const account = (username: string, password: string) =>
+    stepProblem("wan", on, draftOf(on, { mode: "pppoe", username, password }));
+  const inner = (username: string, password: string) => {
+    const problem = account(username, password);
+    return problem?.key === "account" ? problem.problem : problem?.key;
+  };
+
+  assert.equal(account("me@isp", "x".repeat(512)), null);
+  assert.deepEqual(inner("", "x"), { key: "authenticationIncomplete" });
+  assert.deepEqual(inner("", ""), { key: "authenticationIncomplete" });
+  assert.deepEqual(inner("u".repeat(129), "x"), { key: "usernameTooLong", values: { max: 128 } });
+  assert.deepEqual(inner("me", "x".repeat(513)), { key: "passwordTooLong", values: { max: 512 } });
+  assert.deepEqual(inner("mé", "x"), { key: "usernameNotAscii" });
+  for (const bad of ["it's", 'a"b', "me\\", "a\tb"]) {
+    assert.equal(inner(bad, "x"), "accountCharacters", bad);
+    assert.equal(inner("me", bad), "accountCharacters", bad);
+  }
+});
+
+test("the addresses of the WAN's VLAN go with the WAN", () => {
+  const on = offer({ addresses: [{ interface: "eth0.35", address: "192.168.1.9/24" }] });
+  const lan = (changed: Partial<SetupDraft>) => stepProblem("lan", on, draftOf(on, { lanAddress: "192.168.1.1/24", ...changed }));
+  assert.equal(lan({ mode: "pppoe", vlan: "35" }), null);
+  assert.equal(lan({ mode: "dhcp", vlan: "35" })?.key, "lanOverlap");
+  assert.equal(lan({ mode: "pppoe", vlan: "" })?.key, "lanOverlap");
 });
 
 test("the LAN and the router are checked", () => {
@@ -162,13 +190,22 @@ test("hardware offload is sent only while the ports have it", () => {
   assert.equal(setupRequest(on, draft, false).hardware_offload, false);
 });
 
-test("the review names the pages whose settings a part holds", () => {
-  assert.deepEqual(sectionPages("firewall", ["set firewall ipv4 input filter default-action drop"]), ["policies"]);
-  assert.deepEqual(sectionPages("firewall", ["set firewall zone LAN default-action drop"]), ["policies", "zones"]);
-  assert.deepEqual(sectionPages("offload", ["set firewall global-options state-policy offload offload-target X"]), [
-    "flowtables", "globalOptions",
+test("the review names the pages whose settings a part holds, and the menu has each of them", () => {
+  const pages = (id: Parameters<typeof sectionPages>[0], ...commands: string[]) =>
+    sectionPages(id, commands).map((page) => page.join("/"));
+  assert.deepEqual(pages("firewall", "set firewall ipv4 input filter default-action drop"), ["Firewall/Policies"]);
+  assert.deepEqual(pages("firewall", "set firewall zone LAN default-action drop"), ["Firewall/Policies", "Firewall/Zones"]);
+  assert.deepEqual(pages("offload", "set firewall global-options state-policy offload offload-target X"), [
+    "Firewall/Flowtables", "Firewall/Global Options",
   ]);
   assert.equal(isSectionId("later"), false);
+
+  const menu = readFileSync(new URL("../../lib/navigation.ts", import.meta.url), "utf8");
+  const all = ["wan", "route", "lan", "dhcp", "dns", "nat", "offload", "firewall", "ipv6", "system", "ntp"].filter(isSectionId);
+  const everything = ["firewall global-options", "interfaces ethernet", "firewall zone", "firewall group"].map((path) => `set ${path} x`);
+  for (const title of all.flatMap((id) => sectionPages(id, everything)).flat()) {
+    assert.ok(menu.includes(`title: "${title}"`), title);
+  }
 });
 
 test("a reason is told in words with what it is about, never as its code", () => {
@@ -180,17 +217,15 @@ test("a reason is told in words with what it is about, never as its code", () =>
 });
 
 test("every reason the backend's setup gives has a message", (t) => {
-  let source: string;
-  try {
-    source = readFileSync("../backend/router_setup.py", "utf8");
-  } catch {
+  const source = new URL("../../../../backend/router_setup.py", import.meta.url);
+  if (!existsSync(source)) {
     t.skip("the image build has no backend");
     return;
   }
-  const codes = [...source.matchAll(/^[A-Z_]+ = "([a-z_]+)"$/gm)].map((match) => match[1]);
-  const reasons = codes.filter((code) => code.includes("_") || code === "unzoned");
-  assert.ok(reasons.includes("lan_overlap"));
-  for (const code of reasons) {
+  const [, listed] = readFileSync(source, "utf8").split("# Why a choice cannot be set");
+  const codes = [...listed.split("class Refusal")[0].matchAll(/^[A-Z_]+ = "([a-z_]+)"$/gm)].map((match) => match[1]);
+  assert.ok(codes.length > 10);
+  for (const code of codes) {
     assert.notEqual(setupFailureText({ reason: code, detail: null }, keys), "unknown", code);
   }
 });

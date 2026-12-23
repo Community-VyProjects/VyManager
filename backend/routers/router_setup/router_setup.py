@@ -43,8 +43,10 @@ LAN_PREFIX_RANGE = {"min": 8, "max": 29}
 PREFIX_LENGTH_RANGE = {"min": 32, "max": 64}
 # The node.def of ``system host-name`` on both labs, within one DNS label's and a name's length.
 HOST_NAME = re.compile(r"[A-Za-z0-9][-.A-Za-z0-9]{0,61}[A-Za-z0-9]")
-# A PPPoE account the router takes on every version: ASCII, and no quote character.
-CREDENTIAL = re.compile(r"[\x20\x21\x23-\x26\x28-\x7e]+")
+# A PPPoE account the router takes on every version: ASCII, and no quote or backslash. VyOS writes
+# it between quotes in pppd's options file as it is: either would end the value or change it.
+CREDENTIAL = re.compile(r"[\x20\x21\x23-\x26\x28-\x5b\x5d-\x7e]+")
+NAME_SERVERS_MAX = 8
 
 
 # ============================================================================
@@ -70,7 +72,8 @@ class RouterSetupOffer(BaseModel):
 
     offered: bool
     ports: List[RouterSetupPort] = []
-    # Every address the router has now, to keep the LAN off its networks.
+    # The addresses of its Ethernet and PPPoE interfaces, to keep the LAN off their networks. The
+    # router's other networks belong to pages the user may not see; a LAN on one of them is refused.
     addresses: List[RouterSetupAddress] = []
     # The interface an appliance publishes VyManager on: the LAN has to be that one.
     published_on: Optional[str] = None
@@ -99,7 +102,7 @@ def _matching(pattern: "re.Pattern[str]", text: str) -> Callable[[str], str]:
     return check
 
 
-Credential = Annotated[str, Field(max_length=512), AfterValidator(_matching(CREDENTIAL, "must be ASCII with no quote"))]
+Credential = Annotated[str, AfterValidator(_matching(CREDENTIAL, "must be ASCII with no quote or backslash"))]
 
 
 def _host(value: IPv4Interface) -> IPv4Interface:
@@ -127,7 +130,7 @@ class RouterSetupWan(BaseModel):
     # A static WAN: all three.
     address: Optional[Annotated[IPv4Interface, AfterValidator(_host)]] = None
     gateway: Optional[IPv4Address] = None
-    name_servers: List[Annotated[str, AfterValidator(wan_access.normalized)]] = Field([], max_length=8)
+    name_servers: List[Annotated[str, AfterValidator(wan_access.normalized)]] = Field([], max_length=NAME_SERVERS_MAX)
     # A PPPoE WAN: both.
     username: Optional[Credential] = None
     password: Optional[Credential] = None
@@ -218,9 +221,26 @@ def _decided(
     sections = router_setup.sections(found, choice)
     if isinstance(sections, router_setup.Refusal):
         return router_access.Failure(sections.reason, sections.detail)
-    if choice.hardware_offload and not router_setup.hardware_offload(service, (choice.wan.port, choice.lan_port)):
-        return router_access.Failure(router_setup.NO_HARDWARE_OFFLOAD)
+    if choice.hardware_offload:
+        available = router_setup.hardware_offload(service, (choice.wan.port, choice.lan_port))
+        if not available:
+            return router_access.Failure(
+                router_access.UNREACHABLE if available is None else router_setup.NO_HARDWARE_OFFLOAD,
+            )
     return sections
+
+
+def _pppoe(version: str) -> PppoeInterfaceMapper:
+    return cast(PppoeInterfaceMapper, CommandMapperRegistry.get_mapper("interface_pppoe", version))
+
+
+def _refuse_long_account(service: VyOSService, wan: RouterSetupWan) -> None:
+    """The longest account is the version's to say, so the model cannot: a 422 all the same."""
+    limits = _pppoe(service.get_version()).limits()
+    for name, value in (("username", wan.username), ("password", wan.password)):
+        longest = limits[f"authentication_{name}"]
+        if value is not None and len(value) > longest:
+            raise HTTPException(status_code=422, detail=f"The PPPoE {name} can be at most {longest} characters")
 
 
 def _offer(service: VyOSService) -> RouterSetupOffer:
@@ -235,7 +255,6 @@ def _offer(service: VyOSService) -> RouterSetupOffer:
     if not router_setup.offered(found):
         return RouterSetupOffer(offered=False)
     system = cast(SystemMapper, CommandMapperRegistry.get_mapper("system", version)).parse_config(config)
-    pppoe = cast(PppoeInterfaceMapper, CommandMapperRegistry.get_mapper("interface_pppoe", version))
     return RouterSetupOffer(
         offered=True,
         ports=[
@@ -246,7 +265,7 @@ def _offer(service: VyOSService) -> RouterSetupOffer:
         ],
         addresses=[
             RouterSetupAddress(interface=name, address=address)
-            for name, addresses in shown.items() for address in addresses if name != "lo"
+            for name, addresses in shown.items() for address in addresses if name.startswith(("eth", "pppoe"))
         ],
         published_on=router_setup.published_on(config, version),
         host_name=system["hostname"],
@@ -257,7 +276,7 @@ def _offer(service: VyOSService) -> RouterSetupOffer:
         ranges={
             "vlan": VLAN_RANGE, "lan_prefix": LAN_PREFIX_RANGE, "prefix_length": PREFIX_LENGTH_RANGE,
         },
-        limits=pppoe.limits(),
+        limits={**_pppoe(version).limits(), "name_servers": NAME_SERVERS_MAX},
         rollback=supports_commit_confirm(version),
     )
 
@@ -328,7 +347,8 @@ async def get_hardware_offload(
     await require_every_permission(request, router_setup.FEATURES, PermissionLevel.READ)
     try:
         service = get_session_vyos_service(request)
-        return RouterSetupHardwareOffload(available=await run_in_threadpool(router_setup.hardware_offload, service, port))
+        available = await run_in_threadpool(router_setup.hardware_offload, service, port)
+        return RouterSetupHardwareOffload(available=available is True)
     except HTTPException:
         raise
     except Exception:
@@ -341,7 +361,9 @@ async def preview_router_setup(request: Request, body: RouterSetupRequest):
     """The commands this choice would send, part by part; nothing is written."""
     await require_every_permission(request, router_setup.FEATURES, PermissionLevel.READ)
     try:
-        return await run_in_threadpool(_preview, get_session_vyos_service(request), body.choice)
+        service = get_session_vyos_service(request)
+        _refuse_long_account(service, body.wan)
+        return await run_in_threadpool(_preview, service, body.choice)
     except HTTPException:
         raise
     except Exception:
@@ -361,6 +383,7 @@ async def apply_router_setup(request: Request, body: RouterSetupRequest):
     await require_every_permission(request, router_setup.FEATURES, PermissionLevel.WRITE)
     try:
         service = get_session_vyos_service(request)
+        _refuse_long_account(service, body.wan)
         with router_access.exclusive(service.config.instance_id) as free:
             if not free:
                 return RouterSetupResult(success=False, reason=router_access.BUSY)

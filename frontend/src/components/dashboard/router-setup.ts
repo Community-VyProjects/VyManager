@@ -11,10 +11,12 @@ import type {
   WanMode,
 } from "@/lib/api/router-setup";
 import { FeatureGroup } from "@/lib/api/user-management";
-import { reasonKey, type RouterAccessReasonKey } from "@/components/sites/router-access";
+import { isHostAddress, reasonKey, type RouterAccessReasonKey } from "@/components/sites/router-access";
+import { authenticationProblem, type AuthenticationProblem } from "@/lib/api/authentication-save-ops";
 import { withPendingValue } from "@/lib/multi-value-pending";
 import { quoteIn } from "@/lib/validators/config-value";
-import { canonicalAddress, isIPAddress } from "@/lib/validators/ip-address";
+import { isInterfaceAddress } from "@/lib/validators/interface-address";
+import { canonicalAddress } from "@/lib/validators/ip-address";
 import { ipv4ToNumber, isIPv4Address } from "@/lib/validators/ipv4-address";
 import { ANY_WHOLE, inRange, wholeText, type NumberRange } from "@/lib/validators/number-range";
 
@@ -34,6 +36,8 @@ export const ROUTER_SETUP_FEATURES: readonly FeatureGroup[] = [
   FeatureGroup.FIREWALL_ZONES,
   FeatureGroup.FIREWALL_GLOBAL_OPTIONS,
   FeatureGroup.FIREWALL_FLOWTABLES,
+  // Keeps a commit with a rollback timer.
+  FeatureGroup.CONFIGURATION,
 ];
 
 export type SetupStep = "wan" | "lan" | "router" | "review";
@@ -69,7 +73,6 @@ interface Network {
   first: number;
   last: number;
   length: number;
-  host: number;
 }
 
 /** The network of an address with a length (`192.0.2.1/24`), or null for text that is none. */
@@ -77,15 +80,12 @@ function networkOf(value: string): Network | null {
   const [address, length, ...rest] = value.trim().split("/");
   if (rest.length > 0 || !isIPv4Address(address) || !/^(\d|[12]\d|3[0-2])$/.test(length ?? "")) return null;
   const size = 2 ** (32 - Number(length));
-  const host = ipv4ToNumber(address);
-  const first = Math.floor(host / size) * size;
-  return { first, last: first + size - 1, length: Number(length), host };
+  const first = Math.floor(ipv4ToNumber(address) / size) * size;
+  return { first, last: first + size - 1, length: Number(length) };
 }
 
-/** Whether it is an address a host can have in its network. */
-function isHost({ first, last, length, host }: Network): boolean {
-  return length > 30 || (host !== first && host !== last);
-}
+/** The network of an address a host can have, or null. */
+const hostNetwork = (value: string) => (isInterfaceAddress(value.trim()) ? networkOf(value) : null);
 
 const overlaps = (a: Network, b: Network) => a.first <= b.last && b.first <= a.last;
 
@@ -154,8 +154,10 @@ export function initialDraft(offer: RouterSetupOffer, browserZone: string): Setu
 
 /** The networks the router is on beside the LAN's own, the WAN's typed one among them. */
 function otherNetworks(offer: RouterSetupOffer, draft: SetupDraft): { name: string; network: Network }[] {
-  // The WAN port's present addresses go, unless it goes on with DHCP.
-  const gone = draft.mode === "dhcp" && draft.vlan.trim() === "" ? [draft.lanPort] : [draft.lanPort, draft.wanPort];
+  // The present addresses of the WAN's port and VLAN go, unless DHCP goes on there.
+  const vlan = wholeText(draft.vlan);
+  const link = vlan === "" ? draft.wanPort : `${draft.wanPort}.${vlan}`;
+  const gone = [draft.lanPort, draft.wanPort, link].filter((name) => draft.mode !== "dhcp" || name !== link);
   const found = offer.addresses.filter((entry) => !gone.includes(entry.interface));
   if (draft.mode === "static") found.push({ interface: draft.wanPort, address: draft.wanAddress });
   return found.flatMap(({ interface: name, address }) => {
@@ -201,8 +203,7 @@ export type SetupProblem =
         | "wanAddress"
         | "gateway"
         | "nameServerRequired"
-        | "username"
-        | "password"
+        | "accountCharacters"
         | "lanPort"
         | "lanAddress"
         | "hostName"
@@ -210,13 +211,25 @@ export type SetupProblem =
     }
   | { key: "vlan" | "prefixLength" | "lanPrefix"; values: NumberRange }
   | { key: "nameServer"; values: { value: string } }
-  | { key: "tooLong"; values: { max: number } }
+  | { key: "nameServerCount"; values: { max: number } }
+  | { key: "account"; problem: AuthenticationProblem }
   | { key: "lanOverlap"; values: { name: string } };
 
 const nameServersOf = (draft: SetupDraft) => withPendingValue(draft.nameServers, draft.nameServerTyped, canonicalAddress);
 
-/** A PPPoE account value the router takes: ASCII with no quote. */
-const isCredential = (value: string) => /^[\x20-\x7e]+$/.test(value) && quoteIn(value) === null;
+const NO_ACCOUNT = { username: "", password: "" };
+
+/** The PPPoE page's own check, and what no account may hold: see `CREDENTIAL` in the backend's router. */
+function accountProblem({ username, password }: SetupDraft, limits: RouterSetupOffer["limits"]): SetupProblem | null {
+  if (username === "" || password === "") return { key: "account", problem: { key: "authenticationIncomplete" } };
+  const problem = authenticationProblem({ username, password }, NO_ACCOUNT, {
+    username: limits.authentication_username ?? null,
+    password: limits.authentication_password ?? null,
+  });
+  if (problem) return { key: "account", problem };
+  const barred = [username, password].some((value) => quoteIn(value) !== null || !/^[^\\\x00-\x1f\x7f]+$/.test(value));
+  return barred ? { key: "accountCharacters" } : null;
+}
 
 function wanProblem(offer: RouterSetupOffer, draft: SetupDraft): SetupProblem | null {
   const { ranges, limits } = offer;
@@ -225,23 +238,22 @@ function wanProblem(offer: RouterSetupOffer, draft: SetupDraft): SetupProblem | 
     return { key: "vlan", values: ranges.vlan };
   }
   if (draft.mode === "static") {
-    const network = networkOf(draft.wanAddress);
-    if (!network || !isHost(network)) return { key: "wanAddress" };
-    const gateway = networkOf(`${draft.gateway.trim()}/32`);
-    if (!gateway || !overlaps(gateway, network) || gateway.host === network.host) return { key: "gateway" };
+    const network = hostNetwork(draft.wanAddress);
+    if (!network) return { key: "wanAddress" };
+    const typed = draft.gateway.trim();
+    const gateway = networkOf(`${typed}/32`);
+    if (!gateway || !overlaps(gateway, network) || typed === draft.wanAddress.trim().split("/")[0]) return { key: "gateway" };
     const servers = nameServersOf(draft);
-    const invalid = servers.find((server) => !isIPAddress(server));
+    const invalid = servers.find((server) => !isHostAddress(server));
     if (invalid !== undefined) return { key: "nameServer", values: { value: invalid } };
     if (servers.length === 0) return { key: "nameServerRequired" };
+    if (limits.name_servers !== undefined && servers.length > limits.name_servers) {
+      return { key: "nameServerCount", values: { max: limits.name_servers } };
+    }
   }
   if (draft.mode === "pppoe") {
-    if (!isCredential(draft.username)) return { key: "username" };
-    if (!isCredential(draft.password)) return { key: "password" };
-    const long = [
-      [draft.username, limits.authentication_username],
-      [draft.password, limits.authentication_password],
-    ].find(([value, max]) => max !== undefined && String(value).length > Number(max));
-    if (long) return { key: "tooLong", values: { max: Number(long[1]) } };
+    const problem = accountProblem(draft, limits);
+    if (problem) return problem;
   }
   // `inRange` takes a blank, which is an unset leaf elsewhere; here it is a length left out.
   const length = wholeText(draft.prefixLength);
@@ -253,8 +265,8 @@ function wanProblem(offer: RouterSetupOffer, draft: SetupDraft): SetupProblem | 
 
 function lanProblem(offer: RouterSetupOffer, draft: SetupDraft): SetupProblem | null {
   if (draft.lanPort === "" || draft.lanPort === draft.wanPort) return { key: "lanPort" };
-  const network = networkOf(lanAddressOf(offer, draft));
-  if (!network || !isHost(network)) return { key: "lanAddress" };
+  const network = hostNetwork(lanAddressOf(offer, draft));
+  if (!network) return { key: "lanAddress" };
   const range = offer.ranges.lan_prefix;
   if (range && !inRange(String(network.length), range)) return { key: "lanPrefix", values: range };
   const other = otherNetworks(offer, draft).find((candidate) => overlaps(candidate.network, network));
@@ -322,33 +334,32 @@ export type SectionId = (typeof SECTION_IDS)[number];
 /** A part this version has a name for. */
 export const isSectionId = (id: string): id is SectionId => (SECTION_IDS as readonly string[]).includes(id);
 
-/** The pages a part can be edited on later, as keys of the `navigation` messages. */
-export type SetupPage =
-  | "interfaces" | "staticFailover" | "dhcpServer" | "dnsForwarding" | "nat" | "flowtables" | "globalOptions"
-  | "policies" | "zones" | "groups" | "routerAdvert" | "system" | "ntp";
+/** A page of the menu by its titles in `lib/navigation.ts`, the group it is in first. */
+export type SetupPage = readonly string[];
 
+const INTERFACES: SetupPage = ["Interfaces"];
 const SECTION_PAGES: Record<SectionId, SetupPage[]> = {
-  wan: ["interfaces"],
-  route: ["staticFailover"],
-  lan: ["interfaces"],
-  dhcp: ["dhcpServer"],
-  dns: ["dnsForwarding"],
-  nat: ["nat"],
-  offload: ["flowtables"],
-  firewall: ["policies"],
-  ipv6: ["routerAdvert"],
-  system: ["system"],
-  ntp: ["ntp"],
+  wan: [INTERFACES],
+  route: [["Routing", "Static & Failover"]],
+  lan: [INTERFACES],
+  dhcp: [["Service", "DHCP Server"]],
+  dns: [["Service", "DNS Forwarding"]],
+  nat: [["NAT"]],
+  offload: [["Firewall", "Flowtables"]],
+  firewall: [["Firewall", "Policies"]],
+  ipv6: [["Service", "Router Advert"]],
+  system: [["System"]],
+  ntp: [["Service", "NTP"]],
 };
 
 /** The pages whose settings these commands of a part are. */
 export function sectionPages(id: SectionId, commands: string[]): SetupPage[] {
   const has = (path: string) => commands.some((command) => command.startsWith(`set ${path} `));
   const pages = [...SECTION_PAGES[id]];
-  if (id === "offload" && has("firewall global-options")) pages.push("globalOptions");
-  if (id === "offload" && has("interfaces ethernet")) pages.push("interfaces");
-  if (id === "firewall" && has("firewall zone")) pages.push("zones");
-  if (id === "firewall" && has("firewall group")) pages.push("groups");
+  if (id === "offload" && has("firewall global-options")) pages.push(["Firewall", "Global Options"]);
+  if (id === "offload" && has("interfaces ethernet")) pages.push(INTERFACES);
+  if (id === "firewall" && has("firewall zone")) pages.push(["Firewall", "Zones"]);
+  if (id === "firewall" && has("firewall group")) pages.push(["Firewall", "Groups"]);
   return pages;
 }
 
@@ -363,9 +374,11 @@ const REASON_KEYS = {
   lan_port: "lanPort",
   lan_overlap: "lanOverlap",
   cut_off: "cutOff",
+  source_lan: "sourceLan",
   route_unsafe: "routeUnsafe",
   source_unknown: "sourceUnknown",
   unzoned: "unzoned",
+  outside_zones: "outsideZones",
   ui_elsewhere: "uiElsewhere",
   no_hardware_offload: "noHardwareOffload",
   outcome_unknown: "outcomeUnknown",

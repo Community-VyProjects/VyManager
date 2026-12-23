@@ -15,6 +15,7 @@ from fastapi import HTTPException
 import candidate_state
 import commit_confirm_state
 import config_commits
+import config_revisions
 import device_keys
 import router_access
 import ssh_key_manager
@@ -697,6 +698,32 @@ def test_the_plan_is_made_from_the_router_itself_not_from_what_is_pending(stored
 def apply(svc, operations=None) -> Any:
     commit, confirm = router_access.apply(svc, ALICE, lambda config: GRAPHQL_OPS if operations is None else operations)
     return (commit.status, commit.reason, commit.detail), (confirm.status, confirm.reason)
+
+
+def test_a_change_of_another_page_is_filed_under_it_and_its_timer_is_left_to_the_caller(reached, history, monkeypatch):
+    """``commit_change``: what the first-run setup commits with. It decides from the router as it is now."""
+    staged = []
+    execute = reached.execute_batch
+
+    def staging(changes):
+        staged.append((candidate_state.staging_feature.get(), config_revisions.base.get()))
+        return execute(changes)
+
+    monkeypatch.setattr(reached, "execute_batch", staging)
+    page = config_revisions.base.set("the revision a page was built from")
+    try:
+        outcome = router_access.commit_change(reached, ALICE, lambda config: GRAPHQL_OPS, "router-setup")
+        nothing = router_access.commit_change(reached, ALICE, lambda config: [], "router-setup")
+        why = router_access.Failure("cut_off", "eth0: 192.0.2.1")
+        refused = router_access.commit_change(reached, ALICE, lambda config: why, "router-setup")
+        assert config_revisions.base.get() == "the revision a page was built from"
+    finally:
+        config_revisions.base.reset(page)
+
+    assert staged == [("router-setup", None)]
+    assert isinstance(outcome, vyos_service.StagedCommit) and outcome.committed and outcome.confirm_until is None
+    assert (nothing, refused) == (None, why)
+    assert reached.device.commits == [GRAPHQL_OPS] and pending_ids() == [] and len(history) == 1
 
 
 def test_nothing_to_send_is_nothing_staged(reached, history):

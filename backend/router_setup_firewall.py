@@ -66,6 +66,9 @@ class _Rule:
     port: str = ""
     icmp: str = ""
     limit: str = ""
+    destination: str = ""
+    # Only connections a destination NAT rule sent here.
+    published: bool = False
     states: Tuple[str, ...] = ()
     group: bool = False
 
@@ -137,7 +140,9 @@ def _from_lan(network: Network, family: str) -> List[_Rule]:
 def _from_wan(network: Network, family: str) -> List[_Rule]:
     rules = [_ping(family, "Ping from the WAN", PING_RATE)]
     if family == IPV6 and network.ipv6:
-        rules.append(_Rule("DHCPv6 replies from the WAN", protocol="udp", port="546"))
+        # They come to the link-local address, which nobody beyond the provider's link can send to.
+        # The provider's server may answer from any address of its own.
+        rules.append(_Rule("DHCPv6 replies from the WAN", protocol="udp", port="546", destination="fe80::/10"))
     return rules
 
 
@@ -164,6 +169,10 @@ def _write(builder: FirewallFamilyBatchBuilder, chain: str, rules: Sequence[_Rul
             builder.set_rule_destination_port(*at, rule.port, custom)
         if rule.icmp:
             builder.set_rule_icmp_type_name(*at, rule.icmp, custom)
+        if rule.destination:
+            builder.set_rule_destination_address(*at, rule.destination, custom)
+        if rule.published:
+            builder.set_rule_connection_status_nat(*at, "destination", custom)
         if rule.limit:
             builder.set_rule_limit_rate(*at, rule.limit, custom)
         if rule.group:
@@ -189,7 +198,11 @@ def _simple(builder: FirewallFamilyBatchBuilder, network: Network, states: Seque
         to_router.append(_Rule("VyManager on this router", inbound=network.stack))
         through += [
             _Rule("VyManager on this router", inbound=network.stack),
-            _Rule("LAN to VyManager on this router", inbound=network.lan, outbound=network.stack, protocol="tcp"),
+            # What the installer publishes, not the database and the other ports beside it.
+            _Rule(
+                "LAN to VyManager on this router", inbound=network.lan, outbound=network.stack, protocol="tcp",
+                published=True,
+            ),
         ]
     for chain, rules in (("input", to_router), ("forward", through)):
         builder.set_base_chain_default_action(chain, "drop")
@@ -210,7 +223,8 @@ def _rulesets(network: Network, family: str) -> Dict[Tuple[str, str], Optional[L
     if network.stack:
         pairs.update({
             (STACK, LOCAL): None, (STACK, WAN): None, (STACK, LAN): None, (LOCAL, STACK): None,
-            (LAN, STACK): [_Rule("VyManager's page and API", protocol="tcp")],
+            (WAN, STACK): [],  # the answers to what the containers ask of the internet
+            (LAN, STACK): [_Rule("VyManager page and API", protocol="tcp", published=True)],
         })
     return pairs
 

@@ -46,12 +46,13 @@ Config = Dict[str, Any]
 
 # The page the staged change is filed under.
 FEATURE = "router-setup"
-# Every group whose settings the setup may write.
+# Every group whose settings the setup may write, and the one that keeps a commit with a rollback timer.
 FEATURES: Tuple[FeatureGroup, ...] = (
     FeatureGroup.ETHERNET, FeatureGroup.PPPOE, FeatureGroup.STATIC_ROUTES, FeatureGroup.DHCP,
     FeatureGroup.DNS_FORWARDING, FeatureGroup.ROUTER_ADVERT, FeatureGroup.NAT, FeatureGroup.SYSTEM,
     FeatureGroup.NTP, FeatureGroup.FIREWALL_GROUPS, FeatureGroup.FIREWALL_POLICIES,
     FeatureGroup.FIREWALL_ZONES, FeatureGroup.FIREWALL_GLOBAL_OPTIONS, FeatureGroup.FIREWALL_FLOWTABLES,
+    FeatureGroup.CONFIGURATION,
 )
 
 DEFAULT_ROUTE = "0.0.0.0/0"
@@ -72,9 +73,11 @@ WAN_PORT = "wan_port"
 LAN_PORT = "lan_port"
 LAN_OVERLAP = "lan_overlap"
 CUT_OFF = "cut_off"
+SOURCE_LAN = "source_lan"
 ROUTE_UNSAFE = "route_unsafe"
 SOURCE_UNKNOWN = "source_unknown"
 UNZONED = "unzoned"
+OUTSIDE_ZONES = "outside_zones"
 UI_ELSEWHERE = "ui_elsewhere"
 NO_HARDWARE_OFFLOAD = "no_hardware_offload"
 
@@ -153,16 +156,6 @@ class Section(NamedTuple):
 # The router as it is
 # ============================================================================
 
-def _dict(node: Any) -> Dict[str, Any]:
-    return node if isinstance(node, dict) else {}
-
-
-def _values(leaf: Any) -> List[str]:
-    if leaf is None:
-        return []
-    return [str(value) for value in leaf] if isinstance(leaf, (list, dict)) else [str(leaf)]
-
-
 def _catalog(version: str) -> InterfaceCatalogMapper:
     return cast(InterfaceCatalogMapper, CommandMapperRegistry.get_mapper("interface_catalog", version))
 
@@ -184,26 +177,26 @@ def read_interfaces(service: VyOSService) -> Optional[Dict[str, List[str]]]:
     return None if text is None else parse_interface_addresses(text)
 
 
-def hardware_offload(service: VyOSService, ports: Sequence[str]) -> bool:
-    """Whether the driver of each port can offload to hardware. Waits for the router."""
+def hardware_offload(service: VyOSService, ports: Sequence[str]) -> Optional[bool]:
+    """Whether the driver of each port can offload to hardware; None when the router does not say. Waits for the router."""
     catalog = _catalog(service.get_version())
-    return all(
-        HW_OFFLOAD in parse_offload_settings(_show(service, catalog.get_ethernet_offload_show_path(port)) or "")
-        for port in ports
-    )
+    shown = [_show(service, catalog.get_ethernet_offload_show_path(port)) for port in ports]
+    if any(text is None for text in shown):
+        return None
+    return all(HW_OFFLOAD in parse_offload_settings(text or "") for text in shown)
 
 
 def _ethernet(config: Config, name: str) -> Dict[str, Any]:
-    return _dict(_dict(_dict(config.get("interfaces")).get("ethernet")).get(name))
+    return wan_access.as_dict(wan_access.as_dict(wan_access.as_dict(config.get("interfaces")).get("ethernet")).get(name))
 
 
 def ports(router: Router) -> List[Port]:
     """The physical ports the setup can use: not one in a VRF, a bridge or a bond."""
-    configured = _dict(_dict(router.config.get("interfaces")).get("ethernet"))
+    configured = wan_access.as_dict(wan_access.as_dict(router.config.get("interfaces")).get("ethernet"))
     names = set(configured) | {name for name in router.shown if re.fullmatch(r"eth\d+", name)}
     names -= wan_access.bridge_and_bond_members(router.config)
     return [
-        Port(name, node.get("description") or None, _values(node.get("address")), router.shown.get(name, []))
+        Port(name, node.get("description") or None, wan_access.as_values(node.get("address")), router.shown.get(name, []))
         for name in sorted(names, key=lambda name: (len(name), name))
         for node in [_ethernet(router.config, name)] if "vrf" not in node
     ]
@@ -215,16 +208,19 @@ def _has_nat(config: Config, version: str) -> bool:
         rule for rule in nat["destination_rules"]
         if not (is_appliance() and rule["description"] in INSTALLER_NAT)
     ]
-    return bool(published or nat["source_rules"] or nat["static_rules"] or _dict(_dict(config.get("nat")).get("cgnat")))
+    if wan_access.as_dict(config.get("nat66")) or wan_access.as_dict(config.get("nat64")):
+        return True
+    return bool(published or nat["source_rules"] or nat["static_rules"] or wan_access.as_dict(wan_access.as_dict(config.get("nat")).get("cgnat")))
 
 
 def _has_dhcp_server(config: Config, version: str) -> bool:
     mapper = cast(DHCPServerMapper, CommandMapperRegistry.get_mapper("dhcp_server", version))
-    return bool(mapper.parse_config(config).get("shared_networks"))
+    v6 = wan_access.as_dict(config.get("service")).get("dhcpv6-server")
+    return bool(mapper.parse_config(config).get("shared_networks") or v6)
 
 
 def _stack_network(config: Config) -> Dict[str, Any]:
-    return _dict(_dict(_dict(config.get("container")).get("network")).get(STACK_NETWORK_NAME))
+    return wan_access.as_dict(wan_access.as_dict(wan_access.as_dict(config.get("container")).get("network")).get(STACK_NETWORK_NAME))
 
 
 def unconfigured(config: Config, version: str) -> bool:
@@ -255,24 +251,26 @@ def name_server_addresses(name_servers: Sequence[str]) -> List[str]:
 
 
 def _static_default(config: Config) -> Any:
-    return _dict(_dict(_dict(_dict(config.get("protocols")).get("static")).get("route"))).get(DEFAULT_ROUTE)
+    return wan_access.as_dict(wan_access.as_dict(wan_access.as_dict(wan_access.as_dict(config.get("protocols")).get("static")).get("route"))).get(DEFAULT_ROUTE)
 
 
 def default_gateway(config: Config) -> Optional[str]:
     """The next hop of the static default route when it has one."""
-    gateways = list(_dict(_dict(_static_default(config)).get("next-hop")))
+    gateways = list(wan_access.as_dict(wan_access.as_dict(_static_default(config)).get("next-hop")))
     return gateways[0] if len(gateways) == 1 else None
+
+
+def _published(config: Config, version: str) -> List[Dict[str, Any]]:
+    """The rules the installer publishes VyManager with; none but on an appliance."""
+    if not is_appliance():
+        return []
+    nat = cast(NATMapper, CommandMapperRegistry.get_mapper("nat", version)).parse_config(config)
+    return [rule for rule in nat["destination_rules"] if rule["description"] in INSTALLER_NAT]
 
 
 def published_on(config: Config, version: str) -> Optional[str]:
     """On an appliance the interface the installer publishes VyManager on; None when it does not tell, and elsewhere."""
-    if not is_appliance():
-        return None
-    nat = cast(NATMapper, CommandMapperRegistry.get_mapper("nat", version)).parse_config(config)
-    found = {
-        _dict(rule["inbound_interface"]).get("name")
-        for rule in nat["destination_rules"] if rule["description"] in INSTALLER_NAT
-    }
+    found = {wan_access.as_dict(rule["inbound_interface"]).get("name") for rule in _published(config, version)}
     return found.pop() if len(found) == 1 else None
 
 
@@ -288,8 +286,8 @@ class _Link:
         self._at = (port,) if vlan is None else (port, str(vlan))
         self._kind = "interface" if vlan is None else "vif"
         node = _ethernet(config, port)
-        self._present = port in _dict(_dict(config.get("interfaces")).get("ethernet"))
-        self.node = node if vlan is None else _dict(_dict(node.get("vif")).get(str(vlan)))
+        self._present = port in wan_access.as_dict(wan_access.as_dict(config.get("interfaces")).get("ethernet"))
+        self.node = node if vlan is None else wan_access.as_dict(wan_access.as_dict(node.get("vif")).get(str(vlan)))
 
     def _call(self, port_op: str, vlan_op: str, *values: str) -> None:
         getattr(self.builder, port_op if self._kind == "interface" else vlan_op)(*self._at, *values)
@@ -305,18 +303,14 @@ class _Link:
         elif not self._present:
             self.builder.set_interface(*self._at)
 
-    def address(self, wanted: Optional[str]) -> bool:
-        """Give it this IPv4 address or ``dhcp`` in place of what it has, None for none; whether one was taken away.
-
-        IPv6 addresses stay.
-        """
-        present = [value for value in _values(self.node.get("address")) if ":" not in value and value != "dhcpv6"]
+    def address(self, wanted: Optional[str]) -> None:
+        """Give it this IPv4 address or ``dhcp`` in place of what it has, None for none. IPv6 addresses stay."""
+        present = [value for value in wan_access.as_values(self.node.get("address")) if ":" not in value and value != "dhcpv6"]
         for value in present:
             if value != wanted:
                 self._call("delete_interface_address", "delete_vif_address", value)
         if wanted is not None and wanted not in present:
             self._call("set_interface_address", "set_vif_address", wanted)
-        return any(value != wanted for value in present)
 
     def ipv6(self, lan: str, length: int) -> None:
         """Take an address from the provider's router and a prefix from its DHCPv6, with a /64 of it on the LAN."""
@@ -331,9 +325,9 @@ def wan_name(config: Config, wan: Wan) -> str:
     """The interface the internet is on: for PPPoE the one already on that link, else the first free name."""
     if wan.mode is not WanMode.PPPOE:
         return wan.link
-    present = _dict(_dict(config.get("interfaces")).get("pppoe"))
+    present = wan_access.as_dict(wan_access.as_dict(config.get("interfaces")).get("pppoe"))
     for name, node in present.items():
-        if _dict(node).get("source-interface") == wan.link:
+        if wan_access.as_dict(node).get("source-interface") == wan.link:
             return name
     return next(name for name in (f"pppoe{number}" for number in range(len(present) + 1)) if name not in present)
 
@@ -381,7 +375,7 @@ def _pppoe_operations(config: Config, version: str, choice: Choice) -> Operation
     builder.set_authentication_password(name, wan.password)
     builder.set_ip_adjust_mss(name, "clamp-mss-to-pmtu")
     builder.set_ipv6_adjust_mss(name, "clamp-mss-to-pmtu")
-    if "disable" in _dict(_dict(_dict(config.get("interfaces")).get("pppoe")).get(name)):
+    if "disable" in wan_access.as_dict(wan_access.as_dict(wan_access.as_dict(config.get("interfaces")).get("pppoe")).get(name)):
         builder.delete_interface_disable(name)
     if wan.prefix_length is not None:
         builder.set_ipv6_address_autoconf(name)
@@ -505,6 +499,17 @@ def _lan_overlap(router: Router, choice: Choice) -> Optional[Refusal]:
     return None
 
 
+def _holder(router: Router) -> Optional[str]:
+    """The interface with the address VyManager reaches the router on."""
+    return next(
+        (
+            name for name, addresses in router.shown.items()
+            if router.connection.reached in {address.partition("/")[0] for address in addresses}
+        ),
+        None,
+    )
+
+
 def _cut_off(router: Router, choice: Choice) -> Optional[Refusal]:
     """Why the choice would take away the address or the way VyManager reaches the router on, or None.
 
@@ -512,32 +517,89 @@ def _cut_off(router: Router, choice: Choice) -> Optional[Refusal]:
     would be sure to lose the router. What cannot be told is left to the
     commit's rollback timer, so a version without one is refused.
     """
+    gone = _published_address_gone(router, choice)
+    if gone is not None:
+        return gone
     source, reached = router.connection
     has_timer = supports_commit_confirm(router.version)
     if source is None or reached is None:
         return None if has_timer else Refusal(SOURCE_UNKNOWN)
-    wan = choice.wan
-    holder = next(
-        (name for name, addresses in router.shown.items() if reached in {address.partition("/")[0] for address in addresses}),
-        None,
-    )
-    if holder == choice.lan_port and reached != str(choice.lan_address.ip):
-        return Refusal(CUT_OFF, f"{holder}: {reached}")
-    if holder in (wan.port, wan.link):
-        link = _Link(router.config, router.version, wan.port, None if holder == wan.port else wan.vlan)
-        configured = {value.partition("/")[0] for value in _values(link.node.get("address"))}
-        kept = holder == wan.link and (
-            wan.mode is WanMode.DHCP and reached not in configured
-            or wan.address is not None and reached == str(wan.address.ip)
-        )
-        if ":" not in reached and not kept:
+    holder = _holder(router)
+    # IPv6 addresses stay on their ports, and so does the way back to an IPv6 source.
+    if ":" not in reached:
+        if not _keeps(router, choice, holder, reached):
             return Refusal(CUT_OFF, f"{holder}: {reached}")
-    if choice.zones and not is_appliance() and holder not in (choice.lan_port, wan.link):
+        way = _way_back(router, choice, holder, source)
+        if way is not None:
+            return way
+    # The zone's member is the interface the internet is on: with PPPoE not the port under it.
+    if choice.zones and not is_appliance() and holder not in (choice.lan_port, wan_name(router.config, choice.wan)):
         return Refusal(UNZONED, f"{holder}: {reached}" if holder else reached)
-    direct = any(ip_address(source) in network for _name, network in _networks(router, set()))
-    if not has_timer and not direct and _default_route(router.config, router.version, wan.gateway):
+    return None
+
+
+def _published_address_gone(router: Router, choice: Choice) -> Optional[Refusal]:
+    """An appliance's page is published on one address of the LAN port, which has to stay."""
+    for rule in _published(router.config, router.version):
+        address = wan_access.as_dict(rule["destination"]).get("address")
+        if address and ":" not in address and address != str(choice.lan_address.ip):
+            return Refusal(CUT_OFF, f"{choice.lan_port}: {address}")
+    return None
+
+
+def _keeps(router: Router, choice: Choice, holder: Optional[str], reached: str) -> bool:
+    """Whether the interface keeps the IPv4 address VyManager uses."""
+    wan = choice.wan
+    if holder == choice.lan_port:
+        return reached == str(choice.lan_address.ip)
+    if holder not in (wan.port, wan.link):
+        return True
+    if holder != wan.link:
+        return False
+    if wan.address is not None:
+        return reached == str(wan.address.ip)
+    link = _Link(router.config, router.version, wan.port, wan.vlan)
+    configured = {value.partition("/")[0] for value in wan_access.as_values(link.node.get("address"))}
+    # A lease goes on; an address set by hand gives way to DHCP.
+    return wan.mode is WanMode.DHCP and reached not in configured
+
+
+def _way_back(router: Router, choice: Choice, holder: Optional[str], source: str) -> Optional[Refusal]:
+    """Whether the router's answers to an IPv4 source would leave on another way than today."""
+    wan, lan, address = choice.wan, choice.lan_address.network, ip_address(source)
+    now = {name for name, network in _networks(router, set()) if address in network}
+    if holder == choice.lan_port:
+        # A neighbour on the LAN has to stay one; a source behind another router of the LAN is routed as before.
+        if holder in now and address not in lan:
+            return Refusal(SOURCE_LAN, source)
+    elif address in lan:
+        return Refusal(SOURCE_LAN, source)
+    if supports_commit_confirm(router.version):
+        return None
+    if wan.address is not None:
+        now.discard(wan.link)
+        if address in wan.address.network:
+            now.add(wan.link)
+    changed = bool(_default_route(router.config, router.version, wan.gateway))
+    was_neighbour = any(address in network for name, network in _networks(router, set()) if name == wan.link)
+    if not now and (changed or was_neighbour):
         return Refusal(ROUTE_UNSAFE, source)
     return None
+
+
+def _outside_zones(router: Router, choice: Choice) -> Optional[Refusal]:
+    """The interfaces with an address that no zone would have as a member.
+
+    A zone's rules are for traffic into it: what the WAN sends to an
+    interface in none would be forwarded unfiltered.
+    """
+    wan = choice.wan
+    inside = {choice.lan_port, wan.port, wan.link, wan_name(router.config, wan), f"pod-{STACK_NETWORK_NAME}"}
+    left = [
+        name for name, addresses in router.shown.items()
+        if name not in inside and any(not ip_interface(address).is_loopback for address in addresses)
+    ]
+    return Refusal(OUTSIDE_ZONES, ", ".join(left)) if choice.zones and left else None
 
 
 def refusal(router: Router, choice: Choice) -> Optional[Refusal]:
@@ -552,7 +614,7 @@ def refusal(router: Router, choice: Choice) -> Optional[Refusal]:
     published = published_on(router.config, router.version)
     if published is not None and published != choice.lan_port:
         return Refusal(UI_ELSEWHERE, published)
-    return _lan_overlap(router, choice) or _cut_off(router, choice)
+    return _lan_overlap(router, choice) or _cut_off(router, choice) or _outside_zones(router, choice)
 
 
 def _firewall_operations(router: Router, choice: Choice) -> Operations:
@@ -560,8 +622,8 @@ def _firewall_operations(router: Router, choice: Choice) -> Operations:
     source = router.connection.source
     groups: Operations = []
     families = wan_access.lets_in(config, version)
-    # One on the LAN has the LAN's rules, and an appliance's own containers have theirs.
-    if source is not None and not is_appliance() and ip_address(source) not in choice.lan_address.network:
+    # One that comes in on the LAN port has the LAN's rules, and an appliance's own containers have theirs.
+    if source is not None and not is_appliance() and _holder(router) != choice.lan_port:
         groups = wan_access.group_operations(config, version, source)
         families.add(firewall.IPV6 if ":" in source else firewall.IPV4)
     network = firewall.Network(
@@ -580,7 +642,7 @@ def _offload_operations(router: Router, choice: Choice) -> Operations:
     builder = EthernetInterfaceBuilderMixin(router.version)
     if choice.hardware_offload:
         for port in ports_used:
-            if HW_OFFLOAD not in _dict(_ethernet(router.config, port).get("offload")):
+            if HW_OFFLOAD not in wan_access.as_dict(_ethernet(router.config, port).get("offload")):
                 builder.set_offload_hw_tc_offload(port)
     return [
         *builder.get_operations(),

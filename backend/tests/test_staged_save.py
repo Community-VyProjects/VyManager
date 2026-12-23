@@ -950,3 +950,12 @@ def test_a_large_save_the_router_refuses_is_not_staged(stored, staging, monkeypa
 
     assert response.status == 400 and "Value validation failed" in str(response.error)
     assert candidate_state.pending("inst-stage") == ()
+
+
+def test_a_large_commit_is_given_that_time_too(stored, posted, monkeypatch):
+    """Without a rollback timer as well: giving up on it would leave the outcome unknown."""
+    monkeypatch.setattr("vyos_service.api_cert.post", lambda url, data, verify, timeout: (posted.append(timeout), _Answer())[1])
+
+    assert service().execute_batch(_name_servers(200)).status == 200
+
+    assert posted == [(10, 200)]

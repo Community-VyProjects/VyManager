@@ -8,12 +8,13 @@ import pytest
 import appliance_mode
 import router_access
 import router_setup
-import router_setup_firewall as firewall
 import wan_access
 
 VERSIONS = ["1.4", "1.5"]
 ME, GATEWAY, ADDRESS = "192.0.2.10", "198.51.100.1", "198.51.100.2"
+# VyManager behind another router of the LAN, and one that comes in from the internet.
 OWN = wan_access.ApiConnection(source=ME, reached="192.168.1.1")
+OUTSIDE = wan_access.ApiConnection(source=ME, reached=ADDRESS)
 
 
 def config(**top: Any) -> Any:
@@ -30,6 +31,11 @@ def router(version: str = "1.5", made: Any = None, connection: Any = OWN, **show
         made or config(), version,
         {"eth0": [], "eth1": ["192.168.1.1/24"], "lo": ["127.0.0.1/8", "::1/128"], **shown}, connection,
     )
+
+
+def outside(version: str = "1.5", made: Any = None) -> router_setup.Router:
+    """A router VyManager reaches on the WAN's own address."""
+    return router(version, made, OUTSIDE, eth0=[f"{ADDRESS}/24"])
 
 
 def choice(wan: Any = None, **changed: Any) -> router_setup.Choice:
@@ -89,6 +95,8 @@ def test_it_is_offered_to_a_router_with_no_firewall_nat_or_dhcp_server(version):
 @pytest.mark.parametrize("top", [
     {"nat": {"source": {"rule": {"10": {"outbound-interface": {"name": "eth0"}}}}}},
     {"nat": {"destination": {"rule": {"10": {"description": "VyManager UI"}}}}},  # no appliance: a user's own rule
+    {"nat66": {"source": {"rule": {"10": {}}}}},
+    {"service": {"https": {}, "dhcpv6-server": {"shared-network-name": {"X": {}}}}},
     {"service": {"https": {}, "dhcp-server": {"shared-network-name": {"X": {"subnet": {}}}}}},
     {"firewall": {"ipv4": {"input": {"filter": {"default-action": "drop"}}}}},
     {"firewall": {"ipv4": {"forward": {"filter": {"rule": {"5": {"action": "accept"}}}}}}},
@@ -272,15 +280,16 @@ def test_the_wan_gets_ping_at_a_rate_and_dhcpv6_replies_and_nothing_else(version
 
 
 def test_vymanagers_own_address_keeps_api_and_ssh_from_wherever_it_comes():
-    sent = parts(router(), choice())["firewall"]
+    sent = parts(outside(), choice())["firewall"]
 
     assert f"set firewall group address-group VYMANAGER address {ME}" in sent
     assert {"source group address-group VYMANAGER", "destination port 443,22", "action accept"} <= next(
         rule for rule in _rules(sent, "ipv4 input filter").values() if "source group address-group VYMANAGER" in rule
     )
-    # On the LAN it has the LAN's rules.
-    inside = router(connection=wan_access.ApiConnection("192.168.1.50", "192.168.1.1"))
-    assert not any("VYMANAGER" in line for line in every(inside, choice()))
+    # What comes in on the LAN port has the LAN's rules, a neighbour or not.
+    for source in ("192.168.1.50", ME):
+        inside = router(connection=wan_access.ApiConnection(source, "192.168.1.1"))
+        assert not any("VYMANAGER" in line for line in every(inside, choice()))
 
 
 def test_the_wan_limits_rules_make_way_and_its_group_stays():
@@ -291,7 +300,7 @@ def test_the_wan_limits_rules_make_way_and_its_group_stays():
             "10": {"description": wan_access.ACCEPT_DESCRIPTION}, "11": {"description": wan_access.DROP_DESCRIPTION},
         }}}},
     })
-    sent = parts(router(made=limited), choice())["firewall"]
+    sent = parts(outside(made=limited), choice())["firewall"]
 
     assert "delete firewall ipv4 input filter rule 10" in sent and "delete firewall ipv4 input filter rule 11" in sent
     assert f"set firewall group address-group VYMANAGER address {ME}" in sent
@@ -333,12 +342,14 @@ def test_an_appliance_keeps_its_page_and_containers_reachable(version, zones):
 
     if zones:
         assert any(line.startswith("set firewall zone VYMANAGER ") and line.endswith(" pod-vymanager") for line in sent)
-        assert "set firewall ipv4 name LAN-VYMANAGER rule 10 action accept" in sent or version == "1.4"
+        opened = [rule for rule in _rules(sent, "ipv4 name LAN-VYMANAGER").values() if not any("state " in line for line in rule)]
     else:
         rules = _rules(sent, "ipv4 forward filter").values()
-        assert any({"inbound-interface name eth1", "outbound-interface name pod-vymanager", "action accept"} <= r for r in rules)
+        opened = [r for r in rules if "outbound-interface name pod-vymanager" in r]
         assert any("inbound-interface name pod-vymanager" in r for r in _rules(sent, "ipv4 input filter").values())
-    assert not any("nat destination" in line or line.split()[1] == "container" for line in sent)
+    # Only what the installer publishes: the database listens on that network too.
+    assert len(opened) == 1 and {"action accept", "protocol tcp", "connection-status nat destination"} <= opened[0]
+    assert not any(line.startswith(("set nat destination", "delete nat destination")) or line.split()[1] == "container" for line in sent)
 
 
 # ---------------------------------------------------------------------------
@@ -406,5 +417,118 @@ def test_a_router_set_up_meanwhile_is_refused():
     assert refused(router(made=config(firewall={"zone": {"LAN": {}}})), choice()) == router_setup.NOT_OFFERED
 
 
-def test_the_flowtable_name_is_the_one_the_rules_use():
-    assert firewall.FLOWTABLE == "FT-SETUP"
+@pytest.mark.parametrize("version", VERSIONS)
+def test_a_source_in_the_lans_network_that_comes_in_elsewhere_is_refused(version):
+    """The router would answer it on the LAN."""
+    elsewhere = router(
+        version, connection=wan_access.ApiConnection("192.168.1.50", ADDRESS), eth0=[f"{ADDRESS}/24"],
+    )
+
+    assert refused(elsewhere, choice()) == router_setup.SOURCE_LAN
+    assert refused(elsewhere, choice(lan_address=IPv4Interface("192.168.5.1/24"))) is None
+
+
+@pytest.mark.parametrize("version", VERSIONS)
+def test_a_lan_that_shrinks_away_from_its_neighbour_is_refused(version):
+    neighbour = router(version, connection=wan_access.ApiConnection("192.168.1.50", "192.168.1.1"))
+
+    assert refused(neighbour, choice(lan_address=IPv4Interface("192.168.1.1/28"))) == router_setup.SOURCE_LAN
+    assert refused(neighbour, choice(lan_address=IPv4Interface("192.168.1.1/25"))) is None
+
+
+def test_a_wan_that_shrinks_away_from_its_neighbour_needs_a_rollback_timer():
+    small = router_setup.Wan(
+        "eth0", router_setup.WanMode.STATIC, address=IPv4Interface(f"{ADDRESS}/30"), gateway=GATEWAY,
+        name_servers=("9.9.9.9",),
+    )
+    routed = config(protocols={"static": {"route": {"0.0.0.0/0": {"next-hop": {GATEWAY: {}}}}}})
+    near = wan_access.ApiConnection("198.51.100.200", ADDRESS)
+
+    assert refused(router("1.4", routed, near, eth0=[f"{ADDRESS}/24"]), choice(small)) == router_setup.ROUTE_UNSAFE
+    assert refused(router("1.4", routed, near, eth0=[f"{ADDRESS}/24"]), choice(STATIC)) is None
+    assert refused(router("1.5", routed, near, eth0=[f"{ADDRESS}/24"]), choice(small)) is None
+
+
+def test_ipv6_access_is_not_touched_by_the_ipv4_settings():
+    """IPv6 addresses stay on their ports, and the IPv4 default route is not the way back."""
+    routed = config(protocols={"static": {"route": {"0.0.0.0/0": {"next-hop": {"192.168.1.254": {}}}}}})
+    over_lan = router(
+        "1.4", routed, wan_access.ApiConnection("2001:db8::9", "2001:db8:1::1"),
+        eth1=["192.168.1.1/24", "2001:db8:1::1/64"],
+    )
+
+    assert refused(over_lan, choice(lan_address=IPv4Interface("10.0.0.1/24"))) is None
+
+
+def test_the_port_under_pppoe_is_in_no_zone():
+    over_port = router(
+        connection=wan_access.ApiConnection("2001:db8::9", "2001:db8:1::1"), eth0=["2001:db8:1::1/64"],
+    )
+
+    assert refused(over_port, choice(PPPOE, zones=True)) == router_setup.UNZONED
+    assert refused(over_port, choice(PPPOE)) is None
+
+
+@pytest.mark.parametrize("version", VERSIONS)
+def test_zones_are_refused_while_another_interface_would_be_outside_them(version):
+    """The WAN could reach it: a zone filters what goes into the zone."""
+    third = router(version, eth2=["10.9.9.1/24"], TVRF=["::1/128"])
+
+    found = router_setup.sections(third, choice(zones=True))
+    assert found == router_setup.Refusal(router_setup.OUTSIDE_ZONES, "eth2")
+    assert refused(third, choice()) is None
+    assert refused(router(version, TVRF=["::1/128"]), choice(zones=True)) is None
+
+
+@pytest.mark.usefixtures("appliance")
+@pytest.mark.parametrize("version", VERSIONS)
+def test_the_address_an_appliances_page_is_published_on_has_to_stay(version):
+    made = installed()
+    made["nat"]["destination"]["rule"]["9000"]["destination"] = {"address": "192.168.1.1", "port": "443"}
+    inside = wan_access.ApiConnection("172.31.255.3", "172.31.255.1")
+    on = router(version, made, inside, **{"pod-vymanager": ["172.31.255.1/24"]})
+
+    assert refused(on, choice(lan_address=IPv4Interface("10.0.0.1/24"))) == router_setup.CUT_OFF
+    assert refused(on, choice()) is None
+    assert refused(on, choice(zones=True)) is None
+
+
+@pytest.mark.parametrize("version", VERSIONS)
+@pytest.mark.parametrize("zones", [False, True])
+def test_dhcpv6_replies_are_taken_on_the_link_local_address_only(version, zones):
+    wan = router_setup.Wan("eth0", router_setup.WanMode.DHCP, prefix_length=56)
+    sent = every(router(version), choice(wan, zones=zones))
+    chain = "ipv6 name WAN-LOCAL" if zones else "ipv6 input filter"
+
+    (reply,) = [rule for rule in _rules(sent, chain).values() if "destination port 546" in rule]
+    assert "destination address fe80::/10" in reply
+
+
+@pytest.mark.usefixtures("appliance")
+@pytest.mark.parametrize("version", VERSIONS)
+@pytest.mark.parametrize("zones", [False, True])
+def test_no_value_the_setup_makes_holds_a_quote(version, zones):
+    """VyOS refuses one in any value, and the whole setup with it."""
+    wan = router_setup.Wan("eth0", router_setup.WanMode.PPPOE, vlan=35, username="me", password="x", prefix_length=56)
+    found = router_setup.sections(router(version, installed()), choice(wan, zones=zones))
+    assert not isinstance(found, router_setup.Refusal)
+
+    values = [part for section in found for operation in section.operations for part in operation["path"]]
+    assert values and not [value for value in values if "'" in value or '"' in value]
+
+
+@pytest.mark.usefixtures("appliance")
+def test_every_zone_pair_that_is_let_through_also_lets_the_answers_back():
+    """1.4 has no global state policy: a pair with no ruleset drops the answers too."""
+    sent = every(router("1.4", installed()), choice(zones=True))
+
+    opened = {
+        tuple(line.split()[4].split("-")) for line in sent
+        if line.startswith("set firewall ipv4 name ") and line.endswith("action accept")
+    }
+    for source, target in opened:
+        back = f"{target}-{source}"
+        assert (
+            f"set firewall ipv4 name {back} default-action accept" in sent
+            or f"set firewall ipv4 name {back} rule 10 state established" in sent
+        ), back

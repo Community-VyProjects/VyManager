@@ -97,11 +97,11 @@ def _family_of(address: str) -> str:
 # The router's interfaces
 # ============================================================================
 
-def _dict(node: Any) -> Dict[str, Any]:
+def as_dict(node: Any) -> Dict[str, Any]:
     return node if isinstance(node, dict) else {}
 
 
-def _values(leaf: Any) -> List[str]:
+def as_values(leaf: Any) -> List[str]:
     if leaf is None:
         return []
     return [str(value) for value in leaf] if isinstance(leaf, (list, dict)) else [str(leaf)]
@@ -110,15 +110,15 @@ def _values(leaf: Any) -> List[str]:
 def _with_vlans(name: str, node: Dict[str, Any]) -> Iterator[Tuple[str, Dict[str, Any]]]:
     yield name, node
     for kind in ("vif", "vif-s", "vif-c"):
-        for vlan, child in _dict(node.get(kind)).items():
-            yield from _with_vlans(f"{name}.{vlan}", _dict(child))
+        for vlan, child in as_dict(node.get(kind)).items():
+            yield from _with_vlans(f"{name}.{vlan}", as_dict(child))
 
 
 def _interfaces(config: Config) -> Iterator[Tuple[str, str, Dict[str, Any]]]:
     """Every configured interface and VLAN, with the type it is configured under and its node."""
-    for kind, named in _dict(config.get("interfaces")).items():
-        for name, node in _dict(named).items():
-            for full_name, full_node in _with_vlans(name, _dict(node)):
+    for kind, named in as_dict(config.get("interfaces")).items():
+        for name, node in as_dict(named).items():
+            for full_name, full_node in _with_vlans(name, as_dict(node)):
                 yield kind, full_name, full_node
 
 
@@ -126,7 +126,7 @@ def bridge_and_bond_members(config: Config) -> Set[str]:
     return {
         member
         for kind, _name, node in _interfaces(config) if kind in ("bridge", "bonding")
-        for member in _values(_dict(node.get("member")).get("interface"))
+        for member in as_values(as_dict(node.get("member")).get("interface"))
     }
 
 
@@ -141,7 +141,7 @@ def interfaces(config: Config) -> List[InterfaceName]:
     members = bridge_and_bond_members(config)
     for kind, _name, node in every:
         if kind == "pppoe":
-            members.update(_values(node.get("source-interface")))
+            members.update(as_values(node.get("source-interface")))
     return sorted(
         (
             InterfaceName(name=name, type=kind, description=node.get("description") or None)
@@ -238,10 +238,10 @@ class _Rule:
         self.enabled = "disable" not in node
         self.action = str(node.get("action") or "")
         self._source = node.get("source") or None
-        self._states = _values(node.get("state"))
+        self._states = as_values(node.get("state"))
         self._protocol = str(node.get("protocol") or "")
-        self._inbound = _dict(node.get("inbound-interface"))
-        self._destination = _dict(node.get("destination"))
+        self._inbound = as_dict(node.get("inbound-interface"))
+        self._destination = as_dict(node.get("destination"))
         # Nothing but the source, the interface, the protocol and the port narrows it.
         self._plain = (
             set(node) <= _READ_LEAVES and not self._states
@@ -317,7 +317,7 @@ class _Family:
 
 
 def _input_filter(config: Config, family: str) -> Dict[str, Any]:
-    return _dict(_dict(_dict(_dict(config.get("firewall")).get(family)).get(CHAIN)).get("filter"))
+    return as_dict(as_dict(as_dict(as_dict(config.get("firewall")).get(family)).get(CHAIN)).get("filter"))
 
 
 def _families(config: Config, version: str) -> List[_Family]:
@@ -329,7 +329,7 @@ def _families(config: Config, version: str) -> List[_Family]:
         # Read as the router holds it: _Rule has to see every leaf of a rule, also one no parser knows.
         chain = _input_filter(config, family)
         rules = sorted(
-            (_Rule(number, _dict(node)) for number, node in _dict(chain.get("rule")).items()),
+            (_Rule(number, as_dict(node)) for number, node in as_dict(chain.get("rule")).items()),
             key=lambda rule: rule.number,
         )
         group = next((group for group in groups[key] if group["name"] == GROUP), {"members": [], "included_groups": []})
@@ -374,8 +374,8 @@ def own_rules(config: Config) -> Dict[str, List[int]]:
     """The input filter rules that carry the limit's own descriptions, by family."""
     return {
         family: sorted(
-            int(number) for number, node in _dict(_input_filter(config, family).get("rule")).items()
-            if _dict(node).get("description") in (ACCEPT_DESCRIPTION, DROP_DESCRIPTION)
+            int(number) for number, node in as_dict(_input_filter(config, family).get("rule")).items()
+            if as_dict(node).get("description") in (ACCEPT_DESCRIPTION, DROP_DESCRIPTION)
         )
         for family in FAMILIES
     }

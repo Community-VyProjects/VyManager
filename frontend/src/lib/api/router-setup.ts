@@ -20,7 +20,7 @@ export interface RouterSetupPort {
 export interface RouterSetupOffer {
   offered: boolean;
   ports: RouterSetupPort[];
-  /** Every address the router has now, with the interface it is on. */
+  /** The addresses of the Ethernet and PPPoE interfaces. */
   addresses: { interface: string; address: string }[];
   /** The interface an appliance publishes VyManager on: the LAN has to be that one. */
   published_on: string | null;
@@ -30,7 +30,7 @@ export interface RouterSetupOffer {
   name_servers: string[];
   default_gateway: string | null;
   ranges: { vlan?: NumberRange; lan_prefix?: NumberRange; prefix_length?: NumberRange };
-  limits: { authentication_username?: number; authentication_password?: number };
+  limits: { authentication_username?: number; authentication_password?: number; name_servers?: number };
   /** The commit gets a rollback timer: it is taken back unless it is confirmed. */
   rollback: boolean;
 }

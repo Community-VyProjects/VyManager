@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { ArrowLeft, ArrowRight, Check, Loader2, Wand2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -26,11 +26,14 @@ import { configService } from "@/lib/api/config";
 import {
   routerSetupService,
   type RouterSetupOffer,
+  type RouterSetupFailure,
   type RouterSetupPreview,
+  type RouterSetupRequest,
   type RouterSetupResult,
   type WanMode,
 } from "@/lib/api/router-setup";
 import { answeredMessage, throwIfFailed } from "@/lib/api-error";
+import { useNavTitle } from "@/i18n/nav-title";
 import {
   initialDraft,
   isSectionId,
@@ -59,7 +62,9 @@ const WAN_MODES: readonly WanMode[] = ["dhcp", "static", "pppoe"];
 export function RouterSetupWizard({ open, onOpenChange, offer }: RouterSetupWizardProps) {
   const t = useTranslations("routerSetup");
   const tc = useTranslations("common");
-  const tn = useTranslations("navigation");
+  const tp = useTranslations("pppoe");
+  const navTitle = useNavTitle();
+  const locale = useLocale();
   const ts = useTranslations("sites");
   const [draft, setDraft] = useState<SetupDraft>(() =>
     initialDraft(offer, Intl.DateTimeFormat().resolvedOptions().timeZone),
@@ -67,7 +72,8 @@ export function RouterSetupWizard({ open, onOpenChange, offer }: RouterSetupWiza
   const [index, setIndex] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [preview, setPreview] = useState<RouterSetupPreview | null>(null);
+  // The commands on screen and the choice they are of: that choice is what gets applied.
+  const [review, setReview] = useState<{ request: RouterSetupRequest; sections: RouterSetupPreview["sections"] } | null>(null);
   const [result, setResult] = useState<RouterSetupResult | null>(null);
   const [kept, setKept] = useState(false);
   const [hardware, setHardware] = useState<{ ports: string; available: boolean } | null>(null);
@@ -94,20 +100,8 @@ export function RouterSetupWizard({ open, onOpenChange, offer }: RouterSetupWiza
   }, [open, step, portPair]);
 
   const problemText = (problem: SetupProblem): string => {
-    switch (problem.key) {
-      case "vlan":
-      case "prefixLength":
-      case "lanPrefix":
-        return t(`problems.${problem.key}`, problem.values);
-      case "nameServer":
-        return t("problems.nameServer", problem.values);
-      case "tooLong":
-        return t("problems.tooLong", problem.values);
-      case "lanOverlap":
-        return t("problems.lanOverlap", problem.values);
-      default:
-        return t(`problems.${problem.key}`);
-    }
+    if (problem.key === "account") return tp(`modal.errors.${problem.problem.key}`, problem.problem.values);
+    return t(`problems.${problem.key}`, "values" in problem ? problem.values : undefined);
   };
 
   /** Run a call with the buttons held; its error stays on screen. */
@@ -123,7 +117,7 @@ export function RouterSetupWizard({ open, onOpenChange, offer }: RouterSetupWiza
     }
   };
 
-  const failure = (answer: RouterSetupPreview | RouterSetupResult) =>
+  const failure = (answer: RouterSetupFailure) =>
     setupFailureText(answer, {
       own: (key) => t(`reasons.${key}`),
       shared: (key) => ts(`routerAccess.reasons.${key}`),
@@ -135,20 +129,22 @@ export function RouterSetupWizard({ open, onOpenChange, offer }: RouterSetupWiza
       setError(problemText(problem));
       return;
     }
-    const request = setupRequest(offer, draft, hardwareAvailable);
     if (step === "router") {
+      const request = setupRequest(offer, draft, hardwareAvailable);
       await run(t("previewFailed"), async () => {
         const answer = await routerSetupService.preview(request);
         if (answer.reason !== null) {
           setError(failure(answer));
           return;
         }
-        setPreview(answer);
+        setReview({ request, sections: answer.sections });
         setIndex(index + 1);
       });
     } else if (step === "review") {
-      await run(t("applyFailed"), async () => {
-        const answer = await routerSetupService.apply(request);
+      if (!review) return;
+      // A request with no answer may have been carried out all the same.
+      await run(t("reasons.outcomeUnknown"), async () => {
+        const answer = await routerSetupService.apply(review.request);
         if (answer.success) setResult(answer);
         else setError(failure(answer));
       });
@@ -159,7 +155,7 @@ export function RouterSetupWizard({ open, onOpenChange, offer }: RouterSetupWiza
   };
 
   const keep = () =>
-    run(t("keepFailed"), async () => {
+    run(ts("routerAccess.reasons.confirmFailed"), async () => {
       throwIfFailed(await configService.confirmCommit());
       setKept(true);
     });
@@ -169,8 +165,11 @@ export function RouterSetupWizard({ open, onOpenChange, offer }: RouterSetupWiza
     if (next || !busy) onOpenChange(next);
   };
 
-  const pickWan = (name: string) =>
-    update({ ...wanDefaults(offer, name), lanPort: lanPortFor(offer, name, draft.lanPort) });
+  const pickWan = (name: string) => {
+    const lanPort = lanPortFor(offer, name, draft.lanPort);
+    // A typed LAN address was for the port it was typed on.
+    update({ ...wanDefaults(offer, name), lanPort, lanAddress: lanPort === draft.lanPort ? draft.lanAddress : null });
+  };
 
   const interfaces = offer.ports.map(({ name, description, addresses }) => ({
     name,
@@ -192,7 +191,8 @@ export function RouterSetupWizard({ open, onOpenChange, offer }: RouterSetupWiza
 
         <Progress value={result ? 100 : (index / SETUP_STEPS.length) * 100} className="h-1" />
 
-        <div className="flex-1 min-h-0 overflow-y-auto pr-4 space-y-4 py-2">
+        {/* Nothing is edited while a call runs: what it answers is shown for what was sent. */}
+        <fieldset disabled={busy} className="flex-1 min-h-0 min-w-0 overflow-y-auto pr-4 space-y-4 py-2">
           {!result && step === "wan" && (
             <>
               <div className="space-y-2">
@@ -389,7 +389,7 @@ export function RouterSetupWizard({ open, onOpenChange, offer }: RouterSetupWiza
 
           {!result &&
             step === "review" &&
-            preview?.sections.map(({ id, commands }) => (
+            review?.sections.map(({ id, commands }) => (
               <div key={id} className="space-y-1">
                 {isSectionId(id) && (
                   <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -397,7 +397,7 @@ export function RouterSetupWizard({ open, onOpenChange, offer }: RouterSetupWiza
                     <span className="text-xs text-muted-foreground">
                       {t("editOn", {
                         pages: sectionPages(id, commands)
-                          .map((page) => (page === "nat" || page === "ntp" ? page.toUpperCase() : tn(page)))
+                          .map((page) => page.map(navTitle).join(" › "))
                           .join(", "),
                       })}
                     </span>
@@ -409,9 +409,6 @@ export function RouterSetupWizard({ open, onOpenChange, offer }: RouterSetupWiza
               </div>
             ))}
           {!result && step === "review" && busy && <p className="text-sm">{t("applying")}</p>}
-          {!result && step === "review" && offer.rollback && (
-            <p className="text-sm text-muted-foreground">{t("rollbackNotice")}</p>
-          )}
 
           {result && (
             <div className="space-y-3">
@@ -421,13 +418,13 @@ export function RouterSetupWizard({ open, onOpenChange, offer }: RouterSetupWiza
               </p>
               {waits && result.confirm_until && (
                 <p className="text-sm">
-                  {t("keepBefore", { time: new Date(result.confirm_until).toLocaleTimeString() })}
+                  {t("keepBefore", { time: new Date(result.confirm_until).toLocaleTimeString(locale) })}
                 </p>
               )}
               {!waits && <p className="text-sm text-muted-foreground">{t("saveNotice")}</p>}
             </div>
           )}
-        </div>
+        </fieldset>
 
         <FormErrorLine message={error} />
 

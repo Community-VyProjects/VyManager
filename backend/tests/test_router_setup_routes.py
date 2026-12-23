@@ -1,6 +1,8 @@
 """The routes of the first-run router setup, and what they read of the router (#2176)."""
 
+import asyncio
 import threading
+from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from types import SimpleNamespace
 from typing import Any
@@ -164,11 +166,37 @@ def test_hardware_offload_needs_a_card_that_can(client, lab):
     {"wan": {"port": "eth0", "mode": "pppoe", "username": "me"}},
     {"wan": {"port": "eth0", "mode": "pppoe", "username": "me", "password": "it's"}},
     {"lan_address": "192.168.1.0/24"}, {"lan_address": "192.168.1.1/30"},
+    {"wan": {"port": "eth0", "mode": "pppoe", "username": "me\\", "password": "x"}},
+    {"wan": {"port": "eth0", "mode": "pppoe", "username": "me", "password": "back\\slash"}},
     {"host_name": "-x"}, {"host_name": "home\n"}, {"time_zone": "Mars/Base"},
 ])
 def test_a_body_the_router_would_not_take_is_refused(client, lab, changed):
     assert client.post(URL, json={**BODY, **changed}).status_code == 422
     assert lab.sent is None
+
+
+@pytest.mark.parametrize("version, longest", [("1.4", 128), ("1.5", 512)])
+@pytest.mark.parametrize("path", [f"{URL}/preview", URL])
+def test_a_password_longer_than_the_version_takes_is_refused(client, lab, version, longest, path):
+    lab.version = version
+
+    def status(length):
+        return client.post(path, json={**BODY, "wan": {**PPPOE["wan"], "password": "x" * length}}).status_code
+
+    assert (status(longest), status(longest + 1)) == (200, 422)
+
+
+def test_the_offer_leaves_out_the_addresses_of_other_pages(client, lab):
+    lab.shown = SHOWN + "wg0          10.8.0.1/24     n/a                default   1420  u/u\n"
+
+    assert {entry["interface"] for entry in client.get(URL).json()["addresses"]} == {"eth1"}
+
+
+def test_a_card_the_router_does_not_describe_is_no_answer_not_a_missing_feature(client, lab):
+    lab.offload = None
+
+    assert client.post(URL, json={**BODY, "hardware_offload": True}).json()["reason"] == "unreachable"
+    assert client.get(f"{URL}/hardware-offload?port=eth0").json() == {"available": False}
 
 
 CALLS = [("get", "", None), ("get", "/hardware-offload?port=eth0", None), ("post", "/preview", BODY), ("post", "", BODY)]
@@ -205,9 +233,6 @@ def test_a_missing_session_stays_a_400(client, monkeypatch, method, path, body):
     ({"NAT": "WRITE"}, PermissionLevel.READ, 403),
 ])
 def test_every_group_is_needed(monkeypatch, granted, level, status):
-    import asyncio
-    from contextlib import asynccontextmanager
-
     @asynccontextmanager
     async def conn(_request):
         yield None
@@ -231,6 +256,20 @@ def test_every_group_is_needed(monkeypatch, granted, level, status):
     with pytest.raises(HTTPException) as refused:
         asyncio.run(call)
     assert refused.value.status_code == status and "Dhcp" in refused.value.detail
+
+
+def test_a_read_only_token_may_not_apply(monkeypatch):
+    monkeypatch.setattr(fastapi_permissions, "is_read_only_token", lambda _request: True)
+    request: Any = SimpleNamespace(state=SimpleNamespace(user={"id": "u"}, instance={"id": "i"}))
+
+    with pytest.raises(HTTPException) as refused:
+        asyncio.run(fastapi_permissions.require_every_permission(request, router_setup.FEATURES, PermissionLevel.WRITE))
+    assert refused.value.status_code == 403 and "read-only" in refused.value.detail
+
+
+def test_the_group_that_keeps_a_commit_is_among_those_asked_for():
+    """The confirm route asks for it: without it a setup could be applied and never kept."""
+    assert FeatureGroup.CONFIGURATION in router_setup.FEATURES
 
 
 # ---------------------------------------------------------------------------

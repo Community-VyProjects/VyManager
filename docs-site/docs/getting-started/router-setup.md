@@ -8,7 +8,7 @@ sidebar_position: 7
 
 A router fresh from the installer routes nothing. The setup on the dashboard gives it a WAN, a LAN with DHCP and DNS, NAT, IPv6 and a firewall, as one change.
 
-It opens by itself once after you connect to a router that has at least two free Ethernet ports and no firewall, NAT or DHCP server. **Skip** closes it; **Set up this router** on the dashboard opens it again for as long as that is true. On an [on-box install](install-vyos) the rules that publish VyManager do not count. You need write permission on every page it sets.
+It opens by itself once after you connect to a router that has at least two free Ethernet ports and no firewall, NAT or DHCP server. **Skip** closes it; **Set up this router** on the dashboard opens it again for as long as that is true. On an [on-box install](install-vyos) the rules that publish VyManager do not count. You need write permission on every page it sets, and on the configuration.
 
 ## What you pick
 
@@ -19,19 +19,22 @@ It opens by itself once after you connect to a router that has at least two free
 | Router | Host name, time zone and the firewall style |
 | Review | Every command, part by part, with the page to edit it on later |
 
-**Simple** puts the rules on the input and forward filters. **Zones** puts the same rules between a LAN, a WAN and a local zone, for a router that will get more networks. Changing the style later means rewriting the firewall.
+**Simple** puts the rules on the input and forward filters. **Zones** puts the same rules between a LAN, a WAN and a local zone, for a router that will get more networks. Zones are refused while another interface has an address, because it would be in no zone. Changing the style later means rewriting the firewall.
 
 Forwarding is offloaded in software. Hardware offload is offered only when the network cards of both ports have it.
 
 ## What the firewall does
 
-| Traffic | IPv4 and IPv6 |
+| Traffic | Accepted |
 |---|---|
-| To the router from the LAN | API, SSH, DNS, DHCP and ping |
-| To the router from the WAN | Ping, five a second. With IPv6 also DHCPv6 replies |
-| From the LAN to the WAN | Accepted |
+| To the router from the LAN | API, SSH, DNS and ping. Over IPv4 also DHCP |
+| To the router from the WAN | Ping, five a second. With IPv6 also DHCPv6 replies to the link-local address |
+| To the router over IPv6 from anywhere | The ICMPv6 types of neighbour discovery and path MTU discovery |
+| From the LAN to the WAN | Everything |
 | From the WAN to the LAN | Only replies |
-| From the router | Accepted |
+| From the router | Everything |
+
+IPv4 and IPv6 get the same rules but for these differences. On an on-box install the LAN also reaches VyManager's page and API, and nothing else of its containers.
 
 The address VyManager comes from keeps the API and SSH wherever it is: it goes into the address group `VYMANAGER`, the same one the [WAN limit](../operations/hosted-router-access) uses. Rules of that limit are replaced by the new ones, and the addresses in the group stay.
 

@@ -166,12 +166,12 @@ def _kernel_iface_type(entry: dict) -> str:
     Used only for interfaces not present in the VyOS config (e.g. container or
     host-created interfaces); for configured interfaces the config type wins.
     """
-    info_kind = ""
+    info_kind: str = ""
     linkinfo = entry.get("linkinfo")
     if isinstance(linkinfo, dict):
         info_kind = linkinfo.get("info_kind") or ""
     if info_kind:
-        return _KERNEL_KIND_TO_TYPE.get(info_kind, info_kind)
+        return _KERNEL_KIND_TO_TYPE.get(info_kind) or info_kind
 
     link_type = entry.get("link_type") or ""
     if link_type == "loopback":
