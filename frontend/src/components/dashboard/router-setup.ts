@@ -159,7 +159,7 @@ function otherNetworks(offer: RouterSetupOffer, draft: SetupDraft): { name: stri
   const link = vlan === "" ? draft.wanPort : `${draft.wanPort}.${vlan}`;
   const gone = [draft.lanPort, draft.wanPort, link].filter((name) => draft.mode !== "dhcp" || name !== link);
   const found = offer.addresses.filter((entry) => !gone.includes(entry.interface));
-  if (draft.mode === "static") found.push({ interface: draft.wanPort, address: draft.wanAddress });
+  if (draft.mode === "static") found.push({ interface: link, address: draft.wanAddress });
   return found.flatMap(({ interface: name, address }) => {
     const network = networkOf(address);
     return network ? [{ name, network }] : [];

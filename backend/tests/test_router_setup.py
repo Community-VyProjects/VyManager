@@ -12,8 +12,8 @@ import wan_access
 
 VERSIONS = ["1.4", "1.5"]
 ME, GATEWAY, ADDRESS = "192.0.2.10", "198.51.100.1", "198.51.100.2"
-# VyManager behind another router of the LAN, and one that comes in from the internet.
-OWN = wan_access.ApiConnection(source=ME, reached="192.168.1.1")
+# VyManager on the LAN, and one that comes in from the internet.
+OWN = wan_access.ApiConnection(source="192.168.1.50", reached="192.168.1.1")
 OUTSIDE = wan_access.ApiConnection(source=ME, reached=ADDRESS)
 
 
@@ -287,7 +287,7 @@ def test_vymanagers_own_address_keeps_api_and_ssh_from_wherever_it_comes():
         rule for rule in _rules(sent, "ipv4 input filter").values() if "source group address-group VYMANAGER" in rule
     )
     # What comes in on the LAN port has the LAN's rules, a neighbour or not.
-    for source in ("192.168.1.50", ME):
+    for source in ("192.168.1.50", ME):  # 1.5: the way back to the second is for the rollback timer
         inside = router(connection=wan_access.ApiConnection(source, "192.168.1.1"))
         assert not any("VYMANAGER" in line for line in every(inside, choice()))
 
@@ -396,9 +396,12 @@ def test_an_unknown_connection_is_refused_only_without_a_rollback_timer():
 
 def test_a_changed_default_route_is_refused_without_a_rollback_timer():
     routed = config(protocols={"static": {"route": {"0.0.0.0/0": {"next-hop": {"192.168.1.254": {}}}}}})
+    behind = wan_access.ApiConnection(ME, "192.168.1.1")
 
-    assert refused(router("1.4", routed), choice()) == router_setup.ROUTE_UNSAFE
-    assert refused(router("1.5", routed), choice()) is None
+    assert refused(router("1.4", routed, behind), choice()) == router_setup.ROUTE_UNSAFE
+    assert refused(router("1.5", routed, behind), choice()) is None
+    # A neighbour is not answered through it.
+    assert refused(router("1.4", routed), choice()) is None
 
 
 def test_zones_need_vymanager_to_come_in_through_one_of_them():
@@ -419,13 +422,15 @@ def test_a_router_set_up_meanwhile_is_refused():
 
 @pytest.mark.parametrize("version", VERSIONS)
 def test_a_source_in_the_lans_network_that_comes_in_elsewhere_is_refused(version):
-    """The router would answer it on the LAN."""
+    """The router would answer it on the LAN, which has no address yet."""
     elsewhere = router(
-        version, connection=wan_access.ApiConnection("192.168.1.50", ADDRESS), eth0=[f"{ADDRESS}/24"],
+        version, connection=wan_access.ApiConnection("192.168.1.50", ADDRESS), eth0=[f"{ADDRESS}/24"], eth1=[],
     )
 
     assert refused(elsewhere, choice()) == router_setup.SOURCE_LAN
-    assert refused(elsewhere, choice(lan_address=IPv4Interface("192.168.5.1/24"))) is None
+    # With the LAN out of its way it is a routed source, and this WAN brings a default route.
+    clear = refused(elsewhere, choice(lan_address=IPv4Interface("192.168.5.1/24")))
+    assert clear == (router_setup.ROUTE_UNSAFE if version == "1.4" else None)
 
 
 @pytest.mark.parametrize("version", VERSIONS)
@@ -532,3 +537,43 @@ def test_every_zone_pair_that_is_let_through_also_lets_the_answers_back():
             f"set firewall ipv4 name {back} default-action accept" in sent
             or f"set firewall ipv4 name {back} rule 10 state established" in sent
         ), back
+
+
+# ---------------------------------------------------------------------------
+# The way back to VyManager
+# ---------------------------------------------------------------------------
+
+LAN_10 = {"lan_address": IPv4Interface("10.0.0.1/24")}
+DHCP_THERE = {"ethernet": {"eth0": {"address": "dhcp"}, "eth1": {"address": "192.168.1.1/24"}}}
+ON_THIRD = {"eth2": ["10.20.0.5/24"]}
+
+
+@pytest.mark.parametrize("source, reached, wanted, shown, made, on_1_4", [
+    # A neighbour on the LAN that goes to the WAN's address: answered on the LAN before and after.
+    ("192.168.1.50", ADDRESS, {}, {"eth0": [f"{ADDRESS}/24"]}, {}, None),
+    ("192.168.1.50", ADDRESS, LAN_10, {"eth0": [f"{ADDRESS}/24"]}, {}, router_setup.SOURCE_LAN),
+    # A routed source: a WAN that brings a default route of its own takes the answers with it.
+    (ME, "10.20.0.5", {}, ON_THIRD, {}, router_setup.ROUTE_UNSAFE),
+    (ME, "10.20.0.5", {"wan": PPPOE}, ON_THIRD, {}, router_setup.ROUTE_UNSAFE),
+    # One that has it already does not, and neither does one to a source with a route of its own.
+    (ME, ADDRESS, {}, {"eth0": [f"{ADDRESS}/24"]}, {"interfaces": DHCP_THERE}, None),
+    (ME, "10.20.0.5", {}, ON_THIRD, {"protocols": {"static": {"route": {"192.0.2.0/24": {"next-hop": {"10.20.0.1": {}}}}}}}, None),
+    # A routed source that the new LAN would take for a neighbour.
+    ("10.0.0.77", ADDRESS, LAN_10, {"eth0": [f"{ADDRESS}/24"]}, {}, router_setup.SOURCE_LAN),
+    # A neighbour on a third port is not touched by either.
+    ("10.20.0.9", "10.20.0.5", {"wan": PPPOE}, ON_THIRD, {}, None),
+])
+def test_the_router_keeps_answering_on_the_same_way(source, reached, wanted, shown, made, on_1_4):
+    connection = wan_access.ApiConnection(source, reached)
+    # What only the default route decides is left to the timer where there is one.
+    on_1_5 = None if on_1_4 == router_setup.ROUTE_UNSAFE else on_1_4
+
+    for version, expected in (("1.4", on_1_4), ("1.5", on_1_5)):
+        found = refused(router(version, config(**made), connection, **shown), choice(**wanted))
+        assert found == expected, version
+
+
+def test_another_pages_network_is_not_told():
+    found = router_setup.sections(router(wg0=["192.168.1.9/24"]), choice())
+
+    assert found == router_setup.Refusal(router_setup.LAN_OVERLAP, "wg0")

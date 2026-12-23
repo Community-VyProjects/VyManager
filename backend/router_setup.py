@@ -239,6 +239,11 @@ def offered(router: Router) -> bool:
     return unconfigured(router.config, router.version) and len(ports(router)) > 1
 
 
+def of_the_setup(name: str) -> bool:
+    """Whether an interface is of a kind the setup writes. The addresses of others are for those who may read their pages."""
+    return name.startswith(("eth", "pppoe"))
+
+
 def name_server_addresses(name_servers: Sequence[str]) -> List[str]:
     """The name servers that are addresses: an interface among them stands for those its provider names."""
     found = []
@@ -495,7 +500,8 @@ def _lan_overlap(router: Router, choice: Choice) -> Optional[Refusal]:
         networks.append((wan.link, wan.address.network))
     for name, network in networks:
         if network.overlaps(lan):
-            return Refusal(LAN_OVERLAP, f"{name}: {network}")
+            # Another page's interface is named without its network: see ``of_the_setup``.
+            return Refusal(LAN_OVERLAP, f"{name}: {network}" if of_the_setup(name) else name)
     return None
 
 
@@ -525,11 +531,11 @@ def _cut_off(router: Router, choice: Choice) -> Optional[Refusal]:
     if source is None or reached is None:
         return None if has_timer else Refusal(SOURCE_UNKNOWN)
     holder = _holder(router)
-    # IPv6 addresses stay on their ports, and so does the way back to an IPv6 source.
+    # IPv6 addresses stay on their ports, and the setup changes no IPv6 route there is.
     if ":" not in reached:
         if not _keeps(router, choice, holder, reached):
             return Refusal(CUT_OFF, f"{holder}: {reached}")
-        way = _way_back(router, choice, holder, source)
+        way = _way_back(router, choice, source)
         if way is not None:
             return way
     # The zone's member is the interface the internet is on: with PPPoE not the port under it.
@@ -564,27 +570,60 @@ def _keeps(router: Router, choice: Choice, holder: Optional[str], reached: str) 
     return wan.mode is WanMode.DHCP and reached not in configured
 
 
-def _way_back(router: Router, choice: Choice, holder: Optional[str], source: str) -> Optional[Refusal]:
-    """Whether the router's answers to an IPv4 source would leave on another way than today."""
-    wan, lan, address = choice.wan, choice.lan_address.network, ip_address(source)
-    now = {name for name, network in _networks(router, set()) if address in network}
-    if holder == choice.lan_port:
-        # A neighbour on the LAN has to stay one; a source behind another router of the LAN is routed as before.
-        if holder in now and address not in lan:
-            return Refusal(SOURCE_LAN, source)
-    elif address in lan:
-        return Refusal(SOURCE_LAN, source)
-    if supports_commit_confirm(router.version):
-        return None
+def _answers_on(networks: Sequence[Tuple[str, IPv4Network]], source: str) -> Optional[str]:
+    """The interface a router on these networks answers a neighbour on; None for a source it has to route to."""
+    near = [(network.prefixlen, name) for name, network in networks if ip_address(source) in network]
+    return max(near)[1] if near else None
+
+
+def _networks_after(router: Router, choice: Choice) -> List[Tuple[str, IPv4Network]]:
+    """The networks the router is on once the choice is set, as far as that is known: a new lease is not."""
+    wan, config = choice.wan, router.config
+    found = _networks(router, {choice.lan_port, wan.port, wan.link})
+    found.append((choice.lan_port, choice.lan_address.network))
     if wan.address is not None:
-        now.discard(wan.link)
-        if address in wan.address.network:
-            now.add(wan.link)
-    changed = bool(_default_route(router.config, router.version, wan.gateway))
-    was_neighbour = any(address in network for name, network in _networks(router, set()) if name == wan.link)
-    if not now and (changed or was_neighbour):
-        return Refusal(ROUTE_UNSAFE, source)
-    return None
+        found.append((wan.link, wan.address.network))
+    elif wan.mode is WanMode.DHCP:
+        by_hand = set(wan_access.as_values(_Link(config, router.version, wan.port, wan.vlan).node.get("address")))
+        found += [
+            (wan.link, interface.network) for interface in map(ip_interface, router.shown.get(wan.link, []))
+            if isinstance(interface, IPv4Interface) and str(interface) not in by_hand
+        ]
+    return found
+
+
+def _default_route_changes(router: Router, choice: Choice) -> bool:
+    """Whether the IPv4 default route may be another one: a DHCP or PPPoE WAN that is not there yet brings its own."""
+    wan, config = choice.wan, router.config
+    if _default_route(config, router.version, wan.gateway):
+        return True
+    if wan.mode is WanMode.DHCP:
+        link = _Link(config, router.version, wan.port, wan.vlan)
+        return "dhcp" not in wan_access.as_values(link.node.get("address"))
+    present = wan_access.as_dict(wan_access.as_dict(config.get("interfaces")).get("pppoe"))
+    return wan.mode is WanMode.PPPOE and wan_name(config, wan) not in present
+
+
+def _has_own_route(config: Config, source: str) -> bool:
+    """Whether a static route beside the default one leads to the source."""
+    routes = wan_access.as_dict(
+        wan_access.as_dict(wan_access.as_dict(config.get("protocols")).get("static")).get("route"),
+    )
+    return any(ip_address(source) in IPv4Network(prefix) for prefix in routes if prefix != DEFAULT_ROUTE)
+
+
+def _way_back(router: Router, choice: Choice, source: str) -> Optional[Refusal]:
+    """Why the router's answers to an IPv4 source would leave on another way than today, or None."""
+    before = _answers_on(_networks(router, set()), source)
+    after = _answers_on(_networks_after(router, choice), source)
+    if before != after:
+        # On or off the LAN is sure to lose it, whatever the version. The rest is for the rollback timer.
+        if choice.lan_port in (before, after):
+            return Refusal(SOURCE_LAN, source)
+        changed = True
+    else:
+        changed = before is None and not _has_own_route(router.config, source) and _default_route_changes(router, choice)
+    return Refusal(ROUTE_UNSAFE, source) if changed and not supports_commit_confirm(router.version) else None
 
 
 def _outside_zones(router: Router, choice: Choice) -> Optional[Refusal]:

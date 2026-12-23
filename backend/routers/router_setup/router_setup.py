@@ -265,7 +265,7 @@ def _offer(service: VyOSService) -> RouterSetupOffer:
         ],
         addresses=[
             RouterSetupAddress(interface=name, address=address)
-            for name, addresses in shown.items() for address in addresses if name.startswith(("eth", "pppoe"))
+            for name, addresses in shown.items() for address in addresses if router_setup.of_the_setup(name)
         ],
         published_on=router_setup.published_on(config, version),
         host_name=system["hostname"],

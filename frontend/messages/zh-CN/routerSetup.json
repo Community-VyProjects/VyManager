@@ -47,7 +47,7 @@
     "notOffered": "路由器在此期间发生了变化，此设置不再适用。",
     "outcomeUnknown": "路由器的应答丢失，因此设置可能已经生效。请重新加载仪表板：如果回滚计时器正在运行，横幅会要求确认。",
     "outsideZones": "这些接口将不属于任何区域，因此不会过滤 WAN 发往它们的流量。请使用简单防火墙：",
-    "routeUnsafe": "VyManager 通过默认路由访问路由器，而此设置会更改该路由，并且此 VyOS 版本的 API 不支持回滚计时器。请从 LAN 设置路由器，或保留现有网关。VyManager 的地址：",
+    "routeUnsafe": "此设置会改变路由器应答 VyManager 的路径，而此 VyOS 版本的 API 不支持回滚计时器。请从 LAN 上的 VyManager 设置路由器，或保留当前用于访问它的网关和网络。VyManager 的地址：",
     "sourceLan": "使用此 LAN 网络时，路由器将从与现在不同的端口应答 VyManager。如果 VyManager 位于 LAN，请让其地址保留在 LAN 网络内，否则请让 LAN 网络避开该地址。VyManager 的地址：",
     "sourceUnknown": "路由器未显示 VyManager 的访问路径，而此 VyOS 版本的 API 不支持回滚计时器。为避免 VyManager 失去对路由器的访问，未发送任何内容。请重试。",
     "uiElsewhere": "VyManager 的页面发布在另一个端口上。该端口必须作为 LAN：",

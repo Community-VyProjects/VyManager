@@ -47,7 +47,7 @@
     "notOffered": "The router changed in the meantime, and the setup no longer applies to it.",
     "outcomeUnknown": "The router's answer was lost, so the setup may still have been applied. Reload the dashboard: if a rollback timer is running, the banner asks to confirm it.",
     "outsideZones": "These interfaces would be in no zone, so what the WAN sends to them would not be filtered. Use the simple firewall:",
-    "routeUnsafe": "VyManager reaches the router through its default route, which this setup would change, and the API of this VyOS version has no rollback timer. Set the router up from the LAN, or keep the gateway. VyManager's address:",
+    "routeUnsafe": "This setup would change the way the router answers VyManager, and the API of this VyOS version has no rollback timer. Set the router up with VyManager on the LAN, or keep the gateway and the network it is reached through. VyManager's address:",
     "sourceLan": "With this LAN network the router would answer VyManager on another port than now. If VyManager is on the LAN, keep its address in the LAN's network, otherwise out of it. VyManager's address:",
     "sourceUnknown": "The router does not show how VyManager reaches it, and the API of this VyOS version has no rollback timer. Nothing is sent, so that VyManager does not lock itself out. Try again.",
     "uiElsewhere": "VyManager's page is published on another port. That one has to be the LAN:",
