@@ -25,6 +25,7 @@ import requests
 
 from commit_confirm_state import supports_commit_confirm
 from interface_show import InterfaceName
+from system_connections import parse_established
 from vyos_builders.firewall.family_batch_builder import FirewallFamilyBatchBuilder
 from vyos_builders.firewall.groups_batch_builder import FirewallGroupsBatchBuilder
 from vyos_mappers import CommandMapperRegistry
@@ -176,7 +177,7 @@ def source_of(service: VyOSService, config: Config) -> Optional[str]:
     if response.status != 200 or response.error or not isinstance(response.result, str):
         return None
     port = _api_port(config, version)
-    remote = {found.remote_address for found in mapper.parse_established(response.result) if found.local_port == port}
+    remote = {found.remote_address for found in parse_established(response.result) if found.local_port == port}
     return remote.pop() if len(remote) == 1 else None
 
 

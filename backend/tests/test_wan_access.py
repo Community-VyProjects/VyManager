@@ -13,6 +13,7 @@ import commit_confirm_state
 import router_access
 import vyos_service
 import wan_access
+from system_connections import parse_established
 from tests import test_router_access as setup
 from tests.test_router_access import ROW, answered, config, provision, row, service, unanswered
 from tests.test_staged_save import reply
@@ -429,7 +430,7 @@ def test_an_address_netstat_may_have_cut_is_not_read(version, remote, address):
     mapper: Any = CommandMapperRegistry.get_mapper("system_connections", version)
     table = f"tcp6       0      0 2001:db8::1:443         {remote} ESTABLISHED\n"
 
-    (found,) = mapper.parse_established(table)
+    (found,) = parse_established(table)
 
     assert (found.local_port, found.remote_address) == ("443", address)
     assert mapper.get_connections_show_path() == CONNECTIONS

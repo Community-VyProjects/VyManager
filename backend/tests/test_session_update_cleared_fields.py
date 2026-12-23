@@ -139,12 +139,13 @@ def test_instance_field_not_sent_is_left_alone(column):
 @pytest.mark.parametrize("stored, sent, reset", [
     ("vymanager", None, True), ("vymanager", "ops", True), (None, "ops", True),
     ("ops", "ops", False), (None, None, False), (None, "", False), ("", None, False),
+    (None, "vyos", False), ("vyos", None, False), ("vyos", "", False),  # no name logs in as vyos
 ])
 def test_a_key_is_not_known_to_work_for_another_ssh_user(stored, sent, reset):
     conn = _update_instance({**INSTANCE_ROW, "sshUsername": stored, "sshKeyConfigured": True}, ssh_username=sent)
 
     assert conn.written("sshKeyConfigured") == (False if reset else NOT_SET)
-    assert conn.written("sshUsername") == (sent if reset else NOT_SET)
+    assert conn.written("sshUsername") == (sent if (sent or "") != (stored or "") else NOT_SET)
     # The keypair stays: it can be installed for the new user.
     assert conn.written("sshPublicKey") == NOT_SET
 
