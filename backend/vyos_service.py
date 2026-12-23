@@ -836,17 +836,19 @@ class VyOSService:
             )
         return response
 
+    def _arms_timer(self, rollback: bool) -> bool:
+        """Whether a commit gets a rollback timer: when it or the instance asks for one the router's version has."""
+        return (self.config.commit_confirm_enabled or rollback) and (
+            commit_confirm_state.supports_commit_confirm(self.config.version)
+        )
+
     def _commit_batch(self, batch: BatchOperations, rollback: bool = False) -> ApiResponse:
         """Commit a batch now, with a rollback timer when the instance has commit-confirm on or ``rollback`` asks for one.
 
         On a version without commit-confirm neither arms one. ``rollback``
         also waits PATIENT_COMMIT_SECONDS for the answer.
         """
-        if (
-            (self.config.commit_confirm_enabled or rollback)
-            and self.config.instance_id
-            and commit_confirm_state.supports_commit_confirm(self.config.version)
-        ):
+        if self.config.instance_id and self._arms_timer(rollback):
             return self.execute_batch_with_confirm(batch, self.config.instance_id)
 
         if batch.is_empty():
@@ -1254,7 +1256,9 @@ class VyOSService:
         # the read a commit-confirm makes before it arms its timer.
         sent = () if response.status in (401, 403, 503) else tuple(ids)
         if response.status != 200:
-            reverted, left, settled = self._take_back(instance_id, live, known, operations, response, rollback)
+            reverted, left, settled = self._take_back(
+                instance_id, live, known, operations, response, patient=rollback or self._arms_timer(rollback),
+            )
             return StagedCommit(
                 response=response, reverted=reverted, left=left, router=router, sent=sent,
                 unknown=bool(sent) and not settled, confirm_until=confirm_until, changes=tuple(changes),

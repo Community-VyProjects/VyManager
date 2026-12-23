@@ -145,24 +145,6 @@ def interfaces(config: Config) -> List[InterfaceName]:
     )
 
 
-def _attached_to(config: Config, address: str) -> Optional[str]:
-    """The one interface with a network this address is in, so its traffic arrives there; None when that is not sure.
-
-    The router's own address says nothing about it: a packet for the LAN
-    address can arrive on the WAN.
-    """
-    host = ipaddress.ip_address(address)
-    found = set()
-    for _kind, name, node in _interfaces(config):
-        for value in _values(node.get("address")):
-            try:
-                if host in ipaddress.ip_interface(value).network:
-                    found.add(name)
-            except ValueError:
-                continue  # "dhcp", "dhcpv6"
-    return found.pop() if len(found) == 1 else None
-
-
 def _api_port(config: Config, version: str) -> str:
     https = cast(HTTPSMapper, CommandMapperRegistry.get_mapper("https", version)).parse_config(config)
     return str(https["port"] or DEFAULT_API_PORT)
@@ -359,17 +341,16 @@ def refusal(config: Config, version: str, limit: Limit, source: Optional[str]) -
     """Why this limit is not set, or None.
 
     VyManager must not lock itself out. When the router says where VyManager
-    comes from, that address has to be listed, unless it is in the network of
-    another interface. When it does not say, the commit's rollback timer is
-    what takes a wrong list back, so a VyOS version without one is refused.
+    comes from, that address has to be listed, also when it seems to be on the
+    LAN: the config does not tell on which interface its traffic arrives.
+    When the router does not say, the commit's rollback timer is what takes a
+    wrong list back, so a VyOS version without one is refused.
     """
     if limit.interface not in {interface.name for interface in interfaces(config)}:
         return Refusal(INTERFACE)
     if source is None:
         return None if supports_commit_confirm(version) else Refusal(SOURCE_UNKNOWN)
-    if source in limit.addresses or _attached_to(config, source) not in (None, limit.interface):
-        return None
-    return Refusal(CUT_OFF, source)
+    return None if source in limit.addresses else Refusal(CUT_OFF, source)
 
 
 def _group_operations(version: str, family: _Family, listed: Sequence[str]) -> Operations:

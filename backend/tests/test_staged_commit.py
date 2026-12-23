@@ -1144,7 +1144,13 @@ def test_a_commit_with_a_rollback_timer_that_is_rejected_is_taken_back_with_a_pl
         svc._note_failed_commit(instance_id, sent.get_operations(), rejected, commit_confirm=True)
         return rejected
 
+    def plain(endpoint, data, patient=False):
+        # Undoing takes the router as long as the commit did, so its answer is waited for as long.
+        assert (endpoint, patient) == ("configure", True)
+        return svc.device.configure_multiple_op(op_path=data)
+
     monkeypatch.setattr(svc, "execute_batch_with_confirm", with_confirm)
+    monkeypatch.setattr(svc, "_post_api", plain)
 
     outcome = svc.commit_staged([change.id])
 

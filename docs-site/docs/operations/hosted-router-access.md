@@ -35,7 +35,7 @@ The [router setup](../user-guide/sites#adding-an-instance), which follows adding
 
 - The list starts with the single addresses already in the groups `VYMANAGER`, and the address the router sees VyManager come from, when the router shows it. Add an office or a jump host. An address you take out of the list is taken out of the group. A range or another group in it is not listed and stays; add one on the firewall groups page.
 - The rules go before the input filter's first rule, for IPv4 and IPv6, and use the ports the router's API and SSH listen on. The addresses are in the groups `VYMANAGER`. In a family whose input filter already has `default-action drop`, only the accept rule is added, unless a rule there may let someone else reach the ports.
-- If the router shows VyManager's address and it is not listed, nothing is sent, unless that address is in the network of another interface of the router.
+- If the router shows VyManager's address and it is not listed, nothing is sent. That goes for a VyManager on the LAN too.
 - On VyOS 1.5 the commit always has a rollback timer, also when commit-confirm is off for the instance. VyManager confirms it once the API answers over a new connection. If it does not answer, the router takes the change back when the timer runs out. By default VyOS does that with a reboot; `set system config-management commit-confirm action reload` avoids it.
 - VyOS 1.4 has no such timer on its API. There nothing is sent either when the router does not show VyManager's address.
 - An interface in a VRF is not offered, nor is a member of a bridge or bond or the port under a PPPoE interface.

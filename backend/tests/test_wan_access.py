@@ -440,9 +440,8 @@ def test_an_address_netstat_may_have_cut_is_not_read(version, remote, address):
     ("1.4", ME, None),
     ("1.5", "192.0.2.9", ("wan_cut_off", "192.0.2.9")),
     ("1.4", "192.0.2.9", ("wan_cut_off", "192.0.2.9")),
-    # In the LAN's own network: it arrives there, and the WAN can be closed to it.
-    ("1.4", "192.168.1.9", None),
-    ("1.5", "198.51.100.9", ("wan_cut_off", "198.51.100.9")),  # in the WAN's
+    # In the LAN's network by the config, which does not tell where its traffic arrives.
+    ("1.4", "192.168.1.9", ("wan_cut_off", "192.168.1.9")),
     # Not known: the rollback timer takes a wrong list back, and 1.4 has none.
     ("1.5", None, None),
     ("1.4", None, ("wan_source_unknown", None)),
@@ -451,21 +450,6 @@ def test_a_list_that_would_lock_vymanager_out_is_refused(version, source, refuse
     decided = wan_access.operations(router(), version, Limit("eth0", (ME,)), source)
 
     assert (tuple(decided) if isinstance(decided, wan_access.Refusal) else None) == refused
-
-
-def test_a_router_address_vymanager_connects_to_does_not_prove_where_it_arrives():
-    """A packet for an address on a dummy or the LAN can come in on the WAN, so its sender has to be listed."""
-    live = router(interfaces={
-        "ethernet": {"eth0": {"address": "dhcp"}, "eth1": {"address": "192.0.2.1/24"}, "eth2": {"address": "192.0.2.2/24"}},
-        "dummy": {"dum0": {"address": f"{WAN}/32"}},
-    })
-    svc = reached(live, "1.4", netstat(f"{ME}:5"))
-    source = wan_access.source_of(svc, live)
-
-    assert wan_access.operations(live, "1.4", Limit("eth0", (OFFICE,)), source) == wan_access.Refusal("wan_cut_off", ME)
-    # In the networks of two interfaces: which it arrives on is not known.
-    refused = wan_access.operations(live, "1.4", Limit("eth0", (OFFICE,)), "192.0.2.9")
-    assert refused == wan_access.Refusal("wan_cut_off", "192.0.2.9")
 
 
 @pytest.mark.parametrize("typed, written", [
@@ -590,8 +574,12 @@ def test_a_version_without_a_timer_commits_a_list_the_router_vouches_for(posting
     assert svc.posts == [("configure", None, True)] and wan_access.limited_on(svc.device.live, "1.4") == ["eth0"]
 
 
-def test_undoing_a_rejected_limit_waits_as_long_as_setting_it(posting, ssh, history):
+@pytest.mark.parametrize("limit, commit_confirm", [(Limit("eth0", (ME,)), False), (None, True)])
+def test_undoing_a_rejected_commit_waits_as_long_as_the_commit(posting, ssh, history, limit, commit_confirm):
+    """Whichever asked for the timer: the limit, or the instance's commit-confirm."""
     svc = posting("1.5")
+    svc.config.commit_confirm_enabled = commit_confirm
+    del svc.device.live["service"]["https"]["api"]["graphql"]
     send, waits = svc._post_api, []
 
     def half_rejected(endpoint, data, patient=False):
@@ -602,10 +590,10 @@ def test_undoing_a_rejected_limit_waits_as_long_as_setting_it(posting, ssh, hist
 
     svc._post_api = half_rejected
 
-    steps = run(svc, Limit("eth0", (ME,)))
+    steps = run(svc, limit, accepted=("graphql",))
 
     assert (steps[1][:2], waits) == (("commit", "failed"), [True, True])
-    assert wan_access.limited_on(svc.device.live, "1.5") == []
+    assert "graphql" not in svc.device.live["service"]["https"]["api"]
 
 
 @pytest.mark.parametrize("version", VERSIONS)
