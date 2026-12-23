@@ -52,7 +52,7 @@ The SSH username is under **Advanced**:
 
 - Empty: VyManager can set up its own `vymanager` user. Until the setup has run, an instance with no username logs in as `vyos`; that is also how an instance from before this setup, with a key installed by hand, keeps working.
 - `vymanager`, written by the setup: the field is locked. To use another user, remove VyManager's access from the router first.
-- A user of your own: enter its name and save. The setup then offers only the GraphQL change, and the key is installed with the manual key setup below. Saving another SSH username marks the instance **SSH unavailable** until the key is set up for that user.
+- A user of your own: enter its name and save. The setup then leaves out the SSH change, and the key is installed with the manual key setup below. Saving another SSH username marks the instance **SSH unavailable** until the key is set up for that user.
 
 The manual key setup is under **Advanced** for every instance that is not on the `vymanager` user. **Generate SSH Keypair** needs a session connected to that instance: it creates the keypair and stages the public key as a pending change, which you commit like any other change. The key is staged for the saved SSH username, or for `vyos` when none is saved. The `set system login user ... authentication public-keys ...` commands it shows are the alternative by hand, for when no pending change holds the key. Either way, press **I've Configured the Key** once the key is on the router. Saving the instance generates nothing.
 
