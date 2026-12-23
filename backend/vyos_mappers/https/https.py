@@ -3,10 +3,29 @@
 The shared class holds the 1.4 command tree. The 1.5 subclass moves debug and
 strict under ``api rest`` and CORS under ``api graphql cors``.
 """
-from typing import Any, Dict, FrozenSet, List
+from typing import Any, Dict, FrozenSet, List, Tuple
 from ..base import BaseFeatureMapper
 
 BASE = ["service", "https"]
+
+# The leaves that name an object configured elsewhere, and where that object is.
+_REFERENCES = {
+    ("certificates", "certificate"): ("pki", "certificate"),
+    ("certificates", "ca-certificate"): ("pki", "ca"),
+    ("certificates", "dh-params"): ("pki", "dh"),
+    ("vrf",): ("vrf", "name"),
+}
+
+
+def objects_in_use(full_config: Dict[str, Any]) -> List[Tuple[str, ...]]:
+    """The config paths of the PKI objects and the VRF that ``service https`` names."""
+    found = []
+    for leaf, holder in _REFERENCES.items():
+        node: Any = full_config
+        for name in (*BASE, *leaf):
+            node = node.get(name) if isinstance(node, dict) else None
+        found.extend((*holder, name) for name in (node if isinstance(node, list) else [node]) if isinstance(name, str))
+    return found
 
 
 class HTTPSMapper(BaseFeatureMapper):

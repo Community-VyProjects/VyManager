@@ -17,6 +17,7 @@ import device_keys
 from pyvyos.core.rest_client import ApiResponse
 from routers import events
 from routers.config import config as config_router
+from vyos_mappers.https import https
 
 
 def test_discard_rejected_commit_does_not_save_baseline(monkeypatch):
@@ -35,7 +36,7 @@ def test_discard_rejected_commit_does_not_save_baseline(monkeypatch):
     monkeypatch.setattr("routers.config.config.require_write_permission", allow)
     monkeypatch.setattr("routers.config.config.get_live_vyos_service", lambda _req: Service())
     monkeypatch.setattr("routers.config.config.reconcile_baseline", lambda _id, _cfg, **_read: {"nat": {}})
-    monkeypatch.setattr("routers.config.config.set_saved_config", lambda *args: saved.append(args))
+    monkeypatch.setattr("config_state.set_saved_config", lambda *args: saved.append(args))
 
     from routers.config.config import router
 
@@ -175,7 +176,7 @@ def test_with_only_https_changes_there_is_nothing_to_discard_and_the_baseline_st
 def test_with_nothing_unsaved_under_https_discard_reseeds_from_the_router_as_before(row, monkeypatch):
     router = unsaved({"system": {"host-name": "lab"}, "service": {"https": API}},
                      {"system": {"host-name": "edited"}, "service": {"https": API}})
-    monkeypatch.setattr(config_router, "set_saved_config_except", lambda *_args: pytest.fail("nothing was kept"))
+    monkeypatch.setattr(config_state, "set_saved_config_except", lambda *_args: pytest.fail("nothing was kept"))
 
     config_router._discard_unsaved(router, ROW)
 
@@ -205,6 +206,68 @@ def test_a_rejected_discard_changes_no_snapshot(row):
     assert config_router._discard_unsaved(router, ROW).status == 400
     assert config_state.get_saved_config(ROW) == saved
     assert config_state.get_managed_config(ROW) == running
+
+
+# --- what the HTTPS service names is left with it (#1752) ---
+
+PKI = {
+    "certificate": {"api": {"certificate": "AA", "private": {"key": "BB"}}, "vpn": {"certificate": "CC"}},
+    "ca": {"root": {"certificate": "DD"}},
+    "dh": {"params": {"parameters": "EE"}},
+}
+NAMING = {
+    **API, "vrf": "mgmt",
+    "certificates": {"certificate": "api", "ca-certificate": "root", "dh-params": "params"},
+}
+
+
+def test_discard_leaves_the_objects_the_https_service_names(row):
+    saved = {"service": {"https": API}, "system": {"host-name": "lab"}}
+    running = {
+        "service": {"https": NAMING}, "system": {"host-name": "edited"}, "pki": PKI,
+        "vrf": {"name": {"mgmt": {"table": "100"}, "guest": {"table": "200"}}},
+    }
+    router = unsaved(saved, running)
+
+    assert config_router._discard_unsaved(router, ROW).status == 200
+
+    # What nothing under service https names goes, beside what it names.
+    assert router.committed == [
+        {"op": "delete", "path": ["pki", "certificate", "vpn"]},
+        {"op": "delete", "path": ["vrf", "name", "guest"]},
+        {"op": "set", "path": ["system", "host-name", "lab"]},
+    ]
+    # All that was left is still unsaved, and the baseline got no empty parents for it.
+    assert config_state.get_saved_config(ROW) == saved
+    assert banner(router)["added"] == {
+        "service.https.vrf": "mgmt", "service.https.certificates": NAMING["certificates"],
+        "pki": {**PKI, "certificate": {"api": PKI["certificate"]["api"]}},
+        "vrf": {"name": {"mgmt": {"table": "100"}}},
+    }
+
+
+def test_discard_leaves_the_certificate_the_api_presents_as_it_is(row):
+    """Reverted, the router would present another certificate than the pinned one."""
+    https = {**API, "certificates": {"certificate": "api"}}
+    saved = {"service": {"https": https}, "pki": {"certificate": {"api": {"certificate": "old"}}}, "a": {"b": "1"}}
+    router = unsaved(saved, {**saved, "pki": {"certificate": {"api": {"certificate": "new"}}}, "a": {"b": "2"}})
+
+    config_router._discard_unsaved(router, ROW)
+
+    assert router.committed == [{"op": "set", "path": ["a", "b", "1"]}]
+    assert config_state.get_saved_config(ROW) == saved
+
+
+@pytest.mark.parametrize("config,named", [
+    ({}, []),
+    ({"service": {"https": {}}}, []),
+    ({"service": {"https": {"certificates": {}}}}, []),
+    ({"service": {"https": {"vrf": "mgmt"}}}, [("vrf", "name", "mgmt")]),
+    # One value of a leaf can come as a list.
+    ({"service": {"https": {"certificates": {"ca-certificate": ["a", "b"]}}}}, [("pki", "ca", "a"), ("pki", "ca", "b")]),
+])
+def test_the_objects_the_https_service_names(config, named):
+    assert https.objects_in_use(config) == named
 
 
 # --- config_state ----------------------------------------------------------
@@ -246,7 +309,7 @@ def test_set_saved_config_except_keeps_that_node_of_the_baseline_and_no_other(ro
     config_state.set_saved_config(ROW, {"a": 1, "service": {"https": {"port": "443"}, "ssh": {}}})
     now = {"a": 2, "service": {"https": API, "ssh": {"port": "22"}}}
 
-    config_state.set_saved_config_except(ROW, now, KEPT)
+    config_state.set_saved_config_except(ROW, now, [KEPT])
 
     assert config_state.get_saved_config(ROW) == {"a": 2, "service": {"https": {"port": "443"}, "ssh": {"port": "22"}}}
     assert config_state.get_managed_config(ROW) == now
@@ -257,7 +320,7 @@ def test_set_saved_config_except_keeps_that_node_of_the_baseline_and_no_other(ro
 def test_set_saved_config_except_drops_the_node_the_baseline_did_not_have(row):
     config_state.set_saved_config(ROW, {"a": 1})
 
-    config_state.set_saved_config_except(ROW, {"a": 1, "service": {"https": API, "ssh": {}}}, KEPT)
+    config_state.set_saved_config_except(ROW, {"a": 1, "service": {"https": API, "ssh": {}}}, [KEPT])
 
     assert config_state.get_saved_config(ROW) == {"a": 1, "service": {"ssh": {}}}
 
@@ -266,7 +329,7 @@ def test_set_saved_config_except_drops_the_node_the_baseline_did_not_have(row):
 def test_set_saved_config_except_leaves_no_empty_parent_the_baseline_did_not_have(row, before, after):
     config_state.set_saved_config(ROW, before)
 
-    config_state.set_saved_config_except(ROW, {"a": 1, "service": {"https": API}}, KEPT)
+    config_state.set_saved_config_except(ROW, {"a": 1, "service": {"https": API}}, [KEPT])
 
     assert config_state.get_saved_config(ROW) == after
 
@@ -274,7 +337,7 @@ def test_set_saved_config_except_leaves_no_empty_parent_the_baseline_did_not_hav
 def test_set_saved_config_except_with_no_baseline_is_the_config(row):
     config_state.clear_saved_config(ROW)
 
-    config_state.set_saved_config_except(ROW, {"service": {"https": API}}, KEPT)
+    config_state.set_saved_config_except(ROW, {"service": {"https": API}}, [KEPT])
 
     assert config_state.get_saved_config(ROW) == {"service": {"https": API}}
     assert config_state.shown_baseline(ROW, {"service": {"https": API}}) == {"service": {"https": API}}
@@ -296,7 +359,7 @@ def test_set_saved_config_except_keeps_the_mask_on_what_only_the_boot_file_gave_
     now = {"service": {"https": API}, "system": {"login": "x"}}
     config_state.set_baseline(ROW, saved, now, boot_only)
 
-    config_state.set_saved_config_except(ROW, now, KEPT)
+    config_state.set_saved_config_except(ROW, now, [KEPT])
 
     shown = config_state.shown_baseline(ROW, now)
     key = shown["service"]["https"]["api"]["keys"]["id"]["vym"]["key"]
@@ -309,7 +372,7 @@ def test_set_saved_config_except_drops_the_mask_on_what_the_discard_restored(row
     config_state.set_baseline(ROW, saved, {"service": {"https": API}, "system": {"login": "new"}}, [("system", "login")])
     restored = {"service": {"https": API}, "system": {"login": "saved"}}
 
-    config_state.set_saved_config_except(ROW, restored, KEPT)
+    config_state.set_saved_config_except(ROW, restored, [KEPT])
     changed_again = {"service": {"https": API}, "system": {"login": "newer"}}
     config_state.set_managed_config(ROW, changed_again)
 

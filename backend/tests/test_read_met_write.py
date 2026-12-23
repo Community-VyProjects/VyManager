@@ -19,6 +19,7 @@ import config_state
 import device_keys
 import saved_config
 from routers import events
+from routers.config import config as config_router
 from routers.config.config import deep_diff
 from vyos_service import VyOSDeviceConfig, VyOSService
 
@@ -462,10 +463,8 @@ def test_a_commit_is_a_write_from_before_the_router_is_asked_until_its_result_is
     assert deep_diff(live, baseline)[0] == {"interfaces": {"dummy": {"dum1": {}}}}
 
 
-@pytest.mark.parametrize("held_by", ["_save_boot_config", "_discard_unsaved"])
+@pytest.mark.parametrize("held_by", [saved_config.save_boot_config, config_router._discard_unsaved])
 def test_save_and_discard_are_writes(monkeypatch, held_by):
-    from routers.config import config as config_router
-
     seen = []
 
     def banner():
@@ -482,7 +481,7 @@ def test_save_and_discard_are_writes(monkeypatch, held_by):
         get_full_config=lambda refresh=False: COMMITTED,
     )
 
-    getattr(config_router, held_by)(service, ROW)
+    held_by(service, ROW)
 
     assert seen == [False]
     assert device_keys.undisturbed(device_keys.read_mark(ROW))
@@ -527,8 +526,6 @@ def test_the_poller_does_not_show_what_was_last_known_and_a_page_that_asks_does(
 
 
 def test_the_diff_route_answers_with_what_was_last_known_while_a_write_runs(monkeypatch):
-    from routers.config import config as config_router
-
     async def allowed(*_args, **_kwargs):
         return None
 

@@ -17,28 +17,28 @@ Security / safety notes:
   timeout (each instance's configured timeout), a concurrency semaphore, and a
   short server-side TTL cache keyed by instance id (shared across users/sites)
   with ``?refresh=true`` to force. This protects both VyManager and the routers.
-- Credentials (VyOS API keys) are used to build transient services and are
+- Credentials (VyOS API keys) are used to build each instance's service and are
   never logged or returned. Per-instance failures are reported coarsely.
 """
 
 import asyncio
 import time
 from datetime import datetime, timezone
-from typing import Dict, List, Optional, Tuple, cast
+from typing import Any, Dict, List, Mapping, Optional, Tuple, cast
 
-import asyncpg
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
+import device_keys
 from fastapi_permissions import require_read_permission
+from middleware.session import SERVICE_SELECT, service_instance
 from org_scope import org_enforcement_enabled, org_id_from_state, request_scoped_conn
 from rbac_permissions import FeatureGroup, PermissionLevel, check_permission
+from session_vyos_service import instance_service
 from system_updates import SystemUpdatesInfo, parse_system_updates
-from utils import api_cert
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.system.updates import SystemUpdatesMapper
-from vyos_service import VyOSDeviceConfig, VyOSService
 
 import logging
 
@@ -101,37 +101,27 @@ class SiteUpdatesSummary(BaseModel):
 # ========================================================================
 
 
-def _check_one_instance(inst: asyncpg.Record) -> InstanceUpdateStatus:
+def _check_one_instance(inst: Mapping[str, Any], row_read: int) -> InstanceUpdateStatus:
     """Blocking: poll a single instance for update info. Runs in a threadpool.
 
+    ``row_read`` is ``device_keys.read_time()`` from before the row was read.
     Any failure is mapped to a coarse status; exception detail is logged by
     type only and never surfaced to the caller.
     """
     now = datetime.now(timezone.utc)
     base = dict(
-        instance_id=inst["id"],
-        name=inst["name"],
+        instance_id=inst["instance_id"],
+        name=inst["instance_name"],
         host=inst["host"],
-        is_active=inst["isActive"],
+        is_active=inst["is_active"],
         checked_at=now,
     )
 
     try:
-        protocol = inst["protocol"] or "https"
-        port = inst["port"] or 443
-        config = VyOSDeviceConfig(
-            hostname=inst["host"],
-            apikey=inst["apiKey"] or "",
-            version=inst["vyosVersion"] or "1.5",
-            protocol=protocol,
-            port=port,
-            verify=api_cert.verify_for(inst["id"], inst["host"], port, protocol, inst["verifySsl"]),
-            timeout=inst["timeout"] or 10,
-        )
-        service = VyOSService(config)
+        service = instance_service(service_instance(inst, row_read), inst["org_id"])
         mapper = cast(
             SystemUpdatesMapper,
-            CommandMapperRegistry.get_mapper("system_updates", config.version),
+            CommandMapperRegistry.get_mapper("system_updates", service.get_version()),
         )
         response = service.device.show(path=mapper.get_updates_show_path())
 
@@ -140,7 +130,7 @@ def _check_one_instance(inst: asyncpg.Record) -> InstanceUpdateStatus:
         if response.status != 200 or response.error:
             logger.warning(
                 "Update check refused for instance %s (status %s): %s",
-                inst["id"],
+                inst["instance_id"],
                 response.status,
                 response.error,
             )
@@ -162,17 +152,17 @@ def _check_one_instance(inst: asyncpg.Record) -> InstanceUpdateStatus:
         )
     except Exception as e:
         logger.warning(
-            "Update check failed for instance %s: %s", inst["id"], type(e).__name__
+            "Update check failed for instance %s: %s", inst["instance_id"], type(e).__name__
         )
         return InstanceUpdateStatus(status="unreachable", **base)
 
 
 async def _fetch_with_limit(
-    inst: asyncpg.Record, sem: asyncio.Semaphore
+    inst: Mapping[str, Any], row_read: int, sem: asyncio.Semaphore
 ) -> InstanceUpdateStatus:
     """Run a single instance check under the concurrency semaphore, then cache it."""
     async with sem:
-        result = await run_in_threadpool(_check_one_instance, inst)
+        result = await run_in_threadpool(_check_one_instance, inst, row_read)
     _cache[result.instance_id] = (time.monotonic(), result)
     return result
 
@@ -196,6 +186,7 @@ async def get_site_updates(request: Request, site_id: str, refresh: bool = False
         raise HTTPException(status_code=401, detail="Not authenticated")
     user_id = request.state.user["id"]
 
+    row_read = device_keys.read_time()
     async with request_scoped_conn(request) as conn:
         # Reuse the proven RBAC-filtered enumeration: site ADMIN sees all
         # instances in the site; everyone else is limited to instances they
@@ -220,21 +211,21 @@ async def get_site_updates(request: Request, site_id: str, refresh: bool = False
 
         if user_site_role == "ADMIN" or org_admin:
             instances = await conn.fetch(
-                """
-                SELECT id, name, host, port, "apiKey", protocol, "verifySsl",
-                       "vyosVersion", "isActive", timeout
-                FROM instances
-                WHERE "siteId" = $1
-                ORDER BY name
+                f"""
+                SELECT {SERVICE_SELECT}, s."orgId" as org_id
+                FROM instances i
+                JOIN sites s ON i."siteId" = s.id
+                WHERE i."siteId" = $1
+                ORDER BY i.name
                 """,
                 site_id,
             )
         else:
             instances = await conn.fetch(
-                """
-                SELECT DISTINCT i.id, i.name, i.host, i.port, i."apiKey", i.protocol,
-                       i."verifySsl", i."vyosVersion", i."isActive", i.timeout
+                f"""
+                SELECT DISTINCT {SERVICE_SELECT}, s."orgId" as org_id
                 FROM instances i
+                JOIN sites s ON i."siteId" = s.id
                 JOIN user_instance_roles uir
                     ON (uir."instanceId" = i.id OR uir."siteId" = i."siteId")
                     AND uir."userId" = $2
@@ -254,7 +245,7 @@ async def get_site_updates(request: Request, site_id: str, refresh: bool = False
                 if await check_permission(
                     conn,
                     user_id,
-                    inst["id"],
+                    inst["instance_id"],
                     FeatureGroup.SYSTEM,
                     PermissionLevel.READ,
                     org_id=org_id,
@@ -262,16 +253,16 @@ async def get_site_updates(request: Request, site_id: str, refresh: bool = False
             ]
 
     now = time.monotonic()
-    to_fetch: List[asyncpg.Record] = []
+    to_fetch: List[Mapping[str, Any]] = []
     results: List[InstanceUpdateStatus] = []
 
     for inst in instances:
-        if not inst["isActive"]:
+        if not inst["is_active"]:
             # Don't poll inactive instances.
             results.append(
                 InstanceUpdateStatus(
-                    instance_id=inst["id"],
-                    name=inst["name"],
+                    instance_id=inst["instance_id"],
+                    name=inst["instance_name"],
                     host=inst["host"],
                     is_active=False,
                     status="inactive",
@@ -280,7 +271,7 @@ async def get_site_updates(request: Request, site_id: str, refresh: bool = False
             )
             continue
 
-        cached = _cache.get(inst["id"])
+        cached = _cache.get(inst["instance_id"])
         if not refresh and cached and (now - cached[0]) < _CACHE_TTL_SECONDS:
             hit = cached[1].model_copy(update={"cached": True})
             results.append(hit)
@@ -290,7 +281,7 @@ async def get_site_updates(request: Request, site_id: str, refresh: bool = False
     if to_fetch:
         sem = asyncio.Semaphore(_MAX_CONCURRENCY)
         fetched = await asyncio.gather(
-            *(_fetch_with_limit(inst, sem) for inst in to_fetch)
+            *(_fetch_with_limit(inst, row_read, sem) for inst in to_fetch)
         )
         results.extend(fetched)
 

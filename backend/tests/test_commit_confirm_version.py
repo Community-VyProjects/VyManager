@@ -18,7 +18,7 @@ import device_keys
 import config_state
 from routers.session import session as session_router
 from vyos_builders.nat import NATBatchBuilder
-from vyos_service import VyOSDeviceConfig, VyOSService
+from vyos_service import SETTINGS_CHANGED, VyOSDeviceConfig, VyOSService, settings_changed
 
 
 @pytest.mark.parametrize(
@@ -390,9 +390,10 @@ def _connect_with(monkeypatch, failure: Exception):
 
         async def fetchrow(self, query, *args):
             return {
-                "id": "inst-1", "name": "edge", "host": "10.9.9.9", "port": 443, "siteId": "site-1",
-                "isActive": True, "apiKey": "k", "protocol": "https", "verifySsl": False,
-                "vyosVersion": "1.5", "timeout": 10, "site_name": "HQ", "role": "ADMIN",
+                "instance_id": "inst-1", "instance_name": "edge", "host": "10.9.9.9", "port": 443,
+                "site_id": "site-1", "is_active": True, "api_key": "k", "protocol": "https", "verify_ssl": False,
+                "vyos_version": "1.5", "commit_confirm_enabled": False, "commit_confirm_minutes": 5,
+                "timeout": 10, "site_name": "HQ", "org_id": "org-1",
             }
 
     @asynccontextmanager
@@ -400,14 +401,11 @@ def _connect_with(monkeypatch, failure: Exception):
         yield _ConnectConn()
 
     class _FailingService:
-        def __init__(self, config):
-            pass
-
-        def get_full_config(self):
+        def get_full_config(self, refresh=False):
             raise failure
 
     monkeypatch.setattr(session_router, "org_unit_of_work", _unit_of_work)
-    monkeypatch.setattr(session_router, "VyOSService", _FailingService)
+    monkeypatch.setattr(session_router, "instance_service", lambda instance, org_id: _FailingService())
     body = session_router.ConnectRequest(instance_id="inst-1")
     with pytest.raises(HTTPException) as exc:
         asyncio.run(session_router.connect_to_instance(_request(), body))
@@ -428,6 +426,11 @@ def test_connect_keeps_the_vyos_reply_text(monkeypatch):
     err = _connect_with(monkeypatch, ValueError("Failed to retrieve full config: HTTP Error 403: Valid API key is required"))
     assert err.status_code == 503
     assert "Valid API key is required" in err.detail
+
+
+def test_connect_passes_on_that_the_instance_was_edited_meanwhile(monkeypatch):
+    err = _connect_with(monkeypatch, settings_changed())
+    assert (err.status_code, err.detail) == (409, SETTINGS_CHANGED)
 
 
 def test_commit_confirm_url_brackets_an_ipv6_host(monkeypatch):

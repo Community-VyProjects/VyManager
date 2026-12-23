@@ -13,11 +13,11 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import cast
 
-import asyncpg
 import pytest
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.testclient import TestClient
 
+import device_keys
 import routers.show as show
 import routers.site_updates.site_updates as site_updates
 from rbac_permissions import FeatureGroup, PermissionLevel
@@ -203,15 +203,19 @@ def test_system_updates_path_comes_from_the_mapper(client, holder, monkeypatch):
 
 
 INSTANCE = {
-    "id": "i1",
-    "name": "r1",
+    "instance_id": "i1",
+    "instance_name": "r1",
+    "site_id": "s1",
+    "org_id": "org-1",
     "host": "192.0.2.1",
-    "apiKey": "k",
-    "vyosVersion": "1.4.3",
+    "api_key": "k",
+    "vyos_version": "1.4.3",
     "protocol": "https",
     "port": 443,
-    "verifySsl": False,
-    "isActive": True,
+    "verify_ssl": False,
+    "is_active": True,
+    "commit_confirm_enabled": False,
+    "commit_confirm_minutes": 5,
     "timeout": 10,
 }
 
@@ -220,26 +224,26 @@ INSTANCE = {
 def site(monkeypatch, holder):
     seen = {}
 
-    class Service:
-        def __init__(self, config):
-            seen["version"] = config.version
-            self.device = StubDevice(holder)
+    def instance_service(instance, org_id):
+        seen.update(instance=instance, org_id=org_id)
+        return SimpleNamespace(device=StubDevice(holder), get_version=lambda: instance["vyos_version"])
 
-    monkeypatch.setattr(site_updates, "VyOSService", Service)
+    monkeypatch.setattr(site_updates, "instance_service", instance_service)
     return seen
 
 
 def test_site_check_reads_the_mapper_path(site, holder):
-    status = site_updates._check_one_instance(cast(asyncpg.Record, INSTANCE))
+    status = site_updates._check_one_instance(INSTANCE, 7)
     assert status.status == "ok"
     assert status.available_version == "2026.11.22-0018-rolling"
     assert holder["paths"] == [["system", "updates"]]
-    assert site["version"] == "1.4.3"
+    # Through the instance's own service, with when the row was read: an edit since makes it stale.
+    assert (site["instance"]["id"], site["instance"][device_keys.ROW_READ], site["org_id"]) == ("i1", 7, "org-1")
 
 
 def test_site_check_unset_url_is_not_configured(site, holder):
     holder["reply"] = SimpleNamespace(status=200, result=NOT_CONFIGURED, error=None)
-    assert site_updates._check_one_instance(cast(asyncpg.Record, INSTANCE)).status == "not_configured"
+    assert site_updates._check_one_instance(INSTANCE, 0).status == "not_configured"
 
 
 @pytest.mark.parametrize(
@@ -252,7 +256,7 @@ def test_site_check_unset_url_is_not_configured(site, holder):
 )
 def test_site_check_refused_or_failed_reply(site, holder, reply, status):
     holder["reply"] = reply
-    result = site_updates._check_one_instance(cast(asyncpg.Record, INSTANCE))
+    result = site_updates._check_one_instance(INSTANCE, 0)
     assert result.status == status
     assert result.update_available is False
 
@@ -263,7 +267,7 @@ def test_site_check_path_comes_from_the_mapper(site, holder, monkeypatch):
             return ["system", "updates", "mapper"]
 
     monkeypatch.setitem(CommandMapperRegistry._features, "system_updates", Marked)
-    site_updates._check_one_instance(cast(asyncpg.Record, INSTANCE))
+    site_updates._check_one_instance(INSTANCE, 0)
     assert holder["paths"] == [["system", "updates", "mapper"]]
 
 
@@ -277,7 +281,7 @@ class SiteConn:
         return self.role if "FROM users" in query else None
 
     async def fetch(self, _query, *_args):
-        return [dict(INSTANCE, id="i1", name="r1"), dict(INSTANCE, id="i2", name="r2")]
+        return [dict(INSTANCE, instance_id="i1", instance_name="r1"), dict(INSTANCE, instance_id="i2", instance_name="r2")]
 
 
 @pytest.fixture

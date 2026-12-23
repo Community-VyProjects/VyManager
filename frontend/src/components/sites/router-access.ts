@@ -157,6 +157,8 @@ const REASON_KEYS = {
   wan_no_room: "wanNoRoom",
   wan_cut_off: "wanCutOff",
   wan_source_unknown: "wanSourceUnknown",
+  certificate_not_presented: "certificateNotPresented",
+  not_saved: "notSaved",
 } as const satisfies Record<RouterAccessReason, string>;
 
 export type RouterAccessReasonKey = (typeof REASON_KEYS)[RouterAccessReason] | "unknown";
@@ -176,13 +178,13 @@ export function failureText(failure: RouterAccessFailure, reasonText: (key: Rout
 // The plan
 // ============================================================================
 
-const CHANGE_IDS: readonly RouterAccessChangeId[] = ["graphql", "ssh", "wan"];
+const CHANGE_IDS: readonly RouterAccessChangeId[] = ["graphql", "own_certificate", "ssh", "wan"];
 
 /** The changes the user ticked. One the router already holds has no tick to read. */
 export type RouterAccessChoices = Record<RouterAccessChangeId, boolean>;
 
 /** A change is ticked until the user opts out of it; the WAN limit is one the user opts in to. */
-export const INITIAL_CHOICES: RouterAccessChoices = { graphql: true, ssh: true, wan: false };
+export const INITIAL_CHOICES: RouterAccessChoices = { graphql: true, own_certificate: true, ssh: true, wan: false };
 
 /** The changes of a plan this version can show and send; one from a newer backend is left out. */
 function knownChanges(plan: RouterAccessPlan): RouterAccessChange[] {
@@ -205,6 +207,7 @@ export function routerAccessRequest(
   const sshInPlace = changes.some((change) => change.id === "ssh" && !change.needed);
   return {
     graphql: sent("graphql"),
+    own_certificate: sent("own_certificate"),
     ssh: sent("ssh"),
     test_ssh: !plan.custom_user && (sent("ssh") || sshInPlace),
     wan: sent("wan") ? wan : null,
@@ -333,7 +336,7 @@ export function wanPreviewOf(plan: RouterAccessPlan | null, asked: string | null
 // The result
 // ============================================================================
 
-export const STEP_IDS: readonly RouterAccessStepId[] = ["api", "commit", "confirm", "ssh"];
+export const STEP_IDS: readonly RouterAccessStepId[] = ["api", "commit", "confirm", "own_certificate", "ssh"];
 
 export interface StepView {
   id: RouterAccessStepId;
@@ -370,6 +373,39 @@ export function resultView(result: RouterAccessResult): ResultView {
     sshWorked: ssh?.status === "ok",
     hostKeyRefused: ssh?.failure?.reason === "ssh_host_key",
   };
+}
+
+/** Why a run failed: its first failed step, or null when none did. */
+export function runFailure(result: RouterAccessResult): RouterAccessFailure | null {
+  return resultView(result).steps.find((step) => step.failure)?.failure ?? null;
+}
+
+// ============================================================================
+// The API's own certificate, offered by itself
+// ============================================================================
+
+/** The apply call that makes this change and no other. */
+export const OWN_CERTIFICATE_REQUEST: RouterAccessRequest = {
+  graphql: false,
+  own_certificate: true,
+  ssh: false,
+  test_ssh: false,
+  wan: null,
+};
+
+export type OwnCertificateView =
+  | { kind: "apiFailed"; failure: RouterAccessFailure }
+  /** The instance's certificate is checked against a CA, or there is none: no pin to keep. */
+  | { kind: "notPinned" }
+  | { kind: "inPlace" }
+  /** No commands when only the save is left. */
+  | { kind: "offered"; commands: string[] };
+
+export function ownCertificateOffer(plan: RouterAccessPlan): OwnCertificateView {
+  if (!plan.api.ok) return { kind: "apiFailed", failure: { reason: plan.api.reason, detail: plan.api.detail } };
+  const change = plan.changes.find((candidate) => candidate.id === "own_certificate");
+  if (!change) return { kind: "notPinned" };
+  return change.needed ? { kind: "offered", commands: change.commands } : { kind: "inPlace" };
 }
 
 /** Whether nothing is left to do: the button that closes the setup then says "Done", not "Skip". */

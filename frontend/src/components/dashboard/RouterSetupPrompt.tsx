@@ -59,7 +59,7 @@ export function RouterSetupPrompt({ instanceId }: { instanceId: string }) {
         <Wand2 className="h-4 w-4 mr-2" />
         {t("title")}
       </Button>
-      <RouterSetupWizard key={opened} open={open} onOpenChange={handleOpenChange} offer={offer} />
+      <RouterSetupWizard key={opened} instanceId={instanceId} open={open} onOpenChange={handleOpenChange} offer={offer} />
     </>
   );
 }

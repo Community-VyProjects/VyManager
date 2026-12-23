@@ -25,6 +25,7 @@ from managed_instance import managed_instance
 from middleware.session import service_instance
 from org_scope import independent_org_conn, org_unit_of_work
 from session_vyos_service import instance_service
+from utils import api_cert
 from vyos_service import VyOSService
 
 logger = logging.getLogger(__name__)
@@ -43,9 +44,11 @@ class RouterAccessChange(BaseModel):
     id: str
     # False: the router already holds it.
     needed: bool
-    # The set commands as text, none for a change that is not needed. The key is the stored public
-    # key's, or a placeholder before one is made. None for the WAN limit either: its commands
-    # depend on what the user picks (``RouterAccessWanPreview``).
+    # The set commands as text, none for a change that is not needed. The SSH key is the stored
+    # public key's, or a placeholder before one is made; a certificate is made when it is sent, so
+    # it is a placeholder always. A certificate that is on the router but not saved yet is needed
+    # with no commands. None for the WAN limit either: its commands depend on what the user picks
+    # (``RouterAccessWanPreview``).
     commands: List[str]
 
 
@@ -101,6 +104,8 @@ class RouterAccessRequest(BaseModel):
     # Make this change if the router lacks it: sent true only for a change the user saw as needed and accepted.
     graphql: bool = False
     ssh: bool = False
+    # Give the router's API its own certificate, move the pin to it and save the router's configuration.
+    own_certificate: bool = False
     # Limit the API and SSH ports on the WAN; never made unless it is asked for.
     wan: Optional[RouterAccessWanLimit] = None
     # Try the SSH login when the instance's key is on the router, also when ``ssh`` is false.
@@ -200,7 +205,9 @@ async def get_router_access(request: Request, instance_id: str):
             api = RouterAccessApi(ok=True)
             changes = [
                 RouterAccessChange(id=change.id, needed=change.needed, commands=change.commands)
-                for change in router_access.plan(config, target.service.get_version(), row)
+                for change in router_access.plan(
+                    config, target.service.get_version(), row, api_cert.endpoint_of(target.service.config.verify),
+                )
             ]
             if any(change.id == router_access.WAN and change.needed for change in changes):
                 wan = await run_in_threadpool(_wan, target.service, config)
@@ -289,7 +296,11 @@ async def apply_router_access(request: Request, instance_id: str, body: RouterAc
             if not free:
                 return _result(router_access.busy_steps(), target.row)
             accepted = [
-                change for change, wanted in ((router_access.GRAPHQL, body.graphql), (router_access.SSH, body.ssh))
+                change for change, wanted in (
+                    (router_access.GRAPHQL, body.graphql),
+                    (router_access.SSH, body.ssh),
+                    (router_access.OWN_CERTIFICATE, body.own_certificate),
+                )
                 if wanted
             ]
             steps, row = await router_access.provision(

@@ -11,6 +11,7 @@ import candidate_state
 import config_revisions
 import config_state
 import device_keys
+import saved_config
 import session_vyos_service
 import vyos_service
 from middleware.session import _SecureStr
@@ -597,8 +598,6 @@ def test_the_warning_before_a_rollback_timer_is_judged_against_the_router_itself
 
 
 def test_the_first_baseline_is_the_router_itself(stored, staging):
-    import saved_config
-
     svc = with_a_staged_change()
 
     mark = device_keys.read_mark("inst-stage")
@@ -610,8 +609,6 @@ def test_the_first_baseline_is_the_router_itself(stored, staging):
 
 @pytest.mark.parametrize("during_a_write", ["known", "raise"])
 def test_the_banner_reads_the_router_itself_not_the_candidate(stored, staging, during_a_write):
-    import saved_config
-
     svc = with_a_staged_change()
 
     first = saved_config.banner_trees(svc, "inst-stage", during_a_write=during_a_write)  # seeds
@@ -621,12 +618,10 @@ def test_the_banner_reads_the_router_itself_not_the_candidate(stored, staging, d
 
 
 def test_save_takes_the_router_itself_as_the_new_baseline(stored, staging):
-    from routers.config import config as config_router
-
     svc = with_a_staged_change()
     svc.config_file_save = lambda: reply()
 
-    assert config_router._save_boot_config(svc, "inst-stage").status == 200
+    assert saved_config.save_boot_config(svc, "inst-stage").status == 200
 
     assert config_state.get_saved_config("inst-stage") == LIVE
 

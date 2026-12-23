@@ -3,13 +3,16 @@
 Changes, each offered on its own: GraphQL with key authentication on the
 router's API, a login user of VyManager's own (``MANAGED_USER``, key only)
 holding the instance's public key under a key name that names the instance,
-and a firewall rule that limits the API and SSH ports on the WAN to
-VyManager (``wan_access``), which is not made unless the user picks it.
+a certificate of its own for the router's API, so that the pinned one outlives
+image upgrades (``own_certificate``), and a firewall rule that limits the API
+and SSH ports on the WAN to VyManager (``wan_access``), which is not made
+unless the user picks it.
 The plan says which of them the router still lacks. Applying them stages the
 operations as one change of the calling user and commits exactly that change,
 so the commit goes the way every commit of staged changes goes (the
 instance's commit-confirm setting, the history entry) and nobody else's
-pending change goes with it. Then the SSH login is tried with the instance's
+pending change goes with it. Then a new certificate is waited for and the
+config saved, and the SSH login is tried with the instance's
 key, which pins the router's host key on first use.
 
 The removal takes the instance's key off the router again, and the user with
@@ -41,11 +44,13 @@ import commit_confirm_state
 import config_commits
 import config_revisions
 import device_keys
+import own_certificate
 import wan_access
 from appliance_mode import is_appliance
 from config_candidate import kinds, tree
 from managed_instance import write_ssh_key
 from ssh_key_manager import Keypair, generate_keypair, open_private_key
+from utils import api_cert
 from utils.ssh import SshHostKeyRejected, connect as connect_ssh
 from vyos_builders.base import BatchBuilder
 from vyos_builders.https import HTTPSBatchBuilder
@@ -67,6 +72,8 @@ SSH_TIMEOUT_SECONDS = 15
 GRAPHQL = "graphql"
 SSH = "ssh"
 WAN = "wan"
+# Also the step that sees the certificate through once it is committed.
+OWN_CERTIFICATE = "own_certificate"
 
 API_STEP = "api"
 COMMIT_STEP = "commit"
@@ -303,7 +310,11 @@ def removal_operations(config: Config, version: str, instance_id: str) -> Operat
     return builder.get_operations()
 
 
-def plan(config: Config, version: str, row: Row) -> List[Change]:
+def plan(
+    config: Config, version: str, row: Row,
+    endpoint: Optional[api_cert.Endpoint] = None,
+    certificate: own_certificate.Certificate = own_certificate.PLACEHOLDER,
+) -> List[Change]:
     """The changes that apply to this row, each with whether the router's config still lacks it.
 
     GraphQL is lacking when ``service https api graphql`` is absent; one that
@@ -312,6 +323,11 @@ def plan(config: Config, version: str, row: Row) -> List[Change]:
     this instance's key name, and that key opens (``usable_keypair``): one
     that does not is replaced when the plan is applied, so the plan is that of
     a row with no key. A change that is not lacking has no commands.
+
+    The API's own certificate is offered to a row whose certificate is pinned
+    at ``endpoint`` (None: it is not pinned). It is lacking while the API has
+    none, and also, with nothing to send, while one VyManager sent is not seen
+    through (``own_certificate.finish``). ``certificate`` is the one to send.
 
     The WAN limit is lacking unless it is in place on some interface
     (``wan_access.limited_on``), and is left out for a router with no interface
@@ -331,6 +347,9 @@ def plan(config: Config, version: str, row: Row) -> List[Change]:
         changes.append(
             Change(SSH, not on_router, ssh_operations(version, row.instance_id, body or KEY_PLACEHOLDER))
         )
+    if endpoint is not None:
+        sent = own_certificate.operations(config, version, certificate)
+        changes.append(Change(OWN_CERTIFICATE, bool(sent) or api_cert.replacing(endpoint), sent))
     if not is_appliance() and wan_access.interfaces(config):
         changes.append(Change(WAN, not wan_access.limited_on(config, version), []))
     return changes
@@ -663,14 +682,15 @@ async def provision(
     """Apply the accepted changes the router still lacks, then try the SSH login.
 
     ``accepted`` names the changes to make if the router lacks them
-    (``GRAPHQL``, ``SSH``); one that is not named is never sent. ``wan`` is
+    (``GRAPHQL``, ``SSH``, ``OWN_CERTIFICATE``); one that is not named is never sent. ``wan`` is
     the WAN limit the user picked, None for none. With one, the whole commit
     gets a rollback timer where the router's version has it, so a list that
     shuts VyManager out is taken back; one that cannot be set
     (``wan_access.refusal``) fails the commit step with nothing sent.
     ``test_ssh`` asks for the login also when the SSH change is not accepted.
     ``open_conn`` gives a short database connection for the host key pin
-    (``utils.ssh.connect``). Returns the four steps in order and the row as
+    (``utils.ssh.connect``). Returns the four steps in order, with the
+    certificate's before the SSH login when it was accepted, and the row as
     the run left it: its SSH username and whether its key is known to work
     are as the writes that found the row made them, else as they were read.
 
@@ -682,8 +702,16 @@ async def provision(
     when the instance's key is on the router after the run, also when this
     run had nothing to send for it: that is what a retry after a failed login
     does.
+
+    A new certificate is made for each commit that sends one. From before the
+    commit until it is seen through, the certificate the router had is
+    accepted beside it (``api_cert.replace``), so a commit that is rejected,
+    taken back or whose answer is lost does not end in a refused router. The
+    step is skipped when the API had a certificate of its own already.
     """
     unsent = [Step(COMMIT_STEP, SKIPPED), Step(CONFIRM_STEP, SKIPPED)]
+    if OWN_CERTIFICATE in accepted:
+        unsent.append(Step(OWN_CERTIFICATE, SKIPPED))
     config = await run_in_threadpool(read_config, service)
     if isinstance(config, Failure):
         return [_failed(API_STEP, config), *unsent, Step(SSH_STEP, SKIPPED)], row
@@ -691,7 +719,7 @@ async def provision(
     # Asked again under the router's write lock (``apply``); here so that no keypair is stored for a run that stops.
     waiting = _timer_pending(row.instance_id)
     if waiting is not None:
-        return [api, _failed(COMMIT_STEP, waiting), Step(CONFIRM_STEP, SKIPPED), Step(SSH_STEP, SKIPPED)], row
+        return [api, _failed(COMMIT_STEP, waiting), *unsent[1:], Step(SSH_STEP, SKIPPED)], row
     wants_key = SSH in accepted and not row.custom_user
     private_key = _private_key(row) if wants_key or (test_ssh and not row.custom_user) else None
     unopened = private_key is None and row.keypair is not None and not row.custom_user and (wants_key or test_ssh)
@@ -710,12 +738,21 @@ async def provision(
         row = row.holding(keypair)
         private_key = _private_key(row)
     planned: Dict[str, Change] = {}
+    endpoint = api_cert.endpoint_of(service.config.verify)
+    certificate = own_certificate.generate() if OWN_CERTIFICATE in accepted else own_certificate.PLACEHOLDER
 
     def lacking(fresh: Config) -> Union[Operations, Failure]:
-        planned.update((change.id, change) for change in plan(fresh, service.get_version(), row))
+        planned.update(
+            (change.id, change) for change in plan(fresh, service.get_version(), row, endpoint, certificate)
+        )
         limiting = wan_change(service, fresh, wan) if wan is not None else []
         if isinstance(limiting, Failure):
             return limiting
+        own = planned.get(OWN_CERTIFICATE)
+        if endpoint is not None and OWN_CERTIFICATE in accepted and own is not None and own.operations:
+            if not api_cert.replace(endpoint, certificate.fingerprint):
+                # Reset since this run's first read: what the router presents next is pinned, whatever it is.
+                return Failure(INSTANCE_CHANGED)
         return [
             *(
                 operation
@@ -726,21 +763,32 @@ async def provision(
         ]
 
     commit, confirm = await run_in_threadpool(apply, service, actor, lacking, rollback=wan is not None)
+    done = [api, commit, confirm]
+    if OWN_CERTIFICATE in accepted:
+        own = planned.get(OWN_CERTIFICATE)
+        step = Step(OWN_CERTIFICATE, SKIPPED)
+        if endpoint is not None and own is not None and own.needed and FAILED not in (commit.status, confirm.status):
+            unfinished = await run_in_threadpool(own_certificate.finish, service, endpoint)
+            step = (
+                Step(OWN_CERTIFICATE, OK) if unfinished is None
+                else Step(OWN_CERTIFICATE, FAILED, unfinished.reason, unfinished.detail)
+            )
+        done.append(step)
     key = planned.get(SSH)
     applied = commit.status == OK and confirm.status != FAILED
     on_router = key is not None and (not key.needed or (wants_key and applied))
     if private_key is None and unopened and commit.status != FAILED:
         # Only the login was asked for, so the key was not replaced: there is none to try it with.
-        return [api, commit, confirm, Step(SSH_STEP, FAILED, KEY_STORAGE)], row
+        return [*done, Step(SSH_STEP, FAILED, KEY_STORAGE)], row
     if private_key is None or not on_router:
-        return [api, commit, confirm, Step(SSH_STEP, SKIPPED)], row
+        return [*done, Step(SSH_STEP, SKIPPED)], row
     failure = await _ssh_login(row, private_key, open_conn)
     if failure is not None:
-        return [api, commit, confirm, _failed(SSH_STEP, failure)], row
+        return [*done, _failed(SSH_STEP, failure)], row
     if not await store.key_works(row):
         # Whatever the row is now, it was not told that this key works.
-        return [api, commit, confirm, Step(SSH_STEP, FAILED, INSTANCE_CHANGED)], replace(row, key_configured=False)
-    return [api, commit, confirm, Step(SSH_STEP, OK)], row.working()
+        return [*done, Step(SSH_STEP, FAILED, INSTANCE_CHANGED)], replace(row, key_configured=False)
+    return [*done, Step(SSH_STEP, OK)], row.working()
 
 
 async def login_with_stored_key(row: Row, store: Store, open_conn: OpenConn) -> Optional[Failure]:

@@ -117,6 +117,13 @@
     "generate": "Generate API key",
     "title": "Prepare the router"
   },
+  "ownCertificate": {
+    "confirm": "Give the API of <strong>{name}</strong> its own certificate? It stays the same when the VyOS image is upgraded, so the pin needs no reset then. The router's whole configuration is saved, with any other unsaved changes.",
+    "inPlace": "The API already has its own certificate, which VyOS image upgrades keep.",
+    "install": "Give the router its own certificate",
+    "installed": "The router has its own certificate. It is pinned, and the configuration is saved.",
+    "notOffered": "The certificate of this instance is not pinned, so there is nothing to keep."
+  },
   "routerAccess": {
     "activateFirst": "Activate the instance and save before setting up the router.",
     "addedDescription": "{name} is saved.",
@@ -125,6 +132,7 @@
     "applyFailed": "Failed to set up the router",
     "changes": {
       "graphql": "Enable GraphQL with key authentication",
+      "own_certificate": "Give the API its own certificate, which VyOS image upgrades keep, and save the router's configuration",
       "ssh": "Create the login user {user} with this instance's SSH key",
       "wan": "Limit the API and SSH ports on the WAN to the addresses you list"
     },
@@ -133,6 +141,7 @@
     "done": "Done",
     "inPlace": {
       "graphql": "GraphQL API",
+      "own_certificate": "API certificate of its own",
       "ssh": "Login user {user} with this instance's SSH key",
       "wan": "API and SSH ports limited on {interfaces}"
     },
@@ -144,11 +153,13 @@
       "alreadyPending": "A pending change on the router touches the same settings, so nothing was sent. Commit or discard that change first.",
       "busy": "Another setup of this instance is running. Try again when it has ended.",
       "certificate": "The router's certificate is not the pinned one.",
+      "certificateNotPresented": "The change was committed, but the router does not present the new certificate yet. Nothing was saved. Try again: VyManager then only waits for it and saves.",
       "commitConfirmPending": "A rollback timer is running on the router: a commit there is waiting to be confirmed. Confirm it in the commit-confirm banner, or wait for the timer to run out, then try again.",
       "confirmFailed": "The commit could not be confirmed. The router rolls it back if its timer is still running.",
       "conflict": "The router's configuration changed in the meantime, so nothing was committed. Try again.",
       "instanceChanged": "The instance was edited or deleted in the meantime. Open it again and retry.",
       "keyStorage": "VyManager cannot store or open an SSH key with its SSH_ENCRYPTION_KEY: the variable is missing or malformed, or the stored key was saved under another one. Once the variable is set correctly, run the setup again to replace a stored key that cannot be opened.",
+      "notSaved": "The router presents the new certificate, but its configuration could not be saved, so a restart would bring the old certificate back. Try again to save it.",
       "notStaged": "The change could not be staged.",
       "outcomeUnknown": "The router's answer was lost, so the change may still have been applied. Try again: VyManager reads the router first and does only what is still left to do.",
       "refused": "The router refused the API key.",
@@ -185,6 +196,7 @@
       "api": "API test",
       "commit": "Commit",
       "confirm": "Confirm the commit",
+      "own_certificate": "New certificate and save",
       "ssh": "SSH login"
     },
     "testSsh": "Try the SSH login",
