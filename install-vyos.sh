@@ -971,9 +971,10 @@ if [ "$(id -g -n)" != "vyattacfg" ]; then
   # It ran, and it decided whether the handed key stays. Its copy of the list is
   # still there only when it was ended by a signal it cannot catch (SIGKILL).
   in_cmd_dir rm -f "${CMDNAME}.run" || true
-  exit "$rc"
+  [ "$rc" -eq 0 ] || exit "$rc"
+else
+  apply_config
 fi
-apply_config
 
 echo
 info "VyManager containers will come up after commit (frontend migrates on start)."

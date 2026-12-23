@@ -331,9 +331,12 @@ def test_yes_hands_the_listed_key_over_and_commits_exactly_the_list(router, grou
     assert router.handed_key.stat().st_mode & 0o777 == 0o600
     assert public_body(router.handed_key) == key_words[-1]
     assert router.left_in_tmp == set()
-    # Each of the two processes says that it is done in its own words.
-    done = "commit; save completed." if group == "users" else "Open http://192.168.50.1:3000 and create the first local admin."
-    assert done in proc.stdout
+    # The committing process says that it is done, and either way the run ends with where to go next.
+    assert ("commit; save completed." in proc.stdout) is (group == "users")
+    assert proc.stdout.rstrip().endswith(
+        "Open http://192.168.50.1:3000 and create the first local admin.\n"
+        "  > SSH remains the out-of-band path if the UI is unreachable."
+    )
 
 
 def test_the_key_is_handed_over_only_after_yes_into_a_directory_of_roots_own(router):
