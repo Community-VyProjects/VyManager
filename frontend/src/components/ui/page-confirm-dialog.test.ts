@@ -42,7 +42,7 @@ const CALLERS = [
   "src/components/interfaces/VirtualEthernetModal.tsx",
   "src/components/isis/IsisContent.tsx",
   "src/components/layout/Sidebar.tsx",
-  "src/components/monitoring/SSHKeySetup.tsx",
+  "src/components/monitoring/SshHostKeyReset.tsx",
   "src/components/mpls/MplsContent.tsx",
   "src/components/nhrp/NhrpContent.tsx",
   "src/components/openfabric/OpenfabricContent.tsx",
@@ -192,6 +192,14 @@ describe("page confirm dialog", () => {
     assert.match(src, /<FormErrorLine message=\{error\} \/>/);
     assert.match(src, /if \(open\) setError\(null\);/);
     assert.doesNotMatch(src, /useEffect/);
+  });
+
+  it("shows a choice of the question as a checkbox the caller keeps, locked while the change runs", () => {
+    const src = read(SHARED);
+    assert.match(src, /option\?: \{ label: string; checked: boolean; onCheckedChange: \(checked: boolean\) => void \};/);
+    assert.match(src, /\{action\?\.option && \(/);
+    assert.match(src, /<Checkbox\n\s*id=\{optionId\}\n\s*checked=\{action\.option\.checked\}\n\s*onCheckedChange=\{\(checked\) => action\.option\?\.onCheckedChange\(checked === true\)\}\n\s*disabled=\{running\}\n\s*\/>/);
+    assert.match(src, /<Label htmlFor=\{optionId\} className="cursor-pointer">/);
   });
 
   it("is the only page confirm in the screens that had their own", () => {
@@ -783,13 +791,18 @@ describe("page confirm dialog", () => {
     assert.match(page, /const openDeleteInstance = \(instance: Instance\) => \{\n\s*if \(!canManage\) return;/);
     assert.match(page, /const openDisconnect = \(instance: Instance\) => \{\n\s*if \(activeSession\?\.instance_id !== instance\.id\) return;/);
     // The subject holds the row id and the name and count it was opened with, so a reload cannot reword it.
-    assert.match(page, /openConfirm\(\{ kind: "site", id: site\.id, name: site\.name, instanceCount \}\);/);
-    assert.match(page, /openConfirm\(\{ kind: "instance", id: instance\.id, name: instance\.name \}\);/);
+    assert.match(page, /openConfirm\(\n\s*\{\n\s*kind: "site",\n\s*id: site\.id,\n\s*name: site\.name,\n\s*instanceCount: listed\?\.length \?\? null,\n\s*keyRemovals: siteKeyRemovals\(listed \?\? \[\]\),\n\s*\},\n\s*keyRemovalTicked\(listed \?\? \[\]\),\n\s*\);/);
+    assert.match(page, /openConfirm\(\n\s*\{\n\s*kind: "instance",\n\s*id: instance\.id,\n\s*name: instance\.name,\n\s*keyRemovalOffered: keyRemovalOffered\(instance\),\n\s*\},\n\s*keyRemovalTicked\(\[instance\]\),\n\s*\);/);
     assert.match(page, /openConfirm\(\{ kind: "disconnect", id: instance\.id, name: instance\.name \}\);/);
     // The page stays mounted across its reloads: a subject they dropped closes the confirm.
     assert.match(page, /sitesConfirmSubjectPresent\(confirmSubject, \{\n\s*siteIds: sites\.map\(\(site\) => site\.id\),\n\s*instanceIds: instances\.map\(\(instance\) => instance\.id\),\n\s*activeInstanceId: activeSession\?\.instance_id \?\? null,\n\s*\}\);\n\s*if \(confirmOpen && !subjectPresent\) setConfirmOpen\(false\);/);
-    assert.match(page, /run: answeredRun\(\(\) => sessionService\.deleteSite\(subject\.id\), t\("confirm\.deleteSiteFailed"\)\),\n\s*onSuccess: reloadSites,/);
-    assert.match(page, /run: answeredRun\(\(\) => sessionService\.deleteInstance\(subject\.id\), t\("confirm\.deleteInstanceFailed"\)\),\n\s*onSuccess: handleInstanceSuccess,/);
+    // Both deletes can take keys off their routers first: their steps and texts are in router-access.ts.
+    assert.match(page, /const stop = await deleteSite\(subject\.id, removeKey \? subject\.keyRemovals : \[\]\);\n\s*if \(!stop\) return;/);
+    assert.match(page, /deleteFailed: t\("confirm\.deleteSiteFailed"\),\n[^\n]*\n\s*\}\),\n\s*\);\n\s*\},\n\s*onSuccess: reloadSites,/);
+    assert.doesNotMatch(page, /sessionService\.deleteSite\(/);
+    assert.match(page, /const stop = await deleteInstance\(subject\.id, subject\.keyRemovalOffered && removeKey\);\n\s*if \(!stop\) return;/);
+    assert.match(page, /deleteFailed: t\("confirm\.deleteInstanceFailed"\),\n[^\n]*\n\s*\}\),\n\s*\);\n\s*\},\n\s*onSuccess: handleInstanceSuccess,/);
+    assert.doesNotMatch(page, /sessionService\.deleteInstance\(/);
     assert.match(page, /run: answeredRun\(disconnectFromInstance, t\("confirm\.disconnectFailed"\)\),/);
     assert.equal(page.match(/destructive: true,/g)?.length, 2);
     // The card and the table only ask the page; nothing in the directory ends the session itself.
@@ -838,7 +851,7 @@ describe("page confirm dialog", () => {
   });
 
   it("asks before the SSH key setup forgets the pinned host key, naming the instance", () => {
-    const setup = read("src/components/monitoring/SSHKeySetup.tsx");
+    const setup = read("src/components/monitoring/SshHostKeyReset.tsx");
     assert.equal(setup.match(/<PageConfirmDialog\b/g)?.length, 1);
     assert.doesNotMatch(setup, /window\.confirm/);
     assert.match(setup, /description: t\.rich\("sshKey\.resetHostKeyConfirm", \{ name: instanceName, strong \}\),/);
@@ -846,8 +859,9 @@ describe("page confirm dialog", () => {
     assert.match(setup, /const resetHostKey = \(\) => \{\n\s*setHostKeyReset\(false\);\n\s*return monitoringService\.resetSSHHostKey\(instanceId\);\n\s*\};/);
     assert.match(setup, /onClick=\{\(\) => setResetOpen\(true\)\}/);
     assert.equal(setup.match(/setHostKeyReset\(false\)/g)?.length, 1);
-    // A reset that worked also clears the setup's earlier error.
-    assert.match(setup, /run: answeredRun\(resetHostKey, t\("sshKey\.resetHostKeyFailed"\)\),\n\s*onSuccess: \(\) => \{\n\s*setError\(null\);\n\s*setHostKeyReset\(true\);\n\s*\},/);
+    assert.match(setup, /run: answeredRun\(resetHostKey, t\("sshKey\.resetHostKeyFailed"\)\),\n\s*onSuccess: \(\) => \{\n\s*setHostKeyReset\(true\);\n\s*onReset\?\.\(\);\n\s*\},/);
+    // A reset that worked also clears the key setup's earlier error.
+    assert.match(read("src/components/monitoring/SSHKeySetup.tsx"), /<SshHostKeyReset\n\s*instanceId=\{instanceId\}\n\s*instanceName=\{instanceName\}\n\s*disabled=\{busy\}\n\s*onReset=\{\(\) => setError\(null\)\}\n\s*\/>/);
     const modal = read("src/components/sites/InstanceModal.tsx");
     assert.match(modal, /instanceName=\{existing\.name\}/);
     for (const locale of ["en", "zh-CN"]) {

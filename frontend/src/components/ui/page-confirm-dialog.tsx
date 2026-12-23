@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type MouseEvent, type ReactNode } from "react";
+import { useId, useState, type MouseEvent, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { Loader2 } from "lucide-react";
 import {
@@ -13,13 +13,17 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { Checkbox } from "@/components/ui/checkbox";
 import { FormErrorLine } from "@/components/ui/form-error-line";
+import { Label } from "@/components/ui/label";
 import { thrownMessage } from "@/lib/api-error";
 
 /** The change a page control asks to apply. */
 export interface PageConfirmAction {
   title: string;
   description: ReactNode;
+  /** A choice the question leaves to the user, as a checkbox under it. The caller keeps its state and reads it in `run`. */
+  option?: { label: string; checked: boolean; onCheckedChange: (checked: boolean) => void };
   confirmLabel: string;
   /** Shown when the change fails without a message of its own. */
   failedMessage: string;
@@ -44,6 +48,7 @@ interface PageConfirmDialogProps {
  */
 export function PageConfirmDialog({ open, onOpenChange, action }: PageConfirmDialogProps) {
   const tc = useTranslations("common");
+  const optionId = useId();
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Each open starts without the last attempt's error, also when the caller closed the dialog itself.
@@ -82,6 +87,20 @@ export function PageConfirmDialog({ open, onOpenChange, action }: PageConfirmDia
           <AlertDialogTitle>{action?.title}</AlertDialogTitle>
           <AlertDialogDescription>{action?.description}</AlertDialogDescription>
         </AlertDialogHeader>
+
+        {action?.option && (
+          <div className="flex items-center gap-2">
+            <Checkbox
+              id={optionId}
+              checked={action.option.checked}
+              onCheckedChange={(checked) => action.option?.onCheckedChange(checked === true)}
+              disabled={running}
+            />
+            <Label htmlFor={optionId} className="cursor-pointer">
+              {action.option.label}
+            </Label>
+          </div>
+        )}
 
         <FormErrorLine message={error} />
 

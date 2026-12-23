@@ -63,6 +63,7 @@
     "userFallback": "User"
   },
   "instanceModal": {
+    "advanced": "Advanced",
     "apiKey": "API Key",
     "apiKeyKeepPlaceholder": "Leave blank to keep existing",
     "apiPort": "API Port",
@@ -115,6 +116,73 @@
     "copy": "Copy commands",
     "generate": "Generate API key",
     "title": "Prepare the router"
+  },
+  "routerAccess": {
+    "activateFirst": "Activate the instance and save before setting up the router.",
+    "addedDescription": "{name} is saved.",
+    "alreadyInPlace": "Already on the router",
+    "apiOk": "The router's API answered.",
+    "applyFailed": "Failed to set up the router",
+    "changes": {
+      "graphql": "Enable GraphQL with key authentication",
+      "ssh": "Create the login user {user} with this instance's SSH key"
+    },
+    "changesTitle": "Changes VyManager makes on the router",
+    "check": "Check the router",
+    "done": "Done",
+    "inPlace": {
+      "graphql": "GraphQL API",
+      "ssh": "Login user {user} with this instance's SSH key"
+    },
+    "keyRemovedInstanceKept": "The key was removed from the router, but the instance was not deleted.",
+    "keysRemovedSiteKept": "Keys already removed from their routers: {count}. The site was not deleted.",
+    "loadFailed": "Failed to read the router's setup",
+    "nothingToDo": "The router is already set up.",
+    "reasons": {
+      "alreadyPending": "A pending change on the router touches the same settings, so nothing was sent. Commit or discard that change first.",
+      "busy": "Another setup of this instance is running. Try again when it has ended.",
+      "certificate": "The router's certificate is not the pinned one.",
+      "commitConfirmPending": "A rollback timer is running on the router: a commit there is waiting to be confirmed. Confirm it in the commit-confirm banner, or wait for the timer to run out, then try again.",
+      "confirmFailed": "The commit could not be confirmed. The router rolls it back if its timer is still running.",
+      "conflict": "The router's configuration changed in the meantime, so nothing was committed. Try again.",
+      "instanceChanged": "The instance was edited or deleted in the meantime. Open it again and retry.",
+      "keyStorage": "VyManager cannot store or open an SSH key with its SSH_ENCRYPTION_KEY: the variable is missing or malformed, or the stored key was saved under another one. Once the variable is set correctly, run the setup again to replace a stored key that cannot be opened.",
+      "notStaged": "The change could not be staged.",
+      "outcomeUnknown": "The router's answer was lost, so the change may still have been applied. Try again: VyManager reads the router first and does only what is still left to do.",
+      "refused": "The router refused the API key.",
+      "rejected": "The router rejected the commit.",
+      "sshHostKey": "The router's SSH host key is not the pinned one.",
+      "sshLogin": "The router refused the SSH key.",
+      "sshUnreachable": "The SSH connection to the router could not be made.",
+      "unknown": "Failed for a reason this version does not know.",
+      "unreachable": "No usable answer came from the router's API."
+    },
+    "remove": "Remove from the router",
+    "removeConfirm": "Remove the key of <strong>{name}</strong> from the router, and the {user} user when no other key is left under it?",
+    "removeFailed": "Failed to remove the key from the router",
+    "removeFailedFor": "{name}: {failure}",
+    "removeKey": "Also remove the {user} user's key from the router",
+    "removeKeys": "Also remove the {user} user's key from each router of the site",
+    "removeUntick": "Untick the option to delete without changing any router.",
+    "saveFirst": "Save your changes before setting up the router.",
+    "setUp": "Set up",
+    "skip": "Skip",
+    "sshKeyMarked": "SSH key marked as configured",
+    "sshUnavailable": "SSH unavailable",
+    "sshWorks": "SSH login works",
+    "stepStatus": {
+      "failed": "Failed",
+      "ok": "OK",
+      "skipped": "Skipped"
+    },
+    "steps": {
+      "api": "API test",
+      "commit": "Commit",
+      "confirm": "Confirm the commit",
+      "ssh": "SSH login"
+    },
+    "testSsh": "Try the SSH login",
+    "title": "Router setup"
   },
   "instanceTable": {
     "version": "Version"

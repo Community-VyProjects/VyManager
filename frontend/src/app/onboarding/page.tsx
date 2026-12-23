@@ -28,6 +28,7 @@ import { postLoginPath } from "@/lib/appliance";
 import { BackupRestoreModal } from "@/components/session/BackupRestoreModal";
 import { HttpWarning } from "@/components/sites/HttpWarning";
 import { PrepareRouterBlock } from "@/components/sites/PrepareRouterBlock";
+import { RouterAccessPanel } from "@/components/sites/RouterAccessPanel";
 import {
   adminEmailValid,
   NOTHING_CREATED,
@@ -68,6 +69,8 @@ export default function OnboardingPage() {
   const [appliance, setAppliance] = useState(false);
   // What an earlier attempt already created: a retry continues from there, and those steps are closed.
   const [created, setCreated] = useState<SetupProgress>(NOTHING_CREATED);
+  // The instance the setup created: its router's setup is the last step, before the dashboard.
+  const [addedInstanceId, setAddedInstanceId] = useState<string | null>(null);
 
   // SECURITY: Check if onboarding is actually needed
   // Prevent access to onboarding page if users already exist
@@ -189,9 +192,15 @@ export default function OnboardingPage() {
     await completeOnboarding(false);
   };
 
+  const openApp = () => {
+    router.push(postLoginPath(appliance));
+    router.refresh();
+  };
+
   const completeOnboarding = async (withInstance: boolean) => {
     setLoading(true);
     setIsSubmitting(true); // Prevent going back once submission starts
+    const added: { instanceId: string | null } = { instanceId: null };
 
     try {
       const refusal = await runSetup(
@@ -218,7 +227,7 @@ export default function OnboardingPage() {
           },
           createSite: async () => (await sessionService.createSite(buildSiteCreate(siteData))).id,
           createInstance: async (siteId) => {
-            await sessionService.createInstance(buildInstanceCreate(instanceData, siteId));
+            added.instanceId = (await sessionService.createInstance(buildInstanceCreate(instanceData, siteId))).id;
           },
         },
         setCreated,
@@ -239,8 +248,12 @@ export default function OnboardingPage() {
         }
       }
 
-      router.push(postLoginPath(appliance));
-      router.refresh();
+      if (added.instanceId !== null) {
+        setAddedInstanceId(added.instanceId);
+        setStep(4);
+        return;
+      }
+      openApp();
     } catch (err) {
       setError(answeredMessage(err, t("errors.setupFailed")));
       setIsSubmitting(false); // Allow user to go back and fix issues
@@ -299,7 +312,8 @@ export default function OnboardingPage() {
               </div>
               <div className={`h-1 w-16 ${step >= 3 ? "bg-primary" : "bg-muted"}`} />
               <div className={`flex items-center justify-center h-10 w-10 rounded-full ${step >= 3 ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"}`}>
-                <Server className="h-5 w-5" />
+                {/* The router's setup that follows belongs to the instance step: it shows as done meanwhile. */}
+                {step > 3 ? <CheckCircle2 className="h-5 w-5" /> : <Server className="h-5 w-5" />}
               </div>
             </div>
           </div>
@@ -625,6 +639,23 @@ export default function OnboardingPage() {
                 </p>
               </div>
             </form>
+          )}
+
+          {/* Step 4: Set up the added instance's router */}
+          {step === 4 && addedInstanceId !== null && (
+            <div className="space-y-4">
+              <div className="text-center mb-6">
+                <h3 className="text-xl font-semibold mb-2">{ts("routerAccess.title")}</h3>
+                <p className="text-sm text-muted-foreground">
+                  {ts("routerAccess.addedDescription", { name: instanceData.name.trim() })}
+                </p>
+              </div>
+              <RouterAccessPanel
+                instanceId={addedInstanceId}
+                instanceName={instanceData.name.trim()}
+                onClose={openApp}
+              />
+            </div>
           )}
         </CardContent>
       </Card>

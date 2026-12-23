@@ -12,7 +12,7 @@ When VyManager runs away from its routers (a VPS, another site) the router's API
 
 | Path | Encrypted | How the router is told from an impostor |
 | --- | --- | --- |
-| SSH (monitoring, console, container files) | Yes | The router's host key is pinned on the first connection. A different key later is refused until a site admin resets it. |
+| SSH (monitoring, console, container files) | Yes | The router's host key is pinned on the first connection, which is the login test of the router setup when VyManager sets SSH up. A different key later is refused until a site admin resets it. |
 | API over HTTPS, "Verify SSL" off (the default) | Yes | The router's certificate is pinned on the first connection. A different certificate later is refused, before the API key is sent, until a site admin resets it. |
 | API over HTTPS, "Verify SSL" on | Yes | The certificate must come from a CA the backend trusts and match the host name. |
 | API over HTTP | No | Nothing. The API key crosses the network in the clear. |
@@ -144,7 +144,7 @@ The Docker Compose stack needs no change: the backend container reaches `10.99.0
 
 ### Add the instance
 
-In Site Manager, add the router with host `10.99.0.2`, HTTPS and port 443. The SSH port stays 22. The certificate and the SSH host key are pinned on the first connection through the tunnel.
+In Site Manager, add the router with host `10.99.0.2`, HTTPS and port 443. The SSH port stays 22. The certificate and the SSH host key are pinned on the first connection through the tunnel. The router setup that follows the add (the `vymanager` SSH user and its key, see [Adding an instance](../user-guide/sites#adding-an-instance)) goes through the tunnel as well.
 
 ## Routers without a reachable public address
 

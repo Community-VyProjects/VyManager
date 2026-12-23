@@ -70,6 +70,86 @@ export interface ApiCertificate {
   fingerprint: string | null;
 }
 
+/** A change the router's setup can make. */
+export type RouterAccessChangeId = "graphql" | "ssh";
+
+/** Why a step of the router's setup failed. */
+export type RouterAccessReason =
+  | "unreachable"
+  | "refused"
+  | "certificate"
+  | "rejected"
+  | "outcome_unknown"
+  | "conflict"
+  | "commit_confirm_pending"
+  | "not_staged"
+  | "already_pending"
+  | "confirm_failed"
+  | "ssh_unreachable"
+  | "ssh_login"
+  | "ssh_host_key"
+  | "key_storage"
+  | "instance_changed"
+  | "busy";
+
+/** A failure of the router's setup: `detail` is the router's own text, when it sent one. */
+export interface RouterAccessFailure {
+  reason: RouterAccessReason | null;
+  detail: string | null;
+}
+
+export interface RouterAccessChange {
+  id: RouterAccessChangeId;
+  /** False: the router already holds it. */
+  needed: boolean;
+  /** The set commands as text; none for a change that is not needed. */
+  commands: string[];
+}
+
+/** What setting up an instance's router would change, read from the router. */
+export interface RouterAccessPlan {
+  /** The login user the setup creates on the router. */
+  managed_user: string;
+  ssh_username: string | null;
+  /** The instance names an SSH user of its own: no SSH change is offered for it. */
+  custom_user: boolean;
+  has_key: boolean;
+  key_configured: boolean;
+  /** The API test. When it failed there are no changes. */
+  api: RouterAccessFailure & { ok: boolean };
+  changes: RouterAccessChange[];
+}
+
+/**
+ * What the apply call asks for: each change the user saw as needed and accepted, and whether the
+ * SSH login is tried when the instance's key is on the router afterwards.
+ */
+export type RouterAccessRequest = Record<RouterAccessChangeId, boolean> & { test_ssh: boolean };
+
+export type RouterAccessStepId = "api" | "commit" | "confirm" | "ssh";
+
+export interface RouterAccessStep extends RouterAccessFailure {
+  id: RouterAccessStepId;
+  status: "ok" | "failed" | "skipped";
+}
+
+export interface RouterAccessResult {
+  /** The four steps, in the order they ran. */
+  steps: RouterAccessStep[];
+  key_configured: boolean;
+  /**
+   * The row's SSH username as the run left it: the managed user once the run stored a keypair or
+   * a login worked, also when a later step failed.
+   */
+  ssh_username: string | null;
+}
+
+export interface RouterAccessRemoval extends RouterAccessFailure {
+  success: boolean;
+  /** A delete was committed on the router: false when it held nothing of this instance, and on failure. */
+  removed: boolean;
+}
+
 export interface ActiveSession {
   instance_id: string;
   instance_name: string;
@@ -78,10 +158,6 @@ export interface ActiveSession {
   host: string;
   port: number;
   connected_at: string;
-}
-
-export interface ConnectRequest {
-  instance_id: string;
 }
 
 export interface ApiResponse {
@@ -162,10 +238,6 @@ export interface ActiveSessionsResponse {
   current_session_token: string;
   current_user_agent?: string | null;
   other_sessions: AuthSessionInfo[];
-}
-
-export interface RevokeSessionRequest {
-  session_token: string;
 }
 
 /** Result of decrypting a backup without applying it. */
@@ -324,6 +396,30 @@ export class SessionService {
    */
   async resetApiCertificate(instanceId: string): Promise<ApiResponse> {
     return apiClient.post<ApiResponse>(`/session/instances/${instanceId}/api-certificate/reset`);
+  }
+
+  /**
+   * What setting up an instance's router would change, read from the router; nothing is written.
+   * Requires System Administrator (ADMIN role), as the two calls below.
+   */
+  async getRouterAccess(instanceId: string): Promise<RouterAccessPlan> {
+    return apiClient.get<RouterAccessPlan>(`/session/instances/${instanceId}/router-access`);
+  }
+
+  /**
+   * Set an instance's router up: commit the accepted changes it still lacks, then try the SSH
+   * login. A failed step is in the answer, not thrown.
+   */
+  async applyRouterAccess(instanceId: string, accepted: RouterAccessRequest): Promise<RouterAccessResult> {
+    return apiClient.post<RouterAccessResult>(`/session/instances/${instanceId}/router-access`, accepted);
+  }
+
+  /**
+   * Take an instance's key off its router, and the managed user when no other key is left under
+   * it. A refusal is in the answer, not thrown.
+   */
+  async removeRouterAccess(instanceId: string): Promise<RouterAccessRemoval> {
+    return apiClient.delete<RouterAccessRemoval>(`/session/instances/${instanceId}/router-access`);
   }
 
   /**

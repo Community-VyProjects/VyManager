@@ -2,7 +2,7 @@
  * Draft, validation and submit logic for the unified site and instance modals and for the site
  * and instance steps of the first-run setup, and the decisions of the sites page's confirms, of
  * the SSH key generation in the instance dialog, of the plain-HTTP warning and of the "Prepare
- * the router" block.
+ * the router" block. The router's setup has its own module, `router-access.ts`.
  *
  * Create sends the fields the operator filled in. Update diffs the draft
  * against the stored record so an unchanged record sends nothing (except a
@@ -30,6 +30,7 @@ import { inRange, type NumberRange } from "@/lib/validators/number-range";
 import { PORT_RANGE } from "@/lib/validators/port-multi";
 import { saveIssue, type SaveIssue } from "@/lib/save-issue";
 import { randomHex } from "@/lib/random-hex";
+import type { KeyRemoval } from "./router-access";
 
 /**
  * Whether the signed-in user is a System Administrator: the deployment-wide
@@ -363,8 +364,16 @@ export type SitesConfirmSubject =
       name: string;
       /** The site's instances counted when the confirm opened; null when that read failed. */
       instanceCount: number | null;
+      /** The instances whose key the delete offers to take off their routers, as listed then. */
+      keyRemovals: KeyRemoval[];
     }
-  | { kind: "instance"; id: string; name: string }
+  | {
+      kind: "instance";
+      id: string;
+      name: string;
+      /** The delete offers to take the instance's key off its router: decided when the confirm opened. */
+      keyRemovalOffered: boolean;
+    }
   | { kind: "disconnect"; id: string; name: string };
 
 /** What the page shows now, as far as a confirm's subject is concerned. */
@@ -425,6 +434,38 @@ export function sshKeyGenerationBlock(args: {
     return "sshKeySaveUsernameFirst";
   }
   return null;
+}
+
+/**
+ * What the router's setup reads from the saved row: how the router is reached, over the API and
+ * over SSH, and how its commit is made (the version's commands, and commit-confirm with its timer).
+ */
+const SETUP_FIELDS: readonly (keyof InstanceUpdateRequest)[] = [
+  "host",
+  "port",
+  "protocol",
+  "api_key",
+  "verify_ssl",
+  "timeout",
+  "is_active",
+  "ssh_port",
+  "ssh_username",
+  "vyos_version",
+  "commit_confirm_enabled",
+  "commit_confirm_minutes",
+];
+
+/**
+ * Whether the draft changes a field the router's setup reads. The setup acts on the saved row, so
+ * it waits for the save: it would otherwise reach the router the form no longer describes.
+ */
+export function setupFieldsUnsaved(existing: Instance, draft: InstanceDraft): boolean {
+  const data = buildInstanceUpdate(existing, draft);
+  if (data === null) return false;
+  // What a save of the untouched form would send by itself (commit-confirm off for a 1.4 row that stores
+  // it on) is no change of the user's.
+  const untouched = buildInstanceUpdate(existing, instanceDraftFrom(existing)) ?? {};
+  return SETUP_FIELDS.some((field) => field in data && data[field] !== untouched[field]);
 }
 
 // ============================================================================

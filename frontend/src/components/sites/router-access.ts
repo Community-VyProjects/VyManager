@@ -1,0 +1,452 @@
+/**
+ * The decisions of the router's setup (`/session/instances/{id}/router-access`): which SSH user an
+ * instance has, what its list entry and the delete questions offer, which changes of a plan are
+ * offered and sent, and what a plan and a result show. The panel and the pages only render them.
+ */
+
+import {
+  sessionService,
+  type Instance,
+  type RouterAccessChange,
+  type RouterAccessChangeId,
+  type RouterAccessFailure,
+  type RouterAccessPlan,
+  type RouterAccessReason,
+  type RouterAccessRequest,
+  type RouterAccessResult,
+  type RouterAccessStepId,
+  type SessionService,
+} from "@/lib/api/session";
+import { answeredMessage } from "@/lib/api-error";
+
+/**
+ * The login user the setup creates on the router (`MANAGED_USER` in the backend's
+ * `router_access`). A plan names it itself; this is for where none is loaded.
+ */
+export const MANAGED_SSH_USER = "vymanager";
+
+/** The two SSH fields of a stored instance the decisions read. */
+export type SshRow = Pick<Instance, "ssh_username" | "ssh_key_configured">;
+
+/**
+ * Whose SSH user an instance has: `managed` is the one the setup created, `custom` a user of the
+ * administrator's own, and `unset` no username yet. An `unset` row logs in as the router's default
+ * user until the setup has run; its key, if it has one, was installed by hand.
+ */
+export type SshUserKind = "managed" | "unset" | "custom";
+
+export function sshUserKind(row: SshRow): SshUserKind {
+  const username = row.ssh_username ?? "";
+  if (username === "") return "unset";
+  return username === MANAGED_SSH_USER ? "managed" : "custom";
+}
+
+/** Whether the list marks the instance "SSH unavailable": no SSH login with its key has worked. */
+export function sshUnavailable(row: SshRow): boolean {
+  return !row.ssh_key_configured;
+}
+
+/**
+ * Whether deleting the instance offers to take its key off the router: not for a user of the
+ * administrator's own, which the setup did not create. An inactive instance is offered it as well:
+ * its key would otherwise stay on the router with no instance holding it.
+ */
+export function keyRemovalOffered(row: SshRow): boolean {
+  return sshUserKind(row) !== "custom";
+}
+
+/**
+ * Whether the removal option of a delete starts ticked: only when one of the rows it deletes is on
+ * the managed user, which the setup writes as soon as it stores a keypair. A row that never ran the
+ * setup has nothing on its router, and its delete should not wait for a router that may be gone.
+ */
+export function keyRemovalTicked(rows: SshRow[]): boolean {
+  return rows.some((row) => sshUserKind(row) === "managed");
+}
+
+/** An instance whose key a site delete takes off its router first. */
+export interface KeyRemoval {
+  id: string;
+  name: string;
+}
+
+/** The instances of a site its delete offers the removal for. */
+export function siteKeyRemovals(instances: Instance[]): KeyRemoval[] {
+  return instances.filter(keyRemovalOffered).map(({ id, name }) => ({ id, name }));
+}
+
+/** The row as a plan read it. */
+export function rowOfPlan(plan: RouterAccessPlan): SshRow {
+  return { ssh_username: plan.ssh_username, ssh_key_configured: plan.key_configured };
+}
+
+/** The row after its key was taken off the router: the backend clears the managed user's key and name. */
+export const ROW_AFTER_REMOVAL: SshRow = { ssh_username: null, ssh_key_configured: false };
+
+/**
+ * The row as a run left it, which its answer says itself: the managed user as soon as the run
+ * stored a keypair, also when the SSH login then failed.
+ */
+export function rowAfterRun(result: RouterAccessResult): SshRow {
+  return { ssh_username: result.ssh_username, ssh_key_configured: result.key_configured };
+}
+
+/**
+ * The SSH line the panel shows for a saved instance; none for a user of the administrator's own.
+ * A setup that just ran says more than the row: its failed login is "unavailable" whatever the row
+ * holds, and its login that worked is "works". A key marked configured on a row with no username
+ * was marked by hand, so no login is claimed for it. Nor for a managed row whose plan lists the SSH
+ * change as needed again (`keyNeeded`): its stored key is gone from the router or does not open.
+ */
+export function sshStatus(
+  row: SshRow,
+  result: Pick<ResultView, "sshFailed" | "sshWorked"> | null,
+  keyNeeded: boolean,
+): "sshWorks" | "sshKeyMarked" | "sshUnavailable" | null {
+  const kind = sshUserKind(row);
+  if (kind === "custom") return null;
+  if (result?.sshFailed) return "sshUnavailable";
+  if (result?.sshWorked) return "sshWorks";
+  if (!row.ssh_key_configured) return "sshUnavailable";
+  if (kind === "unset") return "sshKeyMarked";
+  return keyNeeded ? "sshUnavailable" : "sshWorks";
+}
+
+/** Whether a plan on screen lists the SSH change as needed. */
+export function sshChangeNeeded(plan: PlanView | null): boolean {
+  return plan?.kind === "changes" && plan.changes.some((change) => change.id === "ssh" && change.needed);
+}
+
+/**
+ * What the panel's button of a saved instance offers: `retry` once the setup has stored its user
+ * and the login has not worked yet, `setUp` before that, and `check` where SSH is not in question.
+ */
+export function setupAction(row: SshRow): "setUp" | "retry" | "check" {
+  if (sshStatus(row, null, false) !== "sshUnavailable") return "check";
+  return sshUserKind(row) === "managed" ? "retry" : "setUp";
+}
+
+// ============================================================================
+// Reasons
+// ============================================================================
+
+/** The message key (`routerAccess.reasons.*`) of each reason code. */
+const REASON_KEYS = {
+  unreachable: "unreachable",
+  refused: "refused",
+  certificate: "certificate",
+  rejected: "rejected",
+  outcome_unknown: "outcomeUnknown",
+  conflict: "conflict",
+  commit_confirm_pending: "commitConfirmPending",
+  not_staged: "notStaged",
+  already_pending: "alreadyPending",
+  confirm_failed: "confirmFailed",
+  ssh_unreachable: "sshUnreachable",
+  ssh_login: "sshLogin",
+  ssh_host_key: "sshHostKey",
+  key_storage: "keyStorage",
+  instance_changed: "instanceChanged",
+  busy: "busy",
+} as const satisfies Record<RouterAccessReason, string>;
+
+export type RouterAccessReasonKey = (typeof REASON_KEYS)[RouterAccessReason] | "unknown";
+
+/** The message key of a reason. A code this version does not know, or none, is the plain failure: never the raw code. */
+export function reasonKey(reason: string | null | undefined): RouterAccessReasonKey {
+  return reason != null && Object.hasOwn(REASON_KEYS, reason) ? REASON_KEYS[reason as RouterAccessReason] : "unknown";
+}
+
+/** A failure as text: the translated reason, and the router's own lines under it when it sent any. */
+export function failureText(failure: RouterAccessFailure, reasonText: (key: RouterAccessReasonKey) => string): string {
+  const reason = reasonText(reasonKey(failure.reason));
+  return failure.detail ? `${reason}\n${failure.detail}` : reason;
+}
+
+// ============================================================================
+// The plan
+// ============================================================================
+
+const CHANGE_IDS: readonly RouterAccessChangeId[] = ["graphql", "ssh"];
+
+/** The changes the user ticked. One the router already holds has no tick to read. */
+export type RouterAccessChoices = Record<RouterAccessChangeId, boolean>;
+
+/** Every change is ticked until the user opts out of it. */
+export const ALL_ACCEPTED: RouterAccessChoices = { graphql: true, ssh: true };
+
+/** The changes of a plan this version can show and send; one from a newer backend is left out. */
+function knownChanges(plan: RouterAccessPlan): RouterAccessChange[] {
+  return plan.changes.filter((change) => CHANGE_IDS.includes(change.id));
+}
+
+/**
+ * The body of the apply call. A change is sent only when the plan lists it as needed and the user
+ * left it ticked: one shown as already on the router is never sent as accepted. The SSH login is
+ * asked for when the row is not a custom user and the SSH change is either sent or already there.
+ */
+export function routerAccessRequest(plan: RouterAccessPlan, choices: RouterAccessChoices): RouterAccessRequest {
+  const changes = knownChanges(plan);
+  const sent = (id: RouterAccessChangeId) => changes.some((change) => change.id === id && change.needed && choices[id]);
+  const sshInPlace = changes.some((change) => change.id === "ssh" && !change.needed);
+  return {
+    graphql: sent("graphql"),
+    ssh: sent("ssh"),
+    test_ssh: !plan.custom_user && (sent("ssh") || sshInPlace),
+  };
+}
+
+/** A change as the list shows it; `ticked` is read only for one that is needed. */
+export interface OfferedChange extends RouterAccessChange {
+  ticked: boolean;
+}
+
+export type PlanView =
+  | { kind: "apiFailed"; failure: RouterAccessFailure }
+  /** The router holds every change and the login as the managed user works. */
+  | { kind: "nothingToDo" }
+  | {
+      kind: "changes";
+      changes: OfferedChange[];
+      /**
+       * What the button does with the ticks as they are: commit a change, only try the SSH login
+       * (the key is on the router and the login as the managed user has not worked yet), or
+       * nothing, and then it is disabled.
+       */
+      action: "apply" | "testSsh" | null;
+    };
+
+export function planView(plan: RouterAccessPlan, choices: RouterAccessChoices): PlanView {
+  if (!plan.api.ok) return { kind: "apiFailed", failure: { reason: plan.api.reason, detail: plan.api.detail } };
+  const changes = knownChanges(plan).map((change) => ({ ...change, ticked: choices[change.id] }));
+  // A key marked configured on a row that is not the managed user's was marked for another login.
+  const loginWorked = plan.key_configured && plan.ssh_username === plan.managed_user;
+  const loginUntried = !loginWorked && changes.some((change) => change.id === "ssh" && !change.needed);
+  if (!loginUntried && !changes.some((change) => change.needed)) return { kind: "nothingToDo" };
+  const commits = changes.some((change) => change.needed && change.ticked);
+  return { kind: "changes", changes, action: commits ? "apply" : loginUntried ? "testSsh" : null };
+}
+
+// ============================================================================
+// The result
+// ============================================================================
+
+export const STEP_IDS: readonly RouterAccessStepId[] = ["api", "commit", "confirm", "ssh"];
+
+export interface StepView {
+  id: RouterAccessStepId;
+  status: "ok" | "failed" | "skipped";
+  /** Why it failed; null for a step that did not. */
+  failure: RouterAccessFailure | null;
+}
+
+export interface ResultView {
+  /** The steps the answer holds, in the order they run. */
+  steps: StepView[];
+  /** A step failed: the same call can be made again. */
+  failed: boolean;
+  /** The SSH login is the step that failed: what was committed stays, and only the login is left. */
+  sshFailed: boolean;
+  /** The SSH login was tried and worked. */
+  sshWorked: boolean;
+  /** The login failed on the pinned host key: the reset of that pin is offered. */
+  hostKeyRefused: boolean;
+}
+
+export function resultView(result: RouterAccessResult): ResultView {
+  const steps = STEP_IDS.flatMap((id) => {
+    const step = result.steps.find((candidate) => candidate.id === id);
+    if (!step) return [];
+    const failure = step.status === "failed" ? { reason: step.reason, detail: step.detail } : null;
+    return [{ id, status: step.status, failure }];
+  });
+  const ssh = steps.find((step) => step.id === "ssh");
+  return {
+    steps,
+    failed: steps.some((step) => step.status === "failed"),
+    sshFailed: ssh?.status === "failed",
+    sshWorked: ssh?.status === "ok",
+    hostKeyRefused: ssh?.failure?.reason === "ssh_host_key",
+  };
+}
+
+/** Whether nothing is left to do: the button that closes the setup then says "Done", not "Skip". */
+export function setupFinished(plan: PlanView | null, result: ResultView | null): boolean {
+  if (result) return !result.failed;
+  return plan?.kind === "nothingToDo";
+}
+
+/**
+ * The panel's button that goes on: what it does, the key of its label, and whether it waits for a
+ * tick. `read` reads the plan, `apply` sends the plan on screen, and `review` leaves a run's
+ * results for the plan read after it.
+ */
+export interface NextAction {
+  does: "read" | "apply" | "review";
+  label: "setUp" | "check" | "retry" | "apply" | "testSsh";
+  disabled: boolean;
+}
+
+/**
+ * The one way on from what the panel shows, or null when there is none. A saved instance's plan is
+ * read on its button (`asked` once it was pressed), and not at all while the instance is inactive;
+ * a plan that could not be read, or whose API test failed, is read again. A run's results are on
+ * screen in place of the plan, so nothing is applied from there: after a failed step the way on is
+ * back to the plan read after the run, where the changes are listed again before any is sent.
+ */
+export function nextAction(shown: {
+  saved: SshRow | undefined;
+  inactive: boolean;
+  asked: boolean;
+  loadFailed: boolean;
+  plan: PlanView | null;
+  result: ResultView | null;
+}): NextAction | null {
+  if (shown.inactive || (shown.result && !shown.result.failed)) return null;
+  if (shown.loadFailed || shown.plan?.kind === "apiFailed") return { does: "read", label: "retry", disabled: false };
+  if (shown.result) return shown.plan ? { does: "review", label: "retry", disabled: false } : null;
+  if (shown.plan?.kind === "changes") {
+    return { does: "apply", label: shown.plan.action ?? "apply", disabled: shown.plan.action === null };
+  }
+  if (shown.saved && !shown.asked) return { does: "read", label: setupAction(shown.saved), disabled: false };
+  return null;
+}
+
+/**
+ * The line under the panel that says why the setup cannot run: the caller's `blocked` line (unsaved
+ * changes), or that the instance has to be activated first. A saved inactive instance always gets
+ * one of the two; an active one gets the blocked line only where there is a button it holds back.
+ */
+export function setupNote(shown: {
+  inactive: boolean;
+  blocked: boolean;
+  managed: boolean;
+  hasNext: boolean;
+}): "blocked" | "activateFirst" | null {
+  if (shown.blocked && (shown.inactive || shown.hasNext || shown.managed)) return "blocked";
+  return shown.inactive ? "activateFirst" : null;
+}
+
+// ============================================================================
+// Taking the key off the router, alone or before a delete
+// ============================================================================
+
+/** Why a key stayed on its router: the router's refusal, or a request that failed (`error`). */
+export type RemovalStop = { refusal: RouterAccessFailure } | { error: unknown };
+
+/**
+ * How a removal ended: stopped, or the router no longer holds the key. `removed` says whether this
+ * call took it off; false when the router held nothing of the instance.
+ */
+export type RemovalEnd = { stop: RemovalStop } | { stop: null; removed: boolean };
+
+type RemovalService = Pick<SessionService, "removeRouterAccess">;
+
+/** Take an instance's key off its router. */
+export async function removeRouterKey(
+  instanceId: string,
+  service: RemovalService = sessionService,
+): Promise<RemovalEnd> {
+  let removal;
+  try {
+    removal = await service.removeRouterAccess(instanceId);
+  } catch (error) {
+    return { stop: { error } };
+  }
+  if (!removal.success) return { stop: { refusal: { reason: removal.reason, detail: removal.detail } } };
+  return { stop: null, removed: removal.removed };
+}
+
+/** The translated lines a removal's failure is told in. */
+export interface RemovalTexts {
+  reason: (key: RouterAccessReasonKey) => string;
+  removeFailed: string;
+}
+
+/** A removal's stop as text: the router's refusal, else the backend's own text or the fallback. */
+export function removalStopText(stop: RemovalStop, text: RemovalTexts): string {
+  return "refusal" in stop ? failureText(stop.refusal, text.reason) : answeredMessage(stop.error, text.removeFailed);
+}
+
+/** Where deleting an instance stopped. A failed delete says whether a key was taken off the router before it. */
+export type InstanceDeleteStop =
+  | { at: "removal"; stop: RemovalStop }
+  | { at: "delete"; error: unknown; keyRemoved: boolean };
+
+/**
+ * Delete an instance. With `removeKey` its key is taken off the router first, and a removal that
+ * fails or is refused deletes nothing. Null when the instance is gone.
+ */
+export async function deleteInstance(
+  instanceId: string,
+  removeKey: boolean,
+  service: RemovalService & Pick<SessionService, "deleteInstance"> = sessionService,
+): Promise<InstanceDeleteStop | null> {
+  let keyRemoved = false;
+  if (removeKey) {
+    const removal = await removeRouterKey(instanceId, service);
+    if (removal.stop) return { at: "removal", stop: removal.stop };
+    keyRemoved = removal.removed;
+  }
+  try {
+    await service.deleteInstance(instanceId);
+  } catch (error) {
+    return { at: "delete", error, keyRemoved };
+  }
+  return null;
+}
+
+/** The translated lines a delete that stopped is told in. */
+export interface DeleteTexts extends RemovalTexts {
+  deleteFailed: string;
+  /** Says that the delete goes through without the removal once its option is unticked. */
+  untick: string;
+  /** Says that a key is off its router although nothing was deleted. */
+  keyRemoved: string;
+}
+
+export function deleteStopText(stop: InstanceDeleteStop, text: DeleteTexts): string {
+  if (stop.at === "removal") return `${removalStopText(stop.stop, text)}\n${text.untick}`;
+  const failed = answeredMessage(stop.error, text.deleteFailed);
+  return stop.keyRemoved ? `${failed}\n${text.keyRemoved}` : failed;
+}
+
+/** Where deleting a site stopped, and how many of its instances' keys were taken off their routers by then. */
+export type SiteDeleteStop =
+  | { at: "removal"; instanceName: string; stop: RemovalStop; removed: number }
+  | { at: "delete"; error: unknown; removed: number };
+
+/**
+ * Delete a site. The keys of `removals` are taken off their routers first, one instance at a time,
+ * and the first that stays on its router deletes nothing. Null when the site is gone.
+ */
+export async function deleteSite(
+  siteId: string,
+  removals: KeyRemoval[],
+  service: RemovalService & Pick<SessionService, "deleteSite"> = sessionService,
+): Promise<SiteDeleteStop | null> {
+  let removed = 0;
+  for (const instance of removals) {
+    const removal = await removeRouterKey(instance.id, service);
+    if (removal.stop) return { at: "removal", instanceName: instance.name, stop: removal.stop, removed };
+    if (removal.removed) removed += 1;
+  }
+  try {
+    await service.deleteSite(siteId);
+  } catch (error) {
+    return { at: "delete", error, removed };
+  }
+  return null;
+}
+
+export function siteDeleteStopText(
+  stop: SiteDeleteStop,
+  text: DeleteTexts & { forInstance: (name: string, failure: string) => string },
+): string {
+  const lines =
+    stop.at === "removal"
+      ? [text.forInstance(stop.instanceName, removalStopText(stop.stop, text)), text.untick]
+      : [answeredMessage(stop.error, text.deleteFailed)];
+  if (stop.removed > 0) lines.push(text.keyRemoved);
+  return lines.join("\n");
+}

@@ -55,7 +55,8 @@ describe("the sites screens' catches", () => {
       const path = `${DIR}/${name}.tsx`;
       const source = readFileSync(path, "utf8");
       assert.match(source, /<Dialog open=\{open\} onOpenChange=\{handleOpenChange\}>/, path);
-      assert.match(source, /const handleOpenChange = \(next: boolean\) => \{\n\s*if \(!next && (loading|busy)\) return;\n\s*onOpenChange\(next\);/, path);
+      // The instance dialog also re-reads the list on a close after its router setup ran.
+      assert.match(source, /const handleOpenChange = \(next: boolean\) => \{\n\s*if \(!next && (loading|busy)\) return;\n(?:\s*\/\/[^\n]*\n)*(?:\s*if \(!next && routerChanged\) onSuccess\(\);\n)?\s*onOpenChange\(next\);/, path);
       assert.match(source, /onClick=\{\(\) => handleOpenChange\(false\)\}/, path);
       assert.match(source, /<fieldset disabled=\{loading\}/, path);
       // A form in the dialog grid and a fieldset both start at min-content width: unwrapped content (the key
@@ -86,7 +87,7 @@ describe("the sites screens' catches", () => {
     // The opener bumps the counter the dialog is keyed on.
     assert.match(page, /setSiteEditor\(\(previous\) => \(\{ key: previous\.key \+ 1, existing \}\)\);/);
     assert.match(page, /<SiteModal\n\s*key=\{`site-\$\{siteEditor\.key\}`\}/);
-    assert.match(page, /setInstanceEditor\(\(previous\) => \(\{ key: previous\.key \+ 1, existing \}\)\);/);
+    assert.match(page, /setInstanceEditor\(\(previous\) => \(\{ key: previous\.key \+ 1, existing, tab \}\)\);/);
     assert.match(page, /<InstanceModal\n\s*key=\{`instance-\$\{instanceEditor\.key\}`\}/);
     assert.match(page, /setInstanceMove\(\(previous\) => \(\{ key: previous\.key \+ 1, instance \}\)\);/);
     assert.match(page, /<MoveInstanceModal\n\s*key=\{`move-\$\{instanceMove\.key\}`\}/);

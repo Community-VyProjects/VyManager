@@ -1,0 +1,669 @@
+"""What VyManager sets up on a router so that it can manage it (#2166).
+
+Two changes, each offered on its own: GraphQL with key authentication on the
+router's API, and a login user of VyManager's own (``MANAGED_USER``, key only)
+holding the instance's public key under a key name that names the instance.
+The plan says which of them the router still lacks. Applying them stages the
+operations as one change of the calling user and commits exactly that change,
+so the commit goes the way every commit of staged changes goes (the
+instance's commit-confirm setting, the history entry) and nobody else's
+pending change goes with it. Then the SSH login is tried with the instance's
+key, which pins the router's host key on first use.
+
+The removal takes the instance's key off the router again, and the user with
+it when no other key is left under it.
+
+What is sent is decided with the router's write lock held, from a read made
+under it: several instances can name one router, and each keeps its own key
+under the one managed user.
+
+A row whose SSH username is another one is the administrator's own user:
+nothing about SSH is offered for it.
+"""
+
+import asyncio
+import contextlib
+import logging
+from dataclasses import dataclass, replace
+from typing import Any, Callable, Dict, Iterator, List, Optional, Protocol, Sequence, Set, Tuple, Union, cast
+
+import asyncssh
+import requests
+from cryptography.exceptions import InvalidTag
+from fastapi import HTTPException
+from starlette.concurrency import run_in_threadpool
+
+import candidate_state
+import commit_confirm_state
+import config_commits
+import device_keys
+from config_candidate import kinds, tree
+from ssh_key_manager import decrypt_private_key, generate_keypair
+from utils.ssh import SshHostKeyRejected, connect as connect_ssh
+from vyos_builders.base import BatchBuilder
+from vyos_builders.https import HTTPSBatchBuilder
+from vyos_builders.system import SystemBatchBuilder
+from vyos_mappers import CommandMapperRegistry
+from vyos_mappers.https import HTTPSMapper
+from vyos_service import RouterRefusedRead, StagedCommit, VyOSService, certificate_refused
+
+logger = logging.getLogger(__name__)
+
+MANAGED_USER = "vymanager"
+KEY_TYPE = "ssh-ed25519"
+# Shown in place of the key in the plan of a row that has none yet: one is made when the plan is applied.
+KEY_PLACEHOLDER = "<key>"
+# The page the staged change is filed under.
+FEATURE = "sites/router-access"
+SSH_TIMEOUT_SECONDS = 15
+
+GRAPHQL = "graphql"
+SSH = "ssh"
+
+API_STEP = "api"
+COMMIT_STEP = "commit"
+CONFIRM_STEP = "confirm"
+SSH_STEP = "ssh"
+
+OK = "ok"
+FAILED = "failed"
+SKIPPED = "skipped"
+
+UNREACHABLE = "unreachable"
+REFUSED = "refused"
+CERTIFICATE = "certificate"
+REJECTED = "rejected"
+OUTCOME_UNKNOWN = "outcome_unknown"
+CONFLICT = "conflict"
+COMMIT_CONFIRM_PENDING = "commit_confirm_pending"
+NOT_STAGED = "not_staged"
+ALREADY_PENDING = "already_pending"
+CONFIRM_FAILED = "confirm_failed"
+SSH_UNREACHABLE = "ssh_unreachable"
+SSH_LOGIN = "ssh_login"
+SSH_HOST_KEY = "ssh_host_key"
+KEY_STORAGE = "key_storage"
+INSTANCE_CHANGED = "instance_changed"
+BUSY = "busy"
+
+Operations = List[Dict[str, Any]]
+Config = Dict[str, Any]
+# What to send to a router, given its config as read with its write lock held; nothing: nothing is sent.
+Decide = Callable[[Config], Operations]
+
+
+@dataclass(frozen=True)
+class Keypair:
+    """An instance's SSH keypair as the row stores it (``ssh_key_manager.generate_keypair``)."""
+
+    public_key: str
+    encrypted_private_key: str
+    nonce: str
+
+
+@dataclass(frozen=True)
+class Row:
+    """What the flow needs of an instance row, as it was read. The row's writes are made only to a row still like it."""
+
+    instance_id: str
+    host: str
+    ssh_port: int
+    ssh_username: Optional[str]
+    public_key: Optional[str]
+    encrypted_private_key: Optional[str]
+    key_nonce: Optional[str]
+    key_configured: bool
+
+    @property
+    def custom_user(self) -> bool:
+        return bool(self.ssh_username) and self.ssh_username != MANAGED_USER
+
+    @property
+    def keypair(self) -> Optional[Keypair]:
+        """None unless the row stores the whole keypair."""
+        if not (self.public_key and self.encrypted_private_key and self.key_nonce):
+            return None
+        return Keypair(self.public_key, self.encrypted_private_key, self.key_nonce)
+
+    def holding(self, keypair: Keypair) -> "Row":
+        """The row once ``Store.save_keypair`` wrote this keypair to it."""
+        return replace(
+            self, public_key=keypair.public_key, encrypted_private_key=keypair.encrypted_private_key,
+            key_nonce=keypair.nonce, ssh_username=MANAGED_USER, key_configured=False,
+        )
+
+    def working(self) -> "Row":
+        """The row once ``Store.key_works`` wrote to it."""
+        return replace(self, ssh_username=MANAGED_USER, key_configured=True)
+
+
+@dataclass(frozen=True)
+class Change:
+    id: str
+    # False: the router already holds it.
+    needed: bool
+    operations: Operations
+
+    @property
+    def commands(self) -> List[str]:
+        """The commands that would be sent as text; none for a change that is not needed."""
+        if not self.needed:
+            return []
+        return [" ".join([operation["op"], *operation["path"]]) for operation in self.operations]
+
+
+@dataclass(frozen=True)
+class Failure:
+    reason: str
+    # Text of the router or of VyManager's staging that can be shown; never an exception's.
+    detail: Optional[str] = None
+
+
+@dataclass(frozen=True)
+class Step:
+    id: str
+    status: str
+    reason: Optional[str] = None
+    detail: Optional[str] = None
+
+    @property
+    def failure(self) -> Optional[Failure]:
+        return None if self.reason is None else Failure(self.reason, self.detail)
+
+
+def _failed(step: str, failure: Failure) -> Step:
+    return Step(step, FAILED, failure.reason, failure.detail)
+
+
+class Store(Protocol):
+    """The instance row, as the flow writes it. No call is made while the router is waited for.
+
+    ``row`` is the row as the flow knows it. Each write is made only to a row
+    that still has that host, SSH port, stored public key and SSH username,
+    and returns whether it wrote: False for an instance deleted or edited
+    meanwhile.
+    """
+
+    async def save_keypair(self, row: Row, keypair: Keypair) -> bool:
+        """Keep a new keypair for the managed user (``Row.holding``); the key is not known to work yet."""
+        ...
+
+    async def key_works(self, row: Row) -> bool:
+        """The managed user logged in with the row's key."""
+        ...
+
+    async def clear_key(self, row: Row) -> bool:
+        """The row's key is off the router: forget it, and the managed user as the row's SSH user."""
+        ...
+
+
+# ============================================================================
+# The plan
+# ============================================================================
+
+def key_name(instance_id: str) -> str:
+    """The name the instance's key has under the managed user on the router."""
+    return f"{MANAGED_USER}-{instance_id}"
+
+
+def _key_body(keypair: Optional[Keypair]) -> Optional[str]:
+    """The base64 body of the stored OpenSSH public key line (``<type> <body>``)."""
+    parts = keypair.public_key.split() if keypair is not None else []
+    return parts[1] if len(parts) > 1 else None
+
+
+def _managed_keys(config: Config) -> Optional[Dict[str, Any]]:
+    """The managed user's public keys on the router by name; None when the router has no such user.
+
+    Read from the config tree: the System mapper's ``parse_config`` leaves the key bodies out.
+    """
+    node: Any = config
+    for name in ("system", "login", "user"):
+        node = node.get(name) if isinstance(node, dict) else None
+    if not isinstance(node, dict) or MANAGED_USER not in node:
+        return None
+    for name in (MANAGED_USER, "authentication", "public-keys"):
+        node = node.get(name) if isinstance(node, dict) else None
+    return node if isinstance(node, dict) else {}
+
+
+def graphql_operations(version: str) -> Operations:
+    return HTTPSBatchBuilder(version).set_api_graphql().set_api_graphql_auth_type("key").get_operations()
+
+
+def ssh_operations(version: str, instance_id: str, key_body: str) -> Operations:
+    name = key_name(instance_id)
+    return (
+        SystemBatchBuilder(version)
+        .set_user_public_key_type(MANAGED_USER, name, KEY_TYPE)
+        .set_user_public_key(MANAGED_USER, name, key_body)
+        .get_operations()
+    )
+
+
+def removal_operations(config: Config, version: str, instance_id: str) -> Operations:
+    """What takes the instance's key off the router: the whole user when it is the user's only key."""
+    keys = _managed_keys(config)
+    name = key_name(instance_id)
+    if keys is None or name not in keys:
+        return []
+    builder = SystemBatchBuilder(version)
+    if len(keys) == 1:
+        builder.delete_login_user(MANAGED_USER)
+    else:
+        builder.delete_user_public_key(MANAGED_USER, name)
+    return builder.get_operations()
+
+
+def plan(config: Config, version: str, row: Row) -> List[Change]:
+    """The changes that apply to this row, each with whether the router's config still lacks it.
+
+    GraphQL is lacking when ``service https api graphql`` is absent; one that
+    is there is left as it is, whatever its authentication. The SSH change is
+    lacking unless the router holds the row's stored key, type and body, under
+    this instance's key name, and that key opens (``usable_keypair``): one
+    that does not is replaced when the plan is applied, so the plan is that of
+    a row with no key. A change that is not lacking has no commands.
+    """
+    https = cast(HTTPSMapper, CommandMapperRegistry.get_mapper("https", version)).parse_config(config)
+    changes = [Change(GRAPHQL, not https["api"]["graphql"]["enabled"], graphql_operations(version))]
+    if not row.custom_user:
+        body = _key_body(usable_keypair(row))
+        held = (_managed_keys(config) or {}).get(key_name(row.instance_id))
+        on_router = (
+            body is not None and isinstance(held, dict)
+            and held.get("type") == KEY_TYPE and held.get("key") == body
+        )
+        changes.append(
+            Change(SSH, not on_router, ssh_operations(version, row.instance_id, body or KEY_PLACEHOLDER))
+        )
+    return changes
+
+
+# ============================================================================
+# The router
+# ============================================================================
+
+def read_config(service: VyOSService) -> Union[Config, Failure]:
+    """The router's own config, read afresh, or why its API did not give it."""
+    try:
+        with candidate_state.live_reads():
+            return service.get_full_config(refresh=True)
+    except RouterRefusedRead:
+        return Failure(REFUSED)
+    except requests.exceptions.RequestException as exc:
+        refused = certificate_refused(exc)
+        if refused is not None:
+            return Failure(CERTIFICATE, refused)
+        logger.warning(
+            "Config read for router access of instance %s failed: %s", service.config.instance_id, type(exc).__name__,
+        )
+        return Failure(UNREACHABLE)
+    except ValueError:
+        # Another answer than a config: its text can hold anything, so it is not logged.
+        logger.warning("Config read for router access of instance %s gave no config", service.config.instance_id)
+        return Failure(UNREACHABLE)
+
+
+def _unanswered(status: int) -> Failure:
+    """A request the router's API did not carry out, for a reason that is not the request's."""
+    return Failure(REFUSED if status in (401, 403) else UNREACHABLE)
+
+
+def _batch(version: str, operations: Operations) -> BatchBuilder:
+    batch = BatchBuilder(version)
+    for operation in operations:
+        if operation["op"] == "set":
+            batch.add_set(operation["path"])
+        else:
+            batch.add_delete(operation["path"])
+    return batch
+
+
+def _nodes(known: kinds.Kinds, paths: Sequence[Sequence[str]]) -> Optional[List[List[str]]]:
+    """The config node each path is on (the path without a leaf's value); None when one cannot be placed."""
+    try:
+        return [tree.node_path(known, path) for path in paths]
+    except tree.PathError:
+        return None
+
+
+def _touches_pending(router: str, version: str, operations: Operations) -> bool:
+    """Whether a pending change on the router, anyone's, has an operation on a node of these, above it or below it.
+
+    Nodes, not paths with their values: another value for the same leaf is on
+    the same node. Staging on top of such a change would not stage what it
+    already holds, and would fold the caller's own earlier operations on the
+    node into the new change, which a withdraw then takes away with it. A
+    change that cannot be read, and an operation the reference tree cannot
+    place, are taken to touch them: one of these only when something is
+    pending, since with nothing pending the staging says why it cannot be
+    placed.
+    """
+    pending = candidate_state.pending_on(router)
+    ours = _nodes(kinds.kinds_for(version), [operation["path"] for operation in operations])
+    if ours is None:
+        return bool(pending)
+    for change in pending:
+        if change.operations is None:
+            return True
+        theirs = _nodes(kinds.kinds_of(change.train), [operation.path for operation in change.operations])
+        if theirs is None:
+            return True
+        if any(their[:len(own)] == own[:len(their)] for their in theirs for own in ours):
+            return True
+    return False
+
+
+def _stage(service: VyOSService, operations: Operations) -> Union[str, Failure]:
+    """Stage the operations as one change of the acting user; its id, or why nothing was staged."""
+    version = service.get_version()
+    if _touches_pending(device_keys.candidate_key(service.config.instance_id), version, operations):
+        return Failure(ALREADY_PENDING)
+    marked = candidate_state.staging_feature.set(FEATURE)
+    try:
+        response = service.execute_batch(_batch(version, operations))
+    finally:
+        candidate_state.staging_feature.reset(marked)
+    if response.status == 400:
+        return Failure(NOT_STAGED, str(response.error or "") or None)
+    if response.status != 200:
+        return _unanswered(response.status)
+    # No id: the save would change nothing on top of what is pending.
+    return response.result.get("staged") or Failure(ALREADY_PENDING)
+
+
+def _commit_failure(outcome: StagedCommit) -> Optional[Failure]:
+    if outcome.conflicts:
+        return Failure(CONFLICT)
+    if outcome.refused is not None:
+        return Failure(NOT_STAGED, outcome.refused)
+    response = outcome.response
+    if response is None or response.status == 200:
+        return None
+    if response.status == 400:
+        return Failure(REJECTED, str(response.error or "") or None)
+    if outcome.unknown:
+        # The request was sent and its answer lost: the router may still carry the change out.
+        return Failure(OUTCOME_UNKNOWN)
+    return _unanswered(response.status)
+
+
+def _commit(
+    service: VyOSService, actor: commit_confirm_state.Actor, change_id: str,
+) -> Union[StagedCommit, Failure]:
+    """Commit that one staged change. One that was not applied is taken out of the candidate again.
+
+    So a retry starts from the router as it is, and nothing of this flow is
+    left pending for someone else to commit. Called with the router's write
+    lock held, as the pending routes hold it to remove a change.
+    """
+    instance_id = service.config.instance_id
+    # Where the change was staged, by the row's own name for it: a commit the router refuses
+    # stops the row being verified there.
+    router = device_keys.candidate_key(instance_id)
+
+    def note(outcome: StagedCommit) -> None:
+        config_commits.note_staged_commit(instance_id, actor, config_commits.MINE, outcome)
+
+    def withdraw() -> None:
+        candidate_state.remove_on(router, [change_id])
+
+    try:
+        outcome = service.commit_staged([change_id], note=note)
+    except HTTPException:
+        withdraw()
+        if commit_confirm_state.blocking(instance_id) is None:
+            raise
+        return Failure(COMMIT_CONFIRM_PENDING)
+    except Exception:
+        withdraw()
+        raise
+    failure = _commit_failure(outcome)
+    if failure is None:
+        return outcome
+    withdraw()
+    return failure
+
+
+def _confirm(service: VyOSService, outcome: StagedCommit) -> Step:
+    """Stop the rollback timer the commit armed, once the router's API answers a config read again."""
+    if outcome.confirm_until is None:
+        return Step(CONFIRM_STEP, SKIPPED)
+    # A router that does not answer after the change is left to its timer: that is what the timer is for.
+    if isinstance(read_config(service), Failure):
+        return Step(CONFIRM_STEP, FAILED, CONFIRM_FAILED)
+    try:
+        response = service.confirm_commit(
+            service.config.instance_id, may=lambda session: session.expires_at == outcome.confirm_until,
+        )
+    except HTTPException:
+        # The timer of this commit is not the one pending any more: it ran out, so the router is
+        # taking the change back, and a timer armed since is someone else's to confirm.
+        return Step(CONFIRM_STEP, FAILED, CONFIRM_FAILED)
+    if response.status != 200:
+        return Step(CONFIRM_STEP, FAILED, CONFIRM_FAILED)
+    return Step(CONFIRM_STEP, OK)
+
+
+def _timer_pending(instance_id: str) -> Optional[Failure]:
+    """Why no run goes on while a rollback timer is pending on the router the row names, whoever armed it.
+
+    Until it is confirmed the router can still take back what the run would
+    find done: a key the row would be told works, or a removal the row's key
+    would be forgotten for. A commit whose answer was lost may have armed
+    one. The answer names nobody: the row may only name the router.
+    """
+    return None if commit_confirm_state.blocking(instance_id) is None else Failure(COMMIT_CONFIRM_PENDING)
+
+
+def apply(service: VyOSService, actor: commit_confirm_state.Actor, decide: Decide) -> Tuple[Step, Step]:
+    """Commit what ``decide`` asks for as one staged change of ``actor``, and confirm its rollback timer.
+
+    Returns the commit step and the confirm step; both skipped when nothing
+    is to be sent. A rollback timer pending on the router fails the commit
+    step before anything is decided, also when nothing would be sent
+    (``_timer_pending``). Waits for the router and for the database (staging), so it
+    runs on a worker thread. The router's write lock is held from the read
+    ``decide`` is given to the commit's end: what is sent is what that read
+    asked for, staged on top of nobody's pending change on the same nodes
+    (``_touches_pending``), and committed by nobody else.
+    """
+    acting = commit_confirm_state.current_actor.set(actor)
+    try:
+        with device_keys.writing(service.config.instance_id):
+            config = _timer_pending(service.config.instance_id) or read_config(service)
+            if isinstance(config, Failure):
+                return _failed(COMMIT_STEP, config), Step(CONFIRM_STEP, SKIPPED)
+            operations = decide(config)
+            if not operations:
+                return Step(COMMIT_STEP, SKIPPED), Step(CONFIRM_STEP, SKIPPED)
+            staged = _stage(service, operations)
+            committed = staged if isinstance(staged, Failure) else _commit(service, actor, staged)
+        if isinstance(committed, Failure):
+            return _failed(COMMIT_STEP, committed), Step(CONFIRM_STEP, SKIPPED)
+        return Step(COMMIT_STEP, OK), _confirm(service, committed)
+    finally:
+        commit_confirm_state.current_actor.reset(acting)
+
+
+def _private_key(row: Row) -> Optional[asyncssh.SSHKey]:
+    """The private key the row stores, ready for a login; None when it stores none that opens.
+
+    A key that was encrypted under another master key, a damaged one, and
+    any key while ``SSH_ENCRYPTION_KEY`` is missing or malformed do not open.
+    """
+    keypair = row.keypair
+    if keypair is None:
+        return None
+    try:
+        pem = decrypt_private_key(keypair.encrypted_private_key, keypair.nonce, row.instance_id)
+        return asyncssh.import_private_key(pem.decode("utf-8"))
+    except (ValueError, InvalidTag, asyncssh.KeyImportError):
+        return None
+
+
+def usable_keypair(row: Row) -> Optional[Keypair]:
+    """The keypair the row stores, if its private key opens (``_private_key``); no device is asked."""
+    return row.keypair if _private_key(row) is not None else None
+
+
+async def _ssh_login(row: Row, private_key: asyncssh.SSHKey, open_conn: Callable[[], Any]) -> Optional[Failure]:
+    """Log in as the managed user with the instance's key and hang up; None when that worked."""
+    try:
+        connection = await asyncio.wait_for(
+            connect_ssh(
+                open_conn=open_conn,
+                instance_id=row.instance_id,
+                host=row.host,
+                port=row.ssh_port,
+                username=MANAGED_USER,
+                client_keys=[private_key],
+            ),
+            SSH_TIMEOUT_SECONDS,
+        )
+    except SshHostKeyRejected:
+        return Failure(SSH_HOST_KEY)
+    except asyncssh.PermissionDenied:
+        return Failure(SSH_LOGIN)
+    except (asyncio.TimeoutError, OSError, asyncssh.Error) as exc:
+        logger.warning("SSH test for router access of instance %s failed: %s", row.instance_id, type(exc).__name__)
+        return Failure(SSH_UNREACHABLE)
+    connection.close()
+    await connection.wait_closed()
+    return None
+
+
+# ============================================================================
+# The runs
+# ============================================================================
+
+# The instances a run is in progress for. Asked and changed on the event loop only.
+_running: Set[str] = set()
+
+
+@contextlib.contextmanager
+def exclusive(instance_id: str) -> Iterator[bool]:
+    """One run per instance at a time. Gives False when another is in progress; the caller then starts none."""
+    if instance_id in _running:
+        yield False
+        return
+    _running.add(instance_id)
+    try:
+        yield True
+    finally:
+        _running.discard(instance_id)
+
+
+def busy_steps() -> List[Step]:
+    """What a provisioning that was not started for another run answers."""
+    return [
+        Step(API_STEP, FAILED, BUSY), Step(COMMIT_STEP, SKIPPED), Step(CONFIRM_STEP, SKIPPED), Step(SSH_STEP, SKIPPED),
+    ]
+
+
+async def provision(
+    service: VyOSService,
+    row: Row,
+    actor: commit_confirm_state.Actor,
+    accepted: Sequence[str],
+    test_ssh: bool,
+    store: Store,
+    open_conn: Callable[[], Any],
+) -> Tuple[List[Step], Row]:
+    """Apply the accepted changes the router still lacks, then try the SSH login.
+
+    ``accepted`` names the changes to make if the router lacks them
+    (``GRAPHQL``, ``SSH``); one that is not named is never sent. ``test_ssh``
+    asks for the login also when the SSH change is not accepted.
+    ``open_conn`` gives a short database connection for the host key pin
+    (``utils.ssh.connect``). Returns the four steps in order and the row as
+    the run left it: its SSH username and whether its key is known to work
+    are as the writes that found the row made them, else as they were read.
+
+    A row with no key that opens gets one before anything is staged when the
+    SSH change is accepted; when only the login is asked for, a stored key
+    that does not open fails the SSH step (``KEY_STORAGE``). A stored key
+    that opens is used again, so a commit whose outcome is not known never
+    leaves a key on the router that the row does not hold. The login is tried
+    when the instance's key is on the router after the run, also when this
+    run had nothing to send for it: that is what a retry after a failed login
+    does.
+    """
+    unsent = [Step(COMMIT_STEP, SKIPPED), Step(CONFIRM_STEP, SKIPPED)]
+    config = await run_in_threadpool(read_config, service)
+    if isinstance(config, Failure):
+        return [_failed(API_STEP, config), *unsent, Step(SSH_STEP, SKIPPED)], row
+    api = Step(API_STEP, OK)
+    # Asked again under the router's write lock (``apply``); here so that no keypair is stored for a run that stops.
+    waiting = _timer_pending(row.instance_id)
+    if waiting is not None:
+        return [api, _failed(COMMIT_STEP, waiting), Step(CONFIRM_STEP, SKIPPED), Step(SSH_STEP, SKIPPED)], row
+    wants_key = SSH in accepted and not row.custom_user
+    private_key = _private_key(row) if wants_key or (test_ssh and not row.custom_user) else None
+    unopened = private_key is None and row.keypair is not None and not row.custom_user and (wants_key or test_ssh)
+    if unopened:
+        logger.warning("The stored SSH key of instance %s does not open", row.instance_id)
+    if wants_key and private_key is None:
+        try:
+            keypair = Keypair(**generate_keypair(row.instance_id))
+        except ValueError:
+            logger.error(
+                "No SSH key can be stored for instance %s: SSH_ENCRYPTION_KEY is missing or malformed", row.instance_id,
+            )
+            return [api, *unsent, Step(SSH_STEP, FAILED, KEY_STORAGE)], row
+        if not await store.save_keypair(row, keypair):
+            return [api, *unsent, Step(SSH_STEP, FAILED, INSTANCE_CHANGED)], row
+        row = row.holding(keypair)
+        private_key = _private_key(row)
+    planned: Dict[str, Change] = {}
+
+    def lacking(fresh: Config) -> Operations:
+        planned.update((change.id, change) for change in plan(fresh, service.get_version(), row))
+        return [
+            operation
+            for change in planned.values() if change.needed and change.id in accepted
+            for operation in change.operations
+        ]
+
+    commit, confirm = await run_in_threadpool(apply, service, actor, lacking)
+    key = planned.get(SSH)
+    applied = commit.status == OK and confirm.status != FAILED
+    on_router = key is not None and (not key.needed or (wants_key and applied))
+    if private_key is None and unopened and commit.status != FAILED:
+        # Only the login was asked for, so the key was not replaced: there is none to try it with.
+        return [api, commit, confirm, Step(SSH_STEP, FAILED, KEY_STORAGE)], row
+    if private_key is None or not on_router:
+        return [api, commit, confirm, Step(SSH_STEP, SKIPPED)], row
+    failure = await _ssh_login(row, private_key, open_conn)
+    if failure is not None:
+        return [api, commit, confirm, _failed(SSH_STEP, failure)], row
+    if not await store.key_works(row):
+        # Whatever the row is now, it was not told that this key works.
+        return [api, commit, confirm, Step(SSH_STEP, FAILED, INSTANCE_CHANGED)], replace(row, key_configured=False)
+    return [api, commit, confirm, Step(SSH_STEP, OK)], row.working()
+
+
+async def remove(
+    service: VyOSService, row: Row, actor: commit_confirm_state.Actor, store: Store,
+) -> Union[bool, Failure]:
+    """Take the instance's key off the router, then off the row; whether a delete was committed, or why not.
+
+    False: the router held nothing of this instance, so nothing was sent.
+    The managed user goes with its last key, as the router holds them when
+    the removal is staged (``apply``): another instance's key committed just
+    before is another key. The row is left as it is unless the router no
+    longer holds the key, and its stored key is only forgotten when the row
+    logs in as the managed user: a row with no SSH username may hold a key
+    that was installed by hand under another user, which this did not remove.
+    """
+    def removal(config: Config) -> Operations:
+        return removal_operations(config, service.get_version(), row.instance_id)
+
+    commit, confirm = await run_in_threadpool(apply, service, actor, removal)
+    for step in (commit, confirm):
+        if step.failure is not None:
+            return step.failure
+    if row.ssh_username == MANAGED_USER and not await store.clear_key(row):
+        return Failure(INSTANCE_CHANGED)
+    return commit.status == OK

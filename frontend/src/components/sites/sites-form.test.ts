@@ -543,7 +543,7 @@ describe("the System Administrator check", () => {
     assert.match(page, /const canManage = isSystemAdministrator\(session\?\.user\);/);
     for (const [opener, guard] of [
       ["openSiteEditor = (existing: Site | null)", "!canManage"],
-      ["openInstanceEditor = (existing: Instance | null)", "!canManage || !selectedSite"],
+      ['openInstanceEditor = (existing: Instance | null, tab: InstanceEditorTab = "basic")', "!canManage || !selectedSite"],
       ["openInstanceMove = (instance: Instance)", "!canManage"],
       ["openDeleteSite = async (site: Site)", "!canManage || busy"],
       ["openDeleteInstance = (instance: Instance)", "!canManage"],
@@ -724,16 +724,16 @@ describe("whether a confirm's subject is still on the page", () => {
   const view = { siteIds: ["s1", "s2"], instanceIds: ["i1", "i2"], activeInstanceId: "i2" };
 
   it("looks a site up among the listed sites by its id", () => {
-    assert.equal(sitesConfirmSubjectPresent({ kind: "site", id: "s2", name: "Lab", instanceCount: 3 }, view), true);
-    assert.equal(sitesConfirmSubjectPresent({ kind: "site", id: "s9", name: "Lab", instanceCount: 3 }, view), false);
+    assert.equal(sitesConfirmSubjectPresent({ kind: "site", id: "s2", name: "Lab", instanceCount: 3, keyRemovals: [] }, view), true);
+    assert.equal(sitesConfirmSubjectPresent({ kind: "site", id: "s9", name: "Lab", instanceCount: 3, keyRemovals: [] }, view), false);
     // An instance id is not a site id.
-    assert.equal(sitesConfirmSubjectPresent({ kind: "site", id: "i1", name: "Lab", instanceCount: null }, view), false);
+    assert.equal(sitesConfirmSubjectPresent({ kind: "site", id: "i1", name: "Lab", instanceCount: null, keyRemovals: [] }, view), false);
   });
 
   it("looks an instance up among the shown site's instances by its id", () => {
-    assert.equal(sitesConfirmSubjectPresent({ kind: "instance", id: "i1", name: "edge" }, view), true);
-    assert.equal(sitesConfirmSubjectPresent({ kind: "instance", id: "i9", name: "edge" }, view), false);
-    assert.equal(sitesConfirmSubjectPresent({ kind: "instance", id: "s1", name: "edge" }, view), false);
+    assert.equal(sitesConfirmSubjectPresent({ kind: "instance", id: "i1", name: "edge", keyRemovalOffered: false }, view), true);
+    assert.equal(sitesConfirmSubjectPresent({ kind: "instance", id: "i9", name: "edge", keyRemovalOffered: false }, view), false);
+    assert.equal(sitesConfirmSubjectPresent({ kind: "instance", id: "s1", name: "edge", keyRemovalOffered: false }, view), false);
   });
 
   it("keeps a disconnect only while that instance is the connected one", () => {
@@ -752,8 +752,8 @@ describe("whether a confirm's subject is still on the page", () => {
   });
 
   it("never matches by the name shown", () => {
-    assert.equal(sitesConfirmSubjectPresent({ kind: "site", id: "gone", name: "s1", instanceCount: 0 }, view), false);
-    assert.equal(sitesConfirmSubjectPresent({ kind: "instance", id: "gone", name: "i1" }, view), false);
+    assert.equal(sitesConfirmSubjectPresent({ kind: "site", id: "gone", name: "s1", instanceCount: 0, keyRemovals: [] }, view), false);
+    assert.equal(sitesConfirmSubjectPresent({ kind: "instance", id: "gone", name: "i1", keyRemovalOffered: false }, view), false);
   });
 });
 
@@ -796,12 +796,12 @@ describe("why an SSH key cannot be generated", () => {
     }
   });
 
-  it("is what the instance dialog asks; the setup itself is always shown, with the saved username", () => {
+  it("is what the instance dialog asks; the setup itself is shown with the saved username, except for the managed user", () => {
     const source = readFileSync("src/components/sites/InstanceModal.tsx", "utf8");
-    assert.match(source, /sshKeyGenerationBlock\(\{\n\s*instanceId: existing\.id,\n\s*activeInstanceId,\n\s*savedUsername: existing\.ssh_username,\n\s*draftUsername: draft\.sshUsername,\n\s*\}\)/);
+    assert.match(source, /sshKeyGenerationBlock\(\{\n\s*instanceId: existing\.id,\n\s*activeInstanceId,\n\s*savedUsername: sshRow\.ssh_username,\n\s*draftUsername: draft\.sshUsername,\n\s*\}\)/);
     assert.match(source, /const activeInstanceId = useSessionStore\(\(state\) => state\.activeSession\?\.instance_id\);/);
     // The reason gates nothing in the dialog: it is handed to the setup, which keeps its status, commands and resets.
-    assert.match(source, /\{isAdmin \? \(\n\s*<SSHKeySetup\n\s*key=\{existing\.id\}\n\s*instanceId=\{existing\.id\}\n\s*instanceName=\{existing\.name\}\n\s*sshUsername=\{existing\.ssh_username\}\n\s*generationBlocked=\{keyGenerationBlock && t\(`instanceModal\.\$\{keyGenerationBlock\}`\)\}\n\s*onBusyChange=\{setKeyBusy\}\n\s*\/>/);
+    assert.match(source, /\{isAdmin \? \(\n\s*<SSHKeySetup\n\s*key=\{existing\.id\}\n\s*instanceId=\{existing\.id\}\n\s*instanceName=\{existing\.name\}\n\s*sshUsername=\{sshRow\.ssh_username\}\n\s*generationBlocked=\{keyGenerationBlock && t\(`instanceModal\.\$\{keyGenerationBlock\}`\)\}\n\s*onBusyChange=\{setKeyBusy\}\n\s*onStatusChange=\{markKeyConfigured\}\n\s*\/>/);
     assert.equal(source.match(/\bkeyGenerationBlock\b/g)?.length, 3);
     assert.doesNotMatch(source, /sshUsername=\{draft\./);
   });
@@ -822,21 +822,21 @@ describe("why an SSH key cannot be generated", () => {
     assert.equal(source.match(/\{(?:[^{}\n]*&& )?generationNote\}/g)?.length, 3);
     // Nothing else reads it: status, manual commands, Mark configured, Delete and Reset host key stay.
     assert.equal(source.match(/\bgenerationBlocked\b/g)?.length, 8);
-    for (const kept of ["handleMarkConfigured", "handleDelete", "handleCopy", "setResetOpen(true)"]) {
-      const at = source.indexOf(`onClick={${kept.includes("(") ? `() => ${kept}` : kept}}`);
-      assert.ok(at >= 0, kept);
+    for (const kept of ["handleMarkConfigured", "handleDelete", "handleCopy"]) {
+      assert.ok(source.includes(`onClick={${kept}}`), kept);
     }
+    assert.match(source, /<SshHostKeyReset\n/);
     // The dialog's own notes use the same shape.
     const modal = readFileSync("src/components/sites/InstanceModal.tsx", "utf8");
     assert.match(modal, /<p className="text-sm text-muted-foreground">\{t\("instanceModal\.sshKeyAdminOnly"\)\}<\/p>/);
   });
 });
 
-describe("the instance dialog while it saves or the key setup works", () => {
+describe("the instance dialog while it saves, or the key setup or the router setup works", () => {
   const source = readFileSync("src/components/sites/InstanceModal.tsx", "utf8");
 
   it("does not close and does not save", () => {
-    assert.match(source, /const busy = loading \|\| keyBusy;/);
+    assert.match(source, /const busy = loading \|\| keyBusy \|\| routerBusy;/);
     assert.match(source, /if \(!next && busy\) return;/);
     assert.match(source, /e\.preventDefault\(\);\n\s*if \(busy\) return;/);
     assert.match(source, /<Button type="submit" disabled=\{busy\}>/);

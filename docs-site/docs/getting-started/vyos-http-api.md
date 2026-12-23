@@ -32,11 +32,13 @@ save
 exit
 ```
 
-GraphQL is required for the streaming dashboard data: interface counters, system info, the network speed graph and WireGuard peers. Everything else works over the REST endpoints, but the dashboard cards stay empty without GraphQL.
+GraphQL is required for the streaming dashboard data: interface counters, system info, the network speed graph and WireGuard peers. Everything else works over the REST endpoints, but the dashboard cards stay empty without GraphQL. If you leave the two GraphQL lines out, VyManager offers to enable GraphQL itself after the instance is added.
 
 You enter the API key later in the VyManager UI when adding the router as an instance.
 
 The dialog that adds an instance, and the instance step of the first-run setup, show the commands for the selected VyOS version under **Prepare the router**, with a key generated in your browser and already filled in as the instance's API key. The key gets a key id of its own (`vymanager-` and eight hex digits), so pasting the commands does not replace a key the router already has. Paste them on the router, then save the instance. When you type your own key the commands are no longer shown; **Generate API key** brings them back with a new key.
+
+After the instance is saved, VyManager tests the API and lists what it would set up on the router. GraphQL is always listed, as already on the router when it is there. A `vymanager` login user with an SSH key for monitoring and the console is listed unless the instance has an SSH username of your own. You accept or leave out each needed change before anything is sent. See [Adding an instance](../user-guide/sites#adding-an-instance).
 
 ## Securing the API
 
