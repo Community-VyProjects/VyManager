@@ -630,7 +630,7 @@ async def provision(
     key = planned.get(SSH)
     applied = commit.status == OK and confirm.status != FAILED
     on_router = key is not None and (not key.needed or (wants_key and applied))
-    if private_key is None and unopened:
+    if private_key is None and unopened and commit.status != FAILED:
         # Only the login was asked for, so the key was not replaced: there is none to try it with.
         return [api, commit, confirm, Step(SSH_STEP, FAILED, KEY_STORAGE)], row
     if private_key is None or not on_router:

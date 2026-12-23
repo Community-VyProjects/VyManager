@@ -513,6 +513,17 @@ def test_the_accepted_change_is_still_made_when_the_login_has_no_key_that_opens(
     assert svc.device.commits == [GRAPHQL_OPS] and (store.keypair, ssh.logins) == (None, [])
 
 
+def test_a_failed_commit_leaves_the_login_with_no_key_that_opens_skipped(stored, ssh, events):
+    """One failure per answer: the steps after a failed one are skipped."""
+    svc = service(config(keys={KEY_NAME: held()}))
+    svc.device.commit_answer = reply(REJECTED)
+
+    steps, _configured, store = provision(svc, row(keypair=KEYPAIR), events, accepted=("graphql",), test_ssh=True)
+
+    assert steps == [("api", "ok", None), ("commit", "failed", "rejected"), ("confirm", "skipped", None), ("ssh", "skipped", None)]
+    assert (store.keypair, ssh.logins) == (None, [])
+
+
 def test_a_row_with_its_own_user_is_not_told_about_a_key_that_does_not_open(stored, ssh, events, caplog):
     svc = service(config(graphql={}))
 

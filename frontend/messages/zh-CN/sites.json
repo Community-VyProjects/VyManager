@@ -146,7 +146,7 @@
       "confirmFailed": "无法确认此次提交。如果计时器仍在运行，路由器会将其回滚。",
       "conflict": "路由器的配置在此期间发生了变化，因此未提交任何内容。请重试。",
       "instanceChanged": "实例在此期间被编辑或删除。请重新打开后重试。",
-      "keyStorage": "VyManager 无法用 SSH_ENCRYPTION_KEY 存储或打开 SSH 密钥：该变量缺失、格式错误，或已存储的密钥是用另一个值保存的。如果已存储的密钥无法打开，请再次运行设置以替换它。",
+      "keyStorage": "VyManager 无法用 SSH_ENCRYPTION_KEY 存储或打开 SSH 密钥：该变量缺失、格式错误，或已存储的密钥是用另一个值保存的。正确设置该变量后，请再次运行设置，以替换无法打开的已存储密钥。",
       "notStaged": "无法暂存此更改。",
       "outcomeUnknown": "路由器的应答丢失，因此更改可能已经生效。请重试：VyManager 会先读取路由器，只做仍然需要做的事。",
       "refused": "路由器拒绝了 API 密钥。",

@@ -146,7 +146,7 @@
       "confirmFailed": "The commit could not be confirmed. The router rolls it back if its timer is still running.",
       "conflict": "The router's configuration changed in the meantime, so nothing was committed. Try again.",
       "instanceChanged": "The instance was edited or deleted in the meantime. Open it again and retry.",
-      "keyStorage": "VyManager cannot store or open an SSH key with its SSH_ENCRYPTION_KEY: the variable is missing or malformed, or the stored key was saved under another one. If a key is stored that cannot be opened, run the setup again to replace it.",
+      "keyStorage": "VyManager cannot store or open an SSH key with its SSH_ENCRYPTION_KEY: the variable is missing or malformed, or the stored key was saved under another one. Once the variable is set correctly, run the setup again to replace a stored key that cannot be opened.",
       "notStaged": "The change could not be staged.",
       "outcomeUnknown": "The router's answer was lost, so the change may still have been applied. Try again: VyManager reads the router first and does only what is still left to do.",
       "refused": "The router refused the API key.",
