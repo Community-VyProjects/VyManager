@@ -52,4 +52,4 @@ Once at least one instance exists but you are not connected to it, the dashboard
 
 Registration is closed once the first user exists: sign-up requests return `403 Registration is closed`. Additional users are created by administrators in the settings area. Login attempts are rate-limited to 10 per minute per client IP.
 
-From the Sites page, click Connect on the instance card. VyManager tests the connection, verifies the API key and takes you to the dashboard.
+From the Sites page, click Connect on the instance card. VyManager tests the connection, verifies the API key and takes you to the dashboard. A router that is not set up yet is offered [a guided setup](router-setup) there.

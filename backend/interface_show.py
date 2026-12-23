@@ -7,7 +7,7 @@ the same way hardware sensor text lives in ``hardware_status``.
 
 import json
 import re
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
 from pydantic import BaseModel
 
@@ -96,6 +96,41 @@ def parse_interface_counters(output: str) -> List[InterfaceCounter]:
                 continue
     
     return interfaces
+
+
+def parse_interface_addresses(output: str) -> Dict[str, List[str]]:
+    """Every interface of ``show interfaces`` with the addresses it has now (``192.0.2.1/24``), in the table's order.
+
+    A second address of an interface is on a line of its own with no name::
+
+        Interface    IP Address      MAC                VRF        MTU  S/L    Description
+        -----------  --------------  -----------------  -------  -----  -----  -------------
+        eth0         192.0.2.1/24    0c:87:6c:4e:00:00  default   1500  u/u
+        lo           127.0.0.1/8     00:00:00:00:00:00  default  65536  u/u
+                     ::1/128
+    """
+    found: Dict[str, List[str]] = {}
+    widths: Optional[Tuple[int, int, int]] = None
+    name = ""
+    for line in (output or "").splitlines():
+        if widths is None:
+            rule = re.match(r"(-+)(\s+)(-+)", line)
+            if rule:
+                widths = (rule.end(1), rule.start(3), rule.end(3))
+            continue
+        name = line[:widths[0]].strip() or name
+        if not name:
+            continue
+        addresses = found.setdefault(name, [])
+        address = line[widths[1]:widths[2]].strip()
+        if address and address != "-":
+            addresses.append(address)
+    return found
+
+
+def parse_offload_settings(output: str) -> List[str]:
+    """The names in ``show interfaces ethernet <name> physical offload``: it leaves out what the driver holds fixed."""
+    return [line.split()[0] for line in (output or "").splitlines() if line.strip()]
 
 
 def parse_show_ethernet_names(output: str) -> List[str]:

@@ -39,6 +39,7 @@ from starlette.concurrency import run_in_threadpool
 import candidate_state
 import commit_confirm_state
 import config_commits
+import config_revisions
 import device_keys
 import wan_access
 from appliance_mode import is_appliance
@@ -416,15 +417,21 @@ def _touches_pending(router: str, version: str, operations: Operations) -> bool:
     return False
 
 
-def _stage(service: VyOSService, operations: Operations) -> Union[str, Failure]:
-    """Stage the operations as one change of the acting user; its id, or why nothing was staged."""
+def _stage(service: VyOSService, operations: Operations, feature: str) -> Union[str, Failure]:
+    """Stage the operations as one change of the acting user; its id, or why nothing was staged.
+
+    ``feature`` is the page the change is filed under.
+    """
     version = service.get_version()
     if _touches_pending(device_keys.candidate_key(service.config.instance_id), version, operations):
         return Failure(ALREADY_PENDING)
-    marked = candidate_state.staging_feature.set(FEATURE)
+    marked = candidate_state.staging_feature.set(feature)
+    # Decided from the router as it is now, not from the config a page of this request was built from.
+    built_from = config_revisions.base.set(None)
     try:
         response = service.execute_batch(_batch(version, operations))
     finally:
+        config_revisions.base.reset(built_from)
         candidate_state.staging_feature.reset(marked)
     if response.status == 400:
         return Failure(NOT_STAGED, str(response.error or "") or None)
@@ -518,17 +525,18 @@ def _timer_pending(instance_id: str) -> Optional[Failure]:
     return None if commit_confirm_state.blocking(instance_id) is None else Failure(COMMIT_CONFIRM_PENDING)
 
 
-def apply(
-    service: VyOSService, actor: commit_confirm_state.Actor, decide: Decide, rollback: bool = False,
-) -> Tuple[Step, Step]:
-    """Commit what ``decide`` asks for as one staged change of ``actor``, and confirm its rollback timer.
+def commit_change(
+    service: VyOSService, actor: commit_confirm_state.Actor, decide: Decide, feature: str, rollback: bool = False,
+) -> Union[StagedCommit, Failure, None]:
+    """Commit what ``decide`` asks for as one staged change of ``actor``; None when nothing is to be sent.
 
-    ``rollback`` arms that timer also when the instance has commit-confirm
-    off (``VyOSService.commit_staged``).
+    ``rollback`` arms the rollback timer also when the instance has
+    commit-confirm off (``VyOSService.commit_staged``). The timer of the
+    commit, ``confirm_until``, is the caller's to confirm or to leave to the
+    user. ``feature`` is the page the change is filed under.
 
-    Returns the commit step and the confirm step; both skipped when nothing
-    is to be sent. A rollback timer pending on the router fails the commit
-    step before anything is decided, also when nothing would be sent
+    A rollback timer pending on the router fails the commit
+    before anything is decided, also when nothing would be sent
     (``_timer_pending``). Waits for the router and for the database (staging), so it
     runs on a worker thread. The router's write lock is held from the read
     ``decide`` is given to the commit's end: what is sent is what that read
@@ -540,16 +548,33 @@ def apply(
         with device_keys.writing(service.config.instance_id):
             config = _timer_pending(service.config.instance_id) or read_config(service)
             if isinstance(config, Failure):
-                return _failed(COMMIT_STEP, config), Step(CONFIRM_STEP, SKIPPED)
+                return config
             operations = decide(config)
             if isinstance(operations, Failure):
-                return _failed(COMMIT_STEP, operations), Step(CONFIRM_STEP, SKIPPED)
+                return operations
             if not operations:
-                return Step(COMMIT_STEP, SKIPPED), Step(CONFIRM_STEP, SKIPPED)
-            staged = _stage(service, operations)
-            committed = staged if isinstance(staged, Failure) else _commit(service, actor, staged, rollback)
-        if isinstance(committed, Failure):
-            return _failed(COMMIT_STEP, committed), Step(CONFIRM_STEP, SKIPPED)
+                return None
+            staged = _stage(service, operations, feature)
+            return staged if isinstance(staged, Failure) else _commit(service, actor, staged, rollback)
+    finally:
+        commit_confirm_state.current_actor.reset(acting)
+
+
+def apply(
+    service: VyOSService, actor: commit_confirm_state.Actor, decide: Decide, rollback: bool = False,
+) -> Tuple[Step, Step]:
+    """Commit what ``decide`` asks for (``commit_change``) and confirm its rollback timer.
+
+    Returns the commit step and the confirm step; both skipped when nothing
+    is to be sent. Runs on a worker thread, as ``commit_change`` does.
+    """
+    committed = commit_change(service, actor, decide, FEATURE, rollback)
+    if committed is None:
+        return Step(COMMIT_STEP, SKIPPED), Step(CONFIRM_STEP, SKIPPED)
+    if isinstance(committed, Failure):
+        return _failed(COMMIT_STEP, committed), Step(CONFIRM_STEP, SKIPPED)
+    acting = commit_confirm_state.current_actor.set(actor)
+    try:
         return Step(COMMIT_STEP, OK), _confirm(service, committed)
     finally:
         commit_confirm_state.current_actor.reset(acting)

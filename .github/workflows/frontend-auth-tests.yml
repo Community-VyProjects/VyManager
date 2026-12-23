@@ -6,6 +6,7 @@ on:
       - 'frontend/**'
       - 'backend/vyos_builders/bfd/**'
       - 'backend/router_access.py'
+      - 'backend/router_setup.py'
       - 'backend/wan_access.py'
       - '.github/workflows/frontend-auth-tests.yml'
   push:
@@ -444,3 +445,7 @@ jobs:
       - name: Run clipboard and download helper tests
         working-directory: frontend
         run: npm run test:browser-helpers
+
+      - name: Run router setup tests
+        working-directory: frontend
+        run: npm run test:router-setup

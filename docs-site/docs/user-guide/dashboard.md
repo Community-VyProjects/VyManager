@@ -10,6 +10,8 @@ The dashboard is the landing page after connecting to an instance. It is a three
 
 If no VyOS instance exists yet (for example after skipping the instance step during onboarding), the dashboard instead shows a "Connect your first VyOS instance" panel linking to Site Manager.
 
+A router with no firewall, NAT or DHCP server is offered [a guided setup](../getting-started/router-setup) here.
+
 Nine card types are available:
 
 | Card | Shows |

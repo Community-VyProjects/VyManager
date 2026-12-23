@@ -93,6 +93,7 @@ import routeMapRuleModal from "./routeMapRuleModal.json";
 import routePolicy from "./routePolicy.json";
 import routeRuleModal from "./routeRuleModal.json";
 import routerAdvert from "./routerAdvert.json";
+import routerSetup from "./routerSetup.json";
 import routingExtras from "./routingExtras.json";
 import routingPages from "./routingPages.json";
 import rpki from "./rpki.json";
@@ -228,6 +229,7 @@ const messages = {
   routePolicy,
   routeRuleModal,
   routerAdvert,
+  routerSetup,
   routingExtras,
   routingPages,
   rpki,
