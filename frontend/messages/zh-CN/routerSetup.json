@@ -1,5 +1,6 @@
 {
   "applyFailed": "无法设置路由器。",
+  "applying": "路由器正在应用设置。这可能需要几分钟。",
   "back": "上一步",
   "doneTitle": "路由器已设置完成。其 LAN 地址为 {address}。",
   "editOn": "以后可在此编辑：{pages}",

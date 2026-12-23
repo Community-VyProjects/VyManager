@@ -1,5 +1,6 @@
 {
   "applyFailed": "The router could not be set up.",
+  "applying": "The router is applying the setup. This can take a few minutes.",
   "back": "Back",
   "doneTitle": "The router is set up. Its address on the LAN is {address}.",
   "editOn": "Edit later on: {pages}",

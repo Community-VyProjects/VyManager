@@ -404,6 +404,7 @@ export function RouterSetupWizard({ open, onOpenChange, offer }: RouterSetupWiza
                 </pre>
               </div>
             ))}
+          {!result && step === "review" && busy && <p className="text-sm">{t("applying")}</p>}
           {!result && step === "review" && offer.rollback && (
             <p className="text-sm text-muted-foreground">{t("rollbackNotice")}</p>
           )}

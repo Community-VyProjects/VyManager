@@ -72,6 +72,13 @@ UNANSWERED_COMMIT_CONFIRM_NOTICE = (
 # whatever the instance's timeout. A first firewall commit takes longer than the default 10 s on
 # both labs; giving up on its answer would leave the timer to take back a change that is fine.
 PATIENT_COMMIT_SECONDS = 60
+# What such a wait has at least for each operation. The router takes them one by one: a whole
+# router setup (240 operations) takes the labs 19 s to check and 48 s to commit, and a small
+# router has a fraction of their processors.
+PATIENT_SECONDS_PER_OPERATION = 1
+# A save of more operations than this is checked with that patience too: the router checks about
+# ten in a second, so the default timeout of 10 s would give up on a large one.
+LARGE_SAVE = 30
 
 # What the router answers a configure request that changes its own HTTPS service: it has
 # only taken the request, and commits it after the reply (see _finish_background_commit).
@@ -1377,12 +1384,16 @@ class VyOSService:
         first operation it does not take, or what went wrong reaching it.
         """
         probe = operations + [{"op": "set", "path": [VALIDATION_SENTINEL]}]
-        try:
-            response = self._configure(lambda: self.device.configure_multiple_op(op_path=probe))
-        except _requests.exceptions.RequestException as exc:
-            return _transport_failure(exc, "configure")
-        self._router_answered(response.status, _vyos_replied(response))
-        _classify_200_error(response)
+        if len(operations) > LARGE_SAVE:
+            # pyvyos has one timeout for all its calls, so a long check does not go through it.
+            response = self._configure(lambda: self._post_api("configure", probe, patient=True))
+        else:
+            try:
+                response = self._configure(lambda: self.device.configure_multiple_op(op_path=probe))
+            except _requests.exceptions.RequestException as exc:
+                return _transport_failure(exc, "configure")
+            self._router_answered(response.status, _vyos_replied(response))
+            _classify_200_error(response)
         if response.status == 400 and _error_text(response).split("\n", 1)[0].strip() == SENTINEL_ERROR:
             return None
         if response.status == 200:
@@ -1409,9 +1420,12 @@ class VyOSService:
         JSON) is an unknown outcome: 504 for a gateway timeout, else 502.
         Transport failures are logged and get a fixed message, so the device
         URL and the requests text never reach the client. ``patient`` waits at
-        least PATIENT_COMMIT_SECONDS for the answer once connected.
+        least PATIENT_COMMIT_SECONDS for the answer once connected, and longer
+        for many operations (PATIENT_SECONDS_PER_OPERATION).
         """
         connect = self.config.timeout
+        commands = data.get("commands", []) if isinstance(data, dict) else data
+        patience = max(connect, PATIENT_COMMIT_SECONDS, PATIENT_SECONDS_PER_OPERATION * len(commands))
         # self.device.hostname is the host pyvyos formats, IPv6 in brackets.
         url = f"{self.config.protocol}://{self.device.hostname}:{self.config.port}/{endpoint}"
         payload = {"data": json.dumps(data), "key": self.config.apikey}
@@ -1420,7 +1434,7 @@ class VyOSService:
                 url,
                 data=payload,
                 verify=self.config.verify,
-                timeout=(connect, max(connect, PATIENT_COMMIT_SECONDS)) if patient else connect,
+                timeout=(connect, patience) if patient else connect,
             )
         except _requests.exceptions.RequestException as exc:
             return _transport_failure(exc, endpoint)
