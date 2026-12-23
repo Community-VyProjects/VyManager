@@ -1,4 +1,4 @@
-import { type NumberRange } from "../validators/number-range";
+import { wholeText, type NumberRange } from "../validators/number-range";
 import { canonicalAddress, isIPAddress } from "../validators/ip-address";
 
 // Lab val_help bounds for BGP numeric leaves (the same on VyOS 1.4 and 1.5).
@@ -207,22 +207,13 @@ export function peerGroupMembersOf(
 }
 
 /**
- * A decimal number (an AS number, a distance) in one spelling ("065000" is
- * "65000"); any other text (`internal`, `auto`) trimmed; "" when unset.
- */
-export function asNumber(value: string | number | null | undefined): string {
-  const text = String(value ?? "").trim();
-  return /^\d+$/.test(text) ? String(Number(text)) : text;
-}
-
-/**
  * A remote-as is iBGP: `internal`, or the number equal to the system AS.
  * Anything else, `auto` included, is eBGP (lab: auto mixes with external
  * members and is refused route-reflector-client).
  */
 export function isIbgpRemoteAs(remoteAs: string, systemAs: string | null | undefined): boolean {
-  const asn = asNumber(remoteAs);
-  return asn === "internal" || (/^\d+$/.test(asn) && asn === asNumber(systemAs));
+  const asn = wholeText(remoteAs);
+  return asn === "internal" || (/^\d+$/.test(asn) && asn === wholeText(systemAs));
 }
 
 /**
@@ -250,15 +241,15 @@ export function peerProblem(values: {
   members?: PeerGroupMember[];
 }): PeerProblem | null {
   // AS numbers compare as numbers ("065000" is 65000); words stay as typed.
-  const localAs = asNumber(values.localAs);
-  const systemAs = asNumber(values.systemAs);
-  const own = asNumber(values.remoteAs);
+  const localAs = wholeText(values.localAs);
+  const systemAs = wholeText(values.systemAs);
+  const own = wholeText(values.remoteAs);
   const neighbor = values.neighbor;
   // `auto` is eBGP here, as the lab's member mixing rule reads it.
   const isIbgp = (asn: string) => isIbgpRemoteAs(asn, systemAs);
   // The remote-as the session uses: its own, else its peer group's (VyOS
   // verify resolves it through the peer group).
-  const inherited = neighbor?.peerGroup ? asNumber(neighbor.peerGroupRemoteAs) : "";
+  const inherited = neighbor?.peerGroup ? wholeText(neighbor.peerGroupRemoteAs) : "";
   if (localAs && localAs === systemAs) return "localAsIsSystemAs";
   if (neighbor && localAs && localAs === (own || inherited)) return "localAsIsRemoteAs";
   if (values.ebgpMultihop.trim() && values.ttlSecurityHops.trim()) return "multihopWithTtl";

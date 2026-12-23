@@ -42,14 +42,9 @@ function text(value: string | number | null | undefined): string {
   return value === null || value === undefined ? "" : String(value).trim();
 }
 
-/** A whole-number leaf as the range check, the compare and the emit read it: `007` is `7`. */
-function whole(value: string | number | null | undefined): string {
-  return wholeText(text(value));
-}
-
 /** The three interval leaves, normalized once for the save check and the emit. */
 function intervals(fields: VrfRpkiFields): Record<"expire" | "polling" | "retry", string> {
-  return { expire: whole(fields.expire), polling: whole(fields.polling), retry: whole(fields.retry) };
+  return { expire: wholeText(fields.expire), polling: wholeText(fields.polling), retry: wholeText(fields.retry) };
 }
 
 export function emptyVrfRpkiCache(): VrfRpkiCacheFields {
@@ -76,8 +71,8 @@ export function vrfRpkiFields(rpki: VrfRpkiConfig | null | undefined): VrfRpkiFi
 function normalizeCache(cache: VrfRpkiCacheFields): VrfRpkiCacheFields {
   return {
     address: text(cache.address),
-    port: whole(cache.port),
-    preference: whole(cache.preference),
+    port: wholeText(cache.port),
+    preference: wholeText(cache.preference),
     sourceAddress: text(cache.sourceAddress),
     sshUsername: text(cache.sshUsername),
     sshKey: text(cache.sshKey),

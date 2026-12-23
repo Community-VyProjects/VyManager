@@ -153,10 +153,13 @@ describe("shared NumberField", () => {
 });
 
 describe("shared range check", () => {
+  // A private range type: the inline shape, or a declared type that holds only min and max.
+  const privateRange = /\{ min: number; max: number \}|(interface|type) \w+ (= )?\{\s*min: number;\s*max: number;?\s*\}/;
+
   it("is the only range check in these save-ops files", () => {
     for (const file of SAVE_OPS) {
       const source = read(file);
-      assert.match(source, /import \{ inRange,(?: wholeText,)? type NumberRange \} from "\.\.\/validators\/number-range";/, file);
+      assert.match(source, /import \{ inRange,(?: \w+,)* type NumberRange \} from "\.\.\/validators\/number-range";/, file);
       assert.doesNotMatch(source, /function inRange\b|outOfRange|ndp-proxy-save-ops/, file);
     }
     assert.doesNotMatch(read("src/components/mpls/MplsContent.tsx"), /outOfRange|ndp-proxy-save-ops/);
@@ -181,8 +184,6 @@ describe("shared range check", () => {
       "pim", "pim6", "openfabric", "nhrp", "igmp-proxy", "vrf-rpki",
       "high-availability", "nat64", "qos", "ospf", "ospfv3", "isis",
     ];
-    // A private range type: the inline shape, or a declared type that holds only min and max.
-    const privateRange = /\{ min: number; max: number \}|(interface|type) \w+ (= )?\{\s*min: number;\s*max: number;?\s*\}/;
     for (const name of features) {
       const source = read(`src/lib/api/${name}-save-ops.ts`);
       assert.doesNotMatch(source, /from "\.\/ndp-proxy-save-ops"/, name);
@@ -207,8 +208,6 @@ describe("shared range check", () => {
   it("leaves no private range type in these clients", () => {
     assert.doesNotMatch(read("src/lib/api/dhcpv6-server.ts"), /DHCPv6Range\b/);
     assert.doesNotMatch(read("src/lib/api/dns-forwarding.ts"), /DNSForwardingRange\b/);
-    // A private range type: the inline shape, or a declared type that holds only min and max.
-    const privateRange = /\{ min: number; max: number \}|(interface|type) \w+ (= )?\{\s*min: number;\s*max: number;?\s*\}/;
     for (const file of [
       "src/lib/api/mpls.ts", "src/lib/api/snmp.ts", "src/lib/api/snmp-save-ops.ts", "src/lib/api/dns-dynamic.ts",
       "src/lib/api/dns-dynamic-save-ops.ts", "src/lib/isis-feature-flags.ts", "src/components/ospf/OspfInterfaceModal.tsx",
@@ -223,38 +222,67 @@ describe("shared range check", () => {
   it("checks a BGP route distinguisher or target with the shared range check", () => {
     const source = read("src/lib/api/bgp-save-ops.ts");
     assert.doesNotMatch(source, /function u32\b/);
-    // No digit test followed by a compare with a bound: the whole-number test is the shared helper's.
-    assert.doesNotMatch(source, /\.test\(\w+\) && Number\(\w+\) [<>]=?/);
+    // No number compared with a bound in either operand order, no digit cap, no parseInt: the
+    // whole-number test and both bounds are the shared helper's.
+    assert.doesNotMatch(source, /(Number|parseInt)\([^)]*\)\s*[<>]=?|[<>]=?\s*(Number|parseInt)\(|\\d\{1,/);
+    assert.match(source, /if \(!inRange\(head, U32\)\) return false;\n\s*return inRange\(tail, inRange\(head, U16\) \? U32 : U16\);/);
   });
 });
 
 describe("shared whole-number normalizer", () => {
-  // Every save-ops that reads a typed whole number through the shared `wholeText`.
-  const FEATURES = [
+  // Every file that reads a typed whole number through the shared `wholeText` (or its blank-is-null
+  // form `wholeOrNull`, or pim-save-ops' `wholeLeaf` over it).
+  const CALLERS = [
     "router-advert", "openfabric", "high-availability", "tftp-server", "ssh",
-    "pim", "nhrp", "vrf-rpki", "nat64", "ospf", "ospfv3", "isis", "qos",
+    "pim", "pim6", "nhrp", "vrf-rpki", "nat64", "ospf", "ospfv3", "isis", "qos",
     "access-list", "babel", "conntrack-sync", "console-server", "dhcpv6-server", "dns-forwarding", "mpls",
-    "prefix-list", "snmp", "traffic-engineering", "vpp",
-  ];
+    "prefix-list", "snmp", "traffic-engineering", "vpp", "bgp",
+  ].map((name) => `src/lib/api/${name}-save-ops.ts`).concat("src/lib/api/bgp-ranges.ts");
 
-  it("is imported from the validators module, never declared in a save-ops file", () => {
-    for (const name of FEATURES) {
-      const source = read(`src/lib/api/${name}-save-ops.ts`);
-      assert.match(source, /import \{[^}]*\bwholeText\b[^}]*\} from "(\.\.|@\/lib)\/validators\/number-range";/, name);
-      assert.doesNotMatch(source, /function (wholeText|haNumber|portText|sshPortKey|canonicalNumber|vlanId)\b/, name);
-    }
-    assert.match(read("src/lib/api/pim6-save-ops.ts"), /\bwholeLeaf\b/);
+  /** Every source file under `dir`, tests left out. */
+  function sources(dir: string): string[] {
+    return readdirSync(join(FRONTEND, dir), { withFileTypes: true }).flatMap((entry) => {
+      const path = `${dir}/${entry.name}`;
+      if (entry.isDirectory()) return sources(path);
+      return /\.tsx?$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name) ? [path] : [];
+    });
+  }
+
+  it("is what these files call", () => {
+    for (const file of CALLERS) assert.match(read(file), /\b(wholeText|wholeOrNull|wholeLeaf)\(/, file);
   });
 
-  it("leaves no private strip of leading zeros in any save-ops file", () => {
-    const dir = join(FRONTEND, "src/lib/api");
-    const files = readdirSync(dir).filter((file) => file.endsWith("-save-ops.ts"));
-    assert.ok(files.length > 60);
+  it("is declared once, with no copy under another name anywhere in lib or components", () => {
+    const files = [...sources("src/lib"), ...sources("src/components")];
+    assert.ok(files.length > 500);
     for (const file of files) {
-      const source = readFileSync(join(dir, file), "utf8");
-      // `String(Number(x))` behind a digit test, or a regex that removes leading zeros.
+      if (file === "src/lib/validators/number-range.ts") continue;
+      const source = read(file);
+      assert.doesNotMatch(source, /function (wholeText|wholeOrNull)\b/, file);
+      // `String(Number(x))` behind a digit test of the same value.
       assert.doesNotMatch(source, /\.test\((\w+)\) \? String\(Number\(\1\)\)/, file);
-      assert.doesNotMatch(source, /replace\(\/\^0\+/, file);
+      // `parseWhole(x)` turned back into text when it is a number.
+      assert.doesNotMatch(source, /Number\.isNaN\((\w+)\) \? [^:]+ : String\(\1\)/, file);
+      // A regex that removes leading zeros. power-schedule.ts reads the minutes of a clock time
+      // (`05` of `12:05`) that way: a parse of a fixed two-digit field, not a typed whole number.
+      if (file !== "src/lib/api/power-schedule.ts") assert.doesNotMatch(source, /replace\(\/\^0[+*]/, file);
     }
+  });
+
+  it("the patterns above catch the copies this replaced", () => {
+    const copies = [
+      'return /^\\d+$/.test(trimmed) ? String(Number(trimmed)) : trimmed;',
+      'return /^\\d{1,10}$/.test(text) ? String(Number(text)) : text;',
+      'return port === null || Number.isNaN(port) ? trimmed || null : String(port);',
+      'return n === null || Number.isNaN(n) ? t : String(n);',
+      'return /^\\d+$/.test(text) ? text.replace(/^0+(?=\\d)/, "") : text;',
+      'return text.replace(/^0*(\\d)/, "$1");',
+    ];
+    const patterns = [
+      /\.test\((\w+)\) \? String\(Number\(\1\)\)/,
+      /Number\.isNaN\((\w+)\) \? [^:]+ : String\(\1\)/,
+      /replace\(\/\^0[+*]/,
+    ];
+    for (const copy of copies) assert.ok(patterns.some((pattern) => pattern.test(copy)), copy);
   });
 });

@@ -51,11 +51,6 @@ function textList(values: string[]): string[] {
   return out;
 }
 
-/** A decimal value without leading zeros, so "0060" and "60" are the same leaf value. */
-export function conntrackSyncNumber(value: Scalar): string {
-  return wholeText(conntrackSyncText(value));
-}
-
 /** A value with a colon is IPv6; the lab validators decide the rest on commit. */
 function addressFamily(address: string): "ipv4" | "ipv6" {
   return address.includes(":") ? "ipv6" : "ipv4";
@@ -121,7 +116,7 @@ export function conntrackSyncProblem(
     if (!name) return { key: "interfaceNameRequired" };
     if (seen.includes(name)) return { key: "duplicateInterface", values: { name } };
     seen.push(name);
-    const port = conntrackSyncNumber(row.port);
+    const port = wholeText(row.port);
     if (!inRange(port, features.interface_port)) {
       const { min, max } = features.interface_port;
       return { key: "portRange", values: { name, min, max } };
@@ -151,7 +146,7 @@ export function conntrackSyncProblem(
     [draft.purge_timeout, "purgeTimeoutRange", features.purge_timeout, features.purge_timeout.supported],
   ];
   for (const [value, key, range, supported] of ranges) {
-    const text = conntrackSyncNumber(value);
+    const text = wholeText(value);
     if (supported && !inRange(text, range)) {
       return { key, values: { min: range.min, max: range.max } };
     }
@@ -242,7 +237,7 @@ export function conntrackSyncSaveOps(original: ConntrackSyncConfig, draft: Connt
     const loaded = before.get(name);
     if (!loaded) ops.push({ op: "set_interface", value: name });
     leaf(ops, "set_interface_peer", "delete_interface_peer", name, loaded?.peer, row.peer);
-    leaf(ops, "set_interface_port", "delete_interface_port", name, loaded?.port, row.port, conntrackSyncNumber);
+    leaf(ops, "set_interface_port", "delete_interface_port", name, loaded?.port, row.port, wholeText);
   }
 
   multi(ops, "set_accept_protocol", "delete_accept_protocol", "delete_accept_protocols",
@@ -256,11 +251,11 @@ export function conntrackSyncSaveOps(original: ConntrackSyncConfig, draft: Connt
   }
 
   leaf(ops, "set_event_listen_queue_size", "delete_event_listen_queue_size", undefined,
-    original.event_listen_queue_size, draft.event_listen_queue_size, conntrackSyncNumber);
+    original.event_listen_queue_size, draft.event_listen_queue_size, wholeText);
   leaf(ops, "set_sync_queue_size", "delete_sync_queue_size", undefined,
-    original.sync_queue_size, draft.sync_queue_size, conntrackSyncNumber);
+    original.sync_queue_size, draft.sync_queue_size, wholeText);
   leaf(ops, "set_purge_timeout", "delete_purge_timeout", undefined,
-    original.purge_timeout, draft.purge_timeout, conntrackSyncNumber);
+    original.purge_timeout, draft.purge_timeout, wholeText);
   leaf(ops, "set_mcast_group", "delete_mcast_group", undefined, original.mcast_group, draft.mcast_group);
 
   multi(ops, "set_listen_address", "delete_listen_address", "delete_listen_addresses",

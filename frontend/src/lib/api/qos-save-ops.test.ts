@@ -1415,7 +1415,7 @@ describe("zero-padded whole numbers", () => {
     ]);
   });
 
-  it("a padded policy leaf of each policy type table is sent without its zeros", () => {
+  it("a padded policy leaf is read through its policy type table and sent without its zeros", () => {
     const d = qosPolicyDraft(null, "fq-codel");
     d.name = "fq";
     d.values = { flows: "01024", "queue-limit": "010999" };

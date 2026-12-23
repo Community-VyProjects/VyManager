@@ -9,7 +9,7 @@ import type {
   DistributeListFilter,
   DistributeListInterfaceFilter,
 } from "./babel";
-import { inRange, wholeText, type NumberRange } from "../validators/number-range";
+import { inRange, wholeOrNull, type NumberRange } from "../validators/number-range";
 
 type Op = BabelBatchOperation;
 type Scalar = string | number | null | undefined;
@@ -32,12 +32,6 @@ export function babelFormText(value: number | null | undefined): string {
 function babelValue(value: Scalar): string | null {
   const text = babelText(value);
   return text === "" ? null : text;
-}
-
-/** A numeric leaf: plain ASCII digits lose their leading zeros, so a retyped stored value is unchanged. */
-function babelNumber(value: Scalar): string | null {
-  const text = babelValue(value);
-  return text === null ? null : wholeText(text);
 }
 
 function withTarget(target: string | undefined, value?: string): string | undefined {
@@ -130,9 +124,9 @@ function first(...problems: (BabelProblem | null)[]): BabelProblem | null {
 
 /** A changed numeric value outside its served range. Blank passes (that clears the leaf). */
 function rangeProblem(caps: Caps, key: BabelRangeKey, problem: BabelProblemKey, before: Scalar, after: Scalar): BabelProblem | null {
-  const text = babelNumber(after);
+  const text = wholeOrNull(after);
   const range = babelRange(caps, key);
-  if (text === null || text === babelNumber(before) || !range || inRange(text, range)) return null;
+  if (text === null || text === wholeOrNull(before) || !range || inRange(text, range)) return null;
   return { key: problem, min: range.min, max: range.max };
 }
 
@@ -185,8 +179,8 @@ export const BABEL_INTERFACE_NUMBERS: readonly { field: BabelInterfaceNumberFiel
 
 /** A channel keyword, or a number inside the served channel range. */
 function channelProblem(caps: Caps, before: Scalar, after: Scalar): BabelProblem | null {
-  const text = babelNumber(after);
-  if (text === null || text === babelNumber(before) || !caps) return null;
+  const text = wholeOrNull(after);
+  if (text === null || text === wholeOrNull(before) || !caps) return null;
   if (caps.features?.interfaces?.channel_keywords?.includes(text)) return null;
   const range = babelRange(caps, "channel");
   if (!range || inRange(text, range)) return null;
@@ -220,7 +214,7 @@ export function babelInterfaceOps(original: BabelInterface | null, updated: Babe
   const text = (field: "type" | "split_horizon") =>
     leaf(ops, `set_interface_${field}`, `delete_interface_${field}`, name, babelValue(original?.[field]), babelValue(updated[field]));
   const number = (field: BabelInterfaceNumberField | "channel") =>
-    leaf(ops, `set_interface_${field}`, `delete_interface_${field}`, name, babelNumber(original?.[field]), babelNumber(updated[field]));
+    leaf(ops, `set_interface_${field}`, `delete_interface_${field}`, name, wholeOrNull(original?.[field]), wholeOrNull(updated[field]));
   text("type");
   number("channel");
   number("hello_interval");
@@ -260,7 +254,7 @@ export function babelParametersOps(original: BabelParameters, updated: BabelPara
   flag(ops, "set_parameters_diversity", "delete_parameters_diversity", undefined, original.diversity, updated.diversity);
   for (const field of ["diversity_factor", "resend_delay", "smoothing_half_life"] as const) {
     leaf(ops, `set_parameters_${field}`, `delete_parameters_${field}`, undefined,
-      babelNumber(original[field]), babelNumber(updated[field]));
+      wholeOrNull(original[field]), wholeOrNull(updated[field]));
   }
   return ops;
 }
@@ -316,8 +310,8 @@ const ACCESS_LIST6_BAD = /[\s\p{Cc}]/u;
 
 /** A changed list name the mapper would refuse for this family and direction. */
 function listNameProblem(af: BabelAddressFamily, field: ListField, caps: Caps, before: Scalar, after: Scalar): BabelProblem | null {
-  const text = field.startsWith("access") && af === "ipv4" ? babelNumber(after) : babelValue(after);
-  const stored = field.startsWith("access") && af === "ipv4" ? babelNumber(before) : babelValue(before);
+  const text = field.startsWith("access") && af === "ipv4" ? wholeOrNull(after) : babelValue(after);
+  const stored = field.startsWith("access") && af === "ipv4" ? wholeOrNull(before) : babelValue(before);
   if (text === null || text === stored) return null;
   if (field.startsWith("prefix")) return PREFIX_LIST_NAME.test(text) ? null : { key: "prefixListInvalid", value: text };
   if (af === "ipv6") return ACCESS_LIST6_BAD.test(text) ? { key: "accessList6Invalid", value: text } : null;
@@ -327,7 +321,7 @@ function listNameProblem(af: BabelAddressFamily, field: ListField, caps: Caps, b
 }
 
 function listValue(af: BabelAddressFamily, field: ListField, value: Scalar): string | null {
-  return field.startsWith("access") && af === "ipv4" ? babelNumber(value) : babelValue(value);
+  return field.startsWith("access") && af === "ipv4" ? wholeOrNull(value) : babelValue(value);
 }
 
 function filterProblem(af: BabelAddressFamily, original: DistributeListFilter | null, updated: DistributeListFilter, caps: Caps) {

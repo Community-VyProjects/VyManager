@@ -1,7 +1,7 @@
 import type { BatchOperation, SSHCapabilities, SSHConfig } from "./ssh";
 import { canonicalAddress, canonicalPrefix, isIPAddress, isIPPrefix } from "../validators/ip-address";
 import { isIPv6LinkLocal } from "../validators/ipv6-link-local";
-import { inRange, wholeText, type NumberRange } from "../validators/number-range";
+import { inRange, wholeOrNull, wholeText, type NumberRange } from "../validators/number-range";
 
 export type SSHRangeField =
   | "port"
@@ -45,11 +45,6 @@ function list(values: string[]): string[] {
   return values.map(text).filter(Boolean);
 }
 
-/** A whole-number leaf: `wholeText`, blank is unset. */
-function whole(value: string | null | undefined): string | null {
-  return wholeText(value) || null;
-}
-
 /** The one normalizer the save check and the emit both read. Ports and the numeric leaves are read as `wholeText`. */
 export function normalizeConfig(config: SSHConfig): SSHConfig {
   return {
@@ -58,7 +53,7 @@ export function normalizeConfig(config: SSHConfig): SSHConfig {
     listen_addresses: list(config.listen_addresses),
     vrfs: list(config.vrfs),
     loglevel: text(config.loglevel) || null,
-    client_keepalive_interval: whole(config.client_keepalive_interval),
+    client_keepalive_interval: wholeOrNull(config.client_keepalive_interval),
     ciphers: list(config.ciphers),
     macs: list(config.macs),
     key_exchanges: list(config.key_exchanges),
@@ -74,14 +69,14 @@ export function normalizeConfig(config: SSHConfig): SSHConfig {
     dynamic_protection: {
       enabled: config.dynamic_protection.enabled,
       allow_from: list(config.dynamic_protection.allow_from),
-      block_time: whole(config.dynamic_protection.block_time),
-      detect_time: whole(config.dynamic_protection.detect_time),
-      threshold: whole(config.dynamic_protection.threshold),
+      block_time: wholeOrNull(config.dynamic_protection.block_time),
+      detect_time: wholeOrNull(config.dynamic_protection.detect_time),
+      threshold: wholeOrNull(config.dynamic_protection.threshold),
     },
     fido: { ...config.fido },
     rekey: {
-      data: whole(config.rekey.data),
-      time: whole(config.rekey.time),
+      data: wholeOrNull(config.rekey.data),
+      time: wholeOrNull(config.rekey.time),
     },
   };
 }
@@ -208,9 +203,11 @@ function multi(
     ops.push({ op: deleteAllOp });
     return;
   }
-  const kept = new Set(stored.map(key));
+  // One stored spelling is kept per wanted key; a second spelling of it (`022` beside `22`) is deleted.
+  const kept = new Set<string>();
   for (const value of stored) {
-    if (!wanted.includes(key(value))) ops.push({ op: deleteOp, value });
+    if (wanted.includes(key(value)) && !kept.has(key(value))) kept.add(key(value));
+    else ops.push({ op: deleteOp, value });
   }
   for (const value of wanted) {
     if (!kept.has(value)) ops.push({ op: setOp, value });

@@ -24,6 +24,7 @@ import {
   isisPriorityLimitProblem,
   isisRemotePrefixListFreeLevels,
   isisRemotePrefixListProblem,
+  isisTiebreakerIndex,
   isisTiebreakerProblem,
   type IsisProblem,
 } from "@/lib/api/isis-save-ops";
@@ -286,12 +287,12 @@ export function IsisFrrCard({
                 variant="outline"
                 disabled={!tbType}
                 onClick={() => {
-                  const index = tbIndex.trim();
+                  const index = isisTiebreakerIndex(frr.lfa_tiebreaker, tbType, tbIndex);
                   ask(
                     isisTiebreakerProblem(frr.lfa_tiebreaker, tbType, tbIndex, tbLevel),
                     t("confirm.addTiebreaker", { name: tbType, index, level: tbLevel }),
                     t("confirm.apply"),
-                    () => service.addFrrTiebreaker(tbType, index, tbLevel),
+                    () => service.addFrrTiebreaker(frr.lfa_tiebreaker, tbType, tbIndex, tbLevel),
                   );
                 }}
               >

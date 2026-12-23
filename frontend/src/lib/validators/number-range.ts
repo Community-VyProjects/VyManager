@@ -15,9 +15,14 @@ export function parseWhole(value: string): number | null {
  * A typed whole number as the text compared and sent: trimmed, and digits lose their leading zeros
  * (`007` is `7`, `000` is `0`). Any other text stays as typed, so the range check can refuse it.
  */
-export function wholeText(value: string | null | undefined): string {
-  const trimmed = (value ?? "").trim();
+export function wholeText(value: string | number | null | undefined): string {
+  const trimmed = String(value ?? "").trim();
   return /^\d+$/.test(trimmed) ? trimmed.replace(/^0+(?=\d)/, "") : trimmed;
+}
+
+/** `wholeText` with a blank as null: an unset leaf. */
+export function wholeOrNull(value: string | number | null | undefined): string | null {
+  return wholeText(value) || null;
 }
 
 /**

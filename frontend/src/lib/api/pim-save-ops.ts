@@ -27,14 +27,6 @@ export function pimValue(value: Scalar): string | null {
   return text === "" ? null : text;
 }
 
-/**
- * A whole-number leaf as the range check, the compare and the emit read it: trimmed, and digits lose
- * their leading zeros (`007` is `7`). Text that is not digits stays as typed, so the range check refuses it.
- */
-export function pimWhole(value: Scalar): string {
-  return wholeText(pimText(value));
-}
-
 function withTarget(target: string | undefined, value?: string): string | undefined {
   if (target === undefined) return value;
   return value === undefined ? target : `${target},${value}`;
@@ -53,12 +45,12 @@ export function leaf(ops: Op[], setOp: string, deleteOp: string, target: string 
 }
 
 /**
- * `leaf` for a whole-number leaf: both sides are read through `pimWhole`, so a padded number equal to
+ * `leaf` for a whole-number leaf: both sides are read through `wholeText`, so a padded number equal to
  * the stored one is no change and a new one is sent without its padding. Never for a text leaf
  * (a name or key `007` stays `007`).
  */
 export function wholeLeaf(ops: Op[], setOp: string, deleteOp: string, target: string | undefined, before: Scalar, after: Scalar): void {
-  leaf(ops, setOp, deleteOp, target, pimWhole(before), pimWhole(after));
+  leaf(ops, setOp, deleteOp, target, wholeText(before), wholeText(after));
 }
 
 /** Set or delete a valueless leaf when the flag changed. */
@@ -131,13 +123,13 @@ export function pimRange<K extends string = PimRangeKey>(
 /**
  * A blank value passes; otherwise a plain decimal inside the served range (no parseInt). A key with
  * no served range still takes a whole number only (NHRP serves some ranges on one version). The value
- * is read through `pimWhole`, the text `wholeLeaf` sends, so padding does not count as digits.
+ * is read through `wholeText`, the text `wholeLeaf` sends, so padding does not count as digits.
  */
 export function rangeProblem<K extends string, P extends string>(
   caps: RangeCaps<K>, key: NoInfer<K>, problem: P, value: Scalar,
 ): { key: P; min?: number; max?: number } | null {
   const range = pimRange<K>(caps, key);
-  if (inRange(pimWhole(value), range ?? ANY_WHOLE)) return null;
+  if (inRange(wholeText(value), range ?? ANY_WHOLE)) return null;
   return { key: problem, min: range?.min, max: range?.max };
 }
 

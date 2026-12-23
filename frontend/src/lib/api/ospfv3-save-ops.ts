@@ -15,7 +15,7 @@ import { isIPv4Address } from "../validators/ipv4-address";
 import { isIPv6Prefix } from "../validators/ipv6-prefix";
 import { canonicalPrefix } from "../validators/ip-address";
 import { ANY_WHOLE, inRange, wholeText, type NumberRange } from "../validators/number-range";
-import { pimRange, rangeProblem } from "./pim-save-ops";
+import { pimRange, rangeProblem, wholeLeaf } from "./pim-save-ops";
 
 type Op = Ospfv3BatchOperation;
 type Scalar = string | number | null | undefined;
@@ -26,14 +26,6 @@ type Scalar = string | number | null | undefined;
 
 export function ospfv3Text(value: Scalar): string {
   return value == null ? "" : String(value).trim();
-}
-
-/**
- * A whole-number leaf or a new area ID as the save check, the compare and the emit read it: digits lose
- * their leading zeros (`007` is `7`), any other text (a dotted area ID, a keyword) stays as typed.
- */
-function ospfv3Whole(value: Scalar): string {
-  return wholeText(ospfv3Text(value));
 }
 
 function ospfv3Num(value: Scalar): string | null {
@@ -56,11 +48,6 @@ function leaf(ops: Op[], setOp: string, deleteOp: string, target: string | undef
   } else {
     ops.push({ op: setOp, value: withTarget(target, a) });
   }
-}
-
-/** `leaf` for a whole-number leaf: both sides are read through `ospfv3Whole`. Never for a text leaf. */
-function wholeLeaf(ops: Op[], setOp: string, deleteOp: string, target: string | undefined, before: Scalar, after: Scalar): void {
-  leaf(ops, setOp, deleteOp, target, ospfv3Whole(before), ospfv3Whole(after));
 }
 
 /** Set or delete a valueless leaf when the flag changed. */
@@ -327,11 +314,11 @@ export function ospfv3AreaProblem(
   caps: Caps,
   opts: { existingIds?: string[] } = {},
 ): Ospfv3Problem | null {
-  const id = ospfv3Whole(updated.area_id);
+  const id = wholeText(updated.area_id);
   if (!id) return { key: "areaIdRequired" };
   if (!areaIdOk(caps, id)) return areaIdProblem(caps, "areaIdInvalid");
   // `01` is area `1`: an all-digit ID that pads a loaded one exists. Dotted IDs compare as typed.
-  if (opts.existingIds?.some((existing) => ospfv3Whole(existing) === id)) return { key: "areaIdExists" };
+  if (opts.existingIds?.some((existing) => wholeText(existing) === id)) return { key: "areaIdExists" };
   const seen = new Set<string>();
   for (const range of updated.ranges) {
     const prefix = ospfv3Text(range.prefix);
@@ -384,7 +371,7 @@ export function ospfv3RangesWithDraft(
 export function ospfv3AreaOps(original: Ospfv3Area | null, updated: Ospfv3Area): Op[] {
   const ops: Op[] = [];
   // A loaded area is addressed by its stored ID; a new one is sent as the number the check read.
-  const id = original ? ospfv3Text(original.area_id) : ospfv3Whole(updated.area_id);
+  const id = original ? ospfv3Text(original.area_id) : wholeText(updated.area_id);
   // An area named only by `interface <if> area` has no area node yet.
   if (!original || original.configured === false) ops.push({ op: "set_area", value: id });
 

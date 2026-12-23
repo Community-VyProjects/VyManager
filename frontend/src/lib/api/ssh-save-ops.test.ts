@@ -242,6 +242,10 @@ describe("emit", () => {
     assert.deepEqual(sshOps(edit({ ports: ["022"] }), edit({ ports: ["22", "2200"] }), V14), [
       { op: "set_port", value: "2200" },
     ]);
+    // Two stored spellings of one port: the first is kept, the other is deleted.
+    assert.deepEqual(sshOps(edit({ ports: ["22", "022"] }), edit({ ports: ["22"] }), V14), [
+      { op: "delete_port", value: "022" },
+    ]);
   });
 
   it("sends a text leaf with a leading zero as typed", () => {

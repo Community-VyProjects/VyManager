@@ -12,9 +12,3 @@ export const ZABBIX_LOG_SIZE_RANGE: NumberRange = { min: 0, max: 1024 };
 export const BLACKBOX_TIMEOUT_RANGE: NumberRange = { min: 1, max: 60 };
 /** prometheus frr-exporter collector ospf-instance: u32:1-65535. */
 export const OSPF_INSTANCE_RANGE: NumberRange = { min: 1, max: 65535 };
-
-/** An OSPF instance id as the device stores it (no leading zeros); any other text is kept as typed. */
-export function normalizeOspfInstance(value: string): string {
-  const trimmed = value.trim();
-  return /^\d{1,10}$/.test(trimmed) ? String(Number(trimmed)) : trimmed;
-}

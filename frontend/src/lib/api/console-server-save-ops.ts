@@ -1,5 +1,5 @@
 import type { BatchOperation, ConsoleDevice, ConsoleServerCapabilities } from "./console-server";
-import { inRange, wholeText, type NumberRange } from "../validators/number-range";
+import { inRange, wholeOrNull, type NumberRange } from "../validators/number-range";
 
 /** The `device` tag regex of service console-server (both labs). */
 const DEVICE_NAME = /^(ttyS\d+|usb\d+b.*p.*)$/;
@@ -68,7 +68,7 @@ export function normalizeDeviceDraft(draft: ConsoleDeviceDraft): ConsoleDeviceVa
     dataBits: text(draft.dataBits),
     parity: text(draft.parity),
     stopBits: text(draft.stopBits),
-    sshPort: wholeText(draft.sshPort) || null,
+    sshPort: wholeOrNull(draft.sshPort),
   };
 }
 

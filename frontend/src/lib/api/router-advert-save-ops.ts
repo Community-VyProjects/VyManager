@@ -9,7 +9,7 @@ import type {
   RouterAdvertInterface,
   RouterAdvertRangeKey,
 } from "./router-advert";
-import { inRange, parseWhole, wholeText, type NumberRange } from "../validators/number-range";
+import { inRange, parseWhole, wholeOrNull, wholeText, type NumberRange } from "../validators/number-range";
 import { flag, leaf } from "./pim-save-ops";
 import { canonicalPrefix } from "../validators/ip-address";
 import { isIPv6Address } from "../validators/ipv6-address";
@@ -26,11 +26,6 @@ type Caps = Pick<RouterAdvertCapabilities, "features" | "values" | "ranges" | "d
 
 function text(value: string | null | undefined): string {
   return (value ?? "").trim();
-}
-
-/** A whole-number (or lifetime keyword) leaf as compared and sent: `wholeText`, blank is unset. */
-function whole(value: string | null | undefined): string | null {
-  return wholeText(value) || null;
 }
 
 function numberText(value: number | null | undefined): string | null {
@@ -204,8 +199,8 @@ export function normalizePrefixDraft(draft: PrefixDraft): RAPrefix {
     deprecate_prefix: draft.deprecatePrefix,
     no_autonomous_flag: draft.noAutonomousFlag,
     no_on_link_flag: draft.noOnLinkFlag,
-    valid_lifetime: whole(draft.validLifetime),
-    preferred_lifetime: whole(draft.preferredLifetime),
+    valid_lifetime: wholeOrNull(draft.validLifetime),
+    preferred_lifetime: wholeOrNull(draft.preferredLifetime),
   };
 }
 
@@ -213,13 +208,13 @@ export function normalizeRouteDraft(draft: RouteDraft): RARoute {
   return {
     route: text(draft.route),
     route_preference: text(draft.preference) || null,
-    valid_lifetime: whole(draft.validLifetime),
+    valid_lifetime: wholeOrNull(draft.validLifetime),
     no_remove_route: draft.noRemoveRoute,
   };
 }
 
 export function normalizeNat64Draft(draft: Nat64Draft): NAT64Prefix {
-  return { prefix: text(draft.prefix), valid_lifetime: whole(draft.validLifetime) };
+  return { prefix: text(draft.prefix), valid_lifetime: wholeOrNull(draft.validLifetime) };
 }
 
 /** What the save check and the emit both read: trimmed text, whole numbers (blank is unset), deduplicated lists. */
@@ -228,7 +223,7 @@ export function normalizeInterfaceDraft(draft: InterfaceDraft): RouterAdvertInte
     name: text(draft.name),
     auto_ignore: dedupe("autoIgnore", draft.autoIgnore),
     captive_portal: text(draft.captivePortal) || null,
-    default_lifetime: whole(draft.defaultLifetime),
+    default_lifetime: wholeOrNull(draft.defaultLifetime),
     default_preference: text(draft.defaultPreference) || null,
     dnssl: dedupe("dnssl", draft.dnssl),
     hop_limit: parseWhole(draft.hopLimit),
@@ -512,7 +507,7 @@ function interfaceOps(
   if (features.captive_portal) {
     leaf(ops, "set_interface_captive_portal", "delete_interface_captive_portal", undefined, o?.captive_portal ?? null, u.captive_portal);
   }
-  leaf(ops, "set_interface_default_lifetime", "delete_interface_default_lifetime", undefined, whole(o?.default_lifetime), u.default_lifetime);
+  leaf(ops, "set_interface_default_lifetime", "delete_interface_default_lifetime", undefined, wholeOrNull(o?.default_lifetime), u.default_lifetime);
   leaf(ops, "set_interface_default_preference", "delete_interface_default_preference", undefined, o?.default_preference ?? null, u.default_preference);
   listOps(ops, "dnssl", "set_interface_dnssl", "delete_interface_dnssl", o?.dnssl ?? [], u.dnssl);
   leaf(ops, "set_interface_hop_limit", "delete_interface_hop_limit", undefined, numberText(o?.hop_limit), numberText(u.hop_limit));
@@ -559,8 +554,8 @@ function prefixOps(before: RAPrefix | null, after: RAPrefix, features: RouterAdv
   flag(ops, "set_prefix_deprecate_prefix", "delete_prefix_deprecate_prefix", undefined, before?.deprecate_prefix, after.deprecate_prefix);
   flag(ops, "set_prefix_no_autonomous_flag", "delete_prefix_no_autonomous_flag", undefined, before?.no_autonomous_flag, after.no_autonomous_flag);
   flag(ops, "set_prefix_no_on_link_flag", "delete_prefix_no_on_link_flag", undefined, before?.no_on_link_flag, after.no_on_link_flag);
-  leaf(ops, "set_prefix_preferred_lifetime", "delete_prefix_preferred_lifetime", undefined, whole(before?.preferred_lifetime), after.preferred_lifetime);
-  leaf(ops, "set_prefix_valid_lifetime", "delete_prefix_valid_lifetime", undefined, whole(before?.valid_lifetime), after.valid_lifetime);
+  leaf(ops, "set_prefix_preferred_lifetime", "delete_prefix_preferred_lifetime", undefined, wholeOrNull(before?.preferred_lifetime), after.preferred_lifetime);
+  leaf(ops, "set_prefix_valid_lifetime", "delete_prefix_valid_lifetime", undefined, wholeOrNull(before?.valid_lifetime), after.valid_lifetime);
   return ops;
 }
 
@@ -569,14 +564,14 @@ function routeOps(before: RARoute | null, after: RARoute): BatchOperation[] {
   if (!before) ops.push({ op: "set_route" });
   flag(ops, "set_route_no_remove_route", "delete_route_no_remove_route", undefined, before?.no_remove_route, after.no_remove_route);
   leaf(ops, "set_route_preference", "delete_route_preference", undefined, before?.route_preference ?? null, after.route_preference);
-  leaf(ops, "set_route_valid_lifetime", "delete_route_valid_lifetime", undefined, whole(before?.valid_lifetime), after.valid_lifetime);
+  leaf(ops, "set_route_valid_lifetime", "delete_route_valid_lifetime", undefined, wholeOrNull(before?.valid_lifetime), after.valid_lifetime);
   return ops;
 }
 
 function nat64Ops(before: NAT64Prefix | null, after: NAT64Prefix): BatchOperation[] {
   const ops: BatchOperation[] = [];
   if (!before) ops.push({ op: "set_nat64prefix" });
-  leaf(ops, "set_nat64prefix_valid_lifetime", "delete_nat64prefix_valid_lifetime", undefined, whole(before?.valid_lifetime), after.valid_lifetime);
+  leaf(ops, "set_nat64prefix_valid_lifetime", "delete_nat64prefix_valid_lifetime", undefined, wholeOrNull(before?.valid_lifetime), after.valid_lifetime);
   return ops;
 }
 

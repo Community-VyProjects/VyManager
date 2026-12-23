@@ -9,7 +9,7 @@ import type {
   MplsParameters,
   MplsRanges,
 } from "./mpls";
-import { inRange, wholeText, type NumberRange } from "../validators/number-range";
+import { inRange, wholeOrNull, type NumberRange } from "../validators/number-range";
 import { flag, leaf } from "./pim-save-ops";
 import { canonicalPrefix, isFamilyAddress } from "../validators/ip-address";
 import { isIPv4Address } from "../validators/ipv4-address";
@@ -33,11 +33,6 @@ function text(value: string | number | null | undefined): string {
 function orNull(value: string | number | null | undefined): string | null {
   const trimmed = text(value);
   return trimmed === "" ? null : trimmed;
-}
-
-/** A typed count: digits are canonical (`015` is `15`), anything else stays for the check to reject. */
-function whole(value: string | number | null | undefined): string | null {
-  return wholeText(text(value)) || null;
 }
 
 /** Normalized number field outside its range (unset is never out of range). */
@@ -81,7 +76,7 @@ export function mplsParametersDraft(parameters: MplsParameters): MplsParametersD
 }
 
 export function normalizeParametersDraft(draft: MplsParametersDraft): MplsParametersSettings {
-  return { maximum_ttl: whole(draft.maximum_ttl), no_propagate_ttl: draft.no_propagate_ttl };
+  return { maximum_ttl: wholeOrNull(draft.maximum_ttl), no_propagate_ttl: draft.no_propagate_ttl };
 }
 
 export const DISCOVERY_TIMERS = [
@@ -139,7 +134,7 @@ export function mplsLdpGeneralDraft(ldp: MplsLdpConfig): MplsLdpGeneralDraft {
 export function normalizeLdpGeneralDraft(draft: MplsLdpGeneralDraft): MplsLdpGeneralSettings {
   return {
     router_id: orNull(draft.router_id),
-    timers: mapTimers((key) => whole(draft.timers[key])),
+    timers: mapTimers((key) => wholeOrNull(draft.timers[key])),
     transport_ipv4_address: orNull(draft.transport_ipv4_address),
     transport_ipv6_address: orNull(draft.transport_ipv6_address),
     parameters: { ...draft.parameters },
@@ -173,7 +168,7 @@ function filterDraft(filter: MplsLdpFilter): MplsFilterDraft {
 }
 
 function normalizeFilter(filter: MplsFilterDraft): MplsFilterSettings {
-  return { filter_access_list: whole(filter.filter_access_list), neighbor_access_list: whole(filter.neighbor_access_list) };
+  return { filter_access_list: wholeOrNull(filter.filter_access_list), neighbor_access_list: wholeOrNull(filter.neighbor_access_list) };
 }
 
 export function mplsLdpFiltersDraft(ldp: MplsLdpConfig): MplsLdpFiltersDraft {
@@ -196,7 +191,7 @@ export function normalizeLdpFiltersDraft(draft: MplsLdpFiltersDraft): MplsLdpFil
     ...normalizeFilter(draft.export[family]),
   });
   return {
-    allocation: { ipv4: whole(draft.allocation.ipv4), ipv6: whole(draft.allocation.ipv6) },
+    allocation: { ipv4: wholeOrNull(draft.allocation.ipv4), ipv6: wholeOrNull(draft.allocation.ipv6) },
     export: { ipv4: exportFamily("ipv4"), ipv6: exportFamily("ipv6") },
     import: { ipv4: normalizeFilter(draft.import.ipv4), ipv6: normalizeFilter(draft.import.ipv6) },
   };
@@ -240,8 +235,8 @@ export function normalizeLdpTargetedDraft(draft: MplsLdpTargetedDraft): MplsLdpT
   const family = (f: MplsFamily): MplsTargetedSettings => ({
     enable: draft[f].enable,
     addresses: uniqueValues(draft[f].addresses, canonicalPrefix),
-    hello_holdtime: whole(draft[f].hello_holdtime),
-    hello_interval: whole(draft[f].hello_interval),
+    hello_holdtime: wholeOrNull(draft[f].hello_holdtime),
+    hello_interval: wholeOrNull(draft[f].hello_interval),
   });
   return { ipv4: family("ipv4"), ipv6: family("ipv6") };
 }
@@ -275,8 +270,8 @@ export function normalizeLdpNeighborDraft(draft: MplsLdpNeighborDraft): MplsLdpN
     address: text(draft.address),
     // Kept as typed: a space at either end is part of the password (the check rejects it).
     password: draft.password.trim() === "" ? null : draft.password,
-    session_holdtime: whole(draft.session_holdtime),
-    ttl_security: whole(draft.ttl_security),
+    session_holdtime: wholeOrNull(draft.session_holdtime),
+    ttl_security: wholeOrNull(draft.ttl_security),
   };
 }
 

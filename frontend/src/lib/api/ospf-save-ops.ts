@@ -1,5 +1,6 @@
 import { isIPv4Address } from "../validators/ipv4-address";
 import { inRange, wholeText, type NumberRange } from "../validators/number-range";
+import { wholeLeaf } from "./pim-save-ops";
 import type {
   OspfAccessList,
   OspfArea,
@@ -41,14 +42,6 @@ function ospfNum(value: Scalar): string | null {
   return text === "" ? null : text;
 }
 
-/**
- * A text-typed whole number or md5 key id as compared and sent: `007` is `7`. Other text stays as
- * typed. Number-typed fields do not need it.
- */
-function ospfWhole(value: Scalar): string {
-  return wholeText(ospfText(value));
-}
-
 function withTarget(target: string | undefined, value?: string): string | undefined {
   if (target === undefined) return value;
   return value === undefined ? target : `${target},${value}`;
@@ -71,18 +64,6 @@ function leaf(
   } else {
     ops.push({ op: setOp, value: withTarget(target, a) });
   }
-}
-
-/** `leaf` for a text-typed whole number: padding alone is no change. */
-function wholeLeaf(
-  ops: Op[],
-  setOp: string,
-  deleteOp: string,
-  target: string | undefined,
-  before: Scalar,
-  after: Scalar,
-): void {
-  leaf(ops, setOp, deleteOp, target, ospfWhole(before), ospfWhole(after));
 }
 
 /** Set or delete a valueless leaf when the flag changed. */
@@ -154,7 +135,7 @@ export function ospfAuthDraft(auth: OspfAuthentication | null | undefined): Ospf
 /** The key id is a whole number (`01` is key `1`); the key itself is text and stays as typed. */
 function draftRows(draft: OspfAuthDraft): { id: string; value: string }[] {
   return draft.keys
-    .map((row) => ({ id: ospfWhole(row.id), value: ospfText(row.value) }))
+    .map((row) => ({ id: wholeText(row.id), value: ospfText(row.value) }))
     .filter((row) => row.id !== "" || row.value !== "");
 }
 
@@ -175,7 +156,7 @@ export function ospfAuthFromDraft(draft: OspfAuthDraft): OspfAuthentication {
 /** The md5 keys of a node by key id, read as a whole number (a stored `007` is key `7`). */
 function md5Keys(auth: OspfAuthentication | null | undefined): Map<string, string> {
   const keys = new Map<string, string>();
-  for (const [id, value] of Object.entries(auth?.md5_key_ids || {})) keys.set(ospfWhole(id), value);
+  for (const [id, value] of Object.entries(auth?.md5_key_ids || {})) keys.set(wholeText(id), value);
   return keys;
 }
 
@@ -243,7 +224,7 @@ export function ospfAuthOps(
   const beforeKeys = md5Keys(original);
   const afterKeys = md5Keys(updated);
   // A stored key keeps its spelling in the ops that name it (a stored `007` is deleted and set as `007`).
-  const storedIds = new Map(Object.keys(original?.md5_key_ids || {}).map((id) => [ospfWhole(id), ospfText(id)]));
+  const storedIds = new Map(Object.keys(original?.md5_key_ids || {}).map((id) => [wholeText(id), ospfText(id)]));
   const setKey = (key: string, value: string) => {
     const id = storedIds.get(key) ?? key;
     if (scope === "interface") {

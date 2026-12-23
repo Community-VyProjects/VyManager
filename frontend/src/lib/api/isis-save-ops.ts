@@ -16,7 +16,8 @@ import type {
 } from "./isis";
 import { isIPv4Address } from "../validators/ipv4-address";
 import { canonicalPrefix, isIPPrefix } from "../validators/ip-address";
-import { inRange, wholeText, type NumberRange } from "../validators/number-range";
+import { inRange, wholeOrNull, wholeText, type NumberRange } from "../validators/number-range";
+import { wholeLeaf } from "./pim-save-ops";
 
 /** Passwords load from GET /config as this mask. The emit never sends it back. */
 export const MASKED_SECRET = "***";
@@ -37,11 +38,6 @@ function isisNum(value: Scalar): string | null {
   return text === "" ? null : text;
 }
 
-/** A whole-number leaf or index as compared and sent: `007` is `7`; blank is null (unset). */
-function isisWhole(value: Scalar): string | null {
-  return isisNum(wholeText(isisText(value)));
-}
-
 function withTarget(target: string | undefined, value?: string): string | undefined {
   if (target === undefined) return value;
   return value === undefined ? target : `${target},${value}`;
@@ -58,11 +54,6 @@ function leaf(ops: Op[], setOp: string, deleteOp: string, target: string | undef
   if (a === b) return;
   if (a === null) push(ops, deleteOp, target);
   else push(ops, setOp, withTarget(target, a));
-}
-
-/** `leaf` for a whole-number leaf: both sides are read as numbers, so padding alone is no change. */
-function wholeLeaf(ops: Op[], setOp: string, deleteOp: string, target: string | undefined, before: Scalar, after: Scalar): void {
-  leaf(ops, setOp, deleteOp, target, isisWhole(before), isisWhole(after));
 }
 
 /** Set a valueless leaf when turned on, delete it when turned off. */
@@ -227,7 +218,7 @@ export interface IsisProblem {
 
 /** A blank value passes; a required leaf is checked for blank before this. Every caller passes a whole-number leaf. */
 function rangeProblem(value: Scalar, label: IsisLabel, range: NumberRange, name?: string): IsisProblem | null {
-  if (inRange(isisWhole(value) ?? "", range)) return null;
+  if (inRange(wholeText(value), range)) return null;
   return name === undefined
     ? { key: "range", label, min: range.min, max: range.max }
     : { key: "rowRange", label, name, min: range.min, max: range.max };
@@ -752,12 +743,12 @@ export function isisTimersOps(original: IsisGlobalConfig, form: IsisTimersForm):
     wholeLeaf(ops, `set_${field}`, `delete_${field}`, undefined, original[field], form[field]);
   }
   const nodeBefore = original.ldp_sync || original.ldp_sync_holddown != null;
-  const holdBefore = isisWhole(original.ldp_sync_holddown);
+  const holdBefore = wholeOrNull(original.ldp_sync_holddown);
   if (!form.ldp_sync) {
     if (nodeBefore) push(ops, "delete_ldp_sync");
     return ops;
   }
-  const holdAfter = isisWhole(form.ldp_sync_holddown);
+  const holdAfter = wholeOrNull(form.ldp_sync_holddown);
   if (holdAfter !== null) {
     // A holddown implies the node.
     if (holdAfter !== holdBefore) push(ops, "set_ldp_sync_holddown", holdAfter);
@@ -845,8 +836,8 @@ export function isisSpfDelayOps(original: IsisSpfDelayIetf, form: IsisSpfDelayFo
     return ops;
   }
   for (const [field] of ISIS_SPF_DELAY_FIELDS) {
-    const value = isisWhole(form[field]);
-    if (value !== null && value !== isisWhole(original[field])) push(ops, `set_spf_delay_ietf_${field}`, value);
+    const value = wholeOrNull(form[field]);
+    if (value !== null && value !== wholeOrNull(original[field])) push(ops, `set_spf_delay_ietf_${field}`, value);
   }
   return ops;
 }
@@ -1291,17 +1282,30 @@ export function isisPriorityLimitOps(action: "set" | "delete", priority: string,
   return [{ op: `${action}_frr_lfa_priority_limit`, value: `${isisText(priority)},${isisText(level)}` }];
 }
 
-/** The tiebreaker index as compared, and as a set sends it: a whole number, so `007` is index `7`. */
-function tiebreakerIndex(index: Scalar): string {
-  return isisWhole(index) ?? "";
+/**
+ * The index a tiebreaker set names: a loaded index of that type with the same number keeps its stored
+ * spelling (a level added under a stored `007` goes to `007`); a new index is its number (`007` is `7`).
+ */
+export function isisTiebreakerIndex(existing: readonly IsisFrrTiebreaker[], tbType: string, index: string): string {
+  const type = isisText(tbType);
+  const number = wholeText(index);
+  const stored = existing.find((e) => isisText(e.tb_type) === type && wholeText(e.index) === number);
+  return stored ? isisText(stored.index) : number;
 }
 
 /**
  * ``level`` null: the parent ``tiebreaker <type> index <n>`` (delete only; a set needs a level).
- * A delete names the index as stored, so it addresses the stored node.
+ * A delete names the index as stored, so it addresses the stored node; a set names it through
+ * `isisTiebreakerIndex` against the loaded entries.
  */
-export function isisTiebreakerOps(action: "set" | "delete", tbType: string, index: string, level: string | null): Op[] {
-  const idx = action === "set" ? tiebreakerIndex(index) : isisText(index);
+export function isisTiebreakerOps(
+  action: "set" | "delete",
+  tbType: string,
+  index: string,
+  level: string | null,
+  existing: readonly IsisFrrTiebreaker[] = [],
+): Op[] {
+  const idx = action === "set" ? isisTiebreakerIndex(existing, tbType, index) : isisText(index);
   if (level === null) {
     return [{ op: "delete_frr_lfa_tiebreaker_index_all_levels", value: `${isisText(tbType)},${idx}` }];
   }
@@ -1369,13 +1373,13 @@ export function isisTiebreakerProblem(
   index: string,
   level: string,
 ): IsisProblem | null {
-  const idx = tiebreakerIndex(index);
+  const idx = wholeText(index);
   const { min, max } = ISIS_TIEBREAKER_INDEX;
   if (idx === "") return { key: "range", label: "tiebreakerIndex", min, max };
   const range = rangeProblem(idx, "tiebreakerIndex", ISIS_TIEBREAKER_INDEX);
   if (range) return range;
   const type = isisText(tbType);
-  const same = existing.filter((e) => tiebreakerIndex(e.index) === idx);
+  const same = existing.filter((e) => wholeText(e.index) === idx);
   if (same.some((e) => isisText(e.tb_type) !== type)) return { key: "tiebreakerIndexTaken", name: idx };
   if (same.some((e) => e.level !== null && isisText(e.level) === isisText(level))) {
     return { key: "tiebreakerDuplicate", name: idx };

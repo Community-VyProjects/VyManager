@@ -346,8 +346,8 @@ describe("multi-value input", () => {
     const src = read("src/components/service/monitoring/PrometheusExporterModal.tsx");
     assert.ok(src.includes("min={OSPF_INSTANCE_RANGE.min}"));
     assert.ok(src.includes("max={OSPF_INSTANCE_RANGE.max}"));
-    assert.ok(src.includes("normalize={normalizeOspfInstance}"));
-    assert.ok(src.includes("withPendingValue(ospfInstances, normalizeOspfInstance(pendingOspf))"));
+    assert.ok(src.includes("normalize={wholeText}"));
+    assert.ok(src.includes("withPendingValue(ospfInstances, wholeText(pendingOspf))"));
     assert.ok(src.includes("ospfIds.find((id) => !inRange(id, OSPF_INSTANCE_RANGE))"));
   });
 
