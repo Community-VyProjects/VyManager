@@ -125,12 +125,14 @@ import commit_confirm_state
 import candidate_state
 import config_commits
 from schema_gate import wait_for_schema
+import appliance_access
 import appliance_mode
 
 # Global variables
 db_pool: Optional[asyncpg.Pool] = None
 cleanup_task: Optional[asyncio.Task] = None
 poller_task: Optional[asyncio.Task] = None
+appliance_login_task: Optional[asyncio.Task] = None
 
 # Configuration
 SESSION_INACTIVITY_TIMEOUT = int(os.getenv("SESSION_INACTIVITY_TIMEOUT", "30"))  # Minutes
@@ -208,12 +210,15 @@ async def lifespan(app: FastAPI):
     FastAPI lifespan event handler.
     Manages database connections and application startup/shutdown.
     """
-    global db_pool, cleanup_task, poller_task
+    global db_pool, cleanup_task, poller_task, appliance_login_task
 
     # Startup
     print("\n" + "=" * 60)
     print("🚀 Starting VyManager API (Multi-Instance Architecture)")
     print("=" * 60)
+
+    # Whether this start stored the SSH key the appliance installer left (appliance_access).
+    handed_key = False
 
     # Initialize database connection pool
     print("\n📦 Initializing database connection...")
@@ -244,6 +249,13 @@ async def lifespan(app: FastAPI):
                 print("  ✓ Appliance instance seeded")
             except Exception as seed_err:
                 print(f"  ✗ Appliance seed failed: {seed_err}")
+            try:
+                handed_key = await appliance_access.take_handed_key(db_pool)
+                if handed_key:
+                    print("  ✓ SSH key from the installer stored")
+            except Exception as key_err:
+                # Not the error's text: it is not known what it quotes.
+                print(f"  ✗ SSH key from the installer not stored: {type(key_err).__name__}")
         try:
             warning = await startup_multi_org_warning(db_pool)
             if warning:
@@ -280,6 +292,11 @@ async def lifespan(app: FastAPI):
             print("  ⚠ Pinned API certificates not loaded yet; routers are not reached until they are")
         else:
             print(f"  ✓ Pinned API certificates loaded ({pins})")
+
+    # The installer's key is on the router: try the login, which pins the host key and marks the key as working.
+    if db_pool and handed_key:
+        appliance_login_task = asyncio.create_task(appliance_access.confirm_handed_key(db_pool))
+        print("  ✓ SSH login with the installer's key started")
 
     # Start SSE banner poller
     poller_task = start_poller(app.state)
@@ -328,6 +345,14 @@ async def lifespan(app: FastAPI):
         except asyncio.CancelledError:
             pass  # stop_poller() cancelled it; that is the normal exit.
         print("  ✓ SSE banner poller stopped")
+
+    # Stop the appliance's SSH login, if it is still being tried
+    if appliance_login_task and not appliance_login_task.done():
+        appliance_login_task.cancel()
+        try:
+            await appliance_login_task
+        except asyncio.CancelledError:
+            pass  # We just cancelled it; that is the normal exit.
 
     # Stop cleanup task
     if cleanup_task and not cleanup_task.done():

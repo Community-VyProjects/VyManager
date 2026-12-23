@@ -5,13 +5,17 @@
 #
 #   curl -fsSL https://raw.githubusercontent.com/Community-VyProjects/VyManager/beta/install-vyos.sh -o install-vyos.sh
 #   less install-vyos.sh
-#   vbash install-vyos.sh
+#   vbash install-vyos.sh --defaults
 #
 # From a git clone of the beta branch:
 #
-#   vbash install-vyos.sh
+#   vbash install-vyos.sh --defaults
 #
-# Walks through SSH, HTTPS API, GraphQL, and the three containers.
+# --defaults takes every detected or built-in value without asking. A value
+# that cannot be detected is still asked. Without it every value is asked.
+#
+# Walks through SSH, HTTPS API, GraphQL, VyManager's own login user, and the
+# three containers.
 # Prints the exact set list and requires yes before commit; save.
 # Does not write firewall, source NAT, or zone-policy.
 # Writes dest NAT (not container ports): VyOS cannot publish ports on a
@@ -29,8 +33,24 @@ POSTGRES_IMAGE="postgres:16-alpine"
 NET_NAME="vymanager"
 VOL_PG="/config/containers/vymanager-postgres"
 KEY_ID="vymanager"
+# The login user VyManager uses over SSH, and the name its key has under it:
+# MANAGED_USER and key_name(INSTANCE_ID) of the backend (router_access.py).
+SSH_USER="vymanager"
+SSH_KEY_NAME="vymanager-appliance_instance"
+# The private key is handed to the backend container once. The backend runs
+# as uid 1000, which on the router is the account RADIUS logins map to, so
+# the directory it reads sits under one only root can enter.
+VOL_HANDOFF="/config/containers/vymanager-handoff"
+HANDOFF_DIR="${VOL_HANDOFF}/backend"
+HANDOFF_KEY="${HANDOFF_DIR}/ssh_key"
+HANDOFF_MOUNT="/handoff"
+BACKEND_UID=1000
 
 CMDFILE=""
+KEY_TMP=""
+SSH_PUB=""
+COMMITTED=0
+DEFAULTS=0
 SET_CMDS=()
 
 info() { echo "  > $1"; }
@@ -40,7 +60,10 @@ fail() { echo "  x $1" >&2; exit 1; }
 prompt() {
   local var_name="$1" prompt_text="$2" default="${3:-}"
   local input
-  if [ -n "$default" ]; then
+  if [ -n "$default" ] && [ "$DEFAULTS" -eq 1 ]; then
+    info "${prompt_text}: ${default}"
+    input="$default"
+  elif [ -n "$default" ]; then
     echo -n "  ? ${prompt_text} [${default}]: "
     read -r input || true
     input="${input:-$default}"
@@ -298,6 +321,47 @@ cleanup_cmds() {
   fi
 }
 
+make_key() {
+  KEY_TMP="$(mktemp -d /tmp/vymanager-key.XXXXXX)"
+  ssh-keygen -q -t ed25519 -N "" -C "$SSH_KEY_NAME" -f "${KEY_TMP}/ssh_key"
+  SSH_PUB="$(awk '{print $2}' "${KEY_TMP}/ssh_key.pub")"
+  [ -n "$SSH_PUB" ] || fail "Could not generate an SSH key"
+}
+
+cleanup_key_tmp() {
+  if [ -n "${KEY_TMP:-}" ] && [ -d "$KEY_TMP" ]; then
+    rm -f "${KEY_TMP}/ssh_key" "${KEY_TMP}/ssh_key.pub"
+    rmdir "$KEY_TMP"
+  fi
+  KEY_TMP=""
+}
+
+hand_over_key() {
+  sudo mkdir -p "$HANDOFF_DIR"
+  sudo chown root:root "$VOL_HANDOFF"
+  sudo chmod 700 "$VOL_HANDOFF"
+  sudo chown "${BACKEND_UID}:${BACKEND_UID}" "$HANDOFF_DIR"
+  sudo chmod 700 "$HANDOFF_DIR"
+  export VYMANAGER_INSTALL_HANDOFF=1
+  sudo install -m 600 -o "$BACKEND_UID" -g "$BACKEND_UID" "${KEY_TMP}/ssh_key" "$HANDOFF_KEY"
+  cleanup_key_tmp
+}
+
+drop_handoff() {
+  # A key this run handed over is not left on disk when its commit did not go through.
+  if [ "${VYMANAGER_INSTALL_HANDOFF:-0}" = "1" ]; then
+    sudo rm -f "$HANDOFF_KEY"
+  fi
+}
+
+cleanup() {
+  cleanup_cmds
+  cleanup_key_tmp
+  if [ "$COMMITTED" -ne 1 ]; then
+    drop_handoff
+  fi
+}
+
 require_vyos() {
   if [ ! -f /usr/share/vyos/version.json ] && [ ! -d /opt/vyatta ]; then
     fail "This script runs on a VyOS router. For Linux, use install.sh."
@@ -395,16 +459,23 @@ apply_config() {
   echo "  > Opening configure session"
   eval "$(vyatta_configure)"
   echo "  > Applying set commands"
-  # shellcheck disable=SC1090
-  if ! source "$CMDFILE"; then
-    echo "  x Failed while applying set commands. Discarding." >&2
-    vyatta_cfg_run discard
-    exit 1
-  fi
+  # The set alias answers 0 for a command the router refuses, so each line
+  # goes to my_set itself. A line is "set <path>" as add_set built it, and
+  # quote_val keeps shell syntax out of its values.
+  local line
+  while IFS= read -r line; do
+    if ! eval "/opt/vyatta/sbin/my_set ${line#set }"; then
+      echo "  x Failed while applying set commands. Discarding." >&2
+      vyatta_cfg_run discard
+      drop_handoff
+      exit 1
+    fi
+  done < "$CMDFILE"
   echo "  > commit (containers can take several minutes, no further output)"
   if ! vyatta_cfg_run commit; then
     echo "  x commit failed. Discarding." >&2
     vyatta_cfg_run discard
+    drop_handoff
     echo "  Pulled images, if any, were left in place." >&2
     exit 1
   fi
@@ -418,7 +489,16 @@ case "$SELF" in
   *) SELF="$(pwd)/$SELF" ;;
 esac
 
-if [ "${1:-}" = "--apply" ]; then
+MODE=""
+for arg in "$@"; do
+  case "$arg" in
+    --defaults) DEFAULTS=1 ;;
+    --apply|--self-test) MODE="$arg" ;;
+    *) fail "Unknown option ${arg}. Usage: vbash install-vyos.sh [--defaults]" ;;
+  esac
+done
+
+if [ "$MODE" = "--apply" ]; then
   CMDFILE="${VYMANAGER_INSTALL_CMDS:-}"
   [ -n "$CMDFILE" ] && [ -f "$CMDFILE" ] || fail "Internal error: missing command file"
   if [ "$(id -g -n)" != "vyattacfg" ]; then
@@ -432,7 +512,7 @@ if [ "${1:-}" = "--apply" ]; then
   exit 0
 fi
 
-if [ "${1:-}" = "--self-test" ]; then
+if [ "$MODE" = "--self-test" ]; then
   u="$(build_database_url SecretPass1 172.31.255.2)"
   want="$(printf "postgresql://vymanager:%s" SecretPass1; printf "@%s:5432/vymanager" 172.31.255.2)"
   [ "$u" = "$want" ] || fail "database url mismatch"
@@ -492,6 +572,21 @@ if [ "${1:-}" = "--self-test" ]; then
   NAT_USED_RULES="9000 9001"
   got="$(next_free_nat_rule)"
   [ "$got" = "9002" ] || fail "next_free_nat_rule"
+  got="$(DEFAULTS=1; prompt v "Web UI port" "3000" </dev/null >/dev/null; echo "$v")"
+  [ "$got" = "3000" ] || fail "--defaults should take a default without asking"
+  got="$(DEFAULTS=1; prompt v "IP for the web UI" <<<"192.0.2.7" >/dev/null; echo "$v")"
+  [ "$got" = "192.0.2.7" ] || fail "--defaults should still ask for a value with no default"
+  got="$(DEFAULTS=0; prompt v "Web UI port" "3000" <<<"3001" >/dev/null; echo "$v")"
+  [ "$got" = "3001" ] || fail "without --defaults a default should still be asked"
+  make_key
+  case "$SSH_PUB" in
+    AAAAC3NzaC1lZDI1NTE5*) ;;
+    *) fail "make_key should give an ed25519 public key" ;;
+  esac
+  grep -q "OPENSSH PRIVATE KEY" "${KEY_TMP}/ssh_key" || fail "make_key should give a private key"
+  key_dir="$KEY_TMP"
+  cleanup_key_tmp
+  [ ! -e "$key_dir" ] || fail "cleanup_key_tmp should leave nothing"
   echo "self-test ok"
   exit 0
 fi
@@ -500,7 +595,7 @@ require_vyos
 
 echo
 echo "  VyManager on-box installer"
-echo "  SSH, HTTPS API, GraphQL, then containers."
+echo "  SSH, HTTPS API, GraphQL, VyManager's login user, then containers."
 echo "  Dest NAT publishes the UI. No firewall, source NAT, or zone-policy."
 echo
 
@@ -555,7 +650,11 @@ if iputil is-v6 "$UI_IP"; then
   UI_IS_V6=1
 fi
 
-prompt UI_PORT "Web UI port" "3000"
+DEF_UI_PORT="3000"
+if [ "$HTTPS_PORT" = "$DEF_UI_PORT" ]; then
+  DEF_UI_PORT=""
+fi
+prompt UI_PORT "Web UI port" "$DEF_UI_PORT"
 case "$UI_PORT" in
   ''|*[!0-9]*) fail "UI port must be an integer" ;;
 esac
@@ -689,6 +788,18 @@ AUTH_SECRET="$(rand_hex 32)"
 SSH_KEY="$(rand_hex 32)"
 DB_URL="$(build_database_url "$DB_PASS" "$PG_ADDR")"
 
+# --- VyManager's own login user: key only. The console, monitoring and
+# containers pages log in as it. Never touches another user or service ssh.
+if [ "$STACK_EXISTS" -eq 0 ]; then
+  trap cleanup EXIT
+  make_key
+  info "Adding the login user ${SSH_USER} (key only). VyManager logs in as it for the console, monitoring and containers."
+  add_set "system login user ${SSH_USER} authentication public-keys ${SSH_KEY_NAME} type ssh-ed25519"
+  add_set "system login user ${SSH_USER} authentication public-keys ${SSH_KEY_NAME} key $(quote_val "$SSH_PUB")"
+else
+  info "Not adding the ${SSH_USER} login user on a re-run. Set SSH up under Administration, This router."
+fi
+
 NET_HAS_V6=0
 if [ "$STACK_EXISTS" -eq 0 ]; then
   if exists_active container network "$NET_NAME"; then
@@ -729,6 +840,8 @@ if [ "$STACK_EXISTS" -eq 0 ]; then
   if [ "$NET_HAS_V6" -eq 1 ]; then
     add_set "container name vymanager-backend network ${NET_NAME} address $(quote_val "$V6_BE")"
   fi
+  add_set "container name vymanager-backend volume handoff source $(quote_val "$HANDOFF_DIR")"
+  add_set "container name vymanager-backend volume handoff destination $(quote_val "$HANDOFF_MOUNT")"
   add_set "container name vymanager-backend environment NODE_ENV value production"
   add_set "container name vymanager-backend environment VYMANAGER_MODE value appliance"
   add_set "container name vymanager-backend environment VYMANAGER_APPLIANCE_HOST value $(quote_val "$UI_IP")"
@@ -736,6 +849,7 @@ if [ "$STACK_EXISTS" -eq 0 ]; then
   add_set "container name vymanager-backend environment VYMANAGER_APPLIANCE_VERSION value $(quote_val "$FAMILY")"
   add_set "container name vymanager-backend environment VYMANAGER_APPLIANCE_PORT value $(quote_val "$HTTPS_PORT")"
   add_set "container name vymanager-backend environment VYMANAGER_APPLIANCE_PROTOCOL value https"
+  add_set "container name vymanager-backend environment VYMANAGER_APPLIANCE_SSH_KEY_FILE value $(quote_val "${HANDOFF_MOUNT}/ssh_key")"
   add_set "container name vymanager-backend environment DATABASE_URL value $(quote_val "$DB_URL")"
   add_set "container name vymanager-backend environment BETTER_AUTH_SECRET value $(quote_val "$AUTH_SECRET")"
   add_set "container name vymanager-backend environment SSH_ENCRYPTION_KEY value $(quote_val "$SSH_KEY")"
@@ -785,6 +899,7 @@ if [ "$STACK_EXISTS" -eq 0 ]; then
   pull_image "$POSTGRES_IMAGE"
   pull_image "$BACKEND_IMAGE"
   pull_image "$FRONTEND_IMAGE"
+  hand_over_key
 fi
 
 CMDFILE="$(mktemp /tmp/vymanager-install.XXXXXX)"
@@ -794,13 +909,14 @@ while [ "$i" -lt "${#SET_CMDS[@]}" ]; do
   printf "%s\n" "${SET_CMDS[$i]}" >> "$CMDFILE"
   i=$((i + 1))
 done
-trap cleanup_cmds EXIT
+trap cleanup EXIT
 export VYMANAGER_INSTALL_CMDS="$CMDFILE"
 
 if [ "$(id -g -n)" != "vyattacfg" ]; then
   exec sg vyattacfg -c "/bin/vbash \"${SELF}\" --apply"
 fi
 apply_config
+COMMITTED=1
 cleanup_cmds
 trap - EXIT
 

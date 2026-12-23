@@ -127,8 +127,10 @@ Once these prerequisites are satisfied, proceed with your preferred installation
 Run the following command as **root** or a user with `sudo` privileges:
 
 ```bash
-wget https://raw.githubusercontent.com/Community-VyProjects/VyManager/beta/install.sh && bash install.sh
+wget https://raw.githubusercontent.com/Community-VyProjects/VyManager/beta/install.sh && bash install.sh --defaults
 ```
+
+With `--defaults` the script uses its default ports and database user, generates the secrets, and takes `http://<host address>:3000` as the URL without asking. Leave the flag off to be asked for each value.
 
 The script will:
 - Check for Docker & Docker Compose, install them if missing.
@@ -146,8 +148,10 @@ Run VyManager on the router it manages. Save the script, read it, then run it as
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Community-VyProjects/VyManager/beta/install-vyos.sh -o install-vyos.sh
 less install-vyos.sh
-vbash install-vyos.sh
+vbash install-vyos.sh --defaults
 ```
+
+With `--defaults` the script takes every value it detected and asks once: yes or no to the list of `set` commands it prints. Leave the flag off to be asked for each value.
 
 Details (prompts, dest NAT, WAN warning): [On-box VyOS install](https://docs.vyprojects.org/getting-started/install-vyos).
 

@@ -1,6 +1,13 @@
 #!/usr/bin/env bash
 # VyManager Installation Script
 # Supports: Ubuntu/Debian, Fedora, CentOS/RHEL, Arch Linux, openSUSE
+#
+#   sudo bash install.sh --defaults
+#
+# --defaults takes the built-in ports and database user, generates the
+# secrets and uses http://<host address>:3000 as the URL without asking.
+# The URL is still asked when the host address cannot be detected.
+# Without it every value is asked.
 set -euo pipefail
 
 # ============================================================================
@@ -36,7 +43,10 @@ step()    { echo -e "\n  ${MAGENTA}${BOLD}[$1/$TOTAL_STEPS]${RESET} ${BOLD}$2${R
 
 prompt() {
   local var_name="$1" prompt_text="$2" default="${3:-}"
-  if [[ -n "$default" ]]; then
+  if [[ -n "$default" && $DEFAULTS -eq 1 ]]; then
+    info "${prompt_text}: ${BOLD}${default}${RESET}"
+    input="$default"
+  elif [[ -n "$default" ]]; then
     echo -en "  ${CYAN}?${RESET} ${prompt_text} ${DIM}(${default})${RESET}: "
     read -r input
     input="${input:-$default}"
@@ -187,11 +197,66 @@ generate_db_pass() {
 }
 
 # ============================================================================
+# Default application URL
+# ============================================================================
+route_source() {
+  # The source address in the output of "ip route get"; nothing when there is none.
+  awk '{ for (i = 1; i < NF; i++) if ($i == "src") { print $(i + 1); exit } }'
+}
+
+host_address() {
+  # The IPv4 address this host reaches other networks from. No packet is sent.
+  ip -4 route get 1.1.1.1 2>/dev/null | route_source || true
+}
+
+default_app_url() {
+  # What the URL prompt offers. With --defaults it is the host's own address,
+  # or nothing when that cannot be detected, so the URL is asked.
+  local address="$1"
+  if [[ $DEFAULTS -ne 1 ]]; then
+    echo "http://localhost:3000"
+  elif [[ -n "$address" ]]; then
+    echo "http://${address}:3000"
+  fi
+}
+
+# ============================================================================
 # Main
 # ============================================================================
 TOTAL_STEPS=6
 INSTALL_DIR="/opt/vymanager"
 REGISTRY="ghcr.io/community-vyprojects/vymanager"
+
+DEFAULTS=0
+MODE=""
+for arg in "$@"; do
+  case "$arg" in
+    --defaults) DEFAULTS=1 ;;
+    --self-test) MODE="$arg" ;;
+    *) fail "Unknown option ${arg}. Usage: sudo bash install.sh [--defaults]" ;;
+  esac
+done
+
+if [[ "$MODE" == "--self-test" ]]; then
+  got="$(DEFAULTS=1; prompt v "Frontend port" "3000" </dev/null >/dev/null; echo "$v")"
+  [[ "$got" == "3000" ]] || fail "--defaults should take a default without asking"
+  got="$(DEFAULTS=1; prompt v "Application URL" <<<"https://vym.example.com" >/dev/null; echo "$v")"
+  [[ "$got" == "https://vym.example.com" ]] || fail "--defaults should still ask for a value with no default"
+  got="$(DEFAULTS=0; prompt v "Frontend port" "3000" <<<"3001" >/dev/null; echo "$v")"
+  [[ "$got" == "3001" ]] || fail "without --defaults a default should still be asked"
+  got="$(echo "1.1.1.1 via 192.0.2.1 dev eth0 src 192.0.2.10 uid 0" | route_source)"
+  [[ "$got" == "192.0.2.10" ]] || fail "route_source should give the source address"
+  got="$(echo "" | route_source)"
+  [[ -z "$got" ]] || fail "route_source should give nothing without a route"
+  got="$(DEFAULTS=1; default_app_url 192.0.2.10)"
+  [[ "$got" == "http://192.0.2.10:3000" ]] || fail "--defaults should offer the host address as the URL"
+  got="$(DEFAULTS=1; default_app_url "")"
+  [[ -z "$got" ]] || fail "--defaults should offer no URL when the host address is unknown"
+  got="$(DEFAULTS=0; default_app_url 192.0.2.10)"
+  [[ "$got" == "http://localhost:3000" ]] || fail "without --defaults the URL default should be unchanged"
+  echo "self-test ok"
+  exit 0
+fi
 
 banner
 
@@ -217,7 +282,7 @@ step 2 "Configure VyManager"
 # ──────────────────────────────────────────────────────────────────────────────
 info "Answer the following to configure your deployment.\n"
 
-prompt       APP_URL       "Application URL (e.g. https://vymanager.example.com)" "http://localhost:3000"
+prompt       APP_URL       "Application URL (e.g. https://vymanager.example.com)" "$(default_app_url "$(host_address)")"
 prompt       FRONTEND_PORT "Frontend port" "3000"
 prompt       BACKEND_PORT  "Backend port" "8000"
 
@@ -229,7 +294,7 @@ success "PostgreSQL password generated"
 
 divider
 
-if prompt_yn "Generate random secrets automatically?" "y"; then
+if [[ $DEFAULTS -eq 1 ]] || prompt_yn "Generate random secrets automatically?" "y"; then
   AUTH_SECRET=$(generate_secret)
   SSH_KEY=$(generate_hex)
   success "Secrets generated"

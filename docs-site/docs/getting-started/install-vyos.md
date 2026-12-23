@@ -32,14 +32,16 @@ SSH in, or use the local console. Save the script, read it, then run it. Do not 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Community-VyProjects/VyManager/beta/install-vyos.sh -o install-vyos.sh
 less install-vyos.sh
-vbash install-vyos.sh
+vbash install-vyos.sh --defaults
 ```
 
 From a clone of the `beta` branch:
 
 ```bash
-vbash install-vyos.sh
+vbash install-vyos.sh --defaults
 ```
+
+With `--defaults` the script takes every value it detected or has a default for and asks one question: yes or no to the `set` list. A value it cannot detect is still asked, and only that one. Leave the flag off to be asked for each value in [Prompts](#prompts).
 
 Run it from a normal `vbash` prompt, not from `configure`. The script opens its own configure session. Nested configure hangs after the image pull and never commits.
 
@@ -47,20 +49,30 @@ It prints the exact `set` list and asks for yes before `commit; save`. Nothing i
 
 ## Prompts
 
-The script fills in defaults. Override them when they are wrong.
+Without `--defaults` the script asks for each of these, with its default filled in. Override a default when it is wrong. With `--defaults` it asks only for the ones marked as having no default in your case.
 
 1. **Family:** 1.4 or 1.5 (detected).
-2. **IP for the web UI:** one address already on this router, not `0.0.0.0`. This becomes `http://<ip>:<port>`. You do not type a URL.
-3. **UI port:** default `3000`. Cannot be `8000` or the HTTPS API port. If something on the box already owns 3000, pick another port.
+2. **IP for the web UI:** one address already on this router, not `0.0.0.0`. This becomes `http://<ip>:<port>`. You do not type a URL. No default when the router has no usable address.
+3. **UI port:** default `3000`. Cannot be `8000` or the HTTPS API port. If something on the box already owns 3000, pick another port. No default when the HTTPS API port is 3000.
 4. **Inbound interface for dest NAT:** the NIC your browser traffic arrives on. Default is the interface that owns the UI IP.
 5. **Two dest NAT rule numbers:** labels in the NAT table. Defaults start at 9000 if those numbers are free. They must differ, and they must not already exist.
-6. **VRF:** only if `ghcr.io` is unreachable from the default table. That VRF is used for the image pull and the container network.
+6. **VRF:** only if `ghcr.io` is unreachable from the default table. That VRF is used for the image pull and the container network. It has no default.
 
 Then it shows the URL and the proposed `set` list (secrets redacted). Yes commits and saves. No aborts with no configure session.
 
 If commit fails, the configure session is discarded. Images that already pulled may stay.
 
-Re-run is safe when the stack already exists: it will not rewrite container env or images. It can still add dest NAT if those rule numbers are free, which is how you fix a box that has containers but no UI reachability.
+Re-run is safe when the stack already exists: it will not rewrite container env or images, and it does not add the `vymanager` login user. It can still add dest NAT if those rule numbers are free, which is how you fix a box that has containers but no UI reachability.
+
+## The `vymanager` login user
+
+Console, monitoring, and containers work over SSH. The installer sets that up, so nothing is left to do in the UI:
+
+- It generates an SSH keypair on the router and adds a login user `vymanager` that holds the public key. The user has no password. Both `set` lines are in the list you confirm.
+- It hands the private key to the backend once, in a file only root and the backend container can reach (`/config/containers/vymanager-handoff/backend/ssh_key`). On its first start the backend stores the key encrypted in its database and deletes the file. If the commit fails, the installer deletes the file.
+- The backend then logs in over SSH as `vymanager`, which pins the router's SSH host key.
+
+If that login fails (SSH on another port, a firewall between the container network and the router), the UI still works. Fix the cause, then retry under Administration, This router, Edit instance, SSH tab.
 
 ## Dest NAT (why those prompts exist)
 
@@ -93,7 +105,8 @@ If you later filter traffic, allow TCP to the UI IP on the UI port and on 8000 f
 ## What the script will not do
 
 - Write firewall, source NAT, or zone-policy
-- Disable SSH, or change an existing SSH listen-address, port, or keys
+- Disable SSH, or change an existing SSH listen-address or port
+- Change any login user other than `vymanager`
 - Change an existing HTTPS listen-address or port
 - Bind the UI to the VyOS API port
 - Use a well-known API key (`vyos`)
@@ -106,7 +119,7 @@ If SSH is missing, it enables `service ssh` and stops there for SSH. If HTTPS is
 1. Open the printed URL (`http://<ip>:3000`).
 2. Create the first local admin. That is the only onboarding step. No site, no host form. Registration closes after that.
 3. Login lands on the dashboard and connects to this router.
-4. Console, monitoring, and containers need SSH. Administration, This router, Edit instance, SSH tab, **Set up**. It lists the changes, creates the `vymanager` login user with a generated key on this device over the API, and tests the login. The installer does not do this. Config UI still works without it.
+4. Console, monitoring, and containers use SSH as the `vymanager` user the installer added. If the instance shows "SSH unavailable", or the stack was installed before the installer added that user: Administration, This router, Edit instance, SSH tab. Config UI still works without it.
 
 Users, OIDC, API tokens, backup, and this router's instance settings (API key, version, SSH, commit-confirm, timeout) live under **Administration**. Instance timeout defaults to 300 seconds so large commits do not look like a hang.
 

@@ -163,47 +163,9 @@ async def _target(request: Request, instance_id: str, inactive_too: bool = False
     )
 
 
-# The row a write is for: still the instance, at the address and with the key and SSH user, the run read.
-_AS_READ = (
-    'id = $1 AND host = $2 AND "sshPort" = $3 '
-    'AND "sshPublicKey" IS NOT DISTINCT FROM $4 AND COALESCE("sshUsername", \'\') = $5'
-)
-
-
-class _RowStore:
-    """``router_access.Store`` on the instance row: each write is a short unit of work of its own."""
-
-    def __init__(self, request: Request) -> None:
-        self._request = request
-
-    async def _write(self, row: router_access.Row, assignments: str, *values: Optional[str]) -> bool:
-        """Set these columns (parameters from ``$6``) on the row if it is still as ``row`` says."""
-        async with org_unit_of_work(self._request) as conn:
-            written = await conn.fetchval(
-                f'UPDATE instances SET {assignments}, "updatedAt" = NOW() WHERE {_AS_READ} RETURNING id',
-                row.instance_id, row.host, row.ssh_port, row.public_key, row.ssh_username or "", *values,
-            )
-        return written is not None
-
-    async def save_keypair(self, row: router_access.Row, keypair: router_access.Keypair) -> bool:
-        return await self._write(
-            row,
-            '"sshPublicKey" = $6, "sshEncryptedPrivKey" = $7, "sshKeyNonce" = $8, '
-            '"sshKeyConfigured" = false, "sshUsername" = $9',
-            keypair.public_key, keypair.encrypted_private_key, keypair.nonce, router_access.MANAGED_USER,
-        )
-
-    async def key_works(self, row: router_access.Row) -> bool:
-        return await self._write(
-            row, '"sshKeyConfigured" = true, "sshUsername" = $6', router_access.MANAGED_USER,
-        )
-
-    async def clear_key(self, row: router_access.Row) -> bool:
-        return await self._write(
-            row,
-            '"sshPublicKey" = NULL, "sshEncryptedPrivKey" = NULL, "sshKeyNonce" = NULL, '
-            '"sshKeyConfigured" = false, "sshUsername" = NULL',
-        )
+def _row_store(request: Request) -> router_access.RowStore:
+    """The instance row as the caller's organization may write it."""
+    return router_access.RowStore(lambda: org_unit_of_work(request))
 
 
 @router.get("/instances/{instance_id}/router-access", response_model=RouterAccessPlan)
@@ -280,7 +242,7 @@ async def apply_router_access(request: Request, instance_id: str, body: RouterAc
             ]
             steps, row = await router_access.provision(
                 target.service, target.row, target.actor, accepted, body.test_ssh,
-                _RowStore(request), lambda: independent_org_conn(request),
+                _row_store(request), lambda: independent_org_conn(request),
             )
         return _result(steps, row)
     except HTTPException:
@@ -313,7 +275,7 @@ async def remove_router_access(request: Request, instance_id: str):
                 )
             if not free:
                 return RouterAccessRemoval(success=False, reason=router_access.BUSY)
-            removed = await router_access.remove(target.service, target.row, target.actor, _RowStore(request))
+            removed = await router_access.remove(target.service, target.row, target.actor, _row_store(request))
         if isinstance(removed, router_access.Failure):
             return RouterAccessRemoval(success=False, reason=removed.reason, detail=removed.detail)
         return RouterAccessRemoval(success=True, removed=removed)
