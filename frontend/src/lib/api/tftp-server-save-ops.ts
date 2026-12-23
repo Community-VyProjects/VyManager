@@ -5,7 +5,7 @@ import type {
   TFTPServerListenAddress,
 } from "./tftp-server";
 import { canonicalAddress, isIPAddress } from "../validators/ip-address";
-import { inRange, parseWhole, type NumberRange } from "../validators/number-range";
+import { inRange, wholeOrNull, type NumberRange } from "../validators/number-range";
 
 /** The port bounds from capabilities, or null when they are missing. */
 export function tftpPortRange(
@@ -50,18 +50,11 @@ function text(value: string | null | undefined): string {
   return (value ?? "").trim();
 }
 
-/** The port as sent: a whole number loses its leading zeros; other text stays as typed so the check can reject it. */
-function portText(value: string): string | null {
-  const trimmed = text(value);
-  const port = parseWhole(trimmed);
-  return port === null || Number.isNaN(port) ? trimmed || null : String(port);
-}
-
-/** The one normalizer the save check and the emit both read for the settings. */
+/** The one normalizer the save check and the emit both read for the settings; the port is read as `wholeText`. */
 export function normalizeGeneralDraft(draft: TFTPServerGeneralDraft): TFTPServerGeneral {
   return {
     directory: text(draft.directory) || null,
-    port: portText(draft.port),
+    port: wholeOrNull(draft.port),
     allowUpload: draft.allowUpload,
   };
 }
@@ -141,7 +134,7 @@ export function tftpGeneralOps(original: TFTPServerConfig, updated: TFTPServerGe
   if (updated.directory && updated.directory !== directory) {
     ops.push({ op: "set_directory", value: updated.directory });
   }
-  const port = text(original.port) || null;
+  const port = wholeOrNull(original.port);
   if (updated.port !== port) {
     if (updated.port) ops.push({ op: "set_port", value: updated.port });
     else ops.push({ op: "delete_port" });

@@ -53,6 +53,38 @@ describe("bgpNeighborInterface", () => {
     ]);
   });
 
+  it("reads a numeric remote-as as a whole number: padding alone is no change, a new one loses its zeros", () => {
+    const typed = (remoteAs: string, mode: "standard" | "v6only" = "standard") =>
+      bgpNeighborInterfaceFromForm({ mode, remoteAs, peerGroup: "" });
+    assert.deepEqual(typed(" 065001 "), iface({ remote_as: "65001" }));
+    assert.deepEqual(bgpNeighborInterfaceOps("eth1", null, typed("065001")), [
+      { op: "set_neighbor_interface_remote_as", value: "eth1,65001" },
+    ]);
+    // Typed padded against stored plain, and stored padded against typed plain, on both modes.
+    assert.deepEqual(bgpNeighborInterfaceOps("eth1", iface({ remote_as: "65001" }), typed("065001")), []);
+    assert.deepEqual(bgpNeighborInterfaceOps("eth1", iface({ remote_as: "065001" }), typed("65001")), []);
+    const v6 = iface({ v6only: true, v6only_remote_as: "065001" });
+    assert.deepEqual(bgpNeighborInterfaceOps("eth1", v6, typed("65001", "v6only")), []);
+    assert.deepEqual(bgpNeighborInterfaceOps("eth1", v6, typed("0065002", "v6only")), [
+      { op: "set_neighbor_interface_v6only_remote_as", value: "eth1,65002" },
+    ]);
+    // The check reads the number the save sends, whatever its padding.
+    const check = (remoteAs: string) => bgpNeighborInterfaceProblem({ mode: "standard", remoteAs, peerGroup: "" }, CTX);
+    assert.equal(check("00000065001"), null);
+    assert.equal(check("04294967294"), null);
+    assert.equal(check("04294967295")?.key, "neighborModal.interfaceRemoteAsInvalid");
+    assert.equal(check("000")?.key, "neighborModal.interfaceRemoteAsInvalid");
+    // A word is not a number and stays as typed; so does a peer-group name of digits.
+    assert.deepEqual(typed(" internal "), iface({ remote_as: "internal" }));
+    const group = bgpNeighborInterfaceFromForm({ mode: "standard", remoteAs: "", peerGroup: " 007 " });
+    assert.deepEqual(bgpNeighborInterfaceOps("eth1", iface({ peer_group: "7" }), group), [
+      { op: "set_neighbor_interface_peer_group", value: "eth1,007" },
+    ]);
+    assert.deepEqual(bgpNeighborInterfaceOps("eth1", iface({ remote_as: "65001" }), typed("")), [
+      { op: "delete_neighbor_interface_remote_as", value: "eth1" },
+    ]);
+  });
+
   it("diffs the loaded node leaf by leaf", () => {
     const loaded = iface({ remote_as: "external", peer_group: "PG" });
     assert.deepEqual(bgpNeighborInterfaceOps("eth1", loaded, iface({ remote_as: "external", peer_group: "PG" })), []);

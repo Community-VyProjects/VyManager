@@ -1,5 +1,6 @@
 import { isIPv4Address } from "../validators/ipv4-address";
-import { inRange, type NumberRange } from "../validators/number-range";
+import { inRange, wholeText, type NumberRange } from "../validators/number-range";
+import { flag, leaf, wholeLeaf } from "./pim-save-ops";
 import type {
   OspfAccessList,
   OspfArea,
@@ -39,44 +40,6 @@ export function ospfText(value: Scalar): string {
 function ospfNum(value: Scalar): string | null {
   const text = ospfText(value);
   return text === "" ? null : text;
-}
-
-function withTarget(target: string | undefined, value?: string): string | undefined {
-  if (target === undefined) return value;
-  return value === undefined ? target : `${target},${value}`;
-}
-
-/** Set a single-value leaf when it changed, delete it when it was cleared. */
-function leaf(
-  ops: Op[],
-  setOp: string,
-  deleteOp: string,
-  target: string | undefined,
-  before: Scalar,
-  after: Scalar,
-): void {
-  const b = ospfNum(before);
-  const a = ospfNum(after);
-  if (a === b) return;
-  if (a === null) {
-    ops.push(target === undefined ? { op: deleteOp } : { op: deleteOp, value: target });
-  } else {
-    ops.push({ op: setOp, value: withTarget(target, a) });
-  }
-}
-
-/** Set or delete a valueless leaf when the flag changed. */
-function flag(
-  ops: Op[],
-  setOp: string,
-  deleteOp: string,
-  target: string | undefined,
-  before: boolean | null | undefined,
-  after: boolean | null | undefined,
-): void {
-  if (!!before === !!after) return;
-  const op = after ? setOp : deleteOp;
-  ops.push(target === undefined ? { op } : { op, value: target });
 }
 
 function keyed<T>(items: T[], key: (item: T) => string): Map<string, T> {
@@ -131,9 +94,10 @@ export function ospfAuthDraft(auth: OspfAuthentication | null | undefined): Ospf
   };
 }
 
+/** The key id is a whole number (`01` is key `1`); the key itself is text and stays as typed. */
 function draftRows(draft: OspfAuthDraft): { id: string; value: string }[] {
   return draft.keys
-    .map((row) => ({ id: ospfText(row.id), value: ospfText(row.value) }))
+    .map((row) => ({ id: wholeText(row.id), value: ospfText(row.value) }))
     .filter((row) => row.id !== "" || row.value !== "");
 }
 
@@ -149,6 +113,13 @@ export function ospfAuthFromDraft(draft: OspfAuthDraft): OspfAuthentication {
   }
   if (draft.mode === "null") return { md5_key_ids: {}, plaintext_password: null, null: true };
   return { ...EMPTY_AUTH };
+}
+
+/** The md5 keys of a node by key id, read as a whole number (a stored `007` is key `7`). */
+function md5Keys(auth: OspfAuthentication | null | undefined): Map<string, string> {
+  const keys = new Map<string, string>();
+  for (const [id, value] of Object.entries(auth?.md5_key_ids || {})) keys.set(wholeText(id), value);
+  return keys;
 }
 
 export type OspfAuthProblem =
@@ -170,6 +141,7 @@ export function ospfAuthProblem(
   if (draft.mode === "md5") {
     const rows = draftRows(draft);
     if (rows.length === 0) return "md5KeyRequired";
+    const storedKeys = md5Keys(before === "md5" ? original : null);
     const seen = new Set<string>();
     for (const row of rows) {
       if (!row.id) return "md5KeyIdRequired";
@@ -178,8 +150,7 @@ export function ospfAuthProblem(
       seen.add(row.id);
       if (!row.value) return "md5KeyValueRequired";
       if (row.value === MASKED_SECRET) {
-        const stored = before === "md5" ? original?.md5_key_ids?.[row.id] : undefined;
-        if (stored !== MASKED_SECRET) return "md5KeyValueRequired";
+        if (storedKeys.get(row.id) !== MASKED_SECRET) return "md5KeyValueRequired";
       } else if (/\s/.test(row.value) || row.value.length > 16) {
         return "md5KeyInvalid";
       }
@@ -212,9 +183,12 @@ export function ospfAuthOps(
   const p = scope;
   const before = ospfAuthMode(original);
   const after = ospfAuthMode(updated);
-  const beforeKeys = keyed(Object.entries(original?.md5_key_ids || {}), ([id]) => id);
-  const afterKeys = keyed(Object.entries(updated.md5_key_ids || {}), ([id]) => id);
-  const setKey = (id: string, value: string) => {
+  const beforeKeys = md5Keys(original);
+  const afterKeys = md5Keys(updated);
+  // A stored key keeps its spelling in the ops that name it (a stored `007` is deleted and set as `007`).
+  const storedIds = new Map(Object.keys(original?.md5_key_ids || {}).map((id) => [wholeText(id), ospfText(id)]));
+  const setKey = (key: string, value: string) => {
+    const id = storedIds.get(key) ?? key;
     if (scope === "interface") {
       ops.push({ op: "set_interface_authentication_md5_key_id", value: `${target},${id}` });
     }
@@ -237,11 +211,11 @@ export function ospfAuthOps(
     if (before === "md5") {
       for (const id of beforeKeys.keys()) {
         if (!afterKeys.has(id)) {
-          ops.push({ op: `delete_${p}_authentication_md5_key_id`, value: `${target},${id}` });
+          ops.push({ op: `delete_${p}_authentication_md5_key_id`, value: `${target},${storedIds.get(id) ?? id}` });
         }
       }
     }
-    for (const [id, [, raw]] of afterKeys) {
+    for (const [id, raw] of afterKeys) {
       const value = ospfText(raw);
       // A masked key is kept as stored; a mask on a new key is blocked by ospfAuthProblem.
       if (value === MASKED_SECRET || value === "") continue;
@@ -504,7 +478,7 @@ export function ospfRedistributeOps(original: OspfRedistribute | null, updated: 
   const target = table ? ospfText(updated.table) : updated.protocol;
   const p = table ? "redistribute_table" : "redistribute";
   if (!original) ops.push({ op: `set_${p}`, value: target });
-  leaf(ops, `set_${p}_metric`, `delete_${p}_metric`, target, original?.metric, updated.metric);
+  wholeLeaf(ops, `set_${p}_metric`, `delete_${p}_metric`, target, original?.metric, updated.metric);
   leaf(ops, `set_${p}_metric_type`, `delete_${p}_metric_type`, target, original?.metric_type, updated.metric_type);
   leaf(ops, `set_${p}_route_map`, `delete_${p}_route_map`, target, original?.route_map, updated.route_map);
   return ops;

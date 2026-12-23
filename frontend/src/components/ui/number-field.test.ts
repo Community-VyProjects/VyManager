@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -153,10 +153,13 @@ describe("shared NumberField", () => {
 });
 
 describe("shared range check", () => {
+  // A private range type: the inline shape, or a declared type that holds only min and max.
+  const privateRange = /\{ min: number; max: number \}|(interface|type) \w+ (= )?\{\s*min: number;\s*max: number;?\s*\}/;
+
   it("is the only range check in these save-ops files", () => {
     for (const file of SAVE_OPS) {
       const source = read(file);
-      assert.match(source, /import \{ inRange, type NumberRange \} from "\.\.\/validators\/number-range";/, file);
+      assert.match(source, /import \{ inRange,(?: \w+,)* type NumberRange \} from "\.\.\/validators\/number-range";/, file);
       assert.doesNotMatch(source, /function inRange\b|outOfRange|ndp-proxy-save-ops/, file);
     }
     assert.doesNotMatch(read("src/components/mpls/MplsContent.tsx"), /outOfRange|ndp-proxy-save-ops/);
@@ -181,8 +184,6 @@ describe("shared range check", () => {
       "pim", "pim6", "openfabric", "nhrp", "igmp-proxy", "vrf-rpki",
       "high-availability", "nat64", "qos", "ospf", "ospfv3", "isis",
     ];
-    // A private range type: the inline shape, or a declared type that holds only min and max.
-    const privateRange = /\{ min: number; max: number \}|(interface|type) \w+ (= )?\{\s*min: number;\s*max: number;?\s*\}/;
     for (const name of features) {
       const source = read(`src/lib/api/${name}-save-ops.ts`);
       assert.doesNotMatch(source, /from "\.\/ndp-proxy-save-ops"/, name);
@@ -207,6 +208,133 @@ describe("shared range check", () => {
   it("leaves no private range type in these clients", () => {
     assert.doesNotMatch(read("src/lib/api/dhcpv6-server.ts"), /DHCPv6Range\b/);
     assert.doesNotMatch(read("src/lib/api/dns-forwarding.ts"), /DNSForwardingRange\b/);
-    assert.doesNotMatch(read("src/lib/api/mpls.ts"), /NumericRange\b/);
+    for (const file of [
+      "src/lib/api/mpls.ts", "src/lib/api/snmp.ts", "src/lib/api/snmp-save-ops.ts", "src/lib/api/dns-dynamic.ts",
+      "src/lib/api/dns-dynamic-save-ops.ts", "src/lib/isis-feature-flags.ts", "src/components/ospf/OspfInterfaceModal.tsx",
+    ]) {
+      const source = read(file);
+      assert.doesNotMatch(source, /NumericRange\b/, file);
+      assert.doesNotMatch(source, privateRange, file);
+      assert.match(source, /NumberRange\b/, file);
+    }
+  });
+
+  it("checks a BGP route distinguisher or target with the shared range check", () => {
+    const source = read("src/lib/api/bgp-save-ops.ts");
+    assert.doesNotMatch(source, /function u32\b/);
+    // The function reads no number itself (no Number, parseInt, parseWhole, unary plus or digit cap):
+    // the whole-number test and both bounds of each part are the shared helper's.
+    const body = /export function isRdOrRouteTarget\([\s\S]*?\n}\n/.exec(source)?.[0] ?? "";
+    assert.ok(body.length > 0);
+    const own = /\b(Number|parseInt|parseWhole|parseFloat)\(|[(=,?:]\s*\+\w|(\\d|\[0-9\])\{\d/;
+    assert.doesNotMatch(body, own);
+    assert.equal(body.match(/\binRange\(/g)?.length, 4);
+    for (const copy of ["Number(v) <= max", "const n = Number(v);", "max >= parseInt(v, 10)", "parseWhole(x) <= max", "(+v <= max)", "/^[0-9]{1,10}$/", "/^\\d{1,10}$/"]) {
+      assert.match(copy, own, copy);
+    }
+  });
+});
+
+describe("shared whole-number normalizer", () => {
+  // The save-ops (and the BGP ranges module) that read a typed whole number through the shared
+  // `wholeText`, its blank-is-null form `wholeOrNull`, or pim-save-ops' `wholeLeaf` over it. The two
+  // dialogs that pass it as a chip compare key are locked in multi-value-input.test.ts.
+  const CALLERS = [
+    "router-advert", "openfabric", "high-availability", "tftp-server", "ssh",
+    "pim", "pim6", "nhrp", "vrf-rpki", "nat64", "ospf", "ospfv3", "isis", "qos",
+    "access-list", "babel", "conntrack-sync", "console-server", "dhcpv6-server", "dns-forwarding", "mpls",
+    "prefix-list", "snmp", "traffic-engineering", "vpp", "bgp",
+  ].map((name) => `src/lib/api/${name}-save-ops.ts`).concat("src/lib/api/bgp-ranges.ts");
+
+  // The shapes of a private copy:
+  const COPIES = [
+    // a number turned back into text behind a digit test (a ternary or an `if`, any argument);
+    /\.test\([^;]*?\)\)? (\? |return )String\((Number|parseInt)\(/,
+    // `parseWhole(x)` turned back into text when it is a number;
+    /Number\.isNaN\((\w+)\) \? [^:]+ : String\(\1\)/,
+    // a regex that removes leading zeros;
+    /replace\(\/\^\(?0[+*]/,
+    // a function whose whole body renames the shared helper (with a trim, `String()` or `?? ""` at most);
+    /\{\s*return whole(Text|OrNull)\((\w+\()?\w+(\.trim\(\)| \?\? "")?\)?\)( \|\| null)?;\s*\}/,
+    // the same rename as an arrow or an alias;
+    /const \w+ = (\([^)]*\)[^=]*=> whole(Text|OrNull)\((\w+\()?\w+(\.trim\(\))?\)?\)( \|\| null)?|whole(Text|OrNull));/,
+    // the helpers declared again, as a function or an arrow.
+    /(function|const) (wholeText|wholeOrNull|wholeLeaf)\b/,
+  ];
+  // The zero-stripping regex shape. power-schedule.ts reads the minutes of a clock time (`05` of
+  // `12:05`) with one: a parse of a fixed two-digit field, not a typed whole number.
+  const ZERO_STRIP = COPIES[2];
+  // The one home of each helper.
+  const HOMES = ["src/lib/validators/number-range.ts", "src/lib/api/pim-save-ops.ts"];
+
+  /** Every source file under `dir`, tests left out. */
+  function sources(dir: string): string[] {
+    return readdirSync(join(FRONTEND, dir), { withFileTypes: true }).flatMap((entry) => {
+      const path = `${dir}/${entry.name}`;
+      if (entry.isDirectory()) return sources(path);
+      return /\.tsx?$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name) ? [path] : [];
+    });
+  }
+
+  it("is what these files call", () => {
+    for (const file of CALLERS) assert.match(read(file), /\b(wholeText|wholeOrNull|wholeLeaf)\(/, file);
+  });
+
+  it("is declared once, with none of the known copy shapes anywhere in lib or components", () => {
+    const files = [...sources("src/lib"), ...sources("src/components")];
+    assert.ok(files.length > 500);
+    for (const file of files) {
+      if (HOMES.includes(file)) continue;
+      const source = read(file);
+      for (const copy of COPIES) {
+        if (copy === ZERO_STRIP && file === "src/lib/api/power-schedule.ts") continue;
+        assert.doesNotMatch(source, copy, file);
+      }
+    }
+    // The homes hold exactly their own declarations.
+    const shared = read("src/lib/validators/number-range.ts");
+    assert.equal(shared.match(/(function|const) (wholeText|wholeOrNull|wholeLeaf)\b/g)?.join(), "function wholeText,function wholeOrNull");
+    const pim = read("src/lib/api/pim-save-ops.ts");
+    assert.equal(pim.match(/(function|const) (wholeText|wholeOrNull|wholeLeaf)\b/g)?.join(), "function wholeLeaf");
+    for (const copy of COPIES.slice(0, -1)) assert.doesNotMatch(pim, copy);
+  });
+
+  it("the copy shapes catch the copies this replaced", () => {
+    const copies = [
+      'return /^\\d+$/.test(trimmed) ? String(Number(trimmed)) : trimmed;',
+      'return /^\\d{1,10}$/.test(text) ? String(Number(text)) : text;',
+      'return port === null || Number.isNaN(port) ? trimmed || null : String(port);',
+      'return n === null || Number.isNaN(n) ? t : String(n);',
+      'return /^\\d+$/.test(text) ? text.replace(/^0+(?=\\d)/, "") : text;',
+      'return text.replace(/^0*(\\d)/, "$1");',
+      'function ospfWhole(value: Scalar): string {\n  return wholeText(ospfText(value));\n}',
+      'function whole(value: string): string | null {\n  return wholeText(value) || null;\n}',
+      'function vlanId(value: string): string {\n  return wholeText(value);\n}',
+      'function wholeLeaf(ops: Op[]): void {',
+      'const wholeText = (value: string) => value;',
+      'function teNumber(value: string): string {\n  return wholeText(value.trim());\n}',
+      'const ospfWhole = (v: Scalar) => wholeText(v);',
+      'const whole = (v: string): string | null => wholeOrNull(v.trim());',
+      'return /^\\d+$/.test(t) ? String(parseInt(t, 10)) : t;',
+      'if (/^\\d+$/.test(t)) return String(Number(t));',
+      'return /^\\d+$/.test(v.trim()) ? String(Number(v.trim())) : v.trim();',
+      'return text.replace(/^(0+)(?=\\d)/, "");',
+      'function whole(value: Scalar): string {\n  return wholeText(String(value ?? ""));\n}',
+      'export const ospfWhole = wholeText;',
+    ];
+    for (const copy of copies) assert.ok(COPIES.some((shape) => shape.test(copy)), copy);
+    // A call inside a larger body is not a copy.
+    for (const fine of [
+      'return { port: wholeOrNull(draft.port) };',
+      'return wholeText(text(value)) === wholeText(stored) ? null : value;',
+      'if (x) { return leaf(ops, wholeText(a), wholeText(b)); }',
+      'const bit = wholeText(fields.bitPosition);',
+      'const number = wholeText(name);',
+      'const port = wholeOrNull(draft.port);',
+      'const ids = rows.map((row) => wholeText(row.id));',
+      'const taken = used.map(wholeText);',
+    ]) {
+      assert.ok(!COPIES.some((shape) => shape.test(fine)), fine);
+    }
   });
 });

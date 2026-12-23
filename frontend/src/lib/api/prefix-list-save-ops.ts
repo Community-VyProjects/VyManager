@@ -7,7 +7,7 @@ import type {
 } from "./prefix-list";
 import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
 import { canonicalPrefix, isFamilyPrefix } from "../validators/ip-address";
-import { inRange, type NumberRange } from "../validators/number-range";
+import { inRange, wholeText, type NumberRange } from "../validators/number-range";
 
 /** Lab tag regex of a prefix-list / prefix-list6 name; it takes no quote character. */
 const LIST_NAME_PATTERN = /^[-_a-zA-Z0-9]+$/;
@@ -59,14 +59,15 @@ export function listFormFrom(list: PrefixList): PrefixListForm {
 // Normalizer (read by both the save check and the emit)
 // ============================================================================
 
+/** Trims every field; the rule number, ge and le are whole numbers (`024` is `24`). */
 export function normalizeRuleForm(form: PrefixListRuleForm): PrefixListRuleForm {
   return {
-    rule_number: form.rule_number.trim(),
+    rule_number: wholeText(form.rule_number),
     action: form.action.trim(),
     description: form.description.trim(),
     prefix: form.prefix.trim(),
-    ge: form.ge.trim(),
-    le: form.le.trim(),
+    ge: wholeText(form.ge),
+    le: wholeText(form.le),
   };
 }
 
@@ -234,13 +235,12 @@ export function prefixListRuleProblem(
 
 /**
  * Compare key of a rule's whole config (action, description, prefix, ge, le):
- * prefix keyed by `canonicalPrefix` (lowercased, IPv6 expanded), ge/le numeric.
+ * prefix keyed by `canonicalPrefix` (lowercased, IPv6 expanded), ge/le as the normalizer reads them.
  */
 function ruleCompareKey(form: PrefixListRuleForm): string {
   const f = normalizeRuleForm(form);
   const prefix = canonicalPrefix(f.prefix);
-  const num = (value: string) => (/^\d+$/.test(value) ? String(Number(value)) : value);
-  return JSON.stringify([f.action, f.description, prefix, num(f.ge), num(f.le)]);
+  return JSON.stringify([f.action, f.description, prefix, f.ge, f.le]);
 }
 
 /** A list create or edit the lab would reject, or null. `existingNames` (same family) is null on edit. */

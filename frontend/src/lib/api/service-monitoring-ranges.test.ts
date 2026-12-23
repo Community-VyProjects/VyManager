@@ -8,7 +8,6 @@ import {
   MONITORING_PORT_RANGE,
   OSPF_INSTANCE_RANGE,
   ZABBIX_LOG_SIZE_RANGE,
-  normalizeOspfInstance,
 } from "./service-monitoring-ranges";
 
 const FRONTEND = fileURLToPath(new URL("../../..", import.meta.url));
@@ -21,13 +20,6 @@ describe("service monitoring ranges", () => {
     assert.deepEqual(ZABBIX_LOG_SIZE_RANGE, { min: 0, max: 1024 });
     assert.deepEqual(BLACKBOX_TIMEOUT_RANGE, { min: 1, max: 60 });
     assert.deepEqual(OSPF_INSTANCE_RANGE, { min: 1, max: 65535 });
-  });
-
-  it("stores OSPF instance ids without leading zeros and keeps other text for the range check", () => {
-    assert.equal(normalizeOspfInstance(" 007 "), "7");
-    assert.equal(normalizeOspfInstance("65535"), "65535");
-    assert.equal(normalizeOspfInstance("-3"), "-3");
-    assert.equal(normalizeOspfInstance("1e3"), "1e3");
   });
 
   it("checks every numeric field of the monitoring dialogs with the shared helper before saving", () => {

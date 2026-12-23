@@ -19,6 +19,7 @@ import type {
   OpenfabricRangeKey,
 } from "./openfabric";
 import { first, flag, leaf, pimText, rangeProblem } from "./pim-save-ops";
+import { wholeText } from "../validators/number-range";
 
 /** What GET /config returns in place of a stored password. */
 export const MASKED_SECRET = "***";
@@ -66,12 +67,6 @@ export interface OpenfabricDomainDraft {
 
 function numberText(value: number | null | undefined): string {
   return value === null || value === undefined ? "" : String(value);
-}
-
-/** Trimmed; a plain decimal loses its leading zeros, other text stays for the check to reject. */
-function wholeText(value: string): string {
-  const text = pimText(value);
-  return /^\d{1,10}$/.test(text) ? String(Number(text)) : text;
 }
 
 function passwordTypeText(value: string): string {

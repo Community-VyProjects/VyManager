@@ -1,5 +1,5 @@
 import type { BatchOperation, ConsoleDevice, ConsoleServerCapabilities } from "./console-server";
-import { inRange, type NumberRange } from "../validators/number-range";
+import { inRange, wholeOrNull, type NumberRange } from "../validators/number-range";
 
 /** The `device` tag regex of service console-server (both labs). */
 const DEVICE_NAME = /^(ttyS\d+|usb\d+b.*p.*)$/;
@@ -60,7 +60,6 @@ function text(value: string): string | null {
 
 /** The one normalizer the save check and the emit both read. A port in digits loses its leading zeros. */
 export function normalizeDeviceDraft(draft: ConsoleDeviceDraft): ConsoleDeviceValues {
-  const port = text(draft.sshPort);
   return {
     name: draft.name.trim(),
     alias: text(draft.alias),
@@ -69,7 +68,7 @@ export function normalizeDeviceDraft(draft: ConsoleDeviceDraft): ConsoleDeviceVa
     dataBits: text(draft.dataBits),
     parity: text(draft.parity),
     stopBits: text(draft.stopBits),
-    sshPort: port !== null && /^\d{1,10}$/.test(port) ? String(Number(port)) : port,
+    sshPort: wholeOrNull(draft.sshPort),
   };
 }
 

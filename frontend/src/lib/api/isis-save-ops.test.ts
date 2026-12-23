@@ -50,6 +50,7 @@ import {
   isisTeForm,
   isisTeOps,
   isisTeProblem,
+  isisTiebreakerIndex,
   isisTiebreakerOps,
   isisTiebreakerProblem,
   isisTimersForm,
@@ -67,6 +68,7 @@ import {
 } from "./isis-save-ops";
 import { apiClient } from "./client";
 import {
+  IsisService,
   isisService,
   type BatchOperation,
   type IsisGlobalConfig,
@@ -1104,7 +1106,7 @@ describe("batchConfigure", () => {
 });
 
 describe("shared range check", () => {
-  const NOT_WHOLE = ["+5", "-5", "1e2", "1.5", "5 5", "0x10", "00000000005", "12345678901"];
+  const NOT_WHOLE = ["+5", "-5", "1e2", "1.5", "5 5", "0x10", "12345678901"];
   const base = { ...isisInterfaceForm(null), name: "eth0" };
   const hello = (value: string) => isisInterfaceProblem(null, { ...base, hello_interval: value }, NO_FRR);
   const metric = (value: string) => isisInterfaceProblem(null, { ...base, metric: value }, NO_FRR);
@@ -1233,7 +1235,7 @@ describe("shared range check", () => {
   it("is the shared helper, with no private digit check or range type", () => {
     const SRC = fileURLToPath(new URL("../..", import.meta.url));
     const ops = readFileSync(join(SRC, "lib/api/isis-save-ops.ts"), "utf8");
-    assert.match(ops, /import \{ inRange, type NumberRange \} from "\.\.\/validators\/number-range";/);
+    assert.match(ops, /import \{ inRange, wholeOrNull, wholeText, type NumberRange \} from "\.\.\/validators\/number-range";/);
     assert.doesNotMatch(ops, /\\d\+\$|\\d\{1,10\}|n < range\.min|n > range\.max|\{ min: number; max: number \}|IsisRange\b/);
     const client = readFileSync(join(SRC, "lib/api/isis.ts"), "utf8");
     assert.doesNotMatch(client, /\{ min: number; max: number \}/);
@@ -1243,5 +1245,209 @@ describe("shared range check", () => {
       assert.doesNotMatch(source, /IsisRange\b/, screen);
       assert.match(source, /import type \{ NumberRange \} from "@\/lib\/validators\/number-range";/, screen);
     }
+  });
+});
+
+describe("zero-padded whole numbers", () => {
+  const base = { ...isisInterfaceForm(null), name: "eth0" };
+
+  it("a padded interface value equal to the stored one emits nothing", () => {
+    const stored = iface({ metric: 7, hello_interval: 10, ldp_sync_holddown: 5 });
+    const form = { ...isisInterfaceForm(stored), metric: "007", hello_interval: " 0010 ", ldp_sync_holddown: "05" };
+    assert.equal(isisInterfaceProblem(stored, form, NO_FRR), null);
+    assert.deepEqual(isisInterfaceOps(stored, form, NO_FRR), []);
+  });
+
+  it("a padded new interface value is sent without its zeros; the keyword and text leaves as typed", () => {
+    const form = {
+      ...base, circuit_type: "level-1", metric: "0020", hello_interval: "003", hello_multiplier: "04",
+      priority: "000", psnp_interval: "09", bfd: true, bfd_profile: "007", ldp_sync_holddown: "00100",
+      password_plaintext: "007",
+    };
+    assert.equal(isisInterfaceProblem(null, form, NO_FRR), null);
+    assert.deepEqual(isisInterfaceOps(null, form, NO_FRR), [
+      { op: "set_interface", value: "eth0" },
+      { op: "set_interface_circuit_type", value: "eth0,level-1" },
+      { op: "set_interface_metric", value: "eth0,20" },
+      { op: "set_interface_hello_interval", value: "eth0,3" },
+      { op: "set_interface_hello_multiplier", value: "eth0,4" },
+      { op: "set_interface_priority", value: "eth0,0" },
+      { op: "set_interface_psnp_interval", value: "eth0,9" },
+      { op: "set_interface_bfd", value: "eth0" },
+      { op: "set_interface_bfd_profile", value: "eth0,007" },
+      { op: "set_interface_ldp_sync_holddown", value: "eth0,100" },
+      { op: "set_interface_password_plaintext", value: "eth0,007" },
+    ]);
+  });
+
+  it("the range check reads the number: zero plus the maximum passes, zero plus one more is refused", () => {
+    const hello = (value: string) => isisInterfaceProblem(null, { ...base, hello_interval: value }, NO_FRR);
+    assert.deepEqual(ISIS_HELLO_INTERVAL, { min: 1, max: 600 });
+    for (const ok of ["0600", "00000000005", "000000000000600"]) assert.equal(hello(ok), null, ok);
+    for (const bad of ["0601", "000", "00000000000601"]) {
+      assert.deepEqual(hello(bad), { key: "range", label: "helloInterval", min: 1, max: 600 }, bad);
+    }
+  });
+
+  it("remote LFA max-metric: padding is no change, a new value loses its zeros, the range reads the number", () => {
+    const stored = iface({
+      lfa: { level1_enabled: false, level1_exclude_interfaces: [], level2_enabled: true, level2_exclude_interfaces: [] },
+      remote_lfa: {
+        level1_enabled: false, level1_max_metric: null, level1_tunnel_mpls_ldp: false,
+        level2_enabled: true, level2_max_metric: 30, level2_tunnel_mpls_ldp: false,
+      },
+    });
+    const form = isisInterfaceForm(stored);
+    const typed = (value: string) => ({ ...form, level2: { ...form.level2, remoteMaxMetric: value } });
+    assert.deepEqual(isisInterfaceOps(stored, typed("030"), FRR), []);
+    assert.deepEqual(isisInterfaceOps(stored, typed("040"), FRR), [
+      { op: "set_interface_remote_lfa_level2_max_metric", value: "eth0,40" },
+    ]);
+    assert.equal(isisInterfaceProblem(stored, typed("016777215"), FRR), null);
+    assert.equal(isisInterfaceProblem(stored, typed("016777216"), FRR)?.key, "rowRange");
+  });
+
+  it("timers and the router ldp-sync holddown: padding is no change, new values lose their zeros, the range reads the number", () => {
+    const g = global({ lsp_mtu: 1497, spf_interval: 5, ldp_sync: true, ldp_sync_holddown: 10 });
+    const form = isisTimersForm(g);
+    assert.deepEqual(isisTimersOps(g, { ...form, lsp_mtu: "01497", spf_interval: "005", ldp_sync_holddown: "0010" }), []);
+    assert.deepEqual(isisTimersOps(g, { ...form, lsp_mtu: "0500", max_lsp_lifetime: "00400", ldp_sync_holddown: "020" }), [
+      { op: "set_lsp_mtu", value: "500" },
+      { op: "set_max_lsp_lifetime", value: "400" },
+      { op: "set_ldp_sync_holddown", value: "20" },
+    ]);
+    assert.equal(isisTimersProblem({ ...form, lsp_mtu: "04352" }, LSP15, null), null);
+    assert.equal(isisTimersProblem({ ...form, lsp_mtu: "04353" }, LSP15, null)?.label, "lspMtu");
+  });
+
+  it("spf-delay-ietf: padding is no change, a new value loses its zeros, the range reads the number", () => {
+    const stored = { init_delay: 0, short_delay: 10, long_delay: 20, holddown: 30, time_to_learn: 40 };
+    const form = isisSpfDelayForm(stored);
+    assert.deepEqual(isisSpfDelayOps(stored, { ...form, init_delay: "00", short_delay: "010" }), []);
+    assert.deepEqual(isisSpfDelayOps(stored, { ...form, holddown: "0031" }), [
+      { op: "set_spf_delay_ietf_holddown", value: "31" },
+    ]);
+    assert.equal(isisSpfDelayProblem({ ...form, holddown: "060000" }), null);
+    assert.equal(isisSpfDelayProblem({ ...form, holddown: "060001" })?.label, "holddown");
+  });
+
+  it("segment routing blocks, depth, prefix SID and node MSD: padding is no change, new values lose their zeros", () => {
+    const stored = sr({
+      global_block_low: 16000, global_block_high: 23999, maximum_label_depth: 8,
+      prefixes: [{
+        prefix: "10.0.0.1/32", index_value: 7, index_explicit_null: false, index_no_php: false,
+        absolute_value: null, absolute_explicit_null: false, absolute_no_php: false,
+      }],
+      srv6_interface: "sr0",
+      srv6_node_msd: { max_end_d: 5, max_end_pop: null, max_h_encaps: null, max_segs_left: null },
+    });
+    const form = isisSegmentRoutingForm(stored);
+    const same = {
+      ...form, global_block_low: "016000", global_block_high: "0023999", maximum_label_depth: "08",
+      prefixes: [{ ...form.prefixes[0], value: "007" }],
+      srv6_node_msd: { ...form.srv6_node_msd, "max-end-d": "005" },
+    };
+    assert.equal(isisSegmentRoutingProblem(same, SRV6), null);
+    assert.deepEqual(isisSegmentRoutingOps(stored, same, SRV6), []);
+    const changed = {
+      ...form, global_block_low: "017000", maximum_label_depth: "09",
+      prefixes: [{ ...form.prefixes[0], value: "0010" }],
+      srv6_node_msd: { ...form.srv6_node_msd, "max-end-d": "006" },
+    };
+    assert.deepEqual(isisSegmentRoutingOps(stored, changed, SRV6), [
+      { op: "set_sr_global_block_low", value: "17000" },
+      { op: "set_sr_max_label_depth", value: "9" },
+      { op: "set_sr_prefix_index", value: "10.0.0.1/32,10" },
+      { op: "set_sr_srv6_node_msd", value: "max-end-d,6" },
+    ]);
+    // The SRv6 locator and interface are names: digits with a leading zero stay as typed.
+    assert.deepEqual(isisSegmentRoutingOps(stored, { ...form, srv6_locator: "007" }, SRV6), [
+      { op: "set_sr_srv6_locator", value: "007" },
+    ]);
+  });
+
+  it("redistribute and default-information metric; a route-map name stays as typed", () => {
+    const entry = { protocol: "bgp", level: "level-1", metric: 7, route_map: null };
+    const form = isisRedistributeForm(entry);
+    assert.deepEqual(isisRedistributeOps("ipv4", entry, { ...form, metric: "007" }), []);
+    assert.deepEqual(isisRedistributeOps("ipv4", entry, { ...form, metric: "0020", route_map: "007" }), [
+      { op: "set_redistribute_ipv4_metric", value: "bgp,level-1,20" },
+      { op: "set_redistribute_ipv4_route_map", value: "bgp,level-1,007" },
+    ]);
+    assert.equal(isisRedistributeProblem(entry, { ...form, metric: "016777215" }, [entry], null), null);
+    assert.equal(isisRedistributeProblem(entry, { ...form, metric: "016777216" }, [entry], null)?.key, "range");
+
+    const info = { level: "level-2", always: false, metric: 9, route_map: null };
+    const infoForm = isisDefaultInfoForm(info);
+    assert.deepEqual(isisDefaultInfoOps("ipv6", info, { ...infoForm, metric: "09" }), []);
+    assert.deepEqual(isisDefaultInfoOps("ipv6", info, { ...infoForm, metric: "010" }), [
+      { op: "set_default_info_ipv6_metric", value: "level-2,10" },
+    ]);
+  });
+
+  it("a fast-reroute tiebreaker index is one index with its padded form", () => {
+    assert.deepEqual(isisTiebreakerOps("set", "downstream", "007", "level-1"), [
+      { op: "set_frr_lfa_tiebreaker_index", value: "downstream,7,level-1" },
+    ]);
+    // A delete names the stored index as stored.
+    assert.deepEqual(isisTiebreakerOps("delete", "downstream", " 007 ", null), [
+      { op: "delete_frr_lfa_tiebreaker_index_all_levels", value: "downstream,007" },
+    ]);
+    assert.deepEqual(isisTiebreakerOps("delete", "downstream", "007", "level-1"), [
+      { op: "delete_frr_lfa_tiebreaker_index", value: "downstream,007,level-1" },
+    ]);
+    const existing = [{ tb_type: "downstream", index: "7", level: "level-1" }];
+    assert.deepEqual(isisTiebreakerProblem(existing, "downstream", "007", "level-1"), { key: "tiebreakerDuplicate", name: "7" });
+    assert.deepEqual(isisTiebreakerProblem(existing, "node-protecting", "07", "level-2"), { key: "tiebreakerIndexTaken", name: "7" });
+    assert.equal(isisTiebreakerProblem(existing, "downstream", "007", "level-2"), null);
+    // The stored side padded.
+    const padded = [{ tb_type: "downstream", index: "007", level: "level-1" }];
+    assert.deepEqual(isisTiebreakerProblem(padded, "downstream", "7", "level-1"), { key: "tiebreakerDuplicate", name: "7" });
+    assert.deepEqual(isisTiebreakerProblem(padded, "node-protecting", "7", "level-2"), { key: "tiebreakerIndexTaken", name: "7" });
+    assert.equal(isisTiebreakerProblem([], "downstream", "0255", "level-1"), null);
+    assert.equal(isisTiebreakerProblem([], "downstream", "00000000001", "level-1"), null);
+    for (const bad of ["0256", "000"]) assert.equal(isisTiebreakerProblem([], "downstream", bad, "level-1")?.key, "range", bad);
+  });
+
+  it("a level added under a stored padded index is set on that index as stored", () => {
+    const stored = [
+      { tb_type: "downstream", index: "007", level: "level-1" },
+      { tb_type: "node-protecting", index: "08", level: "level-1" },
+    ];
+    assert.equal(isisTiebreakerProblem(stored, "downstream", "7", "level-2"), null);
+    assert.equal(isisTiebreakerIndex(stored, "downstream", " 7 "), "007");
+    assert.deepEqual(isisTiebreakerOps("set", "downstream", "7", "level-2", stored), [
+      { op: "set_frr_lfa_tiebreaker_index", value: "downstream,007,level-2" },
+    ]);
+    // Another type's index with that number is not this node; a new index is sent as its number.
+    assert.equal(isisTiebreakerIndex(stored, "downstream", "008"), "8");
+    assert.deepEqual(isisTiebreakerOps("set", "downstream", "0009", "level-1", stored), [
+      { op: "set_frr_lfa_tiebreaker_index", value: "downstream,9,level-1" },
+    ]);
+  });
+
+  it("the service passes the loaded tiebreakers to the set", async () => {
+    const sent: unknown[] = [];
+    const service = new IsisService(async (operations) => {
+      sent.push(operations);
+      return { success: true, data: null, error: null };
+    });
+    await service.addFrrTiebreaker([{ tb_type: "downstream", index: "007", level: "level-1" }], "downstream", "7", "level-2");
+    assert.deepEqual(sent, [[{ op: "set_frr_lfa_tiebreaker_index", value: "downstream,007,level-2" }]]);
+  });
+
+  it("removing a stored tiebreaker addresses the node as stored", () => {
+    const tb = [
+      { tb_type: "downstream", index: "007", level: "level-1" },
+      { tb_type: "downstream", index: "007", level: "level-2" },
+      { tb_type: "downstream", index: "7", level: "level-2" },
+    ];
+    assert.deepEqual(isisTiebreakerRemoveOps(tb, tb[0]), [
+      { op: "delete_frr_lfa_tiebreaker_index", value: "downstream,007,level-1" },
+    ]);
+    // `7` and `007` are two stored nodes: the last level of `7` removes that node only.
+    assert.deepEqual(isisTiebreakerRemoveOps(tb, tb[2]), [
+      { op: "delete_frr_lfa_tiebreaker_index_all_levels", value: "downstream,7" },
+    ]);
   });
 });

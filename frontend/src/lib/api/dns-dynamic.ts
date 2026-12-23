@@ -1,5 +1,6 @@
 import { apiClient } from "./client";
 import { throwIfFailed } from "@/lib/api-error";
+import type { NumberRange } from "@/lib/validators/number-range";
 import {
   dnsDynamicDeleteEntryOps,
   dnsDynamicDeleteOps,
@@ -60,20 +61,14 @@ export interface DNSDynamicConfig extends DNSDynamicGlobalSettings {
   entries: DynamicNameEntry[];
 }
 
-/** A type alias (not an interface) so it passes as ICU message values. */
-export type NumericRange = {
-  min: number;
-  max: number;
-};
-
 export interface DNSDynamicCapabilities {
   version: string;
   /** The lab `numeric --range` bounds. */
   ranges: {
-    interval: NumericRange & { default: number };
-    ttl: NumericRange;
-    expiry_time: NumericRange;
-    wait_time: NumericRange;
+    interval: NumberRange & { default: number };
+    ttl: NumberRange;
+    expiry_time: NumberRange;
+    wait_time: NumberRange;
   };
   /** The lab `allowed:` values for this version. */
   values: {

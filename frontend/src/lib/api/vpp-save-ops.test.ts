@@ -472,6 +472,66 @@ describe("edit", () => {
     assert.deepEqual(vppOps("bonding", null, createForm("bonding", " vppbond3 ", { description: "   " })), [o("set_bonding")]);
   });
 
+  it("whole numbers: a stored padded leaf typed plain, or a plain one typed padded, is no change", () => {
+    const padded = bond({ mtu: "01500", vif: [{ vlan_id: "5", description: null, disabled: false, addresses: [], mtu: "01400" }] });
+    assert.deepEqual(vppOps("bonding", padded, edit("bonding", padded)), []);
+    assert.deepEqual(vppOps("bonding", padded, edit("bonding", padded, {
+      mtu: "1500", vifs: [{ ...emptyVifForm("5"), mtu: "1400" }],
+    })), []);
+    const plain = bond({ mtu: "1500", vif: [{ vlan_id: "5", description: null, disabled: false, addresses: [], mtu: "1400" }] });
+    assert.deepEqual(vppOps("bonding", plain, edit("bonding", plain, {
+      mtu: " 01500 ", vifs: [{ ...emptyVifForm("05"), mtu: "001400" }],
+    })), []);
+    const g = gre({ key: "07" });
+    assert.deepEqual(vppOps("gre", g, edit("gre", g, { key: "7" })), []);
+    assert.deepEqual(vppOps("gre", gre({ key: "7" }), edit("gre", gre({ key: "7" }), { key: "007" })), []);
+    const vx = vxlan({ vni: "010" });
+    assert.deepEqual(vppOps("vxlan", vx, edit("vxlan", vx, { vni: "10" })), []);
+    assert.deepEqual(vppOps("vxlan", vxlan(), edit("vxlan", vxlan(), { vni: "0010" })), []);
+  });
+
+  it("whole numbers: a new padded value is sent without its zeros; text leaves keep theirs", () => {
+    assert.deepEqual(vppOps("bonding", bond(), edit("bonding", bond(), { mtu: "01500" })), [o("set_bonding_mtu", "1500")]);
+    assert.deepEqual(vppOps("gre", gre(), edit("gre", gre(), { key: "00000000005" })), [o("set_gre_key", "5")]);
+    assert.deepEqual(vppOps("vxlan", vxlan(), edit("vxlan", vxlan(), { vni: "0020" })), [o("set_vxlan_vni", "20")]);
+    assert.deepEqual(vppOps("loopback", loopback(), edit("loopback", loopback(), {
+      description: "007", vifs: [{ ...emptyVifForm("0100"), mtu: "01400", description: "0100" }],
+    })), [
+      o("set_loopback_description", "007"),
+      o("set_loopback_vif_description", "100:0100"),
+      o("set_loopback_vif_mtu", "100:1400"),
+    ]);
+    assert.deepEqual(vppOps("loopback", loopback(), edit("loopback", loopback(), { vifs: [emptyVifForm("007")] })), [o("set_loopback_vif", "7")]);
+  });
+
+  it("a loaded vif with a padded VLAN id is named as stored: its delete, its leaves, its addresses", () => {
+    for (const t of ["bonding", "loopback"] as const) {
+      const vif = (vlan_id: string, over: object = {}) => ({ vlan_id, description: null, disabled: false, addresses: [] as string[], mtu: null, ...over });
+      const row = (t === "bonding" ? bond : loopback)({ vif: [vif("0100", { addresses: ["10.1.0.1/24"] }), vif("0200"), vif("30")] });
+      assert.deepEqual(vppOps(t, row, edit(t, row)), [], t);
+      // The kept vif is typed plain; the padded 0200 is removed; 300 is new.
+      const form = edit(t, row, {
+        vifs: [
+          { vlan_id: "100", description: "up", disable: true, mtu: "01400", addresses: ["10.1.1.1/24"] },
+          emptyVifForm("030"),
+          { ...emptyVifForm("0300"), description: "new" },
+        ],
+      });
+      assert.deepEqual(vppOps(t, row, form), [
+        o(`delete_${t}_vif`, "0200"),
+        o(`set_${t}_vif_description`, "0100:up"),
+        o(`set_${t}_vif_disable`, "0100"),
+        o(`set_${t}_vif_mtu`, "0100:1400"),
+        o(`delete_${t}_vif_address`, "0100:10.1.0.1/24"),
+        o(`set_${t}_vif_address`, "0100:10.1.1.1/24"),
+        o(`set_${t}_vif_description`, "300:new"),
+      ], t);
+      assert.deepEqual(vppOps(t, row, edit(t, row, { vifs: [{ ...emptyVifForm("100") }, emptyVifForm("200"), emptyVifForm("30")] })), [
+        o(`delete_${t}_vif_addresses`, "0100"),
+      ], t);
+    }
+  });
+
   it("text typed in an add box but not added is merged on save", () => {
     const row = loopback({ vif: [{ vlan_id: "5", description: null, disabled: false, addresses: [], mtu: null }] });
     const saved = withDrafts(vppForm("loopback", row), { addresses: " 10.0.0.1/24 ", vifAddresses: ["dhcp"] });
@@ -550,6 +610,39 @@ describe("vppProblem", () => {
     // A stored bond MTU below 1280 is refused on the next save too: the lab would refuse the commit.
     const low = bond({ mtu: "1500" });
     assert.equal(problemKey("bonding", low, edit("bonding", low, { mtu: "1000" })), "mtuRange");
+  });
+
+  it("the check and the emit agree on a padded number", () => {
+    // 11 characters, in range: passes and is sent as the number.
+    assert.equal(problemKey("gre", null, { ...okGre(), key: "00000000005" }), null);
+    assert.deepEqual(vppOps("gre", null, { ...okGre(), key: "00000000005" }).filter((x) => x.op === "set_gre_key"), [o("set_gre_key", "5")]);
+    assert.equal(problemKey("loopback", null, createForm("loopback", "vpplo1", { mtu: "00000001500" })), null);
+    assert.deepEqual(vppOps("loopback", null, createForm("loopback", "vpplo1", { mtu: "00000001500" })), [o("set_loopback_mtu", "1500")]);
+    const vifs = (mtu: string, id = "00000000010") => createForm("loopback", "vpplo1", { vifs: [{ ...emptyVifForm(id), mtu }] });
+    assert.equal(problemKey("loopback", null, vifs("00000001500")), null);
+    assert.deepEqual(vppOps("loopback", null, vifs("00000001500")), [o("set_loopback_vif_mtu", "10:1500")]);
+    // Padded, at and past each maximum.
+    assert.equal(problemKey("loopback", null, createForm("loopback", "vpplo1", { mtu: "016000" })), null);
+    assert.equal(problemKey("loopback", null, createForm("loopback", "vpplo1", { mtu: "016001" })), "mtuRange");
+    assert.equal(problemKey("gre", null, { ...okGre(), key: "04294967295" }), null);
+    assert.equal(problemKey("gre", null, { ...okGre(), key: "04294967296" }), "keyRange");
+    const vx = (vni: string) => createForm("vxlan", "vppvxlan1", { remote: "192.0.2.2", source_address: "192.0.2.1", vni });
+    assert.equal(problemKey("vxlan", null, vx("016777214")), null);
+    assert.equal(problemKey("vxlan", null, vx("016777215")), "vniRange");
+    assert.equal(problemKey("loopback", null, vifs("016000")), null);
+    assert.equal(problemKey("loopback", null, vifs("016001")), "vifMtuRange");
+    assert.equal(problemKey("loopback", null, vifs("", "04094")), null);
+    assert.equal(problemKey("loopback", null, vifs("", "04095")), "vifIdRange");
+    // A sign, exponent or fraction is still refused.
+    for (const bad of ["-1500", "+1500", "1.5e3", "1500.0"]) {
+      assert.equal(problemKey("loopback", null, createForm("loopback", "vpplo1", { mtu: bad })), "mtuRange", bad);
+    }
+  });
+
+  it("a new vif whose id pads a loaded one is the same vif; two rows that differ by padding are duplicates", () => {
+    const row = loopback({ vif: [{ vlan_id: "0100", description: null, disabled: false, addresses: [], mtu: null }] });
+    const both = edit("loopback", row, { vifs: [...vppForm("loopback", row).vifs, emptyVifForm("100")] });
+    assert.deepEqual(vppProblem("loopback", row, both, ctx()), { key: "vifIdDuplicate", values: { vlan: "100" } });
   });
 
   it("bad numeric text on edit is a problem, never a delete", () => {
@@ -655,6 +748,17 @@ describe("vppProblem", () => {
     assert.equal(problemKey("loopback", l, edit("loopback", l, { vifs: vppForm("loopback", l).vifs.filter((v) => v.vlan_id === "5") }), cl), null);
     // A create has nothing to remove.
     assert.equal(problemKey("bonding", null, createForm("bonding", "vppbond1", { vifs: [emptyVifForm("10")] }), c), null);
+  });
+
+  it("a removed vif stored with a padded id is checked and reported by its stored name", () => {
+    const vif = (vlan_id: string) => ({ vlan_id, description: null, disabled: false, addresses: [], mtu: null });
+    const b = bond({ vif: [vif("010"), vif("20")] });
+    const c = ctx({ featureInterfaces: ["vppbond0.010"] });
+    assert.deepEqual(vppProblem("bonding", b, edit("bonding", b, { vifs: [emptyVifForm("20")] }), c), {
+      key: "vifInFeature", values: { vlan: "010", held: "vppbond0.010" },
+    });
+    // Typed plain, the padded vif is kept.
+    assert.equal(problemKey("bonding", b, edit("bonding", b, { vifs: [emptyVifForm("10"), emptyVifForm("20")] }), c), null);
   });
 
   it("a GRE that a bridge holds keeps tunnel type teb", () => {

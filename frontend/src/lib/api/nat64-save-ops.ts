@@ -1,4 +1,4 @@
-import { firstFreeNumber, inRange, type NumberRange } from "../validators/number-range";
+import { firstFreeNumber, inRange, wholeText, type NumberRange } from "../validators/number-range";
 import { isIPv6Prefix } from "../validators/ipv6-prefix";
 import { isPortOrRange } from "../validators/port-multi";
 import { utf8Length } from "../validators/utf8-length";
@@ -90,6 +90,14 @@ function changed(before: string | null | undefined, after: string): string | nul
   return value && value !== text(before) ? value : null;
 }
 
+/**
+ * The match mark is a whole number, so the save check and the emit compare it without its leading
+ * zeros: padding alone (`010` against a stored `10`, or the reverse) is no change.
+ */
+function sameMark(before: string | null | undefined, after: string): boolean {
+  return wholeText(after) === wholeText(before);
+}
+
 function descriptionTooLong(before: string | null | undefined, after: string): boolean {
   const value = changed(before, after);
   return value !== null && utf8Length(value) > NAT64_DESCRIPTION_MAX;
@@ -107,8 +115,8 @@ export function nat64RuleProblem(
   if (!text(fields.sourcePrefix)) return "sourcePrefixRequired";
   const prefix = changed(current?.source_prefix, fields.sourcePrefix);
   if (prefix !== null && !isIPv6Prefix(prefix)) return "sourcePrefixInvalid";
-  const mark = changed(current?.match_mark, fields.matchMark);
-  // The mark is sent as typed (not normalized), so the leading-zero refusal stays beside the range check.
+  const mark = sameMark(current?.match_mark, fields.matchMark) ? null : changed(current?.match_mark, fields.matchMark);
+  // A changed mark is sent as typed (not normalized), so the leading-zero refusal stays beside the range check.
   if (mark !== null && (!inRange(mark, MATCH_MARK_RANGE) || mark.startsWith("0"))) return "matchMarkRange";
   if (descriptionTooLong(current?.description, fields.description)) return "descriptionTooLong";
   return null;
@@ -152,7 +160,9 @@ export function buildRuleUpdateOps(
   const ops: NAT64BatchOperation[] = [];
   leaf(ops, "set_source_rule_description", "delete_source_rule_description", current?.description, fields.description);
   requiredLeaf(ops, "set_source_rule_source_prefix", current?.source_prefix, fields.sourcePrefix);
-  leaf(ops, "set_source_rule_match_mark", "delete_source_rule_match_mark", current?.match_mark, fields.matchMark);
+  if (!sameMark(current?.match_mark, fields.matchMark)) {
+    leaf(ops, "set_source_rule_match_mark", "delete_source_rule_match_mark", current?.match_mark, fields.matchMark);
+  }
   flag(ops, "set_source_rule_disable", "delete_source_rule_disable", current?.disable ?? false, fields.disable);
   return ops;
 }

@@ -14,8 +14,8 @@ import type {
 import { isIPv4Address } from "../validators/ipv4-address";
 import { isIPv6Prefix } from "../validators/ipv6-prefix";
 import { canonicalPrefix } from "../validators/ip-address";
-import { ANY_WHOLE, inRange, type NumberRange } from "../validators/number-range";
-import { pimRange, rangeProblem } from "./pim-save-ops";
+import { ANY_WHOLE, inRange, wholeText, type NumberRange } from "../validators/number-range";
+import { flag, leaf, pimRange, rangeProblem, wholeLeaf } from "./pim-save-ops";
 
 type Op = Ospfv3BatchOperation;
 type Scalar = string | number | null | undefined;
@@ -31,37 +31,6 @@ export function ospfv3Text(value: Scalar): string {
 function ospfv3Num(value: Scalar): string | null {
   const text = ospfv3Text(value);
   return text === "" ? null : text;
-}
-
-function withTarget(target: string | undefined, value?: string): string | undefined {
-  if (target === undefined) return value;
-  return value === undefined ? target : `${target},${value}`;
-}
-
-/** Set a single-value leaf when it changed, delete it when it was cleared. */
-function leaf(ops: Op[], setOp: string, deleteOp: string, target: string | undefined, before: Scalar, after: Scalar): void {
-  const b = ospfv3Num(before);
-  const a = ospfv3Num(after);
-  if (a === b) return;
-  if (a === null) {
-    ops.push(target === undefined ? { op: deleteOp } : { op: deleteOp, value: target });
-  } else {
-    ops.push({ op: setOp, value: withTarget(target, a) });
-  }
-}
-
-/** Set or delete a valueless leaf when the flag changed. */
-function flag(
-  ops: Op[],
-  setOp: string,
-  deleteOp: string,
-  target: string | undefined,
-  before: boolean | null | undefined,
-  after: boolean | null | undefined,
-): void {
-  if (!!before === !!after) return;
-  const op = after ? setOp : deleteOp;
-  ops.push(target === undefined ? { op } : { op, value: target });
 }
 
 function keyed<T>(items: T[], key: (item: T) => string): Map<string, T> {
@@ -169,7 +138,7 @@ export function ospfv3ParametersOps(original: Ospfv3Config, updated: Ospfv3Param
       logBefore && original.log_adjacency_changes_detail, updated.log_adjacency_changes_detail);
   }
 
-  leaf(ops, "set_auto_cost_reference_bandwidth", "delete_auto_cost_reference_bandwidth", undefined,
+  wholeLeaf(ops, "set_auto_cost_reference_bandwidth", "delete_auto_cost_reference_bandwidth", undefined,
     original.auto_cost_reference_bandwidth, updated.auto_cost_reference_bandwidth);
   return ops;
 }
@@ -193,7 +162,7 @@ export function ospfv3DefaultInformationOps(original: Ospfv3DefaultInformation, 
   if (!kept) ops.push({ op: "set_default_information_originate" });
   flag(ops, "set_default_information_originate_always", "delete_default_information_originate_always", undefined,
     kept?.always, updated.always);
-  leaf(ops, "set_default_information_originate_metric", "delete_default_information_originate_metric", undefined,
+  wholeLeaf(ops, "set_default_information_originate_metric", "delete_default_information_originate_metric", undefined,
     kept?.metric, updated.metric);
   leaf(ops, "set_default_information_originate_metric_type", "delete_default_information_originate_metric_type",
     undefined, kept?.metric_type, updated.metric_type);
@@ -217,13 +186,13 @@ export function ospfv3DistanceProblem(updated: Ospfv3Distance, caps: Caps): Ospf
 
 export function ospfv3DistanceOps(original: Ospfv3Distance, updated: Ospfv3Distance): Op[] {
   const ops: Op[] = [];
-  leaf(ops, "set_distance_global", "delete_distance_global", undefined, original.global_value, updated.global_value);
+  wholeLeaf(ops, "set_distance_global", "delete_distance_global", undefined, original.global_value, updated.global_value);
   if (!anyValue(DISTANCE_FIELDS.map((f) => updated.ospfv3[f]))) {
     if (anyValue(DISTANCE_FIELDS.map((f) => original.ospfv3?.[f]))) ops.push({ op: "delete_distance_ospfv3" });
     return ops;
   }
   for (const f of DISTANCE_FIELDS) {
-    leaf(ops, `set_distance_ospfv3_${f}`, `delete_distance_ospfv3_${f}`, undefined,
+    wholeLeaf(ops, `set_distance_ospfv3_${f}`, `delete_distance_ospfv3_${f}`, undefined,
       original.ospfv3?.[f], updated.ospfv3[f]);
   }
   return ops;
@@ -263,7 +232,7 @@ export function ospfv3GracefulRestartOps(original: Ospfv3GracefulRestart, update
   }
   const kept = original.enabled ? original : null;
   if (!kept) ops.push({ op: "set_graceful_restart" });
-  leaf(ops, "set_graceful_restart_grace_period", "delete_graceful_restart_grace_period", undefined,
+  wholeLeaf(ops, "set_graceful_restart_grace_period", "delete_graceful_restart_grace_period", undefined,
     kept?.grace_period, updated.grace_period);
 
   const h = updated.helper;
@@ -291,7 +260,7 @@ export function ospfv3GracefulRestartOps(original: Ospfv3GracefulRestart, update
     undefined, hb?.lsa_check_disable, h.lsa_check_disable);
   flag(ops, "set_graceful_restart_helper_planned_only", "delete_graceful_restart_helper_planned_only", undefined,
     hb?.planned_only, h.planned_only);
-  leaf(ops, "set_graceful_restart_helper_supported_grace_time", "delete_graceful_restart_helper_supported_grace_time",
+  wholeLeaf(ops, "set_graceful_restart_helper_supported_grace_time", "delete_graceful_restart_helper_supported_grace_time",
     undefined, hb?.supported_grace_time, h.supported_grace_time);
   return ops;
 }
@@ -314,10 +283,11 @@ export function ospfv3AreaProblem(
   caps: Caps,
   opts: { existingIds?: string[] } = {},
 ): Ospfv3Problem | null {
-  const id = ospfv3Text(updated.area_id);
+  const id = wholeText(updated.area_id);
   if (!id) return { key: "areaIdRequired" };
   if (!areaIdOk(caps, id)) return areaIdProblem(caps, "areaIdInvalid");
-  if (opts.existingIds?.includes(id)) return { key: "areaIdExists" };
+  // `01` is area `1`: an all-digit ID that pads a loaded one exists. Dotted IDs compare as typed.
+  if (opts.existingIds?.some((existing) => wholeText(existing) === id)) return { key: "areaIdExists" };
   const seen = new Set<string>();
   for (const range of updated.ranges) {
     const prefix = ospfv3Text(range.prefix);
@@ -369,7 +339,8 @@ export function ospfv3RangesWithDraft(
  */
 export function ospfv3AreaOps(original: Ospfv3Area | null, updated: Ospfv3Area): Op[] {
   const ops: Op[] = [];
-  const id = ospfv3Text(original?.area_id ?? updated.area_id);
+  // A loaded area is addressed by its stored ID; a new one is sent as the number the check read.
+  const id = original ? ospfv3Text(original.area_id) : wholeText(updated.area_id);
   // An area named only by `interface <if> area` has no area node yet.
   if (!original || original.configured === false) ops.push({ op: "set_area", value: id });
 
@@ -443,6 +414,7 @@ export function ospfv3InterfaceOps(original: Ospfv3Interface | null, updated: Os
   const name = ospfv3Text(original?.name ?? updated.name);
   if (!original) ops.push({ op: "set_interface", value: name });
   for (const [field, op] of INTERFACE_LEAVES) {
+    // The numbers here are number-typed (already canonical); `area` is a pick of a stored ID and is sent as stored.
     leaf(ops, `set_interface_${op}`, `delete_interface_${op}`, name,
       original?.[field] as Scalar, updated[field] as Scalar);
   }
@@ -471,7 +443,7 @@ export function ospfv3RedistributeOps(original: Ospfv3Redistribute | null, updat
   const ops: Op[] = [];
   const target = ospfv3Text(updated.protocol);
   if (!original) ops.push({ op: "set_redistribute", value: target });
-  leaf(ops, "set_redistribute_metric", "delete_redistribute_metric", target, original?.metric, updated.metric);
+  wholeLeaf(ops, "set_redistribute_metric", "delete_redistribute_metric", target, original?.metric, updated.metric);
   leaf(ops, "set_redistribute_metric_type", "delete_redistribute_metric_type", target,
     original?.metric_type, updated.metric_type);
   leaf(ops, "set_redistribute_route_map", "delete_redistribute_route_map", target,

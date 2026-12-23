@@ -38,6 +38,7 @@ import {
 } from "@/lib/api/ospf-save-ops";
 import { isRefused } from "@/lib/refused-reads";
 import { caughtMessage } from "@/lib/api-error";
+import type { NumberRange } from "@/lib/validators/number-range";
 import { showService, InterfaceName } from "@/lib/api/show";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { OspfAuthFields } from "./OspfAuthFields";
@@ -198,7 +199,7 @@ export function OspfInterfaceModal({
     value: string,
     setValue: (v: string) => void,
     placeholder?: string,
-    range?: { min: number; max: number },
+    range?: NumberRange,
   ) => (
     <div className="space-y-2">
       <Label htmlFor={id}>{label}</Label>

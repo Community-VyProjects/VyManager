@@ -125,7 +125,7 @@ class AccessListService {
   async createAccessList(listType: AccessListType, form: AccessListForm): Promise<VyOSResponse> {
     return this.batchConfigure({
       list_type: listType,
-      name: normalizeListForm(form).name,
+      name: normalizeListForm(form, listType).name,
       operations: listCreateOps(form),
     });
   }

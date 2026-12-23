@@ -29,8 +29,8 @@ import {
 } from "@/lib/api/service-monitoring";
 import { caughtMessage } from "@/lib/api-error";
 import { withPendingValue } from "@/lib/multi-value-pending";
-import { MONITORING_PORT_RANGE, OSPF_INSTANCE_RANGE, normalizeOspfInstance } from "@/lib/api/service-monitoring-ranges";
-import { firstRangeProblem, inRange } from "@/lib/validators/number-range";
+import { MONITORING_PORT_RANGE, OSPF_INSTANCE_RANGE } from "@/lib/api/service-monitoring-ranges";
+import { firstRangeProblem, inRange, wholeText } from "@/lib/validators/number-range";
 
 type ExporterType = "node" | "frr" | "blackbox";
 
@@ -99,7 +99,7 @@ export function PrometheusExporterModal({
       return;
     }
     // A pending id is normalized like an added chip; each id must be a whole number in the lab range.
-    const ospfIds = withPendingValue(ospfInstances, normalizeOspfInstance(pendingOspf));
+    const ospfIds = withPendingValue(ospfInstances, wholeText(pendingOspf));
     const badOspf = ospfIds.find((id) => !inRange(id, OSPF_INSTANCE_RANGE));
     if (type === "frr" && badOspf !== undefined) {
       setError(t("exporter.ospfInstanceRange", { id: badOspf, ...OSPF_INSTANCE_RANGE }));
@@ -255,7 +255,7 @@ export function PrometheusExporterModal({
                 type="number"
                 min={OSPF_INSTANCE_RANGE.min}
                 max={OSPF_INSTANCE_RANGE.max}
-                normalize={normalizeOspfInstance}
+                normalize={wholeText}
                 onChange={setOspfInstances}
                 draft={pendingOspf}
                 onDraftChange={setPendingOspf}

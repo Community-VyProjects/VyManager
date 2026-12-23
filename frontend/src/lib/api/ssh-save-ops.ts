@@ -1,7 +1,7 @@
 import type { BatchOperation, SSHCapabilities, SSHConfig } from "./ssh";
 import { canonicalAddress, canonicalPrefix, isIPAddress, isIPPrefix } from "../validators/ip-address";
 import { isIPv6LinkLocal } from "../validators/ipv6-link-local";
-import { inRange, type NumberRange } from "../validators/number-range";
+import { inRange, wholeOrNull, wholeText, type NumberRange } from "../validators/number-range";
 
 export type SSHRangeField =
   | "port"
@@ -45,15 +45,15 @@ function list(values: string[]): string[] {
   return values.map(text).filter(Boolean);
 }
 
-/** The one normalizer the save check and the emit both read. */
+/** The one normalizer the save check and the emit both read. Ports and the numeric leaves are read as `wholeText`. */
 export function normalizeConfig(config: SSHConfig): SSHConfig {
   return {
     ...config,
-    ports: list(config.ports),
+    ports: list(config.ports).map(wholeText),
     listen_addresses: list(config.listen_addresses),
     vrfs: list(config.vrfs),
     loglevel: text(config.loglevel) || null,
-    client_keepalive_interval: text(config.client_keepalive_interval) || null,
+    client_keepalive_interval: wholeOrNull(config.client_keepalive_interval),
     ciphers: list(config.ciphers),
     macs: list(config.macs),
     key_exchanges: list(config.key_exchanges),
@@ -69,14 +69,14 @@ export function normalizeConfig(config: SSHConfig): SSHConfig {
     dynamic_protection: {
       enabled: config.dynamic_protection.enabled,
       allow_from: list(config.dynamic_protection.allow_from),
-      block_time: text(config.dynamic_protection.block_time) || null,
-      detect_time: text(config.dynamic_protection.detect_time) || null,
-      threshold: text(config.dynamic_protection.threshold) || null,
+      block_time: wholeOrNull(config.dynamic_protection.block_time),
+      detect_time: wholeOrNull(config.dynamic_protection.detect_time),
+      threshold: wholeOrNull(config.dynamic_protection.threshold),
     },
     fido: { ...config.fido },
     rekey: {
-      data: text(config.rekey.data) || null,
-      time: text(config.rekey.time) || null,
+      data: wholeOrNull(config.rekey.data),
+      time: wholeOrNull(config.rekey.time),
     },
   };
 }
@@ -84,11 +84,6 @@ export function normalizeConfig(config: SSHConfig): SSHConfig {
 // Lab validators.
 const USER = /^[-_a-zA-Z0-9.]{1,100}$/;
 const GROUP = /^[a-z_][a-z0-9_-]{1,31}[$]?$/;
-
-/** The compare key of a port: the number of a digit string (`022` and `22` are one port); other text keys as itself. */
-export function sshPortKey(value: string): string {
-  return /^[0-9]+$/.test(value) ? String(Number(value)) : value;
-}
 
 /** A `listen-address`: `ip-address`, or an `ipv6-link-local` address (optional zone). */
 export function isListenAddress(value: string): boolean {
@@ -166,7 +161,8 @@ export function sshProblem(config: SSHConfig, ranges: SSHRanges): SSHProblem | n
   if (c.rekey.time && !c.rekey.data) return { key: "rekeyDataRequired" };
 
   const lists: [string[], (value: string) => string][] = [
-    [c.ports, sshPortKey],
+    // Already `wholeText` from the normalizer: `022` and `22` are one port.
+    [c.ports, (v) => v],
     [c.listen_addresses, canonicalAddress],
     [c.vrfs, (v) => v],
     [ac.allow_users, (v) => v],
@@ -189,7 +185,8 @@ export function sshProblem(config: SSHConfig, ranges: SSHRanges): SSHProblem | n
 /**
  * A multi-value leaf: delete removed values, append new ones. An emptied list
  * deletes the leaf with `deleteAllOp` when given (a list under a parent the
- * caller deletes as a whole passes null).
+ * caller deletes as a whole passes null). `key` is what a stored value is compared by; a delete
+ * names the value as stored (`before` is the loaded list), so it addresses the stored node.
  */
 function multi(
   ops: BatchOperation[],
@@ -198,6 +195,7 @@ function multi(
   deleteAllOp: string | null,
   before: string[],
   after: string[],
+  key: (value: string) => string = (value) => value,
 ): void {
   const stored = list(before);
   const wanted = [...new Set(after)];
@@ -205,11 +203,14 @@ function multi(
     ops.push({ op: deleteAllOp });
     return;
   }
+  // One stored spelling is kept per wanted key; a second spelling of it (`022` beside `22`) is deleted.
+  const kept = new Set<string>();
   for (const value of stored) {
-    if (!wanted.includes(value)) ops.push({ op: deleteOp, value });
+    if (wanted.includes(key(value)) && !kept.has(key(value))) kept.add(key(value));
+    else ops.push({ op: deleteOp, value });
   }
   for (const value of wanted) {
-    if (!stored.includes(value)) ops.push({ op: setOp, value });
+    if (!kept.has(value)) ops.push({ op: setOp, value });
   }
 }
 
@@ -267,7 +268,8 @@ export function sshOps(original: SSHConfig, updated: SSHConfig, features: SSHFea
   const after = normalizeConfig(updated);
   const ops: BatchOperation[] = [];
 
-  multi(ops, "set_port", "delete_port", "delete_all_ports", before.ports, after.ports);
+  // A stored port is compared as a number and deleted as stored (`022` is port 22, deleted as `022`).
+  multi(ops, "set_port", "delete_port", "delete_all_ports", original.ports, after.ports, wholeText);
   multi(
     ops,
     "set_listen_address",

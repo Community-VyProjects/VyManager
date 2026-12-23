@@ -13,7 +13,6 @@ import type {
 } from "./bgp";
 import {
   afiFamily,
-  asNumber,
   ASN_RANGE,
   DISTANCE_RANGE,
   isIbgpRemoteAs,
@@ -21,7 +20,7 @@ import {
   remoteAsWords,
   type NeighborAfRangeField,
 } from "./bgp-ranges";
-import { inRange, type NumberRange } from "../validators/number-range";
+import { inRange, wholeOrNull, wholeText, type NumberRange } from "../validators/number-range";
 import { isIPv4Address } from "../validators/ipv4-address";
 import { canonicalPrefix, isFamilyPrefix, isIPAddress } from "../validators/ip-address";
 
@@ -72,17 +71,17 @@ export interface BgpAfDistanceForm {
 
 export function bgpAfDistanceForm(af: BgpAddressFamily | undefined): BgpAfDistanceForm {
   return {
-    external: asNumber(af?.distance_external),
-    internal: asNumber(af?.distance_internal),
-    local: asNumber(af?.distance_local),
-    prefixes: (af?.distance_prefixes ?? []).map((p) => ({ prefix: p.prefix, distance: asNumber(p.distance) })),
+    external: wholeText(af?.distance_external),
+    internal: wholeText(af?.distance_internal),
+    local: wholeText(af?.distance_local),
+    prefixes: (af?.distance_prefixes ?? []).map((p) => ({ prefix: p.prefix, distance: wholeText(p.distance) })),
   };
 }
 
 /** Rows the user filled; a row left blank is dropped. */
 function distanceRows(form: BgpAfDistanceForm): BgpDistancePrefixRow[] {
   return form.prefixes
-    .map((row) => ({ prefix: text(row.prefix), distance: asNumber(row.distance) }))
+    .map((row) => ({ prefix: text(row.prefix), distance: wholeText(row.distance) }))
     .filter((row) => row.prefix || row.distance);
 }
 
@@ -104,7 +103,7 @@ export type BgpAfDistanceProblemKey =
  */
 export function bgpAfDistanceProblem(afi: string, form: BgpAfDistanceForm): BgpSaveProblem<BgpAfDistanceProblemKey> | null {
   const family = afiFamily(afi);
-  const trio = TRIO.map((leaf) => asNumber(form[leaf]));
+  const trio = TRIO.map((leaf) => wholeText(form[leaf]));
   if (trio.some((value) => !inRange(value, DISTANCE_RANGE))) {
     return { key: "content.af.distanceRange", values: { ...DISTANCE_RANGE } };
   }
@@ -132,7 +131,7 @@ export function bgpAfDistanceProblem(afi: string, form: BgpAfDistanceForm): BgpS
 export function bgpAfDistanceOps(afi: string, af: BgpAddressFamily | undefined, form: BgpAfDistanceForm): BgpBatchOperation[] {
   const before = bgpAfDistanceForm(af);
   const rows = distanceRows(form);
-  const trio = TRIO.map((leaf) => [leaf, asNumber(before[leaf]), asNumber(form[leaf])] as const);
+  const trio = TRIO.map((leaf) => [leaf, wholeText(before[leaf]), wholeText(form[leaf])] as const);
   const configured = trio.some(([, was]) => was) || before.prefixes.length > 0;
   // The last leaf delete leaves an empty distance node: clear the node instead.
   if (trio.every(([, , now]) => !now) && rows.length === 0) {
@@ -202,7 +201,7 @@ function normalVpn(form: BgpAfVpnForm): BgpAfVpnForm {
   return {
     ...form,
     import_vrfs: [...new Set(form.import_vrfs.map(text).filter(Boolean))],
-    label_vpn_export: asNumber(form.label_vpn_export),
+    label_vpn_export: wholeText(form.label_vpn_export),
     nexthop_vpn_export: text(form.nexthop_vpn_export),
     rd_vpn_export: text(form.rd_vpn_export),
     route_target_vpn_both: targetList(form.route_target_vpn_both),
@@ -211,16 +210,12 @@ function normalVpn(form: BgpAfVpnForm): BgpAfVpnForm {
     route_map_vpn_import: text(form.route_map_vpn_import),
     route_map_vpn_export: text(form.route_map_vpn_export),
     route_map_vrf_import: text(form.route_map_vrf_import),
-    sid_vpn_export: asNumber(form.sid_vpn_export),
+    sid_vpn_export: wholeText(form.sid_vpn_export),
   };
 }
 
-const U16 = 65535;
-const U32 = 4294967295;
-
-function u32(value: string, max: number): boolean {
-  return /^\d{1,10}$/.test(value) && Number(value) <= max;
-}
+const U16: NumberRange = { min: 0, max: 65535 };
+const U32: NumberRange = { min: 0, max: 4294967295 };
 
 /**
  * A route distinguisher or one route target as the lab's bgp-rd-rt validator
@@ -228,12 +223,13 @@ function u32(value: string, max: number): boolean {
  * or `GHJK:MN` (4-byte AS, 2-byte number).
  */
 export function isRdOrRouteTarget(value: string): boolean {
-  const match = /^(.+):(\d{1,10})$/.exec(value.trim());
+  // Neither part holds a space or is empty, so the shared check's trimming and blank pass never apply.
+  const match = /^(\S+):(\d+)$/.exec(value.trim());
   if (!match) return false;
   const [, head, tail] = match;
-  if (head.includes(".")) return isIPv4Address(head) && u32(tail, U16);
-  if (!u32(head, U32)) return false;
-  return Number(head) <= U16 ? u32(tail, U32) : u32(tail, U16);
+  if (head.includes(".")) return isIPv4Address(head) && inRange(tail, U16);
+  if (!inRange(head, U32)) return false;
+  return inRange(tail, inRange(head, U16) ? U32 : U16);
 }
 
 export type BgpAfVpnProblemKey =
@@ -374,7 +370,8 @@ export function bgpNeighborInterfaceForm(iface: BgpNeighborInterface | null | un
 /** The interface node a form writes (null removes it). */
 export function bgpNeighborInterfaceFromForm(form: BgpNeighborInterfaceForm): BgpNeighborInterface | null {
   if (form.mode === "none") return null;
-  const remoteAs = text(form.remoteAs) || null;
+  // A number in one spelling (`065000` is `65000`); a word (`internal`, `external`, `auto`) as typed.
+  const remoteAs = wholeOrNull(form.remoteAs);
   const peerGroup = text(form.peerGroup) || null;
   return form.mode === "v6only"
     ? { remote_as: null, peer_group: null, v6only: true, v6only_remote_as: remoteAs, v6only_peer_group: peerGroup }
@@ -412,12 +409,13 @@ export function bgpNeighborInterfaceProblem(
   context: BgpNeighborInterfaceContext,
 ): BgpSaveProblem<BgpNeighborInterfaceProblemKey> | null {
   if (form.mode === "none") return null;
-  const remoteAs = text(form.remoteAs);
+  // The text `bgpNeighborInterfaceFromForm` sends: a number in one spelling, a word as typed.
+  const remoteAs = wholeText(form.remoteAs);
   if (!remoteAs && !text(form.peerGroup)) return { key: "neighborModal.interfaceSessionRequired" };
   if (
     remoteAs
     && !remoteAsWords(context.remoteAsAuto).includes(remoteAs)
-    && !(/^\d+$/.test(remoteAs) && inRange(remoteAs, ASN_RANGE))
+    && !inRange(remoteAs, ASN_RANGE)
   ) {
     return {
       key: context.remoteAsAuto ? "neighborModal.interfaceRemoteAsInvalid" : "neighborModal.interfaceRemoteAsInvalidNoAuto",
@@ -432,8 +430,8 @@ export function bgpNeighborInterfaceProblem(
   if (!remoteAs && !inherited) return { key: "form.remoteAsRequired" };
   // Lab: 'Peer-group member "<if>" cannot override remote-as of peer-group "<pg>"!'
   if (remoteAs && inherited) return { key: "form.remoteAsOverridesPeerGroup" };
-  const systemAs = asNumber(context.systemAs);
-  const localAs = asNumber(context.localAs);
+  const systemAs = wholeText(context.systemAs);
+  const localAs = wholeText(context.localAs);
   const effective = remoteAs || inherited;
   const isIbgp = (asn: string) => isIbgpRemoteAs(asn, systemAs);
   const numeric = /^\d+$/.test(effective);
@@ -442,10 +440,10 @@ export function bgpNeighborInterfaceProblem(
     return { key: "form.peerGroupMixed" };
   }
   if (localAs && localAs === systemAs) return { key: "form.localAsIsSystemAs" };
-  if (localAs && numeric && asNumber(effective) === localAs) return { key: "form.localAsIsRemoteAs" };
+  if (localAs && numeric && wholeText(effective) === localAs) return { key: "form.localAsIsRemoteAs" };
   // Lab: local-as is refused only against a numeric remote-as equal to the
   // system AS; `internal` (own or inherited) commits.
-  if (localAs && numeric && asNumber(effective) === systemAs) return { key: "form.localAsNeedsEbgp" };
+  if (localAs && numeric && wholeText(effective) === systemAs) return { key: "form.localAsNeedsEbgp" };
   // Lab: route-reflector-client only for iBGP peers; `auto` counts as external.
   if (context.routeReflectorClient && !isIbgp(effective)) return { key: "form.routeReflectorNeedsIbgp" };
   return null;
@@ -473,12 +471,13 @@ export function bgpNeighborInterfaceOps(
     if (after) sets.push({ op: `set_neighbor_interface_${name}`, value: `${address},${after}` });
     else deletes.push({ op: `delete_neighbor_interface_${name}`, value: address });
   };
-  leaf(was.remote_as, updated.remote_as, "remote_as");
+  // The remote-as compares as `wholeText` on both sides: a stored `065000` against `65000` is no change.
+  leaf(wholeText(was.remote_as), wholeText(updated.remote_as), "remote_as");
   leaf(was.peer_group, updated.peer_group, "peer_group");
   if (was.v6only && !updated.v6only) {
     deletes.push({ op: "delete_neighbor_interface_v6only", value: address });
   } else {
-    leaf(was.v6only_remote_as, updated.v6only_remote_as, "v6only_remote_as");
+    leaf(wholeText(was.v6only_remote_as), wholeText(updated.v6only_remote_as), "v6only_remote_as");
     leaf(was.v6only_peer_group, updated.v6only_peer_group, "v6only_peer_group");
   }
   return [...deletes, ...sets];
@@ -686,9 +685,8 @@ export function bgpPeerAfProblem(
       weight: af.weight,
     };
     for (const field of Object.keys(NEIGHBOR_AF_RANGES) as NeighborAfRangeField[]) {
-      const raw = ranges[field] == null ? "" : String(ranges[field]).trim();
       const range = NEIGHBOR_AF_RANGES[field];
-      if (raw && !(/^\d+$/.test(raw) && inRange(raw, range))) {
+      if (!inRange(String(ranges[field] ?? ""), range)) {
         return { key: "form.afRangeInvalid", values: { afi, min: range.min, max: range.max }, fieldKey: AF_RANGE_LABEL_KEYS[field] };
       }
     }

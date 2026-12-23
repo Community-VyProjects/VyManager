@@ -625,7 +625,7 @@ describe("screens", () => {
     assert.doesNotMatch(read("Pim6Content.tsx"), /<TableHead>[A-Za-z]/);
     const ops = readFileSync(join(FRONTEND, "src/lib/api/pim6-save-ops.ts"), "utf8");
     assert.doesNotMatch(ops, /function (pim6Value|first|rangeProblem|pim6Range|pim6ProblemArgs)\b/);
-    assert.match(ops, /import \{ first, flag, leaf, pimText, pimValue, rangeProblem \} from "\.\/pim-save-ops";/);
+    assert.match(ops, /import \{ first, flag, pimText, pimValue, rangeProblem, wholeLeaf \} from "\.\/pim-save-ops";/);
     assert.match(ops, /for \(const key of READ_ONLY_MLD_LEAVES\)/);
   });
 
@@ -649,7 +649,7 @@ describe("shared range check", () => {
   });
 
   it("refuses a value outside the range or not a plain whole number", () => {
-    for (const bad of ["0", "65536", "+5", "-5", "1e3", "1.5", "00000000005", "12345678901"]) {
+    for (const bad of ["0", "65536", "+5", "-5", "1e3", "1.5", "12345678901"]) {
       assert.deepEqual(mld(bad), { key: "mldIntervalRange", min: 1, max: 65535 }, bad);
     }
   });
@@ -660,5 +660,58 @@ describe("shared range check", () => {
     for (const bad of ["+5", "1e3", "1.5", "12345678901"]) {
       assert.deepEqual(unserved(bad), { key: "packetsRange", min: undefined, max: undefined }, bad);
     }
+  });
+});
+
+describe("padded whole numbers", () => {
+  const mldDraft = (over: Partial<NonNullable<Pim6InterfaceDraft["mld"]>>) => {
+    const base = ifaceDraft();
+    return { ...base, mld: base.mld && { ...base.mld, ...over } };
+  };
+  const mld = (interval: string) => pim6InterfaceProblem(null, mldDraft({ interval }), CAPS);
+
+  it("sends nothing for a padded number equal to the stored one", () => {
+    assert.deepEqual(pim6GlobalOps(FILLED, draft({ packets: "003", keep_alive_timer: " 0210 " })), []);
+    assert.deepEqual(pim6RpTimerOps(FILLED, "0180"), []);
+    assert.deepEqual(pim6InterfaceOps(IFACE, { ...mldDraft({ interval: "0125", last_member_query_count: "02", version: "02" }),
+      dr_priority: "005", hello: "030" }), []);
+  });
+
+  it("sends nothing for a plain number against a stored padded one", () => {
+    const stored = { ...mldDraft({ interval: "0125", version: "02" }), hello: "030" };
+    assert.deepEqual(pim6InterfaceOps(stored, ifaceDraft()), []);
+  });
+
+  it("sends a new padded number without its zeros", () => {
+    assert.deepEqual(pim6GlobalOps(FILLED, draft({ packets: "007" })), [{ op: "set_packets", value: "7" }]);
+    assert.deepEqual(pim6RpTimerOps(FILLED, " 0200 "), [{ op: "set_rp_keep_alive_timer", value: "200" }]);
+    assert.deepEqual(pim6InterfaceOps(IFACE, { ...mldDraft({ interval: "0060", version: "01" }), dr_priority: "09" }), [
+      { op: "set_interface_dr_priority", value: "eth0,9" },
+      { op: "set_interface_mld_interval", value: "eth0,60" },
+      { op: "set_interface_mld_version", value: "eth0,1" },
+    ]);
+  });
+
+  it("checks the range on the number, whatever its padding", () => {
+    assert.equal(mld("065535"), null);
+    assert.deepEqual(mld("065536"), { key: "mldIntervalRange", min: 1, max: 65535 });
+    // Padding is not counted as digits: this is 5, the text the save sends.
+    assert.equal(mld("00000000005"), null);
+    assert.equal(pim6GlobalProblem(draft({ packets: "0255" }), CAPS), null);
+    assert.deepEqual(pim6GlobalProblem(draft({ packets: "0256" }), CAPS), { key: "packetsRange", min: 1, max: 255 });
+  });
+
+  it("keeps a blank unset and text that is not digits as typed", () => {
+    assert.deepEqual(pim6GlobalOps(FILLED, draft({ packets: " " })), [{ op: "delete_packets" }]);
+    assert.deepEqual(pim6GlobalOps(FILLED, draft({ packets: "+07" })), [{ op: "set_packets", value: "+07" }]);
+  });
+
+  it("sends a prefix-list6 name of digits with a leading zero as typed", () => {
+    assert.deepEqual(pim6RpOps(RP_LIST, { ...RP_LIST, prefix_list6: "007" }), [
+      { op: "set_rp_address_prefix_list6", value: `${RP_LIST.address},007` },
+    ]);
+    assert.deepEqual(pim6RpOps({ ...RP_LIST, prefix_list6: "007" }, { ...RP_LIST, prefix_list6: "7" }), [
+      { op: "set_rp_address_prefix_list6", value: `${RP_LIST.address},7` },
+    ]);
   });
 });

@@ -396,6 +396,111 @@ describe("edit", () => {
   });
 });
 
+describe("leading zeros", () => {
+  const withLifetimes = (lifetime: string, preferred: string, route: string, nat64: string): Partial<InterfaceDraft> => ({
+    prefixes: interfaceDraft(STORED).prefixes.map((p) =>
+      p.prefix === "::/64" ? { ...p, validLifetime: lifetime, preferredLifetime: preferred } : p
+    ),
+    routes: [{ ...routeDraft(STORED.routes[0]), validLifetime: route }],
+    nat64Prefixes: [{ ...nat64Draft(STORED.nat64_prefixes[0]), validLifetime: nat64 }],
+  });
+
+  it("emits nothing for a number that differs from the stored one only by leading zeros", () => {
+    const padded = draft({
+      defaultLifetime: "01800",
+      hopLimit: "064",
+      linkMtu: " 01500 ",
+      intervalMax: "0900",
+      nameServerLifetime: "00000001200",
+      ...withLifetimes("07200", " 03600 ", "infinity", "00000004000"),
+    });
+    assert.equal(interfaceProblem(padded, CAPS_15), null);
+    assert.deepEqual(interfaceSaveGroups(STORED, normalizeInterfaceDraft(padded), ON), []);
+  });
+
+  it("reads a stored padded lifetime by its number", () => {
+    const stored: RouterAdvertInterface = {
+      ...STORED,
+      default_lifetime: "01800",
+      prefixes: STORED.prefixes.map((p) => (p.prefix === "::/64" ? { ...p, valid_lifetime: "007200", preferred_lifetime: " 03600 " } : p)),
+      routes: [{ ...STORED.routes[0], valid_lifetime: "0900" }],
+      nat64_prefixes: [{ ...STORED.nat64_prefixes[0], valid_lifetime: "04000" }],
+    };
+    const typed = normalizeInterfaceDraft(draft(withLifetimes("7200", "3600", "900", "4000")));
+    assert.deepEqual(interfaceSaveGroups(stored, typed, ON), []);
+    // Clearing a stored padded value is still a delete.
+    assert.deepEqual(interfaceSaveGroups(stored, normalizeInterfaceDraft(draft({ ...withLifetimes("7200", "3600", "", "4000"), defaultLifetime: "" })), ON), [
+      { interface: "eth1", operations: [{ op: "delete_interface_default_lifetime" }] },
+      { interface: "eth1", route: "2001:db8:2::/48", operations: [{ op: "delete_route_valid_lifetime" }] },
+    ]);
+  });
+
+  it("sends a padded number without its zeros and a keyword as typed", () => {
+    const next = draft({ defaultLifetime: "0900", hopLimit: "010", ...withLifetimes("infinity", "007", "00000000600", "05000") });
+    assert.equal(interfaceProblem(next, CAPS_15), null);
+    assert.deepEqual(interfaceSaveGroups(STORED, normalizeInterfaceDraft(next), ON), [
+      {
+        interface: "eth1",
+        operations: [
+          { op: "set_interface_default_lifetime", value: "900" },
+          { op: "set_interface_hop_limit", value: "10" },
+        ],
+      },
+      {
+        interface: "eth1",
+        prefix: "::/64",
+        operations: [
+          { op: "set_prefix_preferred_lifetime", value: "7" },
+          { op: "set_prefix_valid_lifetime", value: "infinity" },
+        ],
+      },
+      { interface: "eth1", route: "2001:db8:2::/48", operations: [{ op: "set_route_valid_lifetime", value: "600" }] },
+      { interface: "eth1", nat64prefix: "64:ff9b::/96", operations: [{ op: "set_nat64prefix_valid_lifetime", value: "5000" }] },
+    ]);
+  });
+
+  it("checks a padded number by its value: the maximum passes, one more is refused", () => {
+    const p = { ...prefixDraft(null), prefix: "2001:db8::/64" };
+    const valid = (typed: string) => prefixProblem({ ...p, validLifetime: typed, preferredLifetime: "0" }, [], CAPS_15)?.key ?? null;
+    const preferred = (typed: string) => prefixProblem({ ...p, validLifetime: "infinity", preferredLifetime: typed }, [], CAPS_15)?.key ?? null;
+    const route = (typed: string) => routeProblem({ ...routeDraft(null), route: "2001:db8::/48", validLifetime: typed }, [], CAPS_15)?.key ?? null;
+    const nat64 = (typed: string) => nat64Problem({ ...nat64Draft(null), prefix: "64:ff9b::/96", validLifetime: typed }, [], CAPS_15, "4")?.key ?? null;
+    const iface = (patch: Partial<InterfaceDraft>) => interfaceProblem(draft(patch), CAPS_15)?.key ?? null;
+    assert.equal(valid("04294967295"), null);
+    assert.equal(valid("04294967296"), "prefixValidLifetimeRange");
+    assert.equal(preferred("04294967295"), null);
+    assert.equal(preferred("04294967296"), "prefixPreferredLifetimeRange");
+    assert.equal(route("04294967295"), null);
+    assert.equal(route("04294967296"), "routeValidLifetimeRange");
+    assert.equal(nat64("065528"), null);
+    assert.equal(nat64("065529"), "nat64ValidLifetimeRange");
+    assert.equal(nat64("003"), "nat64ValidLifetimeRange");
+    assert.equal(iface({ defaultLifetime: "09000" }), null);
+    assert.equal(iface({ defaultLifetime: "09001" }), "defaultLifetimeRange");
+    assert.equal(iface({ defaultLifetime: "000" }), null);
+    assert.equal(iface({ hopLimit: "0255" }), null);
+    assert.equal(iface({ hopLimit: "0256" }), "hopLimitRange");
+    assert.equal(iface({ retransTimer: "04294967295" }), null);
+    assert.equal(iface({ retransTimer: "04294967296" }), "retransTimerRange");
+    assert.equal(iface({ nameServerLifetime: "07200" }), null);
+    assert.equal(iface({ nameServerLifetime: "07201" }), "nameServerLifetimeRange");
+    // The order check reads the padded number too.
+    assert.equal(prefixProblem({ ...p, validLifetime: "0600" }, [], CAPS_15)?.key, "prefixLifetimeOrder");
+  });
+
+  it("sends a text leaf with a leading zero as typed", () => {
+    assert.deepEqual(edit({ captivePortal: "007", dnssl: ["example.com", "007"] }), [
+      {
+        interface: "eth1",
+        operations: [
+          { op: "set_interface_captive_portal", value: "007" },
+          { op: "set_interface_dnssl", value: "007" },
+        ],
+      },
+    ]);
+  });
+});
+
 describe("pending add-box text", () => {
   it("merges typed text into its list, trimmed and without duplicates", () => {
     const pending = { ...emptyPending(), nameServer: " 2001:db8::54 ", dnssl: " EXAMPLE.COM ", sourceAddress: "  " };
@@ -461,30 +566,30 @@ describe("checks", () => {
     assert.equal(key({ reachableTime: "0", retransTimer: "0" }), null);
   });
 
-  it("takes a numeric leaf at both bounds and refuses a sign, exponent, fraction or 11 digits", () => {
+  it("takes a numeric leaf at both bounds, padded or not, and refuses a sign, exponent, fraction or 11 digits", () => {
     const mtu = { key: "linkMtuRange", values: { min: 1280, max: 9000 } };
-    for (const typed of ["", "1280", "9000", " 1500 ", "01500"]) {
+    for (const typed of ["", "1280", "9000", " 1500 ", "01500", "00000001500"]) {
       assert.equal(key({ linkMtu: typed }), null, typed);
     }
-    for (const typed of ["1279", "9001", "-1500", "+1500", "1e3", "1500.5", "00000001500"]) {
+    for (const typed of ["1279", "9001", "-1500", "+1500", "1e3", "1500.5", "12345678901", "012345678901"]) {
       assert.deepEqual(key({ linkMtu: typed }), mtu, typed);
     }
     const hop = { key: "hopLimitRange", values: { min: 0, max: 255 } };
-    for (const typed of ["", "0", "255", " 64 "]) {
+    for (const typed of ["", "0", "255", " 64 ", "00000000064"]) {
       assert.equal(key({ hopLimit: typed }), null, typed);
     }
-    for (const typed of ["256", "-1", "1e2", "64.0", "00000000064"]) {
+    for (const typed of ["256", "-1", "1e2", "64.0", "12345678901"]) {
       assert.deepEqual(key({ hopLimit: typed }), hop, typed);
     }
   });
 
-  it("takes a lifetime at both bounds or as a keyword and refuses a sign, exponent, fraction or 11 digits", () => {
+  it("takes a lifetime at both bounds, padded or not, or as a keyword and refuses a sign, exponent, fraction or 11 digits", () => {
     const p = { ...prefixDraft(null), prefix: "2001:db8::/64" };
     const lifetime = (typed: string) => prefixProblem({ ...p, validLifetime: typed, preferredLifetime: "0" }, [], CAPS_15);
-    for (const typed of ["", "0", "4294967295", " 3600 ", "infinity", " infinity "]) {
+    for (const typed of ["", "0", "4294967295", " 3600 ", "infinity", " infinity ", "00000003600"]) {
       assert.equal(lifetime(typed), null, typed);
     }
-    for (const typed of ["4294967296", "-3600", "+3600", "1e3", "3600.5", "00000003600", "Infinity"]) {
+    for (const typed of ["4294967296", "-3600", "+3600", "1e3", "3600.5", "12345678901", "012345678901", "Infinity"]) {
       assert.equal(lifetime(typed)?.key, "prefixValidLifetimeRange", typed);
     }
   });

@@ -1,5 +1,7 @@
 /** ISIS UI gates on capability feature flags, never on a version string. */
 
+import type { NumberRange } from "./validators/number-range";
+
 export interface IsisFeatureLeaf {
   supported: boolean;
 }
@@ -31,11 +33,11 @@ export function isisLdpSyncSupported(features: IsisFeatureFlags | undefined): bo
 }
 
 /** Range used before capabilities load: the one both releases accept. */
-const LSP_REFRESH_FALLBACK = { min: 2, max: 65235 };
+const LSP_REFRESH_FALLBACK: NumberRange = { min: 2, max: 65235 };
 
 /** lsp-refresh-interval range from capabilities (1.4: 1-65235, 1.5: 2-65235). */
 export function isisLspRefreshRange(
-  caps: { lsp_refresh_interval?: { min: number; max: number } } | null | undefined,
-): { min: number; max: number } {
+  caps: { lsp_refresh_interval?: NumberRange } | null | undefined,
+): NumberRange {
   return caps?.lsp_refresh_interval ?? LSP_REFRESH_FALLBACK;
 }

@@ -280,3 +280,44 @@ describe("next free numbers", () => {
     assert.equal(nextNAT64PoolNumber(rule(100, pools)), null);
   });
 });
+
+describe("padded match mark", () => {
+  it("is no change against the stored number, so nothing is checked or sent", () => {
+    const padded = { ...ruleFields(RULE), matchMark: " 010 " };
+    assert.equal(nat64RuleProblem(padded, RULE), null);
+    assert.deepEqual(buildRuleUpdateOps(RULE, padded), []);
+  });
+
+  it("is no change when the stored mark is the padded one", () => {
+    const stored = { ...RULE, match_mark: "010" };
+    const plain = { ...ruleFields(stored), matchMark: "10" };
+    assert.equal(nat64RuleProblem(plain, stored), null);
+    assert.deepEqual(buildRuleUpdateOps(stored, plain), []);
+  });
+
+  it("is still refused when the number changes", () => {
+    assert.equal(nat64RuleProblem({ ...ruleFields(RULE), matchMark: "011" }, RULE), "matchMarkRange");
+    assert.equal(nat64RuleProblem({ ...ruleFields(RULE), matchMark: "010" }), "matchMarkRange");
+    assert.equal(nat64RuleProblem({ ...ruleFields(RULE), matchMark: "11" }, RULE), null);
+    assert.equal(nat64RuleProblem({ ...ruleFields(RULE), matchMark: "02147483648" }, RULE), "matchMarkRange");
+  });
+
+  it("still deletes a cleared mark and sets a changed one", () => {
+    assert.deepEqual(buildRuleUpdateOps(RULE, { ...ruleFields(RULE), matchMark: " " }), [
+      { op: "delete_source_rule_match_mark" },
+    ]);
+    assert.deepEqual(buildRuleUpdateOps(RULE, { ...ruleFields(RULE), matchMark: " 11 " }), [
+      { op: "set_source_rule_match_mark", value: "11" },
+    ]);
+    assert.deepEqual(buildRuleUpdateOps({ ...RULE, match_mark: null }, { ...ruleFields(RULE), matchMark: "" }), []);
+  });
+
+  it("sends a description of digits with a leading zero as typed", () => {
+    assert.deepEqual(buildRuleUpdateOps(RULE, { ...ruleFields(RULE), description: "007" }), [
+      { op: "set_source_rule_description", value: "007" },
+    ]);
+    assert.deepEqual(buildRuleUpdateOps({ ...RULE, description: "007" }, { ...ruleFields(RULE), description: "7" }), [
+      { op: "set_source_rule_description", value: "7" },
+    ]);
+  });
+});

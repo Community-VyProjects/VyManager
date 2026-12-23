@@ -714,9 +714,15 @@ describe("stored values the checks would reject", () => {
     assert.deepEqual(nhrpTunnelProblem(odd15, tunnel({ mtu: "99998" }, odd15), CAPS_15), {
       key: "mtuRange", min: 68, max: 16000,
     });
-    assert.deepEqual(nhrpTunnelProblem(odd15, tunnel({ networkId: "00000000008" }, odd15), CAPS_15), {
+    assert.deepEqual(nhrpTunnelProblem(odd15, tunnel({ networkId: "4294967296" }, odd15), CAPS_15), {
       key: "networkIdRange", min: 1, max: 4294967295,
     });
+    // Padding is not counted as digits: the stored value is 7, and this one is 8 and sent as 8.
+    assert.equal(nhrpTunnelProblem(odd15, tunnel({ networkId: "00000000008" }, odd15), CAPS_15), null);
+    assert.deepEqual(nhrpTunnelOps(odd15, tunnel({ networkId: "00000000008" }, odd15), CAPS_15), [
+      { op: "set_network_id", value: "tun0,8" },
+    ]);
+    assert.deepEqual(nhrpTunnelOps(odd15, tunnel({ networkId: "7" }, odd15), CAPS_15), []);
     assert.equal(nhrpTunnelProblem(odd15, tunnel({ networkId: "8" }, odd15), CAPS_15), null);
     assert.equal(nhrpTunnelProblem(odd15, tunnel({ mtu: "1300" }, odd15), CAPS_15), null);
     assert.deepEqual(nhrpTunnelOps(odd15, tunnel({ mtu: "1300" }, odd15), CAPS_15), [{ op: "set_mtu", value: "tun0,1300" }]);
@@ -991,7 +997,7 @@ describe("shared range check", () => {
   });
 
   it("refuses a value outside the range or not a plain whole number", () => {
-    for (const bad of ["67", "16001", "+1400", "-1400", "1e3", "1400.5", "00000001400", "12345678901"]) {
+    for (const bad of ["67", "16001", "+1400", "-1400", "1e3", "1400.5", "12345678901"]) {
       assert.deepEqual(mtu(bad), { key: "mtuRange", min: 68, max: 16000 }, bad);
     }
   });
@@ -1003,5 +1009,67 @@ describe("shared range check", () => {
         assert.deepEqual(check(bad), { key: "holdingTimeInvalid" }, bad);
       }
     }
+  });
+});
+
+describe("padded whole numbers", () => {
+  const mtu = (value: string) => nhrpTunnelProblem(TUN_15, tunnel({ mtu: value }), CAPS_15);
+
+  it("sends nothing for a padded number equal to the stored one", () => {
+    const padded = tunnel({ holdingTime: "0700", mtu: " 01400 ", networkId: "007" });
+    assert.equal(nhrpTunnelProblem(TUN_15, padded, CAPS_15), null);
+    assert.deepEqual(nhrpTunnelOps(TUN_15, padded, CAPS_15), []);
+    assert.deepEqual(nhrpShortcutTargetOps("tun0", TARGET, target({ holdingTime: "0300" }), CAPS_14), []);
+  });
+
+  it("sends nothing for a plain number against a stored padded one", () => {
+    const stored: NhrpTunnel = { ...TUN_15, holding_time: "0700", mtu: "01400", network_id: "007" };
+    const plain = tunnel({ holdingTime: "700", mtu: "1400", networkId: "7" }, stored);
+    assert.equal(nhrpTunnelProblem(stored, plain, CAPS_15), null);
+    assert.deepEqual(nhrpTunnelOps(stored, plain, CAPS_15), []);
+    const storedTarget: NhrpShortcutTarget = { ...TARGET, holding_time: "0300" };
+    assert.deepEqual(nhrpShortcutTargetOps("tun0", storedTarget, target({ holdingTime: "300" }, storedTarget), CAPS_14), []);
+  });
+
+  it("sends a new padded number without its zeros", () => {
+    assert.deepEqual(nhrpTunnelOps(TUN_15, tunnel({ holdingTime: "0800", mtu: "01300", networkId: "009" }), CAPS_15), [
+      { op: "set_holding_time", value: "tun0,800" },
+      { op: "set_mtu", value: "tun0,1300" },
+      { op: "set_network_id", value: "tun0,9" },
+    ]);
+    assert.deepEqual(nhrpShortcutTargetOps("tun0", TARGET, target({ holdingTime: " 0600 " }), CAPS_14), [
+      { op: "set_shortcut_target_holding_time", value: "tun0,10.2.0.0/16,600" },
+    ]);
+    // 1.4 serves no holding-time range: digits of any length, still sent as the number.
+    assert.deepEqual(nhrpTunnelOps(TUN_14, tunnel({ holdingTime: "00012345678901" }, TUN_14), CAPS_14), [
+      { op: "set_holding_time", value: "tun0,12345678901" },
+    ]);
+  });
+
+  it("checks the range on the number, whatever its padding", () => {
+    assert.equal(mtu("016000"), null);
+    assert.deepEqual(mtu("016001"), { key: "mtuRange", min: 68, max: 16000 });
+    assert.deepEqual(mtu("067"), { key: "mtuRange", min: 68, max: 16000 });
+    assert.equal(mtu("00000001400"), null);
+    assert.equal(nhrpTunnelProblem(TUN_15, tunnel({ holdingTime: "065000" }), CAPS_15), null);
+    assert.deepEqual(nhrpTunnelProblem(TUN_15, tunnel({ holdingTime: "065001" }), CAPS_15), {
+      key: "holdingTimeRange", min: 1, max: 65000,
+    });
+  });
+
+  it("keeps a blank unset and text that is not digits as typed", () => {
+    assert.deepEqual(nhrpTunnelOps(TUN_15, tunnel({ mtu: "  " }), CAPS_15), [{ op: "delete_mtu", value: "tun0" }]);
+    assert.deepEqual(nhrpTunnelOps(TUN_15, tunnel({ mtu: "+01400" }), CAPS_15), [{ op: "set_mtu", value: "tun0,+01400" }]);
+    assert.deepEqual(mtu("+01400"), { key: "mtuRange", min: 68, max: 16000 });
+  });
+
+  it("sends a pass phrase and a domain name of digits with a leading zero as typed", () => {
+    assert.equal(nhrpTunnelProblem(TUN_15, tunnel({ authentication: "007" }), CAPS_15), null);
+    assert.deepEqual(nhrpTunnelOps(TUN_15, tunnel({ authentication: "007" }), CAPS_15), [
+      { op: "set_authentication", value: "tun0,007" },
+    ]);
+    assert.deepEqual(nhrpDynamicMapOps("tun0", DYNAMIC_MAP, dynamicMap({ nbmaDomainName: "007" }), CAPS_14), [
+      { op: "set_dynamic_map_nbma_domain", value: "tun0,10.1.0.0/24,007" },
+    ]);
   });
 });

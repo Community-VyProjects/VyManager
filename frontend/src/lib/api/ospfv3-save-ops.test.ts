@@ -672,7 +672,7 @@ describe("shared range check", () => {
   });
 
   it("refuses a value outside the range or not a plain whole number", () => {
-    for (const bad of ["16777215", "+5", "-5", "1e3", "1.5", "5 5", "00000000005", "12345678901"]) {
+    for (const bad of ["16777215", "+5", "-5", "1e3", "1.5", "5 5", "12345678901"]) {
       assert.deepEqual(metric(bad), metricProblem, bad);
     }
   });
@@ -709,7 +709,10 @@ describe("shared range check", () => {
       assert.equal(areaId(ok), null, ok);
       assert.equal(ifaceArea(ok), null, ok);
     }
-    for (const bad of ["4294967296", "+5", "-5", "1e3", "1.5", "5 5", "00000000005", "12345678901", "1.2.3", "256.0.0.1"]) {
+    // A new area ID is read as its number; an interface names a stored area as stored.
+    assert.equal(areaId("00000000005"), null);
+    assert.deepEqual(ifaceArea("00000000005"), { key: "interfaceAreaInvalid", min: 0, max: 4294967295 });
+    for (const bad of ["4294967296", "+5", "-5", "1e3", "1.5", "5 5", "04294967296", "12345678901", "1.2.3", "256.0.0.1"]) {
       assert.deepEqual(areaId(bad), { key: "areaIdInvalid", min: 0, max: 4294967295 }, bad);
       assert.deepEqual(ifaceArea(bad), { key: "interfaceAreaInvalid", min: 0, max: 4294967295 }, bad);
     }
@@ -730,7 +733,7 @@ describe("shared range check", () => {
   it("is the shared helper, with no private digit check, range type or whole-number parser", () => {
     const SRC = fileURLToPath(new URL("../..", import.meta.url));
     const ops = readFileSync(join(SRC, "lib/api/ospfv3-save-ops.ts"), "utf8");
-    assert.match(ops, /import \{ ANY_WHOLE, inRange, type NumberRange \} from "\.\.\/validators\/number-range";/);
+    assert.match(ops, /import \{ ANY_WHOLE, inRange, wholeText, type NumberRange \} from "\.\.\/validators\/number-range";/);
     assert.doesNotMatch(ops, /\\d\+\$|\\d\{1,10\}|< range\.min|> range\.max|\{ min: number; max: number \}|ospfv3Int\b/);
     const client = readFileSync(join(SRC, "lib/api/ospfv3.ts"), "utf8");
     assert.doesNotMatch(client, /\{ min: number; max: number \}/);
@@ -740,5 +743,104 @@ describe("shared range check", () => {
       assert.doesNotMatch(source, /ospfv3Int\b/, screen);
       assert.match(source, /import \{ parseWhole \} from "@\/lib\/validators\/number-range";/, screen);
     }
+  });
+});
+
+describe("padded whole numbers", () => {
+  const redist = (metric: string | null) => ({ protocol: "connected", metric });
+  const metric = (value: string) => ospfv3RedistributeProblem(redist(value), CAPS);
+
+  it("sends nothing for a padded number equal to the stored one", () => {
+    assert.deepEqual(ospfv3RedistributeOps(redist("7"), redist(" 007 ")), []);
+  });
+
+  it("sends nothing for a plain number against a stored padded one", () => {
+    assert.deepEqual(ospfv3RedistributeOps(redist("007"), redist("7")), []);
+  });
+
+  it("sends a new padded number without its zeros", () => {
+    assert.deepEqual(ospfv3RedistributeOps(redist("7"), redist("0020")), [
+      { op: "set_redistribute_metric", value: "connected,20" },
+    ]);
+  });
+
+  it("names the area of an interface as stored: the field picks a loaded area", () => {
+    assert.deepEqual(ospfv3InterfaceOps(iface({ area: "1" }), iface({ area: "01" })), [
+      { op: "set_interface_area", value: "eth0,01" },
+    ]);
+    assert.deepEqual(ospfv3InterfaceOps(iface({ area: "01" }), iface({ area: "01" })), []);
+  });
+
+  it("checks the range on the number, whatever its padding", () => {
+    assert.equal(metric("016777214"), null);
+    assert.deepEqual(metric("016777215"), { key: "metricRange", min: 0, max: 16777214 });
+    // Padding is not counted as digits: this is 5, the text the save sends.
+    assert.equal(metric("00000000005"), null);
+    assert.equal(ospfv3AreaProblem(area({ area_id: "04294967295" }), CAPS), null);
+    assert.deepEqual(ospfv3AreaProblem(area({ area_id: "04294967296" }), CAPS), {
+      key: "areaIdInvalid", min: 0, max: 4294967295,
+    });
+  });
+
+  it("counts an all-digit area ID that pads a loaded one as existing", () => {
+    const exists = (id: string, existingIds: string[]) =>
+      ospfv3AreaProblem(area({ area_id: id }), CAPS, { existingIds })?.key ?? null;
+    assert.equal(exists("01", ["1"]), "areaIdExists");
+    assert.equal(exists(" 001 ", ["0", "1"]), "areaIdExists");
+    assert.equal(exists("1", ["01"]), "areaIdExists");
+    assert.equal(exists("00", ["0"]), "areaIdExists");
+    assert.equal(exists("01", ["10", "2"]), null);
+  });
+
+  it("compares a dotted area ID as typed", () => {
+    const exists = (id: string, existingIds: string[]) =>
+      ospfv3AreaProblem(area({ area_id: id }), CAPS, { existingIds })?.key ?? null;
+    assert.equal(exists("0.0.0.1", ["0.0.0.1"]), "areaIdExists");
+    assert.equal(exists("0.0.0.1", ["1"]), null);
+    assert.equal(exists("1", ["0.0.0.1"]), null);
+    assert.deepEqual(ospfv3InterfaceOps(iface({ area: "0.0.0.1" }), iface({ area: "1" })), [
+      { op: "set_interface_area", value: "eth0,1" },
+    ]);
+    assert.deepEqual(ospfv3InterfaceOps(iface({ area: "1" }), iface({ area: " 0.0.0.1 " })), [
+      { op: "set_interface_area", value: "eth0,0.0.0.1" },
+    ]);
+  });
+
+  it("creates a padded area ID as its number and addresses a loaded area by its stored ID", () => {
+    assert.deepEqual(ospfv3AreaOps(null, area({ area_id: " 007 ", export_list: "EXP" })), [
+      { op: "set_area", value: "7" },
+      { op: "set_area_export_list", value: "7,EXP" },
+    ]);
+    assert.deepEqual(ospfv3AreaOps(null, area({ area_id: "0.0.0.7" })), [{ op: "set_area", value: "0.0.0.7" }]);
+    const stored = area({ area_id: "007" });
+    assert.deepEqual(ospfv3AreaOps(stored, { ...stored, import_list: "IMP" }), [
+      { op: "set_area_import_list", value: "007,IMP" },
+    ]);
+  });
+
+  it("keeps a blank unset and text that is not digits as typed", () => {
+    assert.deepEqual(ospfv3RedistributeOps(redist("7"), redist("  ")), [
+      { op: "delete_redistribute_metric", value: "connected" },
+    ]);
+    assert.deepEqual(ospfv3RedistributeOps(redist("7"), redist("+07")), [
+      { op: "set_redistribute_metric", value: "connected,+07" },
+    ]);
+    assert.deepEqual(metric("+07"), { key: "metricRange", min: 0, max: 16777214 });
+  });
+
+  it("sends a route-map, list or BFD profile name of digits with a leading zero as typed", () => {
+    assert.deepEqual(ospfv3RedistributeOps(redist("7"), { ...redist("7"), route_map: "007" }), [
+      { op: "set_redistribute_route_map", value: "connected,007" },
+    ]);
+    assert.deepEqual(
+      ospfv3RedistributeOps({ ...redist("7"), route_map: "007" }, { ...redist("7"), route_map: "7" }),
+      [{ op: "set_redistribute_route_map", value: "connected,7" }],
+    );
+    assert.deepEqual(ospfv3AreaOps(area(), area({ export_list: "007" })), [
+      { op: "set_area_export_list", value: "1,007" },
+    ]);
+    assert.deepEqual(ospfv3InterfaceOps(iface({ bfd: true }), iface({ bfd: true, bfd_profile: "007" })), [
+      { op: "set_interface_bfd_profile", value: "eth0,007" },
+    ]);
   });
 });

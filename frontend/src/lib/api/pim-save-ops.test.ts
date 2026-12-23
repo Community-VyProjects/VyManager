@@ -654,7 +654,7 @@ describe("shared range check", () => {
   });
 
   it("refuses a value outside the range or not a plain whole number", () => {
-    for (const bad of ["0", "256", "+5", "-5", "1e3", "1.5", "5 5", "00000000005", "12345678901"]) {
+    for (const bad of ["0", "256", "+5", "-5", "1e3", "1.5", "5 5", "12345678901"]) {
       assert.deepEqual(packets(bad), problem, bad);
     }
   });
@@ -680,12 +680,75 @@ describe("shared range check", () => {
   it("is the shared helper, with no private digit check or range type", () => {
     const SRC = fileURLToPath(new URL("../..", import.meta.url));
     const ops = readFileSync(join(SRC, "lib/api/pim-save-ops.ts"), "utf8");
-    assert.match(ops, /import \{ ANY_WHOLE, inRange, type NumberRange \} from "\.\.\/validators\/number-range";/);
+    assert.match(ops, /import \{ ANY_WHOLE, inRange, wholeText, type NumberRange \} from "\.\.\/validators\/number-range";/);
     assert.doesNotMatch(ops, /\\d\{1,10\}|n < range\.min|n > range\.max|\{ min: number; max: number \}/);
     for (const client of ["pim.ts", "pim6.ts", "openfabric.ts", "nhrp.ts"]) {
       const source = readFileSync(join(SRC, "lib/api", client), "utf8");
       assert.doesNotMatch(source, /\{ min: number; max: number \}|interface \w+Range\b/, client);
       assert.match(source, /import type \{ NumberRange \} from "\.\.\/validators\/number-range";/, client);
     }
+  });
+});
+
+describe("padded whole numbers", () => {
+  const packets = (value: string) => pimGlobalProblem(draft({ packets: value }), CAPS);
+
+  it("sends nothing for a padded number equal to the stored one", () => {
+    assert.deepEqual(pimGlobalOps(FILLED, draft({ packets: "003", join_prune_interval: " 0060 " })), []);
+    assert.deepEqual(pimRpTimerOps(FILLED, "0180"), []);
+    assert.deepEqual(pimInterfaceOps(IFACE, ifaceDraft({ dr_priority: "005", hello: "030" })), []);
+    const igmp = ifaceDraft().igmp!;
+    assert.deepEqual(pimInterfaceOps(IFACE, ifaceDraft({
+      igmp: { ...igmp, query_interval: "0125", query_max_response_time: "0100", version: "03" },
+    })), []);
+  });
+
+  it("sends nothing for a plain number against a stored padded one", () => {
+    const stored = ifaceDraft({ dr_priority: "005", igmp: { ...ifaceDraft().igmp!, version: "03" } });
+    assert.deepEqual(pimInterfaceOps(stored, ifaceDraft()), []);
+  });
+
+  it("sends a new padded number without its zeros", () => {
+    assert.deepEqual(pimGlobalOps(FILLED, draft({ packets: "007", igmp_watermark_warning: "000" })), [
+      { op: "set_packets", value: "7" },
+      { op: "set_igmp_watermark_warning", value: "0" },
+    ]);
+    assert.deepEqual(pimRpTimerOps(FILLED, " 0200 "), [{ op: "set_rp_keep_alive_timer", value: "200" }]);
+    assert.deepEqual(pimInterfaceOps(IFACE, ifaceDraft({
+      hello: "020", igmp: { ...ifaceDraft().igmp!, version: "02" },
+    })), [
+      { op: "set_interface_hello", value: "eth0,20" },
+      { op: "set_interface_igmp_version", value: "eth0,2" },
+    ]);
+  });
+
+  it("checks the range on the number, whatever its padding", () => {
+    assert.equal(packets("0255"), null);
+    assert.deepEqual(packets("0256"), { key: "packetsRange", min: 1, max: 255 });
+    assert.deepEqual(packets("000"), { key: "packetsRange", min: 1, max: 255 });
+    // Padding is not counted as digits: this is 5, the text the save sends.
+    assert.equal(packets("00000000005"), null);
+    assert.deepEqual(pimGlobalOps(FILLED, draft({ packets: "00000000005" })), [{ op: "set_packets", value: "5" }]);
+    assert.equal(rangeProblem({ ranges: {} }, "timer", "joinPruneRange", "00000000000000000007"), null);
+  });
+
+  it("keeps a blank unset and text that is not digits as typed", () => {
+    assert.deepEqual(pimGlobalOps(FILLED, draft({ packets: "  " })), [{ op: "delete_packets" }]);
+    assert.deepEqual(pimGlobalOps(FILLED, draft({ packets: "+07" })), [{ op: "set_packets", value: "+07" }]);
+    assert.deepEqual(packets("+07"), { key: "packetsRange", min: 1, max: 255 });
+  });
+
+  it("sends a text leaf of digits with a leading zero as typed", () => {
+    assert.deepEqual(pimGlobalOps(FILLED, draft({ ssm_prefix_list: "007", register_accept_list_prefix_list: "01" })), [
+      { op: "set_register_accept_list_prefix_list", value: "01" },
+      { op: "set_ssm_prefix_list", value: "007" },
+    ]);
+    assert.deepEqual(pimInterfaceOps(IFACE, ifaceDraft({ bfd_profile: "007" })), [
+      { op: "set_interface_bfd_profile", value: "eth0,007" },
+    ]);
+    // A stored text `007` and a typed `7` are two names.
+    assert.deepEqual(pimInterfaceOps(ifaceDraft({ bfd_profile: "007" }), ifaceDraft({ bfd_profile: "7" })), [
+      { op: "set_interface_bfd_profile", value: "eth0,7" },
+    ]);
   });
 });

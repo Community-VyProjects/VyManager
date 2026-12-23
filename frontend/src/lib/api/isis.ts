@@ -420,8 +420,8 @@ export class IsisService {
     return this.batchConfigure(isisPriorityLimitRemoveOps(existing, entry));
   }
 
-  async addFrrTiebreaker(tbType: string, index: string, level: string): Promise<VyOSResponse> {
-    return this.batchConfigure(isisTiebreakerOps("set", tbType, index, level));
+  async addFrrTiebreaker(existing: IsisFrrTiebreaker[], tbType: string, index: string, level: string): Promise<VyOSResponse> {
+    return this.batchConfigure(isisTiebreakerOps("set", tbType, index, level, existing));
   }
 
   /** Removes one chip; the last level (or a bare leftover) deletes the parent node. */

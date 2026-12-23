@@ -81,7 +81,7 @@ export function CreateAccessListModal({
     }
     setSaving(true);
     setError(null);
-    const name = created ?? normalizeListForm(listForm).name;
+    const name = created ?? normalizeListForm(listForm, listType).name;
     // The list commit may succeed in this call; `created` is the value at the click.
     let listCreated = created !== null;
     try {

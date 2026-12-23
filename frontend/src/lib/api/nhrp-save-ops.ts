@@ -37,7 +37,7 @@ import type {
 import { first, flag, leaf, pimRange, pimText, rangeProblem } from "./pim-save-ops";
 import { canonicalPrefix, isIPAddress, keyed } from "../validators/ip-address";
 import { isIPv4Address } from "../validators/ipv4-address";
-import { parseWhole } from "../validators/number-range";
+import { parseWhole, wholeText } from "../validators/number-range";
 
 type Op = NhrpBatchOperation;
 type Caps = NhrpCapabilities;
@@ -157,9 +157,10 @@ function normalizeTunnel(draft: NhrpTunnelDraft): NhrpTunnelDraft {
   return {
     name: pimText(draft.name),
     authentication: secretText(draft.authentication),
-    holdingTime: pimText(draft.holdingTime),
-    mtu: pimText(draft.mtu),
-    networkId: pimText(draft.networkId),
+    // Whole numbers: a padded one is its canonical text for the check, the compare and the emit.
+    holdingTime: wholeText(draft.holdingTime),
+    mtu: wholeText(draft.mtu),
+    networkId: wholeText(draft.networkId),
     multicast: listWithPending(draft.multicast, draft.multicastPending),
     multicastPending: "",
     redirect: draft.redirect,
@@ -187,7 +188,7 @@ function normalizeDynamicMap(draft: NhrpDynamicMapDraft): NhrpDynamicMapDraft {
 }
 
 function normalizeShortcutTarget(draft: NhrpShortcutTargetDraft): NhrpShortcutTargetDraft {
-  return { target: pimText(draft.target), holdingTime: pimText(draft.holdingTime) };
+  return { target: pimText(draft.target), holdingTime: wholeText(draft.holdingTime) };
 }
 
 // ============================================================================

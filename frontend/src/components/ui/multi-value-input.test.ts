@@ -4,8 +4,8 @@ import { join } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { withPendingAddress, withPendingValue } from "../../lib/multi-value-pending";
-import { sshPortKey } from "../../lib/api/ssh-save-ops";
 import { canonicalAddress, canonicalPrefix } from "../../lib/validators/ip-address";
+import { wholeText } from "../../lib/validators/number-range";
 
 // The multi-value chip editor is one shared control. These checks catch a screen
 // growing its own copy again, or the control moving back into a feature folder.
@@ -346,8 +346,8 @@ describe("multi-value input", () => {
     const src = read("src/components/service/monitoring/PrometheusExporterModal.tsx");
     assert.ok(src.includes("min={OSPF_INSTANCE_RANGE.min}"));
     assert.ok(src.includes("max={OSPF_INSTANCE_RANGE.max}"));
-    assert.ok(src.includes("normalize={normalizeOspfInstance}"));
-    assert.ok(src.includes("withPendingValue(ospfInstances, normalizeOspfInstance(pendingOspf))"));
+    assert.ok(src.includes("normalize={wholeText}"));
+    assert.ok(src.includes("withPendingValue(ospfInstances, wholeText(pendingOspf))"));
     assert.ok(src.includes("ospfIds.find((id) => !inRange(id, OSPF_INSTANCE_RANGE))"));
   });
 
@@ -390,9 +390,9 @@ describe("multi-value input", () => {
     assert.deepEqual(withPendingValue(["example.com"], " Example.net ", lower), ["example.com", "Example.net"]);
     assert.deepEqual(withPendingValue(["example.com"], " ", lower), ["example.com"]);
     // The keys the SSH and LLDP save checks compare by.
-    assert.deepEqual(withPendingValue(["22"], " 022 ", sshPortKey), ["22"]);
+    assert.deepEqual(withPendingValue(["22"], " 022 ", wholeText), ["22"]);
     // Text that is no digit string stays, so the save check rejects it instead of it being dropped.
-    assert.deepEqual(withPendingValue(["22"], "0x16", sshPortKey), ["22", "0x16"]);
+    assert.deepEqual(withPendingValue(["22"], "0x16", wholeText), ["22", "0x16"]);
     assert.deepEqual(withPendingValue(["2001:db8::1"], "2001:DB8:0::1", canonicalAddress), ["2001:db8::1"]);
     assert.deepEqual(withPendingValue(["2001:db8::/64"], "2001:DB8:0::/64", canonicalPrefix), ["2001:db8::/64"]);
     assert.deepEqual(withPendingValue(["2001:db8::/64"], "2001:db8:1::/64", canonicalPrefix), ["2001:db8::/64", "2001:db8:1::/64"]);
@@ -404,7 +404,7 @@ describe("multi-value input", () => {
       [
         "src/components/service/ssh/SSHConnectionModal.tsx",
         [
-          "withPendingValue(ports, portDraft, sshPortKey)",
+          "withPendingValue(ports, portDraft, wholeText)",
           "withPendingValue(listenAddresses, listenDraft, canonicalAddress)",
         ],
       ],

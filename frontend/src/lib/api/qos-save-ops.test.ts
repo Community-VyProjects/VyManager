@@ -893,8 +893,10 @@ describe("policy save checks", () => {
     for (const bad of ["0", "65537", "+1", "-1", "1e3", "1.5", "1 0", "12345678901"]) {
       assert.equal(leaf("flows", bad), "leafRange", bad);
     }
-    // More than 10 digits never passes, leading zeros included (the shared digit cap).
-    assert.equal(leaf("flows", "00000000005"), "leafRange");
+    // Padding is not part of the number: eleven digits that read as 5 are 5.
+    assert.equal(leaf("flows", "00000000005"), null);
+    assert.equal(leaf("flows", "065536"), null);
+    for (const bad of ["065537", "000"]) assert.equal(leaf("flows", bad), "leafRange", bad);
 
     assert.deepEqual(CAPS15.leaves.class.shaper["set-dscp"], { min: 0, max: 63 });
     for (const ok of ["", "0", "63", " 46 ", "EF"]) assert.equal(leaf("set-dscp", ok), null, ok);
@@ -910,8 +912,8 @@ describe("policy save checks", () => {
       return key(qosPolicyProblem(null, d, CAPS15, []));
     };
     assert.deepEqual(CAPS15.leaves.class_id.shaper, { min: 2, max: 4095 });
-    for (const ok of ["2", "4095", " 10 "]) assert.equal(cls(ok), null, ok);
-    for (const bad of ["1", "4096", "+2", "-2", "1e3", "2.5", "2 0", "12345678901", "00000000002"]) {
+    for (const ok of ["2", "4095", " 10 ", "04095", "00000000002"]) assert.equal(cls(ok), null, ok);
+    for (const bad of ["1", "4096", "+2", "-2", "1e3", "2.5", "2 0", "12345678901", "04096", "001"]) {
       assert.equal(cls(bad), "classIdInvalid", bad);
     }
     // Required: a blank id keeps its own answer ahead of the range check.
@@ -923,8 +925,8 @@ describe("policy save checks", () => {
       return key(qosPolicyProblem(null, d, CAPS15, []));
     };
     assert.deepEqual(CAPS15.leaves.precedence_id, { min: 0, max: 7 });
-    for (const ok of ["0", "7", " 3 "]) assert.equal(prec(ok), null, ok);
-    for (const bad of ["8", "+1", "-1", "1e0", "1.5", "12345678901"]) assert.equal(prec(bad), "precedenceInvalid", bad);
+    for (const ok of ["0", "7", " 3 ", "07", "000"]) assert.equal(prec(ok), null, ok);
+    for (const bad of ["8", "+1", "-1", "1e0", "1.5", "12345678901", "08"]) assert.equal(prec(bad), "precedenceInvalid", bad);
     for (const blank of ["", "  "]) assert.equal(prec(blank), "precedenceRequired", blank);
   });
 
@@ -1265,8 +1267,8 @@ describe("bindings and deletes", () => {
   it("next free id skips rows and stored entries", () => {
     assert.equal(qosNextId(r(2, 4095), ["2", "3", "5"]), "4");
     assert.equal(qosNextId(r(0, 1), ["0", "1"]), "");
-    // Ids are compared as text, as the device keys them: "02" does not take 2.
-    assert.equal(qosNextId(r(2, 4095), ["02", "3"]), "2");
+    // Ids are whole numbers: a row typed "02" is id 2 and takes it.
+    assert.equal(qosNextId(r(2, 4095), ["02", " 003 "]), "4");
   });
 });
 
@@ -1369,5 +1371,206 @@ describe("op coverage", () => {
     const unknown = [...emitted].filter((name) => !ALL_OPS.includes(name));
     const missing = ALL_OPS.filter((name) => !emitted.has(name));
     assert.deepEqual({ missing, unknown }, { missing: [], unknown: [] });
+  });
+});
+
+describe("zero-padded whole numbers", () => {
+  const key = (p: QoSProblem | null) => p?.key ?? null;
+  const cls = (id: string, values: Record<string, string> = {}, matches: QoSMatchDraft[] = []): QoSClassDraft =>
+    ({ id, values, matchGroups: [], matches });
+  const shaper = (classes: QoSClassDraft[]): QoSPolicyDraft => {
+    const d = qosPolicyDraft(null, "shaper");
+    d.name = "s";
+    d.classes = classes;
+    return d;
+  };
+
+  it("a new policy sends padded leaves, class ids and match leaves without their zeros; text as typed", () => {
+    const d = shaper([
+      cls("0010", { bandwidth: "010mbit", description: "007", priority: "007", "set-dscp": "046", "queue-type": "fq-codel" }, [
+        { name: "007", values: { mark: "0100", "ip/dscp": "EF", "ip/destination/port": "0443", "ip/destination/address": "010.0.0.0/8" }, flags: [] },
+      ]),
+    ]);
+    d.values = { bandwidth: "0100mbit", description: "0042" };
+    d.default = cls("default", { priority: "07", bandwidth: "050%" });
+    assert.equal(qosPolicyProblem(null, d, CAPS15, []), null);
+    assert.deepEqual(savePolicy(null, d), [
+      op("set_policy", "shaper,s"),
+      op("set_policy_field", "shaper,s,bandwidth,0100mbit"),
+      op("set_policy_field", "shaper,s,description,0042"),
+      op("set_class", "shaper,s,10"),
+      op("set_class_field", "shaper,s,10,bandwidth,010mbit"),
+      op("set_class_field", "shaper,s,10,description,007"),
+      op("set_class_field", "shaper,s,10,priority,7"),
+      op("set_class_field", "shaper,s,10,queue-type,fq-codel"),
+      op("set_class_field", "shaper,s,10,set-dscp,46"),
+      op("set_class_match", "shaper,s,10,007"),
+      op("set_class_match_field", "shaper,s,10,007,ip/destination/address,010.0.0.0/8"),
+      op("set_class_match_field", "shaper,s,10,007,ip/destination/port,443"),
+      op("set_class_match_field", "shaper,s,10,007,ip/dscp,EF"),
+      op("set_class_match_field", "shaper,s,10,007,mark,100"),
+      op("set_class", "shaper,s,default"),
+      op("set_class_field", "shaper,s,default,bandwidth,050%"),
+      op("set_class_field", "shaper,s,default,priority,7"),
+    ]);
+  });
+
+  it("a padded policy leaf is read through its policy type table and sent without its zeros", () => {
+    const d = qosPolicyDraft(null, "fq-codel");
+    d.name = "fq";
+    d.values = { flows: "01024", "queue-limit": "010999" };
+    assert.equal(qosPolicyProblem(null, d, CAPS15, []), null);
+    assert.deepEqual(savePolicy(null, d), [
+      op("set_policy", "fq-codel,fq"),
+      op("set_policy_field", "fq-codel,fq,flows,1024"),
+      op("set_policy_field", "fq-codel,fq,queue-limit,10999"),
+    ]);
+    d.values = { "queue-limit": "011000" };
+    assert.deepEqual(qosPolicyProblem(null, d, CAPS15, []), {
+      key: "leafRange", where: [{ kind: "policy", name: "fq" }], field: "queue-limit", values: { min: 2, max: 10999 },
+    });
+  });
+
+  it("a padded value equal to the stored one emits nothing, whichever side holds the padding", () => {
+    const d = shaper([cls("10", { priority: "7", "set-dscp": "46" }, [{ name: "m", values: { mark: "100" }, flags: [] }])]);
+    d.default = cls("default", { priority: "5" });
+    const original = policyOf(d);
+
+    const typed = qosPolicyDraft(original);
+    typed.classes[0].id = "010";
+    typed.classes[0].values.priority = "007";
+    typed.classes[0].values["set-dscp"] = " 046 ";
+    typed.classes[0].matches[0].values.mark = "0100";
+    if (typed.default) typed.default.values.priority = "05";
+    assert.deepEqual(savePolicy(original, typed), []);
+    assert.equal(qosPolicyHasChanges(original, typed, CAPS15), false);
+    assert.equal(qosPolicyProblem(original, typed, CAPS15, [original]), null);
+
+    // The stored side padded, the typed side plain; and the loaded draft untouched.
+    const padded = policyOf(typed);
+    assert.equal(padded.classes[0].class_id, "010");
+    assert.deepEqual(savePolicy(padded, qosPolicyDraft(original)), []);
+    assert.deepEqual(savePolicy(padded, qosPolicyDraft(padded)), []);
+    assert.equal(qosPolicyHasChanges(padded, qosPolicyDraft(padded), CAPS15), false);
+  });
+
+  it("an edit sends only the changed leaf, without its zeros, under the unpadded class id", () => {
+    const d = shaper([cls("10", { priority: "7" })]);
+    const original = policyOf(d);
+    const edit = qosPolicyDraft(original);
+    edit.classes[0].id = "0010";
+    edit.classes[0].values.priority = "003";
+    assert.deepEqual(savePolicy(original, edit), [op("set_class_field", "shaper,s,10,priority,3")]);
+    edit.classes[0].values.priority = "021";
+    assert.deepEqual(qosPolicyProblem(original, edit, CAPS15, [original]), {
+      key: "leafRange", where: [{ kind: "class", id: "10" }], field: "priority", values: { min: 0, max: 20 },
+    });
+    edit.classes[0].values.priority = "020";
+    assert.equal(qosPolicyProblem(original, edit, CAPS15, [original]), null);
+  });
+
+  it("class ids that differ only by padding are one id", () => {
+    const d = shaper([cls("2", { priority: "1" }), cls("02", { priority: "2" })]);
+    assert.deepEqual(qosPolicyProblem(null, d, CAPS15, []), { key: "classIdDuplicate", where: [], values: { id: "2" } });
+    // A new row that pads a stored class id is that class, so the second row is a duplicate.
+    const original = policyOf(shaper([cls("2", { priority: "1" })]));
+    const edit = qosPolicyDraft(original);
+    edit.classes.push(cls("002", { priority: "3" }));
+    assert.equal(key(qosPolicyProblem(original, edit, CAPS15, [original])), "classIdDuplicate");
+    // Replacing the stored row with its padded form edits the class instead of removing and adding it.
+    const swap = qosPolicyDraft(original);
+    swap.classes = [cls("002", { priority: "3" })];
+    assert.deepEqual(savePolicy(original, swap), [op("set_class_field", "shaper,s,2,priority,3")]);
+  });
+
+  it("a stored padded class or precedence id is named as stored in every op", () => {
+    const stored = policyOf(shaper([cls("010", { priority: "7" }), cls("020", { priority: "1" })]));
+    assert.equal(stored.classes[0].class_id, "010");
+    const edit = qosPolicyDraft(stored);
+    edit.classes = [cls("10", { priority: "3" }), cls("30", {})];
+    assert.equal(qosPolicyProblem(stored, edit, CAPS15, [stored]), null);
+    assert.deepEqual(savePolicy(stored, edit), [
+      op("delete_class", "shaper,s,020"),
+      op("set_class_field", "shaper,s,010,priority,3"),
+      op("set_class", "shaper,s,30"),
+    ]);
+
+    const rd = qosPolicyDraft(null, "random-detect");
+    rd.name = "rd";
+    rd.precedences = [{ id: "03", values: { "queue-limit": "40" } }, { id: "04", values: {} }];
+    const storedRd = policyOf(rd);
+    assert.equal(storedRd.precedences[0].precedence, "03");
+    const next = qosPolicyDraft(storedRd);
+    next.precedences = [{ id: "3", values: { "queue-limit": "50" } }];
+    assert.deepEqual(savePolicy(storedRd, next), [
+      op("delete_precedence", "rd,04"),
+      op("set_precedence_field", "rd,03,queue-limit,50"),
+    ]);
+  });
+
+  it("precedence ids and leaves", () => {
+    const d = qosPolicyDraft(null, "random-detect");
+    d.name = "rd";
+    d.precedences = [{ id: "03", values: { "queue-limit": "040", "maximum-threshold": "020", "minimum-threshold": "05" } }];
+    assert.equal(qosPolicyProblem(null, d, CAPS15, []), null);
+    assert.deepEqual(savePolicy(null, d), [
+      op("set_policy", "random-detect,rd"),
+      op("set_precedence", "rd,3"),
+      op("set_precedence_field", "rd,3,maximum-threshold,20"),
+      op("set_precedence_field", "rd,3,minimum-threshold,5"),
+      op("set_precedence_field", "rd,3,queue-limit,40"),
+    ]);
+    const original = policyOf(normalizePolicyDraft(d, CAPS15));
+    assert.equal(original.precedences[0].precedence, "3");
+    assert.deepEqual(savePolicy(original, d), []);
+    assert.deepEqual(savePolicy(policyOf(d), qosPolicyDraft(original)), []);
+
+    d.precedences = [{ id: "3", values: {} }, { id: "003", values: {} }];
+    assert.deepEqual(qosPolicyProblem(null, d, CAPS15, []), { key: "precedenceDuplicate", where: [], values: { id: "3" } });
+    d.precedences = [{ id: "3", values: { "queue-limit": "04294967296" } }];
+    assert.equal(key(qosPolicyProblem(null, d, CAPS15, [])), "leafRange");
+    d.precedences = [{ id: "3", values: { "queue-limit": "04294967295" } }];
+    assert.equal(qosPolicyProblem(null, d, CAPS15, []), null);
+  });
+
+  it("traffic-match-group match leaves", () => {
+    const d = qosTmgDraft(null);
+    d.name = "g";
+    d.description = "007";
+    d.matches = [{ name: "01", values: { mark: "007", vif: "0100", "ip/protocol": "tcp", "ip/max-length": "01500" }, flags: [] }];
+    assert.equal(qosTmgProblem(null, d, CAPS15, []), null);
+    assert.deepEqual(saveTmg(null, d), [
+      op("set_tmg", "g"),
+      op("set_tmg_description", "g,007"),
+      op("set_tmg_match", "g,01"),
+      op("set_tmg_match_field", "g,01,ip/max-length,1500"),
+      op("set_tmg_match_field", "g,01,ip/protocol,tcp"),
+      op("set_tmg_match_field", "g,01,mark,7"),
+      op("set_tmg_match_field", "g,01,vif,100"),
+    ]);
+    const original = tmgOf(d);
+    assert.deepEqual(saveTmg(original, qosTmgDraft(original)), []);
+    const plain = qosTmgDraft(original);
+    plain.matches[0].values.mark = "7";
+    plain.matches[0].values.vif = " 100 ";
+    assert.deepEqual(saveTmg(original, plain), []);
+    assert.equal(qosTmgHasChanges(original, plain, CAPS15), false);
+    plain.matches[0].values.vif = "04096";
+    assert.equal(key(qosTmgProblem(original, plain, CAPS15, [original])), "leafRange");
+    plain.matches[0].values.vif = "04095";
+    assert.equal(qosTmgProblem(original, plain, CAPS15, [original]), null);
+    assert.deepEqual(saveTmg(original, plain), [op("set_tmg_match_field", "g,01,vif,4095")]);
+  });
+
+  it("names stay text: match names that differ only by padding are two matches", () => {
+    const d = shaper([cls("2", {}, [{ name: "1", values: { mark: "1" }, flags: [] }, { name: "01", values: { mark: "2" }, flags: [] }])]);
+    assert.equal(qosPolicyProblem(null, d, CAPS15, []), null);
+    assert.deepEqual(fields(savePolicy(null, d), "set_class_match"), ["shaper,s,2,1", "shaper,s,2,01"]);
+  });
+
+  it("the caps-free normalizer reads ids as whole numbers and leaves the leaves as typed", () => {
+    const d = shaper([cls("02", { priority: "07" })]);
+    assert.deepEqual(normalizePolicyDraft(d).classes, [cls("2", { priority: "07" })]);
+    assert.deepEqual(normalizePolicyDraft(d, CAPS15).classes, [cls("2", { priority: "7" })]);
   });
 });

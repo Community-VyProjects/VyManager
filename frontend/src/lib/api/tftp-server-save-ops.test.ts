@@ -79,6 +79,34 @@ describe("settings", () => {
     assert.deepEqual(tftpGeneralOps(STORED, general({ directory: " /config/tftp ", port: " 69 " })), []);
   });
 
+  it("emits nothing for a port that differs from the stored one only by leading zeros", () => {
+    assert.deepEqual(tftpGeneralOps(STORED, general({ port: "069" })), []);
+    assert.deepEqual(tftpGeneralOps(STORED, general({ port: " 00000000069 " })), []);
+    // The stored side is read the same way.
+    assert.deepEqual(tftpGeneralOps({ ...STORED, port: "069" }, general({ port: "69" })), []);
+    assert.deepEqual(tftpGeneralOps({ ...STORED, port: " 069 " }, general({ port: "0069" })), []);
+    assert.deepEqual(tftpGeneralOps({ ...STORED, port: "069" }, general({ port: "" })), [{ op: "delete_port" }]);
+  });
+
+  it("sends a padded port without its zeros and a text leaf with a leading zero as typed", () => {
+    assert.deepEqual(tftpGeneralOps(STORED, general({ directory: "007", port: " 0070 " })), [
+      { op: "set_directory", value: "007" },
+      { op: "set_port", value: "70" },
+    ]);
+    assert.deepEqual(
+      tftpSetupOps(
+        normalizeGeneralDraft({ directory: "007", port: "06969", allowUpload: false }),
+        normalizeListenDraft({ address: "192.0.2.1", vrf: "007" }),
+      ),
+      [
+        { op: "set_directory", value: "007" },
+        { op: "set_port", value: "6969" },
+        { op: "set_listen_address", value: "192.0.2.1" },
+        { op: "set_listen_address_vrf", value: "192.0.2.1,007" },
+      ],
+    );
+  });
+
   it("sets a changed directory and port, deletes a cleared port, toggles uploads", () => {
     assert.deepEqual(tftpGeneralOps(STORED, general({ directory: "/srv", port: "", allowUpload: true })), [
       { op: "set_directory", value: "/srv" },
@@ -112,10 +140,10 @@ describe("settings", () => {
 
   it("takes a port at both bounds or zero-padded, and refuses a sign, exponent, fraction or an 11-digit number", () => {
     const check = (port: string) => generalProblem({ ...generalDraftFromConfig(STORED), port }, RANGE);
-    for (const port of ["", "  ", "1", "65535", " 69 ", "069", "00000000069"]) {
+    for (const port of ["", "  ", "1", "65535", " 69 ", "069", "00000000069", "065535"]) {
       assert.equal(check(port), null, port);
     }
-    for (const port of ["0", "65536", "-69", "+69", "1e3", "69.5", "12345678901", "6 9"]) {
+    for (const port of ["0", "65536", "-69", "+69", "1e3", "69.5", "12345678901", "6 9", "065536", "000", "012345678901"]) {
       assert.deepEqual(check(port), { key: "portRange", values: RANGE }, port);
     }
   });
@@ -126,6 +154,10 @@ describe("settings", () => {
     assert.equal(general({ port: "0000000069" }).port, "69");
     assert.equal(general({ port: "00000000069" }).port, "69");
     assert.equal(general({ port: "1e3" }).port, "1e3");
+    assert.equal(general({ port: "000" }).port, "0");
+    // A number too long for a float keeps every digit, so the check refuses what was typed.
+    assert.equal(general({ port: "012345678901234567891" }).port, "12345678901234567891");
+    assert.equal(general({ port: "100000000000000000000000" }).port, "100000000000000000000000");
     assert.equal(general({ port: "  " }).port, null);
   });
 });

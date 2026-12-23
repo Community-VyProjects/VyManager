@@ -4,9 +4,8 @@ import type {
   DNSDynamicConfig,
   DNSDynamicGlobalSettings,
   DynamicNameEntry,
-  NumericRange,
 } from "./dns-dynamic";
-import { inRange, parseWhole } from "../validators/number-range";
+import { inRange, parseWhole, type NumberRange } from "../validators/number-range";
 import { isFqdn, isIPAddressOrFqdn } from "../validators/ip-address";
 import { isIPv4Address } from "../validators/ipv4-address";
 import { isIPv6Address } from "../validators/ipv6-address";
@@ -199,7 +198,7 @@ export function normalizeEntryDraft(draft: DNSDynamicEntryDraft): DynamicNameEnt
 // Save checks
 // ---------------------------------------------------------------------------
 
-export type DNSDynamicGlobalProblem = { key: "intervalRange"; values: NumericRange };
+export type DNSDynamicGlobalProblem = { key: "intervalRange"; values: NumberRange };
 
 export function dnsDynamicGlobalProblem(
   draft: DNSDynamicGlobalDraft,
@@ -234,9 +233,9 @@ export type DNSDynamicEntryProblem =
   | { key: "keyInvalid"; values: { value: string } }
   | { key: "zoneInvalid"; values: { value: string } }
   | { key: "descriptionTooLong"; values: { max: number } }
-  | { key: "ttlRange"; values: NumericRange }
-  | { key: "expiryTimeRange"; values: NumericRange }
-  | { key: "waitTimeRange"; values: NumericRange }
+  | { key: "ttlRange"; values: NumberRange }
+  | { key: "expiryTimeRange"; values: NumberRange }
+  | { key: "waitTimeRange"; values: NumberRange }
   | { key: "expiryBeforeWait"; values: NoValues };
 
 /**

@@ -1,6 +1,5 @@
 import type {
   BatchOperation,
-  NumericRange,
   SNMPCapabilities,
   SNMPCommunity,
   SNMPConfig,
@@ -15,7 +14,7 @@ import type {
   SNMPv3ViewOid,
 } from "./snmp";
 import { canonicalPrefix, isIPAddress, isIPPrefix } from "@/lib/validators/ip-address";
-import { inRange } from "@/lib/validators/number-range";
+import { inRange, wholeOrNull, type NumberRange } from "@/lib/validators/number-range";
 import { utf8Length } from "@/lib/validators/utf8-length";
 import { withPendingValue } from "@/lib/multi-value-pending";
 
@@ -56,13 +55,6 @@ function orNull(value: string): string | null {
 /** A typed secret: blank is null ("keep" when one is stored); not trimmed. */
 function secret(value: string): string | null {
   return text(value) === "" ? null : value;
-}
-
-/** A port or count: digits are canonical (`0161` is `161`), anything else stays for the check to reject. */
-function whole(value: string): string | null {
-  const trimmed = text(value);
-  if (!trimmed) return null;
-  return /^\d+$/.test(trimmed) ? String(Number(trimmed)) : trimmed;
 }
 
 /** Trimmed, blank-free values, de-duplicated by `key` (the first spelling wins). */
@@ -197,7 +189,7 @@ export function normalizeGeneralDraft(draft: SNMPGeneralDraft): SNMPGeneralSetti
     smux_peers: uniqueValues(draft.smuxPeers),
     oid_enable: uniqueValues(draft.oidEnable),
     mib_interfaces: uniqueValues(draft.mibInterfaces),
-    mib_interface_max: whole(draft.mibInterfaceMax),
+    mib_interface_max: wholeOrNull(draft.mibInterfaceMax),
     rekeys: draft.rekeys.map((row) => ({
       name: row.name,
       auth: normalizeSecret(row.auth),
@@ -221,7 +213,7 @@ export function snmpListenAddressDraft(entry: SNMPListenAddress | null): SNMPLis
 }
 
 export function normalizeListenAddressDraft(draft: SNMPListenAddressDraft): SNMPListenAddress {
-  return { address: text(draft.address), port: whole(draft.port) };
+  return { address: text(draft.address), port: wholeOrNull(draft.port) };
 }
 
 export interface SNMPCommunityDraft {
@@ -263,7 +255,7 @@ export function snmpTrapTargetDraft(entry: SNMPTrapTarget | null): SNMPTrapTarge
 
 /** `community` null keeps the stored one. */
 export function normalizeTrapTargetDraft(draft: SNMPTrapTargetDraft): SNMPTrapTarget {
-  return { address: text(draft.address), community: secret(draft.community), port: whole(draft.port) };
+  return { address: text(draft.address), community: secret(draft.community), port: wholeOrNull(draft.port) };
 }
 
 export interface SNMPScriptExtensionDraft {
@@ -445,7 +437,7 @@ export function normalizeV3TrapTargetDraft(draft: SNMPv3TrapTargetDraft): SNMPv3
     user: orNull(text(draft.user)),
     type: orNull(text(draft.type)),
     protocol: orNull(text(draft.protocol)),
-    port: whole(draft.port),
+    port: wholeOrNull(draft.port),
     auth: normalizeCredential(draft.auth),
     privacy: normalizeCredential(draft.privacy),
   };
@@ -536,7 +528,7 @@ export type SNMPGeneralProblem =
   | { key: "trapSourceInvalid"; values: { value: string } }
   | { key: "engineIdInvalid"; values: { value: string } }
   | { key: "engineIdInUse"; values: NoValues }
-  | { key: "mibInterfaceMaxRange"; values: NumericRange }
+  | { key: "mibInterfaceMaxRange"; values: NumberRange }
   | { key: `rekeyAuth${SecretIssue}`; values: { name: string; min: number } }
   | { key: `rekeyPrivacy${SecretIssue}`; values: { name: string; min: number } };
 
@@ -565,7 +557,7 @@ export function snmpGeneralProblem(
     return { key: "engineIdInUse", values: {} };
   }
   const range = capabilities.features.mib.interface_max_range;
-  if (!inRange(draft.mibInterfaceMax, range)) {
+  if (!inRange(updated.mib_interface_max ?? "", range)) {
     return { key: "mibInterfaceMaxRange", values: { min: range.min, max: range.max } };
   }
   if (snmpEngineIdRekeyed(original, updated.engineid)) {
@@ -585,7 +577,7 @@ export type SNMPListenAddressProblem =
   | { key: "addressRequired"; values: NoValues }
   | { key: "addressInvalid"; values: { value: string } }
   | { key: "addressExists"; values: { address: string } }
-  | { key: "portRange"; values: NumericRange };
+  | { key: "portRange"; values: NumberRange };
 
 /** `existing` are the configured listen addresses (Add rejects a taken one). */
 export function snmpListenAddressProblem(
@@ -604,7 +596,7 @@ export function snmpListenAddressProblem(
     return { key: "addressExists", values: { address: updated.address } };
   }
   const range = capabilities.features.listen_address.port_range;
-  if (!inRange(draft.port, range)) return { key: "portRange", values: { min: range.min, max: range.max } };
+  if (!inRange(updated.port ?? "", range)) return { key: "portRange", values: { min: range.min, max: range.max } };
   return null;
 }
 
@@ -691,7 +683,7 @@ export type SNMPTrapTargetProblem =
   | { key: "addressExists"; values: { address: string } }
   | { key: "communityRequired"; values: NoValues }
   | { key: "communityMasked"; values: NoValues }
-  | { key: "portRange"; values: NumericRange };
+  | { key: "portRange"; values: NumberRange };
 
 export function snmpTrapTargetProblem(
   original: SNMPTrapTarget | null,
@@ -712,7 +704,7 @@ export function snmpTrapTargetProblem(
   if (updated.community === null && original?.community !== MASKED_SECRET) return { key: "communityRequired", values: {} };
   if (updated.community === MASKED_SECRET) return { key: "communityMasked", values: {} };
   const range = capabilities.features.trap_target.port_range;
-  if (!inRange(draft.port, range)) return { key: "portRange", values: { min: range.min, max: range.max } };
+  if (!inRange(updated.port ?? "", range)) return { key: "portRange", values: { min: range.min, max: range.max } };
   return null;
 }
 
@@ -852,7 +844,7 @@ export type SNMPv3TrapTargetProblem =
   | { key: "addressRequired"; values: NoValues }
   | { key: "addressInvalid"; values: { value: string } }
   | { key: "addressExists"; values: { address: string } }
-  | { key: "portRange"; values: NumericRange }
+  | { key: "portRange"; values: NumberRange }
   | { key: "authRekeyRequired"; values: { address: string } }
   | { key: "privacyRekeyRequired"; values: { address: string } }
   | CredentialProblem;
@@ -882,7 +874,7 @@ export function snmpV3TrapTargetProblem(
     return { key: "addressExists", values: { address: updated.address } };
   }
   const v3 = capabilities.features.v3;
-  if (!inRange(draft.port, v3.port_range)) {
+  if (!inRange(updated.port ?? "", v3.port_range)) {
     return { key: "portRange", values: { min: v3.port_range.min, max: v3.port_range.max } };
   }
   const min = v3.password_min_length;
@@ -912,7 +904,9 @@ export function snmpV3TrapTargetProblem(
 /**
  * A single-value leaf: a set replaces the stored value, a cleared leaf is
  * deleted (only when one is stored). `target` is the op's leading arguments
- * (`name` or `view,oid`), or null for a global leaf.
+ * (`name` or `view,oid`), or null for a global leaf. Text leaves compare as
+ * stored; a whole-number leaf passes its stored side through `wholeOrNull`
+ * at the call, as the draft normalizer did for the typed side.
  */
 function leaf(
   ops: BatchOperation[],
@@ -1007,7 +1001,7 @@ export function snmpGeneralSaveOps(original: SNMPConfig, updated: SNMPGeneralSet
       "set_mib_interface_max",
       "delete_mib_interface_max",
       null,
-      original.mib_interface_max,
+      wholeOrNull(original.mib_interface_max),
       updated.mib_interface_max,
     );
   }
@@ -1022,7 +1016,7 @@ export function snmpListenAddressSaveOps(
   const address = updated.address;
   if (!address) return ops;
   if (original === null) ops.push({ op: "set_listen_address", value: address });
-  leaf(ops, "set_listen_address_port", "delete_listen_address_port", address, original?.port, updated.port);
+  leaf(ops, "set_listen_address_port", "delete_listen_address_port", address, wholeOrNull(original?.port), updated.port);
   return ops;
 }
 
@@ -1071,7 +1065,7 @@ export function snmpTrapTargetSaveOps(original: SNMPTrapTarget | null, updated: 
   if (updated.community !== null && updated.community !== MASKED_SECRET) {
     ops.push({ op: "set_trap_target_community", value: `${address},${updated.community}` });
   }
-  leaf(ops, "set_trap_target_port", "delete_trap_target_port", address, original?.port, updated.port);
+  leaf(ops, "set_trap_target_port", "delete_trap_target_port", address, wholeOrNull(original?.port), updated.port);
   return ops;
 }
 
@@ -1207,7 +1201,7 @@ export function snmpV3TrapTargetSaveOps(
     original?.protocol,
     updated.protocol,
   );
-  leaf(ops, "set_v3_trap_target_port", "delete_v3_trap_target_port", address, original?.port, updated.port);
+  leaf(ops, "set_v3_trap_target_port", "delete_v3_trap_target_port", address, wholeOrNull(original?.port), updated.port);
   leaf(
     ops,
     "set_v3_trap_target_auth_type",
