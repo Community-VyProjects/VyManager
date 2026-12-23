@@ -15,7 +15,7 @@ import { isIPv4Address } from "../validators/ipv4-address";
 import { isIPv6Prefix } from "../validators/ipv6-prefix";
 import { canonicalPrefix } from "../validators/ip-address";
 import { ANY_WHOLE, inRange, wholeText, type NumberRange } from "../validators/number-range";
-import { pimRange, rangeProblem, wholeLeaf } from "./pim-save-ops";
+import { leaf, pimRange, rangeProblem, wholeLeaf } from "./pim-save-ops";
 
 type Op = Ospfv3BatchOperation;
 type Scalar = string | number | null | undefined;
@@ -31,23 +31,6 @@ export function ospfv3Text(value: Scalar): string {
 function ospfv3Num(value: Scalar): string | null {
   const text = ospfv3Text(value);
   return text === "" ? null : text;
-}
-
-function withTarget(target: string | undefined, value?: string): string | undefined {
-  if (target === undefined) return value;
-  return value === undefined ? target : `${target},${value}`;
-}
-
-/** Set a single-value leaf when it changed, delete it when it was cleared. */
-function leaf(ops: Op[], setOp: string, deleteOp: string, target: string | undefined, before: Scalar, after: Scalar): void {
-  const b = ospfv3Num(before);
-  const a = ospfv3Num(after);
-  if (a === b) return;
-  if (a === null) {
-    ops.push(target === undefined ? { op: deleteOp } : { op: deleteOp, value: target });
-  } else {
-    ops.push({ op: setOp, value: withTarget(target, a) });
-  }
 }
 
 /** Set or delete a valueless leaf when the flag changed. */

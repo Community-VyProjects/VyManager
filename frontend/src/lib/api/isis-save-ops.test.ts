@@ -50,6 +50,7 @@ import {
   isisTeForm,
   isisTeOps,
   isisTeProblem,
+  isisTiebreakerIndex,
   isisTiebreakerOps,
   isisTiebreakerProblem,
   isisTimersForm,
@@ -67,6 +68,7 @@ import {
 } from "./isis-save-ops";
 import { apiClient } from "./client";
 import {
+  IsisService,
   isisService,
   type BatchOperation,
   type IsisGlobalConfig,
@@ -1405,6 +1407,33 @@ describe("zero-padded whole numbers", () => {
     assert.equal(isisTiebreakerProblem([], "downstream", "0255", "level-1"), null);
     assert.equal(isisTiebreakerProblem([], "downstream", "00000000001", "level-1"), null);
     for (const bad of ["0256", "000"]) assert.equal(isisTiebreakerProblem([], "downstream", bad, "level-1")?.key, "range", bad);
+  });
+
+  it("a level added under a stored padded index is set on that index as stored", () => {
+    const stored = [
+      { tb_type: "downstream", index: "007", level: "level-1" },
+      { tb_type: "node-protecting", index: "08", level: "level-1" },
+    ];
+    assert.equal(isisTiebreakerProblem(stored, "downstream", "7", "level-2"), null);
+    assert.equal(isisTiebreakerIndex(stored, "downstream", " 7 "), "007");
+    assert.deepEqual(isisTiebreakerOps("set", "downstream", "7", "level-2", stored), [
+      { op: "set_frr_lfa_tiebreaker_index", value: "downstream,007,level-2" },
+    ]);
+    // Another type's index with that number is not this node; a new index is sent as its number.
+    assert.equal(isisTiebreakerIndex(stored, "downstream", "008"), "8");
+    assert.deepEqual(isisTiebreakerOps("set", "downstream", "0009", "level-1", stored), [
+      { op: "set_frr_lfa_tiebreaker_index", value: "downstream,9,level-1" },
+    ]);
+  });
+
+  it("the service passes the loaded tiebreakers to the set", async () => {
+    const sent: unknown[] = [];
+    const service = new IsisService(async (operations) => {
+      sent.push(operations);
+      return { success: true, data: null, error: null };
+    });
+    await service.addFrrTiebreaker([{ tb_type: "downstream", index: "007", level: "level-1" }], "downstream", "7", "level-2");
+    assert.deepEqual(sent, [[{ op: "set_frr_lfa_tiebreaker_index", value: "downstream,007,level-2" }]]);
   });
 
   it("removing a stored tiebreaker addresses the node as stored", () => {

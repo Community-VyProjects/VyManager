@@ -222,22 +222,45 @@ describe("shared range check", () => {
   it("checks a BGP route distinguisher or target with the shared range check", () => {
     const source = read("src/lib/api/bgp-save-ops.ts");
     assert.doesNotMatch(source, /function u32\b/);
-    // No number compared with a bound in either operand order, no digit cap, no parseInt: the
-    // whole-number test and both bounds are the shared helper's.
-    assert.doesNotMatch(source, /(Number|parseInt)\([^)]*\)\s*[<>]=?|[<>]=?\s*(Number|parseInt)\(|\\d\{1,/);
+    // No number compared with a bound in either operand order (an arrow's `=>` is not a compare), and
+    // no digit cap: the whole-number test and both bounds are the shared helper's.
+    const compare = /(Number|parseInt|parseWhole)\([^)]*\)\s*[<>]=?|(?<!=)[<>]=?\s*(Number|parseInt|parseWhole)\(|(\\d|\[0-9\])\{1,/;
+    assert.doesNotMatch(source, compare);
+    for (const copy of ["Number(v) <= max", "max >= parseInt(v, 10)", "parseWhole(x) <= max", "/^[0-9]{1,10}$/", "/^\\d{1,10}$/"]) {
+      assert.match(copy, compare, copy);
+    }
+    assert.doesNotMatch("rows.sort((a, b) => Number(a) - Number(b)).map((v) => Number(v))", compare);
     assert.match(source, /if \(!inRange\(head, U32\)\) return false;\n\s*return inRange\(tail, inRange\(head, U16\) \? U32 : U16\);/);
   });
 });
 
 describe("shared whole-number normalizer", () => {
-  // Every file that reads a typed whole number through the shared `wholeText` (or its blank-is-null
-  // form `wholeOrNull`, or pim-save-ops' `wholeLeaf` over it).
+  // The save-ops (and the BGP ranges module) that read a typed whole number through the shared
+  // `wholeText`, its blank-is-null form `wholeOrNull`, or pim-save-ops' `wholeLeaf` over it. The two
+  // dialogs that pass it as a chip compare key are locked in multi-value-input.test.ts.
   const CALLERS = [
     "router-advert", "openfabric", "high-availability", "tftp-server", "ssh",
     "pim", "pim6", "nhrp", "vrf-rpki", "nat64", "ospf", "ospfv3", "isis", "qos",
     "access-list", "babel", "conntrack-sync", "console-server", "dhcpv6-server", "dns-forwarding", "mpls",
     "prefix-list", "snmp", "traffic-engineering", "vpp", "bgp",
   ].map((name) => `src/lib/api/${name}-save-ops.ts`).concat("src/lib/api/bgp-ranges.ts");
+
+  // The shapes of a private copy:
+  const COPIES = [
+    // `String(Number(x))` behind a digit test of the same value;
+    /\.test\((\w+)\) \? String\(Number\(\1\)\)/,
+    // `parseWhole(x)` turned back into text when it is a number;
+    /Number\.isNaN\((\w+)\) \? [^:]+ : String\(\1\)/,
+    // a regex that removes leading zeros;
+    /replace\(\/\^0[+*]/,
+    // a function whose whole body renames the shared helper (with a trim or `String()` at most);
+    /\{\s*return whole(Text|OrNull)\((\w+\()?\w+\)?\)( \|\| null)?;\s*\}/,
+    // the helpers declared again, as a function or an arrow.
+    /(function|const) (wholeText|wholeOrNull|wholeLeaf)\b/,
+  ];
+  // The one home of each helper. power-schedule.ts reads the minutes of a clock time (`05` of
+  // `12:05`) with a zero-stripping regex: a parse of a fixed two-digit field, not a typed whole number.
+  const HOMES = ["src/lib/validators/number-range.ts", "src/lib/api/pim-save-ops.ts", "src/lib/api/power-schedule.ts"];
 
   /** Every source file under `dir`, tests left out. */
   function sources(dir: string): string[] {
@@ -256,20 +279,19 @@ describe("shared whole-number normalizer", () => {
     const files = [...sources("src/lib"), ...sources("src/components")];
     assert.ok(files.length > 500);
     for (const file of files) {
-      if (file === "src/lib/validators/number-range.ts") continue;
+      if (HOMES.includes(file)) continue;
       const source = read(file);
-      assert.doesNotMatch(source, /function (wholeText|wholeOrNull)\b/, file);
-      // `String(Number(x))` behind a digit test of the same value.
-      assert.doesNotMatch(source, /\.test\((\w+)\) \? String\(Number\(\1\)\)/, file);
-      // `parseWhole(x)` turned back into text when it is a number.
-      assert.doesNotMatch(source, /Number\.isNaN\((\w+)\) \? [^:]+ : String\(\1\)/, file);
-      // A regex that removes leading zeros. power-schedule.ts reads the minutes of a clock time
-      // (`05` of `12:05`) that way: a parse of a fixed two-digit field, not a typed whole number.
-      if (file !== "src/lib/api/power-schedule.ts") assert.doesNotMatch(source, /replace\(\/\^0[+*]/, file);
+      for (const copy of COPIES) assert.doesNotMatch(source, copy, file);
     }
+    // The homes hold exactly their own declarations.
+    const shared = read("src/lib/validators/number-range.ts");
+    assert.equal(shared.match(/(function|const) (wholeText|wholeOrNull|wholeLeaf)\b/g)?.join(), "function wholeText,function wholeOrNull");
+    const pim = read("src/lib/api/pim-save-ops.ts");
+    assert.equal(pim.match(/(function|const) (wholeText|wholeOrNull|wholeLeaf)\b/g)?.join(), "function wholeLeaf");
+    for (const copy of COPIES.slice(0, 4)) assert.doesNotMatch(pim, copy);
   });
 
-  it("the patterns above catch the copies this replaced", () => {
+  it("the copy shapes catch the copies this replaced", () => {
     const copies = [
       'return /^\\d+$/.test(trimmed) ? String(Number(trimmed)) : trimmed;',
       'return /^\\d{1,10}$/.test(text) ? String(Number(text)) : text;',
@@ -277,12 +299,20 @@ describe("shared whole-number normalizer", () => {
       'return n === null || Number.isNaN(n) ? t : String(n);',
       'return /^\\d+$/.test(text) ? text.replace(/^0+(?=\\d)/, "") : text;',
       'return text.replace(/^0*(\\d)/, "$1");',
+      'function ospfWhole(value: Scalar): string {\n  return wholeText(ospfText(value));\n}',
+      'function whole(value: string): string | null {\n  return wholeText(value) || null;\n}',
+      'function vlanId(value: string): string {\n  return wholeText(value);\n}',
+      'function wholeLeaf(ops: Op[]): void {',
+      'const wholeText = (value: string) => value;',
     ];
-    const patterns = [
-      /\.test\((\w+)\) \? String\(Number\(\1\)\)/,
-      /Number\.isNaN\((\w+)\) \? [^:]+ : String\(\1\)/,
-      /replace\(\/\^0[+*]/,
-    ];
-    for (const copy of copies) assert.ok(patterns.some((pattern) => pattern.test(copy)), copy);
+    for (const copy of copies) assert.ok(COPIES.some((shape) => shape.test(copy)), copy);
+    // A call inside a larger body is not a copy.
+    for (const fine of [
+      'return { port: wholeOrNull(draft.port) };',
+      'return wholeText(text(value)) === wholeText(stored) ? null : value;',
+      'if (x) { return leaf(ops, wholeText(a), wholeText(b)); }',
+    ]) {
+      assert.ok(!COPIES.some((shape) => shape.test(fine)), fine);
+    }
   });
 });

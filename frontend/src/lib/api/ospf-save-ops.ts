@@ -1,6 +1,6 @@
 import { isIPv4Address } from "../validators/ipv4-address";
 import { inRange, wholeText, type NumberRange } from "../validators/number-range";
-import { wholeLeaf } from "./pim-save-ops";
+import { leaf, wholeLeaf } from "./pim-save-ops";
 import type {
   OspfAccessList,
   OspfArea,
@@ -40,30 +40,6 @@ export function ospfText(value: Scalar): string {
 function ospfNum(value: Scalar): string | null {
   const text = ospfText(value);
   return text === "" ? null : text;
-}
-
-function withTarget(target: string | undefined, value?: string): string | undefined {
-  if (target === undefined) return value;
-  return value === undefined ? target : `${target},${value}`;
-}
-
-/** Set a single-value leaf when it changed, delete it when it was cleared. */
-function leaf(
-  ops: Op[],
-  setOp: string,
-  deleteOp: string,
-  target: string | undefined,
-  before: Scalar,
-  after: Scalar,
-): void {
-  const b = ospfNum(before);
-  const a = ospfNum(after);
-  if (a === b) return;
-  if (a === null) {
-    ops.push(target === undefined ? { op: deleteOp } : { op: deleteOp, value: target });
-  } else {
-    ops.push({ op: setOp, value: withTarget(target, a) });
-  }
 }
 
 /** Set or delete a valueless leaf when the flag changed. */

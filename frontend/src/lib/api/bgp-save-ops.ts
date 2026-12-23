@@ -20,7 +20,7 @@ import {
   remoteAsWords,
   type NeighborAfRangeField,
 } from "./bgp-ranges";
-import { inRange, wholeText, type NumberRange } from "../validators/number-range";
+import { inRange, wholeOrNull, wholeText, type NumberRange } from "../validators/number-range";
 import { isIPv4Address } from "../validators/ipv4-address";
 import { canonicalPrefix, isFamilyPrefix, isIPAddress } from "../validators/ip-address";
 
@@ -370,7 +370,8 @@ export function bgpNeighborInterfaceForm(iface: BgpNeighborInterface | null | un
 /** The interface node a form writes (null removes it). */
 export function bgpNeighborInterfaceFromForm(form: BgpNeighborInterfaceForm): BgpNeighborInterface | null {
   if (form.mode === "none") return null;
-  const remoteAs = text(form.remoteAs) || null;
+  // A number in one spelling (`065000` is `65000`); a word (`internal`, `external`, `auto`) as typed.
+  const remoteAs = wholeOrNull(form.remoteAs);
   const peerGroup = text(form.peerGroup) || null;
   return form.mode === "v6only"
     ? { remote_as: null, peer_group: null, v6only: true, v6only_remote_as: remoteAs, v6only_peer_group: peerGroup }
@@ -469,12 +470,13 @@ export function bgpNeighborInterfaceOps(
     if (after) sets.push({ op: `set_neighbor_interface_${name}`, value: `${address},${after}` });
     else deletes.push({ op: `delete_neighbor_interface_${name}`, value: address });
   };
-  leaf(was.remote_as, updated.remote_as, "remote_as");
+  // The remote-as compares as `wholeText` on both sides: a stored `065000` against `65000` is no change.
+  leaf(wholeText(was.remote_as), wholeText(updated.remote_as), "remote_as");
   leaf(was.peer_group, updated.peer_group, "peer_group");
   if (was.v6only && !updated.v6only) {
     deletes.push({ op: "delete_neighbor_interface_v6only", value: address });
   } else {
-    leaf(was.v6only_remote_as, updated.v6only_remote_as, "v6only_remote_as");
+    leaf(wholeText(was.v6only_remote_as), wholeText(updated.v6only_remote_as), "v6only_remote_as");
     leaf(was.v6only_peer_group, updated.v6only_peer_group, "v6only_peer_group");
   }
   return [...deletes, ...sets];

@@ -1170,7 +1170,7 @@ describe("whole-number leaves", () => {
   const PADDED_V3TRAP: SNMPv3TrapTarget = { ...V3TRAP, port: "0162" };
   const PADDED_CONFIG: SNMPConfig = { ...CONFIG, mib_interface_max: "064" };
 
-  it("a stored padded value saved untouched sends nothing and is not checked", () => {
+  it("a stored padded value saved untouched sends nothing", () => {
     assert.deepEqual(saveListen(PADDED_LISTEN, {}), []);
     assert.deepEqual(saveTrap(PADDED_TRAP, {}), []);
     assert.deepEqual(saveV3Trap(PADDED_V3TRAP, {}), []);
