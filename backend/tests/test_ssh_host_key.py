@@ -398,8 +398,7 @@ def test_container_ssh_passes_instance_and_hides_key_material(monkeypatch):
         raise ssh.SshHostKeyRejected()
 
     monkeypatch.setattr(container_router, "request_scoped_conn", scoped)
-    monkeypatch.setattr(container_router, "decrypt_private_key", lambda *args: b"pem")
-    monkeypatch.setattr(container_router.asyncssh, "import_private_key", lambda pem: "client-key")
+    monkeypatch.setattr(container_router, "open_private_key", lambda *args: "client-key")
     monkeypatch.setattr(container_router, "connect_ssh", reject)
 
     request = SimpleNamespace(state=SimpleNamespace(
@@ -531,8 +530,7 @@ def test_console_and_monitoring_pin_and_report_a_changed_key(monkeypatch):
     )
     monkeypatch.setattr(console_router, "ws_org_conn", org_conn)
     monkeypatch.setattr(console_router, "check_permission", allow)
-    monkeypatch.setattr(console_router, "decrypt_private_key", lambda *args: b"pem")
-    monkeypatch.setattr(console_router.asyncssh, "import_private_key", lambda pem: "client-key")
+    monkeypatch.setattr(console_router, "open_private_key", lambda *args: "client-key")
     monkeypatch.setattr(console_router, "connect_ssh", reject)
     _run(console_router.websocket_console(console_socket))
     assert calls[0]["instance_id"] == "inst-9"
@@ -557,10 +555,7 @@ def test_console_and_monitoring_pin_and_report_a_changed_key(monkeypatch):
     )
     monkeypatch.setattr(monitoring_router, "ws_org_conn", org_conn)
     monkeypatch.setattr(monitoring_router, "check_permission", allow)
-    monkeypatch.setattr(monitoring_router, "decrypt_private_key", lambda *args: b"pem")
-    monkeypatch.setattr(
-        monitoring_router.asyncssh, "import_private_key", lambda pem: "client-key",
-    )
+    monkeypatch.setattr(monitoring_router, "open_private_key", lambda *args: "client-key")
     monkeypatch.setattr(monitoring_router, "build_command", lambda name, params: "show interfaces")
     monkeypatch.setattr(monitoring_router, "connect_ssh", reject)
     _run(monitoring_router.websocket_monitor(monitor_socket))
@@ -579,6 +574,77 @@ def _done(value):
     async def inner(*args, **kwargs):
         return value
     return inner()
+
+
+def test_a_stored_key_that_does_not_open_is_refused_before_any_login(monkeypatch, caplog):
+    """The three SSH users of the stored key say the same thing when it does not open (#2197)."""
+    import routers.console.console as console_router
+    import routers.monitoring.monitoring as monitoring_router
+
+    # Not a ciphertext of this server's SSH_ENCRYPTION_KEY: open_private_key gives None.
+    monkeypatch.setenv("SSH_ENCRYPTION_KEY", "11" * 32)
+    row = {
+        "host": "10.1.1.1", "sshPort": 2222, "sshUsername": "vyos",
+        "sshEncryptedPrivKey": "ZW5j", "sshKeyNonce": "bm9uY2Vub25jZTEy", "sshKeyConfigured": True,
+    }
+
+    class _Row:
+        async def fetchrow(self, *args):
+            return row
+
+    @asynccontextmanager
+    async def conn(*args):
+        yield _Row()
+
+    async def allow(*args, **kwargs):
+        return True
+
+    async def never(**kwargs):
+        raise AssertionError("no login is tried with a key that does not open")
+
+    class _Socket:
+        def __init__(self):
+            self.sent = []
+            self.closed = False
+            self.headers = {"origin": "https://app.example"}
+
+        async def accept(self):
+            return None
+
+        async def send_json(self, payload):
+            self.sent.append(payload)
+
+        async def close(self, code=None):
+            self.closed = True
+
+        async def receive_json(self):
+            return {"command": "monitor_interfaces", "params": {}}
+
+    message = "SSH key could not be loaded. Regenerate the SSH key in instance settings."
+    for router, key in ((console_router, "message"), (monitoring_router, "data")):
+        socket = _Socket()
+        monkeypatch.setattr(router, "websocket_origin_allowed", lambda origin: True)
+        monkeypatch.setattr(
+            router, "_authenticate_websocket", lambda websocket: _done({"user_id": "user", "instance_id": "inst-9"}),
+        )
+        monkeypatch.setattr(router, "ws_org_conn", conn)
+        monkeypatch.setattr(router, "check_permission", allow)
+        monkeypatch.setattr(router, "connect_ssh", never)
+        if router is monitoring_router:
+            monkeypatch.setattr(router, "build_command", lambda name, params: "show interfaces")
+        with caplog.at_level("WARNING"):
+            _run(router.websocket_console(socket) if router is console_router else router.websocket_monitor(socket))
+        assert {"type": "error", key: message} in socket.sent and socket.closed is True
+        assert "the stored SSH key of instance inst-9 does not open" in caplog.text
+        caplog.clear()
+
+    monkeypatch.setattr(container_router, "request_scoped_conn", conn)
+    monkeypatch.setattr(container_router, "connect_ssh", never)
+    request = SimpleNamespace(state=SimpleNamespace(user={"id": "user"}, instance={"id": "inst-9"}))
+    for gate in (container_router._get_ssh_connection, container_router._require_ssh_key_configured):
+        with pytest.raises(HTTPException) as raised:
+            _run(gate(request))
+        assert (raised.value.status_code, raised.value.detail) == (409, "SSH key could not be loaded.")
 
 
 def test_message_says_how_to_reset():
@@ -689,8 +755,7 @@ def test_archive_and_container_pins_do_not_join_the_handler_transaction(monkeypa
 
     monkeypatch.setattr(container_router, "request_scoped_conn", row_conn)
     monkeypatch.setattr(container_router, "independent_org_conn", independent)
-    monkeypatch.setattr(container_router, "decrypt_private_key", lambda *args: b"pem")
-    monkeypatch.setattr(container_router.asyncssh, "import_private_key", lambda pem: "key")
+    monkeypatch.setattr(container_router, "open_private_key", lambda *args: "key")
     monkeypatch.setattr(container_router, "connect_ssh", capture_ssh)
     request = SimpleNamespace(
         state=SimpleNamespace(user={"id": "u"}, instance={"id": "inst"}, org_conn=handler),
@@ -929,57 +994,52 @@ def test_replaced_router_pin_is_dropped_only_when_the_endpoint_changes():
     assert changed.queries[0][1] == ("inst", "10.0.0.1", 22)
 
 
-def test_reset_refuses_a_caller_who_is_not_site_admin(monkeypatch):
+class _HostKeyConn:
+    """The instance row of the host-key reset, and the pins it deletes."""
+
+    def __init__(self, org_id="org-mine"):
+        self.org_id = org_id
+        self.deleted = []
+
+    async def fetchrow(self, query, *args):
+        return {"instance_id": args[0], "site_id": "site-1", "org_id": self.org_id}
+
+    async def execute(self, query, *args):
+        self.deleted.append((query, args))
+
+
+def _host_key_reset(monkeypatch, conn, admin=True):
     import fastapi_permissions
     import routers.monitoring.monitoring as monitoring_router
 
-    class _Conn:
-        async def fetchval(self, query, *args):
-            return "org-other"
-
-        async def execute(self, query, *args):
-            raise AssertionError("must not delete pins")
-
     @asynccontextmanager
     async def scoped(request):
-        yield _Conn()
+        yield conn
 
-    async def not_admin(conn, user_id):
-        return False
+    async def is_admin(db, user_id):
+        return admin
 
-    monkeypatch.setattr(fastapi_permissions, "request_scoped_conn", scoped)
-    monkeypatch.setattr(fastapi_permissions, "is_super_admin", not_admin)
+    monkeypatch.setattr(fastapi_permissions, "is_super_admin", is_admin)
+    monkeypatch.setattr(monitoring_router, "request_scoped_conn", scoped)
+    return monitoring_router
+
+
+def test_reset_refuses_a_caller_who_is_not_site_admin(monkeypatch):
+    conn = _HostKeyConn()
+    monitoring_router = _host_key_reset(monkeypatch, conn, admin=False)
     request = SimpleNamespace(state=SimpleNamespace(user={"id": "viewer"}))
     with pytest.raises(HTTPException) as raised:
         _run(monitoring_router.reset_ssh_host_key("inst-1", request))
     assert raised.value.status_code == 403
+    assert conn.deleted == []
 
 
 def test_reset_refuses_a_cross_org_instance(monkeypatch):
-    import fastapi_permissions
     import org_scope
-    import routers.monitoring.monitoring as monitoring_router
 
-    deleted = []
-
-    class _Conn:
-        async def fetchval(self, query, *args):
-            return "org-other"
-
-        async def execute(self, query, *args):
-            deleted.append(query)
-
-    @asynccontextmanager
-    async def scoped(request):
-        yield _Conn()
-
-    async def is_admin(conn, user_id):
-        return True
-
+    conn = _HostKeyConn(org_id="org-other")
+    monitoring_router = _host_key_reset(monkeypatch, conn)
     monkeypatch.setattr(org_scope, "ORG_ENFORCEMENT", True)
-    monkeypatch.setattr(fastapi_permissions, "request_scoped_conn", scoped)
-    monkeypatch.setattr(fastapi_permissions, "is_super_admin", is_admin)
-    monkeypatch.setattr(monitoring_router, "request_scoped_conn", scoped)
     request = SimpleNamespace(state=SimpleNamespace(
         user={"id": "admin"},
         user_role="VIEWER",
@@ -988,33 +1048,19 @@ def test_reset_refuses_a_cross_org_instance(monkeypatch):
     with pytest.raises(HTTPException) as raised:
         _run(monitoring_router.reset_ssh_host_key("inst-foreign", request))
     assert raised.value.status_code == 404
-    assert deleted == []
+    assert conn.deleted == []
 
 
 def test_reset_endpoint_forgets_pins_for_an_admin_in_the_org(monkeypatch):
-    import fastapi_permissions
-    import routers.monitoring.monitoring as monitoring_router
-
+    conn = _HostKeyConn()
+    monitoring_router = _host_key_reset(monkeypatch, conn)
     deleted = {}
 
-    class _Conn:
-        async def fetchval(self, query, *args):
-            return "org-mine"
+    async def record(query, *args):
+        deleted["query"] = query
+        deleted["args"] = args
 
-        async def execute(self, query, *args):
-            deleted["query"] = query
-            deleted["args"] = args
-
-    @asynccontextmanager
-    async def scoped(request):
-        yield _Conn()
-
-    async def is_admin(conn, user_id):
-        return True
-
-    monkeypatch.setattr(fastapi_permissions, "request_scoped_conn", scoped)
-    monkeypatch.setattr(fastapi_permissions, "is_super_admin", is_admin)
-    monkeypatch.setattr(monitoring_router, "request_scoped_conn", scoped)
+    conn.execute = record
     request = SimpleNamespace(state=SimpleNamespace(user={"id": "admin"}))
     result = _run(monitoring_router.reset_ssh_host_key("inst-1", request))
     assert result.success is True

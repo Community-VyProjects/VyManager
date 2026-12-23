@@ -31,7 +31,7 @@ from fastapi_permissions import require_read_permission
 from org_scope import request_scoped_conn, ws_conn, ws_org_conn
 from rbac_permissions import FeatureGroup, PermissionLevel, check_permission
 from session_cookie import verify_session_cookie
-from ssh_key_manager import decrypt_private_key
+from ssh_key_manager import open_private_key
 from stream_auth import watch_stream_revocation
 from trusted_origins import websocket_origin_allowed
 from utils.ssh import SshHostKeyRejected, connect as connect_ssh
@@ -238,22 +238,9 @@ async def websocket_console(websocket: WebSocket):
 
         ssh_username = instance["sshUsername"] or "vyos"
 
-        try:
-            private_key_pem = decrypt_private_key(
-                instance["sshEncryptedPrivKey"],
-                instance["sshKeyNonce"],
-                instance_id,
-            )
-
-            private_key = asyncssh.import_private_key(
-                private_key_pem.decode("utf-8")
-            )
-
-        except Exception:
-            logger.exception(
-                "Console: failed to decrypt SSH private key for instance %s",
-                instance_id,
-            )
+        private_key = open_private_key(instance["sshEncryptedPrivKey"], instance["sshKeyNonce"], instance_id)
+        if private_key is None:
+            logger.warning("Console: the stored SSH key of instance %s does not open", instance_id)
 
             await websocket.send_json({
                 "type": "error",

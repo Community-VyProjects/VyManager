@@ -6,8 +6,10 @@ Integrates with the session-based architecture to check user permissions
 on their active VyOS instance.
 """
 
+import contextlib
+
 from fastapi import Request, HTTPException
-from typing import Optional
+from typing import Any, Optional
 
 import candidate_state
 from org_scope import org_id_from_state, request_scoped_conn
@@ -219,21 +221,33 @@ async def has_permission(request: Request, feature: FeatureGroup, level: Permiss
         return False
 
 
-async def require_super_admin(request: Request) -> None:
+# The methods that only read: a read-only API token may call an admin route with these.
+_READ_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+
+
+async def require_super_admin(request: Request, conn: Optional[Any] = None) -> None:
     """
     Require user to be a Site ADMIN.
     Used for User Management and Site/Instance management endpoints.
 
+    A read-only API token is refused for every other method than a read
+    (``reject_read_only_token``), as ``require_permission`` refuses it for
+    WRITE. ``conn`` is a connection the caller already holds; without one the
+    role is read on the request's scoped connection.
+
     Raises:
         HTTPException(401): If user is not authenticated
-        HTTPException(403): If user is not a Site ADMIN
+        HTTPException(403): If user is not a Site ADMIN, or a read-only token asks to write
     """
     user = getattr(request.state, "user", None)
     if not user:
         raise HTTPException(status_code=401, detail="Not authenticated")
+    if getattr(request, "method", None) not in _READ_METHODS:
+        reject_read_only_token(request)
 
-    async with request_scoped_conn(request) as conn:
-        if not await is_super_admin(conn, user["id"]):
+    async with contextlib.AsyncExitStack() as stack:
+        db = conn if conn is not None else await stack.enter_async_context(request_scoped_conn(request))
+        if not await is_super_admin(db, user["id"]):
             raise HTTPException(
                 status_code=403,
                 detail="Insufficient permissions. Site ADMIN role required."

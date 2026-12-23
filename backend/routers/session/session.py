@@ -30,6 +30,7 @@ from session_cookie import get_session_cookie, verify_session_cookie
 import appliance_mode
 import commit_confirm_state
 from fastapi_permissions import reject_read_only_token, require_super_admin
+from managed_instance import managed_instance
 from rbac_permissions import is_super_admin
 from backup_crypto import (
     encrypt_backup,
@@ -1517,37 +1518,6 @@ class ApiCertificateResponse(BaseModel):
     fingerprint: Optional[str] = None
 
 
-async def _managed_instance(
-    request: Request, conn: asyncpg.Connection, instance_id: str, lock: bool = False,
-) -> asyncpg.Record:
-    """The endpoint of an instance a site ADMIN of its organization asks about; 403 or 404 otherwise.
-
-    With ``lock`` the row is held until the unit of work ends: an update of the
-    instance that is not committed yet is waited for, and none is applied meanwhile.
-    """
-    if not hasattr(request.state, "user") or not request.state.user:
-        raise HTTPException(status_code=401, detail="Not authenticated")
-    user_role = await conn.fetchval(
-        "SELECT role FROM users WHERE id = $1",
-        request.state.user["id"],
-    )
-    if user_role != "ADMIN":
-        raise HTTPException(
-            status_code=403,
-            detail="Only site ADMIN users can manage an instance's API certificate",
-        )
-    instance = await conn.fetchrow(
-        'SELECT i.host, i.port, s."orgId" AS org_id'
-        ' FROM instances i JOIN sites s ON i."siteId" = s.id WHERE i.id = $1'
-        + (" FOR UPDATE OF i" if lock else ""),
-        instance_id,
-    )
-    if instance is None or instance["org_id"] is None:
-        raise HTTPException(status_code=404, detail="Instance not found")
-    await assert_row_in_acting_org(request, conn, instance["org_id"])
-    return instance
-
-
 def _require_pins_loaded() -> None:
     """503 while the pins are being read: none is known then, and a reset would not reach the table."""
     if not api_cert.loaded():
@@ -1562,7 +1532,7 @@ async def get_api_certificate(request: Request, instance_id: str, conn: asyncpg.
     Only site ADMIN users can read it.
     """
     try:
-        instance = await _managed_instance(request, conn, instance_id)
+        instance = await managed_instance(request, conn, instance_id)
         _require_pins_loaded()
         return ApiCertificateResponse(
             fingerprint=api_cert.pinned(instance_id, instance["host"], instance["port"]),
@@ -1582,10 +1552,9 @@ async def reset_api_certificate(request: Request, instance_id: str, conn: asyncp
     Only site ADMIN users can reset it. The next connection to the router
     accepts the certificate it presents.
     """
-    reject_read_only_token(request)
     try:
         # The address the instance is at, not one a move still being committed leaves: that pin stays.
-        instance = await _managed_instance(request, conn, instance_id, lock=True)
+        instance = await managed_instance(request, conn, instance_id, lock=True)
         _require_pins_loaded()
         await api_cert.forget(instance_id, instance["host"], instance["port"])
         return ApiResponse(success=True, message="API certificate pin removed")
@@ -2322,7 +2291,6 @@ async def set_two_factor_policy(
     conn: asyncpg.Connection = Depends(org_conn_admin),
 ):
     """Admin toggle: password users in this org must enroll 2FA."""
-    reject_read_only_token(request)
     await require_super_admin(request)
     org_id = pick_two_factor_policy_org(
         getattr(request.state, "acting_org_id", None),

@@ -31,7 +31,6 @@ from typing import (
 
 import asyncssh
 import requests
-from cryptography.exceptions import InvalidTag
 from fastapi import HTTPException
 from starlette.concurrency import run_in_threadpool
 
@@ -40,7 +39,8 @@ import commit_confirm_state
 import config_commits
 import device_keys
 from config_candidate import kinds, tree
-from ssh_key_manager import decrypt_private_key, generate_keypair
+from managed_instance import write_ssh_key
+from ssh_key_manager import Keypair, generate_keypair, open_private_key
 from utils.ssh import SshHostKeyRejected, connect as connect_ssh
 from vyos_builders.base import BatchBuilder
 from vyos_builders.https import HTTPSBatchBuilder
@@ -93,18 +93,9 @@ Config = Dict[str, Any]
 # Opens a short database connection that may read and write the instance's row, committed when it is left.
 OpenConn = Callable[[], AsyncContextManager[Any]]
 # The columns of an instance row a ``Row`` is made from (``Row.of``).
-ROW_COLUMNS = 'id, host, "sshPort", "sshUsername", "sshPublicKey", "sshEncryptedPrivKey", "sshKeyNonce", "sshKeyConfigured"'
+ROW_COLUMNS = 'id AS instance_id, host, "sshPort", "sshUsername", "sshPublicKey", "sshEncryptedPrivKey", "sshKeyNonce", "sshKeyConfigured"'
 # What to send to a router, given its config as read with its write lock held; nothing: nothing is sent.
 Decide = Callable[[Config], Operations]
-
-
-@dataclass(frozen=True)
-class Keypair:
-    """An instance's SSH keypair as the row stores it (``ssh_key_manager.generate_keypair``)."""
-
-    public_key: str
-    encrypted_private_key: str
-    nonce: str
 
 
 @dataclass(frozen=True)
@@ -124,7 +115,7 @@ class Row:
     def of(cls, record: Any) -> "Row":
         """The row of a database record that holds ``ROW_COLUMNS``."""
         return cls(
-            instance_id=record["id"],
+            instance_id=record["instance_id"],
             host=record["host"],
             ssh_port=record["sshPort"],
             ssh_username=record["sshUsername"] or None,
@@ -217,13 +208,6 @@ class Store(Protocol):
         ...
 
 
-# The row a write is for: still the instance, at the address and with the key and SSH user, the run read.
-_AS_READ = (
-    'id = $1 AND host = $2 AND "sshPort" = $3 '
-    'AND "sshPublicKey" IS NOT DISTINCT FROM $4 AND COALESCE("sshUsername", \'\') = $5'
-)
-
-
 class RowStore:
     """``Store`` on the instance row: each write is a short unit of work of its own.
 
@@ -233,32 +217,19 @@ class RowStore:
     def __init__(self, unit_of_work: OpenConn) -> None:
         self._unit_of_work = unit_of_work
 
-    async def _write(self, row: Row, assignments: str, *values: Optional[str]) -> bool:
-        """Set these columns (parameters from ``$6``) on the row if it is still as ``row`` says."""
-        async with self._unit_of_work() as conn:
-            written = await conn.fetchval(
-                f'UPDATE instances SET {assignments}, "updatedAt" = NOW() WHERE {_AS_READ} RETURNING id',
-                row.instance_id, row.host, row.ssh_port, row.public_key, row.ssh_username or "", *values,
-            )
-        return written is not None
-
     async def save_keypair(self, row: Row, keypair: Keypair) -> bool:
-        return await self._write(
-            row,
-            '"sshPublicKey" = $6, "sshEncryptedPrivKey" = $7, "sshKeyNonce" = $8, '
-            '"sshKeyConfigured" = false, "sshUsername" = $9',
-            keypair.public_key, keypair.encrypted_private_key, keypair.nonce, MANAGED_USER,
-        )
+        async with self._unit_of_work() as conn:
+            return await write_ssh_key(
+                conn, row.instance_id, keypair=keypair, configured=False, username=MANAGED_USER, as_read=row,
+            )
 
     async def key_works(self, row: Row) -> bool:
-        return await self._write(row, '"sshKeyConfigured" = true, "sshUsername" = $6', MANAGED_USER)
+        async with self._unit_of_work() as conn:
+            return await write_ssh_key(conn, row.instance_id, configured=True, username=MANAGED_USER, as_read=row)
 
     async def clear_key(self, row: Row) -> bool:
-        return await self._write(
-            row,
-            '"sshPublicKey" = NULL, "sshEncryptedPrivKey" = NULL, "sshKeyNonce" = NULL, '
-            '"sshKeyConfigured" = false, "sshUsername" = NULL',
-        )
+        async with self._unit_of_work() as conn:
+            return await write_ssh_key(conn, row.instance_id, keypair=None, configured=False, username=None, as_read=row)
 
 
 # ============================================================================
@@ -552,19 +523,14 @@ def apply(service: VyOSService, actor: commit_confirm_state.Actor, decide: Decid
 
 
 def _private_key(row: Row) -> Optional[asyncssh.SSHKey]:
-    """The private key the row stores, ready for a login; None when it stores none that opens.
+    """The private key the row stores, ready for a login; None unless it stores a whole keypair that opens.
 
-    A key that was encrypted under another master key, a damaged one, and
-    any key while ``SSH_ENCRYPTION_KEY`` is missing or malformed do not open.
+    What does not open is said by ``ssh_key_manager.open_private_key``.
     """
     keypair = row.keypair
     if keypair is None:
         return None
-    try:
-        pem = decrypt_private_key(keypair.encrypted_private_key, keypair.nonce, row.instance_id)
-        return asyncssh.import_private_key(pem.decode("utf-8"))
-    except (ValueError, InvalidTag, asyncssh.KeyImportError):
-        return None
+    return open_private_key(keypair.encrypted_private_key, keypair.nonce, row.instance_id)
 
 
 def usable_keypair(row: Row) -> Optional[Keypair]:

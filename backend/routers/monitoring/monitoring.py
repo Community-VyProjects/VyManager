@@ -20,15 +20,15 @@ from pydantic import BaseModel, Field
 
 from monitoring_commands import build_command, get_available_commands
 from rbac_permissions import FeatureGroup, check_permission, PermissionLevel
-from fastapi_permissions import require_read_permission, require_super_admin
+from fastapi_permissions import require_read_permission
+from managed_instance import NOT_FOUND, managed_instance, write_ssh_key
 from org_scope import (
-    assert_row_in_acting_org,
     request_scoped_conn,
     ws_conn,
     ws_org_conn,
 )
 from session_cookie import verify_session_cookie
-from ssh_key_manager import decrypt_private_key, generate_keypair
+from ssh_key_manager import Keypair, generate_keypair, open_private_key
 from stream_auth import watch_stream_revocation
 from trusted_origins import websocket_origin_allowed
 from utils.ssh import SshHostKeyRejected, connect as connect_ssh, forget_instance_pins
@@ -83,73 +83,26 @@ class CommandsListResponse(BaseModel):
 # SSH Key Management Endpoints (instance-id based, site ADMIN required)
 # ============================================================================
 
-async def _assert_instance_in_acting_org(request, conn, instance_id: str) -> None:
-    """Confirm a path instance_id belongs to the caller's organization.
-
-    These SSH-key endpoints take an instance id in the path rather than the
-    caller's active instance, so the id must be org-checked directly.
-    """
-    org_id = await conn.fetchval(
-        'SELECT s."orgId" FROM instances i'
-        ' JOIN sites s ON i."siteId" = s.id WHERE i.id = $1',
-        instance_id,
-    )
-    if org_id is None:
-        raise HTTPException(status_code=404, detail="Instance not found")
-    await assert_row_in_acting_org(request, conn, org_id)
-
-
 @router.post("/instances/{instance_id}/ssh-key/generate", response_model=SSHKeyGenerateResponse)
 async def generate_ssh_key(instance_id: str, request: Request):
     """Generate a new SSH keypair for an instance. Requires site ADMIN."""
-    await require_super_admin(request)
-
-    keypair = generate_keypair(instance_id)
-
     async with request_scoped_conn(request) as conn:
-        await _assert_instance_in_acting_org(request, conn, instance_id)
-        updated = await conn.fetchval(
-            """
-            UPDATE instances
-            SET "sshPublicKey" = $1,
-                "sshEncryptedPrivKey" = $2,
-                "sshKeyNonce" = $3,
-                "sshKeyConfigured" = false,
-                "updatedAt" = NOW()
-            WHERE id = $4
-            RETURNING id
-            """,
-            keypair["public_key"],
-            keypair["encrypted_private_key"],
-            keypair["nonce"],
-            instance_id,
-        )
-        if not updated:
-            raise HTTPException(status_code=404, detail="Instance not found")
+        await managed_instance(request, conn, instance_id, lock=True)
+        keypair = Keypair(**generate_keypair(instance_id))
+        if not await write_ssh_key(conn, instance_id, keypair=keypair, configured=False):
+            raise HTTPException(status_code=404, detail=NOT_FOUND)
 
     return SSHKeyGenerateResponse(
         success=True,
-        public_key=keypair["public_key"],
+        public_key=keypair.public_key,
     )
 
 
 @router.get("/instances/{instance_id}/ssh-key/status", response_model=SSHKeyResponse)
 async def get_ssh_key_status(instance_id: str, request: Request):
     """Get SSH key status for an instance. Requires site ADMIN."""
-    await require_super_admin(request)
-
     async with request_scoped_conn(request) as conn:
-        await _assert_instance_in_acting_org(request, conn, instance_id)
-        row = await conn.fetchrow(
-            """
-            SELECT "sshPublicKey", "sshKeyConfigured", "sshPort", "sshUsername"
-            FROM instances WHERE id = $1
-            """,
-            instance_id,
-        )
-
-    if not row:
-        raise HTTPException(status_code=404, detail="Instance not found")
+        row = await managed_instance(request, conn, instance_id)
 
     return SSHKeyResponse(
         has_key=row["sshPublicKey"] is not None,
@@ -163,31 +116,14 @@ async def get_ssh_key_status(instance_id: str, request: Request):
 @router.post("/instances/{instance_id}/ssh-key/mark-configured", response_model=GenericResponse)
 async def mark_ssh_key_configured(instance_id: str, request: Request, body: MarkConfiguredRequest):
     """Mark SSH key as configured on the VyOS device. Requires site ADMIN."""
-    await require_super_admin(request)
-
     async with request_scoped_conn(request) as conn:
-        await _assert_instance_in_acting_org(request, conn, instance_id)
-        has_key = await conn.fetchval(
-            'SELECT "sshPublicKey" IS NOT NULL FROM instances WHERE id = $1',
-            instance_id,
-        )
-        if has_key is None:
-            raise HTTPException(status_code=404, detail="Instance not found")
-        if not has_key:
+        row = await managed_instance(request, conn, instance_id, lock=True)
+        if row["sshPublicKey"] is None:
             raise HTTPException(
                 status_code=400,
                 detail="No SSH key generated yet. Generate a key first.",
             )
-
-        await conn.execute(
-            """
-            UPDATE instances
-            SET "sshKeyConfigured" = $1, "updatedAt" = NOW()
-            WHERE id = $2
-            """,
-            body.configured,
-            instance_id,
-        )
+        await write_ssh_key(conn, instance_id, configured=body.configured)
 
     return GenericResponse(success=True, message="SSH key status updated")
 
@@ -195,25 +131,10 @@ async def mark_ssh_key_configured(instance_id: str, request: Request, body: Mark
 @router.delete("/instances/{instance_id}/ssh-key", response_model=GenericResponse)
 async def delete_ssh_key(instance_id: str, request: Request):
     """Remove SSH key from an instance. Requires site ADMIN."""
-    await require_super_admin(request)
-
     async with request_scoped_conn(request) as conn:
-        await _assert_instance_in_acting_org(request, conn, instance_id)
-        updated = await conn.fetchval(
-            """
-            UPDATE instances
-            SET "sshPublicKey" = NULL,
-                "sshEncryptedPrivKey" = NULL,
-                "sshKeyNonce" = NULL,
-                "sshKeyConfigured" = false,
-                "updatedAt" = NOW()
-            WHERE id = $1
-            RETURNING id
-            """,
-            instance_id,
-        )
-        if not updated:
-            raise HTTPException(status_code=404, detail="Instance not found")
+        await managed_instance(request, conn, instance_id, lock=True)
+        if not await write_ssh_key(conn, instance_id, keypair=None, configured=False):
+            raise HTTPException(status_code=404, detail=NOT_FOUND)
 
     return GenericResponse(success=True, message="SSH key removed")
 
@@ -224,16 +145,8 @@ async def reset_ssh_host_key(instance_id: str, request: Request):
 
     The next connection to each endpoint accepts the key that server presents.
     """
-    await require_super_admin(request)
-
     async with request_scoped_conn(request) as conn:
-        await _assert_instance_in_acting_org(request, conn, instance_id)
-        exists = await conn.fetchval(
-            "SELECT id FROM instances WHERE id = $1",
-            instance_id,
-        )
-        if not exists:
-            raise HTTPException(status_code=404, detail="Instance not found")
+        await managed_instance(request, conn, instance_id, lock=True)
         await forget_instance_pins(conn, instance_id)
 
     return GenericResponse(success=True, message="SSH host key pin removed")
@@ -387,16 +300,9 @@ async def websocket_monitor(websocket: WebSocket):
 
         ssh_username = instance["sshUsername"] or "vyos"
 
-        # Decrypt private key
-        try:
-            private_key_pem = decrypt_private_key(
-                instance["sshEncryptedPrivKey"],
-                instance["sshKeyNonce"],
-                instance_id,
-            )
-            private_key = asyncssh.import_private_key(private_key_pem.decode("utf-8"))
-        except Exception:
-            logger.exception("Monitoring: failed to decrypt SSH private key for instance %s", instance_id)
+        private_key = open_private_key(instance["sshEncryptedPrivKey"], instance["sshKeyNonce"], instance_id)
+        if private_key is None:
+            logger.warning("Monitoring: the stored SSH key of instance %s does not open", instance_id)
             await websocket.send_json({
                 "type": "error",
                 "data": "SSH key could not be loaded. Regenerate the SSH key in instance settings.",

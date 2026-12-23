@@ -3,7 +3,6 @@
 import asyncio
 import contextlib
 import logging
-import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -21,6 +20,7 @@ import appliance_access
 import appliance_mode
 import commit_confirm_state
 import router_access
+from tests import instance_rows
 from tests import test_staged_save as staged_save
 from utils.ssh import SshHostKeyRejected
 
@@ -87,51 +87,39 @@ class Database:
     async def transaction(self):
         yield
 
-    def _columns(self, query):
-        """Only the columns the query names: a column left out of it is not answered."""
-        named = re.findall(r"\w+", query.split("FROM")[0])
-        return {name: value for name, value in self.row.items() if name in named}
-
     async def fetchrow(self, query, instance_id):
         assert self.contexts and self.contexts[-1] == (appliance_mode.ORG_ID, "true")
         self.on_read()
         if self.row is None or instance_id != self.row["id"]:
             return None
-        return self._columns(query)
+        # Only the columns the query names: a column left out of it is not answered.
+        return instance_rows.select(self.row, query)
 
     async def execute(self, query, *args):
-        if "set_config" in query:
-            self.contexts.append(args)
-            return
-        query = " ".join(query.split())
-        assert query == (
-            'UPDATE instances SET "sshPublicKey" = $2, "sshEncryptedPrivKey" = $3, "sshKeyNonce" = $4, '
-            '"sshKeyConfigured" = false, "sshUsername" = $5, "updatedAt" = NOW() WHERE id = $1'
-        )
-        if self.fail_write is not None:
-            raise self.fail_write
-        instance_id, public, encrypted, nonce, username = args
-        assert instance_id == self.row["id"]
-        self.writes.append("handed")
-        self.row.update(
-            sshPublicKey=public, sshEncryptedPrivKey=encrypted, sshKeyNonce=nonce, sshKeyConfigured=False,
-            sshUsername=username,
-        )
+        assert "set_config" in query
+        self.contexts.append(args)
 
-    async def fetchval(self, query, instance_id, host, ssh_port, public_key, username, *values):
-        """The write of ``router_access.RowStore`` that tells the row its key works."""
+    async def fetchval(self, query, *args):
+        """A write of the row's SSH key columns (``managed_instance.write_ssh_key``)."""
         assert self.contexts and self.contexts[-1] == (appliance_mode.ORG_ID, "true")
-        assert '"sshKeyConfigured" = true, "sshUsername" = $6' in query
-        row = self.row
-        as_read = (instance_id, host, ssh_port, public_key, username)
-        if row is None or (row["id"], row["host"], row["sshPort"], row["sshPublicKey"], row["sshUsername"] or "") != as_read:
-            return None
-        self.writes.append("works")
-        row.update(sshKeyConfigured=True, sshUsername=values[0])
-        return row["id"]
+        if '"sshPublicKey" = $' in query:
+            # The installer's key, stored under the row lock without a condition on the row as read.
+            assert '"sshKeyConfigured" = $5, "sshUsername" = $6' in " ".join(query.split())
+            assert "IS NOT DISTINCT FROM" not in query
+            if self.fail_write is not None:
+                raise self.fail_write
+            written = instance_rows.update(self.row, query, args)
+            assert written == INSTANCE
+            self.writes.append("handed")
+            return written
+        assert args[1:2] == (True,) and "IS NOT DISTINCT FROM" in query
+        written = instance_rows.update(self.row, query, args)
+        if written is not None:
+            self.writes.append("works")
+        return written
 
     def stored_row(self) -> router_access.Row:
-        return router_access.Row.of(self.row)
+        return router_access.Row.of(instance_rows.select(self.row, f"SELECT {router_access.ROW_COLUMNS} FROM instances"))
 
 
 @pytest.fixture

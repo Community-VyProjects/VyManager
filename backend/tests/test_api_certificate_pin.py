@@ -27,6 +27,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
 from fastapi import HTTPException, Request
 
+import managed_instance
 import session_vyos_service
 import vyos_service
 from pyvyos.core.device import VyDevice
@@ -818,7 +819,10 @@ class _Conn:
 
     def __init__(self, role: str = "ADMIN", instance: Any = "found") -> None:
         self.role = role
-        self.instance = {"host": HOST, "port": 8443, "org_id": "org-1"} if instance == "found" else instance
+        self.instance = (
+            {"instance_id": "inst-1", "site_id": "site-1", "host": HOST, "port": 8443, "org_id": "org-1"}
+            if instance == "found" else instance
+        )
         self.executed: List[Tuple[str, tuple]] = []
         self.rows_asked: List[str] = []
 
@@ -855,7 +859,7 @@ def _same_org(monkeypatch):
     async def same_org(request, conn, org_id):
         return None
 
-    monkeypatch.setattr(session_router, "assert_row_in_acting_org", same_org)
+    monkeypatch.setattr(managed_instance, "assert_row_in_acting_org", same_org)
 
 
 PINS = [
@@ -938,12 +942,40 @@ def test_another_organizations_instance_is_refused(monkeypatch, handler):
     async def other_org(request, conn, org_id):
         raise HTTPException(status_code=404, detail="Instance not found")
 
-    monkeypatch.setattr(session_router, "assert_row_in_acting_org", other_org)
+    monkeypatch.setattr(managed_instance, "assert_row_in_acting_org", other_org)
     _pin()
     with pytest.raises(HTTPException) as refused:
         asyncio.run(getattr(session_router, handler)(_request(), "inst-1", cast(Any, _Conn())))
     assert refused.value.status_code == 404
     assert api_cert.pinned("inst-1", HOST, 8443) == "AA:BB"
+
+
+@pytest.mark.parametrize("handler", ["get_api_certificate", "reset_api_certificate"])
+def test_a_token_scoped_to_other_instances_reaches_no_pin(_same_org, handler):
+    _pin()
+    request = _request()
+    request.state.api_token_allowed_instance_ids = ["inst-2"]
+    with pytest.raises(HTTPException) as refused:
+        asyncio.run(getattr(session_router, handler)(request, "inst-1", cast(Any, _Conn())))
+    assert (refused.value.status_code, refused.value.detail) == (404, "Instance not found")
+    assert api_cert.pinned("inst-1", HOST, 8443) == "AA:BB"
+
+
+def test_a_read_only_token_reads_the_pin_and_does_not_reset_it(_same_org):
+    _pin()
+    read = _request()
+    read.state.api_token_scopes = ["read"]
+    cast(Any, read).method = "GET"
+    assert asyncio.run(session_router.get_api_certificate(read, "inst-1", cast(Any, _Conn()))).fingerprint == "AA:BB"
+
+    reset = _request()
+    reset.state.api_token_scopes = ["read"]
+    cast(Any, reset).method = "POST"
+    conn = _Conn()
+    with pytest.raises(HTTPException) as refused:
+        asyncio.run(session_router.reset_api_certificate(reset, "inst-1", cast(Any, conn)))
+    assert refused.value.status_code == 403 and "read-only" in refused.value.detail
+    assert conn.rows_asked == [] and api_cert.pinned("inst-1", HOST, 8443) == "AA:BB"
 
 
 def test_an_unauthenticated_request_reaches_no_pin():
