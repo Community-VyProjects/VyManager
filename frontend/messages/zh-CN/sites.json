@@ -118,6 +118,7 @@
     "title": "准备路由器"
   },
   "routerAccess": {
+    "activateFirst": "请先启用此实例并保存，再设置路由器。",
     "addedDescription": "{name} 已保存。",
     "alreadyInPlace": "路由器上已有",
     "apiOk": "路由器的 API 已应答。",
@@ -147,6 +148,7 @@
       "instanceChanged": "实例在此期间被编辑或删除。请重新打开后重试。",
       "keyStorage": "VyManager 无法存储 SSH 密钥：SSH_ENCRYPTION_KEY 缺失或格式错误。未向路由器发送任何内容。",
       "notStaged": "无法暂存此更改。",
+      "outcomeUnknown": "路由器的应答丢失，因此更改可能已经生效。请重试：VyManager 会先读取路由器，只发送仍然缺少的内容。",
       "refused": "路由器拒绝了 API 密钥。",
       "rejected": "路由器拒绝了此次提交。",
       "sshHostKey": "路由器的 SSH 主机密钥与已固定的密钥不一致。",
@@ -161,7 +163,7 @@
     "removeFailedFor": "{name}：{failure}",
     "removeKey": "同时从路由器移除 {user} 用户的密钥",
     "removeKeys": "同时从该站点的每台路由器移除 {user} 用户的密钥",
-    "removeUntick": "取消勾选该选项，即可在不移除密钥的情况下删除。",
+    "removeUntick": "取消勾选该选项，即可在不更改任何路由器的情况下删除。",
     "saveFirst": "请先保存更改，再设置路由器。",
     "setUp": "设置",
     "skip": "跳过",

@@ -232,6 +232,8 @@ class RowStore:
         self.gone = gone
         self.keypair: Any = None
         self.rows: Any = {}
+        # The row as the run said it left it.
+        self.left: Any = None
 
     def _write(self, name, the_row):
         if name in self.gone:
@@ -291,10 +293,10 @@ def open_conn():
 
 def provision(svc, the_row, events, accepted=("graphql", "ssh"), test_ssh=False, gone=()):
     store = RowStore(events, gone)
-    steps, key_configured = asyncio.run(
+    steps, store.left = asyncio.run(
         router_access.provision(svc, the_row, ALICE, accepted, test_ssh, store, open_conn)
     )
-    return [(step.id, step.status, step.reason) for step in steps], key_configured, store
+    return [(step.id, step.status, step.reason) for step in steps], store.left.key_configured, store
 
 
 def stage_as(svc, actor, *operations):
@@ -386,6 +388,34 @@ def test_a_failed_login_undoes_nothing_and_a_retry_only_tries_the_login(stored, 
     assert key_configured is True and events == ["ssh", "ssh closed", "key_works"]
     # Nothing more was asked of the router than its config, and nothing more is history.
     assert len(svc.device.checks) == len(svc.device.commits) == len(history) == 1
+
+
+@pytest.mark.parametrize("stored_key, login_fails, accepted, gone, username, configured", [
+    # A keypair made in this run makes the row managed, whatever becomes of the login.
+    (False, True, ("ssh",), (), "vymanager", False),
+    (False, False, ("ssh",), (), "vymanager", True),
+    # A keypair the row held is used again: the row is written only once the login worked.
+    (True, True, ("ssh",), (), None, False),
+    (True, False, ("ssh",), (), "vymanager", True),
+    (True, False, (), (), None, False),
+    (False, False, ("graphql",), (), None, False),
+    # A write that found no row changed nothing: the row is said to be as it was read.
+    (False, False, ("ssh",), ("save_keypair",), None, False),
+    (True, False, ("ssh",), ("key_works",), None, False),
+    (False, False, ("ssh",), ("key_works",), "vymanager", False),
+])
+def test_the_run_says_which_ssh_user_the_row_has_afterwards(
+    stored, ssh, events, stored_key, login_fails, accepted, gone, username, configured,
+):
+    keypair = router_access.Keypair(**router_access.generate_keypair(ROW)) if stored_key else None
+    ssh.error = ConnectionRefusedError() if login_fails else None
+
+    _steps, _configured, store = provision(service(), row(keypair=keypair), events, accepted=accepted, gone=gone)
+
+    assert (store.left.ssh_username, store.left.key_configured) == (username, configured)
+    # What the run says of the row is what its writes made of it.
+    assert store.left.keypair == (store.keypair or keypair)
+    assert (store.left.ssh_username == "vymanager") is bool({"save_keypair", "key_works"} & set(events))
 
 
 def test_a_login_that_does_not_answer_is_given_up(stored, ssh, events, monkeypatch):
@@ -565,14 +595,14 @@ def test_an_api_that_does_not_give_its_config_stops_the_run(stored, ssh, events,
     svc.device.read_answer = answer
 
     store = RowStore(events)
-    steps, key_configured = asyncio.run(
+    steps, left = asyncio.run(
         router_access.provision(svc, row(), ALICE, ("graphql", "ssh"), False, store, open_conn)
     )
 
     assert [(step.id, step.status) for step in steps] == [
         ("api", "failed"), ("commit", "skipped"), ("confirm", "skipped"), ("ssh", "skipped"),
     ]
-    assert (steps[0].reason, steps[0].detail, key_configured) == (reason, detail, False)
+    assert (steps[0].reason, steps[0].detail, left) == (reason, detail, row())
     assert (svc.device.checks, svc.device.commits, events) == ([], [], [])
     assert "r-access.lab/retrieve" not in caplog.text
 
@@ -752,6 +782,61 @@ def test_a_callers_own_change_elsewhere_survives_a_commit_that_fails(reached):
     assert kept.id == mine and [(operation.op, *operation.path) for operation in kept.operations or ()] == [DOMAIN]
 
 
+OWN_KEY = [*KEYS, KEY_NAME]
+FULL_NAME = ("set", "system", "login", "user", "vymanager", "full-name", "x")
+DELETE_KEY = [{"op": "delete", "path": OWN_KEY}]
+DELETE_USER = [{"op": "delete", "path": ["system", "login", "user", "vymanager"]}]
+
+
+@pytest.mark.parametrize("theirs", [
+    ("set", *OWN_KEY, "key", "AAAAanother"),
+    ("set", *OWN_KEY, "type", "ssh-rsa"),
+])
+@pytest.mark.parametrize("author", [BOB, ALICE])
+def test_another_value_pending_for_the_same_leaf_is_on_the_same_node(reached, history, theirs, author):
+    """Were it staged on top, the earlier operation would go into the new change and be lost with it."""
+    earlier = stage_as(reached, author, theirs)
+    reached.device.commit_answer = reply(REJECTED)
+
+    assert apply(reached, ssh_ops("AAAAbody")) == (("failed", "already_pending", None), ("skipped", None))
+
+    assert reached.device.commits == [] and history == []
+    (kept,) = candidate_state.pending_on(ROUTER)
+    assert kept.id == earlier and [(operation.op, *operation.path) for operation in kept.operations or ()] == [theirs]
+
+
+@pytest.mark.parametrize("author", [BOB, ALICE])
+@pytest.mark.parametrize("operations, blocked", [
+    (ssh_ops("AAAAbody"), False), (DELETE_KEY, False), (DELETE_USER, True),
+])
+def test_a_pending_leaf_beside_the_keys_blocks_only_the_removal_of_the_whole_user(reached, author, operations, blocked):
+    reached.device.live = config(keys={KEY_NAME: held("AAAAolder"), "other": held()})
+    earlier = stage_as(reached, author, FULL_NAME)
+
+    commit, _confirm = apply(reached, operations)
+
+    assert commit[:2] == (("failed", "already_pending") if blocked else ("ok", None))
+    # Of the key's two operations the router lacks the last: it holds the type.
+    assert reached.device.commits == ([] if blocked else [operations[-1:]])
+    (kept,) = candidate_state.pending_on(ROUTER)
+    assert kept.id == earlier and [(operation.op, *operation.path) for operation in kept.operations or ()] == [FULL_NAME]
+
+
+def test_an_operation_the_reference_tree_cannot_place_is_taken_to_touch(reached, monkeypatch):
+    stage_as(reached, BOB, DOMAIN)
+
+    assert apply(reached, [{"op": "set", "path": ["no-such-node", "x"]}])[0] == ("failed", "already_pending", None)
+
+    (change,) = candidate_state.pending_on(ROUTER)
+    assert change.operations is not None
+    unknown = router_access.replace(change.operations[0], path=("no-such-node", "x"))
+    damaged = router_access.replace(change, operations=(unknown,))
+    monkeypatch.setattr(candidate_state, "pending_on", lambda router: (damaged,) if router == ROUTER else ())
+
+    assert apply(reached)[0] == ("failed", "already_pending", None)
+    assert reached.device.checks == [[{"op": "set", "path": list(DOMAIN[1:])}]] and reached.device.commits == []
+
+
 def test_a_pending_change_that_cannot_be_read_is_taken_to_touch_the_nodes(reached, monkeypatch):
     earlier = stage_as(reached, BOB, DOMAIN)
     (change,) = candidate_state.pending_on(ROUTER)
@@ -775,8 +860,12 @@ REJECTED = "HTTP Error 400: [service https] bad\n\nCommit failed\n"
 @pytest.mark.parametrize("answer, reason", [
     (reply(REJECTED), "rejected"),
     (unanswered(401), "refused"),
-    (unanswered(503), "unreachable"),
-    (requests.exceptions.ReadTimeout("lost"), "unreachable"),
+    (unanswered(503), "unreachable"),  # never carried
+    (requests.exceptions.ConnectTimeout("no route"), "unreachable"),
+    # Sent, and the answer lost: the router may still carry it out.
+    (requests.exceptions.ReadTimeout("lost"), "outcome_unknown"),
+    (unanswered(502), "outcome_unknown"),
+    (unanswered(504), "outcome_unknown"),
 ])
 def test_a_commit_that_does_not_apply_takes_its_change_out_again_and_nobody_elses(reached, answer, reason):
     bobs = stage_as(reached, BOB, DOMAIN)
@@ -1003,8 +1092,9 @@ MANAGED = row(username="vymanager", keypair=KEYPAIR)
 
 
 def remove(svc, events, the_row=MANAGED, gone=()) -> Any:
-    failure = asyncio.run(router_access.remove(svc, the_row, ALICE, RowStore(events, gone)))
-    return failure and (failure.reason, failure.detail)
+    """Whether a delete was committed; for a removal that failed, its reason and detail."""
+    removed = asyncio.run(router_access.remove(svc, the_row, ALICE, RowStore(events, gone)))
+    return (removed.reason, removed.detail) if isinstance(removed, router_access.Failure) else removed
 
 
 def test_another_instances_key_committed_just_before_the_removal_keeps_the_user(stored, ssh, events):
@@ -1018,7 +1108,7 @@ def test_another_instances_key_committed_just_before_the_removal_keeps_the_user(
     locked = []
     removing.device.on_read = lambda: locked.append(lock._is_owned())
 
-    assert remove(removing, events) is None
+    assert remove(removing, events) is True
 
     assert locked and all(locked)
     assert removing.device.commits[-1] == [{"op": "delete", "path": [*KEYS, KEY_NAME]}]
@@ -1037,14 +1127,14 @@ def test_the_key_forgotten_is_the_one_the_row_was_read_with(stored, events):
     svc = service(config(keys={KEY_NAME: held()}))
     store = RowStore(events)
 
-    assert asyncio.run(router_access.remove(svc, MANAGED, ALICE, store)) is None
+    assert asyncio.run(router_access.remove(svc, MANAGED, ALICE, store)) is True
     assert store.rows == {"clear_key": MANAGED}
 
 
 def test_the_key_goes_and_the_user_stays_while_it_has_another_key(stored, history, events):
     svc = service(config(keys={KEY_NAME: held(), "other": held("AAAAother")}))
 
-    assert remove(svc, events) is None
+    assert remove(svc, events) is True
 
     assert svc.device.commits == [[{"op": "delete", "path": [*KEYS, KEY_NAME]}]]
     assert list(svc.device.live["system"]["login"]["user"]["vymanager"]["authentication"]["public-keys"]) == ["other"]
@@ -1055,7 +1145,7 @@ def test_the_key_goes_and_the_user_stays_while_it_has_another_key(stored, histor
 def test_the_user_goes_with_its_last_key(stored, events):
     svc = service(config(keys={KEY_NAME: held()}))
 
-    assert remove(svc, events) is None
+    assert remove(svc, events) is True
 
     assert svc.device.commits == [[{"op": "delete", "path": ["system", "login", "user", "vymanager"]}]]
     assert list(svc.device.live["system"]["login"]["user"]) == ["vyos"] and events == ["clear_key"]
@@ -1065,7 +1155,7 @@ def test_the_user_goes_with_its_last_key(stored, events):
 def test_with_nothing_of_the_instance_on_the_router_only_the_row_is_cleared(stored, history, events, keys):
     svc = service(config(keys=keys))
 
-    assert remove(svc, events) is None
+    assert remove(svc, events) is False
 
     assert (svc.device.checks, svc.device.commits, history, events) == ([], [], [], ["clear_key"])
 
@@ -1074,7 +1164,7 @@ def test_a_row_with_no_ssh_username_keeps_its_stored_key(stored, events):
     # Its key may be one installed by hand under another user: only this instance's key under the managed user goes.
     svc = service(config(keys={KEY_NAME: held()}))
 
-    assert remove(svc, events, row(keypair=KEYPAIR, configured=True)) is None
+    assert remove(svc, events, row(keypair=KEYPAIR, configured=True)) is True
 
     assert svc.device.commits == [[{"op": "delete", "path": ["system", "login", "user", "vymanager"]}]]
     assert events == []
@@ -1104,3 +1194,18 @@ def test_the_row_keeps_its_key_when_the_removals_rollback_timer_is_not_confirmed
 
     assert remove(confirming, events) == ("confirm_failed", None)
     assert events == []
+
+
+def test_a_removal_whose_answer_was_lost_is_finished_by_the_next_one(stored, events):
+    """The router carried the delete out after the request timed out."""
+    svc = service(config(keys={KEY_NAME: held()}))
+    svc.device.commit_answer = requests.exceptions.ReadTimeout("lost")
+
+    assert remove(svc, events) == ("outcome_unknown", None)
+    assert events == [] and pending_ids() == []
+
+    svc.device.commit_answer = None
+    svc.device.live = config()
+
+    assert remove(svc, events) is False
+    assert len(svc.device.commits) == 1 and events == ["clear_key"]

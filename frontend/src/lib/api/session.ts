@@ -79,6 +79,7 @@ export type RouterAccessReason =
   | "refused"
   | "certificate"
   | "rejected"
+  | "outcome_unknown"
   | "conflict"
   | "commit_confirm_pending"
   | "not_staged"
@@ -136,10 +137,17 @@ export interface RouterAccessResult {
   /** The four steps, in the order they ran. */
   steps: RouterAccessStep[];
   key_configured: boolean;
+  /**
+   * The row's SSH username as the run left it: the managed user once the run stored a keypair or
+   * a login worked, also when a later step failed.
+   */
+  ssh_username: string | null;
 }
 
 export interface RouterAccessRemoval extends RouterAccessFailure {
   success: boolean;
+  /** A delete was committed on the router: false when it held nothing of this instance, and on failure. */
+  removed: boolean;
 }
 
 export interface ActiveSession {

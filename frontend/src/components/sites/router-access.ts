@@ -48,11 +48,11 @@ export function sshUnavailable(row: SshRow): boolean {
 
 /**
  * Whether deleting the instance offers to take its key off the router: not for a user of the
- * administrator's own, which the setup did not create, and not for an inactive instance, whose
- * router the backend does not talk to.
+ * administrator's own, which the setup did not create. An inactive instance is offered it as well:
+ * its key would otherwise stay on the router with no instance holding it.
  */
-export function keyRemovalOffered(row: SshRow & Pick<Instance, "is_active">): boolean {
-  return row.is_active && sshUserKind(row) !== "custom";
+export function keyRemovalOffered(row: SshRow): boolean {
+  return sshUserKind(row) !== "custom";
 }
 
 /** An instance whose key a site delete takes off its router first. */
@@ -73,6 +73,14 @@ export function rowOfPlan(plan: RouterAccessPlan): SshRow {
 
 /** The row after its key was taken off the router: the backend clears the managed user's key and name. */
 export const ROW_AFTER_REMOVAL: SshRow = { ssh_username: null, ssh_key_configured: false };
+
+/**
+ * The row as a run left it, which its answer says itself: the managed user as soon as the run
+ * stored a keypair, also when the SSH login then failed.
+ */
+export function rowAfterRun(result: RouterAccessResult): SshRow {
+  return { ssh_username: result.ssh_username, ssh_key_configured: result.key_configured };
+}
 
 /**
  * The SSH line the panel shows for a saved instance; none for a user of the administrator's own.
@@ -111,6 +119,7 @@ const REASON_KEYS = {
   refused: "refused",
   certificate: "certificate",
   rejected: "rejected",
+  outcome_unknown: "outcomeUnknown",
   conflict: "conflict",
   commit_confirm_pending: "commitConfirmPending",
   not_staged: "notStaged",
@@ -250,32 +259,38 @@ export function setupFinished(plan: PlanView | null, result: ResultView | null):
   return plan?.kind === "nothingToDo";
 }
 
-/** The panel's button that goes on: what it does, the key of its label, and whether it waits for a tick. */
+/**
+ * The panel's button that goes on: what it does, the key of its label, and whether it waits for a
+ * tick. `read` reads the plan, `apply` sends the plan on screen, and `review` leaves a run's
+ * results for the plan read after it.
+ */
 export interface NextAction {
-  does: "read" | "apply";
+  does: "read" | "apply" | "review";
   label: "setUp" | "check" | "retry" | "apply" | "testSsh";
   disabled: boolean;
 }
 
 /**
  * The one way on from what the panel shows, or null when there is none. A saved instance's plan is
- * read on its button (`asked` once it was pressed); a plan that could not be read, or whose API
- * test failed, is read again. After a run the plan is read again as well, and a failed step is
- * tried again from that plan.
+ * read on its button (`asked` once it was pressed), and not at all while the instance is inactive;
+ * a plan that could not be read, or whose API test failed, is read again. A run's results are on
+ * screen in place of the plan, so nothing is applied from there: after a failed step the way on is
+ * back to the plan read after the run, where the changes are listed again before any is sent.
  */
 export function nextAction(shown: {
   saved: SshRow | undefined;
+  inactive: boolean;
   asked: boolean;
   loadFailed: boolean;
   plan: PlanView | null;
   result: ResultView | null;
 }): NextAction | null {
-  if (shown.result && !shown.result.failed) return null;
-  if (shown.plan?.kind === "changes") {
-    const label = shown.result ? "retry" : (shown.plan.action ?? "apply");
-    return { does: "apply", label, disabled: shown.plan.action === null };
-  }
+  if (shown.inactive || (shown.result && !shown.result.failed)) return null;
   if (shown.loadFailed || shown.plan?.kind === "apiFailed") return { does: "read", label: "retry", disabled: false };
+  if (shown.result) return shown.plan ? { does: "review", label: "retry", disabled: false } : null;
+  if (shown.plan?.kind === "changes") {
+    return { does: "apply", label: shown.plan.action ?? "apply", disabled: shown.plan.action === null };
+  }
   if (shown.saved && !shown.asked) return { does: "read", label: setupAction(shown.saved), disabled: false };
   return null;
 }
@@ -287,20 +302,27 @@ export function nextAction(shown: {
 /** Why a key stayed on its router: the router's refusal, or a request that failed (`error`). */
 export type RemovalStop = { refusal: RouterAccessFailure } | { error: unknown };
 
+/**
+ * How a removal ended: stopped, or the router no longer holds the key. `removed` says whether this
+ * call took it off; false when the router held nothing of the instance.
+ */
+export type RemovalEnd = { stop: RemovalStop } | { stop: null; removed: boolean };
+
 type RemovalService = Pick<SessionService, "removeRouterAccess">;
 
-/** Take an instance's key off its router. Null when the router no longer holds it. */
+/** Take an instance's key off its router. */
 export async function removeRouterKey(
   instanceId: string,
   service: RemovalService = sessionService,
-): Promise<RemovalStop | null> {
+): Promise<RemovalEnd> {
   let removal;
   try {
     removal = await service.removeRouterAccess(instanceId);
   } catch (error) {
-    return { error };
+    return { stop: { error } };
   }
-  return removal.success ? null : { refusal: { reason: removal.reason, detail: removal.detail } };
+  if (!removal.success) return { stop: { refusal: { reason: removal.reason, detail: removal.detail } } };
+  return { stop: null, removed: removal.removed };
 }
 
 /** The translated lines a removal's failure is told in. */
@@ -314,7 +336,7 @@ export function removalStopText(stop: RemovalStop, text: RemovalTexts): string {
   return "refusal" in stop ? failureText(stop.refusal, text.reason) : answeredMessage(stop.error, text.removeFailed);
 }
 
-/** Where deleting an instance stopped. A failed delete says whether the key had been removed before it. */
+/** Where deleting an instance stopped. A failed delete says whether a key was taken off the router before it. */
 export type InstanceDeleteStop =
   | { at: "removal"; stop: RemovalStop }
   | { at: "delete"; error: unknown; keyRemoved: boolean };
@@ -328,14 +350,16 @@ export async function deleteInstance(
   removeKey: boolean,
   service: RemovalService & Pick<SessionService, "deleteInstance"> = sessionService,
 ): Promise<InstanceDeleteStop | null> {
+  let keyRemoved = false;
   if (removeKey) {
-    const stop = await removeRouterKey(instanceId, service);
-    if (stop) return { at: "removal", stop };
+    const removal = await removeRouterKey(instanceId, service);
+    if (removal.stop) return { at: "removal", stop: removal.stop };
+    keyRemoved = removal.removed;
   }
   try {
     await service.deleteInstance(instanceId);
   } catch (error) {
-    return { at: "delete", error, keyRemoved: removeKey };
+    return { at: "delete", error, keyRemoved };
   }
   return null;
 }
@@ -355,7 +379,7 @@ export function deleteStopText(stop: InstanceDeleteStop, text: DeleteTexts): str
   return stop.keyRemoved ? `${failed}\n${text.keyRemoved}` : failed;
 }
 
-/** Where deleting a site stopped, and how many of its instances' keys were off their routers by then. */
+/** Where deleting a site stopped, and how many of its instances' keys were taken off their routers by then. */
 export type SiteDeleteStop =
   | { at: "removal"; instanceName: string; stop: RemovalStop; removed: number }
   | { at: "delete"; error: unknown; removed: number };
@@ -371,9 +395,9 @@ export async function deleteSite(
 ): Promise<SiteDeleteStop | null> {
   let removed = 0;
   for (const instance of removals) {
-    const stop = await removeRouterKey(instance.id, service);
-    if (stop) return { at: "removal", instanceName: instance.name, stop, removed };
-    removed += 1;
+    const removal = await removeRouterKey(instance.id, service);
+    if (removal.stop) return { at: "removal", instanceName: instance.name, stop: removal.stop, removed };
+    if (removal.removed) removed += 1;
   }
   try {
     await service.deleteSite(siteId);

@@ -801,7 +801,7 @@ describe("why an SSH key cannot be generated", () => {
     assert.match(source, /sshKeyGenerationBlock\(\{\n\s*instanceId: existing\.id,\n\s*activeInstanceId,\n\s*savedUsername: sshRow\.ssh_username,\n\s*draftUsername: draft\.sshUsername,\n\s*\}\)/);
     assert.match(source, /const activeInstanceId = useSessionStore\(\(state\) => state\.activeSession\?\.instance_id\);/);
     // The reason gates nothing in the dialog: it is handed to the setup, which keeps its status, commands and resets.
-    assert.match(source, /\{isAdmin \? \(\n\s*<SSHKeySetup\n\s*key=\{existing\.id\}\n\s*instanceId=\{existing\.id\}\n\s*instanceName=\{existing\.name\}\n\s*sshUsername=\{sshRow\.ssh_username\}\n\s*generationBlocked=\{keyGenerationBlock && t\(`instanceModal\.\$\{keyGenerationBlock\}`\)\}\n\s*onBusyChange=\{setKeyBusy\}\n\s*\/>/);
+    assert.match(source, /\{isAdmin \? \(\n\s*<SSHKeySetup\n\s*key=\{existing\.id\}\n\s*instanceId=\{existing\.id\}\n\s*instanceName=\{existing\.name\}\n\s*sshUsername=\{sshRow\.ssh_username\}\n\s*generationBlocked=\{keyGenerationBlock && t\(`instanceModal\.\$\{keyGenerationBlock\}`\)\}\n\s*onBusyChange=\{setKeyBusy\}\n\s*onStatusChange=\{markKeyConfigured\}\n\s*\/>/);
     assert.equal(source.match(/\bkeyGenerationBlock\b/g)?.length, 3);
     assert.doesNotMatch(source, /sshUsername=\{draft\./);
   });

@@ -76,10 +76,15 @@ class RouterAccessStep(BaseModel):
 class RouterAccessResult(BaseModel):
     steps: List[RouterAccessStep]
     key_configured: bool
+    # The row's SSH username as the run left it: the managed user once the run stored a keypair
+    # or a login worked, also when a later step failed.
+    ssh_username: Optional[str] = None
 
 
 class RouterAccessRemoval(BaseModel):
     success: bool
+    # A delete was committed on the router; false when it held nothing of this instance, and on failure.
+    removed: bool = False
     reason: Optional[str] = None
     detail: Optional[str] = None
 
@@ -91,13 +96,15 @@ class _Target:
     actor: Actor
 
 
-async def _target(request: Request, instance_id: str) -> _Target:
+async def _target(request: Request, instance_id: str, inactive_too: bool = False) -> _Target:
     """The instance a site ADMIN of its organization asks about, with its service; 401, 403 or 404 otherwise.
 
     An API token restricted to instances or sites is held to them here: these
     routes are outside the session middleware, which does that for the active
     instance. An instance that is not active is refused (400), as connecting
-    to it is. The database is let go before anything is asked of the router.
+    to it is, unless ``inactive_too``: the removal, since an instance set
+    inactive and then deleted would leave its key on the router with no row
+    holding it. The database is let go before anything is asked of the router.
 
     Also raises the 409 of ``settings_changed`` (``instance_service``) for a
     row that was changed while it was read.
@@ -121,7 +128,7 @@ async def _target(request: Request, instance_id: str) -> _Target:
         await assert_row_in_acting_org(request, conn, found["org_id"])
     if not token_allows_instance(request, found["id"], found["siteId"]):
         raise HTTPException(status_code=404, detail="Instance not found")
-    if not found["isActive"]:
+    if not found["isActive"] and not inactive_too:
         raise HTTPException(status_code=400, detail=f"Instance '{found['name']}' is not active")
     service = instance_service(
         {
@@ -234,13 +241,15 @@ async def get_router_access(request: Request, instance_id: str):
         raise HTTPException(status_code=500, detail="Internal server error")
 
 
-def _result(steps: List[router_access.Step], key_configured: bool) -> RouterAccessResult:
+def _result(steps: List[router_access.Step], row: router_access.Row) -> RouterAccessResult:
+    """The steps of a run, with the row as the run left it."""
     return RouterAccessResult(
         steps=[
             RouterAccessStep(id=step.id, status=step.status, reason=step.reason, detail=step.detail)
             for step in steps
         ],
-        key_configured=key_configured,
+        key_configured=row.key_configured,
+        ssh_username=row.ssh_username,
     )
 
 
@@ -260,16 +269,16 @@ async def apply_router_access(request: Request, instance_id: str, body: RouterAc
         with router_access.exclusive(instance_id) as free:
             target = await _target(request, instance_id)
             if not free:
-                return _result(router_access.busy_steps(), target.row.key_configured)
+                return _result(router_access.busy_steps(), target.row)
             accepted = [
                 change for change, wanted in ((router_access.GRAPHQL, body.graphql), (router_access.SSH, body.ssh))
                 if wanted
             ]
-            steps, key_configured = await router_access.provision(
+            steps, row = await router_access.provision(
                 target.service, target.row, target.actor, accepted, body.test_ssh,
                 _RowStore(request), lambda: independent_org_conn(request),
             )
-        return _result(steps, key_configured)
+        return _result(steps, row)
     except HTTPException:
         raise
     except Exception:
@@ -282,15 +291,16 @@ async def remove_router_access(request: Request, instance_id: str):
     """
     Take the instance's key off its router, and the managed user when no other key is left under it.
 
-    Only site ADMIN users can. The row's stored key is cleared once the
-    router no longer holds it. Not for an instance with an SSH user of the
-    administrator's own (400): VyManager did not set that one up.
+    Only site ADMIN users can, also for an instance that is not active. The
+    row's stored key is cleared once the router no longer holds it. Not for
+    an instance with an SSH user of the administrator's own (400): VyManager
+    did not set that one up.
     """
     reject_read_only_token(request)
     try:
         # Before the row is read, as in apply_router_access.
         with router_access.exclusive(instance_id) as free:
-            target = await _target(request, instance_id)
+            target = await _target(request, instance_id, inactive_too=True)
             if target.row.custom_user:
                 raise HTTPException(
                     status_code=400,
@@ -298,10 +308,10 @@ async def remove_router_access(request: Request, instance_id: str):
                 )
             if not free:
                 return RouterAccessRemoval(success=False, reason=router_access.BUSY)
-            failure = await router_access.remove(target.service, target.row, target.actor, _RowStore(request))
-        if failure is not None:
-            return RouterAccessRemoval(success=False, reason=failure.reason, detail=failure.detail)
-        return RouterAccessRemoval(success=True)
+            removed = await router_access.remove(target.service, target.row, target.actor, _RowStore(request))
+        if isinstance(removed, router_access.Failure):
+            return RouterAccessRemoval(success=False, reason=removed.reason, detail=removed.detail)
+        return RouterAccessRemoval(success=True, removed=removed)
     except HTTPException:
         raise
     except Exception:

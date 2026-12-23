@@ -26,6 +26,8 @@ interface SSHKeySetupProps {
   generationBlocked: string | null;
   /** Told while a key is being generated, installed, marked or deleted, so the dialog around it stays open. */
   onBusyChange?: (busy: boolean) => void;
+  /** Told whether the key is marked configured, each time the status is read again after such a change. */
+  onStatusChange?: (configured: boolean) => void;
 }
 
 export function SSHKeySetup({
@@ -34,6 +36,7 @@ export function SSHKeySetup({
   sshUsername,
   generationBlocked,
   onBusyChange,
+  onStatusChange,
 }: SSHKeySetupProps) {
   const t = useTranslations("monitoring");
   const tc = useTranslations("common");
@@ -48,6 +51,7 @@ export function SSHKeySetup({
   const refreshStatus = async () => {
     const data = await monitoringService.getSSHKeyStatus(instanceId);
     setStatus(data);
+    onStatusChange?.(data.configured);
   };
 
   const loadStatus = async () => {

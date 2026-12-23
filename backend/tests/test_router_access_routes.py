@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+import requests
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.testclient import TestClient
 
@@ -280,7 +281,7 @@ def test_the_plan_of_a_new_row_lists_both_changes_and_writes_nothing(client, dat
     assert untouched(database, lab)
 
 
-@pytest.mark.parametrize("method", METHODS)
+@pytest.mark.parametrize("method", ["GET", "POST"])
 def test_an_instance_that_is_not_active_is_refused_as_connecting_to_it_is(client, database, lab, method):
     database.row["isActive"] = False
 
@@ -374,6 +375,7 @@ def test_the_run_sets_the_router_up_and_the_row_holds_the_key_that_works(client,
             {"id": "ssh", "status": "ok", "reason": None, "detail": None},
         ],
         "key_configured": True,
+        "ssh_username": "vymanager",
     }
     row = database.row
     assert (row["sshUsername"], row["sshKeyConfigured"]) == ("vymanager", True)
@@ -403,7 +405,8 @@ def test_a_failed_login_leaves_the_key_unconfigured_and_the_next_call_tries_agai
     first = call(client, "POST", headers=ADMIN).json()
 
     assert first["steps"][3] == {"id": "ssh", "status": "failed", "reason": "ssh_unreachable", "detail": None}
-    assert first["key_configured"] is False
+    # The row is managed from the moment its keypair is stored, though the login failed.
+    assert (first["key_configured"], first["ssh_username"]) == (False, "vymanager")
     stored_key = database.row["sshPublicKey"]
     assert (database.row["sshUsername"], database.row["sshKeyConfigured"]) == ("vymanager", False)
 
@@ -411,7 +414,8 @@ def test_a_failed_login_leaves_the_key_unconfigured_and_the_next_call_tries_agai
     again = call(client, "POST", headers=ADMIN).json()
 
     assert [step["status"] for step in again["steps"]] == ["ok", "skipped", "skipped", "ok"]
-    assert again["key_configured"] is True and database.row["sshKeyConfigured"] is True
+    assert (again["key_configured"], again["ssh_username"]) == (True, "vymanager")
+    assert database.row["sshKeyConfigured"] is True
     assert database.row["sshPublicKey"] == stored_key and len(lab.commits) == 1
 
 
@@ -419,6 +423,7 @@ def test_a_change_that_was_not_accepted_is_not_made(client, database, lab, ssh):
     answer = call(client, "POST", headers=ADMIN, json={})
 
     assert [step["status"] for step in answer.json()["steps"]] == ["ok", "skipped", "skipped", "skipped"]
+    assert (answer.json()["key_configured"], answer.json()["ssh_username"]) == (False, None)
     assert untouched(database, lab) and ssh.logins == []
 
 
@@ -435,11 +440,14 @@ def test_a_stored_key_that_already_works_for_another_user_is_kept_until_the_mana
     keypair = stored_keypair(database, sshKeyConfigured=True)
     ssh.error = ConnectionRefusedError()
 
-    assert call(client, "POST", headers=ADMIN).json()["key_configured"] is True
+    failed = call(client, "POST", headers=ADMIN).json()
+
+    # The keypair was the row's already: nothing was written, so the row has no SSH username still.
+    assert (failed["key_configured"], failed["ssh_username"]) == (True, None)
     assert (database.row["sshUsername"], database.row["sshKeyConfigured"], database.writes) == (None, True, [])
 
     ssh.error = None
-    call(client, "POST", headers=ADMIN)
+    assert call(client, "POST", headers=ADMIN).json()["ssh_username"] == "vymanager"
 
     assert (database.row["sshUsername"], database.row["sshPublicKey"]) == ("vymanager", keypair["public_key"])
 
@@ -488,6 +496,8 @@ def test_a_row_edited_or_deleted_before_its_key_is_stored_gets_none_and_nothing_
         ("ok", None), ("skipped", None), ("skipped", None), ("failed", "instance_changed"),
     ]
     assert answer["key_configured"] is False and untouched(database, lab) and ssh.logins == []
+    # No keypair was stored, so the run did not make the row managed.
+    assert answer["ssh_username"] != "vymanager"
     assert database.row is None or database.row["sshPublicKey"] is None
 
 
@@ -540,8 +550,9 @@ def test_a_second_run_for_the_instance_is_answered_busy(client, database, lab, s
         assert [(step["status"], step["reason"]) for step in answer.json()["steps"]] == [
             ("failed", "busy"), ("skipped", None), ("skipped", None), ("skipped", None),
         ]
+        assert (answer.json()["key_configured"], answer.json()["ssh_username"]) == (False, "vymanager")
     else:
-        assert answer.json() == {"success": False, "reason": "busy", "detail": None}
+        assert answer.json() == {"success": False, "removed": False, "reason": "busy", "detail": None}
     assert lab.reads == 0 and untouched(database, lab)
     # The run that was turned away did not leave the instance busy: the next one is started.
     after = call(client, method, headers=ADMIN).json()
@@ -579,11 +590,21 @@ def test_an_unexpected_error_is_logged_and_answered_in_fixed_words(client, lab, 
 
     assert (answer.status_code, answer.json()) == (500, {"detail": "Internal server error"})
     assert [record.exc_info is not None for record in caplog.records] == [True]
-    if method != "GET":
-        # The run is over: the next one is not turned away as busy. (The plan takes no turn.)
-        monkeypatch.undo()
-        after = call(client, method, headers=ADMIN).json()
-        assert "busy" not in (after.get("reason"), *[step["reason"] for step in after.get("steps", [])])
+
+
+@pytest.mark.parametrize("method, run", [("POST", "provision"), ("DELETE", "remove")])
+def test_a_run_that_ended_in_an_error_lets_the_next_one_start(client, lab, ssh, monkeypatch, method, run):
+    def broken(*args, **kwargs):
+        raise RuntimeError("broken")
+
+    with monkeypatch.context() as only_this_run:
+        only_this_run.setattr(router_access, run, broken)
+        assert call(client, method, headers=ADMIN).status_code == 500
+
+    after = call(client, method, headers=ADMIN)
+
+    assert after.status_code == 200
+    assert (after.json()["steps"][0]["status"] if method == "POST" else after.json()["success"]) in ("ok", True)
 
 
 # ---------------------------------------------------------------------------
@@ -617,7 +638,9 @@ def test_the_removal_takes_the_key_off_the_router_and_then_off_the_row(client, d
 
     answer = call(client, "DELETE", headers=ADMIN)
 
-    assert (answer.status_code, answer.json()) == (200, {"success": True, "reason": None, "detail": None})
+    assert answer.status_code == 200
+    # Removed only when a delete was committed: not when the router held nothing of this instance.
+    assert answer.json() == {"success": True, "removed": bool(sent), "reason": None, "detail": None}
     assert lab.commits == sent
     assert key_columns(database) == (None, None, None, None, False)
 
@@ -630,7 +653,7 @@ def test_a_removal_the_router_rejects_leaves_the_row_as_it_was(client, database,
 
     answer = call(client, "DELETE", headers=ADMIN).json()
 
-    assert (answer["success"], answer["reason"]) == (False, "rejected") and "[service https] bad" in answer["detail"]
+    assert (answer["success"], answer["removed"], answer["reason"]) == (False, False, "rejected") and "[service https] bad" in answer["detail"]
     assert key_columns(database) == before and database.writes == []
 
 
@@ -638,7 +661,9 @@ def test_a_router_that_cannot_be_read_leaves_the_row_as_it_was(client, database,
     managed_row(database)
     lab.read_answer = unanswered(401)
 
-    assert call(client, "DELETE", headers=ADMIN).json() == {"success": False, "reason": "refused", "detail": None}
+    assert call(client, "DELETE", headers=ADMIN).json() == {
+        "success": False, "removed": False, "reason": "refused", "detail": None,
+    }
     assert database.writes == []
 
 
@@ -674,8 +699,41 @@ def test_the_key_of_a_row_edited_during_the_removal_is_not_forgotten(client, dat
 
     answer = call(client, "DELETE", headers=ADMIN).json()
 
-    assert answer == {"success": False, "reason": "instance_changed", "detail": None}
+    assert answer == {"success": False, "removed": False, "reason": "instance_changed", "detail": None}
     assert len(lab.commits) == 1 and database.writes == [] and database.row["sshEncryptedPrivKey"] == "e"
+
+
+def test_the_key_of_an_instance_that_is_not_active_can_be_removed(client, database, lab):
+    """Else deleting a managed instance that was set inactive would leave its key on the router."""
+    managed_row(database)
+    database.row["isActive"] = False
+    lab.live = config(keys={KEY_NAME: held()})
+
+    answer = call(client, "DELETE", headers=ADMIN)
+
+    assert (answer.status_code, answer.json()["removed"]) == (200, True)
+    assert "vymanager" not in lab.live["system"]["login"]["user"]
+    assert key_columns(database) == (None, None, None, None, False)
+
+
+def test_a_removal_whose_answer_was_lost_says_so_and_a_second_call_finishes_it(client, database, lab):
+    managed_row(database)
+    lab.live = config(keys={KEY_NAME: held()})
+    lab.commit_answer = requests.exceptions.ReadTimeout("lost")
+    before = key_columns(database)
+
+    first = call(client, "DELETE", headers=ADMIN).json()
+
+    assert first == {"success": False, "removed": False, "reason": "outcome_unknown", "detail": None}
+    assert key_columns(database) == before
+
+    # The router carried the delete out after the request timed out.
+    lab.commit_answer = None
+    lab.live = config()
+    second = call(client, "DELETE", headers=ADMIN).json()
+
+    assert second == {"success": True, "removed": False, "reason": None, "detail": None}
+    assert len(lab.commits) == 1 and key_columns(database) == (None, None, None, None, False)
 
 
 def test_the_routes_are_part_of_the_application():

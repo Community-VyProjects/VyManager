@@ -101,6 +101,8 @@ export function InstanceModal({
   const [keyBusy, setKeyBusy] = useState(false);
   // The router's setup is committing its changes or trying the SSH login.
   const [routerBusy, setRouterBusy] = useState(false);
+  // The router's setup is reading a plan, whose answer replaces the SSH fields below.
+  const [routerReading, setRouterReading] = useState(false);
   // The router's setup ran: it may have changed the instance's SSH fields.
   const [routerChanged, setRouterChanged] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -115,11 +117,14 @@ export function InstanceModal({
   // The row the dialog edits and saves against.
   const current = existing ? { ...existing, ...sshRow } : null;
   const userKind = sshUserKind(sshRow);
-  // The setup runs only while the username typed is the saved one, so taking the row's loses nothing typed.
+  // The setup runs only while the username typed is the saved one, and the field is locked while a plan is
+  // read, so taking the row's loses nothing typed.
   const takeSshRow = useCallback((row: SshRow) => {
     setSshRow(row);
     setDraft((d) => ({ ...d, sshUsername: row.ssh_username ?? "" }));
   }, []);
+  // The manual key setup marked, generated or deleted a key.
+  const markKeyConfigured = (configured: boolean) => setSshRow((row) => ({ ...row, ssh_key_configured: configured }));
   // The SSH username and the manual key setup: open for an instance that has an SSH user or key of its own.
   const [advancedOpen, setAdvancedOpen] = useState(
     () => userKind === "custom" || (userKind === "unset" && sshRow.ssh_key_configured),
@@ -173,6 +178,8 @@ export function InstanceModal({
   };
 
   const isAdmin = isEdit && isSystemAdministrator(session?.user);
+  // The manual key setup is on screen: not for the managed user, whose key the router's setup installed.
+  const keySetupShown = advancedOpen && userKind !== "managed";
   const keyGenerationBlock = existing
     ? sshKeyGenerationBlock({
         instanceId: existing.id,
@@ -451,6 +458,9 @@ export function InstanceModal({
                         saved={sshRow}
                         onRowChange={takeSshRow}
                         blocked={setupFieldsUnsaved(current, draft) ? t("routerAccess.saveFirst") : null}
+                        inactive={!current.is_active}
+                        keySetupShown={keySetupShown}
+                        onReadingChange={setRouterReading}
                         onChanged={() => setRouterChanged(true)}
                         onBusyChange={setRouterBusy}
                       />
@@ -473,14 +483,15 @@ export function InstanceModal({
                             id="instance-ssh-username"
                             value={draft.sshUsername}
                             onChange={(e) => patch({ sshUsername: e.target.value })}
-                            // The key being installed goes to the saved username: it stays as it is meanwhile. The
-                            // managed user's name changes only once its key is removed from the router.
-                            disabled={keyBusy || userKind === "managed"}
+                            // The key being installed goes to the saved username: it stays as it is meanwhile. So it
+                            // does while a plan is read, whose answer replaces it. The managed user's name changes
+                            // only once its key is removed from the router.
+                            disabled={keyBusy || routerReading || userKind === "managed"}
                           />
                         </div>
 
                         {/* Not for the managed user: a key generated here would replace the one the router's setup installed. */}
-                        {isEdit && existing && !sessionPending && userKind !== "managed" && (
+                        {isEdit && existing && !sessionPending && keySetupShown && (
                           <div className="border-t pt-4 space-y-3">
                             <p className="text-sm font-medium">{t("instanceModal.sshKey")}</p>
                             {isAdmin ? (
@@ -491,6 +502,7 @@ export function InstanceModal({
                                 sshUsername={sshRow.ssh_username}
                                 generationBlocked={keyGenerationBlock && t(`instanceModal.${keyGenerationBlock}`)}
                                 onBusyChange={setKeyBusy}
+                                onStatusChange={markKeyConfigured}
                               />
                             ) : (
                               <p className="text-sm text-muted-foreground">{t("instanceModal.sshKeyAdminOnly")}</p>

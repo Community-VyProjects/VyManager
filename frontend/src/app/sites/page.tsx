@@ -405,8 +405,8 @@ export default function SitesPage() {
           run: async () => {
             const stop = await deleteSite(subject.id, removeKey ? subject.keyRemovals : []);
             if (!stop) return;
-            // The instances whose key is gone show it.
-            if (stop.removed > 0) reloadInstances();
+            // A removal that ran may have cleared its instance's key, also where the router held none.
+            reloadInstances();
             throw new Error(
               siteDeleteStopText(stop, {
                 ...removalTexts,
@@ -436,8 +436,8 @@ export default function SitesPage() {
           run: async () => {
             const stop = await deleteInstance(subject.id, subject.keyRemovalOffered && removeKey);
             if (!stop) return;
-            // The instance is still listed, without its key.
-            if (stop.at === "delete" && stop.keyRemoved) handleInstanceSuccess();
+            // The instance is still listed; a removal that ran may have cleared its key.
+            if (stop.at === "delete") handleInstanceSuccess();
             throw new Error(
               deleteStopText(stop, {
                 ...removalTexts,

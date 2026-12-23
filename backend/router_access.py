@@ -37,6 +37,7 @@ import candidate_state
 import commit_confirm_state
 import config_commits
 import device_keys
+from config_candidate import kinds, tree
 from ssh_key_manager import decrypt_private_key, generate_keypair
 from utils.ssh import SshHostKeyRejected, connect as connect_ssh
 from vyos_builders.base import BatchBuilder
@@ -72,6 +73,7 @@ UNREACHABLE = "unreachable"
 REFUSED = "refused"
 CERTIFICATE = "certificate"
 REJECTED = "rejected"
+OUTCOME_UNKNOWN = "outcome_unknown"
 CONFLICT = "conflict"
 COMMIT_CONFIRM_PENDING = "commit_confirm_pending"
 NOT_STAGED = "not_staged"
@@ -129,6 +131,10 @@ class Row:
             self, public_key=keypair.public_key, encrypted_private_key=keypair.encrypted_private_key,
             key_nonce=keypair.nonce, ssh_username=MANAGED_USER, key_configured=False,
         )
+
+    def working(self) -> "Row":
+        """The row once ``Store.key_works`` wrote to it."""
+        return replace(self, ssh_username=MANAGED_USER, key_configured=True)
 
 
 @dataclass(frozen=True)
@@ -312,30 +318,46 @@ def _batch(version: str, operations: Operations) -> BatchBuilder:
     return batch
 
 
-def _touches_pending(router: str, operations: Operations) -> bool:
+def _nodes(known: kinds.Kinds, paths: Sequence[Sequence[str]]) -> Optional[List[List[str]]]:
+    """The config node each path is on (the path without a leaf's value); None when one cannot be placed."""
+    try:
+        return [tree.node_path(known, path) for path in paths]
+    except tree.PathError:
+        return None
+
+
+def _touches_pending(router: str, version: str, operations: Operations) -> bool:
     """Whether a pending change on the router, anyone's, has an operation on a node of these, above it or below it.
 
-    Staging on top of one would not stage what that change already holds, and
-    would fold the caller's own earlier operations on the node into the new
-    change. A change that cannot be read is taken to touch them.
+    Nodes, not paths with their values: another value for the same leaf is on
+    the same node. Staging on top of such a change would not stage what it
+    already holds, and would fold the caller's own earlier operations on the
+    node into the new change, which a withdraw then takes away with it. A
+    change that cannot be read, and an operation the reference tree cannot
+    place, are taken to touch them.
     """
-    ours = [tuple(operation["path"]) for operation in operations]
+    ours = _nodes(kinds.kinds_for(version), [operation["path"] for operation in operations])
+    if ours is None:
+        return True
     for change in candidate_state.pending_on(router):
         if change.operations is None:
             return True
-        for theirs in change.operations:
-            if any(theirs.path[:len(own)] == own[:len(theirs.path)] for own in ours):
-                return True
+        theirs = _nodes(kinds.kinds_of(change.train), [operation.path for operation in change.operations])
+        if theirs is None:
+            return True
+        if any(their[:len(own)] == own[:len(their)] for their in theirs for own in ours):
+            return True
     return False
 
 
 def _stage(service: VyOSService, operations: Operations) -> Union[str, Failure]:
     """Stage the operations as one change of the acting user; its id, or why nothing was staged."""
-    if _touches_pending(device_keys.candidate_key(service.config.instance_id), operations):
+    version = service.get_version()
+    if _touches_pending(device_keys.candidate_key(service.config.instance_id), version, operations):
         return Failure(ALREADY_PENDING)
     marked = candidate_state.staging_feature.set(FEATURE)
     try:
-        response = service.execute_batch(_batch(service.get_version(), operations))
+        response = service.execute_batch(_batch(version, operations))
     finally:
         candidate_state.staging_feature.reset(marked)
     if response.status == 400:
@@ -356,6 +378,9 @@ def _commit_failure(outcome: StagedCommit) -> Optional[Failure]:
         return None
     if response.status == 400:
         return Failure(REJECTED, str(response.error or "") or None)
+    if outcome.unknown:
+        # The request was sent and its answer lost: the router may still carry the change out.
+        return Failure(OUTCOME_UNKNOWN)
     return _unanswered(response.status)
 
 
@@ -520,15 +545,16 @@ async def provision(
     test_ssh: bool,
     store: Store,
     open_conn: Callable[[], Any],
-) -> Tuple[List[Step], bool]:
+) -> Tuple[List[Step], Row]:
     """Apply the accepted changes the router still lacks, then try the SSH login.
 
     ``accepted`` names the changes to make if the router lacks them
     (``GRAPHQL``, ``SSH``); one that is not named is never sent. ``test_ssh``
     asks for the login also when the SSH change is not accepted.
     ``open_conn`` gives a short database connection for the host key pin
-    (``utils.ssh.connect``). Returns the four steps in order and whether the
-    row's key is now known to work.
+    (``utils.ssh.connect``). Returns the four steps in order and the row as
+    the run left it: its SSH username and whether its key is known to work
+    are as the writes that found the row made them, else as they were read.
 
     A row with no key that opens gets one before anything is staged, and a
     stored key is used again, so a commit whose outcome is not known never
@@ -540,7 +566,7 @@ async def provision(
     unsent = [Step(COMMIT_STEP, SKIPPED), Step(CONFIRM_STEP, SKIPPED)]
     config = await run_in_threadpool(read_config, service)
     if isinstance(config, Failure):
-        return [_failed(API_STEP, config), *unsent, Step(SSH_STEP, SKIPPED)], row.key_configured
+        return [_failed(API_STEP, config), *unsent, Step(SSH_STEP, SKIPPED)], row
     api = Step(API_STEP, OK)
     wants_key = SSH in accepted and not row.custom_user
     private_key = _private_key(row) if wants_key or (test_ssh and not row.custom_user) else None
@@ -551,9 +577,9 @@ async def provision(
             logger.error(
                 "No SSH key can be stored for instance %s: SSH_ENCRYPTION_KEY is missing or malformed", row.instance_id,
             )
-            return [api, *unsent, Step(SSH_STEP, FAILED, KEY_STORAGE)], row.key_configured
+            return [api, *unsent, Step(SSH_STEP, FAILED, KEY_STORAGE)], row
         if not await store.save_keypair(row, keypair):
-            return [api, *unsent, Step(SSH_STEP, FAILED, INSTANCE_CHANGED)], row.key_configured
+            return [api, *unsent, Step(SSH_STEP, FAILED, INSTANCE_CHANGED)], row
         row = row.holding(keypair)
         private_key = _private_key(row)
     planned: Dict[str, Change] = {}
@@ -571,34 +597,36 @@ async def provision(
     applied = commit.status == OK and confirm.status != FAILED
     on_router = key is not None and (not key.needed or (wants_key and applied))
     if private_key is None or not on_router:
-        return [api, commit, confirm, Step(SSH_STEP, SKIPPED)], row.key_configured
+        return [api, commit, confirm, Step(SSH_STEP, SKIPPED)], row
     failure = await _ssh_login(row, private_key, open_conn)
     if failure is not None:
-        return [api, commit, confirm, _failed(SSH_STEP, failure)], row.key_configured
+        return [api, commit, confirm, _failed(SSH_STEP, failure)], row
     if not await store.key_works(row):
-        return [api, commit, confirm, Step(SSH_STEP, FAILED, INSTANCE_CHANGED)], False
-    return [api, commit, confirm, Step(SSH_STEP, OK)], True
+        # Whatever the row is now, it was not told that this key works.
+        return [api, commit, confirm, Step(SSH_STEP, FAILED, INSTANCE_CHANGED)], replace(row, key_configured=False)
+    return [api, commit, confirm, Step(SSH_STEP, OK)], row.working()
 
 
 async def remove(
     service: VyOSService, row: Row, actor: commit_confirm_state.Actor, store: Store,
-) -> Optional[Failure]:
-    """Take the instance's key off the router, then off the row; None when both are done.
+) -> Union[bool, Failure]:
+    """Take the instance's key off the router, then off the row; whether a delete was committed, or why not.
 
+    False: the router held nothing of this instance, so nothing was sent.
     The managed user goes with its last key, as the router holds them when
     the removal is staged (``apply``): another instance's key committed just
-    before is another key. With nothing of this instance on the router
-    nothing is sent. The row is left as it is unless the router no longer
-    holds the key, and its stored key is only forgotten when the row logs in
-    as the managed user: a row with no SSH username may hold a key that was
-    installed by hand under another user, which this did not remove.
+    before is another key. The row is left as it is unless the router no
+    longer holds the key, and its stored key is only forgotten when the row
+    logs in as the managed user: a row with no SSH username may hold a key
+    that was installed by hand under another user, which this did not remove.
     """
     def removal(config: Config) -> Operations:
         return removal_operations(config, service.get_version(), row.instance_id)
 
-    for step in await run_in_threadpool(apply, service, actor, removal):
+    commit, confirm = await run_in_threadpool(apply, service, actor, removal)
+    for step in (commit, confirm):
         if step.failure is not None:
             return step.failure
     if row.ssh_username == MANAGED_USER and not await store.clear_key(row):
         return Failure(INSTANCE_CHANGED)
-    return None
+    return commit.status == OK

@@ -37,13 +37,13 @@ An instance needs the router's address and an API key ([Enabling the VyOS HTTP A
 
 A failed SSH login (port not reachable, key refused, host key changed) undoes nothing. The instance and the committed changes stay, the list shows **SSH unavailable**, and **Retry** tries the login again without sending anything to the router.
 
-An instance that is created inactive gets no setup step: VyManager does not talk to the router of an inactive instance. Activate it and use the SSH tab.
+An instance that is created inactive gets no setup step: VyManager does not set up the router of an inactive instance. Activate it and use the SSH tab. For a saved inactive instance the SSH tab says to activate it and save first; **Remove from the router** stays available there.
 
 ## The SSH tab
 
 The SSH tab of the instance dialog shows the router setup with the state of the SSH login. **Set up** (or **Retry** after a failed login) reads the router and offers the same changes as above. Save changes to the address, ports, protocol, API key, Verify SSL, timeout, active flag or SSH username first; the setup works from the saved instance.
 
-Once the setup has run, the instance logs in as `vymanager`. The tab then also offers **Remove from the router**, which deletes this instance's key from the router (and the `vymanager` user when no other key is left under it) and clears the key VyManager stored, and **Reset host key** for a router whose SSH host key changed.
+Once the setup has run, the instance logs in as `vymanager`. The tab then also offers **Remove from the router**, which deletes this instance's key from the router (and the `vymanager` user when no other key is left under it) and clears the key VyManager stored, and **Reset host key** for a router whose SSH host key changed. If the removal says the router's answer was lost, the router may still have carried it out: press it again, and VyManager reads the router first and finishes what is left.
 
 The SSH username is under **Advanced**:
 
@@ -51,13 +51,13 @@ The SSH username is under **Advanced**:
 - `vymanager`, written by the setup: the field is locked. To use another user, remove VyManager's access from the router first.
 - A user of your own: enter its name and save. The setup then offers only the GraphQL change, and the key is installed with the manual key setup below.
 
-The manual key setup is under **Advanced** for every instance that is not on the `vymanager` user. **Generate SSH Keypair** needs a session connected to that instance: it creates the keypair and stages the public key for the saved SSH username as a pending change, which you commit like any other change. The `set system login user ... authentication public-keys ...` commands it shows are the alternative by hand, for when no pending change holds the key. Either way, press **I've Configured the Key** once the key is on the router. Saving the instance generates nothing.
+The manual key setup is under **Advanced** for every instance that is not on the `vymanager` user. **Generate SSH Keypair** needs a session connected to that instance: it creates the keypair and stages the public key as a pending change, which you commit like any other change. The key is staged for the saved SSH username, or for `vyos` when none is saved. The `set system login user ... authentication public-keys ...` commands it shows are the alternative by hand, for when no pending change holds the key. Either way, press **I've Configured the Key** once the key is on the router. Saving the instance generates nothing.
 
 ## Deleting an instance
 
-Deleting an active instance that is not on an SSH user of your own offers **Also remove the vymanager user's key from the router**, ticked by default. VyManager then deletes this instance's key from the router, and the `vymanager` user as well when no other key is left under it, before it deletes the instance. A router that holds no such key is left as it is. If the router cannot be changed, the reason is shown and nothing is deleted. Untick the box to delete the instance and leave the router as it is.
+Deleting an instance that is not on an SSH user of your own, active or inactive, offers **Also remove the vymanager user's key from the router**, ticked by default. VyManager then deletes this instance's key from the router, and the `vymanager` user as well when no other key is left under it, before it deletes the instance. A router that holds no such key is left as it is. If the router cannot be changed, the reason is shown and nothing is deleted. When the reason is that the router's answer was lost, the key may be gone all the same: try the delete again. Untick the box to delete the instance and leave the router as it is.
 
-Deleting a site that has such instances offers the same for all of them. The keys are removed one instance at a time before the site is deleted. The first router that cannot be changed stops the delete: the message names the instance and the reason, the site and its instances stay, and keys already removed stay removed.
+Deleting a site that has such instances offers the same for all of them. The keys are removed one instance at a time before the site is deleted. The first router that cannot be changed stops the delete: the message names the instance and the reason, the site and its instances stay, and keys already removed stay removed. Trying the delete again passes the routers that no longer hold a key.
 
 ## Fleet updates
 

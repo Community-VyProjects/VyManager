@@ -23,6 +23,7 @@ import {
   removeRouterKey,
   resultView,
   routerAccessRequest,
+  rowAfterRun,
   rowOfPlan,
   setupFinished,
   sshStatus,
@@ -49,6 +50,12 @@ interface RouterAccessPanelProps {
   onRowChange?: (row: SshRow) => void;
   /** Why the setup cannot run now (a translated line), or null. */
   blocked?: string | null;
+  /** The saved instance is inactive: the setup's routes refuse it, so only the removal is offered. */
+  inactive?: boolean;
+  /** The manual key setup is on screen beside the panel, with the host key reset in it. */
+  keySetupShown?: boolean;
+  /** Told while a plan is being read: its answer replaces the row's SSH fields. A function that stays the same. */
+  onReadingChange?: (reading: boolean) => void;
   /** Told after a run or a removal: the instance's row may have changed. */
   onChanged?: () => void;
   /** Told while the setup runs, so the dialog around the panel stays open. */
@@ -84,6 +91,9 @@ export function RouterAccessPanel({
   saved,
   onRowChange,
   blocked = null,
+  inactive = false,
+  keySetupShown = false,
+  onReadingChange,
   onChanged,
   onBusyChange,
   onClose,
@@ -119,6 +129,11 @@ export function RouterAccessPanel({
   }, [instanceId, request, t, onRowChange]);
 
   const loading = request > 0 && answer?.request !== request;
+  useEffect(() => {
+    if (!loading) return;
+    onReadingChange?.(true);
+    return () => onReadingChange?.(false);
+  }, [loading, onReadingChange]);
   const plan = loading ? null : (answer?.plan ?? null);
   const loadError = loading ? null : (answer?.error ?? null);
   const shown = plan && planView(plan, choices);
@@ -128,34 +143,52 @@ export function RouterAccessPanel({
 
   const readPlan = () => setRequest((count) => count + 1);
 
+  // Sends the plan on screen. A run's results replace the list, so nothing is sent from under them.
   const apply = async () => {
-    if (!plan || applying) return;
+    if (!plan || result || applying) return;
     onBusyChange?.(true);
     try {
       setApplying(true);
       setApplyError(null);
-      setResult(await sessionService.applyRouterAccess(instanceId, routerAccessRequest(plan, choices)));
+      const ran = await sessionService.applyRouterAccess(instanceId, routerAccessRequest(plan, choices));
+      setResult(ran);
+      // Not left to the plan read below, which can fail.
+      onRowChange?.(rowAfterRun(ran));
     } catch (err: unknown) {
       setApplyError(answeredMessage(err, t("routerAccess.applyFailed")));
     } finally {
       setApplying(false);
       onBusyChange?.(false);
       // Also after a call that failed: the backend may have stored a key before it did. The plan read
-      // again says what the router and the row hold now, which a retry goes by.
+      // again says what the router and the row hold now, and is what a retry lists.
       readPlan();
       onChanged?.();
     }
   };
 
   const remove = async () => {
-    const stop = await removeRouterKey(instanceId);
+    const { stop } = await removeRouterKey(instanceId);
     if (!stop) return;
     throw new Error(removalStopText(stop, { reason: reasonText, removeFailed: t("routerAccess.removeFailed") }));
   };
 
+  // The button that goes on. Leaving a run's results shows the plan read after it, or reads it again.
+  const goOn = (does: NextAction["does"]) => {
+    if (does === "apply") return apply();
+    setResult(null);
+    if (does === "read") readPlan();
+  };
+
   const managed = saved !== undefined && sshUserKind(saved) === "managed";
   const status = saved ? sshStatus(saved, outcome) : null;
-  const next = nextAction({ saved, asked: request > 0, loadFailed: loadError !== null, plan: shown, result: outcome });
+  const next = nextAction({
+    saved,
+    inactive,
+    asked: request > 0,
+    loadFailed: loadError !== null,
+    plan: shown,
+    result: outcome,
+  });
   const nextLabel = (label: NextAction["label"]) =>
     label === "retry" ? tc("retry") : label === "apply" ? tc("apply") : t(`routerAccess.${label}`);
 
@@ -173,7 +206,7 @@ export function RouterAccessPanel({
       {loading && <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />}
       <FormErrorLine message={loadError} />
 
-      {shown?.kind === "apiFailed" && <FormErrorLine message={failureText(shown.failure, reasonText)} />}
+      {!outcome && shown?.kind === "apiFailed" && <FormErrorLine message={failureText(shown.failure, reasonText)} />}
       {!outcome && shown && shown.kind !== "apiFailed" && <p className="text-sm">{t("routerAccess.apiOk")}</p>}
       {!outcome && shown?.kind === "nothingToDo" && <p className="text-sm">{t("routerAccess.nothingToDo")}</p>}
 
@@ -232,9 +265,10 @@ export function RouterAccessPanel({
 
       <FormErrorLine message={applyError} />
       {blocked && (next || managed) && <p className="text-sm text-muted-foreground">{blocked}</p>}
+      {inactive && !blocked && <p className="text-sm text-muted-foreground">{t("routerAccess.activateFirst")}</p>}
 
-      {/* The manual key setup, which holds this reset for the other rows, is not shown for the managed user. */}
-      {(managed || outcome?.hostKeyRefused) && (
+      {/* One reset per dialog: the manual key setup has its own, and is never shown for the managed user. */}
+      {!keySetupShown && (managed || outcome?.hostKeyRefused) && (
         <SshHostKeyReset instanceId={instanceId} instanceName={instanceName} disabled={applying} />
       )}
 
@@ -263,7 +297,7 @@ export function RouterAccessPanel({
           {next && (
             <Button
               type="button"
-              onClick={next.does === "read" ? readPlan : apply}
+              onClick={() => goOn(next.does)}
               disabled={next.disabled || applying || loading || blocked !== null}
             >
               {applying && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}

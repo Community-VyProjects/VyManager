@@ -118,6 +118,7 @@
     "title": "Prepare the router"
   },
   "routerAccess": {
+    "activateFirst": "Activate the instance and save before setting up the router.",
     "addedDescription": "{name} is saved.",
     "alreadyInPlace": "Already on the router",
     "apiOk": "The router's API answered.",
@@ -147,6 +148,7 @@
       "instanceChanged": "The instance was edited or deleted in the meantime. Open it again and retry.",
       "keyStorage": "VyManager cannot store an SSH key: its SSH_ENCRYPTION_KEY is missing or malformed. Nothing was sent to the router.",
       "notStaged": "The change could not be staged.",
+      "outcomeUnknown": "The router's answer was lost, so the change may still have been applied. Try again: VyManager reads the router first and sends only what is still missing.",
       "refused": "The router refused the API key.",
       "rejected": "The router rejected the commit.",
       "sshHostKey": "The router's SSH host key is not the pinned one.",
@@ -161,7 +163,7 @@
     "removeFailedFor": "{name}: {failure}",
     "removeKey": "Also remove the {user} user's key from the router",
     "removeKeys": "Also remove the {user} user's key from each router of the site",
-    "removeUntick": "Untick the option to delete without removing the key.",
+    "removeUntick": "Untick the option to delete without changing any router.",
     "saveFirst": "Save your changes before setting up the router.",
     "setUp": "Set up",
     "skip": "Skip",

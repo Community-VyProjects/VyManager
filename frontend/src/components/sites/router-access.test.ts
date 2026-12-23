@@ -29,6 +29,7 @@ import {
   removeRouterKey,
   resultView,
   routerAccessRequest,
+  rowAfterRun,
   rowOfPlan,
   setupAction,
   setupFinished,
@@ -47,6 +48,7 @@ const REASONS: RouterAccessReason[] = [
   "refused",
   "certificate",
   "rejected",
+  "outcome_unknown",
   "conflict",
   "commit_confirm_pending",
   "not_staged",
@@ -95,16 +97,17 @@ const step = (id: RouterAccessStep["id"], status: RouterAccessStep["status"], fi
   detail: null,
   ...fields,
 });
-const result = (steps: RouterAccessStep[], keyConfigured = false): RouterAccessResult => ({
+const result = (
+  steps: RouterAccessStep[],
+  keyConfigured = false,
+  sshUsername: string | null = null,
+): RouterAccessResult => ({
   steps,
   key_configured: keyConfigured,
+  ssh_username: sshUsername,
 });
 
-const row = (ssh_username: string | null | undefined, ssh_key_configured: boolean, is_active = true) => ({
-  ssh_username,
-  ssh_key_configured,
-  is_active,
-});
+const row = (ssh_username: string | null | undefined, ssh_key_configured: boolean) => ({ ssh_username, ssh_key_configured });
 
 const instance = (id: string, fields: Partial<Instance> = {}): Instance => ({
   id,
@@ -201,7 +204,7 @@ describe("the SSH unavailable mark of the instance list", () => {
 });
 
 describe("taking the key off the router before a delete", () => {
-  it("is offered for every active instance that is not on a user of the administrator's own", () => {
+  it("is offered for every instance that is not on a user of the administrator's own", () => {
     assert.equal(keyRemovalOffered(row("vymanager", true)), true);
     assert.equal(keyRemovalOffered(row("vymanager", false)), true);
     // The route also takes a row with no username: it sends nothing when the router holds nothing.
@@ -211,27 +214,26 @@ describe("taking the key off the router before a delete", () => {
     assert.equal(keyRemovalOffered(row("vyos", false)), false);
   });
 
-  it("is not offered for an inactive instance, whose router the backend refuses to talk to", () => {
-    assert.equal(keyRemovalOffered(row("vymanager", true, false)), false);
-    assert.equal(keyRemovalOffered(row(null, false, false)), false);
-  });
-
-  it("covers those instances of a site, by id and name", () => {
+  it("covers those instances of a site, the inactive ones too, by id and name", () => {
     const listed = [
       instance("a", { ssh_username: "vymanager" }),
       instance("b", { ssh_username: "ops" }),
       instance("c"),
       instance("d", { ssh_username: "vymanager", is_active: false }),
     ];
+    // An inactive instance's key would otherwise stay on its router with no instance holding it.
     assert.deepEqual(siteKeyRemovals(listed), [
       { id: "a", name: "edge-a" },
       { id: "c", name: "edge-c" },
+      { id: "d", name: "edge-d" },
     ]);
     assert.deepEqual(siteKeyRemovals([]), []);
   });
 
-  const removed: RouterAccessRemoval = { success: true, reason: null, detail: null };
-  const refused: RouterAccessRemoval = { success: false, reason: "rejected", detail: "user in use" };
+  const removed: RouterAccessRemoval = { success: true, removed: true, reason: null, detail: null };
+  // The router held nothing of the instance: a success that took nothing off it.
+  const nothingHeld: RouterAccessRemoval = { success: true, removed: false, reason: null, detail: null };
+  const refused: RouterAccessRemoval = { success: false, removed: false, reason: "rejected", detail: "user in use" };
 
   /** A service that answers each instance's removal from `removals` and records every call. */
   const service = (removals: Record<string, RouterAccessRemoval | Error>, deleted: unknown = { success: true, message: "" }) => {
@@ -254,13 +256,14 @@ describe("taking the key off the router before a delete", () => {
     };
   };
 
-  it("answers nothing for a key that is off the router, the refusal or the failed request otherwise", async () => {
-    assert.equal(await removeRouterKey("i1", service({})), null);
+  it("answers whether this call took the key off, or the refusal or the failed request that stopped it", async () => {
+    assert.deepEqual(await removeRouterKey("i1", service({})), { stop: null, removed: true });
+    assert.deepEqual(await removeRouterKey("i1", service({ i1: nothingHeld })), { stop: null, removed: false });
     assert.deepEqual(await removeRouterKey("i1", service({ i1: refused })), {
-      refusal: { reason: "rejected", detail: "user in use" },
+      stop: { refusal: { reason: "rejected", detail: "user in use" } },
     });
     const failure = new Error("down");
-    assert.deepEqual(await removeRouterKey("i1", service({ i1: failure })), { error: failure });
+    assert.deepEqual(await removeRouterKey("i1", service({ i1: failure })), { stop: { error: failure } });
   });
 
   it("takes the key off the router first, then deletes the instance", async () => {
@@ -288,9 +291,15 @@ describe("taking the key off the router before a delete", () => {
     assert.deepEqual(failing.calls, ["remove i1"]);
   });
 
-  it("says whether the key was removed before a delete that failed", async () => {
+  it("says whether a key was taken off the router before a delete that failed", async () => {
     const failure = new Error("gone");
     assert.deepEqual(await deleteInstance("i1", true, service({}, failure)), { at: "delete", error: failure, keyRemoved: true });
+    // A removal that found nothing on the router removed no key.
+    assert.deepEqual(await deleteInstance("i1", true, service({ i1: nothingHeld }, failure)), {
+      at: "delete",
+      error: failure,
+      keyRemoved: false,
+    });
     assert.deepEqual(await deleteInstance("i1", false, service({}, failure)), { at: "delete", error: failure, keyRemoved: false });
   });
 
@@ -320,12 +329,16 @@ describe("taking the key off the router before a delete", () => {
     assert.deepEqual(calls.calls, ["remove a", "remove b"]);
     const first = await deleteSite("s1", sites, service({ a: new Error("down") }));
     assert.equal(first?.removed, 0);
+    // A router that held nothing is passed without being counted.
+    const none = await deleteSite("s1", sites, service({ a: nothingHeld, b: refused }));
+    assert.equal(none?.removed, 0);
   });
 
   it("counts the keys gone when the site delete itself fails", async () => {
     const failure = new Error("gone");
     assert.deepEqual(await deleteSite("s1", sites, service({}, failure)), { at: "delete", error: failure, removed: 3 });
     assert.deepEqual(await deleteSite("s1", [], service({}, failure)), { at: "delete", error: failure, removed: 0 });
+    assert.deepEqual(await deleteSite("s1", sites, service({ b: nothingHeld }, failure)), { at: "delete", error: failure, removed: 2 });
   });
 
   const text = {
@@ -399,10 +412,12 @@ describe("taking the key off the router before a delete", () => {
     assert.match(page, /keyRemovals: siteKeyRemovals\(listed \?\? \[\]\),/);
   });
 
-  it("reloads the list when keys are gone and nothing was deleted", () => {
+  it("reloads the list when a delete stopped after a removal may have cleared a key", () => {
     const page = readFileSync("src/app/sites/page.tsx", "utf8");
-    assert.match(page, /if \(stop\.at === "delete" && stop\.keyRemoved\) handleInstanceSuccess\(\);\n\s*throw new Error\(/);
-    assert.match(page, /if \(stop\.removed > 0\) reloadInstances\(\);\n\s*throw new Error\(/);
+    assert.match(page, /if \(stop\.at === "delete"\) handleInstanceSuccess\(\);\n\s*throw new Error\(/);
+    assert.match(page, /if \(!stop\) return;\n[^\n]*\n\s*reloadInstances\(\);\n\s*throw new Error\(/);
+    // Only keys this delete took off a router are told as removed.
+    assert.match(page, /keyRemoved: t\("routerAccess\.keysRemovedSiteKept", \{ count: stop\.removed \}\),/);
   });
 });
 
@@ -518,6 +533,15 @@ describe("a failure's reason", () => {
         assert.doesNotMatch(line as string, /[{}]/, `${language} ${key}`);
       }
     }
+  });
+
+  it("says of a lost answer that the change may still have been applied, and to try again", () => {
+    assert.equal(reasonKey("outcome_unknown"), "outcomeUnknown");
+    const line = (language: string) => JSON.parse(readFileSync(`messages/${language}/sites.json`, "utf8")).routerAccess.reasons.outcomeUnknown;
+    assert.match(line("en"), /may still have been applied/);
+    assert.match(line("en"), /Try again/);
+    assert.match(line("zh-CN"), /可能已经生效/);
+    assert.match(line("zh-CN"), /请重试/);
   });
 
   it("is shown with the router's own lines under it", () => {
@@ -701,7 +725,7 @@ describe("the panel's buttons", () => {
     sshWorked: false,
     hostKeyRefused: false,
   });
-  const nothing = { saved: undefined, asked: true, loadFailed: false, plan: null, result: null };
+  const nothing = { saved: undefined, inactive: false, asked: true, loadFailed: false, plan: null, result: null };
 
   it("reads a saved instance's plan on its button, named after the instance's SSH state", () => {
     const idle = { ...nothing, asked: false };
@@ -725,18 +749,39 @@ describe("the panel's buttons", () => {
     assert.deepEqual(nextAction({ ...nothing, plan: changes(null) }), { does: "apply", label: "apply", disabled: true });
   });
 
-  it("tries a failed step again from the plan read after the run, and offers nothing more after a run that worked", () => {
+  it("goes back from a failed run to the plan read after it, and applies nothing from under the results", () => {
     const failed = { ...nothing, result: ended(true) };
-    assert.deepEqual(nextAction({ ...failed, plan: changes("apply") }), { does: "apply", label: "retry", disabled: false });
-    assert.deepEqual(nextAction({ ...failed, plan: changes("testSsh") }), { does: "apply", label: "retry", disabled: false });
-    assert.deepEqual(nextAction({ ...failed, plan: changes(null) }), { does: "apply", label: "retry", disabled: true });
-    // While that plan is read there is nothing to press; a plan that cannot be read is read again.
+    const review = { does: "review", label: "retry", disabled: false };
+    // The changes are listed again before any is sent: one that became needed meanwhile is seen first.
+    assert.deepEqual(nextAction({ ...failed, plan: changes("apply") }), review);
+    assert.deepEqual(nextAction({ ...failed, plan: changes("testSsh") }), review);
+    assert.deepEqual(nextAction({ ...failed, plan: changes(null) }), review);
+    assert.deepEqual(nextAction({ ...failed, plan: { kind: "nothingToDo" } }), review);
+    for (const result of [ended(true), ended(false)]) {
+      for (const plan of [changes("apply"), changes("testSsh"), changes(null), { kind: "nothingToDo" } as const, null]) {
+        for (const loadFailed of [false, true]) {
+          assert.notEqual(nextAction({ ...nothing, loadFailed, plan, result })?.does, "apply");
+        }
+      }
+    }
+    // While that plan is read there is nothing to press; one that cannot be read is read again.
     assert.equal(nextAction(failed), null);
-    assert.deepEqual(nextAction({ ...failed, loadFailed: true }), { does: "read", label: "retry", disabled: false });
-    assert.equal(nextAction({ ...failed, plan: { kind: "nothingToDo" } }), null);
+    const read = { does: "read", label: "retry", disabled: false };
+    assert.deepEqual(nextAction({ ...failed, loadFailed: true }), read);
+    assert.deepEqual(nextAction({ ...failed, plan: { kind: "apiFailed", failure: { reason: "unreachable", detail: null } } }), read);
+  });
+
+  it("offers nothing more after a run that worked", () => {
     assert.equal(nextAction({ ...nothing, plan: changes("apply"), result: ended(false) }), null);
     assert.equal(nextAction({ ...nothing, loadFailed: true, result: ended(false) }), null);
     assert.equal(nextAction({ ...nothing, plan: { kind: "nothingToDo" } }), null);
+  });
+
+  it("offers no setup for a saved instance that is inactive, whatever its SSH state", () => {
+    const idle = { ...nothing, asked: false, inactive: true };
+    for (const saved of [row(null, false), row("vymanager", false), row("vymanager", true), row("ops", false)]) {
+      assert.equal(nextAction({ ...idle, saved }), null);
+    }
   });
 
   it("closes with Done only when nothing is left to do, else with Skip", () => {
@@ -841,19 +886,93 @@ describe("the router setup panel's source", () => {
     const modal = readFileSync("src/components/sites/InstanceModal.tsx", "utf8");
     assert.match(modal, /const userKind = sshUserKind\(sshRow\);/);
     const username = tags("src/components/sites/InstanceModal.tsx").find((tag) => tag.attributes.get("id") === '"instance-ssh-username"');
-    assert.equal(username?.attributes.get("disabled"), '{keyBusy || userKind === "managed"}');
+    // Nor is it typed in while a plan is read, whose answer replaces it.
+    assert.equal(username?.attributes.get("disabled"), '{keyBusy || routerReading || userKind === "managed"}');
     assert.equal(username?.attributes.has("placeholder"), false);
-    assert.match(modal, /\{isEdit && existing && !sessionPending && userKind !== "managed" && \(/);
+    assert.match(modal, /const keySetupShown = advancedOpen && userKind !== "managed";/);
+    assert.match(modal, /\{isEdit && existing && !sessionPending && keySetupShown && \(/);
+  });
+
+  it("tells the dialog while a plan is read, also when the panel goes away meanwhile", () => {
+    const panel = readFileSync(PANEL, "utf8");
+    assert.match(
+      panel,
+      /useEffect\(\(\) => \{\n\s*if \(!loading\) return;\n\s*onReadingChange\?\.\(true\);\n\s*return \(\) => onReadingChange\?\.\(false\);\n\s*\}, \[loading, onReadingChange\]\);/,
+    );
+    assert.match(readFileSync("src/components/sites/InstanceModal.tsx", "utf8"), /onReadingChange=\{setRouterReading\}/);
+  });
+
+  it("takes the row from every run's own answer, without waiting for the plan read after it", () => {
+    const steps = (ssh: RouterAccessStep["status"]) => [step("api", "ok"), step("commit", "ok"), step("confirm", "skipped"), step("ssh", ssh)];
+    // A new keypair was stored and the login then failed: the row is the managed user's all the same.
+    assert.deepEqual(rowAfterRun(result(steps("failed"), false, "vymanager")), {
+      ssh_username: "vymanager",
+      ssh_key_configured: false,
+    });
+    assert.equal(sshUserKind(rowAfterRun(result(steps("failed"), false, "vymanager"))), "managed");
+    // The keypair of a row with no username was used again and the login failed: nothing was written.
+    assert.deepEqual(rowAfterRun(result(steps("failed"), true, null)), { ssh_username: null, ssh_key_configured: true });
+    assert.equal(sshUserKind(rowAfterRun(result(steps("failed"), false, null))), "unset");
+    assert.deepEqual(rowAfterRun(result(steps("ok"), true, "vymanager")), { ssh_username: "vymanager", ssh_key_configured: true });
+    // Nothing accepted: the row is as it was, whoever's it is.
+    const idle = [step("api", "ok"), step("commit", "skipped"), step("confirm", "skipped"), step("ssh", "skipped")];
+    assert.deepEqual(rowAfterRun(result(idle, false, null)), { ssh_username: null, ssh_key_configured: false });
+    assert.deepEqual(rowAfterRun(result(idle, true, "ops")), { ssh_username: "ops", ssh_key_configured: true });
+    // No step is read for it: an answer that says "managed" under a skipped login is taken at its word.
+    assert.equal(sshUserKind(rowAfterRun(result(idle, false, "vymanager"))), "managed");
+    const panel = readFileSync(PANEL, "utf8");
+    assert.match(panel, /setResult\(ran\);\n[^\n]*\n\s*onRowChange\?\.\(rowAfterRun\(ran\)\);/);
+  });
+
+  it("follows a key the manual setup marked, generated or deleted", () => {
+    const setup = readFileSync("src/components/monitoring/SSHKeySetup.tsx", "utf8");
+    assert.match(setup, /setStatus\(data\);\n\s*onStatusChange\?\.\(data\.configured\);/);
+    const modal = readFileSync("src/components/sites/InstanceModal.tsx", "utf8");
+    assert.match(modal, /onStatusChange=\{markKeyConfigured\}/);
+    assert.match(
+      modal,
+      /const markKeyConfigured = \(configured: boolean\) => setSshRow\(\(row\) => \(\{ \.\.\.row, ssh_key_configured: configured \}\)\);/,
+    );
+  });
+
+  it("sends a plan only from its list on screen: never from under a run's results", () => {
+    const panel = readFileSync(PANEL, "utf8");
+    assert.equal(panel.match(/applyRouterAccess\(/g)?.length, 1);
+    assert.match(panel, /const apply = async \(\) => \{\n\s*if \(!plan \|\| result \|\| applying\) return;/);
+    assert.equal(panel.match(/\bapply\(\)/g)?.length, 1);
+    // Leaving the results clears them, and the list is shown only without them.
+    assert.match(
+      panel,
+      /const goOn = \(does: NextAction\["does"\]\) => \{\n\s*if \(does === "apply"\) return apply\(\);\n\s*setResult\(null\);\n\s*if \(does === "read"\) readPlan\(\);\n\s*\};/,
+    );
+    assert.match(panel, /\{!outcome && shown\?\.kind === "changes" && \(/);
+    assert.match(panel, /onClick=\{\(\) => goOn\(next\.does\)\}/);
+  });
+
+  it("shows a failed API test once: as the plan's line, or as the run's failed step", () => {
+    const panel = readFileSync(PANEL, "utf8");
+    assert.equal(panel.match(/shown\?\.kind === "apiFailed" &&/g)?.length, 1);
+    assert.match(panel, /\{!outcome && shown\?\.kind === "apiFailed" && <FormErrorLine /);
+  });
+
+  it("says one line for a saved inactive instance and keeps the removal for a managed one", () => {
+    const panel = readFileSync(PANEL, "utf8");
+    assert.match(panel, /\{inactive && !blocked && <p className="text-sm text-muted-foreground">\{t\("routerAccess\.activateFirst"\)\}<\/p>\}/);
+    const remove = tags(PANEL).find((tag) => tag.attributes.get("onClick") === "{() => setRemoveOpen(true)}");
+    assert.equal(remove?.attributes.get("disabled"), "{applying || loading || blocked !== null}");
+    assert.match(readFileSync("src/components/sites/InstanceModal.tsx", "utf8"), /inactive=\{!current\.is_active\}/);
   });
 
   it("offers the managed user's removal and its host key reset in the panel, each after a question", () => {
     const panel = readFileSync(PANEL, "utf8");
     assert.match(panel, /const managed = saved !== undefined && sshUserKind\(saved\) === "managed";/);
     assert.match(panel, /\{managed && \(\n\s*<Button\n\s*type="button"\n\s*variant="outline"\n\s*onClick=\{\(\) => setRemoveOpen\(true\)\}/);
-    assert.match(panel, /const stop = await removeRouterKey\(instanceId\);\n\s*if \(!stop\) return;\n\s*throw new Error\(removalStopText\(stop, /);
+    assert.match(panel, /const \{ stop \} = await removeRouterKey\(instanceId\);\n\s*if \(!stop\) return;\n\s*throw new Error\(removalStopText\(stop, /);
     assert.match(panel, /description: t\.rich\("routerAccess\.removeConfirm", \{ name: instanceName, user, strong \}\),/);
     assert.match(panel, /destructive: true,\n\s*run: remove,/);
-    assert.match(panel, /\{\(managed \|\| outcome\?\.hostKeyRefused\) && \(\n\s*<SshHostKeyReset instanceId=\{instanceId\} instanceName=\{instanceName\} disabled=\{applying\} \/>/);
+    // One reset per dialog: the panel's only where the manual key setup, which has its own, is not on screen.
+    assert.match(panel, /\{!keySetupShown && \(managed \|\| outcome\?\.hostKeyRefused\) && \(\n\s*<SshHostKeyReset instanceId=\{instanceId\} instanceName=\{instanceName\} disabled=\{applying\} \/>/);
+    assert.match(readFileSync("src/components/sites/InstanceModal.tsx", "utf8"), /keySetupShown=\{keySetupShown\}/);
     // The reset is one component, which the manual key setup shows as well.
     const reset = readFileSync("src/components/monitoring/SshHostKeyReset.tsx", "utf8");
     assert.equal(reset.match(/monitoringService\.resetSSHHostKey\(/g)?.length, 1);
@@ -891,7 +1010,7 @@ describe("the router setup panel's source", () => {
     assert.match(panel, /return \(\) => \{\n\s*stale = true;\n\s*\};\n\s*\}, \[instanceId, request, t, onRowChange\]\);/);
     // The dialog hands a function that stays the same, or every render would read the plan again.
     assert.match(readFileSync("src/components/sites/InstanceModal.tsx", "utf8"), /onRowChange=\{takeSshRow\}/);
-    assert.equal(panel.match(/useEffect\(/g)?.length, 1);
+    assert.equal(panel.match(/sessionService\n\s*\.getRouterAccess\(/g)?.length, 1);
   });
 
   it("tells the dialog around it while the apply call runs, and shows a failed call through the backend's text", () => {
@@ -917,6 +1036,7 @@ describe("the router setup panel's source", () => {
 describe("the router setup's lines", () => {
   /** The placeholders each key's text names, as the screens fill them. */
   const KEYS: [string, string[]][] = [
+    ["activateFirst", []],
     ["addedDescription", ["name"]],
     ["alreadyInPlace", []],
     ["apiOk", []],
