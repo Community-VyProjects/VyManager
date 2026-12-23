@@ -11,7 +11,7 @@ import type {
   DHCPv6StaticMapping,
   DHCPv6Subnet,
 } from "./dhcpv6-server";
-import { inRange, type NumberRange } from "../validators/number-range";
+import { inRange, wholeText, type NumberRange } from "../validators/number-range";
 import { canonicalPrefix } from "../validators/ip-address";
 
 // ============================================================================
@@ -24,12 +24,6 @@ function text(value: string | null | undefined): string {
 
 function numberText(value: number | null | undefined): string {
   return value == null ? "" : String(value);
-}
-
-/** A numeric field in one spelling: digits without leading zeros, or the trimmed text. */
-function canonicalNumber(value: string): string {
-  const trimmed = text(value);
-  return /^\d+$/.test(trimmed) ? String(Number(trimmed)) : trimmed;
 }
 
 /** Batch values are comma-joined in parameter order; the last part keeps its commas. */
@@ -333,7 +327,7 @@ function normalizeOptions(draft: OptionsDraft): OptionsDraft {
   const values = Object.fromEntries(
     Object.entries(draft.values).map(([name, value]) => [
       name,
-      OPTION_LEAVES[name]?.field === "info_refresh_time" ? canonicalNumber(value) : text(value),
+      OPTION_LEAVES[name]?.field === "info_refresh_time" ? wholeText(value) : text(value),
     ]),
   );
   const lists = Object.fromEntries(
@@ -505,7 +499,7 @@ export function globalDraftFromConfig(config: DHCPv6ServerConfig): GlobalDraft {
 
 function normalizeGlobal(draft: GlobalDraft): GlobalDraft {
   return {
-    preference: canonicalNumber(draft.preference),
+    preference: wholeText(draft.preference),
     nameServers: list(draft.nameServers, draft.pendingNameServer),
     pendingNameServer: "",
     listenInterfaces: list(draft.listenInterfaces),
@@ -704,11 +698,11 @@ function normalizeSubnet(draft: SubnetDraft): SubnetDraft {
   return {
     ...draft,
     subnet: text(draft.subnet),
-    subnetId: canonicalNumber(draft.subnetId),
+    subnetId: wholeText(draft.subnetId),
     interface: text(draft.interface),
-    leaseDefault: canonicalNumber(draft.leaseDefault),
-    leaseMinimum: canonicalNumber(draft.leaseMinimum),
-    leaseMaximum: canonicalNumber(draft.leaseMaximum),
+    leaseDefault: wholeText(draft.leaseDefault),
+    leaseMinimum: wholeText(draft.leaseMinimum),
+    leaseMaximum: wholeText(draft.leaseMaximum),
   };
 }
 
@@ -987,10 +981,10 @@ function normalizePd(draft: PrefixDelegationDraft): PrefixDelegationDraft {
   return {
     subnet: text(draft.subnet),
     prefix: text(draft.prefix),
-    delegatedLength: canonicalNumber(draft.delegatedLength),
-    prefixLength: canonicalNumber(draft.prefixLength),
+    delegatedLength: wholeText(draft.delegatedLength),
+    prefixLength: wholeText(draft.prefixLength),
     excludedPrefix: text(draft.excludedPrefix),
-    excludedPrefixLength: canonicalNumber(draft.excludedPrefixLength),
+    excludedPrefixLength: wholeText(draft.excludedPrefixLength),
     start: text(draft.start),
     stop: text(draft.stop),
   };

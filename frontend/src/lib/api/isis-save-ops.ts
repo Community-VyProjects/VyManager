@@ -16,7 +16,7 @@ import type {
 } from "./isis";
 import { isIPv4Address } from "../validators/ipv4-address";
 import { canonicalPrefix, isIPPrefix } from "../validators/ip-address";
-import { inRange, type NumberRange } from "../validators/number-range";
+import { inRange, wholeText, type NumberRange } from "../validators/number-range";
 
 /** Passwords load from GET /config as this mask. The emit never sends it back. */
 export const MASKED_SECRET = "***";
@@ -37,6 +37,11 @@ function isisNum(value: Scalar): string | null {
   return text === "" ? null : text;
 }
 
+/** A whole-number leaf or index as compared and sent: `007` is `7`; blank is null (unset). */
+function isisWhole(value: Scalar): string | null {
+  return isisNum(wholeText(isisText(value)));
+}
+
 function withTarget(target: string | undefined, value?: string): string | undefined {
   if (target === undefined) return value;
   return value === undefined ? target : `${target},${value}`;
@@ -53,6 +58,11 @@ function leaf(ops: Op[], setOp: string, deleteOp: string, target: string | undef
   if (a === b) return;
   if (a === null) push(ops, deleteOp, target);
   else push(ops, setOp, withTarget(target, a));
+}
+
+/** `leaf` for a whole-number leaf: both sides are read as numbers, so padding alone is no change. */
+function wholeLeaf(ops: Op[], setOp: string, deleteOp: string, target: string | undefined, before: Scalar, after: Scalar): void {
+  leaf(ops, setOp, deleteOp, target, isisWhole(before), isisWhole(after));
 }
 
 /** Set a valueless leaf when turned on, delete it when turned off. */
@@ -215,9 +225,9 @@ export interface IsisProblem {
   max?: number;
 }
 
-/** A blank value passes; a required leaf is checked for blank before this. */
+/** A blank value passes; a required leaf is checked for blank before this. Every caller passes a whole-number leaf. */
 function rangeProblem(value: Scalar, label: IsisLabel, range: NumberRange, name?: string): IsisProblem | null {
-  if (inRange(isisText(value), range)) return null;
+  if (inRange(isisWhole(value) ?? "", range)) return null;
   return name === undefined
     ? { key: "range", label, min: range.min, max: range.max }
     : { key: "rowRange", label, name, min: range.min, max: range.max };
@@ -433,9 +443,8 @@ export function isisInterfaceForm(iface: IsisInterface | null): IsisInterfaceFor
   };
 }
 
-const INTERFACE_LEAVES = [
-  "circuit_type", "metric", "hello_interval", "hello_multiplier", "priority", "psnp_interval",
-] as const;
+/** Whole-number interface leaves; `circuit_type` is a keyword and is sent first, as typed. */
+const INTERFACE_NUMBERS = ["metric", "hello_interval", "hello_multiplier", "priority", "psnp_interval"] as const;
 const INTERFACE_FLAGS = ["hello_padding", "passive", "point_to_point", "no_three_way_handshake"] as const;
 
 /** A TI-LFA level counts only while the ti-lfa node is on; link-fallback only under node-protection. */
@@ -490,7 +499,7 @@ function frrOps(ops: Op[], name: string, before: IsisInterfaceForm | null, after
     }
     const kept = b?.remoteLfa ? b : null;
     if (!kept) push(ops, `set_${p}`, name);
-    leaf(ops, `set_${p}_max_metric`, `delete_${p}_max_metric`, name, kept?.remoteMaxMetric, a.remoteMaxMetric);
+    wholeLeaf(ops, `set_${p}_max_metric`, `delete_${p}_max_metric`, name, kept?.remoteMaxMetric, a.remoteMaxMetric);
     flag(ops, `set_${p}_tunnel_mpls_ldp`, `delete_${p}_tunnel_mpls_ldp`, name,
       kept?.remoteTunnelMplsLdp, a.remoteTunnelMplsLdp);
   }
@@ -524,8 +533,9 @@ export function isisInterfaceOps(
   const before = original ? isisInterfaceForm(original) : null;
   if (!original) push(ops, "set_interface", name);
 
-  for (const field of INTERFACE_LEAVES) {
-    leaf(ops, `set_interface_${field}`, `delete_interface_${field}`, name, before?.[field], form[field]);
+  leaf(ops, "set_interface_circuit_type", "delete_interface_circuit_type", name, before?.circuit_type, form.circuit_type);
+  for (const field of INTERFACE_NUMBERS) {
+    wholeLeaf(ops, `set_interface_${field}`, `delete_interface_${field}`, name, before?.[field], form[field]);
   }
   for (const field of INTERFACE_FLAGS) {
     flag(ops, `set_interface_${field}`, `delete_interface_${field}`, name, before?.[field], form[field]);
@@ -544,7 +554,7 @@ export function isisInterfaceOps(
   if (!ldpAfter) {
     if (ldpBefore) push(ops, "delete_interface_ldp_sync", name);
   } else {
-    leaf(ops, "set_interface_ldp_sync_holddown", "delete_interface_ldp_sync_holddown", name,
+    wholeLeaf(ops, "set_interface_ldp_sync_holddown", "delete_interface_ldp_sync_holddown", name,
       before?.ldp_sync_holddown, form.ldp_sync_holddown);
     flag(ops, "set_interface_ldp_sync_disable", "delete_interface_ldp_sync_disable", name,
       before?.ldp_sync_disable, form.ldp_sync_disable);
@@ -739,15 +749,15 @@ const TIMER_LEAVES = ["lsp_mtu", "lsp_gen_interval", "lsp_refresh_interval", "ma
 export function isisTimersOps(original: IsisGlobalConfig, form: IsisTimersForm): Op[] {
   const ops: Op[] = [];
   for (const field of TIMER_LEAVES) {
-    leaf(ops, `set_${field}`, `delete_${field}`, undefined, original[field], form[field]);
+    wholeLeaf(ops, `set_${field}`, `delete_${field}`, undefined, original[field], form[field]);
   }
   const nodeBefore = original.ldp_sync || original.ldp_sync_holddown != null;
-  const holdBefore = isisNum(original.ldp_sync_holddown);
+  const holdBefore = isisWhole(original.ldp_sync_holddown);
   if (!form.ldp_sync) {
     if (nodeBefore) push(ops, "delete_ldp_sync");
     return ops;
   }
-  const holdAfter = isisNum(form.ldp_sync_holddown);
+  const holdAfter = isisWhole(form.ldp_sync_holddown);
   if (holdAfter !== null) {
     // A holddown implies the node.
     if (holdAfter !== holdBefore) push(ops, "set_ldp_sync_holddown", holdAfter);
@@ -835,8 +845,8 @@ export function isisSpfDelayOps(original: IsisSpfDelayIetf, form: IsisSpfDelayFo
     return ops;
   }
   for (const [field] of ISIS_SPF_DELAY_FIELDS) {
-    const value = isisNum(form[field]);
-    if (value !== null && value !== isisNum(original[field])) push(ops, `set_spf_delay_ietf_${field}`, value);
+    const value = isisWhole(form[field]);
+    if (value !== null && value !== isisWhole(original[field])) push(ops, `set_spf_delay_ietf_${field}`, value);
   }
   return ops;
 }
@@ -955,10 +965,10 @@ export function isisSegmentRoutingOps(
       if (isisNum(before[low]) !== null || isisNum(before[high]) !== null) push(ops, `delete_sr_${block}_block`);
       continue;
     }
-    leaf(ops, `set_sr_${block}_block_low`, `delete_sr_${block}_block`, undefined, before[low], form[low]);
-    leaf(ops, `set_sr_${block}_block_high`, `delete_sr_${block}_block`, undefined, before[high], form[high]);
+    wholeLeaf(ops, `set_sr_${block}_block_low`, `delete_sr_${block}_block`, undefined, before[low], form[low]);
+    wholeLeaf(ops, `set_sr_${block}_block_high`, `delete_sr_${block}_block`, undefined, before[high], form[high]);
   }
-  leaf(ops, "set_sr_max_label_depth", "delete_sr_max_label_depth", undefined,
+  wholeLeaf(ops, "set_sr_max_label_depth", "delete_sr_max_label_depth", undefined,
     before.maximum_label_depth, form.maximum_label_depth);
 
   const was = keyed(original.prefixes || [], (p) => p.prefix);
@@ -971,7 +981,7 @@ export function isisSegmentRoutingOps(
     for (const kind of kinds) if (kind !== p.kind) push(ops, `delete_sr_prefix_${kind}`, prefix);
     const kept = stored && kinds.includes(p.kind) ? kindLeaves(stored, p.kind) : null;
     const k = p.kind;
-    leaf(ops, `set_sr_prefix_${k}`, `delete_sr_prefix_${k}`, prefix, kept?.value, p.value);
+    wholeLeaf(ops, `set_sr_prefix_${k}`, `delete_sr_prefix_${k}`, prefix, kept?.value, p.value);
     flag(ops, `set_sr_prefix_${k}_explicit_null`, `delete_sr_prefix_${k}_explicit_null`, prefix,
       kept?.explicit_null, p.explicit_null);
     flag(ops, `set_sr_prefix_${k}_no_php`, `delete_sr_prefix_${k}_no_php`, prefix, kept?.no_php, p.no_php);
@@ -985,7 +995,7 @@ export function isisSegmentRoutingOps(
       leaf(ops, "set_sr_srv6_interface", "delete_sr_srv6_interface", undefined,
         before.srv6_interface, form.srv6_interface);
       for (const type of opts.msdTypes) {
-        leaf(ops, "set_sr_srv6_node_msd", "delete_sr_srv6_node_msd", type,
+        wholeLeaf(ops, "set_sr_srv6_node_msd", "delete_sr_srv6_node_msd", type,
           before.srv6_node_msd[type], form.srv6_node_msd[type]);
       }
     }
@@ -1147,7 +1157,7 @@ export function isisRedistributeOps(
   const p = `redistribute_${family}`;
   const target = `${isisText(original?.protocol ?? form.protocol)},${isisText(original?.level ?? form.level)}`;
   if (!original) push(ops, `set_${p}`, target);
-  leaf(ops, `set_${p}_metric`, `delete_${p}_metric`, target, original?.metric, form.metric);
+  wholeLeaf(ops, `set_${p}_metric`, `delete_${p}_metric`, target, original?.metric, form.metric);
   leaf(ops, `set_${p}_route_map`, `delete_${p}_route_map`, target, original?.route_map, form.route_map);
   return ops;
 }
@@ -1223,7 +1233,7 @@ export function isisDefaultInfoOps(
   const level = isisText(original?.level ?? form.level);
   if (!original) push(ops, `set_${p}`, level);
   flag(ops, `set_${p}_always`, `delete_${p}_always`, level, original?.always, form.always);
-  leaf(ops, `set_${p}_metric`, `delete_${p}_metric`, level, original?.metric, form.metric);
+  wholeLeaf(ops, `set_${p}_metric`, `delete_${p}_metric`, level, original?.metric, form.metric);
   leaf(ops, `set_${p}_route_map`, `delete_${p}_route_map`, level, original?.route_map, form.route_map);
   return ops;
 }
@@ -1281,14 +1291,23 @@ export function isisPriorityLimitOps(action: "set" | "delete", priority: string,
   return [{ op: `${action}_frr_lfa_priority_limit`, value: `${isisText(priority)},${isisText(level)}` }];
 }
 
-/** ``level`` null: the parent ``tiebreaker <type> index <n>`` (delete only; a set needs a level). */
+/** The tiebreaker index as compared, and as a set sends it: a whole number, so `007` is index `7`. */
+function tiebreakerIndex(index: Scalar): string {
+  return isisWhole(index) ?? "";
+}
+
+/**
+ * ``level`` null: the parent ``tiebreaker <type> index <n>`` (delete only; a set needs a level).
+ * A delete names the index as stored, so it addresses the stored node.
+ */
 export function isisTiebreakerOps(action: "set" | "delete", tbType: string, index: string, level: string | null): Op[] {
+  const idx = action === "set" ? tiebreakerIndex(index) : isisText(index);
   if (level === null) {
-    return [{ op: "delete_frr_lfa_tiebreaker_index_all_levels", value: `${isisText(tbType)},${isisText(index)}` }];
+    return [{ op: "delete_frr_lfa_tiebreaker_index_all_levels", value: `${isisText(tbType)},${idx}` }];
   }
   return [{
     op: `${action}_frr_lfa_tiebreaker_index`,
-    value: `${isisText(tbType)},${isisText(index)},${isisText(level)}`,
+    value: `${isisText(tbType)},${idx},${isisText(level)}`,
   }];
 }
 
@@ -1350,13 +1369,13 @@ export function isisTiebreakerProblem(
   index: string,
   level: string,
 ): IsisProblem | null {
-  const idx = isisText(index);
+  const idx = tiebreakerIndex(index);
   const { min, max } = ISIS_TIEBREAKER_INDEX;
   if (idx === "") return { key: "range", label: "tiebreakerIndex", min, max };
   const range = rangeProblem(idx, "tiebreakerIndex", ISIS_TIEBREAKER_INDEX);
   if (range) return range;
   const type = isisText(tbType);
-  const same = existing.filter((e) => Number(isisText(e.index)) === Number(idx));
+  const same = existing.filter((e) => tiebreakerIndex(e.index) === idx);
   if (same.some((e) => isisText(e.tb_type) !== type)) return { key: "tiebreakerIndexTaken", name: idx };
   if (same.some((e) => e.level !== null && isisText(e.level) === isisText(level))) {
     return { key: "tiebreakerDuplicate", name: idx };

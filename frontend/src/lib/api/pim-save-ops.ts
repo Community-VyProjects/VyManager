@@ -9,7 +9,7 @@ import type {
 import { isIPv4Prefix } from "../validators/ipv4-prefix";
 import { isIPv4Address } from "../validators/ipv4-address";
 import { isIPv4Multicast } from "../validators/multicast-address";
-import { ANY_WHOLE, inRange, type NumberRange } from "../validators/number-range";
+import { ANY_WHOLE, inRange, wholeText, type NumberRange } from "../validators/number-range";
 
 type Op = PimBatchOperation;
 type Scalar = string | number | null | undefined;
@@ -27,6 +27,14 @@ export function pimValue(value: Scalar): string | null {
   return text === "" ? null : text;
 }
 
+/**
+ * A whole-number leaf as the range check, the compare and the emit read it: trimmed, and digits lose
+ * their leading zeros (`007` is `7`). Text that is not digits stays as typed, so the range check refuses it.
+ */
+export function pimWhole(value: Scalar): string {
+  return wholeText(pimText(value));
+}
+
 function withTarget(target: string | undefined, value?: string): string | undefined {
   if (target === undefined) return value;
   return value === undefined ? target : `${target},${value}`;
@@ -42,6 +50,15 @@ export function leaf(ops: Op[], setOp: string, deleteOp: string, target: string 
   } else {
     ops.push({ op: setOp, value: withTarget(target, a) });
   }
+}
+
+/**
+ * `leaf` for a whole-number leaf: both sides are read through `pimWhole`, so a padded number equal to
+ * the stored one is no change and a new one is sent without its padding. Never for a text leaf
+ * (a name or key `007` stays `007`).
+ */
+export function wholeLeaf(ops: Op[], setOp: string, deleteOp: string, target: string | undefined, before: Scalar, after: Scalar): void {
+  leaf(ops, setOp, deleteOp, target, pimWhole(before), pimWhole(after));
 }
 
 /** Set or delete a valueless leaf when the flag changed. */
@@ -113,13 +130,14 @@ export function pimRange<K extends string = PimRangeKey>(
 
 /**
  * A blank value passes; otherwise a plain decimal inside the served range (no parseInt). A key with
- * no served range still takes a whole number only (NHRP serves some ranges on one version).
+ * no served range still takes a whole number only (NHRP serves some ranges on one version). The value
+ * is read through `pimWhole`, the text `wholeLeaf` sends, so padding does not count as digits.
  */
 export function rangeProblem<K extends string, P extends string>(
   caps: RangeCaps<K>, key: NoInfer<K>, problem: P, value: Scalar,
 ): { key: P; min?: number; max?: number } | null {
   const range = pimRange<K>(caps, key);
-  if (inRange(pimText(value), range ?? ANY_WHOLE)) return null;
+  if (inRange(pimWhole(value), range ?? ANY_WHOLE)) return null;
   return { key: problem, min: range?.min, max: range?.max };
 }
 
@@ -212,13 +230,13 @@ export function pimGlobalOps(original: PimConfig, updated: PimGlobalDraft): Op[]
       original.ecmp && original.ecmp_rebalance, updated.ecmp_rebalance);
   }
   flag(ops, "set_no_v6_secondary", "delete_no_v6_secondary", undefined, original.no_v6_secondary, updated.no_v6_secondary);
-  leaf(ops, "set_join_prune_interval", "delete_join_prune_interval", undefined,
+  wholeLeaf(ops, "set_join_prune_interval", "delete_join_prune_interval", undefined,
     original.join_prune_interval, updated.join_prune_interval);
-  leaf(ops, "set_keep_alive_timer", "delete_keep_alive_timer", undefined, original.keep_alive_timer, updated.keep_alive_timer);
-  leaf(ops, "set_register_suppress_time", "delete_register_suppress_time", undefined,
+  wholeLeaf(ops, "set_keep_alive_timer", "delete_keep_alive_timer", undefined, original.keep_alive_timer, updated.keep_alive_timer);
+  wholeLeaf(ops, "set_register_suppress_time", "delete_register_suppress_time", undefined,
     original.register_suppress_time, updated.register_suppress_time);
-  leaf(ops, "set_packets", "delete_packets", undefined, original.packets, updated.packets);
-  leaf(ops, "set_igmp_watermark_warning", "delete_igmp_watermark_warning", undefined,
+  wholeLeaf(ops, "set_packets", "delete_packets", undefined, original.packets, updated.packets);
+  wholeLeaf(ops, "set_igmp_watermark_warning", "delete_igmp_watermark_warning", undefined,
     original.igmp_watermark_warning, updated.igmp_watermark_warning);
   leaf(ops, "set_register_accept_list_prefix_list", "delete_register_accept_list_prefix_list", undefined,
     original.register_accept_list_prefix_list, updated.register_accept_list_prefix_list);
@@ -255,7 +273,7 @@ export function pimRpTimerOps(original: PimConfig, value: Scalar): Op[] {
     && (original.rp?.addresses.length ?? 0) === 0) {
     return pimDeleteOps.rp();
   }
-  leaf(ops, "set_rp_keep_alive_timer", "delete_rp_keep_alive_timer", undefined, original.rp?.keep_alive_timer, value);
+  wholeLeaf(ops, "set_rp_keep_alive_timer", "delete_rp_keep_alive_timer", undefined, original.rp?.keep_alive_timer, value);
   return ops;
 }
 
@@ -353,11 +371,11 @@ function igmpOps(ops: Op[], name: string, before: PimIgmpDraft | null, after: Pi
   if (!after) return;
   if (!before) ops.push({ op: "set_interface_igmp", value: name });
   flag(ops, "set_interface_igmp_disable", "delete_interface_igmp_disable", name, before?.disabled, after.disabled);
-  leaf(ops, "set_interface_igmp_query_interval", "delete_interface_igmp_query_interval", name,
+  wholeLeaf(ops, "set_interface_igmp_query_interval", "delete_interface_igmp_query_interval", name,
     before?.query_interval, after.query_interval);
-  leaf(ops, "set_interface_igmp_query_max_response_time", "delete_interface_igmp_query_max_response_time", name,
+  wholeLeaf(ops, "set_interface_igmp_query_max_response_time", "delete_interface_igmp_query_max_response_time", name,
     before?.query_max_response_time, after.query_max_response_time);
-  leaf(ops, "set_interface_igmp_version", "delete_interface_igmp_version", name, before?.version, after.version);
+  wholeLeaf(ops, "set_interface_igmp_version", "delete_interface_igmp_version", name, before?.version, after.version);
   // A join group is a tag: a kept group only diffs its source addresses.
   const old = joinMap(before?.joins);
   const next = joinMap(after.joins);
@@ -389,8 +407,8 @@ export function pimInterfaceOps(original: PimInterfaceDraft | null, updated: Pim
     leaf(ops, "set_interface_bfd_profile", "delete_interface_bfd_profile", name,
       original?.bfd ? original.bfd_profile : null, updated.bfd_profile);
   }
-  leaf(ops, "set_interface_dr_priority", "delete_interface_dr_priority", name, original?.dr_priority, updated.dr_priority);
-  leaf(ops, "set_interface_hello", "delete_interface_hello", name, original?.hello, updated.hello);
+  wholeLeaf(ops, "set_interface_dr_priority", "delete_interface_dr_priority", name, original?.dr_priority, updated.dr_priority);
+  wholeLeaf(ops, "set_interface_hello", "delete_interface_hello", name, original?.hello, updated.hello);
   leaf(ops, "set_interface_source_address", "delete_interface_source_address", name,
     original?.source_address, updated.source_address);
   flag(ops, "set_interface_no_bsm", "delete_interface_no_bsm", name, original?.no_bsm, updated.no_bsm);

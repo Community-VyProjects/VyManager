@@ -513,6 +513,154 @@ describe("HA range edges", () => {
   });
 });
 
+describe("HA leading zeros", () => {
+  const loadedGroup = vrrpGroupDraft(GROUP);
+  const loadedVs = virtualServerDraft(VS);
+  const v15 = { min: 0, max: 86400 };
+
+  it("emits nothing for a number that differs from the stored one only by leading zeros", () => {
+    const group = {
+      ...loadedGroup,
+      vrid: "010",
+      priority: " 0200 ",
+      health_check: { ...loadedGroup.health_check, interval: "00000000010" },
+    };
+    assert.equal(vrrpGroupProblem(GROUP, group, [], []), null);
+    assert.deepEqual(vrrpGroupSaveOps(GROUP, group, V15), []);
+    const server = {
+      ...loadedVs,
+      port: "080",
+      real_servers: [{ ...loadedVs.real_servers[0], port: "08080", connection_timeout: "005" }],
+    };
+    assert.equal(virtualServerProblem(VS, server, [], v15), null);
+    assert.deepEqual(virtualServerSaveOps(VS, server), []);
+    assert.deepEqual(haGlobalsSaveOps(CONFIG, { ...haGlobalsDraft(CONFIG), startup_delay: "005" }, { snmpTrap: true }), []);
+  });
+
+  it("reads a stored padded number by its number", () => {
+    const group: VrrpGroup = {
+      ...GROUP,
+      vrid: "010",
+      priority: " 0200 ",
+      health_check: { ...GROUP.health_check, interval: "0010" },
+    };
+    assert.deepEqual(vrrpGroupSaveOps(group, loadedGroup, V15), []);
+    const server: VirtualServer = {
+      ...VS,
+      port: "080",
+      real_servers: [{ ...VS.real_servers[0], port: "08080", connection_timeout: "05" }],
+    };
+    assert.deepEqual(virtualServerSaveOps(server, loadedVs), []);
+    const config: HAConfig = {
+      ...CONFIG,
+      vrrp: { ...CONFIG.vrrp, global_parameters: { ...CONFIG.vrrp.global_parameters, startup_delay: "05" } },
+    };
+    assert.deepEqual(haGlobalsSaveOps(config, haGlobalsDraft(CONFIG), { snmpTrap: true }), []);
+  });
+
+  it("sends a padded number without its zeros", () => {
+    const group = {
+      ...loadedGroup,
+      vrid: "011",
+      priority: "0100",
+      advertise_interval: "05",
+      preempt_delay: "000",
+      health_check: { ...loadedGroup.health_check, failure_count: "03", timeout: "020" },
+      garp: { ...loadedGroup.garp, master_delay: "04", master_repeat: "0255" },
+    };
+    assert.equal(vrrpGroupProblem(GROUP, group, [], []), null);
+    assert.deepEqual(vrrpGroupSaveOps(GROUP, group, V15), [
+      { op: "set_vrrp_group_vrid", value: "11" },
+      { op: "set_vrrp_group_priority", value: "100" },
+      { op: "set_vrrp_group_advertise_interval", value: "5" },
+      { op: "set_vrrp_group_preempt_delay", value: "0" },
+      { op: "set_vrrp_group_health_check_failure_count", value: "3" },
+      { op: "set_vrrp_group_health_check_timeout", value: "20" },
+      { op: "set_vrrp_group_garp_master_delay", value: "4" },
+      { op: "set_vrrp_group_garp_master_repeat", value: "255" },
+    ]);
+    const sync = {
+      ...vrrpSyncGroupDraft(null),
+      name: "S9",
+      members: ["G1"],
+      health_check: { ...vrrpSyncGroupDraft(null).health_check, interval: "010", script: "/s" },
+    };
+    assert.deepEqual(vrrpSyncGroupSaveOps(null, sync, V15), [
+      { op: "create_vrrp_sync_group" },
+      { op: "set_vrrp_sync_group_member", value: "G1" },
+      { op: "set_vrrp_sync_group_health_check_interval", value: "10" },
+      { op: "set_vrrp_sync_group_health_check_script", value: "/s" },
+    ]);
+    const server = {
+      ...loadedVs,
+      port: "0443",
+      delay_loop: "010",
+      persistence_timeout: "0300",
+      real_servers: [{ ...loadedVs.real_servers[0], port: "08081", connection_timeout: "007" }],
+    };
+    assert.deepEqual(virtualServerSaveOps(VS, server), [
+      { op: "set_virtual_server_port", value: "443" },
+      { op: "set_virtual_server_delay_loop", value: "10" },
+      { op: "set_virtual_server_persistence_timeout", value: "300" },
+      { op: "set_virtual_server_real_server_port", value: "192.0.2.60|8081" },
+      { op: "set_virtual_server_real_server_connection_timeout", value: "192.0.2.60|7" },
+    ]);
+    assert.deepEqual(virtualServerSaveOps(VS, { ...loadedVs, port: "", fwmark: "005" }), [
+      { op: "delete_virtual_server_port" },
+      { op: "set_virtual_server_fwmark", value: "5" },
+    ]);
+    const globals = { ...haGlobalsDraft(CONFIG), startup_delay: "0060", garp: { ...haGlobalsDraft(CONFIG).garp, master_refresh: "09" } };
+    assert.deepEqual(haGlobalsSaveOps(CONFIG, globals, { snmpTrap: true }), [
+      { op: "set_vrrp_global_startup_delay", value: "60" },
+      { op: "set_vrrp_global_garp_master_refresh", value: "9" },
+    ]);
+  });
+
+  it("checks a padded number by its value: the maximum passes, one more is refused", () => {
+    const out = (field: keyof typeof HA_RANGES) => ({ key: "outOfRange", field, ...HA_RANGES[field] });
+    const group = (over: Partial<typeof loadedGroup>) => vrrpGroupProblem(GROUP, { ...loadedGroup, ...over }, [], []);
+    assert.equal(group({ vrid: "0255" }), null);
+    assert.deepEqual(group({ vrid: "0256" }), out("vrid"));
+    assert.deepEqual(group({ vrid: "000" }), out("vrid"));
+    const hc = (timeout: string) => group({ health_check: { ...loadedGroup.health_check, timeout } });
+    assert.equal(hc("04294967295"), null);
+    assert.deepEqual(hc("04294967296"), out("health_check_timeout"));
+    const master = (master_delay: string) => group({ garp: { ...loadedGroup.garp, master_delay } });
+    assert.equal(master("01000"), null);
+    assert.deepEqual(master("01001"), out("garp_master_delay"));
+    const port = (value: string) => virtualServerProblem(VS, { ...loadedVs, port: value }, [], v15);
+    assert.equal(port("065535"), null);
+    assert.deepEqual(port("065536"), out("port"));
+    const real = (connection_timeout: string) =>
+      virtualServerProblem(VS, { ...loadedVs, real_servers: [{ ...loadedVs.real_servers[0], connection_timeout }] }, [], v15);
+    assert.equal(real("086400"), null);
+    assert.deepEqual(real("086401"), { ...out("connection_timeout"), address: "192.0.2.60" });
+    const globals = (startup_delay: string) => haGlobalsProblem({ ...haGlobalsDraft(CONFIG), startup_delay });
+    assert.equal(globals("00000000600"), null);
+    assert.deepEqual(globals("0601"), out("startup_delay"));
+  });
+
+  it("sends text and the decimal garp interval with a leading zero as typed", () => {
+    const group = {
+      ...loadedGroup,
+      description: "007",
+      auth_password: "007",
+      garp: { ...loadedGroup.garp, interval: "01.50" },
+      transition_script: { ...loadedGroup.transition_script, backup: "007" },
+    };
+    assert.equal(vrrpGroupProblem(GROUP, group, [], []), null);
+    assert.deepEqual(vrrpGroupSaveOps(GROUP, group, V15), [
+      { op: "set_vrrp_group_description", value: "007" },
+      { op: "set_vrrp_group_auth_password", value: "007" },
+      { op: "set_vrrp_group_garp_interval", value: "01.50" },
+      { op: "set_vrrp_group_transition_script_backup", value: "007" },
+    ]);
+    // A name is text: `007` is not the stored `7`.
+    assert.equal(vrrpGroupProblem(null, { ...group, name: "007" }, ["7"], []), null);
+    assert.equal(vrrpGroupProblem(null, { ...group, name: "007" }, ["007"], [])?.key, "nameExists");
+  });
+});
+
 describe("haService", () => {
   function capture() {
     const calls: Array<[string, BatchOperation[]]> = [];

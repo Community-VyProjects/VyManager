@@ -7,7 +7,7 @@ import type {
 } from "./prefix-list";
 import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
 import { canonicalPrefix, isFamilyPrefix } from "../validators/ip-address";
-import { inRange, type NumberRange } from "../validators/number-range";
+import { inRange, wholeText, type NumberRange } from "../validators/number-range";
 
 /** Lab tag regex of a prefix-list / prefix-list6 name; it takes no quote character. */
 const LIST_NAME_PATTERN = /^[-_a-zA-Z0-9]+$/;
@@ -239,8 +239,7 @@ export function prefixListRuleProblem(
 function ruleCompareKey(form: PrefixListRuleForm): string {
   const f = normalizeRuleForm(form);
   const prefix = canonicalPrefix(f.prefix);
-  const num = (value: string) => (/^\d+$/.test(value) ? String(Number(value)) : value);
-  return JSON.stringify([f.action, f.description, prefix, num(f.ge), num(f.le)]);
+  return JSON.stringify([f.action, f.description, prefix, wholeText(f.ge), wholeText(f.le)]);
 }
 
 /** A list create or edit the lab would reject, or null. `existingNames` (same family) is null on edit. */

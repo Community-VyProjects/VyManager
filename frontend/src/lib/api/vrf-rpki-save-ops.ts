@@ -1,5 +1,5 @@
 import type { VrfBatchOperation, VrfRpkiConfig } from "./vrf";
-import { inRange, type NumberRange } from "../validators/number-range";
+import { inRange, wholeText, type NumberRange } from "../validators/number-range";
 
 /** Lab `val_help` ranges under `vrf name <vrf> protocols rpki` (1.5). */
 export const RPKI_RANGES = {
@@ -42,6 +42,16 @@ function text(value: string | number | null | undefined): string {
   return value === null || value === undefined ? "" : String(value).trim();
 }
 
+/** A whole-number leaf as the range check, the compare and the emit read it: `007` is `7`. */
+function whole(value: string | number | null | undefined): string {
+  return wholeText(text(value));
+}
+
+/** The three interval leaves, normalized once for the save check and the emit. */
+function intervals(fields: VrfRpkiFields): Record<"expire" | "polling" | "retry", string> {
+  return { expire: whole(fields.expire), polling: whole(fields.polling), retry: whole(fields.retry) };
+}
+
 export function emptyVrfRpkiCache(): VrfRpkiCacheFields {
   return { address: "", port: "", preference: "", sourceAddress: "", sshUsername: "", sshKey: "" };
 }
@@ -66,8 +76,8 @@ export function vrfRpkiFields(rpki: VrfRpkiConfig | null | undefined): VrfRpkiFi
 function normalizeCache(cache: VrfRpkiCacheFields): VrfRpkiCacheFields {
   return {
     address: text(cache.address),
-    port: text(cache.port),
-    preference: text(cache.preference),
+    port: whole(cache.port),
+    preference: whole(cache.preference),
     sourceAddress: text(cache.sourceAddress),
     sshUsername: text(cache.sshUsername),
     sshKey: text(cache.sshKey),
@@ -98,13 +108,9 @@ function rangeProblem(value: string, field: RpkiRangeField, name?: string): VrfR
  * `username`, and a comma would split the cache name from its value.
  */
 export function vrfRpkiProblem(fields: VrfRpkiFields): VrfRpkiProblem | null {
-  const globals: [string, RpkiRangeField][] = [
-    [fields.expire, "expire"],
-    [fields.polling, "polling"],
-    [fields.retry, "retry"],
-  ];
-  for (const [value, field] of globals) {
-    const problem = rangeProblem(text(value), field);
+  const globals = intervals(fields);
+  for (const field of ["expire", "polling", "retry"] as const) {
+    const problem = rangeProblem(globals[field], field);
     if (problem) return problem;
   }
   const seen = new Set<string>();
@@ -161,8 +167,10 @@ export function buildVrfRpkiSaveOps(
     ["vrf_rpki_polling_period", "polling"],
     ["vrf_rpki_retry_interval", "retry"],
   ];
+  const globalsBefore = intervals(original);
+  const globalsAfter = intervals(updated);
   for (const [op, key] of globals) {
-    leaf(ops, op, vrfName, vrfName, text(original[key]), text(updated[key]));
+    leaf(ops, op, vrfName, vrfName, globalsBefore[key], globalsAfter[key]);
   }
 
   const before = new Map(cacheRows(original).map((cache) => [cache.address, cache]));

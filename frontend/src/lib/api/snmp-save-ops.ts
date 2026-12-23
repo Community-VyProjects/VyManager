@@ -14,7 +14,7 @@ import type {
   SNMPv3ViewOid,
 } from "./snmp";
 import { canonicalPrefix, isIPAddress, isIPPrefix } from "@/lib/validators/ip-address";
-import { inRange, type NumberRange } from "@/lib/validators/number-range";
+import { inRange, wholeText, type NumberRange } from "@/lib/validators/number-range";
 import { utf8Length } from "@/lib/validators/utf8-length";
 import { withPendingValue } from "@/lib/multi-value-pending";
 
@@ -59,9 +59,7 @@ function secret(value: string): string | null {
 
 /** A port or count: digits are canonical (`0161` is `161`), anything else stays for the check to reject. */
 function whole(value: string): string | null {
-  const trimmed = text(value);
-  if (!trimmed) return null;
-  return /^\d+$/.test(trimmed) ? String(Number(trimmed)) : trimmed;
+  return wholeText(value) || null;
 }
 
 /** Trimmed, blank-free values, de-duplicated by `key` (the first spelling wins). */

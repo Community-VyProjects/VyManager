@@ -488,17 +488,62 @@ describe("shared range check", () => {
   const tier = (fabricTier: string) => openfabricDomainProblem(CONFIGURED, FAB, domain({ fabricTier }), CAPS);
 
   it("takes a blank and both edges of the served range", () => {
-    for (const ok of ["", "  ", "2", "100", " 50 ", "002"]) assert.equal(multiplier(ok), null, ok);
+    for (const ok of ["", "  ", "2", "100", " 50 ", "002", "0100", "00000000005"]) assert.equal(multiplier(ok), null, ok);
     for (const ok of ["", "0", "16777215"]) assert.equal(metric(ok), null, ok);
-    for (const ok of ["", "0", "14"]) assert.equal(tier(ok), null, ok);
+    for (const ok of ["", "0", "14", "014", "000"]) assert.equal(tier(ok), null, ok);
+    assert.equal(metric("016777215"), null);
+  });
+
+  it("emits nothing for a number that differs from the stored one only by leading zeros", () => {
+    const padded = iface({ metric: "0100", csnpInterval: " 010 ", helloInterval: "03", helloMultiplier: "00000000010", psnpInterval: "002" });
+    assert.equal(openfabricInterfaceProblem(ETH0, padded, CAPS), null);
+    assert.deepEqual(openfabricInterfaceOps("FAB", ETH0, padded), []);
+    const fab = domain({ fabricTier: "02", lspGenInterval: "030", maxLspLifetime: " 01200 " });
+    assert.equal(openfabricDomainProblem(CONFIGURED, FAB, fab, CAPS), null);
+    assert.deepEqual(openfabricDomainOps(CONFIGURED, FAB, fab), []);
+    // A stored zero is a value, so `00` is no change and no delete.
+    assert.deepEqual(openfabricInterfaceOps("FAB", { ...ETH0, metric: 0 }, iface({ metric: "00" })), []);
+  });
+
+  it("sends a padded number without its zeros", () => {
+    assert.deepEqual(
+      openfabricInterfaceOps("FAB", ETH0, iface({ metric: "007", csnpInterval: "00000000020", psnpInterval: "000" })),
+      [
+        { op: "set_domain_interface_metric", value: "FAB,eth0,7" },
+        { op: "set_domain_interface_csnp_interval", value: "FAB,eth0,20" },
+        { op: "set_domain_interface_psnp_interval", value: "FAB,eth0,0" },
+      ],
+    );
+    assert.deepEqual(openfabricDomainOps(CONFIGURED, FAB, domain({ fabricTier: "003", spfInterval: "09" })), [
+      { op: "set_domain_fabric_tier", value: "FAB,3" },
+      { op: "set_domain_spf_interval", value: "FAB,9" },
+    ]);
+  });
+
+  it("sends a name and a password with a leading zero as typed", () => {
+    const draft = domain(
+      { name: "007", passwordType: "md5", password: "007", firstInterface: iface({ name: "eth3", ipv4: true, passwordType: "plaintext", password: "0042" }, null) },
+      null,
+    );
+    assert.equal(openfabricDomainProblem({ ...CONFIGURED, domains: [{ ...FAB, name: "7" }] }, null, draft, CAPS), null);
+    assert.deepEqual(openfabricDomainProblem({ ...CONFIGURED, domains: [{ ...FAB, name: "007" }] }, null, draft, CAPS), {
+      key: "nameExists",
+    });
+    const ops = openfabricDomainOps(CONFIGURED, null, draft);
+    assert.deepEqual(ops.filter((o) => /^set_domain$|password/.test(o.op)), [
+      { op: "set_domain", value: "007" },
+      { op: "set_domain_password_md5", value: "007,007" },
+      { op: "set_domain_interface_password_plaintext", value: "007,eth3,0042" },
+    ]);
   });
 
   it("refuses a value outside the range or not a plain whole number", () => {
-    for (const bad of ["1", "101", "+5", "-5", "1e3", "5.5", "00000000005", "12345678901"]) {
+    for (const bad of ["1", "101", "+5", "-5", "1e3", "5.5", "0101", "001", "000000000101", "12345678901", "012345678901"]) {
       assert.deepEqual(multiplier(bad), { key: "helloMultiplierRange", min: 2, max: 100 }, bad);
     }
     assert.deepEqual(metric("16777216"), { key: "metricRange", min: 0, max: 16777215 });
-    for (const bad of ["15", "-1", "1e1", "1.5"]) {
+    assert.deepEqual(metric("016777216"), { key: "metricRange", min: 0, max: 16777215 });
+    for (const bad of ["15", "015", "-1", "1e1", "1.5"]) {
       assert.deepEqual(tier(bad), { key: "fabricTierRange", min: 0, max: 14 }, bad);
     }
   });

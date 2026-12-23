@@ -20,7 +20,7 @@ import type {
 } from "./vpp";
 import { isInterfaceAddress } from "../validators/interface-address";
 import { IPV6_MIN_MTU } from "../validators/ipv6-min-mtu";
-import { inRange, type NumberRange } from "../validators/number-range";
+import { inRange, wholeText, type NumberRange } from "../validators/number-range";
 import { utf8Length } from "../validators/utf8-length";
 import { withPendingValue } from "../multi-value-pending";
 import { canonicalAddress, canonicalPrefix, isIPAddress } from "../validators/ip-address";
@@ -239,15 +239,9 @@ function list(values: string[], key: (v: string) => string = (v) => v): string[]
   return out;
 }
 
-/** A VLAN id of digits loses its leading zeros, so `0100` and `100` are one vif. */
-function vlanId(value: string): string {
-  const v = text(value);
-  return /^\d{1,10}$/.test(v) ? String(Number(v)) : v;
-}
-
 function normalizeVif(v: VppVifForm): VppVifForm {
   return {
-    vlan_id: vlanId(v.vlan_id),
+    vlan_id: wholeText(v.vlan_id),
     description: text(v.description),
     disable: v.disable,
     addresses: list(v.addresses, canonicalPrefix),

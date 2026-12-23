@@ -8,7 +8,7 @@ import type {
   NameServerEntry,
   ZoneCache,
 } from "./dns-forwarding";
-import { inRange, type NumberRange } from "../validators/number-range";
+import { inRange, wholeText, type NumberRange } from "../validators/number-range";
 import { canonicalAddress, canonicalPrefix } from "../validators/ip-address";
 
 // ============================================================================
@@ -21,12 +21,6 @@ function text(value: string | null | undefined): string {
 
 function numberText(value: number | null | undefined): string {
   return value == null ? "" : String(value);
-}
-
-/** A numeric field in one spelling: digits without leading zeros, or the trimmed text. */
-function canonicalNumber(value: string): string {
-  const trimmed = text(value);
-  return /^\d+$/.test(trimmed) ? String(Number(trimmed)) : trimmed;
 }
 
 let lastRowId = 0;
@@ -384,18 +378,18 @@ function normalizeSettings(
   return {
     ...draft,
     ...lists,
-    port: canonicalNumber(draft.port),
-    cacheSize: canonicalNumber(draft.cacheSize),
+    port: wholeText(draft.port),
+    cacheSize: wholeText(draft.cacheSize),
     dnssec: text(draft.dnssec),
-    negativeTtl: canonicalNumber(draft.negativeTtl),
-    timeout: canonicalNumber(draft.timeout),
+    negativeTtl: wholeText(draft.negativeTtl),
+    timeout: wholeText(draft.timeout),
     dhcpInterfaces: list(draft.dhcpInterfaces),
-    serveStaleExtension: canonicalNumber(draft.serveStaleExtension),
+    serveStaleExtension: wholeText(draft.serveStaleExtension),
     dns64Prefix: text(draft.dns64Prefix),
-    ecsIpv4Bits: canonicalNumber(draft.ecsIpv4Bits),
-    minimumTtlOverride: canonicalNumber(draft.minimumTtlOverride),
+    ecsIpv4Bits: wholeText(draft.ecsIpv4Bits),
+    minimumTtlOverride: wholeText(draft.minimumTtlOverride),
     nothingBelowNxdomain: text(draft.nothingBelowNxdomain),
-    ttlPercent: canonicalNumber(draft.ttlPercent),
+    ttlPercent: wholeText(draft.ttlPercent),
   };
 }
 
@@ -529,7 +523,7 @@ export function nameServerDraftFromConfig(entry: NameServerEntry | null): NameSe
 }
 
 function normalizeNameServer(draft: NameServerDraft): NameServerDraft {
-  return { ip: text(draft.ip), port: canonicalNumber(draft.port) };
+  return { ip: text(draft.ip), port: wholeText(draft.port) };
 }
 
 /** A global name server: the IP is the tag id (read-only on edit), the port a leaf. */
@@ -846,7 +840,7 @@ export function authDomainDraftFromConfig(domain: AuthoritativeDomain | null): A
 }
 
 function normalizeBase<T extends RecordBase>(record: T): T {
-  return { ...record, hostname: text(record.hostname), ttl: canonicalNumber(record.ttl) };
+  return { ...record, hostname: text(record.hostname), ttl: wholeText(record.ttl) };
 }
 
 function blankBase(record: RecordBase): boolean {
@@ -877,7 +871,7 @@ function normalizeAuthDomain(draft: AuthDomainDraft): AuthDomainDraft {
         .map((x) => ({
           ...normalizeBase(x),
           servers: x.servers
-            .map((s) => ({ ...s, server: text(s.server), priority: canonicalNumber(s.priority) }))
+            .map((s) => ({ ...s, server: text(s.server), priority: wholeText(s.priority) }))
             .filter(filled),
         }))
         .filter((x) => !(blankBase(x) && x.servers.length === 0)),
@@ -887,9 +881,9 @@ function normalizeAuthDomain(draft: AuthDomainDraft): AuthDomainDraft {
           rules: x.rules
             .map((rule) => ({
               ...rule,
-              rule: canonicalNumber(rule.rule),
-              order: canonicalNumber(rule.order),
-              preference: canonicalNumber(rule.preference),
+              rule: wholeText(rule.rule),
+              order: wholeText(rule.order),
+              preference: wholeText(rule.preference),
               service: text(rule.service),
               replacement: text(rule.replacement),
               regexp: text(rule.regexp),
@@ -903,11 +897,11 @@ function normalizeAuthDomain(draft: AuthDomainDraft): AuthDomainDraft {
           entries: x.entries
             .map((e) => ({
               ...e,
-              entry: canonicalNumber(e.entry),
+              entry: wholeText(e.entry),
               hostname: text(e.hostname),
-              port: canonicalNumber(e.port),
-              priority: canonicalNumber(e.priority),
-              weight: canonicalNumber(e.weight),
+              port: wholeText(e.port),
+              priority: wholeText(e.priority),
+              weight: wholeText(e.weight),
             }))
             .filter(filled),
         }))
@@ -1193,10 +1187,10 @@ function normalizeZoneCache(draft: ZoneCacheDraft): ZoneCacheDraft {
     url: text(draft.url),
     axfr: text(draft.axfr),
     dnssec: text(draft.dnssec),
-    maxZoneSize: canonicalNumber(draft.maxZoneSize),
-    refreshInterval: canonicalNumber(draft.refreshInterval),
-    retryInterval: canonicalNumber(draft.retryInterval),
-    timeout: canonicalNumber(draft.timeout),
+    maxZoneSize: wholeText(draft.maxZoneSize),
+    refreshInterval: wholeText(draft.refreshInterval),
+    retryInterval: wholeText(draft.retryInterval),
+    timeout: wholeText(draft.timeout),
     zonemd: text(draft.zonemd),
   };
 }

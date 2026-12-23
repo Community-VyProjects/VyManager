@@ -10,7 +10,7 @@ import type {
   QoSPrecedence,
   QoSTrafficMatchGroup,
 } from "./qos";
-import { inRange, type NumberRange } from "../validators/number-range";
+import { inRange, wholeText, type NumberRange } from "../validators/number-range";
 
 // ============================================================================
 // Lab facts the capabilities do not carry
@@ -93,9 +93,18 @@ function setValue(values: QoSLeafValues, leaf: string, value: string | null | un
   if (trimmed) values[leaf] = trimmed;
 }
 
-function normalizeValues(values: QoSLeafValues): QoSLeafValues {
+/** True for a leaf the table gives a range: a whole number, or a name-or-number leaf. */
+function ranged(table: QoSLeafTable | undefined, leaf: string): boolean {
+  return !!table && Object.prototype.hasOwnProperty.call(table, leaf) && table[leaf] !== null;
+}
+
+/**
+ * A ranged leaf of `table` is read as a whole number: `007` is `7`. A name (`EF`, `tcp`) and every
+ * leaf the table gives no range (text, enum, rate, address) stay as typed.
+ */
+function normalizeValues(values: QoSLeafValues, table?: QoSLeafTable): QoSLeafValues {
   const out: QoSLeafValues = {};
-  for (const [leaf, value] of Object.entries(values)) setValue(out, leaf, value);
+  for (const [leaf, value] of Object.entries(values)) setValue(out, leaf, ranged(table, leaf) ? wholeText(value) : value);
   return out;
 }
 
@@ -108,8 +117,8 @@ function unique(values: readonly string[]): string[] {
   return out;
 }
 
-function normalizeMatchDraft(draft: QoSMatchDraft): QoSMatchDraft {
-  return { name: text(draft.name), values: normalizeValues(draft.values), flags: unique(draft.flags) };
+function normalizeMatchDraft(draft: QoSMatchDraft, table?: QoSLeafTable): QoSMatchDraft {
+  return { name: text(draft.name), values: normalizeValues(draft.values, table), flags: unique(draft.flags) };
 }
 
 function blankMatch(match: QoSMatchDraft): boolean {
@@ -117,16 +126,17 @@ function blankMatch(match: QoSMatchDraft): boolean {
 }
 
 /** A row the user added and never filled is dropped; a cleared name with data stays for the check to reject. */
-function normalizeMatches(matches: readonly QoSMatchDraft[]): QoSMatchDraft[] {
-  return matches.map(normalizeMatchDraft).filter((match) => !blankMatch(match));
+function normalizeMatches(matches: readonly QoSMatchDraft[], table?: QoSLeafTable): QoSMatchDraft[] {
+  return matches.map((match) => normalizeMatchDraft(match, table)).filter((match) => !blankMatch(match));
 }
 
-function normalizeClassDraft(draft: QoSClassDraft): QoSClassDraft {
+/** The class id is a whole number (`02` is class `2`); `default` stays as it is. */
+function normalizeClassDraft(draft: QoSClassDraft, table?: QoSLeafTable, matchTable?: QoSLeafTable): QoSClassDraft {
   return {
-    id: text(draft.id),
-    values: normalizeValues(draft.values),
+    id: wholeText(draft.id),
+    values: normalizeValues(draft.values, table),
     matchGroups: unique(draft.matchGroups),
-    matches: normalizeMatches(draft.matches),
+    matches: normalizeMatches(draft.matches, matchTable),
   };
 }
 
@@ -134,28 +144,38 @@ function blankClass(cls: QoSClassDraft): boolean {
   return !cls.id && Object.keys(cls.values).length === 0 && cls.matchGroups.length === 0 && cls.matches.length === 0;
 }
 
-export function normalizePolicyDraft(draft: QoSPolicyDraft): QoSPolicyDraft {
+/**
+ * Class and precedence ids are always read as whole numbers. The leaves are too when `caps` is
+ * given: the ranged leaves of the policy type's tables (`type` is the stored type on an edit).
+ */
+export function normalizePolicyDraft(draft: QoSPolicyDraft, caps?: QoSCapabilities, type = text(draft.type)): QoSPolicyDraft {
+  const leaves = caps?.leaves;
   return {
     type: text(draft.type),
     name: text(draft.name),
-    values: normalizeValues(draft.values),
+    values: normalizeValues(draft.values, leaves?.policy[type]),
     flags: unique(draft.flags),
     flowIsolationModes: unique(draft.flowIsolationModes),
     flowIsolationNat: draft.flowIsolationNat,
-    classes: draft.classes.map(normalizeClassDraft).filter((cls) => !blankClass(cls)),
-    default: draft.default ? normalizeClassDraft({ ...draft.default, id: "default" }) : null,
+    classes: draft.classes
+      .map((cls) => normalizeClassDraft(cls, leaves?.class[type], leaves?.match))
+      .filter((cls) => !blankClass(cls)),
+    default: draft.default
+      ? normalizeClassDraft({ ...draft.default, id: "default" }, leaves?.default[type], leaves?.match)
+      : null,
     precedences: draft.precedences
-      .map((p) => ({ id: text(p.id), values: normalizeValues(p.values) }))
+      .map((p) => ({ id: wholeText(p.id), values: normalizeValues(p.values, leaves?.precedence) }))
       .filter((p) => p.id || Object.keys(p.values).length > 0),
   };
 }
 
-function normalizeTmgDraft(draft: QoSTmgDraft): QoSTmgDraft {
+/** `table` is the match leaf table of traffic-match-groups; its ranged leaves are read as whole numbers. */
+function normalizeTmgDraft(draft: QoSTmgDraft, table?: QoSLeafTable): QoSTmgDraft {
   return {
     name: text(draft.name),
     description: text(draft.description),
     matchGroups: unique(draft.matchGroups),
-    matches: normalizeMatches(draft.matches),
+    matches: normalizeMatches(draft.matches, table),
   };
 }
 
@@ -309,10 +329,11 @@ export function qosBindingDraft(binding: QoSInterface | null): QoSBindingDraft {
   return { name: binding?.name ?? "", ingress: binding?.ingress ?? "", egress: binding?.egress ?? "" };
 }
 
-/** The next id in `range` used by neither a draft row nor a stored entry. */
+/** The next id in `range` used by neither a draft row nor a stored entry; a padded `02` takes 2. */
 export function qosNextId(range: NumberRange, used: readonly string[]): string {
+  const taken = used.map(wholeText);
   for (let id = range.min; id <= range.max; id += 1) {
-    if (!used.includes(String(id))) return String(id);
+    if (!taken.includes(String(id))) return String(id);
   }
   return "";
 }
@@ -544,10 +565,14 @@ export const QOS_RANDOM_DETECT = "random-detect";
  * policy, a class, a match or a precedence.
  */
 export function qosPolicySaveOps(original: QoSPolicy | null, updated: QoSPolicyDraft, caps: QoSCapabilities): Op[] {
-  const before = original ? normalizePolicyDraft(qosPolicyDraft(original)) : null;
-  const after = normalizePolicyDraft(updated);
-  const type = original?.type ?? after.type;
+  const type = original?.type ?? text(updated.type);
+  const before = original ? normalizePolicyDraft(qosPolicyDraft(original), caps, type) : null;
+  const after = normalizePolicyDraft(updated, caps, type);
   const name = original?.name ?? after.name;
+  // A stored class or precedence keeps its spelling in the ops that name it (a stored `010` stays `010`).
+  const spelled = (rows: readonly { id: string }[]) => new Map(rows.map((row) => [wholeText(row.id), text(row.id)]));
+  const precedenceIds = spelled(original ? qosPolicyDraft(original).precedences : []);
+  const classIds = spelled(original ? qosPolicyDraft(original).classes : []);
   const ops: Op[] = [];
   if (!before) push(ops, "set_policy", type, name);
 
@@ -568,13 +593,16 @@ export function qosPolicySaveOps(original: QoSPolicy | null, updated: QoSPolicyD
   if (type === QOS_RANDOM_DETECT) {
     const stored = new Map((before?.precedences ?? []).map((p) => [p.id, p]));
     const kept = new Set(after.precedences.map((p) => p.id));
-    for (const p of before?.precedences ?? []) if (!kept.has(p.id)) push(ops, "delete_precedence", name, p.id);
+    for (const p of before?.precedences ?? []) {
+      if (!kept.has(p.id)) push(ops, "delete_precedence", name, precedenceIds.get(p.id) ?? p.id);
+    }
     for (const p of after.precedences) {
       const old = stored.get(p.id);
-      if (!old) push(ops, "set_precedence", name, p.id);
+      const id = precedenceIds.get(p.id) ?? p.id;
+      if (!old) push(ops, "set_precedence", name, id);
       diffLeaves(old?.values ?? {}, p.values, [], [], caps.leaves.precedence, [], {
-        set: (leaf, value) => push(ops, "set_precedence_field", name, p.id, leaf, value),
-        del: (leaf) => push(ops, "delete_precedence_field", name, p.id, leaf),
+        set: (leaf, value) => push(ops, "set_precedence_field", name, id, leaf, value),
+        del: (leaf) => push(ops, "delete_precedence_field", name, id, leaf),
       });
     }
   }
@@ -584,9 +612,11 @@ export function qosPolicySaveOps(original: QoSPolicy | null, updated: QoSPolicyD
     const stored = new Map((before?.classes ?? []).map((c) => [c.id, c]));
     const kept = new Set(after.classes.map((c) => c.id));
     for (const c of before?.classes ?? []) {
-      if (!kept.has(c.id)) classOps(ops, type, name, c, null, c.id, classTable, caps);
+      if (!kept.has(c.id)) classOps(ops, type, name, c, null, classIds.get(c.id) ?? c.id, classTable, caps);
     }
-    for (const c of after.classes) classOps(ops, type, name, stored.get(c.id) ?? null, c, c.id, classTable, caps);
+    for (const c of after.classes) {
+      classOps(ops, type, name, stored.get(c.id) ?? null, c, classIds.get(c.id) ?? c.id, classTable, caps);
+    }
   }
   const defaultTable = caps.leaves.default[type];
   if (defaultTable) classOps(ops, type, name, before?.default ?? null, after.default, "default", defaultTable, caps);
@@ -674,8 +704,8 @@ export function qosDeleteBindingOps(name: string): Op[] {
 // ============================================================================
 
 export function qosTmgSaveOps(original: QoSTrafficMatchGroup | null, updated: QoSTmgDraft, caps: QoSCapabilities): Op[] {
-  const before = original ? normalizeTmgDraft(qosTmgDraft(original)) : null;
-  const after = normalizeTmgDraft(updated);
+  const before = original ? normalizeTmgDraft(qosTmgDraft(original), caps.leaves.tmg_match) : null;
+  const after = normalizeTmgDraft(updated, caps.leaves.tmg_match);
   const group = original?.name ?? after.name;
   const ops: Op[] = [];
   if (!before) push(ops, "set_tmg", group);
@@ -884,8 +914,8 @@ export function qosPolicyProblem(
   caps: QoSCapabilities,
   policies: readonly QoSPolicy[],
 ): QoSProblem | null {
-  const after = normalizePolicyDraft(draft);
-  const before = original ? normalizePolicyDraft(qosPolicyDraft(original)) : null;
+  const after = normalizePolicyDraft(draft, caps);
+  const before = original ? normalizePolicyDraft(qosPolicyDraft(original), caps, after.type) : null;
   if (!original) {
     if (qosBlankPolicy(draft)) return null;
     if (!after.name) return problem("nameRequired", []);
@@ -957,8 +987,8 @@ export function qosTmgProblem(
   caps: QoSCapabilities,
   groups: readonly QoSTrafficMatchGroup[],
 ): QoSProblem | null {
-  const after = normalizeTmgDraft(draft);
-  const before = original ? normalizeTmgDraft(qosTmgDraft(original)) : null;
+  const after = normalizeTmgDraft(draft, caps.leaves.tmg_match);
+  const before = original ? normalizeTmgDraft(qosTmgDraft(original), caps.leaves.tmg_match) : null;
   if (!original) {
     if (blankTmg(draft)) return null;
     if (!after.name) return problem("nameRequired", []);

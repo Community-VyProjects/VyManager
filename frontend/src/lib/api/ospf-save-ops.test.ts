@@ -566,9 +566,11 @@ describe("shared range check", () => {
   });
 
   it("refuses an md5 key id outside the range or not a plain whole number", () => {
-    for (const bad of ["0", "256", "+5", "-5", "1e2", "1.5", "5 5", "0x10", "00000000005", "12345678901"]) {
+    for (const bad of ["0", "256", "+5", "-5", "1e2", "1.5", "5 5", "0x10", "12345678901", "0256", "000"]) {
       assert.equal(keyId(bad), "md5KeyIdRange", bad);
     }
+    // Padding is not part of the number: eleven digits that read as 5 are key 5.
+    for (const ok of ["0255", "00000000005"]) assert.equal(keyId(ok), null, ok);
   });
 
   it("keeps the blank key id check of its own before the range", () => {
@@ -578,12 +580,14 @@ describe("shared range check", () => {
     assert.equal(ospfAuthProblem(null, draft), "md5KeyIdRequired");
   });
 
-  it("still reads a padded key id as its own key, sent as typed", () => {
+  it("reads a padded key id as the same key as its unpadded form", () => {
     const draft = ospfAuthDraft(null);
     draft.mode = "md5";
     draft.keys = [{ id: "1", value: "a" }, { id: "01", value: "b" }];
+    assert.equal(ospfAuthProblem(null, draft), "md5KeyIdDuplicate");
+    draft.keys = [{ id: "007", value: "a" }];
     assert.equal(ospfAuthProblem(null, draft), null);
-    assert.deepEqual(Object.keys(ospfAuthFromDraft(draft).md5_key_ids), ["1", "01"]);
+    assert.deepEqual(ospfAuthFromDraft(draft).md5_key_ids, { "7": "a" });
   });
 
   it("takes an unset retransmit-window and both edges of 20-1000", () => {
@@ -605,8 +609,112 @@ describe("shared range check", () => {
 
   it("is the shared helper, with no private digit check", () => {
     const ops = readFileSync(fileURLToPath(new URL("./ospf-save-ops.ts", import.meta.url)), "utf8");
-    assert.match(ops, /import \{ inRange, type NumberRange \} from "\.\.\/validators\/number-range";/);
+    assert.match(ops, /import \{ inRange, wholeText, type NumberRange \} from "\.\.\/validators\/number-range";/);
     assert.match(ops, /export const OSPF_RETRANSMIT_WINDOW: NumberRange = /);
     assert.doesNotMatch(ops, /\\d\+\$|\\d\{1,10\}|Number\.isInteger|id < 1|id > 255|\{ min: number; max: number \}/);
+  });
+});
+
+describe("zero-padded whole numbers", () => {
+  const stored = (ids: Record<string, string>) => ({ md5_key_ids: ids, plaintext_password: null, null: false });
+  const md5Draft = (auth: ReturnType<typeof stored> | null, keys: { id: string; value: string }[]) => {
+    const draft = ospfAuthDraft(auth);
+    draft.mode = "md5";
+    draft.keys = keys;
+    return draft;
+  };
+
+  it("sends a padded new md5 key id without its zeros, and the key itself as typed", () => {
+    const draft = md5Draft(null, [{ id: "007", value: "007" }]);
+    assert.equal(ospfAuthProblem(null, draft), null);
+    assert.deepEqual(ospfAuthOps("interface", "eth0", null, ospfAuthFromDraft(draft)), [
+      { op: "set_interface_authentication_md5_key_id", value: "eth0,7" },
+      { op: "set_interface_authentication_md5_key_id_md5_key", value: "eth0,7,007" },
+    ]);
+    assert.deepEqual(ospfAuthOps("area_virtual_link", "0,192.0.2.1", null, ospfAuthFromDraft(draft)), [
+      { op: "set_area_virtual_link_authentication_md5_key_id_md5_key", value: "0,192.0.2.1,7,007" },
+    ]);
+  });
+
+  it("keeps a stored key whose id is typed padded: the mask is its stored key and nothing is sent", () => {
+    const original = stored({ "7": MASKED_SECRET });
+    const draft = md5Draft(original, [{ id: "007", value: MASKED_SECRET }]);
+    assert.equal(ospfAuthProblem(original, draft), null);
+    assert.deepEqual(ospfAuthOps("interface", "eth0", original, ospfAuthFromDraft(draft)), []);
+  });
+
+  it("keeps a key stored with a padded id when its id is typed unpadded", () => {
+    const original = stored({ "007": MASKED_SECRET });
+    const draft = md5Draft(original, [{ id: "7", value: MASKED_SECRET }]);
+    assert.equal(ospfAuthProblem(original, draft), null);
+    assert.deepEqual(ospfAuthOps("interface", "eth0", original, ospfAuthFromDraft(draft)), []);
+    // Untouched: the loaded draft itself.
+    const same = ospfAuthDraft(original);
+    assert.equal(ospfAuthProblem(original, same), null);
+    assert.deepEqual(ospfAuthOps("interface", "eth0", original, ospfAuthFromDraft(same)), []);
+  });
+
+  it("a mask on a padded id that pads no stored key is still refused", () => {
+    const original = stored({ "7": MASKED_SECRET });
+    assert.equal(ospfAuthProblem(original, md5Draft(original, [{ id: "008", value: MASKED_SECRET }])), "md5KeyValueRequired");
+  });
+
+  it("reports two rows that differ only by padding as one key id, also against a kept stored key", () => {
+    const original = stored({ "1": MASKED_SECRET });
+    const draft = md5Draft(original, [{ id: "1", value: MASKED_SECRET }, { id: "001", value: "new" }]);
+    assert.equal(ospfAuthProblem(original, draft), "md5KeyIdDuplicate");
+  });
+
+  it("a text-typed redistribute metric: padding alone is no change, a new value loses its zeros", () => {
+    const before = { protocol: "static", metric: "7", metric_type: null, route_map: null };
+    assert.deepEqual(ospfRedistributeOps(before, { ...before, metric: "007" }), []);
+    assert.deepEqual(ospfRedistributeOps({ ...before, metric: "007" }, before), []);
+    assert.deepEqual(ospfRedistributeOps(before, { ...before, metric: " 0020 " }), [
+      { op: "set_redistribute_metric", value: "static,20" },
+    ]);
+    assert.deepEqual(ospfRedistributeOps(before, { ...before, metric: "" }), [
+      { op: "delete_redistribute_metric", value: "static" },
+    ]);
+    // A route-map name is text: digits with a leading zero stay as typed.
+    assert.deepEqual(ospfRedistributeOps(before, { ...before, route_map: "007" }), [
+      { op: "set_redistribute_route_map", value: "static,007" },
+    ]);
+    // The table is a pick of a configured table: it is named as stored, only its metric is a typed number.
+    assert.deepEqual(ospfRedistributeOps(null, { protocol: "table", table: "010", metric: "05" }), [
+      { op: "set_redistribute_table", value: "010" },
+      { op: "set_redistribute_table_metric", value: "010,5" },
+    ]);
+  });
+
+  it("names a stored md5 key by its stored id in the delete and the set", () => {
+    const original = { ...EMPTY_AUTH, md5_key_ids: { "007": MASKED_SECRET, "010": MASKED_SECRET } };
+    const draft = ospfAuthDraft(original);
+    draft.keys = [{ id: "7", value: "new-key" }];
+    assert.equal(ospfAuthProblem(original, draft), null);
+    assert.deepEqual(ospfAuthOps("interface", "eth0", original, ospfAuthFromDraft(draft)), [
+      { op: "delete_interface_authentication_md5_key_id", value: "eth0,010" },
+      { op: "set_interface_authentication_md5_key_id", value: "eth0,007" },
+      { op: "set_interface_authentication_md5_key_id_md5_key", value: "eth0,007,new-key" },
+    ]);
+  });
+
+  it("names the area of an interface as stored: the field picks a loaded area", () => {
+    assert.deepEqual(ospfInterfaceOps(iface({ area: "1" }), iface({ area: "01" }), NO_RW), [
+      { op: "set_interface_area", value: "eth0,01" },
+    ]);
+    assert.deepEqual(ospfInterfaceOps(iface({ area: "01" }), iface({ area: "01" }), NO_RW), []);
+  });
+
+  it("text leaves with digits and a leading zero are sent as typed", () => {
+    const draft = ospfAuthDraft(null);
+    draft.mode = "plaintext-password";
+    draft.password = "007";
+    assert.equal(ospfAuthProblem(null, draft), null);
+    assert.deepEqual(ospfAuthOps("interface", "eth0", null, ospfAuthFromDraft(draft)), [
+      { op: "set_interface_authentication_plaintext_password", value: "eth0,007" },
+    ]);
+    assert.deepEqual(ospfInterfaceOps(iface({ bfd: true }), iface({ bfd: true, bfd_profile: "007" }), NO_RW), [
+      { op: "set_interface_bfd_profile", value: "eth0,007" },
+    ]);
   });
 });

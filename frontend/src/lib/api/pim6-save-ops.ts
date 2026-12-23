@@ -5,7 +5,7 @@ import type {
   Pim6MldJoin,
   Pim6RpAddress,
 } from "./pim6";
-import { first, flag, leaf, pimText, pimValue, rangeProblem } from "./pim-save-ops";
+import { first, flag, pimText, pimValue, rangeProblem, wholeLeaf } from "./pim-save-ops";
 import { isIPv6Prefix } from "../validators/ipv6-prefix";
 import { isIPv6Address } from "../validators/ipv6-address";
 import { canonicalPrefix, keyed } from "../validators/ip-address";
@@ -99,12 +99,12 @@ export function pim6GlobalProblem(draft: Pim6GlobalDraft, caps: Caps): Pim6Probl
 
 export function pim6GlobalOps(original: Pim6Config, updated: Pim6GlobalDraft): Op[] {
   const ops: Op[] = [];
-  leaf(ops, "set_join_prune_interval", "delete_join_prune_interval", undefined,
+  wholeLeaf(ops, "set_join_prune_interval", "delete_join_prune_interval", undefined,
     original.join_prune_interval, updated.join_prune_interval);
-  leaf(ops, "set_keep_alive_timer", "delete_keep_alive_timer", undefined, original.keep_alive_timer, updated.keep_alive_timer);
-  leaf(ops, "set_register_suppress_time", "delete_register_suppress_time", undefined,
+  wholeLeaf(ops, "set_keep_alive_timer", "delete_keep_alive_timer", undefined, original.keep_alive_timer, updated.keep_alive_timer);
+  wholeLeaf(ops, "set_register_suppress_time", "delete_register_suppress_time", undefined,
     original.register_suppress_time, updated.register_suppress_time);
-  leaf(ops, "set_packets", "delete_packets", undefined, original.packets, updated.packets);
+  wholeLeaf(ops, "set_packets", "delete_packets", undefined, original.packets, updated.packets);
   return ops;
 }
 
@@ -125,7 +125,7 @@ export function pim6RpTimerOps(original: Pim6Config, value: Scalar): Op[] {
     && (original.rp?.addresses.length ?? 0) === 0) {
     return pim6DeleteOps.rp();
   }
-  leaf(ops, "set_rp_keep_alive_timer", "delete_rp_keep_alive_timer", undefined, original.rp?.keep_alive_timer, value);
+  wholeLeaf(ops, "set_rp_keep_alive_timer", "delete_rp_keep_alive_timer", undefined, original.rp?.keep_alive_timer, value);
   return ops;
 }
 
@@ -234,12 +234,12 @@ function mldOps(ops: Op[], name: string, before: Pim6MldDraft | null, after: Pim
   if (!after) return;
   if (!before) ops.push({ op: "set_interface_mld", value: name });
   flag(ops, "set_interface_mld_disable", "delete_interface_mld_disable", name, before?.disabled, after.disabled);
-  leaf(ops, "set_interface_mld_interval", "delete_interface_mld_interval", name, before?.interval, after.interval);
-  leaf(ops, "set_interface_mld_last_member_query_count", "delete_interface_mld_last_member_query_count", name,
+  wholeLeaf(ops, "set_interface_mld_interval", "delete_interface_mld_interval", name, before?.interval, after.interval);
+  wholeLeaf(ops, "set_interface_mld_last_member_query_count", "delete_interface_mld_last_member_query_count", name,
     before?.last_member_query_count, after.last_member_query_count);
   // Set is never sent for these; a loaded value can only be removed.
   for (const key of READ_ONLY_MLD_LEAVES) removeOnly(ops, `delete_interface_mld_${key}`, name, before?.[key], after[key]);
-  leaf(ops, "set_interface_mld_version", "delete_interface_mld_version", name, before?.version, after.version);
+  wholeLeaf(ops, "set_interface_mld_version", "delete_interface_mld_version", name, before?.version, after.version);
   // A join group is a tag: a kept group only diffs its sources.
   // Deletes and kept groups use the loaded text so they address the stored node.
   const old = joinMap(before?.joins);
@@ -269,8 +269,8 @@ export function pim6InterfaceOps(original: Pim6InterfaceDraft | null, updated: P
   const ops: Op[] = [];
   const name = pimText(original?.name ?? updated.name);
   if (original === null) ops.push({ op: "set_interface", value: name });
-  leaf(ops, "set_interface_dr_priority", "delete_interface_dr_priority", name, original?.dr_priority, updated.dr_priority);
-  leaf(ops, "set_interface_hello", "delete_interface_hello", name, original?.hello, updated.hello);
+  wholeLeaf(ops, "set_interface_dr_priority", "delete_interface_dr_priority", name, original?.dr_priority, updated.dr_priority);
+  wholeLeaf(ops, "set_interface_hello", "delete_interface_hello", name, original?.hello, updated.hello);
   flag(ops, "set_interface_no_bsm", "delete_interface_no_bsm", name, original?.no_bsm, updated.no_bsm);
   flag(ops, "set_interface_no_unicast_bsm", "delete_interface_no_unicast_bsm", name,
     original?.no_unicast_bsm, updated.no_unicast_bsm);

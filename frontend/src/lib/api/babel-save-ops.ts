@@ -9,7 +9,7 @@ import type {
   DistributeListFilter,
   DistributeListInterfaceFilter,
 } from "./babel";
-import { inRange, type NumberRange } from "../validators/number-range";
+import { inRange, wholeText, type NumberRange } from "../validators/number-range";
 
 type Op = BabelBatchOperation;
 type Scalar = string | number | null | undefined;
@@ -37,8 +37,7 @@ function babelValue(value: Scalar): string | null {
 /** A numeric leaf: plain ASCII digits lose their leading zeros, so a retyped stored value is unchanged. */
 function babelNumber(value: Scalar): string | null {
   const text = babelValue(value);
-  if (text === null || !/^\d+$/.test(text)) return text;
-  return text.replace(/^0+(?=\d)/, "");
+  return text === null ? null : wholeText(text);
 }
 
 function withTarget(target: string | undefined, value?: string): string | undefined {

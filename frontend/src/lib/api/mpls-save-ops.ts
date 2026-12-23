@@ -9,7 +9,7 @@ import type {
   MplsParameters,
   MplsRanges,
 } from "./mpls";
-import { inRange, type NumberRange } from "../validators/number-range";
+import { inRange, wholeText, type NumberRange } from "../validators/number-range";
 import { flag, leaf } from "./pim-save-ops";
 import { canonicalPrefix, isFamilyAddress } from "../validators/ip-address";
 import { isIPv4Address } from "../validators/ipv4-address";
@@ -37,9 +37,7 @@ function orNull(value: string | number | null | undefined): string | null {
 
 /** A typed count: digits are canonical (`015` is `15`), anything else stays for the check to reject. */
 function whole(value: string | number | null | undefined): string | null {
-  const trimmed = text(value);
-  if (!trimmed) return null;
-  return /^\d+$/.test(trimmed) ? String(Number(trimmed)) : trimmed;
+  return wholeText(text(value)) || null;
 }
 
 /** Normalized number field outside its range (unset is never out of range). */

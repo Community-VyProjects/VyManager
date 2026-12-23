@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -156,7 +156,7 @@ describe("shared range check", () => {
   it("is the only range check in these save-ops files", () => {
     for (const file of SAVE_OPS) {
       const source = read(file);
-      assert.match(source, /import \{ inRange, type NumberRange \} from "\.\.\/validators\/number-range";/, file);
+      assert.match(source, /import \{ inRange,(?: wholeText,)? type NumberRange \} from "\.\.\/validators\/number-range";/, file);
       assert.doesNotMatch(source, /function inRange\b|outOfRange|ndp-proxy-save-ops/, file);
     }
     assert.doesNotMatch(read("src/components/mpls/MplsContent.tsx"), /outOfRange|ndp-proxy-save-ops/);
@@ -207,6 +207,54 @@ describe("shared range check", () => {
   it("leaves no private range type in these clients", () => {
     assert.doesNotMatch(read("src/lib/api/dhcpv6-server.ts"), /DHCPv6Range\b/);
     assert.doesNotMatch(read("src/lib/api/dns-forwarding.ts"), /DNSForwardingRange\b/);
-    assert.doesNotMatch(read("src/lib/api/mpls.ts"), /NumericRange\b/);
+    // A private range type: the inline shape, or a declared type that holds only min and max.
+    const privateRange = /\{ min: number; max: number \}|(interface|type) \w+ (= )?\{\s*min: number;\s*max: number;?\s*\}/;
+    for (const file of [
+      "src/lib/api/mpls.ts", "src/lib/api/snmp.ts", "src/lib/api/snmp-save-ops.ts", "src/lib/api/dns-dynamic.ts",
+      "src/lib/api/dns-dynamic-save-ops.ts", "src/lib/isis-feature-flags.ts", "src/components/ospf/OspfInterfaceModal.tsx",
+    ]) {
+      const source = read(file);
+      assert.doesNotMatch(source, /NumericRange\b/, file);
+      assert.doesNotMatch(source, privateRange, file);
+      assert.match(source, /NumberRange\b/, file);
+    }
+  });
+
+  it("checks a BGP route distinguisher or target with the shared range check", () => {
+    const source = read("src/lib/api/bgp-save-ops.ts");
+    assert.doesNotMatch(source, /function u32\b/);
+    // No digit test followed by a compare with a bound: the whole-number test is the shared helper's.
+    assert.doesNotMatch(source, /\.test\(\w+\) && Number\(\w+\) [<>]=?/);
+  });
+});
+
+describe("shared whole-number normalizer", () => {
+  // Every save-ops that reads a typed whole number through the shared `wholeText`.
+  const FEATURES = [
+    "router-advert", "openfabric", "high-availability", "tftp-server", "ssh",
+    "pim", "nhrp", "vrf-rpki", "nat64", "ospf", "ospfv3", "isis", "qos",
+    "access-list", "babel", "conntrack-sync", "console-server", "dhcpv6-server", "dns-forwarding", "mpls",
+    "prefix-list", "snmp", "traffic-engineering", "vpp",
+  ];
+
+  it("is imported from the validators module, never declared in a save-ops file", () => {
+    for (const name of FEATURES) {
+      const source = read(`src/lib/api/${name}-save-ops.ts`);
+      assert.match(source, /import \{[^}]*\bwholeText\b[^}]*\} from "(\.\.|@\/lib)\/validators\/number-range";/, name);
+      assert.doesNotMatch(source, /function (wholeText|haNumber|portText|sshPortKey|canonicalNumber|vlanId)\b/, name);
+    }
+    assert.match(read("src/lib/api/pim6-save-ops.ts"), /\bwholeLeaf\b/);
+  });
+
+  it("leaves no private strip of leading zeros in any save-ops file", () => {
+    const dir = join(FRONTEND, "src/lib/api");
+    const files = readdirSync(dir).filter((file) => file.endsWith("-save-ops.ts"));
+    assert.ok(files.length > 60);
+    for (const file of files) {
+      const source = readFileSync(join(dir, file), "utf8");
+      // `String(Number(x))` behind a digit test, or a regex that removes leading zeros.
+      assert.doesNotMatch(source, /\.test\((\w+)\) \? String\(Number\(\1\)\)/, file);
+      assert.doesNotMatch(source, /replace\(\/\^0\+/, file);
+    }
   });
 });

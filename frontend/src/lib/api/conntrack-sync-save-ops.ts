@@ -3,7 +3,7 @@ import type {
   ConntrackSyncConfig,
   ConntrackSyncFeatures,
 } from "./conntrack-sync";
-import { inRange, type NumberRange } from "../validators/number-range";
+import { inRange, wholeText, type NumberRange } from "../validators/number-range";
 
 type Op = BatchOperation;
 type Scalar = string | number | null | undefined;
@@ -53,8 +53,7 @@ function textList(values: string[]): string[] {
 
 /** A decimal value without leading zeros, so "0060" and "60" are the same leaf value. */
 export function conntrackSyncNumber(value: Scalar): string {
-  const text = conntrackSyncText(value);
-  return /^\d+$/.test(text) ? text.replace(/^0+(?=\d)/, "") : text;
+  return wholeText(conntrackSyncText(value));
 }
 
 /** A value with a colon is IPv6; the lab validators decide the rest on commit. */

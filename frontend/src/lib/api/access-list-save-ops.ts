@@ -10,7 +10,7 @@ import { descriptionIssue, type DescriptionProblemKey } from "../validators/desc
 import { canonicalPrefix } from "../validators/ip-address";
 import { isIPv4Address } from "../validators/ipv4-address";
 import { isIPv6Prefix } from "../validators/ipv6-prefix";
-import { inRange } from "../validators/number-range";
+import { inRange, wholeText } from "../validators/number-range";
 
 type Caps = AccessListCapabilitiesResponse;
 type Op = AccessListBatchOperation;
@@ -478,7 +478,7 @@ export function accessListRuleProblem(
 
 /** The IPv4 number or IPv6 name compare key of a list, for the taken check. */
 function listKey(listType: AccessListType, name: string): string {
-  return listType === "ipv4" && /^[0-9]+$/.test(name) ? String(Number(name)) : name;
+  return listType === "ipv4" ? wholeText(name) : name;
 }
 
 /**

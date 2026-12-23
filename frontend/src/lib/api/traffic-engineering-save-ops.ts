@@ -5,7 +5,7 @@ import type {
   TrafficEngineeringCapabilities,
   TrafficEngineeringConfig,
 } from "./traffic-engineering";
-import { inRange, type NumberRange } from "../validators/number-range";
+import { inRange, wholeText, type NumberRange } from "../validators/number-range";
 
 // ============================================================================
 // Form fields. Every value the save check and the emit read goes through
@@ -51,8 +51,7 @@ export function teText(value: string | number | null | undefined): string {
 
 /** A number as the emit sends it: leading zeros dropped, so "07" and "7" are one bit. */
 function teNumber(value: string | number | null | undefined): string {
-  const text = teText(value);
-  return /^\d{1,10}$/.test(text) ? String(Number(text)) : text;
+  return wholeText(teText(value));
 }
 
 function groupList(names: readonly string[]): string[] {

@@ -8,7 +8,7 @@ import type {
   VrrpGroupTransitionScript,
   VrrpSyncGroup,
 } from "./high-availability";
-import { decimalInRange, inRange, type NumberRange } from "../validators/number-range";
+import { decimalInRange, inRange, wholeText, type NumberRange } from "../validators/number-range";
 
 type Op = BatchOperation;
 type Scalar = string | null | undefined;
@@ -19,12 +19,6 @@ type Scalar = string | null | undefined;
 
 function haText(value: Scalar): string {
   return value == null ? "" : String(value).trim();
-}
-
-/** A decimal value without leading zeros, so "0060" and "60" are the same leaf value. */
-export function haNumber(value: Scalar): string {
-  const text = haText(value);
-  return /^\d+$/.test(text) ? text.replace(/^0+(?=\d)/, "") : text;
 }
 
 function textList(values: string[]): string[] {
@@ -217,7 +211,7 @@ function garpDraft(value: VrrpGarp | null | undefined): HAGarpDraft {
 function normalizeHealthCheck(value: HAHealthCheckDraft): HAHealthCheckDraft {
   const out = { ...value };
   for (const key of HEALTH_CHECK_KEYS) {
-    out[key] = NUMERIC_HEALTH_CHECK.has(key) ? haNumber(value[key]) : haText(value[key]);
+    out[key] = NUMERIC_HEALTH_CHECK.has(key) ? wholeText(value[key]) : haText(value[key]);
   }
   return out;
 }
@@ -243,10 +237,10 @@ function normalizeTransition(value: HATransitionScriptDraft): HATransitionScript
 function normalizeGarp(value: HAGarpDraft): HAGarpDraft {
   return {
     interval: haText(value.interval),
-    master_delay: haNumber(value.master_delay),
-    master_refresh: haNumber(value.master_refresh),
-    master_refresh_repeat: haNumber(value.master_refresh_repeat),
-    master_repeat: haNumber(value.master_repeat),
+    master_delay: wholeText(value.master_delay),
+    master_refresh: wholeText(value.master_refresh),
+    master_refresh_repeat: wholeText(value.master_refresh_repeat),
+    master_repeat: wholeText(value.master_repeat),
   };
 }
 
@@ -350,15 +344,15 @@ function normalizeVrrpGroup(draft: VrrpGroupDraft): VrrpGroupDraft {
   return {
     ...draft,
     name: haText(draft.name),
-    vrid: haNumber(draft.vrid),
+    vrid: wholeText(draft.vrid),
     interface: haText(draft.interface),
     description: haText(draft.description),
-    priority: haNumber(draft.priority),
-    advertise_interval: haNumber(draft.advertise_interval),
+    priority: wholeText(draft.priority),
+    advertise_interval: wholeText(draft.advertise_interval),
     auth_type: haText(draft.auth_type),
     // A password is sent as typed (the lab accepts spaces); only an empty field means keep.
     auth_password: draft.auth_password,
-    preempt_delay: haNumber(draft.preempt_delay),
+    preempt_delay: wholeText(draft.preempt_delay),
     peer_addresses: textList(draft.peer_addresses),
     hello_source_address: haText(draft.hello_source_address),
     track_interfaces: textList(draft.track_interfaces),
@@ -634,8 +628,8 @@ export function virtualServerDraft(server: VirtualServer | null | undefined): Vi
 function normalizeRealServer(item: HARealServerDraft): HARealServerDraft {
   return {
     address: haText(item.address),
-    port: haNumber(item.port),
-    connection_timeout: haNumber(item.connection_timeout),
+    port: wholeText(item.port),
+    connection_timeout: wholeText(item.connection_timeout),
     health_check_script: haText(item.health_check_script),
   };
 }
@@ -644,13 +638,13 @@ function normalizeVirtualServer(draft: VirtualServerDraft): VirtualServerDraft {
   return {
     name: haText(draft.name),
     address: haText(draft.address),
-    port: haNumber(draft.port),
-    fwmark: haNumber(draft.fwmark),
+    port: wholeText(draft.port),
+    fwmark: wholeText(draft.fwmark),
     protocol: haText(draft.protocol),
     algorithm: haText(draft.algorithm),
     forward_method: haText(draft.forward_method),
-    delay_loop: haNumber(draft.delay_loop),
-    persistence_timeout: haNumber(draft.persistence_timeout),
+    delay_loop: wholeText(draft.delay_loop),
+    persistence_timeout: wholeText(draft.persistence_timeout),
     real_servers: draft.real_servers.map(normalizeRealServer),
   };
 }
@@ -778,14 +772,14 @@ export interface HAGlobalsSaveOptions {
 
 export function haGlobalsProblem(draft: HAGlobalsDraft): HAProblem<never> | null {
   return firstRange([
-    ["startup_delay", haNumber(draft.startup_delay), HA_RANGES.startup_delay],
+    ["startup_delay", wholeText(draft.startup_delay), HA_RANGES.startup_delay],
     ...garpRanges(normalizeGarp(draft.garp)),
   ]);
 }
 
 function normalizeGlobals(draft: HAGlobalsDraft, options: HAGlobalsSaveOptions): HAGlobalsDraft {
   return {
-    startup_delay: haNumber(draft.startup_delay),
+    startup_delay: wholeText(draft.startup_delay),
     version: haText(draft.version),
     garp: normalizeGarp(draft.garp),
     snmp: draft.snmp,
