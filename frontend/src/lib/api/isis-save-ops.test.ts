@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
+import type { NumberRange } from "../validators/number-range";
 import { fileURLToPath } from "node:url";
 import {
   emptyIsisSrPrefix,
@@ -1136,7 +1137,7 @@ describe("shared range check", () => {
 
   it("checks the lsp refresh interval against the served range", () => {
     const form = isisTimersForm(global());
-    const refresh = (value: string, range: { min: number; max: number }) =>
+    const refresh = (value: string, range: NumberRange) =>
       isisTimersProblem({ ...form, lsp_refresh_interval: value }, range, null);
     for (const ok of ["", "2", "65235", " 900 "]) assert.equal(refresh(ok, LSP15), null, ok);
     assert.equal(refresh("1", LSP14), null);

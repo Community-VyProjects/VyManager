@@ -110,7 +110,7 @@ describe("settings", () => {
     });
   });
 
-  it("takes a port at both bounds and refuses a sign, exponent, fraction or 11 digits", () => {
+  it("takes a port at both bounds or zero-padded, and refuses a sign, exponent, fraction or an 11-digit number", () => {
     const check = (port: string) => generalProblem({ ...generalDraftFromConfig(STORED), port }, RANGE);
     for (const port of ["", "  ", "1", "65535", " 69 ", "069", "00000000069"]) {
       assert.equal(check(port), null, port);

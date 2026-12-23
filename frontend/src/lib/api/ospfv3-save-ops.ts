@@ -15,6 +15,7 @@ import { isIPv4Address } from "../validators/ipv4-address";
 import { isIPv6Prefix } from "../validators/ipv6-prefix";
 import { canonicalPrefix } from "../validators/ip-address";
 import { ANY_WHOLE, inRange, type NumberRange } from "../validators/number-range";
+import { pimRange, rangeProblem } from "./pim-save-ops";
 
 type Op = Ospfv3BatchOperation;
 type Scalar = string | number | null | undefined;
@@ -117,16 +118,9 @@ export function ospfv3ProblemArgs(problem: Ospfv3Problem): { min: string; max: s
 
 type Caps = Pick<Ospfv3Capabilities, "ranges"> | null | undefined;
 
+/** The served range of a key (the generic lookup PIM, PIMv6, NHRP and OpenFabric share). */
 export function ospfv3Range(caps: Caps, key: Ospfv3RangeKey): NumberRange | null {
-  const range = caps?.ranges?.[key];
-  return range && typeof range.min === "number" && typeof range.max === "number" ? range : null;
-}
-
-/** A blank value passes; otherwise a plain decimal inside the served range, or any whole number when none is served. */
-function rangeProblem(caps: Caps, key: Ospfv3RangeKey, problem: Ospfv3ProblemKey, value: Scalar): Ospfv3Problem | null {
-  const range = ospfv3Range(caps, key);
-  if (inRange(ospfv3Text(value), range ?? ANY_WHOLE)) return null;
-  return { key: problem, min: range?.min, max: range?.max };
+  return pimRange<Ospfv3RangeKey>(caps, key);
 }
 
 function first(...problems: (Ospfv3Problem | null)[]): Ospfv3Problem | null {
