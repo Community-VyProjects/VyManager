@@ -5,9 +5,8 @@ import type {
   DHCPv6RelayConfig,
   DHCPv6RelaySettings,
   DHCPv6UpstreamInterface,
-  NumericRange,
 } from "./dhcpv6-relay";
-import { outOfRange, parseWhole } from "./ndp-proxy-save-ops";
+import { inRange, parseWhole, type NumberRange } from "../validators/number-range";
 import { canonicalPrefix, keyed } from "../validators/ip-address";
 import { isIPv6Address } from "../validators/ipv6-address";
 import { withPendingValue } from "../multi-value-pending";
@@ -77,7 +76,7 @@ export type DHCPv6RelayProblem =
   | { key: "listenInvalid"; values: { iface: string; addr: string } }
   | { key: "upstreamInvalid"; values: { iface: string; addr: string } }
   | { key: "duplicateAddress"; values: { iface: string; addr: string } }
-  | { key: "hopCountRange"; values: NumericRange }
+  | { key: "hopCountRange"; values: NumberRange }
   | { key: "listenRequired"; values: Record<string, never> }
   | { key: "upstreamRequired"; values: Record<string, never> }
   | { key: "upstreamAddressRequired"; values: { iface: string } };
@@ -114,7 +113,7 @@ export function dhcpv6RelayProblem(
     }
   }
   const range = capabilities.features.max_hop_count.range;
-  if (outOfRange(draft.maxHopCount, range)) return { key: "hopCountRange", values: range };
+  if (!inRange(draft.maxHopCount, range)) return { key: "hopCountRange", values: range };
 
   if (updated.disabled) return null;
   if (updated.upstream_interfaces.length === 0) return { key: "upstreamRequired", values: {} };

@@ -175,6 +175,25 @@ describe("shared range check", () => {
     assert.doesNotMatch(read("src/lib/api/ripng.ts"), /\{ min: number; max: number \}/);
   });
 
+  it("is the only range check in the service, multicast and VRF RPKI save-ops", () => {
+    const files = [
+      "ndp-proxy", "dhcp-relay", "dhcpv6-relay", "router-advert", "sla", "ssh", "tftp-server",
+      "pim", "pim6", "openfabric", "nhrp", "igmp-proxy", "vrf-rpki",
+    ];
+    for (const name of files) {
+      const source = read(`src/lib/api/${name}-save-ops.ts`);
+      assert.doesNotMatch(source, /from "\.\/ndp-proxy-save-ops"/, name);
+      assert.doesNotMatch(source, /function (inRange|outOfRange|parsePort|integer)\b/, name);
+      assert.doesNotMatch(source, /[<>]=? ?\w+\.(min|max)\b/, name);
+      assert.doesNotMatch(source, /\{ min: number; max: number \}|^(export )?(interface|type) \w*Range\b/m, name);
+    }
+    for (const name of ["ndp-proxy", "dhcp-relay", "dhcpv6-relay", "router-advert", "sla", "ssh", "pim", "pim6", "openfabric", "nhrp"]) {
+      const source = read(`src/lib/api/${name}.ts`);
+      assert.doesNotMatch(source, /\{ min: number; max: number \}|^(export )?(interface|type) \w*Range\b/m, name);
+    }
+    assert.doesNotMatch(read("src/lib/api/ndp-proxy-save-ops.ts"), /export \{ parseWhole \}|outOfRange\(/);
+  });
+
   it("leaves no private range type in these clients", () => {
     assert.doesNotMatch(read("src/lib/api/dhcpv6-server.ts"), /DHCPv6Range\b/);
     assert.doesNotMatch(read("src/lib/api/dns-forwarding.ts"), /DNSForwardingRange\b/);

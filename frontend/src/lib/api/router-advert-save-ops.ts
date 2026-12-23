@@ -1,7 +1,6 @@
 import type {
   BatchOperation,
   NAT64Prefix,
-  NumericRange,
   RAPrefix,
   RARoute,
   RouterAdvertBatchGroup,
@@ -10,7 +9,7 @@ import type {
   RouterAdvertInterface,
   RouterAdvertRangeKey,
 } from "./router-advert";
-import { outOfRange, parseWhole } from "./ndp-proxy-save-ops";
+import { inRange, parseWhole, type NumberRange } from "../validators/number-range";
 import { flag, leaf } from "./pim-save-ops";
 import { canonicalPrefix } from "../validators/ip-address";
 import { isIPv6Address } from "../validators/ipv6-address";
@@ -42,10 +41,10 @@ function numberText(value: number | null | undefined): string | null {
 }
 
 /** A typed lifetime field: blank is unset, a whole number in range, or (when `keywords` is given) one of them. */
-function lifetimeOutOfRange(value: string, range: NumericRange, keywords: readonly string[]): boolean {
+function lifetimeOutOfRange(value: string, range: NumberRange, keywords: readonly string[]): boolean {
   const t = text(value);
   if (!t || keywords.includes(t)) return false;
-  return outOfRange(t, range);
+  return !inRange(t, range);
 }
 
 /** Seconds a lifetime counts as in the lab's comparisons: unset is the default, a keyword is infinity. */
@@ -324,7 +323,7 @@ function rangeCheck(
   extra: Record<string, string | number> = {}
 ): RouterAdvertProblem | null {
   const range = caps.ranges[rangeKey];
-  return outOfRange(value, range) ? problem(key, { ...extra, min: range.min, max: range.max }) : null;
+  return !inRange(value, range) ? problem(key, { ...extra, min: range.min, max: range.max }) : null;
 }
 
 function lifetimeCheck(

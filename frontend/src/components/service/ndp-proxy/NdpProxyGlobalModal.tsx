@@ -15,7 +15,8 @@ import { FormErrorLine } from "@/components/ui/form-error-line";
 import { NumberField } from "@/components/ui/number-field";
 import { Loader2 } from "lucide-react";
 import { ndpProxyService, NdpProxyConfig, NumericLeafFlag } from "@/lib/api/ndp-proxy";
-import { parseWhole, routeRefreshProblem } from "@/lib/api/ndp-proxy-save-ops";
+import { routeRefreshProblem } from "@/lib/api/ndp-proxy-save-ops";
+import { parseWhole } from "@/lib/validators/number-range";
 import { caughtMessage } from "@/lib/api-error";
 
 interface NdpProxyGlobalModalProps {

@@ -250,6 +250,16 @@ describe("save check", () => {
     assert.deepEqual(problem(STORED, { maxHopCount: "1e1" }), range);
     assert.equal(problem(STORED, { maxHopCount: "255" }), null);
   });
+
+  it("takes the hop count at both bounds and refuses a sign, exponent, fraction or 11 digits", () => {
+    const range = { key: "hopCountRange", values: { min: 1, max: 255 } };
+    for (const typed of ["", "1", "255", " 10 ", "010"]) {
+      assert.equal(problem(STORED, { maxHopCount: typed }), null, typed);
+    }
+    for (const typed of ["0", "256", "-10", "+10", "1e1", "10.5", "00000000010"]) {
+      assert.deepEqual(problem(STORED, { maxHopCount: typed }), range, typed);
+    }
+  });
 });
 
 type Post = (path: string, body?: unknown) => Promise<unknown>;

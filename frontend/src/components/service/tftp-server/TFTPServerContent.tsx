@@ -33,11 +33,8 @@ import {
   TFTPServerCapabilities,
   TFTPServerListenAddress,
 } from "@/lib/api/tftp-server";
-import {
-  tftpCanDeleteListen,
-  tftpPortRange,
-  type TFTPServerPortRange,
-} from "@/lib/api/tftp-server-save-ops";
+import { tftpCanDeleteListen, tftpPortRange } from "@/lib/api/tftp-server-save-ops";
+import type { NumberRange } from "@/lib/validators/number-range";
 import { caughtMessage } from "@/lib/api-error";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
@@ -59,7 +56,7 @@ export function TFTPServerContent() {
 
   const [config, setConfig] = useState<TFTPServerConfig | null>(null);
   const [capabilities, setCapabilities] = useState<TFTPServerCapabilities | null>(null);
-  const [portRange, setPortRange] = useState<TFTPServerPortRange | null>(null);
+  const [portRange, setPortRange] = useState<NumberRange | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);

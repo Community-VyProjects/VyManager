@@ -1,6 +1,7 @@
 import { apiClient } from "./client";
 import { throwIfFailed } from "@/lib/api-error";
 import { sshOps, sshServiceOps } from "./ssh-save-ops";
+import type { NumberRange } from "../validators/number-range";
 
 // ============================================================================
 // Config types (mirror backend Pydantic models)
@@ -71,7 +72,7 @@ export interface SSHCapabilities {
     hostkey_algorithms: string[];
     pubkey_accepted_algorithms: string[];
   };
-  ranges: Record<string, { min: number; max: number }>;
+  ranges: Record<string, NumberRange>;
   /** Values sshd applies to an unset leaf. */
   defaults: Record<string, string>;
 }

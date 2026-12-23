@@ -5,16 +5,12 @@ import type {
   TFTPServerListenAddress,
 } from "./tftp-server";
 import { canonicalAddress, isIPAddress } from "../validators/ip-address";
-
-export interface TFTPServerPortRange {
-  min: number;
-  max: number;
-}
+import { inRange, parseWhole, type NumberRange } from "../validators/number-range";
 
 /** The port bounds from capabilities, or null when they are missing. */
 export function tftpPortRange(
   capabilities: Pick<TFTPServerCapabilities, "features"> | null | undefined,
-): TFTPServerPortRange | null {
+): NumberRange | null {
   const port = capabilities?.features?.port;
   return typeof port?.min === "number" && typeof port?.max === "number" ? { min: port.min, max: port.max } : null;
 }
@@ -54,18 +50,18 @@ function text(value: string | null | undefined): string {
   return (value ?? "").trim();
 }
 
-/** A decimal integer with digits only (no sign, exponent or fraction). */
-function integer(value: string): number | null {
+/** The port as sent: a whole number loses its leading zeros; other text stays as typed so the check can reject it. */
+function portText(value: string): string | null {
   const trimmed = text(value);
-  return /^\d{1,9}$/.test(trimmed) ? Number(trimmed) : null;
+  const port = parseWhole(trimmed);
+  return port === null || Number.isNaN(port) ? trimmed || null : String(port);
 }
 
 /** The one normalizer the save check and the emit both read for the settings. */
 export function normalizeGeneralDraft(draft: TFTPServerGeneralDraft): TFTPServerGeneral {
-  const port = integer(draft.port);
   return {
     directory: text(draft.directory) || null,
-    port: port != null ? String(port) : text(draft.port) || null,
+    port: portText(draft.port),
     allowUpload: draft.allowUpload,
   };
 }
@@ -77,20 +73,17 @@ export function normalizeListenDraft(draft: TFTPServerListenDraft): TFTPServerLi
 
 export type TFTPServerGeneralProblem =
   | { key: "directoryRequired"; values: Record<string, never> }
-  | { key: "portRange"; values: { min: number; max: number } };
+  | { key: "portRange"; values: NumberRange };
 
 /** Lab verify (both versions) requires `directory`; `port` is 1-65535 by its validator. */
 export function generalProblem(
   draft: TFTPServerGeneralDraft,
-  range: TFTPServerPortRange,
+  range: NumberRange,
 ): TFTPServerGeneralProblem | null {
   const general = normalizeGeneralDraft(draft);
   if (!general.directory) return { key: "directoryRequired", values: {} };
-  if (general.port !== null) {
-    const port = integer(general.port);
-    if (port === null || port < range.min || port > range.max) {
-      return { key: "portRange", values: { min: range.min, max: range.max } };
-    }
+  if (general.port !== null && !inRange(general.port, range)) {
+    return { key: "portRange", values: { min: range.min, max: range.max } };
   }
   return null;
 }

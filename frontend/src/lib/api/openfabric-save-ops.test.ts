@@ -481,3 +481,25 @@ describe("service", () => {
     await assert.rejects(openfabricService.removeOpenfabric(), { message: "" });
   });
 });
+
+describe("shared range check", () => {
+  const multiplier = (helloMultiplier: string) => openfabricInterfaceProblem(ETH0, iface({ helloMultiplier }), CAPS);
+  const metric = (value: string) => openfabricInterfaceProblem(ETH0, iface({ metric: value }), CAPS);
+  const tier = (fabricTier: string) => openfabricDomainProblem(CONFIGURED, FAB, domain({ fabricTier }), CAPS);
+
+  it("takes a blank and both edges of the served range", () => {
+    for (const ok of ["", "  ", "2", "100", " 50 ", "002"]) assert.equal(multiplier(ok), null, ok);
+    for (const ok of ["", "0", "16777215"]) assert.equal(metric(ok), null, ok);
+    for (const ok of ["", "0", "14"]) assert.equal(tier(ok), null, ok);
+  });
+
+  it("refuses a value outside the range or not a plain whole number", () => {
+    for (const bad of ["1", "101", "+5", "-5", "1e3", "5.5", "00000000005", "12345678901"]) {
+      assert.deepEqual(multiplier(bad), { key: "helloMultiplierRange", min: 2, max: 100 }, bad);
+    }
+    assert.deepEqual(metric("16777216"), { key: "metricRange", min: 0, max: 16777215 });
+    for (const bad of ["15", "-1", "1e1", "1.5"]) {
+      assert.deepEqual(tier(bad), { key: "fabricTierRange", min: 0, max: 14 }, bad);
+    }
+  });
+});

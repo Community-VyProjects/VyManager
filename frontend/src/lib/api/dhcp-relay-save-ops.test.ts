@@ -275,6 +275,23 @@ describe("save check", () => {
     assert.deepEqual(problem(STORED, { maxSize: "1401" }), size);
     assert.equal(problem(STORED, { maxSize: "64" }), null);
   });
+
+  it("takes each option at both bounds and refuses a sign, exponent, fraction or 11 digits", () => {
+    const hop = { key: "hopCountRange", values: { min: 1, max: 255 } };
+    const size = { key: "maxSizeRange", values: { min: 64, max: 1400 } };
+    for (const typed of ["", "1", "255", " 9 ", "009"]) {
+      assert.equal(problem(STORED, { hopCount: typed }), null, typed);
+    }
+    for (const typed of ["0", "256", "-9", "+9", "1e1", "9.0", "00000000009"]) {
+      assert.deepEqual(problem(STORED, { hopCount: typed }), hop, typed);
+    }
+    for (const typed of ["", "64", "1400", " 1001 "]) {
+      assert.equal(problem(STORED, { maxSize: typed }), null, typed);
+    }
+    for (const typed of ["63", "1401", "-1001", "1e3", "1001.5", "00000001001"]) {
+      assert.deepEqual(problem(STORED, { maxSize: typed }), size, typed);
+    }
+  });
 });
 
 type Post = (path: string, body?: unknown) => Promise<unknown>;

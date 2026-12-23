@@ -1,6 +1,7 @@
 import { apiClient } from "./client";
 import { throwIfFailed } from "@/lib/api-error";
 import { dhcpv6RelayDeleteOps, dhcpv6RelayDisableOps, dhcpv6RelaySaveOps } from "./dhcpv6-relay-save-ops";
+import type { NumberRange } from "../validators/number-range";
 
 export interface DHCPv6ListenInterface {
   interface: string;
@@ -27,12 +28,6 @@ export interface DHCPv6RelayConfig extends DHCPv6RelaySettings {
   configured: boolean;
 }
 
-/** A type alias (not an interface) so it passes as ICU message values. */
-export type NumericRange = {
-  min: number;
-  max: number;
-};
-
 interface FeatureFlag {
   supported: boolean;
   description: string;
@@ -44,7 +39,7 @@ export interface DHCPv6RelayCapabilities {
     dhcpv6_relay: FeatureFlag;
     disable: FeatureFlag;
     /** The lab `numeric --range` bounds and the value the lab uses when unset. */
-    max_hop_count: FeatureFlag & { range: NumericRange; default: number };
+    max_hop_count: FeatureFlag & { range: NumberRange; default: number };
     use_interface_id_option: FeatureFlag;
     listen_interface: FeatureFlag;
     listen_interface_address: FeatureFlag;

@@ -1,6 +1,7 @@
 import { apiClient } from "./client";
 import { throwIfFailed } from "@/lib/api-error";
 import { dhcpRelayDeleteOps, dhcpRelayDisableOps, dhcpRelaySaveOps } from "./dhcp-relay-save-ops";
+import type { NumberRange } from "../validators/number-range";
 
 export interface DHCPRelayOptionValues {
   hop_count: number | null;
@@ -30,12 +31,6 @@ export interface DHCPRelayConfig extends DHCPRelaySettings {
   relay_options: DHCPRelayOptions;
 }
 
-/** A type alias (not an interface) so it passes as ICU message values. */
-export type NumericRange = {
-  min: number;
-  max: number;
-};
-
 interface FeatureFlag {
   supported: boolean;
   description: string;
@@ -43,7 +38,7 @@ interface FeatureFlag {
 
 /** A numeric leaf: the lab `numeric --range` bounds and the value the lab uses when unset. */
 export interface DHCPRelayNumericFeature extends FeatureFlag {
-  range: NumericRange;
+  range: NumberRange;
   default: number;
 }
 

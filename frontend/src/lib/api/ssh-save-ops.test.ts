@@ -124,6 +124,37 @@ describe("save check", () => {
     assert.deepEqual(sshProblem(edit({ rekey: { data: null, time: "60" } }), RANGES), { key: "rekeyDataRequired" });
   });
 
+  it("takes a port at both bounds and refuses a sign, exponent, fraction or 11 digits", () => {
+    for (const port of ["1", "65535", " 2222 ", "022"]) {
+      assert.equal(sshProblem(edit({ ports: [port] }), RANGES), null, port);
+    }
+    // A blank entry is dropped, not checked.
+    assert.equal(sshProblem(edit({ ports: ["22", " "] }), RANGES), null);
+    for (const port of ["0", "65536", "-22", "+22", "1e3", "22.5", "00000000022", "2 2"]) {
+      assert.deepEqual(sshProblem(edit({ ports: [port] }), RANGES), { key: "portInvalid", values: { port, ...RANGE } }, port);
+    }
+  });
+
+  it("takes each number at both bounds and refuses a sign, exponent, fraction or 11 digits", () => {
+    const dp = STORED.dynamic_protection;
+    const fields: [string, (value: string | null) => SSHConfig][] = [
+      ["keepaliveRange", (value) => edit({ client_keepalive_interval: value })],
+      ["blockTimeRange", (value) => edit({ dynamic_protection: { ...dp, block_time: value } })],
+      ["detectTimeRange", (value) => edit({ dynamic_protection: { ...dp, detect_time: value } })],
+      ["thresholdRange", (value) => edit({ dynamic_protection: { ...dp, threshold: value } })],
+      ["rekeyDataRange", (value) => edit({ rekey: { data: value, time: null } })],
+      ["rekeyTimeRange", (value) => edit({ rekey: { data: "100", time: value } })],
+    ];
+    for (const [key, withValue] of fields) {
+      for (const value of [null, "", "  ", "1", "65535", " 180 ", "0180"]) {
+        assert.equal(sshProblem(withValue(value), RANGES), null, `${key} ${value}`);
+      }
+      for (const value of ["0", "65536", "-180", "+180", "1e3", "18.5", "00000000180"]) {
+        assert.deepEqual(sshProblem(withValue(value), RANGES), { key, values: RANGE }, `${key} ${value}`);
+      }
+    }
+  });
+
   it("ignores dynamic-protection fields while it is off", () => {
     const off = { enabled: false, allow_from: ["nope"], block_time: "0", detect_time: null, threshold: null };
     assert.equal(sshProblem(edit({ dynamic_protection: off }), RANGES), null);

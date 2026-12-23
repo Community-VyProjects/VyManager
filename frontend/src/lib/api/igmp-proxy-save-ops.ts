@@ -3,6 +3,7 @@ import type {
   IgmpProxyBatchOperation,
   IgmpProxyInterface,
 } from "./igmp-proxy";
+import { inRange, type NumberRange } from "../validators/number-range";
 
 type Op = IgmpProxyBatchOperation;
 
@@ -11,14 +12,13 @@ type Op = IgmpProxyBatchOperation;
 // ============================================================================
 
 /** The lab `threshold` range (`numeric --range 1-255`). */
-export const IGMP_THRESHOLD = { min: 1, max: 255 } as const;
+export const IGMP_THRESHOLD: NumberRange = { min: 1, max: 255 };
 
 /** A TTL threshold the lab accepts, or null when the text is not one. */
 export function igmpThreshold(text: string): number | null {
   const value = text.trim();
-  if (!/^\d{1,3}$/.test(value)) return null;
-  const n = Number(value);
-  return n >= IGMP_THRESHOLD.min && n <= IGMP_THRESHOLD.max ? n : null;
+  // Blank is not a threshold; inRange alone would pass it.
+  return value && inRange(value, IGMP_THRESHOLD) ? Number(value) : null;
 }
 
 /** Trimmed, de-duplicated, non-blank entries of a multi-value leaf. */

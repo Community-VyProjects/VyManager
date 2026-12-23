@@ -7,7 +7,6 @@ import {
   interfaceSaveGroups,
   ndpProxyDeleteGroups,
   normalizeInterfaceDraft,
-  parseWhole,
   prefixDraft,
   prefixProblem,
   routeRefreshGroups,
@@ -17,6 +16,7 @@ import {
 } from "./ndp-proxy-save-ops";
 import { ndpProxyService, type NdpProxyBatchGroup, type NdpProxyConfig, type NdpProxyInterface } from "./ndp-proxy";
 import { apiClient } from "./client";
+import { parseWhole } from "../validators/number-range";
 
 const RANGES = {
   timeout: { min: 500, max: 120000 },
@@ -62,6 +62,15 @@ describe("numbers", () => {
     assert.deepEqual(routeRefreshProblem("120001", ROUTE_REFRESH), { key: "outOfRange", values: ROUTE_REFRESH });
     assert.deepEqual(routeRefreshProblem("2e4", ROUTE_REFRESH), { key: "outOfRange", values: ROUTE_REFRESH });
   });
+
+  it("takes route-refresh at both bounds and refuses everything that is not a plain number inside them", () => {
+    for (const typed of ["", "  ", "10000", "120000", " 20000 ", "020000"]) {
+      assert.equal(routeRefreshProblem(typed, ROUTE_REFRESH), null, typed);
+    }
+    for (const typed of ["9999", "120001", "-20000", "+20000", "2e4", "20000.5", "00000020000", "2 0000"]) {
+      assert.deepEqual(routeRefreshProblem(typed, ROUTE_REFRESH), { key: "outOfRange", values: ROUTE_REFRESH }, typed);
+    }
+  });
 });
 
 describe("global", () => {
@@ -106,6 +115,25 @@ describe("interface checks", () => {
     });
     assert.deepEqual(interfaceProblem(draft({ ttl: "9999" }), null, RANGES), { key: "ttlRange", values: RANGES.ttl });
     assert.equal(interfaceProblem(draft({ timeout: " 500 ", ttl: "120000" }), null, RANGES), null);
+  });
+
+  it("takes timeout and ttl at both bounds and refuses a sign, exponent, fraction or 11 digits", () => {
+    for (const typed of ["", "500", "120000", " 800 "]) {
+      assert.equal(interfaceProblem(draft({ timeout: typed }), null, RANGES), null, typed);
+    }
+    for (const typed of ["499", "120001", "-800", "+800", "1e3", "800.5", "00000000800"]) {
+      assert.deepEqual(
+        interfaceProblem(draft({ timeout: typed }), null, RANGES),
+        { key: "timeoutRange", values: RANGES.timeout },
+        typed,
+      );
+    }
+    for (const typed of ["", "10000", "120000", " 20000 "]) {
+      assert.equal(interfaceProblem(draft({ ttl: typed }), null, RANGES), null, typed);
+    }
+    for (const typed of ["9999", "120001", "-20000", "2e4", "20000.5", "00000020000"]) {
+      assert.deepEqual(interfaceProblem(draft({ ttl: typed }), null, RANGES), { key: "ttlRange", values: RANGES.ttl }, typed);
+    }
   });
 
   it("checks prefix rows: address or prefix, unique after trim, forwarding interface in interface mode", () => {

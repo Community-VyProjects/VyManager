@@ -18,6 +18,7 @@ import {
   type NhrpShortcutTargetDraft,
   type NhrpTunnelDraft,
 } from "./nhrp-save-ops";
+import type { NumberRange } from "../validators/number-range";
 
 // ============================================================================
 // Response / Config Types
@@ -96,11 +97,6 @@ export type NhrpFeatureKey =
 
 export type NhrpRangeKey = "holding_time" | "mtu" | "network_id";
 
-interface NhrpRange {
-  min: number;
-  max: number;
-}
-
 export interface NhrpCapabilities {
   version: string;
   features: Record<NhrpFeatureKey, Feature>;
@@ -123,7 +119,7 @@ export interface NhrpCapabilities {
   /** The lab validates the map NBMA address; otherwise it is free text. */
   typed_addresses: boolean;
   /** Integer ranges the lab enforces; a field without one is unchecked text. */
-  ranges: Partial<Record<NhrpRangeKey, NhrpRange>>;
+  ranges: Partial<Record<NhrpRangeKey, NumberRange>>;
   instance_name?: string;
   instance_id?: string;
 }

@@ -980,3 +980,28 @@ describe("service", () => {
     await assert.rejects(nhrpService.deleteTunnel({ configured: true, tunnels: [] }, "tun0"), { message: "" });
   });
 });
+
+describe("shared range check", () => {
+  const mtu = (value: string) => nhrpTunnelProblem(TUN_15, tunnel({ mtu: value }), CAPS_15);
+  const holding14 = (holdingTime: string) => nhrpTunnelProblem(TUN_14, tunnel({ holdingTime }, TUN_14), CAPS_14);
+  const target14 = (holdingTime: string) => nhrpShortcutTargetProblem(TUN_14, TARGET, target({ holdingTime }));
+
+  it("takes a blank and both edges of the served range", () => {
+    for (const ok of ["", "  ", "68", "16000", " 1400 "]) assert.equal(mtu(ok), null, ok);
+  });
+
+  it("refuses a value outside the range or not a plain whole number", () => {
+    for (const bad of ["67", "16001", "+1400", "-1400", "1e3", "1400.5", "00000001400", "12345678901"]) {
+      assert.deepEqual(mtu(bad), { key: "mtuRange", min: 68, max: 16000 }, bad);
+    }
+  });
+
+  it("takes digits of any length, and nothing else, for a holding time with no served range", () => {
+    for (const check of [holding14, target14]) {
+      for (const ok of ["", "  ", "0", " 7 ", "007", "65001", "12345678901"]) assert.equal(check(ok), null, ok);
+      for (const bad of ["+5", "-5", "1e3", "1.5", "5 5", "abc", "٣"]) {
+        assert.deepEqual(check(bad), { key: "holdingTimeInvalid" }, bad);
+      }
+    }
+  });
+});

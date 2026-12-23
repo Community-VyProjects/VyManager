@@ -37,6 +37,7 @@ import type {
 import { first, flag, leaf, pimRange, pimText, rangeProblem } from "./pim-save-ops";
 import { canonicalPrefix, isIPAddress, keyed } from "../validators/ip-address";
 import { isIPv4Address } from "../validators/ipv4-address";
+import { parseWhole } from "../validators/number-range";
 
 type Op = NhrpBatchOperation;
 type Caps = NhrpCapabilities;
@@ -273,7 +274,7 @@ function passPhraseProblem(original: NhrpTunnel | null, value: string): NhrpProb
 function holdingTimeProblem(caps: Pick<Caps, "ranges">, value: string): NhrpProblem | null {
   if (!value) return null;
   if (!pimRange<NhrpRangeKey>(caps, "holding_time")) {
-    return /^\d+$/.test(value) ? null : problem("holdingTimeInvalid");
+    return Number.isNaN(parseWhole(value)) ? problem("holdingTimeInvalid") : null;
   }
   return rangeProblem<NhrpRangeKey, NhrpProblemKey>(caps, "holding_time", "holdingTimeRange", value);
 }
@@ -393,7 +394,7 @@ export function nhrpShortcutTargetProblem(
   }
   // The node is 1.4-only, where the lab does not check the value; a stored one is not sent again.
   if (d.holdingTime === normalizeShortcutTarget(nhrpShortcutTargetDraft(original)).holdingTime) return null;
-  return !d.holdingTime || /^\d+$/.test(d.holdingTime) ? null : problem("holdingTimeInvalid");
+  return Number.isNaN(parseWhole(d.holdingTime)) ? problem("holdingTimeInvalid") : null;
 }
 
 // ============================================================================

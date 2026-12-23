@@ -10,6 +10,7 @@ import {
   type OpenfabricDomainDraft,
   type OpenfabricInterfaceDraft,
 } from "./openfabric-save-ops";
+import type { NumberRange } from "../validators/number-range";
 
 // ============================================================================
 // Response / Config Types
@@ -78,11 +79,6 @@ export type OpenfabricRangeKey =
   | "psnp_interval"
   | "metric";
 
-export interface OpenfabricRange {
-  min: number;
-  max: number;
-}
-
 interface Feature {
   supported: boolean;
   description: string;
@@ -94,7 +90,7 @@ export interface OpenfabricCapabilities {
     openfabric: Feature;
   };
   /** Lab `numeric --range` bounds. */
-  ranges: Record<OpenfabricRangeKey, OpenfabricRange>;
+  ranges: Record<OpenfabricRangeKey, NumberRange>;
   /** Lab `validate-value --regex` patterns (whole-value match). */
   patterns: { net: string };
 }

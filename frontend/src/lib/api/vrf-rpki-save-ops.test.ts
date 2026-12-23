@@ -235,3 +235,47 @@ describe("vrfService RPKI methods", () => {
     ]);
   });
 });
+
+describe("vrfRpkiProblem range edges", () => {
+  const expire = (value: string) => vrfRpkiProblem(fields({ expire: value }));
+  const port = (value: string) => vrfRpkiProblem(fields({ caches: [cache({ port: value })] }));
+  const expireProblem = { key: "range", field: "expire", ...RPKI_RANGES.expire };
+  const portProblem = { key: "range", field: "port", ...RPKI_RANGES.port, name: "192.0.2.10" };
+
+  it("keeps the lab bounds", () => {
+    assert.deepEqual(RPKI_RANGES, {
+      expire: { min: 600, max: 172800 },
+      polling: { min: 1, max: 86400 },
+      retry: { min: 1, max: 7200 },
+      port: { min: 1, max: 65535 },
+      preference: { min: 1, max: 255 },
+    });
+  });
+
+  it("takes a blank optional value and both edges", () => {
+    for (const ok of ["", "  ", "600", "172800", " 7200 "]) assert.equal(expire(ok), null, ok);
+    for (const ok of ["1", "65535", " 3323 "]) assert.equal(port(ok), null, ok);
+    assert.equal(vrfRpkiProblem(fields({ polling: "1", retry: "7200" })), null);
+    assert.equal(vrfRpkiProblem(fields({ caches: [cache({ preference: "255" })] })), null);
+  });
+
+  it("refuses a value outside the range or not a plain whole number", () => {
+    for (const bad of ["599", "172801", "+600", "-600", "1e3", "600.5", "6 00", "00000000600", "12345678901"]) {
+      assert.deepEqual(expire(bad), expireProblem, bad);
+    }
+    for (const bad of ["0", "65536", "+1", "1e3", "1.5", "12345678901"]) assert.deepEqual(port(bad), portProblem, bad);
+    assert.deepEqual(vrfRpkiProblem(fields({ caches: [cache({ preference: "256" })] })), {
+      key: "range", field: "preference", ...RPKI_RANGES.preference, name: "192.0.2.10",
+    });
+  });
+
+  it("keeps the required check ahead of the range check for a blank cache leaf", () => {
+    assert.deepEqual(port(" "), { key: "portRequired", name: "192.0.2.10" });
+  });
+
+  it("reads a leading-zero value of up to 10 digits by its number (the shared digit cap)", () => {
+    assert.equal(expire("0000000600"), null);
+    assert.equal(port("0065535"), null);
+    assert.deepEqual(port("0065536"), portProblem);
+  });
+});
