@@ -14,7 +14,7 @@ import re
 from dataclasses import dataclass
 from enum import Enum
 from ipaddress import IPv4Interface, IPv4Network, ip_address, ip_interface
-from typing import Any, Dict, List, NamedTuple, Optional, Sequence, Set, Tuple, Union, cast
+from typing import Any, Dict, FrozenSet, List, NamedTuple, Optional, Sequence, Set, Tuple, Union, cast
 
 import requests
 
@@ -22,7 +22,7 @@ import router_setup_firewall as firewall
 import wan_access
 from appliance_mode import STACK_NETWORK_NAME, is_appliance
 from commit_confirm_state import supports_commit_confirm
-from interface_show import parse_interface_addresses, parse_offload_settings
+from interface_show import parse_connected_interfaces, parse_interface_addresses, parse_offload_settings
 from rbac_permissions import FeatureGroup
 from vyos_builders.dhcp_server.dhcp_server_batch_builder import DHCPServerBatchBuilder
 from vyos_builders.dns_forwarding.dns_forwarding_batch_builder import DNSForwardingBatchBuilder
@@ -142,6 +142,8 @@ class Router:
     version: str
     # Every interface the router has now, with its addresses.
     shown: Dict[str, List[str]]
+    # Those whose networks it reaches directly.
+    connected: FrozenSet[str]
     connection: wan_access.ApiConnection = wan_access.ApiConnection()
 
 
@@ -171,10 +173,10 @@ def _show(service: VyOSService, path: List[str]) -> Optional[str]:
     return response.result
 
 
-def read_interfaces(service: VyOSService) -> Optional[Dict[str, List[str]]]:
-    """Every interface of the router with the addresses it has now; None when it does not say. Waits for the router."""
+def read_interfaces(service: VyOSService) -> Optional[Tuple[Dict[str, List[str]], FrozenSet[str]]]:
+    """``Router.shown`` and ``Router.connected``; None when the router does not say. Waits for the router."""
     text = _show(service, _catalog(service.get_version()).get_summary_show_path())
-    return None if text is None else parse_interface_addresses(text)
+    return None if text is None else (parse_interface_addresses(text), parse_connected_interfaces(text))
 
 
 def hardware_offload(service: VyOSService, ports: Sequence[str]) -> Optional[bool]:
@@ -573,6 +575,10 @@ def _keeps(router: Router, choice: Choice, holder: Optional[str], reached: str) 
     return wan.mode is WanMode.DHCP and reached not in configured
 
 
+def _connected_networks(router: Router, besides: Set[str]) -> List[Tuple[str, IPv4Network]]:
+    return [(name, network) for name, network in _networks(router, besides) if name in router.connected]
+
+
 def _answers_on(networks: Sequence[Tuple[str, IPv4Network]], source: str) -> Optional[str]:
     """The interface a router on these networks answers a neighbour on; None for a source it has to route to."""
     near = [(network.prefixlen, name) for name, network in networks if ip_address(source) in network]
@@ -582,15 +588,16 @@ def _answers_on(networks: Sequence[Tuple[str, IPv4Network]], source: str) -> Opt
 def _networks_after(router: Router, choice: Choice) -> List[Tuple[str, IPv4Network]]:
     """The networks the router is on once the choice is set, as far as that is known: a new lease is not."""
     wan, config = choice.wan, router.config
-    found = _networks(router, {choice.lan_port, wan.port, wan.link})
+    found = _connected_networks(router, {choice.lan_port, wan.port, wan.link})
     found.append((choice.lan_port, choice.lan_address.network))
     if wan.address is not None:
         found.append((wan.link, wan.address.network))
     elif wan.mode is WanMode.DHCP:
         by_hand = set(wan_access.as_values(_Link(config, router.version, wan.port, wan.vlan).node.get("address")))
+        leased = [address for address in router.shown.get(wan.link, []) if address not in by_hand]
         found += [
-            (wan.link, interface.network) for interface in map(ip_interface, router.shown.get(wan.link, []))
-            if isinstance(interface, IPv4Interface) and str(interface) not in by_hand
+            (wan.link, interface.network) for interface in map(ip_interface, leased)
+            if isinstance(interface, IPv4Interface) and wan.link in router.connected
         ]
     return found
 
@@ -635,7 +642,7 @@ def _leaves_ipv4_routing(router: Router, choice: Choice) -> bool:
 
 def _way_back(router: Router, choice: Choice, source: str) -> Optional[Refusal]:
     """Why the router's answers to an IPv4 source would, or on a version without a rollback timer could, go another way."""
-    before = _answers_on(_networks(router, set()), source)
+    before = _answers_on(_connected_networks(router, set()), source)
     after = _answers_on(_networks_after(router, choice), source)
     # On or off the LAN is sure to lose it, whatever the version. The rest is for the rollback timer.
     if before != after and choice.lan_port in (before, after):

@@ -209,7 +209,7 @@ def _router_now(service: VyOSService, config: router_access.Config) -> Union[rou
     shown = router_setup.read_interfaces(service)
     if shown is None:
         return router_access.Failure(router_access.UNREACHABLE)
-    return router_setup.Router(config, service.get_version(), shown, wan_access.api_connection(service, config))
+    return router_setup.Router(config, service.get_version(), *shown, wan_access.api_connection(service, config))
 
 
 def _decided(
@@ -251,7 +251,7 @@ def _offer(service: VyOSService) -> RouterSetupOffer:
     shown = router_setup.read_interfaces(service)
     if shown is None:
         return RouterSetupOffer(offered=False)
-    found = router_setup.Router(config, version, shown)
+    found = router_setup.Router(config, version, *shown)
     if not router_setup.offered(found):
         return RouterSetupOffer(offered=False)
     system = cast(SystemMapper, CommandMapperRegistry.get_mapper("system", version)).parse_config(config)
@@ -265,7 +265,7 @@ def _offer(service: VyOSService) -> RouterSetupOffer:
         ],
         addresses=[
             RouterSetupAddress(interface=name, address=address)
-            for name, addresses in shown.items() for address in addresses if router_setup.of_the_setup(name)
+            for name, addresses in found.shown.items() for address in addresses if router_setup.of_the_setup(name)
         ],
         published_on=router_setup.published_on(config, version),
         host_name=system["hostname"],

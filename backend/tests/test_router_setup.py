@@ -27,10 +27,8 @@ def config(**top: Any) -> Any:
 
 
 def router(version: str = "1.5", made: Any = None, connection: Any = OWN, **shown: Any) -> router_setup.Router:
-    return router_setup.Router(
-        made or config(), version,
-        {"eth0": [], "eth1": ["192.168.1.1/24"], "lo": ["127.0.0.1/8", "::1/128"], **shown}, connection,
-    )
+    interfaces = {"eth0": [], "eth1": ["192.168.1.1/24"], "lo": ["127.0.0.1/8", "::1/128"], **shown}
+    return router_setup.Router(made or config(), version, interfaces, frozenset(interfaces), connection)
 
 
 def outside(version: str = "1.5", made: Any = None) -> router_setup.Router:
@@ -685,6 +683,30 @@ def test_a_pppoe_session_vymanager_uses_is_not_rewritten_without_a_rollback_time
 
     assert refused(on("1.4"), choice(PPPOE)) == router_setup.CUT_OFF
     assert refused(on("1.5"), choice(PPPOE)) is None
+
+
+def _off(on: router_setup.Router, name: str) -> router_setup.Router:
+    """The router with this interface disabled, without a link, or in a VRF: its address is shown all the same."""
+    return router_setup.Router(on.config, on.version, on.shown, on.connected - {name}, on.connection)
+
+
+def test_a_source_in_the_network_of_an_unconnected_port_is_no_neighbour():
+    """The router answers it through its default route, which this WAN changes."""
+    near = wan_access.ApiConnection("10.5.0.9", "10.255.0.1")
+    made = config(interfaces=DHCP_THERE)
+    on = router("1.4", made, near, eth0=["203.0.113.50/24"], eth2=["10.5.0.1/24"], dum0=["10.255.0.1/32"])
+
+    assert refused(on, choice(STATIC)) is None
+    assert refused(_off(on, "eth2"), choice(STATIC)) == router_setup.ROUTE_UNSAFE
+
+
+@pytest.mark.parametrize("version", VERSIONS)
+def test_a_disabled_lan_port_does_not_answer_until_the_setup_enables_it(version):
+    ports = {"eth0": {"address": f"{ADDRESS}/24"}, "eth1": {"address": "192.168.1.1/24", "disable": {}}}
+    made = config(**{**HOSTED, "interfaces": {"ethernet": ports}})
+    on = router(version, made, wan_access.ApiConnection("192.168.1.50", ADDRESS), eth0=[f"{ADDRESS}/24"])
+
+    assert refused(_off(on, "eth1"), choice(STATIC)) == router_setup.SOURCE_LAN
 
 
 def test_another_pages_network_is_not_told():

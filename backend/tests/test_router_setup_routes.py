@@ -15,7 +15,7 @@ import fastapi_permissions
 import router_access
 import router_setup
 import wan_access
-from interface_show import parse_interface_addresses, parse_offload_settings
+from interface_show import parse_connected_interfaces, parse_interface_addresses, parse_offload_settings
 from rbac_permissions import FeatureGroup, PermissionLevel
 from routers.router_setup import router_setup as routes
 
@@ -282,6 +282,17 @@ def test_every_address_goes_to_its_interface():
         "eth0": [], "eth1": ["192.168.1.1/24", "fd00::1/64"], "lo": ["127.0.0.1/8"],
     }
     assert parse_interface_addresses("") == {}
+
+
+@pytest.mark.parametrize("vrf, state, connected", [
+    ("default", "u/u", True), ("default", "u/D", False), ("default", "A/D", False), ("MGMT   ", "u/u", False),
+])
+def test_an_interface_is_connected_when_it_is_up_with_a_link_in_no_vrf(vrf, state, connected):
+    text = SHOWN.replace("default   1500  u/u    lan", f"{vrf}   1500  {state}    lan")
+
+    assert parse_connected_interfaces(text) == ({"eth1", "lo"} if connected else {"lo"})
+    assert parse_interface_addresses(text) == parse_interface_addresses(SHOWN)
+    assert parse_connected_interfaces("") == frozenset()
 
 
 def test_the_offload_settings_are_the_names():

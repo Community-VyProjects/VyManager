@@ -7,7 +7,7 @@ the same way hardware sensor text lives in ``hardware_status``.
 
 import json
 import re
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, FrozenSet, List, Optional
 
 from pydantic import BaseModel
 
@@ -98,10 +98,8 @@ def parse_interface_counters(output: str) -> List[InterfaceCounter]:
     return interfaces
 
 
-def parse_interface_addresses(output: str) -> Dict[str, List[str]]:
-    """Every interface of ``show interfaces`` with the addresses it has now (``192.0.2.1/24``), in the table's order.
-
-    A second address of an interface is on a line of its own with no name::
+def _summary_rows(output: str) -> List[List[str]]:
+    """The rows of ``show interfaces``, each cut into its columns::
 
         Interface    IP Address      MAC                VRF        MTU  S/L    Description
         -----------  --------------  -----------------  -------  -----  -----  -------------
@@ -109,23 +107,37 @@ def parse_interface_addresses(output: str) -> Dict[str, List[str]]:
         lo           127.0.0.1/8     00:00:00:00:00:00  default  65536  u/u
                      ::1/128
     """
+    lines = (output or "").splitlines()
+    rule = next((number for number, line in enumerate(lines) if re.fullmatch(r"-+(\s+-+)+", line.strip())), None)
+    if rule is None:
+        return []
+    columns = [column.span() for column in re.finditer(r"-+", lines[rule])]
+    return [[line[start:end].strip() for start, end in columns] for line in lines[rule + 1:] if line.strip()]
+
+
+def parse_interface_addresses(output: str) -> Dict[str, List[str]]:
+    """Every interface of ``show interfaces`` with the addresses it has now (``192.0.2.1/24``), in the table's order.
+
+    A second address of an interface is on a line of its own with no name.
+    """
     found: Dict[str, List[str]] = {}
-    widths: Optional[Tuple[int, int, int]] = None
     name = ""
-    for line in (output or "").splitlines():
-        if widths is None:
-            rule = re.match(r"(-+)(\s+)(-+)", line)
-            if rule:
-                widths = (rule.end(1), rule.start(3), rule.end(3))
-            continue
-        name = line[:widths[0]].strip() or name
-        if not name:
-            continue
+    for shown_name, address, *_rest in _summary_rows(output):
+        name = shown_name or name
         addresses = found.setdefault(name, [])
-        address = line[widths[1]:widths[2]].strip()
         if address and address != "-":
             addresses.append(address)
     return found
+
+
+def parse_connected_interfaces(output: str) -> FrozenSet[str]:
+    """The interfaces of ``show interfaces`` whose networks the router reaches directly: up, with a link, in no VRF.
+
+    The table lists the addresses of the others too, but no route leads there.
+    """
+    return frozenset(
+        row[0] for row in _summary_rows(output) if row[0] and len(row) > 5 and (row[3], row[5]) == ("default", "u/u")
+    )
 
 
 def parse_offload_settings(output: str) -> List[str]:
