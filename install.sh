@@ -49,14 +49,14 @@ prompt() {
     input="$default"
   elif [[ -n "$default" ]]; then
     echo -en "  ${CYAN}?${RESET} ${prompt_text} ${DIM}(${default})${RESET}: "
-    read -r input
+    read -r input || fail "No answer for: ${prompt_text}"
     input="${input:-$default}"
   else
     echo -en "  ${CYAN}?${RESET} ${prompt_text}: "
-    read -r input
+    read -r input || fail "No answer for: ${prompt_text}"
     while [[ -z "$input" ]]; do
       echo -en "  ${RED}!${RESET} This field is required: "
-      read -r input
+      read -r input || fail "No answer for: ${prompt_text}"
     done
   fi
   # Safe assignment without eval
@@ -66,11 +66,11 @@ prompt() {
 prompt_secret() {
   local var_name="$1" prompt_text="$2"
   echo -en "  ${CYAN}?${RESET} ${prompt_text}: "
-  read -rs input
+  read -rs input || fail "No answer for: ${prompt_text}"
   echo
   while [[ -z "$input" ]]; do
     echo -en "  ${RED}!${RESET} This field is required: "
-    read -rs input
+    read -rs input || fail "No answer for: ${prompt_text}"
     echo
   done
   printf -v "$var_name" "%s" "$input"
@@ -81,7 +81,7 @@ prompt_yn() {
   local hint="Y/n"
   [[ "$default" == "n" ]] && hint="y/N"
   echo -en "  ${CYAN}?${RESET} ${prompt_text} ${DIM}(${hint})${RESET}: "
-  read -r input
+  read -r input || fail "No answer for: ${prompt_text}"
   input="${input:-$default}"
   [[ "${input,,}" == "y" ]]
 }
@@ -245,6 +245,8 @@ if [[ "$MODE" == "--self-test" ]]; then
   [[ "$got" == "https://vym.example.com" ]] || fail "--defaults should still ask for a value with no default"
   got="$(DEFAULTS=0; prompt v "Frontend port" "3000" <<<"3001" >/dev/null; echo "$v")"
   [[ "$got" == "3001" ]] || fail "without --defaults a default should still be asked"
+  got="$( (DEFAULTS=1; prompt v "Application URL" </dev/null) 2>&1 || true)"
+  [[ "$got" == *"No answer for: Application URL"* ]] || fail "a question with no answer should say so and stop"
   got="$(echo "1.1.1.1 via 192.0.2.1 dev eth0 src 192.0.2.10 uid 0" | route_source)"
   [[ "$got" == "192.0.2.10" ]] || fail "route_source should give the source address"
   got="$(echo "" | route_source)"

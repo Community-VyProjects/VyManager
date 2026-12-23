@@ -377,8 +377,9 @@ def try_login(database) -> None:
     asyncio.run(appliance_access.try_login(database))
 
 
-def test_the_login_is_tried_as_the_managed_user_with_the_handed_key_and_the_row_is_told(handed, ssh):
+def test_the_login_is_tried_as_the_managed_user_with_the_handed_key_and_the_row_is_told(handed, ssh, capsys):
     try_login(handed)
+    assert "SSH login with its stored key works" in capsys.readouterr().out
     (login,) = ssh.logins
     assert (login["instance_id"], login["host"], login["port"], login["username"]) == (
         INSTANCE, HOST, 22, router_access.MANAGED_USER,
@@ -433,12 +434,13 @@ def test_a_login_that_fails_is_tried_again_after_a_pause(handed, ssh, error):
     assert handed.stored_row().key_configured is True
 
 
-def test_a_login_that_keeps_failing_is_given_up_and_the_row_keeps_its_key(handed, ssh, caplog):
+def test_a_login_that_keeps_failing_is_given_up_and_the_row_keeps_its_key(handed, ssh, caplog, capsys):
     ssh.errors = [OSError("refused")] * 99
     with caplog.at_level(logging.WARNING, logger="appliance_access"):
         try_login(handed)
     assert len(ssh.logins) == appliance_access.LOGIN_ATTEMPTS
     assert ssh.pauses == appliance_access.LOGIN_ATTEMPTS - 1
+    assert "works" not in capsys.readouterr().out
     row = handed.stored_row()
     assert (row.key_configured, row.public_key, row.ssh_username) == (False, PUBLIC, router_access.MANAGED_USER)
     assert handed.writes == [] and "did not work (ssh_unreachable)" in caplog.text

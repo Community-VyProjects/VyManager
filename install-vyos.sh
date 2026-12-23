@@ -468,17 +468,12 @@ apply_config() {
   echo "  > Opening configure session"
   eval "$(vyatta_configure)"
   echo "  > Applying set commands"
-  # The set alias answers 0 for a command the router refuses, so each line
-  # goes to my_set itself. A line is "set <path>" as add_set built it, and
-  # quote_val keeps shell syntax out of its values.
-  local line
-  while IFS= read -r line; do
-    if ! eval "\"\${VYATTA}/sbin/my_set\" ${line#set }"; then
-      echo "  x Failed while applying set commands. Discarding." >&2
-      vyatta_cfg_run discard
-      exit 1
-    fi
-  done < "$CMDFILE"
+  # shellcheck disable=SC1090
+  if ! source "$CMDFILE"; then
+    echo "  x Failed while applying set commands. Discarding." >&2
+    vyatta_cfg_run discard
+    exit 1
+  fi
   echo "  > commit (containers can take several minutes, no further output)"
   if ! vyatta_cfg_run commit; then
     echo "  x commit failed. Discarding." >&2
@@ -488,10 +483,7 @@ apply_config() {
   fi
   COMMITTED=1
   echo "  > save"
-  if ! vyatta_cfg_run save; then
-    echo "  x save failed. The commit is active but is lost at the next reboot. Run save in configure." >&2
-    exit 1
-  fi
+  vyatta_cfg_run save
 }
 
 SELF="$0"

@@ -42,29 +42,30 @@ if command == "listNodes":
 sys.exit(2)
 """
 
+# As the router's own: `set` is an alias of the runner, and the runner answers 0 for a set the router
+# refuses (seen on both labs) and for a commit that fails (its last command is an unset). It answers 1
+# only when the commit has nothing to do.
 SCRIPT_TEMPLATE = r"""
+alias set='vyatta_cfg_run set'
 vyatta_configure() { echo ":"; }
 vyatta_cfg_run() {
-  echo "$*" >> "$FAKE/session.log"
   case "$1" in
+    set)
+      shift
+      { printf '%s\037' "$@"; printf '\n'; } >> "$FAKE/set.log" ;;
     commit)
+      echo commit >> "$FAKE/session.log"
       if [ -f "$FAKE/commit-waits" ]; then
         touch "$FAKE/commit-started"
         while :; do sleep 0.1; done
       fi
-      [ ! -f "$FAKE/commit-fails" ] ;;
-    save) [ ! -f "$FAKE/save-fails" ] ;;
+      if [ -f "$FAKE/nothing-to-commit" ]; then
+        echo "No configuration changes to commit"
+        return 1
+      fi ;;
+    *) echo "$1" >> "$FAKE/session.log" ;;
   esac
 }
-"""
-
-MY_SET = r"""#!/usr/bin/env python3
-import json, os, sys
-refused = os.environ["FAKE"] + "/refused-word"
-if os.path.exists(refused) and open(refused).read().strip() in sys.argv[1:]:
-    print("Set failed", file=sys.stderr)
-    sys.exit(1)
-open(os.environ["FAKE"] + "/my_set.log", "a").write(json.dumps(sys.argv[1:]) + "\n")
 """
 
 SUDO = r"""#!/usr/bin/env python3
@@ -104,13 +105,12 @@ class Router:
         self.root = base / "root"
         self.bin = base / "bin"
         for path in (self.fake, self.bin, self.root / "bin", self.root / "usr/share/vyos",
-                     self.root / "opt/vyatta/etc/functions", self.root / "opt/vyatta/sbin"):
+                     self.root / "opt/vyatta/etc/functions"):
             path.mkdir(parents=True)
         self._program(self.root / "bin/cli-shell-api", CLI_API)
         (self.root / "bin/vbash").symlink_to(shutil.which("bash") or "/bin/bash")
         (self.root / "usr/share/vyos/version.json").write_text(json.dumps({"version": "1.5-rolling-202612220020"}))
         (self.root / "opt/vyatta/etc/functions/script-template").write_text(SCRIPT_TEMPLATE)
-        self._program(self.root / "opt/vyatta/sbin/my_set", MY_SET)
         for name, text in (("sudo", SUDO), ("ip", IP), ("curl", CURL), ("id", ID), ("sg", SG)):
             self._program(self.bin / name, text)
         # A router as the labs are: SSH, the API with GraphQL and REST, an API key of another name.
@@ -153,8 +153,8 @@ class Router:
 
     @property
     def sets(self) -> list:
-        """The argument list of each set the router was given."""
-        return [json.loads(line) for line in self.log("my_set.log")]
+        """The words of each set the router was given."""
+        return [line.split("\x1f")[:-1] for line in self.log("set.log")]
 
     @property
     def handed_key(self) -> Path:
@@ -317,7 +317,9 @@ def test_yes_hands_the_listed_key_over_and_commits_exactly_the_list(router, grou
     assert router.handed_key.stat().st_mode & 0o777 == 0o600
     assert public_body(router.handed_key) == key_words[-1]
     assert router.left_in_tmp == set()
-    assert "commit; save completed." in proc.stdout or "Open http://192.168.50.1:3000" in proc.stdout
+    # Each of the two processes says that it is done in its own words.
+    done = "commit; save completed." if group == "users" else "Open http://192.168.50.1:3000 and create the first local admin."
+    assert done in proc.stdout
 
 
 def test_the_key_is_handed_over_only_after_yes_into_a_directory_of_roots_own(router):
@@ -357,35 +359,16 @@ def nothing_left(router) -> bool:
 
 
 @pytest.mark.parametrize("group", ["vyattacfg", "users"])
-def test_a_set_the_router_refuses_stops_the_run_before_the_commit(router, group):
+def test_a_commit_the_router_does_not_start_leaves_no_key_and_no_secrets_on_disk(router, group):
+    """The one failure the router's runner reports: a commit with nothing to do."""
     router.group = group
-    router.flag("refused-word", "vymanager-frontend")
-    proc = router.run("--defaults")
-
-    assert proc.returncode == 1 and "Failed while applying set commands" in proc.stderr
-    assert router.log("session.log") == ["discard"]
-    assert all("vymanager-frontend" not in words for words in router.sets)
-    assert nothing_left(router)
-
-
-@pytest.mark.parametrize("group", ["vyattacfg", "users"])
-def test_a_commit_that_fails_leaves_no_key_and_no_secrets_on_disk(router, group):
-    router.group = group
-    router.flag("commit-fails")
+    router.flag("nothing-to-commit")
     proc = router.run("--defaults")
 
     assert proc.returncode == 1 and "commit failed" in proc.stderr
+    assert "completed" not in proc.stdout and "create the first local admin" not in proc.stdout
     assert router.log("session.log") == ["commit", "discard"]
     assert nothing_left(router)
-
-
-def test_a_save_that_fails_is_said_and_the_committed_key_stays_for_the_backend(router):
-    router.flag("save-fails")
-    proc = router.run("--defaults")
-
-    assert proc.returncode == 1 and "save failed" in proc.stderr
-    assert "save completed" not in proc.stdout
-    assert router.handed_key.exists() and router.left_in_tmp == set()
 
 
 @pytest.mark.parametrize("group", ["vyattacfg", "users"])

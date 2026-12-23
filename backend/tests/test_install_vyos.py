@@ -81,17 +81,6 @@ def test_install_vyos_appliance_shape():
     assert "destination NAT" in docs
 
 
-def test_install_vyos_self_test_exercises_url_quoting_and_version_gates():
-    proc = subprocess.run(
-        ["bash", str(SCRIPT), "--self-test"],
-        check=False,
-        capture_output=True,
-        text=True,
-    )
-    assert proc.returncode == 0, proc.stderr + proc.stdout
-    assert "self-test ok" in proc.stdout
-
-
 def test_install_vyos_adds_the_login_user_the_backend_manages_with_the_seeded_instances_key_name():
     assert constant("SSH_USER") == router_access.MANAGED_USER
     assert constant("SSH_KEY_NAME") == router_access.key_name(appliance_mode.INSTANCE_ID)
@@ -128,10 +117,12 @@ def test_installers_self_test_and_read_their_one_option(script):
     if script == SCRIPT and shutil.which("ssh-keygen") is None:
         pytest.skip("the self-test of install-vyos.sh makes a key with ssh-keygen")
     for options, state in ((["--self-test"], "off"), (["--self-test", "--defaults"], "on"), (["--defaults", "--self-test"], "on")):
-        proc = subprocess.run(["bash", str(script), *options], check=False, capture_output=True, text=True)
+        proc = subprocess.run(["bash", str(script), *options], check=False, capture_output=True, text=True, timeout=60)
         assert proc.returncode == 0, proc.stderr + proc.stdout
         assert f"self-test ok (--defaults {state})" in proc.stdout
-    proc = subprocess.run(["bash", str(script), "--default"], check=False, capture_output=True, text=True)
+    proc = subprocess.run(
+        ["bash", str(script), "--default"], check=False, capture_output=True, text=True, timeout=60,
+    )
     assert proc.returncode == 1
     assert "Unknown option --default" in proc.stdout + proc.stderr
 

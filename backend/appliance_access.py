@@ -150,7 +150,8 @@ async def _try_login(open_conn: router_access.OpenConn) -> None:
                 return
             failure = await router_access.login_with_stored_key(row, store, open_conn)
         if failure is None:
-            logger.info("This router's SSH login with its stored key works")
+            # Printed as the start's other steps are: the log shows nothing below a warning.
+            print("  ✓ This router's SSH login with its stored key works", flush=True)
             return
         reason = failure.reason
         if reason in _FINAL:
