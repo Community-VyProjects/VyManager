@@ -1,4 +1,5 @@
-import type { BatchOperation, PortRange, SLAServerConfig, SLAServers } from "./sla";
+import type { BatchOperation, SLAServerConfig, SLAServers } from "./sla";
+import { inRange, parseWhole, type NumberRange } from "../validators/number-range";
 
 export type SLAServer = "owamp" | "twamp";
 
@@ -34,30 +35,22 @@ export function slaDraft(config: SLAServers): SLADraft {
   };
 }
 
-/** A typed port: blank is null (the default port), anything that is not digits is NaN. */
-export function parsePort(value: string): number | null {
-  const trimmed = value.trim();
-  if (!trimmed) return null;
-  return /^\d+$/.test(trimmed) ? Number(trimmed) : NaN;
-}
+export type PortProblem = { key: "portRange"; values: NumberRange };
 
-export type PortProblem = { key: "portRange"; values: PortRange };
-
-/** Why the typed port of an enabled server cannot be saved, or null. A disabled server's port is not sent. */
-export function portProblem(enabled: boolean, value: string, range: PortRange): PortProblem | null {
+/**
+ * Why the typed port of an enabled server cannot be saved, or null. Blank is the default port.
+ * A disabled server's port is not sent.
+ */
+export function portProblem(enabled: boolean, value: string, range: NumberRange): PortProblem | null {
   if (!enabled) return null;
-  const port = parsePort(value);
-  if (port !== null && (Number.isNaN(port) || port < range.min || port > range.max)) {
-    return { key: "portRange", values: range };
-  }
-  return null;
+  return inRange(value, range) ? null : { key: "portRange", values: range };
 }
 
 /** What the save check and the emit both read. A disabled server has no port. */
 export function normalizeSlaDraft(draft: SLADraft): SLAServers {
   const server = (enabled: boolean, port: string): SLAServerConfig => ({
     enabled,
-    port: enabled ? parsePort(port) : null,
+    port: enabled ? parseWhole(port) : null,
   });
   return {
     owamp_server: server(draft.owampEnabled, draft.owampPort),

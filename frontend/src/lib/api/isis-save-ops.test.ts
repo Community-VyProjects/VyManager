@@ -1,5 +1,9 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, it } from "node:test";
+import type { NumberRange } from "../validators/number-range";
+import { fileURLToPath } from "node:url";
 import {
   emptyIsisSrPrefix,
   isisCreateInterfaceOps,
@@ -54,6 +58,8 @@ import {
   ISIS_HELLO_INTERVAL,
   ISIS_INTERFACE_METRIC,
   ISIS_REMOTE_LFA_MAX_METRIC,
+  ISIS_SR_LABEL,
+  ISIS_SR_PREFIX_ABSOLUTE,
   ISIS_SR_PREFIX_INDEX,
   ISIS_SPF_DELAY,
   ISIS_TIEBREAKER_INDEX,
@@ -1093,6 +1099,149 @@ describe("batchConfigure", () => {
       await assert.rejects(isisService.deleteIsis(), (err: unknown) => (err as { message: string }).message === "");
     } finally {
       apiClient.post = original;
+    }
+  });
+});
+
+describe("shared range check", () => {
+  const NOT_WHOLE = ["+5", "-5", "1e2", "1.5", "5 5", "0x10", "00000000005", "12345678901"];
+  const base = { ...isisInterfaceForm(null), name: "eth0" };
+  const hello = (value: string) => isisInterfaceProblem(null, { ...base, hello_interval: value }, NO_FRR);
+  const metric = (value: string) => isisInterfaceProblem(null, { ...base, metric: value }, NO_FRR);
+
+  it("takes a blank and both edges of the range", () => {
+    for (const ok of ["", "   ", "1", "600", " 5 ", "007"]) assert.equal(hello(ok), null, ok);
+    for (const ok of ["", "0", "16777215", "0016777215"]) assert.equal(metric(ok), null, ok);
+  });
+
+  it("refuses a value outside the range or not a plain whole number, with the same problem", () => {
+    for (const bad of ["0", "601", ...NOT_WHOLE]) {
+      assert.deepEqual(hello(bad), { key: "range", label: "helloInterval", min: 1, max: 600 }, bad);
+    }
+    for (const bad of ["16777216", ...NOT_WHOLE]) {
+      assert.deepEqual(metric(bad), { key: "range", label: "metric", min: 0, max: 16777215 }, bad);
+    }
+  });
+
+  it("names the row of a keyed leaf", () => {
+    const remote = (value: string) => isisInterfaceProblem(null, {
+      ...base, level2: { ...base.level2, lfa: true, remoteLfa: true, remoteMaxMetric: value },
+    }, FRR);
+    for (const ok of ["", "1", "16777215", " 9 "]) assert.equal(remote(ok), null, ok);
+    for (const bad of ["0", "16777216", ...NOT_WHOLE]) {
+      assert.deepEqual(remote(bad), {
+        key: "rowRange", label: "remoteLfaMaxMetric", name: "level-2", ...ISIS_REMOTE_LFA_MAX_METRIC,
+      }, bad);
+    }
+  });
+
+  it("checks the lsp refresh interval against the served range", () => {
+    const form = isisTimersForm(global());
+    const refresh = (value: string, range: NumberRange) =>
+      isisTimersProblem({ ...form, lsp_refresh_interval: value }, range, null);
+    for (const ok of ["", "2", "65235", " 900 "]) assert.equal(refresh(ok, LSP15), null, ok);
+    assert.equal(refresh("1", LSP14), null);
+    for (const bad of ["1", "0", "65236", ...NOT_WHOLE]) {
+      assert.deepEqual(refresh(bad, LSP15), { key: "range", label: "lspRefreshInterval", ...LSP15 }, bad);
+    }
+  });
+
+  it("checks every spf-delay-ietf timer", () => {
+    const all = { init_delay: "0", short_delay: "60000", long_delay: " 30 ", holddown: "40", time_to_learn: "50" };
+    assert.equal(isisSpfDelayProblem(all), null);
+    for (const bad of ["60001", ...NOT_WHOLE]) {
+      assert.deepEqual(isisSpfDelayProblem({ ...all, time_to_learn: bad }), {
+        key: "range", label: "timeToLearn", ...ISIS_SPF_DELAY,
+      }, bad);
+    }
+  });
+
+  it("checks both ends of a label block", () => {
+    const form = isisSegmentRoutingForm(sr());
+    const block = (low: string, high: string) =>
+      isisSegmentRoutingProblem({ ...form, global_block_low: low, global_block_high: high }, NO_SRV6);
+    assert.deepEqual(ISIS_SR_LABEL, { min: 16, max: 1048575 });
+    assert.equal(block("16", "1048575"), null);
+    assert.equal(block(" 016 ", "17"), null);
+    for (const bad of ["15", "1048576", ...NOT_WHOLE]) {
+      assert.deepEqual(block(bad, "1048575"), { key: "range", label: "globalBlock", ...ISIS_SR_LABEL }, `low ${bad}`);
+      assert.deepEqual(block("16", bad), { key: "range", label: "globalBlock", ...ISIS_SR_LABEL }, `high ${bad}`);
+    }
+    assert.deepEqual(
+      isisSegmentRoutingProblem({
+        ...form, global_block_low: "16", global_block_high: "99", local_block_low: "100", local_block_high: "1048576",
+      }, NO_SRV6),
+      { key: "range", label: "localBlock", ...ISIS_SR_LABEL },
+    );
+  });
+
+  it("checks the label depth, a prefix SID and the node MSD", () => {
+    const form = isisSegmentRoutingForm(sr());
+    const depth = (value: string) => isisSegmentRoutingProblem({ ...form, maximum_label_depth: value }, NO_SRV6);
+    for (const ok of ["", "1", "16"]) assert.equal(depth(ok), null, ok);
+    for (const bad of ["0", "17", ...NOT_WHOLE]) {
+      assert.deepEqual(depth(bad), { key: "range", label: "maximumLabelDepth", min: 1, max: 16 }, bad);
+    }
+
+    const sid = (kind: "index" | "absolute", value: string) => isisSegmentRoutingProblem({
+      ...form, prefixes: [{ prefix: "10.0.0.1/32", kind, value, explicit_null: false, no_php: false }],
+    }, NO_SRV6);
+    for (const ok of ["0", "65535", " 7 "]) assert.equal(sid("index", ok), null, ok);
+    for (const bad of ["65536", ...NOT_WHOLE]) {
+      assert.deepEqual(sid("index", bad), {
+        key: "rowRange", label: "prefixIndex", name: "10.0.0.1/32", ...ISIS_SR_PREFIX_INDEX,
+      }, bad);
+    }
+    for (const ok of ["16", "1048575"]) assert.equal(sid("absolute", ok), null, ok);
+    for (const bad of ["15", "1048576", ...NOT_WHOLE]) {
+      assert.deepEqual(sid("absolute", bad), {
+        key: "rowRange", label: "prefixAbsolute", name: "10.0.0.1/32", ...ISIS_SR_PREFIX_ABSOLUTE,
+      }, bad);
+    }
+    // A blank SID is its own problem, checked before the range.
+    assert.deepEqual(sid("index", " "), { key: "srPrefixValueRequired", name: "10.0.0.1/32" });
+
+    const msd = (value: string) => isisSegmentRoutingProblem({
+      ...form, srv6_interface: "sr0", srv6_node_msd: { ...form.srv6_node_msd, "max-end-d": value },
+    }, SRV6);
+    for (const ok of ["", "0", "255"]) assert.equal(msd(ok), null, ok);
+    for (const bad of ["256", ...NOT_WHOLE]) {
+      assert.deepEqual(msd(bad), { key: "rowRange", label: "nodeMsd", name: "max-end-d", min: 0, max: 255 }, bad);
+    }
+  });
+
+  it("checks a redistribute and a default-information metric", () => {
+    const redistribute = (value: string) =>
+      isisRedistributeProblem(null, { protocol: "bgp", level: "level-1", metric: value, route_map: "" }, [], null);
+    const defaultInfo = (value: string) =>
+      isisDefaultInfoProblem("ipv4", null, { level: "level-1", always: false, metric: value, route_map: "" }, []);
+    for (const check of [redistribute, defaultInfo]) {
+      for (const ok of ["", "0", "16777215", " 10 "]) assert.equal(check(ok), null, ok);
+      for (const bad of ["16777216", ...NOT_WHOLE]) {
+        assert.deepEqual(check(bad), { key: "range", label: "metric", min: 0, max: 16777215 }, bad);
+      }
+    }
+  });
+
+  it("needs a tiebreaker index, inside 1-255", () => {
+    const index = (value: string) => isisTiebreakerProblem([], "downstream", value, "level-1");
+    const problem = { key: "range", label: "tiebreakerIndex", ...ISIS_TIEBREAKER_INDEX };
+    for (const ok of ["1", "255", " 7 ", "007"]) assert.equal(index(ok), null, ok);
+    for (const bad of ["", "  ", "0", "256", ...NOT_WHOLE]) assert.deepEqual(index(bad), problem, bad);
+  });
+
+  it("is the shared helper, with no private digit check or range type", () => {
+    const SRC = fileURLToPath(new URL("../..", import.meta.url));
+    const ops = readFileSync(join(SRC, "lib/api/isis-save-ops.ts"), "utf8");
+    assert.match(ops, /import \{ inRange, type NumberRange \} from "\.\.\/validators\/number-range";/);
+    assert.doesNotMatch(ops, /\\d\+\$|\\d\{1,10\}|n < range\.min|n > range\.max|\{ min: number; max: number \}|IsisRange\b/);
+    const client = readFileSync(join(SRC, "lib/api/isis.ts"), "utf8");
+    assert.doesNotMatch(client, /\{ min: number; max: number \}/);
+    assert.match(client, /import type \{ NumberRange \} from "\.\.\/validators\/number-range";/);
+    for (const screen of ["IsisTimersCards.tsx", "IsisInterfaceModal.tsx"]) {
+      const source = readFileSync(join(SRC, "components/isis", screen), "utf8");
+      assert.doesNotMatch(source, /IsisRange\b/, screen);
+      assert.match(source, /import type \{ NumberRange \} from "@\/lib\/validators\/number-range";/, screen);
     }
   });
 });

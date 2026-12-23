@@ -1,6 +1,7 @@
 import { apiClient } from "./client";
 import { throwIfFailed } from "@/lib/api-error";
 import { slaDeleteOps, slaSaveOps } from "./sla-save-ops";
+import type { NumberRange } from "../validators/number-range";
 
 export interface SLAServerConfig {
   enabled: boolean;
@@ -17,18 +18,12 @@ export interface SLAConfig {
 /** The two servers the settings modal edits. */
 export type SLAServers = Pick<SLAConfig, "owamp_server" | "twamp_server">;
 
-/** A type alias (not an interface) so it passes as ICU message values. */
-export type PortRange = {
-  min: number;
-  max: number;
-};
-
 /** A measurement server: the lab val_help port range and the default port the lab uses when unset. */
 export interface SLAServerFlag {
   supported: boolean;
   description: string;
   default: number;
-  range: PortRange;
+  range: NumberRange;
 }
 
 export interface SLACapabilities {

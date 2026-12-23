@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   normalizeSlaDraft,
-  parsePort,
   portProblem,
   slaDeleteOps,
   slaDraft,
@@ -31,11 +30,13 @@ function save(original: SLAConfig, patch: Partial<SLADraft>) {
 }
 
 describe("ports", () => {
-  it("parses whole numbers only; blank is the default port", () => {
-    assert.equal(parsePort(""), null);
-    assert.equal(parsePort(" 862 "), 862);
-    assert.ok(Number.isNaN(parsePort("1e3") as number));
-    assert.ok(Number.isNaN(parsePort("86.1") as number));
+  it("reads an enabled server's port as a whole number; blank is the default port", () => {
+    const port = (owampPort: string) =>
+      normalizeSlaDraft({ owampEnabled: true, owampPort, twampEnabled: false, twampPort: "" }).owamp_server.port;
+    assert.equal(port(""), null);
+    assert.equal(port(" 862 "), 862);
+    assert.ok(Number.isNaN(port("1e3") as number));
+    assert.ok(Number.isNaN(port("86.1") as number));
   });
 
   it("checks an enabled server's port against the capability range", () => {
@@ -45,6 +46,16 @@ describe("ports", () => {
     assert.deepEqual(portProblem(true, "65536", RANGE), { key: "portRange", values: RANGE });
     assert.deepEqual(portProblem(true, "1e3", RANGE), { key: "portRange", values: RANGE });
     assert.equal(portProblem(false, "junk", RANGE), null);
+  });
+
+  it("takes a port at both bounds and refuses a sign, exponent, fraction or 11 digits", () => {
+    for (const typed of ["", "  ", "1", "65535", " 862 ", "0862"]) {
+      assert.equal(portProblem(true, typed, RANGE), null, typed);
+    }
+    for (const typed of ["0", "65536", "-862", "+862", "1e3", "86.1", "00000000862", "8 62"]) {
+      assert.deepEqual(portProblem(true, typed, RANGE), { key: "portRange", values: RANGE }, typed);
+      assert.equal(portProblem(false, typed, RANGE), null, typed);
+    }
   });
 });
 

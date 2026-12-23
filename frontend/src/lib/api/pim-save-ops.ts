@@ -9,6 +9,7 @@ import type {
 import { isIPv4Prefix } from "../validators/ipv4-prefix";
 import { isIPv4Address } from "../validators/ipv4-address";
 import { isIPv4Multicast } from "../validators/multicast-address";
+import { ANY_WHOLE, inRange, type NumberRange } from "../validators/number-range";
 
 type Op = PimBatchOperation;
 type Scalar = string | number | null | undefined;
@@ -98,30 +99,28 @@ export function pimProblemArgs(problem: { min?: number; max?: number }): { min: 
   return { min: String(problem.min ?? ""), max: String(problem.max ?? "") };
 }
 
-/** Served builder RANGES, keyed by the feature's range keys (PIM and PIMv6 share these helpers). */
-export type RangeCaps<K extends string> = { ranges?: Partial<Record<K, { min: number; max: number }>> } | null | undefined;
+/** Served builder RANGES, keyed by the feature's range keys (PIM, PIMv6, NHRP, OpenFabric and OSPFv3 share these helpers). */
+export type RangeCaps<K extends string> = { ranges?: Partial<Record<K, NumberRange>> } | null | undefined;
 
 type Caps = Pick<PimCapabilities, "ranges"> | null | undefined;
 
 export function pimRange<K extends string = PimRangeKey>(
   caps: RangeCaps<K>, key: NoInfer<K>,
-): { min: number; max: number } | null {
+): NumberRange | null {
   const range = caps?.ranges?.[key];
   return range && typeof range.min === "number" && typeof range.max === "number" ? range : null;
 }
 
-/** A blank value passes; otherwise a plain decimal inside the served range (no parseInt). */
+/**
+ * A blank value passes; otherwise a plain decimal inside the served range (no parseInt). A key with
+ * no served range still takes a whole number only (NHRP serves some ranges on one version).
+ */
 export function rangeProblem<K extends string, P extends string>(
   caps: RangeCaps<K>, key: NoInfer<K>, problem: P, value: Scalar,
 ): { key: P; min?: number; max?: number } | null {
-  const text = pimValue(value);
-  if (text === null) return null;
   const range = pimRange<K>(caps, key);
-  const n = Number(text);
-  if (!/^\d{1,10}$/.test(text) || (range && (n < range.min || n > range.max))) {
-    return { key: problem, min: range?.min, max: range?.max };
-  }
-  return null;
+  if (inRange(pimText(value), range ?? ANY_WHOLE)) return null;
+  return { key: problem, min: range?.min, max: range?.max };
 }
 
 /** The first problem that is set, in check order. */

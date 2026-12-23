@@ -23,9 +23,9 @@ import { NamedListSelect } from "@/components/ui/named-list-select";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { NumberField } from "@/components/ui/number-field";
+import type { NumberRange } from "@/lib/validators/number-range";
 import {
   routerAdvertService,
-  type NumericRange,
   type RouterAdvertCapabilities,
   type RouterAdvertInterface,
 } from "@/lib/api/router-advert";
@@ -213,9 +213,9 @@ export function RouterAdvertInterfaceModal({
   // ---- Field helpers ----
 
   const defaultLabel = (value: string) => t("shared.defaultValue", { value });
-  const rangeDefaultPlaceholder = (range: NumericRange, fallback: string) =>
+  const rangeDefaultPlaceholder = (range: NumberRange, fallback: string) =>
     t("modal.rangeDefaultPlaceholder", { ...range, value: fallback });
-  const lifetimePlaceholder = (range: NumericRange, fallback: string) =>
+  const lifetimePlaceholder = (range: NumberRange, fallback: string) =>
     t("modal.lifetimePlaceholder", { ...range, keywords: values.lifetime_keywords.join(separator), value: fallback });
 
   const listField = (field: ListField, id: string, label: string, example: string) => (

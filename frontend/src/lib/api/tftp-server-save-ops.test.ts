@@ -109,6 +109,25 @@ describe("settings", () => {
       values: { min: 1, max: 65535 },
     });
   });
+
+  it("takes a port at both bounds or zero-padded, and refuses a sign, exponent, fraction or an 11-digit number", () => {
+    const check = (port: string) => generalProblem({ ...generalDraftFromConfig(STORED), port }, RANGE);
+    for (const port of ["", "  ", "1", "65535", " 69 ", "069", "00000000069"]) {
+      assert.equal(check(port), null, port);
+    }
+    for (const port of ["0", "65536", "-69", "+69", "1e3", "69.5", "12345678901", "6 9"]) {
+      assert.deepEqual(check(port), { key: "portRange", values: RANGE }, port);
+    }
+  });
+
+  it("writes a whole-number port without its leading zeros, other text as typed", () => {
+    assert.equal(general({ port: " 069 " }).port, "69");
+    assert.equal(general({ port: "000000069" }).port, "69");
+    assert.equal(general({ port: "0000000069" }).port, "69");
+    assert.equal(general({ port: "00000000069" }).port, "69");
+    assert.equal(general({ port: "1e3" }).port, "1e3");
+    assert.equal(general({ port: "  " }).port, null);
+  });
 });
 
 describe("listen addresses", () => {

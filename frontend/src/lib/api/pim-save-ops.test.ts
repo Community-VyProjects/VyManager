@@ -15,11 +15,13 @@ import {
   pimInterfaceProblem,
   pimJoinsForGroups,
   pimProblemArgs,
+  pimRange,
   pimRpDeleteOps,
   pimRpOps,
   pimRpProblem,
   pimRpTimerOps,
   pimRpTimerProblem,
+  rangeProblem,
   type PimGlobalDraft,
   type PimInterfaceDraft,
 } from "./pim-save-ops";
@@ -639,6 +641,51 @@ describe("screens", () => {
     for (const file of ["PimContent.tsx", "PimInterfaceModal.tsx", "PimRpAddressModal.tsx"]) {
       const src = read(file);
       assert.doesNotMatch(src, /parseInt|err instanceof Error/, file);
+    }
+  });
+});
+
+describe("shared range check", () => {
+  const packets = (value: string) => pimGlobalProblem(draft({ packets: value }), CAPS);
+  const problem = { key: "packetsRange", min: 1, max: 255 };
+
+  it("takes a blank and both edges of the served range", () => {
+    for (const ok of ["", "   ", "1", "255", " 5 ", "007"]) assert.equal(packets(ok), null, ok);
+  });
+
+  it("refuses a value outside the range or not a plain whole number", () => {
+    for (const bad of ["0", "256", "+5", "-5", "1e3", "1.5", "5 5", "00000000005", "12345678901"]) {
+      assert.deepEqual(packets(bad), problem, bad);
+    }
+  });
+
+  it("reads a number the config returned like the typed text", () => {
+    assert.equal(rangeProblem(CAPS, "packets", "packetsRange", 255), null);
+    assert.deepEqual(rangeProblem(CAPS, "packets", "packetsRange", 256), problem);
+    assert.equal(rangeProblem(CAPS, "packets", "packetsRange", null), null);
+    assert.equal(rangeProblem(CAPS, "packets", "packetsRange", undefined), null);
+  });
+
+  it("still needs a whole number of at most 10 digits where no range is served", () => {
+    const unserved = (value: string) => rangeProblem({ ranges: {} }, "timer", "joinPruneRange", value);
+    for (const caps of [null, undefined, {}, { ranges: {} }]) assert.equal(pimRange(caps, "timer"), null);
+    assert.deepEqual(pimRange(CAPS, "timer"), { min: 1, max: 65535 });
+    for (const ok of ["", " ", "0", "65536", " 7 ", "4294967296", "9999999999"]) assert.equal(unserved(ok), null, ok);
+    for (const bad of ["+5", "-1", "1e3", "1.5", "abc", "12345678901"]) {
+      assert.deepEqual(unserved(bad), { key: "joinPruneRange", min: undefined, max: undefined }, bad);
+    }
+    assert.equal(rangeProblem(null, "timer", "joinPruneRange", "70000"), null);
+  });
+
+  it("is the shared helper, with no private digit check or range type", () => {
+    const SRC = fileURLToPath(new URL("../..", import.meta.url));
+    const ops = readFileSync(join(SRC, "lib/api/pim-save-ops.ts"), "utf8");
+    assert.match(ops, /import \{ ANY_WHOLE, inRange, type NumberRange \} from "\.\.\/validators\/number-range";/);
+    assert.doesNotMatch(ops, /\\d\{1,10\}|n < range\.min|n > range\.max|\{ min: number; max: number \}/);
+    for (const client of ["pim.ts", "pim6.ts", "openfabric.ts", "nhrp.ts"]) {
+      const source = readFileSync(join(SRC, "lib/api", client), "utf8");
+      assert.doesNotMatch(source, /\{ min: number; max: number \}|interface \w+Range\b/, client);
+      assert.match(source, /import type \{ NumberRange \} from "\.\.\/validators\/number-range";/, client);
     }
   });
 });

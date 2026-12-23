@@ -16,6 +16,7 @@ import type {
 } from "./isis";
 import { isIPv4Address } from "../validators/ipv4-address";
 import { canonicalPrefix, isIPPrefix } from "../validators/ip-address";
+import { inRange, type NumberRange } from "../validators/number-range";
 
 /** Passwords load from GET /config as this mask. The emit never sends it back. */
 export const MASKED_SECRET = "***";
@@ -109,31 +110,26 @@ export const ISIS_FAMILIES: readonly IsisFamily[] = ["ipv4", "ipv6"];
 // Ranges (lab val_help). The checks and the inputs' min/max read these.
 // ============================================================================
 
-export interface IsisRange {
-  min: number;
-  max: number;
-}
-
-export const ISIS_HELLO_INTERVAL: IsisRange = { min: 1, max: 600 };
-export const ISIS_HELLO_MULTIPLIER: IsisRange = { min: 2, max: 100 };
-export const ISIS_INTERFACE_METRIC: IsisRange = { min: 0, max: 16777215 };
-export const ISIS_PRIORITY: IsisRange = { min: 0, max: 127 };
-export const ISIS_PSNP_INTERVAL: IsisRange = { min: 0, max: 127 };
-export const ISIS_LDP_SYNC_HOLDDOWN: IsisRange = { min: 0, max: 10000 };
-export const ISIS_LSP_GEN_INTERVAL: IsisRange = { min: 1, max: 120 };
-export const ISIS_LSP_MTU: IsisRange = { min: 128, max: 4352 };
-export const ISIS_MAX_LSP_LIFETIME: IsisRange = { min: 350, max: 65535 };
-export const ISIS_SPF_INTERVAL: IsisRange = { min: 1, max: 120 };
-export const ISIS_SPF_DELAY: IsisRange = { min: 0, max: 60000 };
-export const ISIS_SR_LABEL: IsisRange = { min: 16, max: 1048575 };
-export const ISIS_SR_MAX_LABEL_DEPTH: IsisRange = { min: 1, max: 16 };
-export const ISIS_SR_PREFIX_INDEX: IsisRange = { min: 0, max: 65535 };
-export const ISIS_SR_PREFIX_ABSOLUTE: IsisRange = { min: 16, max: 1048575 };
+export const ISIS_HELLO_INTERVAL: NumberRange = { min: 1, max: 600 };
+export const ISIS_HELLO_MULTIPLIER: NumberRange = { min: 2, max: 100 };
+export const ISIS_INTERFACE_METRIC: NumberRange = { min: 0, max: 16777215 };
+export const ISIS_PRIORITY: NumberRange = { min: 0, max: 127 };
+export const ISIS_PSNP_INTERVAL: NumberRange = { min: 0, max: 127 };
+export const ISIS_LDP_SYNC_HOLDDOWN: NumberRange = { min: 0, max: 10000 };
+export const ISIS_LSP_GEN_INTERVAL: NumberRange = { min: 1, max: 120 };
+export const ISIS_LSP_MTU: NumberRange = { min: 128, max: 4352 };
+export const ISIS_MAX_LSP_LIFETIME: NumberRange = { min: 350, max: 65535 };
+export const ISIS_SPF_INTERVAL: NumberRange = { min: 1, max: 120 };
+export const ISIS_SPF_DELAY: NumberRange = { min: 0, max: 60000 };
+export const ISIS_SR_LABEL: NumberRange = { min: 16, max: 1048575 };
+export const ISIS_SR_MAX_LABEL_DEPTH: NumberRange = { min: 1, max: 16 };
+export const ISIS_SR_PREFIX_INDEX: NumberRange = { min: 0, max: 65535 };
+export const ISIS_SR_PREFIX_ABSOLUTE: NumberRange = { min: 16, max: 1048575 };
 /** redistribute and default-information metric. */
-export const ISIS_ROUTE_METRIC: IsisRange = { min: 0, max: 16777215 };
-export const ISIS_REMOTE_LFA_MAX_METRIC: IsisRange = { min: 1, max: 16777215 };
-export const ISIS_TIEBREAKER_INDEX: IsisRange = { min: 1, max: 255 };
-export const ISIS_SRV6_NODE_MSD: IsisRange = { min: 0, max: 255 };
+export const ISIS_ROUTE_METRIC: NumberRange = { min: 0, max: 16777215 };
+export const ISIS_REMOTE_LFA_MAX_METRIC: NumberRange = { min: 1, max: 16777215 };
+export const ISIS_TIEBREAKER_INDEX: NumberRange = { min: 1, max: 255 };
+export const ISIS_SRV6_NODE_MSD: NumberRange = { min: 0, max: 255 };
 /** 1.5 verify: ``max-lsp-lifetime >= lsp-refresh-interval + 300``. */
 export const ISIS_LSP_LIFETIME_MARGIN = 300;
 
@@ -219,16 +215,12 @@ export interface IsisProblem {
   max?: number;
 }
 
-function rangeProblem(value: Scalar, label: IsisLabel, range: IsisRange, name?: string): IsisProblem | null {
-  const text = isisNum(value);
-  if (text === null) return null;
-  const n = Number(text);
-  if (!/^\d+$/.test(text) || n < range.min || n > range.max) {
-    return name === undefined
-      ? { key: "range", label, min: range.min, max: range.max }
-      : { key: "rowRange", label, name, min: range.min, max: range.max };
-  }
-  return null;
+/** A blank value passes; a required leaf is checked for blank before this. */
+function rangeProblem(value: Scalar, label: IsisLabel, range: NumberRange, name?: string): IsisProblem | null {
+  if (inRange(isisText(value), range)) return null;
+  return name === undefined
+    ? { key: "range", label, min: range.min, max: range.max }
+    : { key: "rowRange", label, name, min: range.min, max: range.max };
 }
 
 function firstProblem(...checks: (() => IsisProblem | null)[]): IsisProblem | null {
@@ -774,7 +766,7 @@ export function isisTimersOps(original: IsisGlobalConfig, form: IsisTimersForm):
  */
 export function isisTimersProblem(
   form: IsisTimersForm,
-  lspRefresh: IsisRange,
+  lspRefresh: NumberRange,
   caps: { lsp_timer_checks: boolean; lsp_timer_defaults: IsisLspTimerDefaults } | null,
 ): IsisProblem | null {
   const problem = firstProblem(

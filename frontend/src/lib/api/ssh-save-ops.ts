@@ -1,11 +1,7 @@
 import type { BatchOperation, SSHCapabilities, SSHConfig } from "./ssh";
 import { canonicalAddress, canonicalPrefix, isIPAddress, isIPPrefix } from "../validators/ip-address";
 import { isIPv6LinkLocal } from "../validators/ipv6-link-local";
-
-export interface SSHRange {
-  min: number;
-  max: number;
-}
+import { inRange, type NumberRange } from "../validators/number-range";
 
 export type SSHRangeField =
   | "port"
@@ -16,7 +12,7 @@ export type SSHRangeField =
   | "rekey_data"
   | "rekey_time";
 
-export type SSHRanges = Record<SSHRangeField, SSHRange>;
+export type SSHRanges = Record<SSHRangeField, NumberRange>;
 
 const RANGE_FIELDS: SSHRangeField[] = [
   "port",
@@ -89,12 +85,6 @@ export function normalizeConfig(config: SSHConfig): SSHConfig {
 const USER = /^[-_a-zA-Z0-9.]{1,100}$/;
 const GROUP = /^[a-z_][a-z0-9_-]{1,31}[$]?$/;
 
-function inRange(value: string, range: SSHRange): boolean {
-  if (!/^[0-9]{1,10}$/.test(value)) return false;
-  const n = Number(value);
-  return n >= range.min && n <= range.max;
-}
-
 /** The compare key of a port: the number of a digit string (`022` and `22` are one port); other text keys as itself. */
 export function sshPortKey(value: string): string {
   return /^[0-9]+$/.test(value) ? String(Number(value)) : value;
@@ -126,7 +116,7 @@ export type SSHProblem =
   | { key: "groupInvalid"; values: { name: string } }
   | { key: "allowFromInvalid"; values: { value: string } }
   | { key: "duplicate"; values: { value: string } }
-  | { key: RangeKey; values: { min: number; max: number } }
+  | { key: RangeKey; values: NumberRange }
   | { key: "rekeyDataRequired" };
 
 function firstDuplicate(values: string[], canonical: (value: string) => string = (v) => v): string | null {
@@ -161,7 +151,7 @@ export function sshProblem(config: SSHConfig, ranges: SSHRanges): SSHProblem | n
       if (!isAllowFrom(value)) return { key: "allowFromInvalid", values: { value } };
     }
   }
-  const numbers: [string | null, SSHRange, RangeKey][] = [
+  const numbers: [string | null, NumberRange, RangeKey][] = [
     [c.client_keepalive_interval, ranges.client_keepalive_interval, "keepaliveRange"],
     [dp.enabled ? dp.block_time : null, ranges.dynamic_protection_block_time, "blockTimeRange"],
     [dp.enabled ? dp.detect_time : null, ranges.dynamic_protection_detect_time, "detectTimeRange"],

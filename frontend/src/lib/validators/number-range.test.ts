@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { decimalInRange, firstFreeNumber, firstRangeProblem, inRange, parseWhole } from "./number-range.ts";
+import { ANY_WHOLE, decimalInRange, firstFreeNumber, firstRangeProblem, inRange, parseWhole } from "./number-range.ts";
 
 const RANGE = { min: 1, max: 16 };
 const U32 = { min: 0, max: 4294967295 };
@@ -32,6 +32,16 @@ describe("inRange", () => {
     assert.equal(inRange("+1", RANGE), false);
     assert.equal(inRange("4294967296", U32), false);
     assert.equal(inRange("12345678901", { min: 0, max: Number.MAX_SAFE_INTEGER }), false);
+  });
+});
+
+describe("ANY_WHOLE", () => {
+  it("takes a blank and any whole number of at most 10 digits", () => {
+    for (const ok of ["", "  ", "0", "007", " 42 ", "4294967296", "9999999999"]) assert.equal(inRange(ok, ANY_WHOLE), true, ok);
+  });
+
+  it("refuses a sign, exponent, fraction, text or 11 digits", () => {
+    for (const bad of ["-1", "+1", "1e3", "1.5", "abc", "1 2", "12345678901"]) assert.equal(inRange(bad, ANY_WHOLE), false, bad);
   });
 });
 

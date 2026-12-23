@@ -175,6 +175,35 @@ describe("shared range check", () => {
     assert.doesNotMatch(read("src/lib/api/ripng.ts"), /\{ min: number; max: number \}/);
   });
 
+  it("is the only range check in the save-ops moved onto it since", () => {
+    const features = [
+      "ndp-proxy", "dhcp-relay", "dhcpv6-relay", "router-advert", "sla", "ssh", "tftp-server",
+      "pim", "pim6", "openfabric", "nhrp", "igmp-proxy", "vrf-rpki",
+      "high-availability", "nat64", "qos", "ospf", "ospfv3", "isis",
+    ];
+    // A private range type: the inline shape, or a declared type that holds only min and max.
+    const privateRange = /\{ min: number; max: number \}|(interface|type) \w+ (= )?\{\s*min: number;\s*max: number;?\s*\}/;
+    for (const name of features) {
+      const source = read(`src/lib/api/${name}-save-ops.ts`);
+      assert.doesNotMatch(source, /from "\.\/ndp-proxy-save-ops"/, name);
+      assert.doesNotMatch(source, /function (inRange|outOfRange|wholeIn|parsePort|integer|ospfv3Int)\b/, name);
+      // No file compares a value with a bound itself. qosNextId walks a range to find a free id, so its
+      // body is left out. These patterns catch a bound read through a path (`range.min`, `range?.max`,
+      // `caps.ranges.mtu.max`) on either side of the operator, and a destructured `min` on either side;
+      // a bare `> max` is left alone, because QoS and router-advert compare a leaf with a local `max`.
+      const checked = name === "qos" ? source.replace(/export function qosNextId\([\s\S]*?\n}\n/, "") : source;
+      assert.doesNotMatch(checked, /(?<![=<>])[<>]=?\s*(\w+\??\.)+(min|max)\b(?!\s*\()/, name);
+      assert.doesNotMatch(checked, /(\w+\??\.)+(min|max)\s*[<>]=?/, name);
+      assert.doesNotMatch(checked, /<=?\s*min\b(?!\s*\()/, name);
+      assert.doesNotMatch(checked, /\bmin\s*<=?\s/, name);
+      // Nor checks digits itself before a compare: the whole-number test is the shared helper's.
+      if (name === "nhrp") assert.doesNotMatch(source, /\\d\+\$\/\.test\(/, name);
+      assert.doesNotMatch(source, privateRange, name);
+      if (name !== "vrf-rpki") assert.doesNotMatch(read(`src/lib/api/${name}.ts`), privateRange, name);
+    }
+    assert.doesNotMatch(read("src/lib/api/ndp-proxy-save-ops.ts"), /export \{ parseWhole \}|outOfRange\(/);
+  });
+
   it("leaves no private range type in these clients", () => {
     assert.doesNotMatch(read("src/lib/api/dhcpv6-server.ts"), /DHCPv6Range\b/);
     assert.doesNotMatch(read("src/lib/api/dns-forwarding.ts"), /DNSForwardingRange\b/);

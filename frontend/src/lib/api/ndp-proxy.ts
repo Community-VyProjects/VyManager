@@ -6,6 +6,7 @@ import {
   ndpProxyDeleteGroups,
   routeRefreshGroups,
 } from "./ndp-proxy-save-ops";
+import type { NumberRange } from "../validators/number-range";
 
 export interface NdpProxyPrefix {
   prefix: string;
@@ -30,12 +31,6 @@ export interface NdpProxyConfig {
   interfaces: NdpProxyInterface[];
 }
 
-/** A type alias (not an interface) so it passes as ICU message values. */
-export type NumericRange = {
-  min: number;
-  max: number;
-};
-
 interface FeatureFlag {
   supported: boolean;
   description: string;
@@ -43,7 +38,7 @@ interface FeatureFlag {
 
 /** A numeric leaf: the lab val_help range and the default the lab applies when unset. */
 export interface NumericLeafFlag extends FeatureFlag {
-  range: NumericRange;
+  range: NumberRange;
   default: number;
 }
 

@@ -4,10 +4,9 @@ import type {
   DHCPRelayConfig,
   DHCPRelayOptionValues,
   DHCPRelaySettings,
-  NumericRange,
 } from "./dhcp-relay";
 import { isIPv4Address } from "../validators/ipv4-address";
-import { outOfRange, parseWhole } from "./ndp-proxy-save-ops";
+import { inRange, parseWhole, type NumberRange } from "../validators/number-range";
 import { withPendingValue } from "../multi-value-pending";
 
 /** The lab rejects `interface lo` ("does not support the loopback interface"). */
@@ -78,8 +77,8 @@ export function normalizeDhcpRelayDraft(draft: DHCPRelayDraft): DHCPRelaySetting
 export type DHCPRelayProblem =
   | { key: "serverInvalid"; values: { addr: string } }
   | { key: "serverDuplicate"; values: { addr: string } }
-  | { key: "hopCountRange"; values: NumericRange }
-  | { key: "maxSizeRange"; values: NumericRange }
+  | { key: "hopCountRange"; values: NumberRange }
+  | { key: "maxSizeRange"; values: NumberRange }
   | { key: "serverRequired"; values: Record<string, never> }
   | { key: "listenUpstreamPair"; values: Record<string, never> }
   | { key: "broadcastExclusive"; values: Record<string, never> };
@@ -108,10 +107,10 @@ export function dhcpRelayProblem(
     seen.add(addr);
   }
   const { hop_count, max_size } = capabilities.features;
-  if (outOfRange(draft.hopCount, hop_count.range)) {
+  if (!inRange(draft.hopCount, hop_count.range)) {
     return { key: "hopCountRange", values: hop_count.range };
   }
-  if (outOfRange(draft.maxSize, max_size.range)) {
+  if (!inRange(draft.maxSize, max_size.range)) {
     return { key: "maxSizeRange", values: max_size.range };
   }
 

@@ -36,8 +36,8 @@ import {
   isisNetProblem,
   type IsisFrrLevelForm,
   type IsisInterfaceForm,
-  type IsisRange,
 } from "@/lib/api/isis-save-ops";
+import type { NumberRange } from "@/lib/validators/number-range";
 import { isisInterfaceFastRerouteSupported } from "@/lib/isis-feature-flags";
 import { useIsisProblemText } from "./useIsisProblemText";
 import { useTranslations } from "next-intl";
@@ -120,7 +120,7 @@ export function IsisInterfaceModal({
     id: string,
     label: string,
     key: "metric" | "priority" | "hello_interval" | "hello_multiplier" | "psnp_interval" | "ldp_sync_holddown",
-    range: IsisRange,
+    range: NumberRange,
     placeholder?: string,
   ) => (
     <div className="space-y-2">

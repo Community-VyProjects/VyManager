@@ -5,6 +5,7 @@ import {
   interfaceSaveGroups,
   routerAdvertDeleteGroups,
 } from "./router-advert-save-ops";
+import type { NumberRange } from "../validators/number-range";
 
 export interface RAPrefix {
   prefix: string;
@@ -60,12 +61,6 @@ export interface RouterAdvertConfig {
   interfaces: RouterAdvertInterface[];
 }
 
-/** A type alias (not an interface) so it passes as ICU message values. */
-export type NumericRange = {
-  min: number;
-  max: number;
-};
-
 export type RouterAdvertRangeKey =
   | "default_lifetime"
   | "hop_limit"
@@ -107,7 +102,7 @@ export interface RouterAdvertCapabilities {
     nat64_prefix_lengths: number[];
     max_name_servers: number;
   };
-  ranges: Record<RouterAdvertRangeKey, NumericRange>;
+  ranges: Record<RouterAdvertRangeKey, NumberRange>;
   defaults: Record<RouterAdvertDefaultKey, string>;
   instance_name?: string;
   instance_id?: string;

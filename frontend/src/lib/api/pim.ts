@@ -11,6 +11,7 @@ import {
   type PimGlobalDraft,
   type PimInterfaceDraft,
 } from "./pim-save-ops";
+import type { NumberRange } from "../validators/number-range";
 
 // ============================================================================
 // TypeScript Interfaces
@@ -89,7 +90,7 @@ export type PimRangeKey =
 export interface PimCapabilities {
   version: string;
   features: Record<string, { supported: boolean; description: string }>;
-  ranges: Partial<Record<PimRangeKey, { min: number; max: number }>>;
+  ranges: Partial<Record<PimRangeKey, NumberRange>>;
   instance_name?: string;
   instance_id?: string;
 }

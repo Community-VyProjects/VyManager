@@ -189,3 +189,29 @@ describe("igmpProxyService", () => {
     }
   });
 });
+
+describe("igmpThreshold range edges", () => {
+  it("returns the number for both edges and ignores surrounding spaces", () => {
+    assert.deepEqual(IGMP_THRESHOLD, { min: 1, max: 255 });
+    assert.equal(igmpThreshold("1"), 1);
+    assert.equal(igmpThreshold("255"), 255);
+    assert.equal(igmpThreshold(" 7 "), 7);
+    assert.equal(igmpThreshold("007"), 7);
+  });
+
+  it("returns null for a blank: the callers treat a blank as unset before the call", () => {
+    for (const blank of ["", " ", "\t"]) assert.equal(igmpThreshold(blank), null);
+  });
+
+  it("returns null outside the range or for text that is not a plain whole number", () => {
+    for (const bad of ["0", "256", "+5", "-5", "1e3", "1e2", "1.5", "5 5", "abc", "12345678901", "00000000005"]) {
+      assert.equal(igmpThreshold(bad), null, bad);
+    }
+  });
+
+  it("reads a leading-zero value of up to 10 digits by its number (the shared digit cap)", () => {
+    assert.equal(igmpThreshold("0255"), 255);
+    assert.equal(igmpThreshold("0000000001"), 1);
+    assert.equal(igmpThreshold("0256"), null);
+  });
+});

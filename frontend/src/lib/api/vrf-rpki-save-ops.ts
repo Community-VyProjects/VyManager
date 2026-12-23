@@ -1,4 +1,5 @@
 import type { VrfBatchOperation, VrfRpkiConfig } from "./vrf";
+import { inRange, type NumberRange } from "../validators/number-range";
 
 /** Lab `val_help` ranges under `vrf name <vrf> protocols rpki` (1.5). */
 export const RPKI_RANGES = {
@@ -7,7 +8,7 @@ export const RPKI_RANGES = {
   retry: { min: 1, max: 7200 },
   port: { min: 1, max: 65535 },
   preference: { min: 1, max: 255 },
-} as const;
+} as const satisfies Record<string, NumberRange>;
 
 export type RpkiRangeField = keyof typeof RPKI_RANGES;
 
@@ -84,13 +85,11 @@ function cacheRows(fields: VrfRpkiFields): VrfRpkiCacheFields[] {
   return fields.caches.map(normalizeCache).filter((cache) => cache.address || hasData(cache));
 }
 
-function outOfRange(value: string, field: RpkiRangeField, name?: string): VrfRpkiProblem | null {
-  if (!value) return null;
+/** A blank value passes here; the required cache leaves are checked before this. */
+function rangeProblem(value: string, field: RpkiRangeField, name?: string): VrfRpkiProblem | null {
+  if (inRange(value, RPKI_RANGES[field])) return null;
   const { min, max } = RPKI_RANGES[field];
-  if (!/^[0-9]{1,6}$/.test(value) || Number(value) < min || Number(value) > max) {
-    return name ? { key: "range", field, min, max, name } : { key: "range", field, min, max };
-  }
-  return null;
+  return name ? { key: "range", field, min, max, name } : { key: "range", field, min, max };
 }
 
 /**
@@ -105,7 +104,7 @@ export function vrfRpkiProblem(fields: VrfRpkiFields): VrfRpkiProblem | null {
     [fields.retry, "retry"],
   ];
   for (const [value, field] of globals) {
-    const problem = outOfRange(text(value), field);
+    const problem = rangeProblem(text(value), field);
     if (problem) return problem;
   }
   const seen = new Set<string>();
@@ -117,7 +116,7 @@ export function vrfRpkiProblem(fields: VrfRpkiFields): VrfRpkiProblem | null {
     seen.add(name);
     if (!cache.port) return { key: "portRequired", name };
     if (!cache.preference) return { key: "preferenceRequired", name };
-    const problem = outOfRange(cache.port, "port", name) || outOfRange(cache.preference, "preference", name);
+    const problem = rangeProblem(cache.port, "port", name) || rangeProblem(cache.preference, "preference", name);
     if (problem) return problem;
     if (Boolean(cache.sshUsername) !== Boolean(cache.sshKey)) {
       return { key: "sshIncomplete", name };

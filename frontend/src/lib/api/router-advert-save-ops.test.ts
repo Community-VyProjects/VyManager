@@ -461,6 +461,34 @@ describe("checks", () => {
     assert.equal(key({ reachableTime: "0", retransTimer: "0" }), null);
   });
 
+  it("takes a numeric leaf at both bounds and refuses a sign, exponent, fraction or 11 digits", () => {
+    const mtu = { key: "linkMtuRange", values: { min: 1280, max: 9000 } };
+    for (const typed of ["", "1280", "9000", " 1500 ", "01500"]) {
+      assert.equal(key({ linkMtu: typed }), null, typed);
+    }
+    for (const typed of ["1279", "9001", "-1500", "+1500", "1e3", "1500.5", "00000001500"]) {
+      assert.deepEqual(key({ linkMtu: typed }), mtu, typed);
+    }
+    const hop = { key: "hopLimitRange", values: { min: 0, max: 255 } };
+    for (const typed of ["", "0", "255", " 64 "]) {
+      assert.equal(key({ hopLimit: typed }), null, typed);
+    }
+    for (const typed of ["256", "-1", "1e2", "64.0", "00000000064"]) {
+      assert.deepEqual(key({ hopLimit: typed }), hop, typed);
+    }
+  });
+
+  it("takes a lifetime at both bounds or as a keyword and refuses a sign, exponent, fraction or 11 digits", () => {
+    const p = { ...prefixDraft(null), prefix: "2001:db8::/64" };
+    const lifetime = (typed: string) => prefixProblem({ ...p, validLifetime: typed, preferredLifetime: "0" }, [], CAPS_15);
+    for (const typed of ["", "0", "4294967295", " 3600 ", "infinity", " infinity "]) {
+      assert.equal(lifetime(typed), null, typed);
+    }
+    for (const typed of ["4294967296", "-3600", "+3600", "1e3", "3600.5", "00000003600", "Infinity"]) {
+      assert.equal(lifetime(typed)?.key, "prefixValidLifetimeRange", typed);
+    }
+  });
+
   it("does not compare interval min with max", () => {
     assert.equal(key({ intervalMax: "200", intervalMin: "1000", nameServerLifetime: "" }), null);
   });

@@ -3,15 +3,11 @@ import type {
   NdpProxyBatchGroup,
   NdpProxyInterface,
   NdpProxyPrefix,
-  NumericRange,
 } from "./ndp-proxy";
 import { isIPv6Address } from "../validators/ipv6-address";
 import { isIPv6Prefix } from "../validators/ipv6-prefix";
 import { canonicalPrefix } from "../validators/ip-address";
-import { inRange, parseWhole } from "../validators/number-range";
-
-// Re-exported for the screens and save ops that read it from here.
-export { parseWhole };
+import { inRange, parseWhole, type NumberRange } from "../validators/number-range";
 
 /** `prefix <p> mode` allowed: on both labs; static is the lab default. */
 export const PREFIX_MODES = ["static", "auto", "interface"] as const;
@@ -23,11 +19,6 @@ function isPrefixMode(value: string | null): value is PrefixMode {
 
 function text(value: string | null | undefined): string {
   return (value ?? "").trim();
-}
-
-/** A typed whole number outside the range (blank is unset and never out of range). */
-export function outOfRange(value: string, range: NumericRange): boolean {
-  return !inRange(value, range);
 }
 
 // ---------------------------------------------------------------------------
@@ -103,11 +94,11 @@ export function normalizeInterfaceDraft(draft: InterfaceDraft): NdpProxyInterfac
 // Save checks
 // ---------------------------------------------------------------------------
 
-export type RouteRefreshProblem = { key: "outOfRange"; values: NumericRange };
+export type RouteRefreshProblem = { key: "outOfRange"; values: NumberRange };
 
 /** Why the typed route-refresh cannot be saved, or null (blank means the default). */
-export function routeRefreshProblem(value: string, range: NumericRange): RouteRefreshProblem | null {
-  return outOfRange(value, range) ? { key: "outOfRange", values: range } : null;
+export function routeRefreshProblem(value: string, range: NumberRange): RouteRefreshProblem | null {
+  return !inRange(value, range) ? { key: "outOfRange", values: range } : null;
 }
 
 export type PrefixProblem =
@@ -137,12 +128,12 @@ export function prefixProblem(draft: PrefixDraft, otherPrefixes: readonly string
 export type InterfaceProblem =
   | { key: "interfaceRequired"; values: Record<string, never> }
   | { key: "interfaceExists"; values: { name: string } }
-  | { key: "timeoutRange"; values: NumericRange }
-  | { key: "ttlRange"; values: NumericRange };
+  | { key: "timeoutRange"; values: NumberRange }
+  | { key: "ttlRange"; values: NumberRange };
 
 export interface InterfaceRanges {
-  timeout: NumericRange;
-  ttl: NumericRange;
+  timeout: NumberRange;
+  ttl: NumberRange;
 }
 
 /**
@@ -160,8 +151,8 @@ export function interfaceProblem(
   if (existingNames !== null && existingNames.includes(name)) {
     return { key: "interfaceExists", values: { name } };
   }
-  if (outOfRange(draft.timeout, ranges.timeout)) return { key: "timeoutRange", values: ranges.timeout };
-  if (outOfRange(draft.ttl, ranges.ttl)) return { key: "ttlRange", values: ranges.ttl };
+  if (!inRange(draft.timeout, ranges.timeout)) return { key: "timeoutRange", values: ranges.timeout };
+  if (!inRange(draft.ttl, ranges.ttl)) return { key: "ttlRange", values: ranges.ttl };
   return null;
 }
 

@@ -635,3 +635,30 @@ describe("screens", () => {
     }
   });
 });
+
+describe("shared range check", () => {
+  const mld = (interval: string) => {
+    const base = ifaceDraft();
+    return pim6InterfaceProblem(null, { ...base, mld: base.mld && { ...base.mld, interval } }, CAPS);
+  };
+
+  it("takes a blank and both edges of the served range", () => {
+    for (const ok of ["", "  ", "1", "65535", " 125 "]) assert.equal(mld(ok), null, ok);
+    assert.equal(pim6GlobalProblem(draft({ packets: "1" }), CAPS), null);
+    assert.equal(pim6GlobalProblem(draft({ packets: "255" }), CAPS), null);
+  });
+
+  it("refuses a value outside the range or not a plain whole number", () => {
+    for (const bad of ["0", "65536", "+5", "-5", "1e3", "1.5", "00000000005", "12345678901"]) {
+      assert.deepEqual(mld(bad), { key: "mldIntervalRange", min: 1, max: 65535 }, bad);
+    }
+  });
+
+  it("still needs a whole number where no range is served", () => {
+    const unserved = (packets: string) => pim6GlobalProblem(draft({ packets }), { ranges: {} });
+    for (const ok of ["", "0", "256", "9999999999"]) assert.equal(unserved(ok), null, ok);
+    for (const bad of ["+5", "1e3", "1.5", "12345678901"]) {
+      assert.deepEqual(unserved(bad), { key: "packetsRange", min: undefined, max: undefined }, bad);
+    }
+  });
+});

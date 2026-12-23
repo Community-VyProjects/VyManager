@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  HA_RANGES,
   haGlobalsDraft,
+  haGlobalsProblem,
   haGlobalsSaveOps,
   virtualServerDraft,
   virtualServerProblem,
@@ -414,6 +416,100 @@ describe("haGlobalsSaveOps", () => {
     const config = { ...CONFIG, vrrp: { ...CONFIG.vrrp, snmp_trap: false } };
     const draft = { ...haGlobalsDraft(config), snmp_trap: true };
     assert.deepEqual(haGlobalsSaveOps(config, draft, { snmpTrap: false }), []);
+  });
+});
+
+describe("HA range edges", () => {
+  const group = (over: Partial<ReturnType<typeof vrrpGroupDraft>>) =>
+    vrrpGroupProblem(GROUP, { ...vrrpGroupDraft(GROUP), ...over }, [], []);
+  const garp = (interval: string) => group({ garp: { ...vrrpGroupDraft(GROUP).garp, interval } });
+  const out = (field: keyof typeof HA_RANGES) => ({ key: "outOfRange", field, ...HA_RANGES[field] });
+  const NOT_WHOLE = ["+1", "-1", "1e3", "1.5", "1 0", "12345678901"];
+
+  it("keeps the lab bounds", () => {
+    assert.deepEqual(HA_RANGES, {
+      vrid: { min: 1, max: 255 },
+      priority: { min: 1, max: 255 },
+      advertise_interval: { min: 1, max: 255 },
+      preempt_delay: { min: 0, max: 1000 },
+      startup_delay: { min: 1, max: 600 },
+      garp_interval: { min: 0, max: 1000 },
+      garp_master_delay: { min: 1, max: 1000 },
+      garp_master_refresh: { min: 1, max: 255 },
+      garp_master_refresh_repeat: { min: 1, max: 255 },
+      garp_master_repeat: { min: 1, max: 255 },
+      health_check_failure_count: { min: 1, max: 4294967295 },
+      health_check_interval: { min: 1, max: 4294967295 },
+      health_check_timeout: { min: 1, max: 4294967295 },
+      port: { min: 0, max: 65535 },
+      delay_loop: { min: 1, max: 3600 },
+      fwmark: { min: 1, max: 2147483647 },
+      connection_timeout: { min: 1, max: 86400 },
+    });
+  });
+
+  it("takes a blank optional value, both edges and surrounding spaces", () => {
+    for (const ok of ["", "  ", "1", "255", " 100 "]) assert.equal(group({ priority: ok }), null, ok);
+    for (const ok of ["1", "255", " 10 "]) assert.equal(group({ vrid: ok }), null, ok);
+    for (const ok of ["", "0", "1000"]) assert.equal(group({ preempt_delay: ok }), null, ok);
+    const hc = (interval: string) => group({ health_check: { ...vrrpGroupDraft(GROUP).health_check, interval } });
+    for (const ok of ["", "1", "4294967295"]) assert.equal(hc(ok), null, ok);
+    assert.deepEqual(hc("4294967296"), out("health_check_interval"));
+    assert.deepEqual(hc("0"), out("health_check_interval"));
+  });
+
+  it("refuses a whole-number field outside the range or not a plain whole number", () => {
+    for (const bad of ["0", "256", ...NOT_WHOLE]) assert.deepEqual(group({ priority: bad }), out("priority"), bad);
+    for (const bad of ["0", "256", ...NOT_WHOLE]) assert.deepEqual(group({ vrid: bad }), out("vrid"), bad);
+    for (const bad of ["1001", ...NOT_WHOLE]) assert.deepEqual(group({ preempt_delay: bad }), out("preempt_delay"), bad);
+  });
+
+  it("keeps the required check ahead of the range check for a blank vrid", () => {
+    assert.deepEqual(group({ vrid: " " }), { key: "vridRequired" });
+  });
+
+  it("reads a leading-zero value by its number, as the emit sends it", () => {
+    assert.equal(group({ priority: "00000000255" }), null);
+    assert.deepEqual(group({ priority: "00000000256" }), out("priority"));
+  });
+
+  it("garp interval is a decimal of at most 3 fraction digits", () => {
+    for (const ok of ["", "  ", "0", "1000", "0.5", "0.125", "1000.000", " 1.5 ", "001.5"]) assert.equal(garp(ok), null, ok);
+    for (const bad of ["1000.001", "1001", "0.1234", "1.0000", "+1", "-1", "1e3", ".5", "1.", "1 .5", "1,5"]) {
+      assert.deepEqual(garp(bad), out("garp_interval"), bad);
+    }
+  });
+
+  it("checks the global startup delay and garp leaves", () => {
+    const globals = (startup_delay: string, interval = "") =>
+      haGlobalsProblem({ ...haGlobalsDraft(CONFIG), startup_delay, garp: { ...haGlobalsDraft(CONFIG).garp, interval } });
+    for (const ok of ["", "1", "600", " 0600 "]) assert.equal(globals(ok), null, ok);
+    for (const bad of ["0", "601", ...NOT_WHOLE]) assert.deepEqual(globals(bad), out("startup_delay"), bad);
+    assert.equal(globals("5", "0.999"), null);
+    assert.deepEqual(globals("5", "0.9999"), out("garp_interval"));
+  });
+
+  it("checks the virtual server leaves, the persistence range from capabilities", () => {
+    const loaded = virtualServerDraft(VS);
+    const v14 = { min: 1, max: 86400 };
+    const v15 = { min: 0, max: 86400 };
+    const persist = (value: string, range = v14) =>
+      virtualServerProblem(VS, { ...loaded, persistence_timeout: value }, [], range);
+    for (const ok of ["", "1", "86400", " 300 "]) assert.equal(persist(ok), null, ok);
+    assert.equal(persist("0", v15), null);
+    for (const bad of ["0", "86401", ...NOT_WHOLE]) {
+      assert.deepEqual(persist(bad), { key: "outOfRange", field: "persistence_timeout", ...v14 }, bad);
+    }
+    const port = (value: string) => virtualServerProblem(VS, { ...loaded, port: value }, [], v15);
+    for (const ok of ["0", "65535", " 443 "]) assert.equal(port(ok), null, ok);
+    for (const bad of ["65536", ...NOT_WHOLE]) assert.deepEqual(port(bad), out("port"), bad);
+    const real = (over: Partial<(typeof loaded.real_servers)[number]>) =>
+      virtualServerProblem(VS, { ...loaded, real_servers: [{ ...loaded.real_servers[0], ...over }] }, [], v15);
+    const address = loaded.real_servers[0].address;
+    for (const ok of ["", "1", "86400"]) assert.equal(real({ connection_timeout: ok }), null, ok);
+    for (const bad of ["0", "86401", ...NOT_WHOLE]) {
+      assert.deepEqual(real({ connection_timeout: bad }), { ...out("connection_timeout"), address }, bad);
+    }
   });
 });
 

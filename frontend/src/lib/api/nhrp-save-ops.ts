@@ -37,6 +37,7 @@ import type {
 import { first, flag, leaf, pimRange, pimText, rangeProblem } from "./pim-save-ops";
 import { canonicalPrefix, isIPAddress, keyed } from "../validators/ip-address";
 import { isIPv4Address } from "../validators/ipv4-address";
+import { parseWhole } from "../validators/number-range";
 
 type Op = NhrpBatchOperation;
 type Caps = NhrpCapabilities;
@@ -269,12 +270,14 @@ function passPhraseProblem(original: NhrpTunnel | null, value: string): NhrpProb
   return isPassPhrase(value) ? null : problem("passPhraseInvalid", { max: PASS_PHRASE_MAX_BYTES });
 }
 
-/** The served range when the lab has one; plain digits where it does not check (1.4). */
+/** A holding time the lab does not range-check (1.4): blank, or digits of any length. */
+function holdingTimeInvalid(value: string): NhrpProblem | null {
+  return Number.isNaN(parseWhole(value)) ? problem("holdingTimeInvalid") : null;
+}
+
+/** The served range when the lab has one; a whole number where it does not check (1.4). */
 function holdingTimeProblem(caps: Pick<Caps, "ranges">, value: string): NhrpProblem | null {
-  if (!value) return null;
-  if (!pimRange<NhrpRangeKey>(caps, "holding_time")) {
-    return /^\d+$/.test(value) ? null : problem("holdingTimeInvalid");
-  }
+  if (!pimRange<NhrpRangeKey>(caps, "holding_time")) return holdingTimeInvalid(value);
   return rangeProblem<NhrpRangeKey, NhrpProblemKey>(caps, "holding_time", "holdingTimeRange", value);
 }
 
@@ -393,7 +396,7 @@ export function nhrpShortcutTargetProblem(
   }
   // The node is 1.4-only, where the lab does not check the value; a stored one is not sent again.
   if (d.holdingTime === normalizeShortcutTarget(nhrpShortcutTargetDraft(original)).holdingTime) return null;
-  return !d.holdingTime || /^\d+$/.test(d.holdingTime) ? null : problem("holdingTimeInvalid");
+  return holdingTimeInvalid(d.holdingTime);
 }
 
 // ============================================================================

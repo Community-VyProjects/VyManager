@@ -29,8 +29,8 @@ import {
   normalizeListenDraft,
   type TFTPServerGeneralDraft,
   type TFTPServerListenDraft,
-  type TFTPServerPortRange,
 } from "@/lib/api/tftp-server-save-ops";
+import type { NumberRange } from "@/lib/validators/number-range";
 import { caughtMessage } from "@/lib/api-error";
 
 interface TFTPServerGeneralModalProps {
@@ -38,7 +38,7 @@ interface TFTPServerGeneralModalProps {
   onOpenChange: (open: boolean) => void;
   config: TFTPServerConfig;
   capabilities: TFTPServerCapabilities;
-  portRange: TFTPServerPortRange;
+  portRange: NumberRange;
   onSuccess: () => void;
 }
 

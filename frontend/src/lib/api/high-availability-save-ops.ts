@@ -8,6 +8,7 @@ import type {
   VrrpGroupTransitionScript,
   VrrpSyncGroup,
 } from "./high-availability";
+import { decimalInRange, inRange, type NumberRange } from "../validators/number-range";
 
 type Op = BatchOperation;
 type Scalar = string | null | undefined;
@@ -39,11 +40,6 @@ function textList(values: string[]): string[] {
 // Numeric bounds from the lab validators (same on 1.4 and 1.5 unless noted)
 // ============================================================================
 
-export interface HARange {
-  min: number;
-  max: number;
-}
-
 export const HA_RANGES = {
   vrid: { min: 1, max: 255 },
   priority: { min: 1, max: 255 },
@@ -62,7 +58,7 @@ export const HA_RANGES = {
   delay_loop: { min: 1, max: 3600 },
   fwmark: { min: 1, max: 2147483647 },
   connection_timeout: { min: 1, max: 86400 },
-} as const satisfies Record<string, HARange>;
+} as const satisfies Record<string, NumberRange>;
 
 /** The fields an out-of-range problem names; ha-field-labels.ts maps each to its label key. */
 export type HAField = keyof typeof HA_RANGES | "persistence_timeout";
@@ -80,23 +76,27 @@ export interface HAProblem<K extends string> {
   name?: string;
 }
 
-function outOfRange(field: HAField, value: string, range: HARange): HAProblem<never> | null {
-  if (!value) return null;
-  const decimal = field === "garp_interval" ? /^\d+(\.\d{1,3})?$/ : /^\d+$/;
-  const number = Number(value);
-  if (decimal.test(value) && number >= range.min && number <= range.max) return null;
-  return { key: "outOfRange", field, min: range.min, max: range.max };
+/** `garp-interval` is the one decimal leaf; more than 3 fraction digits is refused. */
+const GARP_INTERVAL_FRACTION = /\.\d{4,}$/;
+
+/** The out-of-range problem of one field, or null. A blank value is unset and passes. */
+function rangeProblem(field: HAField, value: string, range: NumberRange): HAProblem<never> | null {
+  const ok =
+    field === "garp_interval"
+      ? decimalInRange(value, range) && !GARP_INTERVAL_FRACTION.test(value.trim())
+      : inRange(value, range);
+  return ok ? null : { key: "outOfRange", field, min: range.min, max: range.max };
 }
 
-function firstRange(checks: Array<[HAField, string, HARange]>): HAProblem<never> | null {
+function firstRange(checks: Array<[HAField, string, NumberRange]>): HAProblem<never> | null {
   for (const [field, value, range] of checks) {
-    const problem = outOfRange(field, value, range);
+    const problem = rangeProblem(field, value, range);
     if (problem) return problem;
   }
   return null;
 }
 
-function healthCheckRanges(value: HAHealthCheckDraft): Array<[HAField, string, HARange]> {
+function healthCheckRanges(value: HAHealthCheckDraft): Array<[HAField, string, NumberRange]> {
   return [
     ["health_check_failure_count", value.failure_count, HA_RANGES.health_check_failure_count],
     ["health_check_interval", value.interval, HA_RANGES.health_check_interval],
@@ -104,7 +104,7 @@ function healthCheckRanges(value: HAHealthCheckDraft): Array<[HAField, string, H
   ];
 }
 
-function garpRanges(value: HAGarpDraft): Array<[HAField, string, HARange]> {
+function garpRanges(value: HAGarpDraft): Array<[HAField, string, NumberRange]> {
   return [
     ["garp_interval", value.interval, HA_RANGES.garp_interval],
     ["garp_master_delay", value.master_delay, HA_RANGES.garp_master_delay],
@@ -671,7 +671,7 @@ export function virtualServerProblem(
   original: VirtualServer | null,
   draft: VirtualServerDraft,
   existingNames: string[],
-  persistence: HARange,
+  persistence: NumberRange,
 ): HAProblem<VirtualServerProblemKey> | null {
   const next = normalizeVirtualServer(draft);
   if (!next.name) return { key: "nameRequired" };
