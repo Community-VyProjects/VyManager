@@ -828,7 +828,7 @@ CHOICE = {"interface": "eth0", "address": ["203.0.113.10"]}
 
 @pytest.fixture
 def wan_lab(lab, monkeypatch):
-    def post_api(_service, endpoint, data):
+    def post_api(_service, endpoint, data, **_):
         return lab.configure_multiple_op(data["commands"]) if endpoint == "configure" else reply()
 
     # The commit with a rollback timer and its confirming do not go through the device.

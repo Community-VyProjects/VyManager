@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -10,6 +11,7 @@ import requests
 import appliance_mode
 import commit_confirm_state
 import router_access
+import vyos_service
 import wan_access
 from tests import test_router_access as setup
 from tests.test_router_access import ROW, answered, config, provision, row, service, unanswered
@@ -441,9 +443,13 @@ def posting(stored, monkeypatch):
         svc = reached(router(), version, netstat(f"{ME}:5"))
         svc.posts = []
 
-        def post_api(endpoint, data):
-            svc.posts.append((endpoint, data.get("confirm_time")))
-            return svc.device.configure_multiple_op(op_path=data["commands"]) if endpoint == "configure" else reply()
+        def post_api(endpoint, data, patient=False):
+            # 1.4 gets the operations as a list: there is no timer to ask for.
+            timer = data.get("confirm_time") if isinstance(data, dict) else None
+            svc.posts.append((endpoint, timer, patient))
+            if endpoint != "configure":
+                return reply()
+            return svc.device.configure_multiple_op(op_path=data["commands"] if isinstance(data, dict) else data)
 
         monkeypatch.setattr(svc, "_post_api", post_api)
         assert svc.get_full_config(refresh=True)
@@ -458,7 +464,7 @@ def test_the_commit_has_a_rollback_timer_also_with_commit_confirm_off(posting, s
     steps = run(svc, Limit("eth0", (ME,)))
 
     assert [step[:2] for step in steps] == [("api", "ok"), ("commit", "ok"), ("confirm", "ok"), ("ssh", "skipped")]
-    assert svc.posts == [("configure", 5), ("config-file", None)]
+    assert svc.posts == [("configure", 5, True), ("config-file", None, False)]
     assert wan_access.in_place(svc.device.live, "1.5") is True
     assert commit_confirm_state.blocking(ROW) is None and len(history) == 1
 
@@ -478,7 +484,7 @@ def test_a_router_that_no_longer_answers_after_it_is_left_to_the_timer(posting, 
     steps = run(svc, Limit("eth0", (ME,)))
 
     assert steps[2][:3] == ("confirm", "failed", "confirm_failed")
-    assert svc.posts == [("configure", 5)] and commit_confirm_state.blocking(ROW) is not None
+    assert svc.posts == [("configure", 5, True)] and commit_confirm_state.blocking(ROW) is not None
 
 
 def test_a_version_without_a_timer_commits_a_list_the_router_vouches_for(posting, ssh, history):
@@ -487,7 +493,34 @@ def test_a_version_without_a_timer_commits_a_list_the_router_vouches_for(posting
     steps = run(svc, Limit("eth0", (ME,)))
 
     assert [step[1] for step in steps] == ["ok", "ok", "skipped", "skipped"]
-    assert svc.posts == [] and wan_access.in_place(svc.device.live, "1.4") is True
+    assert svc.posts == [("configure", None, True)] and wan_access.in_place(svc.device.live, "1.4") is True
+
+
+@pytest.mark.parametrize("version", VERSIONS)
+@pytest.mark.parametrize("instance_timeout, answer", [(10, 60), (120, 120)])
+def test_the_commit_waits_for_a_slow_router_and_not_for_one_that_is_gone(
+    stored, ssh, history, monkeypatch, version, instance_timeout, answer,
+):
+    """A first firewall commit outlasts the default timeout; its lost answer would leave the timer unconfirmed."""
+    svc = reached(router(), version, netstat(f"{ME}:5"))
+    svc.config.timeout = instance_timeout
+    waits = []
+
+    def post(url, data, verify, timeout):
+        waits.append((url.rsplit("/", 1)[1], timeout))
+        sent = json.loads(data["data"])
+        if url.endswith("/configure"):
+            svc.device.configure_multiple_op(op_path=sent["commands"] if isinstance(sent, dict) else sent)
+        return SimpleNamespace(status_code=200, json=lambda: {"success": True, "data": None, "error": None})
+
+    monkeypatch.setattr(vyos_service.api_cert, "post", post)
+    assert svc.get_full_config(refresh=True)
+
+    steps = run(svc, Limit("eth0", (ME,)))
+
+    assert [step[1] for step in steps][:2] == ["ok", "ok"]
+    assert waits[0] == ("configure", (instance_timeout, answer))
+    assert waits[1:] == ([] if version == "1.4" else [("config-file", instance_timeout)])
 
 
 def test_a_run_without_the_limit_arms_no_timer(posting, ssh, history, events):

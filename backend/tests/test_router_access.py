@@ -1066,7 +1066,7 @@ def confirming(stored, monkeypatch):
     svc.posts = []
     svc.confirm_answer = reply()
 
-    def post_api(endpoint, data):
+    def post_api(endpoint, data, **_):
         svc.posts.append((endpoint, data.get("op", "configure")))
         if endpoint == "configure":
             return svc.device.configure_multiple_op(op_path=data["commands"])

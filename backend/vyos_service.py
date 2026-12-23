@@ -68,6 +68,11 @@ UNANSWERED_COMMIT_CONFIRM_NOTICE = (
     "may be active. If the change is live, confirm it before the timer runs out."
 )
 
+# The least a commit that asks for a rollback timer waits for the router's answer (commit_staged),
+# whatever the instance's timeout. A first firewall commit takes longer than the default 10 s on
+# both labs; giving up on its answer would leave the timer to take back a change that is fine.
+PATIENT_COMMIT_SECONDS = 60
+
 # What the router answers a configure request that changes its own HTTPS service: it has
 # only taken the request, and commits it after the reply (see _finish_background_commit).
 BACKGROUND_COMMIT_REPLY = "commit will be called in the background"
@@ -584,7 +589,9 @@ class VyOSService:
             response = paced()
         return response
 
-    def commit_operations(self, operations: List[Dict[str, Any]], history: Optional[str] = None) -> ApiResponse:
+    def commit_operations(
+        self, operations: List[Dict[str, Any]], history: Optional[str] = None, patient: bool = False,
+    ) -> ApiResponse:
         """Commit operations on the router: the only call to device.configure_multiple_op that can change it.
 
         (The other call, _validate_on_router, sends a batch the router drops.)
@@ -602,19 +609,26 @@ class VyOSService:
         action of its own; execute_batch notes its own, and a commit of staged
         changes is noted by commit_staged's caller.
 
+        ``patient`` waits PATIENT_COMMIT_SECONDS for the answer. pyvyos has one
+        timeout for all its calls, so the request does not go through it then.
+
         Raises HTTPException 409 while a commit-confirm is pending on the router.
         """
         with self._write_lock():
             self._refuse_during_commit_confirm()
             router = self.router_named()
             reached = self._reached(router)
-            response = self._commit_operations(operations)
+            response = self._commit_operations(operations, patient)
             if history is not None:
                 self.note_commit(router, history, operations, response, reached=reached(), ask=True)
         return response
 
-    def _commit_operations(self, operations: List[Dict[str, Any]]) -> ApiResponse:
+    def _commit_operations(self, operations: List[Dict[str, Any]], patient: bool) -> ApiResponse:
         before = self._before_background_commit(operations)
+        if patient:
+            response = self._configure(lambda: self._post_api("configure", operations, patient=True))
+            self._finish_background_commit(operations, before, response)
+            return response
         try:
             response = self._configure(lambda: self.device.configure_multiple_op(op_path=operations))
         except _requests.exceptions.RequestException as exc:
@@ -825,21 +839,22 @@ class VyOSService:
     def _commit_batch(self, batch: BatchOperations, rollback: bool = False) -> ApiResponse:
         """Commit a batch now, with a rollback timer when the instance has commit-confirm on or ``rollback`` asks for one.
 
-        On a version without commit-confirm neither does anything.
+        On a version without commit-confirm neither arms one. ``rollback``
+        also waits PATIENT_COMMIT_SECONDS for the answer.
         """
         if (
             (self.config.commit_confirm_enabled or rollback)
             and self.config.instance_id
             and commit_confirm_state.supports_commit_confirm(self.config.version)
         ):
-            return self.execute_batch_with_confirm(batch, self.config.instance_id)
+            return self.execute_batch_with_confirm(batch, self.config.instance_id, patient=rollback)
 
         if batch.is_empty():
             raise ValueError("Cannot execute empty batch")
 
         operations = batch.get_operations()
         with self._write_lock():
-            response = self.commit_operations(operations)
+            response = self.commit_operations(operations, patient=rollback)
             if self.config.instance_id:
                 if response.status == 200:
                     self._record_managed_config(self.config.instance_id)
@@ -1136,6 +1151,7 @@ class VyOSService:
         ``rollback`` arms the rollback timer also when the instance has
         commit-confirm off, where the router's version has one: for a change
         that can cut VyManager off. Whoever asks for it confirms the commit.
+        Its answer is waited for PATIENT_COMMIT_SECONDS.
 
         Raises HTTPException 409 while a commit-confirm is pending on the router.
         """
@@ -1374,7 +1390,9 @@ class VyOSService:
             return self._not_staged("The router committed this change at once instead of checking it. It is live, not staged.")
         return response
 
-    def _post_api(self, endpoint: str, data: Dict[str, Any]) -> ApiResponse:
+    def _post_api(
+        self, endpoint: str, data: Union[Dict[str, Any], List[Dict[str, Any]]], patient: bool = False,
+    ) -> ApiResponse:
         """POST one form-encoded request to the VyOS HTTP API.
 
         VyOS answers a rejected request with HTTP 400 and a JSON body that
@@ -1385,8 +1403,10 @@ class VyOSService:
         sent either way). Any other reply without VyOS's body (HTML, a proxy's
         JSON) is an unknown outcome: 504 for a gateway timeout, else 502.
         Transport failures are logged and get a fixed message, so the device
-        URL and the requests text never reach the client.
+        URL and the requests text never reach the client. ``patient`` waits at
+        least PATIENT_COMMIT_SECONDS for the answer once connected.
         """
+        connect = self.config.timeout
         # self.device.hostname is the host pyvyos formats, IPv6 in brackets.
         url = f"{self.config.protocol}://{self.device.hostname}:{self.config.port}/{endpoint}"
         payload = {"data": json.dumps(data), "key": self.config.apikey}
@@ -1395,7 +1415,7 @@ class VyOSService:
                 url,
                 data=payload,
                 verify=self.config.verify,
-                timeout=self.config.timeout,
+                timeout=(connect, max(connect, PATIENT_COMMIT_SECONDS)) if patient else connect,
             )
         except _requests.exceptions.RequestException as exc:
             return _transport_failure(exc, endpoint)
@@ -1428,7 +1448,9 @@ class VyOSService:
             )
         return ApiResponse(status=200, request={}, result=body.get("data") or {}, error=False)
 
-    def execute_batch_with_confirm(self, batch: BatchOperations, instance_id: str) -> ApiResponse:
+    def execute_batch_with_confirm(
+        self, batch: BatchOperations, instance_id: str, patient: bool = False,
+    ) -> ApiResponse:
         """
         Execute a batch using VyOS commit-confirm.
 
@@ -1436,7 +1458,8 @@ class VyOSService:
         timer. The caller must confirm via confirm_commit() before the timer
         expires, otherwise VyOS will revert the changes. execute_batch is the
         only caller and the only place that checks the instance flag and the
-        version; this method never calls back into execute_batch.
+        version; this method never calls back into execute_batch. ``patient``
+        waits PATIENT_COMMIT_SECONDS for the answer.
 
         Raises:
             HTTPException 409: If a commit-confirm is already pending on this router.
@@ -1465,6 +1488,7 @@ class VyOSService:
             response = self._configure(lambda: self._post_api(
                 "configure",
                 {"commands": operations, "confirm_time": confirm_time_minutes},
+                patient=patient,
             ))
             # The router arms its timer when the commit ends. For a commit it runs after its
             # reply that is some time ago by now, and the countdown runs from the earliest it

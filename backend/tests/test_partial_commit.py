@@ -79,7 +79,7 @@ def _reads_before_arming(service):
 
 def _service(live, *, commit_status=400, commit_error="[[service dhcp-server]] failed\nCommit failed\n", read_fails=False):
     service = VyOSService(VyOSDeviceConfig(hostname="lab", apikey="k", version="1.5", instance_id=IID))
-    service.commit_operations = lambda operations: ApiResponse(
+    service.commit_operations = lambda operations, **_: ApiResponse(
         status=commit_status, request={}, result={}, error=commit_error,
     )
 
@@ -458,7 +458,7 @@ def test_commit_confirm_failure_records_the_landed_part(monkeypatch):
     service.config.commit_confirm_enabled = True
     reads = iter([BEFORE, live])  # read before arming, then the re-read after the failure
     service.get_full_config = lambda refresh=False: next(reads)
-    service._post_api = lambda endpoint, data: ApiResponse(
+    service._post_api = lambda endpoint, data, **_: ApiResponse(
         status=400, request={}, result={}, error="[ service dhcp-server ]\nCommit failed",
     )
 
@@ -488,7 +488,7 @@ def test_commit_confirm_request_that_never_reached_the_router_adds_no_notice(mon
     monkeypatch.setattr("vyos_service.event_manager.emit", lambda *args: pytest.fail("nothing reached the router"))
     service = _service(None, read_fails=True)
     service.config.commit_confirm_enabled = True
-    service._post_api = lambda endpoint, data: ApiResponse(
+    service._post_api = lambda endpoint, data, **_: ApiResponse(
         status=503, request={}, result={}, error="Could not reach the VyOS API",
     )
     reads = _reads_before_arming(service)
