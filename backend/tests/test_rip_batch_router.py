@@ -120,7 +120,8 @@ def test_batch_short_value_is_400(client, op, value, count):
 
 @pytest.mark.parametrize("op, detail", [
     ("no_such_op", "Unknown operation: no_such_op"),
-    ("_mapper", "Invalid operation: _mapper"),
+    ("m", "Unknown operation: m"),
+    ("_private", "Invalid operation: _private"),
     ("get_capabilities", "Invalid operation: get_capabilities"),
 ])
 def test_batch_unknown_op_is_400(client, op, detail):

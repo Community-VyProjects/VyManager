@@ -193,7 +193,7 @@ def test_redistribute_allowlist_matches_the_labs():
 
 
 def test_redistribute_allowlist_is_one_sorted_accessor():
-    """One sorted list; every redistribute getter checks it through the path helper."""
+    """One sorted list under one name; the older accessors are gone."""
     for version in ("1.4", "1.5"):
         protocols = get_rip_mapper(version).redistribute_protocol_list()
         assert protocols == sorted(protocols)
