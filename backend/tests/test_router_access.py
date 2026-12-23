@@ -3,6 +3,7 @@
 import asyncio
 import copy
 import json
+import threading
 from types import SimpleNamespace
 from typing import Any
 
@@ -1301,11 +1302,21 @@ def test_no_keypair_is_stored_for_a_run_a_pending_timer_stops(reached, ssh, even
 def test_a_timer_armed_while_the_run_waited_for_the_router_is_seen_under_its_write_lock(reached):
     lock: Any = device_keys.write_lock(ROW)
     decided = []
+    steps = []
+    run = threading.Thread(
+        target=lambda: steps.append(router_access.apply(reached, ALICE, lambda fresh: decided.append(fresh) or []))
+    )
     with lock:
+        run.start()
+        # Long enough for the run to get as far as the lock: a check made
+        # before the lock would have found no timer by now.
+        run.join(0.3)
+        assert run.is_alive()
         commit_confirm_state.set_active(ROW, 5)
+    run.join(10)
 
-    commit, _confirm = router_access.apply(reached, ALICE, lambda fresh: decided.append(fresh) or [])
-
+    assert not run.is_alive()
+    commit, _confirm = steps[0]
     assert (commit.status, commit.reason, decided) == ("failed", "commit_confirm_pending", [])
 
 

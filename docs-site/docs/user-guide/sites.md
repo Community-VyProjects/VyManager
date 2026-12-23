@@ -39,7 +39,7 @@ A failed SSH login (port not reachable, key refused, host key changed) undoes no
 
 While a commit on the router waits to be confirmed (a commit-confirm rollback timer is running), the setup and the removal stop and say so. Confirm the commit in the commit-confirm banner, or wait for the timer to run out, then try again.
 
-An instance that is created inactive gets no setup step: VyManager does not set up the router of an inactive instance. Activate it and use the SSH tab. For a saved inactive instance the SSH tab offers no setup: it says to activate the instance and save, or to save first while the form has unsaved changes. **Remove from the router** stays available there for an instance on the `vymanager` user.
+An instance that is created inactive gets no setup step: VyManager does not set up the router of an inactive instance. Activate it and use the SSH tab. For a saved inactive instance the SSH tab offers no setup: it says to activate the instance and save, or to save first while the form has unsaved changes. For an instance on the `vymanager` user, **Remove from the router** stays available there once the form has no unsaved changes.
 
 ## The SSH tab
 
