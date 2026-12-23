@@ -303,8 +303,8 @@ def test_the_plan_of_a_row_with_its_own_user_offers_graphql_only(client, databas
 
 
 def test_the_plan_says_the_stored_key_is_on_the_router(client, database, lab):
-    database.row.update(sshUsername="vymanager", sshPublicKey="ssh-ed25519 AAAAbody", sshEncryptedPrivKey="e", sshKeyNonce="n")
-    lab.live = config(keys={KEY_NAME: held()})
+    keypair = stored_keypair(database, sshUsername="vymanager")
+    lab.live = config(keys={KEY_NAME: held(keypair["public_key"].split()[1])})
 
     plan = call(client, "GET", headers=ADMIN).json()
 
@@ -314,11 +314,61 @@ def test_the_plan_says_the_stored_key_is_on_the_router(client, database, lab):
 
 
 def test_the_plan_shows_the_stored_key_the_router_lacks(client, database, lab):
-    database.row.update(sshUsername="vymanager", sshPublicKey="ssh-ed25519 AAAAbody", sshEncryptedPrivKey="e", sshKeyNonce="n")
+    keypair = stored_keypair(database, sshUsername="vymanager")
 
     plan = call(client, "GET", headers=ADMIN).json()
 
-    assert plan["changes"][1]["needed"] is True and plan["changes"][1]["commands"][1].endswith(" key AAAAbody")
+    assert plan["changes"][1]["needed"] is True
+    assert plan["changes"][1]["commands"][1].endswith(" key " + keypair["public_key"].split()[1])
+
+
+def test_the_plan_of_a_managed_row_whose_key_does_not_open_is_that_of_a_row_with_no_key(client, database, lab):
+    """A backup restored under another master key: the key is on the router and of no use here."""
+    managed_row(database)
+    lab.live = config(graphql={}, keys={KEY_NAME: held()})
+
+    plan = call(client, "GET", headers=ADMIN).json()
+
+    assert (plan["has_key"], plan["key_configured"], plan["ssh_username"]) == (False, True, "vymanager")
+    assert plan["changes"][1] == {"id": "ssh", "needed": True, "commands": [
+        f"set system login user vymanager authentication public-keys vymanager-{ROW} type ssh-ed25519",
+        f"set system login user vymanager authentication public-keys vymanager-{ROW} key <key>",
+    ]}
+    assert database.writes == []
+
+
+def test_applying_that_plan_replaces_the_key_under_the_same_name_and_the_login_works(client, database, lab, ssh):
+    managed_row(database)
+    lab.live = config(graphql={}, keys={KEY_NAME: held()})
+
+    answer = call(client, "POST", headers=ADMIN, json={"ssh": True, "test_ssh": True}).json()
+
+    assert [step["status"] for step in answer["steps"]] == ["ok", "ok", "skipped", "ok"]
+    assert (answer["key_configured"], answer["ssh_username"]) == (True, "vymanager")
+    body = database.row["sshPublicKey"].split()[1]
+    assert body != "AAAAbody" and database.row["sshEncryptedPrivKey"] != "e" and database.row["sshKeyConfigured"] is True
+    assert lab.commits == [ssh_ops(body)[1:]] and len(ssh.logins) == 1
+    assert lab.live["system"]["login"]["user"]["vymanager"]["authentication"]["public-keys"] == {KEY_NAME: held(body)}
+
+
+def test_a_login_test_with_a_key_that_does_not_open_fails_with_the_reason(client, database, lab, ssh):
+    managed_row(database)
+    lab.live = config(graphql={}, keys={KEY_NAME: held()})
+    before = key_columns(database)
+
+    answer = call(client, "POST", headers=ADMIN, json={"test_ssh": True}).json()
+
+    assert answer["steps"][3] == {"id": "ssh", "status": "failed", "reason": "key_storage", "detail": None}
+    assert key_columns(database) == before and untouched(database, lab) and ssh.logins == []
+
+
+def test_the_plan_of_a_row_with_its_own_user_says_what_the_row_stores(client, database, lab):
+    managed_row(database)
+    database.row["sshUsername"] = "netops"
+
+    plan = call(client, "GET", headers=ADMIN).json()
+
+    assert (plan["has_key"], plan["custom_user"], [change["id"] for change in plan["changes"]]) == (True, True, ["graphql"])
 
 
 def test_a_key_without_its_private_half_is_no_key(client, database, lab):

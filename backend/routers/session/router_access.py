@@ -229,7 +229,8 @@ async def get_router_access(request: Request, instance_id: str):
             managed_user=router_access.MANAGED_USER,
             ssh_username=row.ssh_username,
             custom_user=row.custom_user,
-            has_key=row.keypair is not None,
+            # Of a row VyManager sets up: a key that opens. One that does not is replaced by the setup.
+            has_key=(row.keypair if row.custom_user else router_access.usable_keypair(row)) is not None,
             key_configured=row.key_configured,
             api=api,
             changes=changes,

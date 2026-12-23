@@ -791,8 +791,8 @@ describe("page confirm dialog", () => {
     assert.match(page, /const openDeleteInstance = \(instance: Instance\) => \{\n\s*if \(!canManage\) return;/);
     assert.match(page, /const openDisconnect = \(instance: Instance\) => \{\n\s*if \(activeSession\?\.instance_id !== instance\.id\) return;/);
     // The subject holds the row id and the name and count it was opened with, so a reload cannot reword it.
-    assert.match(page, /openConfirm\(\{\n\s*kind: "site",\n\s*id: site\.id,\n\s*name: site\.name,\n\s*instanceCount: listed\?\.length \?\? null,\n\s*keyRemovals: siteKeyRemovals\(listed \?\? \[\]\),\n\s*\}\);/);
-    assert.match(page, /openConfirm\(\{\n\s*kind: "instance",\n\s*id: instance\.id,\n\s*name: instance\.name,\n\s*keyRemovalOffered: keyRemovalOffered\(instance\),\n\s*\}\);/);
+    assert.match(page, /openConfirm\(\n\s*\{\n\s*kind: "site",\n\s*id: site\.id,\n\s*name: site\.name,\n\s*instanceCount: listed\?\.length \?\? null,\n\s*keyRemovals: siteKeyRemovals\(listed \?\? \[\]\),\n\s*\},\n\s*keyRemovalTicked\(listed \?\? \[\]\),\n\s*\);/);
+    assert.match(page, /openConfirm\(\n\s*\{\n\s*kind: "instance",\n\s*id: instance\.id,\n\s*name: instance\.name,\n\s*keyRemovalOffered: keyRemovalOffered\(instance\),\n\s*\},\n\s*keyRemovalTicked\(\[instance\]\),\n\s*\);/);
     assert.match(page, /openConfirm\(\{ kind: "disconnect", id: instance\.id, name: instance\.name \}\);/);
     // The page stays mounted across its reloads: a subject they dropped closes the confirm.
     assert.match(page, /sitesConfirmSubjectPresent\(confirmSubject, \{\n\s*siteIds: sites\.map\(\(site\) => site\.id\),\n\s*instanceIds: instances\.map\(\(instance\) => instance\.id\),\n\s*activeInstanceId: activeSession\?\.instance_id \?\? null,\n\s*\}\);\n\s*if \(confirmOpen && !subjectPresent\) setConfirmOpen\(false\);/);

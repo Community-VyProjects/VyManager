@@ -67,6 +67,7 @@ import {
   deleteSite,
   deleteStopText,
   keyRemovalOffered,
+  keyRemovalTicked,
   siteDeleteStopText,
   siteKeyRemovals,
   type RouterAccessReasonKey,
@@ -262,8 +263,8 @@ export default function SitesPage() {
   // Delete site, delete instance and disconnect share one confirm.
   const [confirmSubject, setConfirmSubject] = useState<SitesConfirmSubject | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
-  // Whether a delete takes the keys of what it deletes off their routers first: ticked each time a confirm opens.
-  const [removeKey, setRemoveKey] = useState(true);
+  // Whether a delete takes the keys of what it deletes off their routers first: set each time a confirm opens.
+  const [removeKey, setRemoveKey] = useState(false);
   // The instances of a site are being counted for its delete question.
   const [counting, setCounting] = useState(false);
 
@@ -324,9 +325,9 @@ export default function SitesPage() {
     setInstanceMoveOpen(true);
   };
 
-  const openConfirm = (subject: SitesConfirmSubject) => {
+  const openConfirm = (subject: SitesConfirmSubject, removeKeyTicked = false) => {
     setConfirmSubject(subject);
-    setRemoveKey(true);
+    setRemoveKey(removeKeyTicked);
     setConfirmOpen(true);
   };
 
@@ -343,24 +344,30 @@ export default function SitesPage() {
     } finally {
       setCounting(false);
     }
-    openConfirm({
-      kind: "site",
-      id: site.id,
-      name: site.name,
-      instanceCount: listed?.length ?? null,
-      keyRemovals: siteKeyRemovals(listed ?? []),
-    });
+    openConfirm(
+      {
+        kind: "site",
+        id: site.id,
+        name: site.name,
+        instanceCount: listed?.length ?? null,
+        keyRemovals: siteKeyRemovals(listed ?? []),
+      },
+      keyRemovalTicked(listed ?? []),
+    );
   };
 
   const openDeleteInstance = (instance: Instance) => {
     if (!canManage) return;
     forgetConnectError(instance.id);
-    openConfirm({
-      kind: "instance",
-      id: instance.id,
-      name: instance.name,
-      keyRemovalOffered: keyRemovalOffered(instance),
-    });
+    openConfirm(
+      {
+        kind: "instance",
+        id: instance.id,
+        name: instance.name,
+        keyRemovalOffered: keyRemovalOffered(instance),
+      },
+      keyRemovalTicked([instance]),
+    );
   };
 
   const openDisconnect = (instance: Instance) => {

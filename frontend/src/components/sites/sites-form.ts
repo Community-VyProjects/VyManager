@@ -436,7 +436,10 @@ export function sshKeyGenerationBlock(args: {
   return null;
 }
 
-/** What the router's setup reads from the saved row: how the router is reached, over the API and over SSH. */
+/**
+ * What the router's setup reads from the saved row: how the router is reached, over the API and
+ * over SSH, and how its commit is made (the version's commands, and commit-confirm with its timer).
+ */
 const SETUP_FIELDS: readonly (keyof InstanceUpdateRequest)[] = [
   "host",
   "port",
@@ -447,6 +450,9 @@ const SETUP_FIELDS: readonly (keyof InstanceUpdateRequest)[] = [
   "is_active",
   "ssh_port",
   "ssh_username",
+  "vyos_version",
+  "commit_confirm_enabled",
+  "commit_confirm_minutes",
 ];
 
 /**

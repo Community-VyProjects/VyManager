@@ -27,6 +27,7 @@ import {
   rowOfPlan,
   setupFinished,
   setupNote,
+  sshChangeNeeded,
   sshStatus,
   sshUserKind,
   type NextAction,
@@ -188,7 +189,7 @@ export function RouterAccessPanel({
   };
 
   const managed = saved !== undefined && sshUserKind(saved) === "managed";
-  const status = saved ? sshStatus(saved, outcome) : null;
+  const status = saved ? sshStatus(saved, outcome, sshChangeNeeded(shown)) : null;
   const next = nextAction({
     saved,
     inactive,

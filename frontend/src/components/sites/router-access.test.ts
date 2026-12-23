@@ -22,6 +22,7 @@ import {
   deleteStopText,
   failureText,
   keyRemovalOffered,
+  keyRemovalTicked,
   nextAction,
   planView,
   reasonKey,
@@ -36,6 +37,7 @@ import {
   setupNote,
   siteDeleteStopText,
   siteKeyRemovals,
+  sshChangeNeeded,
   sshStatus,
   sshUnavailable,
   sshUserKind,
@@ -213,6 +215,19 @@ describe("taking the key off the router before a delete", () => {
     assert.equal(keyRemovalOffered(row("", false)), true);
     assert.equal(keyRemovalOffered(row("ops", true)), false);
     assert.equal(keyRemovalOffered(row("vyos", false)), false);
+  });
+
+  it("starts ticked only when a row it deletes is on the managed user", () => {
+    assert.equal(keyRemovalTicked([row("vymanager", true)]), true);
+    assert.equal(keyRemovalTicked([row("vymanager", false)]), true);
+    // A row that never ran the setup: offered, not ticked, so its delete does not wait for a router that is gone.
+    assert.equal(keyRemovalTicked([row(null, false)]), false);
+    assert.equal(keyRemovalTicked([row(null, true)]), false);
+    assert.equal(keyRemovalTicked([row("ops", true)]), false);
+    assert.equal(keyRemovalTicked([]), false);
+    // A site: one managed instance is enough, and the removal then still visits every offered one.
+    assert.equal(keyRemovalTicked([row(null, false), row("ops", true), row("vymanager", false)]), true);
+    assert.equal(keyRemovalTicked([row(null, false), row("ops", true)]), false);
   });
 
   it("covers those instances of a site, the inactive ones too, by id and name", () => {
@@ -396,10 +411,11 @@ describe("taking the key off the router before a delete", () => {
     );
   });
 
-  it("is a checkbox of the page's one confirm, ticked each time it opens, for an instance and for a site", () => {
+  it("is a checkbox of the page's one confirm, set each time it opens, for an instance and for a site", () => {
     const page = readFileSync("src/app/sites/page.tsx", "utf8");
-    assert.match(page, /const \[removeKey, setRemoveKey\] = useState\(true\);/);
-    assert.match(page, /setConfirmSubject\(subject\);\n\s*setRemoveKey\(true\);\n\s*setConfirmOpen\(true\);/);
+    assert.match(page, /setConfirmSubject\(subject\);\n\s*setRemoveKey\(removeKeyTicked\);\n\s*setConfirmOpen\(true\);/);
+    assert.match(page, /\},\n\s*keyRemovalTicked\(listed \?\? \[\]\),\n\s*\);/);
+    assert.match(page, /\},\n\s*keyRemovalTicked\(\[instance\]\),\n\s*\);/);
     assert.match(
       page,
       /option: subject\.keyRemovalOffered\n\s*\? \{\n\s*label: t\("routerAccess\.removeKey", \{ user: MANAGED_SSH_USER \}\),\n\s*checked: removeKey,\n\s*onCheckedChange: setRemoveKey,\n\s*\}\n\s*: undefined,/,
@@ -426,29 +442,57 @@ describe("the SSH line and the button of a saved instance", () => {
   const ran = (sshFailed: boolean, sshWorked: boolean) => ({ sshFailed, sshWorked });
 
   it("says whether the SSH login works, and nothing for a user of the administrator's own", () => {
-    assert.equal(sshStatus(row(null, false), null), "sshUnavailable");
-    assert.equal(sshStatus(row("vymanager", false), null), "sshUnavailable");
-    assert.equal(sshStatus(row("vymanager", true), null), "sshWorks");
-    assert.equal(sshStatus(row("ops", false), null), null);
-    assert.equal(sshStatus(row("ops", true), null), null);
-    assert.equal(sshStatus(row("ops", true), ran(true, false)), null);
+    assert.equal(sshStatus(row(null, false), null, false), "sshUnavailable");
+    assert.equal(sshStatus(row("vymanager", false), null, false), "sshUnavailable");
+    assert.equal(sshStatus(row("vymanager", true), null, false), "sshWorks");
+    assert.equal(sshStatus(row("ops", false), null, false), null);
+    assert.equal(sshStatus(row("ops", true), null, false), null);
+    assert.equal(sshStatus(row("ops", true), ran(true, false), false), null);
   });
 
   it("claims no tested login for a key marked configured on a row with no username", () => {
-    assert.equal(sshStatus(row(null, true), null), "sshKeyMarked");
-    assert.equal(sshStatus(row("", true), null), "sshKeyMarked");
+    assert.equal(sshStatus(row(null, true), null, false), "sshKeyMarked");
+    assert.equal(sshStatus(row("", true), null, false), "sshKeyMarked");
   });
 
   it("goes by a login the setup just tried, whatever the row holds", () => {
     // A key marked by hand does not make a failed login as the managed user work.
-    assert.equal(sshStatus(row(null, true), ran(true, false)), "sshUnavailable");
-    assert.equal(sshStatus(row("vymanager", true), ran(true, false)), "sshUnavailable");
-    assert.equal(sshStatus(row(null, false), ran(false, true)), "sshWorks");
-    assert.equal(sshStatus(row(null, true), ran(false, true)), "sshWorks");
+    assert.equal(sshStatus(row(null, true), ran(true, false), false), "sshUnavailable");
+    assert.equal(sshStatus(row("vymanager", true), ran(true, false), false), "sshUnavailable");
+    assert.equal(sshStatus(row(null, false), ran(false, true), false), "sshWorks");
+    assert.equal(sshStatus(row(null, true), ran(false, true), false), "sshWorks");
     // A run that did not try the login leaves the row's word.
-    assert.equal(sshStatus(row("vymanager", true), ran(false, false)), "sshWorks");
-    assert.equal(sshStatus(row(null, true), ran(false, false)), "sshKeyMarked");
-    assert.equal(sshStatus(row(null, false), ran(false, false)), "sshUnavailable");
+    assert.equal(sshStatus(row("vymanager", true), ran(false, false), false), "sshWorks");
+    assert.equal(sshStatus(row(null, true), ran(false, false), false), "sshKeyMarked");
+    assert.equal(sshStatus(row(null, false), ran(false, false), false), "sshUnavailable");
+  });
+
+  it("claims no working login for a managed row whose plan lists the SSH change as needed again", () => {
+    // The stored key does not open, or is gone from the router: the row is still marked configured.
+    const reopened = plan([graphql(false), ssh(true)], { ssh_username: "vymanager", key_configured: true, has_key: false });
+    const view = planView(reopened, ALL_ACCEPTED);
+    assert.deepEqual(view, {
+      kind: "changes",
+      changes: [
+        { ...graphql(false), ticked: true },
+        { ...ssh(true), ticked: true },
+      ],
+      action: "apply",
+    });
+    assert.equal(sshChangeNeeded(view), true);
+    assert.equal(sshStatus(rowOfPlan(reopened), null, true), "sshUnavailable");
+    assert.deepEqual(routerAccessRequest(reopened, ALL_ACCEPTED), { graphql: false, ssh: true, test_ssh: true });
+    // Opted out of, nothing is sent and no login is tried with a key that does not open.
+    assert.deepEqual(routerAccessRequest(reopened, { graphql: true, ssh: false }), { graphql: false, ssh: false, test_ssh: false });
+    // A run that then logs in says so; a plan that does not list the change as needed changes nothing.
+    assert.equal(sshStatus(rowOfPlan(reopened), ran(false, true), true), "sshWorks");
+    assert.equal(sshChangeNeeded(planView(plan([graphql(true), ssh(false)]), ALL_ACCEPTED)), false);
+    assert.equal(sshChangeNeeded({ kind: "nothingToDo" }), false);
+    assert.equal(sshChangeNeeded(null), false);
+    // A key marked by hand on a row with no username keeps its own word while the setup is offered.
+    assert.equal(sshStatus(row(null, true), null, true), "sshKeyMarked");
+    assert.equal(sshStatus(row("ops", true), null, true), null);
+    assert.match(readFileSync(PANEL, "utf8"), /sshStatus\(saved, outcome, sshChangeNeeded\(shown\)\)/);
   });
 
   it("offers Set up before the setup ran, Retry once its user is stored and the login has not worked", () => {
@@ -478,11 +522,15 @@ describe("the SSH line and the button of a saved instance", () => {
       { verifySsl: true },
       { timeout: "30" },
       { isActive: false },
+      // How the setup's commit is made: the version's commands, and commit-confirm with its timer.
+      { vyosVersion: "1.4" },
+      { commitConfirmEnabled: true },
+      { commitConfirmEnabled: true, commitConfirmMinutes: "10" },
     ]) {
       assert.equal(setupFieldsUnsaved(saved, { ...draft, ...change }), true, JSON.stringify(change));
     }
     // What the setup does not read does not hold it up.
-    for (const change of [{ name: "renamed" }, { description: "border" }, { vyosVersion: "1.4" }, { commitConfirmEnabled: true }]) {
+    for (const change of [{ name: "renamed" }, { description: "border" }]) {
       assert.equal(setupFieldsUnsaved(saved, { ...draft, ...change }), false, JSON.stringify(change));
     }
     assert.deepEqual(Object.keys(emptyInstanceDraft()).sort(), Object.keys(draft).sort());

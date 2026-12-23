@@ -33,7 +33,19 @@ ROUTER = f"{HOST}:443"
 KEY_NAME = f"vymanager-{ROW}"
 ALICE = commit_confirm_state.Actor(user_id="u-alice", name="Alice", org_id="org-1")
 BOB = commit_confirm_state.Actor(user_id="u-bob", name="Bob", org_id="org-1")
+# A stored keypair whose private key does not open: enough for whatever only reads the public key.
 KEYPAIR = router_access.Keypair(public_key="ssh-ed25519 AAAAbody", encrypted_private_key="enc", nonce="nonce")
+
+
+def _opening_keypair():
+    with pytest.MonkeyPatch.context() as patched:
+        patched.setenv("SSH_ENCRYPTION_KEY", staged_save.KEY_A)
+        return router_access.Keypair(**router_access.generate_keypair(ROW))
+
+
+# One that opens under the tests' master key, and the body of its public key.
+OPENS = _opening_keypair()
+BODY = OPENS.public_key.split()[1]
 
 GRAPHQL_OPS = [
     {"op": "set", "path": ["service", "https", "api", "graphql"]},
@@ -96,15 +108,16 @@ def test_graphql_is_needed_only_when_the_node_is_absent(graphql, needed):
 
 
 @pytest.mark.parametrize("keys, keypair, needed", [
-    (None, KEYPAIR, True),  # no such user
-    ({}, KEYPAIR, True),  # the user with no key
-    ({"other": held()}, KEYPAIR, True),  # the user with another instance's key only
-    ({KEY_NAME: held()}, KEYPAIR, False),
-    ({KEY_NAME: held(), "other": held("AAAAother")}, KEYPAIR, False),
-    ({KEY_NAME: held("AAAAolder")}, KEYPAIR, True),  # another body under this instance's name
-    ({KEY_NAME: held(key_type="ssh-rsa")}, KEYPAIR, True),
-    ({KEY_NAME: {"type": "ssh-ed25519"}}, KEYPAIR, True),  # the name with no body
-    ({KEY_NAME: held()}, None, True),  # the row holds no key: the one on the router is nobody's
+    (None, OPENS, True),  # no such user
+    ({}, OPENS, True),  # the user with no key
+    ({"other": held(BODY)}, OPENS, True),  # the user with another instance's key only
+    ({KEY_NAME: held(BODY)}, OPENS, False),
+    ({KEY_NAME: held(BODY), "other": held("AAAAother")}, OPENS, False),
+    ({KEY_NAME: held("AAAAolder")}, OPENS, True),  # another body under this instance's name
+    ({KEY_NAME: held(BODY, key_type="ssh-rsa")}, OPENS, True),
+    ({KEY_NAME: {"type": "ssh-ed25519"}}, OPENS, True),  # the name with no body
+    ({KEY_NAME: held()}, KEYPAIR, True),  # the row's key does not open: it will be replaced
+    ({KEY_NAME: held(BODY)}, None, True),  # the row holds no key: the one on the router is nobody's
 ])
 def test_the_ssh_change_is_needed_unless_the_router_holds_the_rows_key(keys, keypair, needed):
     changes = router_access.plan(config(keys=keys), "1.5", row(keypair=keypair))
@@ -114,16 +127,38 @@ def test_the_ssh_change_is_needed_unless_the_router_holds_the_rows_key(keys, key
 
 
 def test_the_plan_shows_the_stored_key_and_a_placeholder_before_there_is_one():
-    stored_key = router_access.plan(config(), "1.5", row(keypair=KEYPAIR))[1]
+    stored_key = router_access.plan(config(), "1.5", row(keypair=OPENS))[1]
     no_key = router_access.plan(config(), "1.5", row())[1]
 
     assert stored_key.commands == [
         f"set system login user vymanager authentication public-keys {KEY_NAME} type ssh-ed25519",
-        f"set system login user vymanager authentication public-keys {KEY_NAME} key AAAAbody",
+        f"set system login user vymanager authentication public-keys {KEY_NAME} key {BODY}",
     ]
     assert no_key.commands[1] == f"set system login user vymanager authentication public-keys {KEY_NAME} key <key>"
-    on_router = router_access.plan(config(keys={KEY_NAME: held()}), "1.5", row(keypair=KEYPAIR))[1]
+    on_router = router_access.plan(config(keys={KEY_NAME: held(BODY)}), "1.5", row(keypair=OPENS))[1]
     assert (on_router.needed, on_router.commands) == (False, [])
+    # A key that does not open is not shown: the commands are those of the key that will replace it.
+    unopened = router_access.plan(config(keys={KEY_NAME: held()}), "1.5", row(keypair=KEYPAIR))[1]
+    assert unopened.needed is True and unopened.commands == no_key.commands
+
+
+@pytest.mark.parametrize("master_key", [None, "22" * 32])
+def test_a_key_stored_under_another_master_key_is_not_usable(monkeypatch, master_key):
+    """A backup restored onto a host with another ``SSH_ENCRYPTION_KEY``."""
+    assert router_access.usable_keypair(row(keypair=OPENS)) == OPENS
+    if master_key is None:
+        monkeypatch.delenv("SSH_ENCRYPTION_KEY")
+    else:
+        monkeypatch.setenv("SSH_ENCRYPTION_KEY", master_key)
+
+    assert router_access.usable_keypair(row(keypair=OPENS)) is None
+    assert router_access.plan(config(keys={KEY_NAME: held(BODY)}), "1.5", row(keypair=OPENS))[1].needed is True
+
+
+def test_the_plan_of_a_row_with_its_own_user_does_not_open_its_key(monkeypatch):
+    monkeypatch.setattr(router_access, "decrypt_private_key", lambda *args: pytest.fail("opened"))
+
+    assert [change.id for change in router_access.plan(config(), "1.5", row(username="netops", keypair=KEYPAIR))] == ["graphql"]
 
 
 def test_a_row_stores_a_keypair_only_when_it_stores_all_of_it():
@@ -453,15 +488,37 @@ def test_a_stored_key_that_does_not_open_is_replaced_before_anything_is_staged(s
     # The key's type is as the router has it under that name; its body is the new key's.
     assert store.keypair != KEYPAIR
     assert svc.device.commits == [GRAPHQL_OPS + ssh_ops(store.keypair.public_key.split()[1])[1:]]
+    # The login is made with the new key, and the row is told that it works.
+    assert events[-1] == "key_works" and store.left == row(username="vymanager", keypair=store.keypair, configured=True)
+    new_key = router_access._private_key(store.left)
+    assert new_key is not None and ssh.logins[0]["client_keys"][0].public_data == new_key.public_data
 
 
-def test_a_key_that_does_not_open_is_not_replaced_for_a_login_test_alone(stored, ssh, events):
+def test_a_login_test_alone_with_a_key_that_does_not_open_says_so_and_replaces_nothing(stored, ssh, events):
     svc = service(config(graphql={}, keys={KEY_NAME: held()}))
+    unopened = row(username="vymanager", keypair=KEYPAIR, configured=True)
 
-    steps, _configured, store = provision(svc, row(keypair=KEYPAIR), events, accepted=(), test_ssh=True)
+    steps, _configured, store = provision(svc, unopened, events, accepted=(), test_ssh=True)
 
-    assert steps == UNSENT + [("ssh", "skipped", None)]
-    assert (store.keypair, events, svc.device.checks, ssh.logins) == (None, [], [], [])
+    assert steps == UNSENT + [("ssh", "failed", "key_storage")]
+    assert (store.keypair, events, svc.device.checks, ssh.logins, store.left) == (None, [], [], [], unopened)
+
+
+def test_the_accepted_change_is_still_made_when_the_login_has_no_key_that_opens(stored, ssh, events):
+    svc = service(config(keys={KEY_NAME: held()}))
+
+    steps, _configured, store = provision(svc, row(keypair=KEYPAIR), events, accepted=("graphql",), test_ssh=True)
+
+    assert steps == ALL_OK[:3] + [("ssh", "failed", "key_storage")]
+    assert svc.device.commits == [GRAPHQL_OPS] and (store.keypair, ssh.logins) == (None, [])
+
+
+def test_a_row_with_its_own_user_is_not_told_about_a_key_that_does_not_open(stored, ssh, events, caplog):
+    svc = service(config(graphql={}))
+
+    steps, _configured, _store = provision(svc, row(username="netops", keypair=KEYPAIR), events, test_ssh=True)
+
+    assert steps == UNSENT + [("ssh", "skipped", None)] and "does not open" not in caplog.text
 
 
 @pytest.mark.parametrize("master_key", [None, "not-hex", "11" * 31])
@@ -888,6 +945,21 @@ def test_a_commit_that_does_not_apply_takes_its_change_out_again_and_nobody_else
     assert commit[:2] == ("failed", reason) and confirm == ("skipped", None)
     assert len(reached.device.commits) == 1 and reached.device.commits[0] == GRAPHQL_OPS
     # Also when the refusal took the row off its router: the change is the router's, not the row's.
+    assert pending_ids() == [bobs]
+
+
+def test_a_commit_that_breaks_takes_its_change_out_again_and_the_error_is_passed_on(reached, monkeypatch):
+    bobs = stage_as(reached, BOB, DOMAIN)
+
+    def broken(change_ids, **kwargs):
+        assert pending_ids()[1:] == change_ids
+        raise RuntimeError("broken")
+
+    monkeypatch.setattr(reached, "commit_staged", broken)
+
+    with pytest.raises(RuntimeError):
+        apply(reached)
+
     assert pending_ids() == [bobs]
 
 

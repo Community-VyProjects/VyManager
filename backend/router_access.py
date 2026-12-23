@@ -261,12 +261,14 @@ def plan(config: Config, version: str, row: Row) -> List[Change]:
     GraphQL is lacking when ``service https api graphql`` is absent; one that
     is there is left as it is, whatever its authentication. The SSH change is
     lacking unless the router holds the row's stored key, type and body, under
-    this instance's key name. A change that is not lacking has no commands.
+    this instance's key name, and that key opens (``usable_keypair``): one
+    that does not is replaced when the plan is applied, so the plan is that of
+    a row with no key. A change that is not lacking has no commands.
     """
     https = cast(HTTPSMapper, CommandMapperRegistry.get_mapper("https", version)).parse_config(config)
     changes = [Change(GRAPHQL, not https["api"]["graphql"]["enabled"], graphql_operations(version))]
     if not row.custom_user:
-        body = _key_body(row.keypair)
+        body = _key_body(usable_keypair(row))
         held = (_managed_keys(config) or {}).get(key_name(row.instance_id))
         on_router = (
             body is not None and isinstance(held, dict)
@@ -414,6 +416,9 @@ def _commit(
         if commit_confirm_state.blocking(instance_id) is None:
             raise
         return Failure(COMMIT_CONFIRM_PENDING)
+    except Exception:
+        withdraw()
+        raise
     failure = _commit_failure(outcome)
     if failure is None:
         return outcome
@@ -495,8 +500,12 @@ def _private_key(row: Row) -> Optional[asyncssh.SSHKey]:
         pem = decrypt_private_key(keypair.encrypted_private_key, keypair.nonce, row.instance_id)
         return asyncssh.import_private_key(pem.decode("utf-8"))
     except (ValueError, InvalidTag, asyncssh.KeyImportError):
-        logger.warning("The stored SSH key of instance %s does not open", row.instance_id)
         return None
+
+
+def usable_keypair(row: Row) -> Optional[Keypair]:
+    """The keypair the row stores, if its private key opens (``_private_key``); no device is asked."""
+    return row.keypair if _private_key(row) is not None else None
 
 
 async def _ssh_login(row: Row, private_key: asyncssh.SSHKey, open_conn: Callable[[], Any]) -> Optional[Failure]:
@@ -572,8 +581,10 @@ async def provision(
     the run left it: its SSH username and whether its key is known to work
     are as the writes that found the row made them, else as they were read.
 
-    A row with no key that opens gets one before anything is staged, and a
-    stored key is used again, so a commit whose outcome is not known never
+    A row with no key that opens gets one before anything is staged when the
+    SSH change is accepted; when only the login is asked for, a stored key
+    that does not open fails the SSH step (``KEY_STORAGE``). A stored key
+    that opens is used again, so a commit whose outcome is not known never
     leaves a key on the router that the row does not hold. The login is tried
     when the instance's key is on the router after the run, also when this
     run had nothing to send for it: that is what a retry after a failed login
@@ -590,6 +601,9 @@ async def provision(
         return [api, _failed(COMMIT_STEP, waiting), Step(CONFIRM_STEP, SKIPPED), Step(SSH_STEP, SKIPPED)], row
     wants_key = SSH in accepted and not row.custom_user
     private_key = _private_key(row) if wants_key or (test_ssh and not row.custom_user) else None
+    unopened = private_key is None and row.keypair is not None and not row.custom_user and (wants_key or test_ssh)
+    if unopened:
+        logger.warning("The stored SSH key of instance %s does not open", row.instance_id)
     if wants_key and private_key is None:
         try:
             keypair = Keypair(**generate_keypair(row.instance_id))
@@ -616,6 +630,9 @@ async def provision(
     key = planned.get(SSH)
     applied = commit.status == OK and confirm.status != FAILED
     on_router = key is not None and (not key.needed or (wants_key and applied))
+    if private_key is None and unopened:
+        # Only the login was asked for, so the key was not replaced: there is none to try it with.
+        return [api, commit, confirm, Step(SSH_STEP, FAILED, KEY_STORAGE)], row
     if private_key is None or not on_router:
         return [api, commit, confirm, Step(SSH_STEP, SKIPPED)], row
     failure = await _ssh_login(row, private_key, open_conn)

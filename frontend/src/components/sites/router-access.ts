@@ -55,6 +55,15 @@ export function keyRemovalOffered(row: SshRow): boolean {
   return sshUserKind(row) !== "custom";
 }
 
+/**
+ * Whether the removal option of a delete starts ticked: only when one of the rows it deletes is on
+ * the managed user, which the setup writes as soon as it stores a keypair. A row that never ran the
+ * setup has nothing on its router, and its delete should not wait for a router that may be gone.
+ */
+export function keyRemovalTicked(rows: SshRow[]): boolean {
+  return rows.some((row) => sshUserKind(row) === "managed");
+}
+
 /** An instance whose key a site delete takes off its router first. */
 export interface KeyRemoval {
   id: string;
@@ -86,18 +95,26 @@ export function rowAfterRun(result: RouterAccessResult): SshRow {
  * The SSH line the panel shows for a saved instance; none for a user of the administrator's own.
  * A setup that just ran says more than the row: its failed login is "unavailable" whatever the row
  * holds, and its login that worked is "works". A key marked configured on a row with no username
- * was marked by hand, so no login is claimed for it.
+ * was marked by hand, so no login is claimed for it. Nor for a managed row whose plan lists the SSH
+ * change as needed again (`keyNeeded`): its stored key is gone from the router or does not open.
  */
 export function sshStatus(
   row: SshRow,
   result: Pick<ResultView, "sshFailed" | "sshWorked"> | null,
+  keyNeeded: boolean,
 ): "sshWorks" | "sshKeyMarked" | "sshUnavailable" | null {
   const kind = sshUserKind(row);
   if (kind === "custom") return null;
   if (result?.sshFailed) return "sshUnavailable";
   if (result?.sshWorked) return "sshWorks";
   if (!row.ssh_key_configured) return "sshUnavailable";
-  return kind === "managed" ? "sshWorks" : "sshKeyMarked";
+  if (kind === "unset") return "sshKeyMarked";
+  return keyNeeded ? "sshUnavailable" : "sshWorks";
+}
+
+/** Whether a plan on screen lists the SSH change as needed. */
+export function sshChangeNeeded(plan: PlanView | null): boolean {
+  return plan?.kind === "changes" && plan.changes.some((change) => change.id === "ssh" && change.needed);
 }
 
 /**
@@ -105,7 +122,7 @@ export function sshStatus(
  * and the login has not worked yet, `setUp` before that, and `check` where SSH is not in question.
  */
 export function setupAction(row: SshRow): "setUp" | "retry" | "check" {
-  if (sshStatus(row, null) !== "sshUnavailable") return "check";
+  if (sshStatus(row, null, false) !== "sshUnavailable") return "check";
   return sshUserKind(row) === "managed" ? "retry" : "setUp";
 }
 
