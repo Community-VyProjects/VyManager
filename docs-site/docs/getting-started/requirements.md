@@ -15,7 +15,7 @@ For the standard Docker deployment you need:
 - About 1 GB of free RAM for the three containers (PostgreSQL, backend, frontend)
 - Open ports on the host: 3000 (frontend), 8000 (backend API), 5432 (PostgreSQL, only exposed by the default compose file)
 
-The interactive installer (`install.sh`) supports Ubuntu, Debian, Fedora, CentOS/RHEL/Rocky/Alma, Arch and openSUSE, and installs Docker for you if it is missing.
+The installer (`install.sh`) supports Ubuntu, Debian, Fedora, CentOS/RHEL/Rocky/Alma, Arch and openSUSE, and installs Docker for you if it is missing.
 
 To run the stack on the VyOS router itself, use [`install-vyos.sh`](install-vyos) on the router (download, read, `vbash`). That path does not use Docker Compose. Plan on about 4 GB RAM and persistent disk under `/config/containers/vymanager-postgres`.
 

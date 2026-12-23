@@ -25,7 +25,9 @@ import asyncio
 import contextlib
 import logging
 from dataclasses import dataclass, replace
-from typing import Any, Callable, Dict, Iterator, List, Optional, Protocol, Sequence, Set, Tuple, Union, cast
+from typing import (
+    Any, AsyncContextManager, Callable, Dict, Iterator, List, Optional, Protocol, Sequence, Set, Tuple, Union, cast,
+)
 
 import asyncssh
 import requests
@@ -88,6 +90,10 @@ BUSY = "busy"
 
 Operations = List[Dict[str, Any]]
 Config = Dict[str, Any]
+# Opens a short database connection that may read and write the instance's row, committed when it is left.
+OpenConn = Callable[[], AsyncContextManager[Any]]
+# The columns of an instance row a ``Row`` is made from (``Row.of``).
+ROW_COLUMNS = 'id, host, "sshPort", "sshUsername", "sshPublicKey", "sshEncryptedPrivKey", "sshKeyNonce", "sshKeyConfigured"'
 # What to send to a router, given its config as read with its write lock held; nothing: nothing is sent.
 Decide = Callable[[Config], Operations]
 
@@ -113,6 +119,20 @@ class Row:
     encrypted_private_key: Optional[str]
     key_nonce: Optional[str]
     key_configured: bool
+
+    @classmethod
+    def of(cls, record: Any) -> "Row":
+        """The row of a database record that holds ``ROW_COLUMNS``."""
+        return cls(
+            instance_id=record["id"],
+            host=record["host"],
+            ssh_port=record["sshPort"],
+            ssh_username=record["sshUsername"] or None,
+            public_key=record["sshPublicKey"],
+            encrypted_private_key=record["sshEncryptedPrivKey"],
+            key_nonce=record["sshKeyNonce"],
+            key_configured=bool(record["sshKeyConfigured"]),
+        )
 
     @property
     def custom_user(self) -> bool:
@@ -195,6 +215,50 @@ class Store(Protocol):
     async def clear_key(self, row: Row) -> bool:
         """The row's key is off the router: forget it, and the managed user as the row's SSH user."""
         ...
+
+
+# The row a write is for: still the instance, at the address and with the key and SSH user, the run read.
+_AS_READ = (
+    'id = $1 AND host = $2 AND "sshPort" = $3 '
+    'AND "sshPublicKey" IS NOT DISTINCT FROM $4 AND COALESCE("sshUsername", \'\') = $5'
+)
+
+
+class RowStore:
+    """``Store`` on the instance row: each write is a short unit of work of its own.
+
+    ``unit_of_work`` opens one.
+    """
+
+    def __init__(self, unit_of_work: OpenConn) -> None:
+        self._unit_of_work = unit_of_work
+
+    async def _write(self, row: Row, assignments: str, *values: Optional[str]) -> bool:
+        """Set these columns (parameters from ``$6``) on the row if it is still as ``row`` says."""
+        async with self._unit_of_work() as conn:
+            written = await conn.fetchval(
+                f'UPDATE instances SET {assignments}, "updatedAt" = NOW() WHERE {_AS_READ} RETURNING id',
+                row.instance_id, row.host, row.ssh_port, row.public_key, row.ssh_username or "", *values,
+            )
+        return written is not None
+
+    async def save_keypair(self, row: Row, keypair: Keypair) -> bool:
+        return await self._write(
+            row,
+            '"sshPublicKey" = $6, "sshEncryptedPrivKey" = $7, "sshKeyNonce" = $8, '
+            '"sshKeyConfigured" = false, "sshUsername" = $9',
+            keypair.public_key, keypair.encrypted_private_key, keypair.nonce, MANAGED_USER,
+        )
+
+    async def key_works(self, row: Row) -> bool:
+        return await self._write(row, '"sshKeyConfigured" = true, "sshUsername" = $6', MANAGED_USER)
+
+    async def clear_key(self, row: Row) -> bool:
+        return await self._write(
+            row,
+            '"sshPublicKey" = NULL, "sshEncryptedPrivKey" = NULL, "sshKeyNonce" = NULL, '
+            '"sshKeyConfigured" = false, "sshUsername" = NULL',
+        )
 
 
 # ============================================================================
@@ -508,7 +572,7 @@ def usable_keypair(row: Row) -> Optional[Keypair]:
     return row.keypair if _private_key(row) is not None else None
 
 
-async def _ssh_login(row: Row, private_key: asyncssh.SSHKey, open_conn: Callable[[], Any]) -> Optional[Failure]:
+async def _ssh_login(row: Row, private_key: asyncssh.SSHKey, open_conn: OpenConn) -> Optional[Failure]:
     """Log in as the managed user with the instance's key and hang up; None when that worked."""
     try:
         connection = await asyncio.wait_for(
@@ -569,7 +633,7 @@ async def provision(
     accepted: Sequence[str],
     test_ssh: bool,
     store: Store,
-    open_conn: Callable[[], Any],
+    open_conn: OpenConn,
 ) -> Tuple[List[Step], Row]:
     """Apply the accepted changes the router still lacks, then try the SSH login.
 
@@ -642,6 +706,34 @@ async def provision(
         # Whatever the row is now, it was not told that this key works.
         return [api, commit, confirm, Step(SSH_STEP, FAILED, INSTANCE_CHANGED)], replace(row, key_configured=False)
     return [api, commit, confirm, Step(SSH_STEP, OK)], row.working()
+
+
+async def login_with_stored_key(row: Row, store: Store, open_conn: OpenConn) -> Optional[Failure]:
+    """Try the SSH login with the key the row stores and tell the row when it worked; None, or why it did not.
+
+    For a key that reached the router without a run: the appliance's
+    installer commits the key of its own instance (``appliance_access``).
+    Nothing is asked of the router's API and nothing is sent to it. As in a
+    run, no login is tried while a rollback timer is pending on the router
+    (``_timer_pending``), a stored key that does not open is ``KEY_STORAGE``,
+    and a row edited before it could be told is ``INSTANCE_CHANGED``.
+    ``open_conn`` is as in ``provision``. Only for a row of the managed
+    user: the login is that user's, and a row that is told is given it.
+    """
+    if row.ssh_username != MANAGED_USER:
+        raise ValueError("not a row of the managed user")
+    waiting = _timer_pending(row.instance_id)
+    if waiting is not None:
+        return waiting
+    private_key = _private_key(row)
+    if private_key is None:
+        return Failure(KEY_STORAGE)
+    failure = await _ssh_login(row, private_key, open_conn)
+    if failure is not None:
+        return failure
+    if not await store.key_works(row):
+        return Failure(INSTANCE_CHANGED)
+    return None
 
 
 async def remove(

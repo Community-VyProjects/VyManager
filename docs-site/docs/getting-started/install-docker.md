@@ -17,15 +17,21 @@ If VyManager will reach its routers over the internet, read [Reaching routers fr
 
 To run VyManager on the router (appliance mode), see [On-box VyOS install](install-vyos) instead of Compose.
 
-## Option A: interactive installer
+## Option A: installer
 
-The repository ships an installer script that installs Docker if needed, asks for your URL and ports, generates secrets, writes `/opt/vymanager/docker-compose.yml` and `/opt/vymanager/.env`, and starts the stack:
+The repository ships an installer script that installs Docker if needed, generates secrets, writes `/opt/vymanager/docker-compose.yml` and `/opt/vymanager/.env`, and starts the stack:
 
 ```bash
-sudo bash install.sh
+sudo bash install.sh --defaults
 ```
 
-Run it as root from a clone or download of the repository. After it finishes, open the application URL you entered and continue with [First run](first-run).
+Run it as root from a clone or download of the repository. With `--defaults` the frontend is on port 3000, the backend on 8000, the database user is `vymanager`, and the application URL is `http://<host address>:3000`, where the host address is the one this host reaches other networks from. It asks for the URL when it cannot detect that address, and for nothing else.
+
+Leave the flag off to be asked for the URL, both ports, the database user, and whether to generate the secrets. Do that when the URL is a hostname or behind a reverse proxy.
+
+After it finishes, open the application URL it printed and continue with [First run](first-run).
+
+The script stops when `/opt/vymanager/.env` already exists: a second run would replace the secrets the database and the stored SSH keys were made with. To update an install, see [Upgrades](../operations/upgrades).
 
 ## Option B: manual compose setup
 

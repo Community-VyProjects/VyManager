@@ -1,6 +1,13 @@
 #!/usr/bin/env bash
 # VyManager Installation Script
 # Supports: Ubuntu/Debian, Fedora, CentOS/RHEL, Arch Linux, openSUSE
+#
+#   sudo bash install.sh --defaults
+#
+# --defaults takes the built-in ports and database user, generates the
+# secrets and uses http://<host address>:3000 as the URL without asking.
+# The URL is still asked when the host address cannot be detected.
+# Without it every value is asked.
 set -euo pipefail
 
 # ============================================================================
@@ -19,7 +26,8 @@ MAGENTA='\033[35m'
 # UI Helpers
 # ============================================================================
 banner() {
-  clear
+  # Without a terminal (cloud-init, ssh without a tty) there is nothing to clear.
+  clear 2>/dev/null || true
   echo -e "${CYAN}${BOLD}"
   echo "  ╔═══════════════════════════════════════════════╗"
   echo "  ║             VyManager Installer               ║"
@@ -36,16 +44,19 @@ step()    { echo -e "\n  ${MAGENTA}${BOLD}[$1/$TOTAL_STEPS]${RESET} ${BOLD}$2${R
 
 prompt() {
   local var_name="$1" prompt_text="$2" default="${3:-}"
-  if [[ -n "$default" ]]; then
+  if [[ -n "$default" && $DEFAULTS -eq 1 ]]; then
+    info "${prompt_text}: ${BOLD}${default}${RESET}"
+    input="$default"
+  elif [[ -n "$default" ]]; then
     echo -en "  ${CYAN}?${RESET} ${prompt_text} ${DIM}(${default})${RESET}: "
-    read -r input
+    read -r input || fail "No answer for: ${prompt_text}"
     input="${input:-$default}"
   else
     echo -en "  ${CYAN}?${RESET} ${prompt_text}: "
-    read -r input
+    read -r input || fail "No answer for: ${prompt_text}"
     while [[ -z "$input" ]]; do
       echo -en "  ${RED}!${RESET} This field is required: "
-      read -r input
+      read -r input || fail "No answer for: ${prompt_text}"
     done
   fi
   # Safe assignment without eval
@@ -55,11 +66,11 @@ prompt() {
 prompt_secret() {
   local var_name="$1" prompt_text="$2"
   echo -en "  ${CYAN}?${RESET} ${prompt_text}: "
-  read -rs input
+  read -rs input || fail "No answer for: ${prompt_text}"
   echo
   while [[ -z "$input" ]]; do
     echo -en "  ${RED}!${RESET} This field is required: "
-    read -rs input
+    read -rs input || fail "No answer for: ${prompt_text}"
     echo
   done
   printf -v "$var_name" "%s" "$input"
@@ -70,7 +81,7 @@ prompt_yn() {
   local hint="Y/n"
   [[ "$default" == "n" ]] && hint="y/N"
   echo -en "  ${CYAN}?${RESET} ${prompt_text} ${DIM}(${hint})${RESET}: "
-  read -r input
+  read -r input || true
   input="${input:-$default}"
   [[ "${input,,}" == "y" ]]
 }
@@ -187,16 +198,91 @@ generate_db_pass() {
 }
 
 # ============================================================================
+# Default application URL
+# ============================================================================
+route_source() {
+  # The source address in the output of "ip route get"; nothing when there is none.
+  awk '{ for (i = 1; i < NF; i++) if ($i == "src") { print $(i + 1); exit } }'
+}
+
+host_address() {
+  # The IPv4 address this host reaches other networks from. No packet is sent.
+  ip -4 route get 1.1.1.1 2>/dev/null | route_source || true
+}
+
+default_app_url() {
+  # What the URL prompt offers. With --defaults it is the host's own address,
+  # or nothing when that cannot be detected, so the URL is asked.
+  local address="$1"
+  if [[ $DEFAULTS -ne 1 ]]; then
+    echo "http://localhost:3000"
+  elif [[ -n "$address" ]]; then
+    echo "http://${address}:3000"
+  fi
+}
+
+# ============================================================================
 # Main
 # ============================================================================
 TOTAL_STEPS=6
 INSTALL_DIR="/opt/vymanager"
 REGISTRY="ghcr.io/community-vyprojects/vymanager"
 
+DEFAULTS=0
+MODE=""
+for arg in "$@"; do
+  case "$arg" in
+    --defaults) DEFAULTS=1 ;;
+    --self-test) MODE="$arg" ;;
+    *) fail "Unknown option ${arg}. Usage: sudo bash install.sh [--defaults]" ;;
+  esac
+done
+
+if [[ "$MODE" == "--self-test" ]]; then
+  got="$(DEFAULTS=1; prompt v "Frontend port" "3000" <<<"3001" >/dev/null; echo "$v")"
+  [[ "$got" == "3000" ]] || fail "--defaults should take a default without asking"
+  got="$(DEFAULTS=1; prompt v "Application URL" <<<"https://vym.example.com" >/dev/null; echo "$v")"
+  [[ "$got" == "https://vym.example.com" ]] || fail "--defaults should still ask for a value with no default"
+  got="$(DEFAULTS=0; prompt v "Frontend port" "3000" <<<"3001" >/dev/null; echo "$v")"
+  [[ "$got" == "3001" ]] || fail "without --defaults a default should still be asked"
+  # Each read of a value, at the end of input: errexit is on inside, as it is in a real run.
+  set +e
+  ended=(
+    "$(set -e; DEFAULTS=0; prompt v "Q" "3000" </dev/null 2>&1)"
+    "$(set -e; prompt v "Q" </dev/null 2>&1)"
+    "$(set -e; prompt v "Q" <<<"" 2>&1)"
+    "$(set -e; prompt_secret v "Q" </dev/null 2>&1)"
+    "$(set -e; prompt_secret v "Q" <<<"" 2>&1)"
+  )
+  set -e
+  for got in "${ended[@]}"; do
+    [[ "$got" == *"No answer for: Q"* ]] || fail "a question with no answer should say so and stop"
+  done
+  prompt_yn "Q" "y" </dev/null >/dev/null || fail "a yes/no question with no answer should take its default"
+  if prompt_yn "Q" "n" </dev/null >/dev/null; then fail "a yes/no question with no answer should take its default"; fi
+  got="$(echo "1.1.1.1 via 192.0.2.1 dev eth0 src 192.0.2.10 uid 0" | route_source)"
+  [[ "$got" == "192.0.2.10" ]] || fail "route_source should give the source address"
+  got="$(echo "" | route_source)"
+  [[ -z "$got" ]] || fail "route_source should give nothing without a route"
+  got="$(DEFAULTS=1; default_app_url 192.0.2.10)"
+  [[ "$got" == "http://192.0.2.10:3000" ]] || fail "--defaults should offer the host address as the URL"
+  got="$(DEFAULTS=1; default_app_url "")"
+  [[ -z "$got" ]] || fail "--defaults should offer no URL when the host address is unknown"
+  got="$(DEFAULTS=0; default_app_url 192.0.2.10)"
+  [[ "$got" == "http://localhost:3000" ]] || fail "without --defaults the URL default should be unchanged"
+  echo "self-test ok (--defaults $([[ $DEFAULTS -eq 1 ]] && echo on || echo off))"
+  exit 0
+fi
+
 banner
 
 # Pre-flight checks
 [[ $EUID -ne 0 ]] && fail "Please run as root: ${BOLD}sudo bash install.sh${RESET}"
+
+# A second run would write new secrets over the ones the database and the stored keys were made with.
+if [[ -e "${INSTALL_DIR}/.env" ]]; then
+  fail "VyManager is already installed in ${INSTALL_DIR}. To update it: cd ${INSTALL_DIR} && docker compose pull && docker compose up -d"
+fi
 
 detect_distro
 success "Detected: ${BOLD}${DISTRO}${RESET}"
@@ -217,7 +303,7 @@ step 2 "Configure VyManager"
 # ──────────────────────────────────────────────────────────────────────────────
 info "Answer the following to configure your deployment.\n"
 
-prompt       APP_URL       "Application URL (e.g. https://vymanager.example.com)" "http://localhost:3000"
+prompt       APP_URL       "Application URL (e.g. https://vymanager.example.com)" "$(default_app_url "$(host_address)")"
 prompt       FRONTEND_PORT "Frontend port" "3000"
 prompt       BACKEND_PORT  "Backend port" "8000"
 
@@ -229,7 +315,7 @@ success "PostgreSQL password generated"
 
 divider
 
-if prompt_yn "Generate random secrets automatically?" "y"; then
+if [[ $DEFAULTS -eq 1 ]] || prompt_yn "Generate random secrets automatically?" "y"; then
   AUTH_SECRET=$(generate_secret)
   SSH_KEY=$(generate_hex)
   success "Secrets generated"
@@ -243,7 +329,10 @@ echo
 # ──────────────────────────────────────────────────────────────────────────────
 step 3 "Create installation directory"
 # ──────────────────────────────────────────────────────────────────────────────
+# Both files hold secrets: nothing in the directory is readable by another account.
+umask 077
 mkdir -p "${INSTALL_DIR}"
+chmod 700 "${INSTALL_DIR}"
 success "Created ${INSTALL_DIR}"
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -370,9 +459,6 @@ TRUSTED_ORIGINS=${TRUSTED_ORIGINS}
 DATABASE_URL=${DB_URL}
 EOF
 success ".env"
-
-chmod 600 "${INSTALL_DIR}/.env"
-success "Env file secured (chmod 600)"
 
 # ──────────────────────────────────────────────────────────────────────────────
 step 5 "Pull images & start VyManager"
