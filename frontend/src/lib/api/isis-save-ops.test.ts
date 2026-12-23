@@ -1289,7 +1289,7 @@ describe("zero-padded whole numbers", () => {
     }
   });
 
-  it("remote LFA max-metric", () => {
+  it("remote LFA max-metric: padding is no change, a new value loses its zeros, the range reads the number", () => {
     const stored = iface({
       lfa: { level1_enabled: false, level1_exclude_interfaces: [], level2_enabled: true, level2_exclude_interfaces: [] },
       remote_lfa: {
@@ -1307,7 +1307,7 @@ describe("zero-padded whole numbers", () => {
     assert.equal(isisInterfaceProblem(stored, typed("016777216"), FRR)?.key, "rowRange");
   });
 
-  it("timers and the router ldp-sync holddown", () => {
+  it("timers and the router ldp-sync holddown: padding is no change, new values lose their zeros, the range reads the number", () => {
     const g = global({ lsp_mtu: 1497, spf_interval: 5, ldp_sync: true, ldp_sync_holddown: 10 });
     const form = isisTimersForm(g);
     assert.deepEqual(isisTimersOps(g, { ...form, lsp_mtu: "01497", spf_interval: "005", ldp_sync_holddown: "0010" }), []);
@@ -1320,7 +1320,7 @@ describe("zero-padded whole numbers", () => {
     assert.equal(isisTimersProblem({ ...form, lsp_mtu: "04353" }, LSP15, null)?.label, "lspMtu");
   });
 
-  it("spf-delay-ietf", () => {
+  it("spf-delay-ietf: padding is no change, a new value loses its zeros, the range reads the number", () => {
     const stored = { init_delay: 0, short_delay: 10, long_delay: 20, holddown: 30, time_to_learn: 40 };
     const form = isisSpfDelayForm(stored);
     assert.deepEqual(isisSpfDelayOps(stored, { ...form, init_delay: "00", short_delay: "010" }), []);
@@ -1331,7 +1331,7 @@ describe("zero-padded whole numbers", () => {
     assert.equal(isisSpfDelayProblem({ ...form, holddown: "060001" })?.label, "holddown");
   });
 
-  it("segment routing blocks, depth, prefix SID and node MSD", () => {
+  it("segment routing blocks, depth, prefix SID and node MSD: padding is no change, new values lose their zeros", () => {
     const stored = sr({
       global_block_low: 16000, global_block_high: 23999, maximum_label_depth: 8,
       prefixes: [{

@@ -74,8 +74,12 @@ describe("bgpNeighborInterface", () => {
     assert.equal(check("04294967294"), null);
     assert.equal(check("04294967295")?.key, "neighborModal.interfaceRemoteAsInvalid");
     assert.equal(check("000")?.key, "neighborModal.interfaceRemoteAsInvalid");
-    // A word is not a number and stays as typed.
+    // A word is not a number and stays as typed; so does a peer-group name of digits.
     assert.deepEqual(typed(" internal "), iface({ remote_as: "internal" }));
+    const group = bgpNeighborInterfaceFromForm({ mode: "standard", remoteAs: "", peerGroup: " 007 " });
+    assert.deepEqual(bgpNeighborInterfaceOps("eth1", iface({ peer_group: "7" }), group), [
+      { op: "set_neighbor_interface_peer_group", value: "eth1,007" },
+    ]);
     assert.deepEqual(bgpNeighborInterfaceOps("eth1", iface({ remote_as: "65001" }), typed("")), [
       { op: "delete_neighbor_interface_remote_as", value: "eth1" },
     ]);

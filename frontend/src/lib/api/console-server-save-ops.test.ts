@@ -86,6 +86,14 @@ describe("deviceProblem", () => {
     assert.equal(edit({ sshPort: "" }), null);
     assert.equal(edit({ sshPort: "65535" }), null);
   });
+
+  it("checks the SSH port as the number the save sends, whatever its padding", () => {
+    assert.equal(edit({ sshPort: "00000002300" }), null);
+    assert.equal(edit({ sshPort: "065535" }), null);
+    assert.deepEqual(edit({ sshPort: "065536" }), { key: "sshPortRange", values: RANGE });
+    assert.deepEqual(edit({ sshPort: "000" }), { key: "sshPortRange", values: RANGE });
+    assert.equal(edit({ sshPort: "00000002301" })?.key, "sshPortInUse");
+  });
 });
 
 describe("deviceOps", () => {
@@ -109,6 +117,15 @@ describe("deviceOps", () => {
   it("emits nothing for an untouched or only re-padded edit", () => {
     assert.deepEqual(ops({}), []);
     assert.deepEqual(ops({ alias: " T-a ", description: "rack 1 ", sshPort: "02300" }), []);
+    assert.deepEqual(ops({ sshPort: "00000002300" }), []);
+  });
+
+  it("sends a padded new port without its zeros, and text with a leading zero as typed", () => {
+    assert.deepEqual(ops({ alias: "007", description: "0042", sshPort: "00000002400" }), [
+      { op: "set_device_alias", device: "ttyS1", value: "007" },
+      { op: "set_device_description", device: "ttyS1", value: "0042" },
+      { op: "set_device_ssh_port", device: "ttyS1", value: "2400" },
+    ]);
   });
 
   it("sets a changed leaf without deleting it first", () => {

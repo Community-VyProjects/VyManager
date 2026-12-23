@@ -37,7 +37,7 @@ export type VrfRpkiProblem =
   | { key: "sshIncomplete"; name: string }
   | { key: "range"; field: RpkiRangeField; min: number; max: number; name?: string };
 
-/** Every value as both the save check and the emit read it. */
+/** A text value as both the save check and the emit read it: trimmed. Whole numbers go through `wholeText`. */
 function text(value: string | number | null | undefined): string {
   return value === null || value === undefined ? "" : String(value).trim();
 }

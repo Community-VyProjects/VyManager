@@ -579,6 +579,23 @@ describe("authoritative domains", () => {
     );
   });
 
+  it("a text leaf of digits with a leading zero is sent as typed", () => {
+    const rule = AUTH.records.naptr[0].rules[0].rule;
+    const entry = AUTH.records.srv[0].entries[0].entry;
+    assert.deepEqual(
+      authDomainOps(AUTH, auth((d) => {
+        d.records.naptr[0].rules[0].service = "007";
+        d.records.naptr[0].rules[0].replacement = "0042";
+        d.records.srv[0].entries[0].hostname = "007";
+      })),
+      [
+        { op: "set_auth_naptr_rule_service", value: `lan,sip,${rule},007` },
+        { op: "set_auth_naptr_rule_replacement", value: `lan,sip,${rule},0042` },
+        { op: "set_auth_srv_entry_hostname", value: `lan,_sip._tcp,${entry},007` },
+      ],
+    );
+  });
+
   it("a loaded NAPTR rule or SRV entry with a padded tag id is named as stored", () => {
     const rule = AUTH.records.naptr[0].rules[0];
     const entry = AUTH.records.srv[0].entries[0];

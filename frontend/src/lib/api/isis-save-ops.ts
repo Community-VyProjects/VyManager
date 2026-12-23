@@ -26,7 +26,8 @@ type Op = BatchOperation;
 type Scalar = string | number | null | undefined;
 
 // ============================================================================
-// Normalizers. The save checks and the emit read every value through these.
+// Normalizers. The save checks and the emit read text and blank tests through these;
+// whole numbers go through the shared wholeText / wholeOrNull / wholeLeaf.
 // ============================================================================
 
 export function isisText(value: Scalar): string {

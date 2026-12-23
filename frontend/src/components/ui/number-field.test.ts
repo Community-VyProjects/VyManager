@@ -222,15 +222,16 @@ describe("shared range check", () => {
   it("checks a BGP route distinguisher or target with the shared range check", () => {
     const source = read("src/lib/api/bgp-save-ops.ts");
     assert.doesNotMatch(source, /function u32\b/);
-    // No number compared with a bound in either operand order (an arrow's `=>` is not a compare), and
-    // no digit cap: the whole-number test and both bounds are the shared helper's.
-    const compare = /(Number|parseInt|parseWhole)\([^)]*\)\s*[<>]=?|(?<!=)[<>]=?\s*(Number|parseInt|parseWhole)\(|(\\d|\[0-9\])\{1,/;
-    assert.doesNotMatch(source, compare);
-    for (const copy of ["Number(v) <= max", "max >= parseInt(v, 10)", "parseWhole(x) <= max", "/^[0-9]{1,10}$/", "/^\\d{1,10}$/"]) {
-      assert.match(copy, compare, copy);
+    // The function reads no number itself (no Number, parseInt, parseWhole, unary plus or digit cap):
+    // the whole-number test and both bounds of each part are the shared helper's.
+    const body = /export function isRdOrRouteTarget\([\s\S]*?\n}\n/.exec(source)?.[0] ?? "";
+    assert.ok(body.length > 0);
+    const own = /\b(Number|parseInt|parseWhole|parseFloat)\(|[(=,?:]\s*\+\w|(\\d|\[0-9\])\{\d/;
+    assert.doesNotMatch(body, own);
+    assert.equal(body.match(/\binRange\(/g)?.length, 4);
+    for (const copy of ["Number(v) <= max", "const n = Number(v);", "max >= parseInt(v, 10)", "parseWhole(x) <= max", "(+v <= max)", "/^[0-9]{1,10}$/", "/^\\d{1,10}$/"]) {
+      assert.match(copy, own, copy);
     }
-    assert.doesNotMatch("rows.sort((a, b) => Number(a) - Number(b)).map((v) => Number(v))", compare);
-    assert.match(source, /if \(!inRange\(head, U32\)\) return false;\n\s*return inRange\(tail, inRange\(head, U16\) \? U32 : U16\);/);
   });
 });
 
@@ -247,14 +248,14 @@ describe("shared whole-number normalizer", () => {
 
   // The shapes of a private copy:
   const COPIES = [
-    // `String(Number(x))` behind a digit test of the same value;
-    /\.test\((\w+)\) \? String\(Number\(\1\)\)/,
+    // a number turned back into text behind a digit test (a ternary or an `if`, any argument);
+    /\.test\([^;]*?\)\)? (\? |return )String\((Number|parseInt)\(/,
     // `parseWhole(x)` turned back into text when it is a number;
     /Number\.isNaN\((\w+)\) \? [^:]+ : String\(\1\)/,
     // a regex that removes leading zeros;
-    /replace\(\/\^0[+*]/,
-    // a function whose whole body renames the shared helper (with a trim or `String()` at most);
-    /\{\s*return whole(Text|OrNull)\((\w+\()?\w+(\.trim\(\))?\)?\)( \|\| null)?;\s*\}/,
+    /replace\(\/\^\(?0[+*]/,
+    // a function whose whole body renames the shared helper (with a trim, `String()` or `?? ""` at most);
+    /\{\s*return whole(Text|OrNull)\((\w+\()?\w+(\.trim\(\)| \?\? "")?\)?\)( \|\| null)?;\s*\}/,
     // the same rename as an arrow or an alias;
     /const \w+ = (\([^)]*\)[^=]*=> whole(Text|OrNull)\((\w+\()?\w+(\.trim\(\))?\)?\)( \|\| null)?|whole(Text|OrNull));/,
     // the helpers declared again, as a function or an arrow.
@@ -279,7 +280,7 @@ describe("shared whole-number normalizer", () => {
     for (const file of CALLERS) assert.match(read(file), /\b(wholeText|wholeOrNull|wholeLeaf)\(/, file);
   });
 
-  it("is declared once, with no copy under another name anywhere in lib or components", () => {
+  it("is declared once, with none of the known copy shapes anywhere in lib or components", () => {
     const files = [...sources("src/lib"), ...sources("src/components")];
     assert.ok(files.length > 500);
     for (const file of files) {
@@ -314,6 +315,11 @@ describe("shared whole-number normalizer", () => {
       'function teNumber(value: string): string {\n  return wholeText(value.trim());\n}',
       'const ospfWhole = (v: Scalar) => wholeText(v);',
       'const whole = (v: string): string | null => wholeOrNull(v.trim());',
+      'return /^\\d+$/.test(t) ? String(parseInt(t, 10)) : t;',
+      'if (/^\\d+$/.test(t)) return String(Number(t));',
+      'return /^\\d+$/.test(v.trim()) ? String(Number(v.trim())) : v.trim();',
+      'return text.replace(/^(0+)(?=\\d)/, "");',
+      'function whole(value: Scalar): string {\n  return wholeText(String(value ?? ""));\n}',
       'export const ospfWhole = wholeText;',
     ];
     for (const copy of copies) assert.ok(COPIES.some((shape) => shape.test(copy)), copy);

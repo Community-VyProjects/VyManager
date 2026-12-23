@@ -343,7 +343,7 @@ describe("padded whole numbers", () => {
     ]);
   });
 
-  it("sends an SSH user name, key and cache name of digits with a leading zero as typed", () => {
+  it("sends an SSH user name and key of digits with a leading zero as typed, and keeps `1` and `01` two caches", () => {
     const edited = loaded();
     edited.caches[0].sshUsername = "007";
     edited.caches[0].sshKey = "0042";

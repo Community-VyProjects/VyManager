@@ -186,6 +186,14 @@ describe("padded numbers: the check and the emit read one text", () => {
   const ifaceCheck = (fields: Partial<TeInterfaceFields>, caps: TrafficEngineeringCapabilities | null = CAPS) =>
     teInterfaceProblem(iface({ name: "eth2", ...fields }), null, [ETH0, ETH1], caps);
 
+  it("a group name of digits with a leading zero is text: checked and sent as typed", () => {
+    assert.equal(adminGroupProblem({ name: "007", bitPosition: "5" }, null, GROUPS, CAPS), null);
+    assert.deepEqual(adminGroupOps(null, { name: " 007 ", bitPosition: "05" }), [
+      { op: "set_admin_group", value: "007" },
+      { op: "set_admin_group_bit_position", value: "007,5" },
+    ]);
+  });
+
   it("an 11-character padded value in range passes and is sent without its zeros", () => {
     assert.equal(bitCheck("00000000005"), null);
     assert.deepEqual(adminGroupOps(null, { name: "bronze", bitPosition: "00000000005" }), [

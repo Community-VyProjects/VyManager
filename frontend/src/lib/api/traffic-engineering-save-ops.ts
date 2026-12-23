@@ -44,7 +44,7 @@ export type TeProblem =
   | { key: "numberInvalid"; field: TeRangeKey }
   | { key: "range"; field: TeRangeKey; min: number; max: number };
 
-/** A value as the check and the emit read it: trimmed, "" when unset. */
+/** A name as the check and the emit read it, and a loaded value as its form field: trimmed, "" when unset. */
 export function teText(value: string | number | null | undefined): string {
   return value === null || value === undefined ? "" : String(value).trim();
 }
