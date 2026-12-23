@@ -24,10 +24,11 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Loader2, Server } from "lucide-react";
+import { ChevronDown, ChevronRight, Loader2, Server } from "lucide-react";
 import type { Instance, Site } from "@/lib/api/session";
 import { answeredMessage } from "@/lib/api-error";
 import { useSession } from "@/lib/auth-client";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { SSHKeySetup } from "@/components/monitoring/SSHKeySetup";
 import { modalIsEdit, modalWriteKind } from "@/lib/modal-mode";
@@ -47,6 +48,7 @@ import {
   httpConfirmRequired,
   httpWarningShown,
   sshKeyGenerationBlock,
+  sshUsernameUnsaved,
   submitInstanceCreate,
   submitInstanceUpdate,
   validateInstanceCreate,
@@ -57,6 +59,8 @@ import {
 import { ApiCertificatePin } from "./ApiCertificatePin";
 import { HttpWarning } from "./HttpWarning";
 import { PrepareRouterBlock } from "./PrepareRouterBlock";
+import { RouterAccessPanel } from "./RouterAccessPanel";
+import { sshUserKind } from "./router-access";
 
 interface InstanceModalProps {
   open: boolean;
@@ -67,7 +71,10 @@ interface InstanceModalProps {
   initialTab?: InstanceEditorTab;
 }
 
-/** Create or edit an instance. The draft is seeded when the dialog mounts: each caller mounts a new one per open. */
+/**
+ * Create or edit an instance. The draft is seeded when the dialog mounts: each caller mounts a new
+ * one per open. Once an instance is created the dialog goes on to its router's setup.
+ */
 export function InstanceModal({
   open,
   onOpenChange,
@@ -92,12 +99,23 @@ export function InstanceModal({
   const [loading, setLoading] = useState(false);
   // The SSH key setup is generating, installing or deleting a key.
   const [keyBusy, setKeyBusy] = useState(false);
+  // The router's setup is committing its changes or trying the SSH login.
+  const [routerBusy, setRouterBusy] = useState(false);
+  // The router's setup ran: it may have changed the instance's SSH fields.
+  const [routerChanged, setRouterChanged] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const busy = loading || keyBusy;
+  const busy = loading || keyBusy || routerBusy;
+  // The instance this dialog created: its router's setup is shown in place of the form.
+  const [added, setAdded] = useState<Instance | null>(null);
+  // The SSH username and the manual key setup: open for an instance that has an SSH user or key of its own.
+  const [advancedOpen, setAdvancedOpen] = useState(() => !!existing && sshUserKind(existing) !== "managed");
 
-  // A save or a key install in flight keeps the dialog open, so its failure is still shown.
+  // A save, a key install or a router setup in flight keeps the dialog open, so its failure is still shown.
   const handleOpenChange = (next: boolean) => {
     if (!next && busy) return;
+    // Read again only now: the draft is diffed against the row it was seeded from, and a row re-read under
+    // the open dialog would make an SSH username the setup wrote look like one the user cleared.
+    if (!next && routerChanged) onSuccess();
     onOpenChange(next);
   };
 
@@ -120,13 +138,16 @@ export function InstanceModal({
     setError(null);
 
     try {
+      let created: Instance | null = null;
       if (write.kind === "update" && existing) {
         await submitInstanceUpdate(existing, draft);
       } else if (site) {
-        await submitInstanceCreate(draft, site.id);
+        created = await submitInstanceCreate(draft, site.id);
       }
       onSuccess();
-      onOpenChange(false);
+      // Only a System Administrator gets this far: the create route refuses anyone else, as the setup's routes do.
+      if (created) setAdded(created);
+      else onOpenChange(false);
     } catch (err) {
       setError(
         answeredMessage(err, isEdit ? t("instanceModal.updateFailed") : t("instanceModal.createFailed")),
@@ -155,242 +176,246 @@ export function InstanceModal({
               <Server className="h-5 w-5 text-primary" />
             </div>
             <div>
-              <DialogTitle>{isEdit ? t("instanceModal.editTitle") : t("instanceModal.createTitle")}</DialogTitle>
+              <DialogTitle>
+                {added
+                  ? t("routerAccess.title")
+                  : isEdit
+                    ? t("instanceModal.editTitle")
+                    : t("instanceModal.createTitle")}
+              </DialogTitle>
               <DialogDescription>
-                {isEdit
-                  ? t("instanceModal.editDescription")
-                  : site
-                    ? t("instanceModal.createDescriptionToSite", { site: site.name })
-                    : t("instanceModal.createDescription")}
+                {added
+                  ? t("routerAccess.addedDescription", { name: added.name })
+                  : isEdit
+                    ? t("instanceModal.editDescription")
+                    : site
+                      ? t("instanceModal.createDescriptionToSite", { site: site.name })
+                      : t("instanceModal.createDescription")}
               </DialogDescription>
             </div>
           </div>
         </DialogHeader>
 
-        {/* `min-w-0`: a grid item and a fieldset start at min-content width, and the key setup's commands do not wrap. */}
-        <form onSubmit={handleSubmit} className="min-w-0 space-y-4">
-          <fieldset disabled={loading} className="min-w-0">
-            <Tabs defaultValue={initialTab} className="w-full">
-              {/* A tab change unmounts the panel left: none while a save or a key change runs. */}
-              <TabsList className="grid w-full grid-cols-3">
-                <TabsTrigger value="basic" disabled={busy}>{t("instanceModal.tabBasic")}</TabsTrigger>
-                <TabsTrigger value="connection" disabled={busy}>{t("instanceModal.tabConnection")}</TabsTrigger>
-                <TabsTrigger value="ssh" disabled={busy}>{t("instanceModal.tabSsh")}</TabsTrigger>
-              </TabsList>
+        {added ? (
+          <RouterAccessPanel
+            instanceId={added.id}
+            onChanged={() => setRouterChanged(true)}
+            onBusyChange={setRouterBusy}
+            onClose={() => handleOpenChange(false)}
+          />
+        ) : (
+          // `min-w-0`: a grid item and a fieldset start at min-content width, and the key setup's commands do not wrap.
+          <form onSubmit={handleSubmit} className="min-w-0 space-y-4">
+            <fieldset disabled={loading} className="min-w-0">
+              <Tabs defaultValue={initialTab} className="w-full">
+                {/* A tab change unmounts the panel left: none while a save or a key change runs. */}
+                <TabsList className="grid w-full grid-cols-3">
+                  <TabsTrigger value="basic" disabled={busy}>{t("instanceModal.tabBasic")}</TabsTrigger>
+                  <TabsTrigger value="connection" disabled={busy}>{t("instanceModal.tabConnection")}</TabsTrigger>
+                  <TabsTrigger value="ssh" disabled={busy}>{t("instanceModal.tabSsh")}</TabsTrigger>
+                </TabsList>
 
-              <TabsContent value="basic" className="space-y-4 mt-4">
-                <div className="space-y-2">
-                  <Label htmlFor="instance-name" className="required">
-                    {t("instanceModal.nameLabel")}
-                  </Label>
-                  <Input
-                    id="instance-name"
-                    value={draft.name}
-                    onChange={(e) => patch({ name: e.target.value })}
-                    placeholder={t("instanceModal.namePlaceholder")}
-                    required
-                  />
-                </div>
-
-                <div className="space-y-2">
-                  <Label htmlFor="instance-description">{t("descriptionOptional")}</Label>
-                  <Textarea
-                    id="instance-description"
-                    value={draft.description}
-                    onChange={(e) => patch({ description: e.target.value })}
-                    rows={2}
-                  />
-                </div>
-
-                <div className="space-y-2">
-                  <Label htmlFor="instance-vyos-version">{t("instanceModal.vyosVersion")}</Label>
-                  <Select
-                    value={draft.vyosVersion}
-                    onValueChange={(value) => patch({ vyosVersion: value })}
-                    disabled={loading}
-                  >
-                    <SelectTrigger id="instance-vyos-version">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="1.4">VyOS 1.4</SelectItem>
-                      <SelectItem value="1.5">VyOS 1.5</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                <div className="flex items-center space-x-2">
-                  <Checkbox
-                    id="instance-is-active"
-                    checked={draft.isActive}
-                    onCheckedChange={(checked) => patch({ isActive: checked as boolean })}
-                    disabled={loading}
-                  />
-                  <Label htmlFor="instance-is-active" className="cursor-pointer">
-                    {t("instanceModal.isActive")}
-                  </Label>
-                </div>
-
-                <div className="space-y-3 rounded-lg border p-3">
-                  <div className="flex items-center space-x-2">
-                    <Checkbox
-                      id="instance-commit-confirm"
-                      checked={draftCommitConfirmEnabled(draft)}
-                      onCheckedChange={(checked) =>
-                        patch({ commitConfirmEnabled: checked as boolean })
-                      }
-                      disabled={loading || !commitConfirmSupported(draft.vyosVersion)}
+                <TabsContent value="basic" className="space-y-4 mt-4">
+                  <div className="space-y-2">
+                    <Label htmlFor="instance-name" className="required">
+                      {t("instanceModal.nameLabel")}
+                    </Label>
+                    <Input
+                      id="instance-name"
+                      value={draft.name}
+                      onChange={(e) => patch({ name: e.target.value })}
+                      placeholder={t("instanceModal.namePlaceholder")}
+                      required
                     />
-                    <div>
-                      <Label htmlFor="instance-commit-confirm" className="cursor-pointer">
-                        {t("instanceModal.commitConfirmEnable")}
-                      </Label>
-                      <p className="text-xs text-muted-foreground">
-                        {!commitConfirmSupported(draft.vyosVersion)
-                          ? t("instanceModal.commitConfirmUnsupported")
-                          : t("instanceModal.commitConfirmHint")}
-                      </p>
-                    </div>
                   </div>
-                  {draftCommitConfirmEnabled(draft) && (
-                    <div className="flex items-center gap-3 pl-6">
-                      <NumberField
-                        id="instance-commit-confirm-minutes"
-                        label={t("instanceModal.confirmWindow")}
-                        value={draft.commitConfirmMinutes}
-                        onChange={(commitConfirmMinutes) => patch({ commitConfirmMinutes })}
-                        range={INSTANCE_RANGES.commitConfirmMinutes}
-                        className="flex items-center gap-3"
-                        labelClassName="whitespace-nowrap text-sm"
-                        inputClassName="w-20"
-                      />
-                      <span className="text-sm text-muted-foreground">{t("instanceModal.minutes")}</span>
-                    </div>
-                  )}
-                </div>
-              </TabsContent>
-
-              <TabsContent value="connection" className="space-y-4 mt-4">
-                <div className="space-y-2">
-                  <Label htmlFor="instance-host" className="required">
-                    {t("host")}
-                  </Label>
-                  <Input
-                    id="instance-host"
-                    value={draft.host}
-                    onChange={(e) => patch({ host: e.target.value })}
-                    placeholder={t("instanceModal.hostPlaceholder")}
-                    required
-                  />
-                </div>
-
-                <NumberField
-                  id="instance-port"
-                  label={t("instanceModal.apiPort")}
-                  value={draft.port}
-                  onChange={(port) => patch({ port })}
-                  range={INSTANCE_RANGES.port}
-                />
-
-                <div className={isEdit ? "rounded-lg border border-border bg-muted/50 p-4 space-y-3" : "space-y-4"}>
-                  {isEdit && <p className="text-sm font-medium">{t("instanceModal.updateCredentials")}</p>}
 
                   <div className="space-y-2">
-                    <Label htmlFor="instance-protocol">{t("instanceModal.protocol")}</Label>
+                    <Label htmlFor="instance-description">{t("descriptionOptional")}</Label>
+                    <Textarea
+                      id="instance-description"
+                      value={draft.description}
+                      onChange={(e) => patch({ description: e.target.value })}
+                      rows={2}
+                    />
+                  </div>
+
+                  <div className="space-y-2">
+                    <Label htmlFor="instance-vyos-version">{t("instanceModal.vyosVersion")}</Label>
                     <Select
-                      value={draft.protocol}
-                      onValueChange={(value) => patch({ protocol: value })}
+                      value={draft.vyosVersion}
+                      onValueChange={(value) => patch({ vyosVersion: value })}
                       disabled={loading}
                     >
-                      <SelectTrigger id="instance-protocol">
+                      <SelectTrigger id="instance-vyos-version">
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="https">HTTPS</SelectItem>
-                        <SelectItem value="http">HTTP</SelectItem>
+                        <SelectItem value="1.4">VyOS 1.4</SelectItem>
+                        <SelectItem value="1.5">VyOS 1.5</SelectItem>
                       </SelectContent>
                     </Select>
                   </div>
 
-                  {httpWarningShown(draft) && (
-                    <HttpWarning
-                      confirmRequired={httpConfirmRequired(draft, existing)}
-                      confirmed={httpConfirmed}
-                      onConfirmedChange={(ticked) => setHttpConfirmedHost(httpConfirmedHostAfter(ticked, draft))}
-                      disabled={loading}
-                    />
-                  )}
-
-                  <div className="space-y-2">
-                    <Label htmlFor="instance-api-key" className={isEdit ? undefined : "required"}>
-                      {isEdit ? t("instanceModal.newApiKey") : t("instanceModal.apiKey")}
-                    </Label>
-                    <Input
-                      id="instance-api-key"
-                      type="password"
-                      autoComplete="new-password"
-                      value={draft.apiKey}
-                      onChange={(e) => patch({ apiKey: e.target.value })}
-                      placeholder={isEdit ? t("instanceModal.apiKeyKeepPlaceholder") : undefined}
-                      required={!isEdit}
-                    />
-                  </div>
-
-                  {!isEdit && (
-                    <PrepareRouterBlock
-                      vyosVersion={draft.vyosVersion}
-                      apiKey={draft.apiKey}
-                      generated={generated}
-                      onGenerate={(next) => {
-                        setGenerated(next);
-                        patch({ apiKey: next.key });
-                      }}
-                    />
-                  )}
-
                   <div className="flex items-center space-x-2">
                     <Checkbox
-                      id="instance-verify-ssl"
-                      checked={draft.verifySsl}
-                      onCheckedChange={(checked) => patch({ verifySsl: checked as boolean })}
+                      id="instance-is-active"
+                      checked={draft.isActive}
+                      onCheckedChange={(checked) => patch({ isActive: checked as boolean })}
                       disabled={loading}
                     />
-                    <Label htmlFor="instance-verify-ssl" className="cursor-pointer">
-                      {t("instanceModal.verifySsl")}
+                    <Label htmlFor="instance-is-active" className="cursor-pointer">
+                      {t("instanceModal.isActive")}
                     </Label>
                   </div>
-                </div>
 
-                <NumberField
-                  id="instance-timeout"
-                  label={t("instanceModal.timeout")}
-                  value={draft.timeout}
-                  onChange={(timeout) => patch({ timeout })}
-                  range={INSTANCE_RANGES.timeout}
-                />
-
-                {/* Pinned only where no CA vouches for the certificate: HTTPS with "Verify SSL" off, as saved. */}
-                {isAdmin && existing && existing.protocol === "https" && !existing.verify_ssl && (
-                  <div className="border-t pt-4 space-y-3">
-                    <p className="text-sm font-medium">{t("apiCertificate.title")}</p>
-                    <ApiCertificatePin key={existing.id} instanceId={existing.id} instanceName={existing.name} />
+                  <div className="space-y-3 rounded-lg border p-3">
+                    <div className="flex items-center space-x-2">
+                      <Checkbox
+                        id="instance-commit-confirm"
+                        checked={draftCommitConfirmEnabled(draft)}
+                        onCheckedChange={(checked) =>
+                          patch({ commitConfirmEnabled: checked as boolean })
+                        }
+                        disabled={loading || !commitConfirmSupported(draft.vyosVersion)}
+                      />
+                      <div>
+                        <Label htmlFor="instance-commit-confirm" className="cursor-pointer">
+                          {t("instanceModal.commitConfirmEnable")}
+                        </Label>
+                        <p className="text-xs text-muted-foreground">
+                          {!commitConfirmSupported(draft.vyosVersion)
+                            ? t("instanceModal.commitConfirmUnsupported")
+                            : t("instanceModal.commitConfirmHint")}
+                        </p>
+                      </div>
+                    </div>
+                    {draftCommitConfirmEnabled(draft) && (
+                      <div className="flex items-center gap-3 pl-6">
+                        <NumberField
+                          id="instance-commit-confirm-minutes"
+                          label={t("instanceModal.confirmWindow")}
+                          value={draft.commitConfirmMinutes}
+                          onChange={(commitConfirmMinutes) => patch({ commitConfirmMinutes })}
+                          range={INSTANCE_RANGES.commitConfirmMinutes}
+                          className="flex items-center gap-3"
+                          labelClassName="whitespace-nowrap text-sm"
+                          inputClassName="w-20"
+                        />
+                        <span className="text-sm text-muted-foreground">{t("instanceModal.minutes")}</span>
+                      </div>
+                    )}
                   </div>
-                )}
-              </TabsContent>
+                </TabsContent>
 
-              <TabsContent value="ssh" className="space-y-4 mt-4">
-                <div className={isEdit ? "grid grid-cols-2 gap-4" : "space-y-4"}>
+                <TabsContent value="connection" className="space-y-4 mt-4">
                   <div className="space-y-2">
-                    <Label htmlFor="instance-ssh-username">{t("instanceModal.sshUsername")}</Label>
+                    <Label htmlFor="instance-host" className="required">
+                      {t("host")}
+                    </Label>
                     <Input
-                      id="instance-ssh-username"
-                      value={draft.sshUsername}
-                      onChange={(e) => patch({ sshUsername: e.target.value })}
-                      placeholder={tc("defaultPlaceholder", { value: "vyos" })}
-                      // The key being installed goes to the saved username: it stays as it is meanwhile.
-                      disabled={keyBusy}
+                      id="instance-host"
+                      value={draft.host}
+                      onChange={(e) => patch({ host: e.target.value })}
+                      placeholder={t("instanceModal.hostPlaceholder")}
+                      required
                     />
                   </div>
+
+                  <NumberField
+                    id="instance-port"
+                    label={t("instanceModal.apiPort")}
+                    value={draft.port}
+                    onChange={(port) => patch({ port })}
+                    range={INSTANCE_RANGES.port}
+                  />
+
+                  <div className={isEdit ? "rounded-lg border border-border bg-muted/50 p-4 space-y-3" : "space-y-4"}>
+                    {isEdit && <p className="text-sm font-medium">{t("instanceModal.updateCredentials")}</p>}
+
+                    <div className="space-y-2">
+                      <Label htmlFor="instance-protocol">{t("instanceModal.protocol")}</Label>
+                      <Select
+                        value={draft.protocol}
+                        onValueChange={(value) => patch({ protocol: value })}
+                        disabled={loading}
+                      >
+                        <SelectTrigger id="instance-protocol">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="https">HTTPS</SelectItem>
+                          <SelectItem value="http">HTTP</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+
+                    {httpWarningShown(draft) && (
+                      <HttpWarning
+                        confirmRequired={httpConfirmRequired(draft, existing)}
+                        confirmed={httpConfirmed}
+                        onConfirmedChange={(ticked) => setHttpConfirmedHost(httpConfirmedHostAfter(ticked, draft))}
+                        disabled={loading}
+                      />
+                    )}
+
+                    <div className="space-y-2">
+                      <Label htmlFor="instance-api-key" className={isEdit ? undefined : "required"}>
+                        {isEdit ? t("instanceModal.newApiKey") : t("instanceModal.apiKey")}
+                      </Label>
+                      <Input
+                        id="instance-api-key"
+                        type="password"
+                        autoComplete="new-password"
+                        value={draft.apiKey}
+                        onChange={(e) => patch({ apiKey: e.target.value })}
+                        placeholder={isEdit ? t("instanceModal.apiKeyKeepPlaceholder") : undefined}
+                        required={!isEdit}
+                      />
+                    </div>
+
+                    {!isEdit && (
+                      <PrepareRouterBlock
+                        vyosVersion={draft.vyosVersion}
+                        apiKey={draft.apiKey}
+                        generated={generated}
+                        onGenerate={(next) => {
+                          setGenerated(next);
+                          patch({ apiKey: next.key });
+                        }}
+                      />
+                    )}
+
+                    <div className="flex items-center space-x-2">
+                      <Checkbox
+                        id="instance-verify-ssl"
+                        checked={draft.verifySsl}
+                        onCheckedChange={(checked) => patch({ verifySsl: checked as boolean })}
+                        disabled={loading}
+                      />
+                      <Label htmlFor="instance-verify-ssl" className="cursor-pointer">
+                        {t("instanceModal.verifySsl")}
+                      </Label>
+                    </div>
+                  </div>
+
+                  <NumberField
+                    id="instance-timeout"
+                    label={t("instanceModal.timeout")}
+                    value={draft.timeout}
+                    onChange={(timeout) => patch({ timeout })}
+                    range={INSTANCE_RANGES.timeout}
+                  />
+
+                  {/* Pinned only where no CA vouches for the certificate: HTTPS with "Verify SSL" off, as saved. */}
+                  {isAdmin && existing && existing.protocol === "https" && !existing.verify_ssl && (
+                    <div className="border-t pt-4 space-y-3">
+                      <p className="text-sm font-medium">{t("apiCertificate.title")}</p>
+                      <ApiCertificatePin key={existing.id} instanceId={existing.id} instanceName={existing.name} />
+                    </div>
+                  )}
+                </TabsContent>
+
+                <TabsContent value="ssh" className="space-y-4 mt-4">
                   <NumberField
                     id="instance-ssh-port"
                     label={t("instanceModal.sshPort")}
@@ -398,54 +423,98 @@ export function InstanceModal({
                     onChange={(sshPort) => patch({ sshPort })}
                     range={INSTANCE_RANGES.port}
                   />
-                </div>
 
-                {isEdit && existing && !sessionPending && (
-                  <div className="border-t pt-4 space-y-3">
-                    <p className="text-sm font-medium">{t("instanceModal.sshKey")}</p>
-                    {isAdmin ? (
-                      <SSHKeySetup
+                  {isAdmin && existing && !sessionPending && (
+                    // One change at a time: the router's setup waits for a key change, and the key setup below for it.
+                    <fieldset disabled={keyBusy} className="min-w-0 border-t pt-4 space-y-3">
+                      <p className="text-sm font-medium">{t("routerAccess.title")}</p>
+                      <RouterAccessPanel
                         key={existing.id}
                         instanceId={existing.id}
-                        instanceName={existing.name}
-                        sshUsername={existing.ssh_username}
-                        generationBlocked={keyGenerationBlock && t(`instanceModal.${keyGenerationBlock}`)}
-                        onBusyChange={setKeyBusy}
+                        saved={existing}
+                        blocked={
+                          sshUsernameUnsaved(existing.ssh_username, draft.sshUsername)
+                            ? t("routerAccess.saveUsernameFirst")
+                            : null
+                        }
+                        onChanged={() => setRouterChanged(true)}
+                        onBusyChange={setRouterBusy}
                       />
-                    ) : (
-                      <p className="text-sm text-muted-foreground">{t("instanceModal.sshKeyAdminOnly")}</p>
-                    )}
-                  </div>
+                    </fieldset>
+                  )}
+
+                  <Collapsible open={advancedOpen} onOpenChange={setAdvancedOpen} className="border-t pt-2">
+                    {/* Closing it unmounts the key setup: not while a change runs. */}
+                    <CollapsibleTrigger asChild>
+                      <Button type="button" variant="ghost" size="sm" className="px-1" disabled={busy}>
+                        {advancedOpen ? <ChevronDown className="h-4 w-4 mr-1" /> : <ChevronRight className="h-4 w-4 mr-1" />}
+                        {t("instanceModal.advanced")}
+                      </Button>
+                    </CollapsibleTrigger>
+                    <CollapsibleContent asChild>
+                      <fieldset disabled={routerBusy} className="min-w-0 space-y-4 pt-2">
+                        <div className="space-y-2">
+                          <Label htmlFor="instance-ssh-username">{t("instanceModal.sshUsername")}</Label>
+                          <Input
+                            id="instance-ssh-username"
+                            value={draft.sshUsername}
+                            onChange={(e) => patch({ sshUsername: e.target.value })}
+                            placeholder={tc("defaultPlaceholder", { value: "vyos" })}
+                            // The key being installed goes to the saved username: it stays as it is meanwhile.
+                            disabled={keyBusy}
+                          />
+                        </div>
+
+                        {isEdit && existing && !sessionPending && (
+                          <div className="border-t pt-4 space-y-3">
+                            <p className="text-sm font-medium">{t("instanceModal.sshKey")}</p>
+                            {isAdmin ? (
+                              <SSHKeySetup
+                                key={existing.id}
+                                instanceId={existing.id}
+                                instanceName={existing.name}
+                                sshUsername={existing.ssh_username}
+                                generationBlocked={keyGenerationBlock && t(`instanceModal.${keyGenerationBlock}`)}
+                                onBusyChange={setKeyBusy}
+                              />
+                            ) : (
+                              <p className="text-sm text-muted-foreground">{t("instanceModal.sshKeyAdminOnly")}</p>
+                            )}
+                          </div>
+                        )}
+                      </fieldset>
+                    </CollapsibleContent>
+                  </Collapsible>
+                </TabsContent>
+              </Tabs>
+            </fieldset>
+
+            <FormErrorLine message={error} />
+
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => handleOpenChange(false)}
+                disabled={busy}
+              >
+                {tc("cancel")}
+              </Button>
+              <Button type="submit" disabled={busy}>
+                {loading ? (
+                  <>
+                    <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                    {isEdit ? tc("saving") : tc("creating")}
+                  </>
+                ) : isEdit ? (
+                  tc("saveChanges")
+                ) : (
+                  t("instanceModal.createButton")
                 )}
-              </TabsContent>
-            </Tabs>
-          </fieldset>
-
-          <FormErrorLine message={error} />
-
-          <DialogFooter>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => handleOpenChange(false)}
-              disabled={busy}
-            >
-              {tc("cancel")}
-            </Button>
-            <Button type="submit" disabled={busy}>
-              {loading ? (
-                <>
-                  <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                  {isEdit ? tc("saving") : tc("creating")}
-                </>
-              ) : isEdit ? (
-                tc("saveChanges")
-              ) : (
-                t("instanceModal.createButton")
-              )}
-            </Button>
-          </DialogFooter>
-        </form>
+              </Button>
+            </DialogFooter>
+          </form>
+        )}
       </DialogContent>
     </Dialog>
   );

@@ -30,6 +30,9 @@ from typing import Any, Dict, List, Optional
 
 import asyncpg
 
+from commit_confirm_state import Actor
+from config_candidate import masking
+from config_candidate.store import StagedChange
 from events.event_manager import EVENT_CONFIG_COMMITTED, event_manager
 from ordered_writes import OrderedWrites, column_time
 
@@ -140,6 +143,62 @@ def record(
 
     _writes.warn(_writes.schedule(write))
     return entry
+
+
+def noted(change: StagedChange) -> Dict[str, Any]:
+    """A staged change as a history entry keeps it: secrets masked, so it needs no key to read."""
+    return {
+        "id": change.id,
+        "feature": change.feature,
+        "train": change.train,
+        "author_id": change.author.user_id,
+        "author_name": change.author.name,
+        "author_org_id": change.author.org_id,
+        "operations": None if change.operations is None else [
+            {"op": operation.op, "path": masking.masked(list(operation.path), change.train)}
+            for operation in change.operations
+        ],
+    }
+
+
+def note_staged_commit(instance_id: str, actor: Optional[Actor], scope: str, outcome: Any) -> None:
+    """Write a commit of staged changes into the router's history, unless nothing was sent to the router.
+
+    ``outcome`` is the ``StagedCommit`` of ``VyOSService.commit_staged``, which
+    calls this before it lets go of the router. A commit that was refused,
+    stopped by collisions, whose request never left (the router could not be
+    read or reached) or that the router turned away before running anything
+    (401, 403) is not history. One that the router already held in full is:
+    its changes left the candidate as committed. The entry lists the changes
+    that went, which can be fewer than were chosen (one withdrawn before the
+    commit took the router's lock), as the commit read them under that lock
+    (``outcome.changes``).
+    """
+    if outcome.response is None or outcome.response.status == 200:
+        status, ids = APPLIED, outcome.committed
+    elif outcome.reverted:
+        status, ids = REVERTED, outcome.sent
+    elif outcome.left:
+        status, ids = PARTIAL, outcome.sent
+    elif outcome.unknown:
+        status, ids = UNKNOWN, outcome.sent
+    else:
+        status, ids = FAILED, outcome.sent
+    held = {change.id: change for change in outcome.changes}
+    went = [held[change_id] for change_id in ids if change_id in held]
+    if not went or outcome.router is None:
+        return
+    record(
+        device_key=outcome.router,
+        instance_id=instance_id,
+        actor_id=actor.user_id if actor else None,
+        actor_name=actor.name if actor else None,
+        actor_org_id=actor.org_id if actor else None,
+        scope=scope,
+        status=status,
+        changes=[noted(change) for change in went],
+        confirm_until=outcome.confirm_until,
+    )
 
 
 def confirmed(

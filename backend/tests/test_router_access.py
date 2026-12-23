@@ -1,0 +1,853 @@
+"""Router access set up by VyManager: the plan, the staged commit, the SSH login and the removal (#2166)."""
+
+import asyncio
+import copy
+import json
+from types import SimpleNamespace
+from typing import Any
+
+import asyncssh
+import pytest
+import requests
+from fastapi import HTTPException
+
+import candidate_state
+import commit_confirm_state
+import config_commits
+import device_keys
+import router_access
+import vyos_service
+from config_candidate import kinds, tree
+from pyvyos.core.rest_client import ApiResponse
+from tests import test_staged_save as staged_save
+from tests.test_staged_save import CHECKED, SENTINEL, batch, reply
+from utils import api_cert
+from utils.ssh import SshHostKeyRejected
+
+_master_key, stored = staged_save._master_key, staged_save.stored
+
+ROW = "inst2166"
+HOST = "r-access.lab"
+ROUTER = f"{HOST}:443"
+KEY_NAME = f"vymanager-{ROW}"
+ALICE = commit_confirm_state.Actor(user_id="u-alice", name="Alice", org_id="org-1")
+BOB = commit_confirm_state.Actor(user_id="u-bob", name="Bob", org_id="org-1")
+KEYPAIR = router_access.Keypair(public_key="ssh-ed25519 AAAAbody", encrypted_private_key="enc", nonce="nonce")
+
+GRAPHQL_OPS = [
+    {"op": "set", "path": ["service", "https", "api", "graphql"]},
+    {"op": "set", "path": ["service", "https", "api", "graphql", "authentication", "type", "key"]},
+]
+KEYS = ["system", "login", "user", "vymanager", "authentication", "public-keys"]
+
+
+def ssh_ops(body, name=KEY_NAME):
+    return [
+        {"op": "set", "path": [*KEYS, name, "type", "ssh-ed25519"]},
+        {"op": "set", "path": [*KEYS, name, "key", body]},
+    ]
+
+
+def config(graphql: Any = "absent", keys: Any = None) -> Any:
+    """A router's config: ``graphql`` absent or the node's content; ``keys`` the managed user's, None for no such user."""
+    api = {"keys": {"id": {"lab": {"key": "k"}}}}
+    if graphql != "absent":
+        api["graphql"] = graphql
+    users = {"vyos": {"authentication": {"encrypted-password": "$6$x"}}}
+    if keys is not None:
+        users["vymanager"] = {"authentication": {"public-keys": keys} if keys else {}}
+    return {"service": {"https": {"api": api}}, "system": {"host-name": "lab", "login": {"user": users}}}
+
+
+def row(username=None, keypair=None, configured=False):
+    return router_access.Row(
+        instance_id=ROW, host=HOST, ssh_port=22, ssh_username=username, keypair=keypair, key_configured=configured,
+    )
+
+
+def held(body="AAAAbody", key_type="ssh-ed25519"):
+    return {"type": key_type, "key": body}
+
+
+# ---------------------------------------------------------------------------
+# The plan
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("graphql, needed", [
+    ("absent", True),
+    ({}, False),  # a bare node is GraphQL enabled
+    ({"authentication": {"type": "token"}}, False),  # the administrator's own choice is left alone
+    ({"authentication": {"type": "key"}}, False),
+])
+def test_graphql_is_needed_only_when_the_node_is_absent(graphql, needed):
+    change = router_access.plan(config(graphql=graphql), "1.5", row())[0]
+
+    assert (change.id, change.needed) == ("graphql", needed)
+    assert change.commands == [
+        "set service https api graphql", "set service https api graphql authentication type key",
+    ]
+
+
+@pytest.mark.parametrize("keys, keypair, needed", [
+    (None, KEYPAIR, True),  # no such user
+    ({}, KEYPAIR, True),  # the user with no key
+    ({"other": held()}, KEYPAIR, True),  # the user with another instance's key only
+    ({KEY_NAME: held()}, KEYPAIR, False),
+    ({KEY_NAME: held(), "other": held("AAAAother")}, KEYPAIR, False),
+    ({KEY_NAME: held("AAAAolder")}, KEYPAIR, True),  # another body under this instance's name
+    ({KEY_NAME: held(key_type="ssh-rsa")}, KEYPAIR, True),
+    ({KEY_NAME: {"type": "ssh-ed25519"}}, KEYPAIR, True),  # the name with no body
+    ({KEY_NAME: held()}, None, True),  # the row holds no key: the one on the router is nobody's
+])
+def test_the_ssh_change_is_needed_unless_the_router_holds_the_rows_key(keys, keypair, needed):
+    changes = router_access.plan(config(keys=keys), "1.5", row(keypair=keypair))
+
+    assert [change.id for change in changes] == ["graphql", "ssh"]
+    assert changes[1].needed is needed
+
+
+def test_the_plan_shows_the_stored_key_and_a_placeholder_before_there_is_one():
+    stored_key = router_access.plan(config(), "1.5", row(keypair=KEYPAIR))[1]
+    no_key = router_access.plan(config(), "1.5", row())[1]
+
+    assert stored_key.commands == [
+        f"set system login user vymanager authentication public-keys {KEY_NAME} type ssh-ed25519",
+        f"set system login user vymanager authentication public-keys {KEY_NAME} key AAAAbody",
+    ]
+    assert no_key.commands[1] == f"set system login user vymanager authentication public-keys {KEY_NAME} key <key>"
+
+
+@pytest.mark.parametrize("username, offered", [(None, True), ("vymanager", True), ("netops", False)])
+def test_no_ssh_change_is_offered_for_a_user_of_the_administrators_own(username, offered):
+    changes = router_access.plan(config(), "1.5", row(username=username))
+
+    assert ("ssh" in [change.id for change in changes]) is offered
+    assert row(username=username).custom_user is not offered
+
+
+# ---------------------------------------------------------------------------
+# The operations
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("version", ["1.4.3", "1.5"])
+def test_the_operations_are_the_builders_paths_on_both_versions(version):
+    assert router_access.graphql_operations(version) == GRAPHQL_OPS
+    assert router_access.ssh_operations(version, ROW, "AAAAbody") == ssh_ops("AAAAbody")
+
+
+@pytest.mark.parametrize("version", ["1.4.3", "1.5"])
+@pytest.mark.parametrize("keys, operations", [
+    (None, []),
+    ({}, []),
+    ({"other": held()}, []),
+    ({KEY_NAME: held()}, [{"op": "delete", "path": ["system", "login", "user", "vymanager"]}]),
+    ({KEY_NAME: held(), "other": held()}, [{"op": "delete", "path": [*KEYS, KEY_NAME]}]),
+])
+def test_the_removal_takes_the_key_and_the_user_with_its_last_key(version, keys, operations):
+    assert router_access.removal_operations(config(keys=keys), version, ROW) == operations
+
+
+# ---------------------------------------------------------------------------
+# A router, a row store and an SSH server to run against
+# ---------------------------------------------------------------------------
+
+def answered(status: int, result: Any = None, error: Any = False) -> Any:
+    return ApiResponse(status=status, request={}, result=result, error=error)
+
+
+def unanswered(status: int) -> Any:
+    return answered(status, error="HTTP Error")
+
+
+class Router:
+    """The service's device: holds a config, checks a staged save and commits operations into the config."""
+
+    def __init__(self, live, version):
+        self.live = live
+        self.known = kinds.kinds_for(version)
+        self.hostname = HOST
+        self.checks, self.commits, self.reads = [], [], 0
+        # What the next check, commit or read answers in place of being carried out.
+        self.check_answer: Any = None
+        self.commit_answer: Any = None
+        self.read_answer: Any = None
+        self.on_check: Any = lambda: None
+
+    def show(self, path=None):
+        self.reads += 1
+        if isinstance(self.read_answer, Exception):
+            raise self.read_answer
+        return self.read_answer or answered(200, json.dumps(self.live))
+
+    def configure_multiple_op(self, op_path: Any = None):
+        if op_path[-1] == SENTINEL:
+            self.checks.append(op_path[:-1])
+            self.on_check()
+            return self.check_answer or reply(CHECKED)
+        self.commits.append(op_path)
+        if isinstance(self.commit_answer, Exception):
+            raise self.commit_answer
+        if self.commit_answer is not None:
+            return self.commit_answer
+        self.live = copy.deepcopy(self.live)
+        for operation in op_path:
+            tree.apply_operation(self.live, self.known, operation)
+        return reply()
+
+
+def service(live=None, version="1.5", commit_confirm=False) -> Any:
+    svc: Any = vyos_service.VyOSService(vyos_service.VyOSDeviceConfig(
+        hostname=HOST, apikey="k", version=version, instance_id=ROW, commit_confirm_enabled=commit_confirm,
+    ))
+    svc.device = Router(config() if live is None else live, version)
+    return svc
+
+
+class RowStore:
+    def __init__(self, events):
+        self.events = events
+        self.keypair: Any = None
+
+    async def save_keypair(self, keypair):
+        self.keypair = keypair
+        self.events.append("save_keypair")
+
+    async def key_works(self):
+        self.events.append("key_works")
+
+    async def clear_key(self):
+        self.events.append("clear_key")
+
+
+@pytest.fixture
+def events():
+    return []
+
+
+@pytest.fixture
+def ssh(monkeypatch, events):
+    """The SSH server the login is tried against: ``ssh.error`` is raised in place of a login."""
+    server = SimpleNamespace(error=None, logins=[], closed=0)
+
+    async def connect(**kwargs):
+        events.append("ssh")
+        server.logins.append(kwargs)
+        if server.error is not None:
+            raise server.error
+        return SimpleNamespace(close=lambda: setattr(server, "closed", server.closed + 1))
+
+    monkeypatch.setattr(router_access, "connect_ssh", connect)
+    return server
+
+
+@pytest.fixture
+def history(monkeypatch):
+    entries = []
+    monkeypatch.setattr(config_commits, "record", lambda **entry: entries.append(entry))
+    return entries
+
+
+def open_conn():
+    raise AssertionError("the fake SSH server pins nothing")
+
+
+def provision(svc, the_row, events, accepted=("graphql", "ssh")):
+    store = RowStore(events)
+    steps, key_configured = asyncio.run(
+        router_access.provision(svc, the_row, ALICE, accepted, store, open_conn)
+    )
+    return [(step.id, step.status, step.reason) for step in steps], key_configured, store
+
+
+def stage_as(svc, actor, *operations):
+    """A page save of another request: returns the staged change's id."""
+    acting = commit_confirm_state.current_actor.set(actor)
+    marked = candidate_state.staging_feature.set("system")
+    try:
+        response = svc.execute_batch(batch(*operations))
+    finally:
+        candidate_state.staging_feature.reset(marked)
+        commit_confirm_state.current_actor.reset(acting)
+    assert response.status == 200
+    return response.result["staged"]
+
+
+def pending_ids():
+    return [change.id for change in candidate_state.pending_on(ROUTER)]
+
+
+ALL_OK = [("api", "ok", None), ("commit", "ok", None), ("confirm", "skipped", None), ("ssh", "ok", None)]
+DOMAIN = ("set", "system", "domain-name", "lab.example")
+
+
+# ---------------------------------------------------------------------------
+# Provisioning
+# ---------------------------------------------------------------------------
+
+
+def test_what_the_router_lacks_is_committed_as_one_change_and_the_login_is_tried(stored, ssh, history, events):
+    svc = service()
+    svc.device.on_check = lambda: events.append("check")
+
+    steps, key_configured, store = provision(svc, row(), events)
+
+    body = store.keypair.public_key.split()[1]
+    assert steps == ALL_OK and key_configured is True
+    assert svc.device.checks == svc.device.commits == [GRAPHQL_OPS + ssh_ops(body)]
+    # The row holds the key before anything of it is sent, and is told it works only after the login.
+    assert events == ["save_keypair", "check", "ssh", "key_works"]
+    (login,) = ssh.logins
+    assert (login["instance_id"], login["host"], login["port"], login["username"]) == (ROW, HOST, 22, "vymanager")
+    assert login["open_conn"] is open_conn and len(login["client_keys"]) == 1
+    assert ssh.closed == 1
+    assert pending_ids() == []
+    (entry,) = history
+    assert (entry["device_key"], entry["scope"], entry["status"], entry["actor_id"]) == (ROUTER, "mine", "applied", "u-alice")
+    (change,) = entry["changes"]
+    assert (change["feature"], change["author_name"]) == ("sites/router-access", "Alice")
+    assert change["operations"][-1]["path"][-2:] == ["key", "********"]
+
+
+def test_the_key_made_for_the_row_is_the_one_sent_and_the_one_the_login_uses(stored, ssh, events):
+    svc = service()
+
+    _steps, _configured, store = provision(svc, row(), events)
+
+    made = asyncssh.import_private_key(
+        router_access.decrypt_private_key(store.keypair.encrypted_private_key, store.keypair.nonce, ROW).decode()
+    )
+    assert store.keypair.public_key.startswith("ssh-ed25519 ")
+    assert ssh.logins[0]["client_keys"][0].public_data == made.public_data
+    assert made.export_public_key().decode().split()[1] == svc.device.commits[0][-1]["path"][-1]
+
+
+@pytest.mark.parametrize("error, reason", [
+    (SshHostKeyRejected(), "ssh_host_key"),
+    (asyncssh.PermissionDenied("no"), "ssh_login"),
+    (asyncio.TimeoutError(), "ssh_unreachable"),
+    (ConnectionRefusedError(), "ssh_unreachable"),
+    (asyncssh.ConnectionLost("gone"), "ssh_unreachable"),
+])
+def test_a_failed_login_undoes_nothing_and_a_retry_only_tries_the_login(stored, ssh, history, events, error, reason):
+    svc = service()
+    ssh.error = error
+
+    steps, key_configured, store = provision(svc, row(), events)
+
+    assert steps == ALL_OK[:3] + [("ssh", "failed", reason)] and key_configured is False
+    assert "key_works" not in events and len(svc.device.commits) == 1 and len(history) == 1
+
+    ssh.error = None
+    events.clear()
+    steps, key_configured, _store = provision(svc, row(username="vymanager", keypair=store.keypair), events)
+
+    assert steps == [("api", "ok", None), ("commit", "skipped", None), ("confirm", "skipped", None), ("ssh", "ok", None)]
+    assert key_configured is True and events == ["ssh", "key_works"]
+    # Nothing more was asked of the router than its config, and nothing more is history.
+    assert len(svc.device.checks) == len(svc.device.commits) == len(history) == 1
+
+
+def test_a_login_that_does_not_answer_is_given_up(stored, ssh, events, monkeypatch):
+    async def never(**kwargs):
+        await asyncio.sleep(30)
+
+    monkeypatch.setattr(router_access, "connect_ssh", never)
+    monkeypatch.setattr(router_access, "SSH_TIMEOUT_SECONDS", 0.05)
+
+    steps, key_configured, _store = provision(service(), row(), events)
+
+    assert steps[3] == ("ssh", "failed", "ssh_unreachable") and key_configured is False
+
+
+def test_a_stored_key_is_used_again_and_not_replaced(stored, ssh, events):
+    keypair = router_access.Keypair(**router_access.generate_keypair(ROW))
+    svc = service()
+
+    steps, key_configured, store = provision(svc, row(keypair=keypair), events)
+
+    assert steps == ALL_OK and key_configured is True
+    assert store.keypair is None and events == ["ssh", "key_works"]
+    assert svc.device.commits == [GRAPHQL_OPS + ssh_ops(keypair.public_key.split()[1])]
+
+
+def test_nothing_is_written_when_both_changes_are_opted_out(stored, ssh, history, events):
+    svc = service()
+
+    steps, key_configured, _store = provision(svc, row(), events, accepted=())
+
+    assert steps == [("api", "ok", None), ("commit", "skipped", None), ("confirm", "skipped", None), ("ssh", "skipped", None)]
+    assert key_configured is False
+    assert (svc.device.checks, svc.device.commits, events, history, pending_ids()) == ([], [], [], [], [])
+
+
+@pytest.mark.parametrize("accepted, sent_graphql, sent_ssh", [(("graphql",), True, False), (("ssh",), False, True)])
+def test_only_the_accepted_change_is_sent(stored, ssh, events, accepted, sent_graphql, sent_ssh):
+    svc = service()
+
+    steps, _configured, store = provision(svc, row(), events, accepted=accepted)
+
+    (commit,) = svc.device.commits
+    assert (GRAPHQL_OPS[0] in commit, any(operation["path"][:3] == KEYS[:3] for operation in commit)) == (sent_graphql, sent_ssh)
+    assert steps[3] == ("ssh", "ok" if sent_ssh else "skipped", None)
+    assert (store.keypair is not None, bool(ssh.logins)) == (sent_ssh, sent_ssh)
+
+
+def test_a_row_with_its_own_ssh_user_gets_graphql_only(stored, ssh, events):
+    svc = service()
+
+    steps, key_configured, store = provision(svc, row(username="netops", configured=True), events)
+
+    assert steps == ALL_OK[:3] + [("ssh", "skipped", None)] and key_configured is True
+    assert svc.device.commits == [GRAPHQL_OPS] and store.keypair is None and events == []
+
+
+def test_a_router_that_holds_everything_is_sent_nothing_but_the_login_is_tried(stored, ssh, history, events):
+    keypair = router_access.Keypair(**router_access.generate_keypair(ROW))
+    svc = service(config(graphql={}, keys={KEY_NAME: held(keypair.public_key.split()[1])}))
+
+    steps, key_configured, _store = provision(svc, row(keypair=keypair), events)
+
+    assert steps == [("api", "ok", None), ("commit", "skipped", None), ("confirm", "skipped", None), ("ssh", "ok", None)]
+    assert key_configured is True and (svc.device.checks, svc.device.commits, history) == ([], [], [])
+
+
+@pytest.mark.parametrize("answer, reason, detail", [
+    (unanswered(401), "refused", None),
+    (unanswered(403), "refused", None),
+    (unanswered(500), "unreachable", None),
+    (requests.exceptions.ConnectionError("https://r-access.lab/retrieve"), "unreachable", None),
+    (requests.exceptions.SSLError(api_cert.ApiCertificateRefused(api_cert.CHANGED)), "certificate", api_cert.CHANGED),
+])
+def test_an_api_that_does_not_give_its_config_stops_the_run(stored, ssh, events, caplog, answer, reason, detail):
+    svc = service()
+    svc.device.read_answer = answer
+
+    store = RowStore(events)
+    steps, key_configured = asyncio.run(router_access.provision(svc, row(), ALICE, ("graphql", "ssh"), store, open_conn))
+
+    assert [(step.id, step.status) for step in steps] == [
+        ("api", "failed"), ("commit", "skipped"), ("confirm", "skipped"), ("ssh", "skipped"),
+    ]
+    assert (steps[0].reason, steps[0].detail, key_configured) == (reason, detail, False)
+    assert (svc.device.checks, svc.device.commits, events) == ([], [], [])
+    assert "r-access.lab/retrieve" not in caplog.text
+
+
+def test_the_plan_is_made_from_the_router_itself_not_from_what_is_pending(stored):
+    svc = service()
+    assert svc.get_full_config(refresh=True)  # the row has reached its router
+    stage_as(svc, BOB, *[(operation["op"], *operation["path"]) for operation in GRAPHQL_OPS])
+    marked = candidate_state.staging_feature.set("system")
+    try:
+        read = router_access.read_config(svc)
+    finally:
+        candidate_state.staging_feature.reset(marked)
+
+    assert isinstance(read, dict) and "graphql" not in read["service"]["https"]["api"]
+
+
+# ---------------------------------------------------------------------------
+# The staged commit
+# ---------------------------------------------------------------------------
+
+
+def apply(svc, operations=None) -> Any:
+    commit, confirm = router_access.apply(svc, ALICE, GRAPHQL_OPS if operations is None else operations)
+    return (commit.status, commit.reason, commit.detail), (confirm.status, confirm.reason)
+
+
+@pytest.fixture
+def reached(stored):
+    """A service whose row has reached its router, as the run's first read leaves it."""
+    svc = service()
+    assert svc.get_full_config(refresh=True)
+    return svc
+
+
+def test_only_this_change_is_committed_and_other_users_changes_stay_pending(reached, history):
+    bobs = stage_as(reached, BOB, DOMAIN)
+    mine = stage_as(reached, ALICE, ("set", "system", "name-server", "192.0.2.1"))
+
+    assert apply(reached) == (("ok", None, None), ("skipped", None))
+
+    assert reached.device.commits == [GRAPHQL_OPS]
+    assert pending_ids() == [bobs, mine]
+    assert "domain-name" not in reached.device.live["system"]
+    assert [[change["feature"] for change in entry["changes"]] for entry in history] == [["sites/router-access"]]
+
+
+@pytest.fixture
+def request_marks():
+    """The marks of the request the run is made in: whoever is acting there, and a page whose saves are staged."""
+    acting = commit_confirm_state.current_actor.set(BOB)
+    marked = candidate_state.staging_feature.set("system")
+    yield
+    candidate_state.staging_feature.reset(marked)
+    commit_confirm_state.current_actor.reset(acting)
+
+
+def marks():
+    return candidate_state.staging_feature.get(), commit_confirm_state.current_actor.get()
+
+
+def test_the_change_is_staged_as_the_callers_and_both_marks_are_put_back(reached, request_marks):
+    seen = []
+    execute_batch, commit_staged = reached.execute_batch, reached.commit_staged
+
+    def staging(batch):
+        seen.append(("stage", candidate_state.staging_feature.get(), commit_confirm_state.current_actor.get()))
+        return execute_batch(batch)
+
+    def committing(change_ids, **kwargs):
+        (change,) = candidate_state.pending_on(ROUTER)
+        seen.append(("commit", candidate_state.staging_feature.get(), change.feature, change.author.user_id))
+        return commit_staged(change_ids, **kwargs)
+
+    reached.execute_batch, reached.commit_staged = staging, committing
+
+    apply(reached)
+
+    assert seen == [("stage", "sites/router-access", ALICE), ("commit", "system", "sites/router-access", "u-alice")]
+    assert marks() == ("system", BOB)
+
+
+def test_the_marks_are_put_back_when_the_router_call_raises(reached, monkeypatch, request_marks):
+    def gone(batch):
+        raise HTTPException(status_code=409, detail=vyos_service.SETTINGS_CHANGED)
+
+    monkeypatch.setattr(reached, "execute_batch", gone)
+
+    with pytest.raises(HTTPException):
+        apply(reached)
+
+    assert marks() == ("system", BOB)
+
+
+def test_the_routers_write_lock_is_held_from_the_staging_to_the_removal(reached, monkeypatch):
+    held_at = []
+    lock: Any = device_keys.write_lock(ROW)
+    remove_on = candidate_state.remove_on
+    reached.device.on_check = lambda: held_at.append(("check", lock._is_owned()))
+    reached.device.commit_answer = reply("HTTP Error 400: no\n\nCommit failed\n")
+
+    def removing(router, change_ids):
+        held_at.append(("remove", lock._is_owned()))
+        return remove_on(router, change_ids)
+
+    monkeypatch.setattr(candidate_state, "remove_on", removing)
+
+    apply(reached)
+
+    assert held_at == [("check", True), ("remove", True)] and not lock._is_owned()
+
+
+def test_a_save_the_router_does_not_take_is_not_staged(reached, history):
+    reached.device.check_answer = reply("HTTP Error 400: Configuration path: [service https api graphql] is not valid\n\nSet failed\n")
+
+    commit, confirm = apply(reached)
+
+    assert commit[:2] == ("failed", "not_staged") and "is not valid" in commit[2]
+    assert confirm == ("skipped", None)
+    assert (reached.device.commits, pending_ids(), history) == ([], [], [])
+
+
+@pytest.mark.parametrize("status, reason", [(401, "refused"), (503, "unreachable")])
+def test_a_check_the_api_did_not_carry_out_is_not_a_refusal_of_the_change(reached, status, reason):
+    reached.device.check_answer = unanswered(status)
+
+    assert apply(reached)[0] == ("failed", reason, None)
+    assert reached.device.commits == []
+
+
+def test_settings_someone_already_staged_are_not_staged_again(reached):
+    bobs = stage_as(reached, BOB, *[(operation["op"], *operation["path"]) for operation in GRAPHQL_OPS])
+
+    commit, _confirm = apply(reached)
+
+    assert commit == ("failed", "not_staged", router_access.ALREADY_PENDING)
+    assert reached.device.commits == [] and pending_ids() == [bobs]
+
+
+REJECTED = "HTTP Error 400: [service https] bad\n\nCommit failed\n"
+
+
+@pytest.mark.parametrize("answer, reason", [
+    (reply(REJECTED), "rejected"),
+    (unanswered(401), "refused"),
+    (unanswered(503), "unreachable"),
+    (requests.exceptions.ReadTimeout("lost"), "unreachable"),
+])
+def test_a_commit_that_does_not_apply_takes_its_change_out_again_and_nobody_elses(reached, answer, reason):
+    bobs = stage_as(reached, BOB, DOMAIN)
+    reached.device.commit_answer = answer
+
+    commit, confirm = apply(reached)
+
+    assert commit[:2] == ("failed", reason) and confirm == ("skipped", None)
+    assert len(reached.device.commits) == 1 and reached.device.commits[0] == GRAPHQL_OPS
+    # Also when the refusal took the row off its router: the change is the router's, not the row's.
+    assert pending_ids() == [bobs]
+
+
+def test_a_rejected_commit_says_what_the_router_said_and_is_history_once(reached, history):
+    reached.device.commit_answer = reply(REJECTED)
+
+    commit, _confirm = apply(reached)
+
+    assert commit[1] == "rejected" and "[service https] bad" in commit[2]
+    assert [(entry["scope"], entry["status"]) for entry in history] == [("mine", "failed")]
+
+
+def before_the_commit(svc, monkeypatch, happens):
+    """Have something happen between the staging and the commit of the change."""
+    commit_staged = svc.commit_staged
+
+    def committing(change_ids, **kwargs):
+        happens()
+        return commit_staged(change_ids, **kwargs)
+
+    monkeypatch.setattr(svc, "commit_staged", committing)
+
+
+def test_a_router_that_changed_under_the_change_stops_the_commit(reached, history, monkeypatch):
+    def changed_on_the_router():
+        reached.device.live = config(graphql={"authentication": {"type": "token"}})
+
+    before_the_commit(reached, monkeypatch, changed_on_the_router)
+
+    commit, _confirm = apply(reached)
+
+    assert commit == ("failed", "conflict", None)
+    assert (reached.device.commits, pending_ids(), history) == ([], [], [])
+
+
+def test_a_change_that_is_gone_before_its_commit_is_reported_with_the_reason(reached, monkeypatch):
+    # Another request of the same user discards their pending changes in between.
+    before_the_commit(reached, monkeypatch, lambda: candidate_state.remove_on(ROUTER, pending_ids()))
+
+    assert apply(reached)[0] == ("failed", "not_staged", "There is nothing to commit.")
+
+
+def test_a_pending_rollback_timer_stops_the_commit_and_the_change_does_not_stay(reached, history):
+    commit_confirm_state.set_active(ROW, 5)
+
+    commit, confirm = apply(reached)
+
+    assert commit == ("failed", "commit_confirm_pending", None) and confirm == ("skipped", None)
+    assert (reached.device.commits, pending_ids(), history) == ([], [], [])
+
+
+def test_another_refusal_of_the_commit_is_passed_on_and_the_change_does_not_stay(reached, monkeypatch):
+    def refused(change_ids, **kwargs):
+        raise HTTPException(status_code=409, detail=vyos_service.SETTINGS_CHANGED)
+
+    monkeypatch.setattr(reached, "commit_staged", refused)
+
+    with pytest.raises(HTTPException) as passed_on:
+        apply(reached)
+
+    assert passed_on.value.detail == vyos_service.SETTINGS_CHANGED
+    assert pending_ids() == []
+
+
+def test_a_failed_commit_skips_the_login_unless_the_key_is_already_on_the_router(stored, ssh, events):
+    svc = service()
+    svc.device.commit_answer = reply(REJECTED)
+
+    steps, key_configured, _store = provision(svc, row(), events)
+
+    assert steps == [("api", "ok", None), ("commit", "failed", "rejected"), ("confirm", "skipped", None), ("ssh", "skipped", None)]
+    assert key_configured is False and ssh.logins == []
+
+    keypair = router_access.Keypair(**router_access.generate_keypair(ROW))
+    svc = service(config(keys={KEY_NAME: held(keypair.public_key.split()[1])}))
+    svc.device.commit_answer = reply(REJECTED)
+
+    steps, key_configured, _store = provision(svc, row(keypair=keypair), events)
+
+    assert steps == [("api", "ok", None), ("commit", "failed", "rejected"), ("confirm", "skipped", None), ("ssh", "ok", None)]
+    assert key_configured is True and svc.device.commits == [GRAPHQL_OPS]
+
+
+# ---------------------------------------------------------------------------
+# Commit-confirm
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def confirming(stored, monkeypatch):
+    """A service of an instance with commit-confirm on: the commit arms a timer, ``posts`` records the API calls."""
+    svc = service(commit_confirm=True)
+    svc.posts = []
+    svc.confirm_answer = reply()
+
+    def post_api(endpoint, data):
+        svc.posts.append((endpoint, data.get("op", "configure")))
+        if endpoint == "configure":
+            return svc.device.configure_multiple_op(op_path=data["commands"])
+        return svc.confirm_answer
+
+    monkeypatch.setattr(svc, "_post_api", post_api)
+    assert svc.get_full_config(refresh=True)
+    return svc
+
+
+def test_the_rollback_timer_the_commit_armed_is_confirmed_once_the_api_answers(confirming, history, monkeypatch):
+    confirmed = []
+    monkeypatch.setattr(config_commits, "confirmed", lambda *args, **who: confirmed.append(who["actor_id"]))
+
+    assert apply(confirming) == (("ok", None, None), ("ok", None))
+
+    assert confirming.posts == [("configure", "configure"), ("config-file", "confirm")]
+    assert commit_confirm_state.blocking(ROW) is None
+    assert history[0]["confirm_until"] is not None and confirmed == ["u-alice"]
+
+
+def test_a_router_that_does_not_answer_after_the_commit_is_left_to_its_timer(confirming, monkeypatch):
+    read_config = router_access.read_config
+
+    def unreachable_after_the_commit(svc):
+        svc.device.read_answer = unanswered(503)
+        return read_config(svc)
+
+    monkeypatch.setattr(router_access, "read_config", unreachable_after_the_commit)
+
+    assert apply(confirming) == (("ok", None, None), ("failed", "confirm_failed"))
+    assert ("config-file", "confirm") not in confirming.posts
+    assert commit_confirm_state.blocking(ROW) is not None
+
+
+def test_a_confirm_the_router_does_not_take_is_a_failed_step(confirming):
+    confirming.confirm_answer = reply("HTTP Error 400: no")
+
+    assert apply(confirming) == (("ok", None, None), ("failed", "confirm_failed"))
+    assert commit_confirm_state.blocking(ROW) is not None
+
+
+def test_a_timer_that_ran_out_before_the_confirm_is_a_failed_step(confirming, monkeypatch):
+    read_config = router_access.read_config
+
+    def ran_out(svc):
+        commit_confirm_state.clear(ROW)
+        return read_config(svc)
+
+    monkeypatch.setattr(router_access, "read_config", ran_out)
+
+    assert apply(confirming) == (("ok", None, None), ("failed", "confirm_failed"))
+    assert ("config-file", "confirm") not in confirming.posts
+
+
+def test_a_failed_confirm_skips_the_login_for_a_key_the_router_is_taking_back(confirming, ssh, events):
+    confirming.confirm_answer = reply("HTTP Error 400: no")
+
+    steps, key_configured, _store = provision(confirming, row(), events)
+
+    assert steps == [("api", "ok", None), ("commit", "ok", None), ("confirm", "failed", "confirm_failed"), ("ssh", "skipped", None)]
+    assert key_configured is False and ssh.logins == []
+
+
+# ---------------------------------------------------------------------------
+# One run per instance
+# ---------------------------------------------------------------------------
+
+
+def test_a_second_run_for_the_instance_is_not_started_while_one_runs():
+    with router_access.exclusive(ROW) as first:
+        with router_access.exclusive(ROW) as second, router_access.exclusive("another") as other:
+            assert (first, second, other) == (True, False, True)
+        # The run that was turned away does not end the one in progress.
+        with router_access.exclusive(ROW) as third:
+            assert third is False
+    with router_access.exclusive(ROW) as afterwards:
+        assert afterwards is True
+
+
+def test_a_run_that_fails_lets_the_next_one_start():
+    with pytest.raises(RuntimeError):
+        with router_access.exclusive(ROW):
+            raise RuntimeError("the run failed")
+    with router_access.exclusive(ROW) as afterwards:
+        assert afterwards is True
+
+
+def test_a_run_that_was_not_started_fails_its_first_step_with_busy():
+    assert [(step.id, step.status, step.reason) for step in router_access.busy_steps()] == [
+        ("api", "failed", "busy"), ("commit", "skipped", None), ("confirm", "skipped", None), ("ssh", "skipped", None),
+    ]
+
+
+# ---------------------------------------------------------------------------
+# The removal
+# ---------------------------------------------------------------------------
+
+
+def remove(svc, events, the_row=None) -> Any:
+    failure = asyncio.run(router_access.remove(svc, the_row or row(username="vymanager", keypair=KEYPAIR), ALICE, RowStore(events)))
+    return failure and (failure.reason, failure.detail)
+
+
+def test_the_key_goes_and_the_user_stays_while_it_has_another_key(stored, history, events):
+    svc = service(config(keys={KEY_NAME: held(), "other": held("AAAAother")}))
+
+    assert remove(svc, events) is None
+
+    assert svc.device.commits == [[{"op": "delete", "path": [*KEYS, KEY_NAME]}]]
+    assert list(svc.device.live["system"]["login"]["user"]["vymanager"]["authentication"]["public-keys"]) == ["other"]
+    assert events == ["clear_key"] and pending_ids() == []
+    assert [(entry["scope"], entry["status"]) for entry in history] == [("mine", "applied")]
+
+
+def test_the_user_goes_with_its_last_key(stored, events):
+    svc = service(config(keys={KEY_NAME: held()}))
+
+    assert remove(svc, events) is None
+
+    assert svc.device.commits == [[{"op": "delete", "path": ["system", "login", "user", "vymanager"]}]]
+    assert list(svc.device.live["system"]["login"]["user"]) == ["vyos"] and events == ["clear_key"]
+
+
+@pytest.mark.parametrize("keys", [None, {}, {"other": held()}])
+def test_with_nothing_of_the_instance_on_the_router_only_the_row_is_cleared(stored, history, events, keys):
+    svc = service(config(keys=keys))
+
+    assert remove(svc, events) is None
+
+    assert (svc.device.checks, svc.device.commits, history, events) == ([], [], [], ["clear_key"])
+
+
+def test_a_row_with_no_ssh_username_keeps_its_stored_key(stored, events):
+    # Its key may be one installed by hand under another user: only this instance's key under the managed user goes.
+    svc = service(config(keys={KEY_NAME: held()}))
+
+    assert remove(svc, events, row(keypair=KEYPAIR, configured=True)) is None
+
+    assert svc.device.commits == [[{"op": "delete", "path": ["system", "login", "user", "vymanager"]}]]
+    assert events == []
+
+
+def test_the_row_keeps_its_key_when_the_router_cannot_be_read(stored, events):
+    svc = service(config(keys={KEY_NAME: held()}))
+    svc.device.read_answer = unanswered(401)
+
+    assert remove(svc, events) == ("refused", None)
+    assert events == [] and svc.device.commits == []
+
+
+def test_the_row_keeps_its_key_when_the_removal_is_not_committed(stored, events):
+    svc = service(config(keys={KEY_NAME: held()}))
+    svc.device.commit_answer = reply(REJECTED)
+
+    reason, detail = remove(svc, events)
+
+    assert reason == "rejected" and "[service https] bad" in detail
+    assert events == [] and pending_ids() == []
+
+
+def test_the_row_keeps_its_key_when_the_removals_rollback_timer_is_not_confirmed(confirming, events):
+    confirming.device.live = config(keys={KEY_NAME: held()})
+    confirming.confirm_answer = reply("HTTP Error 400: no")
+
+    assert remove(confirming, events) == ("confirm_failed", None)
+    assert events == []

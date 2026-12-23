@@ -5,6 +5,7 @@ on:
     paths:
       - 'frontend/**'
       - 'backend/vyos_builders/bfd/**'
+      - 'backend/router_access.py'
       - '.github/workflows/frontend-auth-tests.yml'
   push:
     branches:

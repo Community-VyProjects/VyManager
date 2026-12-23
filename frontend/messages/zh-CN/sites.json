@@ -63,6 +63,7 @@
     "userFallback": "用户"
   },
   "instanceModal": {
+    "advanced": "高级",
     "apiKey": "API 密钥",
     "apiKeyKeepPlaceholder": "留空则保留现有密钥",
     "apiPort": "API 端口",
@@ -115,6 +116,57 @@
     "copy": "复制命令",
     "generate": "生成 API 密钥",
     "title": "准备路由器"
+  },
+  "routerAccess": {
+    "addedDescription": "{name} 已保存。",
+    "alreadyInPlace": "路由器上已有",
+    "apiOk": "路由器的 API 已应答。",
+    "applyFailed": "设置路由器失败",
+    "changes": {
+      "graphql": "启用使用密钥认证的 GraphQL",
+      "ssh": "创建登录用户 {user}，并为其安装此实例的 SSH 密钥"
+    },
+    "changesTitle": "VyManager 将对路由器做的更改",
+    "check": "检查路由器",
+    "done": "完成",
+    "loadFailed": "读取路由器的设置失败",
+    "nothingToDo": "路由器已设置完毕。",
+    "reasons": {
+      "busy": "此实例的另一次设置正在进行。请等它结束后重试。",
+      "certificate": "路由器的证书与已固定的证书不一致。",
+      "commitConfirmPending": "路由器上有一次提交正在等待确认。请在它被确认或回滚后重试。",
+      "confirmFailed": "无法确认此次提交。如果计时器仍在运行，路由器会将其回滚。",
+      "conflict": "路由器的配置在此期间发生了变化，因此未提交任何内容。请重试。",
+      "notStaged": "无法暂存此更改。",
+      "refused": "路由器拒绝了 API 密钥。",
+      "rejected": "路由器拒绝了此次提交。",
+      "sshHostKey": "路由器的 SSH 主机密钥与已固定的密钥不一致。",
+      "sshLogin": "路由器拒绝了 SSH 密钥。",
+      "sshUnreachable": "路由器的 SSH 端口没有应答。",
+      "unknown": "失败，此版本无法识别其原因。",
+      "unreachable": "路由器的 API 没有应答。"
+    },
+    "removeFailed": "从路由器移除密钥失败",
+    "removeKey": "同时从路由器移除 {user} 用户的密钥",
+    "saveUsernameFirst": "请先保存 SSH 用户名，再设置路由器。",
+    "setUp": "设置",
+    "skip": "跳过",
+    "sshRetry": "实例已保存。可以重试 SSH 登录。",
+    "sshUnavailable": "SSH 不可用",
+    "sshWorks": "SSH 登录正常",
+    "stepStatus": {
+      "failed": "失败",
+      "ok": "成功",
+      "skipped": "已跳过"
+    },
+    "steps": {
+      "api": "API 测试",
+      "commit": "提交",
+      "confirm": "确认提交",
+      "ssh": "SSH 登录"
+    },
+    "testSsh": "尝试 SSH 登录",
+    "title": "路由器设置"
   },
   "instanceTable": {
     "version": "版本"

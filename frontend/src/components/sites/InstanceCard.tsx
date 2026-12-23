@@ -13,8 +13,11 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Server, Power, PowerOff, Loader2, MoreVertical, Pencil, Trash2, MoveRight } from "lucide-react";
 import { Instance } from "@/lib/api/session";
+import { type InstanceEditorTab } from "@/lib/query-tabs";
 import { ReachabilityState } from "@/lib/api/system-updates";
 import { ReachabilityDot } from "./ReachabilityDot";
+import { SshUnavailableBadge } from "./SshUnavailableBadge";
+import { sshUnavailable } from "./router-access";
 import { hostPortText } from "./sites-form";
 
 interface InstanceCardProps {
@@ -31,7 +34,8 @@ interface InstanceCardProps {
   busy: boolean;
   onConnect: (instance: Instance) => void;
   onDisconnect: (instance: Instance) => void;
-  onEdit: (instance: Instance) => void;
+  /** Opens the instance's dialog, on the tab asked for. */
+  onEdit: (instance: Instance, tab?: InstanceEditorTab) => void;
   onMove: (instance: Instance) => void;
   onDelete: (instance: Instance) => void;
 }
@@ -88,6 +92,10 @@ export function InstanceCard({
           {instance.is_active
             ? reachability && <ReachabilityDot state={reachability} showLabel />
             : !isActive && <ReachabilityDot state="inactive" showLabel />}
+
+          {sshUnavailable(instance) && (
+            <SshUnavailableBadge onOpen={canManage ? () => onEdit(instance, "ssh") : undefined} disabled={busy} />
+          )}
 
           {isActive && (
             <Badge variant="default" className="bg-primary">

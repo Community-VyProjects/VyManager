@@ -10,7 +10,11 @@ Both pages run over SSH to the router, not the HTTP API, using a per-instance SS
 
 ## SSH setup
 
-In Site Manager, edit the instance and open its SSH section. VyManager generates an ed25519 keypair server-side and shows you the public key with the `set system login user ... authentication public-keys ...` commands to paste into the router. After committing on the router, mark the key as configured. Username (default `vyos`) and SSH port (default 22) are stored on the instance. The private key never leaves the backend; the browser talks to the backend over a WebSocket authenticated by your login session.
+VyManager sets SSH up itself when an instance is added, and later from the SSH tab of the instance dialog (**Set up**, or **Retry** after a failed login). It lists the changes first, creates a login user `vymanager` on the router with a generated ed25519 public key, commits, and tests the login. See [Adding an instance](sites#adding-an-instance).
+
+To log in as a user of your own instead, enter its name as the SSH username under **Advanced** on that tab and save. VyManager then generates an ed25519 keypair server-side and shows you the public key with the `set system login user ... authentication public-keys ...` commands to paste into the router. After committing on the router, mark the key as configured.
+
+The SSH port (default 22) is stored on the instance. The private key never leaves the backend; the browser talks to the backend over a WebSocket authenticated by your login session.
 
 ## Monitoring
 

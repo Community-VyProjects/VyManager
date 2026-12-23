@@ -23,7 +23,10 @@ import { Badge } from "@/components/ui/badge";
 import { Loader2, MoreVertical, Power, PowerOff, Pencil, Trash2, MoveRight } from "lucide-react";
 import { ReachabilityState } from "@/lib/api/system-updates";
 import { Instance } from "@/lib/api/session";
+import { type InstanceEditorTab } from "@/lib/query-tabs";
 import { ReachabilityDot } from "./ReachabilityDot";
+import { SshUnavailableBadge } from "./SshUnavailableBadge";
+import { sshUnavailable } from "./router-access";
 
 interface InstanceTableViewProps {
   instances: Instance[];
@@ -39,7 +42,8 @@ interface InstanceTableViewProps {
   busy: boolean;
   onConnect: (instance: Instance) => void;
   onDisconnect: (instance: Instance) => void;
-  onEdit: (instance: Instance) => void;
+  /** Opens the instance's dialog, on the tab asked for. */
+  onEdit: (instance: Instance, tab?: InstanceEditorTab) => void;
   onMove: (instance: Instance) => void;
   onDelete: (instance: Instance) => void;
 }
@@ -99,7 +103,7 @@ export function InstanceTableView({
                     )}
                   </TableCell>
                   <TableCell>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       {isConnected ? (
                         <>
                           <div className="h-2 w-2 rounded-full bg-green-500 animate-pulse" />
@@ -117,6 +121,12 @@ export function InstanceTableView({
                                 : "unknown"
                           }
                           showLabel
+                        />
+                      )}
+                      {sshUnavailable(instance) && (
+                        <SshUnavailableBadge
+                          onOpen={canManage ? () => onEdit(instance, "ssh") : undefined}
+                          disabled={busy}
                         />
                       )}
                     </div>

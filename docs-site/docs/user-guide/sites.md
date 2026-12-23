@@ -14,11 +14,38 @@ Site Manager is the entry hub for Docker / multi-site: whenever you are not conn
 
 The site list shows every site you can see, with your role per site. Selecting a site lists its instances as cards or a table: name, host and port, active/inactive, whether you are connected, and a reachability dot.
 
-Site admins can create, edit and delete sites (deleting warns that it removes the site's instances) and manage instances: create, edit, move to another site, delete. Instance settings cover connection details (host, port, protocol, API key, verify SSL, timeout, and the pinned API certificate with its reset), the VyOS version, SSH username and port for monitoring/console, and per-instance commit-confirm (enabled flag plus timer minutes).
+Site admins can create, edit and delete sites (deleting warns that it removes the site's instances) and manage instances: create, edit, move to another site, delete. Instance settings cover connection details (host, port, protocol, API key, verify SSL, timeout, and the pinned API certificate with its reset), the VyOS version, the SSH port and the router setup for monitoring/console, and per-instance commit-confirm (enabled flag plus timer minutes).
+
+An instance whose SSH login has not worked yet shows **SSH unavailable** in the list. For a site admin the mark opens the instance's SSH tab.
 
 For routers reached over the internet, see [Reaching routers from a hosted VyManager](../operations/hosted-router-access): a WAN firewall rule at the least, a WireGuard tunnel for preference.
 
 **Connect** on an instance card makes it your active instance and takes you to the dashboard. Disconnect (in the sidebar of any page) brings you back here. Inactive instances refuse connections.
+
+## Adding an instance
+
+An instance needs the router's address and an API key ([Enabling the VyOS HTTP API](../getting-started/vyos-http-api)). Once it is saved, the dialog goes on to the router setup. The first instance added during the first-run setup gets the same step.
+
+1. VyManager tests the API with the address and key. A failed test says why and can be tried again. The instance is saved either way, and the dialog can be closed.
+2. It lists the changes it would make on the router, each with its exact commands and a checkbox to leave it out:
+   - GraphQL with key authentication (`service https api graphql`), which the live dashboard cards read.
+   - A login user `vymanager` with no password, holding a public key that VyManager generates for this instance. Monitoring, the console and container files log in over SSH as this user.
+
+   A change the router already has is shown as already on the router. Nothing is sent until you press **Apply**, and **Skip** leaves the router as it is.
+3. VyManager commits the accepted changes itself. They do not wait among the pending changes, and other users' pending changes on that router stay pending. The commit is recorded in the router's commit history. If commit-confirm is on for the instance, VyManager confirms the commit once the API answers again.
+4. It logs in over SSH as `vymanager`, which pins the router's host key, and shows each step with its result.
+
+A failed SSH login (port not reachable, key refused, host key changed) undoes nothing. The instance and the committed changes stay, the list shows **SSH unavailable**, and **Retry** tries the login again without sending anything to the router.
+
+## The SSH tab
+
+The SSH tab of the instance dialog shows the router setup with the state of the SSH login. **Set up** (or **Retry** after a failed login) reads the router and offers the same changes as above.
+
+The SSH username is under **Advanced**. Leave it empty to use the `vymanager` user that the setup creates. To log in as a user of your own, enter its name and save. The setup then offers only the GraphQL change, and the key is installed by hand: generate a keypair under **Advanced**, run the `set system login user ... authentication public-keys ...` commands it shows on the router, commit, and mark the key as configured. Resetting the pinned SSH host key is under **Advanced** as well.
+
+## Deleting an instance
+
+Deleting an instance that uses the `vymanager` user offers **Also remove the vymanager user's key from the router**, ticked by default. VyManager then deletes this instance's key from the router, and the `vymanager` user as well when no other key is left under it, before it deletes the instance. If the router cannot be changed, the reason is shown and nothing is deleted. Untick the box to delete the instance and leave the router as it is.
 
 ## Fleet updates
 

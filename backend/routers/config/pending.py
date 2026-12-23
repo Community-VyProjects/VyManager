@@ -197,24 +197,8 @@ def _note_removal(
         actor_org_id=actor.org_id if actor else None,
         scope=config_commits.REMOVE,
         status=config_commits.REMOVED,
-        changes=[_noted(change) for change in others],
+        changes=[config_commits.noted(change) for change in others],
     )
-
-
-def _noted(change: StagedChange) -> Dict[str, Any]:
-    """A staged change as a history entry keeps it: secrets masked, so it needs no key to read."""
-    return {
-        "id": change.id,
-        "feature": change.feature,
-        "train": change.train,
-        "author_id": change.author.user_id,
-        "author_name": change.author.name,
-        "author_org_id": change.author.org_id,
-        "operations": None if change.operations is None else [
-            {"op": operation.op, "path": masking.masked(list(operation.path), change.train)}
-            for operation in change.operations
-        ],
-    }
 
 
 def _remove_between_commits(
@@ -454,46 +438,6 @@ async def _still_allowed(request: Request, changes: List[StagedChange]) -> None:
         raise HTTPException(status_code=403, detail=" ".join(blocked) + f" Remove {which}, then commit.")
 
 
-def _note_commit(
-    instance_id: str, actor: Optional[commit_confirm_state.Actor], scope: str, outcome: Any,
-) -> None:
-    """Write the commit into the router's history, unless nothing was sent to the router.
-
-    A commit that was refused, stopped by collisions, whose request never
-    left (the router could not be read or reached) or that the router turned
-    away before running anything (401, 403) is not history. One that
-    the router already held in full is: its changes left the candidate as
-    committed. The entry lists the changes that went, which can be fewer than
-    were chosen (one withdrawn before the commit took the router's lock), as
-    the commit read them under that lock (``outcome.changes``).
-    """
-    if outcome.response is None or outcome.response.status == 200:
-        status, ids = config_commits.APPLIED, outcome.committed
-    elif outcome.reverted:
-        status, ids = config_commits.REVERTED, outcome.sent
-    elif outcome.left:
-        status, ids = config_commits.PARTIAL, outcome.sent
-    elif outcome.unknown:
-        status, ids = config_commits.UNKNOWN, outcome.sent
-    else:
-        status, ids = config_commits.FAILED, outcome.sent
-    held = {change.id: change for change in outcome.changes}
-    went = [held[change_id] for change_id in ids if change_id in held]
-    if not went or outcome.router is None:
-        return
-    config_commits.record(
-        device_key=outcome.router,
-        instance_id=instance_id,
-        actor_id=actor.user_id if actor else None,
-        actor_name=actor.name if actor else None,
-        actor_org_id=actor.org_id if actor else None,
-        scope=scope,
-        status=status,
-        changes=[_noted(change) for change in went],
-        confirm_until=outcome.confirm_until,
-    )
-
-
 class CommittedChange(BaseModel):
     id: str
     # The page it was made on; None for a commit that did not go through staging.
@@ -632,7 +576,7 @@ async def commit_pending(request: Request, body: Optional[CommitPendingRequest] 
         await _still_allowed(request, list(chosen.values()))
 
     def note(outcome: Any) -> None:
-        _note_commit(instance_id, actor, body.scope, outcome)
+        config_commits.note_staged_commit(instance_id, actor, body.scope, outcome)
 
     # Noted by the commit itself, before it lets go of the router: see commit_staged.
     outcome = await run_in_threadpool(service.commit_staged, list(chosen), body.force, body.acknowledged, note)

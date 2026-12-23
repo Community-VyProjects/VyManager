@@ -63,6 +63,7 @@
     "userFallback": "User"
   },
   "instanceModal": {
+    "advanced": "Advanced",
     "apiKey": "API Key",
     "apiKeyKeepPlaceholder": "Leave blank to keep existing",
     "apiPort": "API Port",
@@ -115,6 +116,57 @@
     "copy": "Copy commands",
     "generate": "Generate API key",
     "title": "Prepare the router"
+  },
+  "routerAccess": {
+    "addedDescription": "{name} is saved.",
+    "alreadyInPlace": "Already on the router",
+    "apiOk": "The router's API answered.",
+    "applyFailed": "Failed to set up the router",
+    "changes": {
+      "graphql": "Enable GraphQL with key authentication",
+      "ssh": "Create the login user {user} with this instance's SSH key"
+    },
+    "changesTitle": "Changes VyManager makes on the router",
+    "check": "Check the router",
+    "done": "Done",
+    "loadFailed": "Failed to read the router's setup",
+    "nothingToDo": "The router is already set up.",
+    "reasons": {
+      "busy": "Another setup of this instance is running. Try again when it has ended.",
+      "certificate": "The router's certificate is not the pinned one.",
+      "commitConfirmPending": "A commit on the router is waiting to be confirmed. Try again once it is confirmed or rolled back.",
+      "confirmFailed": "The commit could not be confirmed. The router rolls it back if its timer is still running.",
+      "conflict": "The router's configuration changed in the meantime, so nothing was committed. Try again.",
+      "notStaged": "The change could not be staged.",
+      "refused": "The router refused the API key.",
+      "rejected": "The router rejected the commit.",
+      "sshHostKey": "The router's SSH host key is not the pinned one.",
+      "sshLogin": "The router refused the SSH key.",
+      "sshUnreachable": "The router's SSH port did not answer.",
+      "unknown": "Failed for a reason this version does not know.",
+      "unreachable": "The router's API did not answer."
+    },
+    "removeFailed": "Failed to remove the key from the router",
+    "removeKey": "Also remove the {user} user's key from the router",
+    "saveUsernameFirst": "Save the SSH username before setting up the router.",
+    "setUp": "Set up",
+    "skip": "Skip",
+    "sshRetry": "The instance is saved. The SSH login can be tried again.",
+    "sshUnavailable": "SSH unavailable",
+    "sshWorks": "SSH login works",
+    "stepStatus": {
+      "failed": "Failed",
+      "ok": "OK",
+      "skipped": "Skipped"
+    },
+    "steps": {
+      "api": "API test",
+      "commit": "Commit",
+      "confirm": "Confirm the commit",
+      "ssh": "SSH login"
+    },
+    "testSsh": "Try the SSH login",
+    "title": "Router setup"
   },
   "instanceTable": {
     "version": "Version"

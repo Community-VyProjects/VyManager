@@ -69,12 +69,9 @@ def require_session_instance(request: Request) -> dict:
                 "redirect": appliance_mode.no_instance_redirect(),
             },
         )
-    org = getattr(request.state, "org", None)
-    org_id = org.get("id") if isinstance(org, dict) else None
+    org_id = _org_id(request)
     with _lock:
-        _admit(instance)
-        if instance.get("host"):
-            device_keys.note(instance["id"], instance["host"], instance.get("port"), org_id)
+        _admit_and_note(instance, org_id)
     user = getattr(request.state, "user", None)
     if isinstance(user, dict):
         commit_confirm_state.current_actor.set(commit_confirm_state.Actor(
@@ -83,6 +80,18 @@ def require_session_instance(request: Request) -> dict:
     candidate_state.staging_feature.set(_staged_feature(request))
     config_revisions.begin_request(request)
     return instance
+
+
+def _org_id(request: Request) -> Optional[str]:
+    org = getattr(request.state, "org", None)
+    return org.get("id") if isinstance(org, dict) else None
+
+
+def _admit_and_note(instance: dict, org_id: Optional[str]) -> None:
+    """Admit a row (``_admit``) and note the router it names and its organization; call with ``_lock`` held."""
+    _admit(instance)
+    if instance.get("host"):
+        device_keys.note(instance["id"], instance["host"], instance.get("port"), org_id)
 
 
 STAGE_HEADER = "X-VyManager-Stage"
@@ -151,19 +160,8 @@ def get_session_vyos_service(request: Request) -> VyOSService:
                 detail=f"Instance missing required field: {field}"
             )
 
-    instance_id = instance["id"]
-
     try:
-        with _lock:
-            # Again, with the lookup: a retire on another thread comes before both or after both.
-            _admit(instance)
-            service = cached_session_service(instance_id)
-            if service is None:
-                # Config is not pre-fetched here: this lookup runs on the event
-                # loop, and the first get_full_config call (offloaded by the
-                # routers) fills the cache.
-                service = _session_device_registry.register(instance_id, _device_config(instance))
-            return service
+        return instance_service(instance, _org_id(request))
     except HTTPException:
         raise
     except Exception:
@@ -172,6 +170,29 @@ def get_session_vyos_service(request: Request) -> VyOSService:
             status_code=500,
             detail="Internal server error"
         )
+
+
+def instance_service(instance: dict, org_id: Optional[str]) -> VyOSService:
+    """The VyOS service of an instance row, built on first use, with no device I/O.
+
+    For the request's active instance (``get_session_vyos_service``) and for a
+    row an administrator acts on without being connected to it. ``instance``
+    is the row as ``request.state.instance`` carries one, with
+    ``device_keys.ROW_READ`` taken before it was read; ``org_id`` is its
+    organization. The row is admitted and noted with the lookup, so a retire
+    on another thread comes before all of it or after all of it.
+
+    Raises the 409 of ``settings_changed`` as ``require_session_instance`` does.
+    """
+    with _lock:
+        _admit_and_note(instance, org_id)
+        service = cached_session_service(instance["id"])
+        if service is None:
+            # Config is not pre-fetched here: this lookup runs on the event
+            # loop, and the first get_full_config call (offloaded by the
+            # routers) fills the cache.
+            service = _session_device_registry.register(instance["id"], _device_config(instance))
+        return service
 
 
 def _admit(instance: dict) -> None:

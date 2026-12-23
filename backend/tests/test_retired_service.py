@@ -808,7 +808,6 @@ def test_the_middleware_takes_the_read_time_before_it_reads_the_row(old):
     seen: List[dict] = []
     middleware = SessionMiddleware(app=None)
     middleware._resolve_instance_for_user = resolve.__get__(middleware)
-    middleware._token_allows_instance = lambda request, instance_id, site_id: True
     request = SimpleNamespace(
         url=SimpleNamespace(path="/vyos/ntp/config"), headers={"X-VyOS-Instance-Id": ROW},
         app=SimpleNamespace(state=SimpleNamespace(db_pool=_Pool([]))),

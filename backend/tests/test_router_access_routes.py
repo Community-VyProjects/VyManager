@@ -1,0 +1,535 @@
+"""The router-access routes: who may call them, what they answer and what they write to the row (#2166)."""
+
+import contextlib
+import logging
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.testclient import TestClient
+
+import device_keys
+import router_access
+import config_commits
+import session_vyos_service
+import vyos_service
+from middleware.session import _SecureStr
+from routers.session import router_access as routes
+from tests import test_staged_save as staged_save
+from tests.test_router_access import (
+    GRAPHQL_OPS, HOST, KEY_NAME, KEYS, REJECTED, ROUTER, ROW, Router, config, held, ssh_ops, unanswered,
+)
+from tests.test_staged_save import reply
+
+_master_key, stored = staged_save._master_key, staged_save.stored
+
+URL = f"/session/instances/{ROW}/router-access"
+ADMIN = {"x-user": "u-alice"}
+
+
+class Database:
+    """The instance row and the users' roles, as the routes read and write them."""
+
+    def __init__(self):
+        self.roles = {"u-alice": "ADMIN", "u-viewer": "USER"}
+        self.row = {
+            "id": ROW, "siteId": "site-1", "org_id": "org-1", "host": HOST, "port": 443, "apiKey": "k",
+            "protocol": "https", "verifySsl": False, "vyosVersion": "1.5", "timeout": 10,
+            "commitConfirmEnabled": False, "commitConfirmMinutes": 5, "sshPort": 2222, "sshUsername": None,
+            "sshPublicKey": None, "sshEncryptedPrivKey": None, "sshKeyNonce": None, "sshKeyConfigured": False,
+        }
+        self.open = 0
+        self.writes = []
+
+    @contextlib.asynccontextmanager
+    async def unit_of_work(self, request):
+        self.open += 1
+        request.state.org_conn = self
+        try:
+            yield self
+        finally:
+            request.state.org_conn = None
+            self.open -= 1
+
+    async def fetchval(self, query, user_id):
+        assert "FROM users" in query
+        return self.roles.get(user_id)
+
+    async def fetchrow(self, query, instance_id):
+        return self.row if self.row is not None and instance_id == self.row["id"] else None
+
+    async def execute(self, query, *args):
+        assert query.lstrip().startswith("UPDATE instances") and args[-1] == ROW
+        self.writes.append(" ".join(query.split()))
+        managed = args[-2]
+        if '"sshPublicKey" = NULL' in query:
+            self.row.update(sshPublicKey=None, sshEncryptedPrivKey=None, sshKeyNonce=None, sshKeyConfigured=False)
+            if self.row["sshUsername"] == managed:
+                self.row["sshUsername"] = None
+        elif '"sshPublicKey" = $1' in query:
+            self.row.update(
+                sshPublicKey=args[0], sshEncryptedPrivKey=args[1], sshKeyNonce=args[2],
+                sshKeyConfigured=False, sshUsername=managed,
+            )
+        else:
+            assert '"sshKeyConfigured" = true' in query
+            self.row.update(sshKeyConfigured=True, sshUsername=managed)
+
+
+@pytest.fixture
+def database(monkeypatch):
+    made = Database()
+    monkeypatch.setattr(routes, "org_unit_of_work", made.unit_of_work)
+    return made
+
+
+class Lab(Router):
+    """The router behind the instance, with the services the routes were given and what each was asked for with."""
+
+    def __init__(self):
+        super().__init__(config(), "1.5")
+        self.built_from, self.services = [], []
+
+
+@pytest.fixture
+def lab(monkeypatch, database, stored):
+    """The instance's router, wired into the service the routes get; no database is held while it works."""
+    router = Lab()
+    real = routes.instance_service
+
+    def wired(instance, org_id):
+        router.built_from.append((instance, org_id))
+        service: Any = real(instance, org_id)
+        service.device = router
+        router.services.append(service)
+        return service
+
+    def working(name, call):
+        def checked(*args, **kwargs):
+            assert database.open == 0, f"a database connection is held across the router's {name}"
+            return call(*args, **kwargs)
+        return checked
+
+    router.show = working("show", router.show)
+    router.configure_multiple_op = working("configure", router.configure_multiple_op)
+    monkeypatch.setattr(routes, "instance_service", wired)
+    return router
+
+
+@pytest.fixture
+def ssh(monkeypatch, database):
+    server = SimpleNamespace(error=None, logins=[])
+
+    async def connect(**kwargs):
+        assert database.open == 0, "a database connection is held across the SSH handshake"
+        server.logins.append(kwargs)
+        if server.error is not None:
+            raise server.error
+        return SimpleNamespace(close=lambda: None)
+
+    monkeypatch.setattr(router_access, "connect_ssh", connect)
+    return server
+
+
+@pytest.fixture
+def client(database):
+    app = FastAPI()
+
+    @app.middleware("http")
+    async def signed_in(request: Request, call_next):
+        user = request.headers.get("x-user")
+        request.state.user = {"id": user, "name": None, "email": f"{user}@lab.example"} if user else None
+        request.state.api_token_scopes = request.headers.get("x-scopes", "").split()
+        request.state.api_token_allowed_instance_ids = request.headers.get("x-instances", "").split()
+        request.state.api_token_allowed_site_ids = request.headers.get("x-sites", "").split()
+        return await call_next(request)
+
+    app.include_router(routes.router)
+    return TestClient(app)
+
+
+def call(client, method, **kwargs):
+    if method == "POST":
+        kwargs.setdefault("json", {"graphql": True, "ssh": True})
+    return client.request(method, URL, **kwargs)
+
+
+def untouched(database, lab):
+    return (database.writes, lab.checks, lab.commits) == ([], [], [])
+
+
+METHODS = ["GET", "POST", "DELETE"]
+
+
+# ---------------------------------------------------------------------------
+# Who may
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("method", METHODS)
+def test_nobody_but_a_signed_in_site_admin_reaches_the_router(client, database, lab, method):
+    assert call(client, method).status_code == 401
+    assert call(client, method, headers={"x-user": "u-viewer"}).status_code == 403
+    assert lab.reads == 0 and untouched(database, lab)
+
+
+@pytest.mark.parametrize("method", METHODS)
+@pytest.mark.parametrize("row", ["missing", "no organization", "another instance"])
+def test_an_instance_that_is_not_there_is_a_404(client, database, lab, method, row):
+    if row == "missing":
+        database.row = None
+    elif row == "no organization":
+        database.row["org_id"] = None
+    else:
+        database.row["id"] = "inst-other"
+
+    answer = call(client, method, headers=ADMIN)
+
+    assert (answer.status_code, answer.json()["detail"]) == (404, "Instance not found")
+    assert lab.reads == 0 and lab.built_from == []
+
+
+@pytest.mark.parametrize("method", METHODS)
+def test_another_organizations_instance_is_a_404(client, database, lab, monkeypatch, method):
+    asked = []
+
+    async def other_org(request, conn, org_id):
+        asked.append(org_id)
+        raise HTTPException(status_code=404, detail="Not found")
+
+    monkeypatch.setattr(routes, "assert_row_in_acting_org", other_org)
+
+    assert call(client, method, headers=ADMIN).status_code == 404
+    assert asked == ["org-1"] and lab.reads == 0 and lab.built_from == []
+
+
+@pytest.mark.parametrize("method", ["POST", "DELETE"])
+def test_a_read_only_token_changes_nothing(client, database, lab, method):
+    answer = call(client, method, headers={**ADMIN, "x-scopes": "read"})
+
+    assert answer.status_code == 403 and "read-only" in answer.json()["detail"]
+    assert lab.reads == 0 and untouched(database, lab)
+
+
+def test_a_read_only_token_reads_the_plan(client, lab):
+    assert call(client, "GET", headers={**ADMIN, "x-scopes": "read"}).status_code == 200
+
+
+@pytest.mark.parametrize("method", METHODS)
+@pytest.mark.parametrize("scope, status", [
+    ({"x-instances": "inst-other"}, 404),
+    ({"x-sites": "site-other"}, 404),
+    ({"x-instances": f"inst-other {ROW}"}, 200),
+    ({"x-sites": "site-1"}, 200),
+])
+def test_a_token_restricted_to_other_instances_does_not_reach_this_one(client, lab, ssh, method, scope, status):
+    answer = call(client, method, headers={**ADMIN, **scope})
+
+    assert answer.status_code == status
+    assert (lab.reads > 0) is (status == 200)
+
+
+# ---------------------------------------------------------------------------
+# The plan
+# ---------------------------------------------------------------------------
+
+
+def test_the_plan_of_a_new_row_lists_both_changes_and_writes_nothing(client, database, lab):
+    answer = call(client, "GET", headers=ADMIN)
+
+    assert answer.status_code == 200
+    assert answer.json() == {
+        "managed_user": "vymanager",
+        "ssh_username": None,
+        "custom_user": False,
+        "has_key": False,
+        "key_configured": False,
+        "api": {"ok": True, "reason": None, "detail": None},
+        "changes": [
+            {"id": "graphql", "needed": True, "commands": [
+                "set service https api graphql",
+                "set service https api graphql authentication type key",
+            ]},
+            {"id": "ssh", "needed": True, "commands": [
+                f"set system login user vymanager authentication public-keys vymanager-{ROW} type ssh-ed25519",
+                f"set system login user vymanager authentication public-keys vymanager-{ROW} key <key>",
+            ]},
+        ],
+    }
+    assert untouched(database, lab)
+
+
+def test_the_plan_of_a_row_with_its_own_user_offers_graphql_only(client, database, lab):
+    database.row.update(sshUsername="netops", sshKeyConfigured=True)
+    lab.live = config(graphql={})
+
+    plan = call(client, "GET", headers=ADMIN).json()
+
+    assert (plan["ssh_username"], plan["custom_user"], plan["key_configured"]) == ("netops", True, True)
+    assert [(change["id"], change["needed"]) for change in plan["changes"]] == [("graphql", False)]
+
+
+def test_the_plan_says_the_stored_key_is_on_the_router(client, database, lab):
+    database.row.update(sshUsername="vymanager", sshPublicKey="ssh-ed25519 AAAAbody", sshEncryptedPrivKey="e", sshKeyNonce="n")
+    lab.live = config(keys={KEY_NAME: held()})
+
+    plan = call(client, "GET", headers=ADMIN).json()
+
+    assert (plan["ssh_username"], plan["has_key"]) == ("vymanager", True)
+    assert [(change["id"], change["needed"]) for change in plan["changes"]] == [("graphql", True), ("ssh", False)]
+    assert plan["changes"][1]["commands"][1].endswith(" key AAAAbody")
+
+
+def test_a_key_without_its_private_half_is_no_key(client, database, lab):
+    database.row.update(sshPublicKey="ssh-ed25519 AAAAbody")
+    lab.live = config(keys={KEY_NAME: held()})
+
+    plan = call(client, "GET", headers=ADMIN).json()
+
+    assert plan["has_key"] is False and plan["changes"][1]["needed"] is True
+
+
+def test_an_api_that_refuses_the_key_gives_no_changes(client, lab):
+    lab.read_answer = unanswered(401)
+
+    plan = call(client, "GET", headers=ADMIN).json()
+
+    assert plan["api"] == {"ok": False, "reason": "refused", "detail": None} and plan["changes"] == []
+
+
+def test_the_service_is_the_instances_own_built_from_the_row_as_a_session_builds_it(client, lab):
+    before = device_keys.read_time()
+
+    assert call(client, "GET", headers=ADMIN).status_code == 200
+
+    ((instance, org_id),) = lab.built_from
+    assert org_id == "org-1" and instance[device_keys.ROW_READ] == before
+    assert str(instance["api_key"]) == "[REDACTED]" and instance["api_key"].value == "k"
+    assert device_keys.orgs_on(ROUTER) == {"org-1"}
+    # The row as the session middleware hands it to a request connected to the instance: one service for both.
+    session_row = {
+        "id": ROW, "name": "edge", "host": HOST, "port": 443, "api_key": _SecureStr("k"), "is_active": True,
+        "vyos_version": "1.5", "protocol": "https", "verify_ssl": False, "commit_confirm_enabled": False,
+        "commit_confirm_minutes": 5, "timeout": 10,
+    }
+    assert session_vyos_service.instance_service(session_row, None) is lab.services[0]
+
+
+# ---------------------------------------------------------------------------
+# Applying it
+# ---------------------------------------------------------------------------
+
+
+def test_the_run_sets_the_router_up_and_the_row_holds_the_key_that_works(client, database, lab, ssh, monkeypatch):
+    pins = object()
+    monkeypatch.setattr(routes, "independent_org_conn", lambda request: pins)
+
+    answer = call(client, "POST", headers=ADMIN)
+
+    assert answer.status_code == 200
+    assert answer.json() == {
+        "steps": [
+            {"id": "api", "status": "ok", "reason": None, "detail": None},
+            {"id": "commit", "status": "ok", "reason": None, "detail": None},
+            {"id": "confirm", "status": "skipped", "reason": None, "detail": None},
+            {"id": "ssh", "status": "ok", "reason": None, "detail": None},
+        ],
+        "key_configured": True,
+    }
+    row = database.row
+    assert (row["sshUsername"], row["sshKeyConfigured"]) == ("vymanager", True)
+    assert row["sshPublicKey"].startswith("ssh-ed25519 ") and row["sshEncryptedPrivKey"] and row["sshKeyNonce"]
+    assert lab.commits == [GRAPHQL_OPS + ssh_ops(row["sshPublicKey"].split()[1])]
+    (login,) = ssh.logins
+    assert (login["host"], login["port"], login["username"]) == (HOST, 2222, "vymanager")
+    assert login["open_conn"]() is pins  # a connection of its own for the host key pin
+    (change,) = lab.checks
+    assert change == lab.commits[0]
+
+
+def test_the_change_is_staged_as_the_calling_user(client, database, lab, ssh, monkeypatch):
+    authors = []
+    monkeypatch.setattr(config_commits, "record", lambda **entry: authors.append(
+        (entry["actor_id"], entry["actor_name"], entry["actor_org_id"], entry["changes"][0]["author_id"])
+    ))
+
+    call(client, "POST", headers=ADMIN)
+
+    assert authors == [("u-alice", "u-alice@lab.example", "org-1", "u-alice")]
+
+
+def test_a_failed_login_leaves_the_key_unconfigured_and_the_next_call_tries_again(client, database, lab, ssh):
+    ssh.error = ConnectionRefusedError()
+
+    first = call(client, "POST", headers=ADMIN).json()
+
+    assert first["steps"][3] == {"id": "ssh", "status": "failed", "reason": "ssh_unreachable", "detail": None}
+    assert first["key_configured"] is False
+    stored_key = database.row["sshPublicKey"]
+    assert (database.row["sshUsername"], database.row["sshKeyConfigured"]) == ("vymanager", False)
+
+    ssh.error = None
+    again = call(client, "POST", headers=ADMIN).json()
+
+    assert [step["status"] for step in again["steps"]] == ["ok", "skipped", "skipped", "ok"]
+    assert again["key_configured"] is True and database.row["sshKeyConfigured"] is True
+    assert database.row["sshPublicKey"] == stored_key and len(lab.commits) == 1
+
+
+def test_a_change_that_was_not_accepted_is_not_made(client, database, lab, ssh):
+    answer = call(client, "POST", headers=ADMIN, json={})
+
+    assert [step["status"] for step in answer.json()["steps"]] == ["ok", "skipped", "skipped", "skipped"]
+    assert untouched(database, lab) and ssh.logins == []
+
+
+def test_a_stored_key_that_already_works_for_another_user_is_kept_until_the_managed_login_works(client, database, lab, ssh):
+    keypair = router_access.generate_keypair(ROW)
+    database.row.update(
+        sshPublicKey=keypair["public_key"], sshEncryptedPrivKey=keypair["encrypted_private_key"],
+        sshKeyNonce=keypair["nonce"], sshKeyConfigured=True,
+    )
+    ssh.error = ConnectionRefusedError()
+
+    assert call(client, "POST", headers=ADMIN).json()["key_configured"] is True
+    assert (database.row["sshUsername"], database.row["sshKeyConfigured"], database.writes) == (None, True, [])
+
+    ssh.error = None
+    call(client, "POST", headers=ADMIN)
+
+    assert (database.row["sshUsername"], database.row["sshPublicKey"]) == ("vymanager", keypair["public_key"])
+
+
+@pytest.mark.parametrize("method", ["POST", "DELETE"])
+def test_a_second_run_for_the_instance_is_answered_busy(client, database, lab, ssh, method):
+    database.row.update(sshUsername="vymanager")
+    with router_access.exclusive(ROW):
+        answer = call(client, method, headers=ADMIN)
+
+    assert answer.status_code == 200
+    if method == "POST":
+        assert [(step["status"], step["reason"]) for step in answer.json()["steps"]] == [
+            ("failed", "busy"), ("skipped", None), ("skipped", None), ("skipped", None),
+        ]
+    else:
+        assert answer.json() == {"success": False, "reason": "busy", "detail": None}
+    assert lab.reads == 0 and untouched(database, lab)
+    # The run that was turned away did not end the other one's turn.
+    assert call(client, method, headers=ADMIN).json().get("reason") is None
+
+
+@pytest.mark.parametrize("method, run", [("GET", "read_config"), ("POST", "provision"), ("DELETE", "remove")])
+def test_a_refusal_from_below_is_passed_on_as_it_is(client, lab, monkeypatch, method, run):
+    def refused(*args, **kwargs):
+        raise HTTPException(status_code=409, detail=vyos_service.SETTINGS_CHANGED)
+
+    monkeypatch.setattr(router_access, run, refused)
+
+    answer = call(client, method, headers=ADMIN)
+
+    assert (answer.status_code, answer.json()["detail"]) == (409, vyos_service.SETTINGS_CHANGED)
+
+
+@pytest.mark.parametrize("method, run", [("GET", "read_config"), ("POST", "provision"), ("DELETE", "remove")])
+def test_an_unexpected_error_is_logged_and_answered_in_fixed_words(client, lab, monkeypatch, caplog, method, run):
+    def broken(*args, **kwargs):
+        raise RuntimeError("the router said: api-key-of-the-lab")
+
+    monkeypatch.setattr(router_access, run, broken)
+
+    with caplog.at_level(logging.ERROR):
+        answer = call(client, method, headers=ADMIN)
+
+    assert (answer.status_code, answer.json()) == (500, {"detail": "Internal server error"})
+    assert [record.exc_info is not None for record in caplog.records] == [True]
+    # The run is over: the next one is not turned away as busy.
+    with router_access.exclusive(ROW) as free:
+        assert free is True
+
+
+# ---------------------------------------------------------------------------
+# Taking it off again
+# ---------------------------------------------------------------------------
+
+
+def managed_row(database):
+    database.row.update(
+        sshUsername="vymanager", sshPublicKey="ssh-ed25519 AAAAbody", sshEncryptedPrivKey="e", sshKeyNonce="n",
+        sshKeyConfigured=True,
+    )
+
+
+def key_columns(database):
+    row = database.row
+    return (row["sshUsername"], row["sshPublicKey"], row["sshEncryptedPrivKey"], row["sshKeyNonce"], row["sshKeyConfigured"])
+
+
+@pytest.mark.parametrize("keys, sent", [
+    ({KEY_NAME: held()}, [[{"op": "delete", "path": ["system", "login", "user", "vymanager"]}]]),
+    (
+        {KEY_NAME: held(), "other": held()},
+        [[{"op": "delete", "path": [*KEYS, KEY_NAME]}]],
+    ),
+    (None, []),
+])
+def test_the_removal_takes_the_key_off_the_router_and_then_off_the_row(client, database, lab, keys, sent):
+    managed_row(database)
+    lab.live = config(keys=keys)
+
+    answer = call(client, "DELETE", headers=ADMIN)
+
+    assert (answer.status_code, answer.json()) == (200, {"success": True, "reason": None, "detail": None})
+    assert lab.commits == sent
+    assert key_columns(database) == (None, None, None, None, False)
+
+
+def test_a_removal_the_router_rejects_leaves_the_row_as_it_was(client, database, lab):
+    managed_row(database)
+    lab.live = config(keys={KEY_NAME: held()})
+    lab.commit_answer = reply(REJECTED)
+    before = key_columns(database)
+
+    answer = call(client, "DELETE", headers=ADMIN).json()
+
+    assert (answer["success"], answer["reason"]) == (False, "rejected") and "[service https] bad" in answer["detail"]
+    assert key_columns(database) == before and database.writes == []
+
+
+def test_a_router_that_cannot_be_read_leaves_the_row_as_it_was(client, database, lab):
+    managed_row(database)
+    lab.read_answer = unanswered(401)
+
+    assert call(client, "DELETE", headers=ADMIN).json() == {"success": False, "reason": "refused", "detail": None}
+    assert database.writes == []
+
+
+def test_nothing_is_removed_for_a_user_of_the_administrators_own(client, database, lab):
+    managed_row(database)
+    database.row["sshUsername"] = "netops"
+    lab.live = config(keys={KEY_NAME: held()})
+
+    answer = call(client, "DELETE", headers=ADMIN)
+
+    assert answer.status_code == 400 and "own SSH user" in answer.json()["detail"]
+    assert lab.reads == 0 and untouched(database, lab)
+
+
+def test_the_removal_leaves_the_key_of_a_row_with_no_ssh_username(client, database, lab):
+    """Such a row's key may be one installed by hand under another user, which the removal did not take off."""
+    managed_row(database)
+    database.row["sshUsername"] = None
+    before = key_columns(database)
+
+    answer = call(client, "DELETE", headers=ADMIN)
+
+    assert answer.json()["success"] is True
+    assert key_columns(database) == before and database.writes == []
+
+
+def test_the_routes_are_part_of_the_application():
+    from app import app
+
+    path = app.openapi()["paths"]["/session/instances/{instance_id}/router-access"]
+
+    assert sorted(path) == ["delete", "get", "post"]

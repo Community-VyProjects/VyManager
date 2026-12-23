@@ -2,7 +2,7 @@
  * Draft, validation and submit logic for the unified site and instance modals and for the site
  * and instance steps of the first-run setup, and the decisions of the sites page's confirms, of
  * the SSH key generation in the instance dialog, of the plain-HTTP warning and of the "Prepare
- * the router" block.
+ * the router" block. The router's setup has its own module, `router-access.ts`.
  *
  * Create sends the fields the operator filled in. Update diffs the draft
  * against the stored record so an unchanged record sends nothing (except a
@@ -364,7 +364,13 @@ export type SitesConfirmSubject =
       /** The site's instances counted when the confirm opened; null when that read failed. */
       instanceCount: number | null;
     }
-  | { kind: "instance"; id: string; name: string }
+  | {
+      kind: "instance";
+      id: string;
+      name: string;
+      /** The delete offers to take the instance's key off its router: decided when the confirm opened. */
+      keyRemovalOffered: boolean;
+    }
   | { kind: "disconnect"; id: string; name: string };
 
 /** What the page shows now, as far as a confirm's subject is concerned. */
@@ -408,6 +414,14 @@ export function siteDeleteQuestion(instanceCount: number | null): SiteDeleteQues
 type SshKeyGenerationBlock = "sshKeyConnectFirst" | "sshKeySaveUsernameFirst";
 
 /**
+ * Whether the SSH username typed differs from the saved one. What a key or the router's setup
+ * acts on is the saved row, so both wait for the save.
+ */
+export function sshUsernameUnsaved(savedUsername: string | null | undefined, draftUsername: string): boolean {
+  return emptyToNull(draftUsername) !== emptyToNull(storedText(savedUsername));
+}
+
+/**
  * Why the instance dialog does not offer to generate an SSH key, or null when it does. A generated
  * key is installed through the session's active instance and for the stored SSH username, so
  * generation needs the instance to be the connected one and the draft's username to be the saved
@@ -421,9 +435,7 @@ export function sshKeyGenerationBlock(args: {
   draftUsername: string;
 }): SshKeyGenerationBlock | null {
   if (args.activeInstanceId !== args.instanceId) return "sshKeyConnectFirst";
-  if (emptyToNull(args.draftUsername) !== emptyToNull(storedText(args.savedUsername))) {
-    return "sshKeySaveUsernameFirst";
-  }
+  if (sshUsernameUnsaved(args.savedUsername, args.draftUsername)) return "sshKeySaveUsernameFirst";
   return null;
 }
 

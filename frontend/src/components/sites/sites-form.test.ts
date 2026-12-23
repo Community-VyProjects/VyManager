@@ -543,7 +543,7 @@ describe("the System Administrator check", () => {
     assert.match(page, /const canManage = isSystemAdministrator\(session\?\.user\);/);
     for (const [opener, guard] of [
       ["openSiteEditor = (existing: Site | null)", "!canManage"],
-      ["openInstanceEditor = (existing: Instance | null)", "!canManage || !selectedSite"],
+      ['openInstanceEditor = (existing: Instance | null, tab: InstanceEditorTab = "basic")', "!canManage || !selectedSite"],
       ["openInstanceMove = (instance: Instance)", "!canManage"],
       ["openDeleteSite = async (site: Site)", "!canManage || busy"],
       ["openDeleteInstance = (instance: Instance)", "!canManage"],
@@ -731,9 +731,9 @@ describe("whether a confirm's subject is still on the page", () => {
   });
 
   it("looks an instance up among the shown site's instances by its id", () => {
-    assert.equal(sitesConfirmSubjectPresent({ kind: "instance", id: "i1", name: "edge" }, view), true);
-    assert.equal(sitesConfirmSubjectPresent({ kind: "instance", id: "i9", name: "edge" }, view), false);
-    assert.equal(sitesConfirmSubjectPresent({ kind: "instance", id: "s1", name: "edge" }, view), false);
+    assert.equal(sitesConfirmSubjectPresent({ kind: "instance", id: "i1", name: "edge", keyRemovalOffered: false }, view), true);
+    assert.equal(sitesConfirmSubjectPresent({ kind: "instance", id: "i9", name: "edge", keyRemovalOffered: false }, view), false);
+    assert.equal(sitesConfirmSubjectPresent({ kind: "instance", id: "s1", name: "edge", keyRemovalOffered: false }, view), false);
   });
 
   it("keeps a disconnect only while that instance is the connected one", () => {
@@ -753,7 +753,7 @@ describe("whether a confirm's subject is still on the page", () => {
 
   it("never matches by the name shown", () => {
     assert.equal(sitesConfirmSubjectPresent({ kind: "site", id: "gone", name: "s1", instanceCount: 0 }, view), false);
-    assert.equal(sitesConfirmSubjectPresent({ kind: "instance", id: "gone", name: "i1" }, view), false);
+    assert.equal(sitesConfirmSubjectPresent({ kind: "instance", id: "gone", name: "i1", keyRemovalOffered: false }, view), false);
   });
 });
 
@@ -832,11 +832,11 @@ describe("why an SSH key cannot be generated", () => {
   });
 });
 
-describe("the instance dialog while it saves or the key setup works", () => {
+describe("the instance dialog while it saves, or the key setup or the router setup works", () => {
   const source = readFileSync("src/components/sites/InstanceModal.tsx", "utf8");
 
   it("does not close and does not save", () => {
-    assert.match(source, /const busy = loading \|\| keyBusy;/);
+    assert.match(source, /const busy = loading \|\| keyBusy \|\| routerBusy;/);
     assert.match(source, /if \(!next && busy\) return;/);
     assert.match(source, /e\.preventDefault\(\);\n\s*if \(busy\) return;/);
     assert.match(source, /<Button type="submit" disabled=\{busy\}>/);

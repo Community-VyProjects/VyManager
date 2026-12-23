@@ -194,6 +194,14 @@ describe("page confirm dialog", () => {
     assert.doesNotMatch(src, /useEffect/);
   });
 
+  it("shows a choice of the question as a checkbox the caller keeps, locked while the change runs", () => {
+    const src = read(SHARED);
+    assert.match(src, /option\?: \{ label: string; checked: boolean; onCheckedChange: \(checked: boolean\) => void \};/);
+    assert.match(src, /\{action\?\.option && \(/);
+    assert.match(src, /<Checkbox\n\s*id=\{optionId\}\n\s*checked=\{action\.option\.checked\}\n\s*onCheckedChange=\{\(checked\) => action\.option\?\.onCheckedChange\(checked === true\)\}\n\s*disabled=\{running\}\n\s*\/>/);
+    assert.match(src, /<Label htmlFor=\{optionId\} className="cursor-pointer">/);
+  });
+
   it("is the only page confirm in the screens that had their own", () => {
     for (const file of REMOVED_COPIES) {
       assert.equal(existsSync(join(FRONTEND, file)), false, file);
@@ -784,12 +792,15 @@ describe("page confirm dialog", () => {
     assert.match(page, /const openDisconnect = \(instance: Instance\) => \{\n\s*if \(activeSession\?\.instance_id !== instance\.id\) return;/);
     // The subject holds the row id and the name and count it was opened with, so a reload cannot reword it.
     assert.match(page, /openConfirm\(\{ kind: "site", id: site\.id, name: site\.name, instanceCount \}\);/);
-    assert.match(page, /openConfirm\(\{ kind: "instance", id: instance\.id, name: instance\.name \}\);/);
+    assert.match(page, /openConfirm\(\{\n\s*kind: "instance",\n\s*id: instance\.id,\n\s*name: instance\.name,\n\s*keyRemovalOffered: keyRemovalOffered\(instance\),\n\s*\}\);/);
     assert.match(page, /openConfirm\(\{ kind: "disconnect", id: instance\.id, name: instance\.name \}\);/);
     // The page stays mounted across its reloads: a subject they dropped closes the confirm.
     assert.match(page, /sitesConfirmSubjectPresent\(confirmSubject, \{\n\s*siteIds: sites\.map\(\(site\) => site\.id\),\n\s*instanceIds: instances\.map\(\(instance\) => instance\.id\),\n\s*activeInstanceId: activeSession\?\.instance_id \?\? null,\n\s*\}\);\n\s*if \(confirmOpen && !subjectPresent\) setConfirmOpen\(false\);/);
     assert.match(page, /run: answeredRun\(\(\) => sessionService\.deleteSite\(subject\.id\), t\("confirm\.deleteSiteFailed"\)\),\n\s*onSuccess: reloadSites,/);
-    assert.match(page, /run: answeredRun\(\(\) => sessionService\.deleteInstance\(subject\.id\), t\("confirm\.deleteInstanceFailed"\)\),\n\s*onSuccess: handleInstanceSuccess,/);
+    // The instance delete can take the instance's key off its router first: its steps and texts are in router-access.ts.
+    assert.match(page, /const stop = await deleteInstance\(subject\.id, subject\.keyRemovalOffered && removeKey\);\n\s*if \(!stop\) return;\n\s*throw new Error\(\n\s*deleteStopText\(stop, \{/);
+    assert.match(page, /deleteFailed: t\("confirm\.deleteInstanceFailed"\),\n\s*\}\),\n\s*\);\n\s*\},\n\s*onSuccess: handleInstanceSuccess,/);
+    assert.doesNotMatch(page, /sessionService\.deleteInstance\(/);
     assert.match(page, /run: answeredRun\(disconnectFromInstance, t\("confirm\.disconnectFailed"\)\),/);
     assert.equal(page.match(/destructive: true,/g)?.length, 2);
     // The card and the table only ask the page; nothing in the directory ends the session itself.
