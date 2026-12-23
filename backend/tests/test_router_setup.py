@@ -613,46 +613,46 @@ def test_a_routed_source_needs_an_untouched_way_or_a_rollback_timer(ports, lan, 
     assert refused(_hosted("1.5", lan, **ports), choice(STATIC, **changed)) is None
 
 
-@pytest.mark.parametrize("protocols", [
-    # Its next hop is on the LAN to be: the route is dormant until then.
-    {"static": {"route": {"192.0.2.0/24": {"next-hop": {"192.168.1.254": {}}}}}},
-    {"static": {"route": {"192.0.2.0/24": {"interface": {"eth1": {}}}}}},
-    {"static": {"table": {"10": {"route": {"0.0.0.0/0": {"next-hop": {"192.168.1.254": {}}}}}}}},
-    {"ospf": {"area": {"0": {"network": "192.168.1.0/24"}}}},
+def _wakes(via: str, table: str = "") -> Any:
+    """A static tree with a route to VyManager's network that is dormant until the LAN is there."""
+    route = {"route": {"192.0.2.0/24": {via: {"192.168.1.254" if via == "next-hop" else "eth1": {}}}}}
+    return {"static": {"table": {table: route}} if table else route}
+
+
+@pytest.mark.parametrize("more", [
+    {"protocols": _wakes("next-hop")},
+    {"protocols": _wakes("interface")},
+    {"protocols": _wakes("next-hop", table="10"), "policy": {"local-route": {"rule": {"5": {"set": {"table": "10"}}}}}},
+    {"protocols": {"ospf": {"area": {"0": {"network": "192.168.1.0/24"}}}}},
+    {"vrf": {"name": {"red": {"table": "100", "protocols": _wakes("next-hop")}}}},
+    {"high-availability": {"vrrp": {"group": {"G": {"interface": "eth1", "address": {"192.0.2.1/24": {}}}}}}},
+    {"vpn": {"ipsec": {"site-to-site": {"peer": {"P": {"local-address": "192.168.1.1"}}}}}},
+    {"interfaces": {"pppoe": {"pppoe1": {"source-interface": "eth1"}}}},
+    {"interfaces": {"pseudo-ethernet": {"peth0": {"source-interface": "eth1", "address": "dhcp"}}}},
+    {"interfaces": {"openvpn": {"vtun0": {"local-host": "192.168.1.1"}}}},
+    {"interfaces": {"ethernet": {"eth1": {"disable": {}, "vif": {"10": {"address": "dhcp"}}}}}},
+    {"interfaces": {"ethernet": {"eth1": {"vif-s": {"20": {"address": "dhcp"}}}}}},
 ])
-def test_a_route_the_new_lan_could_wake_needs_a_rollback_timer(protocols):
-    default = HOSTED["protocols"]["static"]["route"]
-    static = {**protocols.get("static", {}), "route": {**default, **protocols.get("static", {}).get("route", {})}}
-    made = config(**{**HOSTED, "protocols": {**protocols, "static": static}})
+def test_a_new_lan_that_could_wake_something_needs_a_rollback_timer(more):
+    ports = {**HOSTED["interfaces"]["ethernet"], **more.get("interfaces", {}).get("ethernet", {})}
+    static = more.get("protocols", {}).get("static", {})
+    routes = {**HOSTED["protocols"]["static"]["route"], **static.get("route", {})}
+    made = config(**{
+        **more,
+        "interfaces": {**more.get("interfaces", {}), "ethernet": ports},
+        "protocols": {**more.get("protocols", {}), "static": {**static, "route": routes}},
+    })
 
-    def on(version):
-        return router(version, made, OUTSIDE, eth0=[f"{ADDRESS}/24"], eth1=[])
-
-    assert refused(on("1.4"), choice(STATIC)) == router_setup.ROUTE_UNSAFE
-    assert refused(on("1.5"), choice(STATIC)) is None
-
-
-@pytest.mark.parametrize("eth1, others", [
-    ({"disable": {}, "vif": {"10": {"address": "dhcp"}}}, {}),
-    ({"vif-s": {"20": {"address": "dhcp"}}}, {}),
-    ({"disable": {}}, {"interfaces": {"pppoe": {"pppoe1": {"source-interface": "eth1"}}}}),
-    ({"disable": {}}, {"interfaces": {"pseudo-ethernet": {"peth0": {"source-interface": "eth1", "address": "dhcp"}}}}),
-    ({}, {"high-availability": {"vrrp": {"group": {"G": {"interface": "eth1", "address": {"192.0.2.1/24": {}}}}}}}),
-    ({}, {"high-availability": {"vrrp": {"group": {"G": {"interface": "eth1.10"}}}}}),
-])
-def test_a_lan_port_something_uses_needs_a_rollback_timer(eth1, others):
-    ports = {"eth0": {"address": f"{ADDRESS}/24"}, "eth1": eth1}
-    made = config(**{**HOSTED, **others, "interfaces": {**others.get("interfaces", {}), "ethernet": ports}})
-
-    def on(version):
-        return router(version, made, OUTSIDE, eth0=[f"{ADDRESS}/24"], eth1=[])
-
-    assert refused(on("1.4"), choice(STATIC)) == router_setup.ROUTE_UNSAFE
-    assert refused(on("1.5"), choice(STATIC)) is None
+    for version, expected in (("1.4", router_setup.ROUTE_UNSAFE), ("1.5", None)):
+        on = router(version, made, OUTSIDE, eth0=[f"{ADDRESS}/24"], eth1=[])
+        assert refused(on, choice(STATIC)) == expected, version
 
 
 def test_a_port_with_only_its_hardware_set_is_not_used():
-    blank = {"hw-id": "0c:87:6c:4e:00:01", "description": "spare", "disable": {}, "offload": {"gro": {}}}
+    blank = {
+        "hw-id": "0c:87:6c:4e:00:01", "description": "spare", "disable": {}, "offload": {"gro": {}},
+        "disable-flow-control": {},
+    }
 
     assert refused(_hosted("1.4", eth1=blank, eth10={"address": "10.9.0.1/24"}), choice(STATIC)) is None
 

@@ -595,24 +595,29 @@ def _networks_after(router: Router, choice: Choice) -> List[Tuple[str, IPv4Netwo
     return found
 
 
-# What a port nothing uses may have set: none of it makes the router send or take anything.
-_BLANK_PORT = frozenset({"hw-id", "mac", "description", "disable", "duplex", "speed", "mtu", "offload", "ring-buffer"})
+# What a router that does nothing yet beside its WAN may have set: the parts of the config, the
+# kinds of interface, and the settings of a port nothing uses. None of it holds a route, a
+# session or an address that a new address on the LAN port could wake.
+_FRESH_CONFIG = frozenset({"interfaces", "protocols", "service", "system", "firewall", "pki"})
+_FRESH_INTERFACES = frozenset({"ethernet", "loopback"})
+_FRESH_PORT = frozenset({
+    "hw-id", "mac", "description", "disable", "disable-flow-control", "disable-link-detect", "duplex", "speed", "mtu",
+    "offload", "ring-buffer",
+})
 
 
-def _is_used(config: Config, port: str) -> bool:
-    """Whether a port has more set than its hardware, or anything else in the config names it or a VLAN on it."""
-
-    def named(node: Any) -> bool:
-        if isinstance(node, dict):
-            return any(named(name) or named(value) for name, value in node.items())
-        if isinstance(node, list):
-            return any(map(named, node))
-        return node == port or str(node).startswith(f"{port}.")
-
-    interfaces = wan_access.as_dict(config.get("interfaces"))
-    ethernet = wan_access.as_dict(interfaces.get("ethernet"))
-    others = {name: node for name, node in ethernet.items() if name != port}
-    return bool(set(_ethernet(config, port)) - _BLANK_PORT) or named({**config, "interfaces": {**interfaces, "ethernet": others}})
+def _does_nothing_yet(router: Router, lan_port: str) -> bool:
+    """Whether the router has nothing set up beside its WAN, and this port is unused."""
+    protocols = wan_access.as_dict(router.config.get("protocols"))
+    static = wan_access.as_dict(protocols.get("static"))
+    return (
+        set(router.config) <= _FRESH_CONFIG
+        and set(wan_access.as_dict(router.config.get("interfaces"))) <= _FRESH_INTERFACES
+        and set(protocols) <= {"static"} and set(static) <= {"route", "route6"}
+        and set(wan_access.as_dict(static.get("route"))) <= {DEFAULT_ROUTE}
+        and set(_ethernet(router.config, lan_port)) <= _FRESH_PORT
+        and not router.shown.get(lan_port)
+    )
 
 
 def _leaves_ipv4_routing(router: Router, choice: Choice) -> bool:
@@ -620,20 +625,12 @@ def _leaves_ipv4_routing(router: Router, choice: Choice) -> bool:
 
     Not worked out from what is sent: a route depends on leases, sessions,
     next hops and what is disabled. So the WAN has to stay as it is but for
-    IPv6. The LAN port has to stay as it is, or to be one that nothing uses on
-    a router whose only route is the default one: an address on it, or
-    enabling it, could wake whatever else is there.
+    IPv6, and the LAN port too, except on a router that does nothing yet.
     """
     wan = [*_wan_operations(router, choice), *_default_route(router.config, router.version, choice.wan.gateway)]
     if any("ipv6" not in operation["path"] and "dhcpv6-options" not in operation["path"] for operation in wan):
         return False
-    if not _lan_operations(router, choice):
-        return True
-    in_use = _is_used(router.config, choice.lan_port) or router.shown.get(choice.lan_port)
-    protocols = wan_access.as_dict(router.config.get("protocols"))
-    static = wan_access.as_dict(protocols.get("static"))
-    routed = set(protocols) - {"static"} or "table" in static or set(wan_access.as_dict(static.get("route"))) - {DEFAULT_ROUTE}
-    return not in_use and not routed
+    return not _lan_operations(router, choice) or _does_nothing_yet(router, choice.lan_port)
 
 
 def _way_back(router: Router, choice: Choice, source: str) -> Optional[Refusal]:
