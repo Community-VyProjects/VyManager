@@ -245,16 +245,20 @@ function normalizeVif(v: VppVifForm): VppVifForm {
     description: text(v.description),
     disable: v.disable,
     addresses: list(v.addresses, canonicalPrefix),
-    mtu: text(v.mtu),
+    mtu: wholeText(v.mtu),
   };
 }
 
 const vifIsBlank = (v: VppVifForm) => !v.vlan_id && !v.description && !v.disable && !v.mtu && v.addresses.length === 0;
 
-/** Every value trimmed; leaves the sub-type does not have are emptied so they are never read or sent. */
+/**
+ * Every value trimmed and every whole number (mtu, key, vni, vif id and vif mtu) in one spelling;
+ * leaves the sub-type does not have are emptied so they are never read or sent.
+ */
 function normalize(subType: VppSubType, f: VppForm): VppForm {
   const has = (field: VppField) => vppHas(subType, field);
   const t = (field: TextLeaf) => (has(field) ? text(f[field]) : "");
+  const n = (field: "mtu" | "key" | "vni") => (has(field) ? wholeText(f[field]) : "");
   const bridgeMembers: VppBridgeMemberForm[] = [];
   if (has("bridge_members")) {
     for (const m of f.bridge_members) {
@@ -266,15 +270,15 @@ function normalize(subType: VppSubType, f: VppForm): VppForm {
     name: text(f.name),
     description: t("description"),
     disable: has("disable") ? f.disable : false,
-    mtu: t("mtu"),
+    mtu: n("mtu"),
     mac: t("mac"),
     mode: t("mode"),
     hash_policy: t("hash_policy"),
     remote: t("remote"),
     source_address: t("source_address"),
     tunnel_type: t("tunnel_type"),
-    key: t("key"),
-    vni: t("vni"),
+    key: n("key"),
+    vni: n("vni"),
     addresses: has("addresses") ? list(f.addresses, canonicalPrefix) : [],
     members: has("members") ? list(f.members) : [],
     bridge_members: bridgeMembers,
@@ -329,9 +333,9 @@ function multi(
   for (const v of after) if (!beforeKeys.has(key(v))) ops.push(op(names.set, scoped(scope, v)));
 }
 
-function vifLeafOps(t: VppSubType, before: VppVifForm, after: VppVifForm): VppBatchOperation[] {
+/** `v` is the VLAN id the ops name: the stored text of a loaded vif, the normalized id of a new one. */
+function vifLeafOps(t: VppSubType, before: VppVifForm, after: VppVifForm, v: string): VppBatchOperation[] {
   const ops: VppBatchOperation[] = [];
-  const v = after.vlan_id;
   leaf(ops, `set_${t}_vif_description`, `delete_${t}_vif_description`, before.description, after.description, v);
   flag(ops, `set_${t}_vif_disable`, `delete_${t}_vif_disable`, before.disable, after.disable, v);
   leaf(ops, `set_${t}_vif_mtu`, `delete_${t}_vif_mtu`, before.mtu, after.mtu, v);
@@ -346,14 +350,29 @@ function vifLeafOps(t: VppSubType, before: VppVifForm, after: VppVifForm): VppBa
   return ops;
 }
 
-/** Vifs keyed by VLAN id: removed deleted, new ones set (bare when leafless), kept ones diffed per leaf. */
-function vifOps(ops: VppBatchOperation[], t: VppSubType, before: VppVifForm[], after: VppVifForm[]): void {
+/** The VLAN ids of the loaded vifs as stored, by their normalized id. */
+function storedVifIds(vifs: VppVifForm[]): Map<string, string> {
+  return new Map(vifs.map((v) => [wholeText(v.vlan_id), v.vlan_id]));
+}
+
+/**
+ * Vifs keyed by VLAN id: removed deleted, new ones set (bare when leafless), kept ones diffed per leaf.
+ * `storedIds` holds the stored spelling of each loaded vif, which every op on that vif names.
+ */
+function vifOps(
+  ops: VppBatchOperation[],
+  t: VppSubType,
+  before: VppVifForm[],
+  after: VppVifForm[],
+  storedIds: Map<string, string>,
+): void {
+  const spelled = (id: string) => storedIds.get(id) ?? id;
   const beforeById = new Map(before.map((v) => [v.vlan_id, v]));
   const afterIds = new Set(after.map((v) => v.vlan_id));
-  for (const v of before) if (!afterIds.has(v.vlan_id)) ops.push(op(`delete_${t}_vif`, v.vlan_id));
+  for (const v of before) if (!afterIds.has(v.vlan_id)) ops.push(op(`delete_${t}_vif`, spelled(v.vlan_id)));
   for (const v of after) {
     const old = beforeById.get(v.vlan_id);
-    const leafOps = vifLeafOps(t, old ?? emptyVifForm(v.vlan_id), v);
+    const leafOps = vifLeafOps(t, old ?? emptyVifForm(v.vlan_id), v, spelled(v.vlan_id));
     if (!old && leafOps.length === 0) ops.push(op(`set_${t}_vif`, v.vlan_id));
     else ops.push(...leafOps);
   }
@@ -379,7 +398,7 @@ function bridgeMemberOps(ops: VppBatchOperation[], before: VppBridgeMemberForm[]
   }
 }
 
-function diffOps(t: VppSubType, before: VppForm, after: VppForm): VppBatchOperation[] {
+function diffOps(t: VppSubType, before: VppForm, after: VppForm, storedIds: Map<string, string>): VppBatchOperation[] {
   const ops: VppBatchOperation[] = [];
   for (const field of TEXT_LEAVES) {
     if (vppHas(t, field)) leaf(ops, `set_${t}_${field}`, `delete_${t}_${field}`, before[field], after[field]);
@@ -394,7 +413,7 @@ function diffOps(t: VppSubType, before: VppForm, after: VppForm): VppBatchOperat
       before.members, after.members);
   }
   if (vppHas(t, "bridge_members")) bridgeMemberOps(ops, before.bridge_members, after.bridge_members);
-  if (vppHas(t, "vifs")) vifOps(ops, t, before.vifs, after.vifs);
+  if (vppHas(t, "vifs")) vifOps(ops, t, before.vifs, after.vifs, storedIds);
   return ops;
 }
 
@@ -404,8 +423,8 @@ function diffOps(t: VppSubType, before: VppForm, after: VppForm): VppBatchOperat
  * allows one.
  */
 export function vppOps(subType: VppSubType, original: VppAnyConfig | null, updated: VppForm): VppBatchOperation[] {
-  const before = normalize(subType, vppForm(subType, original));
-  const ops = diffOps(subType, before, normalize(subType, updated));
+  const loaded = vppForm(subType, original);
+  const ops = diffOps(subType, normalize(subType, loaded), normalize(subType, updated), storedVifIds(loaded.vifs));
   if (!original && ops.length === 0 && BARE_CREATE.has(subType)) return [op(`set_${subType}`)];
   return ops;
 }
@@ -671,7 +690,8 @@ export function vppProblem(
   ctx: VppSaveContext,
 ): VppProblem | null {
   const n = normalize(subType, updated);
-  const stored = original ? normalize(subType, vppForm(subType, original)) : null;
+  const loaded = original ? vppForm(subType, original) : null;
+  const stored = loaded ? normalize(subType, loaded) : null;
   const self = original ? original.name : n.name;
   const has = (field: VppField) => vppHas(subType, field);
 
@@ -722,12 +742,13 @@ export function vppProblem(
   }
   if (has("vifs")) {
     // A removed vif that a VPP feature or the PPPoE server still uses is refused (vif_remove verify).
+    // The vif is matched by its normalized id and named, as its users name it, by its stored one.
     const kept = new Set(n.vifs.map((v) => v.vlan_id));
-    for (const v of stored?.vifs ?? []) {
-      if (kept.has(v.vlan_id)) continue;
-      const hold = vppRemovalHold(subType, self, ctx, v.vlan_id);
-      if (hold?.kind === "feature") return problem("vifInFeature", { vlan: v.vlan_id, held: hold.held });
-      if (hold?.kind === "pppoe") return problem("vifInPppoe", { vlan: v.vlan_id, held: hold.held });
+    for (const [id, vlan] of storedVifIds(loaded?.vifs ?? [])) {
+      if (kept.has(id)) continue;
+      const hold = vppRemovalHold(subType, self, ctx, vlan);
+      if (hold?.kind === "feature") return problem("vifInFeature", { vlan, held: hold.held });
+      if (hold?.kind === "pppoe") return problem("vifInPppoe", { vlan, held: hold.held });
     }
     return vifProblem(n.vifs, ctx);
   }

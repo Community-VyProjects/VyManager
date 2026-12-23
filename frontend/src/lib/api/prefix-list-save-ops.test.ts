@@ -7,6 +7,7 @@ import {
   listCreateOps,
   listDeleteOps,
   listUpdateOps,
+  normalizeRuleForm,
   prefixListProblem,
   prefixLengthOf,
   prefixListRuleProblem,
@@ -208,6 +209,60 @@ describe("rule save checks", () => {
     assert.equal(check(form({ prefix: "10.0.0.0/16", ge: "16" })), null);
     assert.equal(check(form({ prefix: "10.0.0.0/16", le: "16" })), null);
     assert.equal(check(form({ prefix: "10.0.0.0/16", ge: "24", le: "24" })), null);
+  });
+});
+
+describe("whole-number rule number, ge and le (#2208)", () => {
+  const check = (over: Partial<PrefixListRuleForm>, original: PrefixListRule | null = null) =>
+    prefixListRuleProblem("ipv4", original, original ? { ...ruleFormFrom(original), ...over } : form(over), CAPS, [RULE]);
+
+  it("the normalizer reads all three as whole numbers and leaves other text as typed", () => {
+    const n = normalizeRuleForm(form({ rule_number: " 020 ", ge: "024", le: " 00032 ", description: "007", prefix: " 10.0.0.0/8 " }));
+    assert.deepEqual(n, { rule_number: "20", action: "permit", description: "007", prefix: "10.0.0.0/8", ge: "24", le: "32" });
+    assert.deepEqual(normalizeRuleForm(form({ ge: "64e", le: "-1" })).ge, "64e");
+    assert.deepEqual(normalizeRuleForm(form({ ge: "000", le: "" })), { ...form(), ge: "0", le: "" });
+  });
+
+  it("a padded ge / le equal to the stored one is no change", () => {
+    assert.deepEqual(ruleSaveOps(RULE, { ...ruleFormFrom(RULE), ge: "016", le: " 0024 " }), []);
+    assert.deepEqual(ruleSaveOps(RULE, { ...ruleFormFrom(RULE), ge: "00000000016" }), []);
+    assert.equal(check({ ge: "016", le: "024" }, RULE), null);
+  });
+
+  it("a new or changed padded ge / le is sent without its zeros", () => {
+    assert.deepEqual(ruleSaveOps(null, form({ ge: "025", le: "0032" })), [
+      { op: "create_rule" },
+      { op: "set_rule_action", value: "permit" },
+      { op: "set_rule_prefix", value: "192.0.2.0/24" },
+      { op: "set_rule_ge", value: "25" },
+      { op: "set_rule_le", value: "32" },
+    ]);
+    assert.deepEqual(ruleSaveOps(RULE, { ...ruleFormFrom(RULE), ge: "020", le: "000" }), [
+      { op: "set_rule_ge", value: "20" },
+      { op: "set_rule_le", value: "0" },
+    ]);
+    // A description of digits is text.
+    assert.deepEqual(ruleSaveOps(RULE, { ...ruleFormFrom(RULE), description: "007" }), [
+      { op: "set_rule_description", value: "007" },
+    ]);
+  });
+
+  it("the check and the emit read one text: padded in range passes, padded out of range is refused", () => {
+    assert.equal(check({ ge: "00000000025", le: "00000000032" }), null);
+    assert.deepEqual(ruleSaveOps(null, form({ ge: "00000000025" })).at(-1), { op: "set_rule_ge", value: "25" });
+    assert.equal(check({ le: "032" }), null);
+    assert.deepEqual(check({ ge: "033" }), { key: "geRange", value: "33", min: 0, max: 32 });
+    assert.deepEqual(check({ le: "00000000033" }), { key: "leRange", value: "33", min: 0, max: 32 });
+    assert.deepEqual(check({ ge: "030", le: "029" }), { key: "geAboveLe" });
+  });
+
+  it("a padded rule number is the number it is: in range, out of range, taken", () => {
+    assert.equal(check({ rule_number: "00000000020" }), null);
+    assert.equal(check({ rule_number: "065535" }), null);
+    assert.deepEqual(check({ rule_number: "065536" }), { key: "ruleNumberRange", value: "65536", min: 1, max: 65535 });
+    assert.deepEqual(check({ rule_number: "000" }), { key: "ruleNumberRange", value: "0", min: 1, max: 65535 });
+    assert.deepEqual(check({ rule_number: "010" }), { key: "ruleNumberTaken", rule: 10 });
+    assert.deepEqual(check({ rule_number: "00000000010" }), { key: "ruleNumberTaken", rule: 10 });
   });
 });
 

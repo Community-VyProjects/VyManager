@@ -10,6 +10,7 @@ import {
   listCreateOps,
   listDeleteOps,
   listUpdateOps,
+  normalizeListForm,
   normalizeRuleForm,
   ruleDeleteOps,
   ruleFormFrom,
@@ -436,6 +437,71 @@ describe("rule save checks", () => {
   });
 });
 
+describe("whole-number list and rule numbers (#2208)", () => {
+  const listCheck = (name: string, existing: string[] = []) => accessListProblem("ipv4", { name, description: "" }, existing, CAPS);
+  const ruleCheck = (rule_number: string) => accessListRuleProblem("ipv4", false, null, form({ rule_number }), CAPS, [V4]);
+
+  it("a new IPv4 list number loses its leading zeros in the normalizer; an IPv6 name never does", () => {
+    assert.deepEqual(normalizeListForm({ name: " 0100 ", description: " d " }, "ipv4"), { name: "100", description: "d" });
+    assert.equal(normalizeListForm({ name: "000", description: "" }, "ipv4").name, "0");
+    assert.equal(normalizeListForm({ name: "0100", description: "" }, "ipv6").name, "0100");
+    assert.equal(normalizeListForm({ name: " 1e2 ", description: "" }, "ipv4").name, "1e2");
+  });
+
+  it("the list check and the normalizer read one text: padded in range passes, padded out of range is refused", () => {
+    assert.equal(listCheck("00000000005"), null);
+    assert.equal(normalizeListForm({ name: "00000000005", description: "" }, "ipv4").name, "5");
+    assert.equal(listCheck("04294967295"), null);
+    assert.deepEqual(listCheck("04294967296"), { key: "numberInvalid", name: "4294967296", min: 0, max: 4294967295 });
+  });
+
+  it("a number that pads a configured one is taken, on either side; an IPv6 name is compared as typed", () => {
+    assert.deepEqual(listCheck("0100", ["100"]), { key: "nameTaken", name: "100" });
+    assert.deepEqual(listCheck("100", ["0100"]), { key: "nameTaken", name: "100" });
+    assert.deepEqual(listCheck("00000000100", ["100"]), { key: "nameTaken", name: "100" });
+    assert.equal(accessListProblem("ipv6", { name: "01", description: "" }, ["1"], CAPS), null);
+  });
+
+  it("an edit of a loaded list addresses it by its stored number", async () => {
+    const stored: AccessList = { number: "0100", list_type: "ipv4", description: "d", rules: [] };
+    assert.deepEqual(listUpdateOps(stored, { name: "100", description: "d" }), []);
+    const stub = stubPost({ success: true });
+    try {
+      await accessListService.updateAccessList(stored, { name: "100", description: "new" });
+      assert.deepEqual(stub.calls[0][1], {
+        list_type: "ipv4",
+        name: "0100",
+        operations: [{ op: "set_access_list_description", value: "new" }],
+      });
+    } finally {
+      stub.restore();
+    }
+  });
+
+  it("a padded list number is extended like the number it is", () => {
+    for (const n of ["0100", " 0199 ", "00000002000"]) assert.equal(isExtendedList(CAPS, "ipv4", n), true, n);
+    for (const n of ["099", "0200", "00000000099"]) assert.equal(isExtendedList(CAPS, "ipv4", n), false, n);
+    assert.equal(isExtendedList(CAPS, "ipv6", "0100"), false);
+  });
+
+  it("a new rule number loses its leading zeros; the check reads that text", () => {
+    assert.equal(normalizeRuleForm("ipv4", form({ rule_number: " 020 " })).rule_number, "20");
+    assert.equal(normalizeRuleForm("ipv6", form({ rule_number: "00000000005" })).rule_number, "5");
+    assert.equal(ruleCheck("00000000005"), null);
+    assert.equal(ruleCheck("065535"), null);
+    assert.deepEqual(ruleCheck("065536"), { key: "ruleNumberRange", value: "65536", min: 1, max: 65535 });
+    assert.deepEqual(ruleCheck("000"), { key: "ruleNumberRange", value: "0", min: 1, max: 65535 });
+    assert.deepEqual(ruleCheck("010"), { key: "ruleNumberTaken", rule: 10 });
+    assert.deepEqual(ruleCheck("00000000010"), { key: "ruleNumberTaken", rule: 10 });
+  });
+
+  it("an address with a leading zero is text: sent as typed, refused by its own check", () => {
+    const f = form({ source: "host", source_host: "010.0.0.1" });
+    assert.deepEqual(ruleSaveOps("ipv4", null, f).at(-2), { op: "set_rule_source_host", value: "010.0.0.1" });
+    assert.deepEqual(accessListRuleProblem("ipv4", false, null, f, CAPS, []), { key: "sourceHostInvalid", value: "010.0.0.1" });
+  });
+});
+
 describe("list save checks", () => {
   it("IPv4 number: ASCII digits within the served u32 range", () => {
     assert.deepEqual(accessListProblem("ipv4", { name: " ", description: "" }, [], CAPS), { key: "nameRequired" });
@@ -453,7 +519,8 @@ describe("list save checks", () => {
 
   it("a configured list number or name is taken", () => {
     assert.deepEqual(accessListProblem("ipv4", { name: " 1 ", description: "" }, ["1"], CAPS), { key: "nameTaken", name: "1" });
-    assert.deepEqual(accessListProblem("ipv4", { name: "01", description: "" }, ["1"], CAPS), { key: "nameTaken", name: "01" });
+    // The number is read as a whole number: the problem names the list as it would be sent.
+    assert.deepEqual(accessListProblem("ipv4", { name: "01", description: "" }, ["1"], CAPS), { key: "nameTaken", name: "1" });
     assert.deepEqual(accessListProblem("ipv6", { name: "ACL6", description: "" }, ["ACL6"], CAPS), { key: "nameTaken", name: "ACL6" });
     assert.equal(accessListProblem("ipv6", { name: "acl6", description: "" }, ["ACL6"], CAPS), null);
   });
@@ -566,9 +633,14 @@ describe("client", () => {
     try {
       await accessListService.createAccessList("ipv4", { name: " 100 ", description: "" });
       await accessListService.updateAccessList(LIST, { name: "1", description: "" });
+      // A new IPv4 list is created under its number; an IPv6 list is a name and keeps its zeros.
+      await accessListService.createAccessList("ipv4", { name: " 0100 ", description: "" });
+      await accessListService.createAccessList("ipv6", { name: " 0100 ", description: "" });
       assert.deepEqual(stub.calls.map(([, body]) => body), [
         { list_type: "ipv4", name: "100", operations: [{ op: "create_access_list" }] },
         { list_type: "ipv4", name: "1", operations: [{ op: "delete_access_list_description" }] },
+        { list_type: "ipv4", name: "100", operations: [{ op: "create_access_list" }] },
+        { list_type: "ipv6", name: "0100", operations: [{ op: "create_access_list" }] },
       ]);
     } finally {
       stub.restore();

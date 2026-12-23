@@ -1161,6 +1161,95 @@ describe("v3 trap target", () => {
 });
 
 // ---------------------------------------------------------------------------
+// Whole-number leaves (#2208): ports and the interface max
+// ---------------------------------------------------------------------------
+
+describe("whole-number leaves", () => {
+  const PADDED_LISTEN: SNMPListenAddress = { ...LISTEN, port: "0161" };
+  const PADDED_TRAP: SNMPTrapTarget = { ...TRAP, port: "0162" };
+  const PADDED_V3TRAP: SNMPv3TrapTarget = { ...V3TRAP, port: "0162" };
+  const PADDED_CONFIG: SNMPConfig = { ...CONFIG, mib_interface_max: "064" };
+
+  it("a stored padded value saved untouched sends nothing and is not checked", () => {
+    assert.deepEqual(saveListen(PADDED_LISTEN, {}), []);
+    assert.deepEqual(saveTrap(PADDED_TRAP, {}), []);
+    assert.deepEqual(saveV3Trap(PADDED_V3TRAP, {}), []);
+    assert.deepEqual(saveGeneral(PADDED_CONFIG, {}), []);
+    assert.equal(listenProblem(PADDED_LISTEN, {}), null);
+    assert.equal(trapProblem(PADDED_TRAP, {}), null);
+    assert.equal(v3TrapProblem(PADDED_V3TRAP, {}), null);
+    assert.equal(generalProblem(PADDED_CONFIG, {}), null);
+  });
+
+  it("the same number typed plain over a stored padded one, or padded over a stored plain one, is no change", () => {
+    assert.deepEqual(saveListen(PADDED_LISTEN, { port: "161" }), []);
+    assert.deepEqual(saveTrap(PADDED_TRAP, { port: " 162 " }), []);
+    assert.deepEqual(saveV3Trap(PADDED_V3TRAP, { port: "162" }), []);
+    assert.deepEqual(saveGeneral(PADDED_CONFIG, { mibInterfaceMax: "64" }), []);
+    assert.deepEqual(saveListen(LISTEN, { port: "01161" }), []);
+    assert.deepEqual(saveTrap(TRAP, { port: "00000001162" }), []);
+    assert.deepEqual(saveV3Trap(V3TRAP, { port: " 01162" }), []);
+    assert.deepEqual(saveGeneral(CONFIG, { mibInterfaceMax: "0064" }), []);
+  });
+
+  it("a stored padded value is still replaced by another number and deleted when cleared", () => {
+    assert.deepEqual(saveListen(PADDED_LISTEN, { port: "0162" }), [
+      { op: "set_listen_address_port", value: "192.0.2.1,162" },
+    ]);
+    assert.deepEqual(saveListen(PADDED_LISTEN, { port: "" }), [{ op: "delete_listen_address_port", value: "192.0.2.1" }]);
+    assert.deepEqual(saveTrap(PADDED_TRAP, { port: "" }), [{ op: "delete_trap_target_port", value: "192.0.2.50" }]);
+    assert.deepEqual(saveV3Trap(PADDED_V3TRAP, { port: "" }), [{ op: "delete_v3_trap_target_port", value: "192.0.2.9" }]);
+    assert.deepEqual(saveGeneral({ ...PADDED_CONFIG, mib_interfaces: [] }, { mibInterfaceMax: "" }), [{ op: "delete_mib" }]);
+  });
+
+  it("a new padded value is sent without its zeros", () => {
+    assert.deepEqual(saveListen(null, { address: "192.0.2.2", port: "0161" }), [
+      { op: "set_listen_address", value: "192.0.2.2" },
+      { op: "set_listen_address_port", value: "192.0.2.2,161" },
+    ]);
+    assert.deepEqual(saveTrap(null, { address: "192.0.2.51", community: "c", port: "0162" }), [
+      { op: "set_trap_target", value: "192.0.2.51" },
+      { op: "set_trap_target_community", value: "192.0.2.51,c" },
+      { op: "set_trap_target_port", value: "192.0.2.51,162" },
+    ]);
+    assert.deepEqual(saveV3Trap(V3TRAP, { port: "0163" }), [{ op: "set_v3_trap_target_port", value: "192.0.2.9,163" }]);
+    assert.deepEqual(saveGeneral(CONFIG, { mibInterfaceMax: "0128" }), [{ op: "set_mib_interface_max", value: "128" }]);
+  });
+
+  it("the check and the emit read one text: an 11-character padded value in range passes and is sent plain", () => {
+    // `saveX` asserts the check passes whenever ops are emitted.
+    assert.deepEqual(saveListen(LISTEN, { port: "00000000005" }), [{ op: "set_listen_address_port", value: "192.0.2.1,5" }]);
+    assert.deepEqual(saveTrap(TRAP, { port: "00000000005" }), [{ op: "set_trap_target_port", value: "192.0.2.50,5" }]);
+    assert.deepEqual(saveV3Trap(V3TRAP, { port: "00000000005" }), [{ op: "set_v3_trap_target_port", value: "192.0.2.9,5" }]);
+    assert.deepEqual(saveGeneral(CONFIG, { mibInterfaceMax: "00000000005" }), [{ op: "set_mib_interface_max", value: "5" }]);
+    assert.equal(listenProblem(LISTEN, { port: "065535" }), null);
+    assert.equal(generalProblem(CONFIG, { mibInterfaceMax: "04294967295" }), null);
+  });
+
+  it("a padded value outside the range, and text that is no number, are refused", () => {
+    assert.deepEqual(listenProblem(LISTEN, { port: "065536" }), { key: "portRange", values: PORTS });
+    assert.deepEqual(trapProblem(TRAP, { port: "00000065536" }), { key: "portRange", values: PORTS });
+    assert.deepEqual(v3TrapProblem(V3TRAP, { port: "000" }), { key: "portRange", values: PORTS });
+    assert.equal(generalProblem(CONFIG, { mibInterfaceMax: "04294967296" })?.key, "mibInterfaceMaxRange");
+    assert.equal(generalProblem(CONFIG, { mibInterfaceMax: "000" })?.key, "mibInterfaceMaxRange");
+    for (const port of ["+5", "1e2", "1.5", "-1"]) {
+      assert.equal(listenProblem(LISTEN, { port })?.key, "portRange", port);
+      assert.equal(trapProblem(TRAP, { port })?.key, "portRange", port);
+      assert.equal(v3TrapProblem(V3TRAP, { port })?.key, "portRange", port);
+      assert.equal(generalProblem(CONFIG, { mibInterfaceMax: port })?.key, "mibInterfaceMaxRange", port);
+    }
+  });
+
+  it("text leaves of digits with a leading zero are sent as typed", () => {
+    assert.deepEqual(saveGeneral(CONFIG, { contact: "007" }), [{ op: "set_contact", value: "007" }]);
+    assert.deepEqual(saveTrap(TRAP, { community: "007" }), [{ op: "set_trap_target_community", value: "192.0.2.50,007" }]);
+    assert.deepEqual(saveGeneral({ ...NO_USERS, v3: { ...NO_USERS.v3, engineid: "0102" } }, { engineid: "000102" }), [
+      { op: "set_v3_engineid", value: "000102" },
+    ]);
+  });
+});
+
+// ---------------------------------------------------------------------------
 // Deletes
 // ---------------------------------------------------------------------------
 

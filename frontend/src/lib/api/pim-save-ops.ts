@@ -32,8 +32,11 @@ function withTarget(target: string | undefined, value?: string): string | undefi
   return value === undefined ? target : `${target},${value}`;
 }
 
+/** What `leaf` and `wholeLeaf` push; every feature's batch operation list takes it. */
+type LeafOp = { op: string; value?: string | null };
+
 /** Set a single-value leaf when it changed, delete it when it was cleared. */
-export function leaf(ops: Op[], setOp: string, deleteOp: string, target: string | undefined, before: Scalar, after: Scalar): void {
+export function leaf(ops: LeafOp[], setOp: string, deleteOp: string, target: string | undefined, before: Scalar, after: Scalar): void {
   const b = pimValue(before);
   const a = pimValue(after);
   if (a === b) return;
@@ -49,7 +52,7 @@ export function leaf(ops: Op[], setOp: string, deleteOp: string, target: string 
  * the stored one is no change and a new one is sent without its padding. Never for a text leaf
  * (a name or key `007` stays `007`).
  */
-export function wholeLeaf(ops: Op[], setOp: string, deleteOp: string, target: string | undefined, before: Scalar, after: Scalar): void {
+export function wholeLeaf(ops: LeafOp[], setOp: string, deleteOp: string, target: string | undefined, before: Scalar, after: Scalar): void {
   leaf(ops, setOp, deleteOp, target, wholeText(before), wholeText(after));
 }
 

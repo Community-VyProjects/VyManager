@@ -579,6 +579,100 @@ describe("authoritative domains", () => {
     );
   });
 
+  it("a loaded NAPTR rule or SRV entry with a padded tag id is named as stored", () => {
+    const rule = AUTH.records.naptr[0].rules[0];
+    const entry = AUTH.records.srv[0].entries[0];
+    const padded: AuthoritativeDomain = {
+      ...AUTH,
+      records: {
+        ...AUTH.records,
+        naptr: [{ ...AUTH.records.naptr[0], rules: [{ ...rule, rule: "010" }, { ...rule, rule: "020" }] }],
+        srv: [{ ...AUTH.records.srv[0], entries: [{ ...entry, entry: "007" }, { ...entry, entry: "008" }] }],
+      },
+    };
+    assert.deepEqual(authDomainOps(padded, auth(() => {}, padded)), []);
+    // Retyped plain, the rows are the stored ones: nothing to send.
+    assert.deepEqual(
+      authDomainOps(padded, auth((d) => {
+        d.records.naptr[0].rules[0].rule = "10";
+        d.records.naptr[0].rules[1].rule = " 20 ";
+        d.records.srv[0].entries[0].entry = "7";
+        d.records.srv[0].entries[1].entry = "0008";
+      }, padded)),
+      [],
+    );
+    // A child edit and a delete name the stored id; a new row is sent without its zeros.
+    assert.deepEqual(
+      authDomainOps(padded, auth((d) => {
+        const rules = d.records.naptr[0].rules;
+        rules[0] = { ...rules[0], rule: "10", order: "0200", regexp: "", lookupA: true };
+        rules[1] = { ...rules[1], rule: "030" };
+        const entries = d.records.srv[0].entries;
+        entries[0] = { ...entries[0], entry: "7", port: "05061", weight: "" };
+        entries[1] = { ...entries[1], entry: "09" };
+      }, padded)),
+      [
+        { op: "delete_auth_naptr_rule", value: "lan,sip,020" },
+        { op: "set_auth_naptr_rule_order", value: "lan,sip,010,200" },
+        { op: "delete_auth_naptr_rule_regexp", value: "lan,sip,010" },
+        { op: "set_auth_naptr_rule_lookup_a", value: "lan,sip,010" },
+        { op: "set_auth_naptr_rule", value: "lan,sip,30" },
+        { op: "set_auth_naptr_rule_order", value: "lan,sip,30,100" },
+        { op: "set_auth_naptr_rule_preference", value: "lan,sip,30,10" },
+        { op: "set_auth_naptr_rule_regexp", value: "lan,sip,30,!a!b!" },
+        { op: "set_auth_naptr_rule_service", value: "lan,sip,30,SIP+D2U" },
+        { op: "set_auth_naptr_rule_replacement", value: "lan,sip,30,sip.lan" },
+        { op: "set_auth_naptr_rule_lookup_srv", value: "lan,sip,30" },
+        { op: "delete_auth_srv_entry", value: "lan,_sip._tcp,008" },
+        { op: "set_auth_srv_entry_port", value: "lan,_sip._tcp,007,5061" },
+        { op: "delete_auth_srv_entry_weight", value: "lan,_sip._tcp,007" },
+        { op: "set_auth_srv_entry", value: "lan,_sip._tcp,9" },
+        { op: "set_auth_srv_entry_hostname", value: "lan,_sip._tcp,9,sip.lan" },
+        { op: "set_auth_srv_entry_port", value: "lan,_sip._tcp,9,5060" },
+        { op: "set_auth_srv_entry_priority", value: "lan,_sip._tcp,9,10" },
+        { op: "set_auth_srv_entry_weight", value: "lan,_sip._tcp,9,5" },
+      ],
+    );
+    // A new row whose id pads a loaded one is the duplicate problem.
+    const dupRule = authDomainProblem(padded, auth((d) => {
+      d.records.naptr[0].rules.push({ ...d.records.naptr[0].rules[0], rule: "10" });
+    }, padded), [], V15.ranges);
+    assert.deepEqual([dupRule?.key, dupRule?.label, dupRule?.values.value], ["rowDuplicate", "rules", "10"]);
+    const dupEntry = authDomainProblem(padded, auth((d) => {
+      d.records.srv[0].entries.push({ ...d.records.srv[0].entries[0], entry: "7" });
+    }, padded), [], V15.ranges);
+    assert.deepEqual([dupEntry?.key, dupEntry?.label, dupEntry?.values.value], ["rowDuplicate", "entries", "7"]);
+    // The stored spelling belongs to its own record: the same id under a new hostname is a new row.
+    assert.deepEqual(
+      authDomainOps(padded, auth((d) => { d.records.srv[0].hostname = "_sip._udp"; d.records.srv[0].entries.pop(); }, padded))
+        .filter((x) => x.op === "set_auth_srv_entry" || x.op === "delete_auth_srv"),
+      [{ op: "delete_auth_srv", value: "lan,_sip._tcp" }, { op: "set_auth_srv_entry", value: "lan,_sip._udp,7" }],
+    );
+  });
+
+  it("the check and the emit agree on a padded tag id or leaf", () => {
+    const fresh = (mutate: (d: AuthDomainDraft) => void) => {
+      const d = auth(() => {}, AUTH);
+      d.domain = "new";
+      mutate(d);
+      return d;
+    };
+    const eleven = fresh((d) => {
+      d.records.naptr[0].rules[0].rule = "00000000005";
+      d.records.srv[0].entries[0].entry = "00000000005";
+      d.records.srv[0].entries[0].port = "00000005060";
+    });
+    assert.equal(authDomainProblem(null, eleven, [], V15.ranges), null);
+    const sent = authDomainOps(null, eleven);
+    assert.ok(sent.some((x) => x.op === "set_auth_naptr_rule" && x.value === "new,sip,5"));
+    assert.ok(sent.some((x) => x.op === "set_auth_srv_entry" && x.value === "new,_sip._tcp,5"));
+    assert.ok(sent.some((x) => x.op === "set_auth_srv_entry_port" && x.value === "new,_sip._tcp,5,5060"));
+    assert.equal(sent.some((x) => (x.value ?? "").includes("0000")), false);
+    assert.equal(authDomainProblem(null, fresh((d) => { d.records.naptr[0].rules[0].rule = "065535"; }), [], V15.ranges), null);
+    assert.equal(authDomainProblem(null, fresh((d) => { d.records.naptr[0].rules[0].rule = "065536"; }), [], V15.ranges)?.key, "rowRange");
+    assert.equal(authDomainProblem(null, fresh((d) => { d.records.srv[0].entries[0].entry = "065536"; }), [], V15.ranges)?.key, "rowRange");
+  });
+
   it("checks the lab's required leaves and the save rules", () => {
     const r = V15.ranges;
     const p = (mutate: (d: AuthDomainDraft) => void) => authDomainProblem(AUTH, auth(mutate), ["lan"], r);

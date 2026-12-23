@@ -180,6 +180,63 @@ describe("interface emit", () => {
   });
 });
 
+describe("padded numbers: the check and the emit read one text", () => {
+  const bitCheck = (bit: string, caps: TrafficEngineeringCapabilities | null = CAPS) =>
+    adminGroupProblem({ name: "bronze", bitPosition: bit }, null, GROUPS, caps);
+  const ifaceCheck = (fields: Partial<TeInterfaceFields>, caps: TrafficEngineeringCapabilities | null = CAPS) =>
+    teInterfaceProblem(iface({ name: "eth2", ...fields }), null, [ETH0, ETH1], caps);
+
+  it("an 11-character padded value in range passes and is sent without its zeros", () => {
+    assert.equal(bitCheck("00000000005"), null);
+    assert.deepEqual(adminGroupOps(null, { name: "bronze", bitPosition: "00000000005" }), [
+      { op: "set_admin_group", value: "bronze" },
+      { op: "set_admin_group_bit_position", value: "bronze,5" },
+    ]);
+    assert.equal(ifaceCheck({ metric: " 00000000005 " }), null);
+    assert.equal(ifaceCheck({ max_bandwidth: "04294967295" }), null);
+    assert.deepEqual(teInterfaceOps(null, iface({ name: "eth2", metric: "00000000005", max_bandwidth: "04294967295" })), [
+      { op: "set_interface", value: "eth2" },
+      { op: "set_interface_max_bandwidth", value: "eth2,4294967295" },
+      { op: "set_interface_metric", value: "eth2,5" },
+    ]);
+  });
+
+  it("a padded value outside the range is still refused", () => {
+    assert.deepEqual(bitCheck("00000000032"), { key: "range", field: "bit_position", min: 0, max: 31 });
+    assert.deepEqual(bitCheck("031"), null);
+    assert.deepEqual(ifaceCheck({ metric: "000" }), { key: "range", field: "metric", min: 1, max: 4294967295 });
+    assert.deepEqual(ifaceCheck({ max_bandwidth: "04294967296" }), {
+      key: "range",
+      field: "max_bandwidth",
+      min: 1,
+      max: 4294967295,
+    });
+    // A padded bit that another group holds is taken, whatever its padding.
+    assert.deepEqual(bitCheck("00000000007"), { key: "bitTaken", name: "gold" });
+  });
+
+  it("text that is not a whole number is numberInvalid, with or without a served range", () => {
+    for (const bad of ["-1", "+1", "1e3", "1.0", "0x10", "1 0"]) {
+      assert.deepEqual(ifaceCheck({ metric: bad }), { key: "numberInvalid", field: "metric" }, bad);
+      assert.deepEqual(ifaceCheck({ metric: bad }, null), { key: "numberInvalid", field: "metric" }, bad);
+    }
+  });
+
+  it("a leaf with no served range takes any whole number up to 10 digits", () => {
+    assert.equal(ifaceCheck({ metric: "00000000005" }, null), null);
+    assert.equal(ifaceCheck({ metric: "9999999999" }, null), null);
+    assert.deepEqual(ifaceCheck({ metric: "10000000000" }, null), { key: "numberInvalid", field: "metric" });
+    assert.equal(bitCheck("099", null), null);
+  });
+
+  it("a stored number typed padded is no change; blank stays unset", () => {
+    assert.deepEqual(teInterfaceOps(ETH0, iface({ max_bandwidth: "0001000", metric: "00000000010" }, ETH0)), []);
+    assert.deepEqual(adminGroupOps(GOLD, { name: "gold", bitPosition: "00000000007" }), []);
+    assert.equal(ifaceCheck({ metric: " " }), null);
+    assert.deepEqual(teInterfaceOps(null, iface({ name: "eth2", metric: " " })), [{ op: "set_interface", value: "eth2" }]);
+  });
+});
+
 describe("service", () => {
   it("each save method posts the save-ops batch", async () => {
     const sent: TeBatchOperation[][] = [];

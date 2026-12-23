@@ -1022,6 +1022,20 @@ export function authDomainProblem(
   return recordsProblem(updated.records, ranges);
 }
 
+/**
+ * The stored text of a record's numeric tag ids (NAPTR rule, SRV entry). Rows are matched by
+ * `wholeText`; an op on a loaded row names it as stored, a new row by its normalized id.
+ */
+function storedTags<T extends { hostname: string }>(
+  records: T[] | undefined,
+  ids: (record: T) => string[],
+): (hostname: string, id: string) => string {
+  const byHost = new Map(
+    (records ?? []).map((x) => [text(x.hostname), new Map(ids(x).map((id) => [wholeText(id), id]))]),
+  );
+  return (hostname, id) => byHost.get(hostname)?.get(id) ?? id;
+}
+
 function byHostname<T extends RecordBase>(rows: T[]): Map<string, T> {
   return new Map(rows.map((row) => [row.hostname, row]));
 }
@@ -1095,13 +1109,16 @@ export function authDomainOps(original: AuthoritativeDomain | null, draft: AuthD
         prev?.priority ?? "", x.priority);
     }
   });
+  const naptrRule = storedTags(original?.records.naptr, (x) => x.rules.map((rule) => rule.rule));
   recordOps(ops, domain, "naptr", s.naptr, u.naptr, (parts, before, after) => {
     const old = new Map((before?.rules ?? []).map((x) => [x.rule, x]));
     const now = new Map(after.rules.map((x) => [x.rule, x]));
-    for (const rule of old.keys()) if (!now.has(rule)) push(ops, "delete_auth_naptr_rule", [...parts, rule]);
+    for (const rule of old.keys()) {
+      if (!now.has(rule)) push(ops, "delete_auth_naptr_rule", [...parts, naptrRule(after.hostname, rule)]);
+    }
     for (const [rule, x] of now) {
       const prev = old.get(rule) ?? null;
-      const p = [...parts, rule];
+      const p = [...parts, naptrRule(after.hostname, rule)];
       if (!prev) push(ops, "set_auth_naptr_rule", p);
       leaf(ops, "set_auth_naptr_rule_order", "delete_auth_naptr_rule_order", p, prev?.order ?? "", x.order);
       leaf(ops, "set_auth_naptr_rule_preference", "delete_auth_naptr_rule_preference", p, prev?.preference ?? "", x.preference);
@@ -1116,13 +1133,16 @@ export function authDomainOps(original: AuthoritativeDomain | null, draft: AuthD
       flag(ops, "set_auth_naptr_rule_resolve_uri", "delete_auth_naptr_rule_resolve_uri", p, prev?.resolveUri ?? false, x.resolveUri);
     }
   });
+  const srvEntry = storedTags(original?.records.srv, (x) => x.entries.map((e) => e.entry));
   recordOps(ops, domain, "srv", s.srv, u.srv, (parts, before, after) => {
     const old = new Map((before?.entries ?? []).map((x) => [x.entry, x]));
     const now = new Map(after.entries.map((x) => [x.entry, x]));
-    for (const entry of old.keys()) if (!now.has(entry)) push(ops, "delete_auth_srv_entry", [...parts, entry]);
+    for (const entry of old.keys()) {
+      if (!now.has(entry)) push(ops, "delete_auth_srv_entry", [...parts, srvEntry(after.hostname, entry)]);
+    }
     for (const [entry, x] of now) {
       const prev = old.get(entry) ?? null;
-      const p = [...parts, entry];
+      const p = [...parts, srvEntry(after.hostname, entry)];
       if (!prev) push(ops, "set_auth_srv_entry", p);
       // hostname and port are required on an entry: replaced, never deleted alone.
       requiredLeaf(ops, "set_auth_srv_entry_hostname", p, prev?.hostname ?? "", x.hostname);

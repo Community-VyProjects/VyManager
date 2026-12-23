@@ -111,9 +111,10 @@ export function listFormFrom(list: AccessList): AccessListForm {
 // ============================================================================
 
 /**
- * Trims every field and keeps only the leaves of the chosen source and
- * destination that the list type has: IPv6 has no host, inverse-mask or
- * destination, and exact-match only goes with a network.
+ * Trims every field, reads the rule number as a whole number (`010` is `10`)
+ * and keeps only the leaves of the chosen source and destination that the
+ * list type has: IPv6 has no host, inverse-mask or destination, and
+ * exact-match only goes with a network.
  */
 export function normalizeRuleForm(listType: AccessListType, form: AccessListRuleForm): AccessListRuleForm {
   const ipv4 = listType === "ipv4";
@@ -122,7 +123,7 @@ export function normalizeRuleForm(listType: AccessListType, form: AccessListRule
     ? form.destination
     : "none";
   return {
-    rule_number: form.rule_number.trim(),
+    rule_number: wholeText(form.rule_number),
     action: form.action.trim(),
     description: form.description.trim(),
     source,
@@ -137,8 +138,14 @@ export function normalizeRuleForm(listType: AccessListType, form: AccessListRule
   };
 }
 
-export function normalizeListForm(form: AccessListForm): AccessListForm {
-  return { name: form.name.trim(), description: form.description.trim() };
+/**
+ * Trims both fields. An IPv4 list is a number, so a new list's number is read
+ * as a whole number (`0100` is `100`); an IPv6 list is a name and stays as
+ * typed. A loaded list is addressed by its stored name, never by this text.
+ */
+export function normalizeListForm(form: AccessListForm, listType: AccessListType): AccessListForm {
+  const name = listType === "ipv4" ? wholeText(form.name) : form.name.trim();
+  return { name, description: form.description.trim() };
 }
 
 // ============================================================================
@@ -272,17 +279,15 @@ function required(setOp: string, before: string, after: string): Op[] {
 }
 
 export function listCreateOps(form: AccessListForm): Op[] {
-  const f = normalizeListForm(form);
   return [
     { op: "create_access_list" },
-    ...leaf("set_access_list_description", "delete_access_list_description", "", f.description),
+    ...leaf("set_access_list_description", "delete_access_list_description", "", form.description.trim()),
   ];
 }
 
 export function listUpdateOps(original: AccessList, updated: AccessListForm): Op[] {
-  const b = normalizeListForm(listFormFrom(original));
-  const a = normalizeListForm(updated);
-  return leaf("set_access_list_description", "delete_access_list_description", b.description, a.description);
+  const before = listFormFrom(original).description.trim();
+  return leaf("set_access_list_description", "delete_access_list_description", before, updated.description.trim());
 }
 
 export function listDeleteOps(): Op[] {
@@ -410,7 +415,7 @@ function descriptionProblem(description: string, caps: Caps): { key: Description
 
 /** An IPv4 list whose number is in an extended range: every rule needs a destination. */
 export function isExtendedList(caps: Caps, listType: AccessListType, name: string): boolean {
-  const number = name.trim();
+  const number = wholeText(name);
   if (listType !== "ipv4" || !number) return false;
   return caps.extended_ranges.some((range) => inRange(number, range));
 }
@@ -476,11 +481,6 @@ export function accessListRuleProblem(
   return null;
 }
 
-/** The IPv4 number or IPv6 name compare key of a list, for the taken check. */
-function listKey(listType: AccessListType, name: string): string {
-  return listType === "ipv4" ? wholeText(name) : name;
-}
-
 /**
  * A list create or edit the lab would reject, or null. `existingNames` (same
  * family) is null on edit, where the name is locked.
@@ -491,7 +491,7 @@ export function accessListProblem(
   existingNames: string[] | null,
   caps: Caps,
 ): AccessListProblem | null {
-  const f = normalizeListForm(form);
+  const f = normalizeListForm(form, listType);
   if (existingNames) {
     if (!f.name) return { key: "nameRequired" };
     if (listType === "ipv4") {
@@ -504,8 +504,9 @@ export function accessListProblem(
       if (quote) return { key: "nameQuote", name: f.name, character: quote };
       if (hasWhitespaceOrControl(f.name)) return { key: "nameInvalid", name: f.name };
     }
-    const key = listKey(listType, f.name);
-    if (existingNames.some((name) => listKey(listType, name) === key)) return { key: "nameTaken", name: f.name };
+    // Configured names compare through the same normalizer (a stored `0100` is list 100).
+    const taken = (name: string) => normalizeListForm({ name, description: "" }, listType).name === f.name;
+    if (existingNames.some(taken)) return { key: "nameTaken", name: f.name };
   }
   return descriptionProblem(f.description, caps);
 }
