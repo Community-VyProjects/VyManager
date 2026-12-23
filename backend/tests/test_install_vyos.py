@@ -1,6 +1,7 @@
 """The installers: install-vyos.sh (download/read/vbash, dest NAT, appliance env, login user) and install.sh."""
 
 import re
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -124,6 +125,8 @@ def test_install_vyos_hands_the_private_key_to_where_the_backend_looks_as_the_us
 
 @pytest.mark.parametrize("script", [SCRIPT, LINUX_SCRIPT], ids=["install-vyos.sh", "install.sh"])
 def test_installers_self_test_and_read_their_one_option(script):
+    if script == SCRIPT and shutil.which("ssh-keygen") is None:
+        pytest.skip("the self-test of install-vyos.sh makes a key with ssh-keygen")
     for options, state in ((["--self-test"], "off"), (["--self-test", "--defaults"], "on"), (["--defaults", "--self-test"], "on")):
         proc = subprocess.run(["bash", str(script), *options], check=False, capture_output=True, text=True)
         assert proc.returncode == 0, proc.stderr + proc.stdout
