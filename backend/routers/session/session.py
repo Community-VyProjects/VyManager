@@ -30,7 +30,7 @@ from session_cookie import get_session_cookie, verify_session_cookie
 import appliance_mode
 import commit_confirm_state
 from fastapi_permissions import reject_read_only_token, require_super_admin
-from managed_instance import managed_instance
+from managed_instance import managed_instance, write_ssh_key
 from rbac_permissions import is_super_admin
 from backup_crypto import (
     encrypt_backup,
@@ -1254,7 +1254,7 @@ async def update_instance(request: Request, instance_id: str, body: InstanceUpda
 
         # Verify instance exists and its site is in the caller's organization
         previous = await conn.fetchrow(
-            'SELECT i.host, i.port, i.protocol, i."verifySsl", i."sshPort", i."vyosVersion", i.timeout,'
+            'SELECT i.host, i.port, i.protocol, i."verifySsl", i."sshPort", i."sshUsername", i."vyosVersion", i.timeout,'
             ' i."commitConfirmEnabled", i."commitConfirmMinutes", s."orgId" AS org_id'
             ' FROM instances i JOIN sites s ON i."siteId" = s.id WHERE i.id = $1',
             instance_id,
@@ -1350,10 +1350,9 @@ async def update_instance(request: Request, instance_id: str, body: InstanceUpda
             params.append(body.ssh_port)
             param_num += 1
 
-        if "ssh_username" in body.model_fields_set:
-            updates.append(f'"sshUsername" = ${param_num}')
-            params.append(body.ssh_username)
-            param_num += 1
+        if "ssh_username" in body.model_fields_set and (body.ssh_username or "") != (previous["sshUsername"] or ""):
+            # The stored key was known to work for the user before, not for this one.
+            await write_ssh_key(conn, instance_id, configured=False, username=body.ssh_username)
 
         if body.commit_confirm_enabled is not None:
             updates.append(f'"commitConfirmEnabled" = ${param_num}')

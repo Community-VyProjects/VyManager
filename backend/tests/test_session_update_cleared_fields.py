@@ -55,6 +55,9 @@ class _Conn:
         self.updates: list[tuple[str, tuple]] = []
 
     async def fetchval(self, query, *args):
+        if query.lstrip().startswith("UPDATE"):
+            self.updates.append((query, args))
+            return self.row["id"]
         return "org-1" if '"orgId"' in query else "ADMIN"
 
     async def fetchrow(self, query, *args):
@@ -93,8 +96,8 @@ def _request() -> Request:
     return cast(Request, SimpleNamespace(state=SimpleNamespace(user={"id": "user-1"})))
 
 
-def _update_instance(**fields) -> _Conn:
-    conn = _Conn(INSTANCE_ROW)
+def _update_instance(row: dict = INSTANCE_ROW, /, **fields) -> _Conn:
+    conn = _Conn(row)
     body = session_router.InstanceUpdateRequest(**fields)
     asyncio.run(session_router.update_instance(_request(), "inst-1", body, cast(Any, conn)))
     return conn
@@ -128,6 +131,19 @@ def test_instance_field_not_sent_is_left_alone(column):
     conn = _update_instance(name="edge-renamed")
     assert conn.written("name") == "edge-renamed"
     assert conn.written(column) == NOT_SET
+
+
+@pytest.mark.parametrize("stored, sent, reset", [
+    ("vymanager", None, True), ("vymanager", "ops", True), (None, "ops", True),
+    ("ops", "ops", False), (None, None, False), (None, "", False), ("", None, False),
+])
+def test_a_key_is_not_known_to_work_for_another_ssh_user(stored, sent, reset):
+    conn = _update_instance({**INSTANCE_ROW, "sshUsername": stored, "sshKeyConfigured": True}, ssh_username=sent)
+
+    assert conn.written("sshKeyConfigured") == (False if reset else NOT_SET)
+    assert conn.written("sshUsername") == (sent if reset else NOT_SET)
+    # The keypair stays: it can be installed for the new user.
+    assert conn.written("sshPublicKey") == NOT_SET
 
 
 def test_instance_update_with_nothing_sent_writes_nothing():

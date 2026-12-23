@@ -10,6 +10,7 @@
 import { apiClient } from "./client";
 import { orgQuery } from "./org-context";
 import { ApiError } from "@/lib/types/api";
+import type { InterfaceName } from "./show";
 import { downloadBlob } from "@/lib/download";
 
 // ============================================================================
@@ -71,7 +72,7 @@ export interface ApiCertificate {
 }
 
 /** A change the router's setup can make. */
-export type RouterAccessChangeId = "graphql" | "ssh";
+export type RouterAccessChangeId = "graphql" | "ssh" | "wan";
 
 /** Why a step of the router's setup failed. */
 export type RouterAccessReason =
@@ -89,6 +90,10 @@ export type RouterAccessReason =
   | "ssh_login"
   | "ssh_host_key"
   | "key_storage"
+  | "wan_interface"
+  | "wan_no_room"
+  | "wan_cut_off"
+  | "wan_source_unknown"
   | "instance_changed"
   | "busy";
 
@@ -102,7 +107,26 @@ export interface RouterAccessChange {
   id: RouterAccessChangeId;
   /** False: the router already holds it. */
   needed: boolean;
-  /** The set commands as text; none for a change that is not needed. */
+  /** The set commands as text; none for a change that is not needed, nor for `wan`, whose commands follow the choice. */
+  commands: string[];
+}
+
+/** What the WAN limit is picked from. */
+export interface RouterAccessWan {
+  interfaces: InterfaceName[];
+  /** Who keeps access, to start from: those the router lets in, and VyManager's own address when the router shows it. */
+  addresses: string[];
+}
+
+/** The WAN limit the user picked: the API and SSH ports of `interface` accept these addresses only. */
+export interface RouterAccessWanLimit {
+  interface: string;
+  addresses: string[];
+}
+
+/** What one choice of the WAN limit would send, or why it cannot be set (`reason`). */
+export interface RouterAccessWanPreview extends RouterAccessFailure {
+  /** None when the router already holds all of it. */
   commands: string[];
 }
 
@@ -118,13 +142,19 @@ export interface RouterAccessPlan {
   /** The API test. When it failed there are no changes. */
   api: RouterAccessFailure & { ok: boolean };
   changes: RouterAccessChange[];
+  /** With a change `wan` that is needed. */
+  wan: RouterAccessWan | null;
 }
 
 /**
- * What the apply call asks for: each change the user saw as needed and accepted, and whether the
- * SSH login is tried when the instance's key is on the router afterwards.
+ * What the apply call asks for: each change the user saw as needed and accepted, the WAN limit as
+ * it was picked, and whether the SSH login is tried when the instance's key is on the router
+ * afterwards.
  */
-export type RouterAccessRequest = Record<RouterAccessChangeId, boolean> & { test_ssh: boolean };
+export type RouterAccessRequest = Record<Exclude<RouterAccessChangeId, "wan">, boolean> & {
+  test_ssh: boolean;
+  wan: RouterAccessWanLimit | null;
+};
 
 export type RouterAccessStepId = "api" | "commit" | "confirm" | "ssh";
 
@@ -400,10 +430,17 @@ export class SessionService {
 
   /**
    * What setting up an instance's router would change, read from the router; nothing is written.
-   * Requires System Administrator (ADMIN role), as the two calls below.
+   * Requires System Administrator (ADMIN role), as the three calls below.
    */
   async getRouterAccess(instanceId: string): Promise<RouterAccessPlan> {
     return apiClient.get<RouterAccessPlan>(`/session/instances/${instanceId}/router-access`);
+  }
+
+  /** The commands that would set a WAN limit on an instance's router; nothing is written. */
+  async previewWanLimit(instanceId: string, limit: RouterAccessWanLimit): Promise<RouterAccessWanPreview> {
+    const query = new URLSearchParams({ interface: limit.interface });
+    for (const address of limit.addresses) query.append("address", address);
+    return apiClient.get<RouterAccessWanPreview>(`/session/instances/${instanceId}/router-access/wan?${query}`);
   }
 
   /**

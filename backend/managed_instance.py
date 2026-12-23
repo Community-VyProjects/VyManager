@@ -7,9 +7,9 @@ caller's role, the instance's organization and an API token's site and
 instance scope are checked there, once for all of them. Storing, clearing
 and confirming an instance's SSH key (``sshPublicKey``,
 ``sshEncryptedPrivKey``, ``sshKeyNonce``, ``sshKeyConfigured``, and the SSH
-username a key is stored for) goes through ``write_ssh_key``. The instance
-routes still write the SSH username as a setting of the instance, a backup
-restore writes whole rows back, and ``scripts/migrate_ssh_keys.py``
+username a key is stored for) goes through ``write_ssh_key``. An instance is
+created with the SSH username it was given, a backup restore writes whole rows
+back, and ``scripts/migrate_ssh_keys.py``
 re-encrypts stored keys in place.
 """
 

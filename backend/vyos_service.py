@@ -822,10 +822,13 @@ class VyOSService:
             )
         return response
 
-    def _commit_batch(self, batch: BatchOperations) -> ApiResponse:
-        """Commit a batch now, with a rollback timer when the instance has commit-confirm on."""
+    def _commit_batch(self, batch: BatchOperations, rollback: bool = False) -> ApiResponse:
+        """Commit a batch now, with a rollback timer when the instance has commit-confirm on or ``rollback`` asks for one.
+
+        On a version without commit-confirm neither does anything.
+        """
         if (
-            self.config.commit_confirm_enabled
+            (self.config.commit_confirm_enabled or rollback)
             and self.config.instance_id
             and commit_confirm_state.supports_commit_confirm(self.config.version)
         ):
@@ -1097,7 +1100,7 @@ class VyOSService:
 
     def commit_staged(
         self, change_ids: Sequence[str], force: bool = False, seen: Optional[str] = None,
-        note: Optional[Callable[["StagedCommit"], None]] = None,
+        note: Optional[Callable[["StagedCommit"], None]] = None, rollback: bool = False,
     ) -> StagedCommit:
         """Commit these staged changes of this row's router, oldest first, as one commit.
 
@@ -1130,6 +1133,10 @@ class VyOSService:
         ``note`` is called with the outcome before the router's write lock is
         released (the commit history's entry).
 
+        ``rollback`` arms the rollback timer also when the instance has
+        commit-confirm off, where the router's version has one: for a change
+        that can cut VyManager off. Whoever asks for it confirms the commit.
+
         Raises HTTPException 409 while a commit-confirm is pending on the router.
         """
         instance_id = self.config.instance_id
@@ -1137,14 +1144,16 @@ class VyOSService:
             return StagedCommit(refused="This instance has no router to commit to.")
         with self._write_lock(), candidate_state.live_reads():
             self._refuse_during_commit_confirm()
-            outcome = self._commit_staged(instance_id, set(change_ids), force, seen)
+            outcome = self._commit_staged(instance_id, set(change_ids), force, seen, rollback)
             if note is not None:
                 # Still under the lock: nothing else on this router (a confirmation of the
                 # timer this commit armed) is noted before the commit itself.
                 note(outcome)
             return outcome
 
-    def _commit_staged(self, instance_id: str, wanted: Set[str], force: bool, seen: Optional[str]) -> StagedCommit:
+    def _commit_staged(
+        self, instance_id: str, wanted: Set[str], force: bool, seen: Optional[str], rollback: bool = False,
+    ) -> StagedCommit:
         """commit_staged, under the router's write lock."""
         # Looked up once: a 401 on a read after the commit stops the row sharing the router.
         router = candidate_state.router_of(instance_id)
@@ -1220,7 +1229,7 @@ class VyOSService:
                 committed=tuple(candidate_state.remove_on(router, ids)), router=router, changes=tuple(changes),
             )
         with commit_confirm_state.armed_here() as armed:
-            response = self._commit_batch(_Operations(operations))
+            response = self._commit_batch(_Operations(operations), rollback)
         # The rollback timer this commit armed, or after a lost answer may have, even if it
         # has run out by now (the router finished the commit long after its reply).
         confirm_until = armed[-1].expires_at if armed else None

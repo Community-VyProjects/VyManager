@@ -9,14 +9,16 @@ for a site ADMIN of the instance's organization.
 
 import logging
 from dataclasses import dataclass
-from typing import List, Optional
+from typing import Annotated, List, Optional
 
-from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel
+from fastapi import APIRouter, HTTPException, Query, Request
+from pydantic import AfterValidator, BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
 import device_keys
 import router_access
+import wan_access
+from appliance_mode import is_appliance
 from commit_confirm_state import Actor
 from managed_instance import managed_instance
 from middleware.session import service_instance
@@ -41,8 +43,23 @@ class RouterAccessChange(BaseModel):
     # False: the router already holds it.
     needed: bool
     # The set commands as text, none for a change that is not needed. The key is the stored public
-    # key's, or a placeholder before one is made.
+    # key's, or a placeholder before one is made. None for the WAN limit either: its commands
+    # depend on what the user picks (``RouterAccessWanPreview``).
     commands: List[str]
+
+
+class RouterAccessInterface(BaseModel):
+    name: str
+    type: str
+    description: Optional[str] = None
+
+
+class RouterAccessWan(BaseModel):
+    """What the user picks the WAN limit from."""
+
+    interfaces: List[RouterAccessInterface]
+    # Who keeps access, to start from: those the router already lets in, and VyManager's own when the router shows it.
+    addresses: List[str]
 
 
 class RouterAccessPlan(BaseModel):
@@ -54,6 +71,31 @@ class RouterAccessPlan(BaseModel):
     key_configured: bool
     api: RouterAccessApi
     changes: List[RouterAccessChange]
+    # With a change ``wan`` that is needed.
+    wan: Optional[RouterAccessWan] = None
+
+
+# An address as the router writes it.
+Address = Annotated[str, AfterValidator(wan_access.normalized)]
+
+
+class RouterAccessWanLimit(BaseModel):
+    interface: str = Field(min_length=1)
+    # VyManager's own address and any extra: they keep access to the API and SSH ports on the interface.
+    addresses: List[Address] = Field(min_length=1, max_length=64)
+
+    @property
+    def limit(self) -> wan_access.Limit:
+        return wan_access.Limit(self.interface, tuple(dict.fromkeys(self.addresses)))
+
+
+class RouterAccessWanPreview(BaseModel):
+    """What the WAN limit would send for one choice, or why it cannot be set."""
+
+    # None when the router already holds all of it.
+    commands: List[str]
+    reason: Optional[str] = None
+    detail: Optional[str] = None
 
 
 class RouterAccessRequest(BaseModel):
@@ -62,6 +104,8 @@ class RouterAccessRequest(BaseModel):
     # Make this change if the router lacks it: sent true only for a change the user saw as needed and accepted.
     graphql: bool = False
     ssh: bool = False
+    # Limit the API and SSH ports on the WAN; never made unless it is asked for.
+    wan: Optional[RouterAccessWanLimit] = None
     # Try the SSH login when the instance's key is on the router, also when ``ssh`` is false.
     test_ssh: bool = False
 
@@ -121,6 +165,24 @@ async def _target(request: Request, instance_id: str, inactive_too: bool = False
     )
 
 
+def _refuse_on_appliance() -> None:
+    """400 for the WAN limit on an appliance, which is not offered it: its traffic stays on the box."""
+    if is_appliance():
+        raise HTTPException(status_code=400, detail="An appliance does not limit its own access on the WAN.")
+
+
+def _wan(service: VyOSService, config: router_access.Config) -> RouterAccessWan:
+    """What the WAN limit can be picked from. Waits for the router."""
+    source = wan_access.source_of(service, config)
+    return RouterAccessWan(
+        interfaces=[
+            RouterAccessInterface(name=interface.name, type=interface.type, description=interface.description)
+            for interface in wan_access.interfaces(config)
+        ],
+        addresses=wan_access.addresses(config, service.get_version(), source),
+    )
+
+
 def _row_store(request: Request) -> router_access.RowStore:
     """The instance row as the caller's organization may write it."""
     return router_access.RowStore(lambda: org_unit_of_work(request))
@@ -136,6 +198,7 @@ async def get_router_access(request: Request, instance_id: str):
     try:
         target = await _target(request, instance_id)
         row = target.row
+        wan = None
         config = await run_in_threadpool(router_access.read_config, target.service)
         if isinstance(config, router_access.Failure):
             api, changes = RouterAccessApi(ok=False, reason=config.reason, detail=config.detail), []
@@ -145,6 +208,8 @@ async def get_router_access(request: Request, instance_id: str):
                 RouterAccessChange(id=change.id, needed=change.needed, commands=change.commands)
                 for change in router_access.plan(config, target.service.get_version(), row)
             ]
+            if any(change.id == router_access.WAN and change.needed for change in changes):
+                wan = await run_in_threadpool(_wan, target.service, config)
         return RouterAccessPlan(
             managed_user=router_access.MANAGED_USER,
             ssh_username=row.ssh_username,
@@ -154,11 +219,44 @@ async def get_router_access(request: Request, instance_id: str):
             key_configured=row.key_configured,
             api=api,
             changes=changes,
+            wan=wan,
         )
     except HTTPException:
         raise
     except Exception:
         logger.exception("Unhandled error in get_router_access")
+        raise HTTPException(status_code=500, detail="Internal server error")
+
+
+@router.get("/instances/{instance_id}/router-access/wan", response_model=RouterAccessWanPreview)
+async def preview_wan_limit(
+    request: Request, instance_id: str, interface: Annotated[str, Query(min_length=1)],
+    address: Annotated[List[Address], Query(min_length=1, max_length=64)],
+):
+    """
+    The commands that would limit the API and SSH ports on a WAN interface to these addresses; nothing is written.
+
+    Only site ADMIN users can read it.
+    """
+    try:
+        target = await _target(request, instance_id)
+        _refuse_on_appliance()
+        limit = wan_access.Limit(interface, tuple(dict.fromkeys(address)))
+
+        def decide():
+            config = router_access.read_config(target.service)
+            if isinstance(config, router_access.Failure):
+                return config
+            return router_access.wan_change(target.service, config, limit)
+
+        decided = await run_in_threadpool(decide)
+        if isinstance(decided, router_access.Failure):
+            return RouterAccessWanPreview(commands=[], reason=decided.reason, detail=decided.detail)
+        return RouterAccessWanPreview(commands=router_access.command_lines(decided))
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("Unhandled error in preview_wan_limit")
         raise HTTPException(status_code=500, detail="Internal server error")
 
 
@@ -187,6 +285,8 @@ async def apply_router_access(request: Request, instance_id: str, body: RouterAc
     try:
         # Who may not is turned away before the instance's turn is taken, so such a call holds up nobody's run.
         await _target(request, instance_id)
+        if body.wan is not None:
+            _refuse_on_appliance()
         # The row the run works from is read again once it has its turn: a run that starts as another ends
         # reads the row that one left.
         with router_access.exclusive(instance_id) as free:
@@ -200,6 +300,7 @@ async def apply_router_access(request: Request, instance_id: str, body: RouterAc
             steps, row = await router_access.provision(
                 target.service, target.row, target.actor, accepted, body.test_ssh,
                 _row_store(request), lambda: independent_org_conn(request),
+                wan=body.wan.limit if body.wan is not None else None,
             )
         return _result(steps, row)
     except HTTPException:

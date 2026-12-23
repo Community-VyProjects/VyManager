@@ -13,7 +13,7 @@ import { PageConfirmDialog } from "@/components/ui/page-confirm-dialog";
 import { sessionService, type RouterAccessPlan, type RouterAccessResult } from "@/lib/api/session";
 import { answeredMessage } from "@/lib/api-error";
 import {
-  ALL_ACCEPTED,
+  INITIAL_CHOICES,
   MANAGED_SSH_USER,
   ROW_AFTER_REMOVAL,
   failureText,
@@ -34,7 +34,9 @@ import {
   type RouterAccessReasonKey,
   type SshRow,
   type StepView,
+  type WanDraft,
 } from "./router-access";
+import { WanLimitFields, useWanPreview } from "./WanLimitFields";
 
 interface RouterAccessPanelProps {
   instanceId: string;
@@ -109,7 +111,9 @@ export function RouterAccessPanel({
   // The plan is read again whenever `request` is bumped; 0 is a saved instance whose button was not pressed yet.
   const [request, setRequest] = useState(saved ? 0 : 1);
   const [answer, setAnswer] = useState<PlanAnswer | null>(null);
-  const [choices, setChoices] = useState(ALL_ACCEPTED);
+  const [choices, setChoices] = useState(INITIAL_CHOICES);
+  // The WAN limit as the user filled it in; null until then, and it starts from the plan's addresses.
+  const [wanEdited, setWanEdited] = useState<WanDraft | null>(null);
   const [result, setResult] = useState<RouterAccessResult | null>(null);
   const [applying, setApplying] = useState(false);
   const [applyError, setApplyError] = useState<string | null>(null);
@@ -142,7 +146,10 @@ export function RouterAccessPanel({
   const loading = request > 0 && answer?.request !== request;
   const plan = loading ? null : (answer?.plan ?? null);
   const loadError = loading ? null : (answer?.error ?? null);
-  const shown = plan && planView(plan, choices);
+  const wanOffer = plan?.wan ?? null;
+  const wanDraft = wanOffer && (wanEdited ?? { interface: "", addresses: wanOffer.addresses, typed: "" });
+  const wanPreview = useWanPreview(instanceId, choices.wan ? wanDraft : null, request);
+  const shown = plan && planView(plan, choices, wanPreview.limit);
   const outcome = result && resultView(result);
   const user = plan?.managed_user ?? MANAGED_SSH_USER;
   const reasonText = (key: RouterAccessReasonKey) => t(`routerAccess.reasons.${key}`);
@@ -159,7 +166,7 @@ export function RouterAccessPanel({
     try {
       setApplying(true);
       setApplyError(null);
-      const ran = await sessionService.applyRouterAccess(instanceId, routerAccessRequest(plan, choices));
+      const ran = await sessionService.applyRouterAccess(instanceId, routerAccessRequest(plan, choices, wanPreview.limit));
       setResult(ran);
       // Not left to the plan read below, which can fail.
       onRowChange?.(rowAfterRun(ran));
@@ -248,6 +255,16 @@ export function RouterAccessPanel({
                   <pre className="rounded bg-muted p-2 text-xs font-mono whitespace-pre-wrap break-all">
                     {change.commands.join("\n")}
                   </pre>
+                )}
+                {change.id === "wan" && change.needed && change.ticked && wanOffer && wanDraft && (
+                  <WanLimitFields
+                    offer={wanOffer}
+                    draft={wanDraft}
+                    onEdit={(fields) => setWanEdited((kept) => ({ ...(kept ?? wanDraft), ...fields }))}
+                    shown={wanPreview}
+                    reasonText={reasonText}
+                    disabled={applying}
+                  />
                 )}
               </li>
             ))}

@@ -30,9 +30,10 @@ An instance needs the router's address and an API key ([Enabling the VyOS HTTP A
 2. It lists the changes it would make on the router, each with its exact commands and a checkbox to leave it out:
    - GraphQL with key authentication (`service https api graphql`), which the live dashboard cards read.
    - A login user `vymanager` with no password, holding a public key that VyManager generates for this instance. Monitoring, the console and container files log in over SSH as this user.
+   - A limit on the API and SSH ports on the WAN: they accept the addresses you list, VyManager's own among them, and drop everyone else there. This one is not ticked by default; see [Reaching routers from a hosted VyManager](../operations/hosted-router-access#from-vymanager).
 
    A change the router already has is shown as already on the router, without commands. GraphQL counts as already there whatever its authentication type; VyManager does not change a GraphQL setting it finds. Nothing is sent until you press **Apply**, and **Skip** leaves the router as it is.
-3. VyManager commits the accepted changes itself. They do not wait among the pending changes, and other users' pending changes on that router stay pending. If a pending change on that router already touches the same settings, nothing is sent and the step says so; commit or discard that change first. The commit is recorded in the router's commit history. If commit-confirm is on for the instance, VyManager confirms the commit once the API answers again.
+3. VyManager commits the accepted changes itself. They do not wait among the pending changes, and other users' pending changes on that router stay pending. If a pending change on that router already touches the same settings, nothing is sent and the step says so; commit or discard that change first. The commit is recorded in the router's commit history. If commit-confirm is on for the instance, or the WAN limit is part of the commit on VyOS 1.5, VyManager confirms the commit once the API answers again.
 4. It logs in over SSH as `vymanager`, which pins the router's host key, and shows each step with its result.
 
 A failed SSH login (port not reachable, key refused, host key changed) undoes nothing. The instance and the committed changes stay, the list shows **SSH unavailable**, and **Retry** shows the changes as read from the router again. With the key already on the router, **Try the SSH login** then tries the login without sending anything; otherwise **Apply** sends what is listed.
@@ -43,7 +44,7 @@ An instance that is created inactive gets no setup step: VyManager does not set 
 
 ## The SSH tab
 
-The SSH tab of the instance dialog shows the router setup with the state of the SSH login. **Set up** (or **Retry** after a failed login) reads the router and offers the same changes as above. Save changes to the address, ports, protocol, API key, Verify SSL, timeout, VyOS version, commit-confirm settings, active flag or SSH username first; the setup works from the saved instance.
+The SSH tab of the instance dialog shows the router setup with the state of the SSH login. **Set up** (**Retry** after a failed login, **Check the router** once it works) reads the router and offers the same changes as above. Save changes to the address, ports, protocol, API key, Verify SSL, timeout, VyOS version, commit-confirm settings, active flag or SSH username first; the setup works from the saved instance.
 
 Once the setup has run, the instance logs in as `vymanager`. The tab then also offers **Remove from the router**, which deletes this instance's key from the router (and the `vymanager` user when no other key is left under it) and clears the key VyManager stored, and **Reset host key** for a router whose SSH host key changed. If the removal says the router's answer was lost, the router may still have carried it out: press it again, and VyManager reads the router first and finishes what is left.
 
@@ -51,7 +52,7 @@ The SSH username is under **Advanced**:
 
 - Empty: VyManager can set up its own `vymanager` user. Until the setup has run, an instance with no username logs in as `vyos`; that is also how an instance from before this setup, with a key installed by hand, keeps working.
 - `vymanager`, written by the setup: the field is locked. To use another user, remove VyManager's access from the router first.
-- A user of your own: enter its name and save. The setup then offers only the GraphQL change, and the key is installed with the manual key setup below.
+- A user of your own: enter its name and save. The setup then offers only the GraphQL change, and the key is installed with the manual key setup below. Saving another SSH username marks the instance **SSH unavailable** until the key is set up for that user.
 
 The manual key setup is under **Advanced** for every instance that is not on the `vymanager` user. **Generate SSH Keypair** needs a session connected to that instance: it creates the keypair and stages the public key as a pending change, which you commit like any other change. The key is staged for the saved SSH username, or for `vyos` when none is saved. The `set system login user ... authentication public-keys ...` commands it shows are the alternative by hand, for when no pending change holds the key. Either way, press **I've Configured the Key** once the key is on the router. Saving the instance generates nothing.
 

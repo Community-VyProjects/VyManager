@@ -22,7 +22,7 @@ from routers.session import router_access as routes
 from tests import instance_rows
 from tests import test_staged_save as staged_save
 from tests.test_router_access import (
-    GRAPHQL_OPS, HOST, KEY_NAME, KEYS, REJECTED, ROUTER, ROW, Router, config, held, ssh_ops, unanswered,
+    GRAPHQL_OPS, HOST, KEY_NAME, KEYS, REJECTED, ROUTER, ROW, Router, answered, config, held, ssh_ops, unanswered,
 )
 from tests.test_staged_save import reply
 
@@ -262,6 +262,7 @@ def test_the_plan_of_a_new_row_lists_both_changes_and_writes_nothing(client, dat
                 f"set system login user vymanager authentication public-keys vymanager-{ROW} key <key>",
             ]},
         ],
+        "wan": None,
     }
     assert untouched(database, lab)
 
@@ -815,6 +816,100 @@ def test_a_rollback_timer_pending_on_the_router_stops_the_run_until_it_is_gone(c
 
     assert answer.get("success", answer.get("key_configured")) is True
     assert key_columns(database)[4] is (method == "POST")
+
+
+# ---------------------------------------------------------------------------
+# The WAN limit
+# ---------------------------------------------------------------------------
+
+PREVIEW = f"{URL}/wan"
+CHOICE = {"interface": "eth0", "address": ["203.0.113.10"]}
+
+
+@pytest.fixture
+def wan_lab(lab, monkeypatch):
+    def post_api(_service, endpoint, data):
+        return lab.configure_multiple_op(data["commands"]) if endpoint == "configure" else reply()
+
+    # The commit with a rollback timer and its confirming do not go through the device.
+    monkeypatch.setattr(vyos_service.VyOSService, "_post_api", post_api)
+    lab.live["interfaces"] = {"ethernet": {"eth0": {"description": "uplink"}}}
+    show = lab.show
+    lab.show = lambda path=None: (
+        answered(200, "tcp        0      0 198.51.100.2:443        203.0.113.10:50026      ESTABLISHED\n") if path == ["system", "connections"] else show(path)
+    )
+    return lab
+
+
+def test_the_plan_says_what_the_limit_is_picked_from(client, database, wan_lab):
+    answer = call(client, "GET", headers=ADMIN).json()
+
+    assert answer["changes"][-1] == {"id": "wan", "needed": True, "commands": []}
+    assert answer["wan"] == {
+        "interfaces": [{"name": "eth0", "type": "ethernet", "description": "uplink"}], "addresses": ["203.0.113.10"],
+    }
+    assert untouched(database, wan_lab)
+
+
+def test_the_preview_gives_the_commands_the_run_then_sends(client, database, wan_lab, ssh):
+    preview = client.get(PREVIEW, params=CHOICE, headers=ADMIN)
+
+    assert preview.status_code == 200 and untouched(database, wan_lab)
+    assert (preview.json()["reason"], len(preview.json()["commands"])) == (None, 17)
+    answer = call(client, "POST", headers=ADMIN, json={"wan": {"interface": "eth0", "addresses": ["203.0.113.10"]}})
+
+    assert [step["status"] for step in answer.json()["steps"]][:2] == ["ok", "ok"]
+    assert router_access.command_lines(wan_lab.commits[0]) == preview.json()["commands"]
+    # With the limit in place there is nothing left to pick.
+    again = call(client, "GET", headers=ADMIN).json()
+    assert (again["changes"][-1], again["wan"]) == ({"id": "wan", "needed": False, "commands": []}, None)
+
+
+def test_the_preview_says_why_a_choice_cannot_be_made(client, wan_lab):
+    refused = client.get(PREVIEW, params={**CHOICE, "address": ["192.0.2.1"]}, headers=ADMIN).json()
+    assert refused == {"commands": [], "reason": "wan_cut_off", "detail": "203.0.113.10"}
+
+    wan_lab.read_answer = unanswered(401)
+    assert client.get(PREVIEW, params=CHOICE, headers=ADMIN).json()["reason"] == "refused"
+
+
+@pytest.mark.parametrize("headers, status", [({}, 401), ({"x-user": "u-viewer"}, 403)])
+def test_the_preview_is_for_a_site_admin(client, wan_lab, headers, status):
+    assert client.get(PREVIEW, params=CHOICE, headers=headers).status_code == status
+    assert wan_lab.reads == 0
+
+
+@pytest.mark.parametrize("choice", [
+    {"interface": "", "address": ["203.0.113.10"]}, {"interface": "eth0"}, {"interface": "eth0", "address": ["office"]},
+])
+def test_a_choice_that_is_none_is_a_422(client, wan_lab, choice):
+    assert client.get(PREVIEW, params=choice, headers=ADMIN).status_code == 422
+    body = {"interface": choice["interface"], "addresses": choice.get("address", [])}
+    assert call(client, "POST", headers=ADMIN, json={"wan": body}).status_code == 422
+    assert wan_lab.reads == 0
+
+
+def test_an_appliance_is_not_offered_the_limit_and_refuses_it(client, database, wan_lab, monkeypatch):
+    monkeypatch.setenv("VYMANAGER_MODE", "appliance")
+
+    plan = call(client, "GET", headers=ADMIN).json()
+    assert ([change["id"] for change in plan["changes"]], plan["wan"]) == (["graphql", "ssh"], None)
+    assert client.get(PREVIEW, params=CHOICE, headers=ADMIN).status_code == 400
+    body = {"wan": {"interface": "eth0", "addresses": ["203.0.113.10"]}}
+    assert call(client, "POST", headers=ADMIN, json=body).status_code == 400
+    assert untouched(database, wan_lab)
+
+
+def test_a_preview_that_breaks_is_logged_and_answered_in_fixed_words(client, wan_lab, monkeypatch, caplog):
+    def breaks(*_args):
+        raise RuntimeError("secret")
+
+    monkeypatch.setattr(router_access, "wan_change", breaks)
+
+    answer = client.get(PREVIEW, params=CHOICE, headers=ADMIN)
+
+    assert (answer.status_code, answer.json()["detail"]) == (500, "Internal server error")
+    assert "Unhandled error in preview_wan_limit" in caplog.text
 
 
 def test_the_routes_are_part_of_the_application():
