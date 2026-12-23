@@ -42,6 +42,6 @@ The address VyManager comes from keeps the API and SSH wherever it is: it goes i
 
 On VyOS 1.5 the router takes the setup back unless you press **Keep this setup** in time, so a setup that cuts you off undoes itself. See [commit-confirm](../reference/commit-confirm) for what the router does then. Save the configuration afterwards.
 
-The API of VyOS 1.4 has no such timer. There the setup is refused unless VyManager is sure to reach the router afterwards. Either VyManager is on one of the router's networks and stays there, or the WAN is DHCP or static and stays as it is, and the LAN port stays as it is or was not in use.
+The API of VyOS 1.4 has no such timer. There the setup is refused unless VyManager is sure to reach the router afterwards. Either VyManager is on one of the router's networks and stays there, or the WAN is DHCP or static and stays as it is. In the second case the LAN port has to stay as it is too, unless nothing in the configuration uses it and the router has no route but its default one.
 
 A WAN with DHCP that has no lease yet may later get an address in the LAN's network. Pick another LAN network if your provider's modem uses `192.168.1.0/24`.

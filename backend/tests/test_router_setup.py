@@ -625,17 +625,42 @@ def test_a_route_the_new_lan_could_wake_needs_a_rollback_timer(protocols):
     static = {**protocols.get("static", {}), "route": {**default, **protocols.get("static", {}).get("route", {})}}
     made = config(**{**HOSTED, "protocols": {**protocols, "static": static}})
 
-    def on(version, lan=()):
-        return router(version, made, OUTSIDE, eth0=[f"{ADDRESS}/24"], eth1=list(lan))
+    def on(version):
+        return router(version, made, OUTSIDE, eth0=[f"{ADDRESS}/24"], eth1=[])
 
     assert refused(on("1.4"), choice(STATIC)) == router_setup.ROUTE_UNSAFE
     assert refused(on("1.5"), choice(STATIC)) is None
 
 
+@pytest.mark.parametrize("eth1, others", [
+    ({"disable": {}, "vif": {"10": {"address": "dhcp"}}}, {}),
+    ({"vif-s": {"20": {"address": "dhcp"}}}, {}),
+    ({"disable": {}}, {"interfaces": {"pppoe": {"pppoe1": {"source-interface": "eth1"}}}}),
+    ({"disable": {}}, {"interfaces": {"pseudo-ethernet": {"peth0": {"source-interface": "eth1", "address": "dhcp"}}}}),
+    ({}, {"high-availability": {"vrrp": {"group": {"G": {"interface": "eth1", "address": {"192.0.2.1/24": {}}}}}}}),
+    ({}, {"high-availability": {"vrrp": {"group": {"G": {"interface": "eth1.10"}}}}}),
+])
+def test_a_lan_port_something_uses_needs_a_rollback_timer(eth1, others):
+    ports = {"eth0": {"address": f"{ADDRESS}/24"}, "eth1": eth1}
+    made = config(**{**HOSTED, **others, "interfaces": {**others.get("interfaces", {}), "ethernet": ports}})
+
+    def on(version):
+        return router(version, made, OUTSIDE, eth0=[f"{ADDRESS}/24"], eth1=[])
+
+    assert refused(on("1.4"), choice(STATIC)) == router_setup.ROUTE_UNSAFE
+    assert refused(on("1.5"), choice(STATIC)) is None
+
+
+def test_a_port_with_only_its_hardware_set_is_not_used():
+    blank = {"hw-id": "0c:87:6c:4e:00:01", "description": "spare", "disable": {}, "offload": {"gro": {}}}
+
+    assert refused(_hosted("1.4", eth1=blank, eth10={"address": "10.9.0.1/24"}), choice(STATIC)) is None
+
+
 def test_a_lan_that_stays_as_it_is_wakes_nothing():
-    lan = {"eth0": {"address": f"{ADDRESS}/24"}, "eth1": {"address": "192.168.1.1/24"}}
+    ports = {"eth0": {"address": f"{ADDRESS}/24"}, "eth1": {"address": "192.168.1.1/24"}}
     routes = {**HOSTED["protocols"]["static"]["route"], "203.0.113.0/24": {"next-hop": {"192.168.1.254": {}}}}
-    made = config(interfaces={"ethernet": lan}, protocols={"static": {"route": routes}})
+    made = config(interfaces={"ethernet": ports}, protocols={"static": {"route": routes}})
 
     assert refused(router("1.4", made, OUTSIDE, eth0=[f"{ADDRESS}/24"]), choice(STATIC)) is None
 

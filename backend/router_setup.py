@@ -595,20 +595,41 @@ def _networks_after(router: Router, choice: Choice) -> List[Tuple[str, IPv4Netwo
     return found
 
 
+# What a port nothing uses may have set: none of it makes the router send or take anything.
+_BLANK_PORT = frozenset({"hw-id", "mac", "description", "disable", "duplex", "speed", "mtu", "offload", "ring-buffer"})
+
+
+def _is_used(config: Config, port: str) -> bool:
+    """Whether a port has more set than its hardware, or anything else in the config names it or a VLAN on it."""
+
+    def named(node: Any) -> bool:
+        if isinstance(node, dict):
+            return any(named(name) or named(value) for name, value in node.items())
+        if isinstance(node, list):
+            return any(map(named, node))
+        return node == port or str(node).startswith(f"{port}.")
+
+    interfaces = wan_access.as_dict(config.get("interfaces"))
+    ethernet = wan_access.as_dict(interfaces.get("ethernet"))
+    others = {name: node for name, node in ethernet.items() if name != port}
+    return bool(set(_ethernet(config, port)) - _BLANK_PORT) or named({**config, "interfaces": {**interfaces, "ethernet": others}})
+
+
 def _leaves_ipv4_routing(router: Router, choice: Choice) -> bool:
     """Whether the setup sends nothing that could change how the router reaches an IPv4 source beyond its networks.
 
     Not worked out from what is sent: a route depends on leases, sessions,
     next hops and what is disabled. So the WAN has to stay as it is but for
-    IPv6. The LAN port has to stay as it is; or it had no address and the
-    router no route but its default one, which its new network could wake.
+    IPv6. The LAN port has to stay as it is, or to be one that nothing uses on
+    a router whose only route is the default one: an address on it, or
+    enabling it, could wake whatever else is there.
     """
     wan = [*_wan_operations(router, choice), *_default_route(router.config, router.version, choice.wan.gateway)]
     if any("ipv6" not in operation["path"] and "dhcpv6-options" not in operation["path"] for operation in wan):
         return False
     if not _lan_operations(router, choice):
         return True
-    in_use = _ethernet(router.config, choice.lan_port).get("address") or router.shown.get(choice.lan_port)
+    in_use = _is_used(router.config, choice.lan_port) or router.shown.get(choice.lan_port)
     protocols = wan_access.as_dict(router.config.get("protocols"))
     static = wan_access.as_dict(protocols.get("static"))
     routed = set(protocols) - {"static"} or "table" in static or set(wan_access.as_dict(static.get("route"))) - {DEFAULT_ROUTE}
