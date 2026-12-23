@@ -197,8 +197,9 @@ def test_redistribute_allowlist_is_one_sorted_accessor():
     for version in ("1.4", "1.5"):
         protocols = get_rip_mapper(version).redistribute_protocol_list()
         assert protocols == sorted(protocols)
+    # The subclass inherits the shared class, so one check covers both.
     for name in ("redistribute_protocols", "_require_redistribute"):
-        assert not hasattr(RipMapper, name), name
+        assert not hasattr(RipMapperV1_5, name), name
     assert not hasattr(RipBatchBuilder, "_mapper")
 
 
@@ -213,7 +214,7 @@ REDISTRIBUTE_GETTERS = [
 
 
 def test_every_redistribute_getter_is_listed():
-    names = {name for name in vars(RipMapper) if name.startswith("get_redistribute")}
+    names = {name for name in dir(RipMapperV1_5) if name.startswith("get_redistribute")}
     assert names == {name for name, _ in REDISTRIBUTE_GETTERS}
 
 
