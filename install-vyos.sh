@@ -336,9 +336,8 @@ add_network_gateway_if_15() {
 in_cmd_dir() {
   # Runs a command inside the directory this run made for the list, and in no
   # other: once that directory is gone, its name in the shared temporary
-  # directory is any account's to take.
-  [ -n "${CMDDIR:-}" ] && [ ! -L "$CMDDIR" ] || return 1
-  ( cd -P -- "$CMDDIR" 2>/dev/null && [ -O . ] && "$@" )
+  # directory is any account's to take, for a directory or for a link.
+  ( cd -P -- "${CMDDIR:-}" 2>/dev/null && [ "$(pwd -P)" = "$CMDDIR" ] && [ -O . ] && "$@" )
 }
 
 cleanup_cmds() {
@@ -948,7 +947,9 @@ if [ "$STACK_EXISTS" -eq 0 ]; then
 fi
 
 # A directory of this user's own (700): no other account can put a name in it.
+# Kept as the path without links, which in_cmd_dir compares with.
 CMDDIR="$(mktemp -d "${ROOT}/tmp/vymanager-install.XXXXXX")"
+CMDDIR="$(cd -P -- "$CMDDIR" && pwd -P)"
 CMDFILE="${CMDDIR}/${CMDNAME}"
 install -m 600 /dev/null "$CMDFILE"
 i=0

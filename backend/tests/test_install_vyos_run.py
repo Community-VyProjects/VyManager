@@ -507,7 +507,7 @@ def test_a_committing_process_that_cannot_take_the_list_under_its_own_name_commi
 
 
 def test_the_committing_process_without_a_directory_commits_nothing_and_leaves_no_key(router):
-    """Not even a list that happens to lie where it was started."""
+    """With a bash whose ``cd`` takes an empty name as the current directory, a list lying there is not taken either."""
     router.group = "vyattacfg"
     started_in = command_dir(router)
     proc = router.run("--apply", extra_env=hand_a_key(router), cwd=started_in)
