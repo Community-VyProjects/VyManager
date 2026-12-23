@@ -536,6 +536,15 @@ describe("the SSH line and the button of a saved instance", () => {
     assert.deepEqual(Object.keys(emptyInstanceDraft()).sort(), Object.keys(draft).sort());
   });
 
+  it("does not wait for a save of what the untouched form would send by itself", () => {
+    // A 1.4 row that stores commit-confirm on: every save of it turns that off, whatever the user changed.
+    const saved = instance("i1", { ssh_username: "vymanager", vyos_version: "1.4", commit_confirm_enabled: true });
+    const draft = instanceDraftFrom(saved);
+    assert.equal(setupFieldsUnsaved(saved, draft), false);
+    assert.equal(setupFieldsUnsaved(saved, { ...draft, name: "renamed" }), false);
+    assert.equal(setupFieldsUnsaved(saved, { ...draft, host: "192.0.2.9" }), true);
+  });
+
   it("is told so by the dialog in one line, for the row as it is now", () => {
     const modal = readFileSync("src/components/sites/InstanceModal.tsx", "utf8");
     assert.match(modal, /blocked=\{setupFieldsUnsaved\(current, draft\) \? t\("routerAccess\.saveFirst"\) : null\}/);
@@ -991,10 +1000,12 @@ describe("the router setup panel's source", () => {
     assert.match(setup, /setStatus\(data\);\n\s*onStatusChange\?\.\(data\.configured\);/);
     const modal = readFileSync("src/components/sites/InstanceModal.tsx", "utf8");
     assert.match(modal, /onStatusChange=\{markKeyConfigured\}/);
+    // The list behind the dialog shows the new state too, however the dialog is closed.
     assert.match(
       modal,
-      /const markKeyConfigured = \(configured: boolean\) => setSshRow\(\(row\) => \(\{ \.\.\.row, ssh_key_configured: configured \}\)\);/,
+      /const markKeyConfigured = \(configured: boolean\) => \{\n\s*if \(configured !== sshRow\.ssh_key_configured\) setRouterChanged\(true\);\n\s*setSshRow\(\(row\) => \(\{ \.\.\.row, ssh_key_configured: configured \}\)\);\n\s*\};/,
     );
+    assert.match(modal, /if \(!next && routerChanged\) onSuccess\(\);/);
   });
 
   it("sends a plan only from its list on screen: never from under a run's results", () => {

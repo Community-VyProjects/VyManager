@@ -266,7 +266,10 @@ async def apply_router_access(request: Request, instance_id: str, body: RouterAc
     """
     reject_read_only_token(request)
     try:
-        # Before the row is read: a run that starts as another ends reads the row that one left.
+        # Who may not is turned away before the instance's turn is taken, so such a call holds up nobody's run.
+        await _target(request, instance_id)
+        # The row the run works from is read again once it has its turn: a run that starts as another ends
+        # reads the row that one left.
         with router_access.exclusive(instance_id) as free:
             target = await _target(request, instance_id)
             if not free:
@@ -299,7 +302,8 @@ async def remove_router_access(request: Request, instance_id: str):
     """
     reject_read_only_token(request)
     try:
-        # Before the row is read, as in apply_router_access.
+        # Turned away first, then read again in its turn, as in apply_router_access.
+        await _target(request, instance_id, inactive_too=True)
         with router_access.exclusive(instance_id) as free:
             target = await _target(request, instance_id, inactive_too=True)
             if target.row.custom_user:

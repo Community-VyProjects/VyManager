@@ -123,8 +123,12 @@ export function InstanceModal({
     setSshRow(row);
     setDraft((d) => ({ ...d, sshUsername: row.ssh_username ?? "" }));
   }, []);
-  // The manual key setup marked, generated or deleted a key.
-  const markKeyConfigured = (configured: boolean) => setSshRow((row) => ({ ...row, ssh_key_configured: configured }));
+  // The manual key setup marked, generated or deleted a key: the caller's list shows that too, however the
+  // dialog is closed.
+  const markKeyConfigured = (configured: boolean) => {
+    if (configured !== sshRow.ssh_key_configured) setRouterChanged(true);
+    setSshRow((row) => ({ ...row, ssh_key_configured: configured }));
+  };
   // The SSH username and the manual key setup: open for an instance that has an SSH user or key of its own.
   const [advancedOpen, setAdvancedOpen] = useState(
     () => userKind === "custom" || (userKind === "unset" && sshRow.ssh_key_configured),

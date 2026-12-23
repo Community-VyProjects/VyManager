@@ -586,8 +586,26 @@ def test_the_row_is_read_once_the_run_has_its_turn(client, database, lab, ssh, m
     """Not before: a run that starts as another ends then reads the row that one left."""
     call(client, method, headers=ADMIN)
 
-    assert database.read_in_a_run == [True]
+    # The first read only decides whether the caller may; the run works from the one made in its turn.
+    assert database.read_in_a_run == [False, True]
     assert ROW not in router_access._running
+
+
+@pytest.mark.parametrize("method", ["POST", "DELETE"])
+@pytest.mark.parametrize("headers, status", [({}, 401), ({"x-user": "u-viewer"}, 403)])
+def test_a_caller_who_may_not_never_takes_the_instances_turn(client, database, monkeypatch, method, headers, status):
+    """Otherwise such a call would have an administrator's run answered busy."""
+    taken = []
+
+    @contextlib.contextmanager
+    def exclusive(instance_id):
+        taken.append(instance_id)
+        yield True
+
+    monkeypatch.setattr(router_access, "exclusive", exclusive)
+
+    assert call(client, method, headers=headers).status_code == status
+    assert taken == []
 
 
 @pytest.mark.parametrize("method", ["POST", "DELETE"])

@@ -461,7 +461,11 @@ const SETUP_FIELDS: readonly (keyof InstanceUpdateRequest)[] = [
  */
 export function setupFieldsUnsaved(existing: Instance, draft: InstanceDraft): boolean {
   const data = buildInstanceUpdate(existing, draft);
-  return data !== null && SETUP_FIELDS.some((field) => field in data);
+  if (data === null) return false;
+  // What a save of the untouched form would send by itself (commit-confirm off for a 1.4 row that stores
+  // it on) is no change of the user's.
+  const untouched = buildInstanceUpdate(existing, instanceDraftFrom(existing)) ?? {};
+  return SETUP_FIELDS.some((field) => field in data && data[field] !== untouched[field]);
 }
 
 // ============================================================================
