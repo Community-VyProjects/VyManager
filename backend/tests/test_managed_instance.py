@@ -9,7 +9,7 @@ import pytest
 from fastapi import HTTPException, Request
 
 import managed_instance
-from middleware.session import SERVICE_COLUMNS, service_instance
+from middleware.session import SERVICE_SELECT, service_instance
 from routers.monitoring import monitoring
 from ssh_key_manager import Keypair
 from tests import instance_rows
@@ -24,7 +24,7 @@ class Database:
     def __init__(self) -> None:
         self.roles = {"u-admin": "ADMIN", "u-user": "USER"}
         self.row: Optional[dict] = {
-            "id": INSTANCE, "name": "edge", "siteId": "site-1", "org_id": "org-1", "isActive": True,
+            "id": INSTANCE, "name": "edge", "siteId": "site-1", "orgId": "org-1", "isActive": True,
             "host": "10.0.0.1", "port": 443, "apiKey": "k", "protocol": "https", "verifySsl": False,
             "vyosVersion": "1.5", "commitConfirmEnabled": None, "commitConfirmMinutes": None, "timeout": None,
             "sshPort": 22, "sshUsername": "vymanager", "sshPublicKey": None, "sshEncryptedPrivKey": None,
@@ -64,11 +64,16 @@ def database(monkeypatch) -> Database:
 
     monkeypatch.setattr(monitoring, "request_scoped_conn", scoped)
     monkeypatch.setattr(managed_instance, "assert_row_in_acting_org", same_org)
+    monkeypatch.setenv("SSH_ENCRYPTION_KEY", "11" * 32)
     return made
 
 
-def request(user: Optional[str] = "u-admin", **state: Any) -> Request:
-    return cast(Request, SimpleNamespace(state=SimpleNamespace(user=user and {"id": user}, **state)))
+def request(user: Optional[str] = "u-admin", method: Optional[str] = None, **state: Any) -> Request:
+    """A request of this user; ``method`` None: one with no method, as a route's own test calls it."""
+    made = SimpleNamespace(state=SimpleNamespace(user=user and {"id": user}, **state))
+    if method is not None:
+        made.method = method
+    return cast(Request, made)
 
 
 def look_up(db: Database, req: Request, lock: bool = False) -> Any:
@@ -86,7 +91,7 @@ def test_an_admin_gets_the_instance_with_its_service_and_key_columns(database):
     assert (found["instance_id"], found["site_id"], found["org_id"], found["host"]) == (INSTANCE, "site-1", "org-1", "10.0.0.1")
     assert (found["sshPort"], found["sshUsername"], found["sshKeyConfigured"]) == (22, "vymanager", False)
     query = database.queries[-1][0]
-    assert query.startswith(" ".join(f"SELECT {SERVICE_COLUMNS}, {managed_instance.KEY_COLUMNS}".split()))
+    assert query.startswith(" ".join(f"SELECT {SERVICE_SELECT}, {managed_instance.KEY_COLUMNS}".split()))
     assert not query.endswith("FOR UPDATE OF i")
 
 
@@ -107,7 +112,7 @@ def test_only_a_site_admin_gets_it(database, req, status):
     assert refused.value.status_code == status
 
 
-@pytest.mark.parametrize("row", [None, {"org_id": None}])
+@pytest.mark.parametrize("row", [None, {"orgId": None}])
 def test_an_instance_that_is_gone_or_has_no_organization_is_not_found(database, row):
     if row is None:
         database.row = None
@@ -216,15 +221,30 @@ def test_a_write_to_a_row_that_is_gone_says_so(database):
     assert write(database, configured=True)[0] is False
 
 
-def test_the_key_columns_are_written_only_by_write_ssh_key():
+def test_a_keypair_that_is_not_a_keypair_is_refused(database):
+    with pytest.raises(TypeError):
+        asyncio.run(managed_instance.write_ssh_key(database, INSTANCE, keypair=cast(Any, {"public_key": "p"}), configured=False))
+    assert database.queries == []
+
+
+KEY_COLUMNS = ('"sshPublicKey" =', '"sshEncryptedPrivKey" =', '"sshKeyNonce" =', '"sshKeyConfigured" =')
+
+
+@pytest.mark.parametrize("name, columns", [
+    ("router_access.py", KEY_COLUMNS + ('"sshUsername" =',)),
+    ("appliance_access.py", KEY_COLUMNS + ('"sshUsername" =',)),
+    ("routers/monitoring/monitoring.py", KEY_COLUMNS + ('"sshUsername" =',)),
+    # The instance routes write the SSH username as a setting, never the key.
+    ("routers/session/session.py", KEY_COLUMNS),
+    ("routers/session/router_access.py", KEY_COLUMNS + ('"sshUsername" =',)),
+])
+def test_the_key_columns_are_written_only_by_write_ssh_key(name, columns):
     """One writer: no other backend module sets the SSH key columns itself."""
     from pathlib import Path
 
-    backend = Path(__file__).resolve().parent.parent
-    for name in ("router_access.py", "appliance_access.py", "routers/monitoring/monitoring.py"):
-        source = (backend / name).read_text()
-        for column in ('"sshPublicKey" =', '"sshKeyConfigured" =', '"sshEncryptedPrivKey" ='):
-            assert column not in source, (name, column)
+    source = (Path(__file__).resolve().parent.parent / name).read_text()
+    for column in columns:
+        assert column not in source, (name, column)
 
 
 # ---------------------------------------------------------------------------
@@ -266,9 +286,33 @@ def test_a_read_only_token_changes_no_ssh_key(database, name, body):
 
 @pytest.mark.parametrize("name, body", ROUTES, ids=[name for name, _ in ROUTES])
 def test_a_user_who_is_not_site_admin_reaches_no_ssh_key_route(database, name, body):
+    before = dict(database.row)
     with pytest.raises(HTTPException) as refused:
         route(name, request(user="u-user"), *body)
     assert refused.value.status_code == 403
+    assert database.row == before and database.pins_forgotten == []
+
+
+def test_a_read_only_token_reads_the_ssh_key_status(database):
+    assert route("get_ssh_key_status", request(api_token_scopes=["read"], method="GET")).has_key is False
+
+
+@pytest.mark.parametrize("name", ["generate_ssh_key", "delete_ssh_key"])
+def test_a_row_gone_before_the_key_write_is_not_found(database, monkeypatch, name):
+    async def gone(*args, **kwargs):
+        return False
+
+    monkeypatch.setattr(monitoring, "write_ssh_key", gone)
+    with pytest.raises(HTTPException) as refused:
+        route(name, request())
+    assert (refused.value.status_code, refused.value.detail) == (404, "Instance not found")
+
+
+@pytest.mark.parametrize("name, body", WRITES, ids=[name for name, _ in WRITES])
+def test_the_ssh_key_writes_hold_the_row(database, name, body):
+    database.row["sshPublicKey"] = "ssh-ed25519 AAAAbody"
+    route(name, request(), *body)
+    assert any(query.endswith("FOR UPDATE OF i") for query, _ in database.queries)
 
 
 def test_a_generated_key_is_stored_and_the_ssh_user_kept(database, monkeypatch):
@@ -305,8 +349,6 @@ def test_marking_a_key_configured_needs_a_key(database):
     database.row["sshPublicKey"] = "ssh-ed25519 AAAAbody"
     assert route("mark_ssh_key_configured", request(), monitoring.MarkConfiguredRequest(configured=True)).success is True
     assert database.row["sshKeyConfigured"] is True
-    # The key is read under the row lock, so a delete made meanwhile is waited for.
-    assert any(query.endswith("FOR UPDATE OF i") for query, _ in database.queries)
 
 
 def test_a_deleted_key_clears_the_key_and_keeps_the_ssh_user(database):
@@ -322,3 +364,37 @@ def test_a_deleted_key_clears_the_key_and_keeps_the_ssh_user(database):
 def test_the_host_key_reset_forgets_the_instances_pins(database):
     assert route("reset_ssh_host_key", request()).success is True
     assert database.pins_forgotten == [(INSTANCE,)]
+
+
+# ---------------------------------------------------------------------------
+# require_super_admin: the role check managed_instance shares (#2179)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("method", ["POST", "PUT", "PATCH", "DELETE", None])
+def test_a_read_only_token_is_refused_by_an_admin_route_that_writes(database, method):
+    import fastapi_permissions
+
+    req = request(api_token_scopes=["read"], method=method)
+    with pytest.raises(HTTPException) as refused:
+        asyncio.run(fastapi_permissions.require_super_admin(req, database))
+    assert refused.value.status_code == 403 and "read-only" in refused.value.detail
+    assert database.queries == []
+
+
+@pytest.mark.parametrize("method", ["GET", "HEAD", "OPTIONS"])
+def test_a_read_only_token_may_read_an_admin_route(database, method):
+    import fastapi_permissions
+
+    asyncio.run(fastapi_permissions.require_super_admin(request(api_token_scopes=["read"], method=method), database))
+    assert [args for _, args in database.queries] == [("u-admin",)]
+
+
+def test_the_role_is_read_on_the_scoped_connection_without_one(database, monkeypatch):
+    import fastapi_permissions
+
+    monkeypatch.setattr(fastapi_permissions, "request_scoped_conn", monitoring.request_scoped_conn)
+    asyncio.run(fastapi_permissions.require_super_admin(request(method="POST")))
+    with pytest.raises(HTTPException) as refused:
+        asyncio.run(fastapi_permissions.require_super_admin(request(user="u-user", method="POST")))
+    assert refused.value.status_code == 403

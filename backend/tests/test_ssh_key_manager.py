@@ -134,16 +134,24 @@ def test_no_stored_key_opens_nothing(encrypted, nonce):
     assert skm.open_private_key(encrypted, nonce, "inst-open") is None
 
 
-def test_a_key_stored_under_another_master_key_does_not_open(monkeypatch):
+@pytest.mark.parametrize("master", [None, "short"])
+def test_no_key_opens_while_the_master_key_is_missing_and_the_server_says_so(monkeypatch, caplog, master):
+    kp = skm.generate_keypair("inst-open")
+    if master is None:
+        monkeypatch.delenv("SSH_ENCRYPTION_KEY")
+    else:
+        monkeypatch.setenv("SSH_ENCRYPTION_KEY", master)
+    with caplog.at_level("ERROR"):
+        assert skm.open_private_key(kp["encrypted_private_key"], kp["nonce"], "inst-open") is None
+    assert "SSH_ENCRYPTION_KEY is missing or malformed" in caplog.text
+
+
+def test_a_key_that_does_not_open_for_another_reason_is_not_logged_as_the_servers(monkeypatch, caplog):
     kp = skm.generate_keypair("inst-open")
     monkeypatch.setenv("SSH_ENCRYPTION_KEY", "22" * 32)
-    assert skm.open_private_key(kp["encrypted_private_key"], kp["nonce"], "inst-open") is None
-
-
-def test_no_key_opens_while_the_master_key_is_missing(monkeypatch):
-    kp = skm.generate_keypair("inst-open")
-    monkeypatch.delenv("SSH_ENCRYPTION_KEY")
-    assert skm.open_private_key(kp["encrypted_private_key"], kp["nonce"], "inst-open") is None
+    with caplog.at_level("ERROR"):
+        assert skm.open_private_key(kp["encrypted_private_key"], kp["nonce"], "inst-open") is None
+    assert caplog.text == ""
 
 
 @pytest.mark.parametrize("encrypted", [

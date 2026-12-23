@@ -58,7 +58,7 @@ def token_allows_instance(request: Request, instance_id: str, site_id: str) -> b
 
 
 # The columns of an instance a VyOS service is built from (``service_instance``), on the ``instances`` table as ``i``.
-SERVICE_COLUMNS = """
+SERVICE_SELECT = """
         i.id as instance_id,
         i.name as instance_name,
         i.host,
@@ -76,7 +76,7 @@ SERVICE_COLUMNS = """
 
 
 def service_instance(record: Mapping[str, Any], row_read: int) -> Dict[str, Any]:
-    """The instance a VyOS service is built from, of a record that holds ``SERVICE_COLUMNS``.
+    """The instance a VyOS service is built from, of a record that holds ``SERVICE_SELECT``.
 
     ``row_read`` is ``device_keys.read_time()`` taken before the record was
     read: a change of the row's settings after it makes the service stale.
@@ -126,7 +126,7 @@ class SessionMiddleware(BaseHTTPMiddleware):
         super().__init__(app)
 
     # Shared SELECT projection so cookie and token resolution yield identical rows.
-    _INSTANCE_COLUMNS = SERVICE_COLUMNS + """,
+    _INSTANCE_COLUMNS = SERVICE_SELECT + """,
         s.name as site_name,
         s."orgId" as org_id,
         o.name as org_name

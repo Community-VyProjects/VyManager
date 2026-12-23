@@ -576,6 +576,77 @@ def _done(value):
     return inner()
 
 
+def test_a_stored_key_that_does_not_open_is_refused_before_any_login(monkeypatch, caplog):
+    """The three SSH users of the stored key say the same thing when it does not open (#2197)."""
+    import routers.console.console as console_router
+    import routers.monitoring.monitoring as monitoring_router
+
+    # Not a ciphertext of this server's SSH_ENCRYPTION_KEY: open_private_key gives None.
+    monkeypatch.setenv("SSH_ENCRYPTION_KEY", "11" * 32)
+    row = {
+        "host": "10.1.1.1", "sshPort": 2222, "sshUsername": "vyos",
+        "sshEncryptedPrivKey": "ZW5j", "sshKeyNonce": "bm9uY2Vub25jZTEy", "sshKeyConfigured": True,
+    }
+
+    class _Row:
+        async def fetchrow(self, *args):
+            return row
+
+    @asynccontextmanager
+    async def conn(*args):
+        yield _Row()
+
+    async def allow(*args, **kwargs):
+        return True
+
+    async def never(**kwargs):
+        raise AssertionError("no login is tried with a key that does not open")
+
+    class _Socket:
+        def __init__(self):
+            self.sent = []
+            self.closed = False
+            self.headers = {"origin": "https://app.example"}
+
+        async def accept(self):
+            return None
+
+        async def send_json(self, payload):
+            self.sent.append(payload)
+
+        async def close(self, code=None):
+            self.closed = True
+
+        async def receive_json(self):
+            return {"command": "monitor_interfaces", "params": {}}
+
+    message = "SSH key could not be loaded. Regenerate the SSH key in instance settings."
+    for router, key in ((console_router, "message"), (monitoring_router, "data")):
+        socket = _Socket()
+        monkeypatch.setattr(router, "websocket_origin_allowed", lambda origin: True)
+        monkeypatch.setattr(
+            router, "_authenticate_websocket", lambda websocket: _done({"user_id": "user", "instance_id": "inst-9"}),
+        )
+        monkeypatch.setattr(router, "ws_org_conn", conn)
+        monkeypatch.setattr(router, "check_permission", allow)
+        monkeypatch.setattr(router, "connect_ssh", never)
+        if router is monitoring_router:
+            monkeypatch.setattr(router, "build_command", lambda name, params: "show interfaces")
+        with caplog.at_level("WARNING"):
+            _run(router.websocket_console(socket) if router is console_router else router.websocket_monitor(socket))
+        assert {"type": "error", key: message} in socket.sent and socket.closed is True
+        assert "the stored SSH key of instance inst-9 does not open" in caplog.text
+        caplog.clear()
+
+    monkeypatch.setattr(container_router, "request_scoped_conn", conn)
+    monkeypatch.setattr(container_router, "connect_ssh", never)
+    request = SimpleNamespace(state=SimpleNamespace(user={"id": "user"}, instance={"id": "inst-9"}))
+    for gate in (container_router._get_ssh_connection, container_router._require_ssh_key_configured):
+        with pytest.raises(HTTPException) as raised:
+            _run(gate(request))
+        assert (raised.value.status_code, raised.value.detail) == (409, "SSH key could not be loaded.")
+
+
 def test_message_says_how_to_reset():
     assert "reset the host key" in ssh.SshHostKeyRejected.message
     assert "instance SSH settings" in ssh.SshHostKeyRejected.message
@@ -938,7 +1009,7 @@ class _HostKeyConn:
 
 
 def _host_key_reset(monkeypatch, conn, admin=True):
-    import managed_instance
+    import fastapi_permissions
     import routers.monitoring.monitoring as monitoring_router
 
     @asynccontextmanager
@@ -948,7 +1019,7 @@ def _host_key_reset(monkeypatch, conn, admin=True):
     async def is_admin(db, user_id):
         return admin
 
-    monkeypatch.setattr(managed_instance, "is_admin", is_admin)
+    monkeypatch.setattr(fastapi_permissions, "is_super_admin", is_admin)
     monkeypatch.setattr(monitoring_router, "request_scoped_conn", scoped)
     return monitoring_router
 

@@ -18,7 +18,6 @@ from starlette.concurrency import run_in_threadpool
 import device_keys
 import router_access
 from commit_confirm_state import Actor
-from fastapi_permissions import reject_read_only_token
 from managed_instance import managed_instance
 from middleware.session import service_instance
 from org_scope import independent_org_conn, org_unit_of_work
@@ -185,7 +184,6 @@ async def apply_router_access(request: Request, instance_id: str, body: RouterAc
     another run for the instance is in progress nothing is started and the
     first step fails with ``busy``.
     """
-    reject_read_only_token(request)
     try:
         # Who may not is turned away before the instance's turn is taken, so such a call holds up nobody's run.
         await _target(request, instance_id)
@@ -221,7 +219,6 @@ async def remove_router_access(request: Request, instance_id: str):
     an instance with an SSH user of the administrator's own (400): VyManager
     did not set that one up.
     """
-    reject_read_only_token(request)
     try:
         # Turned away first, then read again in its turn, as in apply_router_access.
         await _target(request, instance_id, inactive_too=True)

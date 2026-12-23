@@ -1552,7 +1552,6 @@ async def reset_api_certificate(request: Request, instance_id: str, conn: asyncp
     Only site ADMIN users can reset it. The next connection to the router
     accepts the certificate it presents.
     """
-    reject_read_only_token(request)
     try:
         # The address the instance is at, not one a move still being committed leaves: that pin stays.
         instance = await managed_instance(request, conn, instance_id, lock=True)

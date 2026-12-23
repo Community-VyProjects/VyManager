@@ -38,7 +38,7 @@ class Database:
     def __init__(self):
         self.roles = {"u-alice": "ADMIN", "u-viewer": "USER"}
         self.row = {
-            "id": ROW, "siteId": "site-1", "org_id": "org-1", "name": "edge", "isActive": True,
+            "id": ROW, "siteId": "site-1", "orgId": "org-1", "name": "edge", "isActive": True,
             "host": HOST, "port": 443, "apiKey": "k",
             "protocol": "https", "verifySsl": False, "vyosVersion": "1.5", "timeout": 10,
             "commitConfirmEnabled": False, "commitConfirmMinutes": 5, "sshPort": 2222, "sshUsername": None,
@@ -186,7 +186,7 @@ def test_an_instance_that_is_not_there_is_a_404(client, database, lab, method, r
     if row == "missing":
         database.row = None
     elif row == "no organization":
-        database.row["org_id"] = None
+        database.row["orgId"] = None
     else:
         database.row["id"] = "inst-other"
 

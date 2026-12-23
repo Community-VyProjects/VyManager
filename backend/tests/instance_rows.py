@@ -12,8 +12,8 @@ from typing import Any, Dict, Optional, Sequence
 
 _ASSIGNMENT = re.compile(r'"?(\w+)"? = \$(\d+)')
 _CONDITIONS = {
-    "id": re.compile(r"\bid = \$(\d+)"),
-    "host": re.compile(r"\bhost = \$(\d+)"),
+    "id": re.compile(r"id = \$(\d+)"),
+    "host": re.compile(r"host = \$(\d+)"),
     "sshPort": re.compile(r'"sshPort" = \$(\d+)'),
     "sshPublicKey": re.compile(r'"sshPublicKey" IS NOT DISTINCT FROM \$(\d+)'),
     "sshUsername": re.compile(r"""COALESCE\("sshUsername", ''\) = \$(\d+)"""),
@@ -32,11 +32,12 @@ def select(row: Optional[Dict[str, Any]], query: str) -> Optional[Dict[str, Any]
         alias = _ALIAS.fullmatch(column)
         if alias:
             source, name = alias.groups()
-            named[name] = row.get(source, row.get(name))
+            # A column the row does not have is a misspelled one: KeyError, not None.
+            named[name] = row[source]
             continue
         plain = _NAME.search(column)
-        if plain and plain.group(1) in row:
-            named[plain.group(1)] = row[plain.group(1)]
+        assert plain, column
+        named[plain.group(1)] = row[plain.group(1)]
     return named
 
 
@@ -45,10 +46,13 @@ def update(row: Optional[Dict[str, Any]], query: str, args: Sequence[Any]) -> Op
     query = " ".join(query.split())
     assert query.startswith("UPDATE instances SET ") and query.endswith(" RETURNING id"), query
     assignments, where = query[len("UPDATE instances SET "):-len(" RETURNING id")].split(" WHERE ")
+    terms = where.split(" AND ")
+    unknown = [term for term in terms if not any(pattern.fullmatch(term) for pattern in _CONDITIONS.values())]
+    assert not unknown, f"a condition the fake does not know: {unknown}"
     if row is None:
         return None
     for column, pattern in _CONDITIONS.items():
-        found = pattern.search(where)
+        found = next((match for match in map(pattern.fullmatch, terms) if match), None)
         if found is None:
             continue
         wanted = args[int(found.group(1)) - 1]

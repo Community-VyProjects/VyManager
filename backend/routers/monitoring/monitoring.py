@@ -20,7 +20,7 @@ from pydantic import BaseModel, Field
 
 from monitoring_commands import build_command, get_available_commands
 from rbac_permissions import FeatureGroup, check_permission, PermissionLevel
-from fastapi_permissions import reject_read_only_token, require_read_permission
+from fastapi_permissions import require_read_permission
 from managed_instance import NOT_FOUND, managed_instance, write_ssh_key
 from org_scope import (
     request_scoped_conn,
@@ -86,9 +86,8 @@ class CommandsListResponse(BaseModel):
 @router.post("/instances/{instance_id}/ssh-key/generate", response_model=SSHKeyGenerateResponse)
 async def generate_ssh_key(instance_id: str, request: Request):
     """Generate a new SSH keypair for an instance. Requires site ADMIN."""
-    reject_read_only_token(request)
     async with request_scoped_conn(request) as conn:
-        await managed_instance(request, conn, instance_id)
+        await managed_instance(request, conn, instance_id, lock=True)
         keypair = Keypair(**generate_keypair(instance_id))
         if not await write_ssh_key(conn, instance_id, keypair=keypair, configured=False):
             raise HTTPException(status_code=404, detail=NOT_FOUND)
@@ -117,7 +116,6 @@ async def get_ssh_key_status(instance_id: str, request: Request):
 @router.post("/instances/{instance_id}/ssh-key/mark-configured", response_model=GenericResponse)
 async def mark_ssh_key_configured(instance_id: str, request: Request, body: MarkConfiguredRequest):
     """Mark SSH key as configured on the VyOS device. Requires site ADMIN."""
-    reject_read_only_token(request)
     async with request_scoped_conn(request) as conn:
         row = await managed_instance(request, conn, instance_id, lock=True)
         if row["sshPublicKey"] is None:
@@ -133,9 +131,8 @@ async def mark_ssh_key_configured(instance_id: str, request: Request, body: Mark
 @router.delete("/instances/{instance_id}/ssh-key", response_model=GenericResponse)
 async def delete_ssh_key(instance_id: str, request: Request):
     """Remove SSH key from an instance. Requires site ADMIN."""
-    reject_read_only_token(request)
     async with request_scoped_conn(request) as conn:
-        await managed_instance(request, conn, instance_id)
+        await managed_instance(request, conn, instance_id, lock=True)
         if not await write_ssh_key(conn, instance_id, keypair=None, configured=False):
             raise HTTPException(status_code=404, detail=NOT_FOUND)
 
@@ -148,9 +145,8 @@ async def reset_ssh_host_key(instance_id: str, request: Request):
 
     The next connection to each endpoint accepts the key that server presents.
     """
-    reject_read_only_token(request)
     async with request_scoped_conn(request) as conn:
-        await managed_instance(request, conn, instance_id)
+        await managed_instance(request, conn, instance_id, lock=True)
         await forget_instance_pins(conn, instance_id)
 
     return GenericResponse(success=True, message="SSH host key pin removed")

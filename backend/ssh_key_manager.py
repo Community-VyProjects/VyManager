@@ -11,6 +11,7 @@ keys rotate per instance.
 
 import os
 import base64
+import logging
 from dataclasses import dataclass
 from typing import Dict, Optional
 
@@ -20,6 +21,8 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+
+logger = logging.getLogger(__name__)
 
 
 def master_key() -> bytes:
@@ -150,13 +153,19 @@ def open_private_key(
 
     A key encrypted under another ``SSH_ENCRYPTION_KEY``, a damaged one, and
     any key while ``SSH_ENCRYPTION_KEY`` is missing or malformed do not open.
-    Nothing is logged: the caller says what a key that does not open means.
+    The last is logged here, since it is the server's setting and not the
+    stored key; the caller says what a key that does not open means.
     """
     if not encrypted_b64 or not nonce_b64:
+        return None
+    try:
+        master_key()
+    except ValueError:
+        logger.error("No stored SSH key opens: SSH_ENCRYPTION_KEY is missing or malformed")
         return None
     try:
         pem = decrypt_private_key(encrypted_b64, nonce_b64, instance_id)
         return asyncssh.import_private_key(pem.decode("utf-8"))
     except (ValueError, InvalidTag, asyncssh.KeyImportError):
-        # ValueError covers bad base64, a bad nonce length, a PEM that is not UTF-8, and a missing master key.
+        # ValueError: bad base64, a bad nonce length, or a PEM that is not UTF-8.
         return None

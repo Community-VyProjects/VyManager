@@ -4,9 +4,12 @@ The routes that take an instance id in the path instead of acting on the
 caller's active instance (router access, the monitoring SSH key routes, the
 pinned API certificate) read the instance with ``managed_instance``: the
 caller's role, the instance's organization and an API token's site and
-instance scope are checked there, once for all of them. Every write of the
-SSH key columns (``sshPublicKey``, ``sshEncryptedPrivKey``, ``sshKeyNonce``,
-``sshKeyConfigured``, ``sshUsername``) goes through ``write_ssh_key``.
+instance scope are checked there, once for all of them. Storing, clearing
+and confirming an instance's SSH key (``sshPublicKey``,
+``sshEncryptedPrivKey``, ``sshKeyNonce``, ``sshKeyConfigured``, and the SSH
+username a key is stored for) goes through ``write_ssh_key``. The instance
+routes still write the SSH username as a setting of the instance, and
+``scripts/migrate_ssh_keys.py`` re-encrypts stored keys in place.
 """
 
 from enum import Enum
@@ -14,9 +17,9 @@ from typing import Any, List, Optional, Protocol, Union
 
 from fastapi import HTTPException, Request
 
-from middleware.session import SERVICE_COLUMNS, token_allows_instance
+from fastapi_permissions import require_super_admin
+from middleware.session import SERVICE_SELECT, token_allows_instance
 from org_scope import assert_row_in_acting_org
-from rbac_permissions import is_admin
 from ssh_key_manager import Keypair
 
 # The SSH columns of an instance, on the ``instances`` table as ``i``.
@@ -28,7 +31,7 @@ NOT_FOUND = "Instance not found"
 async def managed_instance(request: Request, conn: Any, instance_id: str, lock: bool = False) -> Any:
     """The instance a site ADMIN of its organization asks about; 401, 403 or 404 otherwise.
 
-    The record holds ``SERVICE_COLUMNS`` (``middleware.session.service_instance``
+    The record holds ``SERVICE_SELECT`` (``middleware.session.service_instance``
     builds a service of it), ``KEY_COLUMNS`` and ``org_id``. An API token
     restricted to sites or instances is held to them here, as the session
     middleware holds it for the active instance: one outside them is not
@@ -36,13 +39,9 @@ async def managed_instance(request: Request, conn: Any, instance_id: str, lock: 
     update of the instance that is not committed yet is waited for, and none
     is applied meanwhile.
     """
-    user = getattr(request.state, "user", None)
-    if not user:
-        raise HTTPException(status_code=401, detail="Not authenticated")
-    if not await is_admin(conn, user["id"]):
-        raise HTTPException(status_code=403, detail="Insufficient permissions. Site ADMIN role required.")
+    await require_super_admin(request, conn)
     found = await conn.fetchrow(
-        f'SELECT {SERVICE_COLUMNS}, {KEY_COLUMNS}, s."orgId" AS org_id'
+        f'SELECT {SERVICE_SELECT}, {KEY_COLUMNS}, s."orgId" AS org_id'
         ' FROM instances i JOIN sites s ON i."siteId" = s.id WHERE i.id = $1'
         + (" FOR UPDATE OF i" if lock else ""),
         instance_id,
@@ -102,7 +101,9 @@ async def write_ssh_key(
 
     assignments: List[str] = []
     if keypair is not UNCHANGED:
-        stored = keypair if isinstance(keypair, Keypair) else None
+        if keypair is not None and not isinstance(keypair, Keypair):
+            raise TypeError("keypair must be a Keypair, None or UNCHANGED")
+        stored = keypair
         assignments += [
             f'"sshPublicKey" = {param(stored.public_key if stored else None)}',
             f'"sshEncryptedPrivKey" = {param(stored.encrypted_private_key if stored else None)}',
