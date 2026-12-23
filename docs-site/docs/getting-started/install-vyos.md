@@ -69,7 +69,7 @@ Re-run is safe when the stack already exists: it will not rewrite container env 
 Console, monitoring, and containers work over SSH. The installer sets that up, so nothing is left to do in the UI:
 
 - It generates an SSH keypair on the router and puts the public key under a login user `vymanager`. If the router has no such user, the two `set` lines create it, with no password. Both lines are in the list you confirm.
-- It hands the private key to the backend once, in the file `/config/containers/vymanager-handoff/backend/ssh_key`. The file is mode 600 and owned by uid 1000, the user the backend container runs as, in a directory whose parent only root can enter. The backend stores the key encrypted in its database and deletes the file when it starts. If the installer ends before the router's commit command returns, it deletes the file itself. After a commit that failed without the installer seeing it, the file stays until the backend starts, the installer is run again, or you remove it.
+- It hands the private key to the backend once, in the file `/config/containers/vymanager-handoff/backend/ssh_key`. The file is mode 600 and owned by uid 1000, the user the backend container runs as, in a directory whose parent only root can enter. The backend stores the key encrypted in its database and deletes the file when it starts. If the installer ends before the router's commit command returns, it deletes the file itself. After a commit that failed without the installer seeing it, the file stays until the backend starts or you remove it.
 - The backend then logs in over SSH as `vymanager`. The first login pins the router's SSH host key.
 
 If that login fails (SSH on another port, a firewall between the container network and the router), the UI still works. Fix the cause, then restart the backend container or retry under Administration, This router, Edit instance, SSH tab.
@@ -112,7 +112,7 @@ If you later filter traffic, allow TCP to the UI IP on the UI port and on 8000 f
 - Use a well-known API key (`vyos`)
 - Delete or restart containers it does not own
 
-If SSH is missing, it enables `service ssh` and stops there for SSH. If HTTPS is new, API listen-address is the UI IP, not every interface.
+If SSH is missing, it enables `service ssh`. On a first install it also adds the `vymanager` login user and its key, as described above. If HTTPS is new, API listen-address is the UI IP, not every interface.
 
 ## After commit
 
@@ -125,7 +125,7 @@ Users, OIDC, API tokens, backup, and this router's instance settings (API key, v
 
 After a VyOS image upgrade the router presents a new API certificate (the default self-signed one is created per installed image), and VyManager refuses it: "The router's API certificate changed; connection refused". Reset the pin under Administration, This router, Edit instance, Connection. See [Securing the API](vyos-http-api#securing-the-api).
 
-Do not delete `vymanager-postgres`, `vymanager-backend`, `vymanager-frontend`, network `vymanager`, or `/config/containers/vymanager-*` from Containers / Apps. That would drop the UI and the database. Updates are image pull then restart: Administration, Update VyManager, or re-run `install-vyos.sh`. Restart is allowed. Delete is not.
+Do not delete `vymanager-postgres`, `vymanager-backend`, `vymanager-frontend`, network `vymanager`, or `/config/containers/vymanager-*` from Containers / Apps. That would drop the UI and the database. Updates are image pull then restart: Administration, Update VyManager. A re-run of `install-vyos.sh` over an existing stack pulls no images. Restart is allowed. Delete is not.
 
 ## If the UI dies
 

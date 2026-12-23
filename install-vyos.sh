@@ -60,6 +60,7 @@ CMDFILE=""
 KEY_TMP=""
 SSH_PUB=""
 COMMITTED=0
+HANDED_ON=0
 DEFAULTS=0
 SET_CMDS=()
 
@@ -366,6 +367,9 @@ cleanup() {
   # Runs on every exit of the process that asks and of the one that commits.
   # A key this run handed over is deleted unless the router's commit call returned
   # without saying that there was nothing to commit.
+  if [ "$HANDED_ON" -eq 1 ]; then
+    return 0
+  fi
   cleanup_cmds
   cleanup_key_tmp
   if [ "$COMMITTED" -ne 1 ] && [ "${VYMANAGER_INSTALL_HANDOFF:-0}" = "1" ]; then
@@ -507,9 +511,7 @@ if [ "$MODE" = "--apply" ]; then
   CMDFILE="${VYMANAGER_INSTALL_CMDS:-}"
   trap cleanup EXIT
   [ -n "$CMDFILE" ] && [ -f "$CMDFILE" ] || fail "Internal error: missing command file"
-  if [ "$(id -g -n)" != "vyattacfg" ]; then
-    exec sg vyattacfg -c "\"${VBASH}\" \"${SELF}\" --apply"
-  fi
+  [ "$(id -g -n)" = "vyattacfg" ] || fail "Internal error: not in group vyattacfg"
   apply_config
   echo
   info "commit; save completed."
@@ -927,7 +929,19 @@ done
 export VYMANAGER_INSTALL_CMDS="$CMDFILE"
 
 if [ "$(id -g -n)" != "vyattacfg" ]; then
-  exec sg vyattacfg -c "\"${VBASH}\" \"${SELF}\" --apply"
+  # Not exec: when sg itself fails, this process is the only one left to clean up.
+  # While the committing process runs, cleaning up is its job alone.
+  HANDED_ON=1
+  rc=0
+  sg vyattacfg -c "\"${VBASH}\" \"${SELF}\" --apply" || rc=$?
+  HANDED_ON=0
+  if [ -e "$CMDFILE" ]; then
+    # The committing process removes this file on every exit, so it never started.
+    fail "Could not switch to group vyattacfg. Nothing was committed."
+  fi
+  # It ran, and it decided whether the handed key stays.
+  trap - EXIT
+  exit "$rc"
 fi
 apply_config
 

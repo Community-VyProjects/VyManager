@@ -93,7 +93,10 @@ esac
 CURL = '#!/bin/bash\n[ ! -f "$FAKE/ghcr-down" ]\n'
 ID = '#!/bin/bash\ncase "$*" in "-u") echo 1002 ;; "-g -n") cat "$FAKE/group" ;; *) exit 2 ;; esac\n'
 # Runs the command in the group asked for, as the real one does.
-SG = '#!/bin/bash\necho "$1" > "$FAKE/group"\necho "$*" >> "$FAKE/sg.log"\nexec bash -c "$3"\n'
+SG = (
+    '#!/bin/bash\necho "$*" >> "$FAKE/sg.log"\n[ -f "$FAKE/sg-fails" ] && exit 1\n'
+    'echo "$1" > "$FAKE/group"\nexec bash -c "$3"\n'
+)
 
 
 class Router:
@@ -366,31 +369,85 @@ def test_a_commit_the_router_does_not_start_leaves_no_key_and_no_secrets_on_disk
     assert nothing_left(router)
 
 
-@pytest.mark.parametrize("group", ["vyattacfg", "users"])
-@pytest.mark.parametrize("ended_by", [signal.SIGTERM, signal.SIGHUP])
-def test_a_run_ended_during_the_commit_leaves_no_key_and_no_secrets_on_disk(router, group, ended_by):
-    router.group = group
+def test_a_group_switch_that_fails_leaves_no_key_and_no_secrets_on_disk(router):
+    """No second process starts, so the asking one is the only one left to clean up."""
+    router.flag("sg-fails")
+    proc = router.run("--defaults")
+
+    assert proc.returncode == 1 and "Could not switch to group vyattacfg. Nothing was committed." in proc.stderr + proc.stdout
+    assert "completed" not in proc.stdout and "create the first local admin" not in proc.stdout
+    assert len(router.log("sg.log")) == 1 and router.sets == [] and router.log("session.log") == []
+    assert nothing_left(router)
+
+
+def test_the_committing_process_refuses_to_run_outside_the_configuration_group(router):
+    command_file = router.root / "tmp/vymanager-install.test"
+    command_file.write_text("set service ssh port '22'\n")
+    proc = router.run("--apply", extra_env={"VYMANAGER_INSTALL_CMDS": str(command_file)})
+
+    assert proc.returncode == 1 and "not in group vyattacfg" in proc.stderr + proc.stdout
+    assert router.sets == [] and router.log("session.log") == [] and router.log("sg.log") == []
+    assert nothing_left(router)
+
+
+def start_and_wait_for_the_commit(router) -> subprocess.Popen:
+    """A run in its own process group, as under a terminal, stopped inside the router's commit."""
     router.flag("commit-waits")
     run = subprocess.Popen(
         ["bash", str(SCRIPT), "--defaults"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-        text=True, env=router.env(),
+        text=True, env=router.env(), start_new_session=True,
     )
+    assert run.stdin is not None
+    run.stdin.write("y\n")
+    run.stdin.flush()
+    deadline = time.monotonic() + 30
+    while not (router.fake / "commit-started").exists() and time.monotonic() < deadline:
+        time.sleep(0.05)
+    return run
+
+
+def end_the_group(run: subprocess.Popen, ended_by: int = signal.SIGKILL) -> None:
     try:
-        assert run.stdin is not None
-        run.stdin.write("y\n")
-        run.stdin.flush()
-        deadline = time.monotonic() + 30
-        while not (router.fake / "commit-started").exists() and time.monotonic() < deadline:
-            time.sleep(0.05)
+        os.killpg(run.pid, ended_by)
+    except ProcessLookupError:
+        pass
+
+
+@pytest.mark.parametrize("group", ["vyattacfg", "users"])
+@pytest.mark.parametrize("ended_by", [signal.SIGTERM, signal.SIGHUP])
+def test_a_run_ended_during_the_commit_leaves_no_key_and_no_secrets_on_disk(router, group, ended_by):
+    """A hangup or an interrupt reaches every process of the run."""
+    router.group = group
+    run = start_and_wait_for_the_commit(router)
+    try:
         assert (router.fake / "commit-started").exists()
         assert router.handed_key.exists() and router.left_in_tmp != set()
-        run.send_signal(ended_by)
+        end_the_group(run, ended_by)
         run.wait(timeout=20)
+        # The pipes close when the last process of the run is gone.
+        run.communicate(timeout=20)
     finally:
-        if run.poll() is None:
-            run.kill()
+        end_the_group(run)
         run.communicate()
     assert run.returncode != 0
+    assert nothing_left(router)
+
+
+def test_the_asking_process_leaves_the_key_to_a_committing_process_that_still_runs(router):
+    """Ended alone, it must not delete the key under a commit that may still go through."""
+    run = start_and_wait_for_the_commit(router)
+    try:
+        assert (router.fake / "commit-started").exists()
+        run.send_signal(signal.SIGTERM)
+        run.wait(timeout=20)
+        assert run.returncode != 0
+        assert router.handed_key.exists() and router.left_in_tmp != set()
+        # The committing process, ended in turn, cleans up after itself.
+        end_the_group(run, signal.SIGTERM)
+        run.communicate(timeout=20)
+    finally:
+        end_the_group(run)
+        run.communicate()
     assert nothing_left(router)
 
 
