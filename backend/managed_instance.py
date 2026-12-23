@@ -7,9 +7,9 @@ caller's role, the instance's organization and an API token's site and
 instance scope are checked there, once for all of them. Storing, clearing
 and confirming an instance's SSH key (``sshPublicKey``,
 ``sshEncryptedPrivKey``, ``sshKeyNonce``, ``sshKeyConfigured``, and the SSH
-username a key is stored for) goes through ``write_ssh_key``. The instance
-routes still write the SSH username as a setting of the instance, a backup
-restore writes whole rows back, and ``scripts/migrate_ssh_keys.py``
+username a key is stored for) goes through ``write_ssh_key``. An instance is
+created with the SSH username it was given, a backup restore writes whole rows
+back, and ``scripts/migrate_ssh_keys.py``
 re-encrypts stored keys in place.
 """
 
@@ -83,7 +83,7 @@ async def write_ssh_key(
     conn: Any,
     instance_id: str,
     *,
-    configured: bool,
+    configured: Union[bool, _Unchanged],
     keypair: Union[Keypair, None, _Unchanged] = UNCHANGED,
     username: Union[str, None, _Unchanged] = UNCHANGED,
     as_read: Optional[AsRead] = None,
@@ -91,8 +91,9 @@ async def write_ssh_key(
     """Write the instance row's SSH key columns; whether the row was written.
 
     ``keypair`` None clears the stored key; ``username`` None clears the SSH
-    username. With ``as_read`` the row is only written while it still is as
-    that says: False for an instance deleted or edited meanwhile.
+    username. UNCHANGED leaves a column as it is. With ``as_read`` the row is
+    only written while it still is as that says: False for an instance deleted
+    or edited meanwhile.
     """
     values: List[Any] = [instance_id]
 
@@ -110,9 +111,11 @@ async def write_ssh_key(
             f'"sshEncryptedPrivKey" = {param(stored.encrypted_private_key if stored else None)}',
             f'"sshKeyNonce" = {param(stored.nonce if stored else None)}',
         ]
-    assignments.append(f'"sshKeyConfigured" = {param(configured)}')
+    if configured is not UNCHANGED:
+        assignments.append(f'"sshKeyConfigured" = {param(configured)}')
     if username is not UNCHANGED:
         assignments.append(f'"sshUsername" = {param(username)}')
+    assignments.append('"updatedAt" = NOW()')
     where = "id = $1"
     if as_read is not None:
         where += (
@@ -121,7 +124,7 @@ async def write_ssh_key(
             f""" AND COALESCE("sshUsername", '') = {param(as_read.ssh_username or "")}"""
         )
     written = await conn.fetchval(
-        f'UPDATE instances SET {", ".join(assignments)}, "updatedAt" = NOW() WHERE {where} RETURNING id',
+        f'UPDATE instances SET {", ".join(assignments)} WHERE {where} RETURNING id',
         *values,
     )
     return written is not None

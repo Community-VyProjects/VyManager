@@ -125,14 +125,16 @@
     "applyFailed": "设置路由器失败",
     "changes": {
       "graphql": "启用使用密钥认证的 GraphQL",
-      "ssh": "创建登录用户 {user}，并为其安装此实例的 SSH 密钥"
+      "ssh": "创建登录用户 {user}，并为其安装此实例的 SSH 密钥",
+      "wan": "仅允许您列出的地址访问 WAN 上的 API 和 SSH 端口"
     },
     "changesTitle": "VyManager 将对路由器做的更改",
     "check": "检查路由器",
     "done": "完成",
     "inPlace": {
       "graphql": "GraphQL API",
-      "ssh": "登录用户 {user} 及此实例的 SSH 密钥"
+      "ssh": "登录用户 {user} 及此实例的 SSH 密钥",
+      "wan": "{interfaces} 上的 API 和 SSH 端口已受限"
     },
     "keyRemovedInstanceKept": "密钥已从路由器移除，但实例未被删除。",
     "keysRemovedSiteKept": "已从路由器移除的密钥数：{count}。站点未被删除。",
@@ -155,7 +157,11 @@
       "sshLogin": "路由器拒绝了 SSH 密钥。",
       "sshUnreachable": "无法建立到路由器的 SSH 连接。",
       "unknown": "失败，此版本无法识别其原因。",
-      "unreachable": "未从路由器的 API 得到可用的应答。"
+      "unreachable": "未从路由器的 API 得到可用的应答。",
+      "wanCutOff": "路由器显示的 VyManager 来源地址不在列表中，应用后 VyManager 将失去对路由器的访问。请添加此地址：",
+      "wanInterface": "路由器不再有此接口，或它在此处不能用作 WAN。请选择其他接口。",
+      "wanNoRoom": "新规则必须位于输入过滤器的第一条规则之前，而那里没有空闲的编号。请重新编号该过滤器的规则，然后重试。",
+      "wanSourceUnknown": "路由器未显示 VyManager 的来源地址，而此 VyOS 版本的 API 不支持回滚计时器。为避免 VyManager 失去对路由器的访问，未发送任何内容。请重试，或从 LAN 或控制台添加这些规则。"
     },
     "remove": "从路由器移除",
     "removeConfirm": "从路由器移除 <strong>{name}</strong> 的密钥，并在 {user} 用户下没有其他密钥时一并移除该用户？",
@@ -182,7 +188,14 @@
       "ssh": "SSH 登录"
     },
     "testSsh": "尝试 SSH 登录",
-    "title": "路由器设置"
+    "title": "路由器设置",
+    "wan": {
+      "addressChange": "如果 VyManager 的地址发生变化，它将无法再从 WAN 访问路由器，直到从 LAN 或控制台更新防火墙组 VYMANAGER 中的地址。",
+      "addressInvalid": "{value} 不是主机的 IPv4 或 IPv6 地址",
+      "addresses": "VyManager 的地址以及其他保留访问权限的地址",
+      "interface": "WAN 接口",
+      "previewFailed": "无法获取此设置将在路由器上执行的更改"
+    }
   },
   "instanceTable": {
     "version": "版本"

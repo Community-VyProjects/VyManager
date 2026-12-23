@@ -816,7 +816,7 @@ def test_a_refused_pre_arm_read_sends_no_commit(monkeypatch, status):
     cast(Any, service.device).show = lambda path=None: ApiResponse(
         status=status, request={}, result={}, error=f"HTTP Error {status}: Valid API key is required")
     posts = []
-    monkeypatch.setattr(service, "_post_api", lambda endpoint, data: posts.append(data))
+    monkeypatch.setattr(service, "_post_api", lambda endpoint, data, **_: posts.append(data))
 
     response = service.execute_batch(_Batch())
 

@@ -29,6 +29,22 @@ The API key can change any configuration on the router. See [Securing the API](.
 
 Let only the VyManager host reach the API and SSH ports on the WAN interface. LAN and management networks keep their access, so someone on site can still log in.
 
+### From VyManager
+
+The [router setup](../user-guide/sites#adding-an-instance), which follows adding an instance and is on the SSH tab of a saved one, offers this as **Limit the API and SSH ports on the WAN to the addresses you list**. It is off until you tick it. Pick the WAN interface, check the list of addresses, and the commands are shown before anything is sent.
+
+- The list starts with the single addresses already in the groups `VYMANAGER`, and the address the router sees VyManager come from, when the router shows it. Add an office or a jump host. An address you take out of the list is taken out of the group. A range or another group in it is not listed and stays; add one on the firewall groups page.
+- The rules go before the input filter's first rule, for IPv4 and IPv6, and use the ports the router's API and SSH listen on. The addresses are in the groups `VYMANAGER`. In a family whose input filter already has `default-action drop`, only the accept rule is added, unless a rule there may let someone else reach the ports.
+- If the router shows VyManager's address and it is not listed, nothing is sent. That goes for a VyManager on the LAN too.
+- On VyOS 1.5 the commit always has a rollback timer, also when commit-confirm is off for the instance. VyManager confirms it once the API answers over a new connection. If it does not answer, the router takes the change back when the timer runs out. By default VyOS does that with a reboot; `set system config-management commit-confirm action reload` avoids it.
+- VyOS 1.4 has no such timer on its API. There nothing is sent either when the router does not show VyManager's address.
+- An interface in a VRF is not offered, nor is a member of a bridge or bond or the port under a PPPoE interface.
+- Removing VyManager's key from the router or deleting the instance leaves these rules in place.
+
+To change who has access later, edit the group `VYMANAGER` on the firewall groups page. The setup does not offer the change again while the ports are limited on an interface, and names that interface. For a second WAN, add the same rules for it by hand. When the VyManager host's address changes, access from it stops until the group is edited from the LAN or the console.
+
+### By hand
+
 Replace `eth0` with the WAN interface, `203.0.113.10` with the public address of the VyManager host, and the ports if you changed them. Add more addresses to the group for an office or a jump host.
 
 ```

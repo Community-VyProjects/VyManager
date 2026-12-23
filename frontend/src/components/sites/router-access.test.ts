@@ -13,7 +13,7 @@ import type {
   RouterAccessStep,
 } from "@/lib/api/session";
 import {
-  ALL_ACCEPTED,
+  INITIAL_CHOICES,
   MANAGED_SSH_USER,
   STEP_IDS,
   ROW_AFTER_REMOVAL,
@@ -41,6 +41,11 @@ import {
   sshStatus,
   sshUnavailable,
   sshUserKind,
+  wanAddressProblem,
+  wanAsked,
+  wanComplete,
+  wanLimitOf,
+  wanPreviewOf,
   type PlanView,
   type ResultView,
 } from "./router-access";
@@ -63,6 +68,10 @@ const REASONS: RouterAccessReason[] = [
   "key_storage",
   "instance_changed",
   "busy",
+  "wan_interface",
+  "wan_no_room",
+  "wan_cut_off",
+  "wan_source_unknown",
 ];
 
 // A change the router already holds comes without commands.
@@ -90,6 +99,8 @@ const plan = (changes: RouterAccessChange[], fields: Partial<RouterAccessPlan> =
   key_configured: false,
   api: { ok: true, reason: null, detail: null },
   changes,
+  wan: null,
+  wan_limited_on: [],
   ...fields,
 });
 
@@ -470,7 +481,7 @@ describe("the SSH line and the button of a saved instance", () => {
   it("claims no working login for a managed row whose plan lists the SSH change as needed again", () => {
     // The stored key does not open, or is gone from the router: the row is still marked configured.
     const reopened = plan([graphql(false), ssh(true)], { ssh_username: "vymanager", key_configured: true, has_key: false });
-    const view = planView(reopened, ALL_ACCEPTED);
+    const view = planView(reopened, INITIAL_CHOICES, null);
     assert.deepEqual(view, {
       kind: "changes",
       changes: [
@@ -478,15 +489,16 @@ describe("the SSH line and the button of a saved instance", () => {
         { ...ssh(true), ticked: true },
       ],
       action: "apply",
+      onlyOptional: false,
     });
     assert.equal(sshChangeNeeded(view), true);
     assert.equal(sshStatus(rowOfPlan(reopened), null, true), "sshUnavailable");
-    assert.deepEqual(routerAccessRequest(reopened, ALL_ACCEPTED), { graphql: false, ssh: true, test_ssh: true });
+    assert.deepEqual(routerAccessRequest(reopened, INITIAL_CHOICES, null), { graphql: false, ssh: true, test_ssh: true, wan: null });
     // Opted out of, nothing is sent and no login is tried with a key that does not open.
-    assert.deepEqual(routerAccessRequest(reopened, { graphql: true, ssh: false }), { graphql: false, ssh: false, test_ssh: false });
+    assert.deepEqual(routerAccessRequest(reopened, { graphql: true, ssh: false, wan: false }, null), { graphql: false, ssh: false, test_ssh: false, wan: null });
     // A run that then logs in says so; a plan that does not list the change as needed changes nothing.
     assert.equal(sshStatus(rowOfPlan(reopened), ran(false, true), true), "sshWorks");
-    assert.equal(sshChangeNeeded(planView(plan([graphql(true), ssh(false)]), ALL_ACCEPTED)), false);
+    assert.equal(sshChangeNeeded(planView(plan([graphql(true), ssh(false)]), INITIAL_CHOICES, null)), false);
     assert.equal(sshChangeNeeded({ kind: "nothingToDo" }), false);
     assert.equal(sshChangeNeeded(null), false);
     // A key marked by hand on a row with no username keeps its own word while the setup is offered.
@@ -575,9 +587,9 @@ describe("a failure's reason", () => {
   });
 
   it("lists the backend's reason codes", () => {
-    const backend = fileURLToPath(new URL("../../../../backend/router_access.py", import.meta.url));
-    if (!existsSync(backend)) return;
-    const source = readFileSync(backend, "utf8");
+    const files = ["router_access.py", "wan_access.py"].map((name) => fileURLToPath(new URL(`../../../../backend/${name}`, import.meta.url)));
+    if (!files.every((file) => existsSync(file))) return;
+    const source = files.map((file) => readFileSync(file, "utf8")).join("\n");
     for (const reason of REASONS) assert.match(source, new RegExp(`= "${reason}"$`, "m"), reason);
   });
 
@@ -624,50 +636,50 @@ describe("a failure's reason", () => {
 describe("the changes of a plan", () => {
   it("sends a change only while it is needed and ticked, and asks for the login when the key will be there", () => {
     const both = plan([graphql(true), ssh(true)]);
-    assert.deepEqual(routerAccessRequest(both, ALL_ACCEPTED), { graphql: true, ssh: true, test_ssh: true });
-    assert.deepEqual(routerAccessRequest(both, { graphql: false, ssh: true }), { graphql: false, ssh: true, test_ssh: true });
-    assert.deepEqual(routerAccessRequest(both, { graphql: true, ssh: false }), { graphql: true, ssh: false, test_ssh: false });
-    assert.deepEqual(routerAccessRequest(both, { graphql: false, ssh: false }), { graphql: false, ssh: false, test_ssh: false });
+    assert.deepEqual(routerAccessRequest(both, INITIAL_CHOICES, null), { graphql: true, ssh: true, test_ssh: true, wan: null });
+    assert.deepEqual(routerAccessRequest(both, { graphql: false, ssh: true, wan: false }, null), { graphql: false, ssh: true, test_ssh: true, wan: null });
+    assert.deepEqual(routerAccessRequest(both, { graphql: true, ssh: false, wan: false }, null), { graphql: true, ssh: false, test_ssh: false, wan: null });
+    assert.deepEqual(routerAccessRequest(both, { graphql: false, ssh: false, wan: false }, null), { graphql: false, ssh: false, test_ssh: false, wan: null });
   });
 
   it("never sends a change the router already holds as accepted, and still asks for the login", () => {
     const held = plan([graphql(false), ssh(false)]);
-    assert.deepEqual(routerAccessRequest(held, ALL_ACCEPTED), { graphql: false, ssh: false, test_ssh: true });
+    assert.deepEqual(routerAccessRequest(held, INITIAL_CHOICES, null), { graphql: false, ssh: false, test_ssh: true, wan: null });
     // The tick of a change that is not shown with one is not read.
-    assert.deepEqual(routerAccessRequest(held, { graphql: false, ssh: false }), { graphql: false, ssh: false, test_ssh: true });
+    assert.deepEqual(routerAccessRequest(held, { graphql: false, ssh: false, wan: false }, null), { graphql: false, ssh: false, test_ssh: true, wan: null });
     const mixed = plan([graphql(true), ssh(false)]);
-    assert.deepEqual(routerAccessRequest(mixed, ALL_ACCEPTED), { graphql: true, ssh: false, test_ssh: true });
+    assert.deepEqual(routerAccessRequest(mixed, INITIAL_CHOICES, null), { graphql: true, ssh: false, test_ssh: true, wan: null });
   });
 
   it("asks for nothing over SSH for an instance with its own user, which has no SSH change", () => {
     const custom = plan([graphql(true)], { custom_user: true, ssh_username: "ops" });
-    assert.deepEqual(routerAccessRequest(custom, ALL_ACCEPTED), { graphql: true, ssh: false, test_ssh: false });
+    assert.deepEqual(routerAccessRequest(custom, INITIAL_CHOICES, null), { graphql: true, ssh: false, test_ssh: false, wan: null });
     // Also if a plan listed one for it.
     const listed = plan([graphql(false), ssh(false)], { custom_user: true, ssh_username: "ops" });
-    assert.equal(routerAccessRequest(listed, ALL_ACCEPTED).test_ssh, false);
-    assert.deepEqual(routerAccessRequest(plan([]), ALL_ACCEPTED), { graphql: false, ssh: false, test_ssh: false });
+    assert.equal(routerAccessRequest(listed, INITIAL_CHOICES, null).test_ssh, false);
+    assert.deepEqual(routerAccessRequest(plan([]), INITIAL_CHOICES, null), { graphql: false, ssh: false, test_ssh: false, wan: null });
   });
 
   it("leaves out a change of a newer backend it can neither name nor send", () => {
     const newer = plan([graphql(true), { id: "ntp", needed: true, commands: ["set service ntp"] } as unknown as RouterAccessChange]);
-    const view = planView(newer, ALL_ACCEPTED);
+    const view = planView(newer, INITIAL_CHOICES, null);
     assert.equal(view.kind, "changes");
     assert.deepEqual(view.kind === "changes" && view.changes.map((change) => change.id), ["graphql"]);
-    assert.deepEqual(routerAccessRequest(newer, ALL_ACCEPTED), { graphql: true, ssh: false, test_ssh: false });
+    assert.deepEqual(routerAccessRequest(newer, INITIAL_CHOICES, null), { graphql: true, ssh: false, test_ssh: false, wan: null });
   });
 });
 
 describe("what a plan shows", () => {
   it("is the failed API test, with its reason and the router's text", () => {
     const failed = plan([], { api: { ok: false, reason: "refused", detail: "bad key" } });
-    assert.deepEqual(planView(failed, ALL_ACCEPTED), {
+    assert.deepEqual(planView(failed, INITIAL_CHOICES, null), {
       kind: "apiFailed",
       failure: { reason: "refused", detail: "bad key" },
     });
   });
 
   it("lists each change with its commands and its tick, and applies while a needed one is ticked", () => {
-    const view = planView(plan([graphql(false), ssh(true)]), ALL_ACCEPTED);
+    const view = planView(plan([graphql(false), ssh(true)]), INITIAL_CHOICES, null);
     assert.deepEqual(view, {
       kind: "changes",
       changes: [
@@ -675,22 +687,23 @@ describe("what a plan shows", () => {
         { ...ssh(true), ticked: true },
       ],
       action: "apply",
+      onlyOptional: false,
     });
   });
 
   it("has nothing to apply once every needed change is opted out of", () => {
-    const view = planView(plan([graphql(true), ssh(true)]), { graphql: false, ssh: false });
+    const view = planView(plan([graphql(true), ssh(true)]), { graphql: false, ssh: false, wan: false }, null);
     assert.equal(view.kind === "changes" && view.action, null);
-    const one = planView(plan([graphql(true), ssh(true)]), { graphql: false, ssh: true });
+    const one = planView(plan([graphql(true), ssh(true)]), { graphql: false, ssh: true, wan: false }, null);
     assert.equal(one.kind === "changes" && one.action, "apply");
   });
 
   it("only tries the SSH login when the key is on the router and has not worked yet", () => {
     const retry = plan([graphql(false), ssh(false)], { has_key: true, ssh_username: "vymanager" });
-    const view = planView(retry, ALL_ACCEPTED);
+    const view = planView(retry, INITIAL_CHOICES, null);
     assert.equal(view.kind === "changes" && view.action, "testSsh");
     // An unticked needed change beside it leaves the login to try.
-    const beside = planView(plan([graphql(true), ssh(false)]), { graphql: false, ssh: true });
+    const beside = planView(plan([graphql(true), ssh(false)]), { graphql: false, ssh: true, wan: false }, null);
     assert.equal(beside.kind === "changes" && beside.action, "testSsh");
   });
 
@@ -698,25 +711,128 @@ describe("what a plan shows", () => {
     // The key is under the managed user on the router, and the row has not logged in as that user yet.
     for (const ssh_username of [null, "vyos"]) {
       const before = plan([graphql(false), ssh(false)], { has_key: true, key_configured: true, ssh_username });
-      const view = planView(before, ALL_ACCEPTED);
+      const view = planView(before, INITIAL_CHOICES, null);
       assert.equal(view.kind === "changes" && view.action, "testSsh", String(ssh_username));
     }
   });
 
   it("has nothing to do when the router holds every change and the login as the managed user works", () => {
     const done = plan([graphql(false), ssh(false)], { has_key: true, key_configured: true, ssh_username: "vymanager" });
-    assert.deepEqual(planView(done, ALL_ACCEPTED), { kind: "nothingToDo" });
+    assert.deepEqual(planView(done, INITIAL_CHOICES, null), { kind: "nothingToDo" });
     // An instance with its own user has no SSH change: GraphQL in place is all there is.
-    assert.deepEqual(planView(plan([graphql(false)], { custom_user: true }), ALL_ACCEPTED), { kind: "nothingToDo" });
+    assert.deepEqual(planView(plan([graphql(false)], { custom_user: true }), INITIAL_CHOICES, null), { kind: "nothingToDo" });
   });
 
   it("still lists a needed change when the key works", () => {
     const working = { key_configured: true, ssh_username: "vymanager" };
-    const view = planView(plan([graphql(true), ssh(false)], working), ALL_ACCEPTED);
+    const view = planView(plan([graphql(true), ssh(false)], working), INITIAL_CHOICES, null);
     assert.equal(view.kind === "changes" && view.action, "apply");
     // Opted out of, it leaves nothing to press.
-    const left = planView(plan([graphql(true), ssh(false)], working), { graphql: false, ssh: true });
+    const left = planView(plan([graphql(true), ssh(false)], working), { graphql: false, ssh: true, wan: false }, null);
     assert.equal(left.kind === "changes" && left.action, null);
+  });
+});
+
+describe("the WAN limit", () => {
+  const NO_ADDRESSES = ["203.0.113.0/24", "office", "0.0.0.0", "::", "0::0", "224.0.0.1", "ff02::1", "fe80::1%eth0"];
+  const wan = (needed: boolean): RouterAccessChange => ({ id: "wan", needed, commands: [] });
+  const limit = { interface: "eth0", addresses: ["203.0.113.10"] };
+  const done = { has_key: true, key_configured: true, ssh_username: "vymanager" };
+  const picked = { ...INITIAL_CHOICES, wan: true };
+
+  it("is sent only when the user ticks it, as it was picked", () => {
+    const offered = plan([graphql(true), ssh(true), wan(true)]);
+    assert.equal(INITIAL_CHOICES.wan, false);
+    assert.equal(routerAccessRequest(offered, INITIAL_CHOICES, limit).wan, null);
+    assert.deepEqual(routerAccessRequest(offered, picked, limit), { graphql: true, ssh: true, test_ssh: true, wan: limit });
+    // In place already: its tick is not read.
+    assert.equal(routerAccessRequest(plan([wan(false)]), picked, limit).wan, null);
+  });
+
+  it("holds the button back until its commands are on screen, also beside another change", () => {
+    const offered = plan([graphql(true), ssh(false), wan(true)], done);
+    const action = (choices: typeof picked, shown: typeof limit | null) => {
+      const view = planView(offered, choices, shown);
+      return view.kind === "changes" && view.action;
+    };
+    assert.equal(action(picked, null), null);
+    assert.equal(action(picked, limit), "apply");
+    assert.equal(action({ ...picked, graphql: false }, limit), "apply");
+    assert.equal(action(INITIAL_CHOICES, null), "apply");
+    assert.equal(action({ ...INITIAL_CHOICES, graphql: false }, null), null);
+  });
+
+  it("leaves a setup finished when it is all that is left and not picked", () => {
+    const left = plan([graphql(false), ssh(false), wan(true)], done);
+    assert.equal(setupFinished(planView(left, INITIAL_CHOICES, null), null), true);
+    assert.equal(setupFinished(planView(left, picked, limit), null), false);
+    // The SSH login is still to be tried, or another change was left out.
+    assert.equal(setupFinished(planView({ ...left, key_configured: false }, INITIAL_CHOICES, null), null), false);
+    const skipped = plan([graphql(true), ssh(false), wan(true)], done);
+    assert.equal(setupFinished(planView(skipped, { ...INITIAL_CHOICES, graphql: false }, null), null), false);
+    assert.deepEqual(planView(plan([graphql(false), ssh(false), wan(false)], done), INITIAL_CHOICES, null), { kind: "nothingToDo" });
+  });
+
+  it("takes the address still in the add box, once", () => {
+    const draft = { interface: "eth0", addresses: ["2001:db8::1"], typed: " 203.0.113.10 " };
+    assert.deepEqual(wanLimitOf(draft), { interface: "eth0", addresses: ["2001:db8::1", "203.0.113.10"] });
+    assert.deepEqual(wanLimitOf({ ...draft, typed: "2001:DB8:0::1" }).addresses, ["2001:db8::1"]);
+  });
+
+  it("is complete with an interface and addresses hosts can have", () => {
+    assert.equal(wanComplete(limit), true);
+    assert.equal(wanComplete({ ...limit, interface: "" }), false);
+    assert.equal(wanComplete({ ...limit, addresses: [] }), false);
+    for (const address of NO_ADDRESSES) {
+      assert.equal(wanComplete({ ...limit, addresses: ["203.0.113.10", address] }), false);
+    }
+  });
+
+  it("names a value that is no address, and the one in the add box only once the user has left it", () => {
+    const draft = { interface: "", addresses: ["203.0.113.10"], typed: "" };
+    for (const address of NO_ADDRESSES) {
+      assert.equal(wanAddressProblem({ ...draft, addresses: ["203.0.113.10", address] }, false), address);
+      assert.equal(wanAddressProblem({ ...draft, typed: address }, false), null);
+      assert.equal(wanAddressProblem({ ...draft, typed: address }, true), address);
+    }
+    assert.equal(wanAddressProblem({ ...draft, typed: "2001:db8::1" }, true), null);
+  });
+
+  it("asks for a limit that is picked and filled in", () => {
+    assert.equal(wanAsked(null), null);
+    assert.equal(wanAsked({ interface: "eth0", addresses: [], typed: "203" }), null);
+    assert.equal(wanAsked({ interface: "eth0", addresses: [], typed: "203.0.113.10" }), JSON.stringify(limit));
+  });
+
+  it("takes an answer for the choice on screen and the plan it was made on only", () => {
+    const read = plan([wan(true)]);
+    const asked = JSON.stringify(limit);
+    const preview = { commands: ["set x"], reason: null, detail: null };
+    const answer = { plan: read, asked, preview, error: null };
+    const unknown = { preview: null, error: null, limit: null };
+    assert.deepEqual(wanPreviewOf(read, asked, answer), { preview, error: null, loading: false, limit });
+    assert.deepEqual(wanPreviewOf(read, asked, null), { ...unknown, loading: true });
+    // Another choice, and the same choice on a plan read later, also one that reads the same.
+    const other = JSON.stringify({ ...limit, interface: "eth1" });
+    assert.deepEqual(wanPreviewOf(read, other, answer), { ...unknown, loading: true });
+    assert.deepEqual(wanPreviewOf(plan([wan(true)]), asked, answer), { ...unknown, loading: true });
+    // Not picked or not filled in, and no plan on screen: nothing is asked.
+    assert.deepEqual(wanPreviewOf(read, null, answer), { ...unknown, loading: false });
+    assert.deepEqual(wanPreviewOf(null, asked, answer), { ...unknown, loading: false });
+    // A refused choice and a failed call cannot be applied.
+    const refused = { commands: [], reason: "wan_cut_off" as const, detail: "203.0.113.9" };
+    assert.deepEqual(wanPreviewOf(read, asked, { ...answer, preview: refused }), {
+      preview: refused, error: null, loading: false, limit: null,
+    });
+    assert.deepEqual(wanPreviewOf(read, asked, { ...answer, preview: null, error: "no" }), {
+      ...unknown, error: "no", loading: false,
+    });
+  });
+
+  it("starts over after a removal", () => {
+    const panel = readFileSync("src/components/sites/RouterAccessPanel.tsx", "utf8");
+    assert.match(panel, /setAnswer\(null\);\s*setChoices\(INITIAL_CHOICES\);\s*setWanEdited\(null\);\s*setRequest\(0\);/);
+    assert.match(panel, /planView\(plan, choices, wanPreview\.limit\)/);
   });
 });
 
@@ -785,7 +901,7 @@ describe("what a result shows", () => {
 });
 
 describe("the panel's buttons", () => {
-  const changes = (action: "apply" | "testSsh" | null): PlanView => ({ kind: "changes", changes: [], action });
+  const changes = (action: "apply" | "testSsh" | null): PlanView => ({ kind: "changes", changes: [], action, onlyOptional: false });
   const ended = (failed: boolean): ResultView => ({
     steps: [],
     failed,
@@ -917,7 +1033,7 @@ describe("the router setup panel's source", () => {
     }
     const panel = readFileSync(PANEL, "utf8");
     assert.match(panel, /sessionService\s*\.getRouterAccess\(instanceId\)/);
-    assert.match(panel, /sessionService\.applyRouterAccess\(instanceId, routerAccessRequest\(plan, choices\)\)/);
+    assert.match(panel, /sessionService\.applyRouterAccess\(instanceId, routerAccessRequest\(plan, choices, wanPreview\.limit\)\)/);
   });
 
   it("follows the instance dialog's add with the setup, and re-reads the list when the dialog closes after a run", () => {
@@ -1072,7 +1188,7 @@ describe("the router setup panel's source", () => {
   it("shows no command block for a change the router already holds, under a title that claims no more", () => {
     const panel = readFileSync(PANEL, "utf8");
     assert.match(panel, /\{change\.commands\.length > 0 && \(\n\s*<pre /);
-    assert.match(panel, /\{t\(`routerAccess\.inPlace\.\$\{change\.id\}`, \{ user \}\)\}<\/span>\n\s*<Badge variant="outline">\{t\("routerAccess\.alreadyInPlace"\)\}<\/Badge>/);
+    assert.match(panel, /\{t\(`routerAccess\.inPlace\.\$\{change\.id\}`, \{ user, interfaces: [^}]+\}\)\}<\/span>\n\s*<Badge variant="outline">\{t\("routerAccess\.alreadyInPlace"\)\}<\/Badge>/);
     for (const language of ["en", "zh-CN"]) {
       const words = JSON.parse(readFileSync(`messages/${language}/sites.json`, "utf8")).routerAccess;
       // A GraphQL node with another authentication type is "already on the router" too.
@@ -1129,11 +1245,13 @@ describe("the router setup's lines", () => {
     ["applyFailed", []],
     ["changes.graphql", []],
     ["changes.ssh", ["user"]],
+    ["changes.wan", []],
     ["changesTitle", []],
     ["check", []],
     ["done", []],
     ["inPlace.graphql", []],
     ["inPlace.ssh", ["user"]],
+    ["inPlace.wan", ["interfaces"]],
     ["keyRemovedInstanceKept", []],
     ["keysRemovedSiteKept", ["count"]],
     ["loadFailed", []],
@@ -1160,6 +1278,11 @@ describe("the router setup's lines", () => {
     ["steps.ssh", []],
     ["testSsh", []],
     ["title", []],
+    ["wan.addressChange", []],
+    ["wan.addressInvalid", ["value"]],
+    ["wan.addresses", []],
+    ["wan.interface", []],
+    ["wan.previewFailed", []],
   ];
 
   const flat = (value: Record<string, unknown>, prefix = ""): [string, string][] =>
@@ -1191,8 +1314,8 @@ describe("the router setup's lines", () => {
 
   it("have a title for every change and step, and a word for every status", () => {
     const words = JSON.parse(readFileSync("messages/en/sites.json", "utf8")).routerAccess;
-    assert.deepEqual(Object.keys(words.changes), Object.keys(ALL_ACCEPTED));
-    assert.deepEqual(Object.keys(words.inPlace), Object.keys(ALL_ACCEPTED));
+    assert.deepEqual(Object.keys(words.changes), Object.keys(INITIAL_CHOICES));
+    assert.deepEqual(Object.keys(words.inPlace), Object.keys(INITIAL_CHOICES));
     assert.deepEqual(Object.keys(words.steps), [...STEP_IDS]);
     assert.deepEqual(Object.keys(words.stepStatus), ["failed", "ok", "skipped"]);
   });

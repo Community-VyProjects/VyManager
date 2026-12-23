@@ -69,6 +69,7 @@ from .vrf import VrfMapper
 from .vrf.vrf_versions import get_vrf_mapper
 from .system.system import SystemMapper
 from .system.system_versions import get_system_mapper
+from .system.connections import SystemConnectionsMapper
 from .system.updates import SystemUpdatesMapper
 from .system.environment import SystemEnvironmentMapper
 from .power import PowerMapper
@@ -246,6 +247,8 @@ CommandMapperRegistry.register_feature("vrf", get_vrf_mapper)
 # VRF OSPF, OSPFv3, IS-IS and BGP have no mapper: their ops run the global builders.
 # System general mapper (hostname, login, syslog, conntrack, etc.)
 CommandMapperRegistry.register_feature("system", get_system_mapper)
+# Op-mode show system connections; both versions have it
+CommandMapperRegistry.register_feature("system_connections", SystemConnectionsMapper)
 # Op-mode show system updates; both versions have it
 CommandMapperRegistry.register_feature("system_updates", SystemUpdatesMapper)
 # Op-mode show environment sensors; both versions have it

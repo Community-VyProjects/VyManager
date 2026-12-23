@@ -234,8 +234,7 @@ KEY_COLUMNS = ('"sshPublicKey" =', '"sshEncryptedPrivKey" =', '"sshKeyNonce" =',
     ("router_access.py", KEY_COLUMNS + ('"sshUsername" =',)),
     ("appliance_access.py", KEY_COLUMNS + ('"sshUsername" =',)),
     ("routers/monitoring/monitoring.py", KEY_COLUMNS + ('"sshUsername" =',)),
-    # The instance routes write the SSH username as a setting, never the key.
-    ("routers/session/session.py", KEY_COLUMNS),
+    ("routers/session/session.py", KEY_COLUMNS + ('"sshUsername" =',)),
     ("routers/session/router_access.py", KEY_COLUMNS + ('"sshUsername" =',)),
 ])
 def test_the_key_columns_are_written_only_by_write_ssh_key(name, columns):

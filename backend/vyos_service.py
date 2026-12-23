@@ -68,6 +68,11 @@ UNANSWERED_COMMIT_CONFIRM_NOTICE = (
     "may be active. If the change is live, confirm it before the timer runs out."
 )
 
+# The least a commit that asks for a rollback timer waits for the router's answer,
+# whatever the instance's timeout. A first firewall commit takes longer than the default 10 s on
+# both labs; giving up on its answer would leave the timer to take back a change that is fine.
+PATIENT_COMMIT_SECONDS = 60
+
 # What the router answers a configure request that changes its own HTTPS service: it has
 # only taken the request, and commits it after the reply (see _finish_background_commit).
 BACKGROUND_COMMIT_REPLY = "commit will be called in the background"
@@ -584,7 +589,9 @@ class VyOSService:
             response = paced()
         return response
 
-    def commit_operations(self, operations: List[Dict[str, Any]], history: Optional[str] = None) -> ApiResponse:
+    def commit_operations(
+        self, operations: List[Dict[str, Any]], history: Optional[str] = None, patient: bool = False,
+    ) -> ApiResponse:
         """Commit operations on the router: the only call to device.configure_multiple_op that can change it.
 
         (The other call, _validate_on_router, sends a batch the router drops.)
@@ -602,19 +609,26 @@ class VyOSService:
         action of its own; execute_batch notes its own, and a commit of staged
         changes is noted by commit_staged's caller.
 
+        ``patient`` waits PATIENT_COMMIT_SECONDS for the answer. pyvyos has one
+        timeout for all its calls, so the request does not go through it then.
+
         Raises HTTPException 409 while a commit-confirm is pending on the router.
         """
         with self._write_lock():
             self._refuse_during_commit_confirm()
             router = self.router_named()
             reached = self._reached(router)
-            response = self._commit_operations(operations)
+            response = self._commit_operations(operations, patient)
             if history is not None:
                 self.note_commit(router, history, operations, response, reached=reached(), ask=True)
         return response
 
-    def _commit_operations(self, operations: List[Dict[str, Any]]) -> ApiResponse:
+    def _commit_operations(self, operations: List[Dict[str, Any]], patient: bool) -> ApiResponse:
         before = self._before_background_commit(operations)
+        if patient:
+            response = self._configure(lambda: self._post_api("configure", operations, patient=True))
+            self._finish_background_commit(operations, before, response)
+            return response
         try:
             response = self._configure(lambda: self.device.configure_multiple_op(op_path=operations))
         except _requests.exceptions.RequestException as exc:
@@ -822,13 +836,19 @@ class VyOSService:
             )
         return response
 
-    def _commit_batch(self, batch: BatchOperations) -> ApiResponse:
-        """Commit a batch now, with a rollback timer when the instance has commit-confirm on."""
-        if (
-            self.config.commit_confirm_enabled
-            and self.config.instance_id
-            and commit_confirm_state.supports_commit_confirm(self.config.version)
-        ):
+    def _arms_timer(self, rollback: bool) -> bool:
+        """Whether a commit gets a rollback timer: when it or the instance asks for one the router's version has."""
+        return (self.config.commit_confirm_enabled or rollback) and (
+            commit_confirm_state.supports_commit_confirm(self.config.version)
+        )
+
+    def _commit_batch(self, batch: BatchOperations, rollback: bool = False) -> ApiResponse:
+        """Commit a batch now, with a rollback timer when the instance has commit-confirm on or ``rollback`` asks for one.
+
+        On a version without commit-confirm neither arms one. ``rollback``
+        also waits PATIENT_COMMIT_SECONDS for the answer.
+        """
+        if self.config.instance_id and self._arms_timer(rollback):
             return self.execute_batch_with_confirm(batch, self.config.instance_id)
 
         if batch.is_empty():
@@ -836,7 +856,7 @@ class VyOSService:
 
         operations = batch.get_operations()
         with self._write_lock():
-            response = self.commit_operations(operations)
+            response = self.commit_operations(operations, patient=rollback)
             if self.config.instance_id:
                 if response.status == 200:
                     self._record_managed_config(self.config.instance_id)
@@ -1097,7 +1117,7 @@ class VyOSService:
 
     def commit_staged(
         self, change_ids: Sequence[str], force: bool = False, seen: Optional[str] = None,
-        note: Optional[Callable[["StagedCommit"], None]] = None,
+        note: Optional[Callable[["StagedCommit"], None]] = None, rollback: bool = False,
     ) -> StagedCommit:
         """Commit these staged changes of this row's router, oldest first, as one commit.
 
@@ -1130,6 +1150,11 @@ class VyOSService:
         ``note`` is called with the outcome before the router's write lock is
         released (the commit history's entry).
 
+        ``rollback`` arms the rollback timer also when the instance has
+        commit-confirm off, where the router's version has one: for a change
+        that can cut VyManager off. Whoever asks for it confirms the commit.
+        Its answer is waited for PATIENT_COMMIT_SECONDS.
+
         Raises HTTPException 409 while a commit-confirm is pending on the router.
         """
         instance_id = self.config.instance_id
@@ -1137,14 +1162,16 @@ class VyOSService:
             return StagedCommit(refused="This instance has no router to commit to.")
         with self._write_lock(), candidate_state.live_reads():
             self._refuse_during_commit_confirm()
-            outcome = self._commit_staged(instance_id, set(change_ids), force, seen)
+            outcome = self._commit_staged(instance_id, set(change_ids), force, seen, rollback)
             if note is not None:
                 # Still under the lock: nothing else on this router (a confirmation of the
                 # timer this commit armed) is noted before the commit itself.
                 note(outcome)
             return outcome
 
-    def _commit_staged(self, instance_id: str, wanted: Set[str], force: bool, seen: Optional[str]) -> StagedCommit:
+    def _commit_staged(
+        self, instance_id: str, wanted: Set[str], force: bool, seen: Optional[str], rollback: bool = False,
+    ) -> StagedCommit:
         """commit_staged, under the router's write lock."""
         # Looked up once: a 401 on a read after the commit stops the row sharing the router.
         router = candidate_state.router_of(instance_id)
@@ -1220,7 +1247,7 @@ class VyOSService:
                 committed=tuple(candidate_state.remove_on(router, ids)), router=router, changes=tuple(changes),
             )
         with commit_confirm_state.armed_here() as armed:
-            response = self._commit_batch(_Operations(operations))
+            response = self._commit_batch(_Operations(operations), rollback)
         # The rollback timer this commit armed, or after a lost answer may have, even if it
         # has run out by now (the router finished the commit long after its reply).
         confirm_until = armed[-1].expires_at if armed else None
@@ -1229,7 +1256,9 @@ class VyOSService:
         # the read a commit-confirm makes before it arms its timer.
         sent = () if response.status in (401, 403, 503) else tuple(ids)
         if response.status != 200:
-            reverted, left, settled = self._take_back(instance_id, live, known, operations, response)
+            reverted, left, settled = self._take_back(
+                instance_id, live, known, operations, response, patient=rollback or self._arms_timer(rollback),
+            )
             return StagedCommit(
                 response=response, reverted=reverted, left=left, router=router, sent=sent,
                 unknown=bool(sent) and not settled, confirm_until=confirm_until, changes=tuple(changes),
@@ -1246,6 +1275,7 @@ class VyOSService:
         known: Any,
         operations: List[Dict[str, Any]],
         response: ApiResponse,
+        patient: bool,
     ) -> Tuple[bool, List[Dict[str, Any]], bool]:
         """Undo what a rejected commit of staged changes left on the router.
 
@@ -1258,7 +1288,7 @@ class VyOSService:
         can turn one leaf into another next to it when it commits (a user's
         ``plaintext-password`` becomes its ``encrypted-password``). Nothing
         else is touched, so a change made elsewhere on the router meanwhile
-        stays.
+        stays. ``patient`` as for commit_operations: undoing takes as long.
 
         Not after a lost answer (502/504: the commit may still be landing),
         nor when the router was not reached or refused the key.
@@ -1294,7 +1324,7 @@ class VyOSService:
                     # Nothing of it is there, whatever the failed commit was noted as.
                     self._replace_notice(response, None)
                     return False, [], True
-                undone = self.commit_operations(undo)
+                undone = self.commit_operations(undo, patient=patient)
                 if undone.status in (502, 504):
                     # It may still be landing, so a read now proves nothing (as after any lost answer).
                     clear_managed_config(instance_id)
@@ -1365,7 +1395,9 @@ class VyOSService:
             return self._not_staged("The router committed this change at once instead of checking it. It is live, not staged.")
         return response
 
-    def _post_api(self, endpoint: str, data: Dict[str, Any]) -> ApiResponse:
+    def _post_api(
+        self, endpoint: str, data: Union[Dict[str, Any], List[Dict[str, Any]]], patient: bool = False,
+    ) -> ApiResponse:
         """POST one form-encoded request to the VyOS HTTP API.
 
         VyOS answers a rejected request with HTTP 400 and a JSON body that
@@ -1376,8 +1408,10 @@ class VyOSService:
         sent either way). Any other reply without VyOS's body (HTML, a proxy's
         JSON) is an unknown outcome: 504 for a gateway timeout, else 502.
         Transport failures are logged and get a fixed message, so the device
-        URL and the requests text never reach the client.
+        URL and the requests text never reach the client. ``patient`` waits at
+        least PATIENT_COMMIT_SECONDS for the answer once connected.
         """
+        connect = self.config.timeout
         # self.device.hostname is the host pyvyos formats, IPv6 in brackets.
         url = f"{self.config.protocol}://{self.device.hostname}:{self.config.port}/{endpoint}"
         payload = {"data": json.dumps(data), "key": self.config.apikey}
@@ -1386,7 +1420,7 @@ class VyOSService:
                 url,
                 data=payload,
                 verify=self.config.verify,
-                timeout=self.config.timeout,
+                timeout=(connect, max(connect, PATIENT_COMMIT_SECONDS)) if patient else connect,
             )
         except _requests.exceptions.RequestException as exc:
             return _transport_failure(exc, endpoint)
@@ -1427,7 +1461,8 @@ class VyOSService:
         timer. The caller must confirm via confirm_commit() before the timer
         expires, otherwise VyOS will revert the changes. execute_batch is the
         only caller and the only place that checks the instance flag and the
-        version; this method never calls back into execute_batch.
+        version; this method never calls back into execute_batch. The
+        answer is waited for PATIENT_COMMIT_SECONDS.
 
         Raises:
             HTTPException 409: If a commit-confirm is already pending on this router.
@@ -1456,6 +1491,7 @@ class VyOSService:
             response = self._configure(lambda: self._post_api(
                 "configure",
                 {"commands": operations, "confirm_time": confirm_time_minutes},
+                patient=True,
             ))
             # The router arms its timer when the commit ends. For a commit it runs after its
             # reply that is some time ago by now, and the countdown runs from the earliest it

@@ -1,8 +1,10 @@
 """What VyManager sets up on a router so that it can manage it (#2166).
 
-Two changes, each offered on its own: GraphQL with key authentication on the
-router's API, and a login user of VyManager's own (``MANAGED_USER``, key only)
-holding the instance's public key under a key name that names the instance.
+Changes, each offered on its own: GraphQL with key authentication on the
+router's API, a login user of VyManager's own (``MANAGED_USER``, key only)
+holding the instance's public key under a key name that names the instance,
+and a firewall rule that limits the API and SSH ports on the WAN to
+VyManager (``wan_access``), which is not made unless the user picks it.
 The plan says which of them the router still lacks. Applying them stages the
 operations as one change of the calling user and commits exactly that change,
 so the commit goes the way every commit of staged changes goes (the
@@ -38,6 +40,8 @@ import candidate_state
 import commit_confirm_state
 import config_commits
 import device_keys
+import wan_access
+from appliance_mode import is_appliance
 from config_candidate import kinds, tree
 from managed_instance import write_ssh_key
 from ssh_key_manager import Keypair, generate_keypair, open_private_key
@@ -61,6 +65,7 @@ SSH_TIMEOUT_SECONDS = 15
 
 GRAPHQL = "graphql"
 SSH = "ssh"
+WAN = "wan"
 
 API_STEP = "api"
 COMMIT_STEP = "commit"
@@ -94,8 +99,9 @@ Config = Dict[str, Any]
 OpenConn = Callable[[], AsyncContextManager[Any]]
 # The columns of an instance row a ``Row`` is made from (``Row.of``).
 ROW_COLUMNS = 'id AS instance_id, host, "sshPort", "sshUsername", "sshPublicKey", "sshEncryptedPrivKey", "sshKeyNonce", "sshKeyConfigured"'
-# What to send to a router, given its config as read with its write lock held; nothing: nothing is sent.
-Decide = Callable[[Config], Operations]
+# What to send to a router, given its config as read with its write lock held, or why nothing can be;
+# no operations: nothing is sent.
+Decide = Callable[[Config], Union[Operations, "Failure"]]
 
 
 @dataclass(frozen=True)
@@ -158,9 +164,15 @@ class Change:
     @property
     def commands(self) -> List[str]:
         """The commands that would be sent as text; none for a change that is not needed."""
-        if not self.needed:
-            return []
-        return [" ".join([operation["op"], *operation["path"]]) for operation in self.operations]
+        return command_lines(self.operations) if self.needed else []
+
+
+def command_lines(operations: Operations) -> List[str]:
+    """Operations as the commands that would be typed on the router."""
+    return [
+        " ".join([operation["op"], *(f"'{part}'" if " " in part else part for part in operation["path"])])
+        for operation in operations
+    ]
 
 
 @dataclass(frozen=True)
@@ -299,6 +311,12 @@ def plan(config: Config, version: str, row: Row) -> List[Change]:
     this instance's key name, and that key opens (``usable_keypair``): one
     that does not is replaced when the plan is applied, so the plan is that of
     a row with no key. A change that is not lacking has no commands.
+
+    The WAN limit is lacking unless it is in place on some interface
+    (``wan_access.limited_on``), and is left out for a router with no interface
+    it can be on. Its operations wait for the user's choice (``wan_change``),
+    so there are none here. An appliance is never offered it: its traffic
+    stays on the box.
     """
     https = cast(HTTPSMapper, CommandMapperRegistry.get_mapper("https", version)).parse_config(config)
     changes = [Change(GRAPHQL, not https["api"]["graphql"]["enabled"], graphql_operations(version))]
@@ -312,7 +330,15 @@ def plan(config: Config, version: str, row: Row) -> List[Change]:
         changes.append(
             Change(SSH, not on_router, ssh_operations(version, row.instance_id, body or KEY_PLACEHOLDER))
         )
+    if not is_appliance() and wan_access.interfaces(config):
+        changes.append(Change(WAN, not wan_access.limited_on(config, version), []))
     return changes
+
+
+def wan_change(service: VyOSService, config: Config, limit: wan_access.Limit) -> Union[Operations, Failure]:
+    """What the WAN limit would send, given the router's config, or why it cannot be made. Waits for the router."""
+    decided = wan_access.operations(config, service.get_version(), limit, wan_access.source_of(service, config))
+    return Failure(decided.reason, decided.detail) if isinstance(decided, wan_access.Refusal) else decided
 
 
 # ============================================================================
@@ -425,7 +451,7 @@ def _commit_failure(outcome: StagedCommit) -> Optional[Failure]:
 
 
 def _commit(
-    service: VyOSService, actor: commit_confirm_state.Actor, change_id: str,
+    service: VyOSService, actor: commit_confirm_state.Actor, change_id: str, rollback: bool,
 ) -> Union[StagedCommit, Failure]:
     """Commit that one staged change. One that was not applied is taken out of the candidate again.
 
@@ -445,7 +471,7 @@ def _commit(
         candidate_state.remove_on(router, [change_id])
 
     try:
-        outcome = service.commit_staged([change_id], note=note)
+        outcome = service.commit_staged([change_id], note=note, rollback=rollback)
     except HTTPException:
         withdraw()
         if commit_confirm_state.blocking(instance_id) is None:
@@ -492,8 +518,13 @@ def _timer_pending(instance_id: str) -> Optional[Failure]:
     return None if commit_confirm_state.blocking(instance_id) is None else Failure(COMMIT_CONFIRM_PENDING)
 
 
-def apply(service: VyOSService, actor: commit_confirm_state.Actor, decide: Decide) -> Tuple[Step, Step]:
+def apply(
+    service: VyOSService, actor: commit_confirm_state.Actor, decide: Decide, rollback: bool = False,
+) -> Tuple[Step, Step]:
     """Commit what ``decide`` asks for as one staged change of ``actor``, and confirm its rollback timer.
+
+    ``rollback`` arms that timer also when the instance has commit-confirm
+    off (``VyOSService.commit_staged``).
 
     Returns the commit step and the confirm step; both skipped when nothing
     is to be sent. A rollback timer pending on the router fails the commit
@@ -511,10 +542,12 @@ def apply(service: VyOSService, actor: commit_confirm_state.Actor, decide: Decid
             if isinstance(config, Failure):
                 return _failed(COMMIT_STEP, config), Step(CONFIRM_STEP, SKIPPED)
             operations = decide(config)
+            if isinstance(operations, Failure):
+                return _failed(COMMIT_STEP, operations), Step(CONFIRM_STEP, SKIPPED)
             if not operations:
                 return Step(COMMIT_STEP, SKIPPED), Step(CONFIRM_STEP, SKIPPED)
             staged = _stage(service, operations)
-            committed = staged if isinstance(staged, Failure) else _commit(service, actor, staged)
+            committed = staged if isinstance(staged, Failure) else _commit(service, actor, staged, rollback)
         if isinstance(committed, Failure):
             return _failed(COMMIT_STEP, committed), Step(CONFIRM_STEP, SKIPPED)
         return Step(COMMIT_STEP, OK), _confirm(service, committed)
@@ -600,12 +633,17 @@ async def provision(
     test_ssh: bool,
     store: Store,
     open_conn: OpenConn,
+    wan: Optional[wan_access.Limit] = None,
 ) -> Tuple[List[Step], Row]:
     """Apply the accepted changes the router still lacks, then try the SSH login.
 
     ``accepted`` names the changes to make if the router lacks them
-    (``GRAPHQL``, ``SSH``); one that is not named is never sent. ``test_ssh``
-    asks for the login also when the SSH change is not accepted.
+    (``GRAPHQL``, ``SSH``); one that is not named is never sent. ``wan`` is
+    the WAN limit the user picked, None for none. With one, the whole commit
+    gets a rollback timer where the router's version has it, so a list that
+    shuts VyManager out is taken back; one that cannot be set
+    (``wan_access.refusal``) fails the commit step with nothing sent.
+    ``test_ssh`` asks for the login also when the SSH change is not accepted.
     ``open_conn`` gives a short database connection for the host key pin
     (``utils.ssh.connect``). Returns the four steps in order and the row as
     the run left it: its SSH username and whether its key is known to work
@@ -648,15 +686,21 @@ async def provision(
         private_key = _private_key(row)
     planned: Dict[str, Change] = {}
 
-    def lacking(fresh: Config) -> Operations:
+    def lacking(fresh: Config) -> Union[Operations, Failure]:
         planned.update((change.id, change) for change in plan(fresh, service.get_version(), row))
+        limiting = wan_change(service, fresh, wan) if wan is not None else []
+        if isinstance(limiting, Failure):
+            return limiting
         return [
-            operation
-            for change in planned.values() if change.needed and change.id in accepted
-            for operation in change.operations
+            *(
+                operation
+                for change in planned.values() if change.needed and change.id in accepted
+                for operation in change.operations
+            ),
+            *limiting,
         ]
 
-    commit, confirm = await run_in_threadpool(apply, service, actor, lacking)
+    commit, confirm = await run_in_threadpool(apply, service, actor, lacking, rollback=wan is not None)
     key = planned.get(SSH)
     applied = commit.status == OK and confirm.status != FAILED
     on_router = key is not None and (not key.needed or (wants_key and applied))

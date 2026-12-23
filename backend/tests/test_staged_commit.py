@@ -257,7 +257,7 @@ def test_a_confirmation_after_a_restart_still_names_the_timer_as_its_entry_store
 
     noted = []
     monkeypatch.setattr(vyos_service.config_commits, "confirmed", lambda router, until, **who: noted.append(until))
-    monkeypatch.setattr(svc, "_post_api", lambda endpoint, data: reply())
+    monkeypatch.setattr(svc, "_post_api", lambda endpoint, data, **_: reply())
     assert svc.confirm_commit("inst-stage").status == 200
 
     ((until),) = noted
@@ -273,7 +273,7 @@ def test_confirming_is_noted_on_the_router_whose_timer_it_was_with_who_confirmed
         vyos_service.config_commits, "confirmed", lambda router, until, **who: noted.append((router, until, who)),
     )
     answers = iter([ApiResponse(status=400, request={}, result={}, error="no"), reply()])
-    monkeypatch.setattr(svc, "_post_api", lambda endpoint, data: next(answers))
+    monkeypatch.setattr(svc, "_post_api", lambda endpoint, data, **_: next(answers))
     until = commit_confirm_state.set_active("inst-stage", 10).expires_at
     token = commit_confirm_state.current_actor.set(commit_confirm_state.Actor("u-bob", "Bob", "org-1"))
     try:
@@ -1144,7 +1144,13 @@ def test_a_commit_with_a_rollback_timer_that_is_rejected_is_taken_back_with_a_pl
         svc._note_failed_commit(instance_id, sent.get_operations(), rejected, commit_confirm=True)
         return rejected
 
+    def plain(endpoint, data, patient=False):
+        # Undoing takes the router as long as the commit did, so its answer is waited for as long.
+        assert (endpoint, patient) == ("configure", True)
+        return svc.device.configure_multiple_op(op_path=data)
+
     monkeypatch.setattr(svc, "execute_batch_with_confirm", with_confirm)
+    monkeypatch.setattr(svc, "_post_api", plain)
 
     outcome = svc.commit_staged([change.id])
 

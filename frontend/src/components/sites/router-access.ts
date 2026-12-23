@@ -15,9 +15,14 @@ import {
   type RouterAccessRequest,
   type RouterAccessResult,
   type RouterAccessStepId,
+  type RouterAccessWanLimit,
+  type RouterAccessWanPreview,
   type SessionService,
 } from "@/lib/api/session";
 import { answeredMessage } from "@/lib/api-error";
+import { withPendingValue } from "@/lib/multi-value-pending";
+import { canonicalAddress, isIPAddress } from "@/lib/validators/ip-address";
+import { isIPv4Multicast, isIPv6Multicast } from "@/lib/validators/multicast-address";
 
 /**
  * The login user the setup creates on the router (`MANAGED_USER` in the backend's
@@ -148,6 +153,10 @@ const REASON_KEYS = {
   key_storage: "keyStorage",
   instance_changed: "instanceChanged",
   busy: "busy",
+  wan_interface: "wanInterface",
+  wan_no_room: "wanNoRoom",
+  wan_cut_off: "wanCutOff",
+  wan_source_unknown: "wanSourceUnknown",
 } as const satisfies Record<RouterAccessReason, string>;
 
 export type RouterAccessReasonKey = (typeof REASON_KEYS)[RouterAccessReason] | "unknown";
@@ -167,13 +176,13 @@ export function failureText(failure: RouterAccessFailure, reasonText: (key: Rout
 // The plan
 // ============================================================================
 
-const CHANGE_IDS: readonly RouterAccessChangeId[] = ["graphql", "ssh"];
+const CHANGE_IDS: readonly RouterAccessChangeId[] = ["graphql", "ssh", "wan"];
 
 /** The changes the user ticked. One the router already holds has no tick to read. */
 export type RouterAccessChoices = Record<RouterAccessChangeId, boolean>;
 
-/** Every change is ticked until the user opts out of it. */
-export const ALL_ACCEPTED: RouterAccessChoices = { graphql: true, ssh: true };
+/** A change is ticked until the user opts out of it; the WAN limit is one the user opts in to. */
+export const INITIAL_CHOICES: RouterAccessChoices = { graphql: true, ssh: true, wan: false };
 
 /** The changes of a plan this version can show and send; one from a newer backend is left out. */
 function knownChanges(plan: RouterAccessPlan): RouterAccessChange[] {
@@ -184,8 +193,13 @@ function knownChanges(plan: RouterAccessPlan): RouterAccessChange[] {
  * The body of the apply call. A change is sent only when the plan lists it as needed and the user
  * left it ticked: one shown as already on the router is never sent as accepted. The SSH login is
  * asked for when the row is not a custom user and the SSH change is either sent or already there.
+ * `wan` is the limit whose commands are on screen (`WanPreview`), null while there is none.
  */
-export function routerAccessRequest(plan: RouterAccessPlan, choices: RouterAccessChoices): RouterAccessRequest {
+export function routerAccessRequest(
+  plan: RouterAccessPlan,
+  choices: RouterAccessChoices,
+  wan: RouterAccessWanLimit | null,
+): RouterAccessRequest {
   const changes = knownChanges(plan);
   const sent = (id: RouterAccessChangeId) => changes.some((change) => change.id === id && change.needed && choices[id]);
   const sshInPlace = changes.some((change) => change.id === "ssh" && !change.needed);
@@ -193,6 +207,7 @@ export function routerAccessRequest(plan: RouterAccessPlan, choices: RouterAcces
     graphql: sent("graphql"),
     ssh: sent("ssh"),
     test_ssh: !plan.custom_user && (sent("ssh") || sshInPlace),
+    wan: sent("wan") ? wan : null,
   };
 }
 
@@ -211,20 +226,107 @@ export type PlanView =
       /**
        * What the button does with the ticks as they are: commit a change, only try the SSH login
        * (the key is on the router and the login as the managed user has not worked yet), or
-       * nothing, and then it is disabled.
+       * nothing, and then it is disabled. So it is while the WAN limit is ticked and its commands
+       * are not on screen: nothing is sent that was not shown.
        */
       action: "apply" | "testSsh" | null;
+      /** Only the WAN limit is left, and the user did not pick it: the setup is as good as done. */
+      onlyOptional: boolean;
     };
 
-export function planView(plan: RouterAccessPlan, choices: RouterAccessChoices): PlanView {
+export function planView(
+  plan: RouterAccessPlan,
+  choices: RouterAccessChoices,
+  wan: RouterAccessWanLimit | null,
+): PlanView {
   if (!plan.api.ok) return { kind: "apiFailed", failure: { reason: plan.api.reason, detail: plan.api.detail } };
   const changes = knownChanges(plan).map((change) => ({ ...change, ticked: choices[change.id] }));
   // A key marked configured on a row that is not the managed user's was marked for another login.
   const loginWorked = plan.key_configured && plan.ssh_username === plan.managed_user;
   const loginUntried = !loginWorked && changes.some((change) => change.id === "ssh" && !change.needed);
   if (!loginUntried && !changes.some((change) => change.needed)) return { kind: "nothingToDo" };
-  const commits = changes.some((change) => change.needed && change.ticked);
-  return { kind: "changes", changes, action: commits ? "apply" : loginUntried ? "testSsh" : null };
+  const accepted = changes.filter((change) => change.needed && change.ticked);
+  const waits = wan === null && accepted.some((change) => change.id === "wan");
+  return {
+    kind: "changes",
+    changes,
+    action: waits ? null : accepted.length > 0 ? "apply" : loginUntried ? "testSsh" : null,
+    onlyOptional: !loginUntried && changes.every((change) => !change.needed || (change.id === "wan" && !change.ticked)),
+  };
+}
+
+// ============================================================================
+// The WAN limit
+// ============================================================================
+
+/** The WAN limit as it is being filled in; `typed` is the address still in the add box. */
+export interface WanDraft {
+  interface: string;
+  addresses: string[];
+  typed: string;
+}
+
+/** The limit a draft asks for, with the address still in the add box. */
+export function wanLimitOf(draft: WanDraft): RouterAccessWanLimit {
+  return { interface: draft.interface, addresses: withPendingValue(draft.addresses, draft.typed, canonicalAddress) };
+}
+
+/** Whether a value is one address a host can have, as the backend takes it. */
+function isHostAddress(value: string): boolean {
+  if (!isIPAddress(value) || isIPv4Multicast(value) || isIPv6Multicast(value)) return false;
+  return value !== "0.0.0.0" && canonicalAddress(value) !== canonicalAddress("::");
+}
+
+/**
+ * The first value of a draft to report as no address, or null. What is in the add box is reported
+ * once the user has left it: until then it may be half typed.
+ */
+export function wanAddressProblem(draft: WanDraft, leftBox: boolean): string | null {
+  const values = leftBox ? wanLimitOf(draft).addresses : draft.addresses;
+  return values.find((address) => !isHostAddress(address)) ?? null;
+}
+
+/** Whether a limit is filled in, so that its commands can be asked for. */
+export function wanComplete(limit: RouterAccessWanLimit): boolean {
+  return limit.interface !== "" && limit.addresses.length > 0 && limit.addresses.every(isHostAddress);
+}
+
+/** The router's answer to one choice of the limit, with the plan it was made on. */
+export interface WanAnswer {
+  plan: RouterAccessPlan;
+  /** The limit it answers, as JSON. */
+  asked: string;
+  preview: RouterAccessWanPreview | null;
+  error: string | null;
+}
+
+/** What is known of the choice on screen. */
+export interface WanPreview {
+  /** What it would send; null while that is not known. */
+  preview: RouterAccessWanPreview | null;
+  error: string | null;
+  /** The router is being asked. */
+  loading: boolean;
+  /** The limit that can be applied: its commands are on screen. */
+  limit: RouterAccessWanLimit | null;
+}
+
+/** The JSON a limit is asked for with, null for one that is not filled in or not picked. */
+export function wanAsked(draft: WanDraft | null): string | null {
+  const limit = draft && wanLimitOf(draft);
+  return limit && wanComplete(limit) ? JSON.stringify(limit) : null;
+}
+
+/** What `answer` says of the choice on screen: nothing when it is of another choice or an older read of the router. */
+export function wanPreviewOf(plan: RouterAccessPlan | null, asked: string | null, answer: WanAnswer | null): WanPreview {
+  const current = asked !== null && answer?.plan === plan && answer.asked === asked ? answer : null;
+  const preview = current?.preview ?? null;
+  return {
+    preview,
+    error: current?.error ?? null,
+    loading: plan !== null && asked !== null && current === null,
+    limit: asked !== null && preview?.reason === null ? (JSON.parse(asked) as RouterAccessWanLimit) : null,
+  };
 }
 
 // ============================================================================
@@ -273,7 +375,7 @@ export function resultView(result: RouterAccessResult): ResultView {
 /** Whether nothing is left to do: the button that closes the setup then says "Done", not "Skip". */
 export function setupFinished(plan: PlanView | null, result: ResultView | null): boolean {
   if (result) return !result.failed;
-  return plan?.kind === "nothingToDo";
+  return plan?.kind === "nothingToDo" || (plan?.kind === "changes" && plan.onlyOptional);
 }
 
 /**
