@@ -56,7 +56,7 @@ vyatta_cfg_run() {
     commit)
       echo commit >> "$FAKE/session.log"
       if [ -f "$FAKE/commit-waits" ]; then
-        touch "$FAKE/commit-started"
+        echo "$$" > "$FAKE/commit-started"
         while :; do sleep 0.1; done
       fi
       if [ -f "$FAKE/nothing-to-commit" ]; then
@@ -123,6 +123,7 @@ class Router:
             "service https api keys id lab key labkey",
         ]
         self.group = "users"
+        self.started: list = []
 
     @staticmethod
     def _program(path: Path, text: str) -> None:
@@ -167,7 +168,12 @@ class Router:
 
 @pytest.fixture
 def router(tmp_path):
-    return Router(tmp_path)
+    made = Router(tmp_path)
+    yield made
+    # A test that stopped halfway must not leave a waiting run behind.
+    for run in made.started:
+        end_the_group(run)
+        run.communicate()
 
 
 def asked(proc) -> list:
@@ -382,10 +388,16 @@ def test_a_group_switch_that_fails_leaves_no_key_and_no_secrets_on_disk(router):
     assert nothing_left(router)
 
 
+def command_dir(router, name: str = "vymanager-install.test") -> Path:
+    """The directory the asking process hands to the committing one, with a list in it."""
+    made = router.root / "tmp" / name
+    made.mkdir(mode=0o700)
+    (made / "cmds").write_text("set service ssh port '22'\n")
+    return made
+
+
 def test_the_committing_process_refuses_to_run_outside_the_configuration_group(router):
-    command_file = router.root / "tmp/vymanager-install.test"
-    command_file.write_text("set service ssh port '22'\n")
-    proc = router.run("--apply", extra_env={"VYMANAGER_INSTALL_CMDS": str(command_file)})
+    proc = router.run("--apply", extra_env={"VYMANAGER_INSTALL_CMDS": str(command_dir(router))})
 
     assert proc.returncode == 1 and "not in group vyattacfg" in proc.stderr + proc.stdout
     assert router.sets == [] and router.log("session.log") == [] and router.log("sg.log") == []
@@ -399,6 +411,7 @@ def start_and_wait_for(router, waits: str, reached: str) -> subprocess.Popen:
         ["bash", str(SCRIPT), "--defaults"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         text=True, env=router.env(), start_new_session=True,
     )
+    router.started.append(run)
     assert run.stdin is not None
     run.stdin.write("y\n")
     run.stdin.flush()
@@ -453,13 +466,70 @@ def test_a_run_ended_before_the_committing_process_starts_leaves_no_key_and_no_s
     assert nothing_left(router)
 
 
+def hand_a_key(router) -> dict:
+    """As the asking process leaves things for the committing one: a key handed over, and the mark of it."""
+    router.handed_key.parent.mkdir(parents=True)
+    router.handed_key.write_text("handed")
+    return {"VYMANAGER_INSTALL_HANDOFF": "1"}
+
+
 def test_a_committing_process_that_finds_its_list_taken_commits_nothing(router):
-    """The asking process cleaned up first: the list is gone, so is the key."""
+    """The asking process cleaned up first: the list and its directory are gone, and no key stays."""
     router.group = "vyattacfg"
-    proc = router.run("--apply", extra_env={"VYMANAGER_INSTALL_CMDS": str(router.root / "tmp/vymanager-install.gone")})
+    gone = router.root / "tmp/vymanager-install.gone"
+    proc = router.run("--apply", extra_env={"VYMANAGER_INSTALL_CMDS": str(gone), **hand_a_key(router)})
 
     assert proc.returncode == 1 and "missing command file" in proc.stderr + proc.stdout
     assert router.sets == [] and router.log("session.log") == []
+    assert nothing_left(router)
+
+
+def test_a_committing_process_that_cannot_take_the_list_under_its_own_name_commits_nothing(router):
+    """The name it takes the list under is never a place to put the list into."""
+    router.group = "vyattacfg"
+    handed = command_dir(router)
+    (handed / "cmds.run").mkdir()
+    proc = router.run("--apply", extra_env={"VYMANAGER_INSTALL_CMDS": str(handed), **hand_a_key(router)})
+
+    assert proc.returncode == 1 and "missing command file" in proc.stderr + proc.stdout
+    assert router.sets == [] and router.log("session.log") == []
+    # The list is still the asking process's to remove, and nothing was put under the other name.
+    assert sorted(path.name for path in handed.rglob("*")) == ["cmds", "cmds.run"]
+    assert not router.handed_key.exists()
+
+
+def test_the_committing_process_without_a_directory_commits_nothing_and_leaves_no_key(router):
+    router.group = "vyattacfg"
+    proc = router.run("--apply", extra_env=hand_a_key(router))
+
+    assert proc.returncode == 1 and "missing command file" in proc.stderr + proc.stdout
+    assert router.sets == [] and router.log("session.log") == []
+    assert nothing_left(router)
+
+
+def test_a_committing_process_killed_outright_leaves_no_secrets_on_disk(router):
+    """It cannot clean up, so the asking process removes its copy of the list. The key stays: the commit may go through."""
+    run = start_and_wait_for(router, "commit-waits", "commit-started")
+    committing = int((router.fake / "commit-started").read_text())
+    assert committing != run.pid
+    (in_tmp,) = (router.root / "tmp").iterdir()
+    assert [path.name for path in in_tmp.iterdir()] == ["cmds.run"]
+    os.kill(committing, signal.SIGKILL)
+    run.communicate(timeout=20)
+
+    assert run.returncode == 128 + signal.SIGKILL
+    assert router.left_in_tmp == set() and router.handed_key.exists()
+
+
+def test_the_list_sits_in_a_directory_only_its_owner_can_enter(router):
+    run = start_and_wait_for(router, "sg-waits", "sg.log")
+    (in_tmp,) = (router.root / "tmp").iterdir()
+
+    assert in_tmp.stat().st_mode & 0o777 == 0o700
+    (the_list,) = in_tmp.iterdir()
+    assert the_list.name == "cmds" and the_list.stat().st_mode & 0o777 == 0o600
+    end_and_collect(run, signal.SIGTERM)
+    assert nothing_left(router)
 
 
 def test_the_asking_process_leaves_the_key_to_a_committing_process_that_still_runs(router):

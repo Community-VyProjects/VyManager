@@ -56,6 +56,7 @@ VERSION_JSON="${ROOT}/usr/share/vyos/version.json"
 # Stands in for a value quote_val refuses; add_set stops the run when it sees it.
 BAD_VALUE="<refused value>"
 
+CMDDIR=""
 CMDFILE=""
 KEY_TMP=""
 SSH_PUB=""
@@ -335,6 +336,14 @@ cleanup_cmds() {
   if [ -n "${CMDFILE:-}" ] && [ -f "$CMDFILE" ]; then
     rm -f "$CMDFILE"
   fi
+  cleanup_cmd_dir
+}
+
+cleanup_cmd_dir() {
+  # Goes once it is empty: the other process may still hold its copy of the list in it.
+  if [ -n "${CMDDIR:-}" ] && [ -d "$CMDDIR" ]; then
+    rmdir "$CMDDIR" 2>/dev/null || true
+  fi
 }
 
 make_key() {
@@ -374,6 +383,7 @@ cleanup() {
     if rm "$CMDFILE" 2>/dev/null && [ "${VYMANAGER_INSTALL_HANDOFF:-0}" = "1" ]; then
       sudo rm -f "$HANDOFF_KEY"
     fi
+    cleanup_cmd_dir
     return 0
   fi
   cleanup_cmds
@@ -513,12 +523,14 @@ for arg in "$@"; do
 done
 
 if [ "$MODE" = "--apply" ]; then
-  CMDFILE="${VYMANAGER_INSTALL_CMDS:-}"
+  CMDDIR="${VYMANAGER_INSTALL_CMDS:-}"
   trap cleanup EXIT
-  [ -n "$CMDFILE" ] && [ -f "$CMDFILE" ] || fail "Internal error: missing command file"
-  # From here on this process cleans up, and the asking one no longer does.
-  mv "$CMDFILE" "${CMDFILE}.run" 2>/dev/null || { CMDFILE=""; fail "Internal error: missing command file"; }
-  CMDFILE="${CMDFILE}.run"
+  [ -n "$CMDDIR" ] || fail "Internal error: missing command file"
+  # The name is set before the move, so an exit right after it finds the file.
+  CMDFILE="${CMDDIR}/cmds.run"
+  # Once the list is under this name this process cleans up, and the asking one
+  # no longer does. The list is gone when the asking process cleaned up first.
+  mv -T "${CMDDIR}/cmds" "$CMDFILE" 2>/dev/null || fail "Internal error: missing command file"
   [ "$(id -g -n)" = "vyattacfg" ] || fail "Internal error: not in group vyattacfg"
   apply_config
   echo
@@ -927,14 +939,16 @@ if [ "$STACK_EXISTS" -eq 0 ]; then
   hand_over_key
 fi
 
-CMDFILE="$(mktemp "${ROOT}/tmp/vymanager-install.XXXXXX")"
-chmod 600 "$CMDFILE"
+# A directory of this user's own (700): no other account can put a name in it.
+CMDDIR="$(mktemp -d "${ROOT}/tmp/vymanager-install.XXXXXX")"
+CMDFILE="${CMDDIR}/cmds"
+install -m 600 /dev/null "$CMDFILE"
 i=0
 while [ "$i" -lt "${#SET_CMDS[@]}" ]; do
   printf "%s\n" "${SET_CMDS[$i]}" >> "$CMDFILE"
   i=$((i + 1))
 done
-export VYMANAGER_INSTALL_CMDS="$CMDFILE"
+export VYMANAGER_INSTALL_CMDS="$CMDDIR"
 
 if [ "$(id -g -n)" != "vyattacfg" ]; then
   # Not exec: until the committing process has taken the command file, this
@@ -946,7 +960,7 @@ if [ "$(id -g -n)" != "vyattacfg" ]; then
     fail "Could not switch to group vyattacfg. Nothing was committed."
   fi
   # It ran, and it decided whether the handed key stays. Its copy of the list is
-  # still there only when it was killed.
+  # still there only when it was ended by a signal it cannot catch (SIGKILL).
   rm -f "${CMDFILE}.run"
   exit "$rc"
 fi
