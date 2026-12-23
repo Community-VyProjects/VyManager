@@ -26,6 +26,7 @@ import {
   rowAfterRun,
   rowOfPlan,
   setupFinished,
+  setupNote,
   sshStatus,
   sshUserKind,
   type NextAction,
@@ -54,7 +55,10 @@ interface RouterAccessPanelProps {
   inactive?: boolean;
   /** The manual key setup is on screen beside the panel, with the host key reset in it. */
   keySetupShown?: boolean;
-  /** Told while a plan is being read: its answer replaces the row's SSH fields. A function that stays the same. */
+  /**
+   * Told while a plan read started on one of the panel's buttons is running: its answer replaces
+   * the row's SSH fields. A function that stays the same.
+   */
   onReadingChange?: (reading: boolean) => void;
   /** Told after a run or a removal: the instance's row may have changed. */
   onChanged?: () => void;
@@ -119,21 +123,22 @@ export function RouterAccessPanel({
         if (stale) return;
         setAnswer({ request, plan, error: null });
         onRowChange?.(rowOfPlan(plan));
+        onReadingChange?.(false);
       })
       .catch((err: unknown) => {
-        if (!stale) setAnswer({ request, plan: null, error: answeredMessage(err, t("routerAccess.loadFailed")) });
+        if (stale) return;
+        setAnswer({ request, plan: null, error: answeredMessage(err, t("routerAccess.loadFailed")) });
+        onReadingChange?.(false);
       });
     return () => {
       stale = true;
     };
-  }, [instanceId, request, t, onRowChange]);
+  }, [instanceId, request, t, onRowChange, onReadingChange]);
+
+  // A panel that goes away during a read no longer answers it.
+  useEffect(() => () => onReadingChange?.(false), [onReadingChange]);
 
   const loading = request > 0 && answer?.request !== request;
-  useEffect(() => {
-    if (!loading) return;
-    onReadingChange?.(true);
-    return () => onReadingChange?.(false);
-  }, [loading, onReadingChange]);
   const plan = loading ? null : (answer?.plan ?? null);
   const loadError = loading ? null : (answer?.error ?? null);
   const shown = plan && planView(plan, choices);
@@ -141,7 +146,10 @@ export function RouterAccessPanel({
   const user = plan?.managed_user ?? MANAGED_SSH_USER;
   const reasonText = (key: RouterAccessReasonKey) => t(`routerAccess.reasons.${key}`);
 
-  const readPlan = () => setRequest((count) => count + 1);
+  const readPlan = () => {
+    onReadingChange?.(true);
+    setRequest((count) => count + 1);
+  };
 
   // Sends the plan on screen. A run's results replace the list, so nothing is sent from under them.
   const apply = async () => {
@@ -189,6 +197,7 @@ export function RouterAccessPanel({
     plan: shown,
     result: outcome,
   });
+  const note = setupNote({ inactive, blocked: blocked !== null, managed, hasNext: next !== null });
   const nextLabel = (label: NextAction["label"]) =>
     label === "retry" ? tc("retry") : label === "apply" ? tc("apply") : t(`routerAccess.${label}`);
 
@@ -264,8 +273,9 @@ export function RouterAccessPanel({
       )}
 
       <FormErrorLine message={applyError} />
-      {blocked && (next || managed) && <p className="text-sm text-muted-foreground">{blocked}</p>}
-      {inactive && !blocked && <p className="text-sm text-muted-foreground">{t("routerAccess.activateFirst")}</p>}
+      {note && (
+        <p className="text-sm text-muted-foreground">{note === "blocked" ? blocked : t("routerAccess.activateFirst")}</p>
+      )}
 
       {/* One reset per dialog: the manual key setup has its own, and is never shown for the managed user. */}
       {!keySetupShown && (managed || outcome?.hostKeyRefused) && (

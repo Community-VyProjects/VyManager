@@ -295,6 +295,21 @@ export function nextAction(shown: {
   return null;
 }
 
+/**
+ * The line under the panel that says why the setup cannot run: the caller's `blocked` line (unsaved
+ * changes), or that the instance has to be activated first. A saved inactive instance always gets
+ * one of the two; an active one gets the blocked line only where there is a button it holds back.
+ */
+export function setupNote(shown: {
+  inactive: boolean;
+  blocked: boolean;
+  managed: boolean;
+  hasNext: boolean;
+}): "blocked" | "activateFirst" | null {
+  if (shown.blocked && (shown.inactive || shown.hasNext || shown.managed)) return "blocked";
+  return shown.inactive ? "activateFirst" : null;
+}
+
 // ============================================================================
 // Taking the key off the router, alone or before a delete
 // ============================================================================

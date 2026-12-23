@@ -33,6 +33,7 @@ import {
   rowOfPlan,
   setupAction,
   setupFinished,
+  setupNote,
   siteDeleteStopText,
   siteKeyRemovals,
   sshStatus,
@@ -492,9 +493,8 @@ describe("the SSH line and the button of a saved instance", () => {
     assert.match(modal, /blocked=\{setupFieldsUnsaved\(current, draft\) \? t\("routerAccess\.saveFirst"\) : null\}/);
     assert.match(modal, /const current = existing \? \{ \.\.\.existing, \.\.\.sshRow \} : null;/);
     assert.match(modal, /saved=\{sshRow\}\n\s*onRowChange=\{takeSshRow\}/);
-    const panel = readFileSync(PANEL, "utf8");
     // Where there is nothing to press the line is not shown.
-    assert.match(panel, /\{blocked && \(next \|\| managed\) && <p className="text-sm text-muted-foreground">\{blocked\}<\/p>\}/);
+    assert.equal(setupNote({ inactive: false, blocked: true, managed: false, hasNext: false }), null);
   });
 });
 
@@ -542,6 +542,17 @@ describe("a failure's reason", () => {
     assert.match(line("en"), /Try again/);
     assert.match(line("zh-CN"), /可能已经生效/);
     assert.match(line("zh-CN"), /请重试/);
+    // Also shown for a removal and a delete, which send nothing "missing".
+    assert.doesNotMatch(line("en"), /sends|missing/);
+  });
+
+  it("says of a pending rollback timer to confirm it or wait for it, then to try again", () => {
+    const line = (language: string) => JSON.parse(readFileSync(`messages/${language}/sites.json`, "utf8")).routerAccess.reasons.commitConfirmPending;
+    assert.match(line("en"), /rollback timer/);
+    assert.match(line("en"), /Confirm it in the commit-confirm banner, or wait/);
+    assert.match(line("en"), /try again/);
+    assert.match(line("zh-CN"), /回滚计时器/);
+    assert.match(line("zh-CN"), /重试/);
   });
 
   it("is shown with the router's own lines under it", () => {
@@ -893,12 +904,15 @@ describe("the router setup panel's source", () => {
     assert.match(modal, /\{isEdit && existing && !sessionPending && keySetupShown && \(/);
   });
 
-  it("tells the dialog while a plan is read, also when the panel goes away meanwhile", () => {
+  it("tells the dialog of a read where it starts and where it is answered, and sets no state in an effect's body", () => {
     const panel = readFileSync(PANEL, "utf8");
-    assert.match(
-      panel,
-      /useEffect\(\(\) => \{\n\s*if \(!loading\) return;\n\s*onReadingChange\?\.\(true\);\n\s*return \(\) => onReadingChange\?\.\(false\);\n\s*\}, \[loading, onReadingChange\]\);/,
-    );
+    assert.match(panel, /const readPlan = \(\) => \{\n\s*onReadingChange\?\.\(true\);\n\s*setRequest\(\(count\) => count \+ 1\);\n\s*\};/);
+    assert.match(panel, /onRowChange\?\.\(rowOfPlan\(plan\)\);\n\s*onReadingChange\?\.\(false\);\n\s*\}\)/);
+    assert.match(panel, /if \(stale\) return;\n\s*setAnswer\(\{ request, plan: null, error: [^\n]*\n\s*onReadingChange\?\.\(false\);\n\s*\}\);/);
+    // Only the cleanup of an effect tells it: a panel that goes away during a read.
+    assert.match(panel, /useEffect\(\(\) => \(\) => onReadingChange\?\.\(false\), \[onReadingChange\]\);/);
+    assert.equal(panel.match(/onReadingChange\?\.\(true\)/g)?.length, 1);
+    assert.equal(panel.match(/useEffect\(/g)?.length, 2);
     assert.match(readFileSync("src/components/sites/InstanceModal.tsx", "utf8"), /onReadingChange=\{setRouterReading\}/);
   });
 
@@ -957,7 +971,20 @@ describe("the router setup panel's source", () => {
 
   it("says one line for a saved inactive instance and keeps the removal for a managed one", () => {
     const panel = readFileSync(PANEL, "utf8");
-    assert.match(panel, /\{inactive && !blocked && <p className="text-sm text-muted-foreground">\{t\("routerAccess\.activateFirst"\)\}<\/p>\}/);
+    assert.match(panel, /const note = setupNote\(\{ inactive, blocked: blocked !== null, managed, hasNext: next !== null \}\);/);
+    assert.match(panel, /\{note === "blocked" \? blocked : t\("routerAccess\.activateFirst"\)\}/);
+    const flags = [false, true];
+    for (const blocked of flags) {
+      for (const managed of flags) {
+        for (const hasNext of flags) {
+          // Inactive: always exactly one line, save-first before activate-first.
+          assert.equal(setupNote({ inactive: true, blocked, managed, hasNext }), blocked ? "blocked" : "activateFirst");
+          // Active: the save-first line only where a button waits for the save.
+          const expected = blocked && (managed || hasNext) ? "blocked" : null;
+          assert.equal(setupNote({ inactive: false, blocked, managed, hasNext }), expected);
+        }
+      }
+    }
     const remove = tags(PANEL).find((tag) => tag.attributes.get("onClick") === "{() => setRemoveOpen(true)}");
     assert.equal(remove?.attributes.get("disabled"), "{applying || loading || blocked !== null}");
     assert.match(readFileSync("src/components/sites/InstanceModal.tsx", "utf8"), /inactive=\{!current\.is_active\}/);
@@ -1007,7 +1034,7 @@ describe("the router setup panel's source", () => {
     const panel = readFileSync(PANEL, "utf8");
     assert.match(panel, /useEffect\(\(\) => \{\n\s*if \(request === 0\) return;\n\s*let stale = false;\n\s*sessionService\n/);
     assert.match(panel, /\.then\(\(plan\) => \{\n\s*if \(stale\) return;\n\s*setAnswer\(\{ request, plan, error: null \}\);/);
-    assert.match(panel, /return \(\) => \{\n\s*stale = true;\n\s*\};\n\s*\}, \[instanceId, request, t, onRowChange\]\);/);
+    assert.match(panel, /return \(\) => \{\n\s*stale = true;\n\s*\};\n\s*\}, \[instanceId, request, t, onRowChange, onReadingChange\]\);/);
     // The dialog hands a function that stays the same, or every render would read the plan again.
     assert.match(readFileSync("src/components/sites/InstanceModal.tsx", "utf8"), /onRowChange=\{takeSshRow\}/);
     assert.equal(panel.match(/sessionService\n\s*\.getRouterAccess\(/g)?.length, 1);

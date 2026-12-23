@@ -334,12 +334,15 @@ def _touches_pending(router: str, version: str, operations: Operations) -> bool:
     already holds, and would fold the caller's own earlier operations on the
     node into the new change, which a withdraw then takes away with it. A
     change that cannot be read, and an operation the reference tree cannot
-    place, are taken to touch them.
+    place, are taken to touch them: one of these only when something is
+    pending, since with nothing pending the staging says why it cannot be
+    placed.
     """
+    pending = candidate_state.pending_on(router)
     ours = _nodes(kinds.kinds_for(version), [operation["path"] for operation in operations])
     if ours is None:
-        return True
-    for change in candidate_state.pending_on(router):
+        return bool(pending)
+    for change in pending:
         if change.operations is None:
             return True
         theirs = _nodes(kinds.kinds_of(change.train), [operation.path for operation in change.operations])
@@ -438,11 +441,24 @@ def _confirm(service: VyOSService, outcome: StagedCommit) -> Step:
     return Step(CONFIRM_STEP, OK)
 
 
+def _timer_pending(instance_id: str) -> Optional[Failure]:
+    """Why no run goes on while a rollback timer is pending on the router the row names, whoever armed it.
+
+    Until it is confirmed the router can still take back what the run would
+    find done: a key the row would be told works, or a removal the row's key
+    would be forgotten for. A commit whose answer was lost may have armed
+    one. The answer names nobody: the row may only name the router.
+    """
+    return None if commit_confirm_state.blocking(instance_id) is None else Failure(COMMIT_CONFIRM_PENDING)
+
+
 def apply(service: VyOSService, actor: commit_confirm_state.Actor, decide: Decide) -> Tuple[Step, Step]:
     """Commit what ``decide`` asks for as one staged change of ``actor``, and confirm its rollback timer.
 
     Returns the commit step and the confirm step; both skipped when nothing
-    is to be sent. Waits for the router and for the database (staging), so it
+    is to be sent. A rollback timer pending on the router fails the commit
+    step before anything is decided, also when nothing would be sent
+    (``_timer_pending``). Waits for the router and for the database (staging), so it
     runs on a worker thread. The router's write lock is held from the read
     ``decide`` is given to the commit's end: what is sent is what that read
     asked for, staged on top of nobody's pending change on the same nodes
@@ -451,7 +467,7 @@ def apply(service: VyOSService, actor: commit_confirm_state.Actor, decide: Decid
     acting = commit_confirm_state.current_actor.set(actor)
     try:
         with device_keys.writing(service.config.instance_id):
-            config = read_config(service)
+            config = _timer_pending(service.config.instance_id) or read_config(service)
             if isinstance(config, Failure):
                 return _failed(COMMIT_STEP, config), Step(CONFIRM_STEP, SKIPPED)
             operations = decide(config)
@@ -568,6 +584,10 @@ async def provision(
     if isinstance(config, Failure):
         return [_failed(API_STEP, config), *unsent, Step(SSH_STEP, SKIPPED)], row
     api = Step(API_STEP, OK)
+    # Asked again under the router's write lock (``apply``); here so that no keypair is stored for a run that stops.
+    waiting = _timer_pending(row.instance_id)
+    if waiting is not None:
+        return [api, _failed(COMMIT_STEP, waiting), Step(CONFIRM_STEP, SKIPPED), Step(SSH_STEP, SKIPPED)], row
     wants_key = SSH in accepted and not row.custom_user
     private_key = _private_key(row) if wants_key or (test_ssh and not row.custom_user) else None
     if wants_key and private_key is None:

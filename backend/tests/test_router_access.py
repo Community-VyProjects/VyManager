@@ -822,10 +822,21 @@ def test_a_pending_leaf_beside_the_keys_blocks_only_the_removal_of_the_whole_use
     assert kept.id == earlier and [(operation.op, *operation.path) for operation in kept.operations or ()] == [FULL_NAME]
 
 
+UNPLACED = [{"op": "set", "path": ["no-such-node", "x"]}]
+
+
+def test_an_operation_of_the_run_that_cannot_be_placed_is_left_to_the_staging_when_nothing_is_pending(reached):
+    commit, _confirm = apply(reached, UNPLACED)
+
+    assert commit[:2] == ("failed", "not_staged") and commit[2]
+    assert reached.device.commits == [] and pending_ids() == []
+
+
 def test_an_operation_the_reference_tree_cannot_place_is_taken_to_touch(reached, monkeypatch):
+    # Whatever is pending, an operation that cannot be placed cannot be shown to be clear of it.
     stage_as(reached, BOB, DOMAIN)
 
-    assert apply(reached, [{"op": "set", "path": ["no-such-node", "x"]}])[0] == ("failed", "already_pending", None)
+    assert apply(reached, UNPLACED)[0] == ("failed", "already_pending", None)
 
     (change,) = candidate_state.pending_on(ROUTER)
     assert change.operations is not None
@@ -1209,3 +1220,104 @@ def test_a_removal_whose_answer_was_lost_is_finished_by_the_next_one(stored, eve
 
     assert remove(svc, events) is False
     assert len(svc.device.commits) == 1 and events == ["clear_key"]
+
+
+# ---------------------------------------------------------------------------
+# A rollback timer pending on the router
+# ---------------------------------------------------------------------------
+
+BLOCKED = [("api", "ok", None), ("commit", "failed", "commit_confirm_pending"), ("confirm", "skipped", None), ("ssh", "skipped", None)]
+
+
+def test_a_setup_whose_commit_answer_was_lost_is_not_finished_while_its_timer_is_pending(confirming, ssh, events):
+    confirming.device.commit_answer = unanswered(504)
+
+    steps, _configured, store = provision(confirming, row(), events, accepted=("ssh",))
+
+    assert steps[1] == ("commit", "failed", "outcome_unknown") and commit_confirm_state.blocking(ROW) is not None
+
+    # The router carried the commit out, timer and all. Until the timer is confirmed it can take the key back.
+    confirming.device.commit_answer = None
+    confirming.device.live = config(keys={KEY_NAME: held(store.keypair.public_key.split()[1])})
+    managed = row(username="vymanager", keypair=store.keypair)
+    events.clear()
+
+    steps, key_configured, _store = provision(confirming, managed, events, accepted=("ssh",))
+
+    assert steps == BLOCKED and key_configured is False
+    assert (events, ssh.logins, len(confirming.device.commits)) == ([], [], 1)
+
+    commit_confirm_state.clear(ROW)
+    steps, key_configured, _store = provision(confirming, managed, events, accepted=("ssh",))
+
+    assert steps == UNSENT + [("ssh", "ok", None)] and key_configured is True and events[-1] == "key_works"
+
+
+def test_a_removal_whose_commit_answer_was_lost_is_not_finished_while_its_timer_is_pending(confirming, events):
+    confirming.device.live = config(keys={KEY_NAME: held()})
+    confirming.device.commit_answer = unanswered(504)
+
+    assert remove(confirming, events) == ("outcome_unknown", None)
+    assert commit_confirm_state.blocking(ROW) is not None
+
+    confirming.device.commit_answer = None
+    confirming.device.live = config()
+
+    assert remove(confirming, events) == ("commit_confirm_pending", None)
+    assert events == [] and len(confirming.device.commits) == 1
+
+    commit_confirm_state.clear(ROW)
+
+    assert remove(confirming, events) is False and events == ["clear_key"]
+
+
+def test_a_timer_someone_else_armed_stops_a_run_that_would_send_nothing_and_names_nobody(reached, ssh, events):
+    keypair = router_access.Keypair(**router_access.generate_keypair(ROW))
+    reached.device.live = config(graphql={}, keys={KEY_NAME: held(keypair.public_key.split()[1])})
+    device_keys.note("inst-other", HOST, 443, "org-2")
+    device_keys.verified("inst-other")
+    acting = commit_confirm_state.current_actor.set(BOB)
+    commit_confirm_state.set_active("inst-other", 5)
+    commit_confirm_state.current_actor.reset(acting)
+    store = RowStore(events)
+
+    steps, left = asyncio.run(
+        router_access.provision(reached, row(keypair=keypair), ALICE, ("graphql", "ssh"), True, store, open_conn)
+    )
+
+    assert [(step.id, step.status, step.reason, step.detail) for step in steps] == [(*step, None) for step in BLOCKED]
+    assert left == row(keypair=keypair) and (events, ssh.logins, reached.device.checks) == ([], [], [])
+    assert remove(reached, events) == ("commit_confirm_pending", None) and events == []
+
+
+def test_no_keypair_is_stored_for_a_run_a_pending_timer_stops(reached, ssh, events):
+    commit_confirm_state.set_active(ROW, 5)
+
+    steps, _configured, store = provision(reached, row(), events)
+
+    assert steps == BLOCKED and (store.keypair, events, store.left) == (None, [], row())
+
+
+def test_a_timer_armed_while_the_run_waited_for_the_router_is_seen_under_its_write_lock(reached):
+    lock: Any = device_keys.write_lock(ROW)
+    decided = []
+    with lock:
+        commit_confirm_state.set_active(ROW, 5)
+
+    commit, _confirm = router_access.apply(reached, ALICE, lambda fresh: decided.append(fresh) or [])
+
+    assert (commit.status, commit.reason, decided) == ("failed", "commit_confirm_pending", [])
+
+
+def test_a_row_that_only_names_the_router_is_stopped_by_its_timer_and_told_nothing_more(stored):
+    """Its credentials were never answered: it learns that a timer is pending, not whose."""
+    svc = service()
+    device_keys.note(ROW, HOST, 443, "org-1")
+    device_keys.note("inst-other", HOST, 443, "org-2")
+    device_keys.verified("inst-other")
+    acting = commit_confirm_state.current_actor.set(BOB)
+    commit_confirm_state.set_active("inst-other", 5)
+    commit_confirm_state.current_actor.reset(acting)
+
+    assert apply(svc) == (("failed", "commit_confirm_pending", None), ("skipped", None))
+    assert (svc.device.reads, svc.device.checks, svc.device.commits) == (0, [], [])

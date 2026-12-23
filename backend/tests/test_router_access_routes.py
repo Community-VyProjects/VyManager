@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 
 import device_keys
 import router_access
+import commit_confirm_state
 import config_commits
 import session_vyos_service
 import vyos_service
@@ -734,6 +735,34 @@ def test_a_removal_whose_answer_was_lost_says_so_and_a_second_call_finishes_it(c
 
     assert second == {"success": True, "removed": False, "reason": None, "detail": None}
     assert len(lab.commits) == 1 and key_columns(database) == (None, None, None, None, False)
+
+
+@pytest.mark.parametrize("method", ["POST", "DELETE"])
+def test_a_rollback_timer_pending_on_the_router_stops_the_run_until_it_is_gone(client, database, lab, ssh, method):
+    """Also a run with nothing left to send: the router can still take back what it would find done."""
+    keypair = stored_keypair(database, sshUsername="vymanager")
+    on_router = config(graphql={}, keys={KEY_NAME: held(keypair["public_key"].split()[1])})
+    lab.live = on_router if method == "POST" else config()
+    assert call(client, "GET", headers=ADMIN).status_code == 200  # the row has reached its router
+    commit_confirm_state.set_active(ROW, 5)
+    before = key_columns(database)
+
+    answer = call(client, method, headers=ADMIN).json()
+
+    if method == "POST":
+        assert [(step["status"], step["reason"], step["detail"]) for step in answer["steps"]] == [
+            ("ok", None, None), ("failed", "commit_confirm_pending", None), ("skipped", None, None), ("skipped", None, None),
+        ]
+        assert (answer["key_configured"], answer["ssh_username"]) == (False, "vymanager")
+    else:
+        assert answer == {"success": False, "removed": False, "reason": "commit_confirm_pending", "detail": None}
+    assert key_columns(database) == before and untouched(database, lab) and ssh.logins == []
+
+    commit_confirm_state.clear(ROW)
+    answer = call(client, method, headers=ADMIN).json()
+
+    assert answer.get("success", answer.get("key_configured")) is True
+    assert key_columns(database)[4] is (method == "POST")
 
 
 def test_the_routes_are_part_of_the_application():
