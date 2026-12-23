@@ -555,9 +555,8 @@ ON_THIRD = {"eth2": ["10.20.0.5/24"]}
     # A routed source: a WAN that brings a default route of its own takes the answers with it.
     (ME, "10.20.0.5", {}, ON_THIRD, {}, router_setup.ROUTE_UNSAFE),
     (ME, "10.20.0.5", {"wan": PPPOE}, ON_THIRD, {}, router_setup.ROUTE_UNSAFE),
-    # One that has it already does not, and neither does one to a source with a route of its own.
+    # One that is there already and stays as it is does not.
     (ME, ADDRESS, {}, {"eth0": [f"{ADDRESS}/24"]}, {"interfaces": DHCP_THERE}, None),
-    (ME, "10.20.0.5", {}, ON_THIRD, {"protocols": {"static": {"route": {"192.0.2.0/24": {"next-hop": {"10.20.0.1": {}}}}}}}, None),
     # A routed source that the new LAN would take for a neighbour.
     ("10.0.0.77", ADDRESS, LAN_10, {"eth0": [f"{ADDRESS}/24"]}, {}, router_setup.SOURCE_LAN),
     # A neighbour on a third port is not touched by either.
@@ -571,6 +570,69 @@ def test_the_router_keeps_answering_on_the_same_way(source, reached, wanted, sho
     for version, expected in (("1.4", on_1_4), ("1.5", on_1_5)):
         found = refused(router(version, config(**made), connection, **shown), choice(**wanted))
         assert found == expected, version
+
+
+HOSTED = {
+    "interfaces": {"ethernet": {"eth0": {"address": f"{ADDRESS}/24"}, "eth1": {}}},
+    "protocols": {"static": {"route": {"0.0.0.0/0": {"next-hop": {GATEWAY: {}}}}}},
+}
+
+
+def _hosted(version: str, lan: Any = (), **ethernet: Any) -> router_setup.Router:
+    """A router a routed VyManager reaches on its static WAN; ``ethernet`` in place of a port's settings."""
+    ports = {**HOSTED["interfaces"]["ethernet"], **ethernet}
+    return router(
+        version, config(**{**HOSTED, "interfaces": {"ethernet": ports}}), OUTSIDE,
+        eth0=[f"{ADDRESS}/24"], eth1=list(lan),
+    )
+
+
+@pytest.mark.parametrize("version", VERSIONS)
+def test_a_hosted_router_that_keeps_its_wan_can_be_set_up(version):
+    """The usual case of a VyManager elsewhere: only IPv6 is new on the WAN, and the LAN port was unused."""
+    wan = router_setup.Wan(
+        "eth0", router_setup.WanMode.STATIC, address=IPv4Interface(f"{ADDRESS}/24"), gateway=GATEWAY,
+        name_servers=("9.9.9.9",), prefix_length=56,
+    )
+
+    for zones in (False, True):
+        assert refused(_hosted(version), choice(wan, zones=zones)) is None
+
+
+@pytest.mark.parametrize("ports, lan, changed", [
+    # The port was off: what it brings is not known.
+    ({"eth0": {"address": f"{ADDRESS}/24", "disable": {}}}, (), {}),
+    # A next hop may be on the LAN's present network.
+    ({"eth1": {"address": "192.168.1.1/24"}}, ("192.168.1.1/24",), {"lan_address": IPv4Interface("192.168.1.1/25")}),
+    ({"eth1": {"address": "dhcp"}}, ("192.168.9.20/24",), {}),
+    # A second address of the WAN goes.
+    ({"eth0": {"address": [f"{ADDRESS}/24", "203.0.113.9/24"]}}, (), {}),
+])
+def test_a_routed_source_needs_an_untouched_way_or_a_rollback_timer(ports, lan, changed):
+    assert refused(_hosted("1.4", lan, **ports), choice(STATIC, **changed)) == router_setup.ROUTE_UNSAFE
+    assert refused(_hosted("1.5", lan, **ports), choice(STATIC, **changed)) is None
+
+
+def test_the_same_address_moved_to_a_vlan_is_another_way():
+    moved = router_setup.Wan(
+        "eth0", router_setup.WanMode.STATIC, vlan=35, address=IPv4Interface(f"{ADDRESS}/24"), gateway=GATEWAY,
+        name_servers=("9.9.9.9",),
+    )
+    third = wan_access.ApiConnection(ME, "10.255.0.1")
+    on = router("1.4", config(**HOSTED), third, eth0=[f"{ADDRESS}/24"], eth1=[], dum0=["10.255.0.1/32"])
+
+    assert refused(on, choice(moved)) == router_setup.ROUTE_UNSAFE
+
+
+def test_a_pppoe_session_vymanager_uses_is_not_rewritten_without_a_rollback_timer():
+    made = config(interfaces={"ethernet": {"eth0": {}, "eth1": {}}, "pppoe": {"pppoe0": {"source-interface": "eth0"}}})
+    over = wan_access.ApiConnection(ME, "203.0.113.9")
+
+    def on(version):
+        return router(version, made, over, eth1=[], pppoe0=["203.0.113.9/32"])
+
+    assert refused(on("1.4"), choice(PPPOE)) == router_setup.CUT_OFF
+    assert refused(on("1.5"), choice(PPPOE)) is None
 
 
 def test_another_pages_network_is_not_told():

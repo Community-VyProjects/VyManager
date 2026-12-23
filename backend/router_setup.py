@@ -558,6 +558,9 @@ def _keeps(router: Router, choice: Choice, holder: Optional[str], reached: str) 
     wan = choice.wan
     if holder == choice.lan_port:
         return reached == str(choice.lan_address.ip)
+    if wan.mode is WanMode.PPPOE and holder == wan_name(router.config, wan):
+        # Another account restarts the session, which may bring another address.
+        return supports_commit_confirm(router.version)
     if holder not in (wan.port, wan.link):
         return True
     if holder != wan.link:
@@ -592,38 +595,31 @@ def _networks_after(router: Router, choice: Choice) -> List[Tuple[str, IPv4Netwo
     return found
 
 
-def _default_route_changes(router: Router, choice: Choice) -> bool:
-    """Whether the IPv4 default route may be another one: a DHCP or PPPoE WAN that is not there yet brings its own."""
-    wan, config = choice.wan, router.config
-    if _default_route(config, router.version, wan.gateway):
-        return True
-    if wan.mode is WanMode.DHCP:
-        link = _Link(config, router.version, wan.port, wan.vlan)
-        return "dhcp" not in wan_access.as_values(link.node.get("address"))
-    present = wan_access.as_dict(wan_access.as_dict(config.get("interfaces")).get("pppoe"))
-    return wan.mode is WanMode.PPPOE and wan_name(config, wan) not in present
+def _leaves_ipv4_routing(router: Router, choice: Choice) -> bool:
+    """Whether the setup sends nothing that could change how the router reaches an IPv4 source beyond its networks.
 
-
-def _has_own_route(config: Config, source: str) -> bool:
-    """Whether a static route beside the default one leads to the source."""
-    routes = wan_access.as_dict(
-        wan_access.as_dict(wan_access.as_dict(config.get("protocols")).get("static")).get("route"),
-    )
-    return any(ip_address(source) in IPv4Network(prefix) for prefix in routes if prefix != DEFAULT_ROUTE)
+    Not worked out from what is sent: a route depends on leases, sessions,
+    next hops and what is disabled. So the WAN has to stay as it is but for
+    IPv6, and the LAN port has to stay as it is or to have had no address.
+    """
+    wan = [*_wan_operations(router, choice), *_default_route(router.config, router.version, choice.wan.gateway)]
+    if any("ipv6" not in operation["path"] and "dhcpv6-options" not in operation["path"] for operation in wan):
+        return False
+    in_use = _ethernet(router.config, choice.lan_port).get("address") or router.shown.get(choice.lan_port)
+    return not in_use or not _lan_operations(router, choice)
 
 
 def _way_back(router: Router, choice: Choice, source: str) -> Optional[Refusal]:
-    """Why the router's answers to an IPv4 source would leave on another way than today, or None."""
+    """Why the router's answers to an IPv4 source would, or on a version without a rollback timer could, go another way."""
     before = _answers_on(_networks(router, set()), source)
     after = _answers_on(_networks_after(router, choice), source)
-    if before != after:
-        # On or off the LAN is sure to lose it, whatever the version. The rest is for the rollback timer.
-        if choice.lan_port in (before, after):
-            return Refusal(SOURCE_LAN, source)
-        changed = True
-    else:
-        changed = before is None and not _has_own_route(router.config, source) and _default_route_changes(router, choice)
-    return Refusal(ROUTE_UNSAFE, source) if changed and not supports_commit_confirm(router.version) else None
+    # On or off the LAN is sure to lose it, whatever the version. The rest is for the rollback timer.
+    if before != after and choice.lan_port in (before, after):
+        return Refusal(SOURCE_LAN, source)
+    if supports_commit_confirm(router.version):
+        return None
+    same = before == after and (before is not None or _leaves_ipv4_routing(router, choice))
+    return None if same else Refusal(ROUTE_UNSAFE, source)
 
 
 def _outside_zones(router: Router, choice: Choice) -> Optional[Refusal]:
