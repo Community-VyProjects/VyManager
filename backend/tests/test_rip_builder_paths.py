@@ -188,8 +188,43 @@ def test_mapper_classes_have_no_init_override():
 
 
 def test_redistribute_allowlist_matches_the_labs():
-    assert sorted(RipMapper("1.5").redistribute_protocols()) == LAB_REDISTRIBUTE_1_4
-    assert sorted(RipMapperV1_5("1.4").redistribute_protocols()) == sorted(LAB_REDISTRIBUTE_1_4 + ["nhrp"])
+    assert RipMapper("1.5").redistribute_protocol_list() == LAB_REDISTRIBUTE_1_4
+    assert RipMapperV1_5("1.4").redistribute_protocol_list() == sorted(LAB_REDISTRIBUTE_1_4 + ["nhrp"])
+
+
+def test_redistribute_allowlist_is_one_sorted_accessor():
+    """One sorted list under one name; the older accessors are gone."""
+    for version in ("1.4", "1.5"):
+        protocols = get_rip_mapper(version).redistribute_protocol_list()
+        assert protocols == sorted(protocols)
+    # The subclass inherits the shared class, so one check covers both.
+    for name in ("redistribute_protocols", "_require_redistribute"):
+        assert not hasattr(RipMapperV1_5, name), name
+    assert not hasattr(RipBatchBuilder, "_mapper")
+
+
+REDISTRIBUTE_GETTERS = [
+    ("get_redistribute", ()),
+    ("get_redistribute_metric", ("3",)),
+    ("get_redistribute_metric_delete", ()),
+    ("get_redistribute_route_map", ("RM",)),
+    ("get_redistribute_route_map_delete", ()),
+    ("get_redistribute_delete", ()),
+]
+
+
+def test_every_redistribute_getter_is_listed():
+    names = {name for name in dir(RipMapperV1_5) if name.startswith("get_redistribute")}
+    assert names == {name for name, _ in REDISTRIBUTE_GETTERS}
+
+
+@pytest.mark.parametrize("getter, args", REDISTRIBUTE_GETTERS, ids=[row[0] for row in REDISTRIBUTE_GETTERS])
+def test_redistribute_getters_check_the_mapper_list(monkeypatch, getter, args):
+    monkeypatch.setattr(RipMapper, "redistribute_protocol_list", lambda self: ["static"])
+    mapper = RipMapper("1.4")
+    assert getattr(mapper, getter)("static", *args)[:4] == BASE + ["redistribute", "static"]
+    with pytest.raises(ValueError, match="redistribute connected is not supported on this device"):
+        getattr(mapper, getter)("connected", *args)
 
 
 @pytest.mark.parametrize("version, expected", [
@@ -203,7 +238,7 @@ def test_capabilities_read_the_mapper_allowlist(version, expected):
 
 
 def test_capabilities_follow_the_mapper_not_the_version(monkeypatch):
-    monkeypatch.setattr(RipMapper, "redistribute_protocols", lambda self: frozenset({"bgp", "nhrp"}))
+    monkeypatch.setattr(RipMapper, "redistribute_protocol_list", lambda self: ["bgp", "nhrp"])
     caps = RipBatchBuilder("1.4").get_capabilities()
     assert caps["features"]["redistribute"]["protocols"] == ["bgp", "nhrp"]
 

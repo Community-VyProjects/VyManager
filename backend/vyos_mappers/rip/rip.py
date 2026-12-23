@@ -3,14 +3,15 @@
 The command tree is the same on VyOS 1.4 and 1.5 except ``redistribute nhrp``,
 which only 1.5 has (``rip_versions/v1_5.py``).
 """
-from typing import Any, Dict, FrozenSet, List
+from typing import Any, Dict, List
 from ..base import BaseFeatureMapper
 
 
 class RipMapper(BaseFeatureMapper):
     """Shared RIP paths for VyOS 1.4 and 1.5."""
 
-    _REDISTRIBUTE = frozenset({"babel", "bgp", "connected", "isis", "kernel", "ospf", "static"})
+    # protocols rip redistribute (both labs). nhrp is 1.5-only.
+    _REDISTRIBUTE = ("babel", "bgp", "connected", "isis", "kernel", "ospf", "static")
 
     # ========================================================================
     # Core
@@ -19,13 +20,14 @@ class RipMapper(BaseFeatureMapper):
     def _rip(self) -> List[str]:
         return ["protocols", "rip"]
 
-    def redistribute_protocols(self) -> FrozenSet[str]:
-        """``protocols rip redistribute`` sources on this device."""
-        return self._REDISTRIBUTE
+    def redistribute_protocol_list(self) -> List[str]:
+        """Sorted ``redistribute`` sources this device has."""
+        return sorted(self._REDISTRIBUTE)
 
-    def _require_redistribute(self, protocol: str) -> None:
-        if protocol not in self.redistribute_protocols():
+    def _redistribute(self, protocol: str) -> List[str]:
+        if protocol not in self.redistribute_protocol_list():
             raise ValueError(f"redistribute {protocol} is not supported on this device")
+        return self._rip() + ["redistribute", protocol]
 
     # ========================================================================
     # Global settings
@@ -230,28 +232,22 @@ class RipMapper(BaseFeatureMapper):
     # ========================================================================
 
     def get_redistribute(self, protocol: str) -> List[str]:
-        self._require_redistribute(protocol)
-        return self._rip() + ["redistribute", protocol]
+        return self._redistribute(protocol)
 
     def get_redistribute_metric(self, protocol: str, value: str) -> List[str]:
-        self._require_redistribute(protocol)
-        return self._rip() + ["redistribute", protocol, "metric", value]
+        return self._redistribute(protocol) + ["metric", value]
 
     def get_redistribute_metric_delete(self, protocol: str) -> List[str]:
-        self._require_redistribute(protocol)
-        return self._rip() + ["redistribute", protocol, "metric"]
+        return self._redistribute(protocol) + ["metric"]
 
     def get_redistribute_route_map(self, protocol: str, value: str) -> List[str]:
-        self._require_redistribute(protocol)
-        return self._rip() + ["redistribute", protocol, "route-map", value]
+        return self._redistribute(protocol) + ["route-map", value]
 
     def get_redistribute_route_map_delete(self, protocol: str) -> List[str]:
-        self._require_redistribute(protocol)
-        return self._rip() + ["redistribute", protocol, "route-map"]
+        return self._redistribute(protocol) + ["route-map"]
 
     def get_redistribute_delete(self, protocol: str) -> List[str]:
-        self._require_redistribute(protocol)
-        return self._rip() + ["redistribute", protocol]
+        return self._redistribute(protocol)
 
     # ========================================================================
     # Timers
