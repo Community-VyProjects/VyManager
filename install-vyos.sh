@@ -14,6 +14,9 @@
 # --defaults takes every detected or built-in value without asking. A value
 # that cannot be detected is still asked. Without it every value is asked.
 #
+# On a router with nothing set up it offers to set up the internet port and a
+# home network with DHCP too.
+#
 # Walks through SSH, HTTPS API, GraphQL, VyManager's own login user, and the
 # three containers.
 # Prints the exact set list and requires yes before commit; save.
@@ -686,6 +689,11 @@ ask_home_network() {
   LAN_NET="$2"
   LAN_FIRST="$3"
   LAN_LAST="$4"
+  # shellcheck disable=SC2086
+  if ! is_one_of "$LAN_PORT" $LINKED; then
+    warn "${LAN_PORT} has no cable. Connect a computer to it before you go on: the DHCP server"
+    warn "waits five minutes for one. After that, type: restart dhcp server"
+  fi
 }
 
 use_lease_dns() {
@@ -933,13 +941,6 @@ echo "  SSH, HTTPS API, GraphQL, VyManager's login user, then containers."
 echo "  Dest NAT publishes the UI. No firewall, source NAT, or zone-policy."
 echo
 
-FAMILY="$(detect_vyos_family)"
-prompt FAMILY "VyOS family (1.4 or 1.5)" "$FAMILY"
-case "$FAMILY" in
-  1.4|1.5) ;;
-  *) fail "Family must be 1.4 or 1.5" ;;
-esac
-
 HTTPS_PORT="$(https_port_now)"
 RAW_IPS="$(list_host_ips)"
 ROUTES="$(host_routes)"
@@ -959,6 +960,13 @@ if can_set_up; then
     DEFAULTS=1
   fi
 fi
+FAMILY="$(detect_vyos_family)"
+prompt FAMILY "VyOS family (1.4 or 1.5)" "$FAMILY"
+case "$FAMILY" in
+  1.4|1.5) ;;
+  *) fail "Family must be 1.4 or 1.5" ;;
+esac
+
 if exists_active container network "$NET_NAME"; then
   EXIST_P4="$("$CLI_API" returnActiveValues container network "$NET_NAME" prefix 2>/dev/null | tr -d "'" | tr -s '[:space:]' '\n' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+/' | head -n 1 || true)"
   [ -n "$EXIST_P4" ] || fail "container network vymanager has no IPv4 prefix"

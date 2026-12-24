@@ -383,10 +383,10 @@ def network_lines(proc) -> list:
 
 
 def test_a_blank_router_gets_a_wan_a_lan_with_dhcp_and_vymanager_on_the_lan(blank):
-    proc = blank.run(answers="\n\n\n\n\ny\n")
+    proc = blank.run(answers="\n\n\n\ny\n")
 
     assert proc.returncode == 0, proc.stderr
-    assert asked(proc) == ["VyOS family", SET_UP, WAN_ASKED, LAN_ASKED, LAN_ADDRESS_ASKED, CONFIRM]
+    assert asked(proc) == [SET_UP, WAN_ASKED, LAN_ASKED, LAN_ADDRESS_ASKED, CONFIRM]
     assert network_lines(proc) == [
         "set interfaces ethernet eth0 address dhcp",
         "set system name-server eth0",
@@ -403,6 +403,7 @@ def test_a_blank_router_gets_a_wan_a_lan_with_dhcp_and_vymanager_on_the_lan(blan
     assert "set nat destination rule 9000 destination address '192.168.1.1'" in shown
     assert "set nat destination rule 9000 inbound-interface name 'eth1'" in shown
     assert not [line for line in shown if "10.0.2.15" in line]
+    assert "eth1 has no cable." in proc.stdout
     assert "Connect a computer to eth1." in proc.stdout and "Open http://192.168.1.1:3000" in proc.stdout
 
 
@@ -438,7 +439,7 @@ def test_the_only_other_port_with_a_cable_is_the_default(blank):
     blank.ports(eth2="1")
     proc = blank.run("--defaults", answers="\nn\n")
 
-    assert asked(proc) == [SET_UP, CONFIRM]
+    assert asked(proc) == [SET_UP, CONFIRM] and "has no cable" not in proc.stdout
     assert "set interfaces ethernet eth2 address '192.168.1.1/24'" in listed(proc)
 
 
@@ -448,7 +449,7 @@ def test_the_home_network_moves_away_from_the_one_the_internet_side_is_on(blank)
     proc = blank.run("--defaults", answers="\nn\n")
 
     assert "set interfaces ethernet eth1 address '192.168.2.1/24'" in listed(proc)
-    proc = blank.run(answers="\n\n\n\n192.168.1.1/24\n")
+    proc = blank.run(answers="\n\n\n192.168.1.1/24\n")
     assert proc.returncode == 1 and "overlaps a network this router is on already" in proc.stderr
 
 
@@ -456,7 +457,7 @@ def test_the_home_network_moves_away_from_the_one_the_internet_side_is_on(blank)
     "192.168.1.1", "192.168.1.0/24", "192.168.1.255/24", "192.168.1.1/30", "8.8.8.8/24", "10.0.0.1/8", "x'y/24", "fd00::1/64",
 ])
 def test_an_address_that_cannot_be_the_home_networks_is_refused(blank, address):
-    proc = blank.run(answers=f"\n\n\n\n{address}\ny\n")
+    proc = blank.run(answers=f"\n\n\n{address}\ny\n")
 
     assert proc.returncode == 1 and "Not a private IPv4 address" in proc.stderr
     assert blank.sets == [] and blank.left_in_tmp == set()
@@ -464,7 +465,7 @@ def test_an_address_that_cannot_be_the_home_networks_is_refused(blank, address):
 
 @pytest.mark.parametrize("wan, lan, said", [("eth7", "", "No such port: eth7"), ("eth0", "eth0", "Not a free port: eth0")])
 def test_a_port_that_cannot_be_used_is_refused(blank, wan, lan, said):
-    proc = blank.run(answers=f"\n\n{wan}\n{lan}\n")
+    proc = blank.run(answers=f"\n{wan}\n{lan}\n")
 
     assert proc.returncode == 1 and said in proc.stderr and blank.sets == []
 

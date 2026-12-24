@@ -166,6 +166,11 @@ def test_the_install_pages_lead_with_the_defaults_command():
     readme = (ROOT / "README.md").read_text()
     vyos_page = (ROOT / "docs-site/docs/getting-started/install-vyos.md").read_text()
     docker_page = (ROOT / "docs-site/docs/getting-started/install-docker.md").read_text()
+    # A router with nothing set up is the one case where the questions are worth asking: which port is which.
+    before, blank = vyos_page.split("## A router with nothing set up\n")
+    blank, after = blank.split("\n## ", 1)
+    assert blank.count("vbash install-vyos.sh\n") == 1
+    vyos_page = before + after
     for page in (readme, vyos_page):
         assert "less install-vyos.sh\nvbash install-vyos.sh --defaults\n" in page
         assert "vbash install-vyos.sh\n" not in page
