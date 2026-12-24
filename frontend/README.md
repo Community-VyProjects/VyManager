@@ -103,7 +103,7 @@ class ServiceName {
   }
 }
 
-export const serviceName = new ServiceService();
+export const serviceName = new ServiceName();
 ```
 
 ### Using Services in Components
@@ -201,13 +201,13 @@ The frontend adapts to VyOS version capabilities:
 // Fetch capabilities from backend
 const capabilities = await service.getCapabilities();
 
-// Conditionally render features
-{capabilities.features.domain_group.supported && (
-  <SelectItem value="domain-group">Domain Group</SelectItem>
-)}
+// Show a control only where the router has the leaf
+{capabilities.features.interface_patterns && <InterfacePatterns />}
 
-// Filter options based on version
-const availableTypes = getAvailableGroupTypes(capabilities);
+// Offer only the options this version has
+{supportedGroupTypes(capabilities).map(({ type, message }) => (
+  <SelectItem key={type} value={type}>{t(`types.${message}`)}</SelectItem>
+))}
 ```
 
 **Pattern for Modals:**
@@ -222,12 +222,17 @@ const availableTypes = getAvailableGroupTypes(capabilities);
 The client throws when the router refuses a save, so the dialog stays open with the error. The page re-reads the config in `onSuccess`:
 
 ```typescript
-const handleCreate = async () => {
+import { caughtMessage } from "@/lib/api-error";
+
+const handleSubmit = async () => {
+  setSaving(true);
   try {
     await service.createSomething(data);
   } catch (err) {
     setError(caughtMessage(err, t("create.failed")));
     return;
+  } finally {
+    setSaving(false);
   }
   onOpenChange(false);
   onSuccess();
@@ -245,13 +250,18 @@ interface ModalProps {
 }
 
 export function Modal({ open, onOpenChange, onSuccess, capabilities }: ModalProps) {
-  const handleSubmit = async () => {
-    await service.doSomething();
-    onSuccess();
-    onOpenChange(false);
+  const t = useTranslations("feature");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  // handleSubmit as above
+
+  // Esc or a click outside must not close the dialog while it saves
+  const handleOpenChange = (next: boolean) => {
+    if (!next && saving) return;
+    onOpenChange(next);
   };
 
-  return <Dialog open={open} onOpenChange={onOpenChange}>...</Dialog>;
+  return <Dialog open={open} onOpenChange={handleOpenChange}>...</Dialog>;
 }
 ```
 

@@ -348,8 +348,12 @@ def test_config_reads_the_mapper_parse(monkeypatch):
     ("https://user:a@b:c@example.com/list.txt", "https://user:***@example.com/list.txt"),
     ("https://t0ken@example.com", "https://***@example.com"),
     ("HTTP://user:@example.com/x", "HTTP://user:***@example.com/x"),
-    ("https://example.com/user:pw@list.txt", "https://example.com/user:pw@list.txt"),
-    ("https://example.com?mail=a@b", "https://example.com?mail=a@b"),
+    # A password may hold `/`, `?` or `#`, so whatever stands before the last `@` is hidden.
+    ("https://user:pa/ss@example.com/x", "https://user:***@example.com/x"),
+    ("https://user:pa?ss@example.com/x", "https://user:***@example.com/x"),
+    ("https://user:pa#ss@example.com/x", "https://user:***@example.com/x"),
+    ("https://tok/en@example.com/x", "https://***@example.com/x"),
+    ("https://example.com/list.txt?a=1", "https://example.com/list.txt?a=1"),
 ])
 def test_config_masks_the_credentials_of_a_remote_url(monkeypatch, url, shown):
     tree = {"firewall": {"group": {"remote-group": {"R1": {"url": url}}}}}

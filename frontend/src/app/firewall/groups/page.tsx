@@ -480,7 +480,7 @@ export default function FirewallGroupsPage() {
                                 {group.members.length > 3 && (
                                   <Tooltip>
                                     <TooltipTrigger asChild>
-                                      <Badge variant="secondary" className="text-xs px-1.5 py-0 cursor-help">
+                                      <Badge tabIndex={0} variant="secondary" className="text-xs px-1.5 py-0 cursor-help">
                                         {t("page.more", { count: String(group.members.length - 3) })}
                                       </Badge>
                                     </TooltipTrigger>
@@ -527,6 +527,7 @@ export default function FirewallGroupsPage() {
                                   <Tooltip>
                                     <TooltipTrigger asChild>
                                       <Badge
+                                        tabIndex={0}
                                         variant="outline"
                                         className="text-xs px-1.5 py-0 border-dashed bg-muted/30 cursor-help"
                                       >

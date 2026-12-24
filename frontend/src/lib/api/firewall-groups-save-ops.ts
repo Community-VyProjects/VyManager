@@ -5,6 +5,7 @@ import type {
   GroupsConfigResponse,
   GroupType,
 } from "./types/firewall-groups";
+import { maskArchiveLocation } from "./system-save-ops";
 import { withPendingValue } from "../multi-value-pending";
 import { saveIssue, type SaveIssue } from "../save-issue";
 import { hasWhitespaceOrControl, quoteIn } from "../validators/config-value";
@@ -378,12 +379,6 @@ export const PROBLEM_FIELD: Record<GroupProblemKey, "name" | "description" | "me
   intervalInvalid: "interval",
 };
 
-/** What the config response shows in place of a URL's password or token. */
-const MASK = "***";
-
-/** The user part of an HTTP(S) URL: up to the last `@` before the path, query or fragment. */
-const USER_PART = /^https?:\/\/([^/?#]*)@/i;
-
 /** An HTTP(S) URL that names a host, as one CLI word. */
 function isGroupUrl(value: string): boolean {
   if (quoteIn(value) !== null || hasWhitespaceOrControl(value)) return false;
@@ -391,12 +386,9 @@ function isGroupUrl(value: string): boolean {
   return /^[^:]/.test(authority.slice(authority.lastIndexOf("@") + 1));
 }
 
-/** The password, or the bare token, is still the mask. */
+/** The password, or the bare token, is still the mask the config response shows. */
 function hasMaskedCredentials(url: string): boolean {
-  const user = USER_PART.exec(url)?.[1];
-  if (user === undefined) return false;
-  const colon = user.indexOf(":");
-  return user.slice(colon + 1) === MASK;
+  return /:\/\/.*@/.test(url) && maskArchiveLocation(url) === url;
 }
 
 const UNIT_SECONDS: Record<string, number> = { s: 1, m: 60, h: 3600, d: 86400, w: 604800 };
@@ -451,7 +443,7 @@ export function groupProblem(
     if (!a.url) return saveIssue("urlRequired");
     if (a.url !== b.url) {
       if (hasMaskedCredentials(a.url)) return saveIssue("urlMasked");
-      if (!isGroupUrl(a.url)) return saveIssue("urlInvalid", { value: a.url });
+      if (!isGroupUrl(a.url)) return saveIssue("urlInvalid", { value: maskArchiveLocation(a.url) });
     }
     const range = caps.ranges.remote_group_interval;
     if (range && a.interval && a.interval !== b.interval) return intervalIssue(a.interval, range);

@@ -348,6 +348,11 @@ describe("group save check", () => {
     for (const value of ["example.com/a", "ftp://example.com", "https://", "https:///a", "https://user:pw@/a", "https://:80/a", "https://example.com/a b", "https://example.com/'"]) {
       assert.equal(url(value, null), "urlInvalid", value);
     }
+    // The error line shows the URL without its password.
+    assert.deepEqual(problem(null, draft("remote-group", { url: "https://user:pw@/a" })), {
+      problem: "urlInvalid",
+      params: { value: "https://user:***@/a" },
+    });
   });
 
   it("takes an interval in seconds or units inside the served range", () => {

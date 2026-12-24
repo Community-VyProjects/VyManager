@@ -47,8 +47,8 @@ class GroupBatchRequest(BaseModel):
                 "operations": [
                     {"op": "set_address_group"},
                     {"op": "set_address_group_description", "value": "Internal networks"},
-                    {"op": "set_address_group_address", "value": "10.0.0.0/8"},
-                    {"op": "set_address_group_address", "value": "192.168.0.0/16"}
+                    {"op": "set_address_group_address", "value": "10.0.0.10"},
+                    {"op": "set_address_group_address", "value": "10.0.0.20-10.0.0.40"}
                 ]
             }
         }

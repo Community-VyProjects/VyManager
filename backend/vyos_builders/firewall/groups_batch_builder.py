@@ -13,6 +13,7 @@ from vyos_builders.base import BatchBuilder
 from vyos_builders.value_checks import (
     address_or_range,
     fqdn,
+    http_url,
     mac_address,
     port_or_range,
     prefix,
@@ -39,12 +40,9 @@ _GROUP_TYPES = (
 
 
 def _url(value: str) -> str:
-    """The lab leaf takes an HTTP(S) URL; the device's own validator checks the rest of it."""
-    if not re.match(r"https?://[^/]", value, re.IGNORECASE):
-        raise ValueError("url must start with http:// or https:// and name a host")
     if has_masked_credentials(value):
         raise ValueError("url holds the masked credentials; give the real ones")
-    return word("url", value)
+    return http_url("url", value)
 
 
 class FirewallGroupsBatchBuilder(BatchBuilder):
@@ -75,6 +73,19 @@ class FirewallGroupsBatchBuilder(BatchBuilder):
         if not re.fullmatch(self._m().name_pattern(group_type), name):
             raise ValueError(f"'{name}' is not a valid {group_type} name")
         return name
+
+    def _included(self, group_type: str, group_name: str, include_group: str) -> str:
+        """An included group's name; the device refuses a group that includes itself."""
+        if include_group == group_name:
+            raise ValueError(f"{group_type} {group_name} cannot include itself")
+        return self._name(group_type, include_group)
+
+    def _interface(self, value: str) -> str:
+        """An interface name or, on 1.4, a pattern (``eth*``). A leading ``!`` fails the commit."""
+        word("interface", value)
+        if value.startswith("!") or ("*" in value and not self._m().interface_patterns()):
+            raise ValueError(f"interface {value} is not an interface name this version takes")
+        return value
 
     def clear(self) -> None:
         """Clear all operations from the batch."""
@@ -135,7 +146,7 @@ class FirewallGroupsBatchBuilder(BatchBuilder):
     ) -> "FirewallGroupsBatchBuilder":
         """Include another address group."""
         path = self._m().get_address_group_include(
-            self._name("address-group", group_name), self._name("address-group", include_group)
+            self._name("address-group", group_name), self._included("address-group", group_name, include_group)
         )
         return self.add_set(path)
 
@@ -201,7 +212,8 @@ class FirewallGroupsBatchBuilder(BatchBuilder):
     ) -> "FirewallGroupsBatchBuilder":
         """Include another IPv6 address group."""
         path = self._m().get_ipv6_address_group_include(
-            self._name("ipv6-address-group", group_name), self._name("ipv6-address-group", include_group)
+            self._name("ipv6-address-group", group_name),
+            self._included("ipv6-address-group", group_name, include_group),
         )
         return self.add_set(path)
 
@@ -263,7 +275,7 @@ class FirewallGroupsBatchBuilder(BatchBuilder):
     ) -> "FirewallGroupsBatchBuilder":
         """Include another network group."""
         path = self._m().get_network_group_include(
-            self._name("network-group", group_name), self._name("network-group", include_group)
+            self._name("network-group", group_name), self._included("network-group", group_name, include_group)
         )
         return self.add_set(path)
 
@@ -329,7 +341,8 @@ class FirewallGroupsBatchBuilder(BatchBuilder):
     ) -> "FirewallGroupsBatchBuilder":
         """Include another IPv6 network group."""
         path = self._m().get_ipv6_network_group_include(
-            self._name("ipv6-network-group", group_name), self._name("ipv6-network-group", include_group)
+            self._name("ipv6-network-group", group_name),
+            self._included("ipv6-network-group", group_name, include_group),
         )
         return self.add_set(path)
 
@@ -387,7 +400,7 @@ class FirewallGroupsBatchBuilder(BatchBuilder):
     ) -> "FirewallGroupsBatchBuilder":
         """Include another port group."""
         path = self._m().get_port_group_include(
-            self._name("port-group", group_name), self._name("port-group", include_group)
+            self._name("port-group", group_name), self._included("port-group", group_name, include_group)
         )
         return self.add_set(path)
 
@@ -435,7 +448,7 @@ class FirewallGroupsBatchBuilder(BatchBuilder):
     ) -> "FirewallGroupsBatchBuilder":
         """Add interface to interface group."""
         path = self._m().get_interface_group_interface(
-            self._name("interface-group", group_name), word("interface", interface)
+            self._name("interface-group", group_name), self._interface(interface)
         )
         return self.add_set(path)
 
@@ -453,7 +466,7 @@ class FirewallGroupsBatchBuilder(BatchBuilder):
     ) -> "FirewallGroupsBatchBuilder":
         """Include another interface group."""
         path = self._m().get_interface_group_include(
-            self._name("interface-group", group_name), self._name("interface-group", include_group)
+            self._name("interface-group", group_name), self._included("interface-group", group_name, include_group)
         )
         return self.add_set(path)
 
@@ -511,7 +524,7 @@ class FirewallGroupsBatchBuilder(BatchBuilder):
     ) -> "FirewallGroupsBatchBuilder":
         """Include another MAC group."""
         path = self._m().get_mac_group_include(
-            self._name("mac-group", group_name), self._name("mac-group", include_group)
+            self._name("mac-group", group_name), self._included("mac-group", group_name, include_group)
         )
         return self.add_set(path)
 

@@ -318,7 +318,6 @@ export function GroupModal({ open, onOpenChange, onSuccess, group, config, capab
                 id="group-description"
                 value={draft.description}
                 onChange={(e) => set({ description: e.target.value })}
-                placeholder={tc("optionalDescription")}
               />
               {fieldError("description")}
             </div>

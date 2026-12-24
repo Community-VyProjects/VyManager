@@ -183,6 +183,7 @@ def test_values_the_lab_takes(version, op, value):
     ("set_port_group_port", "80,443"),
     ("set_port_group_port", "!80"),
     ("set_interface_group_interface", "eth0 eth1"),
+    ("set_interface_group_interface", "!eth0"),
     ("set_mac_group_mac", "00-11-22-33-44-55"),
     ("set_mac_group_mac", "!00:11:22:33:44:55"),
     ("set_domain_group_address", "*.example.com"),
@@ -208,7 +209,7 @@ def test_remote_interval_the_lab_refuses(value):
         _set("1.5", "set_remote_group_interval", "G1", value)
 
 
-@pytest.mark.parametrize("value", ["ftp://a.example/x", "a.example/x", "http:///x", "http://a.example/x y", "", "https://u:***@a.example/x", "https://***@a.example"])
+@pytest.mark.parametrize("value", ["ftp://a.example/x", "a.example/x", "http:///x", "https://user@/x", "https://:8080/x", "http://a.example/x y", "", "https://u:***@a.example/x", "https://***@a.example"])
 def test_remote_url_the_lab_refuses(value):
     with pytest.raises(ValueError, match="url"):
         _set("1.5", "set_remote_group_url", "G1", value)
@@ -234,6 +235,32 @@ def test_group_names_follow_what_the_lab_commits(op, good, bad):
     for name in bad:
         with pytest.raises(ValueError, match="is not a valid"):
             _set("1.4", op, name)
+
+
+def test_an_interface_pattern_is_a_1_4_member_only():
+    _set("1.4", "set_interface_group_interface", "G1", "eth*")
+    with pytest.raises(ValueError, match="eth"):
+        _set("1.5", "set_interface_group_interface", "G1", "eth*")
+
+
+@pytest.mark.parametrize("group", [
+    "address_group", "ipv6_address_group", "network_group", "ipv6_network_group",
+    "port_group", "interface_group", "mac_group",
+])
+def test_a_group_cannot_include_itself(group):
+    with pytest.raises(ValueError, match="cannot include itself"):
+        _set("1.4", f"set_{group}_include", "G1", "G1")
+
+
+@pytest.mark.parametrize("op, value, text", [
+    ("set_address_group_address", "10.0.0.256", "address must be an IPv4 address or range"),
+    ("set_network_group_network", "10.0.0.1/24", "network must be an IPv4 prefix with no host bits set"),
+    ("set_port_group_port", "80,443", "port must be a port from 1 to 65535, a port range or a service name"),
+])
+def test_a_refusal_names_the_forms_the_leaf_takes(op, value, text):
+    with pytest.raises(ValueError) as refused:
+        _set("1.5", op, "G1", value)
+    assert str(refused.value) == text
 
 
 def test_a_delete_takes_a_stored_value_as_it_is():

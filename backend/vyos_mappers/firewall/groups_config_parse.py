@@ -3,10 +3,11 @@
 Mappers own the VyOS tree. Routers call parse_config and do not walk it.
 """
 
-import re
 from typing import Any, Dict, List, Optional
 
-from ..system.archive_location import MASKED_SECRET
+# The one URL credential mask: the user part runs to the last `@`, so a password
+# holding `/`, `?` or `#` is never shown.
+from ..system.archive_location import mask_archive_location as mask_url
 
 # (response key, group type, member leaf, has include)
 _GROUP_SECTIONS = (
@@ -30,24 +31,9 @@ _DYNAMIC_NODES = {
 }
 
 
-# The user part of an HTTP(S) URL ends at the last `@` before the path, query or fragment.
-_USER_PART = re.compile(r"^(https?://)([^/?#]*)@", re.IGNORECASE)
-
-
-def mask_url(url: str) -> str:
-    """The URL with its credentials replaced: ``https://user:***@host``, or
-    ``https://***@host`` when the user part is a bare token."""
-    match = _USER_PART.match(url)
-    if not match:
-        return url
-    user, colon, _password = match.group(2).partition(":")
-    masked = f"{user}:{MASKED_SECRET}" if colon else MASKED_SECRET
-    return f"{match.group(1)}{masked}@{url[match.end():]}"
-
-
 def has_masked_credentials(url: str) -> bool:
     """Whether the URL is one ``mask_url`` returned for a URL with credentials."""
-    return bool(_USER_PART.match(url)) and mask_url(url) == url
+    return "@" in url.partition("://")[2] and mask_url(url) == url
 
 
 def _dict(value: Any) -> dict:
