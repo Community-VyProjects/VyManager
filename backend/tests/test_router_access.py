@@ -15,6 +15,7 @@ from fastapi import HTTPException
 import candidate_state
 import commit_confirm_state
 import config_commits
+import config_revisions
 import device_keys
 import router_access
 import ssh_key_manager
@@ -699,6 +700,32 @@ def apply(svc, operations=None) -> Any:
     return (commit.status, commit.reason, commit.detail), (confirm.status, confirm.reason)
 
 
+def test_a_change_of_another_page_is_filed_under_it_and_its_timer_is_left_to_the_caller(reached, history, monkeypatch):
+    """``commit_change``: what the first-run setup commits with. It decides from the router as it is now."""
+    staged = []
+    execute = reached.execute_batch
+
+    def staging(changes):
+        staged.append((candidate_state.staging_feature.get(), config_revisions.base.get()))
+        return execute(changes)
+
+    monkeypatch.setattr(reached, "execute_batch", staging)
+    page = config_revisions.base.set("the revision a page was built from")
+    try:
+        outcome = router_access.commit_change(reached, ALICE, lambda config: GRAPHQL_OPS, "router-setup")
+        nothing = router_access.commit_change(reached, ALICE, lambda config: [], "router-setup")
+        why = router_access.Failure("cut_off", "eth0: 192.0.2.1")
+        refused = router_access.commit_change(reached, ALICE, lambda config: why, "router-setup")
+        assert config_revisions.base.get() == "the revision a page was built from"
+    finally:
+        config_revisions.base.reset(page)
+
+    assert staged == [("router-setup", None)]
+    assert isinstance(outcome, vyos_service.StagedCommit) and outcome.committed and outcome.confirm_until is None
+    assert (nothing, refused) == (None, why)
+    assert reached.device.commits == [GRAPHQL_OPS] and pending_ids() == [] and len(history) == 1
+
+
 def test_nothing_to_send_is_nothing_staged(reached, history):
     assert apply(reached, []) == (("skipped", None, None), ("skipped", None))
     assert (reached.device.checks, reached.device.commits, pending_ids(), history) == ([], [], [], [])
@@ -1149,7 +1176,7 @@ def test_a_failed_confirm_skips_the_login_for_a_key_the_router_is_taking_back(co
 
 
 # ---------------------------------------------------------------------------
-# One run per instance
+# One run per router
 # ---------------------------------------------------------------------------
 
 
@@ -1172,9 +1199,22 @@ def test_a_run_that_fails_lets_the_next_one_start():
         assert afterwards is True
 
 
+def test_a_run_holds_up_one_for_another_row_of_the_same_router():
+    for instance_id, host in ((ROW, HOST), ("inst-beside", HOST), ("inst-elsewhere", "192.0.2.99")):
+        device_keys.note(instance_id, host, 443, "org-1")
+    with router_access.exclusive(ROW), router_access.exclusive("inst-beside") as beside:
+        with router_access.exclusive("inst-elsewhere") as elsewhere:
+            assert (beside, elsewhere) == (False, True)
+    with router_access.exclusive("inst-beside") as afterwards:
+        assert afterwards is True
+
+
 def test_a_run_that_was_not_started_fails_its_first_step_with_busy():
-    assert [(step.id, step.status, step.reason) for step in router_access.busy_steps()] == [
+    assert [(step.id, step.status, step.reason) for step in router_access.busy_steps(["graphql"])] == [
         ("api", "failed", "busy"), ("commit", "skipped", None), ("confirm", "skipped", None), ("ssh", "skipped", None),
+    ]
+    assert [step.id for step in router_access.busy_steps(["own_certificate"])] == [
+        "api", "commit", "confirm", "own_certificate", "ssh",
     ]
 
 

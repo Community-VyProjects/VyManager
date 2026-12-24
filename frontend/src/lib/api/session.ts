@@ -72,7 +72,7 @@ export interface ApiCertificate {
 }
 
 /** A change the router's setup can make. */
-export type RouterAccessChangeId = "graphql" | "ssh" | "wan";
+export type RouterAccessChangeId = "graphql" | "own_certificate" | "ssh" | "wan";
 
 /** Why a step of the router's setup failed. */
 export type RouterAccessReason =
@@ -94,6 +94,8 @@ export type RouterAccessReason =
   | "wan_no_room"
   | "wan_cut_off"
   | "wan_source_unknown"
+  | "certificate_not_presented"
+  | "not_saved"
   | "instance_changed"
   | "busy";
 
@@ -107,7 +109,10 @@ export interface RouterAccessChange {
   id: RouterAccessChangeId;
   /** False: the router already holds it. */
   needed: boolean;
-  /** The set commands as text; none for a change that is not needed, nor for `wan`, whose commands follow the choice. */
+  /**
+   * The set commands as text; none for a change that is not needed, nor for `wan`, whose commands follow the
+   * choice, nor for an `own_certificate` the router has already but that is not saved yet.
+   */
   commands: string[];
 }
 
@@ -158,7 +163,8 @@ export type RouterAccessRequest = Record<Exclude<RouterAccessChangeId, "wan">, b
   wan: RouterAccessWanLimit | null;
 };
 
-export type RouterAccessStepId = "api" | "commit" | "confirm" | "ssh";
+/** `own_certificate` waits for the new certificate, saves the config and moves the pin. */
+export type RouterAccessStepId = "api" | "commit" | "confirm" | "own_certificate" | "ssh";
 
 export interface RouterAccessStep extends RouterAccessFailure {
   id: RouterAccessStepId;
@@ -166,7 +172,7 @@ export interface RouterAccessStep extends RouterAccessFailure {
 }
 
 export interface RouterAccessResult {
-  /** The four steps, in the order they ran. */
+  /** The steps in the order they ran; `own_certificate` only when it was asked for. */
   steps: RouterAccessStep[];
   key_configured: boolean;
   /**

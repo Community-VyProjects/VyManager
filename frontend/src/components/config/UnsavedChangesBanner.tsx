@@ -11,7 +11,6 @@ import { Button } from "@/components/ui/button";
 import { apiClient } from "@/lib/api/client";
 import { configService, type ConfigDiff, type CommitConfirmStatus } from "@/lib/api/config";
 import { ConfigDiffModal } from "./ConfigDiffModal";
-import { discardKeepsHttpsChanges } from "./discard-kept";
 import {
   commitConfirmActionKey,
   commitConfirmAsks,
@@ -391,7 +390,7 @@ export function UnsavedChangesBanner({ configDiff, commitConfirm }: UnsavedChang
             {/* One description: a second one would share its id and not be read out. */}
             <AlertDialogDescription className="space-y-2">
               <span className="block">{t("banner.discardDescription")}</span>
-              {discardKeepsHttpsChanges(diff) && <span className="block">{t("banner.discardKeepsHttps")}</span>}
+              {diff.discard_keeps && <span className="block">{t("banner.discardKeepsHttps")}</span>}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

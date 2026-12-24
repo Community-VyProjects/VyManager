@@ -22,13 +22,15 @@ from datetime import datetime, timedelta, timezone
 import asyncpg
 import json
 import os
-from vyos_service import VyOSService, VyOSDeviceConfig, certificate_refused
-from session_vyos_service import mark_changed, retire_marked
+from vyos_service import certificate_refused
+from session_vyos_service import instance_service, mark_changed, retire_marked
+from middleware.session import SERVICE_SELECT, service_instance
 from utils import api_cert
 from utils.ssh import forget_replaced_router_pin
 from session_cookie import get_session_cookie, verify_session_cookie
 import appliance_mode
 import commit_confirm_state
+import device_keys
 from fastapi_permissions import reject_read_only_token, require_super_admin
 from managed_instance import UNCHANGED, managed_instance, write_ssh_key
 from rbac_permissions import is_super_admin
@@ -355,6 +357,7 @@ async def connect_to_instance(request: Request, body: ConnectRequest):
         # NOT one handler-wide transaction: the reachability test below
         # is a blocking network call and must not pin a pooled
         # connection idle-in-transaction.
+        row_read = device_keys.read_time()
         async with org_unit_of_work(request) as conn:
             # Check if user is site-level ADMIN
             user_site_role = await conn.fetchval(
@@ -369,11 +372,8 @@ async def connect_to_instance(request: Request, body: ConnectRequest):
             if user_site_role == "ADMIN":
                 # ADMIN can access any instance - no instance role check needed
                 instance = await conn.fetchrow(
-                    """
-                    SELECT i.id, i.name, i.host, i.port, i."siteId", i."isActive",
-                           i."apiKey", i.protocol, i."verifySsl", i."vyosVersion", i.timeout,
-                           s.name as site_name,
-                           'ADMIN' as role
+                    f"""
+                    SELECT {SERVICE_SELECT}, s.name as site_name, s."orgId" as org_id
                     FROM instances i
                     JOIN sites s ON i."siteId" = s.id
                     WHERE i.id = $1
@@ -383,20 +383,14 @@ async def connect_to_instance(request: Request, body: ConnectRequest):
             else:
                 # VIEWER users need explicit instance-level role assignment
                 instance = await conn.fetchrow(
-                    """
-                    SELECT i.id, i.name, i.host, i.port, i."siteId", i."isActive",
-                           i."apiKey", i.protocol, i."verifySsl", i."vyosVersion", i.timeout,
-                           s.name as site_name,
-                           uir.role as role
+                    f"""
+                    SELECT {SERVICE_SELECT}, s.name as site_name, s."orgId" as org_id
                     FROM instances i
                     JOIN sites s ON i."siteId" = s.id
                     JOIN user_instance_roles uir
                         ON (uir."instanceId" = i.id OR uir."siteId" = i."siteId")
                         AND uir."userId" = $1
                     WHERE i.id = $2
-                    ORDER BY CASE uir.role
-                        WHEN 'ADMIN' THEN 3 WHEN 'OPERATOR' THEN 2 WHEN 'VIEWER' THEN 1 ELSE 0
-                    END DESC
                     LIMIT 1
                     """,
                     user_id,
@@ -409,30 +403,21 @@ async def connect_to_instance(request: Request, body: ConnectRequest):
                 detail="Instance not found or you don't have permission to access it",
             )
 
-        if not instance["isActive"]:
+        if not instance["is_active"]:
             raise HTTPException(
                 status_code=400,
-                detail=f"Instance '{instance['name']}' is not active",
+                detail=f"Instance '{instance['instance_name']}' is not active",
             )
 
-        # Test the connection to VyOS before creating session
+        # Test the connection to VyOS before creating session, with the service the session will use
         try:
-            device_config = VyOSDeviceConfig(
-                hostname=instance["host"],
-                apikey=instance["apiKey"],
-                version=instance["vyosVersion"],
-                protocol=instance["protocol"],
-                port=instance["port"],
-                verify=api_cert.verify_for(
-                    instance["id"], instance["host"], instance["port"], instance["protocol"], instance["verifySsl"],
-                ),
-                timeout=instance.get("timeout") or 10,
-            )
-            vyos_service = VyOSService(device_config)
+            vyos_service = instance_service(service_instance(instance, row_read), instance["org_id"])
+            # Read afresh: a config the service kept says nothing about the connection (this will
+            # raise exception if connection fails)
+            await run_in_threadpool(vyos_service.get_full_config, refresh=True)
 
-            # Test connection by fetching config (this will raise exception if connection fails)
-            await run_in_threadpool(vyos_service.get_full_config)
-
+        except HTTPException:
+            raise  # the instance was edited meanwhile
         except ValueError as e:
             # get_full_config raises ValueError with the VyOS reply text (a
             # rejected API key, an unparsable config), which the operator needs.
@@ -482,11 +467,11 @@ async def connect_to_instance(request: Request, body: ConnectRequest):
 
         return ApiResponse(
             success=True,
-            message=f"Connected to instance '{instance['name']}'",
+            message=f"Connected to instance '{instance['instance_name']}'",
             data={
                 "instance_id": instance_id,
-                "instance_name": instance["name"],
-                "site_id": instance["siteId"],
+                "instance_name": instance["instance_name"],
+                "site_id": instance["site_id"],
                 "site_name": instance["site_name"],
                 "host": instance["host"],
                 "port": instance["port"],

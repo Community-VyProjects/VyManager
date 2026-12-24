@@ -434,10 +434,21 @@ export function InstanceModal({
                   />
 
                   {/* Pinned only where no CA vouches for the certificate: HTTPS with "Verify SSL" off, as saved. */}
-                  {isAdmin && existing && existing.protocol === "https" && !existing.verify_ssl && (
+                  {isAdmin && existing && current && existing.protocol === "https" && !existing.verify_ssl && (
                     <div className="border-t pt-4 space-y-3">
                       <p className="text-sm font-medium">{t("apiCertificate.title")}</p>
-                      <ApiCertificatePin key={existing.id} instanceId={existing.id} instanceName={existing.name} />
+                      <ApiCertificatePin
+                        key={existing.id}
+                        instanceId={existing.id}
+                        instanceName={existing.name}
+                        setupBlocked={
+                          setupFieldsUnsaved(current, draft)
+                            ? t("routerAccess.saveFirst")
+                            : existing.is_active
+                              ? null
+                              : t("routerAccess.activateFirst")
+                        }
+                      />
                     </div>
                   )}
                 </TabsContent>

@@ -23,6 +23,7 @@ from trusted_origins import DEFAULT_FRONTEND_URL
 
 # Import routers
 from routers.session import session as session_router
+from routers.router_setup import router_setup as router_setup_router
 from routers.session import router_access as router_access_router
 from routers.interfaces import ethernet, dummy, bonding, bridge, geneve, input, l2tpv3, loopback, macsec, openvpn, pppoe, pseudo_ethernet, sstpc, tunnel, virtual_ethernet, vpp, vti, wireless, wwan
 from routers.firewall import groups
@@ -438,6 +439,7 @@ async def get_permissions(request: Request) -> dict:
 # Include routers
 app.include_router(session_router.router)
 app.include_router(router_access_router.router)
+app.include_router(router_setup_router.router)
 app.include_router(ethernet.router)
 app.include_router(dummy.router)
 app.include_router(bonding.router)

@@ -23,6 +23,19 @@ Until the table has been read, and while it is read again after a restore, a
 connection that would need a pin is refused: a certificate accepted then
 could be another than the one pinned, and would not be kept.
 
+VyManager can give a router a certificate of its own (``own_certificate``).
+Until that is done either certificate can be the one presented: the router
+swaps them some seconds after it took the commit, and takes the change back
+when a rollback timer runs out. ``replace`` names the new certificate before it
+is sent, and from then on each of the two is accepted at the router's address
+where the other is pinned, and becomes the pin. ``finish_replacing`` ends that:
+only the new one is accepted then. A third certificate is refused all along,
+so the pin only ever moves to the certificate VyManager made. Instance rows
+with the same address move with it. Another router never does, also not one
+that presents the same certificate (a clone of the same installed VM). A
+replacement that was never finished is forgotten when the process ends; the
+certificate last presented is the one pinned then.
+
 A pin goes only when a site admin resets it, for the address the instance is
 at then (``forget``). A move to another address or a delete drops nothing here:
 a request that read the instance's row before still connects to the address it
@@ -37,6 +50,7 @@ import logging
 import ssl
 import threading
 import warnings
+from dataclasses import dataclass
 from typing import Any, Dict, Optional, Tuple, Union, cast
 
 import asyncpg
@@ -44,6 +58,7 @@ import requests
 import urllib3
 from requests.adapters import HTTPAdapter
 
+import device_keys
 from ordered_writes import OrderedWrites
 
 logger = logging.getLogger(__name__)
@@ -89,6 +104,8 @@ class ApiCertificateRefused(ssl.SSLCertVerificationError):
 _lock = threading.Lock()
 _pins: Dict[Endpoint, str] = {}
 _contexts: Dict[Endpoint, "_PinnedContext"] = {}
+# The replacements that are not finished, by the router's address (``_router``).
+_replacements: Dict[str, "_Replacement"] = {}
 # False until the table was read, and again while it is read anew: nothing is accepted meanwhile.
 _loaded = False
 _writes = OrderedWrites("API certificate pins")
@@ -100,10 +117,47 @@ _retry: Optional[asyncio.Task] = None
 _load = 0
 
 
+@dataclass(frozen=True)
+class _Replacement:
+    """A router's certificate being replaced: the fingerprints of the one it had and of the new one."""
+
+    old: str
+    new: str
+
+
 def fingerprint(der: bytes) -> str:
     """The SHA-256 fingerprint of a certificate as ``openssl x509 -fingerprint -sha256`` prints it."""
     digest = hashlib.sha256(der).hexdigest().upper()
     return ":".join(digest[at:at + 2] for at in range(0, len(digest), 2))
+
+
+def _pin(endpoint: Endpoint, presented: str) -> Any:
+    """Pin a certificate and queue the write of its row; call with ``_lock`` held.
+
+    Under the lock, so the writes are queued in the order memory was changed.
+    Returns what ``_writes.warn`` takes once the lock is let go.
+    """
+    _pins[endpoint] = presented
+
+    async def write(pool: Any) -> None:
+        async with pool.acquire() as conn:
+            try:
+                # Memory is the authority, so whatever row is there is not one this process stands by.
+                await conn.execute(
+                    """
+                    INSERT INTO api_certificate_pins ("instanceId", host, port, fingerprint)
+                    VALUES ($1, $2, $3, $4)
+                    ON CONFLICT ("instanceId", host, port)
+                    DO UPDATE SET fingerprint = EXCLUDED.fingerprint, "createdAt" = CURRENT_TIMESTAMP
+                    """,
+                    *endpoint,
+                    presented,
+                )
+            except asyncpg.ForeignKeyViolationError:
+                # The instance was deleted since the row that led here was read: no row to keep.
+                logger.info("No API certificate pin kept for instance %s: it was deleted", endpoint[0])
+
+    return _writes.schedule(write)
 
 
 def _check(endpoint: Endpoint, der: Optional[bytes]) -> None:
@@ -116,33 +170,19 @@ def _check(endpoint: Endpoint, der: Optional[bytes]) -> None:
         if not _loaded:
             raise ApiCertificateRefused(NOT_LOADED)
         pinned = _pins.get(endpoint)
-        if pinned is None:
-            _pins[endpoint] = presented
-
-            async def write(pool: Any) -> None:
-                async with pool.acquire() as conn:
-                    try:
-                        # Memory had no pin, so whatever row is there is not one this process stands by.
-                        await conn.execute(
-                            """
-                            INSERT INTO api_certificate_pins ("instanceId", host, port, fingerprint)
-                            VALUES ($1, $2, $3, $4)
-                            ON CONFLICT ("instanceId", host, port)
-                            DO UPDATE SET fingerprint = EXCLUDED.fingerprint, "createdAt" = CURRENT_TIMESTAMP
-                            """,
-                            *endpoint,
-                            presented,
-                        )
-                    except asyncpg.ForeignKeyViolationError:
-                        # The instance was deleted since the row that led here was read: no row to keep.
-                        logger.info("No API certificate pin kept for instance %s: it was deleted", endpoint[0])
-
-            # Under the lock, so the writes are queued in the order memory was changed.
-            not_queued = _writes.schedule(write)
+        replacement = _replacement_at(endpoint)
+        # The other certificate of a replacement that is not finished.
+        swapped = (
+            replacement is not None and presented != pinned and presented in (replacement.old, replacement.new)
+        )
+        if pinned is None or swapped:
+            not_queued = _pin(endpoint, presented)
     _writes.warn(not_queued)
     instance_id, host, port = endpoint
     if pinned is None:
         logger.info("Pinned the API certificate of instance %s at %s:%s", instance_id, host, port)
+    elif swapped:
+        logger.info("Pinned the other certificate of a replacement of instance %s at %s:%s", instance_id, host, port)
     elif pinned != presented:
         logger.warning("API certificate rejected for instance %s at %s:%s", instance_id, host, port)
         raise ApiCertificateRefused(CHANGED)
@@ -249,6 +289,83 @@ def pinned(instance_id: str, host: str, port: Any) -> Optional[str]:
     """The fingerprint pinned for this instance at this endpoint, or None (also while not ``loaded``)."""
     with _lock:
         return _pins.get((instance_id, host, int(port)))
+
+
+def endpoint_of(verify: TlsVerify) -> Optional[Endpoint]:
+    """The endpoint a device config's ``verify`` checks the pin of, or None when it pins nothing."""
+    return verify.endpoint if isinstance(verify, _PinnedContext) else None
+
+
+def _router(endpoint: Endpoint) -> str:
+    """The address the endpoint is at, the same for every instance row that names it."""
+    _instance_id, host, port = endpoint
+    return device_keys.device_key(host, port)
+
+
+def _replacement_at(endpoint: Endpoint) -> Optional[_Replacement]:
+    """The unfinished replacement one of whose certificates is pinned here; call with ``_lock`` held."""
+    replacement = _replacements.get(_router(endpoint))
+    if replacement is not None and _pins.get(endpoint) in (replacement.old, replacement.new):
+        return replacement
+    return None
+
+
+def replace(endpoint: Endpoint, new: str) -> bool:
+    """The certificate with this fingerprint is about to be sent to the router at ``endpoint``.
+
+    Until ``finish_replacing``, it and the one pinned now are both accepted at
+    this address. False, and nothing changes, when none is pinned here. A
+    replacement begun before at this address is dropped for this one.
+    """
+    with _lock:
+        old = _pins.get(endpoint)
+        if old is None:
+            return False
+        _replacements[_router(endpoint)] = _Replacement(old, new)
+        return True
+
+
+def cancel_replacing(endpoint: Endpoint, new: str) -> None:
+    """The certificate ``replace`` named was not taken by the router: only the old one is accepted again."""
+    with _lock:
+        replacement = _replacements.get(_router(endpoint))
+        if replacement is not None and replacement.new == new:
+            del _replacements[_router(endpoint)]
+
+
+def replacing(endpoint: Endpoint) -> bool:
+    """Whether the certificate pinned here is one of a replacement that is not finished."""
+    with _lock:
+        return _replacement_at(endpoint) is not None
+
+
+def presents_new(endpoint: Endpoint) -> bool:
+    """Whether the router presented the new certificate of a replacement last."""
+    with _lock:
+        replacement = _replacement_at(endpoint)
+        return replacement is not None and _pins[endpoint] == replacement.new
+
+
+def finish_replacing(endpoint: Endpoint) -> bool:
+    """End the replacement at this address, once the router presents the new certificate and keeps it.
+
+    From here on only the new one is accepted, also by the other instance rows
+    at this address that still have the old one pinned. False, and nothing is
+    done, while the router does not present it.
+    """
+    not_queued = []
+    router = _router(endpoint)
+    with _lock:
+        replacement = _replacement_at(endpoint)
+        if replacement is None or _pins[endpoint] != replacement.new:
+            return False
+        for other in [other for other, pinned in _pins.items() if pinned == replacement.old]:
+            if _router(other) == router:
+                not_queued.append(_pin(other, replacement.new))
+        del _replacements[router]
+    for unwritten in not_queued:
+        _writes.warn(unwritten)
+    return True
 
 
 async def forget(instance_id: str, host: str, port: Any) -> None:
@@ -374,5 +491,6 @@ def reset() -> None:
     with _lock:
         _pins.clear()
         _contexts.clear()
+        _replacements.clear()
         _loaded = False
         _pool = None

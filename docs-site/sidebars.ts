@@ -14,6 +14,7 @@ const sidebars: SidebarsConfig = {
         'getting-started/environment-variables',
         'getting-started/vyos-http-api',
         'getting-started/first-run',
+        'getting-started/router-setup',
       ],
     },
     {

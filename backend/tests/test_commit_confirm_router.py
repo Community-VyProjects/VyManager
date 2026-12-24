@@ -27,8 +27,9 @@ from pyvyos.core.rest_client import ApiResponse
 import commit_confirm_state
 import config_state
 import device_keys
+import saved_config
 from events.event_manager import EVENT_COMMIT_CONFIRM, EventManager, event_manager
-from routers.config.config import CommitConfirmStatusResponse, _discard_unsaved, _save_boot_config
+from routers.config.config import CommitConfirmStatusResponse, _discard_unsaved
 from session_vyos_service import require_session_instance, retire_session_service
 from tests.test_retired_service import run_after_commit
 from vyos_service import VyOSDeviceConfig, VyOSService
@@ -577,7 +578,7 @@ def test_save_and_its_reseed_are_one_step_on_the_router(router):
     a.get_full_config = slow_read
     cast(Any, b.device).configure_multiple_op = lambda op_path=None: order.append("commit") or _ok()
 
-    saver = threading.Thread(target=_save_boot_config, args=(a, ROW_A))
+    saver = threading.Thread(target=saved_config.save_boot_config, args=(a, ROW_A))
     saver.start()
     reread.wait(2)
     b.commit_operations(OPS)

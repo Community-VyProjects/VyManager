@@ -11,6 +11,7 @@ import candidate_state
 import config_revisions
 import config_state
 import device_keys
+import saved_config
 import session_vyos_service
 import vyos_service
 from middleware.session import _SecureStr
@@ -597,8 +598,6 @@ def test_the_warning_before_a_rollback_timer_is_judged_against_the_router_itself
 
 
 def test_the_first_baseline_is_the_router_itself(stored, staging):
-    import saved_config
-
     svc = with_a_staged_change()
 
     mark = device_keys.read_mark("inst-stage")
@@ -610,8 +609,6 @@ def test_the_first_baseline_is_the_router_itself(stored, staging):
 
 @pytest.mark.parametrize("during_a_write", ["known", "raise"])
 def test_the_banner_reads_the_router_itself_not_the_candidate(stored, staging, during_a_write):
-    import saved_config
-
     svc = with_a_staged_change()
 
     first = saved_config.banner_trees(svc, "inst-stage", during_a_write=during_a_write)  # seeds
@@ -621,12 +618,10 @@ def test_the_banner_reads_the_router_itself_not_the_candidate(stored, staging, d
 
 
 def test_save_takes_the_router_itself_as_the_new_baseline(stored, staging):
-    from routers.config import config as config_router
-
     svc = with_a_staged_change()
     svc.config_file_save = lambda: reply()
 
-    assert config_router._save_boot_config(svc, "inst-stage").status == 200
+    assert saved_config.save_boot_config(svc, "inst-stage").status == 200
 
     assert config_state.get_saved_config("inst-stage") == LIVE
 
@@ -885,3 +880,77 @@ def test_the_dashboard_stream_is_opened_on_the_router_itself(app, monkeypatch):
         assert asyncio.run(open_stream()) is None
     finally:
         candidate_state.staging_feature.reset(token)
+
+
+# ---------------------------------------------------------------------------
+# A large save: the router checks its operations one by one
+# ---------------------------------------------------------------------------
+
+
+class _Answer:
+    """An HTTP answer of the router's API."""
+
+    def __init__(self, error=None):
+        self.status_code, self.error = (400 if error else 200), error
+
+    def json(self):
+        return {"success": self.error is None, "data": None, "error": self.error}
+
+
+def _name_servers(count):
+    return batch(*(("set", "system", "name-server", f"192.0.2.{number}") for number in range(10, 10 + count)))
+
+
+@pytest.fixture
+def posted(monkeypatch):
+    """The requests that do not go through pyvyos: how many operations each had, and how long it waits."""
+    calls = []
+
+    def post(url, data, verify, timeout):
+        calls.append((len(json.loads(data["data"])), timeout))
+        return _Answer(CHECKED.removeprefix("HTTP Error 400: "))
+
+    monkeypatch.setattr("vyos_service.api_cert.post", post)
+    return calls
+
+
+def test_a_large_save_is_given_the_time_its_check_takes(stored, staging, posted):
+    svc = service()
+
+    assert svc.execute_batch(_name_servers(vyos_service.LARGE_SAVE + 1)).status == 200
+
+    # The sentinel is the last operation; the connection itself is not waited for any longer.
+    assert posted == [(vyos_service.LARGE_SAVE + 2, (10, vyos_service.PATIENT_COMMIT_SECONDS))]
+    assert svc.sent == [] and len(candidate_state.pending("inst-stage")) == 1
+
+
+def test_a_very_large_one_waits_longer_with_each_operation(stored, staging, posted):
+    assert service().execute_batch(_name_servers(200)).status == 200
+
+    assert posted == [(201, (10, 201))]
+
+
+def test_a_small_save_is_checked_as_before(stored, staging, posted):
+    svc = service([reply(CHECKED)])
+
+    assert svc.execute_batch(_name_servers(vyos_service.LARGE_SAVE)).status == 200
+
+    assert posted == [] and len(svc.sent) == 1
+
+
+def test_a_large_save_the_router_refuses_is_not_staged(stored, staging, monkeypatch):
+    monkeypatch.setattr("vyos_service.api_cert.post", lambda *args, **kwargs: _Answer("Value validation failed"))
+
+    response = service().execute_batch(_name_servers(50))
+
+    assert response.status == 400 and "Value validation failed" in str(response.error)
+    assert candidate_state.pending("inst-stage") == ()
+
+
+def test_a_large_commit_is_given_that_time_too(stored, posted, monkeypatch):
+    """Without a rollback timer as well: giving up on it would leave the outcome unknown."""
+    monkeypatch.setattr("vyos_service.api_cert.post", lambda url, data, verify, timeout: (posted.append(timeout), _Answer())[1])
+
+    assert service().execute_batch(_name_servers(200)).status == 200
+
+    assert posted == [(10, 200)]

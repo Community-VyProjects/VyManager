@@ -114,7 +114,7 @@ SURICATA_OFFLOADED = [
 
 CONFIG_SAVE_OFFLOADED = [
     # Save and discard run whole under the router's write lock (#1702).
-    ("save_config", "routers/config/config.py", "_save_boot_config", 1),
+    ("save_config", "routers/config/config.py", "save_boot_config", 1),
     ("discard_config", "routers/config/config.py", "_discard_unsaved", 1),
 ]
 

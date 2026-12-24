@@ -21,14 +21,17 @@ under a node that was deleted) is kept for Discard but listed in
 ``SavedConfig.boot_only``, so it is not shown to clients: the running JSON
 never gave it to them.
 
-Every function answers None when the saved config cannot be told. The caller
-then does what it did before there was a saved config to read.
+Every function that reads it answers None when the saved config cannot be told.
+The caller then does what it did before there was a saved config to read.
+
+``save_boot_config`` writes it, and ``reseed_baseline`` makes the running config
+the baseline after a save or a discard.
 """
 
 import logging
 from copy import deepcopy
 from dataclasses import dataclass
-from typing import Any, Dict, FrozenSet, List, Optional, Tuple
+from typing import Any, Dict, FrozenSet, List, Optional, Sequence, Tuple
 
 import candidate_state
 import config_state
@@ -283,3 +286,54 @@ def seed_shown_baseline(
         # may hold what only the boot file gave. No changes are shown instead,
         # and the next request seeds again.
         return running, shown if shown is not None else running
+
+
+def reseed_baseline(
+    service: Any, instance_id: str, fallback: Optional[Dict[str, Any]], kept: Sequence[Path] = (),
+) -> None:
+    """Make live config the saved baseline after a save or a discard.
+
+    After a discard that left unsaved changes in some nodes (``kept``), those
+    nodes of the baseline stay as they were.
+
+    The save or discard already happened on the router, so a failed re-read
+    must not fail the request. Fall back to the config this operation is
+    known to have left on the router (``fallback``). Only with no known state
+    is the baseline dropped; reseeding it later from live config could
+    swallow a VyManager edit committed in between.
+
+    Runs on a worker under the router's write lock (see save_boot_config and
+    _discard_unsaved in routers/config): the snapshots are shared by every row
+    on the router, so another row's commit must not land between the operation
+    and the re-read.
+    """
+    try:
+        current_config = service.get_full_config(refresh=True)
+    except Exception:
+        logger.exception(
+            "Could not re-read config for instance %s after save/discard; using the last known state",
+            instance_id,
+        )
+        if fallback is None:
+            config_state.clear_saved_config(instance_id)
+            return
+        current_config = fallback
+    if kept:
+        config_state.set_saved_config_except(instance_id, current_config, kept)
+    else:
+        config_state.set_saved_config(instance_id, current_config)
+
+
+def save_boot_config(service: Any, instance_id: str) -> Any:
+    """Save to the boot config and reseed the baseline, as one step on the router; the router's answer.
+
+    Raises HTTPException 409 while a commit-confirm is pending on the router.
+    """
+    with device_keys.writing(instance_id), candidate_state.live_reads():
+        # Always the device default path. A client-supplied file is not accepted.
+        response = service.config_file_save()
+        if response.status == 200:
+            # The baseline becomes the config just written to disk. If it cannot
+            # be re-read, the last config VyManager produced is the best record.
+            reseed_baseline(service, instance_id, config_state.get_managed_config(instance_id))
+        return response

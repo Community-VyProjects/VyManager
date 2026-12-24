@@ -117,6 +117,13 @@
     "generate": "生成 API 密钥",
     "title": "准备路由器"
   },
+  "ownCertificate": {
+    "confirm": "为 <strong>{name}</strong> 的 API 安装专用证书？升级 VyOS 镜像后该证书保持不变，因此无需重置已固定的证书。路由器的全部配置都会被保存，包括其他未保存的更改。",
+    "inPlace": "API 已有专用证书。保存配置后，升级 VyOS 镜像不会更改该证书。",
+    "install": "为路由器安装专用证书",
+    "installed": "路由器已有专用证书。该证书已固定，配置已保存。",
+    "notOffered": "此实例的证书未固定，因此无需保留。"
+  },
   "routerAccess": {
     "activateFirst": "请先启用此实例并保存，再设置路由器。",
     "addedDescription": "{name} 已保存。",
@@ -125,6 +132,7 @@
     "applyFailed": "设置路由器失败",
     "changes": {
       "graphql": "启用使用密钥认证的 GraphQL",
+      "own_certificate": "为 API 安装专用证书（升级 VyOS 镜像后保持不变），并保存路由器的配置",
       "ssh": "创建登录用户 {user}，并为其安装此实例的 SSH 密钥",
       "wan": "仅允许您列出的地址访问 WAN 上的 API 和 SSH 端口"
     },
@@ -133,6 +141,7 @@
     "done": "完成",
     "inPlace": {
       "graphql": "GraphQL API",
+      "own_certificate": "API 专用证书",
       "ssh": "登录用户 {user} 及此实例的 SSH 密钥",
       "wan": "{interfaces} 上的 API 和 SSH 端口已受限"
     },
@@ -142,13 +151,15 @@
     "nothingToDo": "路由器已设置完毕。",
     "reasons": {
       "alreadyPending": "路由器上有一项待处理的更改涉及相同的设置，因此未发送任何内容。请先提交或放弃该更改。",
-      "busy": "此实例的另一次设置正在进行。请等它结束后重试。",
+      "busy": "此路由器的另一次设置正在进行。请等它结束后重试。",
       "certificate": "路由器的证书与已固定的证书不一致。",
+      "certificateNotPresented": "更改已提交，但路由器未出示新证书。请重试：VyManager 会先读取路由器，只做仍然需要做的事。",
       "commitConfirmPending": "路由器上有回滚计时器正在运行：那里有一次提交正在等待确认。请在提交确认横幅中确认它，或等计时器结束，然后重试。",
       "confirmFailed": "无法确认此次提交。如果计时器仍在运行，路由器会将其回滚。",
       "conflict": "路由器的配置在此期间发生了变化，因此未提交任何内容。请重试。",
       "instanceChanged": "实例在此期间被编辑或删除。请重新打开后重试。",
       "keyStorage": "VyManager 无法用 SSH_ENCRYPTION_KEY 存储或打开 SSH 密钥：该变量缺失、格式错误，或已存储的密钥是用另一个值保存的。正确设置该变量后，请再次运行设置，以替换无法打开的已存储密钥。",
+      "notSaved": "路由器已出示新证书，但无法保存其配置，因此重启后会恢复旧证书。请重试以保存。",
       "notStaged": "无法暂存此更改。",
       "outcomeUnknown": "路由器的应答丢失，因此更改可能已经生效。请重试：VyManager 会先读取路由器，只做仍然需要做的事。",
       "refused": "路由器拒绝了 API 密钥。",
@@ -185,6 +196,7 @@
       "api": "API 测试",
       "commit": "提交",
       "confirm": "确认提交",
+      "own_certificate": "新证书与保存",
       "ssh": "SSH 登录"
     },
     "testSsh": "尝试 SSH 登录",

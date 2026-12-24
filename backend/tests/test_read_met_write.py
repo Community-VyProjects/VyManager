@@ -19,7 +19,7 @@ import config_state
 import device_keys
 import saved_config
 from routers import events
-from routers.config.config import deep_diff
+from routers.config import config as config_router
 from vyos_service import VyOSDeviceConfig, VyOSService
 
 ROW = "inst-rmw"
@@ -250,7 +250,7 @@ def test_an_undisturbed_read_still_absorbs_a_change_made_outside_vymanager():
 
 def test_the_commit_shows_as_unsaved_whenever_the_banner_read_the_router():
     """The defect: a read between the router applying a commit and VyManager recording it."""
-    router = SimpleNamespace(get_full_config=lambda refresh=False: COMMITTED)
+    router = SimpleNamespace(get_version=lambda: "1.5", get_full_config=lambda refresh=False: COMMITTED)
 
     with Writer(record=COMMITTED) as writer:
         # The router already answers with the commit; the write has not ended.
@@ -262,11 +262,11 @@ def test_the_commit_shows_as_unsaved_whenever_the_banner_read_the_router():
 
     live, baseline = saved_config.banner_trees(router, ROW, during_a_write="raise")
     assert baseline == SAVED
-    assert deep_diff(live, baseline) == ({"interfaces": {"dummy": {"dum1": {}}}}, {}, {})
+    assert config_router.deep_diff(live, baseline) == ({"interfaces": {"dummy": {"dum1": {}}}}, {}, {})
 
 
 def test_a_half_applied_config_read_during_a_commit_does_not_become_the_baseline():
-    router = SimpleNamespace(get_full_config=lambda refresh=False: HALF)
+    router = SimpleNamespace(get_version=lambda: "1.5", get_full_config=lambda refresh=False: HALF)
 
     with Writer(record=COMMITTED):
         live, baseline = saved_config.banner_trees(router, ROW, during_a_write="known")
@@ -339,7 +339,7 @@ def test_a_row_the_router_refused_during_a_write_is_not_shown_the_routers_last_k
 
 def test_with_no_record_of_the_live_config_the_read_is_shown_against_an_unmoved_baseline():
     config_state.clear_managed_config(ROW)
-    router = SimpleNamespace(get_full_config=lambda refresh=False: COMMITTED)
+    router = SimpleNamespace(get_version=lambda: "1.5", get_full_config=lambda refresh=False: COMMITTED)
 
     with Writer():
         live, baseline = saved_config.banner_trees(router, ROW, during_a_write="known")
@@ -410,7 +410,7 @@ def test_seeding_does_not_use_an_earlier_read_that_met_a_write_even_when_a_basel
     mark = device_keys.read_mark(ROW)
     with Writer(record=COMMITTED):
         pass
-    router = SimpleNamespace(get_full_config=lambda refresh=False: COMMITTED)
+    router = SimpleNamespace(get_version=lambda: "1.5", get_full_config=lambda refresh=False: COMMITTED)
 
     running, baseline = saved_config.seed_baseline(router, ROW, HALF, mark)
 
@@ -459,13 +459,11 @@ def test_a_commit_is_a_write_from_before_the_router_is_asked_until_its_result_is
     assert not device_keys.undisturbed(before)
     # Recorded before the write ended: a read begun now sees the commit as VyManager's.
     live, baseline = saved_config.banner_trees(service, ROW, during_a_write="raise")
-    assert deep_diff(live, baseline)[0] == {"interfaces": {"dummy": {"dum1": {}}}}
+    assert config_router.deep_diff(live, baseline)[0] == {"interfaces": {"dummy": {"dum1": {}}}}
 
 
-@pytest.mark.parametrize("held_by", ["_save_boot_config", "_discard_unsaved"])
+@pytest.mark.parametrize("held_by", [saved_config.save_boot_config, config_router._discard_unsaved])
 def test_save_and_discard_are_writes(monkeypatch, held_by):
-    from routers.config import config as config_router
-
     seen = []
 
     def banner():
@@ -479,10 +477,11 @@ def test_save_and_discard_are_writes(monkeypatch, held_by):
     config_state.set_managed_config(ROW, COMMITTED)
     service = SimpleNamespace(
         config_file_save=during, commit_operations=during,
+        get_version=lambda: "1.5",
         get_full_config=lambda refresh=False: COMMITTED,
     )
 
-    getattr(config_router, held_by)(service, ROW)
+    held_by(service, ROW)
 
     assert seen == [False]
     assert device_keys.undisturbed(device_keys.read_mark(ROW))
@@ -520,19 +519,17 @@ def test_the_poller_does_not_show_what_was_last_known_and_a_page_that_asks_does(
     request = SimpleNamespace(state=SimpleNamespace(instance={"id": ROW}))
     monkeypatch.setattr(events, "get_live_vyos_service", lambda _request: object())
 
-    asyncio.run(events._config_diff_for(ROW, object()))
+    asyncio.run(events._config_diff_for(ROW, SimpleNamespace(get_version=lambda: "1.5")))
     asyncio.run(events._get_config_diff_state(request))
 
     assert seen == ["raise", "known"]
 
 
 def test_the_diff_route_answers_with_what_was_last_known_while_a_write_runs(monkeypatch):
-    from routers.config import config as config_router
-
     async def allowed(*_args, **_kwargs):
         return None
 
-    service = SimpleNamespace(get_full_config=lambda refresh=False: HALF)
+    service = SimpleNamespace(get_version=lambda: "1.5", get_full_config=lambda refresh=False: HALF)
     monkeypatch.setattr(config_router, "require_read_permission", allowed)
     monkeypatch.setattr(config_router, "get_live_vyos_service", lambda _request: service)
     request = SimpleNamespace(state=SimpleNamespace(instance={"id": ROW}))
