@@ -66,7 +66,9 @@ export function flowtableProblem(
     if (!NAME_PATTERN.test(next.name)) return saveIssue("nameInvalid");
     if (existingNames.includes(next.name)) return saveIssue("alreadyConfigured", { name: next.name });
   }
-  const description = descriptionIssue(next.description, DESCRIPTION_MAX);
+  // A stored description never blocks another change.
+  const stored = original?.description?.trim() ?? "";
+  const description = next.description === stored ? null : descriptionIssue(next.description, DESCRIPTION_MAX);
   if (description) return description;
   if (next.interfaces.length === 0) return saveIssue("interfaceRequired");
   return null;

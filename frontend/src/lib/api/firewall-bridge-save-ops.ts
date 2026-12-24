@@ -180,8 +180,8 @@ export function groupNamesByType(config: GroupsConfigResponse | null): Record<Br
 }
 
 /** Group types the device offers, in capability order. */
-export function offeredGroupTypes(capabilities: BridgeCapabilities | null): BridgeGroupType[] {
-  return (capabilities?.group_types || []).filter(
+export function offeredGroupTypes(capabilities: BridgeCapabilities): BridgeGroupType[] {
+  return capabilities.group_types.filter(
     (type): type is BridgeGroupType => type in GROUP_TYPE_FIELDS,
   );
 }
@@ -610,6 +610,11 @@ function isAddressMatch(value: string): boolean {
   );
 }
 
+/** A description problem, unless it is the one the device already holds: that never blocks another change. */
+function changedDescriptionIssue(stored: string | null | undefined, next: string): SaveIssue<DescriptionProblemKey> | null {
+  return next === text(stored) ? null : descriptionIssue(next, DESCRIPTION_MAX_BYTES);
+}
+
 /** A queue that names a range of queues (`N-M`), as `queue-options fanout` needs. */
 function isQueueSpan(queue: string): boolean {
   return /^\d+-\d+$/.test(queue);
@@ -770,7 +775,7 @@ export function bridgeRuleProblem(
   if (ctx.ruleNumber !== undefined && !numberValid(String(ctx.ruleNumber), RANGES.rule_number)) {
     return { key: "ruleNumberRange", field: "rule_number", values: { max: RANGES.rule_number.max } };
   }
-  const description = descriptionIssue(rule.description, DESCRIPTION_MAX_BYTES);
+  const description = changedDescriptionIssue(ctx.original?.description, rule.description);
   if (description) return { key: description.problem, field: "description", values: description.params };
   for (const field of RANGED_VALUE_FIELDS) {
     const values = (LIST_FIELDS as readonly string[]).includes(field)
@@ -871,9 +876,8 @@ export function isNamedChain(chain: string): boolean {
 }
 
 /** Rule paths (`set connection-mark`, `state`) `chain` lacks on this device. */
-export function excludedRuleNodes(capabilities: BridgeCapabilities | null, chain: string): string[] {
-  const table = capabilities?.chain_excluded_rule_nodes;
-  if (!table) return [];
+export function excludedRuleNodes(capabilities: BridgeCapabilities, chain: string): string[] {
+  const table = capabilities.chain_excluded_rule_nodes;
   const key = isNamedChain(chain) ? "name" : chain;
   return Object.prototype.hasOwnProperty.call(table, key) ? table[key] : [];
 }
@@ -912,9 +916,14 @@ export interface BridgeChainProblem {
   values?: Record<string, string | number>;
 }
 
-export function bridgeChainProblem(chain: string, draft: BridgeChainDraft): BridgeChainProblem | null {
+/** `current` is the loaded chain (null for a new one or a base chain that holds nothing). */
+export function bridgeChainProblem(
+  chain: string,
+  current: BridgeChain | null,
+  draft: BridgeChainDraft,
+): BridgeChainProblem | null {
   const next = normalizeChainDraft(chain, draft);
-  const description = descriptionIssue(next.description, DESCRIPTION_MAX_BYTES);
+  const description = changedDescriptionIssue(current?.description, next.description);
   if (description) return { key: description.problem, values: description.params };
   if (isNamedChain(chain) && next.default_action === "jump" && !next.default_jump_target) {
     return { key: "defaultJumpTargetRequired" };

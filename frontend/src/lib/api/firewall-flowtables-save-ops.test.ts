@@ -117,6 +117,13 @@ describe("flowtable description", () => {
   });
 });
 
+describe("a stored flowtable description", () => {
+  it("does not block another change", () => {
+    const stored: Flowtable = { ...FT, description: "x".repeat(256) };
+    assert.equal(flowtableProblem(stored, { ...flowtableDraft(stored), offload: "" }, []), null);
+  });
+});
+
 describe("flowtablesService", () => {
   function stub(result: VyOSResponse) {
     const sent: FlowtableBatchRequest[] = [];

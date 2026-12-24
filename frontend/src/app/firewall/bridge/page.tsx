@@ -378,9 +378,9 @@ export default function BridgeFirewallPage() {
       confirmLabel: tc("apply"),
       failedMessage: failed,
       run: async () => {
-        const problem = bridgeChainProblem(subject.chain, draft);
-        if (problem) throw new Error(t(`problems.${problem.key}`, problem.values));
         const current = chainByName(subject.chain) ?? null;
+        const problem = bridgeChainProblem(subject.chain, current, draft);
+        if (problem) throw new Error(t(`problems.${problem.key}`, problem.values));
         await answeredRun(() => bridgeFirewallService.updateChain(subject.chain, current, draft), failed)();
       },
       onSuccess: done(applied),

@@ -754,6 +754,22 @@ describe("bridgeRuleProblem", () => {
     assert.equal(bridgeRuleProblem({ ...kept, source_address: "other.example" }, { original: loaded })?.key, "addressFormat");
   });
 
+  it("does not check a stored description again when something else changes", () => {
+    const long = "x".repeat(256);
+    const loadedRule = rule({ action: "accept", description: long });
+    assert.equal(bridgeRuleProblem({ ...ruleDraftFrom(loadedRule), action: "drop" }, { original: loadedRule }), null);
+    assert.equal(
+      bridgeRuleProblem({ ...ruleDraftFrom(loadedRule), description: `${long}y` }, { original: loadedRule })?.key,
+      "descriptionTooLong",
+    );
+    const chain = { name: "LAN-IN", description: long } as BridgeChain;
+    assert.equal(bridgeChainProblem("LAN-IN", chain, { ...chainDraftFrom(chain), default_log: true }), null);
+    assert.equal(
+      bridgeChainProblem("LAN-IN", chain, { ...chainDraftFrom(chain), description: `${long}y` })?.key,
+      "descriptionTooLong",
+    );
+  });
+
   it("refuses a quote or a second line in a description", () => {
     assert.deepEqual(bridgeRuleProblem(ok({ description: 'a"b' })), {
       key: "descriptionQuote",
@@ -761,7 +777,7 @@ describe("bridgeRuleProblem", () => {
       values: { character: '"' },
     });
     assert.equal(key({ description: "a\nb" }), "descriptionMultiline");
-    assert.equal(bridgeChainProblem("LAN-IN", { ...chainDraftFrom(null), description: "it's" })?.key, "descriptionQuote");
+    assert.equal(bridgeChainProblem("LAN-IN", null, { ...chainDraftFrom(null), description: "it's" })?.key, "descriptionQuote");
   });
 
   it("does not delete a configured leaf whose box holds unparsable text", () => {
@@ -784,12 +800,12 @@ describe("chains", () => {
 
   it("pairs default-action jump with a target on named chains", () => {
     assert.equal(
-      bridgeChainProblem("LAN-IN", { ...chainDraftFrom(named), default_jump_target: " " })?.key,
+      bridgeChainProblem("LAN-IN", named, { ...chainDraftFrom(named), default_jump_target: " " })?.key,
       "defaultJumpTargetRequired",
     );
-    assert.equal(bridgeChainProblem("LAN-IN", chainDraftFrom(named)), null);
+    assert.equal(bridgeChainProblem("LAN-IN", named, chainDraftFrom(named)), null);
     assert.equal(
-      bridgeChainProblem("forward", { ...chainDraftFrom(null), description: "é".repeat(200) })?.key,
+      bridgeChainProblem("forward", null, { ...chainDraftFrom(null), description: "é".repeat(200) })?.key,
       "descriptionTooLong",
     );
   });
@@ -848,7 +864,10 @@ describe("chains", () => {
     assert.equal(chainNameProblem("a".repeat(64), []), null);
     assert.equal(chainNameProblem("forward", [])?.problem, "nameReserved");
     assert.equal(chainNameProblem("Forward", []), null);
-    assert.equal(chainNameProblem(" LAN-IN ", ["LAN-IN"])?.problem, "alreadyConfigured");
+    assert.deepEqual(chainNameProblem(" LAN-IN ", ["LAN-IN"]), {
+      problem: "alreadyConfigured",
+      params: { name: "LAN-IN" },
+    });
     assert.equal(chainNameProblem("lan-in", ["LAN-IN"]), null);
   });
 
@@ -859,7 +878,6 @@ describe("chains", () => {
     assert.deepEqual(excludedRuleNodes(caps, "input"), ["outbound-interface", "set"]);
     assert.deepEqual(excludedRuleNodes(caps, "LAN-IN"), ["set"]);
     assert.deepEqual(excludedRuleNodes(caps, "constructor"), ["set"]);
-    assert.deepEqual(excludedRuleNodes(null, "input"), []);
     assert.equal(isNamedChain("prerouting"), false);
   });
 
