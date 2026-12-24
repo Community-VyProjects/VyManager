@@ -331,6 +331,9 @@ class RowStore:
     async def key_works(self, row):
         return self._write("key_works", row)
 
+    async def key_off(self, row):
+        return self._write("key_off", row)
+
     async def clear_key(self, row):
         return self._write("clear_key", row)
 
@@ -1385,7 +1388,7 @@ def test_a_removal_whose_answer_was_lost_is_finished_by_the_next_one(stored, eve
     assert events == [] and pending_ids() == []
 
     svc.device.commit_answer = None
-    svc.device.live = config()
+    svc.device._live = config()
 
     assert remove(svc, events) is False
     assert len(svc.device.commits) == 1 and events == ["clear_key"]
@@ -1413,13 +1416,23 @@ def test_a_setup_is_saved_before_the_login_and_whatever_becomes_of_it(stored, ss
     monkeypatch.setattr(router_save.event_manager, "emit", lambda instance, kind, _data: emitted.append((instance, kind)))
     ssh.error = ConnectionRefusedError()
     svc = service(version=version)
+    saved_at_login = []
+
+    async def login(**_kwargs):
+        saved_at_login.append(len(svc.device.saves))
+        raise ssh.error
+
+    monkeypatch.setattr(router_access, "connect_ssh", login)
 
     steps, _configured, _store = provision(svc, row(), events)
 
+    assert saved_at_login == [1]
     assert steps == ALL_OK[:4] + [("ssh", "failed", "ssh_unreachable")]
     assert svc.device.saves == [svc.device.live] and len(svc.device.commits) == 1
-    # The unsaved-changes banner of whoever is connected is told.
-    assert emitted[-1] == (ROW, router_save.EVENT_CONFIG_DIFF)
+    # The unsaved-changes banner of whoever is connected is told by the save itself, not only by the commit.
+    emitted.clear()
+    assert router_access.save_config(svc) is None
+    assert emitted == [(ROW, router_save.EVENT_CONFIG_DIFF)]
 
 
 def test_another_unsaved_change_is_not_saved_along_and_the_step_says_so(stored, ssh, events):
@@ -1457,7 +1470,7 @@ def test_a_comparison_that_breaks_is_a_failed_step_and_the_login_is_still_tried(
     def broken(*_args):
         raise tree.PathError("no such node")
 
-    monkeypatch.setattr(router_access.saved_config, "only_unsaved", broken)
+    monkeypatch.setattr(router_access, "_own_nodes", broken)
     svc = service()
 
     steps, key_configured, _store = provision(svc, row(), events)
@@ -1482,16 +1495,19 @@ def test_a_save_the_router_does_not_carry_out_is_a_failed_step_with_its_text(sto
 @pytest.mark.parametrize("detail, reason", [
     (vyos_service.SETTINGS_CHANGED, "instance_changed"), ("Bob's commit is waiting to be confirmed.", "commit_confirm_pending"),
 ])
-@pytest.mark.parametrize("where", ["read_saved_config", "save_boot_config"])
+@pytest.mark.parametrize("where", ["read", "save"])
 def test_a_save_that_is_refused_says_why_and_names_nobody(stored, ssh, events, monkeypatch, where, detail, reason):
-    def refuse(*_args):
+    def refuse(*_args, **_kwargs):
         raise HTTPException(status_code=409, detail=detail)
-
-    monkeypatch.setattr(router_access.saved_config, where, refuse)
 
     svc = service()
     apply(svc)
-    assert router_access.save_own(svc, lambda _saved: GRAPHQL_OPS) == router_access.Failure(reason)
+    if where == "read":
+        monkeypatch.setattr(svc, "get_full_config", refuse)
+    else:
+        monkeypatch.setattr(router_access.saved_config, "save_boot_config", refuse)
+
+    assert router_access.save_own(svc) == router_access.Failure(reason)
 
 
 def test_a_key_an_earlier_run_left_unsaved_is_saved_by_a_login_test(stored, ssh, events):
@@ -1523,7 +1539,7 @@ def test_the_write_lock_is_held_from_the_comparison_to_the_save(stored, ssh, eve
     apply(svc)
     svc.device.on_read = lambda: held_at.append(lock._is_owned())
 
-    assert router_access.save_own(svc, lambda _saved: GRAPHQL_OPS) is True
+    assert router_access.save_own(svc) is True
     assert held_at and all(held_at)
 
 
@@ -1546,14 +1562,105 @@ def test_a_removal_beside_another_unsaved_change_says_that_a_restart_brings_the_
 
     first = asyncio.run(router_access.remove(svc, MANAGED, ALICE, RowStore(events)))
     # Also when it is asked for again: the key is off the router, and still in its saved config.
-    again = asyncio.run(router_access.remove(svc, row(), ALICE, RowStore(events)))
+    again = asyncio.run(router_access.remove(svc, MANAGED, ALICE, RowStore([])))
 
     assert (first, again) == (router_access.Removal(True, unsaved), router_access.Removal(False, unsaved))
-    assert events == ["clear_key"] and svc.device.saves == []
+    # The key is kept with the managed user until then, as one that does not work.
+    assert events == ["key_off"] and svc.device.saves == []
     svc.device._live["system"].pop("domain-name")
     # Once the other change is gone, the next one saves the removal.
-    assert asyncio.run(router_access.remove(svc, row(), ALICE, RowStore(events))) == router_access.Removal(False)
+    assert asyncio.run(router_access.remove(svc, MANAGED, ALICE, RowStore(events))) == router_access.Removal(False)
+    assert events == ["key_off", "clear_key"]
     assert svc.device.saved == svc.device.live == config(keys=left)
+
+
+def test_a_removal_that_is_not_saved_of_a_row_edited_meanwhile_says_so(stored, events):
+    svc = service(config(keys={KEY_NAME: held()}))
+    by_hand(svc, **{"domain-name": "by.hand"})
+
+    assert remove(svc, events, gone=("key_off",)) == ("instance_changed", None)
+
+
+@pytest.mark.parametrize("retried", [("graphql", "ssh"), ("graphql",), ()])
+def test_what_an_earlier_run_could_not_save_is_saved_by_the_next_whatever_it_asks_for(stored, ssh, events, retried):
+    svc = service()
+    svc.device.save_answer = reply("disk full")
+    steps, _configured, store = provision(svc, row(), events)
+    assert step_of(steps, "save") == ("save", "failed", "save_failed")
+    svc.device.save_answer = None
+
+    steps, _configured, _store = provision(svc, row(username="vymanager", keypair=store.keypair), events, accepted=retried)
+
+    assert step_of(steps, "commit") == ("commit", "skipped", None) and step_of(steps, "save") == ("save", "ok", None)
+    assert svc.device.saved == svc.device.live
+
+
+def limited(description="VyManager API and SSH"):
+    """The nodes of a WAN limit beside a rule of the administrator's."""
+    return {
+        "group": {"address-group": {"VYMANAGER": {"address": ["192.0.2.10"]}}},
+        "ipv4": {"input": {"filter": {"rule": {
+            "10": {"action": "accept", "description": description}, "20": {"action": "drop", "description": "mine"},
+        }}}},
+    }
+
+
+@pytest.mark.parametrize("before, after, saved", [
+    # The limit's nodes are VyManager's, also when the firewall had none before.
+    ({}, {"firewall": limited()}, None),
+    ({"firewall": {"ipv4": {"input": {"filter": {"rule": {"20": {"action": "drop", "description": "mine"}}}}}}}, {"firewall": limited()}, True),
+    # A rule of someone else's is not.
+    ({"firewall": {}}, {"firewall": limited("theirs")}, None),
+])
+def test_the_wan_limit_counts_as_vymanagers_and_a_rule_beside_it_does_not(stored, before, after, saved):
+    svc = service()
+    svc.device.live = {**config(), **before}
+    svc.device._live = {**config(), **after}
+
+    expected = True if saved else router_access.Failure("unsaved_changes")
+    assert router_access.save_own(svc) == expected
+    assert len(svc.device.saves) == (1 if saved else 0)
+
+
+def test_a_limit_on_a_router_without_a_firewall_is_saved(stored):
+    svc = service()
+    firewall = limited()
+    del firewall["ipv4"]["input"]["filter"]["rule"]["20"]
+    svc.device._live = {**config(), "firewall": firewall}
+
+    assert router_access.save_own(svc) is True and svc.device.saved == svc.device.live
+
+
+@pytest.mark.parametrize("name, own", [("vymanager-api", True), ("vymanager-api-2", True), ("office", False)])
+def test_only_a_certificate_of_vymanagers_own_name_counts_as_its_own(stored, name, own):
+    svc = service()
+    live = copy.deepcopy(config(graphql={}))
+    live["service"]["https"]["certificates"] = {"certificate": name}
+    live["pki"] = {"certificate": {name: {"certificate": "AAAA"}}}
+    svc.device._live = live
+
+    assert router_access.save_own(svc) == (True if own else router_access.Failure("unsaved_changes"))
+
+
+def test_a_reordered_list_of_someone_elses_is_an_unsaved_change(stored):
+    svc = service()
+    servers = ["192.0.2.1", "192.0.2.2"]
+    svc.device.live = config()
+    svc.device.saved["system"]["name-server"] = servers
+    svc.device._live = copy.deepcopy(config(graphql={}))
+    svc.device._live["system"]["name-server"] = servers[::-1]
+
+    assert router_access.save_own(svc) == router_access.Failure("unsaved_changes") and svc.device.saves == []
+
+
+def test_nothing_is_saved_while_a_new_certificate_is_not_seen_through(stored, monkeypatch):
+    svc = service()
+    apply(svc)
+    monkeypatch.setattr(router_access, "_certificate_unfinished", lambda _service: True)
+    unfinished = router_access.Failure("certificate_unfinished")
+
+    assert (router_access.save_own(svc), router_access.save_config(svc)) == (unfinished, unfinished)
+    assert svc.device.saves == []
 
 
 def test_a_removal_from_a_router_that_never_held_the_key_saves_nothing(stored, events):
@@ -1579,7 +1686,7 @@ def test_a_setup_whose_commit_answer_was_lost_is_not_finished_while_its_timer_is
 
     # The router carried the commit out, timer and all. Until the timer is confirmed it can take the key back.
     confirming.device.commit_answer = None
-    confirming.device.live = config(keys={KEY_NAME: held(store.keypair.public_key.split()[1])})
+    confirming.device._live = config(keys={KEY_NAME: held(store.keypair.public_key.split()[1])})
     managed = row(username="vymanager", keypair=store.keypair)
     events.clear()
 
@@ -1591,7 +1698,8 @@ def test_a_setup_whose_commit_answer_was_lost_is_not_finished_while_its_timer_is
     commit_confirm_state.clear(ROW)
     steps, key_configured, _store = provision(confirming, managed, events, accepted=("ssh",))
 
-    assert steps == UNSENT + [("ssh", "ok", None)] and key_configured is True and events[-1] == "key_works"
+    assert steps == [*UNSENT[:3], ("save", "ok", None), ("ssh", "ok", None)]
+    assert key_configured is True and events[-1] == "key_works" and confirming.device.saved == confirming.device.live
 
 
 def test_a_removal_whose_commit_answer_was_lost_is_not_finished_while_its_timer_is_pending(confirming, events):
@@ -1602,7 +1710,7 @@ def test_a_removal_whose_commit_answer_was_lost_is_not_finished_while_its_timer_
     assert commit_confirm_state.blocking(ROW) is not None
 
     confirming.device.commit_answer = None
-    confirming.device.live = config()
+    confirming.device._live = config()
 
     assert remove(confirming, events) == ("commit_confirm_pending", None)
     assert events == [] and len(confirming.device.commits) == 1
@@ -1610,6 +1718,7 @@ def test_a_removal_whose_commit_answer_was_lost_is_not_finished_while_its_timer_
     commit_confirm_state.clear(ROW)
 
     assert remove(confirming, events) is False and events == ["clear_key"]
+    assert confirming.device.saved == confirming.device.live
 
 
 def test_a_timer_someone_else_armed_stops_a_run_that_would_send_nothing_and_names_nobody(reached, ssh, events):

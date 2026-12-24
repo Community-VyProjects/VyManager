@@ -295,8 +295,12 @@ def run(svc, accepted=("own_certificate",)):
     return [(step.id, step.status, step.reason) for step in steps]
 
 
+# The new certificate's step saves everything; one that failed leaves everything unsaved.
+SAVE = {"ok": ("save", "ok", None), "failed": ("save", "failed", "certificate_unfinished")}
+
+
 def done(own, commit="ok", reason=None):
-    return [("api", "ok", None), ("commit", commit, reason), ("confirm", "skipped", None), own, ("save", "ok" if own == OWN else "skipped", None), ("ssh", "skipped", None)]
+    return [("api", "ok", None), ("commit", commit, reason), ("confirm", "skipped", None), own, SAVE.get(own[1], ("save", "skipped", None)), ("ssh", "skipped", None)]
 
 
 @pytest.mark.parametrize("version", ["1.4", "1.5"])
@@ -464,19 +468,19 @@ def test_a_save_that_fails_keeps_the_default_certificate_accepted(stored, emitte
     assert refused(DEFAULT) is True
 
 
-def test_a_save_refused_for_a_rollback_timer_is_said_with_its_reason(monkeypatch):
+def test_a_save_refused_for_a_rollback_timer_is_said_and_names_nobody(monkeypatch):
     present(DEFAULT)
     api_cert.replace(ENDPOINT, api_cert.fingerprint(NEW))
     present(NEW)
 
     def pending(_service, _instance_id):
-        raise HTTPException(status_code=409, detail="A commit-confirm is pending on this router.")
+        raise HTTPException(status_code=409, detail="A commit-confirm started by Bob is pending on this router.")
 
     monkeypatch.setattr(router_save.saved_config, "save_boot_config", pending)
 
-    assert own_certificate.finish(service(), ENDPOINT) == own_certificate.Unfinished(
-        "not_saved", "A commit-confirm is pending on this router.",
-    )
+    assert own_certificate.finish(service(), ENDPOINT) == own_certificate.Unfinished("not_saved")
+    # The certificate is not seen through, so nobody's save of the setup keeps it either.
+    assert router_access.save_config(service()) == router_access.Failure("certificate_unfinished")
     present(DEFAULT)
 
 

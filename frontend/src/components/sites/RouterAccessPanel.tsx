@@ -16,6 +16,7 @@ import {
   INITIAL_CHOICES,
   MANAGED_SSH_USER,
   ROW_AFTER_REMOVAL,
+  ROW_REMOVAL_UNSAVED,
   SAVED_CHOICES,
   failureText,
   nextAction,
@@ -27,12 +28,14 @@ import {
   routerAccessRequest,
   rowAfterRun,
   rowOfPlan,
+  saveOffered,
   saveRouter,
   setupFinished,
   setupNote,
   sshChangeNeeded,
   sshStatus,
   sshUserKind,
+  unsavedText,
   type NextAction,
   type RouterAccessReasonKey,
   type SshRow,
@@ -124,7 +127,7 @@ export function RouterAccessPanel({
   // The apply call that runs is the save of the router's whole configuration.
   const [saving, setSaving] = useState(false);
   const [removeOpen, setRemoveOpen] = useState(false);
-  // The key is off the router but not out of its saved configuration: the removal's question then saves it.
+  // The removal is not saved: its question then offers to save the router's whole configuration.
   const [removalUnsaved, setRemovalUnsaved] = useState(false);
 
   useEffect(() => {
@@ -161,6 +164,7 @@ export function RouterAccessPanel({
   const outcome = result && resultView(result);
   const user = plan?.managed_user ?? MANAGED_SSH_USER;
   const reasonText = (key: RouterAccessReasonKey) => t(`routerAccess.reasons.${key}`);
+  const unsavedTexts = { reason: reasonText, unsaved: t("routerAccess.unsaved") };
 
   const readPlan = () => {
     onReadingChange?.(true);
@@ -208,14 +212,14 @@ export function RouterAccessPanel({
     setRemoveOpen(true);
   };
 
-  // After a removal the row is no longer the managed user's: the panel starts over from it.
-  const startOver = () => {
+  // After a removal the row's SSH fields are others: the panel starts over from them.
+  const startOver = (row: SshRow) => {
     setResult(null);
     setAnswer(null);
     setChoices(startChoices);
     setWanEdited(null);
     setRequest(0);
-    onRowChange?.(ROW_AFTER_REMOVAL);
+    onRowChange?.(row);
     onChanged?.();
   };
 
@@ -223,10 +227,10 @@ export function RouterAccessPanel({
     const { stop } = await removeRouterKey(instanceId, removalUnsaved);
     if (!stop) return;
     if ("unsaved" in stop) {
-      setRemovalUnsaved(true);
-      startOver();
+      setRemovalUnsaved(saveOffered(stop.unsaved));
+      startOver(ROW_REMOVAL_UNSAVED);
     }
-    throw new Error(removalStopText(stop, { reason: reasonText, removeFailed: t("routerAccess.removeFailed") }));
+    throw new Error(removalStopText(stop, { ...unsavedTexts, removeFailed: t("routerAccess.removeFailed") }));
   };
 
   // The button that goes on. Leaving a run's results shows the plan read after it, or reads it again.
@@ -325,7 +329,11 @@ export function RouterAccessPanel({
                   <span className="font-medium">{t(`routerAccess.steps.${step.id}`)}</span>
                   <span className="text-xs text-muted-foreground">{t(`routerAccess.stepStatus.${step.status}`)}</span>
                 </div>
-                {step.failure && <FormErrorLine message={failureText(step.failure, reasonText)} />}
+                {step.failure && (
+                  <FormErrorLine
+                    message={step.id === "save" ? unsavedText(step.failure, unsavedTexts) : failureText(step.failure, reasonText)}
+                  />
+                )}
               </li>
             );
           })}
@@ -388,12 +396,16 @@ export function RouterAccessPanel({
         onOpenChange={setRemoveOpen}
         action={{
           title: t("routerAccess.remove"),
-          description: t.rich("routerAccess.removeConfirm", { name: instanceName, user, strong }),
+          description: t.rich(removalUnsaved ? "routerAccess.removalUnsaved" : "routerAccess.removeConfirm", {
+            name: instanceName,
+            user,
+            strong,
+          }),
           confirmLabel: removalUnsaved ? t("routerAccess.saveNow") : t("routerAccess.remove"),
           failedMessage: t("routerAccess.removeFailed"),
-          destructive: true,
+          destructive: !removalUnsaved,
           run: remove,
-          onSuccess: startOver,
+          onSuccess: () => startOver(ROW_AFTER_REMOVAL),
         }}
       />
     </div>

@@ -85,6 +85,9 @@ export function rowOfPlan(plan: RouterAccessPlan): SshRow {
   return { ssh_username: plan.ssh_username, ssh_key_configured: plan.key_configured };
 }
 
+/** The row while its key is off the router but not out of its saved configuration: kept, and not working. */
+export const ROW_REMOVAL_UNSAVED: SshRow = { ssh_username: MANAGED_SSH_USER, ssh_key_configured: false };
+
 /** The row after its key was taken off the router: the backend clears the managed user's key and name. */
 export const ROW_AFTER_REMOVAL: SshRow = { ssh_username: null, ssh_key_configured: false };
 
@@ -162,6 +165,7 @@ const REASON_KEYS = {
   save_failed: "saveFailed",
   unsaved_changes: "unsavedChanges",
   saved_unknown: "savedUnknown",
+  certificate_unfinished: "certificateUnfinished",
 } as const satisfies Record<RouterAccessReason, string>;
 
 export type RouterAccessReasonKey = (typeof REASON_KEYS)[RouterAccessReason] | "unknown";
@@ -175,6 +179,24 @@ export function reasonKey(reason: string | null | undefined): RouterAccessReason
 export function failureText(failure: RouterAccessFailure, reasonText: (key: RouterAccessReasonKey) => string): string {
   const reason = reasonText(reasonKey(failure.reason));
   return failure.detail ? `${reason}\n${failure.detail}` : reason;
+}
+
+/** Whether saving the router's whole configuration is offered: not while a new certificate waits to be seen through. */
+export function saveOffered(failure: RouterAccessFailure): boolean {
+  return failure.reason !== "certificate_unfinished";
+}
+
+/** The translated lines a change that is not saved is told in. */
+export interface UnsavedTexts {
+  reason: (key: RouterAccessReasonKey) => string;
+  /** Says that a restart undoes the change, and that saving saves everything the router is running. */
+  unsaved: string;
+}
+
+/** Why a change that is on the router is not saved. Wherever saving is offered, this says what that saves. */
+export function unsavedText(failure: RouterAccessFailure, text: UnsavedTexts): string {
+  const reason = failureText(failure, text.reason);
+  return saveOffered(failure) ? `${reason}\n${text.unsaved}` : reason;
 }
 
 // ============================================================================
@@ -383,7 +405,7 @@ export function resultView(result: RouterAccessResult): ResultView {
   return {
     steps,
     failed: steps.some((step) => step.status === "failed"),
-    saveFailed: steps.some((step) => step.id === "save" && step.status === "failed"),
+    saveFailed: steps.some((step) => step.id === "save" && step.failure !== null && saveOffered(step.failure)),
     sshFailed: ssh?.status === "failed",
     sshWorked: ssh?.status === "ok",
     hostKeyRefused: ssh?.failure?.reason === "ssh_host_key",
@@ -487,7 +509,8 @@ export interface NextAction {
  * read on its button (`asked` once it was pressed), and not at all while the instance is inactive;
  * a plan that could not be read, or whose API test failed, is read again. A run's results are on
  * screen in place of the plan, so nothing is applied from there: after a failed step the way on is
- * back to the plan read after the run, where the changes are listed again before any is sent.
+ * back to the plan read after the run, where the changes are listed again before any is sent. Not
+ * while saving is offered: leaving the results would take that offer away.
  */
 export function nextAction(shown: {
   saved: SshRow | undefined;
@@ -497,7 +520,7 @@ export function nextAction(shown: {
   plan: PlanView | null;
   result: ResultView | null;
 }): NextAction | null {
-  if (shown.inactive || (shown.result && !shown.result.failed)) return null;
+  if (shown.inactive || (shown.result && (!shown.result.failed || shown.result.saveFailed))) return null;
   if (shown.loadFailed || shown.plan?.kind === "apiFailed") return { does: "read", label: "retry", disabled: false };
   if (shown.result) return shown.plan ? { does: "review", label: "retry", disabled: false } : null;
   if (shown.plan?.kind === "changes") {
@@ -546,13 +569,18 @@ type RemovalService = Pick<SessionService, "removeRouterAccess" | "saveRouterCon
 
 /**
  * Take an instance's key off its router. `save`: the user was told that the removal is not saved, and
- * asked to save the router's whole configuration.
+ * asked to save the router's whole configuration. That goes first: the removal then finds it saved,
+ * and the backend forgets the key.
  */
 export async function removeRouterKey(
   instanceId: string,
   save: boolean,
   service: RemovalService = sessionService,
 ): Promise<RemovalEnd> {
+  if (save) {
+    const unsaved = await saveRouter(instanceId, service);
+    if (unsaved) return { stop: { unsaved, removed: false } };
+  }
   let removal;
   try {
     removal = await service.removeRouterAccess(instanceId);
@@ -560,20 +588,18 @@ export async function removeRouterKey(
     return { stop: { error } };
   }
   if (!removal.success) return { stop: { refusal: { reason: removal.reason, detail: removal.detail } } };
-  const unsaved = removal.unsaved && save ? await saveRouter(instanceId, service) : removal.unsaved;
-  if (unsaved) return { stop: { unsaved, removed: removal.removed } };
+  if (removal.unsaved) return { stop: { unsaved: removal.unsaved, removed: removal.removed } };
   return { stop: null, removed: removal.removed };
 }
 
 /** The translated lines a removal's failure is told in. */
-export interface RemovalTexts {
-  reason: (key: RouterAccessReasonKey) => string;
+export interface RemovalTexts extends UnsavedTexts {
   removeFailed: string;
 }
 
 /** A removal's stop as text: the router's refusal, else the backend's own text or the fallback. */
 export function removalStopText(stop: RemovalStop, text: RemovalTexts): string {
-  if ("unsaved" in stop) return failureText(stop.unsaved, text.reason);
+  if ("unsaved" in stop) return unsavedText(stop.unsaved, text);
   return "refusal" in stop ? failureText(stop.refusal, text.reason) : answeredMessage(stop.error, text.removeFailed);
 }
 
@@ -617,7 +643,12 @@ export interface DeleteTexts extends RemovalTexts {
 }
 
 export function deleteStopText(stop: InstanceDeleteStop, text: DeleteTexts): string {
-  if (stop.at === "removal") return `${removalStopText(stop.stop, text)}\n${text.untick}`;
+  if (stop.at === "removal") {
+    const why = removalStopText(stop.stop, text);
+    // Unticking no longer leaves the router as it was once the key is off it.
+    if ("unsaved" in stop.stop) return stop.stop.removed ? `${why}\n${text.keyRemoved}` : why;
+    return `${why}\n${text.untick}`;
+  }
   const failed = answeredMessage(stop.error, text.deleteFailed);
   return stop.keyRemoved ? `${failed}\n${text.keyRemoved}` : failed;
 }
@@ -627,9 +658,9 @@ export type SiteDeleteStop =
   | { at: "removal"; instanceId: string; instanceName: string; stop: RemovalStop; removed: number }
   | { at: "delete"; error: unknown; removed: number };
 
-/** Whether a delete stopped only because a removal is not saved: saving that router along is then offered. */
+/** Whether a delete stopped only because a removal is not saved, and saving that router along is offered. */
 export function stoppedUnsaved(stop: InstanceDeleteStop | SiteDeleteStop): boolean {
-  return stop.at === "removal" && "unsaved" in stop.stop;
+  return stop.at === "removal" && "unsaved" in stop.stop && saveOffered(stop.stop.unsaved);
 }
 
 /**
@@ -666,7 +697,10 @@ export function siteDeleteStopText(
 ): string {
   const lines =
     stop.at === "removal"
-      ? [text.forInstance(stop.instanceName, removalStopText(stop.stop, text)), text.untick]
+      ? [
+          text.forInstance(stop.instanceName, removalStopText(stop.stop, text)),
+          ...("unsaved" in stop.stop ? [] : [text.untick]),
+        ]
       : [answeredMessage(stop.error, text.deleteFailed)];
   if (stop.removed > 0) lines.push(text.keyRemoved);
   return lines.join("\n");

@@ -24,8 +24,6 @@ never gave it to them.
 Every function that reads it answers None when the saved config cannot be told.
 The caller then does what it did before there was a saved config to read.
 
-``only_unsaved`` says whether given operations are all that is not saved.
-
 ``save_boot_config`` writes it, and ``reseed_baseline`` makes the running config
 the baseline after a save or a discard.
 """
@@ -38,7 +36,6 @@ from typing import Any, Dict, FrozenSet, List, Optional, Sequence, Tuple
 import candidate_state
 import config_state
 import device_keys
-from config_candidate import kinds, tree as config_tree
 from utils.vyos_config_parser import parse_vyos_config
 
 logger = logging.getLogger(__name__)
@@ -192,27 +189,13 @@ def read_saved_config(service: Any, live: Dict[str, Any]) -> Optional[SavedConfi
         return None
 
 
-def _same(one: Any, other: Any) -> bool:
-    """Whether two configs are the same; the order of a multi leaf's values, and one value as a list, do not count."""
+def same(one: Any, other: Any) -> bool:
+    """Whether two configs are the same. The order of a multi leaf's values counts; one value as a list does not."""
     if isinstance(one, dict) and isinstance(other, dict):
-        return one.keys() == other.keys() and all(_same(one[name], other[name]) for name in one)
+        return one.keys() == other.keys() and all(same(one[name], other[name]) for name in one)
     if isinstance(one, dict) or isinstance(other, dict):
         return False
-    return sorted(_values(one)) == sorted(_values(other))
-
-
-def only_unsaved(
-    saved: Dict[str, Any], running: Dict[str, Any], version: str, operations: Sequence[Dict[str, Any]],
-) -> Optional[bool]:
-    """Whether these operations, carried out already, are all that ``running`` has beyond ``saved``.
-
-    None when nothing of them is unsaved. Raises ``PathError`` for an
-    operation the reference tree cannot place.
-    """
-    with_them = config_tree.apply_operations(saved, kinds.kinds_for(version), operations)
-    if _same(with_them, saved):
-        return None
-    return _same(with_them, running)
+    return _values(one) == _values(other)
 
 
 def seed_baseline(

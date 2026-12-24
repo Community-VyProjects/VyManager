@@ -99,6 +99,7 @@ export type RouterAccessReason =
   | "save_failed"
   | "unsaved_changes"
   | "saved_unknown"
+  | "certificate_unfinished"
   | "instance_changed"
   | "busy";
 

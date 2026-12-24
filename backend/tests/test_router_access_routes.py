@@ -860,10 +860,13 @@ def test_a_removal_beside_another_unsaved_change_says_that_it_is_not_saved(clien
         "success": True, "removed": True, "reason": None, "detail": None,
         "unsaved": {"reason": "unsaved_changes", "detail": None},
     }
-    assert lab.saves == [] and key_columns(database) == (None, None, None, None, False)
+    # The row keeps the key until the removal is saved, as one that does not work.
+    assert lab.saves == [] and key_columns(database)[0] == "vymanager" and key_columns(database)[-1] is False
     # Also for an instance that is not active, whose key can be removed as well.
     assert client.post(f"{URL}/save", headers=ADMIN).json()["success"] is True
     assert "vymanager" not in lab.saved["system"]["login"]["user"]
+    assert call(client, "DELETE", headers=ADMIN).json()["unsaved"] is None
+    assert key_columns(database) == (None, None, None, None, False)
 
 
 def test_a_save_that_fails_is_answered_with_its_reason(client, database, lab):
@@ -891,6 +894,30 @@ def test_nothing_is_saved_while_a_run_or_a_rollback_timer_is_in_progress(client,
 def test_the_save_is_for_a_site_admin_who_may_write(client, database, lab, headers, status):
     assert client.post(f"{URL}/save", headers=headers).status_code == status
     assert lab.saves == [] and lab.reads == 0
+
+
+@pytest.mark.parametrize("headers, status", [
+    ({**ADMIN, "x-instances": "inst-other"}, 404), ({**ADMIN, "x-sites": "site-other"}, 404),
+    ({**ADMIN, "x-instances": f"inst-other {ROW}"}, 200),
+])
+def test_a_save_with_a_token_for_other_instances_is_not_made(client, database, lab, headers, status):
+    assert client.post(f"{URL}/save", headers=headers).status_code == status
+    assert len(lab.saves) == (status == 200)
+
+
+def test_a_save_for_another_instance_or_organization_is_not_made(client, database, lab, monkeypatch):
+    async def other_org(*_args, **_kwargs):
+        raise HTTPException(status_code=404, detail="Not found")
+
+    assert client.post(f"{URL.replace(ROW, 'inst-none')}/save", headers=ADMIN).status_code == 404
+    monkeypatch.setattr(managed_instance, "assert_row_in_acting_org", other_org)
+    assert client.post(f"{URL}/save", headers=ADMIN).status_code == 404
+    assert lab.saves == []
+
+
+def test_a_user_who_may_not_save_is_not_told_that_a_run_is_in_progress(client, database, lab):
+    with router_access.exclusive(ROW):
+        assert client.post(f"{URL}/save", headers={"x-user": "u-viewer"}).status_code == 403
 
 
 def test_a_save_that_breaks_is_logged_and_answered_in_fixed_words(client, database, lab, monkeypatch, caplog):

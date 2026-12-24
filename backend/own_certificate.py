@@ -19,6 +19,7 @@ import base64
 import datetime
 import itertools
 import logging
+import re
 import time
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, cast
@@ -103,6 +104,13 @@ def installed(config: Config, version: str) -> bool:
     """Whether the router's API has a certificate of its own, whoever set it."""
     https = cast(HTTPSMapper, CommandMapperRegistry.get_mapper("https", version)).parse_config(config)
     return bool(https["certificates"]["certificate"])
+
+
+def own_name(config: Config, version: str) -> Optional[str]:
+    """The name of the API's certificate when it is one of VyManager's names; None for any other."""
+    https = cast(HTTPSMapper, CommandMapperRegistry.get_mapper("https", version)).parse_config(config)
+    name = https["certificates"]["certificate"]
+    return name if name and re.fullmatch(rf"{NAME}(-\d+)?", name) else None
 
 
 def _free_name(config: Config, version: str) -> str:

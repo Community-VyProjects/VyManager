@@ -25,7 +25,7 @@ INSTANCE_CHANGED = "instance_changed"
 @dataclass(frozen=True)
 class NotSaved:
     reason: str
-    # The router's own text or VyManager's refusal, when there is one.
+    # The router's own text, when it sent one.
     detail: Optional[str] = None
 
 
@@ -35,8 +35,11 @@ def edited(refusal: Exception) -> bool:
 
 
 def refused(refusal: HTTPException) -> NotSaved:
-    """A refusal of the service or of the write lock: the instance was edited, or a rollback timer is pending."""
-    return NotSaved(INSTANCE_CHANGED) if edited(refusal) else NotSaved(COMMIT_CONFIRM_PENDING, str(refusal.detail))
+    """A refusal of the service or of the write lock: the instance was edited, or a rollback timer is pending.
+
+    Without the refusal's text, which can name the user who started the timer.
+    """
+    return NotSaved(INSTANCE_CHANGED if edited(refusal) else COMMIT_CONFIRM_PENDING)
 
 
 def save(service: VyOSService) -> Optional[NotSaved]:

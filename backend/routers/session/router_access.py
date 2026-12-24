@@ -161,8 +161,9 @@ async def _target(request: Request, instance_id: str, inactive_too: bool = False
     """The instance a site ADMIN of its organization asks about, with its service (``managed_instance``).
 
     An instance that is not active is refused (400), as connecting to it is,
-    unless ``inactive_too``: the removal, since an instance set inactive and
-    then deleted would leave its key on the router with no row holding it.
+    unless ``inactive_too``: the removal and the save that finishes it, since
+    an instance set inactive and then deleted would leave its key on the
+    router with no row holding it.
     The database is let go before anything is asked of the router.
 
     Also raises the 409 of ``settings_changed`` (``instance_service``) for a

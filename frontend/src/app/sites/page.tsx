@@ -387,6 +387,7 @@ export default function SitesPage() {
   // The lines a delete that stopped at a key removal, or after one, is told in.
   const removalTexts = {
     reason: (key: RouterAccessReasonKey) => t(`routerAccess.reasons.${key}`),
+    unsaved: t("routerAccess.unsaved"),
     removeFailed: t("routerAccess.removeFailed"),
     untick: t("routerAccess.removeUntick"),
   };
@@ -450,10 +451,9 @@ export default function SitesPage() {
           run: async () => {
             const stop = await deleteInstance(subject.id, subject.keyRemovalOffered && removeKey, saveFor);
             if (!stop) return;
-            const unsaved = stoppedUnsaved(stop);
-            if (unsaved) setSaveFor([subject.id]);
+            if (stoppedUnsaved(stop)) setSaveFor([subject.id]);
             // The instance is still listed; a removal that ran may have cleared its key.
-            if (stop.at === "delete" || unsaved) handleInstanceSuccess();
+            if (stop.at === "delete" || "unsaved" in stop.stop) handleInstanceSuccess();
             throw new Error(
               deleteStopText(stop, {
                 ...removalTexts,

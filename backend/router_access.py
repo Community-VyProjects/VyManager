@@ -20,8 +20,8 @@ it when no other key is left under it.
 
 Nobody may be connected to the router, so nobody would see that it runs an
 unsaved change (#2234): setup and removal save the config themselves when
-what they changed is all that is unsaved (``save_own``), and say so when it
-is not.
+VyManager's own nodes are all that is unsaved (``save_own``), and say so when
+they are not. The row keeps a removed key until its removal is saved.
 
 What is sent is decided with the router's write lock held, from a read made
 under it: several instances can name one router, and each keeps its own key
@@ -33,6 +33,7 @@ nothing about SSH is offered for it.
 
 import asyncio
 import contextlib
+import copy
 import logging
 from dataclasses import dataclass, replace
 from typing import (
@@ -111,6 +112,7 @@ BUSY = "busy"
 SAVE_FAILED = router_save.SAVE_FAILED
 UNSAVED_CHANGES = "unsaved_changes"
 SAVED_UNKNOWN = "saved_unknown"
+CERTIFICATE_UNFINISHED = "certificate_unfinished"
 
 Operations = List[Dict[str, Any]]
 Config = Dict[str, Any]
@@ -234,6 +236,10 @@ class Store(Protocol):
         """The managed user logged in with the row's key."""
         ...
 
+    async def key_off(self, row: Row) -> bool:
+        """The row's key is off the router but not out of its saved config: it works no more, and is kept."""
+        ...
+
     async def clear_key(self, row: Row) -> bool:
         """The row's key is off the router: forget it, and the managed user as the row's SSH user."""
         ...
@@ -257,6 +263,10 @@ class RowStore:
     async def key_works(self, row: Row) -> bool:
         async with self._unit_of_work() as conn:
             return await write_ssh_key(conn, row.instance_id, configured=True, username=MANAGED_USER, as_read=row)
+
+    async def key_off(self, row: Row) -> bool:
+        async with self._unit_of_work() as conn:
+            return await write_ssh_key(conn, row.instance_id, configured=False, username=MANAGED_USER, as_read=row)
 
     async def clear_key(self, row: Row) -> bool:
         async with self._unit_of_work() as conn:
@@ -610,48 +620,96 @@ def apply(
         commit_confirm_state.current_actor.reset(acting)
 
 
-def _not_saved(unsaved: router_save.NotSaved) -> Failure:
-    """The refusal for a pending timer goes without its text: as in ``_timer_pending``, the answer names nobody."""
-    return Failure(unsaved.reason, None if unsaved.reason == COMMIT_CONFIRM_PENDING else unsaved.detail)
+def _own_nodes(config: Config, version: str, instance_id: str) -> List[Tuple[str, ...]]:
+    """The nodes of a config that a setup or a removal of this instance writes, as the config holds them."""
+    key = key_name(instance_id)
+    user = ("system", "login", "user", MANAGED_USER)
+    keys = _managed_keys(config)
+    nodes: List[Tuple[str, ...]] = [
+        ("service", "https", "api", "graphql"),
+        # As in a removal, the user goes with its last key.
+        user if keys is not None and set(keys) <= {key} else (*user, "authentication", "public-keys", key),
+        ("firewall", "group", "address-group", wan_access.GROUP),
+        ("firewall", "group", "ipv6-address-group", wan_access.GROUP),
+    ]
+    certificate = own_certificate.own_name(config, version)
+    if certificate is not None:
+        nodes += [("service", "https", "certificates", "certificate"), ("pki", "certificate", certificate)]
+    for family, numbers in wan_access.own_rules(config).items():
+        nodes += [("firewall", family, wan_access.CHAIN, "filter", "rule", str(number)) for number in numbers]
+    return nodes
+
+
+def _taken(config: Config, path: Sequence[str]) -> Any:
+    """Take the node at a path out of the config, and every parent that holds nothing then; None when there is none."""
+    name, *rest = path
+    if name not in config:
+        return None
+    if not rest:
+        return config.pop(name)
+    child = config[name]
+    found = _taken(child, rest) if isinstance(child, dict) else None
+    if child == {}:
+        del config[name]
+    return found
+
+
+def _split(config: Config, paths: Sequence[Sequence[str]]) -> Tuple[Config, List[Any]]:
+    """The config without the nodes at these paths, and those nodes."""
+    rest = copy.deepcopy(config)
+    return rest, [_taken(rest, path) for path in paths]
+
+
+def _certificate_unfinished(service: VyOSService) -> bool:
+    """A new certificate is not seen through yet: saved now, one that does not work would outlive a restart."""
+    endpoint = api_cert.endpoint_of(service.config.verify)
+    return endpoint is not None and api_cert.replacing(endpoint)
 
 
 def save_config(service: VyOSService) -> Optional[Failure]:
     """Save everything the router is running, whoever changed it; None when that worked. Waits for the router."""
+    if _certificate_unfinished(service):
+        return Failure(CERTIFICATE_UNFINISHED)
     unsaved = router_save.save(service)
-    return None if unsaved is None else _not_saved(unsaved)
+    return None if unsaved is None else Failure(unsaved.reason, unsaved.detail)
 
 
-def save_own(service: VyOSService, own: Callable[[Config], Operations]) -> Union[bool, Failure]:
-    """Save the router's config when this flow's own changes are all that is not saved; whether it was saved.
+def save_own(service: VyOSService) -> Union[bool, Failure]:
+    """Save the router's config when VyManager's own nodes are all that is not saved; whether it was saved.
 
-    ``own`` gives those changes, already on the router, for its saved config.
-    False: all of them are saved already. A router can only save everything it
+    The nodes a setup or a removal of the instance writes (``_own_nodes``) are
+    compared apart from the rest, so what an earlier run left unsaved, or
+    committed with its answer lost, counts as VyManager's too. False: none of
+    them is unsaved, whatever else is. A router can only save everything it
     runs, so with anything else unsaved (``UNSAVED_CHANGES``), a change made on
     its console included, nothing is saved; nor when its saved config cannot
     be told (``SAVED_UNKNOWN``). The router's write lock is held throughout: no
     commit of VyManager's lands between the comparison and the save. Runs on
     a worker thread, and raises nothing: what was committed is still reported.
     """
+    instance_id = service.config.instance_id
     try:
-        with device_keys.writing(service.config.instance_id):
+        with device_keys.writing(instance_id):
             running = read_config(service)
             if isinstance(running, Failure):
                 return running
             saved = saved_config.read_saved_config(service, running)
             if saved is None:
                 return Failure(SAVED_UNKNOWN)
-            only_own = saved_config.only_unsaved(saved.tree, running, service.get_version(), own(saved.tree))
-            if only_own is None:
+            version = service.get_version()
+            # Of both: a node only one of them holds was added or deleted.
+            paths = sorted({path for config in (saved.tree, running) for path in _own_nodes(config, version, instance_id)})
+            saved_rest, saved_own = _split(saved.tree, paths)
+            running_rest, running_own = _split(running, paths)
+            if all(saved_config.same(before, now) for before, now in zip(saved_own, running_own)):
                 return False
-            if not only_own:
+            if not saved_config.same(saved_rest, running_rest):
                 return Failure(UNSAVED_CHANGES)
             return save_config(service) or True
     except HTTPException as refusal:
-        return _not_saved(router_save.refused(refusal))
+        return Failure(router_save.refused(refusal).reason)
     except Exception as exc:
-        logger.warning(
-            "Telling what is unsaved on the router of instance %s failed: %s", service.config.instance_id, type(exc).__name__,
-        )
+        logger.warning("Telling what is unsaved on the router of instance %s failed: %s", instance_id, type(exc).__name__)
         return Failure(SAVED_UNKNOWN)
 
 
@@ -730,18 +788,18 @@ def _unsent(accepted: Sequence[str]) -> List[Step]:
     return [Step(step, SKIPPED) for step in ids]
 
 
-def _save_step(service: VyOSService, own: Operations, certificate: Step) -> Step:
-    """Save what a run committed. Runs on a worker thread.
+def _save_step(service: VyOSService, certificate: Step) -> Step:
+    """Save what this run and earlier ones committed. Runs on a worker thread.
 
     The new certificate's step saves everything, which its change says. One
-    that failed leaves the config unsaved, so that a restart takes back a
-    certificate that does not work; trying it again saves.
+    that failed leaves all of the setup unsaved, so that a restart takes back
+    a certificate that does not work; trying it again saves.
     """
     if certificate.status == OK:
         return Step(SAVE_STEP, OK)
-    if not own or certificate.status == FAILED:
-        return Step(SAVE_STEP, SKIPPED)
-    saved = save_own(service, lambda _saved: own)
+    if certificate.status == FAILED:
+        return Step(SAVE_STEP, FAILED, CERTIFICATE_UNFINISHED)
+    saved = save_own(service)
     if isinstance(saved, Failure):
         return _failed(SAVE_STEP, saved)
     return Step(SAVE_STEP, OK if saved else SKIPPED)
@@ -792,9 +850,8 @@ async def provision(
     taken back or whose answer is lost does not end in a refused router. The
     step is skipped when the API had a certificate of its own already.
 
-    What the run committed is saved (``save_own``) before the login is tried,
-    whatever becomes of the login. A key that was on the router before the
-    run counts as the run's: an earlier one may not have saved it.
+    What this run and earlier ones committed is saved (``save_own``) before
+    the login is tried, whatever becomes of the login.
     """
     unsent = _unsent(accepted)
     config = await run_in_threadpool(read_config, service)
@@ -823,7 +880,6 @@ async def provision(
         row = row.holding(keypair)
         private_key = _private_key(row)
     planned: Dict[str, Change] = {}
-    sent: Operations = []
     endpoint = api_cert.endpoint_of(service.config.verify)
     certificate = own_certificate.generate() if OWN_CERTIFICATE in accepted else own_certificate.PLACEHOLDER
 
@@ -839,13 +895,14 @@ async def provision(
             if not api_cert.replace(endpoint, certificate.fingerprint):
                 # Reset since the read just before: what the router presents next is pinned, whatever it is.
                 return Failure(INSTANCE_CHANGED)
-        sent.extend(
-            operation
-            for change in planned.values() if change.needed and change.id in accepted
-            for operation in change.operations
-        )
-        sent.extend(limiting)
-        return sent
+        return [
+            *(
+                operation
+                for change in planned.values() if change.needed and change.id in accepted
+                for operation in change.operations
+            ),
+            *limiting,
+        ]
 
     commit, confirm = await run_in_threadpool(apply, service, actor, lacking, rollback=wan is not None)
     if endpoint is not None and commit.status == FAILED and commit.reason not in (OUTCOME_UNKNOWN, UNREACHABLE, CERTIFICATE):
@@ -866,8 +923,7 @@ async def provision(
     if FAILED in (commit.status, confirm.status):
         done.append(Step(SAVE_STEP, SKIPPED))
     else:
-        in_place = key.operations if key is not None and not key.needed else []
-        done.append(await run_in_threadpool(_save_step, service, [*sent, *in_place], step))
+        done.append(await run_in_threadpool(_save_step, service, step))
     applied = commit.status == OK and confirm.status != FAILED
     on_router = key is not None and (not key.needed or (wants_key and applied))
     if private_key is None and unopened and commit.status != FAILED:
@@ -928,8 +984,9 @@ async def remove(
     """Take the instance's key off the router, then off the row; or why that was not done.
 
     The removal is saved as a setup is (``save_own``), also when an earlier
-    one took the key off and did not save. A save that fails fails nothing
-    else: the key is off the router all the same.
+    one took the key off and did not save. Until it is saved the row keeps the
+    key and the managed user, as a key that does not work (``Store.key_off``):
+    a restart brings it back, and removing it again is what finishes.
     The managed user goes with its last key, as the router holds them when
     the removal is staged (``apply``): another instance's key committed just
     before is another key. The row is left as it is unless the router no
@@ -944,7 +1001,10 @@ async def remove(
     for step in (commit, confirm):
         if step.failure is not None:
             return step.failure
-    saved = await run_in_threadpool(save_own, service, removal)
-    if row.ssh_username == MANAGED_USER and not await store.clear_key(row):
-        return Failure(INSTANCE_CHANGED)
-    return Removal(commit.status == OK, saved if isinstance(saved, Failure) else None)
+    saved = await run_in_threadpool(save_own, service)
+    unsaved = saved if isinstance(saved, Failure) else None
+    if row.ssh_username == MANAGED_USER:
+        written = await (store.clear_key(row) if unsaved is None else store.key_off(row))
+        if not written:
+            return Failure(INSTANCE_CHANGED)
+    return Removal(commit.status == OK, unsaved)

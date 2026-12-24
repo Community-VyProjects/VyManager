@@ -35,6 +35,7 @@ import {
   removeRouterKey,
   resultAfterSave,
   resultView,
+  saveRouter,
   routerAccessRequest,
   rowAfterRun,
   rowOfPlan,
@@ -49,6 +50,7 @@ import {
   sshUnavailable,
   sshUserKind,
   stoppedUnsaved,
+  unsavedText,
   wanAddressProblem,
   wanAsked,
   wanComplete,
@@ -79,6 +81,7 @@ const REASONS: RouterAccessReason[] = [
   "save_failed",
   "unsaved_changes",
   "saved_unknown",
+  "certificate_unfinished",
   "wan_interface",
   "wan_no_room",
   "wan_cut_off",
@@ -385,6 +388,7 @@ describe("taking the key off the router before a delete", () => {
 
   const text = {
     reason: (key: string) => `<${key}>`,
+    unsaved: "not saved, saving saves all",
     removeFailed: "remove failed",
     deleteFailed: "delete failed",
     untick: "untick to delete anyway",
@@ -443,9 +447,11 @@ describe("taking the key off the router before a delete", () => {
     const calls: string[] = [];
     return {
       calls,
+      // As the backend: once the router was saved, the next removal finds nothing left to save.
       removeRouterAccess: async (id: string): Promise<RouterAccessRemoval> => {
+        const isSaved = calls.includes(`save ${id}`);
         calls.push(`remove ${id}`);
-        return { success: true, removed, reason: null, detail: null, unsaved };
+        return { success: true, removed: removed && !isSaved, reason: null, detail: null, unsaved: isSaved ? null : unsaved };
       },
       saveRouterConfig: async (id: string) => {
         calls.push(`save ${id}`);
@@ -471,7 +477,7 @@ describe("taking the key off the router before a delete", () => {
     assert.equal(stop && stoppedUnsaved(stop), true);
     assert.deepEqual(calls.calls, ["remove i1"]);
     assert.equal(await deleteInstance("i1", true, ["i1"], calls), null);
-    assert.deepEqual(calls.calls, ["remove i1", "remove i1", "save i1", "delete i1"]);
+    assert.deepEqual(calls.calls, ["remove i1", "save i1", "remove i1", "delete i1"]);
   });
 
   it("saves only the routers of a site that were asked for, and counts a key that is off its router", async () => {
@@ -481,22 +487,43 @@ describe("taking the key off the router before a delete", () => {
       instanceId: "b",
       instanceName: "edge-b",
       stop: { unsaved, removed: true },
-      removed: 2,
+      removed: 1,
     });
-    assert.deepEqual(calls.calls, ["remove a", "save a", "remove b"]);
+    assert.deepEqual(calls.calls, ["save a", "remove a", "remove b"]);
+    // A key an earlier try took off is not counted by this one.
+    assert.equal((await deleteSite("s1", sites, [], unsavedService(SAVED, false)))?.removed, 0);
   });
 
   it("keeps the instance when the save that was asked for fails, with its reason", async () => {
     const failed = { reason: "save_failed" as const, detail: "disk full" };
-    assert.deepEqual(await removeRouterKey("i1", true, unsavedService({ success: false, ...failed }, false)), {
-      stop: { unsaved: failed, removed: false },
-    });
-    assert.deepEqual(await removeRouterKey("i1", true, unsavedService(new Error("down"))), {
-      stop: { unsaved: { reason: "save_failed", detail: null }, removed: true },
-    });
-    assert.equal(removalStopText({ unsaved: failed, removed: true }, text), "<saveFailed>\ndisk full");
+    const calls = unsavedService({ success: false, ...failed });
+    assert.deepEqual(await deleteInstance("i1", true, ["i1"], calls), { at: "removal", stop: { unsaved: failed, removed: false } });
+    assert.deepEqual(calls.calls, ["save i1"]);
+    assert.deepEqual(await saveRouter("i1", unsavedService(new Error("down"))), { reason: "save_failed", detail: null });
+    const refused = Object.assign(new Error("HTTP error"), answered);
+    assert.deepEqual(await saveRouter("i1", unsavedService(refused)), { reason: "save_failed", detail: "Admin access required" });
+  });
+
+  it("offers the save with what it saves, whatever the reason, and not while a certificate is unfinished", () => {
+    for (const reason of ["unsaved_changes", "saved_unknown", "save_failed", "unreachable", "commit_confirm_pending"] as const) {
+      const stop = { at: "removal" as const, stop: { unsaved: { reason, detail: null }, removed: false } };
+      assert.equal(stoppedUnsaved(stop), true, reason);
+      assert.equal(deleteStopText(stop, text), `<${reasonKey(reason)}>\n${text.unsaved}`, reason);
+    }
+    const unfinished = { reason: "certificate_unfinished" as const, detail: null };
+    assert.equal(stoppedUnsaved({ at: "removal", stop: { unsaved: unfinished, removed: true } }), false);
+    assert.equal(unsavedText(unfinished, text), "<certificateUnfinished>");
     assert.equal(stoppedUnsaved({ at: "removal", stop: { error: null } }), false);
     assert.equal(stoppedUnsaved({ at: "delete", error: null, keyRemoved: true }), false);
+  });
+
+  it("does not say that unticking leaves the router as it was once a key is off it", () => {
+    const stop = { unsaved, removed: true };
+    assert.equal(deleteStopText({ at: "removal", stop }, text), `<unsavedChanges>\n${text.unsaved}\n${text.keyRemoved}`);
+    assert.equal(
+      siteDeleteStopText({ at: "removal", instanceId: "b", instanceName: "edge-b", stop, removed: 1 }, text),
+      `edge-b: <unsavedChanges>\n${text.unsaved}\n${text.keyRemoved}`,
+    );
   });
 
   it("is a checkbox of the page's one confirm, set each time it opens, for an instance and for a site", () => {
@@ -519,7 +546,7 @@ describe("taking the key off the router before a delete", () => {
 
   it("reloads the list when a delete stopped after a removal may have cleared a key", () => {
     const page = readFileSync("src/app/sites/page.tsx", "utf8");
-    assert.match(page, /if \(stop\.at === "delete" \|\| unsaved\) handleInstanceSuccess\(\);\n\s*throw new Error\(/);
+    assert.match(page, /if \(stop\.at === "delete" \|\| "unsaved" in stop\.stop\) handleInstanceSuccess\(\);\n\s*throw new Error\(/);
     assert.match(page, /if \(!stop\) return;\n\s*if \(stop\.at === "removal" && stoppedUnsaved\(stop\)\) setSaveFor\(\(ids\) => \[\.\.\.ids, stop\.instanceId\]\);\n[^\n]*\n\s*reloadInstances\(\);\n\s*throw new Error\(/);
     // Only keys this delete took off a router are told as removed.
     assert.match(page, /keyRemoved: t\("routerAccess\.keysRemovedSiteKept", \{ count: stop\.removed \}\),/);
@@ -1034,7 +1061,21 @@ describe("what a result shows", () => {
     const again = resultView(resultAfterSave(ran, { reason: "save_failed", detail: "disk full" }));
     assert.deepEqual(again.steps[2].failure, { reason: "save_failed", detail: "disk full" });
     assert.equal(again.saveFailed, true);
+    const { reason, detail } = resultAfterSave(ran, null).steps[2];
+    assert.deepEqual([reason, detail], [null, null]);
     assert.equal(resultView(result([step("save", "skipped")])).saveFailed, false);
+    assert.equal(resultView(result([step("commit", "failed", { reason: "rejected" }), step("save", "skipped")])).saveFailed, false);
+    const unfinished = resultView(result([step("save", "failed", { reason: "certificate_unfinished" })]));
+    assert.deepEqual([unfinished.saveFailed, unfinished.failed], [false, true]);
+  });
+
+  it("has no Retry beside the save offer, which leaving the results would take away", () => {
+    const at = (steps: RouterAccessStep[]) =>
+      nextAction({ saved: undefined, inactive: false, asked: true, loadFailed: false, plan: { kind: "nothingToDo" }, result: resultView(result(steps)) });
+    const failedLogin = step("ssh", "failed", { reason: "ssh_unreachable" });
+    assert.equal(at([step("save", "failed", { reason: "unsaved_changes" }), failedLogin]), null);
+    assert.equal(at([step("save", "ok"), failedLogin])?.does, "review");
+    assert.equal(at([step("save", "failed", { reason: "certificate_unfinished" })])?.does, "review");
   });
 
   it("shows a run refused as busy as a failed API step", () => {
@@ -1214,7 +1255,7 @@ describe("the router setup panel's source", () => {
     );
     const panel = readFileSync(PANEL, "utf8");
     assert.match(panel, /setAnswer\(\{ request, plan, error: null \}\);\n\s*onRowChange\?\.\(rowOfPlan\(plan\)\);/);
-    assert.match(panel, /onRowChange\?\.\(ROW_AFTER_REMOVAL\);/);
+    assert.match(panel, /onSuccess: \(\) => startOver\(ROW_AFTER_REMOVAL\),/);
   });
 
   it("does not let the managed user's row become another user's: no username edit and no manual key setup", () => {
@@ -1320,9 +1361,9 @@ describe("the router setup panel's source", () => {
     const panel = readFileSync(PANEL, "utf8");
     assert.match(panel, /const managed = saved !== undefined && sshUserKind\(saved\) === "managed";/);
     assert.match(panel, /\{managed && \(\n\s*<Button\n\s*type="button"\n\s*variant="outline"\n\s*onClick=\{openRemoval\}/);
-    assert.match(panel, /const \{ stop \} = await removeRouterKey\(instanceId, removalUnsaved\);\n\s*if \(!stop\) return;\n\s*if \("unsaved" in stop\) \{\n\s*setRemovalUnsaved\(true\);\n\s*startOver\(\);\n\s*\}\n\s*throw new Error\(removalStopText\(stop, /);
-    assert.match(panel, /description: t\.rich\("routerAccess\.removeConfirm", \{ name: instanceName, user, strong \}\),/);
-    assert.match(panel, /destructive: true,\n\s*run: remove,/);
+    assert.match(panel, /const \{ stop \} = await removeRouterKey\(instanceId, removalUnsaved\);\n\s*if \(!stop\) return;\n\s*if \("unsaved" in stop\) \{\n\s*setRemovalUnsaved\(saveOffered\(stop\.unsaved\)\);\n\s*startOver\(ROW_REMOVAL_UNSAVED\);\n\s*\}\n\s*throw new Error\(removalStopText\(stop, /);
+    assert.match(panel, /description: t\.rich\(removalUnsaved \? "routerAccess\.removalUnsaved" : "routerAccess\.removeConfirm", \{/);
+    assert.match(panel, /destructive: !removalUnsaved,\n\s*run: remove,/);
     // One reset per dialog: the panel's only where the manual key setup, which has its own, is not on screen.
     assert.match(panel, /\{!keySetupShown && \(managed \|\| outcome\?\.hostKeyRefused\) && \(\n\s*<SshHostKeyReset instanceId=\{instanceId\} instanceName=\{instanceName\} disabled=\{applying\} \/>/);
     assert.match(readFileSync("src/components/sites/InstanceModal.tsx", "utf8"), /keySetupShown=\{keySetupShown\}/);
@@ -1334,6 +1375,21 @@ describe("the router setup panel's source", () => {
     for (const path of [PANEL, "src/components/monitoring/SSHKeySetup.tsx", "src/components/sites/InstanceModal.tsx"]) {
       assert.doesNotMatch(readFileSync(path, "utf8"), /resetSSHHostKey|resetHostKey/, path);
     }
+  });
+
+  it("saves everything on a button of its own, and in the removal's question once the removal is not saved", () => {
+    const panel = readFileSync(PANEL, "utf8");
+    const save = tags(PANEL).find((tag) => tag.attributes.get("onClick") === "{saveNow}");
+    assert.equal(save?.attributes.get("disabled"), "{applying || blocked !== null}");
+    assert.match(panel, /\{outcome\?\.saveFailed && \(\n\s*<Button type="button" onClick=\{saveNow\}/);
+    assert.match(panel, /const saveNow = async \(\) => \{\n\s*if \(!result \|\| applying\) return;\n\s*onBusyChange\?\.\(true\);/);
+    assert.match(panel, /setSaving\(false\);\n\s*setApplying\(false\);\n\s*onBusyChange\?\.\(false\);/);
+    assert.match(panel, /const openRemoval = \(\) => \{\n\s*setRemovalUnsaved\(false\);/);
+    assert.match(panel, /confirmLabel: removalUnsaved \? t\("routerAccess\.saveNow"\) : t\("routerAccess\.remove"\),/);
+    assert.match(panel, /step\.id === "save" \? unsavedText\(step\.failure, unsavedTexts\)/);
+    const page = readFileSync("src/app/sites/page.tsx", "utf8");
+    assert.match(page, /const deleteLabel = removeKey && saveFor\.length > 0 \? t\("routerAccess\.saveAndDelete"\) : tc\("delete"\);/);
+    assert.equal(page.match(/confirmLabel: deleteLabel,/g)?.length, 2);
   });
 
   it("shows no command block for a change the router already holds, under a title that claims no more", () => {
@@ -1409,6 +1465,7 @@ describe("the router setup's lines", () => {
     ["keysRemovedSiteKept", ["count"]],
     ["loadFailed", []],
     ["nothingToDo", []],
+    ["removalUnsaved", ["name", "user"]],
     ["remove", []],
     ["removeConfirm", ["name", "user"]],
     ["removeFailed", []],
@@ -1435,6 +1492,7 @@ describe("the router setup's lines", () => {
     ["steps.ssh", []],
     ["testSsh", []],
     ["title", []],
+    ["unsaved", []],
     ["wan.addressChange", []],
     ["wan.addressInvalid", ["value"]],
     ["wan.addresses", []],
