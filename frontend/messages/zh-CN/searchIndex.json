@@ -59,6 +59,7 @@
       "dnsResolver": "防火墙 FQDN 解析器缓存和间隔",
       "statePolicies": "防火墙状态策略设置",
       "bridgedTraffic": "防火墙桥接流量选项",
+      "geoip": "防火墙 GeoIP 数据库提供商",
       "connectionTimeouts": "防火墙连接超时设置"
     },
     "interfaces": {

@@ -85,21 +85,35 @@ describe("flowtableProblem", () => {
   });
 
   it("rejects names the lab rejects", () => {
-    assert.equal(flowtableProblem(null, draft({ name: "  " }), []), "nameRequired");
+    assert.equal(flowtableProblem(null, draft({ name: "  " }), [])?.problem, "nameRequired");
     for (const name of ["-ft", ".ft", "f t", "ft/1", "ft:1"]) {
-      assert.equal(flowtableProblem(null, draft({ name }), []), "nameInvalid", name);
+      assert.equal(flowtableProblem(null, draft({ name }), [])?.problem, "nameInvalid", name);
     }
   });
 
   it("rejects an existing name on create only, case-sensitively", () => {
-    assert.equal(flowtableProblem(null, draft({ name: " FT1 " }), ["FT1"]), "nameExists");
+    assert.deepEqual(flowtableProblem(null, draft({ name: " FT1 " }), ["FT1"]), {
+      problem: "alreadyConfigured",
+      params: { name: "FT1" },
+    });
     assert.equal(flowtableProblem(null, draft({ name: "ft1" }), ["FT1"]), null);
     assert.equal(flowtableProblem(FT, flowtableDraft(FT), ["FT1"]), null);
   });
 
   it("requires an interface after trimming", () => {
-    assert.equal(flowtableProblem(null, draft({ interfaces: [" "] }), []), "interfaceRequired");
-    assert.equal(flowtableProblem(FT, { ...flowtableDraft(FT), interfaces: [] }, []), "interfaceRequired");
+    assert.equal(flowtableProblem(null, draft({ interfaces: [" "] }), [])?.problem, "interfaceRequired");
+    assert.equal(flowtableProblem(FT, { ...flowtableDraft(FT), interfaces: [] }, [])?.problem, "interfaceRequired");
+  });
+});
+
+describe("flowtable description", () => {
+  const check = (description: string) => flowtableProblem(FT, { ...flowtableDraft(FT), description }, []);
+
+  it("is one line without quotes, up to 255 UTF-8 bytes", () => {
+    assert.equal(check("é".repeat(127)), null);
+    assert.deepEqual(check("é".repeat(128)), { problem: "descriptionTooLong", params: { max: 255 } });
+    assert.deepEqual(check("it's"), { problem: "descriptionQuote", params: { character: "'" } });
+    assert.equal(check("a\nb")?.problem, "descriptionMultiline");
   });
 });
 

@@ -59,6 +59,7 @@
       "dnsResolver": "Firewall FQDN resolver cache and interval",
       "statePolicies": "Firewall state policy settings",
       "bridgedTraffic": "Firewall bridged traffic options",
+      "geoip": "Firewall GeoIP database provider",
       "connectionTimeouts": "Firewall connection timeout settings"
     },
     "interfaces": {

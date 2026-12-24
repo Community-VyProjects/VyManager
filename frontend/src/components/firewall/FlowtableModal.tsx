@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
 import { useTranslations } from "next-intl";
 import {
   Dialog,
@@ -13,29 +13,16 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { NamedListSelect } from "@/components/ui/named-list-select";
 import { InterfaceMultiSelect } from "@/components/ui/interface-multi-select";
-import { AlertCircle } from "lucide-react";
 import { flowtablesService, type Flowtable } from "@/lib/api/firewall-flowtables";
 import {
-  FLOWTABLE_DESCRIPTION_MAX,
   flowtableDraft,
   flowtableProblem,
   type FlowtableDraft,
 } from "@/lib/api/firewall-flowtables-save-ops";
-import {
-  NONE_SENTINEL,
-  fromNamedListValue,
-  listedNames,
-  toNamedListValue,
-} from "@/lib/named-list-select-options";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 
 interface FlowtableModalProps {
   onOpenChange: (open: boolean) => void;
@@ -68,7 +55,8 @@ export function FlowtableModal({
     if (!loading) onOpenChange(open);
   };
 
-  const handleSubmit = async () => {
+  const handleSubmit = async (event: FormEvent) => {
+    event.preventDefault();
     setError(null);
     const problem = flowtableProblem(
       existing ?? null,
@@ -76,7 +64,8 @@ export function FlowtableModal({
       existingFlowtables.map((ft) => ft.name)
     );
     if (problem) {
-      setError(t(`modal.${problem}`));
+      const { problem: key, params } = problem;
+      setError(key === "alreadyConfigured" ? tc(key, params) : t(`modal.${key}`, params));
       return;
     }
     setLoading(true);
@@ -85,9 +74,7 @@ export function FlowtableModal({
       onSuccess();
       onOpenChange(false);
     } catch (err) {
-      setError(
-        (err as ApiError).message || (isEdit ? t("modal.updateFailed") : t("modal.createFailed"))
-      );
+      setError(caughtMessage(err, isEdit ? t("modal.updateFailed") : t("modal.createFailed")));
     } finally {
       setLoading(false);
     }
@@ -105,86 +92,75 @@ export function FlowtableModal({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4 py-4">
-          {error && (
-            <div className="bg-destructive/10 border border-destructive/20 rounded-lg p-3 flex items-start gap-2">
-              <AlertCircle className="h-5 w-5 text-destructive mt-0.5 flex-shrink-0" />
-              <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
+        <form noValidate onSubmit={handleSubmit}>
+          <fieldset disabled={loading} className="min-w-0 space-y-4 py-4">
+            <FormErrorLine message={error} />
+
+            <div className="space-y-2">
+              <Label htmlFor="name">
+                {tc("name")} {isEdit ? null : <span className="text-destructive">*</span>}
+              </Label>
+              <Input
+                id="name"
+                value={draft.name}
+                onChange={(e) => set("name")(e.target.value)}
+                placeholder={t("modal.namePlaceholder")}
+                className={isEdit ? "font-mono bg-muted" : "font-mono"}
+                disabled={isEdit}
+              />
             </div>
-          )}
 
-          <div className="space-y-2">
-            <Label htmlFor="name">
-              {tc("name")} {isEdit ? null : <span className="text-destructive">*</span>}
-            </Label>
-            <Input
-              id="name"
-              value={draft.name}
-              onChange={(e) => set("name")(e.target.value)}
-              placeholder={t("modal.namePlaceholder")}
-              className={isEdit ? "font-mono bg-muted" : "font-mono"}
-              disabled={isEdit}
-            />
-          </div>
+            <div className="space-y-2">
+              <Label htmlFor="description">{tc("description")}</Label>
+              <Input
+                id="description"
+                value={draft.description}
+                onChange={(e) => set("description")(e.target.value)}
+                placeholder={tc("optionalDescription")}
+              />
+            </div>
 
-          <div className="space-y-2">
-            <Label htmlFor="description">{tc("description")}</Label>
-            <Input
-              id="description"
-              value={draft.description}
-              onChange={(e) => set("description")(e.target.value)}
-              placeholder={tc("optionalDescription")}
-              maxLength={FLOWTABLE_DESCRIPTION_MAX}
-            />
-          </div>
+            <div className="space-y-2">
+              <Label htmlFor="interfaces">
+                {t("interfaces")} <span className="text-destructive">*</span>
+              </Label>
+              <InterfaceMultiSelect
+                id="interfaces"
+                values={draft.interfaces}
+                onChange={set("interfaces")}
+                placeholder={tc("selectInterface")}
+                disabled={loading}
+              />
+            </div>
 
-          <div className="space-y-2">
-            <Label htmlFor="interfaces">
-              {t("interfaces")} <span className="text-destructive">*</span>
-            </Label>
-            <InterfaceMultiSelect
-              id="interfaces"
-              values={draft.interfaces}
-              onChange={set("interfaces")}
-              placeholder={tc("selectInterface")}
-            />
-          </div>
+            <div className="space-y-2">
+              <Label htmlFor="offload">{t("offloadType")}</Label>
+              <NamedListSelect
+                id="offload"
+                value={draft.offload}
+                names={offloadTypes}
+                noneLabel={tc("default")}
+                onValueChange={set("offload")}
+                disabled={loading}
+              />
+            </div>
 
-          <div className="space-y-2">
-            <Label htmlFor="offload">{t("offloadType")}</Label>
-            <Select
-              value={toNamedListValue(draft.offload)}
-              onValueChange={(value) => set("offload")(fromNamedListValue(value))}
-            >
-              <SelectTrigger id="offload">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value={NONE_SENTINEL}>{tc("default")}</SelectItem>
-                {listedNames(offloadTypes, draft.offload).map((value) => (
-                  <SelectItem key={value} value={value}>
-                    {value}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-        </div>
-
-        <DialogFooter>
-          <Button variant="outline" onClick={() => close(false)} disabled={loading}>
-            {tc("cancel")}
-          </Button>
-          <Button onClick={handleSubmit} disabled={loading}>
-            {loading
-              ? isEdit
-                ? tc("saving")
-                : tc("creating")
-              : isEdit
-                ? tc("saveChanges")
-                : t("createFlowtable")}
-          </Button>
-        </DialogFooter>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => close(false)}>
+                {tc("cancel")}
+              </Button>
+              <Button type="submit">
+                {loading
+                  ? isEdit
+                    ? tc("saving")
+                    : tc("creating")
+                  : isEdit
+                    ? tc("saveChanges")
+                    : t("createFlowtable")}
+              </Button>
+            </DialogFooter>
+          </fieldset>
+        </form>
       </DialogContent>
     </Dialog>
   );

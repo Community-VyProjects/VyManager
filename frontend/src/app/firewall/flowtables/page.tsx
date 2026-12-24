@@ -31,7 +31,7 @@ import {
   Cpu,
   HardDrive,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
 import {
   flowtablesService,
@@ -42,10 +42,11 @@ import {
 import { cn } from "@/lib/utils";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { FlowtableModal } from "@/components/firewall/FlowtableModal";
-import { DeleteFlowtableModal } from "@/components/firewall/DeleteFlowtableModal";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
-import type { ApiError } from "@/lib/types/api";
+import { answeredRun, caughtMessage } from "@/lib/api-error";
 
 export default function FlowtablesPage() {
   const t = useTranslations("firewallFlowtables");
@@ -56,38 +57,77 @@ export default function FlowtablesPage() {
   const [config, setConfig] = useState<FlowtablesConfigResponse | null>(null);
   const [capabilities, setCapabilities] = useState<FlowtablesCapabilities | null>(null);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  /** A failed first load replaces the list; a failed re-read is a line above it. */
   const [error, setError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
 
   // Modal states
   const [createModalOpen, setCreateModalOpen] = useState(false);
   const [editingFlowtable, setEditingFlowtable] = useState<Flowtable | null>(null);
-  const [deletingFlowtable, setDeletingFlowtable] = useState<Flowtable | null>(null);
+  // The delete confirm; its action is built from the subject each render.
+  const [confirmSubject, setConfirmSubject] = useState<string | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
 
-  /** Config and offload values load together; either failing shows the error with Try again. */
-  const fetchConfig = async (refresh: boolean = false) => {
+  /** Config and offload values load together; either failing shows the error. */
+  const loadData = useCallback(async (refresh: boolean) => {
     try {
-      setLoading(true);
-      setError(null);
       const [data, caps] = await Promise.all([
         flowtablesService.getConfig(refresh),
         flowtablesService.getCapabilities(),
       ]);
       setConfig(data);
       setCapabilities(caps);
+      setError(null);
     } catch (err) {
-      setError((err as ApiError).message || t("page.loadFailed"));
+      setError(caughtMessage(err, t("page.loadFailed")));
     } finally {
       setLoading(false);
     }
-  };
+  }, [t]);
 
   useEffect(() => {
-    fetchConfig();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- load once on mount; a language switch re-renders via router.refresh()
-  }, []);
+    void loadData(false);
+  }, [loadData]);
+
+  /** Re-read from the device without swapping the list for the spinner. */
+  const reload = async () => {
+    setRefreshing(true);
+    await loadData(true);
+    setRefreshing(false);
+  };
 
   const flowtables = config?.flowtables || [];
+
+  const openCreate = () => {
+    if (!hasWrite) return;
+    setCreateModalOpen(true);
+  };
+
+  const openEdit = (flowtable: Flowtable) => {
+    if (!hasWrite) return;
+    setEditingFlowtable(flowtable);
+  };
+
+  const openConfirm = (name: string) => {
+    if (!hasWrite) return;
+    setConfirmSubject(name);
+    setConfirmOpen(true);
+  };
+
+  const pageConfirm = (name: string): PageConfirmAction => ({
+    title: t("delete.title"),
+    description: t("delete.question", { name }),
+    confirmLabel: tc("delete"),
+    failedMessage: t("delete.failed"),
+    destructive: true,
+    run: answeredRun(() => flowtablesService.deleteFlowtable(name), t("delete.failed")),
+    onSuccess: () => void reload(),
+  });
+
+  // The page stays mounted across a reload: a flowtable the reload dropped closes the confirm.
+  const subjectPresent = flowtables.some((ft) => ft.name === confirmSubject);
+  if (confirmOpen && !subjectPresent) setConfirmOpen(false);
 
   // Filter flowtables based on search
   const filteredFlowtables = flowtables.filter((ft) => {
@@ -136,13 +176,14 @@ export default function FlowtablesPage() {
               <Button
                 variant="outline"
                 size="icon"
-                onClick={() => fetchConfig(true)}
-                disabled={loading}
+                onClick={() => void reload()}
+                disabled={loading || refreshing}
+                aria-label={tc("refresh")}
               >
-                <RefreshCw className={cn("h-4 w-4", loading && "animate-spin")} />
+                <RefreshCw className={cn("h-4 w-4", refreshing && "animate-spin")} />
               </Button>
               {hasWrite && (
-                <Button onClick={() => setCreateModalOpen(true)}>
+                <Button onClick={openCreate} disabled={!config || refreshing}>
                   <Plus className="h-4 w-4 mr-2" />
                   {t("createFlowtable")}
                 </Button>
@@ -156,6 +197,7 @@ export default function FlowtablesPage() {
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
               <Input
                 placeholder={t("page.searchPlaceholder")}
+                aria-label={t("page.searchPlaceholder")}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 className="pl-10"
@@ -170,20 +212,21 @@ export default function FlowtablesPage() {
         </div>
 
         {/* Content */}
-        <div className="flex-1 overflow-auto p-6">
+        <div className="flex-1 overflow-auto p-6 space-y-4">
+          {config && <FormErrorLine message={error} />}
           {loading ? (
             <LoadingSpinner message={t("page.loading")} />
-          ) : error ? (
+          ) : !config ? (
             <div className="flex items-center justify-center h-full">
               <Card className="border-destructive max-w-md">
                 <CardContent className="flex items-center gap-4 py-8">
                   <AlertCircle className="h-8 w-8 text-destructive" />
                   <div className="flex-1">
                     <h3 className="font-semibold text-destructive">{t("page.errorTitle")}</h3>
-                    <p className="text-sm text-muted-foreground mt-1">{error}</p>
+                    <p className="text-sm text-muted-foreground mt-1 whitespace-pre-wrap">{error}</p>
                   </div>
-                  <Button onClick={() => fetchConfig(true)} variant="outline">
-                    {t("page.tryAgain")}
+                  <Button onClick={() => void reload()} variant="outline" disabled={refreshing}>
+                    {tc("retry")}
                   </Button>
                 </CardContent>
               </Card>
@@ -204,7 +247,7 @@ export default function FlowtablesPage() {
                       : t("page.emptyDescription")}
                   </p>
                   {!searchQuery && hasWrite && (
-                    <Button onClick={() => setCreateModalOpen(true)}>
+                    <Button onClick={openCreate} disabled={refreshing}>
                       <Plus className="h-4 w-4 mr-2" />
                       {t("page.createFirst")}
                     </Button>
@@ -265,17 +308,23 @@ export default function FlowtablesPage() {
                         <TableCell className="text-right">
                           <DropdownMenu>
                             <DropdownMenuTrigger asChild>
-                              <Button variant="ghost" size="icon" className="h-8 w-8">
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                className="h-8 w-8"
+                                disabled={refreshing}
+                                aria-label={t("page.actionsFor", { name: ft.name })}
+                              >
                                 <MoreHorizontal className="h-4 w-4" />
                               </Button>
                             </DropdownMenuTrigger>
                             <DropdownMenuContent align="end">
-                              <DropdownMenuItem onClick={() => setEditingFlowtable(ft)}>
+                              <DropdownMenuItem onClick={() => openEdit(ft)}>
                                 <Pencil className="h-4 w-4 mr-2" />
                                 {tc("edit")}
                               </DropdownMenuItem>
                               <DropdownMenuItem
-                                onClick={() => setDeletingFlowtable(ft)}
+                                onClick={() => openConfirm(ft.name)}
                                 className="text-destructive focus:text-destructive"
                               >
                                 <Trash2 className="h-4 w-4 mr-2" />
@@ -304,19 +353,18 @@ export default function FlowtablesPage() {
               setEditingFlowtable(null);
             }
           }}
-          onSuccess={() => fetchConfig(true)}
+          onSuccess={() => void reload()}
           existingFlowtables={flowtables}
           existing={editingFlowtable}
           offloadTypes={capabilities?.offload_types || []}
         />
       )}
 
-      {hasWrite && deletingFlowtable && (
-        <DeleteFlowtableModal
-          key={deletingFlowtable.name}
-          onOpenChange={(open) => !open && setDeletingFlowtable(null)}
-          onSuccess={() => fetchConfig(true)}
-          flowtable={deletingFlowtable}
+      {hasWrite && (
+        <PageConfirmDialog
+          open={confirmOpen}
+          onOpenChange={setConfirmOpen}
+          action={confirmSubject === null ? null : pageConfirm(confirmSubject)}
         />
       )}
     </AppLayout>

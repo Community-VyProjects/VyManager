@@ -5,8 +5,6 @@ import {
   globalOptionsProblem,
   globalOptionsSaveOps,
   MASKED_SECRET,
-  RESOLVER_INTERVAL_RANGE,
-  TIMEOUT_RANGE,
   type GlobalOptionsDraft,
 } from "./firewall-global-options-save-ops";
 import {
@@ -16,7 +14,8 @@ import {
 } from "./firewall-global-options";
 import { apiClient } from "./client";
 
-const RANGES = { resolverInterval: RESOLVER_INTERVAL_RANGE, timeout: TIMEOUT_RANGE };
+/** The bounds capabilities serve (backend RESOLVER_INTERVAL_RANGE and TIMEOUT_RANGE). */
+const RANGES = { resolver_interval: { min: 10, max: 3600 }, timeouts: { min: 1, max: 21474836 } };
 
 function emptyConfig(): FirewallGlobalOptionsConfig {
   const state = () => ({ action: null, log: false, log_level: null });
@@ -279,7 +278,7 @@ describe("globalOptionsSaveOps", () => {
 describe("globalOptionsProblem", () => {
   const check = (config: FirewallGlobalOptionsConfig, change: (d: GlobalOptionsDraft) => void) => {
     const { original, updated } = edit(config, change);
-    return globalOptionsProblem(original, updated, RANGES)?.key ?? null;
+    return globalOptionsProblem(original, updated, RANGES)?.problem ?? null;
   };
 
   it("accepts an untouched config", () => {
@@ -293,6 +292,19 @@ describe("globalOptionsProblem", () => {
     assert.equal(check(emptyConfig(), (d) => (d.timeouts.tcp_close = "0")), "timeoutRange");
     assert.equal(check(emptyConfig(), (d) => (d.timeouts.tcp_close = "1.5")), "timeoutRange");
     assert.equal(check(emptyConfig(), (d) => (d.timeouts.tcp_close = "21474837")), "timeoutRange");
+  });
+
+  it("names the timeout out of range and the served bounds", () => {
+    const { original, updated } = edit(emptyConfig(), (d) => (d.timeouts.udp_stream = "0"));
+    assert.deepEqual(globalOptionsProblem(original, updated, RANGES), {
+      problem: "timeoutRange",
+      params: { min: 1, max: 21474836, timeout: "udp_stream" },
+    });
+  });
+
+  it("refuses a quote in the MaxMind account id and license key", () => {
+    assert.equal(check(emptyConfig(), (d) => (d.geoip.maxmind_account_id = "1'2")), "maxmindAccountQuote");
+    assert.equal(check(emptyConfig(), (d) => (d.geoip.maxmind_license_key = 'a"b')), "maxmindKeyQuote");
   });
 
   it("requires the MaxMind account id and license key together with that provider", () => {

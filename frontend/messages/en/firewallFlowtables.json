@@ -10,20 +10,22 @@
     "loading": "Loading flowtables configuration...",
     "loadFailed": "Failed to load flowtables configuration",
     "errorTitle": "Error Loading Configuration",
-    "tryAgain": "Try Again",
     "noMatching": "No matching flowtables",
     "noConfigured": "No flowtables configured",
     "adjustSearch": "Try adjusting your search query",
     "emptyDescription": "Flowtables enable fast-path packet processing by offloading established connections to hardware or software acceleration.",
     "createFirst": "Create Your First Flowtable",
     "noDescription": "No description",
-    "noInterfaces": "No interfaces"
+    "noInterfaces": "No interfaces",
+    "actionsFor": "Actions for {name}"
   },
   "modal": {
     "nameRequired": "Name is required",
     "nameInvalid": "Name must start with a letter or number and contain only letters, numbers, dots, hyphens, and underscores",
-    "nameExists": "A flowtable with this name already exists",
     "interfaceRequired": "At least one interface is required",
+    "descriptionQuote": "The description contains the quote character {character}, which a config value cannot hold.",
+    "descriptionTooLong": "The description is longer than {max} bytes.",
+    "descriptionMultiline": "The description must be a single line.",
     "updateFailed": "Failed to update flowtable",
     "createFailed": "Failed to create flowtable",
     "editTitle": "Edit Flowtable: {name}",
@@ -34,10 +36,6 @@
   "delete": {
     "title": "Delete Flowtable",
     "failed": "Failed to delete flowtable",
-    "confirm": "Are you sure you want to delete the flowtable <b>{name}</b>? This action cannot be undone.",
-    "willRemove": "This will remove:",
-    "removeConfig": "Flowtable configuration for {name}",
-    "removeBindings": "Interface bindings: {interfaces}",
-    "removeOffload": "Offload type: {offload}"
+    "question": "Delete flowtable {name}?"
   }
 }

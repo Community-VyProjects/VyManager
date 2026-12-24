@@ -106,7 +106,7 @@
     "test:nat64-save": "tsx --test src/lib/api/nat64-save-ops.test.ts",
     "test:nat66-save": "tsx --test src/lib/api/nat66-save-ops.test.ts",
     "test:cgnat-save": "tsx --test src/lib/api/cgnat-save-ops.test.ts",
-    "test:firewall-bridge-save": "tsx --test src/lib/api/firewall-bridge-save-ops.test.ts",
+    "test:firewall-bridge-save": "tsx --test src/lib/api/firewall-bridge-save-ops.test.ts src/components/firewall/firewall-screens.test.ts",
     "test:vrf-rpki-save": "tsx --test src/lib/api/vrf-rpki-save-ops.test.ts",
     "test:rpki-save": "tsx --test src/lib/api/rpki-save-ops.test.ts",
     "test:bfd": "tsx --test src/lib/api/bfd-save-ops.test.ts src/components/bfd/*.test.ts",

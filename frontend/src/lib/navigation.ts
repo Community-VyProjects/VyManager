@@ -61,6 +61,7 @@ export const navigation: NavItem[] = [
           { id: "dns-resolver", title: "DNS Resolver", href: "/firewall/global-options", description: "Firewall FQDN resolver cache and interval", searchParams: { section: "dns-resolver" } },
           { id: "state-policies", title: "State Policies", href: "/firewall/global-options", description: "Firewall state policy settings", searchParams: { section: "state-policies" } },
           { id: "bridged-traffic", title: "Bridged Traffic", href: "/firewall/global-options", description: "Firewall bridged traffic options", searchParams: { section: "bridged-traffic" } },
+          { id: "geoip", title: "GeoIP", href: "/firewall/global-options", description: "Firewall GeoIP database provider", searchParams: { section: "geoip" } },
           { id: "connection-timeouts", title: "Connection Timeouts", href: "/firewall/global-options", description: "Firewall connection timeout settings", searchParams: { section: "connection-timeouts" } },
         ] },
       { title: "Flowtables", href: "/firewall/flowtables", requiredPermission: FeatureGroup.FIREWALL_FLOWTABLES },

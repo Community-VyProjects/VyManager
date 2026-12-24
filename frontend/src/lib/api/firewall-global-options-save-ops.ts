@@ -1,10 +1,12 @@
 import type {
-  FirewallGlobalOptionsCapabilities,
   FirewallGlobalOptionsConfig,
   GlobalOptionsBatchOperation,
   StatePolicyState,
 } from "./firewall-global-options";
+import { rangeIssue, saveIssue, type SaveIssue } from "../save-issue";
+import { quoteIn } from "../validators/config-value";
 import { isIPAddress } from "../validators/ip-address";
+import type { NumberRange } from "../validators/number-range";
 
 /** A stored MaxMind license key loads as this mask; the save never sends it. */
 export const MASKED_SECRET = "***";
@@ -151,74 +153,45 @@ function normalize(draft: GlobalOptionsDraft): GlobalOptionsDraft {
 
 // ==================== Save checks ====================
 
-export interface GlobalOptionsRange {
-  min: number;
-  max: number;
-}
-
-/** Lab val_help bounds, used when capabilities have not loaded. */
-export const RESOLVER_INTERVAL_RANGE: GlobalOptionsRange = { min: 10, max: 3600 };
-export const TIMEOUT_RANGE: GlobalOptionsRange = { min: 1, max: 21474836 };
-
-export function globalOptionsRange(
-  capabilities: FirewallGlobalOptionsCapabilities | null | undefined,
-  feature: "resolver_interval" | "timeouts",
-): GlobalOptionsRange {
-  const node = capabilities?.features?.[feature];
-  const fallback = feature === "timeouts" ? TIMEOUT_RANGE : RESOLVER_INTERVAL_RANGE;
-  return {
-    min: typeof node?.min === "number" ? node.min : fallback.min,
-    max: typeof node?.max === "number" ? node.max : fallback.max,
-  };
-}
-
 export type GlobalOptionsProblemKey =
   | "resolverIntervalRange"
   | "timeoutRange"
+  | "maxmindAccountQuote"
+  | "maxmindKeyQuote"
   | "maxmindAccountRequired"
   | "maxmindKeyRequired"
   | "licenseKeyIsMask"
   | "sourceAddressInvalid";
 
-export interface GlobalOptionsProblem {
-  key: GlobalOptionsProblemKey;
-  min?: number;
-  max?: number;
-}
-
-function inRange(value: string, range: GlobalOptionsRange): boolean {
-  if (!/^\d+$/.test(value)) return false;
-  const n = Number(value);
-  return n >= range.min && n <= range.max;
-}
-
-/** A batch the lab would reject, or null. */
+/** A batch the lab would reject, or null. `ranges` are the served bounds; a timeout issue names its field in `timeout`. */
 export function globalOptionsProblem(
   originalDraft: GlobalOptionsDraft,
   updatedDraft: GlobalOptionsDraft,
-  ranges: { resolverInterval: GlobalOptionsRange; timeout: GlobalOptionsRange },
-): GlobalOptionsProblem | null {
+  ranges: { resolver_interval: NumberRange; timeouts: NumberRange },
+): SaveIssue<GlobalOptionsProblemKey> | null {
   const original = normalize(originalDraft);
   const updated = normalize(updatedDraft);
-  if (updated.resolver_interval && !inRange(updated.resolver_interval, ranges.resolverInterval)) {
-    return { key: "resolverIntervalRange", ...ranges.resolverInterval };
-  }
+  const interval = rangeIssue("resolverIntervalRange", updated.resolver_interval, ranges.resolver_interval);
+  if (interval) return interval;
   for (const key of TIMEOUT_KEYS) {
-    if (updated.timeouts[key] && !inRange(updated.timeouts[key], ranges.timeout)) {
-      return { key: "timeoutRange", ...ranges.timeout };
-    }
+    const timeout = rangeIssue("timeoutRange", updated.timeouts[key], ranges.timeouts, { timeout: key });
+    if (timeout) return timeout;
   }
   const geoip = updated.geoip;
   const storedKey = original.geoip.maxmind_license_key === MASKED_SECRET;
   if (geoip.maxmind_license_key === MASKED_SECRET && !storedKey) {
-    return { key: "licenseKeyIsMask" };
+    return saveIssue("licenseKeyIsMask");
   }
+  const accountQuote = quoteIn(geoip.maxmind_account_id);
+  if (accountQuote) return saveIssue("maxmindAccountQuote", { character: accountQuote });
+  const keyQuote = quoteIn(geoip.maxmind_license_key);
+  if (keyQuote) return saveIssue("maxmindKeyQuote", { character: keyQuote });
   if (geoip.provider === "maxmind") {
-    if (!geoip.maxmind_account_id) return { key: "maxmindAccountRequired" };
-    if (!geoip.maxmind_license_key) return { key: "maxmindKeyRequired" };
+    if (!geoip.maxmind_account_id) return saveIssue("maxmindAccountRequired");
+    if (!geoip.maxmind_license_key) return saveIssue("maxmindKeyRequired");
   }
   if (geoip.source_address && !isIPAddress(geoip.source_address)) {
-    return { key: "sourceAddressInvalid" };
+    return saveIssue("sourceAddressInvalid");
   }
   return null;
 }

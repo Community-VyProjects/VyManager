@@ -23,8 +23,6 @@
     "notrack": "不跟踪"
   },
   "any": "任意",
-  "listSeparator": "、",
-  "listOr": "或",
   "page": {
     "title": "网桥防火墙",
     "totalRules": "共 {count} 条规则",
@@ -47,6 +45,11 @@
     "defaultJumpTarget": "默认跳转目标",
     "defaultLogLabel": "默认日志",
     "chainChangeFor": "链 {chain}",
+    "setDefaultAction": "将 {chain} 链的默认动作设置为{action}吗？",
+    "clearDefaultAction": "移除 {chain} 链的默认动作吗？",
+    "setDefaultJumpTarget": "将 {chain} 链的默认跳转目标设置为 {target} 吗？",
+    "enableDefaultLog": "为 {chain} 链开启默认日志吗？",
+    "disableDefaultLog": "为 {chain} 链关闭默认日志吗？",
     "tableOrder": "顺序",
     "tableNumber": "#",
     "tableAction": "动作",
@@ -189,7 +192,13 @@
     "dateFormat": "{field}：{value} 不是日期（YYYY-MM-DD）",
     "timeFormat": "{field}：{value} 不是时间（hh:mm 或 hh:mm:ss）",
     "limitRateFormat": "速率限制 {value} 不是每秒、每分钟、每小时或每天的数值",
+    "macFormat": "{field}：{value} 不是 MAC 地址",
+    "addressFormat": "{field}：{value} 不是 IPv4 或 IPv6 地址、网络或范围（a-b）",
+    "addressMaskFormat": "{field}：{value} 不是 IPv4 或 IPv6 地址",
+    "portFormat": "{field}：{value} 不是由端口、端口范围（a-b）或服务名称组成的列表",
+    "descriptionQuote": "描述包含引号字符 {character}，配置值不能包含引号。",
     "descriptionTooLong": "描述超过 {max} 字节",
+    "descriptionMultiline": "描述必须为单行。",
     "actionRequired": "请选择动作",
     "jumpTargetRequired": "请选择跳转目标链",
     "jumpTargetWithoutJump": "跳转目标需要动作为跳转",
@@ -228,7 +237,6 @@
     "nameRequired": "链名称为必填项",
     "nameInvalid": "链名称必须以字母或数字开头，且只能包含字母、数字、下划线、连字符和点",
     "nameReserved": "不能使用保留的链名称（forward、input、output、prerouting）",
-    "nameExists": "已存在同名的自定义链",
     "createFailed": "创建自定义链失败",
     "title": "创建自定义链",
     "chainName": "链名称 *",
@@ -236,24 +244,14 @@
     "defaultAction": "默认动作",
     "createChain": "创建链"
   },
-  "details": {
-    "ruleNumber": "规则编号：",
-    "chain": "链：",
-    "chainName": "链名称：",
-    "action": "动作：",
-    "description": "描述：",
-    "rules": "规则："
-  },
   "deleteRule": {
     "deleteFailed": "删除规则失败",
     "title": "删除网桥防火墙规则",
-    "confirm": "确定要删除此规则吗？此操作无法撤销。",
-    "deleteRule": "删除规则"
+    "question": "从 {chain} 链中删除规则 {number} 吗？"
   },
   "deleteChain": {
     "deleteFailed": "删除自定义链失败",
     "title": "删除自定义链",
-    "confirm": "确定要删除此自定义链吗？该链中的所有规则也将被删除。此操作无法撤销。",
-    "deleteChain": "删除链"
+    "question": "{count, plural, =0 {删除自定义链 {name} 吗？} other {删除自定义链 {name} 及其 # 条规则吗？}}"
   }
 }

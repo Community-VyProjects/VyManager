@@ -4,11 +4,11 @@
   "reset": "重置",
   "unsavedChanges": "你有未保存的更改",
   "loadFailed": "加载全局选项失败",
+  "flowtablesLoadFailed": "加载流表失败",
   "saveSuccess": "配置已保存",
   "saveFailed": "保存配置失败",
   "options": {
     "notSetDefault": "未设置（默认）",
-    "notSet": "未设置",
     "enable": "启用",
     "disable": "禁用",
     "accept": "接受",
@@ -76,9 +76,7 @@
     "provider": "提供商",
     "accountId": "MaxMind 账户 ID",
     "licenseKey": "MaxMind 许可证密钥",
-    "lite": "使用 MaxMind GeoLite2",
-    "sourceAddress": "源地址",
-    "vrf": "VRF"
+    "lite": "使用 MaxMind GeoLite2"
   },
   "timeouts": {
     "title": "连接超时",
@@ -99,7 +97,9 @@
   },
   "errors": {
     "resolverIntervalRange": "解析器间隔必须在 {min} 到 {max} 秒之间",
-    "timeoutRange": "每个超时必须在 {min} 到 {max} 秒之间",
+    "timeoutRange": "{name}超时必须是 {min} 到 {max} 秒之间的整数",
+    "maxmindAccountQuote": "MaxMind 账户 ID 包含引号字符 {character}，配置值不能包含该字符",
+    "maxmindKeyQuote": "MaxMind 许可证密钥包含引号字符 {character}，配置值不能包含该字符",
     "maxmindAccountRequired": "MaxMind 提供商需要账户 ID",
     "maxmindKeyRequired": "MaxMind 提供商需要许可证密钥",
     "licenseKeyIsMask": "请输入许可证密钥本身，而不是掩码",

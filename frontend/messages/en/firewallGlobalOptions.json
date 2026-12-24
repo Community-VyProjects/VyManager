@@ -4,11 +4,11 @@
   "reset": "Reset",
   "unsavedChanges": "You have unsaved changes",
   "loadFailed": "Failed to load global options",
+  "flowtablesLoadFailed": "Failed to load flowtables",
   "saveSuccess": "Configuration saved successfully",
   "saveFailed": "Failed to save configuration",
   "options": {
     "notSetDefault": "Not Set (Default)",
-    "notSet": "Not Set",
     "enable": "Enable",
     "disable": "Disable",
     "accept": "Accept",
@@ -76,9 +76,7 @@
     "provider": "Provider",
     "accountId": "MaxMind Account ID",
     "licenseKey": "MaxMind License Key",
-    "lite": "Use MaxMind GeoLite2",
-    "sourceAddress": "Source Address",
-    "vrf": "VRF"
+    "lite": "Use MaxMind GeoLite2"
   },
   "timeouts": {
     "title": "Connection Timeouts",
@@ -99,7 +97,9 @@
   },
   "errors": {
     "resolverIntervalRange": "Resolver interval must be between {min} and {max} seconds",
-    "timeoutRange": "Each timeout must be between {min} and {max} seconds",
+    "timeoutRange": "{name} timeout must be a whole number from {min} to {max} seconds",
+    "maxmindAccountQuote": "The MaxMind account ID contains the quote character {character}, which a config value cannot hold",
+    "maxmindKeyQuote": "The MaxMind license key contains the quote character {character}, which a config value cannot hold",
     "maxmindAccountRequired": "The MaxMind provider needs an account ID",
     "maxmindKeyRequired": "The MaxMind provider needs a license key",
     "licenseKeyIsMask": "Enter the license key itself, not the mask",

@@ -3,7 +3,7 @@
 import type { ReactNode } from "react";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { GripVertical, Pencil, Trash2, ArrowRight } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -59,7 +59,8 @@ export function BridgeRuleRow({
 }: BridgeRuleRowProps) {
   const t = useTranslations("firewallBridge");
   const tc = useTranslations("common");
-  const list = (values: string[]) => values.join(t("listSeparator"));
+  const locale = useLocale();
+  const list = (values: string[]) => new Intl.ListFormat(locale, { type: "conjunction", style: "narrow" }).format(values);
   const weekdays = (value: string) =>
     list(weekdayItems(value).map((item) => (isWeekday(item) ? t(`ruleModal.weekdays.${item}`) : item)));
 
@@ -114,7 +115,7 @@ export function BridgeRuleRow({
     transform,
     transition,
     isDragging,
-  } = useSortable({ id: rule.rule_number });
+  } = useSortable({ id: rule.rule_number, attributes: { roleDescription: tc("ruleDrag.roleDescription") } });
 
   const style = {
     transform: CSS.Transform.toString(transform),
@@ -311,6 +312,7 @@ export function BridgeRuleRow({
       <TableCell>
         {canWrite && (
           <button
+            type="button"
             {...attributes}
             {...listeners}
             className="cursor-grab active:cursor-grabbing text-muted-foreground hover:text-foreground transition-colors"

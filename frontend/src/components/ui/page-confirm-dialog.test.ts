@@ -12,6 +12,8 @@ const read = (file: string) => readFileSync(join(FRONTEND, file), "utf8");
 
 const SHARED = "src/components/ui/page-confirm-dialog.tsx";
 const CALLERS = [
+  "src/app/firewall/bridge/page.tsx",
+  "src/app/firewall/flowtables/page.tsx",
   "src/app/firewall/groups/page.tsx",
   "src/app/network/interfaces/page.tsx",
   "src/app/policies/access-list/page.tsx",
@@ -109,6 +111,9 @@ const REMOVED_COPIES = [
   "src/components/container/DeleteNetworkModal.tsx",
   "src/components/container/DeleteRegistryModal.tsx",
   "src/components/failover/DeleteFailoverRouteModal.tsx",
+  "src/components/firewall/DeleteBridgeRuleModal.tsx",
+  "src/components/firewall/DeleteCustomBridgeChainModal.tsx",
+  "src/components/firewall/DeleteFlowtableModal.tsx",
   "src/components/firewall/DeleteGroupModal.tsx",
   "src/components/input/DeleteInputModal.tsx",
   "src/components/interfaces/DeleteBondingModal.tsx",

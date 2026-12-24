@@ -5,6 +5,15 @@ import type {
   BridgeRule,
 } from "./firewall-bridge";
 import type { FirewallGroup, GroupsConfigResponse } from "./types/firewall-groups";
+import { withPendingValue } from "../multi-value-pending";
+import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
+import { isIPAddress } from "../validators/ip-address";
+import { isIPv4Range } from "../validators/ipv4-address";
+import { isIPv4Prefix } from "../validators/ipv4-prefix";
+import { isIPv6Address, isIPv6Range } from "../validators/ipv6-address";
+import { isMacAddress } from "../validators/mac-address";
+import { inRange, type NumberRange } from "../validators/number-range";
+import { isPortMulti } from "../validators/port-multi";
 import { PORT_PROTOCOLS, isPortProtocol } from "../validators/port-protocol";
 
 // ============================================================================
@@ -409,10 +418,7 @@ export function withPendingValues(
   pending: Partial<Record<BridgeListField, string>>,
 ): BridgeRuleDraft {
   const out = { ...draft };
-  for (const field of LIST_FIELDS) {
-    const typed = text(pending[field]);
-    if (typed && !out[field].includes(typed)) out[field] = [...out[field], typed];
-  }
+  for (const field of LIST_FIELDS) out[field] = withPendingValue(out[field], pending[field] ?? "");
   return out;
 }
 
@@ -503,11 +509,6 @@ export function buildRuleDeleteOps(): BridgeBatchOperation[] {
 // Value ranges (lab val_help)
 // ============================================================================
 
-export interface Range {
-  min: number;
-  max: number;
-}
-
 /** Numeric leaves and their lab bounds. */
 export const RANGES = {
   rule_number: { min: 1, max: 999999 },
@@ -541,7 +542,7 @@ export const RANGES = {
   set_ttl: { min: 0, max: 255 },
   set_hop_limit: { min: 0, max: 255 },
   set_tcp_mss: { min: 500, max: 1460 },
-} as const satisfies Record<string, Range>;
+} as const satisfies Record<string, NumberRange>;
 
 export type RangedField = keyof typeof RANGES;
 
@@ -562,7 +563,7 @@ export const SPAN_FIELDS: readonly RangedField[] = [
 const NEGATABLE_FIELDS: readonly RangedField[] = ["mark"];
 
 /** Description leaves (rule and chain) hold at most this many UTF-8 bytes. */
-export const DESCRIPTION_MAX_BYTES = 255;
+const DESCRIPTION_MAX_BYTES = 255;
 
 /** Units of `limit rate` (`<n>/<unit>`). */
 export const LIMIT_RATE_UNITS = ["second", "minute", "hour", "day"] as const;
@@ -570,26 +571,41 @@ const LIMIT_RATE = new RegExp(`^\\d+/(${LIMIT_RATE_UNITS.join("|")})$`);
 const DATE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 const TIME = /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/;
 
-function inRange(value: string, range: Range): boolean {
-  if (!/^\d+$/.test(value)) return false;
-  const number = Number(value);
-  return number >= range.min && number <= range.max;
+/** Digits only, in range: `inRange` alone passes a blank or padded end of a span. */
+function numberValid(value: string, range: NumberRange): boolean {
+  return /^\d+$/.test(value) && inRange(value, range);
 }
 
 /** A value the lab validator for `field` takes: a number in range, a span when allowed, `!` when allowed. */
 export function rangedValueValid(field: RangedField, raw: string): boolean {
   let value = raw;
   if (NEGATABLE_FIELDS.includes(field) && value.startsWith("!")) value = value.slice(1);
-  const range: Range = RANGES[field];
+  const range: NumberRange = RANGES[field];
   const span = value.split("-");
   if (span.length === 2 && SPAN_FIELDS.includes(field)) {
-    return inRange(span[0], range) && inRange(span[1], range);
+    // Set takes `9-5`; the commit refuses a span that runs backwards on both labs.
+    return span.every((end) => numberValid(end, range)) && Number(span[0]) <= Number(span[1]);
   }
-  return inRange(value, range);
+  return numberValid(value, range);
 }
 
-function utf8Bytes(value: string): number {
-  return new TextEncoder().encode(value).length;
+/** `value` without a leading `!` (match everything else). */
+function withoutNegation(value: string): string {
+  return value.startsWith("!") ? value.slice(1) : value;
+}
+
+/** An IPv6 address with a prefix length. The leaf takes one with host bits set (`2001:db8::1/64`). */
+function isIPv6WithLength(value: string): boolean {
+  const [address, length, ...rest] = value.split("/");
+  return rest.length === 0 && length !== undefined && isIPv6Address(address) && numberValid(length, { min: 0, max: 128 });
+}
+
+/** Lab `source|destination address`: an address, prefix or range of either family, with an optional `!`. */
+function isAddressMatch(value: string): boolean {
+  const plain = withoutNegation(value);
+  return (
+    isIPAddress(plain) || isIPv4Prefix(plain) || isIPv6WithLength(plain) || isIPv4Range(plain) || isIPv6Range(plain)
+  );
 }
 
 /** A queue that names a range of queues (`N-M`), as `queue-options fanout` needs. */
@@ -608,7 +624,11 @@ export type BridgeRuleProblemKey =
   | "dateFormat"
   | "timeFormat"
   | "limitRateFormat"
-  | "descriptionTooLong"
+  | "macFormat"
+  | "addressFormat"
+  | "addressMaskFormat"
+  | "portFormat"
+  | DescriptionProblemKey
   | "actionRequired"
   | "jumpTargetRequired"
   | "jumpTargetWithoutJump"
@@ -638,7 +658,19 @@ export interface BridgeRuleContext {
   ruleNumber?: number;
   /** Rule paths the chain lacks (`excludedRuleNodes`). */
   excluded?: readonly string[];
+  /** The loaded rule of an edit: a text leaf it still holds is on the device and not checked again. */
+  original?: BridgeRule;
 }
+
+/** The free-text leaves of a side, with what each one takes. `!` passes for the MAC, address and port. */
+const TEXT_FORMATS = [
+  { leaf: "mac", key: "macFormat", valid: (value: string) => isMacAddress(withoutNegation(value)) },
+  { leaf: "mac_mask", key: "macFormat", valid: isMacAddress },
+  { leaf: "address", key: "addressFormat", valid: isAddressMatch },
+  // Set takes a mask with a prefix length; the commit refuses it.
+  { leaf: "address_mask", key: "addressMaskFormat", valid: isIPAddress },
+  { leaf: "port", key: "portFormat", valid: isPortMulti },
+] as const;
 
 const DATE_FIELDS = ["time_startdate", "time_stopdate"] as const;
 const TIME_FIELDS = ["time_starttime", "time_stoptime"] as const;
@@ -647,7 +679,7 @@ const RANGED_VALUE_FIELDS: readonly RangedField[] = (Object.keys(RANGES) as Rang
 );
 
 function rangeProblem(field: RangedField, value: string): BridgeRuleProblem {
-  const range: Range = RANGES[field];
+  const range: NumberRange = RANGES[field];
   return {
     key: SPAN_FIELDS.includes(field) ? "rangeOrSpan" : "range",
     field: field as BridgeRuleField,
@@ -733,12 +765,11 @@ export function bridgeRuleProblem(
     if (fieldExcluded(ctx.excluded ?? [], field)) (rule as Record<string, unknown>)[field] = blank[field];
   }
 
-  if (ctx.ruleNumber !== undefined && !inRange(String(ctx.ruleNumber), RANGES.rule_number)) {
+  if (ctx.ruleNumber !== undefined && !numberValid(String(ctx.ruleNumber), RANGES.rule_number)) {
     return { key: "ruleNumberRange", field: "rule_number", values: { max: RANGES.rule_number.max } };
   }
-  if (utf8Bytes(rule.description) > DESCRIPTION_MAX_BYTES) {
-    return { key: "descriptionTooLong", field: "description", values: { max: DESCRIPTION_MAX_BYTES } };
-  }
+  const description = descriptionIssue(rule.description, DESCRIPTION_MAX_BYTES);
+  if (description) return { key: description.problem, field: "description", values: description.params };
   for (const field of RANGED_VALUE_FIELDS) {
     const values = (LIST_FIELDS as readonly string[]).includes(field)
       ? rule[field as BridgeListField]
@@ -755,6 +786,13 @@ export function bridgeRuleProblem(
   }
   for (const field of TIME_FIELDS) {
     if (rule[field] && !TIME.test(rule[field])) return { key: "timeFormat", field, values: { value: rule[field] } };
+  }
+  for (const side of ["source", "destination"] as const) {
+    for (const { leaf, key, valid } of TEXT_FORMATS) {
+      const field = `${side}_${leaf}` as const;
+      const value = rule[field];
+      if (value && value !== leafValue(ctx.original?.[field]) && !valid(value)) return { key, field, values: { value } };
+    }
   }
 
   if (!rule.action) return { key: "actionRequired", field: "action" };
@@ -865,18 +903,17 @@ function normalizeChainDraft(chain: string, draft: BridgeChainDraft): BridgeChai
   };
 }
 
-export type BridgeChainProblemKey = "defaultJumpTargetRequired" | "descriptionTooLong";
+export type BridgeChainProblemKey = "defaultJumpTargetRequired" | DescriptionProblemKey;
 
 export interface BridgeChainProblem {
   key: BridgeChainProblemKey;
-  values?: Record<string, number>;
+  values?: Record<string, string | number>;
 }
 
 export function bridgeChainProblem(chain: string, draft: BridgeChainDraft): BridgeChainProblem | null {
   const next = normalizeChainDraft(chain, draft);
-  if (utf8Bytes(next.description) > DESCRIPTION_MAX_BYTES) {
-    return { key: "descriptionTooLong", values: { max: DESCRIPTION_MAX_BYTES } };
-  }
+  const description = descriptionIssue(next.description, DESCRIPTION_MAX_BYTES);
+  if (description) return { key: description.problem, values: description.params };
   if (isNamedChain(chain) && next.default_action === "jump" && !next.default_jump_target) {
     return { key: "defaultJumpTargetRequired" };
   }
@@ -912,7 +949,7 @@ export function buildChainDeleteOps(): BridgeBatchOperation[] {
   return [{ op: "delete_chain" }];
 }
 
-export type BridgeChainNameProblem = "nameRequired" | "nameInvalid" | "nameReserved" | "nameExists";
+export type BridgeChainNameProblem = "nameRequired" | "nameInvalid" | "nameReserved" | "alreadyConfigured";
 
 /** Lab `name` tag validator, the same on both labs (no length cap). */
 const CHAIN_NAME = /^[a-zA-Z0-9][\w\-.]*$/;
@@ -923,6 +960,6 @@ export function chainNameProblem(name: string, existing: readonly string[]): Bri
   if (!value) return "nameRequired";
   if (!CHAIN_NAME.test(value)) return "nameInvalid";
   if (BASE_CHAINS.includes(value)) return "nameReserved";
-  if (existing.includes(value)) return "nameExists";
+  if (existing.includes(value)) return "alreadyConfigured";
   return null;
 }
