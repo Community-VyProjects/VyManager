@@ -41,7 +41,7 @@ From a clone of the `beta` branch:
 vbash install-vyos.sh --defaults
 ```
 
-With `--defaults` the script takes every value it detected or has a default for, and asks yes or no to the `set` list. A value it cannot detect is still asked, and only that one. Leave the flag off to be asked for each value in [Prompts](#prompts).
+With `--defaults` the script takes every value it detected or has a default for, and asks yes or no to the `set` list. A value it cannot detect is still asked, and so is whether to set up a home network on [a router with nothing set up](#a-router-with-nothing-set-up). Leave the flag off to be asked for each value in [Prompts](#prompts).
 
 Run it from a normal `vbash` prompt, not from `configure`. The script opens its own configure session. Nested configure hangs after the image pull and never commits.
 
@@ -57,34 +57,36 @@ curl --doh-url https://1.1.1.1/dns-query -fsSL https://raw.githubusercontent.com
 vbash install-vyos.sh
 ```
 
-`eth0` is the port to the internet. `--doh-url` is needed because VyOS does not use the name servers of that connection yet.
+Type the port your internet is on in place of `eth0`. `--doh-url` is needed because VyOS does not use the name servers of that connection yet.
 
-If your network blocks 1.1.1.1, or your provider needs a static address or PPPoE, set up the internet port in configure mode first, with `system name-server`, and commit. Then use `curl` without `--doh-url`. The script leaves that port as it is.
+If your network blocks 1.1.1.1, or your provider needs a static address or PPPoE, set up the internet port in configure mode first, with `system name-server`, and commit. Then use `curl` without `--doh-url`. The script leaves that port as it is. It then asks whether to set up a home network with **no** as the default: answer `y`.
 
-The script lists the ports, shows which have a cable, and asks for:
+The script first asks whether to set up a home network. Answer yes. It lists the ports, shows which have a cable, and asks for:
 
 1. **Port the internet is on.** Default is the port with the default route. Not asked when it is set up already.
 2. **Port for your home network.** Default is the only other port, or the only other one with a cable.
 3. **Address of this router on your home network.** Default is `192.168.1.1/24`, or another network when the router is on that one already.
 
-It takes the defaults for everything under [Prompts](#prompts). With `--defaults` it asks only for a port it cannot tell. The list you confirm then also has:
+It takes the defaults for everything under [Prompts](#prompts). With `--defaults` it asks whether to set up the network, and then only for what it cannot tell. The list you confirm then also has:
 
 - DHCP on the internet port, and its name servers for the router
 - The address on the home port, and a DHCP server for that network. On VyOS 1.5 it listens on that port only
-- SSH on the home address only, if SSH was not on yet. The router has no firewall at this point
+- SSH on the home address only, if SSH was not on yet
 
 Connect a computer to the home port before you confirm. On VyOS 1.5 the DHCP server waits five minutes for a cable; after that, type `restart dhcp server`. Then open the printed URL.
 
-The home network has no internet until you finish [the router setup](router-setup) that VyManager offers after login. It adds NAT, DNS and a firewall, and replaces the DHCP server.
+The router has no firewall yet, and the home network no internet, until you finish [the router setup](router-setup) that VyManager offers after login. It adds NAT, DNS and a firewall, and replaces the DHCP server. Do it right away.
 
-The script offers this only while the router has no NAT, firewall, DHCP server or VRF, and at most the internet port is in use. When that port is set up already, the default answer is no.
+The script offers this only on a router without VyManager, NAT, a firewall, a DHCP server, a VRF, or interfaces other than Ethernet and PPPoE, where at most the internet port is in use.
+
+This was tested on VyOS 1.5. On 1.4 it has not been run from start to end.
 
 ## Prompts
 
 Without `--defaults` the script asks for each of these, with its default filled in. Override a default when it is wrong. With `--defaults` it asks only for the ones marked as having no default in your case.
 
 1. **Family:** 1.4 or 1.5 (detected).
-2. **IP for the web UI:** one address already on this router, not `0.0.0.0`. This becomes `http://<ip>:<port>`. You do not type a URL. Default is the private address that is not on the way to the internet. No default when there is none or more than one, unless you came in over SSH on one of them.
+2. **IP for the web UI:** one address already on this router, not `0.0.0.0`. This becomes `http://<ip>:<port>`. You do not type a URL. Default is the private address that is not on the way to the internet, or the one you came in on over SSH. When the only private address is on the way to the internet, that one. No default when it is not clear, or when the router has only a public address.
 3. **UI port:** default `3000`. Cannot be `8000` or the HTTPS API port. If something on the box already owns 3000, pick another port. No default when the HTTPS API port is 3000.
 4. **Inbound interface for dest NAT:** the NIC your browser traffic arrives on. Default is the interface that owns the UI IP. No default when no interface owns it.
 5. **Two dest NAT rule numbers:** labels in the NAT table. Defaults start at 9000 if those numbers are free. They must differ, and they must not already exist.
@@ -152,7 +154,7 @@ If you later filter traffic, allow TCP to the UI IP on the UI port and on 8000 f
 - Use a well-known API key (`vyos`)
 - Delete or restart containers it does not own
 
-If SSH is missing, it enables `service ssh`. On a first install it also adds the `vymanager` login user and its key, as described above. If HTTPS is new, API listen-address is the UI IP, not every interface.
+If SSH is missing, it enables `service ssh`, on the home address only when it sets up the home network. On a first install it also adds the `vymanager` login user and its key, as described above. If HTTPS is new, API listen-address is the UI IP, not every interface.
 
 ## After commit
 

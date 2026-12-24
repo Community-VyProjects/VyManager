@@ -108,7 +108,11 @@ open(fake + "/sudo.log", "a").write(" ".join(args) + "\n")
 moved = [fake + arg if arg.startswith("/config/") else arg for arg in args]
 if args[0] == "podman":
     sys.exit(0 if args[1:3] == ["image", "inspect"] else 1)
-if args[0] in ("chown", "vyos-hostsd-client"):
+if args[0] == "chown":
+    sys.exit(0)
+if args[0] == "vyos-hostsd-client":
+    if args[1].startswith("--get") and os.path.exists(fake + "/lease-dns"):
+        print(open(fake + "/lease-dns").read())
     sys.exit(0)
 if args[0] == "install":
     moved = [arg for index, arg in enumerate(moved) if arg not in ("-o", "-g") and moved[index - 1] not in ("-o", "-g")]
@@ -454,13 +458,27 @@ def test_the_home_network_moves_away_from_the_one_the_internet_side_is_on(blank)
 
 
 @pytest.mark.parametrize("address", [
-    "192.168.1.1", "192.168.1.0/24", "192.168.1.255/24", "192.168.1.1/30", "8.8.8.8/24", "10.0.0.1/8", "x'y/24", "fd00::1/64",
+    "192.168.1.1", "192.168.1.1/255.255.255.0", "172.16.0.1/15", "192.168.1.1/29", "192.168.1.0/24", "192.168.1.255/24", "192.168.1.1/30", "8.8.8.8/24", "10.0.0.1/8", "x'y/24", "fd00::1/64",
 ])
 def test_an_address_that_cannot_be_the_home_networks_is_refused(blank, address):
     proc = blank.run(answers=f"\n\n\n{address}\ny\n")
 
     assert proc.returncode == 1 and "Not a private IPv4 address" in proc.stderr
     assert blank.sets == [] and blank.left_in_tmp == set()
+
+
+@pytest.mark.parametrize("address, first, last, containers", [
+    ("192.168.1.1/024", "192.168.1.128", "192.168.1.254", "172.31.255.0/24"),
+    ("192.168.7.1/28", "192.168.7.8", "192.168.7.14", "172.31.255.0/24"),
+    ("10.1.0.1/16", "10.1.252.23", "10.1.255.254", "172.31.255.0/24"),
+    ("172.31.255.1/24", "172.31.255.128", "172.31.255.254", "172.31.254.0/24"),
+])
+def test_the_range_fits_the_network_and_the_containers_keep_off_it(blank, address, first, last, containers):
+    shown = listed(blank.run(answers=f"\n\n\n{address}\nn\n"))
+
+    assert f"set interfaces ethernet eth1 address '{address.replace('/024', '/24')}'" in shown
+    assert [line.split()[-1] for line in shown if " range 0 " in line] == [first, last]
+    assert f"set container network vymanager prefix '{containers}'" in shown
 
 
 @pytest.mark.parametrize("wan, lan, said", [("eth7", "", "No such port: eth7"), ("eth0", "eth0", "Not a free port: eth0")])
@@ -470,15 +488,53 @@ def test_a_port_that_cannot_be_used_is_refused(blank, wan, lan, said):
     assert proc.returncode == 1 and said in proc.stderr and blank.sets == []
 
 
-@pytest.mark.parametrize("answer, left", [("n", False), ("y", True)])
-def test_the_leases_name_servers_are_used_for_the_pull_and_given_up_when_nothing_is_committed(blank, answer, left):
-    blank.flag("needs-dns")
-    proc = blank.run("--defaults", answers=f"\n{answer}\n")
-    used = [line for line in blank.log("sudo.log") if line.startswith("vyos-hostsd-client")]
+LEASE_DNS = "vyos-hostsd-client --{}-name-server-tags-system dhcp-eth0 --apply"
 
-    assert proc.returncode == 0, proc.stderr
-    assert used[0] == "vyos-hostsd-client --add-name-server-tags-system dhcp-eth0 --apply"
-    assert (len(used) == 1) is left
+
+def lease_dns(router) -> list:
+    """What the run changed of the name servers in use."""
+    return [line for line in router.log("sudo.log") if line.startswith("vyos-hostsd-client") and "--get" not in line]
+
+
+@pytest.mark.parametrize("answer, flag, code, given_up", [
+    ("n", None, 0, True), ("y", None, 0, False), ("y", "commit-fails", 1, False), ("y", "save-fails", 1, False),
+])
+@pytest.mark.parametrize("group", ["vyattacfg", "users"])
+def test_the_leases_name_servers_are_used_for_the_pull_and_given_up_only_before_a_commit(
+    blank, group, answer, flag, code, given_up,
+):
+    blank.group = group
+    blank.flag("needs-dns")
+    if flag:
+        blank.flag(flag, "untouched")
+    proc = blank.run("--defaults", answers=f"\n{answer}\n")
+
+    assert proc.returncode == code, proc.stderr
+    assert lease_dns(blank) == [LEASE_DNS.format("add")] + ([LEASE_DNS.format("delete")] if given_up else [])
+
+
+def test_name_servers_of_the_lease_that_were_in_use_stay(blank):
+    blank.flag("ghcr-down")
+    blank.flag("lease-dns", "['dhcp-eth0']")
+
+    assert blank.run("--defaults", answers="\nn\n").returncode == 1
+    assert lease_dns(blank) == []
+
+
+@pytest.mark.parametrize("line", ["system name-server 9.9.9.9", "interfaces ethernet eth0 address 203.0.113.5/24"])
+def test_dns_and_a_wan_set_by_hand_are_the_users_to_repair(blank, line):
+    blank.active.append(line)
+    blank.flag("ghcr-down")
+    proc = blank.run("--defaults", answers="y\nn\n")
+
+    assert proc.returncode == 1 and "Check the settings of eth0 and system name-server" in proc.stderr
+    assert "dhclient" not in proc.stderr and lease_dns(blank) == []
+
+
+def test_a_name_server_set_by_hand_stays_the_only_one(blank):
+    blank.active.append("system name-server 9.9.9.9")
+
+    assert "set system name-server eth0" not in listed(blank.run("--defaults", answers="\nn\n"))
 
 
 def test_no_way_to_the_images_stops_with_what_to_type(blank):
@@ -493,6 +549,7 @@ def test_no_way_to_the_images_stops_with_what_to_type(blank):
     (["interfaces ethernet eth0 address 203.0.113.5/24"], "eth0"),
     (["interfaces ethernet eth0 vif 7 address dhcp"], "eth0.7"),
     (["interfaces pppoe pppoe0 source-interface eth0"], "pppoe0"),
+    (["interfaces pppoe pppoe0 source-interface eth0.7"], "pppoe0"),
 ])
 def test_a_wan_set_by_hand_stays_and_the_home_network_is_only_set_up_when_asked_for(blank, config, device):
     blank.active += config
@@ -500,6 +557,7 @@ def test_a_wan_set_by_hand_stays_and_the_home_network_is_only_set_up_when_asked_
     no = blank.run("--defaults", answers="\nn\n")
     yes = blank.run("--defaults", answers="y\nn\n")
 
+    # The lease's private address is the only one there is, so no home network means the page goes there.
     assert asked(no) == [SET_UP, CONFIRM] and network_lines(no) == ["set service ssh"]
     assert "set interfaces ethernet eth1 address '192.168.1.1/24'" in listed(yes)
     assert not [line for line in network_lines(yes) if "eth0" in line]
@@ -511,12 +569,29 @@ def test_an_ssh_service_that_is_there_is_left_alone_and_its_reach_is_said(blank)
 
     assert not [line for line in listed(proc) if "service ssh" in line]
     assert "SSH also answers on the internet side (eth0)" in proc.stdout
+    blank.active.append("service ssh listen-address 192.168.1.1")
+    assert "SSH also answers" not in blank.run("--defaults", answers="\nn\n").stdout
+
+
+def test_the_wait_of_the_dhcp_server_is_only_said_on_1_5(blank):
+    (blank.root / "usr/share/vyos/version.json").write_text(json.dumps({"version": "1.4.3"}))
+
+    assert "has no cable" not in blank.run("--defaults", answers="\nn\n").stdout
+
+
+def test_a_public_address_is_never_taken_without_asking(blank):
+    blank.active.append("interfaces ethernet eth0 address 203.0.113.5/24")
+    blank.flag("addresses", "2: eth0    inet 203.0.113.5/24 scope global eth0\n")
+    proc = blank.run("--defaults", answers="n\n203.0.113.5\nn\n")
+
+    assert asked(proc) == [SET_UP, "IP for the web UI", CONFIRM]
 
 
 @pytest.mark.parametrize("line", [
     "service dhcp-server shared-network-name X authoritative", "nat source rule 10 description x", "firewall group x",
     "vrf name x", "interfaces bridge br0 address 10.1.1.1/24", "container name vymanager-postgres image x",
-    "interfaces ethernet eth1 disable",
+    "interfaces ethernet eth1 disable", "service dhcpv6-server shared-network-name X", "nat66 source rule 10", "nat64 source rule 10",
+    "interfaces ethernet eth1 address 192.168.1.1/24", "interfaces ethernet eth1 vif-s 7", "interfaces ethernet eth1 ipv6 address autoconf",
 ])
 def test_a_router_that_does_more_is_not_offered_a_home_network(blank, line):
     blank.active.append(line)

@@ -177,6 +177,7 @@ build_database_url() {
 iputil() {
   python3 - "$@" <<'PY'
 import ipaddress
+import re
 import sys
 
 def parse(s):
@@ -240,14 +241,15 @@ if cmd == "listen-fmt":
         print("%s:%s" % (ip, port))
     sys.exit(0)
 if cmd == "pick-default":
-    # The one address that is clearly the home network's, else nothing: SSH's
-    # address, those on the way to the internet, then all of them.
+    # The one address that is clearly the home network's, else nothing: not a
+    # public one. SSH's address goes first, and an address on the way to the
+    # internet counts only when there is no other.
     ssh, wan = args[0], args[1].split()
     addrs = {a for a in [ssh, *args[2:]] if a and usable(a) and parse(a).version == 4}
     lan = [a for a in addrs if rank(a) <= 2 and a not in wan]
     if ssh in lan:
         lan = [ssh]
-    found = lan or list(addrs)
+    found = lan or [a for a in addrs if rank(a) <= 2]
     if len(found) != 1:
         sys.exit(1)
     print(found[0])
@@ -260,7 +262,7 @@ if cmd == "lan-free":
             sys.exit(0)
     sys.exit(1)
 if cmd == "lan-plan":
-    # Address, network, and first and last address to hand out: the upper half
+    # Address, with its prefix length, network, and first and last address to hand out: the upper half
     # of the longer side of the router's own, as the setup wizard does.
     try:
         lan = ipaddress.IPv4Interface(args[0])
@@ -268,13 +270,13 @@ if cmd == "lan-plan":
         sys.exit(1)
     net, own = lan.network, int(lan.ip)
     first, last = int(net.network_address) + 1, int(net.broadcast_address) - 1
-    if "/" not in args[0] or not 16 <= net.prefixlen <= 28 or not first <= own <= last or rank(str(lan.ip)) != 0:
+    if not re.fullmatch(r"[0-9.]+/[0-9]+", args[0]) or not 16 <= net.prefixlen <= 28 or not first <= own <= last or rank(str(lan.ip)) != 0:
         sys.exit(1)
     if any(net.overlaps(other) for other in networks(args[1:])):
         sys.exit(2)
     low, high = max(((first, own - 1), (own + 1, last)), key=lambda side: side[1] - side[0])
     start = max(low + (high - low) // 2, high - 999)
-    print(lan.ip, net, ipaddress.ip_address(start), ipaddress.ip_address(high))
+    print(lan.ip, lan.with_prefixlen, net, ipaddress.ip_address(start), ipaddress.ip_address(high))
     sys.exit(0)
 if cmd == "filter-prefix":
     prefix = ipaddress.ip_network(args[0], strict=False)
@@ -569,8 +571,10 @@ can_set_up() {
   for kind in vymanager-postgres vymanager-backend vymanager-frontend; do
     exists_active container name "$kind" && return 1
   done
-  exists_active service dhcp-server && return 1
-  for kind in nat firewall vrf; do
+  for kind in dhcp-server dhcpv6-server; do
+    exists_active service "$kind" && return 1
+  done
+  for kind in nat nat64 nat66 firewall vrf; do
     exists_active "$kind" && return 1
   done
   for kind in $("$CLI_API" listActiveNodes interfaces 2>/dev/null | tr -d "'"); do
@@ -686,11 +690,12 @@ ask_home_network() {
   set -- $plan
   set +f
   LAN_IP="$1"
-  LAN_NET="$2"
-  LAN_FIRST="$3"
-  LAN_LAST="$4"
+  LAN_CIDR="$2"
+  LAN_NET="$3"
+  LAN_FIRST="$4"
+  LAN_LAST="$5"
   # shellcheck disable=SC2086
-  if ! is_one_of "$LAN_PORT" $LINKED; then
+  if [ "$FAMILY" = "1.5" ] && ! is_one_of "$LAN_PORT" $LINKED; then
     warn "${LAN_PORT} has no cable. Connect a computer to it before you go on: the DHCP server"
     warn "waits five minutes for one. After that, type: restart dhcp server"
   fi
@@ -699,7 +704,12 @@ ask_home_network() {
 use_lease_dns() {
   # VyOS keeps the name servers of a lease and does not use them until
   # "system name-server" names the port. The images are pulled before that.
-  DNS_TAG="dhcp-${WAN_PORT}"
+  # Given up again when nothing is committed, unless they were in use already.
+  local tag="dhcp-${WAN_PORT}"
+  if sudo vyos-hostsd-client --get-name-server-tags-system 2>/dev/null | grep -qwF -- "$tag"; then
+    return 0
+  fi
+  DNS_TAG="$tag"
   sudo vyos-hostsd-client --add-name-server-tags-system "$DNS_TAG" --apply >/dev/null 2>&1 || true
 }
 
@@ -851,12 +861,15 @@ if [ "$MODE" = "--self-test" ]; then
   [ "$picked" = "192.168.7.1" ] || fail "pick-default should prefer private SSH over public list"
   picked="$(iputil pick-default "" 10.0.2.15 10.0.2.15 192.168.1.1)"
   [ "$picked" = "192.168.1.1" ] || fail "pick-default should not take the address on the way to the internet"
+  if iputil pick-default "" 203.0.113.5 203.0.113.5 >/dev/null; then
+    fail "pick-default should not take a public address"
+  fi
   if iputil pick-default "" "" 192.168.1.1 192.168.2.1 >/dev/null; then
     fail "pick-default should not guess between two private addresses"
   fi
   [ "$(iputil lan-free 192.168.1.7 192.168.0.0/22)" = "192.168.100.1/24" ] || fail "lan-free should skip networks in use"
   got="$(iputil lan-plan 192.168.1.1/24 10.0.2.0/24)"
-  [ "$got" = "192.168.1.1 192.168.1.0/24 192.168.1.128 192.168.1.254" ] || fail "lan-plan"
+  [ "$got" = "192.168.1.1 192.168.1.1/24 192.168.1.0/24 192.168.1.128 192.168.1.254" ] || fail "lan-plan"
   pref="$(iputil prefix-free 172.31.255.8)"
   case "$pref" in
     "172.31.255.0/24"*) fail "prefix-free should skip in-use 172.31.255.0/24" ;;
@@ -944,6 +957,7 @@ echo
 HTTPS_PORT="$(https_port_now)"
 RAW_IPS="$(list_host_ips)"
 ROUTES="$(host_routes)"
+FAMILY="$(detect_vyos_family)"
 if can_set_up; then
   if [ "$WAN_IS_SET" -eq 1 ]; then
     ASK="n"
@@ -960,7 +974,6 @@ if can_set_up; then
     DEFAULTS=1
   fi
 fi
-FAMILY="$(detect_vyos_family)"
 prompt FAMILY "VyOS family (1.4 or 1.5)" "$FAMILY"
 case "$FAMILY" in
   1.4|1.5) ;;
@@ -1078,10 +1091,13 @@ LISTEN_FMT="$(iputil listen-fmt "$UI_IP" "$UI_PORT")"
 
 PULL_VRF=""
 if [ "$SETUP" -eq 1 ]; then
-  if ! check_ghcr && [ "$WAN_IS_SET" -eq 0 ]; then
+  if ! check_ghcr; then
+    if [ "$WAN_IS_SET" -eq 1 ] || exists_active system name-server; then
+      fail "Cannot reach ghcr.io. Check the settings of ${WAN_PORT} and system name-server, then run this again."
+    fi
     use_lease_dns
+    check_ghcr || fail "Cannot reach ghcr.io. If ${WAN_PORT} has no address yet, type: sudo dhclient ${WAN_PORT}. Then run this again."
   fi
-  check_ghcr || fail "Cannot reach ghcr.io. If ${WAN_PORT} has no address yet, type: sudo dhclient ${WAN_PORT}. Then run this again."
   info "ghcr.io is reachable."
 elif check_ghcr; then
   info "ghcr.io is reachable from the default routing table."
@@ -1297,6 +1313,9 @@ while [ "$i" -lt "${#SET_CMDS[@]}" ]; do
   i=$((i + 1))
 done
 export VYMANAGER_INSTALL_CMDS="$CMDDIR"
+# From here on the router can be running a config that uses the lease's name
+# servers, also when the commit or the save fails.
+DNS_TAG=""
 
 if [ "$(id -g -n)" != "vyattacfg" ]; then
   # Not exec: until the committing process has taken the command file, this
@@ -1315,13 +1334,10 @@ else
   apply_config
 fi
 
-# From here on the committed config names the port.
-DNS_TAG=""
-
 echo
 info "VyManager containers will come up after commit (frontend migrates on start)."
 if [ "$SETUP" -eq 1 ]; then
-  info "Connect a computer to ${LAN_PORT}. It gets an address by itself."
+  info "Connect a computer to ${LAN_PORT}. It gets an address by itself. If not, type: restart dhcp server"
 fi
 info "Open ${APP_URL} and create the first local admin."
 if [ "$SETUP" -eq 1 ]; then

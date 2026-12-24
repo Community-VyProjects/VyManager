@@ -217,19 +217,14 @@ def _has_nat(config: Config, version: str) -> bool:
     return bool(published or nat["source_rules"] or nat["static_rules"] or wan_access.as_dict(wan_access.as_dict(config.get("nat")).get("cgnat")))
 
 
-def _has_dhcp_server(config: Config, version: str) -> bool:
+def _dhcp_networks(config: Config, version: str) -> Set[str]:
     mapper = cast(DHCPServerMapper, CommandMapperRegistry.get_mapper("dhcp_server", version))
-    v6 = wan_access.as_dict(config.get("service")).get("dhcpv6-server")
-    own = [
-        network for network in mapper.parse_config(config).get("shared_networks") or []
-        if not (is_appliance() and network["name"] == INSTALLER_DHCP)
-    ]
-    return bool(own or v6)
+    return {network["name"] for network in mapper.parse_config(config).get("shared_networks") or []}
 
 
-def _installer_dhcp(config: Config) -> bool:
-    server = wan_access.as_dict(wan_access.as_dict(config.get("service")).get("dhcp-server"))
-    return is_appliance() and INSTALLER_DHCP in wan_access.as_dict(server.get("shared-network-name"))
+def _has_dhcp_server(config: Config, version: str) -> bool:
+    own = _dhcp_networks(config, version) - ({INSTALLER_DHCP} if is_appliance() else set())
+    return bool(own or wan_access.as_dict(config.get("service")).get("dhcpv6-server"))
 
 
 def _stack_network(config: Config) -> Dict[str, Any]:
@@ -423,7 +418,7 @@ def _dhcp_operations(router: Router, choice: Choice) -> Operations:
     lan, subnet = str(choice.lan_address.ip), str(choice.lan_address.network)
     builder = DHCPServerBatchBuilder(router.version)
     mapper = cast(DHCPServerMapper, CommandMapperRegistry.get_mapper("dhcp_server", router.version))
-    if _installer_dhcp(router.config):
+    if INSTALLER_DHCP in _dhcp_networks(router.config, router.version):
         builder.delete_shared_network(INSTALLER_DHCP)
     builder.set_shared_network_authoritative(NETWORK_NAME)
     if "subnet-id" in mapper.versioned_nodes():

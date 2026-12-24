@@ -143,6 +143,7 @@ def with_installer_dhcp(version: str, **more: Any) -> Any:
     """The home network install-vyos.sh gives a blank router."""
     made = installed()
     subnet = {"range": {"0": {"start": "192.168.1.128", "stop": "192.168.1.254"}}}
+    subnet.update({"subnet-id": "1", "option": {"default-router": "192.168.1.1"}} if version == "1.5" else {"default-router": "192.168.1.1"})
     server = {"shared-network-name": {router_setup.INSTALLER_DHCP: {"subnet": {"192.168.1.0/24": subnet}}, **more}}
     if version == "1.5":
         server["listen-interface"] = "eth1"
@@ -164,7 +165,18 @@ def test_the_installers_dhcp_server_does_not_count_and_makes_way(version, addres
 
 
 def test_a_dhcp_server_of_that_name_is_the_users_own_where_no_installer_ran():
-    assert not router_setup.offered(router(made=with_installer_dhcp("1.5")))
+    made = with_installer_dhcp("1.5")
+    del made["nat"]
+
+    assert not router_setup.offered(router(made=made))
+    del made["service"]["dhcp-server"]
+    assert router_setup.offered(router(made=made))
+
+
+@pytest.mark.usefixtures("appliance")
+@pytest.mark.parametrize("version", VERSIONS)
+def test_an_appliance_without_that_dhcp_server_has_nothing_to_delete(version):
+    assert not [line for line in parts(router(version, installed()), choice())["dhcp"] if line.startswith("delete")]
 
 
 # ---------------------------------------------------------------------------
