@@ -6,6 +6,8 @@ import { GROUP_TYPES, PROBLEM_FIELD } from "../../lib/api/firewall-groups-save-o
 const PAGE = "src/app/firewall/groups/page.tsx";
 const MODAL = "src/components/firewall/GroupModal.tsx";
 const read = (path: string) => readFileSync(path, "utf8");
+/** Text as a regular expression that matches it literally. */
+const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const page = read(PAGE);
 const modal = read(MODAL);
 
@@ -106,7 +108,7 @@ describe("the firewall groups page permissions", () => {
   it("write only for a writer, and fail this check when any one guard is removed", () => {
     assert.deepEqual(writeProblems(page), []);
     const without = (guard: string, replacement: string) =>
-      [...page.matchAll(new RegExp(guard.replace(/[{}()!|&]/g, "\\$&"), "g"))].map(
+      [...page.matchAll(new RegExp(escaped(guard), "g"))].map(
         ({ index }) => page.slice(0, index) + replacement + page.slice(index + guard.length),
       );
     const mutants = [...without("if (!hasWrite) return;", ""), ...without("{hasWrite && ", "{")];
@@ -120,7 +122,7 @@ describe("the firewall groups page permissions", () => {
     const denied = page.indexOf("if (!hasRead && !permissionsLoading) {");
     assert.ok(denied > 0 && denied < page.indexOf("if (loading || permissionsLoading) {"));
     for (const click of ["openModal(null)", "openModal(group)", "openConfirm(group)", "void reload()"]) {
-      assert.match(page, new RegExp(`onClick=\\{\\(\\) => ${click.replace(/[()]/g, "\\$&")}\\}\\s*disabled=\\{refreshing\\}`), click);
+      assert.match(page, new RegExp(`onClick=\\{\\(\\) => ${escaped(click)}\\}\\s*disabled=\\{refreshing\\}`), click);
     }
   });
 });
