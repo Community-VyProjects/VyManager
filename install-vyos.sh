@@ -406,6 +406,11 @@ require_vyos() {
   if [ "$(id -u)" -eq 0 ]; then
     fail "Run as the vyos user, not root: vbash install-vyos.sh"
   fi
+  # VyOS's configuration daemon writes to the same output. It may not open this
+  # user's file in /tmp, dies of that, and the commit then waits for ever.
+  if [ -f /dev/stdout ] || [ -f /dev/stderr ]; then
+    fail "Do not send the output to a file. To keep a copy, use: script install.log"
+  fi
 }
 
 detect_vyos_family() {

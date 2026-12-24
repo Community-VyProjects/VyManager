@@ -306,6 +306,21 @@ def test_a_vrf_name_that_is_not_one_is_refused(router, vrf):
     assert router.sets == [] and router.log("sudo.log") == [] and router.left_in_tmp == set()
 
 
+@pytest.mark.parametrize("stream", ["stdout", "stderr"])
+def test_output_sent_to_a_file_is_refused_before_anything_is_asked(router, stream):
+    """The router's daemon cannot write to it, and the commit would hang."""
+    other = "stderr" if stream == "stdout" else "stdout"
+    with open(router.fake / "log", "w") as log:
+        proc = subprocess.run(
+            ["bash", str(SCRIPT), "--defaults"], input="y\n", text=True, env=router.env(), timeout=60,
+            **{stream: log, other: subprocess.PIPE},
+        )
+
+    assert proc.returncode == 1
+    assert "Do not send the output to a file" in (router.fake / "log").read_text() + (proc.stderr or "")
+    assert router.sets == [] and router.log("sudo.log") == []
+
+
 def test_an_option_that_is_not_one_is_refused_before_anything_is_asked(router):
     proc = router.run("--default")
 
