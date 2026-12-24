@@ -64,7 +64,7 @@ The installer stops when something goes wrong, and says what:
 
 - The router refuses a `set`: nothing is committed.
 - The commit fails: nothing is saved. Parts of the list can be running; restarting the router takes them back.
-- The save fails: VyManager is running, but a restart undoes it. Free some space if the disk is full, then save in configure mode.
+- The save fails: VyManager is running, but a restart undoes it. Free some space if the disk is full, then save in configure mode. On VyOS 1.4 a full disk can also damage the saved configuration. The installer then tells you not to restart the router before a save works.
 
 Images that already pulled may stay.
 
@@ -75,7 +75,7 @@ Re-run is safe when the stack already exists: it will not rewrite container env 
 Console, monitoring, and containers work over SSH. The installer sets that up, so nothing is left to do in the UI:
 
 - It generates an SSH keypair on the router and puts the public key under a login user `vymanager`. If the router has no such user, the two `set` lines create it, with no password. Both lines are in the list you confirm.
-- It hands the private key to the backend once, in the file `/config/containers/vymanager-handoff/backend/ssh_key`. The file is mode 600 and owned by uid 1000, the user the backend container runs as, in a directory whose parent only root can enter. The backend stores the key encrypted in its database and deletes the file when it starts. If the installer ends before the router's commit command returns, it deletes the file itself, unless its committing process was killed outright (`kill -9`): the commit may still go through, so the file stays. After a commit that failed without the installer seeing it, the file stays until the backend starts or you remove it.
+- It hands the private key to the backend once, in the file `/config/containers/vymanager-handoff/backend/ssh_key`. The file is mode 600 and owned by uid 1000, the user the backend container runs as, in a directory whose parent only root can enter. The backend stores the key encrypted in its database and deletes the file when it starts. If the installer ends before the commit went through, or the commit fails, it deletes the file itself, unless its committing process was killed outright (`kill -9`): the commit may still go through, so the file stays.
 - The backend then logs in over SSH as `vymanager`. The first login pins the router's SSH host key.
 
 If that login fails (SSH on another port, a firewall between the container network and the router), the UI still works. Fix the cause, then restart the backend container or retry under Administration, This router, Edit instance, SSH tab.

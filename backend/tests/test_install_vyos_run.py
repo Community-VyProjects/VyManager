@@ -79,6 +79,7 @@ vyatta_cfg_run() {
         sleep 3600 > /dev/null 2>&1 < /dev/null
       fi
       if [ -f "$FAKE/nothing-to-commit" ]; then
+        rm -f "$FAKE/session"
         echo "No configuration changes to commit"
         return 1
       fi
@@ -91,8 +92,8 @@ vyatta_cfg_run() {
       echo save >> "$FAKE/session.log"
       case "$(cat "$FAKE/save-fails" 2>/dev/null)" in
         untouched) ;;
-        cut-off) echo "interfaces {" > "$VYMANAGER_INSTALL_ROOT/config/config.boot" ;;
-        *) echo '// vyos-config-version: "new"' > "$VYMANAGER_INSTALL_ROOT/config/config.boot" ;;
+        cut-off) echo "interfaces {" > "$VYMANAGER_INSTALL_ROOT/opt/vyatta/etc/config/config.boot" ;;
+        *) printf '%s\n' '// vyos-config-version: "new"' '// Release version: new' > "$VYMANAGER_INSTALL_ROOT/opt/vyatta/etc/config/config.boot" ;;
       esac ;;
     *) echo "$1" >> "$FAKE/session.log" ;;
   esac
@@ -147,13 +148,13 @@ class Router:
         self.root = base / "root"
         self.bin = base / "bin"
         for path in (self.fake, self.bin, self.root / "bin", self.root / "usr/share/vyos",
-                     self.root / "opt/vyatta/etc/functions", self.root / "tmp", self.root / "config"):
+                     self.root / "opt/vyatta/etc/functions", self.root / "tmp", self.root / "opt/vyatta/etc/config"):
             path.mkdir(parents=True)
         self._program(self.root / "bin/cli-shell-api", SESSION_API)
         self._program(self.root / "bin/cli-shell-api.active", CLI_API)
         (self.root / "bin/vbash").symlink_to(shutil.which("bash") or "/bin/bash")
         (self.root / "usr/share/vyos/version.json").write_text(json.dumps({"version": "1.5-rolling-202612220020"}))
-        (self.root / "config/config.boot").write_text('// vyos-config-version: "old"\n')
+        (self.root / "opt/vyatta/etc/config/config.boot").write_text('// vyos-config-version: "old"\n// Release version: old\n')
         (self.root / "opt/vyatta/etc/functions/script-template").write_text(SCRIPT_TEMPLATE)
         for name, text in (("sudo", SUDO), ("ip", IP), ("curl", CURL), ("id", ID), ("sg", SG)):
             self._program(self.bin / name, text)
@@ -306,6 +307,16 @@ def test_a_vrf_name_that_is_not_one_is_refused(router, vrf):
     assert router.sets == [] and router.log("sudo.log") == [] and router.left_in_tmp == set()
 
 
+def test_a_router_on_the_new_backend_is_refused_before_anything_is_asked(router):
+    """The program the installer asks about the session answers for the other backend."""
+    (router.root / "var/run").mkdir(parents=True)
+    (router.root / "var/run/vyconf_backend").touch()
+    proc = router.run("--defaults")
+
+    assert proc.returncode == 1 and "vyconf" in proc.stderr and "Commit this list" not in proc.stdout
+    assert router.sets == [] and router.log("sudo.log") == []
+
+
 @pytest.mark.parametrize("stream", ["stdout", "stderr"])
 def test_output_sent_to_a_file_is_refused_before_anything_is_asked(router, stream):
     """The router's daemon cannot write to it, and the commit would hang."""
@@ -317,7 +328,8 @@ def test_output_sent_to_a_file_is_refused_before_anything_is_asked(router, strea
         )
 
     assert proc.returncode == 1
-    assert "Do not send the output to a file" in (router.fake / "log").read_text() + (proc.stderr or "")
+    said = (router.fake / "log").read_text() + (proc.stdout or "") + (proc.stderr or "")
+    assert "Do not send the output to a file" in said and "Commit this list" not in said
     assert router.sets == [] and router.log("sudo.log") == []
 
 
@@ -465,13 +477,19 @@ def test_a_commit_that_fails_is_not_saved_and_not_called_a_success(router, group
 
 
 @pytest.mark.parametrize("group", ["vyattacfg", "users"])
-@pytest.mark.parametrize("how", ["untouched", "cut-off"])
-def test_a_save_that_fails_is_said_and_the_key_of_the_running_backend_stays(router, group, how):
+@pytest.mark.parametrize(
+    "how, said, not_said",
+    [
+        ("untouched", "A restart undoes it.", "Do not restart"),
+        ("cut-off", "Do not restart the router.", "A restart undoes it"),
+    ],
+)
+def test_a_save_that_fails_is_said_and_the_key_of_the_running_backend_stays(router, group, how, said, not_said):
     router.group = group
     router.flag("save-fails", how)
     proc = router.run("--defaults")
 
-    assert proc.returncode == 1 and "running but could not be saved" in proc.stderr
+    assert proc.returncode == 1 and said in proc.stderr and not_said not in proc.stderr
     assert "completed" not in proc.stdout and "create the first local admin" not in proc.stdout
     assert router.log("session.log") == ["commit", "save"]
     assert router.handed_key.exists() and router.left_in_tmp == set()

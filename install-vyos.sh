@@ -51,7 +51,8 @@ ROOT="${VYMANAGER_INSTALL_ROOT:-}"
 CLI_API="${ROOT}/bin/cli-shell-api"
 VBASH="${ROOT}/bin/vbash"
 VYATTA="${ROOT}/opt/vyatta"
-BOOT_FILE="${ROOT}/config/config.boot"
+# The path VyOS saves to. /config can be another mount of the same directory.
+BOOT_FILE="${VYATTA}/etc/config/config.boot"
 VERSION_JSON="${ROOT}/usr/share/vyos/version.json"
 # Stands in for a value quote_val refuses; add_set stops the run when it sees it.
 BAD_VALUE="<refused value>"
@@ -381,8 +382,7 @@ hand_over_key() {
 
 cleanup() {
   # Runs on every exit of the process that asks and of the one that commits.
-  # A key this run handed over is deleted unless the router's commit call returned
-  # without saying that there was nothing to commit.
+  # A key this run handed over is deleted unless the commit went through.
   cleanup_key_tmp
   if [ "$HANDED_ON" -eq 1 ]; then
     # The committing process takes the command file under another name once it
@@ -405,6 +405,9 @@ require_vyos() {
   fi
   if [ "$(id -u)" -eq 0 ]; then
     fail "Run as the vyos user, not root: vbash install-vyos.sh"
+  fi
+  if [ -e "${ROOT}/var/run/vyconf_backend" ]; then
+    fail "This router uses VyOS's new configuration backend (vyconf), which the installer does not support."
   fi
   # VyOS's configuration daemon writes to the same output. It may not open this
   # user's file in /tmp, dies of that, and the commit then waits for ever.
@@ -489,17 +492,13 @@ pull_image() {
   fi
 }
 
-session_api() {
-  # The configure session's own state. Newer VyOS can keep it in another backend.
-  if [ -f "${ROOT}/var/run/vyconf_backend" ] && command -v vyos_cli_shell_api >/dev/null 2>&1; then
-    vyos_cli_shell_api "$@"
-  else
-    "$CLI_API" "$@"
-  fi
-}
-
 boot_file_state() {
   stat -c '%i %y' "$BOOT_FILE" 2>/dev/null
+}
+
+boot_file_whole() {
+  # The last line VyOS writes.
+  grep -q "^// Release version:" "$BOOT_FILE" 2>/dev/null
 }
 
 apply_config() {
@@ -522,7 +521,7 @@ apply_config() {
   while IFS= read -r line <&3; do
     # Every value in the list went through quote_val.
     eval "vyatta_cfg_run ${line}"
-    if ! eval "session_api exists ${line#set }" >/dev/null 2>&1; then
+    if ! eval "\"\$CLI_API\" exists ${line#set }" >/dev/null 2>&1; then
       echo "  x The router refused: $(redact_set_line "$line")" >&2
       echo "  x Nothing was committed. Discarding." >&2
       vyatta_cfg_run discard
@@ -530,7 +529,7 @@ apply_config() {
     fi
   done 3< "$CMDFILE"
   echo "  > commit (containers can take several minutes, no further output)"
-  if ! vyatta_cfg_run commit || session_api sessionChanged >/dev/null 2>&1; then
+  if ! vyatta_cfg_run commit || "$CLI_API" sessionChanged >/dev/null 2>&1; then
     echo "  x commit failed. Discarding what was not committed." >&2
     vyatta_cfg_run discard
     echo "  Nothing was saved. Parts of the list can be running: a restart of the router takes them back." >&2
@@ -541,7 +540,13 @@ apply_config() {
   echo "  > save"
   before="$(boot_file_state)"
   vyatta_cfg_run save
-  if [ "$(boot_file_state)" = "$before" ] || ! grep -q "vyos-config-version" "$BOOT_FILE" 2>/dev/null; then
+  if ! boot_file_whole; then
+    # VyOS 1.4 writes over the file, so a full disk cuts it off.
+    echo "  x The save failed and left the saved configuration damaged. Do not restart the router." >&2
+    echo "  VyManager is running. Free some space on the disk, then type: configure, save" >&2
+    exit 1
+  fi
+  if [ "$(boot_file_state)" = "$before" ]; then
     echo "  x The configuration is running but could not be saved. A restart undoes it." >&2
     echo "  Free some space on the disk if it is full, then type: configure, save" >&2
     exit 1
