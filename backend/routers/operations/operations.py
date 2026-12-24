@@ -74,7 +74,6 @@ from vyos_builders.l2tp import L2TPBatchBuilder
 from vyos_builders.large_community_list import LargeCommunityListBatchBuilder
 from vyos_builders.lldp import LLDPBatchBuilder
 from vyos_builders.load_balancing import LoadBalancingBatchBuilder
-from vyos_builders.local_route import LocalRouteBatchBuilder
 from vyos_builders.mpls import MplsBatchBuilder
 from vyos_builders.nat import NATBatchBuilder
 from vyos_builders.nat64 import NAT64BatchBuilder
@@ -119,7 +118,7 @@ router = APIRouter(prefix="/vyos/operations", tags=["operations"])
 # matches their real op contract. Excluded:
 #   - Interface sub-types, which use the service.create_*_batch() factory.
 #   - Explicit-dispatch handlers (firewall/groups, firewall/bridge, route,
-#     prefix-list, access-list, route-map, which inject top-level body fields into builder calls), where the builder
+#     local-route, prefix-list, access-list, route-map, which inject top-level body fields into builder calls), where the builder
 #     signature would not match how ops are actually invoked.
 _BUILDER_REGISTRY: dict[str, type] = {
     "as-path-list": AsPathListBatchBuilder,
@@ -154,7 +153,6 @@ _BUILDER_REGISTRY: dict[str, type] = {
     "large-community-list": LargeCommunityListBatchBuilder,
     "lldp": LLDPBatchBuilder,
     "load-balancing": LoadBalancingBatchBuilder,
-    "local-route": LocalRouteBatchBuilder,
     "mpls": MplsBatchBuilder,
     "nat": NATBatchBuilder,
     "nat64": NAT64BatchBuilder,

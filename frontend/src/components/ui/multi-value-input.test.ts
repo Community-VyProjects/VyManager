@@ -16,6 +16,7 @@ const read = (file: string) => readFileSync(join(FRONTEND, file), "utf8");
 const SHARED = "src/components/ui/multi-value-input.tsx";
 const OLD_PATH = "src/components/service/webproxy/MultiValueInput.tsx";
 const CALLERS = [
+  "src/components/policies/LocalRouteModal.tsx",
   "src/components/vrf/schema/SchemaEditor.tsx",
   "src/components/service/conntrack-sync/ConntrackSyncModal.tsx",
   "src/components/service/dhcp-server/DHCPServerSettingsModal.tsx",

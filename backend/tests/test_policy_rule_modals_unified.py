@@ -67,8 +67,9 @@ GONE = (
     "LargeCommunityListReorderBanner.tsx",
     "ExtCommunityListReorderBanner.tsx",
     "policy-list-rule-form.ts",
-    # The prefix-list, access-list, route-map and policy route pages confirm a delete in the shared dialog.
+    # The prefix-list, access-list, route-map, policy route and local route pages confirm a delete in the shared dialog.
     "DeleteAccessListModal.tsx",
+    "DeleteLocalRouteModal.tsx",
     "DeleteAccessListRuleModal.tsx",
     "DeletePrefixListModal.tsx",
     "DeletePrefixListRuleModal.tsx",
@@ -78,6 +79,7 @@ GONE = (
     "DeleteRouteRuleModal.tsx",
     # Every rule-list screen shows the one RuleReorderBanner.
     "AccessListReorderBanner.tsx",
+    "LocalRouteReorderBanner.tsx",
     "PrefixListReorderBanner.tsx",
     "RouteMapReorderBanner.tsx",
     "RouteReorderBanner.tsx",
@@ -117,7 +119,7 @@ def test_cloned_create_edit_files_are_gone():
 
 def test_rule_list_screens_share_one_reorder_banner():
     assert (COMP / "RuleReorderBanner.tsx").exists()
-    hosts = [page for page, _ in PAGE_IMPORTS if "local-route" not in str(page)] + [COMP / "PolicyListContent.tsx"]
+    hosts = [page for page, _ in PAGE_IMPORTS] + [COMP / "PolicyListContent.tsx"]
     for host in hosts:
         assert "<RuleReorderBanner" in host.read_text(), host
 

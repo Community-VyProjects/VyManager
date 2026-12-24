@@ -14,6 +14,7 @@ const SHARED = "src/components/ui/page-confirm-dialog.tsx";
 const CALLERS = [
   "src/app/network/interfaces/page.tsx",
   "src/app/policies/access-list/page.tsx",
+  "src/app/policies/local-route/page.tsx",
   "src/app/policies/prefix-list/page.tsx",
   "src/app/policies/route-map/page.tsx",
   "src/app/policies/route/page.tsx",
@@ -145,6 +146,7 @@ const REMOVED_COPIES = [
   "src/components/policies/DeleteExtCommunityListRuleModal.tsx",
   "src/components/policies/DeleteLargeCommunityListModal.tsx",
   "src/components/policies/DeleteLargeCommunityListRuleModal.tsx",
+  "src/components/policies/DeleteLocalRouteModal.tsx",
   "src/components/policies/DeletePrefixListModal.tsx",
   "src/components/policies/DeletePrefixListRuleModal.tsx",
   "src/components/policies/DeleteRouteMapModal.tsx",

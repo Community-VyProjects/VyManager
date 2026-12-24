@@ -26,6 +26,7 @@ from vyos_builders.route_map.route_map_batch_builder import RouteMapBatchBuilder
 BUILDERS = Path(__file__).resolve().parents[1] / "vyos_builders"
 SHARED_USERS = (
     "access_list/access_list_batch_builder.py",
+    "local_route/local_route_batch_builder.py",
     "policy_list/policy_list_batch_builder.py",
     "prefix_list/prefix_list_batch_builder.py",
     "route_map/route_map_batch_builder.py",

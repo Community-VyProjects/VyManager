@@ -9,13 +9,12 @@ re-check the node: the builder already called ``require_node``.
 
 from typing import List, Optional, Tuple
 
+from ...vrf_names import VRF_NAME_CHARACTERS_V1_5
 from ..route_map import RouteMapMapper
 
 # ``match evpn route-type`` on 1.5 adds ead, es and the numeric 1-5 aliases.
 EVPN_ROUTE_TYPES_V1_5: Tuple[str, ...] = ("ead", "macip", "multicast", "es", "prefix", "1", "2", "3", "4", "5")
 TABLE_RANGE_V1_5: Tuple[int, int] = (1, 4294967295)
-# The 1.5 `vrf-name` validator adds a character class.
-VRF_NAME_CHARACTERS_V1_5 = r"[A-Za-z0-9_-]+"
 
 
 class RouteMapMapperV1_5(RouteMapMapper):
