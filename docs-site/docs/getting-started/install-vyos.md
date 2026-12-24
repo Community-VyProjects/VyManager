@@ -60,7 +60,13 @@ Without `--defaults` the script asks for each of these, with its default filled 
 
 Then it shows the URL and the proposed `set` list (secrets redacted). Yes commits and saves. No aborts with no configure session.
 
-The installer does not see a `set` the router refuses or a commit that fails: it goes on, saves, and reports that it completed. Read the router's own output above that line. Only a commit with nothing to do is reported and discarded. Images that already pulled may stay.
+The installer stops when something goes wrong, and says what:
+
+- The router refuses a `set`: nothing is committed.
+- The commit fails: nothing is saved. Parts of the list can be running; restarting the router takes them back.
+- The save fails: VyManager is running, but a restart undoes it. Free some space if the disk is full, then save in configure mode.
+
+Images that already pulled may stay.
 
 Re-run is safe when the stack already exists: it will not rewrite container env or images, and it does not add the `vymanager` login user. It can still add dest NAT if those rule numbers are free, which is how you fix a box that has containers but no UI reachability.
 

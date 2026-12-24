@@ -19,9 +19,8 @@
 # Prints the exact set list and requires yes before commit; save.
 # Does not write firewall, source NAT, or zone-policy.
 # Writes dest NAT (not container ports): VyOS cannot publish ports on a
-# user-defined container network. A commit the router does not start is
-# discarded. A refused set or a failed commit is not seen (#2202). Pulled
-# images may stay.
+# user-defined container network. Stops at a set the router refuses, and
+# discards a commit that fails. Pulled images may stay.
 
 if [ -n "${BASH_VERSION:-}" ]; then
   set -eu
@@ -52,6 +51,7 @@ ROOT="${VYMANAGER_INSTALL_ROOT:-}"
 CLI_API="${ROOT}/bin/cli-shell-api"
 VBASH="${ROOT}/bin/vbash"
 VYATTA="${ROOT}/opt/vyatta"
+BOOT_FILE="${ROOT}/config/config.boot"
 VERSION_JSON="${ROOT}/usr/share/vyos/version.json"
 # Stands in for a value quote_val refuses; add_set stops the run when it sees it.
 BAD_VALUE="<refused value>"
@@ -484,34 +484,63 @@ pull_image() {
   fi
 }
 
+session_api() {
+  # The configure session's own state. Newer VyOS can keep it in another backend.
+  if [ -f "${ROOT}/var/run/vyconf_backend" ] && command -v vyos_cli_shell_api >/dev/null 2>&1; then
+    vyos_cli_shell_api "$@"
+  else
+    "$CLI_API" "$@"
+  fi
+}
+
+boot_file_state() {
+  stat -c '%i %y' "$BOOT_FILE" 2>/dev/null
+}
+
 apply_config() {
   # The script starts with set -eu. script-template and vyatta aliases
   # (set/commit/save) are incompatible with nounset/errexit, and aliases
   # do not expand inside this function body. Drop both and call the
   # vyatta runner directly.
+  #
+  # The runner answers 0 for a set the router refuses, for a commit that fails
+  # and for a save that fails. So the result is looked at instead: the session
+  # has the path, has no changes left, and the boot file was written.
   set +eu
+  local line before
   # shellcheck disable=SC1091
   source "${VYATTA}/etc/functions/script-template"
   shopt -s expand_aliases
   echo "  > Opening configure session"
   eval "$(vyatta_configure)"
   echo "  > Applying set commands"
-  # shellcheck disable=SC1090
-  if ! source "$CMDFILE"; then
-    echo "  x Failed while applying set commands. Discarding." >&2
-    vyatta_cfg_run discard
-    exit 1
-  fi
+  while IFS= read -r line <&3; do
+    # Every value in the list went through quote_val.
+    eval "vyatta_cfg_run ${line}"
+    if ! eval "session_api exists ${line#set }" >/dev/null 2>&1; then
+      echo "  x The router refused: $(redact_set_line "$line")" >&2
+      echo "  x Nothing was committed. Discarding." >&2
+      vyatta_cfg_run discard
+      exit 1
+    fi
+  done 3< "$CMDFILE"
   echo "  > commit (containers can take several minutes, no further output)"
-  if ! vyatta_cfg_run commit; then
-    echo "  x commit failed. Discarding." >&2
+  if ! vyatta_cfg_run commit || session_api sessionChanged >/dev/null 2>&1; then
+    echo "  x commit failed. Discarding what was not committed." >&2
     vyatta_cfg_run discard
+    echo "  Nothing was saved. Parts of the list can be running: a restart of the router takes them back." >&2
     echo "  Pulled images, if any, were left in place." >&2
     exit 1
   fi
   COMMITTED=1
   echo "  > save"
+  before="$(boot_file_state)"
   vyatta_cfg_run save
+  if [ "$(boot_file_state)" = "$before" ] || ! grep -q "vyos-config-version" "$BOOT_FILE" 2>/dev/null; then
+    echo "  x The configuration is running but could not be saved. A restart undoes it." >&2
+    echo "  Free some space on the disk if it is full, then type: configure, save" >&2
+    exit 1
+  fi
 }
 
 SELF="$0"
