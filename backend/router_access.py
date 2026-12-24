@@ -620,6 +620,10 @@ def apply(
         commit_confirm_state.current_actor.reset(acting)
 
 
+# Where the managed user is in a config.
+_USER_PATH = ("system", "login", "user", MANAGED_USER)
+
+
 def _node(config: Config, path: Sequence[str]) -> Any:
     """The node at a path; None when the config has none."""
     node: Any = config
@@ -636,7 +640,6 @@ def _own_paths(saved: Config, running: Config, version: str, instance_id: str) -
     then only the leaves a setup writes to a node that is there count.
     """
     key = key_name(instance_id)
-    user = ("system", "login", "user", MANAGED_USER)
     nodes: Dict[Tuple[str, ...], Tuple[str, ...]] = {
         ("service", "https", "api", "graphql"): (),
         ("firewall", "group", "address-group", wan_access.GROUP): ("address",),
@@ -646,7 +649,7 @@ def _own_paths(saved: Config, running: Config, version: str, instance_id: str) -
         keys = _managed_keys(config)
         if keys is not None and set(keys) <= {key}:
             # As in a removal, the user goes with its last key.
-            nodes[user] = ()
+            nodes[_USER_PATH] = ()
         certificate = own_certificate.own_name(config, version)
         if certificate is not None:
             nodes[("service", "https", "certificates", "certificate")] = ()
@@ -655,7 +658,7 @@ def _own_paths(saved: Config, running: Config, version: str, instance_id: str) -
             for number in numbers:
                 nodes[("firewall", family, wan_access.CHAIN, "filter", "rule", str(number))] = ()
     # After the user: with that one taken whole there is no key left to look at.
-    nodes[(*user, "authentication", "public-keys", key)] = ("type", "key")
+    nodes[(*_USER_PATH, "authentication", "public-keys", key)] = ("type", "key")
     paths: List[Tuple[str, ...]] = []
     for path, leaves in nodes.items():
         held = [_node(config, path) is not None for config in (saved, running)]
@@ -700,13 +703,15 @@ def save_config(service: VyOSService) -> Optional[Failure]:
     return None if unsaved is None else Failure(unsaved.reason, unsaved.detail)
 
 
-def save_own(service: VyOSService) -> Union[bool, Failure]:
+def save_own(service: VyOSService, removal: bool = False) -> Union[bool, Failure]:
     """Save the router's config when VyManager's own nodes are all that is not saved; whether it was saved.
 
     What a setup or a removal of the instance writes (``_own_paths``) is
     compared apart from the rest, so what an earlier run left unsaved, or
     committed with its answer lost, counts as VyManager's too. False: none of
-    it is unsaved, whatever else is. A router can only save everything it
+    it is unsaved, whatever else is; for a ``removal`` only the key and its
+    user are asked about, as a setup that was never saved leaves no key in the
+    saved config to come back. A router can only save everything it
     runs, so with anything else unsaved (``UNSAVED_CHANGES``), a change made on
     its console included, nothing is saved; nor when its saved config cannot
     be told (``SAVED_UNKNOWN``). The router's write lock is held throughout: no
@@ -725,7 +730,10 @@ def save_own(service: VyOSService) -> Union[bool, Failure]:
             paths = _own_paths(saved.tree, running, service.get_version(), instance_id)
             saved_rest, saved_own = _split(saved.tree, paths)
             running_rest, running_own = _split(running, paths)
-            if all(saved_config.same(before, now) for before, now in zip(saved_own, running_own)):
+            if all(
+                saved_config.same(before, now) for path, before, now in zip(paths, saved_own, running_own)
+                if not removal or path[:len(_USER_PATH)] == _USER_PATH
+            ):
                 return False
             if not saved_config.same(saved_rest, running_rest):
                 return Failure(UNSAVED_CHANGES)
@@ -1025,7 +1033,7 @@ async def remove(
     for step in (commit, confirm):
         if step.failure is not None:
             return step.failure
-    saved = await run_in_threadpool(save_own, service)
+    saved = await run_in_threadpool(save_own, service, removal=True)
     unsaved = saved if isinstance(saved, Failure) else None
     if row.ssh_username == MANAGED_USER:
         if unsaved is not None:

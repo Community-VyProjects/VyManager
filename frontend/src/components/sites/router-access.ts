@@ -698,13 +698,9 @@ export function siteDeleteStopText(
   stop: SiteDeleteStop,
   text: DeleteTexts & { forInstance: (name: string, failure: string) => string },
 ): string {
-  let lines = [];
-  if (stop.at === "removal") {
-    const [why, untick] = removalStopLines(stop.stop, text);
-    lines = [text.forInstance(stop.instanceName, why), untick];
-  } else {
-    lines = [answeredMessage(stop.error, text.deleteFailed)];
-  }
+  const [why, ...rest] =
+    stop.at === "removal" ? removalStopLines(stop.stop, text) : [answeredMessage(stop.error, text.deleteFailed)];
+  const lines = [stop.at === "removal" ? text.forInstance(stop.instanceName, why) : why, ...rest];
   if (stop.removed > 0) lines.push(text.keyRemoved);
   return lines.join("\n");
 }

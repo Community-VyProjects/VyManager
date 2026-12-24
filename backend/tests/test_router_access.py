@@ -1574,6 +1574,28 @@ def test_a_removal_beside_another_unsaved_change_says_that_a_restart_brings_the_
     assert svc.device.saved == svc.device.live == config(keys=left)
 
 
+@pytest.mark.parametrize("keys", [None, {"other": held("AAAAother")}])
+def test_a_removal_of_a_setup_that_was_never_saved_has_nothing_to_save(stored, ssh, events, keys):
+    """The saved config holds no key a restart could bring back, so nobody's changes are saved for it."""
+    svc = service(config(keys=keys))
+    by_hand(svc, **{"domain-name": "by.hand"})
+    steps, _configured, store = provision(svc, row(), events)
+    assert step_of(steps, "save") == ("save", "failed", "unsaved_changes")
+
+    removed = asyncio.run(
+        router_access.remove(svc, row(username="vymanager", keypair=store.keypair), ALICE, RowStore(events))
+    )
+
+    assert removed == router_access.Removal(True) and events[-1] == "clear_key" and svc.device.saves == []
+
+
+def test_a_removal_beside_an_unsaved_setup_of_vymanagers_is_saved_with_it(stored, events):
+    svc = service(config(keys={KEY_NAME: held()}))
+    svc.device._live = config(graphql={"authentication": {"type": "key"}}, keys={KEY_NAME: held()})
+
+    assert remove(svc, events) is True and svc.device.saved == svc.device.live
+
+
 def test_a_removal_that_is_not_saved_says_so_also_of_a_row_edited_meanwhile(stored, events):
     svc = service(config(keys={KEY_NAME: held()}))
     by_hand(svc, **{"domain-name": "by.hand"})

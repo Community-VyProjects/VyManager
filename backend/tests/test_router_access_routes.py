@@ -817,11 +817,12 @@ def test_a_removal_whose_answer_was_lost_says_so_and_a_second_call_finishes_it(c
 
     # The router carried the delete out after the request timed out.
     lab.commit_answer = None
-    lab.live = config()
+    lab._live = config()
     second = call(client, "DELETE", headers=ADMIN).json()
 
     assert second == {"success": True, "removed": False, "reason": None, "detail": None, "unsaved": None}
     assert len(lab.commits) == 1 and key_columns(database) == (None, None, None, None, False)
+    assert lab.saved == lab.live
 
 
 # ---------------------------------------------------------------------------
