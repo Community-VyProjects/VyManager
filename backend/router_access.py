@@ -645,21 +645,27 @@ async def _ssh_login(row: Row, private_key: asyncssh.SSHKey, open_conn: OpenConn
 # The runs
 # ============================================================================
 
-# The instances a run is in progress for. Asked and changed on the event loop only.
+# The instances a run is in progress for, and their routers (``device_keys.candidate_key``).
+# Asked and changed on the event loop only.
 _running: Set[str] = set()
 
 
 @contextlib.contextmanager
 def exclusive(instance_id: str) -> Iterator[bool]:
-    """One run per instance at a time. Gives False when another is in progress; the caller then starts none."""
-    if instance_id in _running:
+    """One run per router at a time. Gives False when another is in progress; the caller then starts none.
+
+    Also for another instance row that names the same router: two runs would
+    each wait for a certificate of their own.
+    """
+    taken = {instance_id, device_keys.candidate_key(instance_id)}
+    if taken & _running:
         yield False
         return
-    _running.add(instance_id)
+    _running.update(taken)
     try:
         yield True
     finally:
-        _running.discard(instance_id)
+        _running.difference_update(taken)
 
 
 def _unsent(accepted: Sequence[str]) -> List[Step]:
@@ -765,7 +771,8 @@ async def provision(
         ]
 
     commit, confirm = await run_in_threadpool(apply, service, actor, lacking, rollback=wan is not None)
-    if endpoint is not None and commit.reason == REJECTED:
+    if endpoint is not None and commit.status == FAILED and commit.reason not in (OUTCOME_UNKNOWN, UNREACHABLE, CERTIFICATE):
+        # The router does not have it: the change was not sent, or was refused.
         api_cert.cancel_replacing(endpoint, certificate.fingerprint)
     done = [api, commit, confirm]
     if OWN_CERTIFICATE in accepted:

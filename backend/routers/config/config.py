@@ -8,10 +8,11 @@ Tracks changes between running config and last saved state.
 from fastapi import APIRouter, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel
-from typing import Optional, Dict, Any, List, Tuple, cast
+from typing import Optional, Callable, Dict, Any, List, Tuple, cast
 from session_vyos_service import get_live_vyos_service, require_session_instance
 from fastapi_permissions import caller_is_administrator, require_read_permission, require_write_permission
 from rbac_permissions import FeatureGroup
+import itertools
 import candidate_state
 import commit_confirm_state
 import config_commits
@@ -176,12 +177,27 @@ def _discard_operations(added: dict, removed: dict, modified: dict) -> list:
 DISCARD_KEEPS: ConfigPath = tuple(HTTPS_SERVICE)
 
 
-def _kept_nodes(running: Dict[str, Any], version: str) -> List[ConfigPath]:
+def _binding_kept(path: ConfigPath, baseline: Dict[str, Any]) -> ConfigPath:
+    """What is kept of an interface in the API's VRF: which VRF it is in, or all of it when it is new.
+
+    ``path`` is the interface's or sub-interface's. One that is not saved yet
+    cannot go back to anything, and without its other settings the router
+    would refuse it.
+    """
+    node: Any = baseline
+    for depth, name in enumerate(path, start=1):
+        node = node.get(name) if isinstance(node, dict) else None
+        if node is None:
+            # ``interfaces <type> <name>`` is the first of them that is an interface.
+            return path[:max(depth, 3)]
+    return (*path, "vrf")
+
+
+def _kept_nodes(running: Dict[str, Any], baseline: Dict[str, Any], version: str) -> List[ConfigPath]:
     """The nodes a discard leaves as they are on the router with this config.
 
-    Beside ``service https``: the PKI objects and the VRF it names, and what
-    binds an interface to that VRF, without which the API is in a VRF nobody
-    reaches.
+    Beside ``service https``: the PKI objects and the VRF it names, and that
+    the interfaces in that VRF are in it: without them nobody reaches the API.
     """
     https = cast(HTTPSMapper, CommandMapperRegistry.get_mapper("https", version)).parse_config(running)
     pki = cast(PKIMapper, CommandMapperRegistry.get_mapper("pki", version))
@@ -196,7 +212,7 @@ def _kept_nodes(running: Dict[str, Any], version: str) -> List[ConfigPath]:
     vrf = https["vrf"]
     if vrf:
         kept.append(tuple(cast(VrfMapper, CommandMapperRegistry.get_mapper("vrf", version)).get_vrf_path(vrf)))
-        kept.extend(vrf_member_paths(running.get("interfaces"), vrf))
+        kept.extend(_binding_kept(path, baseline) for path in vrf_member_paths(running.get("interfaces"), vrf))
     return [DISCARD_KEEPS, *kept]
 
 
@@ -205,7 +221,7 @@ def _keeping(
 ) -> Tuple[Dict[str, Any], List[ConfigPath]]:
     """What a discard goes back to, and the nodes with unsaved changes that it leaves alone."""
     target, kept = baseline, []
-    for node in _kept_nodes(running, version):
+    for node in _kept_nodes(running, baseline, version):
         target, differs = with_node_as_in(target, running, node)
         if differs:
             kept.append(node)
@@ -217,25 +233,35 @@ def unsaved_changes(running: Dict[str, Any], baseline: Dict[str, Any], version: 
     train = kinds.train_for(version)
     added, removed, modified = _diff_by_path(running, baseline)
 
-    def shown(changes: Dict[ConfigPath, Any]) -> Dict[str, Any]:
-        return {
-            ".".join(masking.masked(list(path), train)): masking.masked_node(list(path), value, train)
-            for path, value in changes.items()
-        }
+    def shown(changes: Dict[ConfigPath, Any], node: Callable[[List[str], Any], Any]) -> Dict[str, Any]:
+        out: Dict[str, Any] = {}
+        for path, value in changes.items():
+            name = key = ".".join(masking.masked(list(path), train))
+            # Two names that are secrets read the same once they are hidden.
+            for number in itertools.count(2):
+                if key not in out:
+                    break
+                key = f"{name} ({number})"
+            out[key] = node(list(path), value)
+        return out
+
+    def hidden(path: List[str], value: Any) -> Any:
+        return masking.masked_node(path, value, train)
 
     return {
         "has_changes": bool(added or removed or modified),
-        "added": shown(added),
-        "removed": shown(removed),
-        "modified": {
-            ".".join(masking.masked(list(path), train)): {
-                side: masking.masked_node(list(path), value, train) for side, value in change.items()
-            }
-            for path, change in modified.items()
-        },
+        "added": shown(added, hidden),
+        "removed": shown(removed, hidden),
+        "modified": shown(modified, lambda path, change: {side: hidden(path, value) for side, value in change.items()}),
         "summary": {"added": len(added), "removed": len(removed), "modified": len(modified)},
         "discard_keeps": bool(_keeping(baseline, running, version)[1]),
     }
+
+
+def read_unsaved_changes(service: Any, instance_id: str, during_a_write: str) -> Dict[str, Any]:
+    """``unsaved_changes`` as the router is now; ``during_a_write``: see ``saved_config.banner_trees``."""
+    running, baseline = saved_config.banner_trees(service, instance_id, during_a_write=during_a_write)
+    return unsaved_changes(running, baseline, service.get_version())
 
 
 def _discard_unsaved(service, instance_id: str):
@@ -292,11 +318,9 @@ async def get_config_diff(request: Request):
         # Changes made outside VyManager are absorbed into the baseline, so the
         # banner only reports VyManager's own pending edits. While a commit
         # runs the answer is what was last known.
-        current_config, baseline = await run_in_threadpool(
-            saved_config.banner_trees, service, instance_id, during_a_write="known",
+        return ConfigDiffResponse(
+            **await run_in_threadpool(read_unsaved_changes, service, instance_id, during_a_write="known")
         )
-
-        return ConfigDiffResponse(**unsaved_changes(current_config, baseline, service.get_version()))
     except HTTPException:
         raise  # Re-raise HTTP exceptions as-is
     except Exception:

@@ -275,7 +275,7 @@ def test_discard_leaves_the_certificate_the_api_presents_as_it_is(row):
 ])
 @pytest.mark.parametrize("version", ["1.4", "1.5"])
 def test_the_objects_the_https_service_names(config, named, version):
-    assert config_router._kept_nodes(config, version) == [("service", "https"), *named]
+    assert config_router._kept_nodes(config, {}, version) == [("service", "https"), *named]
 
 
 def test_discard_leaves_the_interfaces_in_the_vrf_of_the_api_in_it(row):
@@ -300,7 +300,36 @@ def test_discard_leaves_the_interfaces_in_the_vrf_of_the_api_in_it(row):
     assert config_state.get_saved_config(ROW) == saved
 
 
+def test_discard_leaves_a_new_interface_in_the_vrf_of_the_api_whole(row):
+    """With nothing but its VRF left, the router would refuse a tunnel, and the discard with it."""
+    https = {**API, "vrf": "mgmt"}
+    saved = {
+        "service": {"https": https}, "vrf": {"name": {"mgmt": {"table": "100"}}},
+        "interfaces": {"ethernet": {"eth1": {"address": ["192.0.2.1/24"]}}},
+    }
+    running = copy.deepcopy(saved)
+    running["interfaces"]["wireguard"] = {"wg0": {"private-key": "k", "vrf": "mgmt"}, "wg1": {"private-key": "k"}}
+    running["interfaces"]["ethernet"]["eth1"]["vif"] = {"10": {"address": ["198.51.100.1/24"], "vrf": "mgmt"}}
+    router = unsaved(saved, running)
+
+    config_router._discard_unsaved(router, ROW)
+
+    assert router.committed == [{"op": "delete", "path": ["interfaces", "wireguard", "wg1"]}]
+    assert config_state.get_saved_config(ROW) == saved
+
+
 # --- what clients are shown ---
+
+
+def test_two_changes_whose_names_are_secrets_are_both_shown():
+    communities = {"a": {"authorization": "ro"}}
+    baseline = {"service": {"snmp": {"community": communities}}}
+    running = {"service": {"snmp": {"community": {**communities, "b": {"authorization": "ro"}, "c": {"authorization": "rw"}}}}}
+
+    shown = config_router.unsaved_changes(running, baseline, "1.5")
+
+    assert list(shown["added"]) == [f"service.snmp.community.{MASK}", f"service.snmp.community.{MASK} (2)"]
+    assert shown["summary"]["added"] == 2
 
 
 def test_the_unsaved_changes_hide_every_secret():

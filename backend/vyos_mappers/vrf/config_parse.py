@@ -6,7 +6,7 @@ the VRF RPKI, failover, OSPF, OSPFv3, IS-IS, BGP, DHCP server and DHCPv6
 server trees by the global read models.
 """
 
-from typing import Any, Dict, List, Optional, Tuple, cast
+from typing import Any, Dict, Iterator, List, Optional, Tuple, cast
 
 from vyos_mappers.base import CommandMapperRegistry
 from vyos_mappers.bgp.bgp import BgpMapper
@@ -94,6 +94,28 @@ def parse_config(mapper, full_config: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
+def _vrf_bindings(interfaces_config: Any) -> Iterator[Tuple[str, str, Tuple[str, ...]]]:
+    """Each interface or sub-interface in a VRF: the VRF, its kernel name and its config path."""
+
+    def visit(name: str, path: Tuple[str, ...], node: Any) -> Iterator[Tuple[str, str, Tuple[str, ...]]]:
+        if not isinstance(node, dict):
+            return
+        vrf = node.get("vrf")
+        if isinstance(vrf, str):
+            yield vrf, name, path
+        for key in ("vif", "vif-s", "vif-c"):
+            children = node.get(key)
+            if isinstance(children, dict):
+                for child, child_node in children.items():
+                    yield from visit(f"{name}.{child}", (*path, key, child), child_node)
+
+    if isinstance(interfaces_config, dict):
+        for kind, entries in interfaces_config.items():
+            if isinstance(entries, dict):
+                for name, node in entries.items():
+                    yield from visit(name, ("interfaces", kind, name), node)
+
+
 def parse_vrf_members(interfaces_config: Any) -> Dict[str, List[str]]:
     """Interface names bound to each VRF (``interfaces <type> <if> [vif ...] vrf <vrf>``).
 
@@ -102,48 +124,14 @@ def parse_vrf_members(interfaces_config: Any) -> Dict[str, List[str]]:
     ``<if>.<vif>``, ``<if>.<vif-s>`` and ``<if>.<vif-s>.<vif-c>``.
     """
     members: Dict[str, List[str]] = {}
-
-    def visit(name: str, node: Any) -> None:
-        if not isinstance(node, dict):
-            return
-        vrf = node.get("vrf")
-        if isinstance(vrf, str):
-            members.setdefault(vrf, []).append(name)
-        for key in ("vif", "vif-s", "vif-c"):
-            children = node.get(key)
-            if isinstance(children, dict):
-                for child, child_node in children.items():
-                    visit(f"{name}.{child}", child_node)
-
-    if isinstance(interfaces_config, dict):
-        for entries in interfaces_config.values():
-            if isinstance(entries, dict):
-                for name, node in entries.items():
-                    visit(name, node)
+    for vrf, name, _path in _vrf_bindings(interfaces_config):
+        members.setdefault(vrf, []).append(name)
     return {vrf: sorted(names) for vrf, names in members.items()}
 
 
 def vrf_member_paths(interfaces_config: Any, vrf: str) -> List[Tuple[str, ...]]:
-    """The path of each leaf that binds an interface or sub-interface to this VRF."""
-    found: List[Tuple[str, ...]] = []
-
-    def visit(path: Tuple[str, ...], node: Any) -> None:
-        if not isinstance(node, dict):
-            return
-        if node.get("vrf") == vrf:
-            found.append((*path, "vrf"))
-        for key in ("vif", "vif-s", "vif-c"):
-            children = node.get(key)
-            if isinstance(children, dict):
-                for child, child_node in children.items():
-                    visit((*path, key, child), child_node)
-
-    if isinstance(interfaces_config, dict):
-        for kind, entries in interfaces_config.items():
-            if isinstance(entries, dict):
-                for name, node in entries.items():
-                    visit(("interfaces", kind, name), node)
-    return found
+    """The config path of each interface and sub-interface in this VRF."""
+    return [path for bound, _name, path in _vrf_bindings(interfaces_config) if bound == vrf]
 
 
 def _mask_path(node: Any, path: Tuple[str, ...]) -> Any:

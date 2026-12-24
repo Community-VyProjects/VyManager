@@ -235,14 +235,9 @@ async def _config_diff_for(instance_id: str, service: Any, during_a_write: str =
 
     ``during_a_write``: see ``saved_config.banner_trees``.
     """
-    from routers.config.config import unsaved_changes
-    import saved_config
+    from routers.config.config import read_unsaved_changes
 
-    current_config, baseline = await run_in_threadpool(
-        saved_config.banner_trees, service, instance_id, during_a_write=during_a_write,
-    )
-
-    return unsaved_changes(current_config, baseline, service.get_version())
+    return await run_in_threadpool(read_unsaved_changes, service, instance_id, during_a_write=during_a_write)
 
 
 async def _get_config_diff_state(request: Request) -> Dict[str, Any]:

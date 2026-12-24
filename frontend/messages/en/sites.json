@@ -151,7 +151,7 @@
     "nothingToDo": "The router is already set up.",
     "reasons": {
       "alreadyPending": "A pending change on the router touches the same settings, so nothing was sent. Commit or discard that change first.",
-      "busy": "Another setup of this instance is running. Try again when it has ended.",
+      "busy": "Another setup of this router is running. Try again when it has ended.",
       "certificate": "The router's certificate is not the pinned one.",
       "certificateNotPresented": "The change was committed, but the router does not present the new certificate. Try again: VyManager reads the router first and does only what is still left to do.",
       "commitConfirmPending": "A rollback timer is running on the router: a commit there is waiting to be confirmed. Confirm it in the commit-confirm banner, or wait for the timer to run out, then try again.",

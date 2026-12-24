@@ -57,7 +57,7 @@ _CACHE_TTL_SECONDS = 60
 _MAX_CONCURRENCY = 8
 
 # instance_id -> (fetched_at_monotonic, InstanceUpdateStatus)
-_cache: Dict[str, Tuple[float, "InstanceUpdateStatus"]] = {}
+_cache: Dict[str, Tuple[float, int, "InstanceUpdateStatus"]] = {}
 
 
 # ========================================================================
@@ -163,9 +163,7 @@ async def _fetch_with_limit(
     """Run a single instance check under the concurrency semaphore, then cache it."""
     async with sem:
         result = await run_in_threadpool(_check_one_instance, inst, row_read)
-    # An edit made meanwhile stops the check: its result is not one of the instance as it is now.
-    if not device_keys.changed_since(result.instance_id, row_read):
-        _cache[result.instance_id] = (time.monotonic(), result)
+    _cache[result.instance_id] = (time.monotonic(), row_read, result)
     return result
 
 
@@ -274,8 +272,12 @@ async def get_site_updates(request: Request, site_id: str, refresh: bool = False
             continue
 
         cached = _cache.get(inst["instance_id"])
-        if not refresh and cached and (now - cached[0]) < _CACHE_TTL_SECONDS:
-            hit = cached[1].model_copy(update={"cached": True})
+        # A check of a row edited since is not one of the instance as it is now, nor is one an edit stopped.
+        if (
+            not refresh and cached and (now - cached[0]) < _CACHE_TTL_SECONDS
+            and not device_keys.changed_since(inst["instance_id"], cached[1])
+        ):
+            hit = cached[2].model_copy(update={"cached": True})
             results.append(hit)
         else:
             to_fetch.append(inst)
