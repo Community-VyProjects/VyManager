@@ -221,6 +221,7 @@ _SUBJECT_FIELDS: dict[str, str] = {
     "geneve": "interface",
     "input": "interface",
     "l2tpv3": "interface",
+    "local-route": "rule_number",
     "loopback": "interface",
     "macsec": "interface",
     "openvpn": "interface",
@@ -240,8 +241,10 @@ _SUBJECT_FIELDS: dict[str, str] = {
 def _public_operations(builder_cls: type) -> list[tuple[str, Any, list[str]]]:
     """Every callable op of a batch builder: name, function, parameter names."""
     rows: list[tuple[str, Any, list[str]]] = []
+    # Same names resolve_batch_method refuses.
+    internal = INTERNAL_BUILDER_METHODS | getattr(builder_cls, "_INTERNAL_BUILDER_METHODS", frozenset())
     for name, method in inspect.getmembers(builder_cls, inspect.isfunction):
-        if name.startswith("_") or name in INTERNAL_BUILDER_METHODS:
+        if name.startswith("_") or name in internal:
             continue
         rows.append((name, method, [p for p in inspect.signature(method).parameters if p != "self"]))
     return rows

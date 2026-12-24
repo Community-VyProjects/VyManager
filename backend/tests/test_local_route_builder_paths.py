@@ -7,11 +7,14 @@ rejection are pinned in test_local_route_vrf_version_gate.py, and the
 coverage check counts that table instead of restating it.
 """
 
+import re
+
 import pytest
 
 from tests.dispatchable_ops import dispatchable_ops
 from tests.test_local_route_vrf_version_gate import BUILDER_CASES as VRF_CASES
-from vyos_builders.local_route.local_route_batch_builder import LocalRouteBatchBuilder
+from vyos_builders.local_route.local_route_batch_builder import RANGES, LocalRouteBatchBuilder
+from vyos_mappers.ip_protocols import IP_PROTOCOLS
 
 
 def _run(version, method, args, op, expected_path):
@@ -158,6 +161,14 @@ COMMON_CASES = [
     ('set_local_route_rule_inbound_interface', (10, 'eth1'), 'set', ['policy', 'local-route', 'rule', '10', 'inbound-interface', 'eth1']),
     ('set_local_route_rule_set_table', (10, '100'), 'set', ['policy', 'local-route', 'rule', '10', 'set', 'table', '100']),
     ('set_local_route_rule_source', (10, '192.0.2.9'), 'set', ['policy', 'local-route', 'rule', '10', 'source', 'address', '192.0.2.9']),
+    ('delete_local_route_rule_source_address', (10, '192.0.2.0/28'), 'delete', ['policy', 'local-route', 'rule', '10', 'source', 'address', '192.0.2.0/28']),
+    ('delete_local_route_rule_source_node', (10,), 'delete', ['policy', 'local-route', 'rule', '10', 'source']),
+    ('delete_local_route_rule_destination_address', (10, '192.0.2.0/28'), 'delete', ['policy', 'local-route', 'rule', '10', 'destination', 'address', '192.0.2.0/28']),
+    ('delete_local_route_rule_destination_node', (10,), 'delete', ['policy', 'local-route', 'rule', '10', 'destination']),
+    ('delete_local_route6_rule_source_address', (10, '2001:db8::/32'), 'delete', ['policy', 'local-route6', 'rule', '10', 'source', 'address', '2001:db8::/32']),
+    ('delete_local_route6_rule_source_node', (10,), 'delete', ['policy', 'local-route6', 'rule', '10', 'source']),
+    ('delete_local_route6_rule_destination_address', (10, '2001:db8::/32'), 'delete', ['policy', 'local-route6', 'rule', '10', 'destination', 'address', '2001:db8::/32']),
+    ('delete_local_route6_rule_destination_node', (10,), 'delete', ['policy', 'local-route6', 'rule', '10', 'destination']),
 ]
 
 
@@ -173,10 +184,83 @@ def test_every_local_route_op_has_a_golden_case():
     assert set(names) == dispatchable_ops(LocalRouteBatchBuilder(version="1.5"))
 
 
-def test_capabilities_advertise_match_leaves():
-    for version in ("1.4", "1.5"):
-        features = LocalRouteBatchBuilder(version=version).get_capabilities()["features"]
-        assert features["fwmark_matching"]["supported"] is True
-        assert features["protocol_matching"]["supported"] is True
-        assert features["source_port_matching"]["supported"] is True
-        assert features["destination_port_matching"]["supported"] is True
+NOT_A_PROTOCOL = "is not a protocol name or a number from 0 to 255"
+ADDRESS4 = "must be an IPv4 address, or an IPv4 prefix with no host bits set"
+ADDRESS6 = "must be an IPv6 address, or an IPv6 prefix with no host bits set"
+
+# op suffix, value, error. Refused by configure-mode set on both labs, unless noted.
+REFUSED_BOTH_FAMILIES = [
+    ("source_port", "0", "source port must be a number from 1 to 65535"),
+    ("destination_port", "65536", "destination port must be a number from 1 to 65535"),
+    ("fwmark", "0", "fwmark must be a number from 1 to 2147483647"),
+    ("fwmark", "2147483648", "fwmark must be a number from 1 to 2147483647"),
+    ("fwmark", "0x10", "fwmark must be a number from 1 to 2147483647"),
+    ("fwmark", "\u0661", "fwmark must be a number from 1 to 2147483647"),
+    ("protocol", "256", f"protocol 256 {NOT_A_PROTOCOL}"),
+    ("protocol", "ethernet", f"protocol ethernet {NOT_A_PROTOCOL}"),
+    # These commit, but ``ip rule`` refuses them and no rule is installed.
+    ("protocol", "all", f"protocol all {NOT_A_PROTOCOL}"),
+    ("protocol", "tcp_udp", f"protocol tcp_udp {NOT_A_PROTOCOL}"),
+    ("protocol", "icmpv6", f"protocol icmpv6 {NOT_A_PROTOCOL}"),
+    ("protocol", "!tcp", f"protocol !tcp {NOT_A_PROTOCOL}"),
+    # ``set table`` has no validator; the val_help is 1-200 and main.
+    ("set_table", "0", "table must be a number from 1 to 200, or main"),
+    ("set_table", "201", "table must be a number from 1 to 200, or main"),
+    ("set_table", "foo", "table must be a number from 1 to 200, or main"),
+    # A name with a space passes set; the commit fails.
+    ("inbound_interface", "a b", "inbound-interface must not be empty or contain whitespace or control characters"),
+    ("inbound_interface", "eth'0", "inbound-interface must not contain a quote character"),
+]
+REFUSED = [
+    (f"set_local_route{family}_rule_{suffix}", value, error)
+    for family in ("", "6")
+    for suffix, value, error in REFUSED_BOTH_FAMILIES
+] + [
+    (f"set_local_route_rule_{side}", value, f"{side} {ADDRESS4}")
+    for side in ("source", "destination")
+    # The IPv4 leaf's ip-prefix validator lets an IPv6 prefix pass set.
+    for value in ("10.0.0.1/8", "010.0.0.1", "10.0.0.0/08", "10.0.0.0/33", "256.0.0.1", "2001:db8::1", "2001:db8::/32", "10.0.0.0/")
+] + [
+    (f"set_local_route6_rule_{side}", value, f"{side} {ADDRESS6}")
+    for side in ("source", "destination")
+    for value in ("2001:db8::1/32", "fe80::1%eth0", "::ffff:1.2.3.4", "::ffff:1.2.3.0/120", "10.0.0.1", "10.0.0.0/8", ":::")
+]
+
+
+@pytest.mark.parametrize("method, value, error", REFUSED)
+@pytest.mark.parametrize("version", ["1.4", "1.5"])
+def test_refused_value_queues_nothing(method, value, error, version):
+    builder = LocalRouteBatchBuilder(version=version)
+    with pytest.raises(ValueError, match=f"^{re.escape(error)}$"):
+        getattr(builder, method)(10, value)
+    assert builder.get_operations() == []
+
+
+ACCEPTED = [
+    *[("protocol", value) for value in (*IP_PROTOCOLS, "0", "6", "255")],
+    *[("set_table", value) for value in ("main", "1", "200")],
+    *[("fwmark", value) for value in ("1", "2147483647")],
+    *[("source_port", value) for value in ("1", "65535")],
+    *[("source", value) for value in ("10.0.0.1", "10.0.0.0/8", "0.0.0.0/0")],
+]
+
+
+@pytest.mark.parametrize("suffix, value", ACCEPTED)
+def test_accepted_value_is_sent_as_given(suffix, value):
+    builder = LocalRouteBatchBuilder(version="1.5")
+    getattr(builder, f"set_local_route_rule_{suffix}")(10, value)
+    assert builder.get_operations()[0]["path"][-1] == value
+
+
+@pytest.mark.parametrize("value", ["2001:db8::1", "2001:DB8::/32", "::/0"])
+def test_accepted_ipv6_address_is_sent_as_given(value):
+    builder = LocalRouteBatchBuilder(version="1.5")
+    builder.set_local_route6_rule_destination(10, value)
+    assert builder.get_operations()[0]["path"][-1] == value
+
+
+def test_capabilities_serve_the_ranges_the_checks_use():
+    capabilities = LocalRouteBatchBuilder(version="1.4").get_capabilities()
+    assert capabilities["ranges"] == RANGES
+    assert set(capabilities["values"]["protocols"]).isdisjoint({"all", "tcp_udp", "icmpv6"})
+    assert capabilities["values"]["tables"] == ["main"]

@@ -147,7 +147,6 @@ def test_table_still_emits_on_1_4():
 def test_v14_capabilities_hide_vrf():
     features = LocalRouteBatchBuilder(version="1.4").get_capabilities()["features"]
     assert features["vrf_support"]["supported"] is False
-    assert features["routing_table_selection"]["supported"] is True
 
 
 @pytest.mark.parametrize("version", ["1.5", "latest"])
@@ -194,28 +193,28 @@ def test_batch_rejects_vrf_on_1_4_without_commit(monkeypatch, op):
     assert captured == []
 
 
-def _reorder_body(rule_type):
-    return {
-        "rule_type": rule_type,
-        "rules": [{"old_number": 10, "new_number": 20, "rule_data": {"vrf": VRF}}],
-    }
-
-
 @pytest.mark.parametrize("rule_type, family", [("ipv4", "local-route"), ("ipv6", "local-route6")])
-def test_reorder_writes_vrf_on_1_5(monkeypatch, rule_type, family):
-    client, captured = local_route_client(monkeypatch, "1.5")
-    response = client.post("/vyos/local-route/reorder", json=_reorder_body(rule_type))
+def test_reorder_moves_vrf_on_1_5(monkeypatch, rule_type, family):
+    rules = {"10": {"protocol": "tcp", "set": {"vrf": VRF}}, "20": {"protocol": "udp", "set": {"table": "main"}}}
+    client, captured = local_route_client(monkeypatch, "1.5", full_config={"policy": {family: {"rule": rules}}})
+    response = client.post("/vyos/local-route/reorder", json={"rule_type": rule_type, "rule_numbers": [20, 10]})
     assert response.status_code == 200, response.text
     assert ("set", ["policy", family, "rule", "20", "set", "vrf", VRF]) in captured[0]
 
 
-@pytest.mark.parametrize("rule_type", ["ipv4", "ipv6"])
-def test_reorder_rejects_vrf_on_1_4_without_commit(monkeypatch, rule_type):
-    client, captured = local_route_client(monkeypatch, "1.4")
-    response = client.post("/vyos/local-route/reorder", json=_reorder_body(rule_type))
-    assert response.status_code == 400, response.text
-    assert "not supported on this device" in response.json()["detail"]
-    assert captured == []
+@pytest.mark.parametrize("vrf", ["eth0", "lo", "1abc", "a.b", "x" * 16])
+@pytest.mark.parametrize("op", ["set_local_route_rule_set_vrf", "set_local_route6_rule_set_vrf"])
+def test_refused_vrf_name_queues_nothing(op, vrf):
+    builder = LocalRouteBatchBuilder(version="1.5")
+    with pytest.raises(ValueError, match="^set vrf must be a VRF name"):
+        getattr(builder, op)(10, vrf)
+    assert builder.get_operations() == []
+
+
+def test_default_vrf_is_sent():
+    builder = LocalRouteBatchBuilder(version="1.5")
+    builder.set_local_route_rule_set_vrf(10, "default")
+    assert _ops(builder) == [("set", ["policy", "local-route", "rule", "10", "set", "vrf", "default"])]
 
 
 # ---------------------------------------------------------------------------

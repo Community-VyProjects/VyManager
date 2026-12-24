@@ -4,8 +4,10 @@ Each check raises ValueError before the op is queued, so the batch router
 answers 400 with the text instead of the device refusing the set.
 """
 
+import ipaddress
 import re
 import unicodedata
+from typing import Literal, Mapping
 
 # The lab regex `.{0,255}` of a policy description counts bytes: 85 three-byte
 # characters pass, 86 do not (prefix-list, access-list, route-map and the BGP
@@ -76,4 +78,39 @@ def description(value: str) -> str:
 def choice(label: str, value: str, allowed: tuple[str, ...]) -> str:
     if value not in allowed:
         raise ValueError(f"{label} must be one of: {', '.join(allowed)}")
+    return value
+
+
+# ASCII: a Unicode digit is not a number the lab takes.
+_DECIMAL = re.compile(r"\d{1,10}", re.ASCII)
+# Prefix length without a leading zero.
+_PREFIX_LENGTH = re.compile(r"0|[1-9]\d{0,2}", re.ASCII)
+
+
+def number(label: str, value: str, bounds: Mapping[str, int]) -> str:
+    """A plain decimal inside the inclusive ``min``/``max`` bounds."""
+    if not _DECIMAL.fullmatch(value) or not bounds["min"] <= int(value) <= bounds["max"]:
+        raise ValueError(f"{label} must be a number from {bounds['min']} to {bounds['max']}")
+    return value
+
+
+def address_or_prefix(label: str, value: str, family: Literal["ipv4", "ipv6"]) -> str:
+    """An address, or a prefix with no host bits set, of one family.
+
+    As the lab validators take it: no zone index, no leading-zero octet, and no
+    dotted IPv4 tail in an IPv6 value.
+    """
+    address, slash, length = value.partition("/")
+    try:
+        if "%" in value or (family == "ipv6" and "." in address):
+            raise ValueError
+        if slash and not _PREFIX_LENGTH.fullmatch(length):
+            raise ValueError
+        if family == "ipv6":
+            ipaddress.IPv6Network(value, strict=True)
+        else:
+            ipaddress.IPv4Network(value, strict=True)
+    except ValueError:
+        name = "IPv6" if family == "ipv6" else "IPv4"
+        raise ValueError(f"{label} must be an {name} address, or an {name} prefix with no host bits set") from None
     return value

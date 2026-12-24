@@ -8,8 +8,16 @@ the subclass path method that defines it; ``versioned_nodes()`` is the set the
 device has.
 """
 
-from typing import Any, Dict, FrozenSet, List
+from typing import Any, Dict, FrozenSet, List, Optional, Tuple
+
 from ..base import BaseFeatureMapper
+from ..ip_protocols import IP_PROTOCOLS
+
+# Rule type -> CLI node under ``policy``.
+FAMILIES: Dict[str, str] = {"ipv4": "local-route", "ipv6": "local-route6"}
+
+# ``set table`` takes this name beside a table number.
+TABLE_NAMES: Tuple[str, ...] = ("main",)
 
 # Version-only rule node (key of LocalRouteMapper._VERSIONED_NODES).
 SET_VRF = "set vrf"
@@ -45,6 +53,57 @@ class LocalRouteMapper(BaseFeatureMapper):
 
         return parse_local_route_config(self, full_config)
 
+    def rule_trees(self, full_config: Dict[str, Any], rule_type: str) -> Dict[int, Any]:
+        """Raw rule subtrees of one family (reorder)."""
+        from .config_parse import rule_trees
+
+        return rule_trees(full_config, FAMILIES[rule_type])
+
+    def rule_tree_paths(self, rule_type: str, rule_number: int, tree: Any) -> List[List[str]]:
+        """Set paths that recreate a rule from its config subtree (reorder).
+
+        A value leaf is one path per value and an empty node is the path
+        itself, so every address and leaf the device holds is kept.
+        """
+        base = ["policy", FAMILIES[rule_type], "rule", str(rule_number)]
+        paths = [base]
+
+        def walk(prefix: List[str], node: Dict[str, Any]) -> None:
+            for key, value in node.items():
+                path = prefix + [str(key)]
+                if isinstance(value, dict):
+                    if value:
+                        walk(path, value)
+                    else:
+                        paths.append(path)
+                elif isinstance(value, list):
+                    paths.extend(path + [str(item)] for item in value)
+                elif value is not None:
+                    paths.append(path + [str(value)])
+
+        walk(base, tree if isinstance(tree, dict) else {})
+        return paths
+
+    # ========================================================================
+    # Value lists
+    # ========================================================================
+
+    def protocol_values(self) -> Tuple[str, ...]:
+        """Protocol names the device installs a rule for.
+
+        The ``ip-protocol`` validator also takes ``all``, ``tcp_udp``,
+        ``icmpv6`` and a negated name, but ``ip rule`` refuses them: the
+        commit succeeds and no rule is installed (1.4 and 1.5).
+        """
+        return IP_PROTOCOLS
+
+    def table_values(self) -> Tuple[str, ...]:
+        return TABLE_NAMES
+
+    def vrf_name_characters(self) -> Optional[str]:
+        """Character class of the lab ``vrf-name`` validator; None when it has none (1.4)."""
+        return None
+
     # ========================================================================
     # IPv4 Local Route - Rule Paths
     # ========================================================================
@@ -64,17 +123,21 @@ class LocalRouteMapper(BaseFeatureMapper):
     def get_local_route_rule_source(
         self, rule_number: int, source: str
     ) -> List[str]:
-        """Get command path for IPv4 rule source address/prefix."""
+        """One IPv4 source address or prefix (a multi leaf)."""
         return ["policy", "local-route", "rule", str(rule_number), "source", "address", source]
 
+    def get_local_route_rule_source_node_path(self, rule_number: int) -> List[str]:
+        """The whole source node, address and port."""
+        return ["policy", "local-route", "rule", str(rule_number), "source"]
+
     def get_local_route_rule_source_path(self, rule_number: int) -> List[str]:
-        """Delete source address only so source port is kept."""
+        """Every source address; the source port is kept."""
         return ["policy", "local-route", "rule", str(rule_number), "source", "address"]
 
     def get_local_route_rule_destination(
         self, rule_number: int, destination: str
     ) -> List[str]:
-        """Get command path for IPv4 rule destination address/prefix."""
+        """One IPv4 destination address or prefix (a multi leaf)."""
         return [
             "policy",
             "local-route",
@@ -85,8 +148,12 @@ class LocalRouteMapper(BaseFeatureMapper):
             destination,
         ]
 
+    def get_local_route_rule_destination_node_path(self, rule_number: int) -> List[str]:
+        """The whole destination node, address and port."""
+        return ["policy", "local-route", "rule", str(rule_number), "destination"]
+
     def get_local_route_rule_destination_path(self, rule_number: int) -> List[str]:
-        """Delete destination address only so destination port is kept."""
+        """Every destination address; the destination port is kept."""
         return [
             "policy",
             "local-route",
@@ -178,17 +245,21 @@ class LocalRouteMapper(BaseFeatureMapper):
     def get_local_route6_rule_source(
         self, rule_number: int, source: str
     ) -> List[str]:
-        """Get command path for IPv6 rule source address/prefix."""
+        """One IPv6 source address or prefix (a multi leaf)."""
         return ["policy", "local-route6", "rule", str(rule_number), "source", "address", source]
 
+    def get_local_route6_rule_source_node_path(self, rule_number: int) -> List[str]:
+        """The whole source node, address and port."""
+        return ["policy", "local-route6", "rule", str(rule_number), "source"]
+
     def get_local_route6_rule_source_path(self, rule_number: int) -> List[str]:
-        """Delete source address only so source port is kept."""
+        """Every source address; the source port is kept."""
         return ["policy", "local-route6", "rule", str(rule_number), "source", "address"]
 
     def get_local_route6_rule_destination(
         self, rule_number: int, destination: str
     ) -> List[str]:
-        """Get command path for IPv6 rule destination address/prefix."""
+        """One IPv6 destination address or prefix (a multi leaf)."""
         return [
             "policy",
             "local-route6",
@@ -199,8 +270,12 @@ class LocalRouteMapper(BaseFeatureMapper):
             destination,
         ]
 
+    def get_local_route6_rule_destination_node_path(self, rule_number: int) -> List[str]:
+        """The whole destination node, address and port."""
+        return ["policy", "local-route6", "rule", str(rule_number), "destination"]
+
     def get_local_route6_rule_destination_path(self, rule_number: int) -> List[str]:
-        """Delete destination address only so destination port is kept."""
+        """Every destination address; the destination port is kept."""
         return [
             "policy",
             "local-route6",
