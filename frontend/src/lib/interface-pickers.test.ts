@@ -21,7 +21,6 @@ const ALLOWED_FILES = new Set([
 const ALLOWED_MESSAGES = new Set([
   "appsCatalog.json:apps.ntopng.fields.interface.description", // help text under the picker
   "bgp.json:form.updateSourcePlaceholder", // update-source is an address or an interface
-  "firewallGroups.json:memberPlaceholders.interfaceGroup", // interface-group members accept wildcards
 ]);
 
 const INTERFACE_EXAMPLE = /\beth\d/;

@@ -39,6 +39,7 @@ from vyos_builders.event_handler import EventHandlerBatchBuilder
 from vyos_builders.extcommunity_list import ExtCommunityListBatchBuilder
 from vyos_builders.failover import FailoverBatchBuilder
 from vyos_builders.firewall import (
+    FirewallGroupsBatchBuilder,
     FirewallIPv4BatchBuilder,
     FirewallIPv6BatchBuilder,
     FirewallZonesBatchBuilder,
@@ -117,7 +118,7 @@ router = APIRouter(prefix="/vyos/operations", tags=["operations"])
 # with the op value as the method args) are listed — the introspected vocabulary
 # matches their real op contract. Excluded:
 #   - Interface sub-types, which use the service.create_*_batch() factory.
-#   - Explicit-dispatch handlers (firewall/groups, firewall/bridge, route,
+#   - Explicit-dispatch handlers (firewall/bridge, route,
 #     local-route, prefix-list, access-list, route-map, which inject top-level body fields into builder calls), where the builder
 #     signature would not match how ops are actually invoked.
 _BUILDER_REGISTRY: dict[str, type] = {
@@ -189,6 +190,8 @@ _BUILDER_REGISTRY: dict[str, type] = {
     "vxlan": VxlanBatchBuilder,
     "webproxy": WebProxyBatchBuilder,
     "wwan": WwanInterfaceBatchBuilder,
+    # Subject injection too: the group name is the first arg of every op.
+    "firewall/groups": FirewallGroupsBatchBuilder,
     # Interface sub-types — "subject injection": their batch handler injects a
     # top-level field (the interface name) as the first arg of every op. See
     # _SUBJECT_FIELDS. (ethernet is not registered here.)
@@ -216,6 +219,7 @@ _BUILDER_REGISTRY: dict[str, type] = {
 _SUBJECT_FIELDS: dict[str, str] = {
     "bonding": "interface",
     "dummy": "interface",
+    "firewall/groups": "group_name",
     "geneve": "interface",
     "input": "interface",
     "l2tpv3": "interface",

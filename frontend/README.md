@@ -52,7 +52,7 @@ frontend/
 │   ├── app/                      # Next.js App Router pages
 │   │   ├── firewall/
 │   │   │   ├── groups/          # Firewall groups management
-│   │   │   └── rules/           # Firewall rules management
+│   │   │   └── policies/        # Firewall rules management
 │   │   ├── network/
 │   │   │   └── interfaces/      # Interface management
 │   │   ├── layout.tsx           # Root layout (dark mode)
@@ -90,6 +90,7 @@ export const apiClient = new ApiClient();
 **Service Layer** (`src/lib/api/[service].ts`):
 ```typescript
 import { apiClient } from "./client";
+import { throwIfFailed } from "@/lib/api-error";
 
 class ServiceName {
   async getConfig() {
@@ -97,16 +98,12 @@ class ServiceName {
   }
 
   async batchConfigure(request) {
-    return apiClient.post("/endpoint/batch", request);
-  }
-
-  // Always refresh cache after mutations
-  async refreshConfig() {
-    return apiClient.post("/vyos/config/refresh");
+    // Throws the router's error when the batch was refused
+    return throwIfFailed(await apiClient.post("/endpoint/batch", request));
   }
 }
 
-export const serviceName = new ServiceService();
+export const serviceName = new ServiceName();
 ```
 
 ### Using Services in Components
@@ -120,11 +117,10 @@ const capabilities = await firewallGroupsService.getCapabilities();
 // Get data
 const config = await firewallGroupsService.getConfig();
 
-// Create/update
-await firewallGroupsService.createGroup(name, type, config);
-
-// IMPORTANT: Always refresh cache after mutations
-await firewallGroupsService.refreshConfig();
+// Create/update: the draft is the form, the client sends only what changed and
+// throws when the router refuses it
+await firewallGroupsService.createGroup(draft);
+await firewallGroupsService.updateGroup(group, draft);
 ```
 
 ### API Proxy
@@ -205,40 +201,42 @@ The frontend adapts to VyOS version capabilities:
 // Fetch capabilities from backend
 const capabilities = await service.getCapabilities();
 
-// Conditionally render features
-{capabilities.features.domain_group.supported && (
-  <SelectItem value="domain-group">Domain Group</SelectItem>
-)}
+// Show a control only where the router has the leaf
+{capabilities.features.interface_patterns && <InterfacePatterns />}
 
-// Filter options based on version
-const availableTypes = getAvailableGroupTypes(capabilities);
+// Offer only the options this version has
+{supportedGroupTypes(capabilities).map(({ type, message }) => (
+  <SelectItem key={type} value={type}>{t(`types.${message}`)}</SelectItem>
+))}
 ```
 
 **Pattern for Modals:**
 - Pass `capabilities` prop to modals
-- Filter options based on `capabilities.features`
+- Offer only the options the capabilities list as supported, and show a control only where its `capabilities.features` flag is on
 - Show/hide UI elements dynamically
 
 ## 🔄 State Management Pattern
 
 ### After Mutations
 
-**Always refresh the backend cache** after create/update/delete operations:
+The client throws when the router refuses a save, so the dialog stays open with the error. The page re-reads the config in `onSuccess`:
 
 ```typescript
-const handleCreate = async () => {
+import { caughtMessage } from "@/lib/api-error";
+
+const handleSubmit = async () => {
+  setError(null);
+  setSaving(true);
   try {
-    // 1. Perform mutation
     await service.createSomething(data);
-
-    // 2. Refresh backend cache
-    await service.refreshConfig();
-
-    // 3. Trigger UI refresh
-    onSuccess();
   } catch (err) {
-    setError(err.message);
+    setError(caughtMessage(err, t("create.failed")));
+    return;
+  } finally {
+    setSaving(false);
   }
+  onOpenChange(false);
+  onSuccess();
 };
 ```
 
@@ -253,14 +251,23 @@ interface ModalProps {
 }
 
 export function Modal({ open, onOpenChange, onSuccess, capabilities }: ModalProps) {
-  const handleSubmit = async () => {
-    await service.doSomething();
-    await service.refreshConfig();  // Always refresh!
-    onSuccess();
-    onOpenChange(false);
+  const t = useTranslations("feature");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  // handleSubmit as above
+
+  // Esc or a click outside must not close the dialog while it saves
+  const handleOpenChange = (next: boolean) => {
+    if (!next && saving) return;
+    onOpenChange(next);
   };
 
-  return <Dialog open={open} onOpenChange={onOpenChange}>...</Dialog>;
+  return (
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      ...
+      <FormErrorLine message={error} />
+    </Dialog>
+  );
 }
 ```
 

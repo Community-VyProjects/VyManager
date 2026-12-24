@@ -333,6 +333,8 @@
     "disabled": "Disabled",
     "dnsResolver": "DNS Resolver",
     "domainGroup": "Domain Group",
+    "dynamicAddressGroup": "Dynamic Address Group",
+    "dynamicIpv6AddressGroup": "Dynamic IPv6 Address Group",
     "espGroup": "ESP Group",
     "espGroups": "ESP Groups",
     "establishedAction": "Established Action",

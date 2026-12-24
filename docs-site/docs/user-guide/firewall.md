@@ -24,7 +24,7 @@ Layer-2 firewall rules. On VyOS 1.4 only the Forward chain exists (the page says
 
 ## Groups
 
-A card grid of all firewall groups — address, IPv6 address, network, IPv6 network, port, interface, MAC, domain and remote groups — with member previews and search. Which group types are offered depends on what the connected VyOS version supports. Create, edit and delete via dialogs.
+A card grid of all firewall groups — address, IPv6 address, network, IPv6 network, port, interface, MAC, domain, remote and dynamic address groups — with member previews and search. Firewall rules fill a dynamic address group on the router, so it has a name and a description only. Which group types are offered depends on what the connected VyOS version supports. Create, edit and delete via dialogs.
 
 ## Zones
 

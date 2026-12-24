@@ -198,6 +198,10 @@ jobs:
         working-directory: frontend
         run: npm run test:firewall-zones-save
 
+      - name: Run firewall groups save op tests
+        working-directory: frontend
+        run: npm run test:firewall-groups-save
+
       - name: Run service monitoring save op tests
         working-directory: frontend
         run: npm run test:service-monitoring-save

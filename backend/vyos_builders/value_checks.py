@@ -1,4 +1,4 @@
-"""Lab value checks shared by the policy builders.
+"""Lab value checks shared by the policy and firewall group builders.
 
 Each check raises ValueError before the op is queued, so the batch router
 answers 400 with the text instead of the device refusing the set.
@@ -10,8 +10,8 @@ import unicodedata
 from typing import Literal, Mapping
 
 # The lab regex `.{0,255}` of a policy description counts bytes: 85 three-byte
-# characters pass, 86 do not (prefix-list, access-list, route-map and the BGP
-# policy lists, 1.4 and 1.5).
+# characters pass, 86 do not (prefix-list, access-list, route-map, the BGP
+# policy lists and firewall groups, 1.4 and 1.5).
 DESCRIPTION_MAX_LENGTH = 255
 
 
@@ -113,4 +113,108 @@ def address_or_prefix(label: str, value: str, family: Literal["ipv4", "ipv6"]) -
     except ValueError:
         name = "IPv6" if family == "ipv6" else "IPv4"
         raise ValueError(f"{label} must be an {name} address, or an {name} prefix with no host bits set") from None
+    return value
+
+
+def address_or_range(label: str, value: str, family: Literal["ipv4", "ipv6"]) -> str:
+    """One address, or two joined by ``-`` with the first not above the second."""
+    ends = value.split("-")
+    try:
+        if len(ends) > 2 or "/" in value:
+            raise ValueError
+        for end in ends:
+            address_or_prefix(label, end, family)
+    except ValueError:
+        name = "IPv6" if family == "ipv6" else "IPv4"
+        raise ValueError(f"{label} must be an {name} address or range") from None
+    first, last = ipaddress.ip_address(ends[0]), ipaddress.ip_address(ends[-1])
+    if int(first) > int(last):
+        raise ValueError(f"{label} must be a range whose first address is not above the last")
+    return value
+
+
+def prefix(label: str, value: str, family: Literal["ipv4", "ipv6"]) -> str:
+    """A prefix with its length written out and no host bits set."""
+    try:
+        if "/" not in value:
+            raise ValueError
+        return address_or_prefix(label, value, family)
+    except ValueError:
+        name = "IPv6" if family == "ipv6" else "IPv4"
+        raise ValueError(f"{label} must be an {name} prefix with no host bits set") from None
+
+
+PORT = {"min": 1, "max": 65535}
+# A name of the router's /etc/services; whether it is listed there is the device's check.
+_SERVICE_NAME = re.compile(r"[a-z][a-z0-9_-]*", re.ASCII | re.IGNORECASE)
+
+
+def port_or_range(label: str, value: str) -> str:
+    """A port number, a service name, or two port numbers joined by ``-``."""
+    if _SERVICE_NAME.fullmatch(value):
+        return value
+    ends = value.split("-")
+    try:
+        if len(ends) > 2:
+            raise ValueError
+        for end in ends:
+            number(label, end, PORT)
+    except ValueError:
+        raise ValueError(
+            f"{label} must be a port from {PORT['min']} to {PORT['max']}, a port range or a service name"
+        ) from None
+    if int(ends[0]) > int(ends[-1]):
+        raise ValueError(f"{label} must be a range whose first port is not above the last")
+    return value
+
+
+_MAC_ADDRESS = re.compile(r"([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}")
+
+
+def mac_address(label: str, value: str) -> str:
+    if not _MAC_ADDRESS.fullmatch(value):
+        raise ValueError(f"{label} must be a MAC address such as 00:11:22:33:44:55")
+    return value
+
+
+_FQDN = re.compile(r"[A-Za-z0-9][-.A-Za-z0-9]*")
+
+
+def fqdn(label: str, value: str) -> str:
+    """The lab `fqdn` validator: a letter or digit, then letters, digits, ``-`` and ``.``."""
+    if not _FQDN.fullmatch(value):
+        raise ValueError(
+            f"{label} must be a domain name: letters, digits, hyphens and dots, starting with a letter or digit"
+        )
+    return value
+
+
+# After the last `@` of the authority, at least one character that is not the port's colon.
+_HTTP_URL = re.compile(r"https?://(?:[^/?#]*@)?[^/?#:@][^/?#@]*(?:[/?#].*)?", re.IGNORECASE | re.DOTALL)
+
+
+def http_url(label: str, value: str) -> str:
+    """An HTTP(S) URL that names a host, as one CLI word; the device checks the rest of it."""
+    if not _HTTP_URL.fullmatch(value):
+        raise ValueError(f"{label} must start with http:// or https:// and name a host")
+    return word(label, value)
+
+
+_TIME_UNITS = {"s": 1, "m": 60, "h": 3600, "d": 86400, "w": 604800}
+_TIME_PART = re.compile(r"(\d+)([smhdw])", re.ASCII)
+
+
+def seconds_or_units(label: str, value: str, bounds: Mapping[str, int]) -> str:
+    """Seconds, or numbers with a time unit (``4h``, ``1d12h``), inside the bounds in seconds."""
+    try:
+        if not re.fullmatch(f"(?:{_TIME_PART.pattern})+", value, re.ASCII):
+            return number(label, value, bounds)
+        total = sum(int(count) * _TIME_UNITS[unit] for count, unit in _TIME_PART.findall(value))
+        if not bounds["min"] <= total <= bounds["max"]:
+            raise ValueError
+    except ValueError:
+        raise ValueError(
+            f"{label} must be from {bounds['min']} to {bounds['max']} seconds, "
+            "as a number or with the units s, m, h, d and w (4h, 1d12h)"
+        ) from None
     return value

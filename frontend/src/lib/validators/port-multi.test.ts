@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { PORT_RANGE, isPortMulti, isPortOrRange } from "./port-multi.ts";
+import { PORT_RANGE, isPortMulti, isPortOrRange, isServiceName } from "./port-multi.ts";
 
 describe("isPortOrRange", () => {
   it("accepts a port number and an ascending range inside the lab bounds", () => {
@@ -12,6 +12,13 @@ describe("isPortOrRange", () => {
     for (const bad of ["", "http", "!80", "0", "080", "65536", "5-4", "1-2-3", "80-", " 80"]) {
       assert.equal(isPortOrRange(bad), false, bad);
     }
+  });
+});
+
+describe("isServiceName", () => {
+  it("takes one name, not a number, a list or an inversion", () => {
+    for (const ok of ["http", "ftp-data", "X11"]) assert.equal(isServiceName(ok), true, ok);
+    for (const bad of ["", "80", "http,https", "!http", "-http", "http ", "a b"]) assert.equal(isServiceName(bad), false, bad);
   });
 });
 

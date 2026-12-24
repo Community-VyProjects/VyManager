@@ -333,6 +333,8 @@
     "disabled": "已禁用",
     "dnsResolver": "DNS 解析器",
     "domainGroup": "域名组",
+    "dynamicAddressGroup": "动态地址组",
+    "dynamicIpv6AddressGroup": "动态 IPv6 地址组",
     "espGroup": "ESP 组",
     "espGroups": "ESP 组",
     "establishedAction": "Established 动作",

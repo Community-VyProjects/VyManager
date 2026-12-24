@@ -1,6 +1,8 @@
 import { apiClient } from "@/lib/api/client";
 import { firewallIPv4Service } from "@/lib/api/firewall-ipv4";
 import { firewallGroupsService } from "@/lib/api/firewall-groups";
+import { allFirewallGroups, isDynamicGroup } from "@/lib/api/firewall-groups-save-ops";
+import type { GroupType } from "@/lib/api/types/firewall-groups";
 import { firewallZonesService } from "@/lib/api/firewall-zones";
 import { bridgeFirewallService } from "@/lib/api/firewall-bridge";
 import { Shield } from "lucide-react";
@@ -93,46 +95,45 @@ function indexIpv4Rules(
   return results;
 }
 
+/** English labels, translated through `searchIndex.labels`. */
+const GROUP_LABELS: Record<GroupType, string> = {
+  "address-group": "Address Group",
+  "ipv6-address-group": "IPv6 Address Group",
+  "network-group": "Network Group",
+  "ipv6-network-group": "IPv6 Network Group",
+  "port-group": "Port Group",
+  "interface-group": "Interface Group",
+  "mac-group": "MAC Group",
+  "domain-group": "Domain Group",
+  "remote-group": "Remote Group",
+  "dynamic-address-group": "Dynamic Address Group",
+  "dynamic-ipv6-address-group": "Dynamic IPv6 Address Group",
+};
+
 function indexGroups(
   config: Awaited<ReturnType<typeof firewallGroupsService.getConfig>>,
   i18n: SearchI18n
 ): SearchResult[] {
-  const results: SearchResult[] = [];
-  const groupLists: Array<{ list: { name: string; type: string; description?: string | null; members: string[] }[]; label: string }> = [
-    { list: config.address_groups, label: "Address Group" },
-    { list: config.ipv6_address_groups, label: "IPv6 Address Group" },
-    { list: config.network_groups, label: "Network Group" },
-    { list: config.ipv6_network_groups, label: "IPv6 Network Group" },
-    { list: config.port_groups, label: "Port Group" },
-    { list: config.interface_groups, label: "Interface Group" },
-    { list: config.mac_groups, label: "MAC Group" },
-    { list: config.domain_groups, label: "Domain Group" },
-    { list: config.remote_groups, label: "Remote Group" },
-  ];
-
-  for (const { list, label: englishLabel } of groupLists) {
-    const label = i18n.label(englishLabel);
-    for (const group of list) {
-      results.push(
-        createSearchResult({
-          id: `fw-group-${group.type}-${group.name}`,
-          title: group.name,
-          subtitle: `${i18n.nav(FEATURE)} · ${label}`,
-          description:
-            group.description ||
-            i18n.t("firewall.groupDescription", { group: label, count: String(group.members.length) }),
-          kind: "firewall-group",
-          feature: FEATURE,
-          subcategory: `${i18n.nav("Groups")} · ${label}`,
-          href: "/firewall/groups",
-          icon: Shield,
-          keywords: [label, group.type, ...group.members],
-          data: group,
-        })
-      );
-    }
-  }
-  return results;
+  return allFirewallGroups(config).map((group) => {
+    const label = i18n.label(GROUP_LABELS[group.type]);
+    // Firewall rules fill a dynamic group on the router, so the config has no members to count.
+    const fallback = isDynamicGroup(group.type)
+      ? label
+      : i18n.t("firewall.groupDescription", { group: label, count: String(group.members.length) });
+    return createSearchResult({
+      id: `fw-group-${group.type}-${group.name}`,
+      title: group.name,
+      subtitle: `${i18n.nav(FEATURE)} · ${label}`,
+      description: group.description || fallback,
+      kind: "firewall-group",
+      feature: FEATURE,
+      subcategory: `${i18n.nav("Groups")} · ${label}`,
+      href: "/firewall/groups",
+      icon: Shield,
+      keywords: [label, group.type, ...group.members],
+      data: group,
+    });
+  });
 }
 
 function indexZones(

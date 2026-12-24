@@ -12,6 +12,7 @@ const read = (file: string) => readFileSync(join(FRONTEND, file), "utf8");
 
 const SHARED = "src/components/ui/page-confirm-dialog.tsx";
 const CALLERS = [
+  "src/app/firewall/groups/page.tsx",
   "src/app/network/interfaces/page.tsx",
   "src/app/policies/access-list/page.tsx",
   "src/app/policies/local-route/page.tsx",
@@ -108,6 +109,7 @@ const REMOVED_COPIES = [
   "src/components/container/DeleteNetworkModal.tsx",
   "src/components/container/DeleteRegistryModal.tsx",
   "src/components/failover/DeleteFailoverRouteModal.tsx",
+  "src/components/firewall/DeleteGroupModal.tsx",
   "src/components/input/DeleteInputModal.tsx",
   "src/components/interfaces/DeleteBondingModal.tsx",
   "src/components/interfaces/DeleteBridgeModal.tsx",
@@ -300,6 +302,25 @@ describe("page confirm dialog", () => {
     }
     const page = read("src/components/service/monitoring/ServiceMonitoringContent.tsx");
     assert.equal(page.match(/onConfirm=\{openConfirm\}/g)?.length, 4);
+  });
+
+  it("deletes a firewall group through the page confirm, for a writer and a group still on screen", () => {
+    const page = read("src/app/firewall/groups/page.tsx");
+    assert.equal(page.match(/<PageConfirmDialog\b/g)?.length, 1);
+    assert.match(page, /<PageConfirmDialog\n\s*open=\{confirmOpen\}\n\s*onOpenChange=\{setConfirmOpen\}\n\s*action=\{confirmSubject && pageConfirm\(confirmSubject\)\}\n\s*\/>/);
+    assert.match(page, /const openConfirm = \(group: FirewallGroup\) => \{\n\s*if \(!hasWrite\) return;\n\s*setConfirmSubject\(group\);\n\s*setConfirmOpen\(true\);/);
+    // One opener sets the subject and nothing clears it, so the text holds while the dialog closes.
+    assert.equal(page.match(/setConfirmSubject\(/g)?.length, 1);
+    // Two types can hold the same name: the subject is found by both.
+    assert.match(page, /\(group\) => group\.type === confirmSubject\?\.type && group\.name === confirmSubject\.name,/);
+    assert.match(page, /if \(confirmOpen && !subjectPresent\) setConfirmOpen\(false\);/);
+    assert.match(page, /run: answeredRun\(\(\) => firewallGroupsService\.deleteGroup\(group\), t\("delete\.failed"\)\),\n\s*onSuccess: \(\) => void reload\(\),/);
+    for (const locale of ["en", "zh-CN"]) {
+      const words = JSON.parse(read(`messages/${locale}/firewallGroups.json`)).delete;
+      assert.deepEqual(Object.keys(words), ["title", "question", "failed"], locale);
+      // The question only: it names the type and the group, with no consequence line.
+      assert.match(words.question, /^[^.。?？]*\{type\}[^.。?？]*\{name\}[^.。?？]*[?？]$/, locale);
+    }
   });
 
   it("closes the relay confirms when a refresh drops their subject", () => {
