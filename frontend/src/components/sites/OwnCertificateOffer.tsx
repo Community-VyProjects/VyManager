@@ -7,12 +7,11 @@ import { Button } from "@/components/ui/button";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { PageConfirmDialog } from "@/components/ui/page-confirm-dialog";
 import { sessionService } from "@/lib/api/session";
-import { answeredMessage, answeredRun } from "@/lib/api-error";
+import { answeredMessage } from "@/lib/api-error";
 import {
-  OWN_CERTIFICATE_REQUEST,
   failureText,
+  installOwnCertificate,
   ownCertificateOffer,
-  runFailure,
   type OwnCertificateView,
   type RouterAccessReasonKey,
 } from "./router-access";
@@ -26,7 +25,8 @@ interface OwnCertificateOfferProps {
    * the button is always shown, and the router is read when it is pressed.
    */
   readAtOnce?: boolean;
-  disabled?: boolean;
+  /** Why the router cannot be set up now (a translated line), or null. */
+  blocked?: string | null;
   /** Told after the router was read or changed: what is pinned may be another certificate now. */
   onPinChange?: () => void;
 }
@@ -41,11 +41,13 @@ export function OwnCertificateOffer({
   instanceId,
   instanceName,
   readAtOnce = false,
-  disabled = false,
+  blocked = null,
   onPinChange,
 }: OwnCertificateOfferProps) {
   const t = useTranslations("sites");
   const [view, setView] = useState<OwnCertificateView | null>(null);
+  // Where it is read at once: that read found the certificate missing. What a later one says is shown.
+  const [offered, setOffered] = useState(false);
   const [reading, setReading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
@@ -58,7 +60,7 @@ export function OwnCertificateOffer({
     sessionService
       .getRouterAccess(instanceId)
       .then((plan) => {
-        if (!stale) setView(ownCertificateOffer(plan));
+        if (!stale) setOffered(ownCertificateOffer(plan).kind === "offered");
       })
       // An extra where it is read at once: without an answer it is not offered.
       .catch(() => undefined);
@@ -84,11 +86,12 @@ export function OwnCertificateOffer({
   };
 
   const install = async () => {
-    const failure = runFailure(await sessionService.applyRouterAccess(instanceId, OWN_CERTIFICATE_REQUEST));
-    if (failure) throw new Error(failureText(failure, reasonText));
+    const done = await installOwnCertificate(instanceId, { reason: reasonText, failed: t("routerAccess.applyFailed") });
+    if (done) setInstalled(true);
+    else setView({ kind: "inPlace" });
   };
 
-  if (readAtOnce && !installed && view?.kind !== "offered") return null;
+  if (readAtOnce && !offered) return null;
 
   return (
     <div className="space-y-2">
@@ -97,11 +100,13 @@ export function OwnCertificateOffer({
       {!installed && view?.kind === "inPlace" && <p className="text-sm">{t("ownCertificate.inPlace")}</p>}
       {!installed && view?.kind === "notPinned" && <p className="text-sm">{t("ownCertificate.notOffered")}</p>}
       {!installed && (
-        <Button type="button" variant="outline" onClick={ask} disabled={disabled || reading}>
+        <Button type="button" variant="outline" onClick={ask} disabled={blocked !== null || reading}>
           {reading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
           {t("ownCertificate.install")}
         </Button>
       )}
+
+      {blocked && <p className="text-sm text-muted-foreground">{blocked}</p>}
 
       <PageConfirmDialog
         open={open}
@@ -124,8 +129,7 @@ export function OwnCertificateOffer({
           ),
           confirmLabel: t("ownCertificate.install"),
           failedMessage: t("routerAccess.applyFailed"),
-          run: answeredRun(install, t("routerAccess.applyFailed")),
-          onSuccess: () => setInstalled(true),
+          run: install,
         }}
       />
     </div>

@@ -289,20 +289,20 @@ async def apply_router_access(request: Request, instance_id: str, body: RouterAc
         await _target(request, instance_id)
         if body.wan is not None:
             _refuse_on_appliance()
+        accepted = [
+            change for change, wanted in (
+                (router_access.GRAPHQL, body.graphql),
+                (router_access.SSH, body.ssh),
+                (router_access.OWN_CERTIFICATE, body.own_certificate),
+            )
+            if wanted
+        ]
         # The row the run works from is read again once it has its turn: a run that starts as another ends
         # reads the row that one left.
         with router_access.exclusive(instance_id) as free:
             target = await _target(request, instance_id)
             if not free:
-                return _result(router_access.busy_steps(), target.row)
-            accepted = [
-                change for change, wanted in (
-                    (router_access.GRAPHQL, body.graphql),
-                    (router_access.SSH, body.ssh),
-                    (router_access.OWN_CERTIFICATE, body.own_certificate),
-                )
-                if wanted
-            ]
+                return _result(router_access.busy_steps(accepted), target.row)
             steps, row = await router_access.provision(
                 target.service, target.row, target.actor, accepted, body.test_ssh,
                 _row_store(request), lambda: independent_org_conn(request),

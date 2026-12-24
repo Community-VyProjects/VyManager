@@ -14,8 +14,8 @@ interface ApiCertificatePinProps {
   instanceId: string;
   /** Named in the reset question. */
   instanceName: string;
-  /** The router cannot be set up now: the instance is inactive, or its connection has unsaved changes. */
-  setupBlocked: boolean;
+  /** Why the router cannot be set up now (a translated line), or null. */
+  setupBlocked: string | null;
 }
 
 const strong = (chunks: ReactNode) => <strong>{chunks}</strong>;
@@ -32,6 +32,8 @@ export function ApiCertificatePin({ instanceId, instanceName, setupBlocked }: Ap
   const [resetOpen, setResetOpen] = useState(false);
   // Counts the reads: the certificate offer below can move the pin.
   const [reads, setReads] = useState(0);
+  // Counts the resets: what the offer below said was of the certificate pinned before.
+  const [resets, setResets] = useState(0);
 
   // The caller mounts one of these per instance, so `loading` starts true for it.
   useEffect(() => {
@@ -74,9 +76,10 @@ export function ApiCertificatePin({ instanceId, instanceName, setupBlocked }: Ap
       )}
 
       <OwnCertificateOffer
+        key={resets}
         instanceId={instanceId}
         instanceName={instanceName}
-        disabled={setupBlocked}
+        blocked={setupBlocked}
         onPinChange={() => setReads((count) => count + 1)}
       />
 
@@ -92,6 +95,7 @@ export function ApiCertificatePin({ instanceId, instanceName, setupBlocked }: Ap
           onSuccess: () => {
             setError(null);
             setFingerprint(null);
+            setResets((count) => count + 1);
           },
         }}
       />

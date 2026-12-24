@@ -381,7 +381,7 @@ def test_create_allows_commit_confirm_on_1_5(_session_stubs):
 # ---------------------------------------------------------------------------
 
 
-def _connect_with(monkeypatch, failure: Exception):
+def _connect_with(monkeypatch, failure: Exception, built=True):
     from contextlib import asynccontextmanager
 
     class _ConnectConn:
@@ -405,7 +405,12 @@ def _connect_with(monkeypatch, failure: Exception):
             raise failure
 
     monkeypatch.setattr(session_router, "org_unit_of_work", _unit_of_work)
-    monkeypatch.setattr(session_router, "instance_service", lambda instance, org_id: _FailingService())
+    if not built:
+        def refuse(instance, org_id):
+            raise failure
+        monkeypatch.setattr(session_router, "instance_service", refuse)
+    else:
+        monkeypatch.setattr(session_router, "instance_service", lambda instance, org_id: _FailingService())
     body = session_router.ConnectRequest(instance_id="inst-1")
     with pytest.raises(HTTPException) as exc:
         asyncio.run(session_router.connect_to_instance(_request(), body))
@@ -428,8 +433,14 @@ def test_connect_keeps_the_vyos_reply_text(monkeypatch):
     assert "Valid API key is required" in err.detail
 
 
-def test_connect_passes_on_that_the_instance_was_edited_meanwhile(monkeypatch):
-    err = _connect_with(monkeypatch, settings_changed())
+def test_connect_answers_a_row_no_service_can_be_built_from_as_a_failed_connection(monkeypatch):
+    err = _connect_with(monkeypatch, ValueError("no host"), built=False)
+    assert err.status_code == 503 and "no host" in err.detail
+
+
+@pytest.mark.parametrize("built", [True, False])
+def test_connect_passes_on_that_the_instance_was_edited_meanwhile(monkeypatch, built):
+    err = _connect_with(monkeypatch, settings_changed(), built)
     assert (err.status_code, err.detail) == (409, SETTINGS_CHANGED)
 
 

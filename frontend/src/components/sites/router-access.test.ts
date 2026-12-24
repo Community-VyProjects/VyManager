@@ -18,10 +18,12 @@ import {
   OWN_CERTIFICATE_REQUEST,
   STEP_IDS,
   ROW_AFTER_REMOVAL,
+  SAVED_CHOICES,
   deleteInstance,
   deleteSite,
   deleteStopText,
   failureText,
+  installOwnCertificate,
   keyRemovalOffered,
   keyRemovalTicked,
   nextAction,
@@ -836,7 +838,7 @@ describe("the WAN limit", () => {
 
   it("starts over after a removal", () => {
     const panel = readFileSync("src/components/sites/RouterAccessPanel.tsx", "utf8");
-    assert.match(panel, /setAnswer\(null\);\s*setChoices\(INITIAL_CHOICES\);\s*setWanEdited\(null\);\s*setRequest\(0\);/);
+    assert.match(panel, /setAnswer\(null\);\s*setChoices\(startChoices\);\s*setWanEdited\(null\);\s*setRequest\(0\);/);
     assert.match(panel, /planView\(plan, choices, wanPreview\.limit\)/);
   });
 });
@@ -867,6 +869,31 @@ describe("the API's own certificate", () => {
 
   it("asks for nothing else by itself", () => {
     assert.deepEqual(OWN_CERTIFICATE_REQUEST, { graphql: false, own_certificate: true, ssh: false, test_ssh: false, wan: null });
+  });
+
+  it("is not ticked in the panel of a saved instance, whose login test still sends nothing", () => {
+    const tested = plan([graphql(false), own(true, commands), ssh(false)]);
+    const view = planView(tested, SAVED_CHOICES, null);
+    assert.equal(view.kind === "changes" && view.action, "testSsh");
+    assert.deepEqual(routerAccessRequest(tested, SAVED_CHOICES, null), {
+      graphql: false, own_certificate: false, ssh: false, test_ssh: true, wan: null,
+    });
+    const panel = readFileSync("src/components/sites/RouterAccessPanel.tsx", "utf8");
+    assert.match(panel, /const startChoices = saved \? SAVED_CHOICES : INITIAL_CHOICES;/);
+  });
+
+  it("is installed only when its own step says so, and a failure keeps its reason", async () => {
+    const text = { reason: (key: string) => `reason:${key}`, failed: "failed" };
+    const answering = (steps: RouterAccessStep[]) => ({ applyRouterAccess: async () => result(steps) });
+    assert.equal(await installOwnCertificate("i1", text, answering([step("api", "ok"), step("own_certificate", "ok")])), true);
+    // Another administrator set one in between: nothing was sent, pinned or saved.
+    assert.equal(await installOwnCertificate("i1", text, answering([step("api", "ok"), step("own_certificate", "skipped")])), false);
+    const unsaved = answering([step("own_certificate", "failed", { reason: "not_saved", detail: "disk full" })]);
+    await assert.rejects(installOwnCertificate("i1", text, unsaved), { message: "reason:notSaved\ndisk full" });
+    const broken = { applyRouterAccess: async () => Promise.reject(new TypeError("fetch failed")) };
+    await assert.rejects(installOwnCertificate("i1", text, broken), { message: "failed" });
+    // The dialog shows a thrown Error's own text: wrapped once more, the reason would be lost.
+    assert.match(readFileSync("src/components/sites/OwnCertificateOffer.tsx", "utf8"), /\n\s*run: install,\n/);
   });
 
   it("fails with the reason of the step that failed", () => {

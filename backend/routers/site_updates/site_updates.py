@@ -163,7 +163,9 @@ async def _fetch_with_limit(
     """Run a single instance check under the concurrency semaphore, then cache it."""
     async with sem:
         result = await run_in_threadpool(_check_one_instance, inst, row_read)
-    _cache[result.instance_id] = (time.monotonic(), result)
+    # An edit made meanwhile stops the check: its result is not one of the instance as it is now.
+    if not device_keys.changed_since(result.instance_id, row_read):
+        _cache[result.instance_id] = (time.monotonic(), result)
     return result
 
 

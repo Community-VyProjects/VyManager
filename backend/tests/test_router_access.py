@@ -1200,8 +1200,11 @@ def test_a_run_that_fails_lets_the_next_one_start():
 
 
 def test_a_run_that_was_not_started_fails_its_first_step_with_busy():
-    assert [(step.id, step.status, step.reason) for step in router_access.busy_steps()] == [
+    assert [(step.id, step.status, step.reason) for step in router_access.busy_steps(["graphql"])] == [
         ("api", "failed", "busy"), ("commit", "skipped", None), ("confirm", "skipped", None), ("ssh", "skipped", None),
+    ]
+    assert [step.id for step in router_access.busy_steps(["own_certificate"])] == [
+        "api", "commit", "confirm", "own_certificate", "ssh",
     ]
 
 

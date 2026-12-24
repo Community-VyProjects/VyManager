@@ -19,6 +19,8 @@ Frontend sends simple JSON requests → Backend translates to version-specific V
 
 ### 1. Install and Run
 
+Create `backend/.env` first: see [Install without Docker](../docs-site/docs/getting-started/install-manual.md).
+
 ```bash
 # Install dependencies
 pip install -r requirements.txt

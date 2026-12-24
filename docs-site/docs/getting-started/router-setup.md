@@ -42,8 +42,8 @@ The address VyManager comes from keeps the API and SSH wherever it is: it goes i
 
 On VyOS 1.5 the router takes the setup back unless you press **Keep this setup** in time, so a setup that cuts you off undoes itself. See [commit-confirm](../reference/commit-confirm) for what the router does then. Save the configuration afterwards.
 
-A site admin is then offered **Give the router its own certificate**, unless it has one. This keeps the pinned API certificate valid across VyOS image upgrades, and it saves the configuration. See [Securing the API](./vyos-http-api#securing-the-api).
-
 The API of VyOS 1.4 has no such timer. There the setup is refused unless VyManager is sure to reach the router afterwards. Either VyManager is on one of the router's networks and stays there, or the WAN is DHCP or static and stays as it is. In the second case the LAN port has to stay as it is too, unless nothing is set up on the router beside its WAN.
 
 A WAN with DHCP that has no lease yet may later get an address in the LAN's network. Pick another LAN network if your provider's modem uses `192.168.1.0/24`.
+
+A site admin is then offered **Give the router its own certificate**, when the instance's certificate is pinned and the router has none of its own. VyOS image upgrades keep that certificate, so the pin needs no reset after one. It also saves the configuration. See [Securing the API](./vyos-http-api#securing-the-api).

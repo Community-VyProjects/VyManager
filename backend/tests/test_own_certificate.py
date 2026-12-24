@@ -90,7 +90,7 @@ def test_a_replacement_is_not_finished_while_the_old_certificate_is_presented():
     present(DEFAULT)
     api_cert.replace(ENDPOINT, api_cert.fingerprint(NEW))
 
-    api_cert.finish_replacing(ENDPOINT)
+    assert api_cert.finish_replacing(ENDPOINT) is False
 
     assert api_cert.replacing(ENDPOINT) is True and pinned() == api_cert.fingerprint(DEFAULT)
     present(NEW)
@@ -115,24 +115,53 @@ def test_a_replacement_begun_again_drops_the_certificate_of_the_first():
     assert refused(DEFAULT) is True
 
 
-def test_the_other_instances_of_the_router_move_with_it():
-    """Two rows can name one router, also under two names: they have its certificate pinned both."""
-    beside, elsewhere = ("inst-beside", "192.0.2.7", 443), ("inst-elsewhere", "192.0.2.8", 443)
-    for endpoint, der in ((ENDPOINT, DEFAULT), (beside, DEFAULT), (elsewhere, THIRD)):
-        present(der, endpoint)
+def test_the_other_rows_of_the_router_move_with_it():
+    """Two rows can name one router: they have its certificate pinned both."""
+    beside = ("inst-beside", f" {HOST.upper()} ", 443)
+    for endpoint in (ENDPOINT, beside):
+        present(DEFAULT, endpoint)
     api_cert.replace(ENDPOINT, api_cert.fingerprint(NEW))
-    assert refused(NEW, elsewhere) is True
     present(NEW)
 
-    api_cert.finish_replacing(ENDPOINT)
+    assert api_cert.finish_replacing(ENDPOINT) is True
 
     present(NEW, beside)
     assert refused(DEFAULT, beside) is True
-    assert pinned("inst-elsewhere", "192.0.2.8") == api_cert.fingerprint(THIRD)
+
+
+def test_another_router_with_the_same_certificate_is_left_alone():
+    """Clones of one installed VM present the same default certificate, and can be two organizations'."""
+    clone: api_cert.Endpoint = ("inst-clone", "192.0.2.8", 443)
+    present(DEFAULT)
+    present(DEFAULT, clone)
+    api_cert.replace(ENDPOINT, api_cert.fingerprint(NEW))
+    assert refused(NEW, clone) is True
+    # A run on the clone does not end the one here.
+    api_cert.replace(clone, api_cert.fingerprint(THIRD))
+    present(NEW)
+
+    assert api_cert.finish_replacing(ENDPOINT) is True
+
+    assert pinned("inst-clone", "192.0.2.8") == api_cert.fingerprint(DEFAULT)
+    present(DEFAULT, clone)
+    present(THIRD, clone)
+    assert refused(NEW, clone) is True
+
+
+def test_a_replacement_the_router_did_not_take_is_cancelled():
+    present(DEFAULT)
+    api_cert.replace(ENDPOINT, api_cert.fingerprint(NEW))
+    api_cert.cancel_replacing(ENDPOINT, api_cert.fingerprint(THIRD))  # not the one in progress
+    assert api_cert.replacing(ENDPOINT) is True
+
+    api_cert.cancel_replacing(ENDPOINT, api_cert.fingerprint(NEW))
+
+    assert api_cert.replacing(ENDPOINT) is False and refused(NEW) is True
+    present(DEFAULT)
 
 
 def test_each_move_of_the_pin_is_written_to_the_table_in_order():
-    beside = ("inst-beside", "192.0.2.7", 443)
+    beside = ("inst-beside", HOST, 443)
     pool = _Pool()
 
     async def scenario():
@@ -350,7 +379,7 @@ def test_a_commit_the_router_rejects_leaves_the_default_certificate_accepted(sto
 
     assert run(svc) == done(("own_certificate", "skipped", None), commit="failed", reason="rejected")
 
-    assert svc.device.saves == []
+    assert svc.device.saves == [] and api_cert.replacing(ENDPOINT) is False
     present(DEFAULT)
     # Tried again with another certificate.
     svc.device.commit_answer = None
@@ -440,6 +469,22 @@ def test_a_save_refused_for_a_rollback_timer_is_said_with_its_reason(monkeypatch
     assert own_certificate.finish(service(), ENDPOINT) == own_certificate.Unfinished(
         "not_saved", "A commit-confirm is pending on this router.",
     )
+    present(DEFAULT)
+
+
+def test_a_router_restarted_before_the_save_is_not_said_to_be_done(monkeypatch):
+    """It booted without the certificate: the config that was saved then has none."""
+    present(DEFAULT)
+    api_cert.replace(ENDPOINT, api_cert.fingerprint(NEW))
+    present(NEW)
+
+    def restarted(_service, _instance_id):
+        present(DEFAULT)
+        return reply()
+
+    monkeypatch.setattr(own_certificate.saved_config, "save_boot_config", restarted)
+
+    assert own_certificate.finish(service(), ENDPOINT) == own_certificate.Unfinished("certificate_not_presented")
     present(DEFAULT)
 
 

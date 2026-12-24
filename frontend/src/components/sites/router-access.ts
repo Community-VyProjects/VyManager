@@ -186,6 +186,12 @@ export type RouterAccessChoices = Record<RouterAccessChangeId, boolean>;
 /** A change is ticked until the user opts out of it; the WAN limit is one the user opts in to. */
 export const INITIAL_CHOICES: RouterAccessChoices = { graphql: true, own_certificate: true, ssh: true, wan: false };
 
+/**
+ * What the panel of a saved instance starts with. The certificate is offered beside the pinned one
+ * there, and it saves the router's configuration, so a visit for the SSH login does not bring it along.
+ */
+export const SAVED_CHOICES: RouterAccessChoices = { ...INITIAL_CHOICES, own_certificate: false };
+
 /** The changes of a plan this version can show and send; one from a newer backend is left out. */
 function knownChanges(plan: RouterAccessPlan): RouterAccessChange[] {
   return plan.changes.filter((change) => CHANGE_IDS.includes(change.id));
@@ -378,6 +384,26 @@ export function resultView(result: RouterAccessResult): ResultView {
 /** Why a run failed: its first failed step, or null when none did. */
 export function runFailure(result: RouterAccessResult): RouterAccessFailure | null {
   return resultView(result).steps.find((step) => step.failure)?.failure ?? null;
+}
+
+/**
+ * Send the certificate alone. True when it was installed, pinned and saved; false when the router
+ * turned out to have one of its own. Throws the reason as text when it failed.
+ */
+export async function installOwnCertificate(
+  instanceId: string,
+  text: { reason: (key: RouterAccessReasonKey) => string; failed: string },
+  service: Pick<SessionService, "applyRouterAccess"> = sessionService,
+): Promise<boolean> {
+  let result;
+  try {
+    result = await service.applyRouterAccess(instanceId, OWN_CERTIFICATE_REQUEST);
+  } catch (error) {
+    throw new Error(answeredMessage(error, text.failed));
+  }
+  const failure = runFailure(result);
+  if (failure) throw new Error(failureText(failure, text.reason));
+  return result.steps.some((step) => step.id === "own_certificate" && step.status === "ok");
 }
 
 // ============================================================================

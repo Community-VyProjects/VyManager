@@ -441,7 +441,13 @@ export function InstanceModal({
                         key={existing.id}
                         instanceId={existing.id}
                         instanceName={existing.name}
-                        setupBlocked={!existing.is_active || setupFieldsUnsaved(current, draft)}
+                        setupBlocked={
+                          setupFieldsUnsaved(current, draft)
+                            ? t("routerAccess.saveFirst")
+                            : existing.is_active
+                              ? null
+                              : t("routerAccess.activateFirst")
+                        }
                       />
                     </div>
                   )}

@@ -16,8 +16,8 @@ import config_state
 import device_keys
 from pyvyos.core.rest_client import ApiResponse
 from routers import events
+from config_candidate.masking import MASK
 from routers.config import config as config_router
-from vyos_mappers.https import https
 
 
 def test_discard_rejected_commit_does_not_save_baseline(monkeypatch):
@@ -27,6 +27,9 @@ def test_discard_rejected_commit_does_not_save_baseline(monkeypatch):
         return None
 
     class Service:
+        def get_version(self):
+            return "1.5"
+
         def get_full_config(self, refresh=False):
             return {"nat": {"destination": {"rule": {"10": {"description": "live"}}}}}
 
@@ -72,6 +75,9 @@ class Router:
         self.running = copy.deepcopy(running)
         self.committed = []
         self.reread_fails = reread_fails
+
+    def get_version(self):
+        return "1.5"
 
     def get_full_config(self, refresh=False):
         if self.reread_fails and self.committed:
@@ -139,7 +145,7 @@ def test_what_discard_left_alone_is_still_an_unsaved_change_afterwards(row):
     # No empty `service` left in the baseline: it would show as removed once https is gone.
     assert config_state.get_saved_config(ROW) == {"system": {"host-name": "lab"}}
     after = banner(router)
-    assert after["added"] == {"service": {"https": API}}
+    assert after["added"] == {"service": {"https": {"api": {"keys": {"id": {"vym": {"key": MASK}}}}}}}
     assert after["modified"] == {} and after["removed"] == {}
 
 
@@ -170,7 +176,7 @@ def test_with_only_https_changes_there_is_nothing_to_discard_and_the_baseline_st
     assert config_router._discard_unsaved(router, ROW) is None
     assert router.committed == []
     assert config_state.get_saved_config(ROW) == saved
-    assert banner(router)["added"] == {"service.https.api.keys": API["api"]["keys"]}
+    assert banner(router)["added"] == {"service.https.api.keys": {"id": {"vym": {"key": MASK}}}}
 
 
 def test_with_nothing_unsaved_under_https_discard_reseeds_from_the_router_as_before(row, monkeypatch):
@@ -241,7 +247,10 @@ def test_discard_leaves_the_objects_the_https_service_names(row):
     assert config_state.get_saved_config(ROW) == saved
     assert banner(router)["added"] == {
         "service.https.vrf": "mgmt", "service.https.certificates": NAMING["certificates"],
-        "pki": {**PKI, "certificate": {"api": PKI["certificate"]["api"]}},
+        "pki": {
+            "certificate": {"api": {"certificate": "AA", "private": {MASK: MASK}}},
+            "ca": PKI["ca"], "dh": PKI["dh"],
+        },
         "vrf": {"name": {"mgmt": {"table": "100"}}},
     }
 
@@ -263,11 +272,65 @@ def test_discard_leaves_the_certificate_the_api_presents_as_it_is(row):
     ({"service": {"https": {}}}, []),
     ({"service": {"https": {"certificates": {}}}}, []),
     ({"service": {"https": {"vrf": "mgmt"}}}, [("vrf", "name", "mgmt")]),
-    # One value of a leaf can come as a list.
-    ({"service": {"https": {"certificates": {"ca-certificate": ["a", "b"]}}}}, [("pki", "ca", "a"), ("pki", "ca", "b")]),
 ])
-def test_the_objects_the_https_service_names(config, named):
-    assert https.objects_in_use(config) == named
+@pytest.mark.parametrize("version", ["1.4", "1.5"])
+def test_the_objects_the_https_service_names(config, named, version):
+    assert config_router._kept_nodes(config, version) == [("service", "https"), *named]
+
+
+def test_discard_leaves_the_interfaces_in_the_vrf_of_the_api_in_it(row):
+    """Out of it, the API would listen in a VRF that nobody reaches."""
+    port, other = {"address": ["192.0.2.1/24"]}, {"address": ["198.51.100.1/24"]}
+    saved = {"service": {"https": API}, "interfaces": {"ethernet": {"eth1": port, "eth2": other}}}
+    running = {
+        "service": {"https": {**API, "vrf": "mgmt"}}, "vrf": {"name": {"mgmt": {"table": "100"}}},
+        "interfaces": {"ethernet": {
+            "eth1": {**port, "vrf": "mgmt", "description": "edited"},
+            "eth2": {**other, "vif": {"10": {"vrf": "mgmt"}}, "vrf": "guest"},
+        }},
+    }
+    router = unsaved(saved, running)
+
+    config_router._discard_unsaved(router, ROW)
+
+    assert router.committed == [
+        {"op": "delete", "path": ["interfaces", "ethernet", "eth1", "description"]},
+        {"op": "delete", "path": ["interfaces", "ethernet", "eth2", "vrf"]},
+    ]
+    assert config_state.get_saved_config(ROW) == saved
+
+
+# --- what clients are shown ---
+
+
+def test_the_unsaved_changes_hide_every_secret():
+    baseline = {"service": {"https": {"api": {"keys": {"id": {"vym": {"key": "old-key"}}}}}}}
+    running = {
+        "service": {
+            "https": {"api": {"keys": {"id": {"vym": {"key": "new-key"}}}}},
+            "snmp": {"community": {"s3cret": {"authorization": "ro"}}},
+        },
+        "pki": {"certificate": {"api": {"certificate": "AA", "private": {"key": "s3cret"}}}},
+        "system": {"login": {"user": {"bob": {"authentication": {"plaintext-password": "s3cret"}, "full-name": "Bob"}}}},
+    }
+
+    shown = config_router.unsaved_changes(running, baseline, "1.5")
+
+    assert "s3cret" not in repr(shown) and "old-key" not in repr(shown) and "new-key" not in repr(shown)
+    assert shown["added"]["pki"] == {"certificate": {"api": {"certificate": "AA", "private": {MASK: MASK}}}}
+    assert shown["modified"] == {"service.https.api.keys.id.vym.key": {"old": MASK, "new": MASK}}
+    assert shown["added"]["system"]["login"]["user"]["bob"]["full-name"] == "Bob"
+    assert shown["has_changes"] is True and shown["summary"] == {"added": 3, "removed": 0, "modified": 1}
+
+
+@pytest.mark.parametrize("running, keeps", [
+    ({"service": {"https": API}}, False),
+    ({"service": {"https": {**API, "port": "8443"}}}, True),
+    # Named by the service or not: that decides, not where the change is.
+    ({"service": {"https": API}, "pki": PKI, "vrf": {"name": {"guest": {"table": "200"}}}}, False),
+])
+def test_the_unsaved_changes_say_whether_a_discard_keeps_some(running, keeps):
+    assert config_router.unsaved_changes(running, {"service": {"https": API}}, "1.5")["discard_keeps"] is keeps
 
 
 # --- config_state ----------------------------------------------------------

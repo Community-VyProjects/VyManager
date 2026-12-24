@@ -171,5 +171,5 @@ def finish(service: VyOSService, endpoint: api_cert.Endpoint) -> Optional[Unfini
     if saved.status != 200:
         return Unfinished(NOT_SAVED, str(saved.error or "") or None)
     event_manager.emit(instance_id, EVENT_CONFIG_DIFF, None)
-    api_cert.finish_replacing(endpoint)
-    return None
+    # Not when it was restarted before the save: it then booted without the certificate.
+    return None if api_cert.finish_replacing(endpoint) else Unfinished(NOT_PRESENTED)

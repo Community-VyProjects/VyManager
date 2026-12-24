@@ -662,11 +662,15 @@ def exclusive(instance_id: str) -> Iterator[bool]:
         _running.discard(instance_id)
 
 
-def busy_steps() -> List[Step]:
+def _unsent(accepted: Sequence[str]) -> List[Step]:
+    """The steps between the API test and the SSH login of a run that sends nothing."""
+    unsent = [Step(COMMIT_STEP, SKIPPED), Step(CONFIRM_STEP, SKIPPED)]
+    return [*unsent, Step(OWN_CERTIFICATE, SKIPPED)] if OWN_CERTIFICATE in accepted else unsent
+
+
+def busy_steps(accepted: Sequence[str]) -> List[Step]:
     """What a provisioning that was not started for another run answers."""
-    return [
-        Step(API_STEP, FAILED, BUSY), Step(COMMIT_STEP, SKIPPED), Step(CONFIRM_STEP, SKIPPED), Step(SSH_STEP, SKIPPED),
-    ]
+    return [Step(API_STEP, FAILED, BUSY), *_unsent(accepted), Step(SSH_STEP, SKIPPED)]
 
 
 async def provision(
@@ -689,7 +693,7 @@ async def provision(
     (``wan_access.refusal``) fails the commit step with nothing sent.
     ``test_ssh`` asks for the login also when the SSH change is not accepted.
     ``open_conn`` gives a short database connection for the host key pin
-    (``utils.ssh.connect``). Returns the four steps in order, with the
+    (``utils.ssh.connect``). Returns the steps in order, with the
     certificate's before the SSH login when it was accepted, and the row as
     the run left it: its SSH username and whether its key is known to work
     are as the writes that found the row made them, else as they were read.
@@ -709,9 +713,7 @@ async def provision(
     taken back or whose answer is lost does not end in a refused router. The
     step is skipped when the API had a certificate of its own already.
     """
-    unsent = [Step(COMMIT_STEP, SKIPPED), Step(CONFIRM_STEP, SKIPPED)]
-    if OWN_CERTIFICATE in accepted:
-        unsent.append(Step(OWN_CERTIFICATE, SKIPPED))
+    unsent = _unsent(accepted)
     config = await run_in_threadpool(read_config, service)
     if isinstance(config, Failure):
         return [_failed(API_STEP, config), *unsent, Step(SSH_STEP, SKIPPED)], row
@@ -763,6 +765,8 @@ async def provision(
         ]
 
     commit, confirm = await run_in_threadpool(apply, service, actor, lacking, rollback=wan is not None)
+    if endpoint is not None and commit.reason == REJECTED:
+        api_cert.cancel_replacing(endpoint, certificate.fingerprint)
     done = [api, commit, confirm]
     if OWN_CERTIFICATE in accepted:
         own = planned.get(OWN_CERTIFICATE)

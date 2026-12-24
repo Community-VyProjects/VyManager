@@ -410,8 +410,8 @@ async def connect_to_instance(request: Request, body: ConnectRequest):
             )
 
         # Test the connection to VyOS before creating session, with the service the session will use
-        vyos_service = instance_service(service_instance(instance, row_read), instance["org_id"])
         try:
+            vyos_service = instance_service(service_instance(instance, row_read), instance["org_id"])
             # Read afresh: a config the service kept says nothing about the connection (this will
             # raise exception if connection fails)
             await run_in_threadpool(vyos_service.get_full_config, refresh=True)

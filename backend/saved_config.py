@@ -21,8 +21,11 @@ under a node that was deleted) is kept for Discard but listed in
 ``SavedConfig.boot_only``, so it is not shown to clients: the running JSON
 never gave it to them.
 
-Every function answers None when the saved config cannot be told. The caller
-then does what it did before there was a saved config to read.
+Every function that reads it answers None when the saved config cannot be told.
+The caller then does what it did before there was a saved config to read.
+
+``save_boot_config`` writes it, and ``reseed_baseline`` makes the running config
+the baseline after a save or a discard.
 """
 
 import logging

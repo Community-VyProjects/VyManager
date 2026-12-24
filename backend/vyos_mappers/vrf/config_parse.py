@@ -123,6 +123,29 @@ def parse_vrf_members(interfaces_config: Any) -> Dict[str, List[str]]:
     return {vrf: sorted(names) for vrf, names in members.items()}
 
 
+def vrf_member_paths(interfaces_config: Any, vrf: str) -> List[Tuple[str, ...]]:
+    """The path of each leaf that binds an interface or sub-interface to this VRF."""
+    found: List[Tuple[str, ...]] = []
+
+    def visit(path: Tuple[str, ...], node: Any) -> None:
+        if not isinstance(node, dict):
+            return
+        if node.get("vrf") == vrf:
+            found.append((*path, "vrf"))
+        for key in ("vif", "vif-s", "vif-c"):
+            children = node.get(key)
+            if isinstance(children, dict):
+                for child, child_node in children.items():
+                    visit((*path, key, child), child_node)
+
+    if isinstance(interfaces_config, dict):
+        for kind, entries in interfaces_config.items():
+            if isinstance(entries, dict):
+                for name, node in entries.items():
+                    visit(("interfaces", kind, name), node)
+    return found
+
+
 def _mask_path(node: Any, path: Tuple[str, ...]) -> Any:
     """Copy ``node`` with the leaf at ``path`` replaced by the mask."""
     if not isinstance(node, dict):

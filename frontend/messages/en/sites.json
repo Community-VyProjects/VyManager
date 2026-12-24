@@ -119,7 +119,7 @@
   },
   "ownCertificate": {
     "confirm": "Give the API of <strong>{name}</strong> its own certificate? It stays the same when the VyOS image is upgraded, so the pin needs no reset then. The router's whole configuration is saved, with any other unsaved changes.",
-    "inPlace": "The API already has its own certificate, which VyOS image upgrades keep.",
+    "inPlace": "The API already has its own certificate. Once the configuration is saved, VyOS image upgrades keep it.",
     "install": "Give the router its own certificate",
     "installed": "The router has its own certificate. It is pinned, and the configuration is saved.",
     "notOffered": "The certificate of this instance is not pinned, so there is nothing to keep."
@@ -153,7 +153,7 @@
       "alreadyPending": "A pending change on the router touches the same settings, so nothing was sent. Commit or discard that change first.",
       "busy": "Another setup of this instance is running. Try again when it has ended.",
       "certificate": "The router's certificate is not the pinned one.",
-      "certificateNotPresented": "The change was committed, but the router does not present the new certificate yet. Nothing was saved. Try again: VyManager then only waits for it and saves.",
+      "certificateNotPresented": "The change was committed, but the router does not present the new certificate. Try again: VyManager reads the router first and does only what is still left to do.",
       "commitConfirmPending": "A rollback timer is running on the router: a commit there is waiting to be confirmed. Confirm it in the commit-confirm banner, or wait for the timer to run out, then try again.",
       "confirmFailed": "The commit could not be confirmed. The router rolls it back if its timer is still running.",
       "conflict": "The router's configuration changed in the meantime, so nothing was committed. Try again.",

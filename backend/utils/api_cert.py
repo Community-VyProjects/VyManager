@@ -27,13 +27,14 @@ VyManager can give a router a certificate of its own (``own_certificate``).
 Until that is done either certificate can be the one presented: the router
 swaps them some seconds after it took the commit, and takes the change back
 when a rollback timer runs out. ``replace`` names the new certificate before it
-is sent, and from then on each of the two is accepted where the other is
-pinned, and becomes the pin. ``finish_replacing`` ends that: only the new one is
-accepted then. A third certificate is refused all along, so the pin only ever
-moves to the certificate VyManager made. Instances that share the router have
-the same certificate pinned, so theirs move with it. A replacement that was
-never finished is forgotten when the process ends; the certificate last
-presented is the one pinned then.
+is sent, and from then on each of the two is accepted at the router's address
+where the other is pinned, and becomes the pin. ``finish_replacing`` ends that:
+only the new one is accepted then. A third certificate is refused all along,
+so the pin only ever moves to the certificate VyManager made. Instance rows
+with the same address move with it. Another router never does, also not one
+that presents the same certificate (a clone of the same installed VM). A
+replacement that was never finished is forgotten when the process ends; the
+certificate last presented is the one pinned then.
 
 A pin goes only when a site admin resets it, for the address the instance is
 at then (``forget``). A move to another address or a delete drops nothing here:
@@ -57,6 +58,7 @@ import requests
 import urllib3
 from requests.adapters import HTTPAdapter
 
+import device_keys
 from ordered_writes import OrderedWrites
 
 logger = logging.getLogger(__name__)
@@ -102,7 +104,7 @@ class ApiCertificateRefused(ssl.SSLCertVerificationError):
 _lock = threading.Lock()
 _pins: Dict[Endpoint, str] = {}
 _contexts: Dict[Endpoint, "_PinnedContext"] = {}
-# The replacements that are not finished, under the fingerprint of either certificate.
+# The replacements that are not finished, by the router's address (``_router``).
 _replacements: Dict[str, "_Replacement"] = {}
 # False until the table was read, and again while it is read anew: nothing is accepted meanwhile.
 _loaded = False
@@ -168,7 +170,7 @@ def _check(endpoint: Endpoint, der: Optional[bytes]) -> None:
         if not _loaded:
             raise ApiCertificateRefused(NOT_LOADED)
         pinned = _pins.get(endpoint)
-        replacement = _replacements.get(pinned) if pinned is not None else None
+        replacement = _replacement_at(endpoint)
         # The other certificate of a replacement that is not finished.
         swapped = (
             replacement is not None and presented != pinned and presented in (replacement.old, replacement.new)
@@ -180,7 +182,7 @@ def _check(endpoint: Endpoint, der: Optional[bytes]) -> None:
     if pinned is None:
         logger.info("Pinned the API certificate of instance %s at %s:%s", instance_id, host, port)
     elif swapped:
-        logger.info("The API certificate of instance %s at %s:%s was replaced by VyManager", instance_id, host, port)
+        logger.info("Pinned the other certificate of a replacement of instance %s at %s:%s", instance_id, host, port)
     elif pinned != presented:
         logger.warning("API certificate rejected for instance %s at %s:%s", instance_id, host, port)
         raise ApiCertificateRefused(CHANGED)
@@ -294,59 +296,76 @@ def endpoint_of(verify: TlsVerify) -> Optional[Endpoint]:
     return verify.endpoint if isinstance(verify, _PinnedContext) else None
 
 
+def _router(endpoint: Endpoint) -> str:
+    """The address the endpoint is at, the same for every instance row that names it."""
+    _instance_id, host, port = endpoint
+    return device_keys.device_key(host, port)
+
+
+def _replacement_at(endpoint: Endpoint) -> Optional[_Replacement]:
+    """The unfinished replacement one of whose certificates is pinned here; call with ``_lock`` held."""
+    replacement = _replacements.get(_router(endpoint))
+    if replacement is not None and _pins.get(endpoint) in (replacement.old, replacement.new):
+        return replacement
+    return None
+
+
 def replace(endpoint: Endpoint, new: str) -> bool:
     """The certificate with this fingerprint is about to be sent to the router at ``endpoint``.
 
-    Until ``finish_replacing``, it and the one pinned now are both accepted by
-    every instance that has either pinned. False, and nothing changes, when
-    none is pinned here. A replacement of the pinned certificate begun before
-    is dropped for this one.
+    Until ``finish_replacing``, it and the one pinned now are both accepted at
+    this address. False, and nothing changes, when none is pinned here. A
+    replacement begun before at this address is dropped for this one.
     """
     with _lock:
         old = _pins.get(endpoint)
         if old is None:
             return False
-        _drop_replacement(old)
-        _replacements[old] = _replacements[new] = _Replacement(old, new)
+        _replacements[_router(endpoint)] = _Replacement(old, new)
         return True
 
 
-def _drop_replacement(either: str) -> None:
-    """End the replacement one of whose certificates this is, if there is one; call with ``_lock`` held."""
-    replacement = _replacements.get(either)
-    if replacement is not None:
-        del _replacements[replacement.old], _replacements[replacement.new]
+def cancel_replacing(endpoint: Endpoint, new: str) -> None:
+    """The certificate ``replace`` named was not taken by the router: only the old one is accepted again."""
+    with _lock:
+        replacement = _replacements.get(_router(endpoint))
+        if replacement is not None and replacement.new == new:
+            del _replacements[_router(endpoint)]
 
 
 def replacing(endpoint: Endpoint) -> bool:
     """Whether the certificate pinned here is one of a replacement that is not finished."""
     with _lock:
-        return _pins.get(endpoint) in _replacements
+        return _replacement_at(endpoint) is not None
 
 
 def presents_new(endpoint: Endpoint) -> bool:
     """Whether the router presented the new certificate of a replacement last."""
     with _lock:
-        replacement = _replacements.get(_pins.get(endpoint, ""))
-        return replacement is not None and _pins.get(endpoint) == replacement.new
+        replacement = _replacement_at(endpoint)
+        return replacement is not None and _pins[endpoint] == replacement.new
 
 
-def finish_replacing(endpoint: Endpoint) -> None:
-    """End the replacement at this endpoint, once the router presents the new certificate and keeps it.
+def finish_replacing(endpoint: Endpoint) -> bool:
+    """End the replacement at this address, once the router presents the new certificate and keeps it.
 
-    From here on only the new one is accepted, also by the instances that
-    still have the old one pinned. Nothing is done while it is not presented.
+    From here on only the new one is accepted, also by the other instance rows
+    at this address that still have the old one pinned. False, and nothing is
+    done, while the router does not present it.
     """
     not_queued = []
+    router = _router(endpoint)
     with _lock:
-        replacement = _replacements.get(_pins.get(endpoint, ""))
+        replacement = _replacement_at(endpoint)
         if replacement is None or _pins[endpoint] != replacement.new:
-            return
+            return False
         for other in [other for other, pinned in _pins.items() if pinned == replacement.old]:
-            not_queued.append(_pin(other, replacement.new))
-        _drop_replacement(replacement.new)
+            if _router(other) == router:
+                not_queued.append(_pin(other, replacement.new))
+        del _replacements[router]
     for unwritten in not_queued:
         _writes.warn(unwritten)
+    return True
 
 
 async def forget(instance_id: str, host: str, port: Any) -> None:

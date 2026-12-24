@@ -241,6 +241,19 @@ def test_site_check_reads_the_mapper_path(site, holder):
     assert (site["instance"]["id"], site["instance"][device_keys.ROW_READ], site["org_id"]) == ("i1", 7, "org-1")
 
 
+def test_a_site_check_stopped_by_an_edit_of_the_instance_is_not_kept(monkeypatch):
+    def edited(instance, org_id):
+        device_keys.row_changed(instance["id"])
+        raise HTTPException(status_code=409, detail="edited")
+
+    monkeypatch.setattr(site_updates, "instance_service", edited)
+    monkeypatch.setattr(site_updates, "_cache", {})
+
+    result = asyncio.run(site_updates._fetch_with_limit(INSTANCE, device_keys.read_time(), asyncio.Semaphore(1)))
+
+    assert result.status == "unreachable" and site_updates._cache == {}
+
+
 def test_site_check_unset_url_is_not_configured(site, holder):
     holder["reply"] = SimpleNamespace(status=200, result=NOT_CONFIGURED, error=None)
     assert site_updates._check_one_instance(INSTANCE, 0).status == "not_configured"

@@ -601,7 +601,7 @@ describe("the pinned API certificate in the instance dialog", () => {
     // The saved row decides, not the draft: the pin is of the settings in use.
     assert.match(
       source,
-      /\{isAdmin && existing && current && existing\.protocol === "https" && !existing\.verify_ssl && \(\n\s*<div className="border-t pt-4 space-y-3">\n\s*<p className="text-sm font-medium">\{t\("apiCertificate\.title"\)\}<\/p>\n\s*<ApiCertificatePin\s+key=\{existing\.id\}\s+instanceId=\{existing\.id\}\s+instanceName=\{existing\.name\}\s+setupBlocked=\{!existing\.is_active \|\| setupFieldsUnsaved\(current, draft\)\}\s+\/>/,
+      /\{isAdmin && existing && current && existing\.protocol === "https" && !existing\.verify_ssl && \(\n\s*<div className="border-t pt-4 space-y-3">\n\s*<p className="text-sm font-medium">\{t\("apiCertificate\.title"\)\}<\/p>\n\s*<ApiCertificatePin\s+key=\{existing\.id\}\s+instanceId=\{existing\.id\}\s+instanceName=\{existing\.name\}\s+setupBlocked=\{\s*setupFieldsUnsaved\(current, draft\)\s*\? t\(\"routerAccess\.saveFirst\"\)\s*: existing\.is_active\s*\? null\s*: t\(\"routerAccess\.activateFirst\"\)\s*\}\s+\/>/,
     );
     assert.equal(source.match(/<ApiCertificatePin\b/g)?.length, 1);
     assert.match(source, /const isAdmin = isEdit && isSystemAdministrator\(session\?\.user\);/);
@@ -609,7 +609,7 @@ describe("the pinned API certificate in the instance dialog", () => {
 
   it("has the router's own certificate offered beside it, and at the end of the first-run setup", () => {
     const pin = readFileSync("src/components/sites/ApiCertificatePin.tsx", "utf8");
-    assert.match(pin, /<OwnCertificateOffer\s[^>]*disabled=\{setupBlocked\}/);
+    assert.match(pin, /<OwnCertificateOffer\s[^>]*blocked=\{setupBlocked\}/);
     const wizard = readFileSync("src/components/dashboard/RouterSetupWizard.tsx", "utf8");
     // Not while the rollback timer runs, and only for whom the route accepts.
     assert.match(wizard, /\{!waits && isSystemAdministrator\(session\?\.user\) && \(\s*<OwnCertificateOffer [^>]*readAtOnce \/>/);
