@@ -1470,7 +1470,7 @@ def test_a_comparison_that_breaks_is_a_failed_step_and_the_login_is_still_tried(
     def broken(*_args):
         raise tree.PathError("no such node")
 
-    monkeypatch.setattr(router_access, "_own_nodes", broken)
+    monkeypatch.setattr(router_access, "_own_paths", broken)
     svc = service()
 
     steps, key_configured, _store = provision(svc, row(), events)
@@ -1574,11 +1574,13 @@ def test_a_removal_beside_another_unsaved_change_says_that_a_restart_brings_the_
     assert svc.device.saved == svc.device.live == config(keys=left)
 
 
-def test_a_removal_that_is_not_saved_of_a_row_edited_meanwhile_says_so(stored, events):
+def test_a_removal_that_is_not_saved_says_so_also_of_a_row_edited_meanwhile(stored, events):
     svc = service(config(keys={KEY_NAME: held()}))
     by_hand(svc, **{"domain-name": "by.hand"})
 
-    assert remove(svc, events, gone=("key_off",)) == ("instance_changed", None)
+    removed = asyncio.run(router_access.remove(svc, MANAGED, ALICE, RowStore(events, ("key_off",))))
+
+    assert removed == router_access.Removal(True, router_access.Failure("unsaved_changes"))
 
 
 @pytest.mark.parametrize("retried", [("graphql", "ssh"), ("graphql",), ()])
@@ -1620,6 +1622,72 @@ def test_the_wan_limit_counts_as_vymanagers_and_a_rule_beside_it_does_not(stored
     expected = True if saved else router_access.Failure("unsaved_changes")
     assert router_access.save_own(svc) == expected
     assert len(svc.device.saves) == (1 if saved else 0)
+
+
+def everything():
+    """A router whose saved config holds the whole setup."""
+    live = copy.deepcopy(config(graphql={"authentication": {"type": "key"}}, keys={KEY_NAME: held()}))
+    live["firewall"] = limited()
+    live["service"]["https"]["certificates"] = {"certificate": "vymanager-api"}
+    live["pki"] = {"certificate": {"vymanager-api": {"certificate": "AAAA"}, "office": {"certificate": "BBBB"}}}
+    return live
+
+
+SOMEONE_ELSES = {
+    "another key": (("system", "login", "user", "vymanager", "authentication", "public-keys", "admin"), held("AAAAadmin")),
+    "a password": (("system", "login", "user", "vymanager", "authentication", "plaintext-password"), "x"),
+    "a key's options": (("system", "login", "user", "vymanager", "authentication", "public-keys", KEY_NAME, "options"), "x"),
+    "graphql authentication": (("service", "https", "api", "graphql", "authentication", "type"), "token"),
+    "graphql introspection": (("service", "https", "api", "graphql", "introspection"), {}),
+    "a rule of the limit": (("firewall", "ipv4", "input", "filter", "rule", "10", "action"), "drop"),
+    "another certificate": (("service", "https", "certificates", "certificate"), "office"),
+    "the certificate's text": (("pki", "certificate", "vymanager-api", "certificate"), "CCCC"),
+    "the group's description": (("firewall", "group", "address-group", "VYMANAGER", "description"), "x"),
+}
+
+
+@pytest.mark.parametrize("path, value", SOMEONE_ELSES.values(), ids=SOMEONE_ELSES.keys())
+def test_a_change_inside_what_a_setup_made_is_someone_elses(stored, path, value):
+    """Alone it is not VyManager's to save, and beside something of VyManager's it is said."""
+    svc = service()
+    svc.device.live = everything()
+
+    def change(live):
+        node = live
+        for name in path[:-1]:
+            node = node[name]
+        node[path[-1]] = value
+        return live
+
+    svc.device._live = change(everything())
+    assert router_access.save_own(svc) is False
+
+    svc.device._live["firewall"]["group"]["address-group"]["VYMANAGER"]["address"] = ["192.0.2.10", "192.0.2.11"]
+    assert router_access.save_own(svc) == router_access.Failure("unsaved_changes") and svc.device.saves == []
+
+
+@pytest.mark.parametrize("path", [
+    ("service", "https", "api", "graphql"), ("system", "login", "user", "vymanager"),
+    ("firewall", "group", "address-group", "VYMANAGER"), ("firewall", "ipv4", "input", "filter", "rule", "10"),
+])
+def test_a_node_of_the_setup_that_one_config_lacks_is_saved(stored, path):
+    without = everything()
+    parent = without
+    for name in path[:-1]:
+        parent = parent[name]
+    del parent[path[-1]]
+    for before, after in ((without, everything()), (everything(), without)):
+        svc = service()
+        svc.device.live, svc.device._live = before, after
+
+        assert router_access.save_own(svc) is True and svc.device.saved == after
+
+
+def test_a_replaced_key_is_saved(stored):
+    svc = service(config(keys={KEY_NAME: held("AAAAolder"), "other": held("AAAAother")}))
+    svc.device._live = config(keys={KEY_NAME: held(), "other": held("AAAAother")})
+
+    assert router_access.save_own(svc) is True
 
 
 def test_a_limit_on_a_router_without_a_firewall_is_saved(stored):

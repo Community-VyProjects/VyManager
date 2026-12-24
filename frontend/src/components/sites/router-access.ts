@@ -569,27 +569,32 @@ type RemovalService = Pick<SessionService, "removeRouterAccess" | "saveRouterCon
 
 /**
  * Take an instance's key off its router. `save`: the user was told that the removal is not saved, and
- * asked to save the router's whole configuration. That goes first: the removal then finds it saved,
- * and the backend forgets the key.
+ * asked to save the router's whole configuration. Only a removal that is still not saved does, and is
+ * then asked for again: it finds nothing left to save, and the backend forgets the key.
  */
 export async function removeRouterKey(
   instanceId: string,
   save: boolean,
   service: RemovalService = sessionService,
 ): Promise<RemovalEnd> {
-  if (save) {
-    const unsaved = await saveRouter(instanceId, service);
-    if (unsaved) return { stop: { unsaved, removed: false } };
-  }
-  let removal;
-  try {
-    removal = await service.removeRouterAccess(instanceId);
-  } catch (error) {
-    return { stop: { error } };
-  }
-  if (!removal.success) return { stop: { refusal: { reason: removal.reason, detail: removal.detail } } };
-  if (removal.unsaved) return { stop: { unsaved: removal.unsaved, removed: removal.removed } };
-  return { stop: null, removed: removal.removed };
+  const remove = async (): Promise<RemovalEnd> => {
+    let removal;
+    try {
+      removal = await service.removeRouterAccess(instanceId);
+    } catch (error) {
+      return { stop: { error } };
+    }
+    if (!removal.success) return { stop: { refusal: { reason: removal.reason, detail: removal.detail } } };
+    if (removal.unsaved) return { stop: { unsaved: removal.unsaved, removed: removal.removed } };
+    return { stop: null, removed: removal.removed };
+  };
+  const first = await remove();
+  if (!save || !first.stop || !("unsaved" in first.stop) || !saveOffered(first.stop.unsaved)) return first;
+  const { removed } = first.stop;
+  const unsaved = await saveRouter(instanceId, service);
+  if (unsaved) return { stop: { unsaved, removed } };
+  const second = await remove();
+  return second.stop ? second : { stop: null, removed: removed || second.removed };
 }
 
 /** The translated lines a removal's failure is told in. */
@@ -616,12 +621,12 @@ export type InstanceDeleteStop =
 export async function deleteInstance(
   instanceId: string,
   removeKey: boolean,
-  saveFor: readonly string[],
+  saveFor: string | null,
   service: RemovalService & Pick<SessionService, "deleteInstance"> = sessionService,
 ): Promise<InstanceDeleteStop | null> {
   let keyRemoved = false;
   if (removeKey) {
-    const removal = await removeRouterKey(instanceId, saveFor.includes(instanceId), service);
+    const removal = await removeRouterKey(instanceId, saveFor === instanceId, service);
     if (removal.stop) return { at: "removal", stop: removal.stop };
     keyRemoved = removal.removed;
   }
@@ -638,6 +643,8 @@ export interface DeleteTexts extends RemovalTexts {
   deleteFailed: string;
   /** Says that the delete goes through without the removal once its option is unticked. */
   untick: string;
+  /** The same of a removal that is not saved, whose key then comes back with a restart. */
+  untickUnsaved: string;
   /** Says that a key is off its router although nothing was deleted. */
   keyRemoved: string;
 }
@@ -645,9 +652,10 @@ export interface DeleteTexts extends RemovalTexts {
 export function deleteStopText(stop: InstanceDeleteStop, text: DeleteTexts): string {
   if (stop.at === "removal") {
     const why = removalStopText(stop.stop, text);
-    // Unticking no longer leaves the router as it was once the key is off it.
-    if ("unsaved" in stop.stop) return stop.stop.removed ? `${why}\n${text.keyRemoved}` : why;
-    return `${why}\n${text.untick}`;
+    if (!("unsaved" in stop.stop)) return `${why}\n${text.untick}`;
+    const lines = [why, text.untickUnsaved];
+    if (stop.stop.removed) lines.push(text.keyRemoved);
+    return lines.join("\n");
   }
   const failed = answeredMessage(stop.error, text.deleteFailed);
   return stop.keyRemoved ? `${failed}\n${text.keyRemoved}` : failed;
@@ -665,18 +673,18 @@ export function stoppedUnsaved(stop: InstanceDeleteStop | SiteDeleteStop): boole
 
 /**
  * Delete a site. The keys of `removals` are taken off their routers first, one instance at a time,
- * and the first that stays on its router, or in its saved config, deletes nothing. The routers of the
- * instances in `saveFor` are saved along. Null when the site is gone.
+ * and the first that stays on its router, or in its saved config, deletes nothing. The router of the
+ * instance `saveFor` is saved along. Null when the site is gone.
  */
 export async function deleteSite(
   siteId: string,
   removals: KeyRemoval[],
-  saveFor: readonly string[],
+  saveFor: string | null,
   service: RemovalService & Pick<SessionService, "deleteSite"> = sessionService,
 ): Promise<SiteDeleteStop | null> {
   let removed = 0;
   for (const instance of removals) {
-    const removal = await removeRouterKey(instance.id, saveFor.includes(instance.id), service);
+    const removal = await removeRouterKey(instance.id, saveFor === instance.id, service);
     if (removal.stop) {
       if ("unsaved" in removal.stop && removal.stop.removed) removed += 1;
       return { at: "removal", instanceId: instance.id, instanceName: instance.name, stop: removal.stop, removed };
@@ -699,7 +707,7 @@ export function siteDeleteStopText(
     stop.at === "removal"
       ? [
           text.forInstance(stop.instanceName, removalStopText(stop.stop, text)),
-          ...("unsaved" in stop.stop ? [] : [text.untick]),
+          "unsaved" in stop.stop ? text.untickUnsaved : text.untick,
         ]
       : [answeredMessage(stop.error, text.deleteFailed)];
   if (stop.removed > 0) lines.push(text.keyRemoved);

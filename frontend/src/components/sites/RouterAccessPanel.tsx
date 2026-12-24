@@ -226,10 +226,8 @@ export function RouterAccessPanel({
   const remove = async () => {
     const { stop } = await removeRouterKey(instanceId, removalUnsaved);
     if (!stop) return;
-    if ("unsaved" in stop) {
-      setRemovalUnsaved(saveOffered(stop.unsaved));
-      startOver(ROW_REMOVAL_UNSAVED);
-    }
+    setRemovalUnsaved("unsaved" in stop && saveOffered(stop.unsaved));
+    if ("unsaved" in stop) startOver(ROW_REMOVAL_UNSAVED);
     throw new Error(removalStopText(stop, { ...unsavedTexts, removeFailed: t("routerAccess.removeFailed") }));
   };
 

@@ -312,39 +312,39 @@ describe("taking the key off the router before a delete", () => {
 
   it("takes the key off the router first, then deletes the instance", async () => {
     const calls = service({});
-    assert.equal(await deleteInstance("i1", true, [], calls), null);
+    assert.equal(await deleteInstance("i1", true, null, calls), null);
     assert.deepEqual(calls.calls, ["remove i1", "delete i1"]);
   });
 
   it("only deletes the instance when the box is unticked or the offer was not made", async () => {
     const calls = service({});
-    assert.equal(await deleteInstance("i1", false, [], calls), null);
+    assert.equal(await deleteInstance("i1", false, null, calls), null);
     assert.deepEqual(calls.calls, ["delete i1"]);
   });
 
   it("deletes nothing when the router does not give the key up, or the removal request fails", async () => {
     const calls = service({ i1: refused });
-    assert.deepEqual(await deleteInstance("i1", true, [], calls), {
+    assert.deepEqual(await deleteInstance("i1", true, null, calls), {
       at: "removal",
       stop: { refusal: { reason: "rejected", detail: "user in use" } },
     });
     assert.deepEqual(calls.calls, ["remove i1"]);
     const failure = new Error("down");
     const failing = service({ i1: failure });
-    assert.deepEqual(await deleteInstance("i1", true, [], failing), { at: "removal", stop: { error: failure } });
+    assert.deepEqual(await deleteInstance("i1", true, null, failing), { at: "removal", stop: { error: failure } });
     assert.deepEqual(failing.calls, ["remove i1"]);
   });
 
   it("says whether a key was taken off the router before a delete that failed", async () => {
     const failure = new Error("gone");
-    assert.deepEqual(await deleteInstance("i1", true, [], service({}, failure)), { at: "delete", error: failure, keyRemoved: true });
+    assert.deepEqual(await deleteInstance("i1", true, null, service({}, failure)), { at: "delete", error: failure, keyRemoved: true });
     // A removal that found nothing on the router removed no key.
-    assert.deepEqual(await deleteInstance("i1", true, [], service({ i1: nothingHeld }, failure)), {
+    assert.deepEqual(await deleteInstance("i1", true, null, service({ i1: nothingHeld }, failure)), {
       at: "delete",
       error: failure,
       keyRemoved: false,
     });
-    assert.deepEqual(await deleteInstance("i1", false, [], service({}, failure)), { at: "delete", error: failure, keyRemoved: false });
+    assert.deepEqual(await deleteInstance("i1", false, null, service({}, failure)), { at: "delete", error: failure, keyRemoved: false });
   });
 
   const sites = [
@@ -355,16 +355,16 @@ describe("taking the key off the router before a delete", () => {
 
   it("takes a site's keys off one instance at a time, then deletes the site", async () => {
     const calls = service({});
-    assert.equal(await deleteSite("s1", sites, [], calls), null);
+    assert.equal(await deleteSite("s1", sites, null, calls), null);
     assert.deepEqual(calls.calls, ["remove a", "remove b", "remove c", "delete site s1"]);
     const plain = service({});
-    assert.equal(await deleteSite("s1", [], [], plain), null);
+    assert.equal(await deleteSite("s1", [], null, plain), null);
     assert.deepEqual(plain.calls, ["delete site s1"]);
   });
 
   it("stops a site delete at the first key that stays, naming its instance and counting the keys gone", async () => {
     const calls = service({ b: refused });
-    assert.deepEqual(await deleteSite("s1", sites, [], calls), {
+    assert.deepEqual(await deleteSite("s1", sites, null, calls), {
       at: "removal",
       instanceId: "b",
       instanceName: "edge-b",
@@ -372,18 +372,18 @@ describe("taking the key off the router before a delete", () => {
       removed: 1,
     });
     assert.deepEqual(calls.calls, ["remove a", "remove b"]);
-    const first = await deleteSite("s1", sites, [], service({ a: new Error("down") }));
+    const first = await deleteSite("s1", sites, null, service({ a: new Error("down") }));
     assert.equal(first?.removed, 0);
     // A router that held nothing is passed without being counted.
-    const none = await deleteSite("s1", sites, [], service({ a: nothingHeld, b: refused }));
+    const none = await deleteSite("s1", sites, null, service({ a: nothingHeld, b: refused }));
     assert.equal(none?.removed, 0);
   });
 
   it("counts the keys gone when the site delete itself fails", async () => {
     const failure = new Error("gone");
-    assert.deepEqual(await deleteSite("s1", sites, [], service({}, failure)), { at: "delete", error: failure, removed: 3 });
-    assert.deepEqual(await deleteSite("s1", [], [], service({}, failure)), { at: "delete", error: failure, removed: 0 });
-    assert.deepEqual(await deleteSite("s1", sites, [], service({ b: nothingHeld }, failure)), { at: "delete", error: failure, removed: 2 });
+    assert.deepEqual(await deleteSite("s1", sites, null, service({}, failure)), { at: "delete", error: failure, removed: 3 });
+    assert.deepEqual(await deleteSite("s1", [], null, service({}, failure)), { at: "delete", error: failure, removed: 0 });
+    assert.deepEqual(await deleteSite("s1", sites, null, service({ b: nothingHeld }, failure)), { at: "delete", error: failure, removed: 2 });
   });
 
   const text = {
@@ -392,6 +392,7 @@ describe("taking the key off the router before a delete", () => {
     removeFailed: "remove failed",
     deleteFailed: "delete failed",
     untick: "untick to delete anyway",
+    untickUnsaved: "untick to delete unsaved",
     keyRemoved: "key removed, nothing deleted",
     forInstance: (name: string, failure: string) => `${name}: ${failure}`,
   };
@@ -472,43 +473,53 @@ describe("taking the key off the router before a delete", () => {
 
   it("deletes nothing while the router's saved config still holds the key, until saving it is asked for", async () => {
     const calls = unsavedService(SAVED);
-    const stop = await deleteInstance("i1", true, [], calls);
+    const stop = await deleteInstance("i1", true, null, calls);
     assert.deepEqual(stop, { at: "removal", stop: { unsaved, removed: true } });
     assert.equal(stop && stoppedUnsaved(stop), true);
     assert.deepEqual(calls.calls, ["remove i1"]);
-    assert.equal(await deleteInstance("i1", true, ["i1"], calls), null);
-    assert.deepEqual(calls.calls, ["remove i1", "save i1", "remove i1", "delete i1"]);
+    assert.equal(await deleteInstance("i1", true, "i1", calls), null);
+    assert.deepEqual(calls.calls, ["remove i1", "remove i1", "save i1", "remove i1", "delete i1"]);
   });
 
   it("saves only the routers of a site that were asked for, and counts a key that is off its router", async () => {
     const calls = unsavedService(SAVED);
-    assert.deepEqual(await deleteSite("s1", sites, ["a"], calls), {
+    assert.deepEqual(await deleteSite("s1", sites, "a", calls), {
       at: "removal",
       instanceId: "b",
       instanceName: "edge-b",
       stop: { unsaved, removed: true },
-      removed: 1,
+      removed: 2,
     });
-    assert.deepEqual(calls.calls, ["save a", "remove a", "remove b"]);
+    assert.deepEqual(calls.calls, ["remove a", "save a", "remove a", "remove b"]);
     // A key an earlier try took off is not counted by this one.
-    assert.equal((await deleteSite("s1", sites, [], unsavedService(SAVED, false)))?.removed, 0);
+    assert.equal((await deleteSite("s1", sites, null, unsavedService(SAVED, false)))?.removed, 0);
   });
 
   it("keeps the instance when the save that was asked for fails, with its reason", async () => {
     const failed = { reason: "save_failed" as const, detail: "disk full" };
     const calls = unsavedService({ success: false, ...failed });
-    assert.deepEqual(await deleteInstance("i1", true, ["i1"], calls), { at: "removal", stop: { unsaved: failed, removed: false } });
-    assert.deepEqual(calls.calls, ["save i1"]);
+    assert.deepEqual(await deleteInstance("i1", true, "i1", calls), { at: "removal", stop: { unsaved: failed, removed: true } });
+    assert.deepEqual(calls.calls, ["remove i1", "save i1"]);
     assert.deepEqual(await saveRouter("i1", unsavedService(new Error("down"))), { reason: "save_failed", detail: null });
     const refused = Object.assign(new Error("HTTP error"), answered);
     assert.deepEqual(await saveRouter("i1", unsavedService(refused)), { reason: "save_failed", detail: "Admin access required" });
+  });
+
+  it("does not save a router whose removal is finished, nor one whose certificate is not", async () => {
+    // The service fails the test when it is asked to save.
+    assert.equal(await deleteInstance("i1", true, "i1", service({ i1: nothingHeld })), null);
+    const unfinished: RouterAccessRemoval = { ...nothingHeld, unsaved: { reason: "certificate_unfinished", detail: null } };
+    assert.deepEqual(await deleteInstance("i1", true, "i1", service({ i1: unfinished })), {
+      at: "removal",
+      stop: { unsaved: unfinished.unsaved, removed: false },
+    });
   });
 
   it("offers the save with what it saves, whatever the reason, and not while a certificate is unfinished", () => {
     for (const reason of ["unsaved_changes", "saved_unknown", "save_failed", "unreachable", "commit_confirm_pending"] as const) {
       const stop = { at: "removal" as const, stop: { unsaved: { reason, detail: null }, removed: false } };
       assert.equal(stoppedUnsaved(stop), true, reason);
-      assert.equal(deleteStopText(stop, text), `<${reasonKey(reason)}>\n${text.unsaved}`, reason);
+      assert.equal(deleteStopText(stop, text), `<${reasonKey(reason)}>\n${text.unsaved}\n${text.untickUnsaved}`, reason);
     }
     const unfinished = { reason: "certificate_unfinished" as const, detail: null };
     assert.equal(stoppedUnsaved({ at: "removal", stop: { unsaved: unfinished, removed: true } }), false);
@@ -519,16 +530,16 @@ describe("taking the key off the router before a delete", () => {
 
   it("does not say that unticking leaves the router as it was once a key is off it", () => {
     const stop = { unsaved, removed: true };
-    assert.equal(deleteStopText({ at: "removal", stop }, text), `<unsavedChanges>\n${text.unsaved}\n${text.keyRemoved}`);
+    assert.equal(deleteStopText({ at: "removal", stop }, text), `<unsavedChanges>\n${text.unsaved}\n${text.untickUnsaved}\n${text.keyRemoved}`);
     assert.equal(
       siteDeleteStopText({ at: "removal", instanceId: "b", instanceName: "edge-b", stop, removed: 1 }, text),
-      `edge-b: <unsavedChanges>\n${text.unsaved}\n${text.keyRemoved}`,
+      `edge-b: <unsavedChanges>\n${text.unsaved}\n${text.untickUnsaved}\n${text.keyRemoved}`,
     );
   });
 
   it("is a checkbox of the page's one confirm, set each time it opens, for an instance and for a site", () => {
     const page = readFileSync("src/app/sites/page.tsx", "utf8");
-    assert.match(page, /setConfirmSubject\(subject\);\n\s*setRemoveKey\(removeKeyTicked\);\n\s*setSaveFor\(\[\]\);\n\s*setConfirmOpen\(true\);/);
+    assert.match(page, /setConfirmSubject\(subject\);\n\s*setRemoveKey\(removeKeyTicked\);\n\s*setSaveFor\(null\);\n\s*setConfirmOpen\(true\);/);
     assert.match(page, /\},\n\s*keyRemovalTicked\(listed \?\? \[\]\),\n\s*\);/);
     assert.match(page, /\},\n\s*keyRemovalTicked\(\[instance\]\),\n\s*\);/);
     assert.match(
@@ -547,7 +558,7 @@ describe("taking the key off the router before a delete", () => {
   it("reloads the list when a delete stopped after a removal may have cleared a key", () => {
     const page = readFileSync("src/app/sites/page.tsx", "utf8");
     assert.match(page, /if \(stop\.at === "delete" \|\| "unsaved" in stop\.stop\) handleInstanceSuccess\(\);\n\s*throw new Error\(/);
-    assert.match(page, /if \(!stop\) return;\n\s*if \(stop\.at === "removal" && stoppedUnsaved\(stop\)\) setSaveFor\(\(ids\) => \[\.\.\.ids, stop\.instanceId\]\);\n[^\n]*\n\s*reloadInstances\(\);\n\s*throw new Error\(/);
+    assert.match(page, /if \(!stop\) return;\n\s*setSaveFor\(stop\.at === "removal" && stoppedUnsaved\(stop\) \? stop\.instanceId : null\);\n[^\n]*\n\s*reloadInstances\(\);\n\s*throw new Error\(/);
     // Only keys this delete took off a router are told as removed.
     assert.match(page, /keyRemoved: t\("routerAccess\.keysRemovedSiteKept", \{ count: stop\.removed \}\),/);
   });
@@ -1361,7 +1372,7 @@ describe("the router setup panel's source", () => {
     const panel = readFileSync(PANEL, "utf8");
     assert.match(panel, /const managed = saved !== undefined && sshUserKind\(saved\) === "managed";/);
     assert.match(panel, /\{managed && \(\n\s*<Button\n\s*type="button"\n\s*variant="outline"\n\s*onClick=\{openRemoval\}/);
-    assert.match(panel, /const \{ stop \} = await removeRouterKey\(instanceId, removalUnsaved\);\n\s*if \(!stop\) return;\n\s*if \("unsaved" in stop\) \{\n\s*setRemovalUnsaved\(saveOffered\(stop\.unsaved\)\);\n\s*startOver\(ROW_REMOVAL_UNSAVED\);\n\s*\}\n\s*throw new Error\(removalStopText\(stop, /);
+    assert.match(panel, /const \{ stop \} = await removeRouterKey\(instanceId, removalUnsaved\);\n\s*if \(!stop\) return;\n\s*setRemovalUnsaved\("unsaved" in stop && saveOffered\(stop\.unsaved\)\);\n\s*if \("unsaved" in stop\) startOver\(ROW_REMOVAL_UNSAVED\);\n\s*throw new Error\(removalStopText\(stop, /);
     assert.match(panel, /description: t\.rich\(removalUnsaved \? "routerAccess\.removalUnsaved" : "routerAccess\.removeConfirm", \{/);
     assert.match(panel, /destructive: !removalUnsaved,\n\s*run: remove,/);
     // One reset per dialog: the panel's only where the manual key setup, which has its own, is not on screen.
@@ -1388,8 +1399,9 @@ describe("the router setup panel's source", () => {
     assert.match(panel, /confirmLabel: removalUnsaved \? t\("routerAccess\.saveNow"\) : t\("routerAccess\.remove"\),/);
     assert.match(panel, /step\.id === "save" \? unsavedText\(step\.failure, unsavedTexts\)/);
     const page = readFileSync("src/app/sites/page.tsx", "utf8");
-    assert.match(page, /const deleteLabel = removeKey && saveFor\.length > 0 \? t\("routerAccess\.saveAndDelete"\) : tc\("delete"\);/);
+    assert.match(page, /const deleteLabel = removeKey && saveFor !== null \? t\("routerAccess\.saveAndDelete"\) : tc\("delete"\);/);
     assert.equal(page.match(/confirmLabel: deleteLabel,/g)?.length, 2);
+    assert.match(page, /setSaveFor\(stoppedUnsaved\(stop\) \? subject\.id : null\);/);
   });
 
   it("shows no command block for a change the router already holds, under a title that claims no more", () => {
@@ -1473,6 +1485,7 @@ describe("the router setup's lines", () => {
     ["removeKey", ["user"]],
     ["removeKeys", ["user"]],
     ["removeUntick", []],
+    ["removeUntickUnsaved", []],
     ["saveAndDelete", []],
     ["saveFirst", []],
     ["saveNow", []],
