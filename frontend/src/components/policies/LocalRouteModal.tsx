@@ -1,449 +1,317 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
-import { VrfSelect } from "@/components/ui/vrf-select";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { InterfaceSelect } from "@/components/ui/interface-select";
-import { AlertCircle } from "lucide-react";
+import { useState, type FormEvent } from "react";
 import { useTranslations } from "next-intl";
-import { localRouteService, type LocalRouteCapabilitiesResponse, type LocalRouteRule } from "@/lib/api/local-route";
-import { lockedIdentity, modalIsEdit, modalWriteKind } from "@/lib/modal-mode";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { InterfaceSelect } from "@/components/ui/interface-select";
+import { Label } from "@/components/ui/label";
+import { MultiValueInput } from "@/components/ui/multi-value-input";
+import { NamedListSelect } from "@/components/ui/named-list-select";
+import { NumberField } from "@/components/ui/number-field";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { VrfSelect } from "@/components/ui/vrf-select";
 import {
-  localRouteDraftFrom,
-  nextRuleNumber,
-  submitLocalRouteCreate,
-  submitLocalRouteUpdate,
-  validateLocalRoute,
-  type LocalRouteDraft,
-} from "./local-route-form";
-import { apiClient } from "@/lib/api/client";
+  localRouteService,
+  type LocalRouteCapabilitiesResponse,
+  type LocalRouteRule,
+  type LocalRouteType,
+} from "@/lib/api/local-route";
+import {
+  localRouteRuleProblem,
+  NO_DRAFTS,
+  normalizeRuleForm,
+  PROBLEM_FIELD,
+  ruleFormFrom,
+  withDrafts,
+  type LocalRouteProblemKey,
+  type LocalRouteRuleDrafts,
+  type LocalRouteRuleForm,
+} from "@/lib/api/local-route-save-ops";
+import { caughtMessage } from "@/lib/api-error";
+import { lockedIdentity, modalIsEdit, modalWriteKind } from "@/lib/modal-mode";
+import { familyLabel } from "@/lib/rule-list";
+import type { SaveIssue } from "@/lib/save-issue";
+import { startingRuleForm, targetOptionId, targetOptions } from "./local-route-form";
+
+/** Example addresses per family, shown in the empty add boxes. */
+const EXAMPLES = {
+  ipv4: { source: ["192.0.2.10", "192.0.2.0/24"], destination: ["198.51.100.10", "198.51.100.0/24"] },
+  ipv6: { source: ["2001:db8::10", "2001:db8::/32"], destination: ["2001:db8:1::10", "2001:db8:1::/48"] },
+} as const;
 
 interface LocalRouteModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
-  ruleType: "ipv4" | "ipv6";
-  existing?: LocalRouteRule | null;
+  ruleType: LocalRouteType;
+  /** The rule being edited, or null to create one. */
+  existing: LocalRouteRule | null;
+  /** The family's rule numbers as loaded. */
+  ruleNumbers: number[];
+  capabilities: LocalRouteCapabilitiesResponse;
 }
 
+/** Create or edit a local route rule. The page remounts it per open. */
 export function LocalRouteModal({
   open,
   onOpenChange,
   onSuccess,
   ruleType,
   existing,
+  ruleNumbers,
+  capabilities,
 }: LocalRouteModalProps) {
   const t = useTranslations("localRoute");
+  const tr = useTranslations("routeRuleModal");
   const tc = useTranslations("common");
   const isEdit = modalIsEdit(existing);
-  const [loading, setLoading] = useState(false);
+  const type = familyLabel(ruleType);
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [interfaces, setInterfaces] = useState<string[]>([]);
-  const [capabilities, setCapabilities] = useState<LocalRouteCapabilitiesResponse | null>(null);
+  const [issue, setIssue] = useState<SaveIssue<LocalRouteProblemKey> | null>(null);
+  const [form, setForm] = useState<LocalRouteRuleForm>(() =>
+    existing ? ruleFormFrom(existing) : startingRuleForm(ruleNumbers, capabilities),
+  );
+  const [drafts, setDrafts] = useState<LocalRouteRuleDrafts>(NO_DRAFTS);
+  const [protocolByNumber, setProtocolByNumber] = useState(() => /^\d+$/.test(form.protocol));
+  const ruleNumber = lockedIdentity(existing, (r) => String(r.rule_number), form.rule_number);
 
-  // Form fields
-  const [ruleNumber, setRuleNumber] = useState(100);
+  const set = (patch: Partial<LocalRouteRuleForm>) => setForm((current) => ({ ...current, ...patch }));
 
-  const [source, setSource] = useState("");
-  const [destination, setDestination] = useState("");
-  const [inboundInterface, setInboundInterface] = useState("");
-  const [fwmark, setFwmark] = useState("");
-  const [protocol, setProtocol] = useState("");
-  const [sourcePort, setSourcePort] = useState("");
-  const [destinationPort, setDestinationPort] = useState("");
-  const [routingType, setRoutingType] = useState<"table" | "vrf">("table");
-  const [table, setTable] = useState("");
-  const [vrf, setVrf] = useState("");
-
-  useEffect(() => {
-    if (!open) return;
-    loadCapabilities();
-    loadInterfaces();
+  const handleSubmit = async (event: FormEvent) => {
+    event.preventDefault();
+    const saved = withDrafts(form, drafts);
+    const problem = localRouteRuleProblem(ruleType, existing, saved, capabilities, ruleNumbers);
+    setIssue(problem);
     setError(null);
-    if (existing) {
-      const d = localRouteDraftFrom(existing);
-      setRuleNumber(d.ruleNumber);
-      setSource(d.source);
-      setDestination(d.destination);
-      setInboundInterface(d.inboundInterface);
-      setFwmark(d.fwmark);
-      setProtocol(d.protocol);
-      setSourcePort(d.sourcePort);
-      setDestinationPort(d.destinationPort);
-      setRoutingType(d.routingType);
-      setTable(d.table);
-      setVrf(d.vrf);
-    } else {
-      resetForm();
-      localRouteService.getConfig().then((config) => {
-        const rules = ruleType === "ipv4" ? config.ipv4_rules : config.ipv6_rules;
-        setRuleNumber(nextRuleNumber(rules));
-      }).catch((err) => {
-        console.error("Error calculating rule number:", err);
-        setRuleNumber(100);
-      });
-    }
-  }, [open, existing, ruleType]);
-
-  const loadCapabilities = async () => {
-    try {
-      const caps = await localRouteService.getCapabilities();
-      setCapabilities(caps);
-    } catch (err) {
-      console.error("Error loading capabilities:", err);
-    }
-  };
-
-  const loadInterfaces = async () => {
-    const interfaceNames: string[] = [];
-
-    // Fetch ethernet interfaces
-    try {
-      const ethernetConfig = await apiClient.get<{ interfaces: Array<{ name: string }> }>("/vyos/ethernet/config");
-      interfaceNames.push(...ethernetConfig.interfaces.map(iface => iface.name));
-    } catch (err) {
-      console.error("Failed to load ethernet interfaces:", err);
-    }
-
-    // Fetch dummy interfaces
-    try {
-      const dummyConfig = await apiClient.get<{ interfaces: Array<{ name: string }> }>("/vyos/dummy/config");
-      interfaceNames.push(...dummyConfig.interfaces.map(iface => iface.name));
-    } catch (err) {
-      console.error("Failed to load dummy interfaces:", err);
-    }
-
-    // TODO: Add more interface types as they become available:
-    // - Bridge: /vyos/bridge/config
-    // - Bonding: /vyos/bonding/config
-    // - VTI: /vyos/vti/config
-    // - WireGuard: /vyos/wireguard/config
-    // etc.
-
-    setInterfaces(interfaceNames);
-  };
-
-  const resetForm = () => {
-    setSource("");
-    setDestination("");
-    setInboundInterface("");
-    setFwmark("");
-    setProtocol("");
-    setSourcePort("");
-    setDestinationPort("");
-    setRoutingType("table");
-    setTable("");
-    setVrf("");
-    setError(null);
-  };
-
-  // Handle routing type change - clear the other field
-  const handleRoutingTypeChange = (type: "table" | "vrf") => {
-    setRoutingType(type);
-    if (type === "table") {
-      setVrf("");
-    } else {
-      setTable("");
-    }
-  };
-
-  const handleClose = () => {
-    resetForm();
-    onOpenChange(false);
-  };
-
-  const collectDraft = (): LocalRouteDraft => ({
-    ruleNumber,
-    source,
-    destination,
-    inboundInterface,
-    fwmark,
-    protocol,
-    sourcePort,
-    destinationPort,
-    routingType,
-    table,
-    vrf,
-  });
-
-  const handleSubmit = async () => {
-    const draft = collectDraft();
-    const validationError = validateLocalRoute(draft, ruleType);
-    if (validationError) {
-      setError(t(`validation.${validationError.key}`, "values" in validationError ? validationError.values : undefined));
-      return;
-    }
-
+    if (problem) return;
+    // The write target is the stored rule number on edit, never the form.
     const write = modalWriteKind(existing ? { name: String(existing.rule_number) } : null);
-    setLoading(true);
-    setError(null);
+    const target = write.kind === "update" ? Number(write.name) : Number(normalizeRuleForm(saved).rule_number);
+    setSaving(true);
     try {
-      const result =
-        write.kind === "update" && existing
-          ? await submitLocalRouteUpdate(existing, draft, ruleType)
-          : await submitLocalRouteCreate(draft, ruleType);
-      if (result && result.success === false) {
-        setError(result.error || tc("operationFailed"));
-        return;
-      }
-      onOpenChange(false);
-      onSuccess();
+      await localRouteService.saveRule(ruleType, target, existing, saved);
     } catch (err) {
-      setError(err instanceof Error ? err.message : isEdit ? t("modal.updateFailed") : t("modal.createFailed"));
+      setError(caughtMessage(err, isEdit ? t("modal.updateFailed") : t("modal.createFailed")));
+      return;
     } finally {
-      setLoading(false);
+      setSaving(false);
     }
+    onOpenChange(false);
+    onSuccess();
+  };
+
+  const handleOpenChange = (next: boolean) => {
+    if (!next && saving) return;
+    onOpenChange(next);
+  };
+
+  const fieldError = (field: (typeof PROBLEM_FIELD)[LocalRouteProblemKey]) => (
+    <FormErrorLine
+      message={issue && PROBLEM_FIELD[issue.problem] === field ? t(`errors.${issue.problem}`, issue.params) : null}
+    />
+  );
+
+  const sideFields = (side: "source" | "destination") => {
+    const [first, second] = EXAMPLES[ruleType][side];
+    const addresses = `${side}_addresses` as const;
+    const port = `${side}_port` as const;
+    return (
+      <div className="grid grid-cols-3 gap-4">
+        <div className="col-span-2 space-y-2">
+          <MultiValueInput
+            id={`lr-${side}`}
+            label={t(`modal.${side}Addresses`)}
+            values={form[addresses]}
+            onChange={(values) => set({ [addresses]: values })}
+            draft={drafts[addresses]}
+            onDraftChange={(draft) => setDrafts((current) => ({ ...current, [addresses]: draft }))}
+            placeholder={t("modal.exampleOr", { first, second })}
+            disabled={saving}
+          />
+          {fieldError(addresses)}
+        </div>
+        <div className="space-y-2">
+          <NumberField
+            id={`lr-${side}-port`}
+            label={t(`modal.${side}Port`)}
+            value={form[port]}
+            onChange={(value) => set({ [port]: value })}
+            range={capabilities.ranges.port}
+          />
+          {fieldError(port)}
+        </div>
+      </div>
+    );
+  };
+
+  const options = targetOptions(capabilities, existing);
+  const targetLabel = (option: (typeof options)[number]) => {
+    if (option.target === "vrf") return tc("vrf");
+    if (option.target === "tableNumber") return tr("actions.customTable");
+    return option.table === "main" ? tr("actions.mainTable") : option.table;
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>{isEdit ? t("modal.editTitle", { type: ruleType.toUpperCase(), number: lockedIdentity(existing, (r) => String(r.rule_number), String(ruleNumber)).value }) : t("modal.createTitle", { type: ruleType.toUpperCase() })}</DialogTitle>
+          <DialogTitle>
+            {isEdit ? t("modal.editTitle", { type, number: ruleNumber.value }) : t("modal.createTitle", { type })}
+          </DialogTitle>
           <DialogDescription>
-            {isEdit ? t("modal.editDescription", { number: String(existing.rule_number) }) : t("modal.createDescription", { type: ruleType.toUpperCase() })}
+            {isEdit ? t("modal.editDescription", { number: ruleNumber.value }) : t("modal.createDescription", { type })}
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4 py-4">
-          {/* Rule Number */}
-          <div className="space-y-2">
-            <Label htmlFor="rule-number">{t("modal.ruleNumber")}</Label>
-            <Input
-              id="rule-number"
-              type="number"
-              value={ruleNumber}
-              disabled
-              className="bg-muted"
-            />
-            <p className="text-xs text-muted-foreground">
-              {t("modal.autoCalculated")}
-            </p>
-          </div>
-
-          {/* Source */}
-          <div className="space-y-2">
-            <Label htmlFor="source">{t("modal.sourceLabel")}</Label>
-            <Input
-              id="source"
-              value={source}
-              onChange={(e) => setSource(e.target.value)}
-              placeholder={ruleType === "ipv4" ? t("modal.exampleOr", { first: "192.168.1.0/24", second: "10.0.0.1" }) : t("modal.example", { value: "2001:db8::/32" })}
-              disabled={loading}
-            />
-            <p className="text-xs text-muted-foreground">
-              {t("modal.sourceHelp")}
-            </p>
-          </div>
-
-          {/* Destination */}
-          <div className="space-y-2">
-            <Label htmlFor="destination">{t("modal.destinationLabel")}</Label>
-            <Input
-              id="destination"
-              value={destination}
-              onChange={(e) => setDestination(e.target.value)}
-              placeholder={ruleType === "ipv4" ? t("modal.exampleOr", { first: "172.16.0.0/16", second: "8.8.8.8" }) : t("modal.example", { value: "2001:4860::/32" })}
-              disabled={loading}
-            />
-            <p className="text-xs text-muted-foreground">
-              {t("modal.destinationHelp")}
-            </p>
-          </div>
-
-          {/* Inbound Interface */}
-          <div className="space-y-2">
-            <Label htmlFor="inbound-interface">{t("modal.inboundInterface")}</Label>
-            <InterfaceSelect
-              value={inboundInterface || "__none__"}
-              onValueChange={setInboundInterface}
-              disabled={loading}
-              id="inbound-interface"
-              interfaces={interfaces.map((n) => ({ name: n, type: "", description: null }))}
-              noneOption={{ label: tc("none"), value: "__none__" }}
-              placeholder={t("modal.selectInterface")}
-            />
-            <p className="text-xs text-muted-foreground">
-              {t("modal.interfaceHelp")}
-            </p>
-          </div>
-
-          {capabilities?.features.protocol_matching?.supported !== false && (
+        <form noValidate onSubmit={handleSubmit} className="min-w-0 space-y-4">
+          <fieldset disabled={saving} className="min-w-0 space-y-4">
             <div className="space-y-2">
-              <Label htmlFor="protocol">{t("modal.protocol")}</Label>
-              <Input
-                id="protocol"
-                value={protocol}
-                onChange={(e) => setProtocol(e.target.value)}
-                placeholder={t("modal.protocolPlaceholder")}
-                disabled={loading}
+              <NumberField
+                id="lr-rule-number"
+                label={t("modal.ruleNumber")}
+                value={ruleNumber.value}
+                onChange={(value) => set({ rule_number: value })}
+                range={capabilities.ranges.rule}
+                disabled={ruleNumber.disabled}
+                inputClassName={ruleNumber.disabled ? "bg-muted" : undefined}
               />
-              <p className="text-xs text-muted-foreground">
-                {t("modal.protocolHelp")}
-              </p>
+              {fieldError("rule_number")}
             </div>
-          )}
 
-          {capabilities?.features.source_port_matching?.supported !== false && (
-            <div className="space-y-2">
-              <Label htmlFor="source-port">{t("modal.sourcePort")}</Label>
-              <Input
-                id="source-port"
-                type="number"
-                min={1}
-                max={65535}
-                value={sourcePort}
-                onChange={(e) => setSourcePort(e.target.value)}
-                placeholder="1-65535"
-                disabled={loading}
-              />
-            </div>
-          )}
+            {sideFields("source")}
+            {sideFields("destination")}
 
-          {capabilities?.features.destination_port_matching?.supported !== false && (
-            <div className="space-y-2">
-              <Label htmlFor="destination-port">{t("modal.destinationPort")}</Label>
-              <Input
-                id="destination-port"
-                type="number"
-                min={1}
-                max={65535}
-                value={destinationPort}
-                onChange={(e) => setDestinationPort(e.target.value)}
-                placeholder="1-65535"
-                disabled={loading}
-              />
-            </div>
-          )}
-
-          {capabilities?.features.fwmark_matching?.supported !== false && (
-            <div className="space-y-2">
-              <Label htmlFor="fwmark">{t("modal.fwmark")}</Label>
-              <Input
-                id="fwmark"
-                type="number"
-                min={1}
-                max={2147483647}
-                value={fwmark}
-                onChange={(e) => setFwmark(e.target.value)}
-                placeholder="1-2147483647"
-                disabled={loading}
-              />
-              <p className="text-xs text-muted-foreground">
-                {t("modal.fwmarkHelp")}
-              </p>
-            </div>
-          )}
-
-          {/* Routing Selection - Table or VRF */}
-          <div className="space-y-3 border border-border rounded-lg p-4">
-            <Label>{t("modal.routingDestination")} *</Label>
-
-            {/* Radio buttons for selection */}
-            <div className="flex items-center gap-6">
-              <div className="flex items-center gap-2">
-                <input
-                  type="radio"
-                  id="routing-table"
-                  checked={routingType === "table"}
-                  onChange={() => handleRoutingTypeChange("table")}
-                  disabled={loading}
-                  className="h-4 w-4"
-                />
-                <Label htmlFor="routing-table" className="font-normal cursor-pointer">
-                  {t("modal.routingTable")}
-                </Label>
-              </div>
-
-              {capabilities?.features.vrf_support.supported && (
-                <div className="flex items-center gap-2">
-                  <input
-                    type="radio"
-                    id="routing-vrf"
-                    checked={routingType === "vrf"}
-                    onChange={() => handleRoutingTypeChange("vrf")}
-                    disabled={loading}
-                    className="h-4 w-4"
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-2">
+                {protocolByNumber ? (
+                  <NumberField
+                    id="lr-protocol"
+                    label={t("page.colProtocol")}
+                    value={form.protocol}
+                    onChange={(value) => set({ protocol: value })}
+                    range={capabilities.ranges.protocol}
                   />
-                  <Label htmlFor="routing-vrf" className="font-normal cursor-pointer">
-                    {t("modal.vrfInstance")}
+                ) : (
+                  <>
+                    <Label htmlFor="lr-protocol">{t("page.colProtocol")}</Label>
+                    <NamedListSelect
+                      id="lr-protocol"
+                      value={form.protocol}
+                      names={capabilities.values.protocols}
+                      onValueChange={(value) => set({ protocol: value })}
+                      disabled={saving}
+                    />
+                  </>
+                )}
+                <div className="flex items-center space-x-2">
+                  <Checkbox
+                    id="lr-protocol-by-number"
+                    checked={protocolByNumber}
+                    onCheckedChange={(checked) => {
+                      setProtocolByNumber(checked === true);
+                      set({ protocol: "" });
+                    }}
+                    disabled={saving}
+                  />
+                  <Label htmlFor="lr-protocol-by-number" className="text-sm font-normal cursor-pointer">
+                    {tr("protocol.byNumber")}
                   </Label>
                 </div>
-              )}
+                {fieldError("protocol")}
+              </div>
+
+              <div className="space-y-2">
+                <NumberField
+                  id="lr-fwmark"
+                  label={t("page.colFwmark")}
+                  value={form.fwmark}
+                  onChange={(value) => set({ fwmark: value })}
+                  range={capabilities.ranges.fwmark}
+                />
+                {fieldError("fwmark")}
+              </div>
             </div>
 
-            {/* Conditionally show table or VRF input */}
-            {routingType === "table" ? (
+            <div className="space-y-2">
+              <Label htmlFor="lr-inbound-interface">{t("modal.inboundInterface")}</Label>
+              <InterfaceSelect
+                id="lr-inbound-interface"
+                value={form.inbound_interface}
+                onValueChange={(value) => set({ inbound_interface: value })}
+                noneOption={{ label: tc("none"), value: "" }}
+                disabled={saving}
+              />
+            </div>
+            {fieldError("match")}
+
+            <div className="space-y-2">
+              <p id="lr-target-label" className="text-sm font-medium leading-none">
+                {t("modal.routingDestination")} *
+              </p>
+              <RadioGroup
+                aria-labelledby="lr-target-label"
+                value={targetOptionId(form)}
+                onValueChange={(id) => {
+                  const option = options.find((candidate) => candidate.id === id);
+                  if (option) set({ target: option.target, table: option.table, vrf: "" });
+                }}
+                disabled={saving}
+              >
+                {options.map((option) => (
+                  <div key={option.id} className="flex items-center space-x-2">
+                    <RadioGroupItem value={option.id} id={`lr-target-${option.id}`} />
+                    <Label htmlFor={`lr-target-${option.id}`} className="font-normal cursor-pointer">
+                      {targetLabel(option)}
+                    </Label>
+                  </div>
+                ))}
+              </RadioGroup>
+              {fieldError("target")}
+            </div>
+
+            {form.target === "tableNumber" && (
               <div className="space-y-2">
-                <Input
-                  id="table"
-                  value={table}
-                  onChange={(e) => setTable(e.target.value)}
-                  placeholder={t("modal.tablePlaceholder")}
-                  disabled={loading}
+                <NumberField
+                  id="lr-table"
+                  label={tr("actions.customTable")}
+                  value={form.table}
+                  onChange={(value) => set({ table: value })}
+                  range={capabilities.ranges.table}
                 />
-                <p className="text-xs text-muted-foreground">
-                  {t("modal.tableHelp")}
-                </p>
-              </div>
-            ) : (
-              <div className="space-y-2">
-                <VrfSelect
-                  id="vrf"
-                  value={vrf}
-                  onValueChange={setVrf}
-                  disabled={loading}
-                  includeNone={false}
-                  placeholder={t("modal.selectVrf")}
-                  extraOptions={[{ label: tc("default"), value: "default" }]}
-                />
-                <p className="text-xs text-muted-foreground">
-                  {t("modal.vrfHelp")}
-                </p>
+                {fieldError("table")}
               </div>
             )}
-          </div>
 
-          {/* Info Box */}
-          <div className="rounded-lg bg-blue-500/10 border border-blue-500/20 p-3">
-            <div className="flex gap-2">
-              <AlertCircle className="h-5 w-5 text-blue-500 shrink-0 mt-0.5" />
-              <div className="text-sm text-muted-foreground">
-                <p className="font-medium text-foreground mb-1">{t("modal.infoTitle")}</p>
-                <ul className="space-y-1 text-xs">
-                  <li>• {t("modal.infoMatch")}</li>
-                  <li>• {t("modal.infoTableOrVrf")}</li>
-                  {capabilities?.features.vrf_support.supported ? (
-                    <li>• {t("modal.infoVrfAvailable")}</li>
-                  ) : (
-                    <li>• {t("modal.infoVrfUnsupported")}</li>
-                  )}
-                  <li>• {t("modal.infoTraffic")}</li>
-                  <li>• {t("modal.infoOrder")}</li>
-                </ul>
+            {form.target === "vrf" && (
+              <div className="space-y-2">
+                <Label htmlFor="lr-vrf">{tc("vrf")}</Label>
+                <VrfSelect
+                  id="lr-vrf"
+                  value={form.vrf}
+                  onValueChange={(value) => set({ vrf: value })}
+                  extraOptions={[{ label: tc("default"), value: "default" }]}
+                  disabled={saving}
+                />
+                {fieldError("vrf")}
               </div>
-            </div>
-          </div>
-        </div>
+            )}
+          </fieldset>
 
-        {error && (
-          <div className="bg-destructive/10 border border-destructive/20 rounded-lg p-3 flex items-start gap-2">
-            <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-            <p className="text-sm text-destructive">{error}</p>
-          </div>
-        )}
+          <FormErrorLine message={error} />
 
-        <DialogFooter>
-          <Button variant="outline" onClick={handleClose} disabled={loading}>
-            {tc("cancel")}
-          </Button>
-          <Button onClick={handleSubmit} disabled={loading}>
-            {loading ? (isEdit ? tc("saving") : tc("creating")) : isEdit ? tc("saveChanges") : t("modal.createRule")}
-          </Button>
-        </DialogFooter>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>
+              {tc("cancel")}
+            </Button>
+            <Button type="submit" disabled={saving}>
+              {saving ? tc("saving") : isEdit ? tc("saveChanges") : t("page.createRule")}
+            </Button>
+          </DialogFooter>
+        </form>
       </DialogContent>
     </Dialog>
   );

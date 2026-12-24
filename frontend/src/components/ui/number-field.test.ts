@@ -34,6 +34,7 @@ const FIELD_CALLERS = [
   "src/components/service/router-advert/RouterAdvertInterfaceModal.tsx",
   "src/components/high-availability/HaSectionFields.tsx",
   "src/components/network/EthernetSubInterfaceFields.tsx",
+  "src/components/policies/LocalRouteModal.tsx",
   "src/components/policies/RouteRuleModal.tsx",
   "src/components/policies/RouteMapRuleFields.tsx",
   "src/components/policies/RouteMapEvpnSections.tsx",
@@ -242,7 +243,7 @@ describe("shared whole-number normalizer", () => {
   const CALLERS = [
     "router-advert", "openfabric", "high-availability", "tftp-server", "ssh",
     "pim", "pim6", "nhrp", "vrf-rpki", "nat64", "ospf", "ospfv3", "isis", "qos",
-    "access-list", "babel", "conntrack-sync", "console-server", "dhcpv6-server", "dns-forwarding", "mpls",
+    "access-list", "babel", "conntrack-sync", "local-route", "console-server", "dhcpv6-server", "dns-forwarding", "mpls",
     "prefix-list", "snmp", "traffic-engineering", "vpp", "bgp",
   ].map((name) => `src/lib/api/${name}-save-ops.ts`).concat("src/lib/api/bgp-ranges.ts");
 

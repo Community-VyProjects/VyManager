@@ -197,7 +197,8 @@ export const configSources: ConfigSourceDefinition[] = [
     id: "local-route",
     feature: "Policies",
     hrefBase: "/policies/local-route",
-    fetch: () => localRouteService.getConfig(),
+    // Only the rules are config; the totals are counts.
+    fetch: () => localRouteService.getConfig().then(({ ipv4_rules, ipv6_rules }) => ({ ipv4_rules, ipv6_rules })),
     hrefParams: (path) =>
       path.join(".").includes("ipv6") ? { section: "ipv6" } : { section: "ipv4" },
   },

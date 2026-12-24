@@ -1,113 +1,85 @@
 import { apiClient } from "./client";
-import { VyOSResponse } from "@/lib/types/api";
+import { throwIfFailed } from "@/lib/api-error";
+import type { VyOSResponse } from "@/lib/types/api";
+import type { NumberRange } from "@/lib/validators/number-range";
+import { ruleDeleteOps, ruleSaveOps, type LocalRouteRuleForm } from "./local-route-save-ops";
 
 // ============================================================================
-// TypeScript Interfaces
+// Config read (GET /vyos/local-route/config)
 // ============================================================================
+
+export type LocalRouteType = "ipv4" | "ipv6";
 
 export interface LocalRouteRule {
   rule_number: number;
-  source?: string | null;
-  destination?: string | null;
-  inbound_interface?: string | null;
-  fwmark?: string | null;
-  protocol?: string | null;
-  source_port?: string | null;
-  destination_port?: string | null;
-  table?: string | null;
-  vrf?: string | null;
+  source_addresses: string[];
+  destination_addresses: string[];
+  inbound_interface: string | null;
+  fwmark: string | null;
+  protocol: string | null;
+  source_port: string | null;
+  destination_port: string | null;
+  table: string | null;
+  /** 1.5 only; null on 1.4. */
+  vrf: string | null;
 }
 
-export interface LocalRouteConfigResponse {
+interface LocalRouteConfigResponse {
   ipv4_rules: LocalRouteRule[];
   ipv6_rules: LocalRouteRule[];
   total_ipv4: number;
   total_ipv6: number;
 }
 
+// ============================================================================
+// Capabilities (GET /vyos/local-route/capabilities)
+// ============================================================================
+
+/** The val_help bounds the capabilities carry. */
+type LocalRouteRangeKey = "rule" | "fwmark" | "protocol" | "port" | "table";
+
 export interface LocalRouteCapabilitiesResponse {
   version: string;
   features: {
-    ipv4_local_route: {
-      supported: boolean;
-      description: string;
-    };
-    ipv6_local_route: {
-      supported: boolean;
-      description: string;
-    };
-    source_matching: {
-      supported: boolean;
-      description: string;
-    };
-    destination_matching: {
-      supported: boolean;
-      description: string;
-    };
-    inbound_interface_matching: {
-      supported: boolean;
-      description: string;
-    };
-    fwmark_matching?: {
-      supported: boolean;
-      description: string;
-      min?: number;
-      max?: number;
-    };
-    protocol_matching?: {
-      supported: boolean;
-      description: string;
-    };
-    source_port_matching?: {
-      supported: boolean;
-      description: string;
-      min?: number;
-      max?: number;
-    };
-    destination_port_matching?: {
-      supported: boolean;
-      description: string;
-      min?: number;
-      max?: number;
-    };
-    routing_table_selection: {
-      supported: boolean;
-      description: string;
-    };
-    vrf_support: {
-      supported: boolean;
-      description: string;
-    };
+    ipv4_local_route: { supported: boolean };
+    ipv6_local_route: { supported: boolean };
+    vrf_support: { supported: boolean };
   };
-  device_name?: string;
+  values: {
+    protocols: string[];
+    /** Table names `set table` takes beside a number. */
+    tables: string[];
+  };
+  ranges: Record<LocalRouteRangeKey, NumberRange>;
 }
+
+// ============================================================================
+// Batch (POST /vyos/local-route/batch)
+// ============================================================================
 
 export interface LocalRouteBatchOperation {
   op: string;
   value?: string;
 }
 
+/** One commit on one rule. */
 export interface LocalRouteBatchRequest {
+  rule_type: LocalRouteType;
   rule_number: number;
-  rule_type: string;  // 'ipv4' or 'ipv6'
   operations: LocalRouteBatchOperation[];
 }
+
+const NO_CHANGES: VyOSResponse = { success: true };
 
 // ============================================================================
 // API Service
 // ============================================================================
 
-export class LocalRouteService {
-  /**
-   * Get capabilities based on VyOS version
-   */
+class LocalRouteService {
   async getCapabilities(): Promise<LocalRouteCapabilitiesResponse> {
     return apiClient.get<LocalRouteCapabilitiesResponse>("/vyos/local-route/capabilities");
   }
 
-  /**
-   * Get all local route configurations
-   */
   async getConfig(refresh: boolean = false): Promise<LocalRouteConfigResponse> {
     return apiClient.get<LocalRouteConfigResponse>("/vyos/local-route/config", {
       refresh: refresh.toString(),
@@ -115,276 +87,44 @@ export class LocalRouteService {
   }
 
   /**
-   * Refresh the cached configuration
-   */
-  async refreshConfig(): Promise<VyOSResponse> {
-    return apiClient.post("/vyos/config/refresh");
-  }
-
-  /**
-   * Execute batch operations
+   * Commit one batch; a rejected commit throws its error as an ApiError. An
+   * empty op list has nothing to send, so no POST is made.
    */
   async batchConfigure(request: LocalRouteBatchRequest): Promise<VyOSResponse> {
-    const result = await apiClient.post<VyOSResponse>("/vyos/local-route/batch", request);
-    await this.refreshConfig();
-    return result;
+    if (request.operations.length === 0) return NO_CHANGES;
+    return throwIfFailed(await apiClient.post<VyOSResponse>("/vyos/local-route/batch", request));
   }
 
-  /**
-   * Reorder rules
-   */
-  async reorderRules(
-    ruleType: string,
-    rules: Array<{ old_number: number; new_number: number; rule_data: LocalRouteRule }>
-  ): Promise<VyOSResponse> {
-    const result = await apiClient.post<VyOSResponse>("/vyos/local-route/reorder", {
-      rule_type: ruleType,
-      rules,
-    });
-    await this.refreshConfig();
-    return result;
-  }
-
-  /**
-   * Helper: Create a new rule
-   */
-  async createRule(
+  /** Create a rule (original null) or edit one: only changed leaves are sent. */
+  async saveRule(
+    ruleType: LocalRouteType,
     ruleNumber: number,
-    ruleType: string,
-    config: Partial<LocalRouteRule>
+    original: LocalRouteRule | null,
+    form: LocalRouteRuleForm,
   ): Promise<VyOSResponse> {
-    const operations: LocalRouteBatchOperation[] = [];
-
-    // Create rule
-    operations.push({
-      op: ruleType === "ipv4" ? "set_local_route_rule" : "set_local_route6_rule"
-    });
-
-    // Set source
-    if (config.source) {
-      operations.push({
-        op: ruleType === "ipv4" ? "set_local_route_rule_source" : "set_local_route6_rule_source",
-        value: config.source
-      });
-    }
-
-    // Set destination
-    if (config.destination) {
-      operations.push({
-        op: ruleType === "ipv4" ? "set_local_route_rule_destination" : "set_local_route6_rule_destination",
-        value: config.destination
-      });
-    }
-
-    // Set inbound interface
-    if (config.inbound_interface) {
-      operations.push({
-        op: ruleType === "ipv4" ? "set_local_route_rule_inbound_interface" : "set_local_route6_rule_inbound_interface",
-        value: config.inbound_interface
-      });
-    }
-
-    if (config.fwmark) {
-      operations.push({
-        op: ruleType === "ipv4" ? "set_local_route_rule_fwmark" : "set_local_route6_rule_fwmark",
-        value: config.fwmark
-      });
-    }
-
-    if (config.protocol) {
-      operations.push({
-        op: ruleType === "ipv4" ? "set_local_route_rule_protocol" : "set_local_route6_rule_protocol",
-        value: config.protocol
-      });
-    }
-
-    if (config.source_port) {
-      operations.push({
-        op: ruleType === "ipv4" ? "set_local_route_rule_source_port" : "set_local_route6_rule_source_port",
-        value: config.source_port
-      });
-    }
-
-    if (config.destination_port) {
-      operations.push({
-        op: ruleType === "ipv4" ? "set_local_route_rule_destination_port" : "set_local_route6_rule_destination_port",
-        value: config.destination_port
-      });
-    }
-
-    // Set table (required - unless VRF is set)
-    if (config.table) {
-      operations.push({
-        op: ruleType === "ipv4" ? "set_local_route_rule_set_table" : "set_local_route6_rule_set_table",
-        value: config.table
-      });
-    }
-
-    // Set VRF (VyOS 1.5+ only)
-    if (config.vrf) {
-      operations.push({
-        op: ruleType === "ipv4" ? "set_local_route_rule_set_vrf" : "set_local_route6_rule_set_vrf",
-        value: config.vrf
-      });
-    }
-
     return this.batchConfigure({
-      rule_number: ruleNumber,
       rule_type: ruleType,
-      operations,
+      rule_number: ruleNumber,
+      operations: ruleSaveOps(ruleType, original, form),
     });
   }
 
-  /**
-   * Helper: Update an existing rule
-   */
-  async updateRule(
-    ruleNumber: number,
-    ruleType: string,
-    config: Partial<LocalRouteRule>
-  ): Promise<VyOSResponse> {
-    const operations: LocalRouteBatchOperation[] = [];
-
-    // IMPORTANT: Process deletes FIRST, then sets
-    // This ensures VyOS properly removes fields before setting new values
-
-    // Delete operations first
-    if (config.source !== undefined && !config.source) {
-      operations.push({
-        op: ruleType === "ipv4" ? "delete_local_route_rule_source" : "delete_local_route6_rule_source"
-      });
-    }
-
-    if (config.destination !== undefined && !config.destination) {
-      operations.push({
-        op: ruleType === "ipv4" ? "delete_local_route_rule_destination" : "delete_local_route6_rule_destination"
-      });
-    }
-
-    if (config.inbound_interface !== undefined && !config.inbound_interface) {
-      operations.push({
-        op: ruleType === "ipv4" ? "delete_local_route_rule_inbound_interface" : "delete_local_route6_rule_inbound_interface"
-      });
-    }
-
-    if (config.fwmark !== undefined && !config.fwmark) {
-      operations.push({
-        op: ruleType === "ipv4" ? "delete_local_route_rule_fwmark" : "delete_local_route6_rule_fwmark"
-      });
-    }
-
-    if (config.protocol !== undefined && !config.protocol) {
-      operations.push({
-        op: ruleType === "ipv4" ? "delete_local_route_rule_protocol" : "delete_local_route6_rule_protocol"
-      });
-    }
-
-    if (config.source_port !== undefined && !config.source_port) {
-      operations.push({
-        op: ruleType === "ipv4" ? "delete_local_route_rule_source_port" : "delete_local_route6_rule_source_port"
-      });
-    }
-
-    if (config.destination_port !== undefined && !config.destination_port) {
-      operations.push({
-        op: ruleType === "ipv4" ? "delete_local_route_rule_destination_port" : "delete_local_route6_rule_destination_port"
-      });
-    }
-
-    if (config.vrf !== undefined && !config.vrf) {
-      operations.push({
-        op: ruleType === "ipv4" ? "delete_local_route_rule_set_vrf" : "delete_local_route6_rule_set_vrf"
-      });
-    }
-
-    // Set operations after deletes
-    if (config.source !== undefined && config.source) {
-      operations.push({
-        op: ruleType === "ipv4" ? "set_local_route_rule_source" : "set_local_route6_rule_source",
-        value: config.source
-      });
-    }
-
-    if (config.destination !== undefined && config.destination) {
-      operations.push({
-        op: ruleType === "ipv4" ? "set_local_route_rule_destination" : "set_local_route6_rule_destination",
-        value: config.destination
-      });
-    }
-
-    if (config.inbound_interface !== undefined && config.inbound_interface) {
-      operations.push({
-        op: ruleType === "ipv4" ? "set_local_route_rule_inbound_interface" : "set_local_route6_rule_inbound_interface",
-        value: config.inbound_interface
-      });
-    }
-
-    if (config.fwmark !== undefined && config.fwmark) {
-      operations.push({
-        op: ruleType === "ipv4" ? "set_local_route_rule_fwmark" : "set_local_route6_rule_fwmark",
-        value: config.fwmark
-      });
-    }
-
-    if (config.protocol !== undefined && config.protocol) {
-      operations.push({
-        op: ruleType === "ipv4" ? "set_local_route_rule_protocol" : "set_local_route6_rule_protocol",
-        value: config.protocol
-      });
-    }
-
-    if (config.source_port !== undefined && config.source_port) {
-      operations.push({
-        op: ruleType === "ipv4" ? "set_local_route_rule_source_port" : "set_local_route6_rule_source_port",
-        value: config.source_port
-      });
-    }
-
-    if (config.destination_port !== undefined && config.destination_port) {
-      operations.push({
-        op: ruleType === "ipv4" ? "set_local_route_rule_destination_port" : "set_local_route6_rule_destination_port",
-        value: config.destination_port
-      });
-    }
-
-    if (config.table !== undefined && config.table) {
-      operations.push({
-        op: ruleType === "ipv4" ? "set_local_route_rule_set_table" : "set_local_route6_rule_set_table",
-        value: config.table
-      });
-    }
-
-    if (config.vrf !== undefined && config.vrf) {
-      operations.push({
-        op: ruleType === "ipv4" ? "set_local_route_rule_set_vrf" : "set_local_route6_rule_set_vrf",
-        value: config.vrf
-      });
-    }
-
+  async deleteRule(ruleType: LocalRouteType, ruleNumber: number): Promise<VyOSResponse> {
     return this.batchConfigure({
-      rule_number: ruleNumber,
       rule_type: ruleType,
-      operations,
+      rule_number: ruleNumber,
+      operations: ruleDeleteOps(ruleType),
     });
   }
 
-  /**
-   * Helper: Delete a rule
-   */
-  async deleteRule(
-    ruleNumber: number,
-    ruleType: string
-  ): Promise<VyOSResponse> {
-    const operations: LocalRouteBatchOperation[] = [];
-    operations.push({
-      op: ruleType === "ipv4" ? "delete_local_route_rule" : "delete_local_route6_rule"
-    });
-
-    return this.batchConfigure({
-      rule_number: ruleNumber,
-      rule_type: ruleType,
-      operations,
-    });
+  /** New order of every rule of the family; a rejected commit throws. */
+  async reorderRules(ruleType: LocalRouteType, ruleNumbers: number[]): Promise<VyOSResponse> {
+    return throwIfFailed(
+      await apiClient.post<VyOSResponse>("/vyos/local-route/reorder", {
+        rule_type: ruleType,
+        rule_numbers: ruleNumbers,
+      }),
+    );
   }
 }
 

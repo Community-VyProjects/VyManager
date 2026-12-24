@@ -3,12 +3,11 @@
 validateTmplPath: ``policy {local-route,local-route6} rule N set vrf`` is
 INVALID on 1.4.3 and VALID on 1.5, while ``set table`` is VALID on both.
 The ``set vrf`` path methods live on the 1.5 subclass, the shared class is
-the 1.4 mapper, capabilities read ``versioned_nodes()``, and the modal hides
-the VRF choice from the capability.
+the 1.4 mapper and capabilities read ``versioned_nodes()``. The screen offers the
+VRF target from that capability (local-route-save-ops.test.ts).
 """
 
 import inspect
-import re
 from pathlib import Path
 
 import pytest
@@ -21,7 +20,6 @@ from vyos_mappers.local_route.local_route_versions import get_local_route_mapper
 from vyos_mappers.local_route.local_route_versions.v1_5 import LocalRouteMapperV1_5
 
 REPO = Path(__file__).resolve().parents[2]
-MODAL = REPO / "frontend/src/components/policies/LocalRouteModal.tsx"
 VERSIONS = REPO / "backend/vyos_mappers/local_route/local_route_versions"
 
 VRF = "blue"
@@ -215,19 +213,3 @@ def test_default_vrf_is_sent():
     builder = LocalRouteBatchBuilder(version="1.5")
     builder.set_local_route_rule_set_vrf(10, "default")
     assert _ops(builder) == [("set", ["policy", "local-route", "rule", "10", "set", "vrf", "default"])]
-
-
-# ---------------------------------------------------------------------------
-# Frontend: VRF choice follows the capability
-# ---------------------------------------------------------------------------
-
-
-def test_modal_gates_vrf_choice_on_capability():
-    text = MODAL.read_text()
-    gated = re.search(
-        r"\{capabilities\?\.features\.vrf_support\.supported && \(\s*<div[^>]*>\s*"
-        r'<input\s+type="radio"\s+id="routing-vrf"',
-        text,
-    )
-    assert gated, "VRF radio is not gated on vrf_support"
-    assert text.count('id="routing-vrf"') == 1
