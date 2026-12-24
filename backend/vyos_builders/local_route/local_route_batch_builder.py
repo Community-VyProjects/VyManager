@@ -124,7 +124,7 @@ class LocalRouteBatchBuilder(BatchBuilder):
         self, rule_number: int, source: str
     ) -> "LocalRouteBatchBuilder":
         """Delete one IPv4 source address or prefix."""
-        return self.add_delete(self.m.get_local_route_rule_source(rule_number, source))
+        return self.add_delete(self.m.get_local_route_rule_source(rule_number, word("source", source)))
 
     def delete_local_route_rule_source_node(self, rule_number: int) -> "LocalRouteBatchBuilder":
         """Delete the whole IPv4 source match, addresses and port.
@@ -156,7 +156,7 @@ class LocalRouteBatchBuilder(BatchBuilder):
         self, rule_number: int, destination: str
     ) -> "LocalRouteBatchBuilder":
         """Delete one IPv4 destination address or prefix."""
-        return self.add_delete(self.m.get_local_route_rule_destination(rule_number, destination))
+        return self.add_delete(self.m.get_local_route_rule_destination(rule_number, word("destination", destination)))
 
     def delete_local_route_rule_destination_node(self, rule_number: int) -> "LocalRouteBatchBuilder":
         """Delete the whole IPv4 destination match, addresses and port.
@@ -319,7 +319,7 @@ class LocalRouteBatchBuilder(BatchBuilder):
         self, rule_number: int, source: str
     ) -> "LocalRouteBatchBuilder":
         """Delete one IPv6 source address or prefix."""
-        return self.add_delete(self.m.get_local_route6_rule_source(rule_number, source))
+        return self.add_delete(self.m.get_local_route6_rule_source(rule_number, word("source", source)))
 
     def delete_local_route6_rule_source_node(self, rule_number: int) -> "LocalRouteBatchBuilder":
         """Delete the whole IPv6 source match, addresses and port.
@@ -351,7 +351,7 @@ class LocalRouteBatchBuilder(BatchBuilder):
         self, rule_number: int, destination: str
     ) -> "LocalRouteBatchBuilder":
         """Delete one IPv6 destination address or prefix."""
-        return self.add_delete(self.m.get_local_route6_rule_destination(rule_number, destination))
+        return self.add_delete(self.m.get_local_route6_rule_destination(rule_number, word("destination", destination)))
 
     def delete_local_route6_rule_destination_node(self, rule_number: int) -> "LocalRouteBatchBuilder":
         """Delete the whole IPv6 destination match, addresses and port.
