@@ -1663,6 +1663,14 @@ def test_nothing_is_saved_while_a_new_certificate_is_not_seen_through(stored, mo
     assert svc.device.saves == []
 
 
+def test_a_removal_that_takes_the_user_with_its_last_key_is_saved_whatever_the_user_held(stored, events):
+    live = config(keys={KEY_NAME: held()})
+    live["system"]["login"]["user"]["vymanager"]["full-name"] = "VyManager"
+    svc = service(live)
+
+    assert remove(svc, events) is True and svc.device.saved == svc.device.live == config()
+
+
 def test_a_removal_from_a_router_that_never_held_the_key_saves_nothing(stored, events):
     svc = service()
     by_hand(svc, **{"domain-name": "by.hand"})
