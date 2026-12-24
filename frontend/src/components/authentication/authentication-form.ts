@@ -65,6 +65,8 @@ export function withoutSecret(config: OAuthProviderConfig): OAuthProviderConfig 
 }
 
 export interface ProviderDraft {
+  /** The name on the login page and the provider's card. */
+  displayName: string;
   clientId: string;
   /** Typed anew; the stored secret is never loaded into the form. */
   clientSecret: string;
@@ -79,6 +81,7 @@ export interface ProviderDraft {
 export function providerDraftFrom(provider: WellKnownProvider, existing: OAuthProviderConfig | null): ProviderDraft {
   if (!existing) {
     return {
+      displayName: provider.displayName,
       clientId: "",
       clientSecret: "",
       discoveryUrl: provider.discoveryUrl ?? "",
@@ -89,6 +92,7 @@ export function providerDraftFrom(provider: WellKnownProvider, existing: OAuthPr
     };
   }
   return {
+    displayName: existing.displayName,
     clientId: existing.clientId ?? "",
     clientSecret: "",
     discoveryUrl: existing.discoveryUrl ?? provider.discoveryUrl ?? "",
@@ -102,18 +106,22 @@ export function providerDraftFrom(provider: WellKnownProvider, existing: OAuthPr
 const ENDPOINTS = ["discoveryUrl", "authorizationUrl", "tokenUrl", "userInfoUrl"] as const;
 type Endpoint = (typeof ENDPOINTS)[number];
 
-type CatalogueDefaults = Pick<WellKnownProvider, Endpoint | "defaultScopes" | "requiresManualEndpoints">;
+type CatalogueDefaults = Pick<WellKnownProvider, "displayName" | Endpoint | "defaultScopes" | "requiresManualEndpoints">;
 
 /**
- * What a save stores for the endpoints and the scopes: what was typed, and for a blank field the
- * catalogue's value, which the field shows as its placeholder. Sign-in builds the provider from
- * the stored row alone (`lib/auth.ts`, `oauthConfig`): it never falls back to the catalogue, so a
- * blank must not reach the backend where the catalogue has a value. An endpoint the catalogue has
- * none for stays empty.
+ * What a save stores for the name, the endpoints and the scopes: what was typed, and for a blank
+ * field the catalogue's value, which the field shows as its placeholder. The login page shows the
+ * stored name, and sign-in builds the provider from the stored row alone (`lib/auth.ts`,
+ * `oauthConfig`): neither falls back to the catalogue, so a blank must not reach the backend where
+ * the catalogue has a value. An endpoint the catalogue has none for stays empty.
  */
-export function providerStored(provider: CatalogueDefaults, draft: ProviderDraft): Record<Endpoint | "scopes", string> {
+export function providerStored(
+  provider: CatalogueDefaults,
+  draft: ProviderDraft,
+): Record<"displayName" | Endpoint | "scopes", string> {
   const endpoint = (field: Endpoint) => draft[field].trim() || provider[field] || "";
   return {
+    displayName: draft.displayName.trim() || provider.displayName,
     discoveryUrl: endpoint("discoveryUrl"),
     authorizationUrl: endpoint("authorizationUrl"),
     tokenUrl: endpoint("tokenUrl"),
@@ -155,13 +163,13 @@ export function providerDraftProblem(
 
 /** A new provider is saved disabled; it is enabled from its card. The backend stores an endpoint left out as none. */
 export function providerCreateInput(
-  provider: Pick<WellKnownProvider, "providerId" | "displayName"> & CatalogueDefaults,
+  provider: Pick<WellKnownProvider, "providerId"> & CatalogueDefaults,
   draft: ProviderDraft,
 ): SaveProviderInput {
   const stored = providerStored(provider, draft);
   return {
     providerId: provider.providerId,
-    displayName: provider.displayName,
+    displayName: stored.displayName,
     clientId: draft.clientId.trim(),
     clientSecret: draft.clientSecret.trim(),
     enabled: false,
@@ -174,15 +182,15 @@ export function providerCreateInput(
 }
 
 /**
- * An edit sends an endpoint, or the scopes, only when what the save would store differs from what
- * is stored: the backend keeps a field left out, and clears one sent as an empty text. So a field
- * left as it was sends nothing, a blanked one sends the catalogue's value, and an empty text goes
- * out only for an endpoint that had a value, has no catalogue value, and that
+ * An edit sends the name, an endpoint, or the scopes only when what the save would store differs
+ * from what is stored: the backend keeps a field left out, and stores an empty text as it is or
+ * as none. So a field left as it was sends nothing, a blanked one sends the catalogue's value, and
+ * an empty text goes out only for an endpoint that had a value, has no catalogue value, and that
  * `providerDraftProblem` found the set complete without. The secret is sent only when one was typed.
  */
 export function providerUpdateInput(
   provider: CatalogueDefaults,
-  existing: Pick<OAuthProviderConfig, Endpoint | "scopes">,
+  existing: Pick<OAuthProviderConfig, "displayName" | Endpoint | "scopes">,
   draft: ProviderDraft,
 ): UpdateProviderInput {
   const secret = draft.clientSecret.trim();
@@ -191,7 +199,7 @@ export function providerUpdateInput(
     clientId: draft.clientId.trim(),
     ...(secret ? { clientSecret: secret } : {}),
   };
-  for (const field of [...ENDPOINTS, "scopes"] as const) {
+  for (const field of ["displayName", ...ENDPOINTS, "scopes"] as const) {
     if (stored[field] !== (existing[field] ?? "")) input[field] = stored[field];
   }
   return input;

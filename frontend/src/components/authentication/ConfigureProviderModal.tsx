@@ -37,7 +37,6 @@ export function ConfigureProviderModal({ open, onOpenChange, config, onSaved }: 
   const t = useTranslations("authentication");
   const tc = useTranslations("common");
   const describe = useProviderDescription();
-  const provider = catalogueEntryFor(config, t("customProvider"));
   const [busy, setBusy] = useState(false);
 
   // The stored provider is read when the dialog opens, so the form is not seeded from a list row
@@ -62,6 +61,8 @@ export function ConfigureProviderModal({ open, onOpenChange, config, onSaved }: 
   }, [open, config.providerId, reload, t]);
 
   const loading = load?.reload !== reload;
+  const shown = load?.stored ?? config;
+  const provider = catalogueEntryFor(shown, t("customProvider"));
 
   const handleOpenChange = (next: boolean) => {
     if (!next && busy) return;
@@ -78,11 +79,13 @@ export function ConfigureProviderModal({ open, onOpenChange, config, onSaved }: 
       <DialogContent className="sm:max-w-lg max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <div className="flex items-center gap-3 mb-1">
-            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-muted">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-muted">
               <ProviderIcon iconKey={provider.iconKey} className="h-6 w-6" />
             </div>
-            <div>
-              <DialogTitle>{t("form.configureTitle", { name: provider.displayName })}</DialogTitle>
+            <div className="min-w-0">
+              <DialogTitle className="wrap-anywhere">
+                {t("form.configureTitle", { name: shown.displayName })}
+              </DialogTitle>
               <DialogDescription className="mt-0.5">
                 {describe(provider)}
               </DialogDescription>

@@ -85,7 +85,7 @@ export function PageConfirmDialog({ open, onOpenChange, action }: PageConfirmDia
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>{action?.title}</AlertDialogTitle>
-          <AlertDialogDescription>{action?.description}</AlertDialogDescription>
+          <AlertDialogDescription className="wrap-anywhere">{action?.description}</AlertDialogDescription>
         </AlertDialogHeader>
 
         {action?.option && (

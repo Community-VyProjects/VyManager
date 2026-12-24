@@ -79,6 +79,17 @@ export function ProviderConfigForm({ provider, existing, onSaved, onCancel, onBu
 
         <FormErrorLine message={error} />
 
+        <div className="space-y-1.5">
+          <Label htmlFor="provider-display-name">{t("form.displayName")}</Label>
+          <Input
+            id="provider-display-name"
+            value={draft.displayName}
+            onChange={(event) => patch({ displayName: event.target.value })}
+            placeholder={provider.displayName}
+            autoComplete="off"
+          />
+        </div>
+
         {/* A provider without a fixed discovery document: its URL is typed. */}
         {example !== null && (
           <div className="space-y-1.5">
@@ -136,7 +147,6 @@ export function ProviderConfigForm({ provider, existing, onSaved, onCancel, onBu
             onChange={(event) => patch({ scopes: event.target.value })}
             placeholder={provider.defaultScopes}
           />
-          <p className="text-xs text-muted-foreground">{t("form.scopesHint")}</p>
         </div>
 
         {/* A provider with fixed endpoints: they can be overridden. */}

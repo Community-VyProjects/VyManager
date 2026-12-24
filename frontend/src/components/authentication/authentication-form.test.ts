@@ -102,6 +102,7 @@ describe("the provider catalogue", () => {
 describe("a provider draft", () => {
   it("starts a new provider from the catalogue's endpoints and scopes", () => {
     assert.deepEqual(providerDraftFrom(known("github"), null), {
+      displayName: "GitHub",
       clientId: "",
       clientSecret: "",
       discoveryUrl: "",
@@ -118,6 +119,7 @@ describe("a provider draft", () => {
       stored({ providerId: "keycloak", clientSecret: "s3cret", discoveryUrl: "https://kc.example.com/d", scopes: null }),
     );
     assert.deepEqual(draft, {
+      displayName: "Google",
       clientId: "client-1",
       clientSecret: "",
       discoveryUrl: "https://kc.example.com/d",
@@ -136,6 +138,31 @@ describe("a provider draft", () => {
     assert.equal(providerDraftProblem(known("google"), { ...google, clientId: "id", clientSecret: "s" }, false), null);
     // An edit keeps the stored secret when none is typed.
     assert.equal(providerDraftProblem(known("google"), { ...google, clientId: "id" }, true), null);
+  });
+});
+
+describe("a provider's display name", () => {
+  const custom = known("custom-oidc");
+  const row = stored({
+    providerId: "custom-oidc",
+    displayName: "Acme SSO",
+    discoveryUrl: "https://idp.example.com/d",
+    scopes: "openid email profile",
+  });
+
+  it("is what was typed on create, or the catalogue's when left blank", () => {
+    const draft = providerDraftFrom(custom, null);
+    assert.equal(providerCreateInput(custom, draft).displayName, "Custom OIDC");
+    assert.equal(providerCreateInput(custom, { ...draft, displayName: " Acme SSO " }).displayName, "Acme SSO");
+    assert.equal(providerCreateInput(custom, { ...draft, displayName: "  " }).displayName, "Custom OIDC");
+  });
+
+  it("is sent on an edit only when it changed, and never as an empty text", () => {
+    const draft = providerDraftFrom(custom, row);
+    assert.equal(draft.displayName, "Acme SSO");
+    assert.equal("displayName" in providerUpdateInput(custom, row, draft), false);
+    assert.equal(providerUpdateInput(custom, row, { ...draft, displayName: " Acme Login " }).displayName, "Acme Login");
+    assert.equal(providerUpdateInput(custom, row, { ...draft, displayName: " " }).displayName, "Custom OIDC");
   });
 });
 
@@ -253,7 +280,7 @@ describe("the endpoints a provider save stores", () => {
   });
 
   it("take the explicit endpoints in place of a discovery URL: an authorization URL with a token URL", () => {
-    const manual = { defaultScopes: "openid", requiresManualEndpoints: true };
+    const manual = { displayName: "Corp", defaultScopes: "openid", requiresManualEndpoints: true };
     const draft = { ...filledIn("custom-oidc"), discoveryUrl: "" };
     assert.equal(providerDraftProblem(manual, draft, false), "form.authorizationUrlRequired");
     assert.equal(providerDraftProblem(manual, { ...draft, authorizationUrl: "https://sso/a" }, false), "form.tokenUrlRequired");
@@ -269,13 +296,14 @@ describe("the endpoints a provider save stores", () => {
 
   it("leave no catalogue provider without the endpoints sign-in needs, whatever is blanked", () => {
     for (const provider of WELL_KNOWN_PROVIDERS) {
-      const blank = { clientId: "id", clientSecret: "s", discoveryUrl: "", authorizationUrl: "", tokenUrl: "", userInfoUrl: "", scopes: "" };
+      const blank = { displayName: "", clientId: "id", clientSecret: "s", discoveryUrl: "", authorizationUrl: "", tokenUrl: "", userInfoUrl: "", scopes: "" };
       const created = providerCreateInput(provider, blank);
       const usable = !!created.discoveryUrl || (!!created.authorizationUrl && !!created.tokenUrl);
       // Either the save is refused, or what it stores is a set sign-in can use.
       assert.equal(providerDraftProblem(provider, blank, false) === null, usable, provider.providerId);
       assert.equal(usable, discoveryExample(provider.providerId) === null, provider.providerId);
       assert.ok(created.scopes, provider.providerId);
+      assert.equal(created.displayName, provider.displayName);
     }
   });
 
