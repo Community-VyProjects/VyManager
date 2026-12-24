@@ -153,6 +153,8 @@ vbash install-vyos.sh --defaults
 
 With `--defaults` the script takes every value it detected or has a default for, prints the list of `set` commands, and asks yes or no before it commits. A value it cannot detect is still asked. Leave the flag off to be asked for each value.
 
+On a router with nothing set up yet, it also sets up the internet port and a home network: see [A router with nothing set up](https://docs.vyprojects.org/getting-started/install-vyos#a-router-with-nothing-set-up).
+
 Details (prompts, dest NAT, WAN warning): [On-box VyOS install](https://docs.vyprojects.org/getting-started/install-vyos).
 
 <!--

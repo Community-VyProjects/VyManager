@@ -8,7 +8,7 @@ sidebar_position: 7
 
 A router fresh from the installer routes nothing. The setup on the dashboard gives it a WAN, a LAN with DHCP and DNS, NAT, IPv6 and a firewall, as one change.
 
-It opens by itself once after you connect to a router that has at least two free Ethernet ports and no firewall, NAT or DHCP server. **Skip** closes it; **Set up this router** on the dashboard opens it again for as long as that is true. On an [on-box install](install-vyos) the rules that publish VyManager do not count. You need write permission on every page it sets, and on the configuration.
+It opens by itself once after you connect to a router that has at least two free Ethernet ports and no firewall, NAT or DHCP server. **Skip** closes it; **Set up this router** on the dashboard opens it again for as long as that is true. On an [on-box install](install-vyos) the rules that publish VyManager do not count, nor does the DHCP server the installer gives a new home network. The setup replaces that one. You need write permission on every page it sets, and on the configuration.
 
 ## What you pick
 
