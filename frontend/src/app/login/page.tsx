@@ -418,7 +418,7 @@ export default function LoginPage() {
                             ) : (
                               <ProviderIcon iconKey={iconKey} className="h-4 w-4" />
                             )}
-                            <span>{provider.displayName}</span>
+                            <span title={provider.displayName}>{provider.displayName}</span>
                           </Button>
                         );
                       })}

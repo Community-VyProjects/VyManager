@@ -280,7 +280,7 @@ describe("the endpoints a provider save stores", () => {
   });
 
   it("take the explicit endpoints in place of a discovery URL: an authorization URL with a token URL", () => {
-    const manual = { defaultScopes: "openid", requiresManualEndpoints: true };
+    const manual = { displayName: "Corp", defaultScopes: "openid", requiresManualEndpoints: true };
     const draft = { ...filledIn("custom-oidc"), discoveryUrl: "" };
     assert.equal(providerDraftProblem(manual, draft, false), "form.authorizationUrlRequired");
     assert.equal(providerDraftProblem(manual, { ...draft, authorizationUrl: "https://sso/a" }, false), "form.tokenUrlRequired");
@@ -303,6 +303,7 @@ describe("the endpoints a provider save stores", () => {
       assert.equal(providerDraftProblem(provider, blank, false) === null, usable, provider.providerId);
       assert.equal(usable, discoveryExample(provider.providerId) === null, provider.providerId);
       assert.ok(created.scopes, provider.providerId);
+      assert.equal(created.displayName, provider.displayName);
     }
   });
 

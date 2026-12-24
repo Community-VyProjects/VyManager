@@ -87,7 +87,6 @@ export function ProviderConfigForm({ provider, existing, onSaved, onCancel, onBu
             onChange={(event) => patch({ displayName: event.target.value })}
             placeholder={provider.displayName}
           />
-          <p className="text-xs text-muted-foreground">{t("form.displayNameHint")}</p>
         </div>
 
         {/* A provider without a fixed discovery document: its URL is typed. */}
@@ -147,7 +146,6 @@ export function ProviderConfigForm({ provider, existing, onSaved, onCancel, onBu
             onChange={(event) => patch({ scopes: event.target.value })}
             placeholder={provider.defaultScopes}
           />
-          <p className="text-xs text-muted-foreground">{t("form.scopesHint")}</p>
         </div>
 
         {/* A provider with fixed endpoints: they can be overridden. */}

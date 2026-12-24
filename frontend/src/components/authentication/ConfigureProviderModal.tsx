@@ -78,11 +78,13 @@ export function ConfigureProviderModal({ open, onOpenChange, config, onSaved }: 
       <DialogContent className="sm:max-w-lg max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <div className="flex items-center gap-3 mb-1">
-            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-muted">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-muted">
               <ProviderIcon iconKey={provider.iconKey} className="h-6 w-6" />
             </div>
-            <div>
-              <DialogTitle>{t("form.configureTitle", { name: config.displayName })}</DialogTitle>
+            <div className="min-w-0">
+              <DialogTitle className="break-words">
+                {t("form.configureTitle", { name: (load?.stored ?? config).displayName })}
+              </DialogTitle>
               <DialogDescription className="mt-0.5">
                 {describe(provider)}
               </DialogDescription>
