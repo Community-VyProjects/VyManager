@@ -29,3 +29,16 @@ export function ipv6Groups(addr: string): number[] | null {
 export function isIPv6Address(value: string): boolean {
   return ipv6Groups(value) !== null;
 }
+
+/**
+ * An `ipv6-range` value: two IPv6 addresses joined by `-`, no spaces, the first not above the
+ * second. The value is checked as given (a surrounding space is refused).
+ */
+export function isIPv6Range(value: string): boolean {
+  const ends = value.split("-").map(ipv6Groups);
+  if (ends.length !== 2) return false;
+  const [first, last] = ends;
+  if (!first || !last) return false;
+  const at = first.findIndex((group, i) => group !== last[i]);
+  return at === -1 || first[at] < last[at];
+}

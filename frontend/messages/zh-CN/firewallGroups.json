@@ -9,7 +9,9 @@
     "interfaceGroup": "接口组",
     "macGroup": "MAC 地址组",
     "domainGroup": "域名组",
-    "remoteGroup": "远程组"
+    "remoteGroup": "远程组",
+    "dynamicAddressGroup": "动态 IPv4 地址组",
+    "dynamicIpv6AddressGroup": "动态 IPv6 地址组"
   },
   "typesShort": {
     "addressGroup": "IPv4 地址",
@@ -20,18 +22,19 @@
     "interfaceGroup": "接口",
     "macGroup": "MAC 地址",
     "domainGroup": "域名",
-    "remoteGroup": "远程"
+    "remoteGroup": "远程",
+    "dynamicAddressGroup": "动态 IPv4",
+    "dynamicIpv6AddressGroup": "动态 IPv6"
   },
   "memberLabels": {
-    "addressGroup": "IPv4 地址/范围",
-    "ipv6AddressGroup": "IPv6 地址/范围",
-    "networkGroup": "网络（CIDR）",
-    "ipv6NetworkGroup": "IPv6 网络（CIDR）",
+    "addressGroup": "IPv4 地址和范围",
+    "ipv6AddressGroup": "IPv6 地址和范围",
+    "networkGroup": "IPv4 网络",
+    "ipv6NetworkGroup": "IPv6 网络",
     "portGroup": "端口",
     "interfaceGroup": "接口",
     "macGroup": "MAC 地址",
-    "domainGroup": "域名",
-    "remoteGroup": "URL"
+    "domainGroup": "域名"
   },
   "memberPlaceholders": {
     "addressGroup": "例如 10.0.0.1 或 10.0.0.1-10.0.0.10",
@@ -39,24 +42,26 @@
     "networkGroup": "例如 10.0.0.0/24",
     "ipv6NetworkGroup": "例如 2001:db8::/32",
     "portGroup": "例如 80、8000-8100 或 http",
-    "interfaceGroup": "例如 eth0 或 eth1.100",
+    "interfaceGroup": "例如 eth*",
     "macGroup": "例如 00:11:22:33:44:55",
-    "domainGroup": "例如 example.com",
-    "remoteGroup": "例如 https://example.com/blocklist.txt"
+    "domainGroup": "例如 example.com"
   },
   "page": {
     "title": "防火墙分组",
     "subtitle": "管理可在防火墙规则中使用的防火墙分组",
+    "accessDenied": "访问被拒绝",
+    "noPermission": "您没有查看防火墙分组的权限。",
     "totalGroups": "分组总数",
     "addressGroups": "地址组",
     "networkGroups": "网络组",
     "portGroups": "端口组",
     "loadFailed": "加载防火墙分组失败",
-    "tryAgain": "重试",
     "searchPlaceholder": "按名称、描述或成员搜索...",
     "filterAll": "全部（{count}）",
     "filterType": "{label}（{count}）",
     "createGroup": "创建分组",
+    "editGroup": "编辑 {name}",
+    "deleteGroup": "删除 {name}",
     "noMatches": "没有符合筛选条件的分组",
     "noGroups": "尚未配置防火墙分组",
     "includedCount": "包含 {count} 个",
@@ -69,12 +74,17 @@
   },
   "form": {
     "groupName": "分组名称",
+    "namePlaceholder": "例如 INTERNAL_NETS",
     "groupType": "分组类型",
-    "descriptionPlaceholder": "此分组的描述（可选）",
-    "includeHint": "选择要包含到此分组中的同类型其他分组",
+    "interfacePatterns": "接口通配模式",
+    "url": "URL",
+    "urlPlaceholder": "例如 https://example.com/blocklist.txt",
+    "interval": "更新间隔",
+    "intervalPlaceholder": "例如 4h 或 1d12h",
+    "includeOther": "包含其他分组",
     "searchGroups": "搜索分组...",
     "all": "全选",
-    "clear": "清除",
+    "noOtherGroups": "没有可包含的其他分组",
     "noGroupsMatchSearch": "没有符合搜索条件的分组",
     "selectedCount": "已选择（{count}）",
     "availableCount": "可选（{count}）",
@@ -82,42 +92,36 @@
   },
   "create": {
     "title": "创建防火墙分组",
-    "description": "创建新的防火墙分组，用于组织地址、网络、端口或其他资源，以便在防火墙规则中使用。",
-    "namePlaceholder": "例如 INTERNAL_NETS",
-    "nameHint": "请使用大写字母和下划线（例如 WEB_SERVERS、INTERNAL_NETS）",
-    "memberCountColon": "{count, plural, one {# 个成员} other {# 个成员}}：",
-    "includeOptional": "包含其他分组（可选）",
-    "noGroupsAvailable": "没有可用的分组",
-    "nameRequired": "分组名称为必填项",
-    "memberRequired": "至少需要一个成员或包含的分组",
-    "createFailed": "创建分组失败",
-    "submit": "创建分组"
+    "description": "供防火墙规则使用的一组命名的地址、端口、接口或其他值。",
+    "failed": "创建分组失败"
   },
   "edit": {
     "title": "编辑防火墙分组",
-    "description": "修改此防火墙分组的描述和成员。更改将立即生效。",
-    "member": "成员",
-    "addMember": "添加成员（{label}）",
-    "currentMembers": "当前成员",
-    "newBadge": "新",
-    "noMembers": "无成员（已全部移除）",
-    "includeOther": "包含其他分组",
-    "noOtherGroups": "没有可包含的其他分组",
-    "memberExists": "成员“{member}”已存在",
-    "memberQueued": "成员“{member}”已在待添加列表中",
-    "noChanges": "没有需要保存的更改",
-    "updateFailed": "更新分组失败"
+    "description": "{type} {name} 的设置。",
+    "failed": "更新分组失败"
   },
   "delete": {
     "title": "删除防火墙分组",
-    "description": "永久移除此防火墙分组。此操作无法撤销。",
-    "confirm": "确定要删除此防火墙分组吗？",
-    "nameLabel": "名称：",
-    "typeLabel": "类型：",
-    "descriptionLabel": "描述：",
-    "membersLabel": "成员：",
-    "warning": "<strong>警告：</strong>此操作无法撤销。如果有防火墙规则引用了此分组，这些规则可能会失效。",
-    "deleteFailed": "删除分组失败",
-    "submit": "删除分组"
+    "question": "确定要删除{type} {name} 吗？",
+    "failed": "删除分组失败"
+  },
+  "errors": {
+    "nameRequired": "请输入分组名称。",
+    "nameInvalid": "{name} 不是有效的分组名称：请以字母开头，且只使用字母、数字、连字符、下划线和点。",
+    "descriptionQuote": "描述包含引号字符 {character}，配置值不能包含引号。",
+    "descriptionTooLong": "描述超过 {max} 字节。",
+    "descriptionMultiline": "描述必须为单行。",
+    "addressInvalid": "{value} 不是 IPv4 地址，也不是从低到高的地址范围。",
+    "ipv6AddressInvalid": "{value} 不是 IPv6 地址，也不是从低到高的地址范围。",
+    "networkInvalid": "{value} 不是主机位为零的 IPv4 网络，例如 10.0.0.0/24。",
+    "ipv6NetworkInvalid": "{value} 不是主机位为零的 IPv6 网络，例如 2001:db8::/32。",
+    "portInvalid": "{value} 不是端口号、从低到高的端口范围或服务名称。",
+    "interfaceInvalid": "{value} 不是有效的接口名称或通配模式：不能以 ! 开头，也不能包含空格或引号。",
+    "macInvalid": "{value} 不是 MAC 地址，例如 00:11:22:33:44:55。",
+    "domainInvalid": "{value} 不是有效的域名：只能使用字母、数字、连字符和点。",
+    "urlRequired": "请输入远程组的 URL。",
+    "urlInvalid": "{value} 不是包含主机且不含空格或引号的 http:// 或 https:// URL。",
+    "urlMasked": "请输入 URL 的密码或令牌以替换 ***，或保持 URL 不变。",
+    "intervalInvalid": "{value} 不是 {min} 到 {max} 秒之间的更新间隔：请输入秒数，或使用 4h、1d12h 这样的单位。"
   }
 }

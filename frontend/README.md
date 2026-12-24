@@ -120,11 +120,10 @@ const capabilities = await firewallGroupsService.getCapabilities();
 // Get data
 const config = await firewallGroupsService.getConfig();
 
-// Create/update
-await firewallGroupsService.createGroup(name, type, config);
-
-// IMPORTANT: Always refresh cache after mutations
-await firewallGroupsService.refreshConfig();
+// Create/update: the draft is the form, the client sends only what changed and
+// throws when the router refuses it
+await firewallGroupsService.createGroup(draft);
+await firewallGroupsService.updateGroup(group, draft);
 ```
 
 ### API Proxy

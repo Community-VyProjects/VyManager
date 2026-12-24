@@ -11,7 +11,7 @@ export function isPortOrRange(value: string): boolean {
 }
 
 /** A service name from `/etc/services` (`http`, `ssh`): a letter, then letters, digits, `-` and `_`. */
-function isServiceName(value: string): boolean {
+export function isServiceName(value: string): boolean {
   return /^[A-Za-z][\w-]*$/.test(value);
 }
 
