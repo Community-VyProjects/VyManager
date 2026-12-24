@@ -212,7 +212,7 @@ const capabilities = await service.getCapabilities();
 
 **Pattern for Modals:**
 - Pass `capabilities` prop to modals
-- Filter options based on `capabilities.features`
+- Offer only the options the capabilities list as supported, and show a control only where its `capabilities.features` flag is on
 - Show/hide UI elements dynamically
 
 ## 🔄 State Management Pattern
@@ -225,6 +225,7 @@ The client throws when the router refuses a save, so the dialog stays open with 
 import { caughtMessage } from "@/lib/api-error";
 
 const handleSubmit = async () => {
+  setError(null);
   setSaving(true);
   try {
     await service.createSomething(data);
@@ -261,7 +262,12 @@ export function Modal({ open, onOpenChange, onSuccess, capabilities }: ModalProp
     onOpenChange(next);
   };
 
-  return <Dialog open={open} onOpenChange={handleOpenChange}>...</Dialog>;
+  return (
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      ...
+      <FormErrorLine message={error} />
+    </Dialog>
+  );
 }
 ```
 
