@@ -25,10 +25,9 @@ from tests.test_api_certificate_pin import _Pool
 from tests.test_router_access import (
     ALICE, GRAPHQL_OPS, HOST, ROW, Router, RowStore, answered, config, open_conn, row,
 )
-from tests.test_staged_save import reply
 from utils import api_cert
 
-_master_key, stored = staged_save._master_key, staged_save.stored
+_master_key, stored, reply = staged_save._master_key, staged_save.stored, staged_save.reply
 
 ENDPOINT: api_cert.Endpoint = (ROW, HOST, 443)
 DEFAULT = b"the default certificate of the image"

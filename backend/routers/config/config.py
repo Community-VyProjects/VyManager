@@ -8,7 +8,7 @@ Tracks changes between running config and last saved state.
 from fastapi import APIRouter, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel
-from typing import Optional, Callable, Dict, Any, List, Set, Tuple, cast
+from typing import Optional, Callable, Dict, Any, List, Tuple, cast
 from session_vyos_service import get_live_vyos_service, require_session_instance
 from fastapi_permissions import caller_is_administrator, require_read_permission, require_write_permission
 from rbac_permissions import FeatureGroup
@@ -177,64 +177,13 @@ def _discard_operations(added: dict, removed: dict, modified: dict) -> list:
 DISCARD_KEEPS: ConfigPath = tuple(HTTPS_SERVICE)
 
 
-def _binding_kept(path: ConfigPath, baseline: Dict[str, Any]) -> ConfigPath:
-    """What is kept of an interface in the API's VRF: which VRF it is in, or all of it when it is new.
-
-    ``path`` is the interface's or sub-interface's. One that is not saved yet
-    cannot go back to anything, and without its other settings the router
-    would refuse it.
-    """
-    node: Any = baseline
-    for depth, name in enumerate(path, start=1):
-        node = node.get(name) if isinstance(node, dict) else None
-        if node is None:
-            # ``interfaces <type> <name>``, and then each ``vif <id>`` under it: up to the new one's name.
-            return path[:max(depth + 1 - depth % 2, 3)]
-    return (*path, "vrf")
-
-
-def _words(node: Any) -> Set[str]:
-    """Every name and value in a config node."""
-    if isinstance(node, dict):
-        return set(node).union(*map(_words, node.values()))
-    if isinstance(node, list):
-        return set(map(str, node))
-    return {str(node)}
-
-
-def _unsaved_objects_used(
-    paths: List[ConfigPath], running: Dict[str, Any], baseline: Dict[str, Any],
-) -> List[ConfigPath]:
-    """The unsaved PKI objects and interfaces that these new interfaces name, and those that they name in turn.
-
-    An OpenVPN interface's certificate, a VXLAN's source interface: the router
-    refuses to delete what is in use. They are told by name wherever it
-    stands; one kept too many only stays unsaved.
-    """
-    def objects(config: Dict[str, Any]) -> Dict[ConfigPath, Any]:
-        return {
-            (root, kind, name): node
-            for root in ("pki", "interfaces")
-            for kind, entries in (config.get(root) or {}).items() if isinstance(entries, dict)
-            for name, node in entries.items()
-        }
-
-    saved, found = objects(baseline), []
-    unsaved = {path: node for path, node in objects(running).items() if path not in saved and path not in paths}
-    looking = [node_at(running, path) for path in paths]
-    while looking:
-        words = _words(looking.pop())
-        for path in [path for path in unsaved if path[-1] in words]:
-            looking.append(unsaved.pop(path))
-            found.append(path)
-    return found
-
-
 def _kept_nodes(running: Dict[str, Any], baseline: Dict[str, Any], version: str) -> List[ConfigPath]:
     """The nodes a discard leaves as they are on the router with this config.
 
     Beside ``service https``: the PKI objects and the VRF it names, and that
-    the interfaces in that VRF are in it: without them nobody reaches the API.
+    the saved interfaces in that VRF are in it: without them nobody reaches
+    the API. An interface that is itself unsaved goes, with all it uses: the
+    router would refuse what is left of it.
     """
     https = cast(HTTPSMapper, CommandMapperRegistry.get_mapper("https", version)).parse_config(running)
     pki = cast(PKIMapper, CommandMapperRegistry.get_mapper("pki", version))
@@ -249,9 +198,10 @@ def _kept_nodes(running: Dict[str, Any], baseline: Dict[str, Any], version: str)
     vrf = https["vrf"]
     if vrf:
         kept.append(tuple(cast(VrfMapper, CommandMapperRegistry.get_mapper("vrf", version)).get_vrf_path(vrf)))
-        members = [_binding_kept(path, baseline) for path in vrf_member_paths(running.get("interfaces"), vrf)]
-        kept.extend(members)
-        kept.extend(_unsaved_objects_used([path for path in members if path[-1] != "vrf"], running, baseline))
+        kept.extend(
+            (*path, "vrf") for path in vrf_member_paths(running.get("interfaces"), vrf)
+            if node_at(baseline, path) is not None
+        )
     return [DISCARD_KEEPS, *kept]
 
 

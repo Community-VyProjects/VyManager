@@ -281,7 +281,7 @@ def test_the_objects_the_https_service_names(config, named, version):
 def test_discard_leaves_the_interfaces_in_the_vrf_of_the_api_in_it(row):
     """Out of it, the API would listen in a VRF that nobody reaches."""
     port, other = {"address": ["192.0.2.1/24"]}, {"address": ["198.51.100.1/24"]}
-    saved = {"service": {"https": API}, "interfaces": {"ethernet": {"eth1": port, "eth2": other}}}
+    saved = {"service": {"https": API}, "interfaces": {"ethernet": {"eth1": port, "eth2": {**other, "vif": {"10": {}}}}}}
     running = {
         "service": {"https": {**API, "vrf": "mgmt"}}, "vrf": {"name": {"mgmt": {"table": "100"}}},
         "interfaces": {"ethernet": {
@@ -300,7 +300,7 @@ def test_discard_leaves_the_interfaces_in_the_vrf_of_the_api_in_it(row):
     assert config_state.get_saved_config(ROW) == saved
 
 
-def test_discard_leaves_a_new_interface_in_the_vrf_of_the_api_whole(row):
+def test_discard_takes_a_new_interface_in_the_vrf_of_the_api_with_all_it_uses(row):
     """With nothing but its VRF left, the router would refuse a tunnel, and the discard with it."""
     https = {**API, "vrf": "mgmt"}
     saved = {
@@ -308,40 +308,18 @@ def test_discard_leaves_a_new_interface_in_the_vrf_of_the_api_whole(row):
         "interfaces": {"ethernet": {"eth1": {"address": ["192.0.2.1/24"]}}},
     }
     running = copy.deepcopy(saved)
-    running["interfaces"]["wireguard"] = {"wg0": {"private-key": "k", "vrf": "mgmt"}, "wg1": {"private-key": "k"}}
-    running["interfaces"]["ethernet"]["eth1"]["vif"] = {
-        "10": {"address": ["198.51.100.1/24"], "vrf": "mgmt"}, "20": {"address": ["203.0.113.1/24"]},
-    }
+    running["interfaces"]["openvpn"] = {"vtun0": {"tls": {"certificate": "tunnel"}, "vrf": "mgmt"}}
+    running["pki"] = {"certificate": {"tunnel": {"certificate": "AA"}}}
+    running["interfaces"]["ethernet"]["eth1"].update(vrf="mgmt", vif={"10": {"vrf": "mgmt"}})
     router = unsaved(saved, running)
 
     config_router._discard_unsaved(router, ROW)
 
     assert sorted(operation["path"] for operation in router.committed) == [
-        ["interfaces", "ethernet", "eth1", "vif", "20"], ["interfaces", "wireguard", "wg1"],
+        ["interfaces", "ethernet", "eth1", "vif"], ["interfaces", "openvpn"], ["pki"],
     ]
+    assert router.running["interfaces"]["ethernet"]["eth1"]["vrf"] == "mgmt"
     assert config_state.get_saved_config(ROW) == saved
-
-
-def test_discard_leaves_what_a_new_interface_in_the_vrf_of_the_api_uses(row):
-    """The router refuses to delete a certificate or an interface that is in use."""
-    https = {**API, "vrf": "mgmt"}
-    saved = {"service": {"https": https}, "vrf": {"name": {"mgmt": {"table": "100"}}}}
-    running = {
-        **copy.deepcopy(saved),
-        "pki": {"certificate": {"tunnel": {"certificate": "AA"}, "other": {"certificate": "BB"}}, "ca": {"root": {"certificate": "CC"}}},
-        "interfaces": {
-            "openvpn": {"vtun0": {"tls": {"certificate": "tunnel", "ca-certificate": ["root"]}, "vrf": "mgmt"}},
-            "vxlan": {"vxlan1": {"source-interface": "dum1", "vrf": "mgmt"}},
-            "dummy": {"dum1": {}, "dum2": {}},
-        },
-    }
-    router = unsaved(saved, running)
-
-    config_router._discard_unsaved(router, ROW)
-
-    assert sorted(operation["path"] for operation in router.committed) == [
-        ["interfaces", "dummy", "dum2"], ["pki", "certificate", "other"],
-    ]
 
 
 # --- what clients are shown ---

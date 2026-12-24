@@ -20,7 +20,6 @@ import device_keys
 import saved_config
 from routers import events
 from routers.config import config as config_router
-from routers.config.config import deep_diff
 from vyos_service import VyOSDeviceConfig, VyOSService
 
 ROW = "inst-rmw"
@@ -263,7 +262,7 @@ def test_the_commit_shows_as_unsaved_whenever_the_banner_read_the_router():
 
     live, baseline = saved_config.banner_trees(router, ROW, during_a_write="raise")
     assert baseline == SAVED
-    assert deep_diff(live, baseline) == ({"interfaces": {"dummy": {"dum1": {}}}}, {}, {})
+    assert config_router.deep_diff(live, baseline) == ({"interfaces": {"dummy": {"dum1": {}}}}, {}, {})
 
 
 def test_a_half_applied_config_read_during_a_commit_does_not_become_the_baseline():
@@ -460,7 +459,7 @@ def test_a_commit_is_a_write_from_before_the_router_is_asked_until_its_result_is
     assert not device_keys.undisturbed(before)
     # Recorded before the write ended: a read begun now sees the commit as VyManager's.
     live, baseline = saved_config.banner_trees(service, ROW, during_a_write="raise")
-    assert deep_diff(live, baseline)[0] == {"interfaces": {"dummy": {"dum1": {}}}}
+    assert config_router.deep_diff(live, baseline)[0] == {"interfaces": {"dummy": {"dum1": {}}}}
 
 
 @pytest.mark.parametrize("held_by", [saved_config.save_boot_config, config_router._discard_unsaved])

@@ -71,7 +71,11 @@ PLACEHOLDER = Certificate("<certificate>", "<key>", "")
 
 
 def generate() -> Certificate:
-    """A new self-signed certificate. Its private key is kept nowhere but on the router it is sent to."""
+    """A new self-signed certificate.
+
+    Its private key stays on the router only. Until the commit is over it is
+    in the staged change that carries it, encrypted as every staged change is.
+    """
     key = ec.generate_private_key(ec.SECP256R1())
     name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, NAME)])
     now = datetime.datetime.now(datetime.timezone.utc)
