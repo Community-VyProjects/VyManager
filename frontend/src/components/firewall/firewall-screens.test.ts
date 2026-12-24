@@ -3,7 +3,6 @@ import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 
 const read = (path: string) => readFileSync(path, "utf8");
-const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 const BRIDGE = "src/app/firewall/bridge/page.tsx";
 const FLOWTABLES = "src/app/firewall/flowtables/page.tsx";
@@ -127,16 +126,25 @@ describe("their catalogs", () => {
   });
 
   it("hold no key the screens stopped reading", () => {
+    const checks = (name: string) => [`src/lib/api/${name}-save-ops.ts`, "src/lib/validators/description.ts"];
     const sources: Record<string, string[]> = {
-      firewallBridge: [BRIDGE, ROW, ...MODALS.slice(0, 3), "src/components/firewall/bridge-firewall-form.ts"],
-      firewallFlowtables: [FLOWTABLES, MODALS[3]],
-      firewallGlobalOptions: [GLOBAL_OPTIONS],
+      firewallBridge: [
+        BRIDGE,
+        ROW,
+        ...MODALS.slice(0, 3),
+        "src/components/firewall/bridge-firewall-form.ts",
+        ...checks("firewall-bridge"),
+      ],
+      firewallFlowtables: [FLOWTABLES, MODALS[3], ...checks("firewall-flowtables")],
+      firewallGlobalOptions: [GLOBAL_OPTIONS, ...checks("firewall-global-options")],
     };
     for (const [name, paths] of Object.entries(sources)) {
       const source = paths.map(read).join("\n");
-      const templates = [...source.matchAll(/`((?:[\w.]+\.)?)\$\{[^}]+\}`/g)].map((match) => match[1]).filter(Boolean);
+      const prefixes = [...source.matchAll(/`([\w.]+\.)\$\{[^}]+\}`/g)].map((match) => match[1]);
+      const quoted = (text: string) => source.includes(`"${text}"`);
       for (const key of catalog("en", name).keys()) {
-        const used = new RegExp(`"${escaped(key)}"`).test(source) || templates.some((prefix) => key.startsWith(prefix));
+        // A key read through a template is named by a literal: an action, a state, a problem.
+        const used = quoted(key) || prefixes.some((prefix) => key.startsWith(prefix) && quoted(key.slice(prefix.length)));
         assert.ok(used, `${name}.${key}`);
       }
     }

@@ -116,7 +116,6 @@ export function FlowtableModal({
                 id="description"
                 value={draft.description}
                 onChange={(e) => set("description")(e.target.value)}
-                placeholder={tc("optionalDescription")}
               />
             </div>
 
@@ -128,7 +127,6 @@ export function FlowtableModal({
                 id="interfaces"
                 values={draft.interfaces}
                 onChange={set("interfaces")}
-                placeholder={tc("selectInterface")}
                 disabled={loading}
               />
             </div>

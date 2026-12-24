@@ -67,7 +67,7 @@ interface BridgeRuleModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   chain: string;
-  capabilities: BridgeCapabilities | null;
+  capabilities: BridgeCapabilities;
   existingRuleNumbers: number[];
   /** Configured VRFs: an interface `name` leaf also takes a VRF. */
   vrfNames: string[];
@@ -240,11 +240,10 @@ export function BridgeRuleModal({
   const showAdvancedTab = show.limit || show.time || setFields.length > 0;
   const groupTypes = show.groups ? offeredGroupTypes(capabilities) : [];
 
-  const chainActions = capabilities?.chain_actions;
   const actions = listedNames(
-    chainActions && Object.prototype.hasOwnProperty.call(chainActions, chain)
-      ? chainActions[chain]
-      : capabilities?.supported_actions ?? [],
+    Object.prototype.hasOwnProperty.call(capabilities.chain_actions, chain)
+      ? capabilities.chain_actions[chain]
+      : capabilities.supported_actions,
     draft.action,
   );
   const jumpTargets = customChainNames.filter((name) => name !== chain);
@@ -581,7 +580,7 @@ export function BridgeRuleModal({
                 </div>
 
                 {draft.action === "queue" &&
-                  checkList("queue_options", t("ruleModal.queueOptions"), capabilities?.queue_option_values || [])}
+                  checkList("queue_options", t("ruleModal.queueOptions"), capabilities.queue_option_values)}
 
                 {show.description && (
                   <div className="space-y-2">
@@ -605,7 +604,7 @@ export function BridgeRuleModal({
 
                 {draft.log && (
                   <div className="grid grid-cols-2 gap-4">
-                    {pickField("log_options_level", t("ruleModal.logLevel"), capabilities?.log_level_values || [])}
+                    {pickField("log_options_level", t("ruleModal.logLevel"), capabilities.log_level_values)}
                     {rangedField("log_options_group", t("ruleModal.logGroup"))}
                     {rangedField("log_options_queue_threshold", t("ruleModal.logQueueThreshold"))}
                     {rangedField("log_options_snapshot_length", t("ruleModal.logSnapshotLength"))}
@@ -622,24 +621,24 @@ export function BridgeRuleModal({
                   {rangedField("vlan_id", t("ruleModal.vlanId"))}
                   {rangedField("vlan_priority", t("ruleModal.vlanPriority"))}
                   {show.vlanEthernetType &&
-                    pickField("vlan_ethernet_type", t("ruleModal.vlanEthernetType"), capabilities?.ethernet_type_values || [])}
+                    pickField("vlan_ethernet_type", t("ruleModal.vlanEthernetType"), capabilities.ethernet_type_values)}
                 </div>
                 {show.inbound && interfaceFields("inbound")}
                 {show.outbound && interfaceFields("outbound")}
                 {(show.ethernetType || show.packetType) && (
                   <div className="grid grid-cols-2 gap-4">
                     {show.ethernetType &&
-                      pickField("ethernet_type", t("columns.ethernetType"), capabilities?.ethernet_type_values || [])}
+                      pickField("ethernet_type", t("columns.ethernetType"), capabilities.ethernet_type_values)}
                     {show.packetType &&
-                      pickField("packet_type", t("ruleModal.packetType"), capabilities?.packet_type_values || [])}
+                      pickField("packet_type", t("ruleModal.packetType"), capabilities.packet_type_values)}
                   </div>
                 )}
-                {show.state && checkList("state", t("ruleModal.state"), capabilities?.state_values || [])}
+                {show.state && checkList("state", t("ruleModal.state"), capabilities.state_values)}
                 {show.connectionStatusNat &&
                   pickField(
                     "connection_status_nat",
                     t("ruleModal.connectionStatusNat"),
-                    capabilities?.connection_status_nat_values || [],
+                    capabilities.connection_status_nat_values,
                   )}
                 {(show.mark || show.connectionMark) && (
                   <div className="grid grid-cols-2 gap-4">
@@ -696,23 +695,23 @@ export function BridgeRuleModal({
               {/* Protocol */}
               {showProtocolTab && (
                 <TabsContent value="protocol" className="space-y-4 mt-4">
-                  {show.protocol && pickField("protocol", t("columns.protocol"), capabilities?.protocol_values || [])}
+                  {show.protocol && pickField("protocol", t("columns.protocol"), capabilities.protocol_values)}
                   {show.tcp && (
                     <>
-                      {checkList("tcp_flags", t("columns.tcpFlags"), capabilities?.tcp_flag_names || [])}
-                      {checkList("tcp_flags_not", t("ruleModal.tcpFlagsNot"), capabilities?.tcp_flag_names || [])}
+                      {checkList("tcp_flags", t("columns.tcpFlags"), capabilities.tcp_flag_names)}
+                      {checkList("tcp_flags_not", t("ruleModal.tcpFlagsNot"), capabilities.tcp_flag_names)}
                       {rangedField("tcp_mss", t("ruleModal.tcpMss"))}
                     </>
                   )}
                   {show.icmp && (
                     <>
                       <div className="grid grid-cols-3 gap-4">
-                        {pickField("icmp_type_name", t("ruleModal.icmpTypeName"), capabilities?.icmp_type_names || [])}
+                        {pickField("icmp_type_name", t("ruleModal.icmpTypeName"), capabilities.icmp_type_names)}
                         {rangedField("icmp_type", t("ruleModal.icmpTypeNumeric"))}
                         {rangedField("icmp_code", t("ruleModal.icmpCode"))}
                       </div>
                       <div className="grid grid-cols-3 gap-4">
-                        {pickField("icmpv6_type_name", t("ruleModal.icmpv6TypeName"), capabilities?.icmpv6_type_names || [])}
+                        {pickField("icmpv6_type_name", t("ruleModal.icmpv6TypeName"), capabilities.icmpv6_type_names)}
                         {rangedField("icmpv6_type", t("ruleModal.icmpv6TypeNumeric"))}
                         {rangedField("icmpv6_code", t("ruleModal.icmpv6Code"))}
                       </div>

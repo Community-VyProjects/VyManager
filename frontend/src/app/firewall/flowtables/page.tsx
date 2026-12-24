@@ -344,7 +344,7 @@ export default function FlowtablesPage() {
       </div>
 
       {/* Modals */}
-      {hasWrite && (createModalOpen || editingFlowtable) && (
+      {hasWrite && capabilities && (createModalOpen || editingFlowtable) && (
         <FlowtableModal
           key={editingFlowtable?.name ?? ""}
           onOpenChange={(open) => {
@@ -356,7 +356,7 @@ export default function FlowtablesPage() {
           onSuccess={() => void reload()}
           existingFlowtables={flowtables}
           existing={editingFlowtable}
-          offloadTypes={capabilities?.offload_types || []}
+          offloadTypes={capabilities.offload_types}
         />
       )}
 

@@ -6,6 +6,7 @@ import type {
 } from "./firewall-bridge";
 import type { FirewallGroup, GroupsConfigResponse } from "./types/firewall-groups";
 import { withPendingValue } from "../multi-value-pending";
+import { saveIssue, type SaveIssue } from "../save-issue";
 import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
 import { isIPAddress } from "../validators/ip-address";
 import { isIPv4Range } from "../validators/ipv4-address";
@@ -597,7 +598,8 @@ function withoutNegation(value: string): string {
 /** An IPv6 address with a prefix length. The leaf takes one with host bits set (`2001:db8::1/64`). */
 function isIPv6WithLength(value: string): boolean {
   const [address, length, ...rest] = value.split("/");
-  return rest.length === 0 && length !== undefined && isIPv6Address(address) && numberValid(length, { min: 0, max: 128 });
+  // No padded length: the lab refuses `/064`.
+  return rest.length === 0 && /^(0|[1-9]\d{0,2})$/.test(length ?? "") && Number(length) <= 128 && isIPv6Address(address);
 }
 
 /** Lab `source|destination address`: an address, prefix or range of either family, with an optional `!`. */
@@ -955,11 +957,11 @@ export type BridgeChainNameProblem = "nameRequired" | "nameInvalid" | "nameReser
 const CHAIN_NAME = /^[a-zA-Z0-9][\w\-.]*$/;
 
 /** Name check of a new named chain (trimmed; tag names are case-sensitive). */
-export function chainNameProblem(name: string, existing: readonly string[]): BridgeChainNameProblem | null {
+export function chainNameProblem(name: string, existing: readonly string[]): SaveIssue<BridgeChainNameProblem> | null {
   const value = text(name);
-  if (!value) return "nameRequired";
-  if (!CHAIN_NAME.test(value)) return "nameInvalid";
-  if (BASE_CHAINS.includes(value)) return "nameReserved";
-  if (existing.includes(value)) return "alreadyConfigured";
+  if (!value) return saveIssue("nameRequired");
+  if (!CHAIN_NAME.test(value)) return saveIssue("nameInvalid");
+  if (BASE_CHAINS.includes(value)) return saveIssue("nameReserved");
+  if (existing.includes(value)) return saveIssue("alreadyConfigured", { name: value });
   return null;
 }

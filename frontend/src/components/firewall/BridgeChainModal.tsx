@@ -29,8 +29,9 @@ interface BridgeChainModalProps {
   current: BridgeChain | null;
   /** The chain's settings with the change the page asked for. */
   initial: BridgeChainDraft;
-  /** What the dialog asks for: the target a jump needs, or the description. */
-  field: "jumpTarget" | "description";
+  /** The setting that changes. A default action asks for the target its jump needs. */
+  field: "action" | "jumpTarget" | "description";
+  failedMessage: string;
   /** Named chains a jump can go to. */
   jumpTargets: string[];
   onSuccess: () => void;
@@ -44,6 +45,7 @@ export function BridgeChainModal({
   current,
   initial,
   field,
+  failedMessage,
   jumpTargets,
   onSuccess,
 }: BridgeChainModalProps) {
@@ -71,8 +73,7 @@ export function BridgeChainModal({
     try {
       await bridgeFirewallService.updateChain(chain, current, draft);
     } catch (err) {
-      const failed = field === "description" ? t("page.updateDescriptionFailed") : t("page.updateDefaultActionFailed");
-      setError(caughtMessage(err, failed));
+      setError(caughtMessage(err, failedMessage));
       return;
     } finally {
       setSaving(false);

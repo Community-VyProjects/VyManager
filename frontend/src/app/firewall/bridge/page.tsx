@@ -54,6 +54,7 @@ import {
   type BridgeChain,
 } from "@/lib/api/firewall-bridge";
 import {
+  bridgeChainProblem,
   chainDraftFrom,
   groupNamesByType,
   isNamedChain,
@@ -105,7 +106,7 @@ type ConfirmSubject =
 
 /** A chain setting that needs an input before it can be applied. */
 interface ChainEditor {
-  field: "jumpTarget" | "description";
+  field: "action" | "jumpTarget" | "description";
   chain: string;
   draft: BridgeChainDraft;
 }
@@ -257,7 +258,6 @@ export default function BridgeFirewallPage() {
   const chainByName = (name: string): BridgeChain | undefined =>
     (isNamedChain(name) ? config?.custom_chains : config?.chains)?.find((c) => c.name === name);
   const currentChain = chainByName(selectedChain);
-  const baseChains = capabilities?.supported_chains ?? ["forward"];
   const customChains = config?.custom_chains || [];
   const customChainNames = customChains.map((chain) => chain.name);
   const totalRules = config?.total_rules || 0;
@@ -276,12 +276,7 @@ export default function BridgeFirewallPage() {
 
   const interfaceGroupNames = (groupsConfig?.interface_groups || []).map((group) => group.name);
 
-  const listedDefaultActions =
-    (isCustomChain ? capabilities?.custom_default_actions : capabilities?.base_default_actions) ?? [];
   const actionLabel = (action: string) => (isActionOption(action) ? t(`actionOptions.${action}`) : action);
-  const actionLabels = Object.fromEntries(
-    [...listedDefaultActions, currentChain?.default_action || ""].filter(Boolean).map((action) => [action, actionLabel(action)]),
-  );
 
   const handleChainSelect = (chain: string) => {
     setReorderedRules(null);
@@ -298,7 +293,7 @@ export default function BridgeFirewallPage() {
     if (!hasWrite) return;
     const draft = { ...chainDraftFrom(currentChain), ...patch };
     if (kind !== "log" && draft.default_action === "jump" && !draft.default_jump_target) {
-      openChainEditor("jumpTarget", draft);
+      openChainEditor(kind, draft);
       return;
     }
     openConfirm({ kind, chain: selectedChain, draft });
@@ -319,6 +314,13 @@ export default function BridgeFirewallPage() {
     if (!hasWrite) return;
     setConfirmSubject(subject);
     setConfirmOpen(true);
+  };
+
+  const chainChangeTexts = {
+    action: { done: t("page.defaultActionUpdated"), failed: t("page.updateDefaultActionFailed") },
+    jumpTarget: { done: t("page.defaultJumpTargetUpdated"), failed: t("page.updateDefaultJumpTargetFailed") },
+    log: { done: t("page.defaultLogUpdated"), failed: t("page.updateDefaultLogFailed") },
+    description: { done: t("page.descriptionUpdated"), failed: t("page.updateDescriptionFailed") },
   };
 
   const pageConfirm = (subject: ConfirmSubject): PageConfirmAction => {
@@ -353,38 +355,35 @@ export default function BridgeFirewallPage() {
       };
     }
     const { kind, draft } = subject;
+    const { failed, done: applied } = chainChangeTexts[kind];
     const texts = {
       action: {
         title: t("createChain.defaultAction"),
         description: draft.default_action
           ? t("page.setDefaultAction", { chain, action: actionLabel(draft.default_action) })
           : t("page.clearDefaultAction", { chain }),
-        failed: t("page.updateDefaultActionFailed"),
-        done: t("page.defaultActionUpdated"),
       },
       jumpTarget: {
         title: t("page.defaultJumpTarget"),
         description: t("page.setDefaultJumpTarget", { chain, target: draft.default_jump_target }),
-        failed: t("page.updateDefaultJumpTargetFailed"),
-        done: t("page.defaultJumpTargetUpdated"),
       },
       log: {
         title: t("page.defaultLogLabel"),
         description: draft.default_log ? t("page.enableDefaultLog", { chain }) : t("page.disableDefaultLog", { chain }),
-        failed: t("page.updateDefaultLogFailed"),
-        done: t("page.defaultLogUpdated"),
       },
     }[kind];
     return {
       title: texts.title,
       description: texts.description,
       confirmLabel: tc("apply"),
-      failedMessage: texts.failed,
-      run: answeredRun(
-        () => bridgeFirewallService.updateChain(subject.chain, chainByName(subject.chain) ?? null, draft),
-        texts.failed,
-      ),
-      onSuccess: done(texts.done),
+      failedMessage: failed,
+      run: async () => {
+        const problem = bridgeChainProblem(subject.chain, draft);
+        if (problem) throw new Error(t(`problems.${problem.key}`, problem.values));
+        const current = chainByName(subject.chain) ?? null;
+        await answeredRun(() => bridgeFirewallService.updateChain(subject.chain, current, draft), failed)();
+      },
+      onSuccess: done(applied),
     };
   };
 
@@ -426,7 +425,7 @@ export default function BridgeFirewallPage() {
   };
 
   const handleChainEdited = () => {
-    flash(chainEditor?.field === "description" ? t("page.descriptionUpdated") : t("page.defaultActionUpdated"));
+    if (chainEditor) flash(chainChangeTexts[chainEditor.field].done);
     void reload();
   };
 
@@ -500,6 +499,11 @@ export default function BridgeFirewallPage() {
     );
   }
 
+  const listedDefaultActions = isCustomChain ? capabilities.custom_default_actions : capabilities.base_default_actions;
+  const actionLabels = Object.fromEntries(
+    [...listedDefaultActions, currentChain?.default_action || ""].filter(Boolean).map((action) => [action, actionLabel(action)]),
+  );
+
   const chainBadges = (chain: BridgeChain | undefined) => (
     <div className="flex items-center gap-1.5">
       {chain?.default_action && (
@@ -542,7 +546,7 @@ export default function BridgeFirewallPage() {
                   {t("page.baseChains")}
                 </div>
 
-                {baseChains.map((chain) => (
+                {capabilities.supported_chains.map((chain) => (
                   <button
                     key={chain}
                     onClick={() => handleChainSelect(chain)}
@@ -559,77 +563,73 @@ export default function BridgeFirewallPage() {
                   </button>
                 ))}
 
-                {capabilities && (
-                  <>
-                    <Separator className="my-4" />
-                    <div className="flex items-center justify-between px-2 py-1 mb-2">
-                      <div className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-                        {t("page.customChains")}
-                      </div>
-                      {hasWrite && (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          className="h-6 w-6 p-0"
-                          onClick={openCreateChain}
-                          disabled={writeBusy}
-                          title={t("createChain.title")}
-                          aria-label={t("createChain.title")}
-                        >
-                          <Plus className="h-4 w-4" />
-                        </Button>
-                      )}
-                    </div>
+                <Separator className="my-4" />
+                <div className="flex items-center justify-between px-2 py-1 mb-2">
+                  <div className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+                    {t("page.customChains")}
+                  </div>
+                  {hasWrite && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="h-6 w-6 p-0"
+                      onClick={openCreateChain}
+                      disabled={writeBusy}
+                      title={t("createChain.title")}
+                      aria-label={t("createChain.title")}
+                    >
+                      <Plus className="h-4 w-4" />
+                    </Button>
+                  )}
+                </div>
 
-                    {customChains.length === 0 ? (
-                      <div className="px-2 py-4 text-center">
-                        <p className="text-xs text-muted-foreground">{t("page.noCustomChains")}</p>
-                        {hasWrite && (
-                          <Button variant="link" size="sm" className="text-xs mt-1" onClick={openCreateChain} disabled={writeBusy}>
-                            {t("page.createOne")}
-                          </Button>
-                        )}
-                      </div>
-                    ) : (
-                      <div className="space-y-1">
-                        {customChains.map((chain) => (
-                          <div
-                            key={chain.name}
-                            className={cn(
-                              "group flex items-center justify-between px-3 py-2.5 rounded-lg text-sm transition-all",
-                              selectedChain === chain.name
-                                ? "bg-accent text-accent-foreground shadow-sm"
-                                : "hover:bg-accent/50 text-foreground"
-                            )}
-                          >
-                            <button
-                              onClick={() => handleChainSelect(chain.name)}
-                              disabled={savingReorder}
-                              className="flex-1 text-left font-medium truncate"
-                            >
-                              {chain.name}
-                            </button>
-                            <div className="flex items-center gap-1.5">
-                              {chainBadges(chain)}
-                              {hasWrite && (
-                                <Button
-                                  variant="ghost"
-                                  size="sm"
-                                  className="h-6 w-6 p-0 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity text-destructive hover:text-destructive"
-                                  onClick={() => openConfirm({ kind: "chain", chain: chain.name, rules: chain.rule_count })}
-                                  disabled={writeBusy}
-                                  title={t("page.deleteChainNamed", { name: chain.name })}
-                                  aria-label={t("page.deleteChainNamed", { name: chain.name })}
-                                >
-                                  <Trash2 className="h-3.5 w-3.5" />
-                                </Button>
-                              )}
-                            </div>
-                          </div>
-                        ))}
-                      </div>
+                {customChains.length === 0 ? (
+                  <div className="px-2 py-4 text-center">
+                    <p className="text-xs text-muted-foreground">{t("page.noCustomChains")}</p>
+                    {hasWrite && (
+                      <Button variant="link" size="sm" className="text-xs mt-1" onClick={openCreateChain} disabled={writeBusy}>
+                        {t("page.createOne")}
+                      </Button>
                     )}
-                  </>
+                  </div>
+                ) : (
+                  <div className="space-y-1">
+                    {customChains.map((chain) => (
+                      <div
+                        key={chain.name}
+                        className={cn(
+                          "group flex items-center justify-between px-3 py-2.5 rounded-lg text-sm transition-all",
+                          selectedChain === chain.name
+                            ? "bg-accent text-accent-foreground shadow-sm"
+                            : "hover:bg-accent/50 text-foreground"
+                        )}
+                      >
+                        <button
+                          onClick={() => handleChainSelect(chain.name)}
+                          disabled={savingReorder}
+                          className="flex-1 text-left font-medium truncate"
+                        >
+                          {chain.name}
+                        </button>
+                        <div className="flex items-center gap-1.5">
+                          {chainBadges(chain)}
+                          {hasWrite && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="h-6 w-6 p-0 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity text-destructive hover:text-destructive"
+                              onClick={() => openConfirm({ kind: "chain", chain: chain.name, rules: chain.rule_count })}
+                              disabled={writeBusy}
+                              title={t("page.deleteChainNamed", { name: chain.name })}
+                              aria-label={t("page.deleteChainNamed", { name: chain.name })}
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </Button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
                 )}
               </div>
             </ScrollArea>
@@ -896,6 +896,7 @@ export default function BridgeFirewallPage() {
           current={chainByName(chainEditor.chain) ?? null}
           initial={chainEditor.draft}
           field={chainEditor.field}
+          failedMessage={chainChangeTexts[chainEditor.field].failed}
           jumpTargets={customChainNames.filter((name) => name !== chainEditor.chain)}
           onSuccess={handleChainEdited}
         />

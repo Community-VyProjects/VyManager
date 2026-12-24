@@ -51,18 +51,18 @@ import type { SaveIssue } from "@/lib/save-issue";
 import { cn } from "@/lib/utils";
 
 const TIMEOUT_LABEL_KEYS = {
-  icmp: "icmp",
-  other: "other",
-  tcp_established: "established",
-  tcp_close: "close",
-  tcp_close_wait: "closeWait",
-  tcp_fin_wait: "finWait",
-  tcp_last_ack: "lastAck",
-  tcp_syn_recv: "synRecv",
-  tcp_syn_sent: "synSent",
-  tcp_time_wait: "timeWait",
-  udp_stream: "stream",
-  udp_other: "udpOther",
+  icmp: "timeouts.icmp",
+  other: "timeouts.other",
+  tcp_established: "statePolicies.established",
+  tcp_close: "timeouts.close",
+  tcp_close_wait: "timeouts.closeWait",
+  tcp_fin_wait: "timeouts.finWait",
+  tcp_last_ack: "timeouts.lastAck",
+  tcp_syn_recv: "timeouts.synRecv",
+  tcp_syn_sent: "timeouts.synSent",
+  tcp_time_wait: "timeouts.timeWait",
+  udp_stream: "timeouts.stream",
+  udp_other: "timeouts.udpOther",
 } as const satisfies Record<TimeoutKey, string>;
 
 /** `fieldId` is the search anchor; the control inside takes the id the label points at. */
@@ -152,9 +152,9 @@ function FirewallGlobalOptionsPageInner() {
     original !== null && draft !== null && (globalOptionsSaveOps(original, draft).length > 0 || problem !== null);
 
   const timeoutName = (key: TimeoutKey) => {
-    const label = t(`timeouts.${TIMEOUT_LABEL_KEYS[key]}`);
-    const group = key.startsWith("tcp_") ? t("timeouts.tcp") : key.startsWith("udp_") ? t("timeouts.udp") : "";
-    return group ? `${group} ${label}` : label;
+    const label = t(TIMEOUT_LABEL_KEYS[key]);
+    if (key.startsWith("tcp_")) return t("timeouts.tcpName", { label });
+    return key.startsWith("udp_") ? t("timeouts.udpName", { label }) : label;
   };
   const problemText = ({ problem: key, params }: SaveIssue<GlobalOptionsProblemKey>) =>
     t(`errors.${key}`, key === "timeoutRange" ? { ...params, name: timeoutName(params.timeout as TimeoutKey) } : params);
@@ -267,8 +267,13 @@ function FirewallGlobalOptionsPageInner() {
   const stateBlock = (state: StateKey, first: boolean) => {
     const value = draft.states[state];
     return (
-      <div key={state} className={cn("space-y-2", !first && "pt-2 border-t border-border/50")}>
-        <Badge variant="outline" className="text-xs font-medium">{t(`statePolicies.${state}`)}</Badge>
+      <div
+        key={state}
+        role="group"
+        aria-labelledby={`${state}-label`}
+        className={cn("space-y-2", !first && "pt-2 border-t border-border/50")}
+      >
+        <Badge id={`${state}-label`} variant="outline" className="text-xs font-medium">{t(`statePolicies.${state}`)}</Badge>
         <div className="grid grid-cols-3 gap-2">
           <div id={`${state}-action`} className="scroll-mt-24">
             <Label htmlFor={`${state}-action-control`} className="text-xs text-muted-foreground">{t("statePolicies.action")}</Label>
@@ -316,7 +321,7 @@ function FirewallGlobalOptionsPageInner() {
       <div key={key} id={anchor} className="scroll-mt-24">
         <NumberField
           id={`${anchor}-control`}
-          label={t(`timeouts.${TIMEOUT_LABEL_KEYS[key]}`)}
+          label={t(TIMEOUT_LABEL_KEYS[key])}
           value={draft.timeouts[key]}
           onChange={(value) => update((next) => (next.timeouts[key] = value))}
           range={features.timeouts}
@@ -634,12 +639,12 @@ function FirewallGlobalOptionsPageInner() {
                     {timeoutInput("icmp")}
                     {timeoutInput("other")}
                   </div>
-                  <div className="pt-2 border-t border-border/50">
-                    <p className="text-xs font-medium text-muted-foreground mb-2">{t("timeouts.tcp")}</p>
+                  <div role="group" aria-labelledby="timeouts-tcp-label" className="pt-2 border-t border-border/50">
+                    <p id="timeouts-tcp-label" className="text-xs font-medium text-muted-foreground mb-2">{t("timeouts.tcp")}</p>
                     <div className="grid grid-cols-4 gap-2">{TCP_TIMEOUT_KEYS.map(timeoutInput)}</div>
                   </div>
-                  <div className="pt-2 border-t border-border/50">
-                    <p className="text-xs font-medium text-muted-foreground mb-2">{t("timeouts.udp")}</p>
+                  <div role="group" aria-labelledby="timeouts-udp-label" className="pt-2 border-t border-border/50">
+                    <p id="timeouts-udp-label" className="text-xs font-medium text-muted-foreground mb-2">{t("timeouts.udp")}</p>
                     <div className="grid grid-cols-2 gap-2">{UDP_TIMEOUT_KEYS.map(timeoutInput)}</div>
                   </div>
                 </CardContent>

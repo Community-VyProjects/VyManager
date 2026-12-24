@@ -728,7 +728,7 @@ describe("bridgeRuleProblem", () => {
         "address",
         "addressFormat",
         ["10.0.0.1", "!10.0.0.1", "10.0.0.0/24", "10.0.0.1-10.0.0.9", "2001:db8::1", "2001:db8::1/64", "!2001:db8::/64", "2001:db8::1-2001:db8::9"],
-        ["host.example", "10.0.0.9-10.0.0.1", "10.0.0.0/33", "2001:db8::/129", "2001:db8::/", "2001:db8::9-2001:db8::1"],
+        ["host.example", "10.0.0.9-10.0.0.1", "10.0.0.0/33", "2001:db8::/129", "2001:db8::/064", "2001:db8::/", "2001:db8::9-2001:db8::1"],
       ],
       ["address_mask", "addressMaskFormat", ["0.0.0.255", "::ff"], ["2001:db8::/64", "10.0.0.0/8", "!0.0.0.255"]],
       ["port", "portFormat", ["80", "!80,http", "80-90"], ["90-80", "80, 443", "70000", "0"]],
@@ -742,6 +742,9 @@ describe("bridgeRuleProblem", () => {
       }
     }
     assert.equal(key({ source_mac: "00:11:22:33:44:55", source_mac_mask: "ff" }), "macFormat");
+    // The mask leaf has no `!`.
+    assert.equal(key({ source_mac: "00:11:22:33:44:55", source_mac_mask: "ff:ff:ff:00:00:00" }), null);
+    assert.equal(key({ source_mac: "00:11:22:33:44:55", source_mac_mask: "!ff:ff:ff:00:00:00" }), "macFormat");
   });
 
   it("does not check a stored text leaf again, so it never blocks another edit", () => {
@@ -837,15 +840,15 @@ describe("chains", () => {
   });
 
   it("checks a new chain name against the lab name validator", () => {
-    assert.equal(chainNameProblem(" ", []), "nameRequired");
-    assert.equal(chainNameProblem("-abc", []), "nameInvalid");
-    assert.equal(chainNameProblem("a b", []), "nameInvalid");
+    assert.equal(chainNameProblem(" ", [])?.problem, "nameRequired");
+    assert.equal(chainNameProblem("-abc", [])?.problem, "nameInvalid");
+    assert.equal(chainNameProblem("a b", [])?.problem, "nameInvalid");
     assert.equal(chainNameProblem("1abc", []), null);
     assert.equal(chainNameProblem("lan.in_2-x", []), null);
     assert.equal(chainNameProblem("a".repeat(64), []), null);
-    assert.equal(chainNameProblem("forward", []), "nameReserved");
+    assert.equal(chainNameProblem("forward", [])?.problem, "nameReserved");
     assert.equal(chainNameProblem("Forward", []), null);
-    assert.equal(chainNameProblem(" LAN-IN ", ["LAN-IN"]), "alreadyConfigured");
+    assert.equal(chainNameProblem(" LAN-IN ", ["LAN-IN"])?.problem, "alreadyConfigured");
     assert.equal(chainNameProblem("lan-in", ["LAN-IN"]), null);
   });
 

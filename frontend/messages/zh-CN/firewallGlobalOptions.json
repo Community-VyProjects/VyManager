@@ -82,7 +82,6 @@
     "title": "连接超时",
     "icmp": "ICMP（秒）",
     "other": "其他（秒）",
-    "established": "已建立",
     "close": "关闭",
     "closeWait": "Close Wait",
     "finWait": "FIN Wait",
@@ -93,11 +92,13 @@
     "stream": "流",
     "udpOther": "其他",
     "tcp": "TCP",
-    "udp": "UDP"
+    "udp": "UDP",
+    "tcpName": "TCP {label}",
+    "udpName": "UDP {label}"
   },
   "errors": {
     "resolverIntervalRange": "解析器间隔必须在 {min} 到 {max} 秒之间",
-    "timeoutRange": "{name}超时必须是 {min} 到 {max} 秒之间的整数",
+    "timeoutRange": "{name}：请输入 {min} 到 {max} 之间的整数秒数",
     "maxmindAccountQuote": "MaxMind 账户 ID 包含引号字符 {character}，配置值不能包含该字符",
     "maxmindKeyQuote": "MaxMind 许可证密钥包含引号字符 {character}，配置值不能包含该字符",
     "maxmindAccountRequired": "MaxMind 提供商需要账户 ID",

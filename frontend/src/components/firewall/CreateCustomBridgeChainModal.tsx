@@ -28,7 +28,7 @@ import { isActionOption } from "./bridge-firewall-form";
 interface CreateCustomBridgeChainModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  capabilities: BridgeCapabilities | null;
+  capabilities: BridgeCapabilities;
   /** Named chains already configured (duplicate check and jump targets). */
   customChainNames: string[];
   onSuccess: () => void;
@@ -48,7 +48,7 @@ export function CreateCustomBridgeChainModal({
   const [chainName, setChainName] = useState("");
   const [draft, setDraft] = useState<BridgeChainDraft>(() => chainDraftFrom(null));
 
-  const actions = capabilities?.custom_default_actions || [];
+  const actions = capabilities.custom_default_actions;
   const actionLabels = Object.fromEntries(
     actions.map((action) => [action, isActionOption(action) ? t(`actionOptions.${action}`) : action]),
   );
@@ -63,11 +63,8 @@ export function CreateCustomBridgeChainModal({
     event.preventDefault();
     const nameProblem = chainNameProblem(chainName, customChainNames);
     if (nameProblem) {
-      setError(
-        nameProblem === "alreadyConfigured"
-          ? tc("alreadyConfigured", { name: chainName.trim() })
-          : t(`createChain.${nameProblem}`),
-      );
+      const { problem: key, params } = nameProblem;
+      setError(key === "alreadyConfigured" ? tc(key, params) : t(`createChain.${key}`, params));
       return;
     }
     const name = chainName.trim();
@@ -113,7 +110,6 @@ export function CreateCustomBridgeChainModal({
               <Label htmlFor="bridge-chain-description">{tc("description")}</Label>
               <Input
                 id="bridge-chain-description"
-                placeholder={tc("optionalDescription")}
                 value={draft.description}
                 onChange={(e) => setDraft((current) => ({ ...current, description: e.target.value }))}
               />
