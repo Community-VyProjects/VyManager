@@ -42,9 +42,22 @@ if command == "listNodes":
 sys.exit(2)
 """
 
+# What the session holds is asked once for every line of the list, so it is answered without a Python start.
+SESSION_API = r"""#!/bin/bash
+case "$1" in
+  sessionChanged) [ -s "$FAKE/session" ] ;;
+  exists)
+    shift
+    path="$(printf '%s\037' "$@")"
+    while IFS= read -r line; do [[ "$line" == "$path"* ]] && exit 0; done 2>/dev/null < "$FAKE/session"
+    exit 1 ;;
+  *) exec "$0.active" "$@" ;;
+esac
+"""
+
 # As the router's own: `set` is an alias of the runner, and the runner answers 0 for a set the router
-# refuses (seen on both labs) and for a commit that fails (its last command is an unset). It answers 1
-# only when the commit has nothing to do.
+# refuses, for a commit that fails and for a save that fails (seen on both labs, or read in its source). It
+# answers 1 only when the commit has nothing to do. $FAKE/session holds what is set and not committed.
 SCRIPT_TEMPLATE = r"""
 alias set='vyatta_cfg_run set'
 vyatta_configure() { echo ":"; }
@@ -52,7 +65,12 @@ vyatta_cfg_run() {
   case "$1" in
     set)
       shift
-      { printf '%s\037' "$@"; printf '\n'; } >> "$FAKE/set.log" ;;
+      { printf '%s\037' "$@"; printf '\n'; } >> "$FAKE/set.log"
+      if [ -f "$FAKE/refuses" ] && [[ "$*" == *"$(cat "$FAKE/refuses")"* ]]; then
+        echo "  Value validation failed"
+        return 0
+      fi
+      { printf '%s\037' "$@"; printf '\n'; } >> "$FAKE/session" ;;
     commit)
       echo commit >> "$FAKE/session.log"
       if [ -f "$FAKE/commit-waits" ]; then
@@ -61,9 +79,22 @@ vyatta_cfg_run() {
         sleep 3600 > /dev/null 2>&1 < /dev/null
       fi
       if [ -f "$FAKE/nothing-to-commit" ]; then
+        rm -f "$FAKE/session"
         echo "No configuration changes to commit"
         return 1
-      fi ;;
+      fi
+      if [ -f "$FAKE/commit-fails" ]; then
+        echo "Commit failed"
+        return 0
+      fi
+      rm -f "$FAKE/session" ;;
+    save)
+      echo save >> "$FAKE/session.log"
+      case "$(cat "$FAKE/save-fails" 2>/dev/null)" in
+        untouched) ;;
+        cut-off) echo '// vyos-config-version: "ne' > "$VYMANAGER_INSTALL_ROOT/opt/vyatta/etc/config/config.boot" ;;
+        *) printf '%s\n' '// vyos-config-version: "new"' '// Release version: new' > "$VYMANAGER_INSTALL_ROOT/opt/vyatta/etc/config/config.boot" ;;
+      esac ;;
     *) echo "$1" >> "$FAKE/session.log" ;;
   esac
 }
@@ -117,11 +148,13 @@ class Router:
         self.root = base / "root"
         self.bin = base / "bin"
         for path in (self.fake, self.bin, self.root / "bin", self.root / "usr/share/vyos",
-                     self.root / "opt/vyatta/etc/functions", self.root / "tmp"):
+                     self.root / "opt/vyatta/etc/functions", self.root / "tmp", self.root / "opt/vyatta/etc/config"):
             path.mkdir(parents=True)
-        self._program(self.root / "bin/cli-shell-api", CLI_API)
+        self._program(self.root / "bin/cli-shell-api", SESSION_API)
+        self._program(self.root / "bin/cli-shell-api.active", CLI_API)
         (self.root / "bin/vbash").symlink_to(shutil.which("bash") or "/bin/bash")
         (self.root / "usr/share/vyos/version.json").write_text(json.dumps({"version": "1.5-rolling-202612220020"}))
+        (self.root / "opt/vyatta/etc/config/config.boot").write_text('// vyos-config-version: "old"\n// Release version: old\n')
         (self.root / "opt/vyatta/etc/functions/script-template").write_text(SCRIPT_TEMPLATE)
         for name, text in (("sudo", SUDO), ("ip", IP), ("curl", CURL), ("id", ID), ("sg", SG)):
             self._program(self.bin / name, text)
@@ -274,6 +307,32 @@ def test_a_vrf_name_that_is_not_one_is_refused(router, vrf):
     assert router.sets == [] and router.log("sudo.log") == [] and router.left_in_tmp == set()
 
 
+def test_a_router_on_the_new_backend_is_refused_before_anything_is_asked(router):
+    """The program the installer asks about the session answers for the other backend."""
+    (router.root / "var/run").mkdir(parents=True)
+    (router.root / "var/run/vyconf_backend").touch()
+    proc = router.run("--defaults")
+
+    assert proc.returncode == 1 and "vyconf" in proc.stderr and "Commit this list" not in proc.stdout
+    assert router.sets == [] and router.log("sudo.log") == []
+
+
+@pytest.mark.parametrize("stream", ["stdout", "stderr"])
+def test_output_sent_to_a_file_is_refused_before_anything_is_asked(router, stream):
+    """The router's daemon cannot write to it, and the commit would hang."""
+    other = "stderr" if stream == "stdout" else "stdout"
+    with open(router.fake / "log", "w") as log:
+        proc = subprocess.run(
+            ["bash", str(SCRIPT), "--defaults"], input="y\n", text=True, env=router.env(), timeout=60,
+            **{stream: log, other: subprocess.PIPE},
+        )
+
+    assert proc.returncode == 1
+    said = (router.fake / "log").read_text() + (proc.stdout or "") + (proc.stderr or "")
+    assert "Do not send the output to a file" in said and "Commit this list" not in said
+    assert router.sets == [] and router.log("sudo.log") == []
+
+
 def test_an_option_that_is_not_one_is_refused_before_anything_is_asked(router):
     proc = router.run("--default")
 
@@ -377,7 +436,7 @@ def nothing_left(router) -> bool:
 
 @pytest.mark.parametrize("group", ["vyattacfg", "users"])
 def test_a_commit_the_router_does_not_start_leaves_no_key_and_no_secrets_on_disk(router, group):
-    """The one failure the router's runner reports: a commit with nothing to do."""
+    """The one failure the router's runner reports itself: a commit with nothing to do."""
     router.group = group
     router.flag("nothing-to-commit")
     proc = router.run("--defaults")
@@ -386,6 +445,54 @@ def test_a_commit_the_router_does_not_start_leaves_no_key_and_no_secrets_on_disk
     assert "completed" not in proc.stdout and "create the first local admin" not in proc.stdout
     assert router.log("session.log") == ["commit", "discard"]
     assert nothing_left(router)
+
+
+@pytest.mark.parametrize("group", ["vyattacfg", "users"])
+@pytest.mark.parametrize("refused", ["service ssh", "container name vymanager-backend environment DATABASE_URL"])
+def test_a_set_the_router_refuses_stops_the_run_before_the_commit(router, group, refused):
+    router.group = group
+    router.active.remove("service ssh port 22")
+    router.flag("refuses", refused)
+    proc = router.run("--defaults")
+
+    assert proc.returncode == 1 and f"The router refused: set {refused}" in proc.stderr
+    # The line is named without the secret in it, and no later one is sent.
+    assert "postgresql://" not in proc.stdout + proc.stderr
+    assert " ".join(router.sets[-1]).startswith(refused)
+    assert "completed" not in proc.stdout and "create the first local admin" not in proc.stdout
+    assert router.log("session.log") == ["discard"]
+    assert nothing_left(router)
+
+
+@pytest.mark.parametrize("group", ["vyattacfg", "users"])
+def test_a_commit_that_fails_is_not_saved_and_not_called_a_success(router, group):
+    router.group = group
+    router.flag("commit-fails")
+    proc = router.run("--defaults")
+
+    assert proc.returncode == 1 and "commit failed" in proc.stderr and "Nothing was saved." in proc.stderr
+    assert "completed" not in proc.stdout and "create the first local admin" not in proc.stdout
+    assert router.log("session.log") == ["commit", "discard"]
+    assert nothing_left(router)
+
+
+@pytest.mark.parametrize("group", ["vyattacfg", "users"])
+@pytest.mark.parametrize(
+    "how, said, not_said",
+    [
+        ("untouched", "A restart undoes it.", "Do not restart"),
+        ("cut-off", "Do not restart the router.", "A restart undoes it"),
+    ],
+)
+def test_a_save_that_fails_is_said_and_the_key_of_the_running_backend_stays(router, group, how, said, not_said):
+    router.group = group
+    router.flag("save-fails", how)
+    proc = router.run("--defaults")
+
+    assert proc.returncode == 1 and said in proc.stderr and not_said not in proc.stderr
+    assert "completed" not in proc.stdout and "create the first local admin" not in proc.stdout
+    assert router.log("session.log") == ["commit", "save"]
+    assert router.handed_key.exists() and router.left_in_tmp == set()
 
 
 def test_a_group_switch_that_fails_leaves_no_key_and_no_secrets_on_disk(router):
@@ -430,7 +537,17 @@ def start_and_wait_for(router, waits: str, reached: str) -> subprocess.Popen:
     while not (router.fake / reached).exists() and time.monotonic() < deadline:
         time.sleep(0.05)
     assert (router.fake / reached).exists()
+    # The mark comes just before the wait: a signal in between is lost in the fork, and the wait outlives it.
+    while not waiting_in(run.pid) and time.monotonic() < deadline:
+        time.sleep(0.02)
+    assert waiting_in(run.pid)
     return run
+
+
+def waiting_in(group: int) -> bool:
+    """Whether the stand-in's long wait runs in this process group."""
+    found = subprocess.run(["ps", "-eo", "pgid=,comm="], capture_output=True, text=True, check=True).stdout
+    return [str(group), "sleep"] in [line.split() for line in found.splitlines()]
 
 
 def end_the_group(run: subprocess.Popen, ended_by: int = signal.SIGKILL) -> None:
