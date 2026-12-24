@@ -205,14 +205,12 @@ describe("local route save check", () => {
     const errors = ["en", "zh-CN"].map(
       (locale) => JSON.parse(readFileSync(`${FRONTEND}/messages/${locale}/localRoute.json`, "utf8")).errors as Record<string, string>,
     );
-    // A field label already names what a range is about; a wrong value typed there is on screen.
-    const UNNAMED = new Set(["sourcePortRange", "destinationPortRange", "protocolRange", "fwmarkRange", "tableNumberRange"]);
     for (const [patch, key, field] of cases) {
       const found = problem(patch);
       assert.equal(found?.problem, key, JSON.stringify(patch));
       assert.equal(PROBLEM_FIELD[found!.problem], field);
       // Both texts name every value the check passes.
-      const params = Object.keys(found!.params).filter((name) => !(name === "value" && UNNAMED.has(key))).sort();
+      const params = Object.keys(found!.params).sort();
       for (const texts of errors) {
         assert.deepEqual([...new Set([...texts[key].matchAll(/\{(\w+)\}/g)].map((match) => match[1]))].sort(), params, key);
       }

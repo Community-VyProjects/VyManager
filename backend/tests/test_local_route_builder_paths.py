@@ -246,7 +246,8 @@ def test_refused_value_queues_nothing(method, value, error, version):
 
 
 ACCEPTED = [
-    *[("protocol", value) for value in (*IP_PROTOCOLS[2:], "1", "6", "255")],
+    *[("protocol", value) for value in ("1", "6", "255")],
+    *[("protocol", value) for value in IP_PROTOCOLS if value not in ("ip", "hopopt")],
     *[("set_table", value) for value in ("main", "1", "200")],
     *[("fwmark", value) for value in ("1", "2147483647")],
     *[("source_port", value) for value in ("1", "65535")],

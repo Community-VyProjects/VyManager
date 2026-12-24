@@ -246,7 +246,7 @@ export function localRouteRuleProblem(
     problem: LocalRouteProblemKey,
     key: "source_port" | "destination_port" | "protocol" | "fwmark" | "table",
     bounds: keyof Caps["ranges"],
-  ) => (f[key] === stored[key] ? null : rangeIssue(problem, f[key], caps.ranges[bounds], { value: f[key] }));
+  ) => (f[key] === stored[key] ? null : rangeIssue(problem, f[key], caps.ranges[bounds]));
 
   const refused =
     address("sourceInvalid", "source_addresses") ??
