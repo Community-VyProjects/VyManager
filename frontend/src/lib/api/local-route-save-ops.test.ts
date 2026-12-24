@@ -259,10 +259,10 @@ describe("local route form", () => {
   });
 
   it("searches every value the table shows", () => {
-    const text = ruleSearchText({ ...full, table: "100", vrf: "RED" });
-    for (const value of ["10", "192.0.2.128/25", "80", "198.51.100.1", "443", "eth0", "tcp", "5", "100", "red"]) {
-      assert.ok(text.includes(value), value);
-    }
+    // One line per value, so a short number cannot pass as part of an address.
+    assert.deepEqual(ruleSearchText({ ...full, table: "100", vrf: "RED" }).split("\n").sort(), [
+      "10", "100", "192.0.2.1", "192.0.2.128/25", "198.51.100.1", "443", "5", "80", "eth0", "red", "tcp",
+    ]);
   });
 });
 
