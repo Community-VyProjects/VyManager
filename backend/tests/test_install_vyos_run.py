@@ -36,7 +36,7 @@ if command in ("returnActiveValue", "returnActiveValues"):
     values = [rest[0] for rest in under if len(rest) == 1]
     print(" ".join("'%s'" % value for value in values) if command.endswith("s") else (values[0] if values else ""))
     sys.exit(0 if values else 1)
-if command == "listNodes":
+if command in ("listNodes", "listActiveNodes"):
     print(" ".join("'%s'" % name for name in dict.fromkeys(rest[0] for rest in under if rest)))
     sys.exit(0)
 sys.exit(2)
@@ -108,22 +108,31 @@ open(fake + "/sudo.log", "a").write(" ".join(args) + "\n")
 moved = [fake + arg if arg.startswith("/config/") else arg for arg in args]
 if args[0] == "podman":
     sys.exit(0 if args[1:3] == ["image", "inspect"] else 1)
-if args[0] == "chown":
+if args[0] in ("chown", "vyos-hostsd-client"):
     sys.exit(0)
 if args[0] == "install":
     moved = [arg for index, arg in enumerate(moved) if arg not in ("-o", "-g") and moved[index - 1] not in ("-o", "-g")]
 sys.exit(subprocess.run(moved).returncode)
 """
 
+# $FAKE/addresses and $FAKE/routes stand for the router's own when a test gives them.
 IP = r"""#!/bin/bash
 case "$*" in
   *"-6"*) ;;
+  "link set "*) echo "$*" >> "$FAKE/link.log" ;;
+  *"route show default"*) grep "^default" "$FAKE/routes" 2>/dev/null ;;
+  *"route show"*) [ -f "$FAKE/routes" ] && exec cat "$FAKE/routes" ;;&
+  *"addr show"*) [ -f "$FAKE/addresses" ] && exec cat "$FAKE/addresses" ;;&
   *"route show"*) echo "192.168.50.0/24 dev eth1 proto kernel scope link src 192.168.50.1" ;;
   *"addr show"*) [ -f "$FAKE/no-address" ] || echo "2: eth1    inet 192.168.50.1/24 brd 192.168.50.255 scope global eth1" ;;
 esac
 """
 
-CURL = '#!/bin/bash\n[ ! -f "$FAKE/ghcr-down" ]\n'
+# With ``needs-dns`` names resolve only once the name servers of the lease are in use.
+CURL = '''#!/bin/bash
+[ ! -f "$FAKE/ghcr-down" ] || exit 6
+[ ! -f "$FAKE/needs-dns" ] || grep -q "add-name-server-tags-system" "$FAKE/sudo.log" 2>/dev/null
+'''
 ID = '#!/bin/bash\ncase "$*" in "-u") echo 1002 ;; "-g -n") cat "$FAKE/group" ;; *) exit 2 ;; esac\n'
 # Runs the command in the group asked for, as the real one does. With ``sg-swaps`` it puts a link to
 # another directory under the name of the list's directory once the command has ended.
@@ -170,6 +179,15 @@ class Router:
     def _program(path: Path, text: str) -> None:
         path.write_text(textwrap.dedent(text))
         path.chmod(0o755)
+
+    def ports(self, **carriers: str) -> None:
+        """The physical ports with what their carrier file says; an empty one cannot be read, as of a port that is down."""
+        for name, carrier in carriers.items():
+            path = self.root / "sys/class/net" / name
+            path.mkdir(parents=True)
+            (path / "address").write_text("0c:00:00:00:00:0" + name[-1] + "\n")
+            if carrier:
+                (path / "carrier").write_text(carrier + "\n")
 
     def flag(self, name: str, text: str = "") -> None:
         (self.fake / name).write_text(text)
@@ -337,6 +355,193 @@ def test_an_option_that_is_not_one_is_refused_before_anything_is_asked(router):
     proc = router.run("--default")
 
     assert proc.returncode == 1 and "Unknown option --default" in proc.stderr and asked(proc) == []
+
+
+# ---------------------------------------------------------------------------
+# A router with no home network yet
+# ---------------------------------------------------------------------------
+
+SET_UP = "Set up a home network on it, with VyManager on that network?"
+WAN_ASKED, LAN_ASKED = "Port the internet is on", "Port for your home network"
+LAN_ADDRESS_ASKED = "Address of this router on your home network"
+DHCP = "set service dhcp-server shared-network-name VyManager-LAN subnet 192.168.1.0/24"
+
+
+@pytest.fixture
+def blank(router):
+    """As a router after ``sudo dhclient eth0``: a lease on one port, and nothing in the config."""
+    router.active = ["interfaces ethernet eth0 hw-id a", "interfaces ethernet eth1 hw-id b", "interfaces loopback lo"]
+    router.ports(eth0="1", eth1="0")
+    router.flag("addresses", "2: eth0    inet 10.0.2.15/24 brd 10.0.2.255 scope global dynamic eth0\n")
+    router.flag("routes", "default via 10.0.2.2 dev eth0 \n10.0.2.0/24 dev eth0 proto kernel scope link src 10.0.2.15\n")
+    return router
+
+
+def network_lines(proc) -> list:
+    return [line for line in listed(proc) if line.split()[1] == "interfaces" or line.split()[1:3] in (
+        ["system", "name-server"], ["service", "dhcp-server"], ["service", "ssh"])]
+
+
+def test_a_blank_router_gets_a_wan_a_lan_with_dhcp_and_vymanager_on_the_lan(blank):
+    proc = blank.run(answers="\n\n\n\n\ny\n")
+
+    assert proc.returncode == 0, proc.stderr
+    assert asked(proc) == ["VyOS family", SET_UP, WAN_ASKED, LAN_ASKED, LAN_ADDRESS_ASKED, CONFIRM]
+    assert network_lines(proc) == [
+        "set interfaces ethernet eth0 address dhcp",
+        "set system name-server eth0",
+        "set interfaces ethernet eth1 address '192.168.1.1/24'",
+        "set service dhcp-server listen-interface eth1",
+        f"{DHCP} subnet-id 1",
+        f"{DHCP} option default-router 192.168.1.1",
+        f"{DHCP} range 0 start 192.168.1.128",
+        f"{DHCP} range 0 stop 192.168.1.254",
+        "set service ssh listen-address '192.168.1.1'",
+    ]
+    shown = listed(proc)
+    assert "set service https listen-address '192.168.1.1'" in shown
+    assert "set nat destination rule 9000 destination address '192.168.1.1'" in shown
+    assert "set nat destination rule 9000 inbound-interface name 'eth1'" in shown
+    assert not [line for line in shown if "10.0.2.15" in line]
+    assert "Connect a computer to eth1." in proc.stdout and "Open http://192.168.1.1:3000" in proc.stdout
+
+
+def test_a_blank_router_on_1_4_has_no_leaf_of_1_5(blank):
+    (blank.root / "usr/share/vyos/version.json").write_text(json.dumps({"version": "1.4.3"}))
+    proc = blank.run("--defaults", answers="\nn\n")
+
+    assert [line for line in network_lines(proc) if "dhcp-server" in line] == [
+        f"{DHCP} default-router 192.168.1.1",
+        f"{DHCP} range 0 start 192.168.1.128",
+        f"{DHCP} range 0 stop 192.168.1.254",
+    ]
+
+
+def test_with_defaults_only_the_question_whether_to_set_it_up_is_added(blank):
+    proc = blank.run("--defaults", answers="\nn\n")
+
+    assert proc.returncode == 0, proc.stderr
+    assert asked(proc) == [SET_UP, CONFIRM]
+
+
+def test_a_port_that_is_not_clear_is_asked_with_defaults_too(blank):
+    blank.ports(eth2="")
+    proc = blank.run("--defaults", answers="\neth2\nn\n")
+
+    assert asked(proc) == [SET_UP, LAN_ASKED, CONFIRM]
+    assert "set interfaces ethernet eth2 address '192.168.1.1/24'" in listed(proc)
+    # The look at the cables leaves a port that was down as it was.
+    assert blank.log("sudo.log")[:2] == ["ip link set eth2 up", "ip link set eth2 down"]
+
+
+def test_the_only_other_port_with_a_cable_is_the_default(blank):
+    blank.ports(eth2="1")
+    proc = blank.run("--defaults", answers="\nn\n")
+
+    assert asked(proc) == [SET_UP, CONFIRM]
+    assert "set interfaces ethernet eth2 address '192.168.1.1/24'" in listed(proc)
+
+
+def test_the_home_network_moves_away_from_the_one_the_internet_side_is_on(blank):
+    blank.flag("addresses", "2: eth0    inet 192.168.1.20/24 brd 192.168.1.255 scope global dynamic eth0\n")
+    blank.flag("routes", "default via 192.168.1.1 dev eth0 \n192.168.1.0/24 dev eth0 proto kernel scope link src 192.168.1.20\n")
+    proc = blank.run("--defaults", answers="\nn\n")
+
+    assert "set interfaces ethernet eth1 address '192.168.2.1/24'" in listed(proc)
+    proc = blank.run(answers="\n\n\n\n192.168.1.1/24\n")
+    assert proc.returncode == 1 and "overlaps a network this router is on already" in proc.stderr
+
+
+@pytest.mark.parametrize("address", [
+    "192.168.1.1", "192.168.1.0/24", "192.168.1.255/24", "192.168.1.1/30", "8.8.8.8/24", "10.0.0.1/8", "x'y/24", "fd00::1/64",
+])
+def test_an_address_that_cannot_be_the_home_networks_is_refused(blank, address):
+    proc = blank.run(answers=f"\n\n\n\n{address}\ny\n")
+
+    assert proc.returncode == 1 and "Not a private IPv4 address" in proc.stderr
+    assert blank.sets == [] and blank.left_in_tmp == set()
+
+
+@pytest.mark.parametrize("wan, lan, said", [("eth7", "", "No such port: eth7"), ("eth0", "eth0", "Not a free port: eth0")])
+def test_a_port_that_cannot_be_used_is_refused(blank, wan, lan, said):
+    proc = blank.run(answers=f"\n\n{wan}\n{lan}\n")
+
+    assert proc.returncode == 1 and said in proc.stderr and blank.sets == []
+
+
+@pytest.mark.parametrize("answer, left", [("n", False), ("y", True)])
+def test_the_leases_name_servers_are_used_for_the_pull_and_given_up_when_nothing_is_committed(blank, answer, left):
+    blank.flag("needs-dns")
+    proc = blank.run("--defaults", answers=f"\n{answer}\n")
+    used = [line for line in blank.log("sudo.log") if line.startswith("vyos-hostsd-client")]
+
+    assert proc.returncode == 0, proc.stderr
+    assert used[0] == "vyos-hostsd-client --add-name-server-tags-system dhcp-eth0 --apply"
+    assert (len(used) == 1) is left
+
+
+def test_no_way_to_the_images_stops_with_what_to_type(blank):
+    blank.flag("ghcr-down")
+    proc = blank.run("--defaults", answers="\ny\n")
+
+    assert proc.returncode == 1 and "sudo dhclient eth0" in proc.stderr
+    assert "VRF" not in proc.stdout and blank.sets == []
+
+
+@pytest.mark.parametrize("config, device", [
+    (["interfaces ethernet eth0 address 203.0.113.5/24"], "eth0"),
+    (["interfaces ethernet eth0 vif 7 address dhcp"], "eth0.7"),
+    (["interfaces pppoe pppoe0 source-interface eth0"], "pppoe0"),
+])
+def test_a_wan_set_by_hand_stays_and_the_home_network_is_only_set_up_when_asked_for(blank, config, device):
+    blank.active += config
+    blank.flag("routes", f"default via 203.0.113.1 dev {device} \n")
+    no = blank.run("--defaults", answers="\nn\n")
+    yes = blank.run("--defaults", answers="y\nn\n")
+
+    assert asked(no) == [SET_UP, CONFIRM] and network_lines(no) == ["set service ssh"]
+    assert "set interfaces ethernet eth1 address '192.168.1.1/24'" in listed(yes)
+    assert not [line for line in network_lines(yes) if "eth0" in line]
+
+
+def test_an_ssh_service_that_is_there_is_left_alone_and_its_reach_is_said(blank):
+    blank.active.append("service ssh port 22")
+    proc = blank.run("--defaults", answers="\nn\n")
+
+    assert not [line for line in listed(proc) if "service ssh" in line]
+    assert "SSH also answers on the internet side (eth0)" in proc.stdout
+
+
+@pytest.mark.parametrize("line", [
+    "service dhcp-server shared-network-name X authoritative", "nat source rule 10 description x", "firewall group x",
+    "vrf name x", "interfaces bridge br0 address 10.1.1.1/24", "container name vymanager-postgres image x",
+    "interfaces ethernet eth1 disable",
+])
+def test_a_router_that_does_more_is_not_offered_a_home_network(blank, line):
+    blank.active.append(line)
+
+    assert SET_UP not in asked(blank.run("--defaults", answers="n\n"))
+
+
+def test_a_router_with_both_sides_set_is_not_offered_one_and_publishes_on_the_lan(blank):
+    blank.active += ["interfaces ethernet eth0 address dhcp", "interfaces ethernet eth1 address 192.168.1.1/24"]
+    with open(blank.fake / "addresses", "a") as addresses:
+        addresses.write("3: eth1    inet 192.168.1.1/24 brd 192.168.1.255 scope global eth1\n")
+    proc = blank.run("--defaults", answers="n\n")
+
+    assert asked(proc) == [CONFIRM]
+    assert "  > IP for the web UI (bound on this address only): 192.168.1.1\n" in proc.stdout
+
+
+def test_two_private_networks_are_asked_about_unless_ssh_came_in_on_one(blank):
+    blank.active += ["interfaces ethernet eth0 address dhcp", "interfaces ethernet eth1 address 192.168.1.1/24"]
+    with open(blank.fake / "addresses", "a") as addresses:
+        addresses.write("3: eth1    inet 192.168.1.1/24 scope global eth1\n4: eth2    inet 192.168.7.1/24 scope global eth2\n")
+    unclear = blank.run("--defaults", answers="192.168.7.1\nn\n")
+    ssh = blank.run("--defaults", answers="n\n", extra_env={"SSH_CONNECTION": "192.168.7.9 5000 192.168.7.1 22"})
+
+    assert asked(unclear) == ["IP for the web UI", CONFIRM]
+    assert asked(ssh) == [CONFIRM] and "bound on this address only): 192.168.7.1\n" in ssh.stdout
 
 
 # ---------------------------------------------------------------------------

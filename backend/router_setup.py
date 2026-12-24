@@ -4,7 +4,7 @@ It takes a router that routes nothing yet to one with a WAN, a LAN with DHCP
 and DNS, NAT and a firewall, as one change. It is offered while the router
 has at least two free ports and no firewall, no NAT and no DHCP server of its
 own; on an appliance the rules with which the installer publishes VyManager
-do not count.
+and the DHCP server it gives a new home network do not count.
 
 This module decides and builds operations with the features' own builders.
 Reading, staging and committing are ``router_access``'s.
@@ -64,6 +64,8 @@ HW_OFFLOAD = "hw-tc-offload"
 NTP_SERVERS = ("time1.vyos.net", "time2.vyos.net", "time3.vyos.net")
 # The rules install-vyos.sh publishes VyManager with: their descriptions there.
 INSTALLER_NAT = frozenset({"VyManager UI", "VyManager API"})
+# The DHCP server install-vyos.sh gives a new home network: its name there.
+INSTALLER_DHCP = "VyManager-LAN"
 # The longest DHCP range the setup makes: the lease database of a /16 is nobody's first need.
 LARGEST_RANGE = 1000
 
@@ -218,7 +220,16 @@ def _has_nat(config: Config, version: str) -> bool:
 def _has_dhcp_server(config: Config, version: str) -> bool:
     mapper = cast(DHCPServerMapper, CommandMapperRegistry.get_mapper("dhcp_server", version))
     v6 = wan_access.as_dict(config.get("service")).get("dhcpv6-server")
-    return bool(mapper.parse_config(config).get("shared_networks") or v6)
+    own = [
+        network for network in mapper.parse_config(config).get("shared_networks") or []
+        if not (is_appliance() and network["name"] == INSTALLER_DHCP)
+    ]
+    return bool(own or v6)
+
+
+def _installer_dhcp(config: Config) -> bool:
+    server = wan_access.as_dict(wan_access.as_dict(config.get("service")).get("dhcp-server"))
+    return is_appliance() and INSTALLER_DHCP in wan_access.as_dict(server.get("shared-network-name"))
 
 
 def _stack_network(config: Config) -> Dict[str, Any]:
@@ -412,6 +423,8 @@ def _dhcp_operations(router: Router, choice: Choice) -> Operations:
     lan, subnet = str(choice.lan_address.ip), str(choice.lan_address.network)
     builder = DHCPServerBatchBuilder(router.version)
     mapper = cast(DHCPServerMapper, CommandMapperRegistry.get_mapper("dhcp_server", router.version))
+    if _installer_dhcp(router.config):
+        builder.delete_shared_network(INSTALLER_DHCP)
     builder.set_shared_network_authoritative(NETWORK_NAME)
     if "subnet-id" in mapper.versioned_nodes():
         builder.set_subnet_subnet_id(NETWORK_NAME, subnet, 1)

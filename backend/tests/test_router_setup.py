@@ -139,6 +139,34 @@ def test_an_appliance_is_offered_it_though_the_installer_publishes_vymanager():
     assert not router_setup.offered(router(made=installed(vrf="MGMT")))
 
 
+def with_installer_dhcp(version: str, **more: Any) -> Any:
+    """The home network install-vyos.sh gives a blank router."""
+    made = installed()
+    subnet = {"range": {"0": {"start": "192.168.1.128", "stop": "192.168.1.254"}}}
+    server = {"shared-network-name": {router_setup.INSTALLER_DHCP: {"subnet": {"192.168.1.0/24": subnet}}, **more}}
+    if version == "1.5":
+        server["listen-interface"] = "eth1"
+    made["service"]["dhcp-server"] = server
+    return made
+
+
+@pytest.mark.usefixtures("appliance")
+@pytest.mark.parametrize("version", VERSIONS)
+@pytest.mark.parametrize("address", ["192.168.1.1/24", "192.168.1.1/25"])
+def test_the_installers_dhcp_server_does_not_count_and_makes_way(version, address):
+    on = router(version, with_installer_dhcp(version))
+
+    assert router_setup.offered(on)
+    sent = parts(on, choice(lan_address=IPv4Interface(address)))["dhcp"]
+    assert sent[0] == f"delete service dhcp-server shared-network-name {router_setup.INSTALLER_DHCP}"
+    assert [line for line in sent if line.startswith("delete")] == sent[:1]
+    assert not router_setup.offered(router(version, with_installer_dhcp(version, MINE={"subnet": {}})))
+
+
+def test_a_dhcp_server_of_that_name_is_the_users_own_where_no_installer_ran():
+    assert not router_setup.offered(router(made=with_installer_dhcp("1.5")))
+
+
 # ---------------------------------------------------------------------------
 # What a choice sends
 # ---------------------------------------------------------------------------

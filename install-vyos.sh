@@ -56,6 +56,9 @@ BOOT_FILE="${VYATTA}/etc/config/config.boot"
 VERSION_JSON="${ROOT}/usr/share/vyos/version.json"
 # Stands in for a value quote_val refuses; add_set stops the run when it sees it.
 BAD_VALUE="<refused value>"
+# The DHCP server of a new home network. The setup wizard knows it by this name
+# (backend/router_setup.py) and puts its own in its place.
+LAN_DHCP_NAME="VyManager-LAN"
 
 CMDDIR=""
 CMDNAME="cmds"
@@ -66,6 +69,12 @@ COMMITTED=0
 HANDED_ON=0
 DEFAULTS=0
 SET_CMDS=()
+SETUP=0
+WAN_PORT=""
+WAN_IS_SET=0
+LAN_PORT=""
+LAN_CIDR=""
+DNS_TAG=""
 
 info() { echo "  > $1"; }
 warn() { echo "  ! $1"; }
@@ -193,6 +202,17 @@ def rank(s):
         return 1
     return 3
 
+def networks(items):
+    found = []
+    for item in items:
+        try:
+            net = ipaddress.ip_network(item, strict=False)
+        except ValueError:
+            continue
+        if net.version == 4:
+            found.append(net)
+    return found
+
 cmd = sys.argv[1]
 args = sys.argv[2:]
 if cmd == "usable":
@@ -217,22 +237,42 @@ if cmd == "listen-fmt":
         print("%s:%s" % (ip, port))
     sys.exit(0)
 if cmd == "pick-default":
-    ssh = args[0] if args else ""
-    addrs = [a for a in args[1:] if usable(a)]
-    addrs = sorted(set(addrs), key=lambda a: (rank(a), a))
-    if addrs and rank(addrs[0]) <= 2:
-        print(addrs[0])
-        sys.exit(0)
-    if ssh and usable(ssh) and rank(ssh) <= 2:
-        print(ssh)
-        sys.exit(0)
-    if addrs:
-        print(addrs[0])
-        sys.exit(0)
-    if ssh and usable(ssh):
-        print(ssh)
-        sys.exit(0)
+    # The one address that is clearly the home network's, else nothing: SSH's
+    # address, those on the way to the internet, then all of them.
+    ssh, wan = args[0], args[1].split()
+    addrs = {a for a in [ssh, *args[2:]] if a and usable(a) and parse(a).version == 4}
+    lan = [a for a in addrs if rank(a) <= 2 and a not in wan]
+    if ssh in lan:
+        lan = [ssh]
+    found = lan or list(addrs)
+    if len(found) != 1:
+        sys.exit(1)
+    print(found[0])
+    sys.exit(0)
+if cmd == "lan-free":
+    used = networks(args)
+    for offer in ("192.168.1.1/24", "192.168.2.1/24", "192.168.100.1/24", "10.0.0.1/24", "172.16.0.1/24"):
+        if not any(ipaddress.ip_interface(offer).network.overlaps(net) for net in used):
+            print(offer)
+            sys.exit(0)
     sys.exit(1)
+if cmd == "lan-plan":
+    # Address, network, and first and last address to hand out: the upper half
+    # of the longer side of the router's own, as the setup wizard does.
+    try:
+        lan = ipaddress.IPv4Interface(args[0])
+    except ValueError:
+        sys.exit(1)
+    net, own = lan.network, int(lan.ip)
+    first, last = int(net.network_address) + 1, int(net.broadcast_address) - 1
+    if "/" not in args[0] or not 16 <= net.prefixlen <= 28 or not first <= own <= last or rank(str(lan.ip)) != 0:
+        sys.exit(1)
+    if any(net.overlaps(other) for other in networks(args[1:])):
+        sys.exit(2)
+    low, high = max(((first, own - 1), (own + 1, last)), key=lambda side: side[1] - side[0])
+    start = max(low + (high - low) // 2, high - 999)
+    print(lan.ip, net, ipaddress.ip_address(start), ipaddress.ip_address(high))
+    sys.exit(0)
 if cmd == "filter-prefix":
     prefix = ipaddress.ip_network(args[0], strict=False)
     for a in args[1:]:
@@ -384,6 +424,9 @@ cleanup() {
   # Runs on every exit of the process that asks and of the one that commits.
   # A key this run handed over is deleted unless the commit went through.
   cleanup_key_tmp
+  if [ -n "$DNS_TAG" ]; then
+    sudo vyos-hostsd-client --delete-name-server-tags-system "$DNS_TAG" --apply >/dev/null 2>&1 || true
+  fi
   if [ "$HANDED_ON" -eq 1 ]; then
     # The committing process takes the command file under another name once it
     # cleans up for itself. Whoever still finds the first name owns the cleanup.
@@ -468,6 +511,208 @@ list_vrfs() {
   if exists_active vrf; then
     "$CLI_API" listNodes vrf name 2>/dev/null || true
   fi
+}
+
+default_route_devs() {
+  ip -4 route show default 2>/dev/null | awk '$1 == "default" { for (i = 2; i < NF; i++) if ($i == "dev") print $(i + 1) }' | sort -u
+}
+
+wan_ips() {
+  local dev
+  for dev in $(default_route_devs); do
+    ip -4 -o addr show 2>/dev/null | awk -v dev="$dev" '{ name = $2; gsub(/@.*$/, "", name); if (name == dev) { sub(/\/.*$/, "", $4); print $4 } }'
+  done
+}
+
+# --- A router with no home network yet
+
+free_ports() {
+  # Physical ports that can be used: not one that is turned off in the config.
+  local path port
+  for path in "${ROOT}"/sys/class/net/eth*; do
+    port="${path##*/}"
+    case "${port#eth}" in
+      ''|*[!0-9]*) continue ;;
+    esac
+    exists_active interfaces ethernet "$port" disable || echo "$port"
+  done | sort -V
+}
+
+pppoe_on() {
+  local name source
+  for name in $("$CLI_API" listActiveNodes interfaces pppoe 2>/dev/null | tr -d "'"); do
+    source="$(active_value interfaces pppoe "$name" source-interface)"
+    if [ "${source%%.*}" = "$1" ]; then
+      echo "$name"
+    fi
+  done
+}
+
+port_is_set() {
+  local leaf
+  for leaf in address vif vif-s vrf ipv6; do
+    if exists_active interfaces ethernet "$1" "$leaf"; then
+      return 0
+    fi
+  done
+  [ -n "$(pppoe_on "$1")" ]
+}
+
+can_set_up() {
+  # Two ports or more, no home network, and nothing that says otherwise. Sets
+  # WAN_PORT when the way to the internet is set by hand already.
+  local kind port dev used=""
+  local -a ports
+  for kind in vymanager-postgres vymanager-backend vymanager-frontend; do
+    exists_active container name "$kind" && return 1
+  done
+  exists_active service dhcp-server && return 1
+  for kind in nat firewall vrf; do
+    exists_active "$kind" && return 1
+  done
+  for kind in $("$CLI_API" listActiveNodes interfaces 2>/dev/null | tr -d "'"); do
+    case "$kind" in
+      ethernet|loopback|pppoe) ;;
+      *) return 1 ;;
+    esac
+  done
+  mapfile -t ports < <(free_ports)
+  [ "${#ports[@]}" -ge 2 ] || return 1
+  for port in "${ports[@]}"; do
+    if port_is_set "$port"; then
+      [ -z "$used" ] || return 1
+      used="$port"
+    fi
+  done
+  [ -n "$used" ] || return 0
+  for dev in $(default_route_devs); do
+    if [ "${dev%%.*}" = "$used" ] || pppoe_on "$used" | grep -qxF -- "$dev"; then
+      WAN_PORT="$used"
+      WAN_IS_SET=1
+      return 0
+    fi
+  done
+  return 1
+}
+
+show_ports() {
+  # Sets LINKED: the ports with a cable in. A port that is down does not tell,
+  # so it is brought up for the look.
+  local port state up=""
+  LINKED=""
+  for port in "$@"; do
+    if ! cat "${ROOT}/sys/class/net/${port}/carrier" >/dev/null 2>&1; then
+      sudo ip link set "$port" up && up="${up} ${port}"
+    fi
+  done
+  if [ -n "$up" ]; then
+    sleep 4
+  fi
+  info "Ports on this router:"
+  for port in "$@"; do
+    state="no cable"
+    if [ "$(cat "${ROOT}/sys/class/net/${port}/carrier" 2>/dev/null)" = "1" ]; then
+      state="cable connected"
+      LINKED="${LINKED} ${port}"
+    fi
+    if [ "$port" = "$WAN_PORT" ]; then
+      state="${state}, internet"
+    fi
+    echo "    ${port}  $(cat "${ROOT}/sys/class/net/${port}/address" 2>/dev/null)  ${state}"
+  done
+  for port in $up; do
+    sudo ip link set "$port" down || true
+  done
+}
+
+is_one_of() {
+  local wanted="$1" item
+  shift
+  for item in "$@"; do
+    [ "$item" != "$wanted" ] || return 0
+  done
+  return 1
+}
+
+ask_home_network() {
+  local port default rc=0 plan
+  local -a ports others linked
+  mapfile -t ports < <(free_ports)
+  default="$(default_route_devs | head -n 1)"
+  is_one_of "$default" "${ports[@]}" || default=""
+  if [ "$WAN_IS_SET" -eq 0 ]; then
+    WAN_PORT="$default"
+  fi
+  show_ports "${ports[@]}"
+  if [ "$WAN_IS_SET" -eq 1 ]; then
+    info "The internet is set up on ${WAN_PORT} already. Leaving it unchanged."
+  else
+    prompt WAN_PORT "Port the internet is on" "$WAN_PORT"
+    is_one_of "$WAN_PORT" "${ports[@]}" || fail "No such port: ${WAN_PORT}"
+  fi
+  others=()
+  linked=()
+  for port in "${ports[@]}"; do
+    [ "$port" != "$WAN_PORT" ] || continue
+    others+=("$port")
+    # shellcheck disable=SC2086
+    if is_one_of "$port" $LINKED; then
+      linked+=("$port")
+    fi
+  done
+  default=""
+  if [ "${#others[@]}" -eq 1 ]; then
+    default="${others[0]}"
+  elif [ "${#linked[@]}" -eq 1 ]; then
+    default="${linked[0]}"
+  fi
+  prompt LAN_PORT "Port for your home network" "$default"
+  is_one_of "$LAN_PORT" "${others[@]}" || fail "Not a free port: ${LAN_PORT}"
+  # shellcheck disable=SC2086
+  default="$(iputil lan-free $RAW_IPS $ROUTES)" || default=""
+  prompt LAN_CIDR "Address of this router on your home network" "$default"
+  # shellcheck disable=SC2086
+  plan="$(iputil lan-plan "$LAN_CIDR" $RAW_IPS $ROUTES)" || rc=$?
+  case "$rc" in
+    0) ;;
+    2) fail "${LAN_CIDR} overlaps a network this router is on already" ;;
+    *) fail "Not a private IPv4 address with a prefix length from /16 to /28: ${LAN_CIDR}" ;;
+  esac
+  set -f
+  # shellcheck disable=SC2086
+  set -- $plan
+  set +f
+  LAN_IP="$1"
+  LAN_NET="$2"
+  LAN_FIRST="$3"
+  LAN_LAST="$4"
+}
+
+use_lease_dns() {
+  # VyOS keeps the name servers of a lease and does not use them until
+  # "system name-server" names the port. The images are pulled before that.
+  DNS_TAG="dhcp-${WAN_PORT}"
+  sudo vyos-hostsd-client --add-name-server-tags-system "$DNS_TAG" --apply >/dev/null 2>&1 || true
+}
+
+add_home_network() {
+  local dhcp="service dhcp-server shared-network-name ${LAN_DHCP_NAME} subnet ${LAN_NET}"
+  if [ "$WAN_IS_SET" -eq 0 ]; then
+    add_set "interfaces ethernet ${WAN_PORT} address dhcp"
+    if ! exists_active system name-server; then
+      add_set "system name-server ${WAN_PORT}"
+    fi
+  fi
+  add_set "interfaces ethernet ${LAN_PORT} address $(quote_val "$LAN_CIDR")"
+  if [ "$FAMILY" = "1.5" ]; then
+    add_set "service dhcp-server listen-interface ${LAN_PORT}"
+    add_set "${dhcp} subnet-id 1"
+    add_set "${dhcp} option default-router ${LAN_IP}"
+  else
+    add_set "${dhcp} default-router ${LAN_IP}"
+  fi
+  add_set "${dhcp} range 0 start ${LAN_FIRST}"
+  add_set "${dhcp} range 0 stop ${LAN_LAST}"
 }
 
 check_ghcr() {
@@ -592,10 +837,18 @@ if [ "$MODE" = "--self-test" ]; then
   [ "$app" = "http://192.0.2.10:3000" ] || fail "app url mismatch"
   app6="$(build_app_url 2001:db8::1 3000)"
   [ "$app6" = "http://[2001:db8::1]:3000" ] || fail "ipv6 app url mismatch"
-  picked="$(iputil pick-default 203.0.113.9 203.0.113.1 192.168.1.10)"
+  picked="$(iputil pick-default 203.0.113.9 "203.0.113.9 203.0.113.1" 203.0.113.1 192.168.1.10)"
   [ "$picked" = "192.168.1.10" ] || fail "pick-default should prefer RFC1918 over public SSH"
-  picked="$(iputil pick-default 192.168.7.1 203.0.113.1)"
+  picked="$(iputil pick-default 192.168.7.1 "" 203.0.113.1)"
   [ "$picked" = "192.168.7.1" ] || fail "pick-default should prefer private SSH over public list"
+  picked="$(iputil pick-default "" 10.0.2.15 10.0.2.15 192.168.1.1)"
+  [ "$picked" = "192.168.1.1" ] || fail "pick-default should not take the address on the way to the internet"
+  if iputil pick-default "" "" 192.168.1.1 192.168.2.1 >/dev/null; then
+    fail "pick-default should not guess between two private addresses"
+  fi
+  [ "$(iputil lan-free 192.168.1.7 192.168.0.0/22)" = "192.168.100.1/24" ] || fail "lan-free should skip networks in use"
+  got="$(iputil lan-plan 192.168.1.1/24 10.0.2.0/24)"
+  [ "$got" = "192.168.1.1 192.168.1.0/24 192.168.1.128 192.168.1.254" ] || fail "lan-plan"
   pref="$(iputil prefix-free 172.31.255.8)"
   case "$pref" in
     "172.31.255.0/24"*) fail "prefix-free should skip in-use 172.31.255.0/24" ;;
@@ -690,6 +943,22 @@ esac
 HTTPS_PORT="$(https_port_now)"
 RAW_IPS="$(list_host_ips)"
 ROUTES="$(host_routes)"
+if can_set_up; then
+  if [ "$WAN_IS_SET" -eq 1 ]; then
+    ASK="n"
+    info "Only the internet side of this router is set up (${WAN_PORT})."
+  else
+    ASK="y"
+    info "This router has no network set up yet."
+  fi
+  if prompt_yn "Set up a home network on it, with VyManager on that network?" "$ASK"; then
+    SETUP=1
+    ask_home_network
+    ROUTES="${ROUTES} ${LAN_NET}"
+    # The rest has one sensible answer on such a router. It is all in the list.
+    DEFAULTS=1
+  fi
+fi
 if exists_active container network "$NET_NAME"; then
   EXIST_P4="$("$CLI_API" returnActiveValues container network "$NET_NAME" prefix 2>/dev/null | tr -d "'" | tr -s '[:space:]' '\n' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+/' | head -n 1 || true)"
   [ -n "$EXIST_P4" ] || fail "container network vymanager has no IPv4 prefix"
@@ -714,10 +983,14 @@ V6_BE="$8"
 HOST_IPS="$(iputil filter-prefix "$NET_PREFIX" $RAW_IPS)"
 SSH_IP="$(ssh_server_ip)"
 # shellcheck disable=SC2086
-UI_IP="$(iputil pick-default "${SSH_IP:-}" $HOST_IPS)" || UI_IP=""
-if [ -n "$HOST_IPS" ]; then
+UI_IP="$(iputil pick-default "${SSH_IP:-}" "$(wan_ips)" $HOST_IPS)" || UI_IP=""
+if [ "$SETUP" -eq 1 ]; then
+  UI_IP="$LAN_IP"
+elif [ -n "$HOST_IPS" ]; then
   info "IPs on this router:"
-  echo "$HOST_IPS" | sed "s/^/    /"
+  for ip in $HOST_IPS; do
+    echo "    ${ip}  $(iface_owning_ip "$ip")"
+  done
 fi
 if [ -n "$UI_IP" ]; then
   prompt UI_IP "IP for the web UI (bound on this address only)" "$UI_IP"
@@ -753,6 +1026,9 @@ if iputil is-v6 "$UI_IP"; then
 fi
 
 NAT_IF="$(iface_owning_ip "$UI_IP")"
+if [ "$SETUP" -eq 1 ]; then
+  NAT_IF="$LAN_PORT"
+fi
 prompt NAT_IF "Inbound interface for dest NAT" "${NAT_IF:-}"
 [ -n "$NAT_IF" ] || fail "Inbound interface is required"
 case "$NAT_IF" in
@@ -793,7 +1069,13 @@ APP_URL="$(build_app_url "$UI_IP" "$UI_PORT")"
 LISTEN_FMT="$(iputil listen-fmt "$UI_IP" "$UI_PORT")"
 
 PULL_VRF=""
-if check_ghcr; then
+if [ "$SETUP" -eq 1 ]; then
+  if ! check_ghcr && [ "$WAN_IS_SET" -eq 0 ]; then
+    use_lease_dns
+  fi
+  check_ghcr || fail "Cannot reach ghcr.io. If ${WAN_PORT} has no address yet, type: sudo dhclient ${WAN_PORT}. Then run this again."
+  info "ghcr.io is reachable."
+elif check_ghcr; then
   info "ghcr.io is reachable from the default routing table."
 else
   warn "ghcr.io is not reachable from the default routing table."
@@ -820,9 +1102,19 @@ echo
 info "No firewall, source NAT, or zone-policy is written."
 echo
 
-# --- SSH: enable only if missing; never change listen-address or port
+if [ "$SETUP" -eq 1 ]; then
+  add_home_network
+fi
+
+# --- SSH: enable only if missing; never change listen-address or port. A router
+# that is being set up has no firewall yet, so there it is for the home network.
 if exists_active service ssh; then
   info "service ssh is already present. Leaving its listen-address and port unchanged."
+  if [ "$SETUP" -eq 1 ] && ! exists_active service ssh listen-address; then
+    warn "SSH also answers on the internet side (${WAN_PORT}). This router has no firewall yet."
+  fi
+elif [ "$SETUP" -eq 1 ]; then
+  add_set "service ssh listen-address $(quote_val "$LAN_IP")"
 else
   add_set "service ssh"
 fi
@@ -1015,8 +1307,17 @@ else
   apply_config
 fi
 
+# From here on the committed config names the port.
+DNS_TAG=""
+
 echo
 info "VyManager containers will come up after commit (frontend migrates on start)."
+if [ "$SETUP" -eq 1 ]; then
+  info "Connect a computer to ${LAN_PORT}. It gets an address by itself."
+fi
 info "Open ${APP_URL} and create the first local admin."
+if [ "$SETUP" -eq 1 ]; then
+  info "The home network has no internet yet: VyManager offers to set that up, with a firewall, after you log in."
+fi
 info "SSH remains the out-of-band path if the UI is unreachable."
 echo

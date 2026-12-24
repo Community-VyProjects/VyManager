@@ -10,6 +10,7 @@ import pytest
 import appliance_access
 import appliance_mode
 import router_access
+import router_setup
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "install-vyos.sh"
@@ -46,7 +47,6 @@ def test_install_vyos_does_not_write_firewall_source_nat_or_zone():
         "set zone-policy",
         "set zone policy",
         "set service https listen-address 0.0.0.0",
-        "set service ssh listen-address",
         "set service ssh port",
         "disable service ssh",
         "delete service ssh",
@@ -88,9 +88,12 @@ def test_install_vyos_adds_the_login_user_the_backend_manages_with_the_seeded_in
     commands = set_commands()
     assert f'add_set "{keys} type {router_access.KEY_TYPE}"' in commands
     assert f'add_set "{keys} key $(quote_val "$SSH_PUB")"' in commands
-    # Nothing else of the login tree, and nothing of service ssh but turning it on, is written.
+    # Nothing else of the login tree is written, and of service ssh only that it is on, for a new home
+    # network on its address alone.
     assert [line for line in commands if "system login" in line and keys not in line] == []
-    assert [line for line in commands if "service ssh" in line] == ['add_set "service ssh"']
+    assert [line for line in commands if "service ssh" in line] == [
+        'add_set "service ssh listen-address $(quote_val "$LAN_IP")"', 'add_set "service ssh"',
+    ]
 
 
 def test_install_vyos_hands_the_private_key_to_where_the_backend_looks_as_the_user_it_runs_as():
@@ -110,6 +113,10 @@ def test_install_vyos_hands_the_private_key_to_where_the_backend_looks_as_the_us
     assert (
         'add_set "container name vymanager-backend volume handoff destination $(quote_val "$HANDOFF_MOUNT")"'
     ) in commands
+
+
+def test_the_setup_wizard_knows_the_dhcp_server_the_installer_makes():
+    assert constant("LAN_DHCP_NAME") == router_setup.INSTALLER_DHCP
 
 
 @pytest.mark.parametrize("script", [SCRIPT, LINUX_SCRIPT], ids=["install-vyos.sh", "install.sh"])
