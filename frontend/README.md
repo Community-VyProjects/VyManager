@@ -90,6 +90,7 @@ export const apiClient = new ApiClient();
 **Service Layer** (`src/lib/api/[service].ts`):
 ```typescript
 import { apiClient } from "./client";
+import { throwIfFailed } from "@/lib/api-error";
 
 class ServiceName {
   async getConfig() {
@@ -97,12 +98,8 @@ class ServiceName {
   }
 
   async batchConfigure(request) {
-    return apiClient.post("/endpoint/batch", request);
-  }
-
-  // Always refresh cache after mutations
-  async refreshConfig() {
-    return apiClient.post("/vyos/config/refresh");
+    // Throws the router's error when the batch was refused
+    return throwIfFailed(await apiClient.post("/endpoint/batch", request));
   }
 }
 
@@ -222,22 +219,18 @@ const availableTypes = getAvailableGroupTypes(capabilities);
 
 ### After Mutations
 
-**Always refresh the backend cache** after create/update/delete operations:
+The client throws when the router refuses a save, so the dialog stays open with the error. The page re-reads the config in `onSuccess`:
 
 ```typescript
 const handleCreate = async () => {
   try {
-    // 1. Perform mutation
     await service.createSomething(data);
-
-    // 2. Refresh backend cache
-    await service.refreshConfig();
-
-    // 3. Trigger UI refresh
-    onSuccess();
   } catch (err) {
-    setError(err.message);
+    setError(caughtMessage(err, t("create.failed")));
+    return;
   }
+  onOpenChange(false);
+  onSuccess();
 };
 ```
 
@@ -254,7 +247,6 @@ interface ModalProps {
 export function Modal({ open, onOpenChange, onSuccess, capabilities }: ModalProps) {
   const handleSubmit = async () => {
     await service.doSomething();
-    await service.refreshConfig();  // Always refresh!
     onSuccess();
     onOpenChange(false);
   };
