@@ -309,13 +309,39 @@ def test_discard_leaves_a_new_interface_in_the_vrf_of_the_api_whole(row):
     }
     running = copy.deepcopy(saved)
     running["interfaces"]["wireguard"] = {"wg0": {"private-key": "k", "vrf": "mgmt"}, "wg1": {"private-key": "k"}}
-    running["interfaces"]["ethernet"]["eth1"]["vif"] = {"10": {"address": ["198.51.100.1/24"], "vrf": "mgmt"}}
+    running["interfaces"]["ethernet"]["eth1"]["vif"] = {
+        "10": {"address": ["198.51.100.1/24"], "vrf": "mgmt"}, "20": {"address": ["203.0.113.1/24"]},
+    }
     router = unsaved(saved, running)
 
     config_router._discard_unsaved(router, ROW)
 
-    assert router.committed == [{"op": "delete", "path": ["interfaces", "wireguard", "wg1"]}]
+    assert sorted(operation["path"] for operation in router.committed) == [
+        ["interfaces", "ethernet", "eth1", "vif", "20"], ["interfaces", "wireguard", "wg1"],
+    ]
     assert config_state.get_saved_config(ROW) == saved
+
+
+def test_discard_leaves_what_a_new_interface_in_the_vrf_of_the_api_uses(row):
+    """The router refuses to delete a certificate or an interface that is in use."""
+    https = {**API, "vrf": "mgmt"}
+    saved = {"service": {"https": https}, "vrf": {"name": {"mgmt": {"table": "100"}}}}
+    running = {
+        **copy.deepcopy(saved),
+        "pki": {"certificate": {"tunnel": {"certificate": "AA"}, "other": {"certificate": "BB"}}, "ca": {"root": {"certificate": "CC"}}},
+        "interfaces": {
+            "openvpn": {"vtun0": {"tls": {"certificate": "tunnel", "ca-certificate": ["root"]}, "vrf": "mgmt"}},
+            "vxlan": {"vxlan1": {"source-interface": "dum1", "vrf": "mgmt"}},
+            "dummy": {"dum1": {}, "dum2": {}},
+        },
+    }
+    router = unsaved(saved, running)
+
+    config_router._discard_unsaved(router, ROW)
+
+    assert sorted(operation["path"] for operation in router.committed) == [
+        ["interfaces", "dummy", "dum2"], ["pki", "certificate", "other"],
+    ]
 
 
 # --- what clients are shown ---
@@ -328,7 +354,7 @@ def test_two_changes_whose_names_are_secrets_are_both_shown():
 
     shown = config_router.unsaved_changes(running, baseline, "1.5")
 
-    assert list(shown["added"]) == [f"service.snmp.community.{MASK}", f"service.snmp.community.{MASK} (2)"]
+    assert list(shown["added"]) == [f"service.snmp.community.{MASK}", f"service.snmp.community.{MASK}(2)"]
     assert shown["summary"]["added"] == 2
 
 

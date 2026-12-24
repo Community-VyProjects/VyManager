@@ -281,7 +281,7 @@ async def apply_router_access(request: Request, instance_id: str, body: RouterAc
 
     Only site ADMIN users can. Every step is reported with its result; a
     failed SSH login undoes nothing, and the same call tries it again. While
-    another run for the instance is in progress nothing is started and the
+    another run for the router is in progress nothing is started and the
     first step fails with ``busy``.
     """
     try:

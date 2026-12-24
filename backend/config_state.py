@@ -82,6 +82,12 @@ def set_baseline(
         _boot_only_paths[key] = frozenset(tuple(path) for path in boot_only)
 
 
+def node_at(config: Dict[str, Any], path: Tuple[str, ...]) -> Any:
+    """The node at ``path``, or None when the config has none there."""
+    node = _node_at(config, list(path))
+    return None if node is _MISSING else node
+
+
 def with_node_as_in(
     baseline: Dict[str, Any], current: Dict[str, Any], kept: Tuple[str, ...],
 ) -> Tuple[Dict[str, Any], bool]:

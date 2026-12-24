@@ -386,6 +386,23 @@ def test_a_commit_the_router_rejects_leaves_the_default_certificate_accepted(sto
     assert run(svc) == done(OWN)
 
 
+@pytest.mark.parametrize("reason, still", [
+    ("not_staged", False), ("conflict", False), ("already_pending", False), ("commit_confirm_pending", False),
+    ("refused", False), ("unreachable", True), ("certificate", True), ("outcome_unknown", True),
+])
+def test_the_new_certificate_stays_accepted_only_while_the_router_may_have_it(stored, emitted, monkeypatch, reason, still):
+    def failing(_service, _actor, operations_for, **_kwargs):
+        assert operations_for(config(graphql={}))
+        return router_access.Step("commit", "failed", reason), router_access.Step("confirm", "skipped")
+
+    monkeypatch.setattr(router_access, "apply", failing)
+
+    assert run(service()) == done(("own_certificate", "skipped", None), commit="failed", reason=reason)
+
+    assert api_cert.replacing(ENDPOINT) is still
+    present(DEFAULT)
+
+
 def test_a_commit_whose_answer_was_lost_is_finished_by_the_next_run(stored, emitted):
     """The router carries it out all the same: neither certificate is refused, and the retry only saves."""
     svc = service()
