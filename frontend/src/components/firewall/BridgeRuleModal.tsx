@@ -500,7 +500,7 @@ export function BridgeRuleModal({
       {show.port && textField(`${side}_port`, t("ruleModal.ports"), t("ruleModal.portPlaceholder"))}
       {groupTypes.length > 0 && (
         <div className="grid grid-cols-2 gap-4">
-          {groupTypes.map((type) => pickField(groupField(side, type), t(GROUP_LABELS[type]), groupNames[type] ?? []))}
+          {groupTypes.map((type) => pickField(groupField(side, type), t(GROUP_LABELS[type]), groupNames[type]))}
         </div>
       )}
     </TabsContent>
