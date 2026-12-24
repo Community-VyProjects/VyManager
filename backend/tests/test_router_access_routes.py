@@ -241,7 +241,7 @@ def test_a_token_restricted_to_other_instances_does_not_reach_this_one(client, l
 # ---------------------------------------------------------------------------
 
 
-def test_the_plan_of_a_new_row_lists_both_changes_and_writes_nothing(client, database, lab):
+def test_the_plan_of_a_new_row_lists_every_change_and_writes_nothing(client, database, lab):
     answer = call(client, "GET", headers=ADMIN)
 
     assert answer.status_code == 200
@@ -261,6 +261,11 @@ def test_the_plan_of_a_new_row_lists_both_changes_and_writes_nothing(client, dat
                 f"set system login user vymanager authentication public-keys vymanager-{ROW} type ssh-ed25519",
                 f"set system login user vymanager authentication public-keys vymanager-{ROW} key <key>",
             ]},
+            {"id": "own_certificate", "needed": True, "commands": [
+                "set pki certificate vymanager-api certificate <certificate>",
+                "set pki certificate vymanager-api private key <key>",
+                "set service https certificates certificate vymanager-api",
+            ]},
         ],
         "wan": None,
         "wan_limited_on": [],
@@ -278,14 +283,39 @@ def test_an_instance_that_is_not_active_is_refused_as_connecting_to_it_is(client
     assert lab.reads == 0 and lab.built_from == [] and untouched(database, lab)
 
 
-def test_the_plan_of_a_row_with_its_own_user_offers_graphql_only(client, database, lab):
+def test_the_plan_of_a_row_with_its_own_user_leaves_out_the_ssh_change(client, database, lab):
     database.row.update(sshUsername="netops", sshKeyConfigured=True)
     lab.live = config(graphql={})
 
     plan = call(client, "GET", headers=ADMIN).json()
 
     assert (plan["ssh_username"], plan["custom_user"], plan["key_configured"]) == ("netops", True, True)
-    assert plan["changes"] == [{"id": "graphql", "needed": False, "commands": []}]
+    assert plan["changes"][0] == {"id": "graphql", "needed": False, "commands": []}
+    assert [change["id"] for change in plan["changes"]] == ["graphql", "own_certificate"]
+
+
+@pytest.mark.parametrize("change", [{"protocol": "http"}, {"verifySsl": True}])
+def test_the_certificate_is_offered_only_where_it_is_pinned(client, database, lab, change):
+    database.row.update(change)
+
+    plan = call(client, "GET", headers=ADMIN).json()
+
+    assert [offered["id"] for offered in plan["changes"]] == ["graphql", "ssh"]
+
+
+def test_the_certificate_is_made_only_when_it_is_asked_for(client, database, lab, ssh, monkeypatch):
+    asked = []
+
+    async def provision(service, row, actor, accepted, *_args, **_kwargs):
+        asked.append(list(accepted))
+        return [], row
+
+    monkeypatch.setattr(router_access, "provision", provision)
+
+    for body in ({}, {"graphql": True, "ssh": True}, {"own_certificate": True}):
+        assert call(client, "POST", headers=ADMIN, json=body).status_code == 200
+
+    assert asked == [[], ["graphql", "ssh"], ["own_certificate"]]
 
 
 def test_the_plan_says_the_stored_key_is_on_the_router(client, database, lab):
@@ -295,7 +325,7 @@ def test_the_plan_says_the_stored_key_is_on_the_router(client, database, lab):
     plan = call(client, "GET", headers=ADMIN).json()
 
     assert (plan["ssh_username"], plan["has_key"]) == ("vymanager", True)
-    assert [(change["id"], change["needed"]) for change in plan["changes"]] == [("graphql", True), ("ssh", False)]
+    assert [(change["id"], change["needed"]) for change in plan["changes"]][:2] == [("graphql", True), ("ssh", False)]
     assert plan["changes"][1]["commands"] == []
 
 
@@ -354,7 +384,9 @@ def test_the_plan_of_a_row_with_its_own_user_says_what_the_row_stores(client, da
 
     plan = call(client, "GET", headers=ADMIN).json()
 
-    assert (plan["has_key"], plan["custom_user"], [change["id"] for change in plan["changes"]]) == (True, True, ["graphql"])
+    assert (plan["has_key"], plan["custom_user"], [change["id"] for change in plan["changes"]]) == (
+        True, True, ["graphql", "own_certificate"],
+    )
 
 
 def test_a_key_without_its_private_half_is_no_key(client, database, lab):
@@ -894,7 +926,7 @@ def test_an_appliance_is_not_offered_the_limit_and_refuses_it(client, database, 
     monkeypatch.setenv("VYMANAGER_MODE", "appliance")
 
     plan = call(client, "GET", headers=ADMIN).json()
-    assert ([change["id"] for change in plan["changes"]], plan["wan"]) == (["graphql", "ssh"], None)
+    assert ([change["id"] for change in plan["changes"]], plan["wan"]) == (["graphql", "ssh", "own_certificate"], None)
     assert client.get(PREVIEW, params=CHOICE, headers=ADMIN).status_code == 400
     body = {"wan": {"interface": "eth0", "addresses": ["203.0.113.10"]}}
     assert call(client, "POST", headers=ADMIN, json=body).status_code == 400

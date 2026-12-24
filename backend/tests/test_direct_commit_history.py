@@ -461,7 +461,9 @@ def test_discarding_the_unsaved_changes_is_noted_as_a_discard(monkeypatch):
         asked.append((operations, history))
         return SimpleNamespace(status=400, error="rejected")
 
-    router = SimpleNamespace(get_full_config=lambda refresh=False: running, commit_operations=commit_operations)
+    router = SimpleNamespace(
+        get_version=lambda: "1.5", get_full_config=lambda refresh=False: running, commit_operations=commit_operations,
+    )
 
     assert config_router._discard_unsaved(router, "inst-discard").status == 400
 

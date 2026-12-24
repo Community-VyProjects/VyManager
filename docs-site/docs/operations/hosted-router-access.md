@@ -20,7 +20,7 @@ When VyManager runs away from its routers (a VPS, another site) the router's API
 What this does not cover:
 
 - The first connection is trusted as it is. Add the instance, and connect to it the first time, from a network where nobody can answer in the router's place.
-- VyOS creates its default self-signed certificate per installed image. After an image upgrade the router presents a new certificate, the connection is refused, and a site admin resets the pin (Site Manager → edit instance → Connection). A certificate from the router's PKI set under `service https certificates` is part of the configuration and stays the same across upgrades.
+- VyOS creates its default self-signed certificate per installed image. After an image upgrade the router presents a new certificate, the connection is refused, and a site admin resets the pin (Site Manager → edit instance → Connection). A certificate from the router's PKI set under `service https certificates` is part of the saved configuration and stays the same across upgrades; VyManager can set one, see [Securing the API](../getting-started/vyos-http-api#securing-the-api).
 - Pinning says who VyManager talks to. It does not stop anyone else from reaching the router's API and SSH ports and trying keys and passwords against them. That needs the firewall rule or the tunnel below.
 
 The API key can change any configuration on the router. See [Securing the API](../getting-started/vyos-http-api#securing-the-api).

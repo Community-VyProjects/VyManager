@@ -232,6 +232,9 @@ def test_confirm_route_leaves_the_banner_events_to_confirm_commit(monkeypatch):
         def confirm_commit(self, instance_id, may=None):
             return ApiResponse(status=200, request={}, result={}, error="")
 
+        def get_version(self):
+            return "1.5"
+
         def get_full_config(self, refresh=False):
             raise AssertionError("a confirm changes no config; it must not re-read and re-mark it")
 
@@ -297,6 +300,9 @@ class _WriteThenRead:
         self.wrote = True
         self.ops = operations
         return ApiResponse(status=200, request={}, result={}, error="")
+
+    def get_version(self):
+        return "1.5"
 
     def get_full_config(self, refresh=False):
         if self.wrote and self.fail_after_write:

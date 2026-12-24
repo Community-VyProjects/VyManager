@@ -33,7 +33,7 @@ commit would never show as unsaved.
 
 import threading
 from copy import deepcopy
-from typing import Any, Dict, FrozenSet, Iterable, List, Tuple
+from typing import Any, Dict, FrozenSet, Iterable, List, Sequence, Tuple
 
 from device_keys import ReadMark, candidate_key, key_for, undisturbed
 
@@ -82,6 +82,12 @@ def set_baseline(
         _boot_only_paths[key] = frozenset(tuple(path) for path in boot_only)
 
 
+def node_at(config: Dict[str, Any], path: Tuple[str, ...]) -> Any:
+    """The node at ``path``, or None when the config has none there."""
+    node = _node_at(config, list(path))
+    return None if node is _MISSING else node
+
+
 def with_node_as_in(
     baseline: Dict[str, Any], current: Dict[str, Any], kept: Tuple[str, ...],
 ) -> Tuple[Dict[str, Any], bool]:
@@ -111,26 +117,27 @@ def _drop_emptied_parents(tree: Dict[str, Any], path: Tuple[str, ...], like: Dic
         _replace_node(tree, parent, _MISSING)
 
 
-def set_saved_config_except(instance_id: str, config: Dict[str, Any], kept: Tuple[str, ...]) -> None:
-    """Set the baseline after a discard that left the node at ``kept`` alone.
+def set_saved_config_except(instance_id: str, config: Dict[str, Any], kept: Sequence[Tuple[str, ...]]) -> None:
+    """Set the baseline after a discard that left the nodes in ``kept`` alone.
 
-    Like :func:`set_saved_config`, but that one node of the baseline stays as
-    it was: it was not reverted, so what differs there is still not saved and
-    stays in the banner. What only the boot file gave there stays masked.
+    Like :func:`set_saved_config`, but those nodes of the baseline stay as
+    they were: they were not reverted, so what differs there is still not saved
+    and stays in the banner. What only the boot file gave there stays masked.
     """
     key = key_for(instance_id)
     with _lock:
         snapshot = deepcopy(config)
         before = _saved_config_snapshots.get(key)
         if before is not None:
-            _replace_node(snapshot, list(kept), _node_at(before, list(kept)))
-            _drop_emptied_parents(snapshot, kept, before)
+            for node in kept:
+                _replace_node(snapshot, list(node), _node_at(before, list(node)))
+                _drop_emptied_parents(snapshot, node, before)
         _saved_config_snapshots[key] = snapshot
         _managed_config_snapshots[key] = deepcopy(config)
-        # A path above the node covers it too.
+        # A path above a node covers it too.
         still = frozenset(
             path for path in _boot_only_paths.get(key, ())
-            if path[:len(kept)] == kept[:len(path)]
+            if any(path[:len(node)] == node[:len(path)] for node in kept)
         )
         if before is not None and still:
             _boot_only_paths[key] = still

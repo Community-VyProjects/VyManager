@@ -17,21 +17,9 @@ Frontend sends simple JSON requests → Backend translates to version-specific V
 
 ## Quick Start
 
-### 1. Configure VyOS Device
+### 1. Install and Run
 
-Edit `backend/.env` with your VyOS router details:
-
-```env
-VYOS_NAME=vyos-router
-VYOS_HOSTNAME=192.168.1.1
-VYOS_APIKEY=your-api-key-here
-VYOS_VERSION=1.4
-VYOS_PROTOCOL=https
-VYOS_PORT=443
-VYOS_VERIFY_SSL=false
-```
-
-### 2. Install and Run
+Create `backend/.env` first: see [Install without Docker](../docs-site/docs/getting-started/install-manual.md).
 
 ```bash
 # Install dependencies
@@ -43,13 +31,13 @@ uvicorn app:app --reload --proxy-headers
 > If you're reverse-proxying HTTPS traffic (Traefik/Nginx), forward `X-Forwarded-Proto`/`X-Forwarded-Port` so redirects keep the HTTPS scheme.
 ```
 
-The device is automatically registered on startup.
+Routers are added as instances in the web UI.
 
-### 3. View Interactive Docs
+### 2. View Interactive Docs
 
 Visit `http://localhost:8000/docs` to see all endpoints and try them in your browser!
 
-### 4. Example API Calls
+### 3. Example API Calls
 
 **Get firewall group capabilities:**
 ```bash
@@ -163,7 +151,6 @@ curl -X POST "http://localhost:8000/vyos/config/refresh"
 backend/
 ├── app.py                              # Main FastAPI app
 ├── vyos_service.py                     # VyOS device registry & config caching
-├── config_loader.py                    # Environment config loader
 │
 ├── routers/                            # API endpoints (version-agnostic)
 │   ├── firewall/

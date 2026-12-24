@@ -735,17 +735,10 @@ def _dotted(node: ast.AST) -> str:
     return ".".join(reversed(parts))
 
 
-# The loader of the old single-instance .env setup. Nothing imports it (the test below says so),
-# so the unpinned device config it would build reaches no router.
-UNUSED_LOADER = "config_loader.py"
-
-
 def test_every_device_config_takes_its_verify_from_the_pin():
     """A device config built with the row's bare "Verify SSL" flag would reach the router unchecked."""
     builders = []
     for path in _backend_sources():
-        if path.relative_to(BACKEND).as_posix() == UNUSED_LOADER:
-            continue
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             if not (isinstance(node, ast.Call) and _dotted(node.func).split(".")[-1] == "VyOSDeviceConfig"):
                 continue
@@ -754,23 +747,8 @@ def test_every_device_config_takes_its_verify_from_the_pin():
             assert isinstance(verify, ast.Call) and _dotted(verify.func) == "api_cert.verify_for", (
                 f"{path}:{node.lineno} builds a VyOSDeviceConfig without api_cert.verify_for"
             )
-    assert sorted(builders) == [
-        "routers/session/session.py",
-        "routers/site_updates/site_updates.py",
-        "session_vyos_service.py",
-    ]
-
-
-def test_the_unused_loader_is_imported_nowhere():
-    for path in _backend_sources():
-        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-            if isinstance(node, ast.Import):
-                names = [alias.name for alias in node.names]
-            elif isinstance(node, ast.ImportFrom):
-                names = [node.module or ""]
-            else:
-                continue
-            assert "config_loader" not in names, f"{path}:{node.lineno} imports the unpinned .env loader"
+    # One place: the same instance row always gives the same settings (#2221).
+    assert builders == ["session_vyos_service.py"]
 
 
 def test_every_httpx_client_for_a_router_takes_its_verify_from_the_service_config():
@@ -1058,32 +1036,33 @@ def test_connect_says_that_the_certificate_changed(monkeypatch):
 
         async def fetchrow(self, query, *args):
             return {
-                "id": "inst-1", "name": "edge", "host": "192.0.2.1", "port": 443, "siteId": "site-1",
-                "isActive": True, "apiKey": "k", "protocol": "https", "verifySsl": False,
-                "vyosVersion": "1.5", "timeout": 10, "site_name": "HQ", "role": "ADMIN",
+                "instance_id": "inst-1", "instance_name": "edge", "host": "192.0.2.1", "port": 443,
+                "site_id": "site-1", "is_active": True, "api_key": "k", "protocol": None, "verify_ssl": False,
+                "vyos_version": "1.5", "commit_confirm_enabled": False, "commit_confirm_minutes": 5,
+                "timeout": 10, "site_name": "HQ", "org_id": "org-1",
             }
 
     @asynccontextmanager
     async def unit_of_work(request):
         yield _ConnectConn()
 
-    built = []
+    asked = []
 
-    class _Refusing:
-        def __init__(self, config):
-            built.append(config)
-
-        def get_full_config(self):
-            raise _refused_by_requests()
+    def refusing(service, refresh=False):
+        asked.append((service, refresh))
+        raise _refused_by_requests()
 
     monkeypatch.setattr(session_router, "org_unit_of_work", unit_of_work)
-    monkeypatch.setattr(session_router, "VyOSService", _Refusing)
+    monkeypatch.setattr(vyos_service.VyOSService, "get_full_config", refusing)
     body = session_router.ConnectRequest(instance_id="inst-1")
     with pytest.raises(HTTPException) as refused:
         asyncio.run(session_router.connect_to_instance(_request(), body))
     # The reason, and nothing of the address the transport error carries.
     assert (refused.value.status_code, refused.value.detail) == (503, api_cert.CHANGED)
-    assert built[0].verify is api_cert.verify_for("inst-1", "192.0.2.1", 443, "https", False)
+    # The instance's own service was tried, past what it has cached; a row with no protocol is one over HTTPS.
+    (service, refresh), = asked
+    assert service is session_vyos_service.cached_session_service("inst-1") and refresh is True
+    assert service.config.verify is api_cert.verify_for("inst-1", "192.0.2.1", 443, "https", False)
 
 
 def test_the_table_is_in_the_schema_and_granted_to_the_runtime_role():

@@ -22,6 +22,7 @@ import { NamedListSelect } from "@/components/ui/named-list-select";
 import { NumberField } from "@/components/ui/number-field";
 import { Progress } from "@/components/ui/progress";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { OwnCertificateOffer } from "@/components/sites/OwnCertificateOffer";
 import { configService } from "@/lib/api/config";
 import {
   routerSetupService,
@@ -33,6 +34,9 @@ import {
   type WanMode,
 } from "@/lib/api/router-setup";
 import { answeredMessage, throwIfFailed } from "@/lib/api-error";
+import { useSession } from "@/lib/auth-client";
+import { isSystemAdministrator } from "@/components/sites/sites-form";
+import { useSessionStore } from "@/store/session-store";
 import { useNavTitle } from "@/i18n/nav-title";
 import {
   initialDraft,
@@ -51,6 +55,7 @@ import {
 } from "./router-setup";
 
 interface RouterSetupWizardProps {
+  instanceId: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   offer: RouterSetupOffer;
@@ -59,13 +64,15 @@ interface RouterSetupWizardProps {
 const WAN_MODES: readonly WanMode[] = ["dhcp", "static", "pppoe"];
 
 /** Seeded from the offer on mount; the caller remounts it (a new `key`) on every open. */
-export function RouterSetupWizard({ open, onOpenChange, offer }: RouterSetupWizardProps) {
+export function RouterSetupWizard({ instanceId, open, onOpenChange, offer }: RouterSetupWizardProps) {
   const t = useTranslations("routerSetup");
   const tc = useTranslations("common");
   const tp = useTranslations("pppoe");
   const navTitle = useNavTitle();
   const locale = useLocale();
   const ts = useTranslations("sites");
+  const { data: session } = useSession();
+  const instanceName = useSessionStore((state) => state.activeSession?.instance_name) ?? "";
   const [draft, setDraft] = useState<SetupDraft>(() =>
     initialDraft(offer, Intl.DateTimeFormat().resolvedOptions().timeZone),
   );
@@ -422,6 +429,10 @@ export function RouterSetupWizard({ open, onOpenChange, offer }: RouterSetupWiza
                 </p>
               )}
               {!waits && <p className="text-sm text-muted-foreground">{t("saveNotice")}</p>}
+              {/* Its route is a System Administrator's, and refuses while the rollback timer runs. */}
+              {!waits && isSystemAdministrator(session?.user) && (
+                <OwnCertificateOffer instanceId={instanceId} instanceName={instanceName} readAtOnce />
+              )}
             </div>
           )}
         </fieldset>

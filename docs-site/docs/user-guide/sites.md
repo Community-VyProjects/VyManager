@@ -14,7 +14,7 @@ Site Manager is the entry hub for Docker / multi-site: whenever you are not conn
 
 The site list shows every site you can see, with your role per site. Selecting a site lists its instances as cards or a table: name, host and port, active/inactive, whether you are connected, and a reachability dot.
 
-Site admins can create, edit and delete sites (deleting warns that it removes the site's instances) and manage instances: create, edit, move to another site, delete. Instance settings cover connection details (host, port, protocol, API key, verify SSL, timeout, and the pinned API certificate with its reset), the VyOS version, the SSH port and the router setup for monitoring/console, and per-instance commit-confirm (enabled flag plus timer minutes).
+Site admins can create, edit and delete sites (deleting warns that it removes the site's instances) and manage instances: create, edit, move to another site, delete. Instance settings cover connection details (host, port, protocol, API key, verify SSL, timeout, and the pinned API certificate with its reset and the button that gives the router its own certificate), the VyOS version, the SSH port and the router setup for monitoring/console, and per-instance commit-confirm (enabled flag plus timer minutes).
 
 An instance whose SSH login has not worked yet shows **SSH unavailable** in the list. For a site admin the mark opens the instance's SSH tab.
 
@@ -30,11 +30,13 @@ An instance needs the router's address and an API key ([Enabling the VyOS HTTP A
 2. It lists the changes it would make on the router, each with its exact commands and a checkbox to leave it out:
    - GraphQL with key authentication (`service https api graphql`), which the live dashboard cards read.
    - A login user `vymanager` with no password, holding a public key that VyManager generates for this instance. Monitoring, the console and container files log in over SSH as this user.
+   - A certificate of its own for the API (`pki certificate vymanager-api`, named in `service https certificates`), offered while the instance's certificate is pinned. VyOS image upgrades keep it, so the pin needs no reset after one. With this change VyManager also saves the router's whole configuration. It is ticked when an instance was just added, and not in the setup of a saved one. See [Securing the API](../getting-started/vyos-http-api#securing-the-api).
    - A limit on the API and SSH ports on the WAN: they accept the addresses you list, VyManager's own among them, and drop everyone else there. This one is not ticked by default; see [Reaching routers from a hosted VyManager](../operations/hosted-router-access#from-vymanager).
 
    A change the router already has is shown as already on the router, without commands. GraphQL counts as already there whatever its authentication type; VyManager does not change a GraphQL setting it finds. Nothing is sent until you press **Apply**, and **Skip** leaves the router as it is.
 3. VyManager commits the accepted changes itself. They do not wait among the pending changes, and other users' pending changes on that router stay pending. If a pending change on that router already touches the same settings, nothing is sent and the step says so; commit or discard that change first. The commit is recorded in the router's commit history. If commit-confirm is on for the instance, or the WAN limit is part of the commit on VyOS 1.5, VyManager confirms the commit once the API answers again.
-4. It logs in over SSH as `vymanager`, which pins the router's host key, and shows each step with its result.
+4. After a new certificate was committed, it waits until the router presents it, saves the configuration and pins the certificate.
+5. It logs in over SSH as `vymanager`, which pins the router's host key, and shows each step with its result.
 
 A failed SSH login (port not reachable, key refused, host key changed) undoes nothing. The instance and the committed changes stay, the list shows **SSH unavailable**, and **Retry** shows the changes as read from the router again. With the key already on the router, **Try the SSH login** then tries the login without sending anything; otherwise **Apply** sends what is listed.
 

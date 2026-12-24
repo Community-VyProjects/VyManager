@@ -8,11 +8,14 @@ import { FormErrorLine } from "@/components/ui/form-error-line";
 import { PageConfirmDialog } from "@/components/ui/page-confirm-dialog";
 import { sessionService } from "@/lib/api/session";
 import { answeredMessage, answeredRun } from "@/lib/api-error";
+import { OwnCertificateOffer } from "./OwnCertificateOffer";
 
 interface ApiCertificatePinProps {
   instanceId: string;
   /** Named in the reset question. */
   instanceName: string;
+  /** Why the router cannot be set up now (a translated line), or null. */
+  setupBlocked: string | null;
 }
 
 const strong = (chunks: ReactNode) => <strong>{chunks}</strong>;
@@ -21,12 +24,16 @@ const strong = (chunks: ReactNode) => <strong>{chunks}</strong>;
  * The certificate pinned for an instance's API, with its reset. The backend pins the certificate
  * the router presents on the first connection and refuses another one until the pin is reset.
  */
-export function ApiCertificatePin({ instanceId, instanceName }: ApiCertificatePinProps) {
+export function ApiCertificatePin({ instanceId, instanceName, setupBlocked }: ApiCertificatePinProps) {
   const t = useTranslations("sites");
   const [fingerprint, setFingerprint] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [resetOpen, setResetOpen] = useState(false);
+  // Counts the reads: the certificate offer below can move the pin.
+  const [reads, setReads] = useState(0);
+  // Counts the resets: what the offer below said was of the certificate pinned before.
+  const [resets, setResets] = useState(0);
 
   // The caller mounts one of these per instance, so `loading` starts true for it.
   useEffect(() => {
@@ -34,7 +41,9 @@ export function ApiCertificatePin({ instanceId, instanceName }: ApiCertificatePi
     sessionService
       .getApiCertificate(instanceId)
       .then((pinned) => {
-        if (!stale) setFingerprint(pinned.fingerprint);
+        if (stale) return;
+        setFingerprint(pinned.fingerprint);
+        setError(null);
       })
       .catch((err: unknown) => {
         if (!stale) setError(answeredMessage(err, t("apiCertificate.loadFailed")));
@@ -45,7 +54,7 @@ export function ApiCertificatePin({ instanceId, instanceName }: ApiCertificatePi
     return () => {
       stale = true;
     };
-  }, [instanceId, t]);
+  }, [instanceId, t, reads]);
 
   if (loading) {
     return <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />;
@@ -66,6 +75,14 @@ export function ApiCertificatePin({ instanceId, instanceName }: ApiCertificatePi
         </Button>
       )}
 
+      <OwnCertificateOffer
+        key={resets}
+        instanceId={instanceId}
+        instanceName={instanceName}
+        blocked={setupBlocked}
+        onPinChange={() => setReads((count) => count + 1)}
+      />
+
       <PageConfirmDialog
         open={resetOpen}
         onOpenChange={setResetOpen}
@@ -78,6 +95,7 @@ export function ApiCertificatePin({ instanceId, instanceName }: ApiCertificatePi
           onSuccess: () => {
             setError(null);
             setFingerprint(null);
+            setResets((count) => count + 1);
           },
         }}
       />

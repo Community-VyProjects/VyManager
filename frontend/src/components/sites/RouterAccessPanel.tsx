@@ -16,6 +16,7 @@ import {
   INITIAL_CHOICES,
   MANAGED_SSH_USER,
   ROW_AFTER_REMOVAL,
+  SAVED_CHOICES,
   failureText,
   nextAction,
   planView,
@@ -111,7 +112,8 @@ export function RouterAccessPanel({
   // The plan is read again whenever `request` is bumped; 0 is a saved instance whose button was not pressed yet.
   const [request, setRequest] = useState(saved ? 0 : 1);
   const [answer, setAnswer] = useState<PlanAnswer | null>(null);
-  const [choices, setChoices] = useState(INITIAL_CHOICES);
+  const startChoices = saved ? SAVED_CHOICES : INITIAL_CHOICES;
+  const [choices, setChoices] = useState(startChoices);
   // The WAN limit as the user filled it in; null until then, and it starts from the plan's addresses.
   const [wanEdited, setWanEdited] = useState<WanDraft | null>(null);
   const [result, setResult] = useState<RouterAccessResult | null>(null);
@@ -350,7 +352,7 @@ export function RouterAccessPanel({
           onSuccess: () => {
             setResult(null);
             setAnswer(null);
-            setChoices(INITIAL_CHOICES);
+            setChoices(startChoices);
             setWanEdited(null);
             setRequest(0);
             onRowChange?.(ROW_AFTER_REMOVAL);

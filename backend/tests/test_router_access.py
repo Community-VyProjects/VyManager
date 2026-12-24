@@ -1176,7 +1176,7 @@ def test_a_failed_confirm_skips_the_login_for_a_key_the_router_is_taking_back(co
 
 
 # ---------------------------------------------------------------------------
-# One run per instance
+# One run per router
 # ---------------------------------------------------------------------------
 
 
@@ -1199,9 +1199,22 @@ def test_a_run_that_fails_lets_the_next_one_start():
         assert afterwards is True
 
 
+def test_a_run_holds_up_one_for_another_row_of_the_same_router():
+    for instance_id, host in ((ROW, HOST), ("inst-beside", HOST), ("inst-elsewhere", "192.0.2.99")):
+        device_keys.note(instance_id, host, 443, "org-1")
+    with router_access.exclusive(ROW), router_access.exclusive("inst-beside") as beside:
+        with router_access.exclusive("inst-elsewhere") as elsewhere:
+            assert (beside, elsewhere) == (False, True)
+    with router_access.exclusive("inst-beside") as afterwards:
+        assert afterwards is True
+
+
 def test_a_run_that_was_not_started_fails_its_first_step_with_busy():
-    assert [(step.id, step.status, step.reason) for step in router_access.busy_steps()] == [
+    assert [(step.id, step.status, step.reason) for step in router_access.busy_steps(["graphql"])] == [
         ("api", "failed", "busy"), ("commit", "skipped", None), ("confirm", "skipped", None), ("ssh", "skipped", None),
+    ]
+    assert [step.id for step in router_access.busy_steps(["own_certificate"])] == [
+        "api", "commit", "confirm", "own_certificate", "ssh",
     ]
 
 
