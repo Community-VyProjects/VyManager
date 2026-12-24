@@ -579,10 +579,11 @@ def test_the_wait_of_the_dhcp_server_is_only_said_on_1_5(blank):
     assert "has no cable" not in blank.run("--defaults", answers="\nn\n").stdout
 
 
-def test_a_public_address_is_never_taken_without_asking(blank):
-    blank.active.append("interfaces ethernet eth0 address 203.0.113.5/24")
-    blank.flag("addresses", "2: eth0    inet 203.0.113.5/24 scope global eth0\n")
-    proc = blank.run("--defaults", answers="n\n203.0.113.5\nn\n")
+@pytest.mark.parametrize("address", ["203.0.113.5", "100.64.7.5"])
+def test_an_address_others_can_reach_is_never_taken_without_asking(blank, address):
+    blank.active.append(f"interfaces ethernet eth0 address {address}/24")
+    blank.flag("addresses", f"2: eth0    inet {address}/24 scope global eth0\n")
+    proc = blank.run("--defaults", answers=f"n\n{address}\nn\n")
 
     assert asked(proc) == [SET_UP, "IP for the web UI", CONFIRM]
 

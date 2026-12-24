@@ -59,9 +59,9 @@ vbash install-vyos.sh
 
 Type the port your internet is on in place of `eth0`. `--doh-url` is needed because VyOS does not use the name servers of that connection yet.
 
-If your network blocks 1.1.1.1, or your provider needs a static address or PPPoE, set up the internet port in configure mode first, with `system name-server`, and commit. Then use `curl` without `--doh-url`. The script leaves that port as it is. It then asks whether to set up a home network with **no** as the default: answer `y`.
+If your network blocks 1.1.1.1, or your provider needs a static address or PPPoE, set up the internet port in configure mode first, with `system name-server`, and commit. Then use `curl` without `--doh-url`. The script leaves that port as it is.
 
-The script first asks whether to set up a home network. Answer yes. It lists the ports, shows which have a cable, and asks for:
+The script first asks whether to set up a home network. Answer `y`: when the internet port was set up by hand, the default is no. It lists the ports, shows which have a cable, and asks for:
 
 1. **Port the internet is on.** Default is the port with the default route. Not asked when it is set up already.
 2. **Port for your home network.** Default is the only other port, or the only other one with a cable.
@@ -86,7 +86,7 @@ This was tested on VyOS 1.5. On 1.4 it has not been run from start to end.
 Without `--defaults` the script asks for each of these, with its default filled in. Override a default when it is wrong. With `--defaults` it asks only for the ones marked as having no default in your case.
 
 1. **Family:** 1.4 or 1.5 (detected).
-2. **IP for the web UI:** one address already on this router, not `0.0.0.0`. This becomes `http://<ip>:<port>`. You do not type a URL. Default is the private address that is not on the way to the internet, or the one you came in on over SSH. When the only private address is on the way to the internet, that one. No default when it is not clear, or when the router has only a public address.
+2. **IP for the web UI:** one address already on this router, not `0.0.0.0`. This becomes `http://<ip>:<port>`. You do not type a URL. Default is the private address that is not on the way to the internet. With more than one of those, it is the one you came in on over SSH. When the only private address is on the way to the internet, that one. No default when it is not clear, or when the router has only a public address or one your provider shares (`100.64.0.0/10`).
 3. **UI port:** default `3000`. Cannot be `8000` or the HTTPS API port. If something on the box already owns 3000, pick another port. No default when the HTTPS API port is 3000.
 4. **Inbound interface for dest NAT:** the NIC your browser traffic arrives on. Default is the interface that owns the UI IP. No default when no interface owns it.
 5. **Two dest NAT rule numbers:** labels in the NAT table. Defaults start at 9000 if those numbers are free. They must differ, and they must not already exist.

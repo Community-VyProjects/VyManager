@@ -243,13 +243,14 @@ if cmd == "listen-fmt":
 if cmd == "pick-default":
     # The one address that is clearly the home network's, else nothing: not a
     # public one. SSH's address goes first, and an address on the way to the
-    # internet counts only when there is no other.
+    # internet counts only when there is no other, and not a provider's shared
+    # one (100.64.0.0/10), which its other customers can reach.
     ssh, wan = args[0], args[1].split()
     addrs = {a for a in [ssh, *args[2:]] if a and usable(a) and parse(a).version == 4}
     lan = [a for a in addrs if rank(a) <= 2 and a not in wan]
     if ssh in lan:
         lan = [ssh]
-    found = lan or [a for a in addrs if rank(a) <= 2]
+    found = lan or [a for a in addrs if rank(a) == 0]
     if len(found) != 1:
         sys.exit(1)
     print(found[0])
