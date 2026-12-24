@@ -3,7 +3,6 @@
 import asyncio
 import base64
 import datetime
-import json
 import logging
 from typing import Any, cast
 
@@ -18,6 +17,7 @@ import commit_confirm_state
 import config_state
 import own_certificate
 import router_access
+import router_save
 import vyos_service
 from events.event_manager import EVENT_CONFIG_DIFF
 from tests import test_staged_save as staged_save
@@ -250,8 +250,6 @@ class Presenting(Router):
     def __init__(self, live, version, lag=0):
         super().__init__(live, version)
         self.lag = lag
-        self.saves = []
-        self.save_answer: Any = None
 
     def presented(self):
         name = self.live["service"]["https"].get("certificates", {}).get("certificate")
@@ -264,13 +262,7 @@ class Presenting(Router):
 
     def show(self, path=None):
         present(self.presented())
-        if path == ["configuration", "json", "pretty"]:
-            return super().show(path)
-        return answered(200, "")
-
-    def config_file_save(self, file=None):
-        self.saves.append(json.loads(json.dumps(self.live)))
-        return self.save_answer or reply()
+        return super().show(path)
 
 
 def service(live=None, version="1.5", lag=0, **settings) -> Any:
@@ -285,7 +277,7 @@ def service(live=None, version="1.5", lag=0, **settings) -> Any:
 @pytest.fixture
 def emitted(monkeypatch):
     kinds = []
-    monkeypatch.setattr(own_certificate.event_manager, "emit", lambda _instance, kind, _data: kinds.append(kind))
+    monkeypatch.setattr(router_save.event_manager, "emit", lambda _instance, kind, _data: kinds.append(kind))
     return kinds
 
 
@@ -303,8 +295,12 @@ def run(svc, accepted=("own_certificate",)):
     return [(step.id, step.status, step.reason) for step in steps]
 
 
+# The new certificate's step saves everything; one that failed leaves everything unsaved.
+SAVE = {"ok": ("save", "ok", None), "failed": ("save", "failed", "certificate_unfinished")}
+
+
 def done(own, commit="ok", reason=None):
-    return [("api", "ok", None), ("commit", commit, reason), ("confirm", "skipped", None), own, ("ssh", "skipped", None)]
+    return [("api", "ok", None), ("commit", commit, reason), ("confirm", "skipped", None), own, SAVE.get(own[1], ("save", "skipped", None)), ("ssh", "skipped", None)]
 
 
 @pytest.mark.parametrize("version", ["1.4", "1.5"])
@@ -365,11 +361,11 @@ def test_nothing_is_sent_or_saved_for_a_router_that_has_its_own(stored, emitted)
 def test_the_certificate_is_not_made_where_it_is_not_accepted_or_not_pinned(stored, emitted):
     svc = service(config())
     assert "own_certificate" not in [step[0] for step in run(svc, ("graphql",))]
-    assert svc.device.commits == [GRAPHQL_OPS] and svc.device.saves == []
+    assert svc.device.commits == [GRAPHQL_OPS] and len(svc.device.saves) == 1
 
     svc.config.verify = True
     assert run(svc) == done(("own_certificate", "skipped", None), commit="skipped")
-    assert svc.device.saves == [] and len(svc.device.commits) == 1
+    assert len(svc.device.saves) == len(svc.device.commits) == 1
 
 
 def test_a_commit_the_router_rejects_leaves_the_default_certificate_accepted(stored, emitted):
@@ -472,19 +468,19 @@ def test_a_save_that_fails_keeps_the_default_certificate_accepted(stored, emitte
     assert refused(DEFAULT) is True
 
 
-def test_a_save_refused_for_a_rollback_timer_is_said_with_its_reason(monkeypatch):
+def test_a_save_refused_for_a_rollback_timer_is_said_and_names_nobody(monkeypatch):
     present(DEFAULT)
     api_cert.replace(ENDPOINT, api_cert.fingerprint(NEW))
     present(NEW)
 
     def pending(_service, _instance_id):
-        raise HTTPException(status_code=409, detail="A commit-confirm is pending on this router.")
+        raise HTTPException(status_code=409, detail="A commit-confirm started by Bob is pending on this router.")
 
-    monkeypatch.setattr(own_certificate.saved_config, "save_boot_config", pending)
+    monkeypatch.setattr(router_save.saved_config, "save_boot_config", pending)
 
-    assert own_certificate.finish(service(), ENDPOINT) == own_certificate.Unfinished(
-        "not_saved", "A commit-confirm is pending on this router.",
-    )
+    assert own_certificate.finish(service(), ENDPOINT) == own_certificate.Unfinished("not_saved")
+    # The certificate is not seen through, so nobody's save of the setup keeps it either.
+    assert router_access.save_config(service()) == router_access.Failure("certificate_unfinished")
     present(DEFAULT)
 
 
@@ -498,7 +494,7 @@ def test_a_router_restarted_before_the_save_is_not_said_to_be_done(monkeypatch):
         present(DEFAULT)
         return reply()
 
-    monkeypatch.setattr(own_certificate.saved_config, "save_boot_config", restarted)
+    monkeypatch.setattr(router_save.saved_config, "save_boot_config", restarted)
 
     assert own_certificate.finish(service(), ENDPOINT) == own_certificate.Unfinished("certificate_not_presented")
     present(DEFAULT)
@@ -522,7 +518,7 @@ def test_an_edit_of_the_instance_ends_the_wait_and_is_said(stored, emitted, monk
 
     svc.device.configure_multiple_op = commit
     if while_saving:
-        monkeypatch.setattr(own_certificate.saved_config, "save_boot_config", retired)
+        monkeypatch.setattr(router_save.saved_config, "save_boot_config", retired)
 
     assert run(svc)[3] == ("own_certificate", "failed", "instance_changed")
     assert no_waiting[0] < own_certificate.PRESENT_SECONDS / 2 and svc.device.saves == []
@@ -536,7 +532,7 @@ def test_a_save_that_gets_no_answer_is_a_failed_step_and_not_an_error(monkeypatc
     def unanswered(_service, _instance_id):
         raise requests.exceptions.ConnectionError("http://192.0.2.1 secret")
 
-    monkeypatch.setattr(own_certificate.saved_config, "save_boot_config", unanswered)
+    monkeypatch.setattr(router_save.saved_config, "save_boot_config", unanswered)
 
     assert own_certificate.finish(service(), ENDPOINT) == own_certificate.Unfinished("not_saved")
     present(DEFAULT)
@@ -574,5 +570,5 @@ def test_a_run_that_stops_early_still_lists_the_step(stored, emitted, monkeypatc
 
     steps = run(svc, accepted)
 
-    assert [step[0] for step in steps] == ["api", "commit", "confirm", "own_certificate", "ssh"]
+    assert [step[0] for step in steps] == ["api", "commit", "confirm", "own_certificate", "save", "ssh"]
     assert steps[3][1] == "skipped" and svc.device.commits == []

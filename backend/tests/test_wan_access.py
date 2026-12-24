@@ -542,7 +542,8 @@ def test_the_commit_has_a_rollback_timer_also_with_commit_confirm_off(posting, s
 
     steps = run(svc, Limit("eth0", (ME,)))
 
-    assert [step[:2] for step in steps] == [("api", "ok"), ("commit", "ok"), ("confirm", "ok"), ("ssh", "skipped")]
+    assert [step[:2] for step in steps] == [("api", "ok"), ("commit", "ok"), ("confirm", "ok"), ("save", "ok"), ("ssh", "skipped")]
+    assert svc.device.saves == [svc.device.live]
     assert svc.posts == [("configure", 5, True), ("config-file", None, False)]
     assert wan_access.limited_on(svc.device.live, "1.5") == ["eth0"]
     assert commit_confirm_state.blocking(ROW) is None and len(history) == 1
@@ -571,7 +572,7 @@ def test_a_version_without_a_timer_commits_a_list_the_router_vouches_for(posting
 
     steps = run(svc, Limit("eth0", (ME,)))
 
-    assert [step[1] for step in steps] == ["ok", "ok", "skipped", "skipped"]
+    assert [step[1] for step in steps] == ["ok", "ok", "skipped", "ok", "skipped"]
     assert svc.posts == [("configure", None, True)] and wan_access.limited_on(svc.device.live, "1.4") == ["eth0"]
 
 

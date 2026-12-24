@@ -85,6 +85,9 @@ export function rowOfPlan(plan: RouterAccessPlan): SshRow {
   return { ssh_username: plan.ssh_username, ssh_key_configured: plan.key_configured };
 }
 
+/** The row while its key is off the router but not out of its saved configuration: kept, and not working. */
+export const ROW_REMOVAL_UNSAVED: SshRow = { ssh_username: MANAGED_SSH_USER, ssh_key_configured: false };
+
 /** The row after its key was taken off the router: the backend clears the managed user's key and name. */
 export const ROW_AFTER_REMOVAL: SshRow = { ssh_username: null, ssh_key_configured: false };
 
@@ -159,6 +162,10 @@ const REASON_KEYS = {
   wan_source_unknown: "wanSourceUnknown",
   certificate_not_presented: "certificateNotPresented",
   not_saved: "notSaved",
+  save_failed: "saveFailed",
+  unsaved_changes: "unsavedChanges",
+  saved_unknown: "savedUnknown",
+  certificate_unfinished: "certificateUnfinished",
 } as const satisfies Record<RouterAccessReason, string>;
 
 export type RouterAccessReasonKey = (typeof REASON_KEYS)[RouterAccessReason] | "unknown";
@@ -172,6 +179,24 @@ export function reasonKey(reason: string | null | undefined): RouterAccessReason
 export function failureText(failure: RouterAccessFailure, reasonText: (key: RouterAccessReasonKey) => string): string {
   const reason = reasonText(reasonKey(failure.reason));
   return failure.detail ? `${reason}\n${failure.detail}` : reason;
+}
+
+/** Whether saving the router's whole configuration is offered: not while a new certificate waits to be seen through. */
+export function saveOffered(failure: RouterAccessFailure): boolean {
+  return failure.reason !== "certificate_unfinished";
+}
+
+/** The translated lines a change that is not saved is told in. */
+export interface UnsavedTexts {
+  reason: (key: RouterAccessReasonKey) => string;
+  /** Says that a restart undoes the change, and that saving saves everything the router is running. */
+  unsaved: string;
+}
+
+/** Why a change that is on the router is not saved. Wherever saving is offered, this says what that saves. */
+export function unsavedText(failure: RouterAccessFailure, text: UnsavedTexts): string {
+  const reason = failureText(failure, text.reason);
+  return saveOffered(failure) ? `${reason}\n${text.unsaved}` : reason;
 }
 
 // ============================================================================
@@ -345,7 +370,7 @@ export function wanPreviewOf(plan: RouterAccessPlan | null, asked: string | null
 // The result
 // ============================================================================
 
-export const STEP_IDS: readonly RouterAccessStepId[] = ["api", "commit", "confirm", "own_certificate", "ssh"];
+export const STEP_IDS: readonly RouterAccessStepId[] = ["api", "commit", "confirm", "own_certificate", "save", "ssh"];
 
 export interface StepView {
   id: RouterAccessStepId;
@@ -359,6 +384,8 @@ export interface ResultView {
   steps: StepView[];
   /** A step failed: the same call can be made again. */
   failed: boolean;
+  /** What the setup changed is not saved: saving the router's whole configuration is offered. */
+  saveFailed: boolean;
   /** The SSH login is the step that failed: what was committed stays, and only the login is left. */
   sshFailed: boolean;
   /** The SSH login was tried and worked. */
@@ -378,10 +405,33 @@ export function resultView(result: RouterAccessResult): ResultView {
   return {
     steps,
     failed: steps.some((step) => step.status === "failed"),
+    saveFailed: steps.some((step) => step.id === "save" && step.failure !== null && saveOffered(step.failure)),
     sshFailed: ssh?.status === "failed",
     sshWorked: ssh?.status === "ok",
     hostKeyRefused: ssh?.failure?.reason === "ssh_host_key",
   };
+}
+
+/** Save everything a router is running; null when that worked. */
+export async function saveRouter(
+  instanceId: string,
+  service: Pick<SessionService, "saveRouterConfig"> = sessionService,
+): Promise<RouterAccessFailure | null> {
+  try {
+    const saved = await service.saveRouterConfig(instanceId);
+    return saved.success ? null : { reason: saved.reason, detail: saved.detail };
+  } catch (error) {
+    // The backend's own text, else none beside the reason.
+    return { reason: "save_failed", detail: answeredMessage(error, "") || null };
+  }
+}
+
+/** A run's result once its save was tried again: worked, or failed for `failure`. */
+export function resultAfterSave(result: RouterAccessResult, failure: RouterAccessFailure | null): RouterAccessResult {
+  const save = failure
+    ? { status: "failed" as const, reason: failure.reason, detail: failure.detail }
+    : { status: "ok" as const, reason: null, detail: null };
+  return { ...result, steps: result.steps.map((step) => (step.id === "save" ? { ...step, ...save } : step)) };
 }
 
 /** Why a run failed: its first failed step, or null when none did. */
@@ -459,7 +509,8 @@ export interface NextAction {
  * read on its button (`asked` once it was pressed), and not at all while the instance is inactive;
  * a plan that could not be read, or whose API test failed, is read again. A run's results are on
  * screen in place of the plan, so nothing is applied from there: after a failed step the way on is
- * back to the plan read after the run, where the changes are listed again before any is sent.
+ * back to the plan read after the run, where the changes are listed again before any is sent. Not
+ * while saving is offered: leaving the results would take that offer away.
  */
 export function nextAction(shown: {
   saved: SshRow | undefined;
@@ -469,7 +520,7 @@ export function nextAction(shown: {
   plan: PlanView | null;
   result: ResultView | null;
 }): NextAction | null {
-  if (shown.inactive || (shown.result && !shown.result.failed)) return null;
+  if (shown.inactive || (shown.result && (!shown.result.failed || shown.result.saveFailed))) return null;
   if (shown.loadFailed || shown.plan?.kind === "apiFailed") return { does: "read", label: "retry", disabled: false };
   if (shown.result) return shown.plan ? { does: "review", label: "retry", disabled: false } : null;
   if (shown.plan?.kind === "changes") {
@@ -498,61 +549,82 @@ export function setupNote(shown: {
 // Taking the key off the router, alone or before a delete
 // ============================================================================
 
-/** Why a key stayed on its router: the router's refusal, or a request that failed (`error`). */
-export type RemovalStop = { refusal: RouterAccessFailure } | { error: unknown };
+/**
+ * Why a removal is not done: the router's refusal or a request that failed (`error`), or a key that is
+ * off the router but still in its saved config (`unsaved`).
+ */
+export type RemovalStop = { refusal: RouterAccessFailure } | { error: unknown } | { unsaved: RouterAccessFailure };
 
 /**
- * How a removal ended: stopped, or the router no longer holds the key. `removed` says whether this
- * call took it off; false when the router held nothing of the instance.
+ * How a removal ended: stopped, or done (`stop` null). `removed` says whether this call took the key off
+ * the router, which it can have done before it stopped; false when the router held nothing of the instance.
  */
-export type RemovalEnd = { stop: RemovalStop } | { stop: null; removed: boolean };
+export interface RemovalEnd {
+  stop: RemovalStop | null;
+  removed: boolean;
+}
 
-type RemovalService = Pick<SessionService, "removeRouterAccess">;
+type RemovalService = Pick<SessionService, "removeRouterAccess" | "saveRouterConfig">;
 
-/** Take an instance's key off its router. */
+/**
+ * Take an instance's key off its router. `save`: the user was told that the removal is not saved, and
+ * asked to save the router's whole configuration. Only a removal that is still not saved does, and is
+ * then asked for again: it finds nothing left to save, and the backend forgets the key.
+ */
 export async function removeRouterKey(
   instanceId: string,
+  save: boolean,
   service: RemovalService = sessionService,
 ): Promise<RemovalEnd> {
-  let removal;
-  try {
-    removal = await service.removeRouterAccess(instanceId);
-  } catch (error) {
-    return { stop: { error } };
-  }
-  if (!removal.success) return { stop: { refusal: { reason: removal.reason, detail: removal.detail } } };
-  return { stop: null, removed: removal.removed };
+  const remove = async (): Promise<RemovalEnd> => {
+    let removal;
+    try {
+      removal = await service.removeRouterAccess(instanceId);
+    } catch (error) {
+      return { stop: { error }, removed: false };
+    }
+    if (!removal.success) return { stop: { refusal: { reason: removal.reason, detail: removal.detail } }, removed: false };
+    return { stop: removal.unsaved && { unsaved: removal.unsaved }, removed: removal.removed };
+  };
+  const first = await remove();
+  if (!save || !first.stop || !("unsaved" in first.stop) || !saveOffered(first.stop.unsaved)) return first;
+  const unsaved = await saveRouter(instanceId, service);
+  if (unsaved) return { stop: { unsaved }, removed: first.removed };
+  const second = await remove();
+  return { stop: second.stop, removed: first.removed || second.removed };
 }
 
 /** The translated lines a removal's failure is told in. */
-export interface RemovalTexts {
-  reason: (key: RouterAccessReasonKey) => string;
+export interface RemovalTexts extends UnsavedTexts {
   removeFailed: string;
 }
 
 /** A removal's stop as text: the router's refusal, else the backend's own text or the fallback. */
 export function removalStopText(stop: RemovalStop, text: RemovalTexts): string {
+  if ("unsaved" in stop) return unsavedText(stop.unsaved, text);
   return "refusal" in stop ? failureText(stop.refusal, text.reason) : answeredMessage(stop.error, text.removeFailed);
 }
 
-/** Where deleting an instance stopped. A failed delete says whether a key was taken off the router before it. */
+/** Where deleting an instance stopped, and whether its key was taken off the router by then. */
 export type InstanceDeleteStop =
-  | { at: "removal"; stop: RemovalStop }
+  | { at: "removal"; stop: RemovalStop; keyRemoved: boolean }
   | { at: "delete"; error: unknown; keyRemoved: boolean };
 
 /**
  * Delete an instance. With `removeKey` its key is taken off the router first, and a removal that
- * fails or is refused deletes nothing. Null when the instance is gone.
+ * fails, is refused or is not saved deletes nothing. `saveFor` names the instance when the user asked
+ * to save its router along. Null when the instance is gone.
  */
 export async function deleteInstance(
   instanceId: string,
   removeKey: boolean,
+  saveFor: string | null,
   service: RemovalService & Pick<SessionService, "deleteInstance"> = sessionService,
 ): Promise<InstanceDeleteStop | null> {
   let keyRemoved = false;
   if (removeKey) {
-    const removal = await removeRouterKey(instanceId, service);
-    if (removal.stop) return { at: "removal", stop: removal.stop };
+    const removal = await removeRouterKey(instanceId, saveFor === instanceId, service);
+    if (removal.stop) return { at: "removal", stop: removal.stop, keyRemoved: removal.removed };
     keyRemoved = removal.removed;
   }
   try {
@@ -568,35 +640,51 @@ export interface DeleteTexts extends RemovalTexts {
   deleteFailed: string;
   /** Says that the delete goes through without the removal once its option is unticked. */
   untick: string;
+  /** The same of a removal that is not saved, whose key then comes back with a restart. */
+  untickUnsaved: string;
   /** Says that a key is off its router although nothing was deleted. */
   keyRemoved: string;
 }
 
+/** Why a key's removal stopped a delete, and how the delete goes through without it. */
+function removalStopLines(stop: RemovalStop, text: DeleteTexts): string[] {
+  return [removalStopText(stop, text), "unsaved" in stop ? text.untickUnsaved : text.untick];
+}
+
 export function deleteStopText(stop: InstanceDeleteStop, text: DeleteTexts): string {
-  if (stop.at === "removal") return `${removalStopText(stop.stop, text)}\n${text.untick}`;
-  const failed = answeredMessage(stop.error, text.deleteFailed);
-  return stop.keyRemoved ? `${failed}\n${text.keyRemoved}` : failed;
+  const lines = stop.at === "removal" ? removalStopLines(stop.stop, text) : [answeredMessage(stop.error, text.deleteFailed)];
+  if (stop.keyRemoved) lines.push(text.keyRemoved);
+  return lines.join("\n");
 }
 
 /** Where deleting a site stopped, and how many of its instances' keys were taken off their routers by then. */
 export type SiteDeleteStop =
-  | { at: "removal"; instanceName: string; stop: RemovalStop; removed: number }
+  | { at: "removal"; instanceId: string; instanceName: string; stop: RemovalStop; removed: number }
   | { at: "delete"; error: unknown; removed: number };
+
+/** Whether a delete stopped only because a removal is not saved, and saving that router along is offered. */
+export function stoppedUnsaved(stop: InstanceDeleteStop | SiteDeleteStop): boolean {
+  return stop.at === "removal" && "unsaved" in stop.stop && saveOffered(stop.stop.unsaved);
+}
 
 /**
  * Delete a site. The keys of `removals` are taken off their routers first, one instance at a time,
- * and the first that stays on its router deletes nothing. Null when the site is gone.
+ * and the first that stays on its router, or in its saved config, deletes nothing. The router of the
+ * instance `saveFor` is saved along. Null when the site is gone.
  */
 export async function deleteSite(
   siteId: string,
   removals: KeyRemoval[],
+  saveFor: string | null,
   service: RemovalService & Pick<SessionService, "deleteSite"> = sessionService,
 ): Promise<SiteDeleteStop | null> {
   let removed = 0;
   for (const instance of removals) {
-    const removal = await removeRouterKey(instance.id, service);
-    if (removal.stop) return { at: "removal", instanceName: instance.name, stop: removal.stop, removed };
+    const removal = await removeRouterKey(instance.id, saveFor === instance.id, service);
     if (removal.removed) removed += 1;
+    if (removal.stop) {
+      return { at: "removal", instanceId: instance.id, instanceName: instance.name, stop: removal.stop, removed };
+    }
   }
   try {
     await service.deleteSite(siteId);
@@ -610,10 +698,9 @@ export function siteDeleteStopText(
   stop: SiteDeleteStop,
   text: DeleteTexts & { forInstance: (name: string, failure: string) => string },
 ): string {
-  const lines =
-    stop.at === "removal"
-      ? [text.forInstance(stop.instanceName, removalStopText(stop.stop, text)), text.untick]
-      : [answeredMessage(stop.error, text.deleteFailed)];
+  const [why, ...rest] =
+    stop.at === "removal" ? removalStopLines(stop.stop, text) : [answeredMessage(stop.error, text.deleteFailed)];
+  const lines = [stop.at === "removal" ? text.forInstance(stop.instanceName, why) : why, ...rest];
   if (stop.removed > 0) lines.push(text.keyRemoved);
   return lines.join("\n");
 }

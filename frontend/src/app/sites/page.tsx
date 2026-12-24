@@ -69,6 +69,7 @@ import {
   keyRemovalOffered,
   keyRemovalTicked,
   siteDeleteStopText,
+  stoppedUnsaved,
   siteKeyRemovals,
   type RouterAccessReasonKey,
 } from "@/components/sites/router-access";
@@ -265,6 +266,8 @@ export default function SitesPage() {
   const [confirmOpen, setConfirmOpen] = useState(false);
   // Whether a delete takes the keys of what it deletes off their routers first: set each time a confirm opens.
   const [removeKey, setRemoveKey] = useState(false);
+  // The instance whose key removal is not saved: the next try of the delete saves its router's whole configuration.
+  const [saveFor, setSaveFor] = useState<string | null>(null);
   // The instances of a site are being counted for its delete question.
   const [counting, setCounting] = useState(false);
 
@@ -328,6 +331,7 @@ export default function SitesPage() {
   const openConfirm = (subject: SitesConfirmSubject, removeKeyTicked = false) => {
     setConfirmSubject(subject);
     setRemoveKey(removeKeyTicked);
+    setSaveFor(null);
     setConfirmOpen(true);
   };
 
@@ -383,9 +387,13 @@ export default function SitesPage() {
   // The lines a delete that stopped at a key removal, or after one, is told in.
   const removalTexts = {
     reason: (key: RouterAccessReasonKey) => t(`routerAccess.reasons.${key}`),
+    unsaved: t("routerAccess.unsaved"),
     removeFailed: t("routerAccess.removeFailed"),
     untick: t("routerAccess.removeUntick"),
+    untickUnsaved: t("routerAccess.removeUntickUnsaved"),
   };
+
+  const deleteLabel = removeKey && saveFor !== null ? t("routerAccess.saveAndDelete") : tc("delete");
 
   const pageConfirm = (subject: SitesConfirmSubject): PageConfirmAction => {
     switch (subject.kind) {
@@ -405,13 +413,14 @@ export default function SitesPage() {
                   onCheckedChange: setRemoveKey,
                 }
               : undefined,
-          confirmLabel: tc("delete"),
+          confirmLabel: deleteLabel,
           failedMessage: t("confirm.deleteSiteFailed"),
           destructive: true,
           // A key a router does not give up deletes nothing: the box can be unticked to delete anyway.
           run: async () => {
-            const stop = await deleteSite(subject.id, removeKey ? subject.keyRemovals : []);
+            const stop = await deleteSite(subject.id, removeKey ? subject.keyRemovals : [], saveFor);
             if (!stop) return;
+            setSaveFor(stop.at === "removal" && stoppedUnsaved(stop) ? stop.instanceId : null);
             // A removal that ran may have cleared its instance's key, also where the router held none.
             reloadInstances();
             throw new Error(
@@ -437,14 +446,15 @@ export default function SitesPage() {
                 onCheckedChange: setRemoveKey,
               }
             : undefined,
-          confirmLabel: tc("delete"),
+          confirmLabel: deleteLabel,
           failedMessage: t("confirm.deleteInstanceFailed"),
           destructive: true,
           run: async () => {
-            const stop = await deleteInstance(subject.id, subject.keyRemovalOffered && removeKey);
+            const stop = await deleteInstance(subject.id, subject.keyRemovalOffered && removeKey, saveFor);
             if (!stop) return;
+            setSaveFor(stoppedUnsaved(stop) ? subject.id : null);
             // The instance is still listed; a removal that ran may have cleared its key.
-            if (stop.at === "delete") handleInstanceSuccess();
+            if (stop.at === "delete" || "unsaved" in stop.stop) handleInstanceSuccess();
             throw new Error(
               deleteStopText(stop, {
                 ...removalTexts,

@@ -16,21 +16,26 @@ import {
   INITIAL_CHOICES,
   MANAGED_SSH_USER,
   ROW_AFTER_REMOVAL,
+  ROW_REMOVAL_UNSAVED,
   SAVED_CHOICES,
   failureText,
   nextAction,
   planView,
   removalStopText,
   removeRouterKey,
+  resultAfterSave,
   resultView,
   routerAccessRequest,
   rowAfterRun,
   rowOfPlan,
+  saveOffered,
+  saveRouter,
   setupFinished,
   setupNote,
   sshChangeNeeded,
   sshStatus,
   sshUserKind,
+  unsavedText,
   type NextAction,
   type RouterAccessReasonKey,
   type SshRow,
@@ -119,7 +124,11 @@ export function RouterAccessPanel({
   const [result, setResult] = useState<RouterAccessResult | null>(null);
   const [applying, setApplying] = useState(false);
   const [applyError, setApplyError] = useState<string | null>(null);
+  // The apply call that runs is the save of the router's whole configuration.
+  const [saving, setSaving] = useState(false);
   const [removeOpen, setRemoveOpen] = useState(false);
+  // The removal is not saved: its question then offers to save the router's whole configuration.
+  const [removalUnsaved, setRemovalUnsaved] = useState(false);
 
   useEffect(() => {
     if (request === 0) return;
@@ -155,6 +164,7 @@ export function RouterAccessPanel({
   const outcome = result && resultView(result);
   const user = plan?.managed_user ?? MANAGED_SSH_USER;
   const reasonText = (key: RouterAccessReasonKey) => t(`routerAccess.reasons.${key}`);
+  const unsavedTexts = { reason: reasonText, unsaved: t("routerAccess.unsaved") };
 
   const readPlan = () => {
     onReadingChange?.(true);
@@ -184,10 +194,41 @@ export function RouterAccessPanel({
     }
   };
 
+  // Saves the router's whole configuration, for a run that did not because it would save other changes too.
+  const saveNow = async () => {
+    if (!result || applying) return;
+    onBusyChange?.(true);
+    setApplying(true);
+    setSaving(true);
+    const failure = await saveRouter(instanceId);
+    setResult(resultAfterSave(result, failure));
+    setSaving(false);
+    setApplying(false);
+    onBusyChange?.(false);
+  };
+
+  const openRemoval = () => {
+    setRemovalUnsaved(false);
+    setRemoveOpen(true);
+  };
+
+  // After a removal the row's SSH fields are others: the panel starts over from them.
+  const startOver = (row: SshRow) => {
+    setResult(null);
+    setAnswer(null);
+    setChoices(startChoices);
+    setWanEdited(null);
+    setRequest(0);
+    onRowChange?.(row);
+    onChanged?.();
+  };
+
   const remove = async () => {
-    const { stop } = await removeRouterKey(instanceId);
+    const { stop } = await removeRouterKey(instanceId, removalUnsaved);
     if (!stop) return;
-    throw new Error(removalStopText(stop, { reason: reasonText, removeFailed: t("routerAccess.removeFailed") }));
+    setRemovalUnsaved("unsaved" in stop && saveOffered(stop.unsaved));
+    if ("unsaved" in stop) startOver(ROW_REMOVAL_UNSAVED);
+    throw new Error(removalStopText(stop, { ...unsavedTexts, removeFailed: t("routerAccess.removeFailed") }));
   };
 
   // The button that goes on. Leaving a run's results shows the plan read after it, or reads it again.
@@ -286,7 +327,11 @@ export function RouterAccessPanel({
                   <span className="font-medium">{t(`routerAccess.steps.${step.id}`)}</span>
                   <span className="text-xs text-muted-foreground">{t(`routerAccess.stepStatus.${step.status}`)}</span>
                 </div>
-                {step.failure && <FormErrorLine message={failureText(step.failure, reasonText)} />}
+                {step.failure && (
+                  <FormErrorLine
+                    message={step.id === "save" ? unsavedText(step.failure, unsavedTexts) : failureText(step.failure, reasonText)}
+                  />
+                )}
               </li>
             );
           })}
@@ -309,7 +354,7 @@ export function RouterAccessPanel({
             <Button
               type="button"
               variant="outline"
-              onClick={() => setRemoveOpen(true)}
+              onClick={openRemoval}
               disabled={applying || loading || blocked !== null}
             >
               {t("routerAccess.remove")}
@@ -325,13 +370,19 @@ export function RouterAccessPanel({
               {setupFinished(shown, outcome) ? t("routerAccess.done") : t("routerAccess.skip")}
             </Button>
           )}
+          {outcome?.saveFailed && (
+            <Button type="button" onClick={saveNow} disabled={applying || blocked !== null}>
+              {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              {t("routerAccess.saveNow")}
+            </Button>
+          )}
           {next && (
             <Button
               type="button"
               onClick={() => goOn(next.does)}
               disabled={next.disabled || applying || loading || blocked !== null}
             >
-              {applying && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              {applying && !saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
               {nextLabel(next.label)}
             </Button>
           )}
@@ -343,21 +394,16 @@ export function RouterAccessPanel({
         onOpenChange={setRemoveOpen}
         action={{
           title: t("routerAccess.remove"),
-          description: t.rich("routerAccess.removeConfirm", { name: instanceName, user, strong }),
-          confirmLabel: t("routerAccess.remove"),
+          description: t.rich(removalUnsaved ? "routerAccess.removalUnsaved" : "routerAccess.removeConfirm", {
+            name: instanceName,
+            user,
+            strong,
+          }),
+          confirmLabel: removalUnsaved ? t("routerAccess.saveNow") : t("routerAccess.remove"),
           failedMessage: t("routerAccess.removeFailed"),
-          destructive: true,
+          destructive: !removalUnsaved,
           run: remove,
-          // The row is no longer the managed user's: the panel starts over from it.
-          onSuccess: () => {
-            setResult(null);
-            setAnswer(null);
-            setChoices(startChoices);
-            setWanEdited(null);
-            setRequest(0);
-            onRowChange?.(ROW_AFTER_REMOVAL);
-            onChanged?.();
-          },
+          onSuccess: () => startOver(ROW_AFTER_REMOVAL),
         }}
       />
     </div>

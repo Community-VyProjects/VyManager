@@ -189,6 +189,15 @@ def read_saved_config(service: Any, live: Dict[str, Any]) -> Optional[SavedConfi
         return None
 
 
+def same(one: Any, other: Any) -> bool:
+    """Whether two configs are the same. The order of a multi leaf's values counts; one value as a list does not."""
+    if isinstance(one, dict) and isinstance(other, dict):
+        return one.keys() == other.keys() and all(same(one[name], other[name]) for name in one)
+    if isinstance(one, dict) or isinstance(other, dict):
+        return False
+    return _values(one) == _values(other)
+
+
 def seed_baseline(
     service: Any, instance_id: str, earlier_read: Optional[Dict[str, Any]] = None,
     earlier_mark: Optional[device_keys.ReadMark] = None,
