@@ -550,20 +550,19 @@ export function setupNote(shown: {
 // ============================================================================
 
 /**
- * Why a removal is not done: the router's refusal or a request that failed (`error`), which leave the
- * key on the router, or a key that is off it but still in its saved config (`unsaved`). `removed`
- * says whether this call took it off.
+ * Why a removal is not done: the router's refusal or a request that failed (`error`), or a key that is
+ * off the router but still in its saved config (`unsaved`).
  */
-export type RemovalStop =
-  | { refusal: RouterAccessFailure }
-  | { error: unknown }
-  | { unsaved: RouterAccessFailure; removed: boolean };
+export type RemovalStop = { refusal: RouterAccessFailure } | { error: unknown } | { unsaved: RouterAccessFailure };
 
 /**
- * How a removal ended: stopped, or the router no longer holds the key. `removed` says whether this
- * call took it off; false when the router held nothing of the instance.
+ * How a removal ended: stopped, or done (`stop` null). `removed` says whether this call took the key off
+ * the router, which it can have done before it stopped; false when the router held nothing of the instance.
  */
-export type RemovalEnd = { stop: RemovalStop } | { stop: null; removed: boolean };
+export interface RemovalEnd {
+  stop: RemovalStop | null;
+  removed: boolean;
+}
 
 type RemovalService = Pick<SessionService, "removeRouterAccess" | "saveRouterConfig">;
 
@@ -582,19 +581,17 @@ export async function removeRouterKey(
     try {
       removal = await service.removeRouterAccess(instanceId);
     } catch (error) {
-      return { stop: { error } };
+      return { stop: { error }, removed: false };
     }
-    if (!removal.success) return { stop: { refusal: { reason: removal.reason, detail: removal.detail } } };
-    if (removal.unsaved) return { stop: { unsaved: removal.unsaved, removed: removal.removed } };
-    return { stop: null, removed: removal.removed };
+    if (!removal.success) return { stop: { refusal: { reason: removal.reason, detail: removal.detail } }, removed: false };
+    return { stop: removal.unsaved && { unsaved: removal.unsaved }, removed: removal.removed };
   };
   const first = await remove();
   if (!save || !first.stop || !("unsaved" in first.stop) || !saveOffered(first.stop.unsaved)) return first;
-  const { removed } = first.stop;
   const unsaved = await saveRouter(instanceId, service);
-  if (unsaved) return { stop: { unsaved, removed } };
+  if (unsaved) return { stop: { unsaved }, removed: first.removed };
   const second = await remove();
-  return second.stop ? second : { stop: null, removed: removed || second.removed };
+  return { stop: second.stop, removed: first.removed || second.removed };
 }
 
 /** The translated lines a removal's failure is told in. */
@@ -608,9 +605,9 @@ export function removalStopText(stop: RemovalStop, text: RemovalTexts): string {
   return "refusal" in stop ? failureText(stop.refusal, text.reason) : answeredMessage(stop.error, text.removeFailed);
 }
 
-/** Where deleting an instance stopped. A failed delete says whether a key was taken off the router before it. */
+/** Where deleting an instance stopped, and whether its key was taken off the router by then. */
 export type InstanceDeleteStop =
-  | { at: "removal"; stop: RemovalStop }
+  | { at: "removal"; stop: RemovalStop; keyRemoved: boolean }
   | { at: "delete"; error: unknown; keyRemoved: boolean };
 
 /**
@@ -627,7 +624,7 @@ export async function deleteInstance(
   let keyRemoved = false;
   if (removeKey) {
     const removal = await removeRouterKey(instanceId, saveFor === instanceId, service);
-    if (removal.stop) return { at: "removal", stop: removal.stop };
+    if (removal.stop) return { at: "removal", stop: removal.stop, keyRemoved: removal.removed };
     keyRemoved = removal.removed;
   }
   try {
@@ -649,16 +646,15 @@ export interface DeleteTexts extends RemovalTexts {
   keyRemoved: string;
 }
 
+/** Why a key's removal stopped a delete, and how the delete goes through without it. */
+function removalStopLines(stop: RemovalStop, text: DeleteTexts): string[] {
+  return [removalStopText(stop, text), "unsaved" in stop ? text.untickUnsaved : text.untick];
+}
+
 export function deleteStopText(stop: InstanceDeleteStop, text: DeleteTexts): string {
-  if (stop.at === "removal") {
-    const why = removalStopText(stop.stop, text);
-    if (!("unsaved" in stop.stop)) return `${why}\n${text.untick}`;
-    const lines = [why, text.untickUnsaved];
-    if (stop.stop.removed) lines.push(text.keyRemoved);
-    return lines.join("\n");
-  }
-  const failed = answeredMessage(stop.error, text.deleteFailed);
-  return stop.keyRemoved ? `${failed}\n${text.keyRemoved}` : failed;
+  const lines = stop.at === "removal" ? removalStopLines(stop.stop, text) : [answeredMessage(stop.error, text.deleteFailed)];
+  if (stop.keyRemoved) lines.push(text.keyRemoved);
+  return lines.join("\n");
 }
 
 /** Where deleting a site stopped, and how many of its instances' keys were taken off their routers by then. */
@@ -685,11 +681,10 @@ export async function deleteSite(
   let removed = 0;
   for (const instance of removals) {
     const removal = await removeRouterKey(instance.id, saveFor === instance.id, service);
+    if (removal.removed) removed += 1;
     if (removal.stop) {
-      if ("unsaved" in removal.stop && removal.stop.removed) removed += 1;
       return { at: "removal", instanceId: instance.id, instanceName: instance.name, stop: removal.stop, removed };
     }
-    if (removal.removed) removed += 1;
   }
   try {
     await service.deleteSite(siteId);
@@ -703,13 +698,13 @@ export function siteDeleteStopText(
   stop: SiteDeleteStop,
   text: DeleteTexts & { forInstance: (name: string, failure: string) => string },
 ): string {
-  const lines =
-    stop.at === "removal"
-      ? [
-          text.forInstance(stop.instanceName, removalStopText(stop.stop, text)),
-          "unsaved" in stop.stop ? text.untickUnsaved : text.untick,
-        ]
-      : [answeredMessage(stop.error, text.deleteFailed)];
+  let lines = [];
+  if (stop.at === "removal") {
+    const [why, untick] = removalStopLines(stop.stop, text);
+    lines = [text.forInstance(stop.instanceName, why), untick];
+  } else {
+    lines = [answeredMessage(stop.error, text.deleteFailed)];
+  }
   if (stop.removed > 0) lines.push(text.keyRemoved);
   return lines.join("\n");
 }

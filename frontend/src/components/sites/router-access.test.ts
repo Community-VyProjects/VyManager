@@ -305,9 +305,10 @@ describe("taking the key off the router before a delete", () => {
     assert.deepEqual(await removeRouterKey("i1", false, service({ i1: nothingHeld })), { stop: null, removed: false });
     assert.deepEqual(await removeRouterKey("i1", false, service({ i1: refused })), {
       stop: { refusal: { reason: "rejected", detail: "user in use" } },
+      removed: false,
     });
     const failure = new Error("down");
-    assert.deepEqual(await removeRouterKey("i1", false, service({ i1: failure })), { stop: { error: failure } });
+    assert.deepEqual(await removeRouterKey("i1", false, service({ i1: failure })), { stop: { error: failure }, removed: false });
   });
 
   it("takes the key off the router first, then deletes the instance", async () => {
@@ -327,11 +328,12 @@ describe("taking the key off the router before a delete", () => {
     assert.deepEqual(await deleteInstance("i1", true, null, calls), {
       at: "removal",
       stop: { refusal: { reason: "rejected", detail: "user in use" } },
+      keyRemoved: false,
     });
     assert.deepEqual(calls.calls, ["remove i1"]);
     const failure = new Error("down");
     const failing = service({ i1: failure });
-    assert.deepEqual(await deleteInstance("i1", true, null, failing), { at: "removal", stop: { error: failure } });
+    assert.deepEqual(await deleteInstance("i1", true, null, failing), { at: "removal", stop: { error: failure }, keyRemoved: false });
     assert.deepEqual(failing.calls, ["remove i1"]);
   });
 
@@ -409,10 +411,10 @@ describe("taking the key off the router before a delete", () => {
 
   it("adds to a removal that stopped an instance delete that unticking the option deletes without it", () => {
     assert.equal(
-      deleteStopText({ at: "removal", stop: { refusal: { reason: "busy", detail: null } } }, text),
+      deleteStopText({ at: "removal", stop: { refusal: { reason: "busy", detail: null } }, keyRemoved: false }, text),
       "<busy>\nuntick to delete anyway",
     );
-    assert.equal(deleteStopText({ at: "removal", stop: { error: transport } }, text), "remove failed\nuntick to delete anyway");
+    assert.equal(deleteStopText({ at: "removal", stop: { error: transport }, keyRemoved: false }, text), "remove failed\nuntick to delete anyway");
   });
 
   it("says that the key is gone when the instance delete failed after the removal, and only then", () => {
@@ -474,7 +476,7 @@ describe("taking the key off the router before a delete", () => {
   it("deletes nothing while the router's saved config still holds the key, until saving it is asked for", async () => {
     const calls = unsavedService(SAVED);
     const stop = await deleteInstance("i1", true, null, calls);
-    assert.deepEqual(stop, { at: "removal", stop: { unsaved, removed: true } });
+    assert.deepEqual(stop, { at: "removal", stop: { unsaved }, keyRemoved: true });
     assert.equal(stop && stoppedUnsaved(stop), true);
     assert.deepEqual(calls.calls, ["remove i1"]);
     assert.equal(await deleteInstance("i1", true, "i1", calls), null);
@@ -487,7 +489,7 @@ describe("taking the key off the router before a delete", () => {
       at: "removal",
       instanceId: "b",
       instanceName: "edge-b",
-      stop: { unsaved, removed: true },
+      stop: { unsaved },
       removed: 2,
     });
     assert.deepEqual(calls.calls, ["remove a", "save a", "remove a", "remove b"]);
@@ -498,7 +500,7 @@ describe("taking the key off the router before a delete", () => {
   it("keeps the instance when the save that was asked for fails, with its reason", async () => {
     const failed = { reason: "save_failed" as const, detail: "disk full" };
     const calls = unsavedService({ success: false, ...failed });
-    assert.deepEqual(await deleteInstance("i1", true, "i1", calls), { at: "removal", stop: { unsaved: failed, removed: true } });
+    assert.deepEqual(await deleteInstance("i1", true, "i1", calls), { at: "removal", stop: { unsaved: failed }, keyRemoved: true });
     assert.deepEqual(calls.calls, ["remove i1", "save i1"]);
     assert.deepEqual(await saveRouter("i1", unsavedService(new Error("down"))), { reason: "save_failed", detail: null });
     const refused = Object.assign(new Error("HTTP error"), answered);
@@ -511,26 +513,43 @@ describe("taking the key off the router before a delete", () => {
     const unfinished: RouterAccessRemoval = { ...nothingHeld, unsaved: { reason: "certificate_unfinished", detail: null } };
     assert.deepEqual(await deleteInstance("i1", true, "i1", service({ i1: unfinished })), {
       at: "removal",
-      stop: { unsaved: unfinished.unsaved, removed: false },
+      stop: { unsaved: unfinished.unsaved },
+      keyRemoved: false,
+    });
+  });
+
+  it("still says that the key is off the router when the removal stops after the save", async () => {
+    const calls = unsavedService(SAVED);
+    const removeRouterAccess = async (id: string) => (calls.calls.includes(`save ${id}`) ? refused : calls.removeRouterAccess(id));
+    const stop = { refusal: { reason: "rejected" as const, detail: "user in use" } };
+    const stopped = await deleteInstance("i1", true, "i1", { ...calls, removeRouterAccess });
+    assert.deepEqual(stopped, { at: "removal", stop, keyRemoved: true });
+    assert.equal(stopped && deleteStopText(stopped, text), "<rejected>\nuser in use\nuntick to delete anyway\nkey removed, nothing deleted");
+    assert.deepEqual(await deleteSite("s1", sites, "a", { ...calls, calls: [], removeRouterAccess }), {
+      at: "removal",
+      instanceId: "a",
+      instanceName: "edge-a",
+      stop,
+      removed: 1,
     });
   });
 
   it("offers the save with what it saves, whatever the reason, and not while a certificate is unfinished", () => {
     for (const reason of ["unsaved_changes", "saved_unknown", "save_failed", "unreachable", "commit_confirm_pending"] as const) {
-      const stop = { at: "removal" as const, stop: { unsaved: { reason, detail: null }, removed: false } };
+      const stop = { at: "removal" as const, stop: { unsaved: { reason, detail: null } }, keyRemoved: false };
       assert.equal(stoppedUnsaved(stop), true, reason);
       assert.equal(deleteStopText(stop, text), `<${reasonKey(reason)}>\n${text.unsaved}\n${text.untickUnsaved}`, reason);
     }
     const unfinished = { reason: "certificate_unfinished" as const, detail: null };
-    assert.equal(stoppedUnsaved({ at: "removal", stop: { unsaved: unfinished, removed: true } }), false);
+    assert.equal(stoppedUnsaved({ at: "removal", stop: { unsaved: unfinished }, keyRemoved: true }), false);
     assert.equal(unsavedText(unfinished, text), "<certificateUnfinished>");
-    assert.equal(stoppedUnsaved({ at: "removal", stop: { error: null } }), false);
+    assert.equal(stoppedUnsaved({ at: "removal", stop: { error: null }, keyRemoved: false }), false);
     assert.equal(stoppedUnsaved({ at: "delete", error: null, keyRemoved: true }), false);
   });
 
   it("does not say that unticking leaves the router as it was once a key is off it", () => {
-    const stop = { unsaved, removed: true };
-    assert.equal(deleteStopText({ at: "removal", stop }, text), `<unsavedChanges>\n${text.unsaved}\n${text.untickUnsaved}\n${text.keyRemoved}`);
+    const stop = { unsaved };
+    assert.equal(deleteStopText({ at: "removal", stop, keyRemoved: true }, text), `<unsavedChanges>\n${text.unsaved}\n${text.untickUnsaved}\n${text.keyRemoved}`);
     assert.equal(
       siteDeleteStopText({ at: "removal", instanceId: "b", instanceName: "edge-b", stop, removed: 1 }, text),
       `edge-b: <unsavedChanges>\n${text.unsaved}\n${text.untickUnsaved}\n${text.keyRemoved}`,
