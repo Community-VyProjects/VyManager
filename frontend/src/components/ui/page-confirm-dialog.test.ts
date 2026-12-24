@@ -797,10 +797,10 @@ describe("page confirm dialog", () => {
     // The page stays mounted across its reloads: a subject they dropped closes the confirm.
     assert.match(page, /sitesConfirmSubjectPresent\(confirmSubject, \{\n\s*siteIds: sites\.map\(\(site\) => site\.id\),\n\s*instanceIds: instances\.map\(\(instance\) => instance\.id\),\n\s*activeInstanceId: activeSession\?\.instance_id \?\? null,\n\s*\}\);\n\s*if \(confirmOpen && !subjectPresent\) setConfirmOpen\(false\);/);
     // Both deletes can take keys off their routers first: their steps and texts are in router-access.ts.
-    assert.match(page, /const stop = await deleteSite\(subject\.id, removeKey \? subject\.keyRemovals : \[\]\);\n\s*if \(!stop\) return;/);
+    assert.match(page, /const stop = await deleteSite\(subject\.id, removeKey \? subject\.keyRemovals : \[\], saveFor\);\n\s*if \(!stop\) return;/);
     assert.match(page, /deleteFailed: t\("confirm\.deleteSiteFailed"\),\n[^\n]*\n\s*\}\),\n\s*\);\n\s*\},\n\s*onSuccess: reloadSites,/);
     assert.doesNotMatch(page, /sessionService\.deleteSite\(/);
-    assert.match(page, /const stop = await deleteInstance\(subject\.id, subject\.keyRemovalOffered && removeKey\);\n\s*if \(!stop\) return;/);
+    assert.match(page, /const stop = await deleteInstance\(subject\.id, subject\.keyRemovalOffered && removeKey, saveFor\);\n\s*if \(!stop\) return;/);
     assert.match(page, /deleteFailed: t\("confirm\.deleteInstanceFailed"\),\n[^\n]*\n\s*\}\),\n\s*\);\n\s*\},\n\s*onSuccess: handleInstanceSuccess,/);
     assert.doesNotMatch(page, /sessionService\.deleteInstance\(/);
     assert.match(page, /run: answeredRun\(disconnectFromInstance, t\("confirm\.disconnectFailed"\)\),/);

@@ -127,12 +127,27 @@ class RouterAccessResult(BaseModel):
     ssh_username: Optional[str] = None
 
 
+class RouterAccessUnsaved(BaseModel):
+    """Why the router's configuration was not saved."""
+
+    reason: str
+    detail: Optional[str] = None
+
+
+class RouterAccessSave(BaseModel):
+    success: bool
+    reason: Optional[str] = None
+    detail: Optional[str] = None
+
+
 class RouterAccessRemoval(BaseModel):
     success: bool
     # A delete was committed on the router; false when it held nothing of this instance, and on failure.
     removed: bool = False
     reason: Optional[str] = None
     detail: Optional[str] = None
+    # With success: the key is off the router, but its saved configuration still holds it.
+    unsaved: Optional[RouterAccessUnsaved] = None
 
 
 @dataclass(frozen=True)
@@ -277,7 +292,7 @@ def _result(steps: List[router_access.Step], row: router_access.Row) -> RouterAc
 @router.post("/instances/{instance_id}/router-access", response_model=RouterAccessResult)
 async def apply_router_access(request: Request, instance_id: str, body: RouterAccessRequest):
     """
-    Set the instance's router up: commit the accepted changes it still lacks, then try the SSH login.
+    Set the instance's router up: commit the accepted changes it still lacks, save them, then try the SSH login.
 
     Only site ADMIN users can. Every step is reported with its result; a
     failed SSH login undoes nothing, and the same call tries it again. While
@@ -316,6 +331,33 @@ async def apply_router_access(request: Request, instance_id: str, body: RouterAc
         raise HTTPException(status_code=500, detail="Internal server error")
 
 
+@router.post("/instances/{instance_id}/router-access/save", response_model=RouterAccessSave)
+async def save_router_config(request: Request, instance_id: str):
+    """
+    Save everything the instance's router is running, other users' unsaved changes with it.
+
+    Only site ADMIN users can, also for an instance that is not active. For a
+    setup or a removal that did not save, because it would have saved more
+    than its own changes.
+    """
+    try:
+        # Turned away first, then read again in its turn, as in apply_router_access.
+        await _target(request, instance_id, inactive_too=True)
+        with router_access.exclusive(instance_id) as free:
+            target = await _target(request, instance_id, inactive_too=True)
+            if not free:
+                return RouterAccessSave(success=False, reason=router_access.BUSY)
+            unsaved = await run_in_threadpool(router_access.save_config, target.service)
+        if unsaved is not None:
+            return RouterAccessSave(success=False, reason=unsaved.reason, detail=unsaved.detail)
+        return RouterAccessSave(success=True)
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("Unhandled error in save_router_config")
+        raise HTTPException(status_code=500, detail="Internal server error")
+
+
 @router.delete("/instances/{instance_id}/router-access", response_model=RouterAccessRemoval)
 async def remove_router_access(request: Request, instance_id: str):
     """
@@ -341,7 +383,11 @@ async def remove_router_access(request: Request, instance_id: str):
             removed = await router_access.remove(target.service, target.row, target.actor, _row_store(request))
         if isinstance(removed, router_access.Failure):
             return RouterAccessRemoval(success=False, reason=removed.reason, detail=removed.detail)
-        return RouterAccessRemoval(success=True, removed=removed)
+        unsaved = removed.unsaved
+        return RouterAccessRemoval(
+            success=True, removed=removed.committed,
+            unsaved=None if unsaved is None else RouterAccessUnsaved(reason=unsaved.reason, detail=unsaved.detail),
+        )
     except HTTPException:
         raise
     except Exception:

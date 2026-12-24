@@ -36,7 +36,8 @@ An instance needs the router's address and an API key ([Enabling the VyOS HTTP A
    A change the router already has is shown as already on the router, without commands. GraphQL counts as already there whatever its authentication type; VyManager does not change a GraphQL setting it finds. Nothing is sent until you press **Apply**, and **Skip** leaves the router as it is.
 3. VyManager commits the accepted changes itself. They do not wait among the pending changes, and other users' pending changes on that router stay pending. If a pending change on that router already touches the same settings, nothing is sent and the step says so; commit or discard that change first. The commit is recorded in the router's commit history. If commit-confirm is on for the instance, or the WAN limit is part of the commit on VyOS 1.5, VyManager confirms the commit once the API answers again.
 4. After a new certificate was committed, it waits until the router presents it, saves the configuration and pins the certificate.
-5. It logs in over SSH as `vymanager`, which pins the router's host key, and shows each step with its result.
+5. It saves the router's configuration, so that a restart keeps the setup. A router can only save everything it is running, so when it has other unsaved changes, made on its console for example, VyManager saves nothing and the step says so. **Save now** then saves those changes as well. Until the configuration is saved, a restart undoes the setup.
+6. It logs in over SSH as `vymanager`, which pins the router's host key, and shows each step with its result.
 
 A failed SSH login (port not reachable, key refused, host key changed) undoes nothing. The instance and the committed changes stay, the list shows **SSH unavailable**, and **Retry** shows the changes as read from the router again. With the key already on the router, **Try the SSH login** then tries the login without sending anything; otherwise **Apply** sends what is listed.
 
@@ -50,6 +51,8 @@ The SSH tab of the instance dialog shows the router setup with the state of the 
 
 Once the setup has run, the instance logs in as `vymanager`. The tab then also offers **Remove from the router**, which deletes this instance's key from the router (and the `vymanager` user when no other key is left under it) and clears the key VyManager stored, and **Reset host key** for a router whose SSH host key changed. If the removal says the router's answer was lost, the router may still have carried it out: press it again, and VyManager reads the router first and finishes what is left.
 
+The removal is saved like the setup. When the router has other unsaved changes, the key is off the router but still in its saved configuration, and a restart would bring it back. The question stays open and says so; **Save now** saves the whole configuration.
+
 The SSH username is under **Advanced**:
 
 - Empty: VyManager can set up its own `vymanager` user. Until the setup has run, an instance with no username logs in as `vyos`; that is also how an instance from before this setup, with a key installed by hand, keeps working.
@@ -60,7 +63,7 @@ The manual key setup is under **Advanced** for every instance that is not on the
 
 ## Deleting an instance
 
-Deleting an instance that is not on an SSH user of your own, active or inactive, offers **Also remove the vymanager user's key from the router**. It is ticked by default when the instance is on the `vymanager` user, that is, once the router setup has stored a key for it; for an instance that never ran the setup it starts unticked. When it is ticked, VyManager deletes this instance's key from the router, and the `vymanager` user as well when no other key is left under it, before it deletes the instance. A router that holds no such key is left as it is. If the router cannot be changed, the reason is shown and nothing is deleted. When the reason is that the router's answer was lost, the key may be gone all the same: try the delete again. Untick the box to delete the instance and leave the router as it is.
+Deleting an instance that is not on an SSH user of your own, active or inactive, offers **Also remove the vymanager user's key from the router**. It is ticked by default when the instance is on the `vymanager` user, that is, once the router setup has stored a key for it; for an instance that never ran the setup it starts unticked. When it is ticked, VyManager deletes this instance's key from the router, and the `vymanager` user as well when no other key is left under it, before it deletes the instance. A router that holds no such key is left as it is. If the router cannot be changed, the reason is shown and nothing is deleted. When the reason is that the router's answer was lost, the key may be gone all the same: try the delete again. When the reason is that the removal could not be saved because the router has other unsaved changes, **Save and delete** saves them all and deletes the instance. Untick the box to delete the instance and leave the router as it is.
 
 Deleting a site that has such instances offers the same for all of them, ticked by default when at least one of them is on the `vymanager` user. The keys are removed one instance at a time before the site is deleted. The first router that cannot be changed stops the delete: the message names the instance and the reason, the site and its instances stay, and keys already removed stay removed. Trying the delete again passes the routers that no longer hold a key.
 

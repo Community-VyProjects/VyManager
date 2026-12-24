@@ -27,17 +27,15 @@ from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
-from fastapi import HTTPException
 
-import saved_config
-from events.event_manager import EVENT_CONFIG_DIFF, event_manager
+import router_save
 from utils import api_cert
 from vyos_builders.https import HTTPSBatchBuilder
 from vyos_builders.pki import PKIBatchBuilder
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.https import HTTPSMapper
 from vyos_mappers.pki import PKIMapper
-from vyos_service import SETTINGS_CHANGED, VyOSService
+from vyos_service import VyOSService
 
 logger = logging.getLogger(__name__)
 
@@ -138,11 +136,6 @@ class Unfinished:
     detail: Optional[str] = None
 
 
-def _edited(refusal: Exception) -> bool:
-    """Whether the service was retired, so that nothing more goes to the router: the instance was edited."""
-    return isinstance(refusal, HTTPException) and refusal.detail == SETTINGS_CHANGED
-
-
 def _clock() -> float:
     return time.monotonic()
 
@@ -167,23 +160,14 @@ def finish(service: VyOSService, endpoint: api_cert.Endpoint) -> Optional[Unfini
         try:
             service.get_full_config(refresh=True)
         except Exception as exc:
-            if _edited(exc):
+            if router_save.edited(exc):
                 return Unfinished(INSTANCE_CHANGED)
             # The API restarts with the new certificate; what it presents is all that counts here.
             logger.info("Config read while waiting for a new API certificate failed: %s", type(exc).__name__)
-    instance_id = service.config.instance_id
-    try:
-        saved = saved_config.save_boot_config(service, instance_id)
-    except HTTPException as refused:
-        if _edited(refused):
-            return Unfinished(INSTANCE_CHANGED)
-        # A commit-confirm was started on the router meanwhile.
-        return Unfinished(NOT_SAVED, str(refused.detail))
-    except Exception as exc:
-        logger.warning("Saving the config with a new API certificate failed: %s", type(exc).__name__)
-        return Unfinished(NOT_SAVED)
-    if saved.status != 200:
-        return Unfinished(NOT_SAVED, str(saved.error or "") or None)
-    event_manager.emit(instance_id, EVENT_CONFIG_DIFF, None)
+    unsaved = router_save.save(service)
+    if unsaved is not None:
+        # Of the save's own reasons only an edited instance is told apart here: the rest leave the certificate unsaved.
+        reason = INSTANCE_CHANGED if unsaved.reason == router_save.INSTANCE_CHANGED else NOT_SAVED
+        return Unfinished(reason, unsaved.detail)
     # Not when it was restarted before the save: it then booted without the certificate.
     return None if api_cert.finish_replacing(endpoint) else Unfinished(NOT_PRESENTED)

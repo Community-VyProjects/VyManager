@@ -96,6 +96,9 @@ export type RouterAccessReason =
   | "wan_source_unknown"
   | "certificate_not_presented"
   | "not_saved"
+  | "save_failed"
+  | "unsaved_changes"
+  | "saved_unknown"
   | "instance_changed"
   | "busy";
 
@@ -163,8 +166,11 @@ export type RouterAccessRequest = Record<Exclude<RouterAccessChangeId, "wan">, b
   wan: RouterAccessWanLimit | null;
 };
 
-/** `own_certificate` waits for the new certificate, saves the config and moves the pin. */
-export type RouterAccessStepId = "api" | "commit" | "confirm" | "own_certificate" | "ssh";
+/**
+ * `own_certificate` waits for the new certificate, saves the config and moves the pin. `save` saves the
+ * config when what the setup changed is all that is unsaved on the router, and fails when it is not.
+ */
+export type RouterAccessStepId = "api" | "commit" | "confirm" | "own_certificate" | "save" | "ssh";
 
 export interface RouterAccessStep extends RouterAccessFailure {
   id: RouterAccessStepId;
@@ -186,6 +192,13 @@ export interface RouterAccessRemoval extends RouterAccessFailure {
   success: boolean;
   /** A delete was committed on the router: false when it held nothing of this instance, and on failure. */
   removed: boolean;
+  /** Why the router's saved config still holds the key, which a restart brings back; null when it does not. */
+  unsaved: RouterAccessFailure | null;
+}
+
+/** The answer to saving everything a router is running. */
+export interface RouterAccessSave extends RouterAccessFailure {
+  success: boolean;
 }
 
 export interface ActiveSession {
@@ -438,7 +451,7 @@ export class SessionService {
 
   /**
    * What setting up an instance's router would change, read from the router; nothing is written.
-   * Requires System Administrator (ADMIN role), as the three calls below.
+   * Requires System Administrator (ADMIN role), as the four calls below.
    */
   async getRouterAccess(instanceId: string): Promise<RouterAccessPlan> {
     return apiClient.get<RouterAccessPlan>(`/session/instances/${instanceId}/router-access`);
@@ -452,11 +465,19 @@ export class SessionService {
   }
 
   /**
-   * Set an instance's router up: commit the accepted changes it still lacks, then try the SSH
-   * login. A failed step is in the answer, not thrown.
+   * Set an instance's router up: commit the accepted changes it still lacks, save them, then try
+   * the SSH login. A failed step is in the answer, not thrown.
    */
   async applyRouterAccess(instanceId: string, accepted: RouterAccessRequest): Promise<RouterAccessResult> {
     return apiClient.post<RouterAccessResult>(`/session/instances/${instanceId}/router-access`, accepted);
+  }
+
+  /**
+   * Save everything an instance's router is running, other unsaved changes with it: for a setup or
+   * a removal that did not save by itself. A failure is in the answer, not thrown.
+   */
+  async saveRouterConfig(instanceId: string): Promise<RouterAccessSave> {
+    return apiClient.post<RouterAccessSave>(`/session/instances/${instanceId}/router-access/save`);
   }
 
   /**

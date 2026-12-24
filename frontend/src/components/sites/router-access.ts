@@ -159,6 +159,9 @@ const REASON_KEYS = {
   wan_source_unknown: "wanSourceUnknown",
   certificate_not_presented: "certificateNotPresented",
   not_saved: "notSaved",
+  save_failed: "saveFailed",
+  unsaved_changes: "unsavedChanges",
+  saved_unknown: "savedUnknown",
 } as const satisfies Record<RouterAccessReason, string>;
 
 export type RouterAccessReasonKey = (typeof REASON_KEYS)[RouterAccessReason] | "unknown";
@@ -345,7 +348,7 @@ export function wanPreviewOf(plan: RouterAccessPlan | null, asked: string | null
 // The result
 // ============================================================================
 
-export const STEP_IDS: readonly RouterAccessStepId[] = ["api", "commit", "confirm", "own_certificate", "ssh"];
+export const STEP_IDS: readonly RouterAccessStepId[] = ["api", "commit", "confirm", "own_certificate", "save", "ssh"];
 
 export interface StepView {
   id: RouterAccessStepId;
@@ -359,6 +362,8 @@ export interface ResultView {
   steps: StepView[];
   /** A step failed: the same call can be made again. */
   failed: boolean;
+  /** What the setup changed is not saved: saving the router's whole configuration is offered. */
+  saveFailed: boolean;
   /** The SSH login is the step that failed: what was committed stays, and only the login is left. */
   sshFailed: boolean;
   /** The SSH login was tried and worked. */
@@ -378,10 +383,33 @@ export function resultView(result: RouterAccessResult): ResultView {
   return {
     steps,
     failed: steps.some((step) => step.status === "failed"),
+    saveFailed: steps.some((step) => step.id === "save" && step.status === "failed"),
     sshFailed: ssh?.status === "failed",
     sshWorked: ssh?.status === "ok",
     hostKeyRefused: ssh?.failure?.reason === "ssh_host_key",
   };
+}
+
+/** Save everything a router is running; null when that worked. */
+export async function saveRouter(
+  instanceId: string,
+  service: Pick<SessionService, "saveRouterConfig"> = sessionService,
+): Promise<RouterAccessFailure | null> {
+  try {
+    const saved = await service.saveRouterConfig(instanceId);
+    return saved.success ? null : { reason: saved.reason, detail: saved.detail };
+  } catch (error) {
+    // The backend's own text, else none beside the reason.
+    return { reason: "save_failed", detail: answeredMessage(error, "") || null };
+  }
+}
+
+/** A run's result once its save was tried again: worked, or failed for `failure`. */
+export function resultAfterSave(result: RouterAccessResult, failure: RouterAccessFailure | null): RouterAccessResult {
+  const save = failure
+    ? { status: "failed" as const, reason: failure.reason, detail: failure.detail }
+    : { status: "ok" as const, reason: null, detail: null };
+  return { ...result, steps: result.steps.map((step) => (step.id === "save" ? { ...step, ...save } : step)) };
 }
 
 /** Why a run failed: its first failed step, or null when none did. */
@@ -498,8 +526,15 @@ export function setupNote(shown: {
 // Taking the key off the router, alone or before a delete
 // ============================================================================
 
-/** Why a key stayed on its router: the router's refusal, or a request that failed (`error`). */
-export type RemovalStop = { refusal: RouterAccessFailure } | { error: unknown };
+/**
+ * Why a removal is not done: the router's refusal or a request that failed (`error`), which leave the
+ * key on the router, or a key that is off it but still in its saved config (`unsaved`). `removed`
+ * says whether this call took it off.
+ */
+export type RemovalStop =
+  | { refusal: RouterAccessFailure }
+  | { error: unknown }
+  | { unsaved: RouterAccessFailure; removed: boolean };
 
 /**
  * How a removal ended: stopped, or the router no longer holds the key. `removed` says whether this
@@ -507,11 +542,15 @@ export type RemovalStop = { refusal: RouterAccessFailure } | { error: unknown };
  */
 export type RemovalEnd = { stop: RemovalStop } | { stop: null; removed: boolean };
 
-type RemovalService = Pick<SessionService, "removeRouterAccess">;
+type RemovalService = Pick<SessionService, "removeRouterAccess" | "saveRouterConfig">;
 
-/** Take an instance's key off its router. */
+/**
+ * Take an instance's key off its router. `save`: the user was told that the removal is not saved, and
+ * asked to save the router's whole configuration.
+ */
 export async function removeRouterKey(
   instanceId: string,
+  save: boolean,
   service: RemovalService = sessionService,
 ): Promise<RemovalEnd> {
   let removal;
@@ -521,6 +560,8 @@ export async function removeRouterKey(
     return { stop: { error } };
   }
   if (!removal.success) return { stop: { refusal: { reason: removal.reason, detail: removal.detail } } };
+  const unsaved = removal.unsaved && save ? await saveRouter(instanceId, service) : removal.unsaved;
+  if (unsaved) return { stop: { unsaved, removed: removal.removed } };
   return { stop: null, removed: removal.removed };
 }
 
@@ -532,6 +573,7 @@ export interface RemovalTexts {
 
 /** A removal's stop as text: the router's refusal, else the backend's own text or the fallback. */
 export function removalStopText(stop: RemovalStop, text: RemovalTexts): string {
+  if ("unsaved" in stop) return failureText(stop.unsaved, text.reason);
   return "refusal" in stop ? failureText(stop.refusal, text.reason) : answeredMessage(stop.error, text.removeFailed);
 }
 
@@ -542,16 +584,18 @@ export type InstanceDeleteStop =
 
 /**
  * Delete an instance. With `removeKey` its key is taken off the router first, and a removal that
- * fails or is refused deletes nothing. Null when the instance is gone.
+ * fails, is refused or is not saved deletes nothing. `saveFor` names the instance when the user asked
+ * to save its router along. Null when the instance is gone.
  */
 export async function deleteInstance(
   instanceId: string,
   removeKey: boolean,
+  saveFor: readonly string[],
   service: RemovalService & Pick<SessionService, "deleteInstance"> = sessionService,
 ): Promise<InstanceDeleteStop | null> {
   let keyRemoved = false;
   if (removeKey) {
-    const removal = await removeRouterKey(instanceId, service);
+    const removal = await removeRouterKey(instanceId, saveFor.includes(instanceId), service);
     if (removal.stop) return { at: "removal", stop: removal.stop };
     keyRemoved = removal.removed;
   }
@@ -580,22 +624,32 @@ export function deleteStopText(stop: InstanceDeleteStop, text: DeleteTexts): str
 
 /** Where deleting a site stopped, and how many of its instances' keys were taken off their routers by then. */
 export type SiteDeleteStop =
-  | { at: "removal"; instanceName: string; stop: RemovalStop; removed: number }
+  | { at: "removal"; instanceId: string; instanceName: string; stop: RemovalStop; removed: number }
   | { at: "delete"; error: unknown; removed: number };
+
+/** Whether a delete stopped only because a removal is not saved: saving that router along is then offered. */
+export function stoppedUnsaved(stop: InstanceDeleteStop | SiteDeleteStop): boolean {
+  return stop.at === "removal" && "unsaved" in stop.stop;
+}
 
 /**
  * Delete a site. The keys of `removals` are taken off their routers first, one instance at a time,
- * and the first that stays on its router deletes nothing. Null when the site is gone.
+ * and the first that stays on its router, or in its saved config, deletes nothing. The routers of the
+ * instances in `saveFor` are saved along. Null when the site is gone.
  */
 export async function deleteSite(
   siteId: string,
   removals: KeyRemoval[],
+  saveFor: readonly string[],
   service: RemovalService & Pick<SessionService, "deleteSite"> = sessionService,
 ): Promise<SiteDeleteStop | null> {
   let removed = 0;
   for (const instance of removals) {
-    const removal = await removeRouterKey(instance.id, service);
-    if (removal.stop) return { at: "removal", instanceName: instance.name, stop: removal.stop, removed };
+    const removal = await removeRouterKey(instance.id, saveFor.includes(instance.id), service);
+    if (removal.stop) {
+      if ("unsaved" in removal.stop && removal.stop.removed) removed += 1;
+      return { at: "removal", instanceId: instance.id, instanceName: instance.name, stop: removal.stop, removed };
+    }
     if (removal.removed) removed += 1;
   }
   try {
