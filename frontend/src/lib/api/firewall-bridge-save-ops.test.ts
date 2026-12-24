@@ -637,7 +637,7 @@ describe("bridgeRuleProblem", () => {
   });
 
   it("needs the MAC address on the side of a MAC mask, not an address for an address mask", () => {
-    assert.equal(key({ destination_mac_mask: "ff" }), "macMaskNeedsMac");
+    assert.equal(key({ destination_mac_mask: "ff:ff:ff:00:00:00" }), "macMaskNeedsMac");
     assert.equal(key({ source_address_mask: "0.0.0.255" }), null);
   });
 
@@ -675,7 +675,7 @@ describe("bridgeRuleProblem", () => {
     assert.equal(key({ vlan_ethernet_type: "arp", ethernet_type: "ipv4" }), "vlanConflict");
     assert.equal(key({ vlan_id: "10", packet_length_exclude: ["9"] }), "vlanConflict");
     assert.equal(
-      key({ vlan_id: "10", ethernet_type: "802.1q", protocol: "tcp", source_mac: "aa", set_dscp: "1", state: ["new"] }),
+      key({ vlan_id: "10", ethernet_type: "802.1q", protocol: "tcp", source_mac: "00:11:22:33:44:55", set_dscp: "1", state: ["new"] }),
       null,
     );
   });
@@ -713,6 +713,73 @@ describe("bridgeRuleProblem", () => {
     assert.equal(rangedValueValid("queue", "１"), false);
   });
 
+  it("refuses a span that runs backwards, which only the commit refuses", () => {
+    assert.equal(rangedValueValid("vlan_id", "9-5"), false);
+    assert.equal(rangedValueValid("vlan_id", "5-9"), true);
+    assert.equal(rangedValueValid("vlan_id", "5-5"), true);
+    for (const bad of ["5-", "-5", "", " 5", "1-2-3"]) assert.equal(rangedValueValid("vlan_id", bad), false, bad);
+    assert.equal(key({ action: "queue", queue: "9-5" }), "rangeOrSpan");
+  });
+
+  it("checks the free-text leaves of both sides against the lab validators", () => {
+    const cases: [string, string, string[], string[]][] = [
+      ["mac", "macFormat", ["00:11:22:33:44:55", "!00:11:22:33:44:55"], ["00-11-22-33-44-55", "00:11"]],
+      [
+        "address",
+        "addressFormat",
+        ["10.0.0.1", "!10.0.0.1", "10.0.0.0/24", "10.0.0.1-10.0.0.9", "2001:db8::1", "2001:db8::1/64", "!2001:db8::/64", "2001:db8::1-2001:db8::9"],
+        ["host.example", "10.0.0.9-10.0.0.1", "10.0.0.0/33", "2001:db8::/129", "2001:db8::/064", "2001:db8::/", "2001:db8::9-2001:db8::1"],
+      ],
+      ["address_mask", "addressMaskFormat", ["0.0.0.255", "::ff"], ["2001:db8::/64", "10.0.0.0/8", "!0.0.0.255"]],
+      ["port", "portFormat", ["80", "!80,http", "80-90"], ["90-80", "80, 443", "70000", "0"]],
+    ];
+    for (const side of ["source", "destination"] as const) {
+      for (const [leaf, problem, good, bad] of cases) {
+        const field = `${side}_${leaf}`;
+        const check = (value: string) => bridgeRuleProblem(ok({ protocol: "tcp", [field]: value }));
+        for (const value of good) assert.equal(check(value), null, `${field} ${value}`);
+        for (const value of bad) assert.deepEqual(check(value), { key: problem, field, values: { value } }, `${field} ${value}`);
+      }
+    }
+    assert.equal(key({ source_mac: "00:11:22:33:44:55", source_mac_mask: "ff" }), "macFormat");
+    // The mask leaf has no `!`.
+    assert.equal(key({ source_mac: "00:11:22:33:44:55", source_mac_mask: "ff:ff:ff:00:00:00" }), null);
+    assert.equal(key({ source_mac: "00:11:22:33:44:55", source_mac_mask: "!ff:ff:ff:00:00:00" }), "macFormat");
+  });
+
+  it("does not check a stored text leaf again, so it never blocks another edit", () => {
+    const loaded = rule({ action: "accept", source_address: "host.example" });
+    const kept = ruleDraftFrom(loaded);
+    assert.equal(bridgeRuleProblem(kept, { original: loaded }), null);
+    assert.equal(bridgeRuleProblem({ ...kept, source_address: "other.example" }, { original: loaded })?.key, "addressFormat");
+  });
+
+  it("does not check a stored description again when something else changes", () => {
+    const long = "x".repeat(256);
+    const loadedRule = rule({ action: "accept", description: long });
+    assert.equal(bridgeRuleProblem({ ...ruleDraftFrom(loadedRule), action: "drop" }, { original: loadedRule }), null);
+    assert.equal(
+      bridgeRuleProblem({ ...ruleDraftFrom(loadedRule), description: `${long}y` }, { original: loadedRule })?.key,
+      "descriptionTooLong",
+    );
+    const chain = { name: "LAN-IN", description: long } as BridgeChain;
+    assert.equal(bridgeChainProblem("LAN-IN", chain, { ...chainDraftFrom(chain), default_log: true }), null);
+    assert.equal(
+      bridgeChainProblem("LAN-IN", chain, { ...chainDraftFrom(chain), description: `${long}y` })?.key,
+      "descriptionTooLong",
+    );
+  });
+
+  it("refuses a quote or a second line in a description", () => {
+    assert.deepEqual(bridgeRuleProblem(ok({ description: 'a"b' })), {
+      key: "descriptionQuote",
+      field: "description",
+      values: { character: '"' },
+    });
+    assert.equal(key({ description: "a\nb" }), "descriptionMultiline");
+    assert.equal(bridgeChainProblem("LAN-IN", null, { ...chainDraftFrom(null), description: "it's" })?.key, "descriptionQuote");
+  });
+
   it("does not delete a configured leaf whose box holds unparsable text", () => {
     const loaded = rule({ action: "accept", set_tcp_mss: "1400" });
     const typed = { ...ruleDraftFrom(loaded), set_tcp_mss: "64e" };
@@ -733,12 +800,12 @@ describe("chains", () => {
 
   it("pairs default-action jump with a target on named chains", () => {
     assert.equal(
-      bridgeChainProblem("LAN-IN", { ...chainDraftFrom(named), default_jump_target: " " })?.key,
+      bridgeChainProblem("LAN-IN", named, { ...chainDraftFrom(named), default_jump_target: " " })?.key,
       "defaultJumpTargetRequired",
     );
-    assert.equal(bridgeChainProblem("LAN-IN", chainDraftFrom(named)), null);
+    assert.equal(bridgeChainProblem("LAN-IN", named, chainDraftFrom(named)), null);
     assert.equal(
-      bridgeChainProblem("forward", { ...chainDraftFrom(null), description: "é".repeat(200) })?.key,
+      bridgeChainProblem("forward", null, { ...chainDraftFrom(null), description: "é".repeat(200) })?.key,
       "descriptionTooLong",
     );
   });
@@ -789,15 +856,18 @@ describe("chains", () => {
   });
 
   it("checks a new chain name against the lab name validator", () => {
-    assert.equal(chainNameProblem(" ", []), "nameRequired");
-    assert.equal(chainNameProblem("-abc", []), "nameInvalid");
-    assert.equal(chainNameProblem("a b", []), "nameInvalid");
+    assert.equal(chainNameProblem(" ", [])?.problem, "nameRequired");
+    assert.equal(chainNameProblem("-abc", [])?.problem, "nameInvalid");
+    assert.equal(chainNameProblem("a b", [])?.problem, "nameInvalid");
     assert.equal(chainNameProblem("1abc", []), null);
     assert.equal(chainNameProblem("lan.in_2-x", []), null);
     assert.equal(chainNameProblem("a".repeat(64), []), null);
-    assert.equal(chainNameProblem("forward", []), "nameReserved");
+    assert.equal(chainNameProblem("forward", [])?.problem, "nameReserved");
     assert.equal(chainNameProblem("Forward", []), null);
-    assert.equal(chainNameProblem(" LAN-IN ", ["LAN-IN"]), "nameExists");
+    assert.deepEqual(chainNameProblem(" LAN-IN ", ["LAN-IN"]), {
+      problem: "alreadyConfigured",
+      params: { name: "LAN-IN" },
+    });
     assert.equal(chainNameProblem("lan-in", ["LAN-IN"]), null);
   });
 
@@ -808,7 +878,6 @@ describe("chains", () => {
     assert.deepEqual(excludedRuleNodes(caps, "input"), ["outbound-interface", "set"]);
     assert.deepEqual(excludedRuleNodes(caps, "LAN-IN"), ["set"]);
     assert.deepEqual(excludedRuleNodes(caps, "constructor"), ["set"]);
-    assert.deepEqual(excludedRuleNodes(null, "input"), []);
     assert.equal(isNamedChain("prerouting"), false);
   });
 

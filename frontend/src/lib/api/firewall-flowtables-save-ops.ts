@@ -1,10 +1,12 @@
 import type { Flowtable, FlowtableBatchOperation } from "./firewall-flowtables";
+import { saveIssue, type SaveIssue } from "../save-issue";
+import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
 
 /** Lab `firewall flowtable <name>` syntax (VyOS 1.4 and 1.5). */
 const NAME_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/;
 
-/** Lab `description` syntax `.{0,255}` (the input caps it). */
-export const FLOWTABLE_DESCRIPTION_MAX = 255;
+/** Lab `description` syntax `.{0,255}`, in UTF-8 bytes. */
+const DESCRIPTION_MAX = 255;
 
 export interface FlowtableDraft {
   name: string;
@@ -14,11 +16,12 @@ export interface FlowtableDraft {
   offload: string;
 }
 
-export type FlowtableProblem =
+export type FlowtableProblemKey =
   | "nameRequired"
   | "nameInvalid"
-  | "nameExists"
-  | "interfaceRequired";
+  | "interfaceRequired"
+  | "alreadyConfigured"
+  | DescriptionProblemKey;
 
 export function flowtableDraft(flowtable: Flowtable | null | undefined): FlowtableDraft {
   return {
@@ -56,14 +59,18 @@ export function flowtableProblem(
   original: Flowtable | null,
   draft: FlowtableDraft,
   existingNames: string[]
-): FlowtableProblem | null {
+): SaveIssue<FlowtableProblemKey> | null {
   const next = normalize(draft);
   if (!original) {
-    if (!next.name) return "nameRequired";
-    if (!NAME_PATTERN.test(next.name)) return "nameInvalid";
-    if (existingNames.includes(next.name)) return "nameExists";
+    if (!next.name) return saveIssue("nameRequired");
+    if (!NAME_PATTERN.test(next.name)) return saveIssue("nameInvalid");
+    if (existingNames.includes(next.name)) return saveIssue("alreadyConfigured", { name: next.name });
   }
-  if (next.interfaces.length === 0) return "interfaceRequired";
+  // A stored description never blocks another change.
+  const stored = original?.description?.trim() ?? "";
+  const description = next.description === stored ? null : descriptionIssue(next.description, DESCRIPTION_MAX);
+  if (description) return description;
+  if (next.interfaces.length === 0) return saveIssue("interfaceRequired");
   return null;
 }
 

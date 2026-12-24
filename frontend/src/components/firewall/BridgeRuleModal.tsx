@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type FormEvent, type ReactNode } from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import {
   Dialog,
   DialogContent,
@@ -49,8 +49,9 @@ import {
   type RangedField,
 } from "@/lib/api/firewall-bridge-save-ops";
 import { firewallFeatureSupported } from "@/lib/api/firewall-capability-gates";
-import { thrownMessage } from "@/lib/api-error";
+import { caughtMessage } from "@/lib/api-error";
 import { listedNames } from "@/lib/named-list-select-options";
+import { nextRuleNumber as freeRuleNumber } from "@/lib/rule-list";
 import {
   WEEKDAYS,
   isActionOption,
@@ -66,7 +67,7 @@ interface BridgeRuleModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   chain: string;
-  capabilities: BridgeCapabilities | null;
+  capabilities: BridgeCapabilities;
   existingRuleNumbers: number[];
   /** Configured VRFs: an interface `name` leaf also takes a VRF. */
   vrfNames: string[];
@@ -95,6 +96,16 @@ const GROUP_LABELS = {
 
 /** Label of each field a problem message names. */
 const FIELD_LABELS = {
+  source_mac: "ruleModal.macAddress",
+  source_mac_mask: "ruleModal.macAddressMask",
+  source_address: "ruleModal.ipAddressNetwork",
+  source_address_mask: "ruleModal.addressMask",
+  source_port: "ruleModal.ports",
+  destination_mac: "ruleModal.macAddress",
+  destination_mac_mask: "ruleModal.macAddressMask",
+  destination_address: "ruleModal.ipAddressNetwork",
+  destination_address_mask: "ruleModal.addressMask",
+  destination_port: "ruleModal.ports",
   vlan_id: "ruleModal.vlanId",
   vlan_priority: "ruleModal.vlanPriority",
   queue: "ruleModal.queueNumber",
@@ -148,11 +159,6 @@ function tabOf(field: BridgeRuleField | "rule_number"): Tab {
   return "basic";
 }
 
-function rangePlaceholder(field: RangedField): string {
-  const range = RANGES[field];
-  return `${range.min}-${range.max}`;
-}
-
 /** Plain numbers get a digit keypad; leaves that take `a-b` or `!n` do not. */
 function numericField(field: RangedField): boolean {
   return !SPAN_FIELDS.includes(field) && field !== "mark";
@@ -174,6 +180,7 @@ export function BridgeRuleModal({
 }: BridgeRuleModalProps) {
   const t = useTranslations("firewallBridge");
   const tc = useTranslations("common");
+  const locale = useLocale();
   const isEdit = !!existing;
   const [draft, setDraft] = useState<BridgeRuleDraft>(() =>
     existing ? ruleDraftFrom(existing) : { ...ruleDraftFrom(null), action: "accept" },
@@ -186,7 +193,8 @@ export function BridgeRuleModal({
   const [rateUnit, setRateUnit] = useState<LimitRateUnit>(() => splitLimitRate(existing?.limit_rate ?? "").unit ?? "second");
   const chainLabel = useChainLabel();
 
-  const nextRuleNumber = existingRuleNumbers.length === 0 ? 100 : Math.max(...existingRuleNumbers) + 1;
+  // 0 when every number is taken: the save check refuses it.
+  const nextRuleNumber = Number(freeRuleNumber(existingRuleNumbers, RANGES.rule_number));
 
   const set = <K extends keyof BridgeRuleDraft>(field: K, value: BridgeRuleDraft[K]) =>
     setDraft((current) => ({ ...current, [field]: value }));
@@ -232,11 +240,10 @@ export function BridgeRuleModal({
   const showAdvancedTab = show.limit || show.time || setFields.length > 0;
   const groupTypes = show.groups ? offeredGroupTypes(capabilities) : [];
 
-  const chainActions = capabilities?.chain_actions;
   const actions = listedNames(
-    chainActions && Object.prototype.hasOwnProperty.call(chainActions, chain)
-      ? chainActions[chain]
-      : capabilities?.supported_actions ?? [],
+    Object.prototype.hasOwnProperty.call(capabilities.chain_actions, chain)
+      ? capabilities.chain_actions[chain]
+      : capabilities.supported_actions,
     draft.action,
   );
   const jumpTargets = customChainNames.filter((name) => name !== chain);
@@ -250,11 +257,7 @@ export function BridgeRuleModal({
     const values: Record<string, string | number> = {};
     for (const [key, value] of Object.entries(problem.values ?? {})) {
       // A list in a problem is a set of alternatives: "tcp, udp or tcp_udp".
-      values[key] = Array.isArray(value)
-        ? value.length > 1
-          ? `${value.slice(0, -1).join(t("listSeparator"))}${t("listOr")}${value[value.length - 1]}`
-          : value.join("")
-        : value;
+      values[key] = Array.isArray(value) ? new Intl.ListFormat(locale, { type: "disjunction" }).format(value) : value;
     }
     if (hasFieldLabel(problem.field)) values.field = t(FIELD_LABELS[problem.field]);
     return t(`problems.${problem.key}`, values);
@@ -263,7 +266,7 @@ export function BridgeRuleModal({
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
     const fields = withPendingValues(draft, pending);
-    const problem = bridgeRuleProblem(fields, existing ? { excluded } : { ruleNumber: nextRuleNumber, excluded });
+    const problem = bridgeRuleProblem(fields, existing ? { excluded, original: existing } : { ruleNumber: nextRuleNumber, excluded });
     if (problem) {
       setError(problemMessage(problem));
       setTab(tabOf(problem.field));
@@ -279,7 +282,7 @@ export function BridgeRuleModal({
       }
       onSuccess();
     } catch (err) {
-      setError(thrownMessage(err, isEdit ? t("ruleModal.updateFailed") : t("ruleModal.createFailed")));
+      setError(caughtMessage(err, isEdit ? t("ruleModal.updateFailed") : t("ruleModal.createFailed")));
     } finally {
       setSaving(false);
     }
@@ -333,7 +336,7 @@ export function BridgeRuleModal({
         value={draft[field]}
         onChange={(e) => set(field, e.target.value)}
         inputMode={numericField(field) ? "numeric" : undefined}
-        placeholder={rangePlaceholder(field)}
+        placeholder={tc("rangePlaceholder", RANGES[field])}
         className="font-mono"
       />
     </div>
@@ -343,6 +346,7 @@ export function BridgeRuleModal({
     <div className="space-y-2" key={field}>
       <Label htmlFor={`bridge-${field}`}>{label}</Label>
       <NamedListSelect
+        disabled={saving}
         id={`bridge-${field}`}
         value={draft[field]}
         names={names}
@@ -353,6 +357,7 @@ export function BridgeRuleModal({
 
   const multiField = (field: RangedField & BridgeListField, label: string) => (
     <MultiValueInput
+      disabled={saving}
       key={field}
       id={`bridge-${field}`}
       label={label}
@@ -360,7 +365,7 @@ export function BridgeRuleModal({
       onChange={(values) => set(field, values)}
       draft={pending[field] ?? ""}
       onDraftChange={(text) => setPending((current) => ({ ...current, [field]: text }))}
-      placeholder={rangePlaceholder(field)}
+      placeholder={tc("rangePlaceholder", RANGES[field])}
       addLabel={tc("addValue", { label })}
       removeLabel={(value) => tc("removeValue", { value })}
     />
@@ -443,6 +448,7 @@ export function BridgeRuleModal({
             {direction === "inbound" ? t("ruleModal.inboundInterface") : t("ruleModal.outboundInterface")}
           </Label>
           <InterfaceSelect
+            disabled={saving}
             id={`bridge-${nameField}`}
             value={draft[nameField]}
             onValueChange={(value) =>
@@ -462,6 +468,7 @@ export function BridgeRuleModal({
             {direction === "inbound" ? t("ruleModal.inboundInterfaceGroup") : t("ruleModal.outboundInterfaceGroup")}
           </Label>
           <NamedListSelect
+            disabled={saving}
             id={`bridge-${groupFieldName}`}
             value={draft[groupFieldName]}
             names={interfaceGroupNames}
@@ -493,7 +500,7 @@ export function BridgeRuleModal({
       {show.port && textField(`${side}_port`, t("ruleModal.ports"), t("ruleModal.portPlaceholder"))}
       {groupTypes.length > 0 && (
         <div className="grid grid-cols-2 gap-4">
-          {groupTypes.map((type) => pickField(groupField(side, type), t(GROUP_LABELS[type]), groupNames[type] ?? []))}
+          {groupTypes.map((type) => pickField(groupField(side, type), t(GROUP_LABELS[type]), groupNames[type]))}
         </div>
       )}
     </TabsContent>
@@ -518,300 +525,304 @@ export function BridgeRuleModal({
           </DialogDescription>
         </DialogHeader>
 
-        <form noValidate onSubmit={handleSubmit} className="space-y-4">
-          <FormErrorLine message={listsError} />
-          <FormErrorLine message={error} />
+        <form noValidate onSubmit={handleSubmit}>
+          <fieldset disabled={saving} className="min-w-0 space-y-4">
+            <FormErrorLine message={listsError} />
+            <FormErrorLine message={error} />
 
-          <Tabs value={tab} onValueChange={(value) => setTab(value as Tab)} className="w-full">
-            <TabsList className="w-full flex-wrap h-auto">
-              <TabsTrigger value="basic" className="flex-1">{t("ruleModal.tabs.basic")}</TabsTrigger>
-              <TabsTrigger value="source" className="flex-1">{t("columns.source")}</TabsTrigger>
-              <TabsTrigger value="destination" className="flex-1">{t("columns.destination")}</TabsTrigger>
-              <TabsTrigger value="match" className="flex-1">{t("ruleModal.tabs.match")}</TabsTrigger>
-              {showProtocolTab && (
-                <TabsTrigger value="protocol" className="flex-1">{t("columns.protocol")}</TabsTrigger>
-              )}
-              {showAdvancedTab && (
-                <TabsTrigger value="advanced" className="flex-1">{t("ruleModal.tabs.advanced")}</TabsTrigger>
-              )}
-            </TabsList>
-
-            {/* Basic */}
-            <TabsContent value="basic" className="space-y-4 mt-4">
-              <div className="bg-muted/50 rounded-md px-3 py-2">
-                <p className="text-sm text-muted-foreground">
-                  {isEdit ? (
-                    <>
-                      {t.rich("ruleModal.editingRule", { number: String(existing.rule_number), num: ruleNumberChunk })}
-                      <span className="sr-only">{t("ruleModal.ruleNumberFixed")}</span>
-                    </>
-                  ) : (
-                    t.rich("ruleModal.willBeCreatedAs", { number: String(nextRuleNumber), num: ruleNumberChunk })
-                  )}
-                </p>
-              </div>
-
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-2">
-                  <Label htmlFor="bridge-action">{t("ruleModal.actionRequired")}</Label>
-                  <Select value={draft.action} onValueChange={setAction}>
-                    <SelectTrigger id="bridge-action">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {actions.map((action) => (
-                        <SelectItem key={action} value={action}>
-                          {isActionOption(action) ? t(`actionOptions.${action}`) : action}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-                {draft.action === "jump" && pickField("jump_target", t("ruleModal.jumpTarget"), jumpTargets)}
-                {draft.action === "queue" && rangedField("queue", t("ruleModal.queueNumber"))}
-              </div>
-
-              {draft.action === "queue" &&
-                checkList("queue_options", t("ruleModal.queueOptions"), capabilities?.queue_option_values || [])}
-
-              {show.description && (
-                <div className="space-y-2">
-                  <Label htmlFor="bridge-description">{tc("description")}</Label>
-                  <Input
-                    id="bridge-description"
-                    value={draft.description}
-                    onChange={(e) => set("description", e.target.value)}
-                  />
-                </div>
-              )}
-
-              <div className="flex flex-wrap gap-6">
-                <div className="flex items-center gap-2">
-                  <Checkbox id="bridge-log" checked={draft.log} onCheckedChange={(c) => setLog(c === true)} />
-                  <Label htmlFor="bridge-log" className="font-normal">{t("ruleModal.enableLogging")}</Label>
-                </div>
-                {flagField("disabled", isEdit ? tc("disabled") : t("ruleModal.createDisabled"))}
-                {show.lastUsed && flagField("last_used", t("ruleModal.lastUsed"))}
-              </div>
-
-              {draft.log && (
-                <div className="grid grid-cols-2 gap-4">
-                  {pickField("log_options_level", t("ruleModal.logLevel"), capabilities?.log_level_values || [])}
-                  {rangedField("log_options_group", t("ruleModal.logGroup"))}
-                  {rangedField("log_options_queue_threshold", t("ruleModal.logQueueThreshold"))}
-                  {rangedField("log_options_snapshot_length", t("ruleModal.logSnapshotLength"))}
-                </div>
-              )}
-            </TabsContent>
-
-            {sideTab("source")}
-            {sideTab("destination")}
-
-            {/* Match */}
-            <TabsContent value="match" className="space-y-4 mt-4">
-              <div className="grid grid-cols-3 gap-4">
-                {rangedField("vlan_id", t("ruleModal.vlanId"))}
-                {rangedField("vlan_priority", t("ruleModal.vlanPriority"))}
-                {show.vlanEthernetType &&
-                  pickField("vlan_ethernet_type", t("ruleModal.vlanEthernetType"), capabilities?.ethernet_type_values || [])}
-              </div>
-              {show.inbound && interfaceFields("inbound")}
-              {show.outbound && interfaceFields("outbound")}
-              {(show.ethernetType || show.packetType) && (
-                <div className="grid grid-cols-2 gap-4">
-                  {show.ethernetType &&
-                    pickField("ethernet_type", t("columns.ethernetType"), capabilities?.ethernet_type_values || [])}
-                  {show.packetType &&
-                    pickField("packet_type", t("ruleModal.packetType"), capabilities?.packet_type_values || [])}
-                </div>
-              )}
-              {show.state && checkList("state", t("ruleModal.state"), capabilities?.state_values || [])}
-              {show.connectionStatusNat &&
-                pickField(
-                  "connection_status_nat",
-                  t("ruleModal.connectionStatusNat"),
-                  capabilities?.connection_status_nat_values || [],
+            <Tabs value={tab} onValueChange={(value) => setTab(value as Tab)} className="w-full">
+              <TabsList className="w-full flex-wrap h-auto">
+                <TabsTrigger value="basic" className="flex-1">{t("ruleModal.tabs.basic")}</TabsTrigger>
+                <TabsTrigger value="source" className="flex-1">{t("columns.source")}</TabsTrigger>
+                <TabsTrigger value="destination" className="flex-1">{t("columns.destination")}</TabsTrigger>
+                <TabsTrigger value="match" className="flex-1">{t("ruleModal.tabs.match")}</TabsTrigger>
+                {showProtocolTab && (
+                  <TabsTrigger value="protocol" className="flex-1">{t("columns.protocol")}</TabsTrigger>
                 )}
-              {(show.mark || show.connectionMark) && (
-                <div className="grid grid-cols-2 gap-4">
-                  {show.mark && rangedField("mark", t("ruleModal.mark"))}
-                  {show.connectionMark && multiField("connection_mark", t("ruleModal.connectionMark"))}
-                </div>
-              )}
-              {show.dscp && (
-                <div className="grid grid-cols-2 gap-4">
-                  {multiField("dscp", t("ruleModal.dscp"))}
-                  {multiField("dscp_exclude", t("ruleModal.dscpExclude"))}
-                </div>
-              )}
-              {(show.packetLength || show.packetLengthExclude) && (
-                <div className="grid grid-cols-2 gap-4">
-                  {show.packetLength && multiField("packet_length", t("ruleModal.packetLength"))}
-                  {show.packetLengthExclude && multiField("packet_length_exclude", t("ruleModal.packetLengthExclude"))}
-                </div>
-              )}
-              {show.ttl && (
-                <div className="grid grid-cols-3 gap-4">
-                  {rangedField("ttl_eq", t("ruleModal.ttlEq"))}
-                  {rangedField("ttl_gt", t("ruleModal.ttlGt"))}
-                  {rangedField("ttl_lt", t("ruleModal.ttlLt"))}
-                  {rangedField("hop_limit_eq", t("ruleModal.hopEq"))}
-                  {rangedField("hop_limit_gt", t("ruleModal.hopGt"))}
-                  {rangedField("hop_limit_lt", t("ruleModal.hopLt"))}
-                </div>
-              )}
-              {show.fragment && (
-                <div className="space-y-2">
-                  <Label htmlFor="bridge-fragment">{t("ruleModal.fragmentMatch")}</Label>
-                  <NamedListSelect
-                    id="bridge-fragment"
-                    value={fragment}
-                    names={[...FRAGMENT_MATCHES]}
-                    labels={{
-                      "match-frag": t("ruleModal.matchFrag"),
-                      "match-non-frag": t("ruleModal.matchNonFrag"),
-                    }}
-                    onValueChange={(value) =>
-                      setDraft((current) => ({
-                        ...current,
-                        fragment_match_frag: value === "match-frag",
-                        fragment_match_non_frag: value === "match-non-frag",
-                      }))
-                    }
-                  />
-                </div>
-              )}
-            </TabsContent>
-
-            {/* Protocol */}
-            {showProtocolTab && (
-              <TabsContent value="protocol" className="space-y-4 mt-4">
-                {show.protocol && pickField("protocol", t("columns.protocol"), capabilities?.protocol_values || [])}
-                {show.tcp && (
-                  <>
-                    {checkList("tcp_flags", t("columns.tcpFlags"), capabilities?.tcp_flag_names || [])}
-                    {checkList("tcp_flags_not", t("ruleModal.tcpFlagsNot"), capabilities?.tcp_flag_names || [])}
-                    {rangedField("tcp_mss", t("ruleModal.tcpMss"))}
-                  </>
+                {showAdvancedTab && (
+                  <TabsTrigger value="advanced" className="flex-1">{t("ruleModal.tabs.advanced")}</TabsTrigger>
                 )}
-                {show.icmp && (
-                  <>
-                    <div className="grid grid-cols-3 gap-4">
-                      {pickField("icmp_type_name", t("ruleModal.icmpTypeName"), capabilities?.icmp_type_names || [])}
-                      {rangedField("icmp_type", t("ruleModal.icmpTypeNumeric"))}
-                      {rangedField("icmp_code", t("ruleModal.icmpCode"))}
-                    </div>
-                    <div className="grid grid-cols-3 gap-4">
-                      {pickField("icmpv6_type_name", t("ruleModal.icmpv6TypeName"), capabilities?.icmpv6_type_names || [])}
-                      {rangedField("icmpv6_type", t("ruleModal.icmpv6TypeNumeric"))}
-                      {rangedField("icmpv6_code", t("ruleModal.icmpv6Code"))}
-                    </div>
-                  </>
+              </TabsList>
+
+              {/* Basic */}
+              <TabsContent value="basic" className="space-y-4 mt-4">
+                <div className="bg-muted/50 rounded-md px-3 py-2">
+                  <p className="text-sm text-muted-foreground">
+                    {isEdit ? (
+                      <>
+                        {t.rich("ruleModal.editingRule", { number: String(existing.rule_number), num: ruleNumberChunk })}
+                        <span className="sr-only">{t("ruleModal.ruleNumberFixed")}</span>
+                      </>
+                    ) : (
+                      t.rich("ruleModal.willBeCreatedAs", { number: String(nextRuleNumber), num: ruleNumberChunk })
+                    )}
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="space-y-2">
+                    <Label htmlFor="bridge-action">{t("ruleModal.actionRequired")}</Label>
+                    <Select value={draft.action} onValueChange={setAction} disabled={saving}>
+                      <SelectTrigger id="bridge-action">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {actions.map((action) => (
+                          <SelectItem key={action} value={action}>
+                            {isActionOption(action) ? t(`actionOptions.${action}`) : action}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  {draft.action === "jump" && pickField("jump_target", t("ruleModal.jumpTarget"), jumpTargets)}
+                  {draft.action === "queue" && rangedField("queue", t("ruleModal.queueNumber"))}
+                </div>
+
+                {draft.action === "queue" &&
+                  checkList("queue_options", t("ruleModal.queueOptions"), capabilities.queue_option_values)}
+
+                {show.description && (
+                  <div className="space-y-2">
+                    <Label htmlFor="bridge-description">{tc("description")}</Label>
+                    <Input
+                      id="bridge-description"
+                      value={draft.description}
+                      onChange={(e) => set("description", e.target.value)}
+                    />
+                  </div>
+                )}
+
+                <div className="flex flex-wrap gap-6">
+                  <div className="flex items-center gap-2">
+                    <Checkbox id="bridge-log" checked={draft.log} onCheckedChange={(c) => setLog(c === true)} />
+                    <Label htmlFor="bridge-log" className="font-normal">{t("ruleModal.enableLogging")}</Label>
+                  </div>
+                  {flagField("disabled", isEdit ? tc("disabled") : t("ruleModal.createDisabled"))}
+                  {show.lastUsed && flagField("last_used", t("ruleModal.lastUsed"))}
+                </div>
+
+                {draft.log && (
+                  <div className="grid grid-cols-2 gap-4">
+                    {pickField("log_options_level", t("ruleModal.logLevel"), capabilities.log_level_values)}
+                    {rangedField("log_options_group", t("ruleModal.logGroup"))}
+                    {rangedField("log_options_queue_threshold", t("ruleModal.logQueueThreshold"))}
+                    {rangedField("log_options_snapshot_length", t("ruleModal.logSnapshotLength"))}
+                  </div>
                 )}
               </TabsContent>
-            )}
 
-            {/* Advanced */}
-            {showAdvancedTab && (
-              <TabsContent value="advanced" className="space-y-4 mt-4">
-                {show.limit && (
+              {sideTab("source")}
+              {sideTab("destination")}
+
+              {/* Match */}
+              <TabsContent value="match" className="space-y-4 mt-4">
+                <div className="grid grid-cols-3 gap-4">
+                  {rangedField("vlan_id", t("ruleModal.vlanId"))}
+                  {rangedField("vlan_priority", t("ruleModal.vlanPriority"))}
+                  {show.vlanEthernetType &&
+                    pickField("vlan_ethernet_type", t("ruleModal.vlanEthernetType"), capabilities.ethernet_type_values)}
+                </div>
+                {show.inbound && interfaceFields("inbound")}
+                {show.outbound && interfaceFields("outbound")}
+                {(show.ethernetType || show.packetType) && (
+                  <div className="grid grid-cols-2 gap-4">
+                    {show.ethernetType &&
+                      pickField("ethernet_type", t("columns.ethernetType"), capabilities.ethernet_type_values)}
+                    {show.packetType &&
+                      pickField("packet_type", t("ruleModal.packetType"), capabilities.packet_type_values)}
+                  </div>
+                )}
+                {show.state && checkList("state", t("ruleModal.state"), capabilities.state_values)}
+                {show.connectionStatusNat &&
+                  pickField(
+                    "connection_status_nat",
+                    t("ruleModal.connectionStatusNat"),
+                    capabilities.connection_status_nat_values,
+                  )}
+                {(show.mark || show.connectionMark) && (
+                  <div className="grid grid-cols-2 gap-4">
+                    {show.mark && rangedField("mark", t("ruleModal.mark"))}
+                    {show.connectionMark && multiField("connection_mark", t("ruleModal.connectionMark"))}
+                  </div>
+                )}
+                {show.dscp && (
+                  <div className="grid grid-cols-2 gap-4">
+                    {multiField("dscp", t("ruleModal.dscp"))}
+                    {multiField("dscp_exclude", t("ruleModal.dscpExclude"))}
+                  </div>
+                )}
+                {(show.packetLength || show.packetLengthExclude) && (
+                  <div className="grid grid-cols-2 gap-4">
+                    {show.packetLength && multiField("packet_length", t("ruleModal.packetLength"))}
+                    {show.packetLengthExclude && multiField("packet_length_exclude", t("ruleModal.packetLengthExclude"))}
+                  </div>
+                )}
+                {show.ttl && (
                   <div className="grid grid-cols-3 gap-4">
-                      <div className="space-y-2 col-span-2">
-                        <Label htmlFor="bridge-limit_rate">{t("ruleModal.rateLimit")}</Label>
-                        <div className="flex gap-2">
-                          <Input
-                            id="bridge-limit_rate"
-                            inputMode="numeric"
-                            placeholder={t("ruleModal.numberPlaceholder")}
-                            value={rate.amount}
-                            onChange={(e) => set("limit_rate", joinLimitRate(e.target.value, unit))}
-                            className="flex-1 font-mono"
-                          />
-                          <Select
-                            value={unit}
-                            onValueChange={(next) => {
-                              setRateUnit(next as LimitRateUnit);
-                              set("limit_rate", joinLimitRate(rate.amount, next as LimitRateUnit));
-                            }}
-                          >
-                            <SelectTrigger className="w-[120px]" aria-label={t("ruleModal.rateUnit")}>
-                              <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent>
-                              {LIMIT_RATE_UNITS.map((option) => (
-                                <SelectItem key={option} value={option}>
-                                  {t(`ruleModal.rateUnits.${option}`)}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
+                    {rangedField("ttl_eq", t("ruleModal.ttlEq"))}
+                    {rangedField("ttl_gt", t("ruleModal.ttlGt"))}
+                    {rangedField("ttl_lt", t("ruleModal.ttlLt"))}
+                    {rangedField("hop_limit_eq", t("ruleModal.hopEq"))}
+                    {rangedField("hop_limit_gt", t("ruleModal.hopGt"))}
+                    {rangedField("hop_limit_lt", t("ruleModal.hopLt"))}
+                  </div>
+                )}
+                {show.fragment && (
+                  <div className="space-y-2">
+                    <Label htmlFor="bridge-fragment">{t("ruleModal.fragmentMatch")}</Label>
+                    <NamedListSelect
+                      disabled={saving}
+                      id="bridge-fragment"
+                      value={fragment}
+                      names={[...FRAGMENT_MATCHES]}
+                      labels={{
+                        "match-frag": t("ruleModal.matchFrag"),
+                        "match-non-frag": t("ruleModal.matchNonFrag"),
+                      }}
+                      onValueChange={(value) =>
+                        setDraft((current) => ({
+                          ...current,
+                          fragment_match_frag: value === "match-frag",
+                          fragment_match_non_frag: value === "match-non-frag",
+                        }))
+                      }
+                    />
+                  </div>
+                )}
+              </TabsContent>
+
+              {/* Protocol */}
+              {showProtocolTab && (
+                <TabsContent value="protocol" className="space-y-4 mt-4">
+                  {show.protocol && pickField("protocol", t("columns.protocol"), capabilities.protocol_values)}
+                  {show.tcp && (
+                    <>
+                      {checkList("tcp_flags", t("columns.tcpFlags"), capabilities.tcp_flag_names)}
+                      {checkList("tcp_flags_not", t("ruleModal.tcpFlagsNot"), capabilities.tcp_flag_names)}
+                      {rangedField("tcp_mss", t("ruleModal.tcpMss"))}
+                    </>
+                  )}
+                  {show.icmp && (
+                    <>
+                      <div className="grid grid-cols-3 gap-4">
+                        {pickField("icmp_type_name", t("ruleModal.icmpTypeName"), capabilities.icmp_type_names)}
+                        {rangedField("icmp_type", t("ruleModal.icmpTypeNumeric"))}
+                        {rangedField("icmp_code", t("ruleModal.icmpCode"))}
+                      </div>
+                      <div className="grid grid-cols-3 gap-4">
+                        {pickField("icmpv6_type_name", t("ruleModal.icmpv6TypeName"), capabilities.icmpv6_type_names)}
+                        {rangedField("icmpv6_type", t("ruleModal.icmpv6TypeNumeric"))}
+                        {rangedField("icmpv6_code", t("ruleModal.icmpv6Code"))}
+                      </div>
+                    </>
+                  )}
+                </TabsContent>
+              )}
+
+              {/* Advanced */}
+              {showAdvancedTab && (
+                <TabsContent value="advanced" className="space-y-4 mt-4">
+                  {show.limit && (
+                    <div className="grid grid-cols-3 gap-4">
+                        <div className="space-y-2 col-span-2">
+                          <Label htmlFor="bridge-limit_rate">{t("ruleModal.rateLimit")}</Label>
+                          <div className="flex gap-2">
+                            <Input
+                              id="bridge-limit_rate"
+                              inputMode="numeric"
+                              placeholder={t("ruleModal.numberPlaceholder")}
+                              value={rate.amount}
+                              onChange={(e) => set("limit_rate", joinLimitRate(e.target.value, unit))}
+                              className="flex-1 font-mono"
+                            />
+                            <Select
+                              disabled={saving}
+                              value={unit}
+                              onValueChange={(next) => {
+                                setRateUnit(next as LimitRateUnit);
+                                set("limit_rate", joinLimitRate(rate.amount, next as LimitRateUnit));
+                              }}
+                            >
+                              <SelectTrigger className="w-[120px]" aria-label={t("ruleModal.rateUnit")}>
+                                <SelectValue />
+                              </SelectTrigger>
+                              <SelectContent>
+                                {LIMIT_RATE_UNITS.map((option) => (
+                                  <SelectItem key={option} value={option}>
+                                    {t(`ruleModal.rateUnits.${option}`)}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          </div>
+                        </div>
+                        {rangedField("limit_burst", t("ruleModal.burstSize"))}
+                    </div>
+                  )}
+
+                  {show.time && (
+                    <div className="space-y-4">
+                      <h4 className="text-sm font-medium">{t("ruleModal.timeBasedRules")}</h4>
+                      <div className="grid grid-cols-2 gap-4">
+                        {textField("time_starttime", t("ruleModal.startTime"), t("ruleModal.timePlaceholder"))}
+                        {textField("time_stoptime", t("ruleModal.stopTime"), t("ruleModal.timePlaceholder"))}
+                        {textField("time_startdate", t("ruleModal.startDate"), t("ruleModal.datePlaceholder"))}
+                        {textField("time_stopdate", t("ruleModal.stopDate"), t("ruleModal.datePlaceholder"))}
+                      </div>
+                      <div className="space-y-2" role="group" aria-labelledby="bridge-time_weekdays-label">
+                        <p id="bridge-time_weekdays-label" className="text-sm font-medium leading-none">
+                          {t("ruleModal.activeDays")}
+                        </p>
+                        <div className="flex flex-wrap gap-2">
+                          {WEEKDAYS.map((day) => (
+                            <Button
+                              key={day}
+                              type="button"
+                              variant={weekdaySelected(draft.time_weekdays, day) ? "default" : "outline"}
+                              size="sm"
+                              className="w-12"
+                              aria-pressed={weekdaySelected(draft.time_weekdays, day)}
+                              onClick={() => set("time_weekdays", toggleWeekday(draft.time_weekdays, day))}
+                            >
+                              {t(`ruleModal.weekdays.${day}`)}
+                            </Button>
+                          ))}
                         </div>
                       </div>
-                      {rangedField("limit_burst", t("ruleModal.burstSize"))}
-                  </div>
-                )}
-
-                {show.time && (
-                  <div className="space-y-4">
-                    <h4 className="text-sm font-medium">{t("ruleModal.timeBasedRules")}</h4>
-                    <div className="grid grid-cols-2 gap-4">
-                      {textField("time_starttime", t("ruleModal.startTime"), t("ruleModal.timePlaceholder"))}
-                      {textField("time_stoptime", t("ruleModal.stopTime"), t("ruleModal.timePlaceholder"))}
-                      {textField("time_startdate", t("ruleModal.startDate"), t("ruleModal.datePlaceholder"))}
-                      {textField("time_stopdate", t("ruleModal.stopDate"), t("ruleModal.datePlaceholder"))}
                     </div>
-                    <div className="space-y-2" role="group" aria-labelledby="bridge-time_weekdays-label">
-                      <p id="bridge-time_weekdays-label" className="text-sm font-medium leading-none">
-                        {t("ruleModal.activeDays")}
-                      </p>
-                      <div className="flex flex-wrap gap-2">
-                        {WEEKDAYS.map((day) => (
-                          <Button
-                            key={day}
-                            type="button"
-                            variant={weekdaySelected(draft.time_weekdays, day) ? "default" : "outline"}
-                            size="sm"
-                            className="w-12"
-                            aria-pressed={weekdaySelected(draft.time_weekdays, day)}
-                            onClick={() => set("time_weekdays", toggleWeekday(draft.time_weekdays, day))}
-                          >
-                            {t(`ruleModal.weekdays.${day}`)}
-                          </Button>
-                        ))}
+                  )}
+
+                  {setFields.length > 0 && (
+                    <div className="space-y-4">
+                      <h4 className="text-sm font-medium">{t("ruleModal.packetModifications")}</h4>
+                      <div className="grid grid-cols-2 gap-4">
+                        {setFields.map((field) => rangedField(field, t(FIELD_LABELS[field])))}
                       </div>
                     </div>
-                  </div>
-                )}
-
-                {setFields.length > 0 && (
-                  <div className="space-y-4">
-                    <h4 className="text-sm font-medium">{t("ruleModal.packetModifications")}</h4>
-                    <div className="grid grid-cols-2 gap-4">
-                      {setFields.map((field) => rangedField(field, t(FIELD_LABELS[field])))}
-                    </div>
-                  </div>
-                )}
-              </TabsContent>
-            )}
-          </Tabs>
-
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>
-              {tc("cancel")}
-            </Button>
-            <Button type="submit" disabled={saving}>
-              {saving ? (
-                <>
-                  <RefreshCw className="h-4 w-4 mr-1.5 animate-spin" />
-                  {isEdit ? tc("saving") : tc("creating")}
-                </>
-              ) : isEdit ? (
-                tc("saveChanges")
-              ) : (
-                t("ruleModal.createRule")
+                  )}
+                </TabsContent>
               )}
-            </Button>
-          </DialogFooter>
+            </Tabs>
+
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => handleOpenChange(false)}>
+                {tc("cancel")}
+              </Button>
+              <Button type="submit">
+                {saving ? (
+                  <>
+                    <RefreshCw className="h-4 w-4 mr-1.5 animate-spin" />
+                    {isEdit ? tc("saving") : tc("creating")}
+                  </>
+                ) : isEdit ? (
+                  tc("saveChanges")
+                ) : (
+                  t("ruleModal.createRule")
+                )}
+              </Button>
+            </DialogFooter>
+          </fieldset>
         </form>
       </DialogContent>
     </Dialog>

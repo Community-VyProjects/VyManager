@@ -23,8 +23,6 @@
     "notrack": "No Track"
   },
   "any": "Any",
-  "listSeparator": ", ",
-  "listOr": " or ",
   "page": {
     "title": "Bridge Firewall",
     "totalRules": "{count, plural, one {# rule} other {# rules}} total",
@@ -43,10 +41,14 @@
     "dismiss": "Dismiss",
     "searchPlaceholder": "Search rules...",
     "ruleCount": "{count, plural, one {# rule} other {# rules}}",
-    "defaultActionLabel": "Default Action:",
     "defaultJumpTarget": "Default Jump Target",
     "defaultLogLabel": "Default log",
     "chainChangeFor": "Chain {chain}",
+    "setDefaultAction": "Set the default action of the {chain} chain to {action}?",
+    "clearDefaultAction": "Remove the default action of the {chain} chain?",
+    "setDefaultJumpTarget": "Set the default jump target of the {chain} chain to {target}?",
+    "enableDefaultLog": "Turn on default logging for the {chain} chain?",
+    "disableDefaultLog": "Turn off default logging for the {chain} chain?",
     "tableOrder": "Order",
     "tableNumber": "#",
     "tableAction": "Action",
@@ -189,7 +191,13 @@
     "dateFormat": "{field}: {value} is not a date (YYYY-MM-DD)",
     "timeFormat": "{field}: {value} is not a time (hh:mm or hh:mm:ss)",
     "limitRateFormat": "Rate limit {value} is not a number per second, minute, hour or day",
+    "macFormat": "{field}: {value} is not a MAC address",
+    "addressFormat": "{field}: {value} is not an IPv4 or IPv6 address, network or range (a-b)",
+    "addressMaskFormat": "{field}: {value} is not an IPv4 or IPv6 address",
+    "portFormat": "{field}: {value} is not a list of ports, port ranges (a-b) or service names",
+    "descriptionQuote": "The description contains the quote character {character}, which a config value cannot hold",
     "descriptionTooLong": "The description is longer than {max} bytes",
+    "descriptionMultiline": "The description must be a single line",
     "actionRequired": "Select an action",
     "jumpTargetRequired": "Select a jump target chain",
     "jumpTargetWithoutJump": "A jump target needs action Jump",
@@ -228,7 +236,6 @@
     "nameRequired": "Chain name is required",
     "nameInvalid": "Chain name must start with a letter or digit and contain only letters, digits, underscores, hyphens and dots",
     "nameReserved": "Cannot use reserved chain names (forward, input, output, prerouting)",
-    "nameExists": "A custom chain with this name already exists",
     "createFailed": "Failed to create custom chain",
     "title": "Create Custom Chain",
     "chainName": "Chain Name *",
@@ -236,24 +243,14 @@
     "defaultAction": "Default Action",
     "createChain": "Create Chain"
   },
-  "details": {
-    "ruleNumber": "Rule Number:",
-    "chain": "Chain:",
-    "chainName": "Chain Name:",
-    "action": "Action:",
-    "description": "Description:",
-    "rules": "Rules:"
-  },
   "deleteRule": {
     "deleteFailed": "Failed to delete rule",
     "title": "Delete Bridge Firewall Rule",
-    "confirm": "Are you sure you want to delete this rule? This action cannot be undone.",
-    "deleteRule": "Delete Rule"
+    "question": "Delete rule {number} from the {chain} chain?"
   },
   "deleteChain": {
     "deleteFailed": "Failed to delete custom chain",
     "title": "Delete Custom Chain",
-    "confirm": "Are you sure you want to delete this custom chain? All rules in this chain will also be deleted. This action cannot be undone.",
-    "deleteChain": "Delete Chain"
+    "question": "{count, plural, =0 {Delete custom chain {name}?} one {Delete custom chain {name} and its # rule?} other {Delete custom chain {name} and its # rules?}}"
   }
 }

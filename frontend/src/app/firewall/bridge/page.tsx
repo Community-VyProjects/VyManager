@@ -18,14 +18,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { FormErrorLine } from "@/components/ui/form-error-line";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import {
   Plus,
   Search,
@@ -70,15 +63,15 @@ import {
 import { firewallFeatureSupported } from "@/lib/api/firewall-capability-gates";
 import { firewallGroupsService } from "@/lib/api/firewall-groups";
 import type { GroupsConfigResponse } from "@/lib/api/types/firewall-groups";
-import { thrownMessage } from "@/lib/api-error";
+import { answeredRun, caughtMessage } from "@/lib/api-error";
 import { isRefused } from "@/lib/refused-reads";
+import { ruleDragAccessibility } from "@/lib/rule-drag-accessibility";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { usePermissions } from "@/hooks/usePermissions";
 import { cn } from "@/lib/utils";
 import { BridgeRuleModal } from "@/components/firewall/BridgeRuleModal";
-import { DeleteBridgeRuleModal } from "@/components/firewall/DeleteBridgeRuleModal";
+import { BridgeChainModal } from "@/components/firewall/BridgeChainModal";
 import { CreateCustomBridgeChainModal } from "@/components/firewall/CreateCustomBridgeChainModal";
-import { DeleteCustomBridgeChainModal } from "@/components/firewall/DeleteCustomBridgeChainModal";
 import { BridgeRuleRow } from "@/components/firewall/BridgeRuleRow";
 import { FirewallReorderBanner } from "@/components/firewall/FirewallReorderBanner";
 import { ColumnToggleButton } from "@/components/firewall/ColumnToggleButton";
@@ -105,10 +98,15 @@ const BRIDGE_COLUMNS: ColumnDef[] = [
 /** First number the reorder renumbers rules from. */
 const REORDER_BASE = 100;
 
-type ChainChangeKind = "action" | "jumpTarget" | "log" | "description";
+/** What the page confirm asks about: a delete, or a chain setting picked in the header. */
+type ConfirmSubject =
+  | { kind: "rule"; chain: string; number: number }
+  | { kind: "chain"; chain: string; rules: number }
+  | { kind: "action" | "jumpTarget" | "log"; chain: string; draft: BridgeChainDraft };
 
-interface ChainChange {
-  kind: ChainChangeKind;
+/** A chain setting that needs an input before it can be applied. */
+interface ChainEditor {
+  field: "action" | "jumpTarget" | "description";
   chain: string;
   draft: BridgeChainDraft;
 }
@@ -170,15 +168,12 @@ export default function BridgeFirewallPage() {
   const [openCount, setOpenCount] = useState(0);
   const [ruleEditor, setRuleEditor] = useState<{ chain: string; rule: BridgeRule | null } | null>(null);
   const [ruleEditorOpen, setRuleEditorOpen] = useState(false);
-  const [deletingRule, setDeletingRule] = useState<{ chain: string; rule: BridgeRule } | null>(null);
-  const [deleteRuleOpen, setDeleteRuleOpen] = useState(false);
   const [createChainOpen, setCreateChainOpen] = useState(false);
-  const [deletingChain, setDeletingChain] = useState<BridgeChain | null>(null);
-  const [deleteChainOpen, setDeleteChainOpen] = useState(false);
-  const [chainChange, setChainChange] = useState<ChainChange | null>(null);
-  const [chainChangeOpen, setChainChangeOpen] = useState(false);
-  const [chainChangeSaving, setChainChangeSaving] = useState(false);
-  const [chainChangeError, setChainChangeError] = useState<string | null>(null);
+  const [chainEditor, setChainEditor] = useState<ChainEditor | null>(null);
+  const [chainEditorOpen, setChainEditorOpen] = useState(false);
+  // The page confirm; its action is built from the subject each render.
+  const [confirmSubject, setConfirmSubject] = useState<ConfirmSubject | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
 
   // Reorder state
   const [reorderedRules, setReorderedRules] = useState<BridgeRule[] | null>(null);
@@ -217,7 +212,7 @@ export default function BridgeFirewallPage() {
       setListsError(null);
     } catch (err) {
       setGroupsConfig(null);
-      setListsError(isRefused(err) ? null : thrownMessage(err, t("page.groupsLoadFailed")));
+      setListsError(isRefused(err) ? null : caughtMessage(err, t("page.groupsLoadFailed")));
     }
   }, [t]);
 
@@ -231,7 +226,7 @@ export default function BridgeFirewallPage() {
       setCapabilities(capabilitiesData);
       setError(null);
     } catch (err) {
-      setError(thrownMessage(err, t("page.loadFailed")));
+      setError(caughtMessage(err, t("page.loadFailed")));
     } finally {
       setLoading(false);
     }
@@ -263,7 +258,6 @@ export default function BridgeFirewallPage() {
   const chainByName = (name: string): BridgeChain | undefined =>
     (isNamedChain(name) ? config?.custom_chains : config?.chains)?.find((c) => c.name === name);
   const currentChain = chainByName(selectedChain);
-  const baseChains = capabilities?.supported_chains ?? ["forward"];
   const customChains = config?.custom_chains || [];
   const customChainNames = customChains.map((chain) => chain.name);
   const totalRules = config?.total_rules || 0;
@@ -282,12 +276,7 @@ export default function BridgeFirewallPage() {
 
   const interfaceGroupNames = (groupsConfig?.interface_groups || []).map((group) => group.name);
 
-  const listedDefaultActions =
-    (isCustomChain ? capabilities?.custom_default_actions : capabilities?.base_default_actions) ?? [];
   const actionLabel = (action: string) => (isActionOption(action) ? t(`actionOptions.${action}`) : action);
-  const actionLabels = Object.fromEntries(
-    [...listedDefaultActions, currentChain?.default_action || ""].filter(Boolean).map((action) => [action, actionLabel(action)]),
-  );
 
   const handleChainSelect = (chain: string) => {
     setReorderedRules(null);
@@ -299,86 +288,133 @@ export default function BridgeFirewallPage() {
   // Chain settings (default action, jump target, default log, description)
   // ------------------------------------------------------------------------
 
-  const requestChainChange = (kind: ChainChangeKind, patch: Partial<BridgeChainDraft>) => {
+  /** The selected chain's settings with one change. A jump without a target asks for it first. */
+  const requestChainChange = (kind: "action" | "jumpTarget" | "log", patch: Partial<BridgeChainDraft>) => {
+    if (!hasWrite) return;
     const draft = { ...chainDraftFrom(currentChain), ...patch };
-    setChainChange({ kind, chain: selectedChain, draft });
-    setChainChangeError(null);
-    setChainChangeOpen(true);
-  };
-
-  const updateChainChange = (patch: Partial<BridgeChainDraft>) =>
-    setChainChange((current) => (current ? { ...current, draft: { ...current.draft, ...patch } } : current));
-
-  const handleChainChangeOpenChange = (next: boolean) => {
-    if (!next && chainChangeSaving) return;
-    setChainChangeOpen(next);
-  };
-
-  const chainChangeKeys = {
-    action: ["page.defaultActionUpdated", "page.updateDefaultActionFailed"],
-    jumpTarget: ["page.defaultJumpTargetUpdated", "page.updateDefaultJumpTargetFailed"],
-    log: ["page.defaultLogUpdated", "page.updateDefaultLogFailed"],
-    description: ["page.descriptionUpdated", "page.updateDescriptionFailed"],
-  } as const;
-
-  const applyChainChange = async () => {
-    if (!chainChange) return;
-    const problem = bridgeChainProblem(chainChange.chain, chainChange.draft);
-    if (problem) {
-      setChainChangeError(t(`problems.${problem.key}`, problem.values));
+    if (kind !== "log" && draft.default_action === "jump" && !draft.default_jump_target) {
+      openChainEditor(kind, draft);
       return;
     }
-    const [done, failed] = chainChangeKeys[chainChange.kind];
-    setChainChangeSaving(true);
-    setChainChangeError(null);
-    try {
-      await bridgeFirewallService.updateChain(chainChange.chain, chainByName(chainChange.chain) ?? null, chainChange.draft);
-      setChainChangeOpen(false);
-      flash(t(done));
-      void reload();
-    } catch (err) {
-      setChainChangeError(thrownMessage(err, t(failed)));
-    } finally {
-      setChainChangeSaving(false);
-    }
+    openConfirm({ kind, chain: selectedChain, draft });
   };
+
+  const openChainEditor = (field: ChainEditor["field"], draft: BridgeChainDraft) => {
+    if (!hasWrite) return;
+    setOpenCount((count) => count + 1);
+    setChainEditor({ field, chain: selectedChain, draft });
+    setChainEditorOpen(true);
+  };
+
+  // ------------------------------------------------------------------------
+  // Page confirm
+  // ------------------------------------------------------------------------
+
+  const openConfirm = (subject: ConfirmSubject) => {
+    if (!hasWrite) return;
+    setConfirmSubject(subject);
+    setConfirmOpen(true);
+  };
+
+  const chainChangeTexts = {
+    action: { done: t("page.defaultActionUpdated"), failed: t("page.updateDefaultActionFailed") },
+    jumpTarget: { done: t("page.defaultJumpTargetUpdated"), failed: t("page.updateDefaultJumpTargetFailed") },
+    log: { done: t("page.defaultLogUpdated"), failed: t("page.updateDefaultLogFailed") },
+    description: { done: t("page.descriptionUpdated"), failed: t("page.updateDescriptionFailed") },
+  };
+
+  const pageConfirm = (subject: ConfirmSubject): PageConfirmAction => {
+    const chain = chainLabel(subject.chain);
+    const done = (message: string) => () => {
+      flash(message);
+      void reload();
+    };
+    if (subject.kind === "rule") {
+      return {
+        title: t("deleteRule.title"),
+        description: t("deleteRule.question", { number: String(subject.number), chain }),
+        confirmLabel: tc("delete"),
+        failedMessage: t("deleteRule.deleteFailed"),
+        destructive: true,
+        run: answeredRun(() => bridgeFirewallService.deleteRule(subject.chain, subject.number), t("deleteRule.deleteFailed")),
+        onSuccess: done(t("page.ruleDeleted")),
+      };
+    }
+    if (subject.kind === "chain") {
+      return {
+        title: t("deleteChain.title"),
+        description: t("deleteChain.question", { name: subject.chain, count: subject.rules }),
+        confirmLabel: tc("delete"),
+        failedMessage: t("deleteChain.deleteFailed"),
+        destructive: true,
+        run: answeredRun(() => bridgeFirewallService.deleteChain(subject.chain), t("deleteChain.deleteFailed")),
+        onSuccess: () => {
+          if (selectedChain === subject.chain) handleChainSelect("forward");
+          done(t("page.chainDeleted"))();
+        },
+      };
+    }
+    const { kind, draft } = subject;
+    const { failed, done: applied } = chainChangeTexts[kind];
+    const texts = {
+      action: {
+        title: t("createChain.defaultAction"),
+        description: draft.default_action
+          ? t("page.setDefaultAction", { chain, action: actionLabel(draft.default_action) })
+          : t("page.clearDefaultAction", { chain }),
+      },
+      jumpTarget: {
+        title: t("page.defaultJumpTarget"),
+        description: t("page.setDefaultJumpTarget", { chain, target: draft.default_jump_target }),
+      },
+      log: {
+        title: t("page.defaultLogLabel"),
+        description: draft.default_log ? t("page.enableDefaultLog", { chain }) : t("page.disableDefaultLog", { chain }),
+      },
+    }[kind];
+    return {
+      title: texts.title,
+      description: texts.description,
+      confirmLabel: tc("apply"),
+      failedMessage: failed,
+      run: async () => {
+        const current = chainByName(subject.chain) ?? null;
+        const problem = bridgeChainProblem(subject.chain, current, draft);
+        if (problem) throw new Error(t(`problems.${problem.key}`, problem.values));
+        await answeredRun(() => bridgeFirewallService.updateChain(subject.chain, current, draft), failed)();
+      },
+      onSuccess: done(applied),
+    };
+  };
+
+  // The page stays mounted across a reload: a rule or named chain the reload dropped closes the confirm.
+  const subjectPresent =
+    !!confirmSubject &&
+    (confirmSubject.kind === "rule"
+      ? !!chainByName(confirmSubject.chain)?.rules.some((rule) => rule.rule_number === confirmSubject.number)
+      : !isNamedChain(confirmSubject.chain) || !!chainByName(confirmSubject.chain));
+  if (confirmOpen && !subjectPresent) setConfirmOpen(false);
 
   // ------------------------------------------------------------------------
   // Dialog openers and their success handlers
   // ------------------------------------------------------------------------
 
   const openRuleEditor = (rule: BridgeRule | null) => {
+    if (!hasWrite) return;
     setOpenCount((count) => count + 1);
     setRuleEditor({ chain: selectedChain, rule });
     setRuleEditorOpen(true);
   };
 
-  const openDeleteRule = (rule: BridgeRule) => {
-    setOpenCount((count) => count + 1);
-    setDeletingRule({ chain: selectedChain, rule });
-    setDeleteRuleOpen(true);
-  };
-
   const openCreateChain = () => {
+    if (!hasWrite) return;
     setOpenCount((count) => count + 1);
     setCreateChainOpen(true);
-  };
-
-  const openDeleteChain = (chain: BridgeChain) => {
-    setOpenCount((count) => count + 1);
-    setDeletingChain(chain);
-    setDeleteChainOpen(true);
   };
 
   const handleRuleSaved = () => {
     setRuleEditorOpen(false);
     flash(ruleEditor?.rule ? t("page.ruleUpdated") : t("page.ruleCreated"));
-    void reload();
-  };
-
-  const handleRuleDeleted = () => {
-    setDeleteRuleOpen(false);
-    flash(t("page.ruleDeleted"));
     void reload();
   };
 
@@ -388,10 +424,8 @@ export default function BridgeFirewallPage() {
     void reload();
   };
 
-  const handleChainDeleted = () => {
-    setDeleteChainOpen(false);
-    handleChainSelect("forward");
-    flash(t("page.chainDeleted"));
+  const handleChainEdited = () => {
+    if (chainEditor) flash(chainChangeTexts[chainEditor.field].done);
     void reload();
   };
 
@@ -415,7 +449,7 @@ export default function BridgeFirewallPage() {
   };
 
   const handleSaveReorder = async () => {
-    if (!reorderedRules || renumbered === 0) return;
+    if (!hasWrite || !reorderedRules || renumbered === 0) return;
     setSavingReorder(true);
     setReorderError(null);
     try {
@@ -430,7 +464,7 @@ export default function BridgeFirewallPage() {
       flash(t("page.rulesReordered"));
       await reload();
     } catch (err) {
-      setReorderError(thrownMessage(err, t("page.reorderFailed")));
+      setReorderError(caughtMessage(err, t("page.reorderFailed")));
     } finally {
       setSavingReorder(false);
     }
@@ -445,6 +479,30 @@ export default function BridgeFirewallPage() {
       </AppLayout>
     );
   }
+
+  // The first load failed: there is nothing to show but the reason and a retry.
+  if (!config || !capabilities) {
+    return (
+      <AppLayout>
+        <div className="flex h-full items-center justify-center">
+          <div className="text-center space-y-4">
+            <AlertCircle className="h-12 w-12 text-destructive mx-auto" />
+            <h2 className="text-xl font-semibold text-foreground">{t("page.title")}</h2>
+            <p className="text-muted-foreground max-w-md whitespace-pre-wrap">{error}</p>
+            <Button onClick={() => void reload()} variant="outline" disabled={refreshing}>
+              <RefreshCw className={cn("h-4 w-4 mr-2", refreshing && "animate-spin")} />
+              {tc("retry")}
+            </Button>
+          </div>
+        </div>
+      </AppLayout>
+    );
+  }
+
+  const listedDefaultActions = isCustomChain ? capabilities.custom_default_actions : capabilities.base_default_actions;
+  const actionLabels = Object.fromEntries(
+    [...listedDefaultActions, currentChain?.default_action || ""].filter(Boolean).map((action) => [action, actionLabel(action)]),
+  );
 
   const chainBadges = (chain: BridgeChain | undefined) => (
     <div className="flex items-center gap-1.5">
@@ -488,7 +546,7 @@ export default function BridgeFirewallPage() {
                   {t("page.baseChains")}
                 </div>
 
-                {baseChains.map((chain) => (
+                {capabilities.supported_chains.map((chain) => (
                   <button
                     key={chain}
                     onClick={() => handleChainSelect(chain)}
@@ -505,77 +563,73 @@ export default function BridgeFirewallPage() {
                   </button>
                 ))}
 
-                {capabilities && (
-                  <>
-                    <Separator className="my-4" />
-                    <div className="flex items-center justify-between px-2 py-1 mb-2">
-                      <div className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-                        {t("page.customChains")}
-                      </div>
-                      {hasWrite && (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          className="h-6 w-6 p-0"
-                          onClick={openCreateChain}
-                          disabled={writeBusy}
-                          title={t("createChain.title")}
-                          aria-label={t("createChain.title")}
-                        >
-                          <Plus className="h-4 w-4" />
-                        </Button>
-                      )}
-                    </div>
+                <Separator className="my-4" />
+                <div className="flex items-center justify-between px-2 py-1 mb-2">
+                  <div className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+                    {t("page.customChains")}
+                  </div>
+                  {hasWrite && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="h-6 w-6 p-0"
+                      onClick={openCreateChain}
+                      disabled={writeBusy}
+                      title={t("createChain.title")}
+                      aria-label={t("createChain.title")}
+                    >
+                      <Plus className="h-4 w-4" />
+                    </Button>
+                  )}
+                </div>
 
-                    {customChains.length === 0 ? (
-                      <div className="px-2 py-4 text-center">
-                        <p className="text-xs text-muted-foreground">{t("page.noCustomChains")}</p>
-                        {hasWrite && (
-                          <Button variant="link" size="sm" className="text-xs mt-1" onClick={openCreateChain} disabled={writeBusy}>
-                            {t("page.createOne")}
-                          </Button>
-                        )}
-                      </div>
-                    ) : (
-                      <div className="space-y-1">
-                        {customChains.map((chain) => (
-                          <div
-                            key={chain.name}
-                            className={cn(
-                              "group flex items-center justify-between px-3 py-2.5 rounded-lg text-sm transition-all",
-                              selectedChain === chain.name
-                                ? "bg-accent text-accent-foreground shadow-sm"
-                                : "hover:bg-accent/50 text-foreground"
-                            )}
-                          >
-                            <button
-                              onClick={() => handleChainSelect(chain.name)}
-                              disabled={savingReorder}
-                              className="flex-1 text-left font-medium truncate"
-                            >
-                              {chain.name}
-                            </button>
-                            <div className="flex items-center gap-1.5">
-                              {chainBadges(chain)}
-                              {hasWrite && (
-                                <Button
-                                  variant="ghost"
-                                  size="sm"
-                                  className="h-6 w-6 p-0 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity text-destructive hover:text-destructive"
-                                  onClick={() => openDeleteChain(chain)}
-                                  disabled={writeBusy}
-                                  title={t("page.deleteChainNamed", { name: chain.name })}
-                                  aria-label={t("page.deleteChainNamed", { name: chain.name })}
-                                >
-                                  <Trash2 className="h-3.5 w-3.5" />
-                                </Button>
-                              )}
-                            </div>
-                          </div>
-                        ))}
-                      </div>
+                {customChains.length === 0 ? (
+                  <div className="px-2 py-4 text-center">
+                    <p className="text-xs text-muted-foreground">{t("page.noCustomChains")}</p>
+                    {hasWrite && (
+                      <Button variant="link" size="sm" className="text-xs mt-1" onClick={openCreateChain} disabled={writeBusy}>
+                        {t("page.createOne")}
+                      </Button>
                     )}
-                  </>
+                  </div>
+                ) : (
+                  <div className="space-y-1">
+                    {customChains.map((chain) => (
+                      <div
+                        key={chain.name}
+                        className={cn(
+                          "group flex items-center justify-between px-3 py-2.5 rounded-lg text-sm transition-all",
+                          selectedChain === chain.name
+                            ? "bg-accent text-accent-foreground shadow-sm"
+                            : "hover:bg-accent/50 text-foreground"
+                        )}
+                      >
+                        <button
+                          onClick={() => handleChainSelect(chain.name)}
+                          disabled={savingReorder}
+                          className="flex-1 text-left font-medium truncate"
+                        >
+                          {chain.name}
+                        </button>
+                        <div className="flex items-center gap-1.5">
+                          {chainBadges(chain)}
+                          {hasWrite && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="h-6 w-6 p-0 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity text-destructive hover:text-destructive"
+                              onClick={() => openConfirm({ kind: "chain", chain: chain.name, rules: chain.rule_count })}
+                              disabled={writeBusy}
+                              title={t("page.deleteChainNamed", { name: chain.name })}
+                              aria-label={t("page.deleteChainNamed", { name: chain.name })}
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </Button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
                 )}
               </div>
             </ScrollArea>
@@ -623,7 +677,7 @@ export default function BridgeFirewallPage() {
                   onReset={resetToDefault}
                 />
                 {hasWrite && (
-                  <Button onClick={() => openRuleEditor(null)} disabled={writeBusy || !capabilities}>
+                  <Button onClick={() => openRuleEditor(null)} disabled={writeBusy}>
                     <Plus className="h-4 w-4 mr-2" />
                     {t("page.addRule")}
                   </Button>
@@ -663,7 +717,7 @@ export default function BridgeFirewallPage() {
               </div>
               <div className="flex flex-wrap items-center gap-2 ml-auto">
                 <Label htmlFor="bridge-chain-default-action" className="text-sm text-muted-foreground font-normal">
-                  {t("page.defaultActionLabel")}
+                  {t("createChain.defaultAction")}
                 </Label>
                 <div className="w-[160px]">
                   <NamedListSelect
@@ -702,7 +756,7 @@ export default function BridgeFirewallPage() {
                   </Label>
                 </div>
                 {hasWrite && (
-                  <Button variant="outline" size="sm" onClick={() => requestChainChange("description", {})} disabled={writeBusy}>
+                  <Button variant="outline" size="sm" onClick={() => openChainEditor("description", chainDraftFrom(currentChain))} disabled={writeBusy}>
                     {tc("description")}
                   </Button>
                 )}
@@ -712,7 +766,12 @@ export default function BridgeFirewallPage() {
 
           {/* Rules Table with Drag and Drop */}
           <div className="flex-1 overflow-auto p-6 pt-4">
-            <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
+            <DndContext
+              sensors={sensors}
+              collisionDetection={closestCenter}
+              onDragEnd={handleDragEnd}
+              accessibility={ruleDragAccessibility(tc)}
+            >
               <div className="rounded-lg border border-border bg-card">
                 <Table>
                   <TableHeader>
@@ -771,7 +830,7 @@ export default function BridgeFirewallPage() {
                             rule={rule}
                             showProtocol={showProtocol}
                             onEdit={openRuleEditor}
-                            onDelete={openDeleteRule}
+                            onDelete={(r) => openConfirm({ kind: "rule", chain: selectedChain, number: r.rule_number })}
                             canWrite={hasWrite}
                             actionsDisabled={writeBusy}
                             visibleOrderedColumns={visibleOrderedColumns}
@@ -799,7 +858,7 @@ export default function BridgeFirewallPage() {
         />
       )}
 
-      {ruleEditor && (
+      {hasWrite && ruleEditor && (
         <BridgeRuleModal
           key={`rule-${openCount}`}
           open={ruleEditorOpen}
@@ -807,7 +866,7 @@ export default function BridgeFirewallPage() {
           chain={ruleEditor.chain}
           capabilities={capabilities}
           existingRuleNumbers={(chainByName(ruleEditor.chain)?.rules || []).map((r) => r.rule_number)}
-          vrfNames={config?.vrf_names ?? []}
+          vrfNames={config.vrf_names}
           interfaceGroupNames={interfaceGroupNames}
           groupNames={groupNamesByType(groupsConfig)}
           customChainNames={customChainNames}
@@ -817,99 +876,39 @@ export default function BridgeFirewallPage() {
         />
       )}
 
-      {deletingRule && (
-        <DeleteBridgeRuleModal
-          key={`delete-rule-${openCount}`}
-          open={deleteRuleOpen}
-          onOpenChange={setDeleteRuleOpen}
-          chain={deletingRule.chain}
-          rule={deletingRule.rule}
-          onSuccess={handleRuleDeleted}
+      {hasWrite && (
+        <CreateCustomBridgeChainModal
+          key={`create-chain-${openCount}`}
+          open={createChainOpen}
+          onOpenChange={setCreateChainOpen}
+          capabilities={capabilities}
+          customChainNames={customChainNames}
+          onSuccess={handleChainCreated}
         />
       )}
 
-      <CreateCustomBridgeChainModal
-        key={`create-chain-${openCount}`}
-        open={createChainOpen}
-        onOpenChange={setCreateChainOpen}
-        capabilities={capabilities}
-        customChainNames={customChainNames}
-        onSuccess={handleChainCreated}
-      />
-
-      {deletingChain && (
-        <DeleteCustomBridgeChainModal
-          key={`delete-chain-${openCount}`}
-          open={deleteChainOpen}
-          onOpenChange={setDeleteChainOpen}
-          chain={deletingChain}
-          onSuccess={handleChainDeleted}
+      {hasWrite && chainEditor && (
+        <BridgeChainModal
+          key={`edit-chain-${openCount}`}
+          open={chainEditorOpen}
+          onOpenChange={setChainEditorOpen}
+          chain={chainEditor.chain}
+          current={chainByName(chainEditor.chain) ?? null}
+          initial={chainEditor.draft}
+          field={chainEditor.field}
+          failedMessage={chainChangeTexts[chainEditor.field].failed}
+          jumpTargets={customChainNames.filter((name) => name !== chainEditor.chain)}
+          onSuccess={handleChainEdited}
         />
       )}
 
-      <Dialog open={chainChangeOpen} onOpenChange={handleChainChangeOpenChange}>
-        <DialogContent className="max-w-md">
-          <DialogHeader>
-            <DialogTitle>
-              {chainChange?.kind === "log"
-                ? t("page.defaultLogLabel")
-                : chainChange?.kind === "description"
-                  ? tc("description")
-                  : chainChange?.kind === "jumpTarget"
-                    ? t("page.defaultJumpTarget")
-                    : t("createChain.defaultAction")}
-            </DialogTitle>
-            <DialogDescription>{chainChange ? t("page.chainChangeFor", { chain: chainLabel(chainChange.chain) }) : ""}</DialogDescription>
-          </DialogHeader>
-
-          {chainChange?.kind === "action" && (
-            <p className="text-sm">
-              {chainChange.draft.default_action ? actionLabel(chainChange.draft.default_action) : tc("notSet")}
-            </p>
-          )}
-          {chainChange?.kind === "log" && (
-            <p className="text-sm">{chainChange.draft.default_log ? t("ruleRow.logOn") : t("ruleRow.logOff")}</p>
-          )}
-          {chainChange &&
-            isNamedChain(chainChange.chain) &&
-            chainChange.draft.default_action === "jump" &&
-            (chainChange.kind === "action" || chainChange.kind === "jumpTarget") && (
-              <div className="space-y-2">
-                <Label htmlFor="bridge-chain-change-target">{t("page.defaultJumpTarget")}</Label>
-                <NamedListSelect
-                  id="bridge-chain-change-target"
-                  value={chainChange.draft.default_jump_target}
-                  names={customChainNames.filter((name) => name !== chainChange.chain)}
-                  disabled={chainChangeSaving}
-                  onValueChange={(value) => updateChainChange({ default_jump_target: value })}
-                />
-              </div>
-            )}
-          {chainChange?.kind === "description" && (
-            <div className="space-y-2">
-              <Label htmlFor="bridge-chain-change-description">{tc("description")}</Label>
-              <Input
-                id="bridge-chain-change-description"
-                value={chainChange.draft.description}
-                disabled={chainChangeSaving}
-                onChange={(event) => updateChainChange({ description: event.target.value })}
-              />
-            </div>
-          )}
-
-          <FormErrorLine message={chainChangeError} />
-
-          <DialogFooter>
-            <Button variant="outline" onClick={() => handleChainChangeOpenChange(false)} disabled={chainChangeSaving}>
-              {tc("cancel")}
-            </Button>
-            <Button onClick={() => void applyChainChange()} disabled={chainChangeSaving}>
-              {chainChangeSaving && <RefreshCw className="h-4 w-4 mr-1.5 animate-spin" />}
-              {tc("apply")}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      {hasWrite && (
+        <PageConfirmDialog
+          open={confirmOpen}
+          onOpenChange={setConfirmOpen}
+          action={confirmSubject && pageConfirm(confirmSubject)}
+        />
+      )}
     </AppLayout>
   );
 }
