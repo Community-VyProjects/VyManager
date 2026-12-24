@@ -504,6 +504,30 @@ def test_a_router_restarted_before_the_save_is_not_said_to_be_done(monkeypatch):
     present(DEFAULT)
 
 
+@pytest.mark.parametrize("while_saving", [False, True])
+def test_an_edit_of_the_instance_ends_the_wait_and_is_said(stored, emitted, monkeypatch, no_waiting, while_saving):
+    """The retired service sends nothing more, so there is nothing to wait for."""
+    svc = service(lag=0 if while_saving else 5)
+
+    def retired(*_args, **_kwargs):
+        raise vyos_service.settings_changed()
+
+    committed = svc.device.configure_multiple_op
+
+    def commit(op_path: Any = None):
+        answer = committed(op_path)
+        if op_path[-1] != staged_save.SENTINEL and not while_saving:
+            monkeypatch.setattr(own_certificate.VyOSService, "get_full_config", retired)
+        return answer
+
+    svc.device.configure_multiple_op = commit
+    if while_saving:
+        monkeypatch.setattr(own_certificate.saved_config, "save_boot_config", retired)
+
+    assert run(svc)[3] == ("own_certificate", "failed", "instance_changed")
+    assert no_waiting[0] < own_certificate.PRESENT_SECONDS / 2 and svc.device.saves == []
+
+
 def test_a_save_that_gets_no_answer_is_a_failed_step_and_not_an_error(monkeypatch):
     present(DEFAULT)
     api_cert.replace(ENDPOINT, api_cert.fingerprint(NEW))

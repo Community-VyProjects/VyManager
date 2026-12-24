@@ -337,8 +337,8 @@ def test_site_rollup_checks_an_instance_again_that_was_edited(fan_out, holder):
 def test_site_rollup_does_not_keep_a_check_that_an_edit_stopped(fan_out, holder, monkeypatch):
     working = site_updates.instance_service
 
+    # Also when the edit came before the row was read and its service is not retired yet.
     def edited(instance, org_id):
-        device_keys.row_changed(instance["id"])
         raise HTTPException(status_code=409, detail="edited")
 
     monkeypatch.setattr(site_updates, "instance_service", edited)

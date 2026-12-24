@@ -37,7 +37,7 @@ from vyos_builders.pki import PKIBatchBuilder
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.https import HTTPSMapper
 from vyos_mappers.pki import PKIMapper
-from vyos_service import VyOSService
+from vyos_service import SETTINGS_CHANGED, VyOSService
 
 logger = logging.getLogger(__name__)
 
@@ -52,6 +52,7 @@ POLL_SECONDS = 1.0
 # Why the change was not seen through: reason codes, as those of ``router_access``.
 NOT_PRESENTED = "certificate_not_presented"
 NOT_SAVED = "not_saved"
+INSTANCE_CHANGED = "instance_changed"
 
 Config = Dict[str, Any]
 Operations = List[Dict[str, Any]]
@@ -137,6 +138,11 @@ class Unfinished:
     detail: Optional[str] = None
 
 
+def _edited(refusal: Exception) -> bool:
+    """Whether the service was retired, so that nothing more goes to the router: the instance was edited."""
+    return isinstance(refusal, HTTPException) and refusal.detail == SETTINGS_CHANGED
+
+
 def _clock() -> float:
     return time.monotonic()
 
@@ -161,13 +167,17 @@ def finish(service: VyOSService, endpoint: api_cert.Endpoint) -> Optional[Unfini
         try:
             service.get_full_config(refresh=True)
         except Exception as exc:
+            if _edited(exc):
+                return Unfinished(INSTANCE_CHANGED)
             # The API restarts with the new certificate; what it presents is all that counts here.
             logger.info("Config read while waiting for a new API certificate failed: %s", type(exc).__name__)
     instance_id = service.config.instance_id
     try:
         saved = saved_config.save_boot_config(service, instance_id)
     except HTTPException as refused:
-        # A commit-confirm was started on the router meanwhile, or the instance was edited.
+        if _edited(refused):
+            return Unfinished(INSTANCE_CHANGED)
+        # A commit-confirm was started on the router meanwhile.
         return Unfinished(NOT_SAVED, str(refused.detail))
     except Exception as exc:
         logger.warning("Saving the config with a new API certificate failed: %s", type(exc).__name__)

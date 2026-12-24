@@ -48,7 +48,7 @@
     "save": "Save Configuration",
     "discardTitle": "Discard All Changes?",
     "discardDescription": "This will permanently discard all unsaved changes to the running configuration, reverting it to the last saved state. This action cannot be undone.",
-    "discardKeepsHttps": "Changes under \"service https\", to the certificates and the VRF it uses, and to which saved interfaces are in that VRF, are kept and stay unsaved: VyManager reaches this router through that service, and reverting them could cut the router off. Save to keep them, or change them on their pages.",
+    "discardKeepsHttps": "Changes under \"service https\", to the certificates it uses, to the table of its VRF and to which saved interfaces are in that VRF, are kept and stay unsaved: VyManager reaches this router through that service, and reverting them could cut the router off. Save to keep them, or change them on their pages.",
     "discarding": "Discarding...",
     "startedBy": "started by {name}",
     "startedByOther": "started by another VyManager user",

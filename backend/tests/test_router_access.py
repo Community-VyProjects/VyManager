@@ -1176,7 +1176,7 @@ def test_a_failed_confirm_skips_the_login_for_a_key_the_router_is_taking_back(co
 
 
 # ---------------------------------------------------------------------------
-# One run per instance
+# One run per router
 # ---------------------------------------------------------------------------
 
 

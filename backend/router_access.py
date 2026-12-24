@@ -759,7 +759,7 @@ async def provision(
         own = planned.get(OWN_CERTIFICATE)
         if endpoint is not None and OWN_CERTIFICATE in accepted and own is not None and own.operations:
             if not api_cert.replace(endpoint, certificate.fingerprint):
-                # Reset since this run's first read: what the router presents next is pinned, whatever it is.
+                # Reset since the read just before: what the router presents next is pinned, whatever it is.
                 return Failure(INSTANCE_CHANGED)
         return [
             *(

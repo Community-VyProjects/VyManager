@@ -271,7 +271,7 @@ def test_discard_leaves_the_certificate_the_api_presents_as_it_is(row):
     ({}, []),
     ({"service": {"https": {}}}, []),
     ({"service": {"https": {"certificates": {}}}}, []),
-    ({"service": {"https": {"vrf": "mgmt"}}}, [("vrf", "name", "mgmt")]),
+    ({"service": {"https": {"vrf": "mgmt"}}}, [("vrf", "name", "mgmt", "table")]),
 ])
 @pytest.mark.parametrize("version", ["1.4", "1.5"])
 def test_the_objects_the_https_service_names(config, named, version):
@@ -300,7 +300,7 @@ def test_discard_leaves_the_interfaces_in_the_vrf_of_the_api_in_it(row):
     assert config_state.get_saved_config(ROW) == saved
 
 
-def test_discard_takes_a_new_interface_in_the_vrf_of_the_api_with_all_it_uses(row):
+def test_discard_takes_a_new_interface_in_the_vrf_of_the_api_with_what_names_it(row):
     """With nothing but its VRF left, the router would refuse a tunnel, and the discard with it."""
     https = {**API, "vrf": "mgmt"}
     saved = {
@@ -310,6 +310,7 @@ def test_discard_takes_a_new_interface_in_the_vrf_of_the_api_with_all_it_uses(ro
     running = copy.deepcopy(saved)
     running["interfaces"]["openvpn"] = {"vtun0": {"tls": {"certificate": "tunnel"}, "vrf": "mgmt"}}
     running["pki"] = {"certificate": {"tunnel": {"certificate": "AA"}}}
+    running["vrf"]["name"]["mgmt"]["protocols"] = {"ospf": {"interface": {"vtun0": {"area": "0"}}}}
     running["interfaces"]["ethernet"]["eth1"].update(vrf="mgmt", vif={"10": {"vrf": "mgmt"}})
     router = unsaved(saved, running)
 
@@ -317,6 +318,7 @@ def test_discard_takes_a_new_interface_in_the_vrf_of_the_api_with_all_it_uses(ro
 
     assert sorted(operation["path"] for operation in router.committed) == [
         ["interfaces", "ethernet", "eth1", "vif"], ["interfaces", "openvpn"], ["pki"],
+        ["vrf", "name", "mgmt", "protocols"],
     ]
     assert router.running["interfaces"]["ethernet"]["eth1"]["vrf"] == "mgmt"
     assert config_state.get_saved_config(ROW) == saved

@@ -56,7 +56,7 @@ _CACHE_TTL_SECONDS = 60
 # Max simultaneous outbound show calls during a single fan-out.
 _MAX_CONCURRENCY = 8
 
-# instance_id -> (fetched_at_monotonic, InstanceUpdateStatus)
+# instance_id -> (fetched_at_monotonic, row_read, InstanceUpdateStatus)
 _cache: Dict[str, Tuple[float, int, "InstanceUpdateStatus"]] = {}
 
 
@@ -101,21 +101,26 @@ class SiteUpdatesSummary(BaseModel):
 # ========================================================================
 
 
+def _described(inst: Mapping[str, Any]) -> Dict[str, Any]:
+    """What a status says of the instance itself."""
+    return dict(
+        instance_id=inst["instance_id"],
+        name=inst["instance_name"],
+        host=inst["host"],
+        is_active=inst["is_active"],
+        checked_at=datetime.now(timezone.utc),
+    )
+
+
 def _check_one_instance(inst: Mapping[str, Any], row_read: int) -> InstanceUpdateStatus:
     """Blocking: poll a single instance for update info. Runs in a threadpool.
 
     ``row_read`` is ``device_keys.read_time()`` from before the row was read.
     Any failure is mapped to a coarse status; exception detail is logged by
-    type only and never surfaced to the caller.
+    type only and never surfaced to the caller. Only the 409 of an instance
+    that was edited is raised: it says nothing about the router.
     """
-    now = datetime.now(timezone.utc)
-    base = dict(
-        instance_id=inst["instance_id"],
-        name=inst["instance_name"],
-        host=inst["host"],
-        is_active=inst["is_active"],
-        checked_at=now,
-    )
+    base = _described(inst)
 
     try:
         service = instance_service(service_instance(inst, row_read), inst["org_id"])
@@ -150,6 +155,8 @@ def _check_one_instance(inst: Mapping[str, Any], row_read: int) -> InstanceUpdat
             update_url=info.update_url,
             **base,
         )
+    except HTTPException:
+        raise
     except Exception as e:
         logger.warning(
             "Update check failed for instance %s: %s", inst["instance_id"], type(e).__name__
@@ -162,7 +169,11 @@ async def _fetch_with_limit(
 ) -> InstanceUpdateStatus:
     """Run a single instance check under the concurrency semaphore, then cache it."""
     async with sem:
-        result = await run_in_threadpool(_check_one_instance, inst, row_read)
+        try:
+            result = await run_in_threadpool(_check_one_instance, inst, row_read)
+        except HTTPException:
+            # Not cached: the next request checks the instance as it is then.
+            return InstanceUpdateStatus(status="unreachable", **_described(inst))
     _cache[result.instance_id] = (time.monotonic(), row_read, result)
     return result
 
@@ -272,7 +283,7 @@ async def get_site_updates(request: Request, site_id: str, refresh: bool = False
             continue
 
         cached = _cache.get(inst["instance_id"])
-        # A check of a row edited since is not one of the instance as it is now, nor is one an edit stopped.
+        # A check of a row edited since is not one of the instance as it is now.
         if (
             not refresh and cached and (now - cached[0]) < _CACHE_TTL_SECONDS
             and not device_keys.changed_since(inst["instance_id"], cached[1])

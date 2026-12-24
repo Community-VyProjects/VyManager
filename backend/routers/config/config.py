@@ -180,10 +180,11 @@ DISCARD_KEEPS: ConfigPath = tuple(HTTPS_SERVICE)
 def _kept_nodes(running: Dict[str, Any], baseline: Dict[str, Any], version: str) -> List[ConfigPath]:
     """The nodes a discard leaves as they are on the router with this config.
 
-    Beside ``service https``: the PKI objects and the VRF it names, and that
-    the saved interfaces in that VRF are in it: without them nobody reaches
-    the API. An interface that is itself unsaved goes, with all it uses: the
-    router would refuse what is left of it.
+    Beside ``service https``: the PKI objects it names, and its VRF. Of that,
+    what the API needs to be in it: the VRF itself with its table, and which
+    saved interfaces are in it. The rest of the VRF and an interface that is
+    itself unsaved are reverted together: the VRF's protocols name its
+    interfaces, and the router refuses one without the other.
     """
     https = cast(HTTPSMapper, CommandMapperRegistry.get_mapper("https", version)).parse_config(running)
     pki = cast(PKIMapper, CommandMapperRegistry.get_mapper("pki", version))
@@ -197,10 +198,10 @@ def _kept_nodes(running: Dict[str, Any], baseline: Dict[str, Any], version: str)
     ]
     vrf = https["vrf"]
     if vrf:
-        kept.append(tuple(cast(VrfMapper, CommandMapperRegistry.get_mapper("vrf", version)).get_vrf_path(vrf)))
+        mapper = cast(VrfMapper, CommandMapperRegistry.get_mapper("vrf", version))
+        kept.append(tuple(mapper.get_vrf_table_delete(vrf)))
         kept.extend(
-            (*path, "vrf") for path in vrf_member_paths(running.get("interfaces"), vrf)
-            if node_at(baseline, path) is not None
+            leaf for leaf in vrf_member_paths(running.get("interfaces"), vrf) if node_at(baseline, leaf[:-1]) is not None
         )
     return [DISCARD_KEEPS, *kept]
 

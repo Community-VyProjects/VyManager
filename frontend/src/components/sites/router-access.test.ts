@@ -878,6 +878,9 @@ describe("the API's own certificate", () => {
     assert.deepEqual(routerAccessRequest(tested, SAVED_CHOICES, null), {
       graphql: false, own_certificate: false, ssh: false, test_ssh: true, wan: null,
     });
+    const rest = plan([graphql(false), own(true, commands)], { custom_user: true });
+    assert.equal(setupFinished(planView(rest, SAVED_CHOICES, null), null), true);
+    assert.equal(setupFinished(planView(rest, INITIAL_CHOICES, null), null), false);
     const panel = readFileSync("src/components/sites/RouterAccessPanel.tsx", "utf8");
     assert.match(panel, /const startChoices = saved \? SAVED_CHOICES : INITIAL_CHOICES;/);
   });
@@ -886,14 +889,14 @@ describe("the API's own certificate", () => {
     const text = { reason: (key: string) => `reason:${key}`, failed: "failed" };
     const answering = (steps: RouterAccessStep[]) => ({ applyRouterAccess: async () => result(steps) });
     assert.equal(await installOwnCertificate("i1", text, answering([step("api", "ok"), step("own_certificate", "ok")])), true);
-    // Another administrator set one in between: nothing was sent, pinned or saved.
+    // Another administrator set one, or the pin is gone: nothing was sent, and the plan is read again to say which.
     assert.equal(await installOwnCertificate("i1", text, answering([step("api", "ok"), step("own_certificate", "skipped")])), false);
     const unsaved = answering([step("own_certificate", "failed", { reason: "not_saved", detail: "disk full" })]);
     await assert.rejects(installOwnCertificate("i1", text, unsaved), { message: "reason:notSaved\ndisk full" });
     const broken = { applyRouterAccess: async () => Promise.reject(new TypeError("fetch failed")) };
     await assert.rejects(installOwnCertificate("i1", text, broken), { message: "failed" });
     // The dialog shows a thrown Error's own text: wrapped once more, the reason would be lost.
-    assert.match(readFileSync("src/components/sites/OwnCertificateOffer.tsx", "utf8"), /\n\s*run: install,\n/);
+    assert.match(readFileSync("src/components/sites/OwnCertificateOffer.tsx", "utf8"), /else await read\(\);[^]*\n\s*run: install,\n/);
   });
 
   it("fails with the reason of the step that failed", () => {

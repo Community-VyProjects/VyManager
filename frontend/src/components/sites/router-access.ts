@@ -180,6 +180,9 @@ export function failureText(failure: RouterAccessFailure, reasonText: (key: Rout
 
 const CHANGE_IDS: readonly RouterAccessChangeId[] = ["graphql", "own_certificate", "ssh", "wan"];
 
+/** The changes a router is set up without. */
+const OPTIONAL: readonly RouterAccessChangeId[] = ["own_certificate", "wan"];
+
 /** The changes the user ticked. One the router already holds has no tick to read. */
 export type RouterAccessChoices = Record<RouterAccessChangeId, boolean>;
 
@@ -239,7 +242,7 @@ export type PlanView =
        * are not on screen: nothing is sent that was not shown.
        */
       action: "apply" | "testSsh" | null;
-      /** Only the WAN limit is left, and the user did not pick it: the setup is as good as done. */
+      /** Only changes no feature depends on are left (`OPTIONAL`), and the user did not pick them: the setup is as good as done. */
       onlyOptional: boolean;
     };
 
@@ -260,7 +263,7 @@ export function planView(
     kind: "changes",
     changes,
     action: waits ? null : accepted.length > 0 ? "apply" : loginUntried ? "testSsh" : null,
-    onlyOptional: !loginUntried && changes.every((change) => !change.needed || (change.id === "wan" && !change.ticked)),
+    onlyOptional: !loginUntried && changes.every((change) => !change.needed || (OPTIONAL.includes(change.id) && !change.ticked)),
   };
 }
 
@@ -387,8 +390,8 @@ export function runFailure(result: RouterAccessResult): RouterAccessFailure | nu
 }
 
 /**
- * Send the certificate alone. True when it was installed, pinned and saved; false when the router
- * turned out to have one of its own. Throws the reason as text when it failed.
+ * Send the certificate alone. True when it was installed, pinned and saved; false when it was no
+ * longer to be sent, which the plan read next explains. Throws the reason as text when it failed.
  */
 export async function installOwnCertificate(
   instanceId: string,

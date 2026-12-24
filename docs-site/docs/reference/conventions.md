@@ -22,7 +22,7 @@ VyOS distinguishes the running config from the saved boot config. VyManager trac
 
 - `GET /vyos/config/diff` — structured diff of running config vs. the config as of the last save: what is unsaved. Secrets in it are masked.
 - `POST /vyos/config/save` — write the running config to `/config/config.boot` and reset the saved baseline.
-- `POST /vyos/config/discard` — revert the unsaved changes by computing and applying the reverse of the diff. Changes under `service https`, to the PKI objects and the VRF it names, and to which saved interfaces are in that VRF, are left alone and stay unsaved, because VyManager reaches the router through that service.
+- `POST /vyos/config/discard` — revert the unsaved changes by computing and applying the reverse of the diff. Changes under `service https`, to the PKI objects it names, to the table of its VRF and to which saved interfaces are in that VRF, are left alone and stay unsaved, because VyManager reaches the router through that service.
 - `POST /vyos/config/refresh` — drop the backend's cached config and re-read from the router.
 
 The unsaved-changes banner listens on the `/vyos/events/banners` SSE stream: a `config_diff` event that carries the diff is applied as is, and one without a payload makes the banner fetch the diff endpoint.

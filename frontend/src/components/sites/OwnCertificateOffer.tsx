@@ -69,14 +69,18 @@ export function OwnCertificateOffer({
     };
   }, [instanceId, readAtOnce]);
 
+  const read = async () => {
+    const found = ownCertificateOffer(await sessionService.getRouterAccess(instanceId));
+    setView(found);
+    return found;
+  };
+
   const ask = async () => {
     setError(null);
     setInstalled(false);
     setReading(true);
     try {
-      const read = ownCertificateOffer(await sessionService.getRouterAccess(instanceId));
-      setView(read);
-      setOpen(read.kind === "offered");
+      setOpen((await read()).kind === "offered");
       onPinChange?.();
     } catch (err: unknown) {
       setError(answeredMessage(err, t("routerAccess.loadFailed")));
@@ -88,7 +92,7 @@ export function OwnCertificateOffer({
   const install = async () => {
     const done = await installOwnCertificate(instanceId, { reason: reasonText, failed: t("routerAccess.applyFailed") });
     if (done) setInstalled(true);
-    else setView({ kind: "inPlace" });
+    else await read();
   };
 
   if (readAtOnce && !offered) return null;

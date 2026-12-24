@@ -130,8 +130,8 @@ def parse_vrf_members(interfaces_config: Any) -> Dict[str, List[str]]:
 
 
 def vrf_member_paths(interfaces_config: Any, vrf: str) -> List[Tuple[str, ...]]:
-    """The config path of each interface and sub-interface in this VRF."""
-    return [path for bound, _name, path in _vrf_bindings(interfaces_config) if bound == vrf]
+    """The path of each ``vrf`` leaf that puts an interface or sub-interface in this VRF."""
+    return [(*path, "vrf") for bound, _name, path in _vrf_bindings(interfaces_config) if bound == vrf]
 
 
 def _mask_path(node: Any, path: Tuple[str, ...]) -> Any:
