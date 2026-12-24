@@ -92,7 +92,7 @@ vyatta_cfg_run() {
       echo save >> "$FAKE/session.log"
       case "$(cat "$FAKE/save-fails" 2>/dev/null)" in
         untouched) ;;
-        cut-off) echo "interfaces {" > "$VYMANAGER_INSTALL_ROOT/opt/vyatta/etc/config/config.boot" ;;
+        cut-off) echo '// vyos-config-version: "ne' > "$VYMANAGER_INSTALL_ROOT/opt/vyatta/etc/config/config.boot" ;;
         *) printf '%s\n' '// vyos-config-version: "new"' '// Release version: new' > "$VYMANAGER_INSTALL_ROOT/opt/vyatta/etc/config/config.boot" ;;
       esac ;;
     *) echo "$1" >> "$FAKE/session.log" ;;

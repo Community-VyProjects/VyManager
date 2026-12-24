@@ -60,6 +60,8 @@ Without `--defaults` the script asks for each of these, with its default filled 
 
 Then it shows the URL and the proposed `set` list (secrets redacted). Yes commits and saves. No aborts with no configure session.
 
+The installer does not start on a router that uses VyOS's new configuration backend (vyconf), or when its output goes to a file. To keep a copy of the output, type `script install.log` first.
+
 The installer stops when something goes wrong, and says what:
 
 - The router refuses a `set`: nothing is committed.
