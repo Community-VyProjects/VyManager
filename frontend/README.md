@@ -52,7 +52,7 @@ frontend/
 │   ├── app/                      # Next.js App Router pages
 │   │   ├── firewall/
 │   │   │   ├── groups/          # Firewall groups management
-│   │   │   └── rules/           # Firewall rules management
+│   │   │   └── policies/        # Firewall rules management
 │   │   ├── network/
 │   │   │   └── interfaces/      # Interface management
 │   │   ├── layout.tsx           # Root layout (dark mode)
