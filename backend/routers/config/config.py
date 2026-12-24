@@ -103,8 +103,8 @@ def _diff_by_path(current: Dict, saved: Dict, path: ConfigPath = ()) -> tuple:
 
 def deep_diff(current: Dict, saved: Dict) -> tuple:
     """
-    Recursively compare two configuration dictionaries (the unsaved-changes
-    banner and the archive diff share it).
+    Recursively compare two configuration dictionaries, for the archive diff.
+    The unsaved changes are shown through ``unsaved_changes``.
 
     Each change is keyed by its path joined with dots, for a client to show.
     The key cannot be split back into the path (a name may hold dots), so
