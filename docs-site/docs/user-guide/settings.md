@@ -28,7 +28,7 @@ Each user can enable an authenticator app from User Management, Two-factor (Site
 
 ## Authentication (SSO)
 
-External OAuth/OIDC login providers: add from a list of known providers or configure a custom one, set the client credentials, and enable or disable per provider. **Display Name** sets the provider's name on the login page, for example your company's name in place of "Custom OIDC". The login page picks up enabled providers automatically.
+External OAuth/OIDC login providers: add from a list of known providers or configure a custom one, set the client credentials, and enable or disable per provider. **Display Name** sets the provider's name on the login page and on these settings screens, for example your company's name in place of "Custom OIDC"; left blank, it is the provider's own name from the list. The login page picks up enabled providers automatically.
 
 **Role mapping** assigns VyManager access from the provider's group claims: name the claim (default `groups`), then map each group value to a global role (Admin or Viewer) and, for non-admin groups, to instance/site grants with feature permissions. Mappings are evaluated on every login. With role mapping enabled, users matching no rule are denied — the page warns about this.
 

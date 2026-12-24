@@ -86,6 +86,7 @@ export function ProviderConfigForm({ provider, existing, onSaved, onCancel, onBu
             value={draft.displayName}
             onChange={(event) => patch({ displayName: event.target.value })}
             placeholder={provider.displayName}
+            autoComplete="off"
           />
         </div>
 

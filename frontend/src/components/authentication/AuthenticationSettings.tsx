@@ -247,7 +247,7 @@ export function AuthenticationSettings() {
                     <ProviderIcon iconKey={iconKey} className="h-6 w-6" />
                   </div>
                   <div className="min-w-0">
-                    <p className="font-semibold text-foreground text-sm break-words">{provider.displayName}</p>
+                    <p className="font-semibold text-foreground text-sm wrap-anywhere">{provider.displayName}</p>
                     {meta && (
                       <p className="text-xs text-muted-foreground leading-tight mt-0.5">
                         {describe(meta)}

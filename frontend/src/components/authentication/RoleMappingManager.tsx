@@ -389,8 +389,8 @@ export function RoleMappingManager({
         <Button variant="outline" size="icon" onClick={onBack} className="h-9 w-9" aria-label={t("backToProviders")}>
           <ArrowLeft className="h-4 w-4" />
         </Button>
-        <div>
-          <h2 className="text-2xl font-bold text-foreground">
+        <div className="min-w-0">
+          <h2 className="text-2xl font-bold text-foreground wrap-anywhere">
             {t("roleMapping.title", { name: provider.displayName })}
           </h2>
           <p className="text-sm text-muted-foreground">
