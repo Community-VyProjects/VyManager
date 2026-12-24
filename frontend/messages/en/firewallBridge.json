@@ -41,7 +41,6 @@
     "dismiss": "Dismiss",
     "searchPlaceholder": "Search rules...",
     "ruleCount": "{count, plural, one {# rule} other {# rules}}",
-    "defaultActionLabel": "Default Action:",
     "defaultJumpTarget": "Default Jump Target",
     "defaultLogLabel": "Default log",
     "chainChangeFor": "Chain {chain}",

@@ -717,7 +717,7 @@ export default function BridgeFirewallPage() {
               </div>
               <div className="flex flex-wrap items-center gap-2 ml-auto">
                 <Label htmlFor="bridge-chain-default-action" className="text-sm text-muted-foreground font-normal">
-                  {t("page.defaultActionLabel")}
+                  {t("createChain.defaultAction")}
                 </Label>
                 <div className="w-[160px]">
                   <NamedListSelect

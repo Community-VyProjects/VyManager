@@ -41,7 +41,6 @@
     "dismiss": "关闭",
     "searchPlaceholder": "搜索规则...",
     "ruleCount": "{count} 条规则",
-    "defaultActionLabel": "默认动作：",
     "defaultJumpTarget": "默认跳转目标",
     "defaultLogLabel": "默认日志",
     "chainChangeFor": "链 {chain}",
