@@ -7,16 +7,15 @@ Supports version-aware configuration for VyOS 1.4 and 1.5.
 
 from fastapi import APIRouter, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from typing import List, Dict, Optional, Any, cast
 from session_vyos_service import get_session_vyos_service
 from vyos_builders.firewall import FirewallGroupsBatchBuilder
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.firewall.groups import FirewallGroupsMapper
 from fastapi_permissions import require_read_permission, require_write_permission, FeatureGroup
-import inspect
 import logging
-from batch_dispatch import resolve_batch_method
+from batch_dispatch import call_item_batch_op
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/vyos/firewall/groups", tags=["firewall-groups"])
@@ -33,6 +32,13 @@ class GroupBatchRequest(BaseModel):
     """Model for batch group configuration."""
     group_name: str = Field(..., min_length=1, description="Group name (e.g., INTERNAL_NETS)")
     operations: List[GroupBatchOperation] = Field(..., description="List of operations to perform")
+
+    @field_validator("group_name")
+    @classmethod
+    def _group_name_not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("group_name must not be blank")
+        return value
 
     model_config = ConfigDict(
         json_schema_extra={
@@ -63,6 +69,7 @@ class FirewallGroup(BaseModel):
     description: Optional[str] = None
     members: List[str] = []
     included_groups: List[str] = []
+    interval: Optional[str] = None
 
 
 class GroupsConfigResponse(BaseModel):
@@ -76,6 +83,8 @@ class GroupsConfigResponse(BaseModel):
     mac_groups: List[FirewallGroup] = []
     domain_groups: List[FirewallGroup] = []
     remote_groups: List[FirewallGroup] = []
+    dynamic_address_groups: List[FirewallGroup] = []
+    dynamic_ipv6_address_groups: List[FirewallGroup] = []
     total: int = 0
     by_type: Dict[str, int] = {}
 
@@ -152,7 +161,7 @@ async def configure_group_batch(http_request: Request, request: GroupBatchReques
 
     Each operation names a FirewallGroupsBatchBuilder method. Every method
     takes the group name; a method with a second argument (a description, a
-    member, an included group) also requires `value`.
+    member, an included group) also requires `value`, and one without refuses it.
 
     Requires WRITE permission on FIREWALL_GROUPS feature.
     """
@@ -164,18 +173,9 @@ async def configure_group_batch(http_request: Request, request: GroupBatchReques
 
         try:
             for operation in request.operations:
-                method = resolve_batch_method(batch, operation.op)
-                if len(inspect.signature(method).parameters) == 1:
-                    method(request.group_name)
-                    continue
-                if not operation.value:
-                    raise HTTPException(
-                        status_code=400,
-                        detail=f"{operation.op} requires a value",
-                    )
-                method(request.group_name, operation.value)
+                call_item_batch_op(batch, operation.op, request.group_name, operation.value)
         except ValueError as e:
-            # The mapper raises ValueError for a group type this version lacks.
+            # A group type this version lacks, or a value the lab refuses.
             raise HTTPException(status_code=400, detail=str(e))
 
         response = await run_in_threadpool(service.execute_batch, batch)

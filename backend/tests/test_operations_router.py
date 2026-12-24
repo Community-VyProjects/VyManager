@@ -33,6 +33,13 @@ def test_bonding_vocabulary_lists_every_builder_op():
     assert pd["arg_count"] == 6
 
 
+def test_firewall_groups_vocabulary_names_the_subject():
+    body = _vocabulary("firewall/groups")
+    assert body["subject_field"] == "group_name"
+    rows = {row["op"]: row for row in body["operations"]}
+    assert rows["set_address_group_address"]["args"] == ["group_name", "address"]
+
+
 @pytest.mark.parametrize("feature", sorted(_SUBJECT_FIELDS))
 def test_subject_feature_vocabulary_lists_every_builder_op(feature):
     listed = {row["op"] for row in _vocabulary(feature)["operations"]}

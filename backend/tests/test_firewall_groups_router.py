@@ -87,11 +87,31 @@ def test_batch_binds_group_name_and_value(client):
     ]]
 
 
-def test_batch_ignores_value_on_a_name_only_op(client):
+def test_batch_refuses_a_value_on_a_name_only_op(client):
+    """A member delete that lost its leaf would otherwise delete the group."""
     test_client, executed = client
-    resp = _post(test_client, [{"op": "delete_port_group", "value": "unused"}])
+    resp = _post(test_client, [{"op": "delete_port_group", "value": "80"}])
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["detail"] == "Operation delete_port_group takes no value"
+    assert executed == []
+
+
+def test_batch_reports_a_value_the_lab_refuses(client):
+    test_client, executed = client
+    resp = _post(test_client, [
+        {"op": "set_address_group"},
+        {"op": "set_address_group_address", "value": "10.0.0.0/24"},
+    ])
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["detail"] == "address must be an IPv4 address or range"
+    assert executed == []
+
+
+def test_batch_keeps_a_separator_inside_the_value(client):
+    test_client, executed = client
+    resp = _post(test_client, [{"op": "set_address_group_description", "value": "a|b, c"}])
     assert resp.status_code == 200, resp.text
-    assert executed == [[{"op": "delete", "path": BASE + ["port-group", "G1"]}]]
+    assert executed[0][0]["path"][-1] == "a|b, c"
 
 
 def test_every_builder_op_takes_the_group_name_then_at_most_one_value():
@@ -111,13 +131,13 @@ def test_every_builder_op_takes_the_group_name_then_at_most_one_value():
     {"op": "set_address_group_address", "value": ""},
     {"op": "delete_mac_group_mac"},
     {"op": "set_port_group_description", "value": ""},
-    {"op": "delete_remote_group_url"},
+    {"op": "set_remote_group_interval", "value": " "},
 ])
 def test_batch_missing_value_is_400(client, operation):
     test_client, executed = client
     resp = _post(test_client, [operation])
     assert resp.status_code == 400, resp.text
-    assert resp.json()["detail"] == f"{operation['op']} requires a value"
+    assert resp.json()["detail"] == f"Operation {operation['op']} requires a value"
     assert executed == []
 
 
@@ -209,9 +229,10 @@ def test_batch_error_on_http_200_is_a_failure(monkeypatch):
     assert resp.json() == {"success": False, "data": None, "error": "Commit failed"}
 
 
-def test_batch_rejects_an_empty_group_name(client):
+@pytest.mark.parametrize("name", ["", "  "])
+def test_batch_rejects_a_blank_group_name(client, name):
     test_client, executed = client
-    resp = _post(test_client, [{"op": "set_address_group"}], group_name="")
+    resp = _post(test_client, [{"op": "set_address_group"}], group_name=name)
     assert resp.status_code == 422, resp.text
     assert executed == []
 
@@ -226,6 +247,8 @@ _EMPTY_GROUPS = {
     "mac_groups": [],
     "domain_groups": [],
     "remote_groups": [],
+    "dynamic_address_groups": [],
+    "dynamic_ipv6_address_groups": [],
     "total": 0,
     "by_type": {
         "address-group": 0,
@@ -237,6 +260,8 @@ _EMPTY_GROUPS = {
         "mac-group": 0,
         "domain-group": 0,
         "remote-group": 0,
+        "dynamic-address-group": 0,
+        "dynamic-ipv6-address-group": 0,
     },
 }
 
@@ -280,7 +305,11 @@ def test_config_reads_the_mapper_parse(monkeypatch):
         "interface-group": {"I1": {"interface": "eth1"}},
         "mac-group": {"M1": {"mac-address": "00:11:22:33:44:55"}},
         "domain-group": {"D1": {"address": ["example.com"]}},
-        "remote-group": {"R1": {"url": "https://example.com/list.txt", "description": "feed"}},
+        "remote-group": {"R1": {"url": "https://example.com/list.txt", "description": "feed", "interval": "4h"}},
+        "dynamic-group": {
+            "address-group": {"Y1": {}, "Y2": {"description": "blocked"}},
+            "ipv6-address-group": {"Y6": {}},
+        },
     }}}
     resp = _config_client(monkeypatch, "2026.09.23-0027-rolling", tree).get(
         "/vyos/firewall/groups/config"
@@ -289,9 +318,9 @@ def test_config_reads_the_mapper_parse(monkeypatch):
     body = resp.json()
     assert body["address_groups"] == [
         {"name": "A1", "type": "address-group", "description": "hosts",
-         "members": ["10.0.0.1"], "included_groups": ["A2"]},
+         "members": ["10.0.0.1"], "included_groups": ["A2"], "interval": None},
         {"name": "A2", "type": "address-group", "description": None,
-         "members": ["10.0.0.2", "10.0.0.3"], "included_groups": []},
+         "members": ["10.0.0.2", "10.0.0.3"], "included_groups": [], "interval": None},
     ]
     assert body["ipv6_network_groups"][0]["included_groups"] == ["N7", "N8"]
     assert body["port_groups"][0]["members"] == ["22", "443"]
@@ -300,12 +329,33 @@ def test_config_reads_the_mapper_parse(monkeypatch):
     assert body["domain_groups"][0]["members"] == ["example.com"]
     assert body["remote_groups"] == [
         {"name": "R1", "type": "remote-group", "description": "feed",
-         "members": ["https://example.com/list.txt"], "included_groups": []},
+         "members": ["https://example.com/list.txt"], "included_groups": [], "interval": "4h"},
     ]
-    assert body["total"] == 8
+    assert [(row["name"], row["type"], row["description"], row["members"]) for row in body["dynamic_address_groups"]] == [
+        ("Y1", "dynamic-address-group", None, []),
+        ("Y2", "dynamic-address-group", "blocked", []),
+    ]
+    assert [row["type"] for row in body["dynamic_ipv6_address_groups"]] == ["dynamic-ipv6-address-group"]
+    assert body["by_type"]["dynamic-address-group"] == 2
+    assert body["total"] == 11
     assert body["by_type"]["address-group"] == 2
     assert body["by_type"]["remote-group"] == 1
     assert body["by_type"]["network-group"] == 0
+
+
+@pytest.mark.parametrize("url, shown", [
+    ("https://user:s3cret@example.com/list.txt", "https://user:***@example.com/list.txt"),
+    ("https://user:a@b:c@example.com/list.txt", "https://user:***@example.com/list.txt"),
+    ("https://t0ken@example.com", "https://***@example.com"),
+    ("HTTP://user:@example.com/x", "HTTP://user:***@example.com/x"),
+    ("https://example.com/user:pw@list.txt", "https://example.com/user:pw@list.txt"),
+    ("https://example.com?mail=a@b", "https://example.com?mail=a@b"),
+])
+def test_config_masks_the_credentials_of_a_remote_url(monkeypatch, url, shown):
+    tree = {"firewall": {"group": {"remote-group": {"R1": {"url": url}}}}}
+    resp = _config_client(monkeypatch, "1.5", tree).get("/vyos/firewall/groups/config")
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["remote_groups"][0]["members"] == [shown]
 
 
 def test_config_handler_does_not_walk_the_tree():

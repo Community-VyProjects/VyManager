@@ -76,6 +76,7 @@ def test_group_capability_ops_match_the_builder(version):
     advertised = {op for ops in caps["operations"].values() for op in ops}
     supported = {key for key, flag in caps["group_types"].items() if flag["supported"]}
     assert set(caps["operations"]) == supported
+    assert {"dynamic_address_group", "dynamic_ipv6_address_group"} <= supported
     for op in advertised:
         assert callable(getattr(builder, op, None)), op
     builder_ops = {
@@ -89,6 +90,20 @@ def test_group_capability_ops_match_the_builder(version):
     assert "set_address_group_include" in caps["operations"]["address_group"]
     assert "delete_mac_group_include" in caps["operations"]["mac_group"]
     assert "version_number" not in caps
+
+
+def test_group_capabilities_carry_the_name_syntax_and_version_differences():
+    old = FirewallGroupsBatchBuilder(version="1.4").get_capabilities()
+    new = FirewallGroupsBatchBuilder(version="1.5").get_capabilities()
+    assert old["features"] == {"interface_patterns": True}
+    assert new["features"] == {"interface_patterns": False}
+    assert old["ranges"] == {}
+    assert new["ranges"] == {"remote_group_interval": {"min": 60, "max": 2419200}}
+    types = old["group_types"]
+    assert types["address_group"]["include"] is True
+    assert types["domain_group"]["include"] is False
+    assert types["address_group"]["name_pattern"] != types["domain_group"]["name_pattern"]
+    assert types["dynamic_ipv6_address_group"]["name_pattern"] != types["dynamic_address_group"]["name_pattern"]
 
 
 def test_nondirectional_ipsec_follows_the_allowlist():
