@@ -95,7 +95,7 @@ export function LocalRouteModal({
     try {
       await localRouteService.saveRule(ruleType, target, existing, saved);
     } catch (err) {
-      setError(caughtMessage(err, isEdit ? t("modal.updateFailed") : t("modal.createFailed")));
+      setError(caughtMessage(err, isEdit ? tr("errors.updateFailed") : t("modal.createFailed")));
       return;
     } finally {
       setSaving(false);
@@ -163,7 +163,7 @@ export function LocalRouteModal({
             {isEdit ? t("modal.editTitle", { type, number: ruleNumber.value }) : t("modal.createTitle", { type })}
           </DialogTitle>
           <DialogDescription>
-            {isEdit ? t("modal.editDescription", { number: ruleNumber.value }) : t("modal.createDescription", { type })}
+            {isEdit ? t("modal.editDescription", { type, number: ruleNumber.value }) : t("modal.createDescription", { type })}
           </DialogDescription>
         </DialogHeader>
 
@@ -172,7 +172,7 @@ export function LocalRouteModal({
             <div className="space-y-2">
               <NumberField
                 id="lr-rule-number"
-                label={t("modal.ruleNumber")}
+                label={tr("basic.ruleNumber")}
                 value={ruleNumber.value}
                 onChange={(value) => set({ rule_number: value })}
                 range={capabilities.ranges.rule}
@@ -190,14 +190,14 @@ export function LocalRouteModal({
                 {protocolByNumber ? (
                   <NumberField
                     id="lr-protocol"
-                    label={t("page.colProtocol")}
+                    label={tr("protocol.protocol")}
                     value={form.protocol}
                     onChange={(value) => set({ protocol: value })}
                     range={capabilities.ranges.protocol}
                   />
                 ) : (
                   <>
-                    <Label htmlFor="lr-protocol">{t("page.colProtocol")}</Label>
+                    <Label htmlFor="lr-protocol">{tr("protocol.protocol")}</Label>
                     <NamedListSelect
                       id="lr-protocol"
                       value={form.protocol}
@@ -278,6 +278,7 @@ export function LocalRouteModal({
                 <NumberField
                   id="lr-table"
                   label={tr("actions.customTable")}
+                  labelClassName="sr-only"
                   value={form.table}
                   onChange={(value) => set({ table: value })}
                   range={capabilities.ranges.table}
@@ -288,11 +289,12 @@ export function LocalRouteModal({
 
             {form.target === "vrf" && (
               <div className="space-y-2">
-                <Label htmlFor="lr-vrf">{tc("vrf")}</Label>
+                <Label htmlFor="lr-vrf" className="sr-only">{tc("vrf")}</Label>
                 <VrfSelect
                   id="lr-vrf"
                   value={form.vrf}
                   onValueChange={(value) => set({ vrf: value })}
+                  includeNone={false}
                   extraOptions={[{ label: tc("default"), value: "default" }]}
                   disabled={saving}
                 />

@@ -26,9 +26,8 @@
   "modal": {
     "editTitle": "编辑 {type} 本地路由规则 #{number}",
     "createTitle": "创建 {type} 本地路由规则",
-    "editDescription": "更新策略路由规则 #{number}",
-    "createDescription": "为 {type} 流量创建新的策略路由规则",
-    "ruleNumber": "规则编号",
+    "editDescription": "{type} 本地路由策略的规则 {number}。",
+    "createDescription": "{type} 本地路由策略中的新规则。",
     "sourceAddresses": "源地址/前缀",
     "destinationAddresses": "目标地址/前缀",
     "exampleOr": "例如：{first} 或 {second}",
@@ -36,7 +35,6 @@
     "sourcePort": "源端口",
     "destinationPort": "目标端口",
     "routingDestination": "路由目标",
-    "updateFailed": "更新规则失败",
     "createFailed": "创建规则失败"
   },
   "errors": {
@@ -57,7 +55,7 @@
   },
   "confirm": {
     "title": "删除本地路由规则",
-    "description": "确定删除 {type} 本地路由规则 {number}？匹配此规则的流量将不再使用策略路由。",
+    "description": "确定删除 {type} 本地路由规则 {number}？",
     "failed": "删除规则失败"
   }
 }

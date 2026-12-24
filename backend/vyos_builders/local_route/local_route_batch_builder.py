@@ -3,25 +3,26 @@ Local Route Batch Builder
 
 Provides all batch operations for VyOS local route policy configuration.
 Handles both IPv4 (local-route) and IPv6 (local-route6) rules. A rule node
-only one VyOS version has goes through ``_versioned_path`` and raises
+only one VyOS version has goes through ``_versioned`` and raises
 ``ValueError`` elsewhere. So does a value the lab refuses, or commits without
 installing a rule: an address of the other family, a number out of range, a
 protocol or table name the device does not route by.
 """
 
-from typing import Any, Dict, List, cast
+from typing import Any, Dict, cast
 
 from vyos_builders.base import BatchBuilder
 from vyos_builders.value_checks import address_or_prefix, number, vrf_name, word
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.local_route.local_route import SET_VRF, LocalRouteMapper
 
-# Lab syntax bounds, the same on 1.4 and 1.5. ``set table`` has no validator:
-# its bounds are the val_help ones.
+# Lab bounds, the same on 1.4 and 1.5. ``set table`` has no validator: its bounds
+# are the val_help ones. Protocol 0 passes set, but the rule then matches every
+# protocol.
 RANGES: Dict[str, Dict[str, int]] = {
     "rule": {"min": 1, "max": 32765},
     "fwmark": {"min": 1, "max": 2147483647},
-    "protocol": {"min": 0, "max": 255},
+    "protocol": {"min": 1, "max": 255},
     "port": {"min": 1, "max": 65535},
     "table": {"min": 1, "max": 200},
 }
@@ -48,8 +49,8 @@ class LocalRouteBatchBuilder(BatchBuilder):
     def m(self) -> LocalRouteMapper:
         return cast(LocalRouteMapper, self.mappers[self.mapper_key])
 
-    def _versioned_path(self, node: str, method: str, *args: Any) -> List[str]:
-        """Path for a rule node only one VyOS version has; ValueError elsewhere."""
+    def _versioned(self, node: str, method: str, *args: Any) -> Any:
+        """Mapper method of a rule node only one VyOS version has; ValueError elsewhere."""
         mapper = self.m
         mapper.require_node(node)
         return getattr(mapper, method)(*args)
@@ -76,7 +77,7 @@ class LocalRouteBatchBuilder(BatchBuilder):
             raise ValueError(f"{exc}, or {', '.join(names)}") from None
 
     def _vrf(self, value: str) -> str:
-        return vrf_name("set vrf", value, self.m.vrf_name_characters())
+        return vrf_name("set vrf", value, self._versioned(SET_VRF, "vrf_name_characters"))
 
     def restore_rule(self, rule_type: str, rule_number: int, tree: Any) -> "LocalRouteBatchBuilder":
         """Recreate a rule under a new number from its config subtree (reorder)."""
@@ -95,7 +96,7 @@ class LocalRouteBatchBuilder(BatchBuilder):
 
     def delete_local_route_rule(self, rule_number: int) -> "LocalRouteBatchBuilder":
         """Delete IPv4 local route rule."""
-        path = self.m.get_local_route_rule_path(rule_number)
+        path = self.m.get_local_route_rule(rule_number)
         return self.add_delete(path)
 
     # ========================================================================
@@ -268,15 +269,14 @@ class LocalRouteBatchBuilder(BatchBuilder):
         self, rule_number: int, vrf: str
     ) -> "LocalRouteBatchBuilder":
         """Set IPv4 rule VRF (VyOS 1.5+)."""
-        path = self._versioned_path(SET_VRF, "get_local_route_rule_set_vrf", rule_number, vrf)
-        self._vrf(vrf)
+        path = self._versioned(SET_VRF, "get_local_route_rule_set_vrf", rule_number, self._vrf(vrf))
         return self.add_set(path)
 
     def delete_local_route_rule_set_vrf(
         self, rule_number: int
     ) -> "LocalRouteBatchBuilder":
         """Delete IPv4 rule VRF."""
-        path = self._versioned_path(SET_VRF, "get_local_route_rule_set_vrf_path", rule_number)
+        path = self._versioned(SET_VRF, "get_local_route_rule_set_vrf_path", rule_number)
         return self.add_delete(path)
 
     # ========================================================================
@@ -290,7 +290,7 @@ class LocalRouteBatchBuilder(BatchBuilder):
 
     def delete_local_route6_rule(self, rule_number: int) -> "LocalRouteBatchBuilder":
         """Delete IPv6 local route rule."""
-        path = self.m.get_local_route6_rule_path(rule_number)
+        path = self.m.get_local_route6_rule(rule_number)
         return self.add_delete(path)
 
     # ========================================================================
@@ -463,15 +463,14 @@ class LocalRouteBatchBuilder(BatchBuilder):
         self, rule_number: int, vrf: str
     ) -> "LocalRouteBatchBuilder":
         """Set IPv6 rule VRF (VyOS 1.5+)."""
-        path = self._versioned_path(SET_VRF, "get_local_route6_rule_set_vrf", rule_number, vrf)
-        self._vrf(vrf)
+        path = self._versioned(SET_VRF, "get_local_route6_rule_set_vrf", rule_number, self._vrf(vrf))
         return self.add_set(path)
 
     def delete_local_route6_rule_set_vrf(
         self, rule_number: int
     ) -> "LocalRouteBatchBuilder":
         """Delete IPv6 rule VRF."""
-        path = self._versioned_path(SET_VRF, "get_local_route6_rule_set_vrf_path", rule_number)
+        path = self._versioned(SET_VRF, "get_local_route6_rule_set_vrf_path", rule_number)
         return self.add_delete(path)
 
     # ========================================================================
@@ -492,5 +491,5 @@ class LocalRouteBatchBuilder(BatchBuilder):
                 "protocols": list(mapper.protocol_values()),
                 "tables": list(mapper.table_values()),
             },
-            "ranges": RANGES,
+            "ranges": {name: dict(bounds) for name, bounds in RANGES.items()},
         }

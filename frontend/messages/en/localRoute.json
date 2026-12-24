@@ -26,9 +26,8 @@
   "modal": {
     "editTitle": "Edit {type} Local Route Rule #{number}",
     "createTitle": "Create {type} Local Route Rule",
-    "editDescription": "Update policy-based routing rule #{number}",
-    "createDescription": "Create a new policy-based routing rule for {type} traffic",
-    "ruleNumber": "Rule Number",
+    "editDescription": "Rule {number} of the {type} local route policy.",
+    "createDescription": "A new rule in the {type} local route policy.",
     "sourceAddresses": "Source Addresses/Prefixes",
     "destinationAddresses": "Destination Addresses/Prefixes",
     "exampleOr": "e.g., {first} or {second}",
@@ -36,7 +35,6 @@
     "sourcePort": "Source Port",
     "destinationPort": "Destination Port",
     "routingDestination": "Routing Destination",
-    "updateFailed": "Failed to update rule",
     "createFailed": "Failed to create rule"
   },
   "errors": {
@@ -57,7 +55,7 @@
   },
   "confirm": {
     "title": "Delete Local Route Rule",
-    "description": "Delete {type} local route rule {number}? Traffic matching it will no longer use policy-based routing.",
+    "description": "Delete {type} local route rule {number}?",
     "failed": "Failed to delete rule"
   }
 }

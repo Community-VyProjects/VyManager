@@ -13,7 +13,7 @@ import pytest
 
 from tests.dispatchable_ops import dispatchable_ops
 from tests.test_local_route_vrf_version_gate import BUILDER_CASES as VRF_CASES
-from vyos_builders.local_route.local_route_batch_builder import RANGES, LocalRouteBatchBuilder
+from vyos_builders.local_route.local_route_batch_builder import LocalRouteBatchBuilder
 from vyos_mappers.ip_protocols import IP_PROTOCOLS
 
 
@@ -184,7 +184,7 @@ def test_every_local_route_op_has_a_golden_case():
     assert set(names) == dispatchable_ops(LocalRouteBatchBuilder(version="1.5"))
 
 
-NOT_A_PROTOCOL = "is not a protocol name or a number from 0 to 255"
+NOT_A_PROTOCOL = "is not a protocol name or a number from 1 to 255"
 ADDRESS4 = "must be an IPv4 address, or an IPv4 prefix with no host bits set"
 ADDRESS6 = "must be an IPv6 address, or an IPv6 prefix with no host bits set"
 
@@ -196,6 +196,15 @@ REFUSED_BOTH_FAMILIES = [
     ("fwmark", "2147483648", "fwmark must be a number from 1 to 2147483647"),
     ("fwmark", "0x10", "fwmark must be a number from 1 to 2147483647"),
     ("fwmark", "\u0661", "fwmark must be a number from 1 to 2147483647"),
+    # A leading zero passes set, but ``ip rule`` reads octal: fwmark 010 matches mark 8.
+    ("fwmark", "010", "fwmark must be a number from 1 to 2147483647"),
+    ("source_port", "010", "source port must be a number from 1 to 65535"),
+    ("set_table", "010", "table must be a number from 1 to 200, or main"),
+    ("protocol", "06", f"protocol 06 {NOT_A_PROTOCOL}"),
+    # Protocol 0 commits, and the rule then matches every protocol.
+    ("protocol", "0", f"protocol 0 {NOT_A_PROTOCOL}"),
+    ("protocol", "ip", f"protocol ip {NOT_A_PROTOCOL}"),
+    ("protocol", "hopopt", f"protocol hopopt {NOT_A_PROTOCOL}"),
     ("protocol", "256", f"protocol 256 {NOT_A_PROTOCOL}"),
     ("protocol", "ethernet", f"protocol ethernet {NOT_A_PROTOCOL}"),
     # These commit, but ``ip rule`` refuses them and no rule is installed.
@@ -237,7 +246,7 @@ def test_refused_value_queues_nothing(method, value, error, version):
 
 
 ACCEPTED = [
-    *[("protocol", value) for value in (*IP_PROTOCOLS, "0", "6", "255")],
+    *[("protocol", value) for value in (*IP_PROTOCOLS[2:], "1", "6", "255")],
     *[("set_table", value) for value in ("main", "1", "200")],
     *[("fwmark", value) for value in ("1", "2147483647")],
     *[("source_port", value) for value in ("1", "65535")],
@@ -257,10 +266,3 @@ def test_accepted_ipv6_address_is_sent_as_given(value):
     builder = LocalRouteBatchBuilder(version="1.5")
     builder.set_local_route6_rule_destination(10, value)
     assert builder.get_operations()[0]["path"][-1] == value
-
-
-def test_capabilities_serve_the_ranges_the_checks_use():
-    capabilities = LocalRouteBatchBuilder(version="1.4").get_capabilities()
-    assert capabilities["ranges"] == RANGES
-    assert set(capabilities["values"]["protocols"]).isdisjoint({"all", "tcp_udp", "icmpv6"})
-    assert capabilities["values"]["tables"] == ["main"]

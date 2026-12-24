@@ -8,13 +8,17 @@ the subclass path method that defines it; ``versioned_nodes()`` is the set the
 device has.
 """
 
-from typing import Any, Dict, FrozenSet, List, Optional, Tuple
+from typing import Any, Dict, FrozenSet, List, Tuple
 
 from ..base import BaseFeatureMapper
 from ..ip_protocols import IP_PROTOCOLS
+from ..rule_tree import tree_set_paths
 
 # Rule type -> CLI node under ``policy``.
 FAMILIES: Dict[str, str] = {"ipv4": "local-route", "ipv6": "local-route6"}
+
+# Names of protocol 0, which the kernel reads as "any protocol".
+PROTOCOL_ZERO_NAMES: Tuple[str, ...] = ("ip", "hopopt")
 
 # ``set table`` takes this name beside a table number.
 TABLE_NAMES: Tuple[str, ...] = ("main",)
@@ -60,60 +64,33 @@ class LocalRouteMapper(BaseFeatureMapper):
         return rule_trees(full_config, FAMILIES[rule_type])
 
     def rule_tree_paths(self, rule_type: str, rule_number: int, tree: Any) -> List[List[str]]:
-        """Set paths that recreate a rule from its config subtree (reorder).
-
-        A value leaf is one path per value and an empty node is the path
-        itself, so every address and leaf the device holds is kept.
-        """
-        base = ["policy", FAMILIES[rule_type], "rule", str(rule_number)]
-        paths = [base]
-
-        def walk(prefix: List[str], node: Dict[str, Any]) -> None:
-            for key, value in node.items():
-                path = prefix + [str(key)]
-                if isinstance(value, dict):
-                    if value:
-                        walk(path, value)
-                    else:
-                        paths.append(path)
-                elif isinstance(value, list):
-                    paths.extend(path + [str(item)] for item in value)
-                elif value is not None:
-                    paths.append(path + [str(value)])
-
-        walk(base, tree if isinstance(tree, dict) else {})
-        return paths
+        """Set paths that recreate a rule from its config subtree (reorder)."""
+        base = self.get_local_route_rule(rule_number) if rule_type == "ipv4" else self.get_local_route6_rule(rule_number)
+        return tree_set_paths(base, tree)
 
     # ========================================================================
     # Value lists
     # ========================================================================
 
     def protocol_values(self) -> Tuple[str, ...]:
-        """Protocol names the device installs a rule for.
+        """Protocol names the device installs a matching rule for.
 
-        The ``ip-protocol`` validator also takes ``all``, ``tcp_udp``,
-        ``icmpv6`` and a negated name, but ``ip rule`` refuses them: the
-        commit succeeds and no rule is installed (1.4 and 1.5).
+        The ``ip-protocol`` validator takes more, and the commit succeeds, but
+        on 1.4 and 1.5 ``ip rule`` refuses ``all``, ``tcp_udp``, ``icmpv6`` and
+        a negated name, so no rule is installed, and reads ``ip`` and
+        ``hopopt`` (protocol 0) as no protocol match, so all traffic matches.
         """
-        return IP_PROTOCOLS
+        return tuple(name for name in IP_PROTOCOLS if name not in PROTOCOL_ZERO_NAMES)
 
     def table_values(self) -> Tuple[str, ...]:
         return TABLE_NAMES
-
-    def vrf_name_characters(self) -> Optional[str]:
-        """Character class of the lab ``vrf-name`` validator; None when it has none (1.4)."""
-        return None
 
     # ========================================================================
     # IPv4 Local Route - Rule Paths
     # ========================================================================
 
     def get_local_route_rule(self, rule_number: int) -> List[str]:
-        """Get command path for creating IPv4 local route rule."""
-        return ["policy", "local-route", "rule", str(rule_number)]
-
-    def get_local_route_rule_path(self, rule_number: int) -> List[str]:
-        """Get command path for IPv4 rule (for deletion)."""
+        """An IPv4 local route rule."""
         return ["policy", "local-route", "rule", str(rule_number)]
 
     # ========================================================================
@@ -231,11 +208,7 @@ class LocalRouteMapper(BaseFeatureMapper):
     # ========================================================================
 
     def get_local_route6_rule(self, rule_number: int) -> List[str]:
-        """Get command path for creating IPv6 local route rule."""
-        return ["policy", "local-route6", "rule", str(rule_number)]
-
-    def get_local_route6_rule_path(self, rule_number: int) -> List[str]:
-        """Get command path for IPv6 rule (for deletion)."""
+        """An IPv6 local route rule."""
         return ["policy", "local-route6", "rule", str(rule_number)]
 
     # ========================================================================

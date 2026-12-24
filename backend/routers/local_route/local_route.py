@@ -116,7 +116,7 @@ async def get_local_route_capabilities(http_request: Request):
     """
     Get feature capabilities based on device VyOS version.
 
-    Returns feature flags indicating which operations are supported.
+    Returns feature flags, value lists and numeric ranges.
     """
     # Check RBAC permission
     await require_read_permission(http_request, FeatureGroup.LOCAL_ROUTE)

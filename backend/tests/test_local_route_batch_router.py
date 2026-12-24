@@ -5,15 +5,12 @@ test_batch_off_event_loop.py). These tests check the config payload, the
 emitted ops, and the 400/422/500 paths.
 """
 
-import asyncio
 import inspect
-from typing import cast
 
 import pytest
-from fastapi import HTTPException, Request
+from fastapi import HTTPException
 
-from routers.operations.operations import get_feature_operations
-from tests.dispatchable_ops import dispatchable_ops
+from routers.operations.operations import _BUILDER_REGISTRY
 from tests.local_route_client import MODULE, local_route_client
 from vyos_builders.local_route.local_route_batch_builder import LocalRouteBatchBuilder
 from vyos_mappers.ip_protocols import IP_PROTOCOLS
@@ -51,11 +48,14 @@ def test_capabilities_return_flags_values_and_ranges(monkeypatch, version, vrf):
             "ipv6_local_route": {"supported": True},
             "vrf_support": {"supported": vrf},
         },
-        "values": {"protocols": list(IP_PROTOCOLS), "tables": ["main"]},
+        "values": {
+            "protocols": [name for name in IP_PROTOCOLS if name not in ("ip", "hopopt")],
+            "tables": ["main"],
+        },
         "ranges": {
             "rule": {"min": 1, "max": 32765},
             "fwmark": {"min": 1, "max": 2147483647},
-            "protocol": {"min": 0, "max": 255},
+            "protocol": {"min": 1, "max": 255},
             "port": {"min": 1, "max": 65535},
             "table": {"min": 1, "max": 200},
         },
@@ -241,7 +241,7 @@ def test_batch_unknown_op_is_400(client, rule_type):
 
 
 @pytest.mark.parametrize("rule_type", ["ipv4", "ipv6"])
-@pytest.mark.parametrize("op", ["clear", "_operations"])
+@pytest.mark.parametrize("op", ["clear", "_operations", "restore_rule"])
 def test_batch_internal_op_is_400(client, rule_type, op):
     test_client, executed = client
     resp = _batch(test_client, [{"op": op}], rule_type)
@@ -404,9 +404,6 @@ def test_reorder_rejected_commit_reports_failure(reorder_client, commit, status,
     assert len(executed) == 1
 
 
-def test_operations_vocabulary_names_the_rule_number():
-    """The handler binds rule_number to the first argument; the value is the other one."""
-    body = asyncio.run(get_feature_operations("local-route", cast(Request, None)))
-    assert body["subject_field"] == "rule_number"
-    listed = {row["op"] for row in body["operations"]}
-    assert listed == dispatchable_ops(LocalRouteBatchBuilder(version="1.5"))
+def test_operations_vocabulary_leaves_local_route_out():
+    """The batch takes rule_type and rule_number beside the ops, which the vocabulary cannot say."""
+    assert "local-route" not in _BUILDER_REGISTRY

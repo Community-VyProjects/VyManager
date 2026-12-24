@@ -30,7 +30,7 @@ const caps = (vrf: boolean): LocalRouteCapabilitiesResponse => ({
   ranges: {
     rule: { min: 1, max: 32765 },
     fwmark: { min: 1, max: 2147483647 },
-    protocol: { min: 0, max: 255 },
+    protocol: { min: 1, max: 255 },
     port: { min: 1, max: 65535 },
     table: { min: 1, max: 200 },
   },
@@ -176,7 +176,7 @@ describe("local route save check", () => {
 
   it("passes a complete rule", () => {
     assert.equal(problem({}), null);
-    assert.equal(problem({ source_addresses: [" 10.0.0.0/8 ", "10.0.0.1"], protocol: "0" }), null);
+    assert.equal(problem({ source_addresses: [" 10.0.0.0/8 ", "10.0.0.1"], protocol: "1" }), null);
     assert.equal(problem({ source_addresses: ["2001:db8::/32"] }, { type: "ipv6" }), null);
     assert.equal(problem({ target: "tableNumber", table: "200" }), null);
     assert.equal(problem({ target: "vrf", table: "", vrf: "default" }), null);
@@ -193,6 +193,7 @@ describe("local route save check", () => {
       [{ destination_addresses: ["nope"] }, "destinationInvalid", "destination_addresses"],
       [{ destination_port: "65536" }, "destinationPortRange", "destination_port"],
       [{ protocol: "256" }, "protocolRange", "protocol"],
+      [{ protocol: "0" }, "protocolRange", "protocol"],
       [{ protocol: "all" }, "protocolRange", "protocol"],
       [{ fwmark: "0x1" }, "fwmarkRange", "fwmark"],
       [{ protocol: "" }, "matchRequired", "match"],
@@ -201,10 +202,20 @@ describe("local route save check", () => {
       [{ target: "tableNumber", table: "201" }, "tableNumberRange", "table"],
       [{ target: "vrf", vrf: "" }, "vrfRequired", "vrf"],
     ];
+    const errors = ["en", "zh-CN"].map(
+      (locale) => JSON.parse(readFileSync(`${FRONTEND}/messages/${locale}/localRoute.json`, "utf8")).errors as Record<string, string>,
+    );
+    // A field label already names what a range is about; a wrong value typed there is on screen.
+    const UNNAMED = new Set(["sourcePortRange", "destinationPortRange", "protocolRange", "fwmarkRange", "tableNumberRange"]);
     for (const [patch, key, field] of cases) {
       const found = problem(patch);
       assert.equal(found?.problem, key, JSON.stringify(patch));
       assert.equal(PROBLEM_FIELD[found!.problem], field);
+      // Both texts name every value the check passes.
+      const params = Object.keys(found!.params).filter((name) => !(name === "value" && UNNAMED.has(key))).sort();
+      for (const texts of errors) {
+        assert.deepEqual([...new Set([...texts[key].matchAll(/\{(\w+)\}/g)].map((match) => match[1]))].sort(), params, key);
+      }
     }
     assert.deepEqual(new Set(cases.map(([, key]) => key)), new Set(Object.keys(PROBLEM_FIELD)));
   });
@@ -216,13 +227,10 @@ describe("local route save check", () => {
     assert.equal(problem({ protocol: "", source_addresses: [] }, { original: stored })?.problem, "matchRequired");
   });
 
-  it("has a text for every problem in both catalogs, with the values it names", () => {
+  it("has a text for every problem in both catalogs", () => {
     for (const locale of ["en", "zh-CN"]) {
       const { errors } = JSON.parse(readFileSync(`${FRONTEND}/messages/${locale}/localRoute.json`, "utf8"));
       assert.deepEqual(Object.keys(errors).sort(), Object.keys(PROBLEM_FIELD).sort(), locale);
-      for (const [key, text] of Object.entries(errors) as [string, string][]) {
-        if (key.endsWith("Range")) assert.ok(text.includes("{min}") && text.includes("{max}"), `${locale} ${key}`);
-      }
     }
   });
 });

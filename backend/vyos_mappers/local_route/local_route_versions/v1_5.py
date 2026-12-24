@@ -4,16 +4,17 @@
 do not re-check the node: the builder already called ``require_node``.
 """
 
-from typing import List, Optional
+from typing import List
 
-from ...route_map.route_map_versions.v1_5 import VRF_NAME_CHARACTERS_V1_5
+from ...vrf_names import VRF_NAME_CHARACTERS_V1_5
 from ..local_route import LocalRouteMapper
 
 
 class LocalRouteMapperV1_5(LocalRouteMapper):
     """VyOS 1.5 local route mapper."""
 
-    def vrf_name_characters(self) -> Optional[str]:
+    def vrf_name_characters(self) -> str:
+        """Character class of the lab ``vrf-name`` validator."""
         return VRF_NAME_CHARACTERS_V1_5
 
     def get_local_route_rule_set_vrf(self, rule_number: int, vrf: str) -> List[str]:

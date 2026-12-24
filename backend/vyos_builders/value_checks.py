@@ -81,14 +81,14 @@ def choice(label: str, value: str, allowed: tuple[str, ...]) -> str:
     return value
 
 
-# ASCII: a Unicode digit is not a number the lab takes.
-_DECIMAL = re.compile(r"\d{1,10}", re.ASCII)
+# ASCII digits with no leading zero: the lab takes `010`, but `ip` reads it as octal 8.
+_DECIMAL = re.compile(r"0|[1-9]\d{0,9}", re.ASCII)
 # Prefix length without a leading zero.
 _PREFIX_LENGTH = re.compile(r"0|[1-9]\d{0,2}", re.ASCII)
 
 
 def number(label: str, value: str, bounds: Mapping[str, int]) -> str:
-    """A plain decimal inside the inclusive ``min``/``max`` bounds."""
+    """A plain decimal (no leading zero) inside the inclusive ``min``/``max`` bounds."""
     if not _DECIMAL.fullmatch(value) or not bounds["min"] <= int(value) <= bounds["max"]:
         raise ValueError(f"{label} must be a number from {bounds['min']} to {bounds['max']}")
     return value
