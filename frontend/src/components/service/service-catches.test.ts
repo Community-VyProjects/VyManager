@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { describe, it } from "node:test";
+import ts from "typescript";
 
 // The API client throws plain objects, so a catch that reads `err.message` itself shows the
 // client's English on a transport failure; these service screens use caughtMessage instead. Their
@@ -232,13 +233,100 @@ describe("the DHCP relay dialogs", () => {
   });
 });
 
+/** The JSX elements of `node`, outermost first. */
+function jsxElements(node: ts.Node): (ts.JsxElement | ts.JsxSelfClosingElement)[] {
+  const found: (ts.JsxElement | ts.JsxSelfClosingElement)[] = [];
+  const walk = (child: ts.Node) => {
+    if (ts.isJsxElement(child) || ts.isJsxSelfClosingElement(child)) found.push(child);
+    ts.forEachChild(child, walk);
+  };
+  walk(node);
+  return found;
+}
+
+const tagOf = (element: ts.JsxElement | ts.JsxSelfClosingElement, source: ts.SourceFile) =>
+  (ts.isJsxElement(element) ? element.openingElement : element).tagName.getText(source);
+
+/** The attributes of a JSX element as source text, by name. */
+function attributesOf(element: ts.JsxElement | ts.JsxSelfClosingElement, source: ts.SourceFile) {
+  const attributes: Record<string, string> = {};
+  for (const attribute of (ts.isJsxElement(element) ? element.openingElement : element).attributes.properties) {
+    if (!ts.isJsxAttribute(attribute)) continue;
+    const value = attribute.initializer;
+    attributes[attribute.name.getText(source)] =
+      value && ts.isJsxExpression(value) ? (value.expression?.getText(source) ?? "") : (value?.getText(source) ?? "");
+  }
+  return attributes;
+}
+
 describe("the PPPoE and IPoE server pages", () => {
-  for (const name of ["pppoe-server", "ipoe-server"]) {
-    it(`refuse a user without read access once permissions are known: ${name}`, () => {
-      const page = readFileSync(`src/app/service/${name}/page.tsx`, "utf8");
-      assert.match(page, /canRead, canWrite, isLoading: permissionsLoading \} = usePermissions\(\);/);
-      const denied = page.indexOf("if (!hasRead && !permissionsLoading) {");
-      assert.ok(denied > 0 && denied < page.indexOf("if (!config) {"));
+  const pages = [
+    { name: "pppoe-server", gate: "PPPoEPageInner", screen: "PPPoEServerScreen", feature: "PPPOE", catalog: "pppoeServer" },
+    { name: "ipoe-server", gate: "IPoEPageInner", screen: "IPoEServerScreen", feature: "IPOE_SERVER", catalog: "ipoeServer" },
+  ];
+  for (const { name, gate, screen, feature, catalog } of pages) {
+    const text = readFileSync(`src/app/service/${name}/page.tsx`, "utf8");
+    const source = ts.createSourceFile("page.tsx", text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+    const functions = source.statements.filter(ts.isFunctionDeclaration);
+    const named = (wanted: string) => {
+      const found = functions.find((declaration) => declaration.name?.text === wanted);
+      assert.ok(found?.body, `${wanted} is a function of the page`);
+      return found;
+    };
+
+    it(`mount the screen only behind the read gate: ${name}`, () => {
+      const statements = named(gate).body!.statements;
+      const last = statements[statements.length - 1];
+      // The gate decides nothing itself: no branch, one return.
+      assert.ok(statements.slice(0, -1).every(ts.isVariableStatement));
+      assert.ok(ts.isReturnStatement(last) && last.expression);
+      const [outer, ...inner] = jsxElements(last.expression);
+      assert.equal(tagOf(outer, source), "ReadGate");
+      assert.deepEqual(attributesOf(outer, source), {
+        access: `readAccess(isLoading, canRead(FeatureGroup.${feature}), error)`,
+        error: "error",
+        loadingLabel: 't("loadingConfig")',
+        deniedTitle: 't("accessDenied")',
+        deniedText: 't("noPermission")',
+      });
+      assert.deepEqual(inner.map((element) => tagOf(element, source)), [screen]);
+      assert.deepEqual(attributesOf(inner[0], source), { hasWrite: `canWrite(FeatureGroup.${feature})` });
+      // Nothing else renders the screen, and the default export renders the gate.
+      const uses = jsxElements(source).filter((element) => tagOf(element, source) === screen);
+      assert.equal(uses.length, 1);
+      const exported = functions.find((declaration) =>
+        declaration.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.DefaultKeyword),
+      );
+      assert.ok(exported?.body);
+      assert.ok(jsxElements(exported.body).some((element) => tagOf(element, source) === gate));
+    });
+
+    it(`read permissions in the gate alone, so the screen holds no answer of its own: ${name}`, () => {
+      const calls = (declaration: ts.FunctionDeclaration) => {
+        const names: string[] = [];
+        const walk = (node: ts.Node) => {
+          if (ts.isCallExpression(node)) names.push(node.expression.getText(source));
+          ts.forEachChild(node, walk);
+        };
+        walk(declaration);
+        return names;
+      };
+      assert.equal(calls(named(gate)).filter((call) => call === "usePermissions").length, 1);
+      for (const declaration of functions) {
+        if (declaration.name?.text === gate) continue;
+        const made = calls(declaration);
+        assert.ok(!made.includes("usePermissions") && !made.includes("readAccess"), declaration.name?.text);
+      }
+    });
+
+    it(`name texts both catalogs have: ${name}`, () => {
+      for (const locale of ["en", "zh-CN"]) {
+        const messages = JSON.parse(readFileSync(`messages/${locale}/${catalog}.json`, "utf8"));
+        for (const key of ["loadingConfig", "accessDenied", "noPermission"]) {
+          assert.equal(typeof messages[key], "string", `${locale} ${key}`);
+          assert.notEqual(messages[key].trim(), "");
+        }
+      }
     });
   }
 });

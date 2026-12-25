@@ -6,6 +6,7 @@ import { useState, useEffect, useCallback, useRef, Suspense, useMemo, type React
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { AppLayout } from "@/components/layout/AppLayout";
+import { ReadGate } from "@/components/layout/ReadGate";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card } from "@/components/ui/card";
@@ -72,6 +73,7 @@ import {
 } from "@/lib/api/pppoe-server";
 import { caughtMessage } from "@/lib/api-error";
 import { fromNamedListValue, toNamedListValue } from "@/lib/named-list-select-options";
+import { readAccess } from "@/hooks/permissions-state";
 import { usePermissions } from "@/hooks/usePermissions";
 import { useDashboardSSE } from "@/hooks/useDashboardSSE";
 import { FeatureGroup } from "@/lib/api/user-management";
@@ -197,14 +199,12 @@ function nextSessionData(previous: SessionData, response: PPPoESessionsResponse,
   return { sessions, total: response.total, counters, history };
 }
 
-function PPPoEPageInner() {
+/** The screen, mounted by the read gate only while the user may read PPPoE. */
+function PPPoEServerScreen({ hasWrite }: { hasWrite: boolean }) {
   const t = useTranslations("pppoeServer");
   const ts = useTranslations("pppoeServerSettings");
   const tc = useTranslations("common");
   const searchParams = useSearchParams();
-  const { canRead, canWrite, isLoading: permissionsLoading } = usePermissions();
-  const hasRead = canRead(FeatureGroup.PPPOE);
-  const hasWrite = canWrite(FeatureGroup.PPPOE);
 
   // `loading` covers the first load and Retry; `refreshing` covers the reload
   // after a save, so open dialogs stay mounted while it runs.
@@ -408,7 +408,7 @@ function PPPoEPageInner() {
     }
   };
 
-  const liveSessions = hasRead && !sessionPaused;
+  const liveSessions = !sessionPaused;
   const { data: sessionStream, channelErrors, channelErrorSeq, status: sessionStreamStatus } = useDashboardSSE({
     interests: ["pppoe-sessions"],
     enabled: liveSessions,
@@ -433,10 +433,9 @@ function PPPoEPageInner() {
   };
 
   useEffect(() => {
-    if (!hasRead) return;
     void loadData(false);
     void loadSessionLabels();
-  }, [hasRead, loadData, loadSessionLabels]);
+  }, [loadData, loadSessionLabels]);
 
   // Number each stream change while rendering (no effect): a new error event
   // (even with the same text) or a new payload takes the next sequence number,
@@ -587,21 +586,6 @@ function PPPoEPageInner() {
   const labelOf = (labels: Record<string, string>, value: string | null | undefined) =>
     value ? labels[value] ?? value : value;
   const vlanMonSupported = capabilities?.features.vlan_mon ?? false;
-
-  // While permissions load, `!config` below shows the loading spinner.
-  if (!hasRead && !permissionsLoading) {
-    return (
-      <AppLayout>
-        <div className="flex items-center justify-center h-[calc(100vh-200px)]">
-          <div className="text-center space-y-4">
-            <Lock className="h-12 w-12 text-muted-foreground mx-auto" />
-            <p className="text-lg font-medium">{t("accessDenied")}</p>
-            <p className="text-sm text-muted-foreground">{t("noPermission")}</p>
-          </div>
-        </div>
-      </AppLayout>
-    );
-  }
 
   if (!config) {
     return (
@@ -1835,6 +1819,23 @@ function EmptyState({ icon: Icon, label }: { icon: React.ComponentType<{ classNa
       <Icon className="h-12 w-12 text-muted-foreground/30 mx-auto mb-4" />
       <p className="text-muted-foreground">{label}</p>
     </div>
+  );
+}
+
+/** Permissions decide whether the screen mounts, so it never shows what an earlier router answered. */
+function PPPoEPageInner() {
+  const t = useTranslations("pppoeServer");
+  const { canRead, canWrite, isLoading, error } = usePermissions();
+  return (
+    <ReadGate
+      access={readAccess(isLoading, canRead(FeatureGroup.PPPOE), error)}
+      error={error}
+      loadingLabel={t("loadingConfig")}
+      deniedTitle={t("accessDenied")}
+      deniedText={t("noPermission")}
+    >
+      <PPPoEServerScreen hasWrite={canWrite(FeatureGroup.PPPOE)} />
+    </ReadGate>
   );
 }
 

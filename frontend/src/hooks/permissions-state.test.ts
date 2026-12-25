@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
-import { NO_PERMISSIONS, permissionsAfterFailure, permissionsShown, type PermissionsState } from "./permissions-state";
+import {
+  NO_PERMISSIONS,
+  permissionsAfterFailure,
+  permissionsShown,
+  readAccess,
+  type PermissionsState,
+} from "./permissions-state";
 
 const routerA: PermissionsState = {
   answeredFor: "router-a",
@@ -91,5 +98,40 @@ describe("what the hook answers with", () => {
       isLoading: false,
       error: { key: "fetchFailed" },
     });
+  });
+});
+
+describe("what a page behind a read permission shows", () => {
+  it("waits while the read runs, whatever the last answer said", () => {
+    assert.equal(readAccess(true, false, null), "loading");
+    assert.equal(readAccess(true, true, null), "loading");
+    assert.equal(readAccess(true, false, "Refused"), "loading");
+  });
+
+  it("opens with the permission, also when a later read for the same instance failed", () => {
+    assert.equal(readAccess(false, true, null), "granted");
+    assert.equal(readAccess(false, true, "Backend down"), "granted");
+  });
+
+  it("refuses only when an answered read lacks the permission", () => {
+    assert.equal(readAccess(false, false, null), "denied");
+  });
+
+  it("reports a failed read as a failure, not as a refusal", () => {
+    assert.equal(readAccess(false, false, "Backend down"), "failed");
+  });
+
+  it("is what the read gate renders: the page for a grant, else one view per answer", () => {
+    const gate = readFileSync("src/components/layout/ReadGate.tsx", "utf8").replace(/\/\*[\s\S]*?\*\/|\/\/.*/g, "");
+    const body = gate.slice(gate.indexOf("export function ReadGate"));
+    // The page is returned for a grant before anything else, and nowhere else.
+    assert.match(body, /^export function ReadGate\([^)]*\) \{\n\s*if \(access === "granted"\) return children;\n/);
+    assert.equal(body.match(/\bchildren\b/g)?.length, 2);
+    assert.match(body, /\{access === "loading" && \(/);
+    assert.match(body, /\{access === "failed" && <FormErrorLine message=\{error\} \/>\}/);
+    assert.match(body, /\{access === "denied" && \(/);
+    assert.match(body, /\{deniedTitle\}/);
+    assert.match(body, /\{deniedText\}/);
+    assert.match(body, /\{loadingLabel\}/);
   });
 });
