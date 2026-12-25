@@ -44,5 +44,13 @@
     "searchPlaceholder": "Search countries...",
     "noResults": "No countries found",
     "remove": "Remove {country}"
+  },
+  "separators": {
+    "loadFailed": "Failed to load the separators",
+    "moveFailed": "Failed to move the separator",
+    "renumberFailed": "The rules were saved, but the separators could not be moved with them: {error}",
+    "deleteTitle": "Delete Separator",
+    "deleteQuestion": "Delete the separator {label}?",
+    "deleteFailed": "Failed to delete the separator"
   }
 }

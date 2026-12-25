@@ -1,6 +1,6 @@
 import { haService } from "@/lib/api/high-availability";
 import { firewallGlobalOptionsService } from "@/lib/api/firewall-global-options";
-import { firewallIPv6Service } from "@/lib/api/firewall-ipv6";
+import { firewallIPv6Service } from "@/lib/api/firewall-family";
 import { flowtablesService } from "@/lib/api/firewall-flowtables";
 import { accessListService } from "@/lib/api/access-list";
 import { prefixListService } from "@/lib/api/prefix-list";

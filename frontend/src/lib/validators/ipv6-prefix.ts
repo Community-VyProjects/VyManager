@@ -1,4 +1,4 @@
-import { ipv6Groups } from "./ipv6-address";
+import { ipv6Groups, isIPv6Address } from "./ipv6-address";
 
 /**
  * An `ipv6net` value the VyOS `ipv6-prefix` validator accepts: an IPv6 address as `ipv6Groups`
@@ -16,4 +16,13 @@ export function isIPv6Prefix(value: string): boolean {
     const hostMask = kept === 16 ? 0 : 0xffff >> kept;
     return (group & hostMask) === 0;
   });
+}
+
+/**
+ * An IPv6 address with a prefix length, host bits allowed (`2001:db8::1/64`), as the firewall address
+ * leaves take it. A padded length (`/064`) is refused.
+ */
+export function isIPv6WithLength(value: string): boolean {
+  const [address, length, ...rest] = value.split("/");
+  return rest.length === 0 && /^(0|[1-9]\d{0,2})$/.test(length ?? "") && Number(length) <= 128 && isIPv6Address(address);
 }

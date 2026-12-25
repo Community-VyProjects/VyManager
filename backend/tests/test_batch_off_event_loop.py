@@ -70,6 +70,8 @@ REMAINING_OFFLOADED = [
 # Firewall family batch and reorder. Ids include the path so batch_configure
 # does not collide with the same handler name in other files.
 FIREWALL_FAMILY_OFFLOADED = [
+    ("get_config", "routers/firewall/family.py", "get_full_config", 1),
+    ("reorder_rules", "routers/firewall/family.py", "get_full_config", 1),
     ("batch_configure", "routers/firewall/family.py", "execute_batch", 1),
     ("reorder_rules", "routers/firewall/family.py", "execute_batch", 1),
 ]

@@ -438,7 +438,7 @@ def _rule_operations(
     for number, (action, description) in enumerate(actions, first):
         builder.set_rule_description(CHAIN, number, description)
         builder.set_rule_action(CHAIN, number, action)
-        builder.set_rule_inbound_interface(CHAIN, number, limit.interface)
+        builder.set_rule_inbound_interface_name(CHAIN, number, limit.interface)
         builder.set_rule_protocol(CHAIN, number, "tcp")
         builder.set_rule_destination_port(CHAIN, number, ",".join(ports))
         if action == "accept":

@@ -11,7 +11,8 @@ import { descriptionIssue, type DescriptionProblemKey } from "../validators/desc
 import { isIPAddress } from "../validators/ip-address";
 import { isIPv4Range } from "../validators/ipv4-address";
 import { isIPv4Prefix } from "../validators/ipv4-prefix";
-import { isIPv6Address, isIPv6Range } from "../validators/ipv6-address";
+import { isIPv6Range } from "../validators/ipv6-address";
+import { isIPv6WithLength } from "../validators/ipv6-prefix";
 import { isMacAddress } from "../validators/mac-address";
 import { inRange, type NumberRange } from "../validators/number-range";
 import { isPortMulti } from "../validators/port-multi";
@@ -593,13 +594,6 @@ export function rangedValueValid(field: RangedField, raw: string): boolean {
 /** `value` without a leading `!` (match everything else). */
 function withoutNegation(value: string): string {
   return value.startsWith("!") ? value.slice(1) : value;
-}
-
-/** An IPv6 address with a prefix length. The leaf takes one with host bits set (`2001:db8::1/64`). */
-function isIPv6WithLength(value: string): boolean {
-  const [address, length, ...rest] = value.split("/");
-  // No padded length: the lab refuses `/064`.
-  return rest.length === 0 && /^(0|[1-9]\d{0,2})$/.test(length ?? "") && Number(length) <= 128 && isIPv6Address(address);
 }
 
 /** Lab `source|destination address`: an address, prefix or range of either family, with an optional `!`. */

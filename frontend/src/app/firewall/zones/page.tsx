@@ -26,7 +26,6 @@ import {
   GripVertical,
   ArrowUpDown,
   ArrowRight,
-  Globe,
   SlidersHorizontal,
 } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
@@ -34,13 +33,22 @@ import { useState, useEffect, useCallback, type CSSProperties, type ReactNode } 
 import { useTranslations } from "next-intl";
 import { firewallZonesService, resolveChainName } from "@/lib/api/firewall-zones";
 import { firewallGroupsService, type FirewallGroup } from "@/lib/api/firewall-groups";
-import { firewallIPv4Service } from "@/lib/api/firewall-ipv4";
-import { firewallIPv6Service } from "@/lib/api/firewall-ipv6";
+import {
+  firewallIPv4Service,
+  firewallIPv6Service,
+  firewallService,
+  reorderMoves,
+  ruleMatches,
+  type FirewallCapabilitiesResponse,
+  type FirewallConfigResponse,
+  type FirewallFamily,
+  type FirewallRule,
+} from "@/lib/api/firewall-family";
+import { allFirewallGroups } from "@/lib/api/firewall-groups-save-ops";
+import { hasNode, nodeValue } from "@/lib/api/firewall-rule-save-ops";
 import { findFirewallCounter, showService, type FirewallRuleCounter } from "@/lib/api/show";
 import type { FirewallZone, ZonesCapabilities } from "@/lib/api/types/firewall-zones";
-import type { FirewallConfigResponse, FirewallRule, FirewallCapabilitiesResponse } from "@/lib/api/firewall-ipv4";
-import type { ApiError } from "@/lib/types/api";
-import { failedSaveMessage } from "@/lib/failed-save-message";
+import { caughtMessage } from "@/lib/api-error";
 import { RefusedReads } from "@/lib/refused-reads";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { CreateZoneModal } from "@/components/firewall/zones/CreateZoneModal";
@@ -51,11 +59,12 @@ import { SeparatorBar, separatorDragId } from "@/components/firewall/SeparatorBa
 import { SeparatorDivider } from "@/components/firewall/SeparatorDivider";
 import { SeparatorInsertZone } from "@/components/firewall/SeparatorInsertZone";
 import { SeparatorModal } from "@/components/firewall/SeparatorModal";
-import {
-  firewallSeparatorsService,
-  type FirewallSeparator,
-  type SeparatorFamily,
-} from "@/lib/api/firewall-separators";
+import { ActionBadge, RuleAddressMatch, RulePortMatch } from "@/components/firewall/RuleMatchCells";
+import { useFirewallSeparators } from "@/components/firewall/use-firewall-separators";
+import { PageConfirmDialog } from "@/components/ui/page-confirm-dialog";
+import type { FirewallSeparator, RuleRenumber, SeparatorFamily } from "@/lib/api/firewall-separators";
+import { chainSeparators, droppedPosition, withSeparators, type OrderedEntry } from "@/lib/firewall-separator-order";
+import { ruleDragAccessibility } from "@/lib/rule-drag-accessibility";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { cn } from "@/lib/utils";
@@ -94,8 +103,12 @@ const POLICY_COLUMNS = 13;
 /** The pair and chain a row belongs to (one ruleset can back several pairs). */
 const pairChainKey = (row: PolicyRow) => `${row.sourceZone}>${row.destZone}>${row.chainName}`;
 
-/** Drag/row id; ends in `-<rule number>`, which the separator drop reads back. */
+/** Drag/row id. */
 const rowId = (row: PolicyRow) => `${pairChainKey(row)}-${row.rule.rule_number}`;
+
+const ruleNumberOf = (row: PolicyRow) => row.rule.rule_number;
+const dragIdFor = (entry: OrderedEntry<PolicyRow>): string =>
+  entry.kind === "separator" ? separatorDragId(entry.separator.id) : rowId(entry.rule);
 
 // ============================================================================
 // Sortable row wrapper for drag-and-drop reordering
@@ -127,131 +140,16 @@ function SortableRuleRow({
     transform,
     transition,
     isDragging,
-  } = useSortable({ id });
+  } = useSortable({ id, attributes: { roleDescription: tc("ruleDrag.roleDescription") } });
 
   const style: CSSProperties = {
     transform: CSS.Transform.toString(transform),
     transition,
   };
 
-  function getGroupMembers(name: string): string[] {
-    const cleanName = name.startsWith("!") ? name.substring(1) : name;
-    return groups.find((g) => g.name === cleanName)?.members ?? [];
-  }
-
-  type AddrObj = { address?: string | null; group?: Record<string, string> | null; geoip?: { country_code?: string[] | null; inverse_match?: boolean | null } | null; mac_address?: string | null } | null | undefined;
-  type PortObj = { port?: string | null; group?: Record<string, string> | null } | null | undefined;
-
-  function renderAddr(obj: AddrObj) {
-    if (!obj) return <span className="text-muted-foreground">{t("rulePanel.modes.any")}</span>;
-    const nonPortGroups = obj.group ? Object.entries(obj.group).filter(([k]) => k !== "port-group") : [];
-    const hasContent = obj.address || nonPortGroups.length > 0 || (obj.geoip?.country_code?.length ?? 0) > 0 || obj.mac_address;
-    if (!hasContent) return <span className="text-muted-foreground">{t("rulePanel.modes.any")}</span>;
-    return (
-      <div className="flex flex-col gap-1">
-        {obj.address && (
-          <code className="text-xs bg-muted/50 px-1.5 py-0.5 rounded font-mono">{obj.address}</code>
-        )}
-        {obj.mac_address && (
-          <code className="text-xs bg-muted/50 px-1.5 py-0.5 rounded font-mono">{obj.mac_address}</code>
-        )}
-        {nonPortGroups.map(([, name]) => {
-          const inverted = name.startsWith("!");
-          const displayName = inverted ? name.substring(1) : name;
-          const members = getGroupMembers(name);
-          return (
-            <Tooltip key={name}>
-              <TooltipTrigger asChild>
-                <Badge variant="outline" className={cn("text-xs cursor-help w-fit", inverted && "bg-orange-500/10 text-orange-500 border-orange-500/20")}>
-                  {inverted && "!"}{displayName}
-                </Badge>
-              </TooltipTrigger>
-              <TooltipContent>
-                <div className="max-w-xs">
-                  <p className="font-semibold text-xs mb-2">{inverted ? t("table.notGroup", { name: displayName }) : displayName}</p>
-                  {members.length > 0 ? (
-                    <div className="flex flex-wrap gap-1 max-h-40 overflow-y-auto">
-                      {members.map((m, i) => (
-                        <code key={i} className="text-xs font-mono px-1.5 py-0.5 rounded bg-muted/60 whitespace-nowrap">{m}</code>
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="text-xs text-muted-foreground">{t("table.noMembers")}</p>
-                  )}
-                </div>
-              </TooltipContent>
-            </Tooltip>
-          );
-        })}
-        {(obj.geoip?.country_code?.length ?? 0) > 0 && (
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Badge
-                variant="outline"
-                className={cn(
-                  "text-xs cursor-help gap-1 w-fit",
-                  obj.geoip!.inverse_match
-                    ? "bg-orange-500/10 text-orange-500 border-orange-500/20"
-                    : "bg-purple-500/10 text-purple-500 border-purple-500/20"
-                )}
-              >
-                <Globe className="h-3 w-3" />
-                {obj.geoip!.inverse_match && "!"}
-                {obj.geoip!.country_code!.length === 1
-                  ? obj.geoip!.country_code![0].toUpperCase()
-                  : t("table.countriesCount", { count: obj.geoip!.country_code!.length })}
-              </Badge>
-            </TooltipTrigger>
-            <TooltipContent>
-              <div className="max-w-xs">
-                <p className="font-semibold text-xs mb-2">{obj.geoip!.inverse_match ? t("table.excludedCountries") : t("table.countries")}</p>
-                <div className="flex flex-wrap gap-1 max-h-40 overflow-y-auto">
-                  {obj.geoip!.country_code!.map((c, i) => (
-                    <code key={i} className="text-xs font-mono px-1.5 py-0.5 rounded bg-muted/60 whitespace-nowrap">{c.toUpperCase()}</code>
-                  ))}
-                </div>
-              </div>
-            </TooltipContent>
-          </Tooltip>
-        )}
-      </div>
-    );
-  }
-
-  function renderPort(obj: PortObj) {
-    if (!obj) return <span className="text-muted-foreground">{t("rulePanel.modes.any")}</span>;
-    if (obj.port) return <span className="font-mono text-xs">{obj.port}</span>;
-    if (obj.group?.["port-group"]) {
-      const name = obj.group["port-group"];
-      const inverted = name.startsWith("!");
-      const displayName = inverted ? name.substring(1) : name;
-      const members = getGroupMembers(name);
-      return (
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Badge variant="outline" className={cn("text-xs cursor-help", inverted ? "bg-orange-500/10 text-orange-500 border-orange-500/20" : "bg-blue-500/10 text-blue-500 border-blue-500/20")}>
-              {inverted && "!"}{displayName}
-            </Badge>
-          </TooltipTrigger>
-          <TooltipContent>
-            <div className="max-w-xs">
-              <p className="font-semibold text-xs mb-2">{inverted ? t("table.notGroup", { name: displayName }) : displayName}</p>
-              {members.length > 0 ? (
-                <div className="flex flex-wrap gap-1 max-h-40 overflow-y-auto">
-                  {members.map((m, i) => (
-                    <code key={i} className="text-xs font-mono px-1.5 py-0.5 rounded bg-muted/60 whitespace-nowrap">{m}</code>
-                  ))}
-                </div>
-              ) : (
-                <p className="text-xs text-muted-foreground">{t("table.noPorts")}</p>
-              )}
-            </div>
-          </TooltipContent>
-        </Tooltip>
-      );
-    }
-    return <span className="text-muted-foreground">{t("rulePanel.modes.any")}</span>;
-  }
+  const { nodes } = row.rule;
+  const disabled = hasNode(nodes, "disable");
+  const match = { nodes, family: row.ipVersion === "IPv4" ? "ipv4" : "ipv6", groups } as const;
 
   return (
     <TableRow
@@ -259,7 +157,7 @@ function SortableRuleRow({
       style={style}
       className={cn(
         "group text-xs",
-        row.rule.disable && "opacity-50",
+        disabled && "opacity-50",
         !isReordering && "cursor-pointer hover:bg-muted/50",
         isDragging && "opacity-40 bg-primary/5"
       )}
@@ -268,7 +166,7 @@ function SortableRuleRow({
       {/* Drag handle (only in reorder mode) */}
       <TableCell className="w-8 px-2">
         {isReordering ? (
-          <div {...attributes} {...listeners} className="cursor-grab active:cursor-grabbing p-1">
+          <div {...attributes} {...listeners} aria-label={t("table.ruleNumber", { number: String(row.rule.rule_number) })} className="cursor-grab active:cursor-grabbing p-1">
             <GripVertical className="h-3.5 w-3.5 text-muted-foreground" />
           </div>
         ) : (
@@ -279,7 +177,7 @@ function SortableRuleRow({
       <TableCell className="font-mono text-muted-foreground">
         <div className="flex items-center gap-1">
           <span className="w-3 shrink-0 flex items-center justify-center">
-            {row.rule.disable && (
+            {disabled && (
               <Tooltip>
                 <TooltipTrigger asChild>
                   <Ban className="h-3 w-3 text-muted-foreground" />
@@ -297,8 +195,8 @@ function SortableRuleRow({
             <TooltipContent>
               {counter ? (
                 <div className="text-xs tabular-nums">
-                  <div>{t("table.packets", { count: counter.packets.toLocaleString() })}</div>
-                  <div>{t("table.bytes", { count: counter.bytes.toLocaleString() })}</div>
+                  <div>{t("table.packets", { count: counter.packets })}</div>
+                  <div>{t("table.bytes", { count: counter.bytes })}</div>
                 </div>
               ) : (
                 <span className="text-xs">{t("table.noLiveCounters")}</span>
@@ -309,43 +207,32 @@ function SortableRuleRow({
       </TableCell>
 
       <TableCell className="max-w-28 truncate">
-        {row.rule.description ?? ""}
+        {nodeValue(nodes, "description")}
       </TableCell>
 
       <TableCell>
-        <Badge
-          variant="outline"
-          className={cn(
-            "uppercase text-xs",
-            row.rule.action === "accept" && "bg-green-500/10 text-green-500 border-green-500/20",
-            row.rule.action === "drop" && "bg-red-500/10 text-red-500 border-red-500/20",
-            row.rule.action === "reject" && "bg-orange-500/10 text-orange-500 border-orange-500/20",
-            row.rule.action === "jump" && "bg-blue-500/10 text-blue-500 border-blue-500/20"
-          )}
-        >
-          {row.rule.action ?? "—"}
-        </Badge>
+        <ActionBadge action={nodeValue(nodes, "action")} target={nodeValue(nodes, "jump-target")} />
       </TableCell>
 
       <TableCell>
         <Badge variant="secondary" className="text-[10px]">{row.ipVersion}</Badge>
       </TableCell>
 
-      <TableCell className="font-mono">{row.rule.protocol ?? t("rulePanel.modes.any")}</TableCell>
+      <TableCell className="font-mono">{nodeValue(nodes, "protocol") || t("table.any")}</TableCell>
 
       <TableCell>
         <Badge variant="outline" className="font-mono text-[10px]">{row.sourceZone}</Badge>
       </TableCell>
 
-      <TableCell>{renderAddr(row.rule.source)}</TableCell>
-      <TableCell>{renderPort(row.rule.source)}</TableCell>
+      <TableCell><RuleAddressMatch side="source" {...match} /></TableCell>
+      <TableCell><RulePortMatch side="source" {...match} /></TableCell>
 
       <TableCell>
         <Badge variant="outline" className="font-mono text-[10px]">{row.destZone}</Badge>
       </TableCell>
 
-      <TableCell>{renderAddr(row.rule.destination)}</TableCell>
-      <TableCell>{renderPort(row.rule.destination)}</TableCell>
+      <TableCell><RuleAddressMatch side="destination" {...match} /></TableCell>
+      <TableCell><RulePortMatch side="destination" {...match} /></TableCell>
 
       {/* Actions */}
       <TableCell>
@@ -355,7 +242,8 @@ function SortableRuleRow({
               variant="ghost"
               size="icon"
               className="h-7 w-7"
-              onClick={(e) => { e.stopPropagation(); onClone?.(e); }}
+              onClick={(e) => { e.stopPropagation(); onClone(e); }}
+              aria-label={t("rulePanel.cloneTitle", { number: String(row.rule.rule_number) })}
             >
               <Copy className="h-3.5 w-3.5" />
             </Button>
@@ -457,7 +345,7 @@ export default function FirewallZonesPage() {
   const [capabilities, setCapabilities] = useState<ZonesCapabilities | null>(null);
   const [ipv4Config, setIpv4Config] = useState<FirewallConfigResponse | null>(null);
   const [ipv6Config, setIpv6Config] = useState<FirewallConfigResponse | null>(null);
-  const [firewallCaps, setFirewallCaps] = useState<FirewallCapabilitiesResponse | null>(null);
+  const [firewallCaps, setFirewallCaps] = useState<Partial<Record<FirewallFamily, FirewallCapabilitiesResponse | null>>>({});
   const [groups, setGroups] = useState<FirewallGroup[]>([]);
   const [ruleCounters, setRuleCounters] = useState<FirewallRuleCounter[]>([]);
   const [loading, setLoading] = useState(true);
@@ -493,7 +381,10 @@ export default function FirewallZonesPage() {
 
   // Coloured separators (UI-only metadata, shared per instance). On this page a
   // separator's chain is the custom chain backing a zone-pair.
-  const [separators, setSeparators] = useState<FirewallSeparator[]>([]);
+  const { separators, setSeparators, load: loadSeparators, move: moveSeparator, renumber, deleteAction } =
+    useFirewallSeparators(setError);
+  const [deletingSeparator, setDeletingSeparator] = useState<FirewallSeparator | null>(null);
+  const [deleteSeparatorOpen, setDeleteSeparatorOpen] = useState(false);
   const [separatorModalOpen, setSeparatorModalOpen] = useState(false);
   const [editingSeparator, setEditingSeparator] = useState<FirewallSeparator | null>(null);
   const [separatorAnchor, setSeparatorAnchor] = useState<number | null>(null);
@@ -509,47 +400,33 @@ export default function FirewallZonesPage() {
     setLoading(true);
     setError(null);
     try {
-      // Rulesets, groups and separators sit under other permissions: a refused
+      // Rulesets and groups sit under other permissions: a refused
       // read leaves that part empty instead of failing the zones page.
-      const reads = new RefusedReads<"policies" | "groups" | "separators">();
-      const [caps, zonesData, v4, v6, fwCaps, groupsData, seps, stats] = await Promise.all([
+      const reads = new RefusedReads<"policies" | "groups">();
+      const [caps, zonesData, v4, v6, caps4, caps6, groupsData, stats] = await Promise.all([
         firewallZonesService.getCapabilities(),
         firewallZonesService.getConfig(refresh),
         reads.read("policies", firewallIPv4Service.getConfig(refresh)),
         reads.read("policies", firewallIPv6Service.getConfig(refresh)),
         reads.read("policies", firewallIPv4Service.getCapabilities()),
+        reads.read("policies", firewallIPv6Service.getCapabilities()),
         reads.read("groups", firewallGroupsService.getConfig(refresh)),
-        reads.read("separators", firewallSeparatorsService.list()),
         showService.getFirewallStatistics().catch(() => ({ rules: [] as FirewallRuleCounter[] })),
+        loadSeparators(),
       ]);
       setCapabilities(caps);
       setZones(zonesData.zones);
       setIpv4Config(v4);
       setIpv6Config(v6);
-      setFirewallCaps(fwCaps);
+      setFirewallCaps({ ipv4: caps4, ipv6: caps6 });
       setRuleCounters(stats.rules);
-      setSeparators(seps ?? []);
-      setGroups(
-        groupsData
-          ? [
-              ...groupsData.address_groups,
-              ...groupsData.ipv6_address_groups,
-              ...groupsData.network_groups,
-              ...groupsData.ipv6_network_groups,
-              ...groupsData.port_groups,
-              ...groupsData.interface_groups,
-              ...groupsData.mac_groups,
-              ...groupsData.domain_groups,
-              ...groupsData.remote_groups,
-            ]
-          : []
-      );
+      setGroups(groupsData ? allFirewallGroups(groupsData) : []);
     } catch (err) {
-      setError((err as ApiError).message || t("page.loadFailed"));
+      setError(caughtMessage(err, t("page.loadFailed")));
     } finally {
       setLoading(false);
     }
-  }, [t]);
+  }, [t, loadSeparators]);
 
   useEffect(() => {
     loadData();
@@ -578,17 +455,14 @@ export default function FirewallZonesPage() {
   const ipv4Rulesets = ipv4Config?.custom_chains.map((c) => c.name) ?? [];
   const ipv6Rulesets = ipv6Config?.custom_chains.map((c) => c.name) ?? [];
 
-  const getChainRules = useCallback(
-    (chainName: string, ver: "ipv4" | "ipv6"): FirewallRule[] => {
-      const config = ver === "ipv4" ? ipv4Config : ipv6Config;
-      return config?.custom_chains.find((c) => c.name === chainName)?.rules ?? [];
-    },
-    [ipv4Config, ipv6Config]
-  );
+  const getChainRules = (chainName: string): FirewallRule[] => {
+    const config = ipVersion === "ipv4" ? ipv4Config : ipv6Config;
+    return config?.custom_chains.find((c) => c.name === chainName)?.rules ?? [];
+  };
 
   // ── Policy table construction ─────────────────────────────────────────────
 
-  const buildPolicyRows = useCallback((): PolicyRow[] => {
+  const buildPolicyRows = (query: string): PolicyRow[] => {
     const rows: PolicyRow[] = [];
     const showIpv4 = ipVersion === "ipv4";
     const showIpv6 = ipVersion === "ipv6";
@@ -635,19 +509,18 @@ export default function FirewallZonesPage() {
         (r) => r.sourceZone === selectedPair.source && r.destZone === selectedPair.dest
       );
     }
-    if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase();
+    if (query.trim()) {
+      const q = query.trim().toLowerCase();
       filtered = filtered.filter(
         (r) =>
-          r.rule.description?.toLowerCase().includes(q) ||
+          ruleMatches(r.rule, q) ||
           r.chainName.toLowerCase().includes(q) ||
           r.sourceZone.toLowerCase().includes(q) ||
-          r.destZone.toLowerCase().includes(q) ||
-          String(r.rule.rule_number).includes(q)
+          r.destZone.toLowerCase().includes(q)
       );
     }
     return filtered;
-  }, [zones, ipVersion, ipv4Config, ipv6Config, selectedPair, searchQuery]);
+  };
 
   // Total rule count across all pairs (unfiltered)
   const totalAllRules = (() => {
@@ -666,7 +539,7 @@ export default function FirewallZonesPage() {
     return count;
   })();
 
-  const allPolicyRows = buildPolicyRows();
+  const allPolicyRows = buildPolicyRows(searchQuery);
   const displayRows = isReordering ? reorderedRows : allPolicyRows;
 
   // ── Separators ────────────────────────────────────────────────────────────
@@ -680,39 +553,12 @@ export default function FirewallZonesPage() {
     selectedPair !== "all"
       ? resolveChainName(selectedPair.source, selectedPair.dest, ipVersion, zones)
       : null;
-  const focusedSeparators = focusedChain
-    ? separators
-        .filter((s) => s.family === currentFamily && s.chain === focusedChain)
-        .sort((a, b) => a.position - b.position)
-    : [];
+  const focusedSeparators = focusedChain ? chainSeparators(separators, currentFamily, focusedChain) : [];
   // Editable separators are shown in the focused pair view outside reorder mode.
   const showFocusedSeparators =
     selectedPair !== "all" && !isReordering && !!focusedChain && !searchQuery;
 
-  type SortableDescriptor =
-    | { kind: "sep"; sep: FirewallSeparator }
-    | { kind: "rule"; row: PolicyRow };
-
-  // Interleave the focused chain's separators (by position) with its rule rows.
-  const buildFocusedOrder = (rows: PolicyRow[]): SortableDescriptor[] => {
-    const out: SortableDescriptor[] = [];
-    let si = 0;
-    const pushUpTo = (upTo: number) => {
-      while (si < focusedSeparators.length && focusedSeparators[si].position <= upTo) {
-        out.push({ kind: "sep", sep: focusedSeparators[si] });
-        si++;
-      }
-    };
-    for (const row of rows) {
-      pushUpTo(row.rule.rule_number);
-      out.push({ kind: "rule", row });
-    }
-    pushUpTo(Number.POSITIVE_INFINITY);
-    return out;
-  };
-
-  const dragIdFor = (d: SortableDescriptor): string =>
-    d.kind === "sep" ? separatorDragId(d.sep.id) : rowId(d.row);
+  const buildFocusedOrder = (rows: PolicyRow[]) => withSeparators(rows, focusedSeparators, ruleNumberOf);
 
   const openCreateSeparator = (anchorRuleNumber: number | null) => {
     setEditingSeparator(null);
@@ -726,67 +572,27 @@ export default function FirewallZonesPage() {
     setSeparatorModalOpen(true);
   };
 
-  const handleDeleteSeparator = async (id: string) => {
-    try {
-      setSeparators(await firewallSeparatorsService.delete(id));
-    } catch (err) {
-      setError((err as ApiError).message || tc("operationFailed"));
-    }
-  };
-
-  // Persist a separator's new position (optimistic; reverts on failure).
-  const moveSeparator = async (sepId: string, position: number) => {
-    const sep = separators.find((s) => s.id === sepId);
-    if (!sep || sep.position === position) return;
-    setSeparators((prev) => prev.map((s) => (s.id === sepId ? { ...s, position } : s)));
-    try {
-      setSeparators(
-        await firewallSeparatorsService.save({
-          id: sep.id,
-          family: sep.family,
-          chain: sep.chain,
-          position,
-          label: sep.label,
-          color: sep.color,
-        })
-      );
-    } catch (err) {
-      setError((err as ApiError).message || tc("operationFailed"));
-      setSeparators((prev) =>
-        prev.map((s) => (s.id === sepId ? { ...s, position: sep.position } : s))
-      );
-    }
+  const openDeleteSeparator = (separator: FirewallSeparator) => {
+    if (!canEditSeparators) return;
+    setDeletingSeparator(separator);
+    setDeleteSeparatorOpen(true);
   };
 
   // Derive and persist a dragged separator's new position from where it landed.
   const handleSeparatorDragEnd = (activeDragId: string, overId: string | number) => {
-    const focusedRules = displayRows.filter((r) => r.chainName === focusedChain);
-    const ids = buildFocusedOrder(focusedRules).map(dragIdFor);
-    const oldIndex = ids.indexOf(activeDragId);
-    const newIndex = ids.indexOf(String(overId));
-    if (oldIndex < 0 || newIndex < 0) return;
-    const newIds = arrayMove(ids, oldIndex, newIndex);
-    const at = newIds.indexOf(activeDragId);
-    // The bar's position is the rule that now follows it (rule ids look like
-    // "<chain>-<number>"); past the last rule it trails the chain.
-    let position: number | null = null;
-    for (let j = at + 1; j < newIds.length; j++) {
-      if (!newIds[j].startsWith("sep:")) {
-        position = Number(newIds[j].slice(newIds[j].lastIndexOf("-") + 1));
-        break;
-      }
-    }
-    if (position == null) {
-      const nums = focusedRules.map((r) => r.rule.rule_number);
-      position = (nums.length ? Math.max(...nums) : 0) + 1;
-    }
-    void moveSeparator(activeDragId.slice("sep:".length), position);
+    const entries = buildFocusedOrder(displayRows.filter((r) => r.chainName === focusedChain));
+    const from = entries.findIndex((entry) => dragIdFor(entry) === activeDragId);
+    const to = entries.findIndex((entry) => dragIdFor(entry) === String(overId));
+    if (from < 0 || to < 0) return;
+    void moveSeparator(activeDragId.slice("sep:".length), droppedPosition(arrayMove(entries, from, to), to, ruleNumberOf));
   };
 
   // ── Reorder handlers ──────────────────────────────────────────────────────
 
   const handleEnterReorder = () => {
-    setReorderedRows([...allPolicyRows]);
+    // The whole chain is renumbered, not the rules a search shows.
+    setSearchQuery("");
+    setReorderedRows(buildPolicyRows(""));
     setIsReordering(true);
   };
 
@@ -829,43 +635,24 @@ export default function FirewallZonesPage() {
   };
 
   const handleSaveReorder = async () => {
-    if (!reorderedRows.length) return;
+    if (!canEditRules || !reorderedRows.length) return;
     setSavingReorder(true);
-    const chainName = reorderedRows[0].chainName;
-    const service = ipVersion === "ipv4" ? firewallIPv4Service : firewallIPv6Service;
-    const reorderItems = reorderedRows.map((row, index) => ({
-      old_number: row.rule.rule_number,
-      new_number: 10 + index,
-      rule_data: row.rule,
-    }));
+    const chain = reorderedRows[0].chainName;
+    const moves = reorderMoves(reorderedRows.map((row) => row.rule));
     try {
-      const result = await service.reorderRules({ chain: chainName, is_custom_chain: true, rules: reorderItems });
-      const refused = failedSaveMessage(result, t("page.saveOrderFailed"));
-      if (refused) {
-        setError(refused);
-        return;
-      }
-      // The rules are committed. Re-anchor this chain's separators to follow
-      // their rules' new numbers; a failure there is reported after the reload.
-      let notice: string | undefined;
-      try {
-        await firewallSeparatorsService.applyRenumber(
-          currentFamily,
-          chainName,
-          reorderItems.map((it) => ({ old_number: it.old_number, new_number: it.new_number }))
-        );
-      } catch (err) {
-        notice = t("page.renumberFailed", { error: (err as ApiError).message || tc("operationFailed") });
-      }
-      setIsReordering(false);
-      setReorderedRows([]);
-      await loadData(true);
-      if (notice) setError(notice);
+      await firewallService(ipVersion).reorderRules({ name: chain, isCustom: true }, moves);
+      await reloadRenumbered(chain, moves);
     } catch (err) {
-      setError((err as ApiError).message || t("page.saveOrderFailed"));
+      setError(caughtMessage(err, t("page.saveOrderFailed")));
     } finally {
       setSavingReorder(false);
     }
+  };
+
+  /** The rules are saved: move the chain's separators with them, then re-read. */
+  const reloadRenumbered = async (chain: string, moves: RuleRenumber[]) => {
+    const failed = await renumber(currentFamily, chain, moves);
+    await handleSuccess(failed ?? undefined);
   };
 
   // ── Rule panel helpers ────────────────────────────────────────────────────
@@ -894,6 +681,7 @@ export default function FirewallZonesPage() {
   };
 
   // Derive context for the rule panel
+  const panelCaps = firewallCaps[ipVersion];
   const panelSourceZone = selectedPair !== "all" ? selectedPair.source : (selectedRow?.sourceZone ?? undefined);
   const panelDestZone = selectedPair !== "all" ? selectedPair.dest : (selectedRow?.destZone ?? undefined);
   const panelChainName = (panelSourceZone && panelDestZone)
@@ -929,20 +717,20 @@ export default function FirewallZonesPage() {
     if (showFocusedSeparators) {
       let lastRuleNumber: number | null = null;
       for (const item of buildFocusedOrder(displayRows)) {
-        if (item.kind === "sep") {
+        if (item.kind === "separator") {
           out.push(
             <SeparatorBar
-              key={`sep-${item.sep.id}`}
-              separator={item.sep}
+              key={`sep-${item.separator.id}`}
+              separator={item.separator}
               colSpan={colSpan}
               canWrite={canEditSeparators}
-              onEdit={() => openEditSeparator(item.sep)}
-              onDelete={() => handleDeleteSeparator(item.sep.id)}
+              onEdit={() => openEditSeparator(item.separator)}
+              onDelete={() => openDeleteSeparator(item.separator)}
             />
           );
           continue;
         }
-        const row = item.row;
+        const row = item.rule;
         const id = rowId(row);
         if (canEditSeparators) {
           out.push(
@@ -998,14 +786,12 @@ export default function FirewallZonesPage() {
       }
     }
     let currentGroup: string | null = null;
-    let currentChain: string | null = null;
     let chainSeps: FirewallSeparator[] = [];
     let csi = 0;
     displayRows.forEach((row, idx) => {
       const id = rowId(row);
       if (allViewGrouping && pairChainKey(row) !== currentGroup) {
         currentGroup = pairChainKey(row);
-        currentChain = row.chainName;
         // Policy section header for this zone-pair.
         const count = chainCounts.get(currentGroup) ?? 0;
         const intra = row.sourceZone === row.destZone;
@@ -1027,9 +813,7 @@ export default function FirewallZonesPage() {
           </TableRow>
         );
         chainSeps = allViewDividers
-          ? separators
-              .filter((s) => s.family === currentFamily && s.chain === currentChain)
-              .sort((a, b) => a.position - b.position)
+          ? chainSeparators(separators, currentFamily, row.chainName)
           : [];
         csi = 0;
       }
@@ -1475,6 +1259,7 @@ export default function FirewallZonesPage() {
                 collisionDetection={closestCenter}
                 onDragStart={handleDragStart}
                 onDragEnd={handleDragEnd}
+                accessibility={ruleDragAccessibility(tc)}
               >
                 <Table>
                   <TableHeader>
@@ -1543,7 +1328,7 @@ export default function FirewallZonesPage() {
                     return (
                       <div className="bg-background border rounded text-xs px-3 py-2 shadow-lg font-mono opacity-90">
                         {t("table.ruleNumber", { number: String(row.rule.rule_number) })}
-                        {row.rule.description ? ` — ${row.rule.description}` : ""}
+                        {hasNode(row.rule.nodes, "description") ? ` — ${nodeValue(row.rule.nodes, "description")}` : ""}
                       </div>
                     );
                   })() : null}
@@ -1628,25 +1413,32 @@ export default function FirewallZonesPage() {
           />
         )}
 
-        {rulePanelOpen && (
+        {rulePanelOpen && panelCaps && (
           <ZoneRulePanel
             key={rulePanelKey}
             onOpenChange={(open) => { setRulePanelOpen(open); if (!open) setCloningRow(null); }}
-            onSuccess={(notice) => void handleSuccess(notice)}
-            mode={rulePanelMode}
-            rule={rulePanelMode === "edit" ? selectedRow?.rule : undefined}
-            cloneRule={cloningRow?.rule ?? undefined}
+            onSuccess={(renumbered) =>
+              void (renumbered ? reloadRenumbered(renumbered.chain, renumbered.moves) : handleSuccess())
+            }
+            existing={rulePanelMode === "edit" ? (selectedRow?.rule ?? null) : null}
+            cloned={cloningRow?.rule ?? null}
             sourceZone={panelSourceZone}
             destZone={panelDestZone}
             chainName={panelChainName}
-            ipVersion={ipVersion}
             zones={zones}
             getChainRules={getChainRules}
-            capabilities={firewallCaps}
+            capabilities={panelCaps}
             canEdit={canEditRules}
           />
         )}
 
+        {canEditSeparators && (
+          <PageConfirmDialog
+            open={deleteSeparatorOpen}
+            onOpenChange={setDeleteSeparatorOpen}
+            action={deletingSeparator && deleteAction(deletingSeparator)}
+          />
+        )}
       </TooltipProvider>
     </AppLayout>
   );

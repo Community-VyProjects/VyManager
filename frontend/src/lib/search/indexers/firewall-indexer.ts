@@ -1,5 +1,6 @@
 import { apiClient } from "@/lib/api/client";
-import { firewallIPv4Service } from "@/lib/api/firewall-ipv4";
+import { firewallIPv4Service } from "@/lib/api/firewall-family";
+import { nodeValue } from "@/lib/api/firewall-rule-save-ops";
 import { firewallGroupsService } from "@/lib/api/firewall-groups";
 import { allFirewallGroups, isDynamicGroup } from "@/lib/api/firewall-groups-save-ops";
 import type { GroupType } from "@/lib/api/types/firewall-groups";
@@ -19,29 +20,25 @@ function indexIpv4Rules(
   const results: SearchResult[] = [];
   const firewall = i18n.nav(FEATURE);
   // Base chain names are VyOS keywords and stay English
-  const baseChains = [
-    { key: "forward" as const, label: "Forward" },
-    { key: "input" as const, label: "Input" },
-    { key: "output" as const, label: "Output" },
-  ];
-
-  for (const { key, label } of baseChains) {
-    const chain = config[key];
-    chain.rules.forEach((rule, index) => {
-      const title = rule.description || i18n.t("rule", { number: String(rule.rule_number ?? index + 1) });
-      const action = rule.action ?? i18n.t("firewall.actionFallback");
+  for (const chain of config.base_chains) {
+    const key = chain.name;
+    const words = key.replace("_", " ");
+    const label = words[0].toUpperCase() + words.slice(1);
+    chain.rules.forEach((rule) => {
+      const title = nodeValue(rule.nodes, "description") || i18n.t("rule", { number: String(rule.rule_number) });
+      const action = nodeValue(rule.nodes, "action") || i18n.t("firewall.actionFallback");
       results.push(
         createSearchResult({
-          id: `fw-ipv4-${key}-${rule.rule_number ?? index}`,
+          id: `fw-ipv4-${key}-${rule.rule_number}`,
           title,
           subtitle: `${firewall} · IPv4 · ${label}`,
-          description: `${i18n.t("firewall.chainRuleDescription", { chain: label, action })}${rule.protocol ? ` · ${rule.protocol}` : ""}`,
+          description: `${i18n.t("firewall.chainRuleDescription", { chain: label, action })}${nodeValue(rule.nodes, "protocol") ? ` · ${nodeValue(rule.nodes, "protocol")}` : ""}`,
           kind: "firewall-rule",
           feature: FEATURE,
           subcategory: `${i18n.nav("Policies")} · IPv4 · ${label}`,
           href: buildHref("/firewall/policies", { section: "ipv4" }),
           icon: Shield,
-          keywords: [label, "ipv4", "policy", String(rule.rule_number), rule.action ?? ""],
+          keywords: [label, "ipv4", "policy", String(rule.rule_number), nodeValue(rule.nodes, "action")],
           data: { chain: key, rule },
         })
       );
@@ -69,16 +66,16 @@ function indexIpv4Rules(
       })
     );
 
-    chain.rules.forEach((rule, index) => {
-      const title = rule.description || i18n.t("rule", { number: String(rule.rule_number ?? index + 1) });
+    chain.rules.forEach((rule) => {
+      const title = nodeValue(rule.nodes, "description") || i18n.t("rule", { number: String(rule.rule_number) });
       results.push(
         createSearchResult({
-          id: `fw-custom-rule-${chain.name}-${rule.rule_number ?? index}`,
+          id: `fw-custom-rule-${chain.name}-${rule.rule_number}`,
           title,
           subtitle: `${customChain} · ${chain.name}`,
           description: i18n.t("firewall.customRuleDescription", {
             chain: chain.name,
-            action: rule.action ?? i18n.t("firewall.actionFallback"),
+            action: nodeValue(rule.nodes, "action") || i18n.t("firewall.actionFallback"),
           }),
           kind: "firewall-rule",
           feature: FEATURE,
@@ -184,10 +181,10 @@ function indexBridge(
         keywords: [i18n.label("bridge"), chain.name],
         data: chain,
       }),
-      ...chain.rules.map((rule, index) =>
+      ...chain.rules.map((rule) =>
         createSearchResult({
-          id: `fw-bridge-rule-${chain.name}-${rule.rule_number ?? index}`,
-          title: rule.description || i18n.t("rule", { number: String(rule.rule_number ?? index + 1) }),
+          id: `fw-bridge-rule-${chain.name}-${rule.rule_number}`,
+          title: rule.description || i18n.t("rule", { number: String(rule.rule_number) }),
           subtitle: `${bridge} · ${chain.name}`,
           description: i18n.t("firewall.bridgeRuleDescription", { action: rule.action ?? "" }),
           kind: "firewall-rule",

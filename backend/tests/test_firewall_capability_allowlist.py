@@ -106,19 +106,6 @@ def test_group_capabilities_carry_the_name_syntax_and_version_differences():
     assert types["dynamic_ipv6_address_group"]["name_pattern"] != types["dynamic_address_group"]["name_pattern"]
 
 
-def test_nondirectional_ipsec_follows_the_allowlist():
-    builder = FirewallFamilyBatchBuilder(version="1.4")
-    with pytest.raises(ValueError, match="base chain prerouting_raw does not exist"):
-        builder.set_rule_ipsec_match_ipsec("prerouting_raw", 10, False)
-    assert builder.get_operations() == []
-    builder.set_rule_ipsec_match_ipsec("forward", 10, False)
-    assert builder.get_operations()[0]["path"][-2:] == ["ipsec", "match-ipsec"]
-    other = FirewallFamilyBatchBuilder(version="1.5")
-    with pytest.raises(ValueError, match="not supported"):
-        other.set_rule_ipsec_match_ipsec("forward", 10, False)
-    assert other.get_operations() == []
-
-
 def test_group_flags_read_the_mapper_allowlist(monkeypatch):
     """A second handwritten version check in get_capabilities() would ignore this."""
     monkeypatch.setattr(
@@ -135,72 +122,6 @@ def test_group_flags_read_the_mapper_allowlist(monkeypatch):
     assert "address_group" not in caps["operations"]
 
 
-def test_family_flags_follow_the_device_tree():
-    caps14 = FirewallFamilyBatchBuilder(version="1.4").get_capabilities()["features"]
-    caps15 = FirewallFamilyBatchBuilder(version="1.5").get_capabilities()["features"]
-    for flag in ("remote_group", "prerouting_raw", "gre_matching", "ipsec_directional"):
-        assert caps14[flag]["supported"] is False
-        assert caps15[flag]["supported"] is True
-
-
-def test_family_flags_read_the_mapper_allowlist(monkeypatch):
-    """A second handwritten version check in get_capabilities() would ignore this."""
-    monkeypatch.setattr(FirewallFamilyMapperV1_5, "versioned_nodes", lambda self: frozenset({"gre"}))
-    caps = FirewallFamilyBatchBuilder(version="1.5").get_capabilities()["features"]
-    assert caps["gre_matching"]["supported"] is True
-    assert caps["remote_group"]["supported"] is False
-    assert caps["prerouting_raw"]["supported"] is False
-    assert caps["ipsec_directional"]["supported"] is False
-    builder = FirewallFamilyBatchBuilder(version="1.5")
-    builder.set_rule_gre_key("forward", 10, "1", False)
-    assert builder.get_operations()[0]["path"][-3:] == ["gre", "key", "1"]
-    builder.clear()
-    with pytest.raises(ValueError, match="not supported"):
-        builder.set_rule_source_group_remote("forward", 10, "RG", False)
-    with pytest.raises(ValueError, match="not supported"):
-        builder.set_prerouting_raw_rule(10)
-    assert builder.get_operations() == []
-
-
-def test_family_mapper_factory_follows_the_version_string():
-    """Only a string that contains 1.4 is 1.4; a rolling string is 1.5."""
-    for family in ("ipv4", "ipv6"):
-        v14 = get_firewall_family_mapper("1.4.3", family)
-        assert type(v14) is FirewallFamilyMapperV1_4
-        assert v14.family == family
-        for version in ("1.5", "2026.09.23-0027-rolling", "latest"):
-            v15 = get_firewall_family_mapper(version, family)
-            assert type(v15) is FirewallFamilyMapperV1_5
-            assert v15.family == family
-    assert FirewallFamilyMapper("1.4", "ipv4").versioned_nodes() == frozenset()
-    assert FirewallFamilyMapperV1_4("1.4", "ipv4").versioned_nodes() == frozenset({"ipsec-match"})
-    assert FirewallFamilyMapperV1_5("1.5", "ipv4").versioned_nodes() == frozenset(
-        {"remote-group", "ipsec-directional", "gre", "prerouting-raw"}
-    )
-
-
-def test_family_version_only_paths_live_on_their_subclass():
-    """The shared class and the other version do not carry a version-only path."""
-    shared = FirewallFamilyMapper("1.4", "ipv4")
-    v14 = FirewallFamilyMapperV1_4("1.4", "ipv4")
-    v15 = FirewallFamilyMapperV1_5("1.5", "ipv4")
-    only_14 = ("get_rule_ipsec_match_ipsec", "get_rule_ipsec_match_none_path")
-    only_15 = (
-        "get_rule_source_group_remote",
-        "get_rule_ipsec_match_ipsec_in",
-        "get_rule_gre_key",
-        "get_rule_gre_path",
-        "get_prerouting_raw_rule",
-        "get_prerouting_raw_default_jump_target_path",
-    )
-    for name in only_14:
-        assert hasattr(v14, name) and not hasattr(shared, name) and not hasattr(v15, name), name
-    for name in only_15:
-        assert hasattr(v15, name) and not hasattr(shared, name) and not hasattr(v14, name), name
-    for cls in (FirewallFamilyMapperV1_4, FirewallFamilyMapperV1_5):
-        assert "__init__" not in vars(cls)
-
-
 def test_family_versions_package_has_no_merge_proxy():
     package = Path(family_versions.__file__).parent
     assert sorted(p.name for p in package.glob("*.py")) == ["__init__.py", "v1_4.py", "v1_5.py"]
@@ -210,28 +131,6 @@ def test_family_versions_package_has_no_merge_proxy():
     firewall = package.parent
     for rel in ("ipv4.py", "ipv6.py", "ipv4_versions/__init__.py", "ipv6_versions/__init__.py"):
         assert not (firewall / rel).exists(), rel
-
-
-def test_family_tcp_flags_come_from_the_mapper(monkeypatch):
-    """Only a lab flag or 'not <flag>' becomes a path node; capabilities list the same set."""
-    builder = FirewallFamilyBatchBuilder(version="1.4")
-    assert builder.get_capabilities()["tcp_flags"] == builder._m().tcp_flag_names()
-    builder.set_rule_tcp_flags("forward", 10, "syn", False)
-    builder.set_rule_tcp_flags("forward", 10, "not ack", False)
-    assert [op["path"][-3:] for op in builder.get_operations()] == [
-        ["tcp", "flags", "syn"],
-        ["flags", "not", "ack"],
-    ]
-    builder.clear()
-    for bad in ("", "not", "syn ack", "not not", "syn extra node", "bogus", "not bogus"):
-        with pytest.raises(ValueError, match="tcp flag"):
-            builder.set_rule_tcp_flags("forward", 10, bad, False)
-    assert builder.get_operations() == []
-    monkeypatch.setattr(FirewallFamilyMapper, "tcp_flag_names", lambda self: ["syn"])
-    narrowed = FirewallFamilyBatchBuilder(version="1.5")
-    assert narrowed.get_capabilities()["tcp_flags"] == ["syn"]
-    with pytest.raises(ValueError, match="tcp flag"):
-        narrowed.set_rule_tcp_flags("forward", 10, "ack", False)
 
 
 @pytest.mark.parametrize("version", ["1.4", "1.5"])
@@ -246,62 +145,6 @@ def test_family_base_chain_rejects_an_unknown_chain(chain):
     builder = FirewallFamilyBatchBuilder(version="1.5")
     with pytest.raises(ValueError, match="does not exist"):
         builder.set_rule_action(chain, 10, "drop", False)
-    assert builder.get_operations() == []
-
-
-def test_family_batch_maps_unsupported_nodes_to_400(monkeypatch):
-    """A 1.4 request for a missing node is 400 and never commits."""
-    from types import SimpleNamespace
-
-    from fastapi import FastAPI
-    from fastapi.testclient import TestClient
-
-    executed = []
-
-    async def allow(*_args, **_kwargs):
-        return None
-
-    class Service:
-        def get_version(self):
-            return "1.4"
-
-        def execute_batch(self, batch):
-            executed.append(batch)
-            return SimpleNamespace(status=200, result="", error=None)
-
-    monkeypatch.setattr("routers.firewall.family.require_write_permission", allow)
-    monkeypatch.setattr(
-        "routers.firewall.family.get_session_vyos_service",
-        lambda _req: Service(),
-    )
-    from routers.firewall.ipv4 import router
-
-    app = FastAPI()
-    app.include_router(router)
-    client = TestClient(app)
-    batch = client.post(
-        "/vyos/firewall/ipv4/batch",
-        json={
-            "chain": "prerouting_raw",
-            "rule_number": 10,
-            "operations": [{"op": "set_rule_action", "value": "drop"}],
-        },
-    )
-    assert batch.status_code == 400, batch.text
-    assert batch.json()["detail"] == "firewall ipv4 base chain prerouting_raw does not exist"
-    reorder = client.post(
-        "/vyos/firewall/ipv4/reorder",
-        json={
-            "chain": "prerouting_raw",
-            "rules": [{"old_number": 10, "new_number": 20, "rule_data": {}}],
-        },
-    )
-    assert reorder.status_code == 400, reorder.text
-    assert reorder.json()["detail"] == "firewall ipv4 base chain prerouting_raw does not exist"
-    assert executed == []
-    builder = FirewallFamilyBatchBuilder(version="1.4")
-    with pytest.raises(ValueError, match="does not exist"):
-        builder.set_rule_action("prerouting_raw", 10, "drop", False)
     assert builder.get_operations() == []
 
 
@@ -372,17 +215,54 @@ def test_bridge_protocol_values_come_from_the_mapper(monkeypatch):
     assert BridgeFirewallBatchBuilder(version="1.5").get_capabilities()["protocol_values"] == ["tcp"]
 
 
-@pytest.mark.parametrize(
-    "method, args",
-    [
-        ("set_rule_source_group_remote", ("forward", 10, "RG", False)),
-        ("set_rule_gre_key", ("forward", 10, "1", False)),
-        ("set_prerouting_raw_rule", (10,)),
-        ("set_rule_ipsec_match_ipsec_in", ("forward", 10, False)),
-    ],
-)
-def test_family_v15_nodes_rejected_on_1_4(method, args):
-    builder = FirewallFamilyBatchBuilder(version="1.4")
-    with pytest.raises(ValueError, match="not supported"):
-        getattr(builder, method)(*args)
-    assert builder.get_operations() == []
+def test_family_mapper_factory_follows_the_version_string():
+    """Only a string that contains 1.4 is 1.4; a rolling string is 1.5."""
+    for family in ("ipv4", "ipv6"):
+        v14 = get_firewall_family_mapper("1.4.3", family)
+        assert type(v14) is FirewallFamilyMapperV1_4
+        assert v14.family == family
+        for version in ("1.5", "2026.09.23-0027-rolling", "latest"):
+            v15 = get_firewall_family_mapper(version, family)
+            assert type(v15) is FirewallFamilyMapperV1_5
+            assert v15.family == family
+
+
+def test_family_version_only_nodes_live_on_their_subclass():
+    shared = FirewallFamilyMapper("1.4", "ipv4").rule_nodes("name")
+    v14 = FirewallFamilyMapperV1_4("1.4", "ipv4").rule_nodes("name")
+    v15 = FirewallFamilyMapperV1_5("1.5", "ipv4").rule_nodes("name")
+    assert v14 - shared == {"ipsec match-ipsec", "ipsec match-none"}
+    assert shared < v15 and not (v14 - shared) & v15
+    assert {"gre key", "fib lookup", "set dscp", "source group remote-group", "ipsec match-ipsec-in"} <= v15 - shared
+
+
+# Nodes each chain lacks beside the custom chains (find of node.def on both labs).
+@pytest.mark.parametrize("version, family, chain, absent", [
+    ("1.4", "ipv4", "forward", set()),
+    ("1.4", "ipv4", "input", {"outbound-interface", "offload-target"}),
+    ("1.4", "ipv6", "output", {"inbound-interface", "offload-target", "ipsec"}),
+    ("1.5", "ipv4", "forward", set()),
+    ("1.5", "ipv6", "input", {"outbound-interface", "offload-target", "set"}),
+    ("1.5", "ipv4", "output", {"inbound-interface", "offload-target"}),
+    ("1.5", "ipv4", "output_raw", {
+        "connection-mark", "connection-status", "conntrack-helper", "gre", "inbound-interface", "jump-target", "mark",
+        "offload-target", "packet-length", "packet-length-exclude", "packet-type", "state", "synproxy",
+    }),
+    ("1.5", "ipv6", "prerouting_raw", {
+        "connection-mark", "connection-status", "conntrack-helper", "gre", "mark", "offload-target",
+        "outbound-interface", "packet-length", "packet-length-exclude", "packet-type", "state", "synproxy",
+    }),
+])
+def test_family_chain_tables(version, family, chain, absent):
+    mapper = get_firewall_family_mapper(version, family)
+    missing = mapper.rule_nodes("name") - mapper.rule_nodes(chain)
+    assert {node.split(" ")[0] for node in missing if node.split(" ")[0] not in mapper.rule_nodes(chain)} == absent
+
+
+def test_family_capabilities_and_ops_read_one_table(monkeypatch):
+    monkeypatch.setattr(FirewallFamilyMapperV1_5, "rule_nodes", lambda self, chain: frozenset({"log"}))
+    builder = FirewallFamilyBatchBuilder(version="1.5")
+    assert builder.get_capabilities()["rule_nodes"]["forward"] == ["log"]
+    builder.set_rule_log("forward", 10)
+    with pytest.raises(ValueError, match="no rule disable"):
+        builder.set_rule_disable("forward", 10)

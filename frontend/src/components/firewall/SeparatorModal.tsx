@@ -13,7 +13,8 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { AlertCircle } from "lucide-react";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { caughtMessage } from "@/lib/api-error";
 import { cn } from "@/lib/utils";
 import {
   firewallSeparatorsService,
@@ -105,14 +106,14 @@ export function SeparatorModal({
       onSaved(separators);
       onOpenChange(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("separatorModal.saveFailed"));
+      setError(caughtMessage(err, t("separatorModal.saveFailed")));
     } finally {
       setSaving(false);
     }
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={(next) => { if (next || !saving) onOpenChange(next); }}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{editing ? t("separatorModal.editTitle") : t("separatorModal.addTitle")}</DialogTitle>
@@ -159,12 +160,7 @@ export function SeparatorModal({
             </div>
           </div>
 
-          {error && (
-            <div className="flex items-center gap-2 text-sm text-destructive">
-              <AlertCircle className="h-4 w-4" />
-              {error}
-            </div>
-          )}
+          <FormErrorLine message={error} />
         </div>
 
         <DialogFooter>

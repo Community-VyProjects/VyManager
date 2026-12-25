@@ -44,5 +44,13 @@
     "searchPlaceholder": "搜索国家/地区...",
     "noResults": "未找到国家/地区",
     "remove": "移除 {country}"
+  },
+  "separators": {
+    "loadFailed": "加载分隔栏失败",
+    "moveFailed": "移动分隔栏失败",
+    "renumberFailed": "规则已保存，但分隔条未能随之移动：{error}",
+    "deleteTitle": "删除分隔栏",
+    "deleteQuestion": "删除分隔栏 {label} 吗？",
+    "deleteFailed": "删除分隔栏失败"
   }
 }

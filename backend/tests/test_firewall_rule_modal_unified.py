@@ -20,13 +20,17 @@ def test_cloned_create_edit_files_are_gone():
 
 def test_unified_modal_has_existing_and_both_ops():
     text = (FW / "FirewallRuleModal.tsx").read_text()
-    assert "existing?: FirewallRule | null" in text
-    assert "const isEdit = !!existing" in text
-    assert "createRule" in text
-    assert "updateRule" in text
-    assert 't("basic.ruleNumberLocked")' in text
-    assert en_message(REPO, "firewallRuleModal.json", "basic.ruleNumberLocked") == "Rule number cannot be changed"
-    assert "cloneRule" in text
+    assert "existing: FirewallRule | null" in text
+    assert "cloned: FirewallRule | null" in text
+    # The policies modal and the zone panel save through one editor.
+    for screen in ("FirewallRuleModal.tsx", "zones/ZoneRulePanel.tsx"):
+        source = (FW / screen).read_text()
+        assert "useFirewallRuleEditor(" in source, screen
+        assert "<FirewallRuleForm" in source, screen
+    editor = (FW / "use-firewall-rule-editor.ts").read_text()
+    assert "service.createRule(" in editor
+    assert "service.updateRule(" in editor
+    assert en_message(REPO, "firewallRuleModal.json", "dialog.titleEdit") == "Edit Firewall Rule"
 
 
 def test_policies_page_uses_unified_modal():

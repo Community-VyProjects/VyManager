@@ -32,6 +32,7 @@ export function SeparatorBar({
   onDelete,
 }: SeparatorBarProps) {
   const t = useTranslations("firewallCommon");
+  const tc = useTranslations("common");
   const color = separator.color;
   const {
     attributes,
@@ -40,7 +41,10 @@ export function SeparatorBar({
     transform,
     transition,
     isDragging,
-  } = useSortable({ id: separatorDragId(separator.id) });
+  } = useSortable({
+    id: separatorDragId(separator.id),
+    attributes: { roleDescription: tc("ruleDrag.roleDescription") },
+  });
 
   const style = {
     transform: CSS.Transform.toString(transform),
@@ -78,7 +82,7 @@ export function SeparatorBar({
             {separator.label}
           </span>
           {canWrite && (
-            <div className="ml-auto flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100">
+            <div className="ml-auto flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
               <button
                 type="button"
                 onClick={onEdit}
