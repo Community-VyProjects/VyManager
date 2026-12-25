@@ -119,9 +119,11 @@ def _call_op(builder: FirewallFamilyBatchBuilder, request: FirewallBatchRequest,
             arguments[name] = operation.value
         elif name == "is_custom":
             arguments[name] = request.is_custom_chain
+    # Running the op anyway would drop what it does not take and, for a delete, remove more than was asked.
     if operation.value and "value" not in arguments:
-        # Running it anyway would drop the value and, for a delete, remove more than was asked.
         raise HTTPException(status_code=400, detail=f"{operation.op} takes no value")
+    if request.rule_number is not None and "rule_number" not in arguments:
+        raise HTTPException(status_code=400, detail=f"{operation.op} takes no rule number")
     method(**arguments)
 
 
@@ -236,13 +238,15 @@ def build_router(family: Literal["ipv4", "ipv6"]) -> APIRouter:
 
         try:
             service = get_session_vyos_service(http_request)
-            builder = FirewallFamilyBatchBuilder(version=service.get_version(), family=family)
+            version = service.get_version()
+            builder = FirewallFamilyBatchBuilder(version=version, family=family)
+            mapper = cast(FirewallFamilyMapper, CommandMapperRegistry.get_mapper(f"firewall_{family}", version))
             full_config = await run_in_threadpool(service.get_full_config, refresh=True)
 
             at = (request.chain, request.is_custom_chain)
             moves = [rule for rule in request.rules if rule.old_number != rule.new_number]
             try:
-                trees = builder.rule_trees(full_config or {}, *at)
+                trees = mapper.rule_trees(full_config or {}, *at)
                 missing = sorted(rule.old_number for rule in request.rules if rule.old_number not in trees)
                 if missing:
                     raise ValueError(f"chain {request.chain} has no rule {missing[0]}")
@@ -251,8 +255,11 @@ def build_router(family: Literal["ipv4", "ipv6"]) -> APIRouter:
                 if taken:
                     raise ValueError(f"chain {request.chain} already has a rule {taken[0]}")
 
+                delete_rule = (
+                    builder.delete_custom_chain_rule if request.is_custom_chain else builder.delete_base_chain_rule
+                )
                 for rule in moves:
-                    builder.delete_rule(*at, rule.old_number)
+                    delete_rule(request.chain, rule.old_number)
                 for rule in moves:
                     if rule.new_number is not None:
                         builder.restore_rule(*at, rule.new_number, trees[rule.old_number])

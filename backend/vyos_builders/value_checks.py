@@ -172,19 +172,12 @@ def port_or_range(label: str, value: str) -> str:
     """A port number, a service name, or two port numbers joined by ``-``."""
     if _SERVICE_NAME.fullmatch(value):
         return value
-    ends = value.split("-")
     try:
-        if len(ends) > 2:
-            raise ValueError
-        for end in ends:
-            number(label, end, PORT)
+        return number_or_span(label, value, PORT)
     except ValueError:
         raise ValueError(
             f"{label} must be a port from {PORT['min']} to {PORT['max']}, a port range or a service name"
         ) from None
-    if int(ends[0]) > int(ends[-1]):
-        raise ValueError(f"{label} must be a range whose first port is not above the last")
-    return value
 
 
 def port_list(label: str, value: str) -> str:

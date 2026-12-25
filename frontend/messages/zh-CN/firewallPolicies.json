@@ -4,7 +4,6 @@
     "ruleCount": "{count} 条规则",
     "baseChains": "基础链",
     "customChains": "自定义链",
-    "newChain": "新建",
     "noCustomChains": "暂无自定义链",
     "customChainBadge": "自定义链",
     "chainTitle": "{chain} 链",
@@ -12,7 +11,6 @@
     "searchPlaceholder": "搜索规则...",
     "chainSettings": "链设置",
     "ruleNumberHeader": "规则编号",
-    "actionHeader": "动作",
     "noMatchingRules": "没有匹配的规则",
     "noRulesInChain": "{chain} 链中没有规则",
     "showChains": "显示链",
@@ -23,20 +21,14 @@
     "groupsFailed": "加载防火墙组失败"
   },
   "columns": {
-    "protocol": "协议",
-    "source": "源",
     "srcPort": "源端口",
-    "destination": "目标",
     "dstPort": "目标端口",
     "state": "连接状态",
     "log": "日志",
-    "interface": "接口",
     "limit": "速率限制",
     "time": "时间",
     "icmpType": "ICMP 类型",
-    "tcpFlags": "TCP 标志",
     "connectionStatus": "NAT 连接状态",
-    "mark": "标记",
     "packetLength": "包长度",
     "recent": "近期匹配",
     "packets": "数据包",
@@ -52,7 +44,8 @@
     "drag": "移动规则 {number}",
     "edit": "编辑规则 {number}",
     "clone": "克隆规则 {number}",
-    "delete": "删除规则 {number}"
+    "delete": "删除规则 {number}",
+    "view": "查看规则 {number}"
   },
   "chainModal": {
     "createTitle": "创建自定义链",
@@ -81,7 +74,7 @@
   },
   "deleteRule": {
     "title": "删除防火墙规则",
-    "question": "从 {chain} 链中删除规则 {number} 吗？其后的规则编号将各减一。",
+    "question": "从 {chain} 链中删除规则 {number} 吗？",
     "failed": "删除规则失败"
   }
 }

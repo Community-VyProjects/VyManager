@@ -32,7 +32,6 @@ export function SeparatorBar({
   onDelete,
 }: SeparatorBarProps) {
   const t = useTranslations("firewallCommon");
-  const tc = useTranslations("common");
   const color = separator.color;
   const {
     attributes,
@@ -43,7 +42,7 @@ export function SeparatorBar({
     isDragging,
   } = useSortable({
     id: separatorDragId(separator.id),
-    attributes: { roleDescription: tc("ruleDrag.roleDescription") },
+    attributes: { roleDescription: t("separatorBar.roleDescription") },
   });
 
   const style = {
@@ -67,7 +66,7 @@ export function SeparatorBar({
             <div
               {...attributes}
               {...listeners}
-              aria-label={t("separatorBar.drag")}
+              aria-label={t("separatorBar.drag", { label: separator.label })}
               className="flex cursor-grab items-center self-stretch px-1.5 text-muted-foreground/60 hover:text-foreground active:cursor-grabbing"
             >
               <GripVertical className="h-4 w-4" />
@@ -86,7 +85,7 @@ export function SeparatorBar({
               <button
                 type="button"
                 onClick={onEdit}
-                aria-label={t("separatorBar.edit")}
+                aria-label={t("separatorBar.edit", { label: separator.label })}
                 className="rounded p-1 text-muted-foreground hover:text-foreground"
               >
                 <Pencil className="h-3.5 w-3.5" />
@@ -94,7 +93,7 @@ export function SeparatorBar({
               <button
                 type="button"
                 onClick={onDelete}
-                aria-label={t("separatorBar.delete")}
+                aria-label={t("separatorBar.delete", { label: separator.label })}
                 className="rounded p-1 text-muted-foreground hover:text-destructive"
               >
                 <Trash2 className="h-3.5 w-3.5" />

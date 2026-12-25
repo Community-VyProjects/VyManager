@@ -7,8 +7,9 @@
     "updateFailed": "更新规则失败",
     "createFailed": "创建规则失败",
     "createRule": "创建规则",
-    "listsFailed": "加载可选的组、链、流表或 VRF 失败",
-    "chainFull": "此链已没有可用的规则编号（最大为 {max}）"
+    "listsFailed": "加载可选的组、流表或 VRF 失败",
+    "titleView": "防火墙规则",
+    "newInChain": "{chain} 链中的新规则"
   },
   "tabs": {
     "basic": "基本",
@@ -21,7 +22,11 @@
   },
   "form": {
     "invert": "取反",
-    "rateUnit": "速率单位"
+    "rateUnit": "速率单位",
+    "invertField": "取反：{field}",
+    "ruleNumber": "规则编号",
+    "ruleNumberRange": "请输入 {min} 到 {max} 之间的规则编号",
+    "ruleNumberExists": "此链中已存在规则 {number}"
   },
   "nodes": {
     "action": "动作",
@@ -32,7 +37,6 @@
     "synproxy_tcp_mss": "SYN 代理 MSS",
     "synproxy_tcp_window-scale": "SYN 代理窗口缩放",
     "protocol": "协议",
-    "description": "描述",
     "disable": "禁用规则",
     "last-used": "记录最近使用",
     "log": "启用日志",
@@ -45,7 +49,6 @@
     "side_fqdn": "域名",
     "side_mac-address": "MAC 地址",
     "side_mac-address-mask": "MAC 地址掩码",
-    "side_port": "端口",
     "side_group_port-group": "端口组",
     "side_group_address-group": "地址组",
     "side_group_network-group": "网络组",
@@ -111,7 +114,7 @@
     "time_stopdate": "结束日期",
     "time_starttime": "开始时间",
     "time_stoptime": "结束时间",
-    "time_weekdays": "生效日期",
+    "time_weekdays": "生效星期",
     "set_dscp": "设置 DSCP",
     "set_mark": "设置标记",
     "set_connection-mark": "设置连接标记",
@@ -128,7 +131,7 @@
     "rangeOrSpan": "{field}：{value} 不是 {min} 到 {max} 之间的数字或范围（a-b）",
     "dateFormat": "{field}：{value} 不是日期（YYYY-MM-DD）",
     "timeFormat": "{field}：{value} 不是时间（hh:mm 或 hh:mm:ss）",
-    "limitRateFormat": "{field}：{value} 不是每单位时间的整数",
+    "limitRateFormat": "{field}：{value} 不是每单位时间 {min} 到 {max} 之间的整数",
     "timeoutFormat": "{field}：{value} 不是带单个单位的数字，例如 30s、5m、1h 或 1d",
     "macFormat": "{field}：{value} 不是 MAC 地址",
     "addressFormat": "{field}：{value} 不是此 IP 版本的地址、网络或范围（a-b）",
@@ -139,13 +142,13 @@
     "jumpTargetRequired": "请选择要跳转到的链",
     "offloadTargetRequired": "请选择流表",
     "queueFanoutRange": "队列选项 fanout 需要队列范围（例如 0-3）",
-    "synproxyProtocol": "动作 synproxy 需要协议 tcp",
+    "synproxyProtocol": "动作 synproxy 需要以下协议之一：{protocols}",
     "synproxyMss": "动作 synproxy 需要 MSS 或窗口缩放",
     "synproxyState": "动作 synproxy 不能与连接状态同时使用",
     "logGroupRequired": "{field}需要日志组",
     "macMaskNeedsMac": "MAC 地址掩码需要同一侧的 MAC 地址",
-    "portNeedsProtocol": "端口或端口组需要协议 tcp、udp 或 tcp_udp",
-    "tcpFlagsNeedTcp": "TCP 标志需要协议 tcp",
+    "portNeedsProtocol": "端口或端口组需要以下协议之一：{protocols}",
+    "tcpFlagsNeedTcp": "TCP 标志需要以下协议之一：{protocols}",
     "icmpNeedsProtocol": "{field}需要 ICMP 协议",
     "recentIncomplete": "近期连接数和近期时段必须同时设置",
     "fibIncomplete": "路由查找和路由类型必须同时设置",
@@ -153,6 +156,7 @@
     "greKeyChecksum": "GRE 密钥需要将 GRE 校验和标志匹配为已置位或未置位",
     "greKeyPptp": "GRE 密钥不能与 GRE 版本 pptp 同时使用",
     "greKeyUnset": "GRE 密钥不能与 GRE 密钥标志未置位同时使用",
-    "timeoutNeedsGroup": "{field}需要动态地址组"
+    "timeoutNeedsGroup": "{field}需要动态地址组",
+    "protocolAllInverted": "协议 all 不能取反"
   }
 }

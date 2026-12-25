@@ -19,10 +19,11 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { CountryMultiSelect } from "@/components/firewall/CountryMultiSelect";
 import type { FirewallCapabilitiesResponse, RuleNodes } from "@/lib/api/firewall-family";
-import { groupNames, hasNode, nodeValue, splitNegation, withNode, type RuleProblem } from "@/lib/api/firewall-rule-save-ops";
+import { groupNames, hasNode, nodeValue, withNode, type RuleProblem } from "@/lib/api/firewall-rule-save-ops";
 import type { FirewallGroup } from "@/lib/api/types/firewall-groups";
 import { cn } from "@/lib/utils";
 import { isDescriptionProblem } from "@/lib/validators/description";
+import { splitNegation } from "@/lib/validators/firewall-values";
 import {
   controlOf,
   RULE_TABS,
@@ -31,6 +32,13 @@ import {
   withNegation,
   type RuleTab,
 } from "./firewall-rule-form";
+
+/** Leaves labelled with a shared string. */
+const COMMON_LABELS: Record<string, "description" | "port"> = {
+  description: "description",
+  "source port": "port",
+  "destination port": "port",
+};
 
 type NodeLabel = Parameters<ReturnType<typeof useTranslations<"firewallRuleModal.nodes">>>[0];
 
@@ -44,7 +52,8 @@ export function useRuleMessages() {
   const t = useTranslations("firewallRuleModal");
   const tn = useTranslations("firewallRuleModal.nodes");
   const td = useTranslations("firewallCommon");
-  const label = (node: string) => tn(labelKey(node));
+  const tc = useTranslations("common");
+  const label = (node: string) => (node in COMMON_LABELS ? tc(COMMON_LABELS[node]) : tn(labelKey(node)));
   const problemText = ({ problem, params, node }: RuleProblem) =>
     isDescriptionProblem(problem)
       ? td(`description.${problem}`, params)
@@ -75,6 +84,9 @@ interface FirewallRuleFormProps {
   lists: RuleFormLists;
   /** Chain the rule is in: a rule does not jump to it. */
   chain: string;
+  /** Number of a new rule as typed; null for a stored rule, which keeps its number. */
+  numberText: string | null;
+  onNumberTextChange: (text: string) => void;
   disabled: boolean;
   /** One column, for the side panel. */
   narrow?: boolean;
@@ -92,6 +104,8 @@ export function FirewallRuleForm({
   capabilities,
   lists,
   chain,
+  numberText,
+  onNumberTextChange,
   disabled,
   narrow = false,
 }: FirewallRuleFormProps) {
@@ -132,6 +146,7 @@ export function FirewallRuleForm({
       <div className="flex items-center gap-2">
         <Checkbox
           id={`${id(node)}-invert`}
+          aria-label={t("form.invertField", { field: label(node) })}
           checked={isNegated(node)}
           disabled={disabled}
           onCheckedChange={(checked) => {
@@ -367,6 +382,17 @@ export function FirewallRuleForm({
       </TabsList>
       {tabs.map((entry) => (
         <TabsContent key={entry} value={entry} className={cn("mt-4 grid items-start gap-4", !narrow && "grid-cols-2")}>
+          {entry === "basic" && numberText !== null && (
+            <NumberField
+              id="rule-number"
+              label={t("form.ruleNumber")}
+              value={numberText}
+              onChange={onNumberTextChange}
+              range={capabilities.rule_number}
+              disabled={disabled}
+              mono
+            />
+          )}
           {shownNodes(entry, draft, offered).map(control)}
         </TabsContent>
       ))}

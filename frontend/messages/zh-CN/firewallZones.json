@@ -25,26 +25,19 @@
   },
   "toolbar": {
     "newRule": "新建规则",
-    "searchPlaceholder": "搜索规则...",
     "policy": "策略",
     "reorder": "排序",
     "reorderHint": "在矩阵中选择一个具体的区域对后才能对规则排序",
     "dragHint": "拖动行进行排序，保存后生效"
   },
   "table": {
-    "noMembers": "无成员",
     "intraZoneTag": "区域内",
-    "ruleCount": "{count} 条规则",
-    "action": "动作",
     "packets": "{count, plural, one {# 个数据包} other {# 个数据包}}",
     "bytes": "{count, plural, one {# 字节} other {# 字节}}",
     "noLiveCounters": "没有实时计数",
-    "protocol": "协议",
     "srcZone": "源区域",
-    "source": "源",
     "srcPort": "源端口",
     "dstZone": "目标区域",
-    "destination": "目标",
     "dstPort": "目标端口",
     "emptyPair": "{source}<arrow></arrow>{dest} 没有防火墙规则",
     "emptyAll": "所有区域对均未找到防火墙规则",
@@ -114,11 +107,9 @@
   "rulePanel": {
     "newTitle": "新建防火墙规则",
     "editTitle": "编辑规则 #{number}",
-    "cloneTitle": "克隆规则 {number}",
     "sourceZone": "源区域",
     "destZone": "目标区域",
     "noChain": "未找到此区域对对应的链",
-    "deleteFailed": "删除规则失败",
     "deleteConfirm": "删除规则 #{number}？"
   }
 }

@@ -7,8 +7,9 @@
     "updateFailed": "Failed to update rule",
     "createFailed": "Failed to create rule",
     "createRule": "Create Rule",
-    "listsFailed": "Failed to load the groups, chains, flowtables or VRFs to pick from",
-    "chainFull": "This chain has no free rule number left (the highest is {max})"
+    "listsFailed": "Failed to load the groups, flowtables or VRFs to pick from",
+    "titleView": "Firewall Rule",
+    "newInChain": "New rule in the {chain} chain"
   },
   "tabs": {
     "basic": "Basic",
@@ -21,7 +22,11 @@
   },
   "form": {
     "invert": "Invert",
-    "rateUnit": "Rate unit"
+    "rateUnit": "Rate unit",
+    "invertField": "Invert: {field}",
+    "ruleNumber": "Rule Number",
+    "ruleNumberRange": "Enter a rule number from {min} to {max}",
+    "ruleNumberExists": "Rule {number} already exists in this chain"
   },
   "nodes": {
     "action": "Action",
@@ -32,7 +37,6 @@
     "synproxy_tcp_mss": "SYN Proxy MSS",
     "synproxy_tcp_window-scale": "SYN Proxy Window Scale",
     "protocol": "Protocol",
-    "description": "Description",
     "disable": "Disable rule",
     "last-used": "Track last use",
     "log": "Enable logging",
@@ -45,7 +49,6 @@
     "side_fqdn": "Domain Name",
     "side_mac-address": "MAC Address",
     "side_mac-address-mask": "MAC Address Mask",
-    "side_port": "Port",
     "side_group_port-group": "Port Group",
     "side_group_address-group": "Address Group",
     "side_group_network-group": "Network Group",
@@ -128,7 +131,7 @@
     "rangeOrSpan": "{field}: {value} is not a number or range (a-b) from {min} to {max}",
     "dateFormat": "{field}: {value} is not a date (YYYY-MM-DD)",
     "timeFormat": "{field}: {value} is not a time (hh:mm or hh:mm:ss)",
-    "limitRateFormat": "{field}: {value} is not a whole number per unit of time",
+    "limitRateFormat": "{field}: {value} is not a whole number from {min} to {max} per unit of time",
     "timeoutFormat": "{field}: {value} is not a number with one unit, such as 30s, 5m, 1h or 1d",
     "macFormat": "{field}: {value} is not a MAC address",
     "addressFormat": "{field}: {value} is not an address, network or range (a-b) of this IP version",
@@ -139,13 +142,13 @@
     "jumpTargetRequired": "Select a chain to jump to",
     "offloadTargetRequired": "Select a flowtable",
     "queueFanoutRange": "Queue option fanout needs a queue range (such as 0-3)",
-    "synproxyProtocol": "Action synproxy needs protocol tcp",
+    "synproxyProtocol": "Action synproxy needs one of these protocols: {protocols}",
     "synproxyMss": "Action synproxy needs an MSS or a window scale",
     "synproxyState": "Action synproxy cannot be combined with a connection state",
     "logGroupRequired": "{field} needs a log group",
     "macMaskNeedsMac": "A MAC address mask needs a MAC address on the same side",
-    "portNeedsProtocol": "A port or port group needs protocol tcp, udp or tcp_udp",
-    "tcpFlagsNeedTcp": "TCP flags need protocol tcp",
+    "portNeedsProtocol": "A port or port group needs one of these protocols: {protocols}",
+    "tcpFlagsNeedTcp": "TCP flags need one of these protocols: {protocols}",
     "icmpNeedsProtocol": "{field} needs an ICMP protocol",
     "recentIncomplete": "Recent connections and recent period go together",
     "fibIncomplete": "Route lookup and route type go together",
@@ -153,6 +156,7 @@
     "greKeyChecksum": "A GRE key needs the GRE checksum flag matched as set or not set",
     "greKeyPptp": "A GRE key cannot be combined with GRE version pptp",
     "greKeyUnset": "A GRE key cannot be combined with GRE key flag not set",
-    "timeoutNeedsGroup": "{field} needs a dynamic address group"
+    "timeoutNeedsGroup": "{field} needs a dynamic address group",
+    "protocolAllInverted": "Protocol all cannot be inverted"
   }
 }

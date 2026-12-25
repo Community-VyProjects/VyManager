@@ -8,7 +8,6 @@ import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -110,14 +109,11 @@ export function FirewallChainModal({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent>
+      <DialogContent aria-describedby={undefined}>
         <DialogHeader>
           <DialogTitle>
             {existing ? t("chainModal.settingsTitle", { chain: existing.label }) : t("chainModal.createTitle")}
           </DialogTitle>
-          <DialogDescription className="sr-only">
-            {existing ? t("chainModal.settingsTitle", { chain: existing.label }) : t("chainModal.createTitle")}
-          </DialogDescription>
         </DialogHeader>
         <form noValidate onSubmit={handleSubmit}>
           <fieldset disabled={saving} className="min-w-0 space-y-4">

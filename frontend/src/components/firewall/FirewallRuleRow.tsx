@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { Copy, GripVertical, Pencil, Trash2 } from "lucide-react";
+import { Copy, Eye, GripVertical, Pencil, Trash2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { TableCell, TableRow } from "@/components/ui/table";
@@ -21,8 +21,10 @@ interface FirewallRuleRowProps {
   groups: readonly FirewallGroup[];
   columns: ColumnDef[];
   counters: { packets: number; bytes: number } | null;
-  /** The user may change rules: drag handle and row buttons. */
+  /** The user may change rules; others get a button that shows the rule. */
   canWrite: boolean;
+  /** The list shows the whole chain in its saved or new order. */
+  canDrag: boolean;
   /** A save or an unsaved order is pending: the row buttons wait. */
   busy: boolean;
   onEdit: () => void;
@@ -44,6 +46,7 @@ export function FirewallRuleRow({
   columns,
   counters,
   canWrite,
+  canDrag,
   busy,
   onEdit,
   onClone,
@@ -53,7 +56,7 @@ export function FirewallRuleRow({
   const tc = useTranslations("common");
   const { attributes, listeners, setNodeRef, transform, transition, isDragging, isOver } = useSortable({
     id: rule.rule_number,
-    disabled: !canWrite,
+    disabled: !canDrag,
     attributes: { roleDescription: tc("ruleDrag.roleDescription") },
   });
   const { nodes } = rule;
@@ -147,7 +150,7 @@ export function FirewallRuleRow({
       )}
     >
       <TableCell className="w-[40px] p-0">
-        {canWrite && (
+        {canDrag && (
           <div
             {...attributes}
             {...listeners}
@@ -169,7 +172,7 @@ export function FirewallRuleRow({
         <TableCell key={column.id}>{cell(column.id)}</TableCell>
       ))}
       <TableCell>
-        {canWrite && (
+        {canWrite ? (
           <div className="flex items-center justify-end gap-1 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
             <Button variant="ghost" size="icon" className="h-8 w-8" onClick={onEdit} disabled={busy} aria-label={t("rule.edit", { number })}>
               <Pencil className="h-3.5 w-3.5" />
@@ -186,6 +189,12 @@ export function FirewallRuleRow({
               aria-label={t("rule.delete", { number })}
             >
               <Trash2 className="h-3.5 w-3.5" />
+            </Button>
+          </div>
+        ) : (
+          <div className="flex justify-end">
+            <Button variant="ghost" size="icon" className="h-8 w-8" onClick={onEdit} aria-label={t("rule.view", { number })}>
+              <Eye className="h-3.5 w-3.5" />
             </Button>
           </div>
         )}

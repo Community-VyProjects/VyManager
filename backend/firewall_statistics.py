@@ -61,13 +61,13 @@ def chain_key(quoted: str) -> tuple[str, bool]:
     """Map a statistics header (``forward filter``, ``name LAN``) to a UI chain.
 
     Custom rulesets are ``name <chain>``. Base chains are ``<hook> <priority>``;
-    prerouting raw is the UI id ``prerouting_raw``.
+    a raw one is the UI id ``<hook>_raw``.
     """
     hook, _, prior = quoted.partition(" ")
     if hook == "name":
         return prior, True
-    if hook == "prerouting" and prior == "raw":
-        return "prerouting_raw", False
+    if prior == "raw":
+        return f"{hook}_raw", False
     return hook, False
 
 

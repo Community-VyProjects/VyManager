@@ -30,6 +30,9 @@ interface FirewallRuleModalProps {
   existing: FirewallRule | null;
   /** The rule a new one copies. */
   cloned: FirewallRule | null;
+  customChains: string[];
+  /** The user may read rules but not change them. */
+  readOnly: boolean;
 }
 
 /** Mount with a new key per opening: the form seeds once. */
@@ -43,11 +46,13 @@ export function FirewallRuleModal({
   capabilities,
   existing,
   cloned,
+  customChains,
+  readOnly,
 }: FirewallRuleModalProps) {
   const t = useTranslations("firewallRuleModal");
   const tc = useTranslations("common");
-  const editor = useFirewallRuleEditor({ chain, capabilities, rules, existing, cloned: cloned?.nodes ?? null });
-  const { saving, ruleNumber } = editor;
+  const editor = useFirewallRuleEditor({ chain, capabilities, rules, existing, cloned: cloned?.nodes ?? null, customChains });
+  const { saving } = editor;
 
   const handleOpenChange = (next: boolean) => {
     if (!next && saving) return;
@@ -56,32 +61,37 @@ export function FirewallRuleModal({
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
+    if (readOnly) return;
     if (await editor.save()) onSuccess();
   };
 
-  const title = existing ? t("dialog.titleEdit") : cloned ? t("dialog.titleClone") : t("dialog.titleCreate");
+  const title = readOnly ? t("dialog.titleView") : existing ? t("dialog.titleEdit") : cloned ? t("dialog.titleClone") : t("dialog.titleCreate");
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="sm:max-w-3xl max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>
-            {t("dialog.ruleInChain", { number: ruleNumber === null ? "" : String(ruleNumber), chain: chainLabel })}
+            {existing
+              ? t("dialog.ruleInChain", { number: String(existing.rule_number), chain: chainLabel })
+              : t("dialog.newInChain", { chain: chainLabel })}
           </DialogDescription>
         </DialogHeader>
         <form noValidate onSubmit={handleSubmit}>
           <fieldset disabled={saving} className="min-w-0 space-y-4">
             <FormErrorLine message={editor.listsError} />
             <FormErrorLine message={editor.error} />
-            <FirewallRuleForm {...editor.form} disabled={saving} />
+            <FirewallRuleForm {...editor.form} disabled={saving || readOnly} />
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => handleOpenChange(false)}>
-                {tc("cancel")}
+                {readOnly ? tc("close") : tc("cancel")}
               </Button>
-              <Button type="submit">
-                {saving && <RefreshCw className="h-4 w-4 mr-1.5 animate-spin" />}
-                {existing ? tc("saveChanges") : t("dialog.createRule")}
-              </Button>
+              {!readOnly && (
+                <Button type="submit">
+                  {saving && <RefreshCw className="h-4 w-4 mr-1.5 animate-spin" />}
+                  {existing ? tc("saveChanges") : t("dialog.createRule")}
+                </Button>
+              )}
             </DialogFooter>
           </fieldset>
         </form>

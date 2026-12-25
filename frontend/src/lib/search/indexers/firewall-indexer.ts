@@ -36,7 +36,7 @@ function indexIpv4Rules(
           kind: "firewall-rule",
           feature: FEATURE,
           subcategory: `${i18n.nav("Policies")} · IPv4 · ${label}`,
-          href: buildHref("/firewall/policies", { section: "ipv4" }),
+          href: buildHref("/firewall/policies", { section: "ipv4", chain: key }),
           icon: Shield,
           keywords: [label, "ipv4", "policy", String(rule.rule_number), nodeValue(rule.nodes, "action")],
           data: { chain: key, rule },

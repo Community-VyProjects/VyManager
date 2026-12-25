@@ -10,23 +10,26 @@ import type {
 import type { FirewallGroup, GroupType } from "./types/firewall-groups";
 import { saveIssue, type SaveIssue } from "../save-issue";
 import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
+import {
+  DESCRIPTION_MAX_BYTES,
+  isAddressMatch,
+  isClockTime,
+  isNumberIn,
+  isNumberOrSpanIn,
+  splitNegation,
+} from "../validators/firewall-values";
 import { isFqdn } from "../validators/ip-address";
-import { isIPv4Address, isIPv4Range } from "../validators/ipv4-address";
-import { isIPv4Prefix } from "../validators/ipv4-prefix";
-import { isIPv6Address, isIPv6Range } from "../validators/ipv6-address";
-import { isIPv6WithLength } from "../validators/ipv6-prefix";
+import { isIPv4Address } from "../validators/ipv4-address";
+import { isIPv6Address } from "../validators/ipv6-address";
 import { isMacAddress } from "../validators/mac-address";
-import { firstFreeNumber, inRange, type NumberRange } from "../validators/number-range";
+import { firstFreeNumber, type NumberRange } from "../validators/number-range";
 import { isPortMulti } from "../validators/port-multi";
 
 type Caps = FirewallCapabilitiesResponse;
 type Op = FirewallBatchOperation;
 
 export type RuleSide = "source" | "destination";
-export const RULE_SIDES: readonly RuleSide[] = ["source", "destination"];
-
-/** Description leaves (rule and chain) hold at most this many UTF-8 bytes. */
-const DESCRIPTION_MAX_BYTES = 255;
+const RULE_SIDES: readonly RuleSide[] = ["source", "destination"];
 
 // ============================================================================
 // Node names
@@ -39,11 +42,6 @@ export function nodeValue(nodes: RuleNodes, node: string): string {
 
 export function hasNode(nodes: RuleNodes, node: string): boolean {
   return Object.prototype.hasOwnProperty.call(nodes, node);
-}
-
-/** `text` split at a leading `!` (match everything else). */
-export function splitNegation(text: string): { negated: boolean; value: string } {
-  return text.startsWith("!") ? { negated: true, value: text.slice(1) } : { negated: false, value: text };
 }
 
 const FAMILY_LEAVES: readonly [RegExp, string][] = [
@@ -298,7 +296,8 @@ export type RuleProblemKey =
   | "greKeyChecksum"
   | "greKeyPptp"
   | "greKeyUnset"
-  | "timeoutNeedsGroup";
+  | "timeoutNeedsGroup"
+  | "protocolAllInverted";
 
 export interface RuleProblem extends SaveIssue<RuleProblemKey> {
   /** Leaf the problem is about: the form opens its tab and names it. */
@@ -306,34 +305,12 @@ export interface RuleProblem extends SaveIssue<RuleProblemKey> {
 }
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
-const TIME = /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/;
 
 /** A `YYYY-MM-DD` day that exists; the device checks only the digits and then fails the commit. */
 function isDate(value: string): boolean {
   if (!DATE.test(value)) return false;
   const day = new Date(`${value}T00:00:00Z`);
   return !Number.isNaN(day.getTime()) && day.toISOString().startsWith(value);
-}
-
-/** Digits without a leading zero, in range. */
-function numberValid(value: string, range: NumberRange): boolean {
-  return /^(0|[1-9]\d*)$/.test(value) && inRange(value, range);
-}
-
-function rangedValid(node: string, text: string, range: NumberRange, spans: readonly string[]): boolean {
-  const value = node === "mark" ? splitNegation(text).value : text;
-  const ends = value.split("-");
-  if (ends.length === 2 && spans.includes(node)) {
-    return ends.every((end) => numberValid(end, range)) && Number(ends[0]) <= Number(ends[1]);
-  }
-  return numberValid(value, range);
-}
-
-function isAddressMatch(value: string, family: Caps["family"]): boolean {
-  const plain = splitNegation(value).value;
-  return family === "ipv4"
-    ? isIPv4Address(plain) || isIPv4Prefix(plain) || isIPv4Range(plain)
-    : isIPv6Address(plain) || isIPv6WithLength(plain) || isIPv6Range(plain);
 }
 
 /** What each free-text leaf takes, by the end of its node name. */
@@ -357,10 +334,10 @@ function textProblem(node: string, value: string, caps: Caps): RuleProblemKey | 
       return check(isDate(value), "dateFormat");
     case "time starttime":
     case "time stoptime":
-      return check(TIME.test(value), "timeFormat");
+      return check(isClockTime(value), "timeFormat");
     case "limit rate": {
       const [amount, unit, ...rest] = value.split("/");
-      const ok = numberValid(amount, { min: 1, max: 4294967295 }) && caps.limit_rate_units.includes(unit);
+      const ok = isNumberIn(amount, caps.limit_rate_count) && caps.limit_rate_units.includes(unit);
       return check(ok && rest.length === 0, "limitRateFormat");
     }
     case "add-address-to-group source-address timeout":
@@ -402,16 +379,20 @@ export function ruleProblem(
         if (issue) return problem(issue.problem, node, issue.params);
       }
       const range = caps.ranges[node];
-      if (range && !rangedValid(node, item, range, caps.span_nodes)) {
-        const key = caps.span_nodes.includes(node) ? "rangeOrSpan" : "range";
-        return problem(key, node, { value: item, min: range.min, max: range.max });
+      const spans = caps.span_nodes.includes(node);
+      const plain = node === "mark" ? splitNegation(item).value : item;
+      if (range && !(spans ? isNumberOrSpanIn : isNumberIn)(plain, range)) {
+        return problem(spans ? "rangeOrSpan" : "range", node, { value: item, min: range.min, max: range.max });
       }
       const text = textProblem(node, item, caps);
-      if (text) return problem(text, node, { value: item });
+      if (text) {
+        return problem(text, node, { value: item, ...(text === "limitRateFormat" ? caps.limit_rate_count : {}) });
+      }
     }
   }
 
   const protocol = value("protocol");
+  if (protocol === "!all") return problem("protocolAllInverted", "protocol");
   const tcp = caps.tcp_protocols.includes(protocol);
   const action = value("action");
   if (action === "jump" && !has("jump-target")) return problem("jumpTargetRequired", "jump-target");
@@ -420,7 +401,7 @@ export function ruleProblem(
     return problem("queueFanoutRange", "queue");
   }
   if (action === "synproxy") {
-    if (!tcp) return problem("synproxyProtocol", "protocol");
+    if (!tcp) return problem("synproxyProtocol", "protocol", { protocols: caps.tcp_protocols.join(", ") });
     if (!has("synproxy tcp mss") && !has("synproxy tcp window-scale")) return problem("synproxyMss", "synproxy tcp mss");
     if (has("state")) return problem("synproxyState", "state");
   }
@@ -432,13 +413,17 @@ export function ruleProblem(
       return problem("macMaskNeedsMac", `${side} mac-address-mask`);
     }
     const port = [`${side} port`, `${side} group port-group`].find(has);
-    if (port && !caps.port_protocols.includes(protocol)) return problem("portNeedsProtocol", port);
+    if (port && !caps.port_protocols.includes(protocol)) {
+      return problem("portNeedsProtocol", port, { protocols: caps.port_protocols.join(", ") });
+    }
     const entry = `add-address-to-group ${side}-address`;
     if (has(`${entry} timeout`) && !has(`${entry} address-group`)) {
       return problem("timeoutNeedsGroup", `${entry} timeout`);
     }
   }
-  if (has("tcp flags") && !tcp) return problem("tcpFlagsNeedTcp", "tcp flags");
+  if (has("tcp flags") && !tcp) {
+    return problem("tcpFlagsNeedTcp", "tcp flags", { protocols: caps.tcp_protocols.join(", ") });
+  }
 
   const icmp = Object.keys(rule).find((node) => under(node, caps.family === "ipv4" ? "icmp" : "icmpv6"));
   if (icmp && !["", "all", ...ICMP_PROTOCOLS[caps.family]].includes(protocol) && !protocol.startsWith("!")) {
@@ -464,6 +449,17 @@ export function ruleProblem(
 
 /** Number of a chain's first rule: it leaves room above it. */
 const FIRST_RULE = 10;
+
+/** Why a new rule cannot take the typed number, or null. */
+export function ruleNumberProblem(
+  text: string,
+  rules: readonly FirewallRule[],
+  range: NumberRange,
+): SaveIssue<"ruleNumberRange" | "ruleNumberExists"> | null {
+  const number = text.trim();
+  if (!isNumberIn(number, range)) return saveIssue("ruleNumberRange", { ...range });
+  return rules.some((rule) => String(rule.rule_number) === number) ? saveIssue("ruleNumberExists", { number }) : null;
+}
 
 /** The number a new rule gets: past the last one, else the first free one; null when the chain is full. */
 export function nextRuleNumber(rules: readonly FirewallRule[], range: NumberRange): number | null {

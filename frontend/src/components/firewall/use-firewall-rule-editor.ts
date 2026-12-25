@@ -14,7 +14,7 @@ import {
 import { flowtablesService } from "@/lib/api/firewall-flowtables";
 import { firewallGroupsService } from "@/lib/api/firewall-groups";
 import { allFirewallGroups } from "@/lib/api/firewall-groups-save-ops";
-import { chainKey, nextRuleNumber, ruleProblem } from "@/lib/api/firewall-rule-save-ops";
+import { chainKey, nextRuleNumber, ruleNumberProblem, ruleProblem } from "@/lib/api/firewall-rule-save-ops";
 import { vrfService } from "@/lib/api/vrf";
 import { isRefused } from "@/lib/refused-reads";
 import { tabOfNode, withPendingChips, type RuleTab } from "./firewall-rule-form";
@@ -29,24 +29,27 @@ interface RuleEditorOptions {
   existing: FirewallRule | null;
   /** Leaves a new rule starts with. */
   cloned: RuleNodes | null;
+  /** Names of the custom chains a rule can jump to. */
+  customChains: string[];
 }
 
 /** State and save of a rule form, shared by the policies modal and the zone panel. Mount it per opening. */
-export function useFirewallRuleEditor({ chain, capabilities, rules, existing, cloned }: RuleEditorOptions) {
+export function useFirewallRuleEditor({ chain, capabilities, rules, existing, cloned, customChains }: RuleEditorOptions) {
   const t = useTranslations("firewallRuleModal");
   const { problemText } = useRuleMessages();
   const [draft, setDraft] = useState<RuleNodes>(() => existing?.nodes ?? cloned ?? { action: ["accept"] });
   const [pending, setPending] = useState<Record<string, string>>({});
   const [tab, setTab] = useState<RuleTab>("basic");
+  const [typedNumber, setTypedNumber] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [listsError, setListsError] = useState<string | null>(null);
-  const [lists, setLists] = useState<RuleFormLists>({ groups: [], chains: [], flowtables: [], vrfs: [] });
+  const [lists, setLists] = useState<Omit<RuleFormLists, "chains">>({ groups: [], flowtables: [], vrfs: [] });
 
   const { family } = capabilities;
   useEffect(() => {
     let current = true;
-    const read = async <T,>(request: Promise<T>, pick: (result: T) => Partial<RuleFormLists>) => {
+    const read = async <T,>(request: Promise<T>, pick: (result: T) => Partial<typeof lists>) => {
       try {
         const part = pick(await request);
         if (current) setLists((loaded) => ({ ...loaded, ...part }));
@@ -56,24 +59,26 @@ export function useFirewallRuleEditor({ chain, capabilities, rules, existing, cl
       }
     };
     void read(firewallGroupsService.getConfig(), (config) => ({ groups: allFirewallGroups(config) }));
-    void read(firewallService(family).getConfig(), (config) => ({ chains: config.custom_chains.map(({ name }) => name) }));
     void read(flowtablesService.getConfig(), (config) => ({ flowtables: config.flowtables.map(({ name }) => name) }));
     void read(vrfService.getConfig(), (config) => ({ vrfs: config.instances.map(({ name }) => name) }));
     return () => {
       current = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per opening; a language switch re-renders the page
-  }, [family]);
+  }, []);
 
   const offered = chain ? offeredRuleNodes(capabilities, chain) : [];
   const actions = chain ? (capabilities.actions[chainKey(chain.name, chain.isCustom)] ?? []) : [];
-  const ruleNumber = existing?.rule_number ?? nextRuleNumber(rules, capabilities.rule_number);
+  // Until the user types a number, a new rule follows the chain picked for it.
+  const numberText = existing ? null : (typedNumber ?? String(nextRuleNumber(rules, capabilities.rule_number) ?? ""));
 
   /** Saves the draft; false when a check or the device refused it. */
   const save = async (): Promise<boolean> => {
     if (!chain) return false;
-    if (ruleNumber === null) {
-      setError(t("dialog.chainFull", { max: String(capabilities.rule_number.max) }));
+    const numberIssue = numberText === null ? null : ruleNumberProblem(numberText, rules, capabilities.rule_number);
+    if (numberIssue) {
+      setError(t(`form.${numberIssue.problem}`, numberIssue.params));
+      setTab("basic");
       return false;
     }
     const next = withPendingChips(draft, pending);
@@ -88,7 +93,7 @@ export function useFirewallRuleEditor({ chain, capabilities, rules, existing, cl
     try {
       const service = firewallService(family);
       if (existing) await service.updateRule(chain, existing, next, capabilities);
-      else await service.createRule(chain, ruleNumber, next, capabilities);
+      else await service.createRule(chain, Number(numberText), next, capabilities);
       return true;
     } catch (err) {
       setError(caughtMessage(err, existing ? t("dialog.updateFailed") : t("dialog.createFailed")));
@@ -99,7 +104,6 @@ export function useFirewallRuleEditor({ chain, capabilities, rules, existing, cl
   };
 
   return {
-    ruleNumber,
     saving,
     save,
     error,
@@ -115,7 +119,9 @@ export function useFirewallRuleEditor({ chain, capabilities, rules, existing, cl
       offered,
       actions,
       capabilities,
-      lists,
+      lists: { ...lists, chains: customChains },
+      numberText,
+      onNumberTextChange: setTypedNumber,
       chain: chain?.isCustom ? chain.name : "",
     },
   };

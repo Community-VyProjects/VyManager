@@ -72,6 +72,8 @@ def test_chain_key_maps_base_custom_and_prerouting():
     assert chain_key("name Test") == ("Test", True)
     assert chain_key("name LAN-WAN") == ("LAN-WAN", True)
     assert chain_key("prerouting raw") == ("prerouting_raw", False)
+    assert chain_key("output filter") == ("output", False)
+    assert chain_key("output raw") == ("output_raw", False)
 
 
 def test_parse_lab_sample_joins_on_family_chain_and_rule():

@@ -15,12 +15,12 @@ import {
   type RouteMapRuleDrafts,
   type RouteMapRuleForm,
 } from "@/lib/api/route-map-save-ops";
+import { isDescriptionProblem } from "@/lib/validators/description";
 import { caughtMessage } from "@/lib/api-error";
 import { lockedIdentity, modalIsEdit, modalWriteKind } from "@/lib/modal-mode";
 import { RouteMapRuleFields } from "./RouteMapRuleFields";
 import {
   PICKED_NAME_LABEL,
-  isDescriptionProblem,
   problemTab,
   ruleProblemArgs,
   startingRuleForm,

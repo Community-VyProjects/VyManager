@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import type { RuleNodes } from "@/lib/api/firewall-family";
 import { buildRuleOps } from "@/lib/api/firewall-rule-save-ops";
+import { firewallDragAccessibility } from "./firewall-drag-accessibility";
 import { controlOf, RULE_TABS, tabNodes, tabOfNode, withPendingChips } from "./firewall-rule-form";
 
 const read = (path: string) => readFileSync(path, "utf8");
@@ -25,27 +26,17 @@ const catalog = (locale: string, name: string) =>
   new Map(flatten(JSON.parse(read(`messages/${locale}/${name}.json`)) as Catalog));
 
 describe("the rule form", () => {
-  // The backend's node tables: a leaf both sides name, or the rule modal cannot set it.
-  const backend = ["family.py", "family_versions/v1_4.py", "family_versions/v1_5.py"]
-    .map((name) => read(`../backend/vyos_mappers/firewall/${name}`))
-    .join("\n");
+  // test_firewall_rule_modal_unified.py compares these with the mapper's node tables.
   const nodes = RULE_TABS.flatMap(tabNodes);
 
   it("places every leaf once, with a label in both languages", () => {
     assert.equal(new Set(nodes).size, nodes.length);
-    const keys = new Set(nodes.map((node) => `nodes.${node.replace(/^(source|destination) /, "side ").replace(/ /g, "_")}`));
+    const keys = new Set(nodes.filter((node) => !/^description$| port$/.test(node)).map((node) => `nodes.${node.replace(/^(source|destination) /, "side ").replace(/ /g, "_")}`));
     for (const locale of ["en", "zh-CN"]) {
       const listed = [...catalog(locale, "firewallRuleModal").keys()].filter((key) => key.startsWith("nodes."));
       assert.deepEqual(new Set(listed), keys, locale);
     }
     for (const node of nodes) assert.ok(tabNodes(tabOfNode(node)).includes(node), node);
-  });
-
-  it("names only leaves the backend knows", () => {
-    for (const node of nodes) {
-      const leaf = node.split(" ").at(-1)!;
-      assert.ok(backend.includes(leaf), node);
-    }
   });
 
   it("reaches every rule op of the builder, and no other", () => {
@@ -90,6 +81,12 @@ describe("the rule form", () => {
     }
   });
 
+  it("lets text typed in a chip box clear what the device refuses beside it", () => {
+    assert.deepEqual(withPendingChips({ "source geoip country-code": ["us"] }, { "source geoip asn": "64500" }), {
+      "source geoip asn": ["64500"],
+    });
+  });
+
   it("saves text typed in a chip box but not added", () => {
     assert.deepEqual(withPendingChips({ dscp: ["1"] }, { dscp: " 2 ", "packet-length": "", "connection-mark": "7" }), {
       dscp: ["1", "2"],
@@ -120,13 +117,24 @@ describe("the policies and zones screens", () => {
     for (const source of [policies, zones]) assert.doesNotMatch(source, /firewallSeparatorsService/);
   });
 
+  it("show a rule read-only to a user who may not write", () => {
+    const policies = read(POLICIES);
+    assert.match(policies, /if \(!hasWrite && !existing\) return;/);
+    assert.match(policies, /readOnly=\{!hasWrite\}/);
+    const modal = read(`${FIREWALL}/FirewallRuleModal.tsx`);
+    assert.match(modal, /if \(readOnly\) return;/);
+    assert.match(modal, /\{!readOnly && \(\s*<Button type="submit">/);
+    // A search hides the drag handle, not the row buttons.
+    assert.match(policies, /canWrite=\{hasWrite\}\s*canDrag=\{hasWrite && !searching/);
+  });
+
   it("open every write for a writer only", () => {
     const policies = read(POLICIES);
-    for (const name of ["openRuleEditor", "openChainEditor", "openSeparatorEditor", "openConfirm"]) {
+    for (const name of ["openChainEditor", "openSeparatorEditor", "openConfirm"]) {
       assert.match(policies, new RegExp(`const ${name} = \\([^\\n]*\\) => \\{\\n\\s*if \\(!hasWrite\\) return;`), name);
     }
     assert.match(policies, /if \(!hasWrite \|\| renumbered === 0\) return;/);
-    for (const tag of ["FirewallRuleModal", "FirewallChainModal", "SeparatorModal", "PageConfirmDialog"]) {
+    for (const tag of ["FirewallChainModal", "SeparatorModal", "PageConfirmDialog"]) {
       const at = policies.indexOf(`<${tag}\n`);
       assert.match(policies.slice(0, at), /\{hasWrite && (?:[^\n]* && )?\(\n\s*$/, tag);
     }
@@ -147,8 +155,9 @@ describe("the policies and zones screens", () => {
   });
 
   it("speak the rule drag in the user's language", () => {
-    for (const path of [POLICIES, ZONES]) assert.match(read(path), /accessibility=\{ruleDragAccessibility\(tc\)\}/, path);
-    for (const path of [ZONES, `${FIREWALL}/FirewallRuleRow.tsx`, `${FIREWALL}/SeparatorBar.tsx`]) {
+    for (const path of [POLICIES, ZONES]) assert.match(read(path), /useSensor\(KeyboardSensor/, path);
+    for (const path of [POLICIES, ZONES]) assert.match(read(path), /accessibility=\{firewallDragAccessibility\(ts, dragItem\)\}/, path);
+    for (const path of [ZONES, `${FIREWALL}/FirewallRuleRow.tsx`]) {
       assert.match(read(path), /roleDescription: tc\("ruleDrag\.roleDescription"\)/, path);
     }
   });
@@ -160,6 +169,10 @@ describe("their catalogs", () => {
     const PARAMS: Record<string, string[]> = {
       range: ["field", "max", "min", "value"],
       rangeOrSpan: ["field", "max", "min", "value"],
+      limitRateFormat: ["field", "max", "min", "value"],
+      synproxyProtocol: ["protocols"],
+      portNeedsProtocol: ["protocols"],
+      tcpFlagsNeedTcp: ["protocols"],
     };
     for (const locale of ["en", "zh-CN"]) {
       for (const [key, text] of catalog(locale, "firewallRuleModal")) {
@@ -173,12 +186,19 @@ describe("their catalogs", () => {
     }
   });
 
+  it("hold the same keys in both languages", () => {
+    for (const name of ["firewallPolicies", "firewallRuleModal", "firewallCommon", "firewallZones"]) {
+      assert.deepEqual([...catalog("zh-CN", name).keys()], [...catalog("en", name).keys()], name);
+    }
+  });
+
   it("hold no key the screens stopped reading", () => {
     const checks = ["src/lib/api/firewall-rule-save-ops.ts", "src/lib/validators/description.ts"];
     const sources: Record<string, string[]> = {
       firewallPolicies: [...FILES, ...checks],
       firewallRuleModal: [...FILES, `${FIREWALL}/firewall-rule-form.ts`, ...checks],
-      firewallCommon: [...FILES, ZONES, ...checks, ...["FirewallReorderBanner", "SeparatorInsertZone", "CountrySelect", "CountryMultiSelect"].map((name) => `${FIREWALL}/${name}.tsx`)],
+      firewallZones: [ZONES, "src/lib/api/firewall-zones-save-ops.ts", ...["ZoneRulePanel", "CreateZoneModal", "EditZoneModal", "ZonePolicyModal"].map((name) => `${FIREWALL}/zones/${name}.tsx`)],
+      firewallCommon: [...FILES, `${FIREWALL}/firewall-drag-accessibility.ts`, ZONES, ...checks, ...["FirewallReorderBanner", "SeparatorInsertZone", "CountrySelect", "CountryMultiSelect"].map((name) => `${FIREWALL}/${name}.tsx`)],
     };
     for (const [name, paths] of Object.entries(sources)) {
       const source = paths.map(read).join("\n");
@@ -189,5 +209,20 @@ describe("their catalogs", () => {
         assert.ok(quoted(key) || prefixes.some((prefix) => key.startsWith(prefix) && quoted(key.slice(prefix.length))), `${name}.${key}`);
       }
     }
+  });
+});
+
+describe("the drag announcements", () => {
+  it("name a rule by its number and a separator by its label", () => {
+    const texts = catalog("en", "firewallCommon");
+    const t = (key: string, values: Record<string, string> = {}) =>
+      texts.get(key)!.replace(/\{(\w+)\}/g, (_, name: string) => values[name]);
+    const { announcements } = firewallDragAccessibility(t, (id) => (id === "sep:1" ? { separator: "Web" } : { rule: Number(id) }));
+    const event = (active: string | number, over: string | number | null) =>
+      ({ active: { id: active }, over: over === null ? null : { id: over } }) as Parameters<typeof announcements.onDragEnd>[0];
+    assert.equal(announcements.onDragStart(event("sep:1", null)), "Picked up separator Web.");
+    assert.equal(announcements.onDragOver(event(10, "sep:1") as Parameters<typeof announcements.onDragOver>[0]), "Moving rule 10 over separator Web.");
+    assert.equal(announcements.onDragEnd(event("sep:1", 20)), "Dropped separator Web at rule 20.");
+    assert.equal(announcements.onDragEnd(event(10, null)), "Dropped rule 10.");
   });
 });

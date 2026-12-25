@@ -129,7 +129,7 @@ def test_batch_binds_chain_rule_value_and_custom(firewall, family):
 
     resp = _batch(
         client,
-        [{"op": "set_custom_chain"}, {"op": "set_custom_chain_rule"}, {"op": "set_rule_log"}],
+        [{"op": "set_custom_chain_rule"}, {"op": "set_rule_log"}],
         family,
         chain="LAN_IN",
         rule_number=20,
@@ -138,7 +138,7 @@ def test_batch_binds_chain_rule_value_and_custom(firewall, family):
     assert resp.status_code == 200, resp.text
     chain = ["firewall", family, "name", "LAN_IN"]
     assert firewall.executed.pop() == [
-        ("set", chain), ("set", chain + ["rule", "20"]), ("set", chain + ["rule", "20", "log"]),
+        ("set", chain + ["rule", "20"]), ("set", chain + ["rule", "20", "log"]),
     ]
 
 
@@ -148,9 +148,9 @@ def test_batch_binds_chain_rule_value_and_custom(firewall, family):
     ({"op": "delete_rule_dscp"}, {"rule_number": 10}, "delete_rule_dscp requires a value"),
     ({"op": "set_rule_action", "value": "drop"}, {}, "set_rule_action requires a rule number"),
     ({"op": "delete_rule_source", "value": "x"}, {"rule_number": 10}, "delete_rule_source takes no value"),
+    ({"op": "delete_custom_chain"}, {"rule_number": 10}, "delete_custom_chain takes no rule number"),
     ({"op": "add_set", "value": "x"}, {"rule_number": 10}, "Invalid operation: add_set"),
     ({"op": "restore_rule"}, {"rule_number": 10}, "Invalid operation: restore_rule"),
-    ({"op": "delete_rule"}, {"rule_number": 10}, "Invalid operation: delete_rule"),
     ({"op": "no_such_op"}, {"rule_number": 10}, "Unknown operation: no_such_op"),
     (
         {"op": "set_rule_log"},

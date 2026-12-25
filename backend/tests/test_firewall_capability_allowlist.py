@@ -259,6 +259,30 @@ def test_family_chain_tables(version, family, chain, absent):
     assert {node.split(" ")[0] for node in missing if node.split(" ")[0] not in mapper.rule_nodes(chain)} == absent
 
 
+@pytest.mark.parametrize("family, chain, absent", [
+    ("ipv4", "input", {"ipsec match-ipsec-out", "ipsec match-none-out", "set dscp", "set ttl"}),
+    ("ipv4", "output", {"ipsec match-ipsec-in", "ipsec match-none-in"}),
+    ("ipv4", "output_raw", {
+        "ipsec match-ipsec-in", "source group remote-group", "source group dynamic-address-group",
+        "destination group dynamic-address-group",
+    }),
+    ("ipv6", "output_raw", {"ipsec match-ipsec-in", "destination group remote-group"}),
+    ("ipv4", "prerouting_raw", {"ipsec match-ipsec-out", "set connection-mark", "source group dynamic-address-group"}),
+    ("ipv6", "prerouting_raw", {"ipsec match-none-out", "set connection-mark"}),
+])
+def test_family_chain_lacks_single_leaves(family, chain, absent):
+    """Leaves missing below a parent the chain may still have (node.def on 1.5)."""
+    mapper = get_firewall_family_mapper("1.5", family)
+    assert absent <= mapper.rule_nodes("name")
+    assert not absent & mapper.rule_nodes(chain)
+
+
+def test_family_ipv6_raw_chains_keep_the_dynamic_group():
+    mapper = get_firewall_family_mapper("1.5", "ipv6")
+    for chain in ("output_raw", "prerouting_raw"):
+        assert "source group dynamic-address-group" in mapper.rule_nodes(chain)
+
+
 def test_family_capabilities_and_ops_read_one_table(monkeypatch):
     monkeypatch.setattr(FirewallFamilyMapperV1_5, "rule_nodes", lambda self, chain: frozenset({"log"}))
     builder = FirewallFamilyBatchBuilder(version="1.5")

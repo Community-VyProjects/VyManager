@@ -23,7 +23,7 @@ interface FirewallHitsCardProps {
 
 function chainLabel(hit: FirewallHit): string {
   if (hit.custom) return hit.chain;
-  return hit.chain === "prerouting_raw" ? "prerouting" : hit.chain;
+  return hit.chain.replace("_raw", " raw");
 }
 
 function actionClass(action: string): string {

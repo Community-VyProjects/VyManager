@@ -135,6 +135,8 @@ _NAMED_DEFAULT_ACTIONS = ("accept", "drop", "reject", "return", "continue", "jum
 STATES = ("established", "new", "related", "invalid")
 TCP_FLAGS = ("syn", "ack", "fin", "rst", "psh", "urg", "ecn", "cwr")
 WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+# Packets per unit in ``limit rate <n>/<unit>``; the commit refuses 0.
+LIMIT_RATE_COUNT = {"min": 1, "max": 4294967295}
 LIMIT_RATE_UNITS = ("second", "minute", "hour", "day")
 TIMEOUT_UNITS = ("s", "m", "h", "d")
 

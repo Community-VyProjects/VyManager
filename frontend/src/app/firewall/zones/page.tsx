@@ -23,7 +23,9 @@ import {
   Filter,
   Shield,
   Plus,
+  Eye,
   GripVertical,
+  Pencil,
   ArrowUpDown,
   ArrowRight,
   SlidersHorizontal,
@@ -49,7 +51,7 @@ import { hasNode, nodeValue } from "@/lib/api/firewall-rule-save-ops";
 import { findFirewallCounter, showService, type FirewallRuleCounter } from "@/lib/api/show";
 import type { FirewallZone, ZonesCapabilities } from "@/lib/api/types/firewall-zones";
 import { caughtMessage } from "@/lib/api-error";
-import { RefusedReads } from "@/lib/refused-reads";
+import { isRefused, RefusedReads } from "@/lib/refused-reads";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { CreateZoneModal } from "@/components/firewall/zones/CreateZoneModal";
 import { EditZoneModal } from "@/components/firewall/zones/EditZoneModal";
@@ -65,7 +67,7 @@ import { RuleReorderBanner } from "@/components/policies/RuleReorderBanner";
 import { PageConfirmDialog } from "@/components/ui/page-confirm-dialog";
 import type { FirewallSeparator, RuleRenumber, SeparatorFamily } from "@/lib/api/firewall-separators";
 import { chainSeparators, droppedPosition, withSeparators, type OrderedEntry } from "@/lib/firewall-separator-order";
-import { ruleDragAccessibility } from "@/lib/rule-drag-accessibility";
+import { firewallDragAccessibility } from "@/components/firewall/firewall-drag-accessibility";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { cn } from "@/lib/utils";
@@ -73,12 +75,14 @@ import {
   DndContext,
   closestCenter,
   DragOverlay,
+  KeyboardSensor,
   PointerSensor,
   useSensor,
   useSensors,
   type DragEndEvent,
+  type UniqueIdentifier,
 } from "@dnd-kit/core";
-import { SortableContext, verticalListSortingStrategy, arrayMove, useSortable } from "@dnd-kit/sortable";
+import { SortableContext, verticalListSortingStrategy, arrayMove, useSortable, sortableKeyboardCoordinates } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 
 // ============================================================================
@@ -133,6 +137,7 @@ function SortableRuleRow({
   counter?: { packets: number; bytes: number } | null;
 }) {
   const t = useTranslations("firewallZones");
+  const tp = useTranslations("firewallPolicies");
   const tc = useTranslations("common");
   const {
     attributes,
@@ -167,7 +172,7 @@ function SortableRuleRow({
       {/* Drag handle (only in reorder mode) */}
       <TableCell className="w-8 px-2">
         {isReordering ? (
-          <div {...attributes} {...listeners} aria-label={t("table.ruleNumber", { number: String(row.rule.rule_number) })} className="cursor-grab active:cursor-grabbing p-1">
+          <div {...attributes} {...listeners} aria-label={tp("rule.drag", { number: String(row.rule.rule_number) })} className="cursor-grab active:cursor-grabbing p-1">
             <GripVertical className="h-3.5 w-3.5 text-muted-foreground" />
           </div>
         ) : (
@@ -181,7 +186,7 @@ function SortableRuleRow({
             {disabled && (
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <Ban className="h-3 w-3 text-muted-foreground" />
+                  <Ban tabIndex={0} aria-label={tc("disabled")} className="h-3 w-3 text-muted-foreground" />
                 </TooltipTrigger>
                 <TooltipContent>{tc("disabled")}</TooltipContent>
               </Tooltip>
@@ -189,7 +194,7 @@ function SortableRuleRow({
           </span>
           <Tooltip>
             <TooltipTrigger asChild>
-              <span className="cursor-help border-b border-dotted border-muted-foreground/40">
+              <span tabIndex={0} className="cursor-help border-b border-dotted border-muted-foreground/40">
                 {row.rule.rule_number}
               </span>
             </TooltipTrigger>
@@ -212,7 +217,7 @@ function SortableRuleRow({
       </TableCell>
 
       <TableCell>
-        <ActionBadge action={nodeValue(nodes, "action")} target={nodeValue(nodes, "jump-target")} />
+        <ActionBadge action={nodeValue(nodes, "action")} target={nodeValue(nodes, "jump-target") || nodeValue(nodes, "offload-target")} />
       </TableCell>
 
       <TableCell>
@@ -237,17 +242,26 @@ function SortableRuleRow({
 
       {/* Actions */}
       <TableCell>
-        {!isReordering && onClone && (
-          <div className="flex items-center justify-end opacity-0 group-hover:opacity-100 transition-opacity">
+        {!isReordering && (
+          <div className="flex items-center justify-end opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity">
             <Button
               variant="ghost"
               size="icon"
               className="h-7 w-7"
+              onClick={(e) => { e.stopPropagation(); onClick(); }}
+              aria-label={tp(onClone ? "rule.edit" : "rule.view", { number: String(row.rule.rule_number) })}
+            >
+              {onClone ? <Pencil className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+            </Button>
+            {onClone && <Button
+              variant="ghost"
+              size="icon"
+              className="h-7 w-7"
               onClick={(e) => { e.stopPropagation(); onClone(e); }}
-              aria-label={t("rulePanel.cloneTitle", { number: String(row.rule.rule_number) })}
+              aria-label={tp("rule.clone", { number: String(row.rule.rule_number) })}
             >
               <Copy className="h-3.5 w-3.5" />
-            </Button>
+            </Button>}
           </div>
         )}
       </TableCell>
@@ -335,6 +349,8 @@ function getCellInfo(
 export default function FirewallZonesPage() {
   const t = useTranslations("firewallZones");
   const tc = useTranslations("common");
+  const tp = useTranslations("firewallPolicies");
+  const tr = useTranslations("firewallRuleModal");
   const ts = useTranslations("firewallCommon");
   const { canWrite } = usePermissions();
   const canEdit = canWrite(FeatureGroup.FIREWALL_ZONES);
@@ -395,10 +411,20 @@ export default function FirewallZonesPage() {
   const [activeSeparatorId, setActiveSeparatorId] = useState<string | null>(null);
 
   const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 8 } })
+    useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
 
   // ── Data loading ──────────────────────────────────────────────────────────
+
+  const loadCounters = useCallback(async () => {
+    try {
+      setRuleCounters((await showService.getFirewallStatistics()).rules);
+    } catch (err) {
+      setRuleCounters([]);
+      if (!isRefused(err)) setError(caughtMessage(err, tp("page.countersFailed")));
+    }
+  }, [tp]);
 
   const loadData = useCallback(async (refresh = false) => {
     setLoading(true);
@@ -407,7 +433,7 @@ export default function FirewallZonesPage() {
       // Rulesets and groups sit under other permissions: a refused
       // read leaves that part empty instead of failing the zones page.
       const reads = new RefusedReads<"policies" | "groups">();
-      const [caps, zonesData, v4, v6, caps4, caps6, groupsData, stats] = await Promise.all([
+      const [caps, zonesData, v4, v6, caps4, caps6, groupsData] = await Promise.all([
         firewallZonesService.getCapabilities(),
         firewallZonesService.getConfig(refresh),
         reads.read("policies", firewallIPv4Service.getConfig(refresh)),
@@ -415,7 +441,7 @@ export default function FirewallZonesPage() {
         reads.read("policies", firewallIPv4Service.getCapabilities()),
         reads.read("policies", firewallIPv6Service.getCapabilities()),
         reads.read("groups", firewallGroupsService.getConfig(refresh)),
-        showService.getFirewallStatistics().catch(() => ({ rules: [] as FirewallRuleCounter[] })),
+        loadCounters(),
         loadSeparators(),
       ]);
       setCapabilities(caps);
@@ -423,14 +449,13 @@ export default function FirewallZonesPage() {
       setIpv4Config(v4);
       setIpv6Config(v6);
       setFirewallCaps({ ipv4: caps4, ipv6: caps6 });
-      setRuleCounters(stats.rules);
       setGroups(groupsData ? allFirewallGroups(groupsData) : []);
     } catch (err) {
       setError(caughtMessage(err, t("page.loadFailed")));
     } finally {
       setLoading(false);
     }
-  }, [t, loadSeparators]);
+  }, [t, loadSeparators, loadCounters]);
 
   useEffect(() => {
     loadData();
@@ -698,6 +723,9 @@ export default function FirewallZonesPage() {
 
   // ── Render ────────────────────────────────────────────────────────────────
 
+  // A separator the reload dropped closes its confirm.
+  if (deleteSeparatorOpen && !separators.some((entry) => entry.id === deletingSeparator?.id)) setDeleteSeparatorOpen(false);
+
   if (loading) {
     return (
       <AppLayout>
@@ -709,6 +737,13 @@ export default function FirewallZonesPage() {
   }
 
   const canReorder = selectedPair !== "all";
+
+  const dragItem = (id: UniqueIdentifier) => {
+    const separator = separators.find((entry) => separatorDragId(entry.id) === id);
+    if (separator) return { separator: separator.label };
+    const row = displayRows.find((entry) => rowId(entry) === id);
+    return row ? { rule: row.rule.rule_number } : null;
+  };
 
   // Separator sortable ids (focused editable view only); used by SortableContext.
   const separatorSortableIds = showFocusedSeparators
@@ -814,7 +849,7 @@ export default function FirewallZonesPage() {
                   <span className="text-[10px] text-muted-foreground uppercase tracking-wide">{t("table.intraZoneTag")}</span>
                 )}
                 <span className="ml-auto text-[11px] text-muted-foreground">
-                  {t("table.ruleCount", { count })}
+                  {tp("page.ruleCount", { count })}
                 </span>
               </div>
             </TableCell>
@@ -835,7 +870,7 @@ export default function FirewallZonesPage() {
       }
       out.push(
         <SortableRuleRow
-          key={`${id}-${idx}`}
+          key={id}
           id={id}
           row={row}
           isReordering={isReordering}
@@ -933,7 +968,13 @@ export default function FirewallZonesPage() {
                                 <TooltipContent>{t("zoneTable.localZone")}</TooltipContent>
                               </Tooltip>
                             )}
-                            <span className="font-mono font-medium">{zone.name}</span>
+                            {canEdit ? (
+                              <button type="button" aria-pressed={selectedZone?.name === zone.name} className="font-mono font-medium">
+                                {zone.name}
+                              </button>
+                            ) : (
+                              <span className="font-mono font-medium">{zone.name}</span>
+                            )}
                             {zone.description && (
                               <Tooltip>
                                 <TooltipTrigger asChild>
@@ -949,7 +990,7 @@ export default function FirewallZonesPage() {
                             {zone.local_zone ? (
                               <Badge variant="outline" className="text-blue-600 border-blue-300">{t("zoneTable.routerLocal")}</Badge>
                             ) : zone.interfaces.length === 0 && zone.vrfs.length === 0 ? (
-                              <span className="text-xs text-muted-foreground">{t("table.noMembers")}</span>
+                              <span className="text-xs text-muted-foreground">{tp("rule.noMembers")}</span>
                             ) : (
                               <>
                                 {[...zone.interfaces, ...zone.vrfs].slice(0, 4).map((iface) => (
@@ -1020,7 +1061,7 @@ export default function FirewallZonesPage() {
                         className="text-[10px] font-semibold text-muted-foreground uppercase tracking-widest select-none"
                         style={{ writingMode: "vertical-rl", transform: "rotate(180deg)" }}
                       >
-                        {t("table.source")}
+                        {tr("tabs.source")}
                       </span>
                     </div>
 
@@ -1045,7 +1086,7 @@ export default function FirewallZonesPage() {
                               colSpan={zones.length}
                               className="border border-border py-1 text-center text-[10px] font-semibold uppercase tracking-widest text-muted-foreground bg-muted/20"
                             >
-                              {t("table.destination")}
+                              {tr("tabs.destination")}
                             </th>
                           </tr>
                           <tr>
@@ -1090,9 +1131,13 @@ export default function FirewallZonesPage() {
                                       if (isReordering) handleCancelReorder();
                                     }}
                                   >
-                                    <div
+                                    <button
+                                      type="button"
+                                      disabled={isLocalSelf}
+                                      aria-pressed={isSelected}
+                                      aria-label={`${srcZone.name} → ${dstZone.name}: ${cell.label}`}
                                       className={cn(
-                                        "h-10 flex items-center justify-between gap-2 px-3 transition-all",
+                                        "w-full h-10 flex items-center justify-between gap-2 px-3 transition-all",
                                         isSelected && "ring-2 ring-inset ring-white/60",
                                         !isLocalSelf && "hover:brightness-125"
                                       )}
@@ -1101,7 +1146,7 @@ export default function FirewallZonesPage() {
                                       {cell.count > 0 && (
                                         <span className="text-xs text-cyan-400 font-semibold shrink-0">({cell.count})</span>
                                       )}
-                                    </div>
+                                    </button>
                                   </td>
                                 );
                               })}
@@ -1184,7 +1229,7 @@ export default function FirewallZonesPage() {
                     <Input
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
-                      placeholder={t("toolbar.searchPlaceholder")}
+                      placeholder={tp("page.searchPlaceholder")}
                       className="pl-7 h-7 text-xs"
                     />
                   </div>
@@ -1258,7 +1303,7 @@ export default function FirewallZonesPage() {
                 collisionDetection={closestCenter}
                 onDragStart={handleDragStart}
                 onDragEnd={handleDragEnd}
-                accessibility={ruleDragAccessibility(tc)}
+                accessibility={firewallDragAccessibility(ts, dragItem)}
               >
                 <Table>
                   <TableHeader>
@@ -1266,14 +1311,14 @@ export default function FirewallZonesPage() {
                       <TableHead className="w-8" />
                       <TableHead className="w-8"><span className="pl-4">#</span></TableHead>
                       <TableHead>{tc("description")}</TableHead>
-                      <TableHead>{t("table.action")}</TableHead>
+                      <TableHead>{tr("nodes.action")}</TableHead>
                       <TableHead>IP</TableHead>
-                      <TableHead>{t("table.protocol")}</TableHead>
+                      <TableHead>{tr("nodes.protocol")}</TableHead>
                       <TableHead>{t("table.srcZone")}</TableHead>
-                      <TableHead>{t("table.source")}</TableHead>
+                      <TableHead>{tr("tabs.source")}</TableHead>
                       <TableHead>{t("table.srcPort")}</TableHead>
                       <TableHead>{t("table.dstZone")}</TableHead>
-                      <TableHead>{t("table.destination")}</TableHead>
+                      <TableHead>{tr("tabs.destination")}</TableHead>
                       <TableHead>{t("table.dstPort")}</TableHead>
                       <TableHead className="w-12" />
                     </TableRow>
@@ -1336,7 +1381,7 @@ export default function FirewallZonesPage() {
 
               {displayRows.length > 0 && (
                 <div className="flex items-center px-4 py-2 border-t text-xs text-muted-foreground">
-                  {t("table.ruleCount", { count: displayRows.length })}
+                  {tp("page.ruleCount", { count: displayRows.length })}
                   {selectedPair !== "all" && (
                     <span className="inline-flex items-center gap-1">
                       <span className="ml-1">{t("table.for")}</span>
@@ -1428,6 +1473,7 @@ export default function FirewallZonesPage() {
             chainName={panelChainName}
             zones={zones}
             getChainRules={getChainRules}
+            customChains={ipVersion === "ipv4" ? ipv4Rulesets : ipv6Rulesets}
             capabilities={panelCaps}
             canEdit={canEditRules}
           />

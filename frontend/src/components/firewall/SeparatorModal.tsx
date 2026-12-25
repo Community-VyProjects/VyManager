@@ -110,7 +110,7 @@ export function SeparatorModal({
           <DialogDescription>
             {t.rich("separatorModal.description", {
               chain: chainLabel,
-              highlight: (chunks) => <span className="font-medium capitalize">{chunks}</span>,
+              highlight: (chunks) => <span className="font-medium">{chunks}</span>,
             })}
             {editing ? ` ${t("separatorModal.dragHint")}` : ""}
           </DialogDescription>
@@ -130,13 +130,14 @@ export function SeparatorModal({
           </div>
 
           <div className="space-y-2">
-            <Label>{t("separatorModal.colour")}</Label>
-            <div className="flex flex-wrap gap-2">
+            <p id="separator-colour" className="text-sm font-medium leading-none">{t("separatorModal.colour")}</p>
+            <div role="group" aria-labelledby="separator-colour" className="flex flex-wrap gap-2">
               {COLORS.map((c) => (
                 <button
                   key={c.value}
                   type="button"
                   aria-label={t(`separatorModal.colors.${c.name}`)}
+                  aria-pressed={color === c.value}
                   onClick={() => setColor(c.value)}
                   className={cn(
                     "h-7 w-7 rounded-full border-2 transition-transform",

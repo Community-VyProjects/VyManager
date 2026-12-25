@@ -6,6 +6,7 @@ import { ArrowRight, RefreshCw, Trash2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { FormErrorLine } from "@/components/ui/form-error-line";
+import { Label } from "@/components/ui/label";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -36,6 +37,7 @@ interface ZoneRulePanelProps {
   chainName?: string;
   zones: FirewallZone[];
   getChainRules: (chainName: string) => FirewallRule[];
+  customChains: string[];
   capabilities: FirewallCapabilitiesResponse;
   canEdit: boolean;
 }
@@ -51,11 +53,13 @@ export function ZoneRulePanel({
   chainName,
   zones,
   getChainRules,
+  customChains,
   capabilities,
   canEdit,
 }: ZoneRulePanelProps) {
   const t = useTranslations("firewallZones");
   const tr = useTranslations("firewallRuleModal");
+  const tp = useTranslations("firewallPolicies");
   const tc = useTranslations("common");
   const { family } = capabilities;
   const [pickedSource, setPickedSource] = useState(sourceZone ?? "");
@@ -69,6 +73,7 @@ export function ZoneRulePanel({
     rules,
     existing,
     cloned: cloned?.nodes ?? null,
+    customChains,
   });
   const [deleting, setDeleting] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
@@ -90,7 +95,7 @@ export function ZoneRulePanel({
       onOpenChange(false);
       onSuccess({ chain, moves });
     } catch (err) {
-      editor.setError(caughtMessage(err, t("rulePanel.deleteFailed")));
+      editor.setError(caughtMessage(err, tp("deleteRule.failed")));
       setConfirmingDelete(false);
     } finally {
       setDeleting(false);
@@ -100,14 +105,14 @@ export function ZoneRulePanel({
   const title = existing
     ? t("rulePanel.editTitle", { number: String(existing.rule_number) })
     : cloned
-      ? t("rulePanel.cloneTitle", { number: String(cloned.rule_number) })
+      ? tp("rule.clone", { number: String(cloned.rule_number) })
       : t("rulePanel.newTitle");
   const zoneNames = zones.map((zone) => zone.name);
   const pairFixed = !!sourceZone && !!destZone;
 
   return (
     <Sheet open onOpenChange={(next) => { if (!busy) onOpenChange(next); }}>
-      <SheetContent side="right" className="flex w-full flex-col overflow-hidden p-0 sm:max-w-[540px]">
+      <SheetContent side="right" aria-describedby={undefined} className="flex w-full flex-col overflow-hidden p-0 sm:max-w-[540px]">
         <div className="shrink-0 space-y-2 border-b bg-background px-6 py-4">
           <SheetHeader>
             <SheetTitle className="text-base">{title}</SheetTitle>
@@ -122,7 +127,9 @@ export function ZoneRulePanel({
             ) : (
               <>
                 <div className="flex-1">
+                  <Label htmlFor="rule-source-zone" className="sr-only">{t("rulePanel.sourceZone")}</Label>
                   <NamedListSelect
+                    id="rule-source-zone"
                     value={pickedSource}
                     names={zoneNames}
                     onValueChange={setPickedSource}
@@ -132,7 +139,9 @@ export function ZoneRulePanel({
                 </div>
                 <ArrowRight className="h-3 w-3 shrink-0 text-muted-foreground" />
                 <div className="flex-1">
+                  <Label htmlFor="rule-dest-zone" className="sr-only">{t("rulePanel.destZone")}</Label>
                   <NamedListSelect
+                    id="rule-dest-zone"
                     value={pickedDest}
                     names={zoneNames}
                     onValueChange={setPickedDest}
@@ -150,7 +159,18 @@ export function ZoneRulePanel({
           <div className="space-y-4 px-6 py-4">
             <FormErrorLine message={editor.listsError} />
             <FormErrorLine message={editor.error} />
-            {chain && <FirewallRuleForm {...editor.form} disabled={busy || !canEdit} narrow />}
+            {chain && (
+              <form
+                id="zone-rule-form"
+                noValidate
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  if (canEdit && !busy) void handleSave();
+                }}
+              >
+                <FirewallRuleForm {...editor.form} disabled={busy || !canEdit} narrow />
+              </form>
+            )}
           </div>
         </ScrollArea>
 
@@ -177,7 +197,7 @@ export function ZoneRulePanel({
                   className="text-destructive hover:bg-destructive/10 hover:text-destructive"
                   onClick={() => setConfirmingDelete(true)}
                   disabled={busy}
-                  aria-label={tc("delete")}
+                  aria-label={tp("rule.delete", { number: String(existing.rule_number) })}
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                 </Button>
@@ -186,7 +206,7 @@ export function ZoneRulePanel({
                 {canEdit ? tc("cancel") : tc("close")}
               </Button>
               {canEdit && (
-                <Button size="sm" onClick={() => void handleSave()} disabled={busy || !chain}>
+                <Button type="submit" form="zone-rule-form" size="sm" disabled={busy || !chain}>
                   {editor.saving && <RefreshCw className="mr-1 h-3 w-3 animate-spin" />}
                   {existing ? tc("saveChanges") : tr("dialog.createRule")}
                 </Button>

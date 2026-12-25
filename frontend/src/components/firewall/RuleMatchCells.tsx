@@ -6,9 +6,10 @@ import { Globe } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import type { FirewallFamily, RuleNodes } from "@/lib/api/firewall-family";
-import { groupTypeOf, hasNode, nodeValue, splitNegation, type RuleSide } from "@/lib/api/firewall-rule-save-ops";
+import { groupTypeOf, hasNode, nodeValue, type RuleSide } from "@/lib/api/firewall-rule-save-ops";
 import type { FirewallGroup } from "@/lib/api/types/firewall-groups";
 import { cn } from "@/lib/utils";
+import { splitNegation } from "@/lib/validators/firewall-values";
 
 const INVERTED = "bg-orange-500/10 text-orange-500 border-orange-500/20";
 const PORT = "bg-blue-500/10 text-blue-500 border-blue-500/20";
@@ -42,7 +43,7 @@ function Listed({ badge, className, title, items, empty }: {
     <TooltipProvider>
       <Tooltip>
         <TooltipTrigger asChild>
-          <Badge variant="outline" className={cn("w-fit gap-1 text-xs cursor-help", className)}>
+          <Badge variant="outline" tabIndex={0} className={cn("w-fit gap-1 text-xs cursor-help", className)}>
             {badge}
           </Badge>
         </TooltipTrigger>

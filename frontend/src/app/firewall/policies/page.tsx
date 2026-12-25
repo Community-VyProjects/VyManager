@@ -2,7 +2,7 @@
 
 export const dynamic = "force-dynamic";
 
-import { Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { Fragment, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import {
@@ -13,6 +13,7 @@ import {
   useSensor,
   useSensors,
   type DragEndEvent,
+  type UniqueIdentifier,
 } from "@dnd-kit/core";
 import {
   arrayMove,
@@ -21,7 +22,6 @@ import {
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
 import {
-  AlertCircle,
   PanelLeftClose,
   PanelLeftOpen,
   Plus,
@@ -36,6 +36,7 @@ import { FirewallChainModal } from "@/components/firewall/FirewallChainModal";
 import { FirewallRuleModal } from "@/components/firewall/FirewallRuleModal";
 import { FirewallRuleRow } from "@/components/firewall/FirewallRuleRow";
 import { ActionBadge } from "@/components/firewall/RuleMatchCells";
+import { firewallDragAccessibility } from "@/components/firewall/firewall-drag-accessibility";
 import { SeparatorBar, separatorDragId } from "@/components/firewall/SeparatorBar";
 import { SeparatorInsertZone } from "@/components/firewall/SeparatorInsertZone";
 import { SeparatorModal } from "@/components/firewall/SeparatorModal";
@@ -62,6 +63,7 @@ import {
   reorderMoves,
   ruleMatches,
   type ChainRef,
+  type FirewallChain,
   type FirewallCapabilitiesResponse,
   type FirewallConfigResponse,
   type FirewallFamily,
@@ -80,7 +82,6 @@ import {
   type OrderedEntry,
 } from "@/lib/firewall-separator-order";
 import { isRefused } from "@/lib/refused-reads";
-import { ruleDragAccessibility } from "@/lib/rule-drag-accessibility";
 import { cn } from "@/lib/utils";
 
 const POLICIES_COLUMNS = [
@@ -131,6 +132,7 @@ const chainLabel = (chain: ChainRef) => (chain.isCustom ? chain.name : chain.nam
 
 function FirewallPoliciesPageInner() {
   const t = useTranslations("firewallPolicies");
+  const tr = useTranslations("firewallRuleModal");
   const ts = useTranslations("firewallCommon");
   const tc = useTranslations("common");
   const searchParams = useSearchParams();
@@ -172,7 +174,7 @@ function FirewallPoliciesPageInner() {
   const [openCount, setOpenCount] = useState(0);
   const [ruleEditor, setRuleEditor] = useState<{ chain: ChainRef; existing: FirewallRule | null; cloned: FirewallRule | null } | null>(null);
   const [ruleEditorOpen, setRuleEditorOpen] = useState(false);
-  const [chainEditor, setChainEditor] = useState<ChainRef | null>(null);
+  const [chainEditor, setChainEditor] = useState<{ chain: FirewallChain; isCustom: boolean; label: string } | null>(null);
   const [chainEditorOpen, setChainEditorOpen] = useState(false);
   const [separatorEditor, setSeparatorEditor] = useState<{ editing: FirewallSeparator | null; position: number }>({
     editing: null,
@@ -186,13 +188,35 @@ function FirewallPoliciesPageInner() {
   const [savingReorder, setSavingReorder] = useState(false);
   const [reorderError, setReorderError] = useState<string | null>(null);
 
+  const columnLabel = useCallback(
+    (id: (typeof POLICIES_COLUMNS)[number]["id"]) => {
+      switch (id) {
+        case "description":
+        case "status":
+          return tc(id);
+        case "interface":
+          return tc("shown.interface");
+        case "source":
+        case "destination":
+          return tr(`tabs.${id}`);
+        case "protocol":
+        case "mark":
+          return tr(`nodes.${id}`);
+        case "tcpFlags":
+          return tr("nodes.tcp_flags");
+        default:
+          return t(`columns.${id}`);
+      }
+    },
+    [t, tc, tr],
+  );
   const columns = useMemo<ColumnDef[]>(
     () =>
       POLICIES_COLUMNS.map((column) => ({
         ...column,
-        label: column.id === "description" || column.id === "status" ? tc(column.id) : t(`columns.${column.id}`),
+        label: columnLabel(column.id),
       })),
-    [t, tc],
+    [columnLabel],
   );
   const { visibleColumns, toggleColumn, isVisible, orderedColumns, visibleOrderedColumns, reorderColumns, resetToDefault } =
     useColumnVisibility("firewall-policies-columns", columns);
@@ -267,8 +291,13 @@ function FirewallPoliciesPageInner() {
   const customChains = loaded?.config.custom_chains ?? [];
   const linkedChain = (): ChainRef | null => {
     if (link.family !== family) return null;
-    const named = customChains.find((chain) => chain.name === link.chain) ?? (link.firstCustom ? customChains[0] : undefined);
-    return named ? { name: named.name, isCustom: true } : null;
+    const custom = link.chain
+      ? customChains.find((chain) => chain.name === link.chain)
+      : link.firstCustom
+        ? customChains[0]
+        : undefined;
+    if (custom) return { name: custom.name, isCustom: true };
+    return link.chain ? { name: link.chain, isCustom: false } : null;
   };
   const wanted = picked[family] ?? linkedChain();
   const base: ChainRef = { name: loaded?.capabilities.base_chains[0] ?? "forward", isCustom: false };
@@ -306,15 +335,16 @@ function FirewallPoliciesPageInner() {
   // Openers
   // ------------------------------------------------------------------------
 
+  /** Without write permission a stored rule opens read-only. */
   const openRuleEditor = (existing: FirewallRule | null, cloned: FirewallRule | null) => {
-    if (!hasWrite) return;
+    if (!hasWrite && !existing) return;
     setOpenCount((count) => count + 1);
     setRuleEditor({ chain: selected, existing, cloned });
     setRuleEditorOpen(true);
   };
 
   /** Settings of a chain; null creates a custom one. */
-  const openChainEditor = (target: ChainRef | null) => {
+  const openChainEditor = (target: typeof chainEditor) => {
     if (!hasWrite) return;
     setOpenCount((count) => count + 1);
     setChainEditor(target);
@@ -436,6 +466,7 @@ function FirewallPoliciesPageInner() {
         <button
           type="button"
           onClick={() => selectChain(target)}
+          aria-current={current ? "true" : undefined}
           disabled={savingReorder}
           className={cn("flex min-w-0 flex-1 items-center justify-between gap-2 px-3 py-2.5 text-sm", !target.isCustom && "capitalize")}
         >
@@ -458,9 +489,9 @@ function FirewallPoliciesPageInner() {
     );
   };
 
-  const insertZone = (key: string, position: number) =>
+  const insertZone = (position: number) =>
     hasWrite && barsShown && (
-      <SeparatorInsertZone key={key} colSpan={colSpan} onInsert={() => openSeparatorEditor(null, position)} />
+      <SeparatorInsertZone colSpan={colSpan} onInsert={() => openSeparatorEditor(null, position)} />
     );
 
   const rows: ReactNode[] = entries.map((entry) =>
@@ -474,10 +505,9 @@ function FirewallPoliciesPageInner() {
         onDelete={() => openConfirm({ kind: "separator", separator: entry.separator })}
       />
     ) : (
-      [
-        insertZone(`insert-${entry.rule.rule_number}`, entry.rule.rule_number),
+      <Fragment key={dragId(entry)}>
+        {insertZone(entry.rule.rule_number)}
         <FirewallRuleRow
-          key={entry.rule.rule_number}
           rule={entry.rule}
           family={family}
           groups={groups}
@@ -485,15 +515,22 @@ function FirewallPoliciesPageInner() {
           counters={
             findFirewallCounter(ruleCounters, family, selected.name, entry.rule.rule_number, selected.isCustom) ?? null
           }
-          canWrite={hasWrite && !searching && !savingReorder && !refreshing}
+          canWrite={hasWrite}
+          canDrag={hasWrite && !searching && !savingReorder && !refreshing}
           busy={busy}
           onEdit={() => openRuleEditor(entry.rule, null)}
           onClone={() => openRuleEditor(null, entry.rule)}
           onDelete={() => openConfirm({ kind: "rule", family, chain: selected, number: entry.rule.rule_number })}
-        />,
-      ]
+        />
+      </Fragment>
     ),
   );
+
+  const dragItem = (id: UniqueIdentifier) => {
+    const entry = entries.find((candidate) => dragId(candidate) === id);
+    if (!entry) return null;
+    return entry.kind === "rule" ? { rule: entry.rule.rule_number } : { separator: entry.separator.label };
+  };
 
   const table = (
     <div className="rounded-lg border border-border bg-card">
@@ -501,14 +538,14 @@ function FirewallPoliciesPageInner() {
         sensors={sensors}
         collisionDetection={closestCenter}
         onDragEnd={handleDragEnd}
-        accessibility={ruleDragAccessibility(tc)}
+        accessibility={firewallDragAccessibility(ts, dragItem)}
       >
         <Table>
           <TableHeader>
             <TableRow className="hover:bg-transparent">
               <TableHead className="w-[40px]" />
               <TableHead className="w-[80px]">{t("page.ruleNumberHeader")}</TableHead>
-              <TableHead className="w-[100px]">{t("page.actionHeader")}</TableHead>
+              <TableHead className="w-[100px]">{tr("nodes.action")}</TableHead>
               {visibleOrderedColumns.map((column) => (
                 <TableHead key={column.id}>{column.label}</TableHead>
               ))}
@@ -526,7 +563,7 @@ function FirewallPoliciesPageInner() {
                 </TableCell>
               </TableRow>
             ) : (
-              insertZone("insert-bottom", Math.max(...shownRules.map(ruleNumberOf)) + 1)
+              insertZone(Math.max(...shownRules.map(ruleNumberOf)) + 1)
             )}
           </TableBody>
         </Table>
@@ -610,7 +647,7 @@ function FirewallPoliciesPageInner() {
                         disabled={!loaded || busy}
                       >
                         <Plus className="mr-1 h-3 w-3" />
-                        {t("page.newChain")}
+                        {tc("shown.new")}
                       </Button>
                     )}
                   </div>
@@ -665,7 +702,7 @@ function FirewallPoliciesPageInner() {
                 />
                 {hasWrite && chain && (
                   <>
-                    <Button variant="outline" onClick={() => openChainEditor(selected)} disabled={busy}>
+                    <Button variant="outline" onClick={() => openChainEditor({ chain, isCustom: selected.isCustom, label })} disabled={busy}>
                       <Settings2 className="mr-2 h-4 w-4" />
                       {t("page.chainSettings")}
                     </Button>
@@ -712,8 +749,7 @@ function FirewallPoliciesPageInner() {
               </>
             ) : loadError ? (
               <div className="flex flex-col items-center gap-4 py-16 text-center">
-                <AlertCircle className="h-10 w-10 text-destructive" />
-                <p className="max-w-md whitespace-pre-wrap text-sm text-muted-foreground">{loadError}</p>
+                <FormErrorLine message={loadError} />
                 <Button variant="outline" onClick={() => void reload(family)} disabled={refreshing}>
                   {tc("retry")}
                 </Button>
@@ -725,7 +761,7 @@ function FirewallPoliciesPageInner() {
         </div>
       </div>
 
-      {hasWrite && loaded && ruleEditor && (
+      {loaded && ruleEditor && (
         <FirewallRuleModal
           key={`rule-${openCount}`}
           open={ruleEditorOpen}
@@ -740,6 +776,8 @@ function FirewallPoliciesPageInner() {
           capabilities={loaded.capabilities}
           existing={ruleEditor.existing}
           cloned={ruleEditor.cloned}
+          customChains={customChains.map(({ name }) => name)}
+          readOnly={!hasWrite}
         />
       )}
 
@@ -754,9 +792,7 @@ function FirewallPoliciesPageInner() {
             void reload(family);
           }}
           capabilities={loaded.capabilities}
-          existing={
-            chainEditor && chain ? { chain, isCustom: selected.isCustom, label: chainLabel(selected) } : null
-          }
+          existing={chainEditor}
           customChainNames={customChains.map(({ name }) => name)}
         />
       )}

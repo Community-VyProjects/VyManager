@@ -373,6 +373,9 @@ def test_a_rule_number_out_of_range_raises(number):
         lambda: builder.set_base_chain_rule("forward", number),
         lambda: builder.set_rule_log("LAN", number, True),
         lambda: builder.restore_rule("forward", False, number, {}),
+        lambda: builder.delete_base_chain_rule("forward", number),
+        lambda: builder.delete_custom_chain_rule("LAN", number),
+        lambda: builder.delete_rule_log("LAN", number, True),
     ):
         with pytest.raises(ValueError, match="rule number"):
             call()
@@ -417,3 +420,31 @@ def test_default_actions_follow_the_chain():
     builder.set_custom_chain_default_action("LAN", "return")
     with pytest.raises(ValueError, match="default-action must be one of: accept, drop"):
         builder.set_base_chain_default_action("forward", "return")
+
+
+def _value_deletes():
+    """Every op that deletes one value of a multi leaf."""
+    return sorted(
+        name for name, method in inspect.getmembers(FirewallFamilyBatchBuilder, inspect.isfunction)
+        if name.startswith("delete_rule_") and "value" in inspect.signature(method).parameters
+    )
+
+
+def test_value_deletes_are_found():
+    assert "delete_rule_dscp" in _value_deletes() and len(_value_deletes()) == 12
+
+
+@pytest.mark.parametrize("op", _value_deletes())
+@pytest.mark.parametrize("value", ["a b", "x'", "x\n", ""])
+def test_a_deleted_value_is_one_cli_word(op, value):
+    builder = FirewallFamilyBatchBuilder("1.5")
+    with pytest.raises(ValueError, match="must not"):
+        getattr(builder, op)("LAN", 10, value, True)
+    assert builder.is_empty()
+
+
+@pytest.mark.parametrize("op", _value_deletes())
+def test_a_stored_value_the_set_check_refuses_can_be_deleted(op):
+    builder = FirewallFamilyBatchBuilder("1.5")
+    getattr(builder, op)("LAN", 10, "010", True)
+    assert builder.get_operations()[0]["path"][-1] == "010"

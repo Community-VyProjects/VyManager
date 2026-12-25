@@ -12,7 +12,6 @@ import {
   type RouteMapRuleProblemKey,
 } from "@/lib/api/route-map-save-ops";
 import { nextRuleNumber } from "@/lib/rule-list";
-import type { DescriptionProblemKey } from "@/lib/validators/description";
 
 /** The tabs of the rule field set. */
 export type RouteMapRuleTab = "basic" | "match" | "set" | "advanced";
@@ -122,13 +121,6 @@ export function problemTab({ key, field }: Pick<RouteMapRuleProblem, "key" | "fi
   if (ADVANCED.includes(key)) return "advanced";
   if (MATCH.includes(key)) return "match";
   return "set";
-}
-
-const DESCRIPTION: string[] = ["descriptionQuote", "descriptionTooLong", "descriptionMultiline"] satisfies DescriptionProblemKey[];
-
-/** A description problem: its text is the route-map's own (`routeMap.mapErrors`), shared with the map dialogs. */
-export function isDescriptionProblem(key: string): key is DescriptionProblemKey {
-  return DESCRIPTION.includes(key);
 }
 
 /** The message arguments of a rule save check; `field` is the translated label of the field it names. */

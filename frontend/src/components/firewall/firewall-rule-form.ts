@@ -1,8 +1,9 @@
 /** Tabs, sections and controls of the ipv4/ipv6 rule form: which leaf sits where, and how it is edited. */
 
 import type { FirewallCapabilitiesResponse, RuleNodes } from "@/lib/api/firewall-family";
-import { MULTI_LEAVES, splitNegation, type RuleSide } from "@/lib/api/firewall-rule-save-ops";
+import { MULTI_LEAVES, withNode, type RuleSide } from "@/lib/api/firewall-rule-save-ops";
 import { withPendingValue } from "@/lib/multi-value-pending";
+import { splitNegation } from "@/lib/validators/firewall-values";
 
 export const RULE_TABS = ["basic", "source", "destination", "matching", "protocol", "limits", "actions"] as const;
 export type RuleTab = (typeof RULE_TABS)[number];
@@ -147,7 +148,7 @@ export function shownNodes(tab: RuleTab, draft: RuleNodes, offered: readonly str
   );
 }
 
-export type NodeControl =
+type NodeControl =
   | "flag"
   | "pick"
   | "checks"
@@ -193,10 +194,9 @@ export function withNegation(value: string, negated: boolean): string {
 
 /** The draft with the text still in its chip boxes. */
 export function withPendingChips(draft: RuleNodes, pending: Record<string, string>): RuleNodes {
-  const next = { ...draft };
+  let next = draft;
   for (const [node, typed] of Object.entries(pending)) {
-    const values = withPendingValue(next[node] ?? [], typed);
-    if (values.length > 0) next[node] = values;
+    if (typed.trim()) next = withNode(next, node, withPendingValue(next[node] ?? [], typed));
   }
   return next;
 }

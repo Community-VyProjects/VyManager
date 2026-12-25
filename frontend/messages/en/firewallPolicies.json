@@ -4,7 +4,6 @@
     "ruleCount": "{count, plural, one {# rule} other {# rules}}",
     "baseChains": "Base Chains",
     "customChains": "Custom Chains",
-    "newChain": "New",
     "noCustomChains": "No custom chains",
     "customChainBadge": "Custom Chain",
     "chainTitle": "{chain} Chain",
@@ -12,7 +11,6 @@
     "searchPlaceholder": "Search rules...",
     "chainSettings": "Chain Settings",
     "ruleNumberHeader": "Rule #",
-    "actionHeader": "Action",
     "noMatchingRules": "No matching rules",
     "noRulesInChain": "No rules in {chain} chain",
     "showChains": "Show chains",
@@ -23,20 +21,14 @@
     "groupsFailed": "Failed to load the firewall groups"
   },
   "columns": {
-    "protocol": "Protocol",
-    "source": "Source",
     "srcPort": "Src Port",
-    "destination": "Destination",
     "dstPort": "Dst Port",
     "state": "State",
     "log": "Log",
-    "interface": "Interface",
     "limit": "Limit",
     "time": "Time",
     "icmpType": "ICMP Type",
-    "tcpFlags": "TCP Flags",
     "connectionStatus": "Conn Status",
-    "mark": "Mark",
     "packetLength": "Pkt Length",
     "recent": "Recent",
     "packets": "Packets",
@@ -52,7 +44,8 @@
     "drag": "Move rule {number}",
     "edit": "Edit rule {number}",
     "clone": "Clone rule {number}",
-    "delete": "Delete rule {number}"
+    "delete": "Delete rule {number}",
+    "view": "View rule {number}"
   },
   "chainModal": {
     "createTitle": "Create Custom Chain",
@@ -81,7 +74,7 @@
   },
   "deleteRule": {
     "title": "Delete Firewall Rule",
-    "question": "Delete rule {number} from the {chain} chain? The rules below it move up by one number.",
+    "question": "Delete rule {number} from the {chain} chain?",
     "failed": "Failed to delete rule"
   }
 }

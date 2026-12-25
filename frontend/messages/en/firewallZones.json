@@ -25,26 +25,19 @@
   },
   "toolbar": {
     "newRule": "New Rule",
-    "searchPlaceholder": "Search rules...",
     "policy": "Policy",
     "reorder": "Reorder",
     "reorderHint": "Select a specific zone pair in the matrix to reorder rules",
     "dragHint": "Drag rows to reorder — changes apply on save"
   },
   "table": {
-    "noMembers": "No members",
     "intraZoneTag": "intra-zone",
-    "ruleCount": "{count, plural, one {# rule} other {# rules}}",
-    "action": "Action",
     "packets": "{count, plural, one {# packet} other {# packets}}",
     "bytes": "{count, plural, one {# byte} other {# bytes}}",
     "noLiveCounters": "No live counters",
-    "protocol": "Protocol",
     "srcZone": "Src. Zone",
-    "source": "Source",
     "srcPort": "Src. Port",
     "dstZone": "Dst. Zone",
-    "destination": "Destination",
     "dstPort": "Dst. Port",
     "emptyPair": "No firewall rules for {source}<arrow></arrow>{dest}",
     "emptyAll": "No firewall rules found for any zone pair",
@@ -114,11 +107,9 @@
   "rulePanel": {
     "newTitle": "New Firewall Rule",
     "editTitle": "Edit Rule #{number}",
-    "cloneTitle": "Clone Rule {number}",
     "sourceZone": "Source zone",
     "destZone": "Dest zone",
     "noChain": "No chain found for this zone pair",
-    "deleteFailed": "Failed to delete rule",
     "deleteConfirm": "Delete rule #{number}?"
   }
 }

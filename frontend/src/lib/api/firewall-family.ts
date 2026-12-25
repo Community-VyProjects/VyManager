@@ -62,6 +62,8 @@ export interface FirewallCapabilitiesResponse {
   states: string[];
   tcp_flags: string[];
   weekdays: string[];
+  /** Bounds of `<n>` in `limit rate <n>/<unit>`. */
+  limit_rate_count: NumberRange;
   limit_rate_units: string[];
   timeout_units: string[];
   /** Value list of each leaf with a fixed set, and bounds of each numeric one, by node. */

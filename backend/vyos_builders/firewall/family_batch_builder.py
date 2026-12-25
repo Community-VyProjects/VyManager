@@ -15,6 +15,7 @@ from typing import Any, Dict, List, Literal, Mapping, Self, Tuple, cast
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.firewall.family import (
     CHAIN_NAME_PATTERN,
+    LIMIT_RATE_COUNT,
     LIMIT_RATE_UNITS,
     NAMED_CHAIN,
     NEGATED_NUMBER_NODES,
@@ -69,18 +70,18 @@ class FirewallFamilyBatchBuilder(BatchBuilder):
         return self.add_set(self._m().rule_path(chain, rule_number, is_custom, node, *value))
 
     def _delete_rule(self, chain: str, rule_number: int, is_custom: bool, node: str = "", *value: str) -> Self:
+        """Delete a rule, a leaf, or one value of a multi leaf.
+
+        The value is only checked to be one CLI word: a stored value the set
+        check would refuse must stay deletable.
+        """
+        number("rule number", str(rule_number), RULE_NUMBER)
+        for part in value:
+            word(node, part)
         return self.add_delete(self._m().rule_path(chain, rule_number, is_custom, node, *value))
 
-    # Reorder helpers the router calls itself, not batch ops.
-    _INTERNAL_BUILDER_METHODS = frozenset({"delete_rule", "restore_rule", "rule_trees"})
-
-    def rule_trees(self, full_config: Dict[str, Any], chain: str, is_custom: bool) -> Dict[int, Any]:
-        """Raw rule subtrees of one chain keyed by number (reorder)."""
-        return self._m().rule_trees(full_config, chain, is_custom)
-
-    def delete_rule(self, chain: str, is_custom: bool, rule_number: int) -> Self:
-        """Delete a rule of either chain kind (reorder)."""
-        return self._delete_rule(chain, rule_number, is_custom)
+    # Reorder helper the router calls itself, not a batch op.
+    _INTERNAL_BUILDER_METHODS = frozenset({"restore_rule"})
 
     def restore_rule(self, chain: str, is_custom: bool, rule_number: int, tree: Any) -> Self:
         """Recreate a rule from the config subtree the device returned (reorder)."""
@@ -201,7 +202,7 @@ class FirewallFamilyBatchBuilder(BatchBuilder):
     def _limit_rate(self, value: str) -> str:
         count, _, unit = value.partition("/")
         try:
-            number("limit rate", count, {"min": 1, "max": 4294967295})
+            number("limit rate", count, LIMIT_RATE_COUNT)
             choice("limit rate", unit, LIMIT_RATE_UNITS)
         except ValueError:
             raise ValueError(
@@ -1545,6 +1546,7 @@ class FirewallFamilyBatchBuilder(BatchBuilder):
             "states": list(STATES),
             "tcp_flags": list(TCP_FLAGS),
             "weekdays": list(WEEKDAYS),
+            "limit_rate_count": LIMIT_RATE_COUNT,
             "limit_rate_units": list(LIMIT_RATE_UNITS),
             "timeout_units": list(TIMEOUT_UNITS),
             "values": {node: list(values) for node, values in mapper.rule_values().items()},

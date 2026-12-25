@@ -20,6 +20,7 @@ import {
   chainProblem,
   groupNames,
   nextRuleNumber,
+  ruleNumberProblem,
   normalizeRule,
   opStem,
   ruleProblem,
@@ -48,6 +49,7 @@ const caps = (family: "ipv4" | "ipv6" = "ipv4") =>
     chain_nodes: { name: ["default-action", "default-jump-target", "default-log", "description"] },
     port_protocols: ["tcp", "udp", "tcp_udp"],
     tcp_protocols: ["tcp"],
+    limit_rate_count: { min: 1, max: 4294967295 },
     limit_rate_units: ["second", "minute"],
     timeout_units: ["s", "m", "h", "d"],
     values: {},
@@ -186,6 +188,7 @@ describe("ruleProblem", () => {
       [{ "destination port": ["80"] }, "portNeedsProtocol destination port"],
       [{ "destination group port-group": ["P"], protocol: ["!tcp"] }, "portNeedsProtocol destination group port-group"],
       [{ "tcp flags": ["syn"], protocol: ["tcp_udp"] }, "tcpFlagsNeedTcp tcp flags"],
+      [{ protocol: ["!all"] }, "protocolAllInverted protocol"],
       [{ "limit rate": ["0/second"] }, "limitRateFormat limit rate"],
       [{ "limit rate": ["5/week"] }, "limitRateFormat limit rate"],
       [{ "time startdate": ["2026-02-30"] }, "dateFormat time startdate"],
@@ -218,6 +221,13 @@ describe("rule numbers and moves", () => {
     assert.equal(nextRuleNumber(rules, { min: 1, max: 99 }), 22);
     assert.equal(nextRuleNumber(rules, { min: 1, max: 21 }), 1);
     assert.equal(nextRuleNumber([rule(1), rule(2)], { min: 1, max: 2 }), null);
+  });
+
+  it("refuse a typed number that is taken or out of range", () => {
+    const check = (text: string) => ruleNumberProblem(text, rules, { min: 1, max: 99 })?.problem ?? null;
+    assert.deepEqual(["15", " 15 ", "20", "", "0", "100", "x"].map(check), [
+      null, null, "ruleNumberExists", "ruleNumberRange", "ruleNumberRange", "ruleNumberRange", "ruleNumberRange",
+    ]);
   });
 
   it("delete one rule and shift those below it", () => {
