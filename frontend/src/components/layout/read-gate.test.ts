@@ -193,8 +193,10 @@ describe("the read gate", () => {
     assert.equal(tagOf(elements[0]), "AppLayout");
     const mounts = callsOf(gate).filter((call) => call === "children");
     assert.equal(mounts.length, 1);
-    const returned = gate.body.statements.filter(ts.isReturnStatement);
-    assert.equal(returned.length, 1);
+    // No way out before the layout: declarations, then the one return.
+    const statements = gate.body.statements;
+    assert.ok(statements.slice(0, -1).every(ts.isVariableStatement));
+    assert.ok(ts.isReturnStatement(statements[statements.length - 1]));
     const choice = (elements[0] as ts.JsxElement).children.find(ts.isJsxExpression)?.expression;
     assert.ok(choice && ts.isConditionalExpression(choice));
     assert.equal(choice.condition.getText(), 'access === "granted"');
