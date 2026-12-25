@@ -856,6 +856,16 @@ def test_prefix_tags_follow_the_family_on_sets_and_stay_a_word_on_deletes(versio
 
 #: (op, args, path below ``protocols bgp``)
 CONTAINER_DELETES = [
+    ("delete_parameters_bestpath_as_path", (), "parameters bestpath as-path"),
+    ("delete_parameters_bestpath_peer_type", (), "parameters bestpath peer-type"),
+    ("delete_af_redistribute_all", ("ipv4-unicast",), "address-family ipv4-unicast redistribute"),
+    ("delete_af_redistribute_all", ("ipv6-unicast",), "address-family ipv6-unicast redistribute"),
+    ("delete_sid_vpn", (), "sid vpn"),
+    ("delete_sid_vpn_per_vrf", (), "sid vpn per-vrf"),
+    ("delete_neighbor_af_capability_orf_prefix_list", ("192.0.2.1", "ipv4-unicast"),
+     "neighbor 192.0.2.1 address-family ipv4-unicast capability orf prefix-list"),
+    ("delete_peer_group_af_capability_orf_prefix_list", ("PG", "ipv6-unicast"),
+     "peer-group PG address-family ipv6-unicast capability orf prefix-list"),
     ("delete_timers", (), "timers"),
     ("delete_parameters", (), "parameters"),
     ("delete_parameters_default", (), "parameters default"),
@@ -898,7 +908,9 @@ CONTAINER_DELETES = [
 
 
 @pytest.mark.parametrize("version", ["1.4", "1.5"])
-@pytest.mark.parametrize("name, args, path", CONTAINER_DELETES, ids=[row[0] for row in CONTAINER_DELETES])
+@pytest.mark.parametrize(
+    "name, args, path", CONTAINER_DELETES, ids=[f"{row[0]}-{i}" for i, row in enumerate(CONTAINER_DELETES)],
+)
 def test_container_deletes_build_the_plain_node(version, name, args, path):
     operations = getattr(BgpBatchBuilder(version), name)(*args).get_operations()
     assert operations == [{"op": "delete", "path": ["protocols", "bgp"] + path.split(" ")}]
@@ -932,6 +944,16 @@ def test_update_delay_delete_is_a_1_5_node():
     ("delete_af_route_map_vrf", ("ipv6-unicast",),
      "route-map vrf is not supported for address-family ipv6-unicast on this device"),
     ("delete_af_route_map", ("ipv4-vpn",), "route-map is not supported for address-family ipv4-vpn on this device"),
+    ("delete_af_redistribute_all", ("ipv4-multicast",),
+     "redistribute is not supported for address-family ipv4-multicast on this device"),
+    ("delete_af_redistribute_all", ("l2vpn-evpn",),
+     "redistribute is not supported for address-family l2vpn-evpn on this device"),
+    ("delete_af_redistribute_all", ("ipv4-anycast",),
+     "redistribute is not supported for address-family ipv4-anycast on this device"),
+    ("delete_neighbor_af_capability_orf_prefix_list", ("192.0.2.1", "ipv4-vpn"),
+     "capability is not supported for neighbor address-family ipv4-vpn on this device"),
+    ("delete_peer_group_af_capability_orf_prefix_list", ("PG", "ipv4-multicast"),
+     "capability is not supported for peer-group address-family ipv4-multicast on this device"),
     ("delete_neighbor_af_nexthop_local", ("192.0.2.1", "ipv4-unicast"),
      "nexthop-local is not supported for neighbor address-family ipv4-unicast on this device"),
     ("delete_peer_group_af_capability", ("PG", "ipv4-vpn"),
@@ -1037,3 +1059,14 @@ def test_vrf_bgp_serves_the_same_pick_lists(version):
         assert config["local_addresses"] == expected.local_addresses
     assert instances["RED"]["bgp"]["config"]["system_as"] == "65020"
     assert instances["BLUE"]["bgp"]["configured"] is False
+
+
+def test_bestpath_nodes_are_deleted_apart_from_their_parent():
+    """Lab: the bare as-path / peer-type node fails the commit; its own delete keeps the other bestpath leaves."""
+    builder = BgpBatchBuilder("1.4")
+    builder.delete_parameters_bestpath_as_path().delete_parameters_bestpath_peer_type()
+    builder.delete_parameters_bestpath()
+    bestpath = ["protocols", "bgp", "parameters", "bestpath"]
+    assert [op["path"] for op in builder.get_operations()] == [
+        bestpath + ["as-path"], bestpath + ["peer-type"], bestpath,
+    ]

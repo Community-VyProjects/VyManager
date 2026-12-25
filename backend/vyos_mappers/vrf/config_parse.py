@@ -13,6 +13,7 @@ from vyos_mappers.bgp.bgp import BgpMapper
 from vyos_mappers.dhcp_server.dhcp_server import DHCPServerMapper
 from vyos_mappers.dhcpv6_server.dhcpv6_server import DHCPv6ServerMapper
 from vyos_mappers.failover.failover import FailoverMapper
+from vyos_mappers.interface_nodes import interface_nodes
 from vyos_mappers.isis.isis import IsisMapper
 from vyos_mappers.ospf.ospf import OspfMapper
 from vyos_mappers.ospfv3.ospfv3 import Ospfv3Mapper
@@ -97,24 +98,10 @@ def parse_config(mapper, full_config: Dict[str, Any]) -> Dict[str, Any]:
 
 def _vrf_bindings(interfaces_config: Any) -> Iterator[Tuple[str, str, Tuple[str, ...]]]:
     """Each interface or sub-interface in a VRF: the VRF, its kernel name and its config path."""
-
-    def visit(name: str, path: Tuple[str, ...], node: Any) -> Iterator[Tuple[str, str, Tuple[str, ...]]]:
-        if not isinstance(node, dict):
-            return
+    for name, path, node in interface_nodes(interfaces_config):
         vrf = node.get("vrf")
         if isinstance(vrf, str):
             yield vrf, name, path
-        for key in ("vif", "vif-s", "vif-c"):
-            children = node.get(key)
-            if isinstance(children, dict):
-                for child, child_node in children.items():
-                    yield from visit(f"{name}.{child}", (*path, key, child), child_node)
-
-    if isinstance(interfaces_config, dict):
-        for kind, entries in interfaces_config.items():
-            if isinstance(entries, dict):
-                for name, node in entries.items():
-                    yield from visit(name, ("interfaces", kind, name), node)
 
 
 def parse_vrf_members(interfaces_config: Any) -> Dict[str, List[str]]:

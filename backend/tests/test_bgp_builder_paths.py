@@ -167,6 +167,13 @@ ONLY_15 = [
 #: One row for every other op (sample values the lab takes; each path checked
 #: against the 1.4 and 1.5 node.def lists).
 MORE_CASES = [
+    ("delete_parameters_bestpath_as_path", (), "delete", ["protocols", "bgp", "parameters", "bestpath", "as-path"]),
+    ("delete_parameters_bestpath_peer_type", (), "delete", ["protocols", "bgp", "parameters", "bestpath", "peer-type"]),
+    ("delete_af_redistribute_all", ("ipv4-unicast",), "delete", ["protocols", "bgp", "address-family", "ipv4-unicast", "redistribute"]),
+    ("delete_sid_vpn", (), "delete", ["protocols", "bgp", "sid", "vpn"]),
+    ("delete_sid_vpn_per_vrf", (), "delete", ["protocols", "bgp", "sid", "vpn", "per-vrf"]),
+    ("delete_neighbor_af_capability_orf_prefix_list", ("192.0.2.1", "ipv4-unicast"), "delete", ["protocols", "bgp", "neighbor", "192.0.2.1", "address-family", "ipv4-unicast", "capability", "orf", "prefix-list"]),
+    ("delete_peer_group_af_capability_orf_prefix_list", ("PG91", "ipv4-unicast"), "delete", ["protocols", "bgp", "peer-group", "PG91", "address-family", "ipv4-unicast", "capability", "orf", "prefix-list"]),
     ("delete_address_family", (), "delete", ["protocols", "bgp", "address-family"]),
     ("delete_af", ("ipv4-unicast",), "delete", ["protocols", "bgp", "address-family", "ipv4-unicast"]),
     ("delete_af_export", ("ipv4-unicast",), "delete", ["protocols", "bgp", "address-family", "ipv4-unicast", "export"]),

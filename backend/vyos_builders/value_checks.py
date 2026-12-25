@@ -1,4 +1,5 @@
-"""Lab value checks shared by the policy and firewall builders.
+"""Lab value checks shared by the builders and mappers that take client values
+(policy, firewall, BGP).
 
 Each check raises ValueError before the op is queued, so the batch router
 answers 400 with the text instead of the device refusing the set.

@@ -563,6 +563,12 @@ class BgpMapper(BaseFeatureMapper):
     def get_parameters_bestpath_peer_type_multipath_relax(self) -> List[str]:
         return self._bgp() + ["parameters", "bestpath", "peer-type", "multipath-relax"]
 
+    def get_parameters_bestpath_as_path_delete(self) -> List[str]:
+        return self._bgp() + ["parameters", "bestpath", "as-path"]
+
+    def get_parameters_bestpath_peer_type_delete(self) -> List[str]:
+        return self._bgp() + ["parameters", "bestpath", "peer-type"]
+
     def get_parameters_bestpath_delete(self) -> List[str]:
         return self._bgp() + ["parameters", "bestpath"]
 
@@ -1136,6 +1142,10 @@ class BgpMapper(BaseFeatureMapper):
         self._require_neighbor_af_leaf(afi, "capability")
         return self._neighbor_af(neighbor, afi) + ["capability", "orf", "prefix-list", "send"]
 
+    def get_neighbor_af_capability_orf_prefix_list_delete(self, neighbor: str, afi: str) -> List[str]:
+        self._require_neighbor_af_leaf(afi, "capability")
+        return self._neighbor_af(neighbor, afi) + ["capability", "orf", "prefix-list"]
+
     def get_neighbor_af_capability_orf_delete(self, neighbor: str, afi: str) -> List[str]:
         self._require_neighbor_af_leaf(afi, "capability")
         return self._neighbor_af(neighbor, afi) + ["capability", "orf"]
@@ -1545,6 +1555,10 @@ class BgpMapper(BaseFeatureMapper):
         self._require_peer_group_af_leaf(afi, "capability")
         return self._peer_group_af(name, afi) + ["capability", "orf", "prefix-list", "send"]
 
+    def get_peer_group_af_capability_orf_prefix_list_delete(self, name: str, afi: str) -> List[str]:
+        self._require_peer_group_af_leaf(afi, "capability")
+        return self._peer_group_af(name, afi) + ["capability", "orf", "prefix-list"]
+
     def get_peer_group_af_capability_orf_delete(self, name: str, afi: str) -> List[str]:
         self._require_peer_group_af_leaf(afi, "capability")
         return self._peer_group_af(name, afi) + ["capability", "orf"]
@@ -1679,6 +1693,12 @@ class BgpMapper(BaseFeatureMapper):
     def get_af_redistribute_delete(self, afi: str, protocol: str) -> List[str]:
         self._require_redistribute(afi, protocol)
         return self._af(afi) + ["redistribute", protocol]
+
+    def get_af_redistribute_all_delete(self, afi: str) -> List[str]:
+        """The ``redistribute`` node of a family that redistributes."""
+        if not self.redistribute_protocols(afi):
+            raise ValueError(f"redistribute is not supported for address-family {afi} on this device")
+        return self._af(afi) + ["redistribute"]
 
     # Distance
     def get_af_distance_external(self, afi: str, value: str) -> List[str]:
@@ -2138,6 +2158,12 @@ class BgpMapper(BaseFeatureMapper):
 
     def get_sid_vpn_per_vrf_export_delete(self) -> List[str]:
         return self._bgp() + ["sid", "vpn", "per-vrf", "export"]
+
+    def get_sid_vpn_per_vrf_delete(self) -> List[str]:
+        return self._bgp() + ["sid", "vpn", "per-vrf"]
+
+    def get_sid_vpn_delete(self) -> List[str]:
+        return self._bgp() + ["sid", "vpn"]
 
     def get_sid_delete(self) -> List[str]:
         return self._bgp() + ["sid"]

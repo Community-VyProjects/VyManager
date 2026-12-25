@@ -2,7 +2,38 @@
 
 import pytest
 
+from vyos_mappers.interface_nodes import interface_nodes
 from vyos_mappers.local_addresses import local_addresses
+from vyos_mappers.vrf.config_parse import parse_vrf_members, vrf_member_paths
+
+
+def test_one_walker_names_every_interface_and_vlan_level():
+    interfaces = {
+        "ethernet": {
+            "eth0": {
+                "vrf": "RED",
+                "vif": {"10": {"vrf": "BLUE"}, "11": None},
+                "vif-s": {"100": {"vif-c": {"7": {"vrf": "RED"}}}},
+            },
+            "eth1": "x",
+        },
+        "dummy": {"dum0": {"vrf": ["odd"]}},
+        "loopback": None,
+    }
+    assert [(name, path) for name, path, _node in interface_nodes(interfaces)] == [
+        ("eth0", ("interfaces", "ethernet", "eth0")),
+        ("eth0.10", ("interfaces", "ethernet", "eth0", "vif", "10")),
+        ("eth0.100", ("interfaces", "ethernet", "eth0", "vif-s", "100")),
+        ("eth0.100.7", ("interfaces", "ethernet", "eth0", "vif-s", "100", "vif-c", "7")),
+        ("dum0", ("interfaces", "dummy", "dum0")),
+    ]
+    assert list(interface_nodes(None)) == [] and list(interface_nodes("x")) == []
+    # The VRF member read and the address read go through it.
+    assert parse_vrf_members(interfaces) == {"RED": ["eth0", "eth0.100.7"], "BLUE": ["eth0.10"]}
+    assert vrf_member_paths(interfaces, "RED") == [
+        ("interfaces", "ethernet", "eth0", "vrf"),
+        ("interfaces", "ethernet", "eth0", "vif-s", "100", "vif-c", "7", "vrf"),
+    ]
 
 
 def test_every_interface_type_and_vlan_level_is_read():

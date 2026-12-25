@@ -313,6 +313,14 @@ class BgpBatchBuilder(BatchBuilder):
     def delete_parameters_bestpath_peer_type_multipath_relax(self) -> "BgpBatchBuilder":
         return self.add_delete(self.m.get_parameters_bestpath_peer_type_multipath_relax())
 
+    def delete_parameters_bestpath_as_path(self) -> "BgpBatchBuilder":
+        """Delete the ``parameters bestpath as-path`` node."""
+        return self.add_delete(self.m.get_parameters_bestpath_as_path_delete())
+
+    def delete_parameters_bestpath_peer_type(self) -> "BgpBatchBuilder":
+        """Delete the ``parameters bestpath peer-type`` node."""
+        return self.add_delete(self.m.get_parameters_bestpath_peer_type_delete())
+
     def delete_parameters_bestpath(self) -> "BgpBatchBuilder":
         return self.add_delete(self.m.get_parameters_bestpath_delete())
 
@@ -969,6 +977,10 @@ class BgpBatchBuilder(BatchBuilder):
     def set_neighbor_af_capability_orf_prefix_list_send(self, neighbor: str, afi: str) -> "BgpBatchBuilder":
         return self.add_set(self.m.get_neighbor_af_capability_orf_prefix_list_send(neighbor, afi))
 
+    def delete_neighbor_af_capability_orf_prefix_list(self, neighbor: str, afi: str) -> "BgpBatchBuilder":
+        """Delete the ``neighbor <x> address-family <afi> capability orf prefix-list`` node."""
+        return self.add_delete(self.m.get_neighbor_af_capability_orf_prefix_list_delete(neighbor, afi))
+
     def delete_neighbor_af_capability_orf(self, neighbor: str, afi: str) -> "BgpBatchBuilder":
         return self.add_delete(self.m.get_neighbor_af_capability_orf_delete(neighbor, afi))
 
@@ -1449,6 +1461,10 @@ class BgpBatchBuilder(BatchBuilder):
     def set_peer_group_af_capability_orf_prefix_list_send(self, name: str, afi: str) -> "BgpBatchBuilder":
         return self.add_set(self.m.get_peer_group_af_capability_orf_prefix_list_send(name, afi))
 
+    def delete_peer_group_af_capability_orf_prefix_list(self, name: str, afi: str) -> "BgpBatchBuilder":
+        """Delete the ``peer-group <x> address-family <afi> capability orf prefix-list`` node."""
+        return self.add_delete(self.m.get_peer_group_af_capability_orf_prefix_list_delete(name, afi))
+
     def delete_peer_group_af_capability_orf(self, name: str, afi: str) -> "BgpBatchBuilder":
         return self.add_delete(self.m.get_peer_group_af_capability_orf_delete(name, afi))
 
@@ -1818,6 +1834,10 @@ class BgpBatchBuilder(BatchBuilder):
     def delete_af_redistribute(self, afi: str, protocol: str) -> "BgpBatchBuilder":
         return self.add_delete(self.m.get_af_redistribute_delete(afi, protocol))
 
+    def delete_af_redistribute_all(self, afi: str) -> "BgpBatchBuilder":
+        """Delete the ``address-family <afi> redistribute`` node (every source and table)."""
+        return self.add_delete(self.m.get_af_redistribute_all_delete(afi))
+
     # VPN operations
     def set_af_export_vpn(self, afi: str) -> "BgpBatchBuilder":
         return self.add_set(self.m.get_af_export_vpn(afi))
@@ -2112,6 +2132,14 @@ class BgpBatchBuilder(BatchBuilder):
 
     def delete_sid_vpn_per_vrf_export(self) -> "BgpBatchBuilder":
         return self.add_delete(self.m.get_sid_vpn_per_vrf_export_delete())
+
+    def delete_sid_vpn_per_vrf(self) -> "BgpBatchBuilder":
+        """Delete the ``sid vpn per-vrf`` node."""
+        return self.add_delete(self.m.get_sid_vpn_per_vrf_delete())
+
+    def delete_sid_vpn(self) -> "BgpBatchBuilder":
+        """Delete the ``sid vpn`` node."""
+        return self.add_delete(self.m.get_sid_vpn_delete())
 
     def delete_sid(self) -> "BgpBatchBuilder":
         """Delete the ``sid`` node."""
