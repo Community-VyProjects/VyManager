@@ -1070,3 +1070,72 @@ def test_bestpath_nodes_are_deleted_apart_from_their_parent():
     assert [op["path"] for op in builder.get_operations()] == [
         bestpath + ["as-path"], bestpath + ["peer-type"], bestpath,
     ]
+
+
+# ---------------------------------------------------------------------------
+# Leaf deletes of a network, a redistribute source and an aggregate
+# ---------------------------------------------------------------------------
+
+#: (op, args, path below ``protocols bgp address-family``)
+ROW_LEAF_DELETES = [
+    ("delete_af_network_route_map", ("ipv4-unicast", "198.51.100.0/24"), "ipv4-unicast network 198.51.100.0/24 route-map"),
+    ("delete_af_network_route_map", ("ipv6-multicast", "2001:db8::/32"), "ipv6-multicast network 2001:db8::/32 route-map"),
+    ("delete_af_redistribute_metric", ("ipv4-unicast", "static"), "ipv4-unicast redistribute static metric"),
+    ("delete_af_redistribute_route_map", ("ipv6-unicast", "ospfv3"), "ipv6-unicast redistribute ospfv3 route-map"),
+    ("delete_af_redistribute_table_metric", ("ipv4-unicast", "100"), "ipv4-unicast redistribute table 100 metric"),
+    ("delete_af_redistribute_table_route_map", ("ipv4-unicast", "010"), "ipv4-unicast redistribute table 010 route-map"),
+    ("delete_af_aggregate_address_as_set", ("ipv4-unicast", "10.0.0.0/8"), "ipv4-unicast aggregate-address 10.0.0.0/8 as-set"),
+    ("delete_af_aggregate_address_summary_only", ("ipv6-unicast", "2001:db8::/32"),
+     "ipv6-unicast aggregate-address 2001:db8::/32 summary-only"),
+    ("delete_af_aggregate_address_route_map", ("ipv4-multicast", "10.0.0.1/8"),
+     "ipv4-multicast aggregate-address 10.0.0.1/8 route-map"),
+]
+
+
+@pytest.mark.parametrize("version", ["1.4", "1.5"])
+@pytest.mark.parametrize("name, args, path", ROW_LEAF_DELETES, ids=[f"{row[0]}-{i}" for i, row in enumerate(ROW_LEAF_DELETES)])
+def test_row_leaf_deletes_keep_the_row(version, name, args, path):
+    """The delete stops at the leaf, takes no value, and names the tag as it is stored."""
+    expected = ["protocols", "bgp", "address-family"] + path.split(" ")
+    assert getattr(BgpBatchBuilder(version), name)(*args).get_operations() == [{"op": "delete", "path": expected}]
+    doc = getattr(BgpBatchBuilder, name).__doc__
+    assert doc and "\n" not in doc.strip()
+    vrf = VrfBatchBuilder(version)
+    getattr(vrf, f"delete_vrf_bgp_{name[len('delete_'):]}")("RED", ",".join(args))
+    assert vrf.get_operations() == [{"op": "delete", "path": ["vrf", "name", "RED"] + expected}]
+
+
+@pytest.mark.parametrize("name, args, message", [
+    ("delete_af_network_route_map", ("ipv4-vpn", "198.51.100.0/24"),
+     "network route-map is not supported for address-family ipv4-vpn on this device"),
+    ("delete_af_network_route_map", ("ipv4-unicast", "a b"),
+     "network must not be empty or contain whitespace or control characters"),
+    ("delete_af_redistribute_metric", ("ipv4-unicast", "ospfv3"), "redistribute ospfv3 is not supported on this device"),
+    ("delete_af_redistribute_route_map", ("ipv4-multicast", "connected"),
+     "redistribute connected is not supported on this device"),
+    ("delete_af_redistribute_table_metric", ("ipv4-multicast", "10"),
+     "redistribute table is not supported for ipv4-multicast on this device"),
+    ("delete_af_redistribute_table_route_map", ("ipv4-unicast", "201"),
+     "redistribute table must be a number from 1 to 200"),
+    ("delete_af_aggregate_address_as_set", ("ipv4-vpn", "10.0.0.0/8"),
+     "aggregate-address is not supported for address-family ipv4-vpn on this device"),
+    ("delete_af_aggregate_address_route_map", ("ipv4-unicast", ""),
+     "aggregate-address must not be empty or contain whitespace or control characters"),
+])
+def test_row_leaf_deletes_are_gated_like_their_sets(name, args, message):
+    for version in ("1.4", "1.5"):
+        with pytest.raises(ValueError) as error:
+            getattr(BgpBatchBuilder(version), name)(*args)
+        assert str(error.value) == message
+
+
+def test_redistribute_table_leaf_deletes_follow_the_version_table_families():
+    BgpBatchBuilder("1.5").delete_af_redistribute_table_metric("ipv6-unicast", "10")
+    with pytest.raises(ValueError, match="^redistribute table is not supported for ipv6-unicast on this device$"):
+        BgpBatchBuilder("1.4").delete_af_redistribute_table_metric("ipv6-unicast", "10")
+
+
+def test_a_vpn_network_has_no_rd_or_label_leaf_delete():
+    """Lab: the two leaves are required together and neither delete can commit."""
+    assert not hasattr(BgpBatchBuilder, "delete_af_network_rd")
+    assert not hasattr(BgpBatchBuilder, "delete_af_network_label")

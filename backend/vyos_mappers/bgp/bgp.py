@@ -1592,6 +1592,10 @@ class BgpMapper(BaseFeatureMapper):
         self._require_af_leaf(afi, "network route-map")
         return self._af(afi) + ["network", self._prefix("network", afi, prefix), "route-map", word("network route-map", value)]
 
+    def get_af_network_route_map_delete(self, afi: str, prefix: str) -> List[str]:
+        self._require_af_leaf(afi, "network route-map")
+        return self._af(afi) + ["network", word("network", prefix), "route-map"]
+
     def get_af_network_backdoor(self, afi: str, prefix: str) -> List[str]:
         self._require_af_leaf(afi, "network backdoor")
         return self._af(afi) + ["network", self._prefix("network", afi, prefix), "backdoor"]
@@ -1632,6 +1636,20 @@ class BgpMapper(BaseFeatureMapper):
     def get_af_aggregate_address_route_map(self, afi: str, prefix: str, value: str) -> List[str]:
         self._require_af_leaf(afi, "aggregate-address")
         return self._af(afi) + ["aggregate-address", self._prefix("aggregate-address", afi, prefix), "route-map", word("aggregate-address route-map", value)]
+
+    def _stored_aggregate(self, afi: str, prefix: str) -> List[str]:
+        """An aggregate that exists, in its stored spelling."""
+        self._require_af_leaf(afi, "aggregate-address")
+        return self._af(afi) + ["aggregate-address", word("aggregate-address", prefix)]
+
+    def get_af_aggregate_address_as_set_delete(self, afi: str, prefix: str) -> List[str]:
+        return self._stored_aggregate(afi, prefix) + ["as-set"]
+
+    def get_af_aggregate_address_summary_only_delete(self, afi: str, prefix: str) -> List[str]:
+        return self._stored_aggregate(afi, prefix) + ["summary-only"]
+
+    def get_af_aggregate_address_route_map_delete(self, afi: str, prefix: str) -> List[str]:
+        return self._stored_aggregate(afi, prefix) + ["route-map"]
 
     def get_af_aggregate_address_delete(self, afi: str, prefix: str) -> List[str]:
         self._require_af_leaf(afi, "aggregate-address")
@@ -1685,6 +1703,18 @@ class BgpMapper(BaseFeatureMapper):
     def get_af_redistribute_table_route_map(self, afi: str, table: str, value: str) -> List[str]:
         self._require_redistribute_table(afi)
         return self._af(afi) + ["redistribute", "table", self._number("redistribute_table", "redistribute table", table), "route-map", word("redistribute table route-map", value)]
+
+    def get_af_redistribute_metric_delete(self, afi: str, protocol: str) -> List[str]:
+        return self.get_af_redistribute_delete(afi, protocol) + ["metric"]
+
+    def get_af_redistribute_route_map_delete(self, afi: str, protocol: str) -> List[str]:
+        return self.get_af_redistribute_delete(afi, protocol) + ["route-map"]
+
+    def get_af_redistribute_table_metric_delete(self, afi: str, table: str) -> List[str]:
+        return self.get_af_redistribute_table_delete(afi, table) + ["metric"]
+
+    def get_af_redistribute_table_route_map_delete(self, afi: str, table: str) -> List[str]:
+        return self.get_af_redistribute_table_delete(afi, table) + ["route-map"]
 
     def get_af_redistribute_table_delete(self, afi: str, table: str) -> List[str]:
         self._require_redistribute_table(afi)

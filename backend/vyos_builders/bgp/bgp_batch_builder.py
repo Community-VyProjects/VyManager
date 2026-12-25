@@ -1754,6 +1754,10 @@ class BgpBatchBuilder(BatchBuilder):
     def set_af_network_route_map(self, afi: str, prefix: str, value: str) -> "BgpBatchBuilder":
         return self.add_set(self.m.get_af_network_route_map(afi, prefix, value))
 
+    def delete_af_network_route_map(self, afi: str, prefix: str) -> "BgpBatchBuilder":
+        """Delete ``address-family <afi> network <prefix> route-map``; the network stays."""
+        return self.add_delete(self.m.get_af_network_route_map_delete(afi, prefix))
+
     def set_af_network_backdoor(self, afi: str, prefix: str) -> "BgpBatchBuilder":
         return self.add_set(self.m.get_af_network_backdoor(afi, prefix))
 
@@ -1789,6 +1793,18 @@ class BgpBatchBuilder(BatchBuilder):
 
     def set_af_aggregate_address_route_map(self, afi: str, prefix: str, value: str) -> "BgpBatchBuilder":
         return self.add_set(self.m.get_af_aggregate_address_route_map(afi, prefix, value))
+
+    def delete_af_aggregate_address_as_set(self, afi: str, prefix: str) -> "BgpBatchBuilder":
+        """Delete ``address-family <afi> aggregate-address <prefix> as-set``; the aggregate stays."""
+        return self.add_delete(self.m.get_af_aggregate_address_as_set_delete(afi, prefix))
+
+    def delete_af_aggregate_address_summary_only(self, afi: str, prefix: str) -> "BgpBatchBuilder":
+        """Delete ``address-family <afi> aggregate-address <prefix> summary-only``; the aggregate stays."""
+        return self.add_delete(self.m.get_af_aggregate_address_summary_only_delete(afi, prefix))
+
+    def delete_af_aggregate_address_route_map(self, afi: str, prefix: str) -> "BgpBatchBuilder":
+        """Delete ``address-family <afi> aggregate-address <prefix> route-map``; the aggregate stays."""
+        return self.add_delete(self.m.get_af_aggregate_address_route_map_delete(afi, prefix))
 
     def delete_af_aggregate_address(self, afi: str, prefix: str) -> "BgpBatchBuilder":
         return self.add_delete(self.m.get_af_aggregate_address_delete(afi, prefix))
@@ -1827,6 +1843,22 @@ class BgpBatchBuilder(BatchBuilder):
 
     def set_af_redistribute_table_route_map(self, afi: str, table: str, value: str) -> "BgpBatchBuilder":
         return self.add_set(self.m.get_af_redistribute_table_route_map(afi, table, value))
+
+    def delete_af_redistribute_metric(self, afi: str, protocol: str) -> "BgpBatchBuilder":
+        """Delete ``address-family <afi> redistribute <protocol> metric``; the source stays."""
+        return self.add_delete(self.m.get_af_redistribute_metric_delete(afi, protocol))
+
+    def delete_af_redistribute_route_map(self, afi: str, protocol: str) -> "BgpBatchBuilder":
+        """Delete ``address-family <afi> redistribute <protocol> route-map``; the source stays."""
+        return self.add_delete(self.m.get_af_redistribute_route_map_delete(afi, protocol))
+
+    def delete_af_redistribute_table_metric(self, afi: str, table: str) -> "BgpBatchBuilder":
+        """Delete ``address-family <afi> redistribute table <table> metric``; the table stays."""
+        return self.add_delete(self.m.get_af_redistribute_table_metric_delete(afi, table))
+
+    def delete_af_redistribute_table_route_map(self, afi: str, table: str) -> "BgpBatchBuilder":
+        """Delete ``address-family <afi> redistribute table <table> route-map``; the table stays."""
+        return self.add_delete(self.m.get_af_redistribute_table_route_map_delete(afi, table))
 
     def delete_af_redistribute_table(self, afi: str, table: str) -> "BgpBatchBuilder":
         return self.add_delete(self.m.get_af_redistribute_table_delete(afi, table))

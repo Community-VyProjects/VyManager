@@ -167,6 +167,14 @@ ONLY_15 = [
 #: One row for every other op (sample values the lab takes; each path checked
 #: against the 1.4 and 1.5 node.def lists).
 MORE_CASES = [
+    ("delete_af_network_route_map", ("ipv4-unicast", "198.51.100.0/24"), "delete", ["protocols", "bgp", "address-family", "ipv4-unicast", "network", "198.51.100.0/24", "route-map"]),
+    ("delete_af_redistribute_metric", ("ipv4-unicast", "connected"), "delete", ["protocols", "bgp", "address-family", "ipv4-unicast", "redistribute", "connected", "metric"]),
+    ("delete_af_redistribute_route_map", ("ipv4-unicast", "connected"), "delete", ["protocols", "bgp", "address-family", "ipv4-unicast", "redistribute", "connected", "route-map"]),
+    ("delete_af_redistribute_table_metric", ("ipv4-unicast", "10"), "delete", ["protocols", "bgp", "address-family", "ipv4-unicast", "redistribute", "table", "10", "metric"]),
+    ("delete_af_redistribute_table_route_map", ("ipv4-unicast", "10"), "delete", ["protocols", "bgp", "address-family", "ipv4-unicast", "redistribute", "table", "10", "route-map"]),
+    ("delete_af_aggregate_address_as_set", ("ipv4-unicast", "198.51.100.0/24"), "delete", ["protocols", "bgp", "address-family", "ipv4-unicast", "aggregate-address", "198.51.100.0/24", "as-set"]),
+    ("delete_af_aggregate_address_summary_only", ("ipv4-unicast", "198.51.100.0/24"), "delete", ["protocols", "bgp", "address-family", "ipv4-unicast", "aggregate-address", "198.51.100.0/24", "summary-only"]),
+    ("delete_af_aggregate_address_route_map", ("ipv4-unicast", "198.51.100.0/24"), "delete", ["protocols", "bgp", "address-family", "ipv4-unicast", "aggregate-address", "198.51.100.0/24", "route-map"]),
     ("delete_parameters_bestpath_as_path", (), "delete", ["protocols", "bgp", "parameters", "bestpath", "as-path"]),
     ("delete_parameters_bestpath_peer_type", (), "delete", ["protocols", "bgp", "parameters", "bestpath", "peer-type"]),
     ("delete_af_redistribute_all", ("ipv4-unicast",), "delete", ["protocols", "bgp", "address-family", "ipv4-unicast", "redistribute"]),

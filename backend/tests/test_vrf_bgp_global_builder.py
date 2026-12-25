@@ -174,6 +174,30 @@ def test_vrf_capabilities_do_not_offer_flowspec_local_install(version):
 
 
 @pytest.mark.parametrize("version", VERSIONS)
+def test_vrf_family_picker_does_not_offer_the_flowspec_families(version):
+    """local-install is their only leaf, so below a VRF they hold nothing to edit."""
+    global_caps = BgpBatchBuilder(version).get_capabilities()
+    vrf_caps = vrf_protocol_capabilities("bgp", version)
+    flowspec = ["ipv4-flowspec", "ipv6-flowspec"]
+    assert [afi for afi in global_caps["address_family_types"]["global"] if afi in flowspec] == flowspec
+    assert vrf_caps["address_family_types"]["global"] == [
+        afi for afi in global_caps["address_family_types"]["global"] if afi not in flowspec
+    ]
+    assert "ipv4-unicast" in vrf_caps["address_family_types"]["global"]
+    assert "l2vpn-evpn" in vrf_caps["address_family_types"]["global"]
+    # The peer family lists stay as the lab has them, and the global builder's own list is not touched.
+    for kind in ("neighbor", "peer_group"):
+        assert vrf_caps["address_family_types"][kind] == global_caps["address_family_types"][kind]
+    assert "ipv4-flowspec" in vrf_caps["address_family_types"]["neighbor"]
+    assert BgpBatchBuilder(version).get_capabilities() == global_caps
+    assert vrf_caps["address_family_leaves"]["global"]["ipv4-flowspec"] == []
+    # A stored flowspec family can still be removed below a VRF.
+    assert _run_vrf(version, "delete_af", ["ipv4-flowspec"]) == [
+        {"op": "delete", "path": PREFIX + ["protocols", "bgp", "address-family", "ipv4-flowspec"]},
+    ]
+
+
+@pytest.mark.parametrize("version", VERSIONS)
 def test_advertise_pip_below_a_vrf_follows_the_version(version):
     """1.5 breaks FRR on the commit below a VRF; 1.4 commits it; global commits on both."""
     path = ["protocols", "bgp", "address-family", "l2vpn-evpn", "advertise-pip"]
@@ -380,6 +404,7 @@ def test_capabilities_carry_the_global_bgp_capabilities(version):
     expected["features"]["l2vpn_evpn_advertise_pip"]["supported"] = version == "1.4"
     for afi in ("ipv4-flowspec", "ipv6-flowspec"):
         expected["address_family_leaves"]["global"][afi].remove("local-install")
+        expected["address_family_types"]["global"].remove(afi)
     # The VRF list comes from the mapper split: empty on 1.4, the global list after.
     expected["redistribute_table_afis"] = sorted(get_bgp_mapper(version).vrf_redistribute_table_afis())
     assert expected["redistribute_table_afis"] == ([] if version == "1.4" else ["ipv4-unicast", "ipv6-unicast"])

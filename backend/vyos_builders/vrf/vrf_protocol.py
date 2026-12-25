@@ -147,8 +147,12 @@ def vrf_protocol_capabilities(proto: str, version: str) -> Dict[str, Any]:
     for flag, (leaf, _suffixes) in DEFAULT_VRF_ONLY_AF_LEAVES.get(proto, {}).items():
         capabilities["features"][flag] = {**capabilities["features"][flag], "supported": False}
         families = capabilities["address_family_leaves"]["global"]
+        emptied = [afi for afi, leaves in families.items() if leaves and all(name == leaf for name in leaves)]
         for afi, leaves in families.items():
             families[afi] = [name for name in leaves if name != leaf]
+        # A family left with nothing to edit is not offered below a VRF.
+        types = capabilities["address_family_types"]
+        types["global"] = [afi for afi in types["global"] if afi not in emptied]
     for key, (method, _label, _suffixes) in VRF_AFI_LISTS.get(proto, {}).items():
         capabilities[key] = sorted(getattr(builder.m, method)())
     return capabilities
