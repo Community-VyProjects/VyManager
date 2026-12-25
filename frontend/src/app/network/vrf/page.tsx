@@ -311,7 +311,7 @@ export default function VRFPage() {
   const t = useTranslations("vrf");
   return (
     <ReadGate feature={FeatureGroup.VRF} deniedText={t("page.noPermission")}>
-      {({ canWrite }) => <VRFScreen hasWrite={canWrite(FeatureGroup.VRF)} />}
+      {({ hasWrite }) => <VRFScreen hasWrite={hasWrite} />}
     </ReadGate>
   );
 }

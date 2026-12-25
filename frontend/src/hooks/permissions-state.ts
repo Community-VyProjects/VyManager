@@ -44,8 +44,8 @@ export function permissionsShown(state: PermissionsState, instanceKey: string): 
   };
 }
 
-/** What a page behind one read permission shows. */
-export type ReadAccess = "loading" | "granted" | "failed" | "denied";
+/** What a page behind a read permission shows. */
+type ReadAccess = "loading" | "granted" | "failed" | "denied";
 
 /**
  * Whether a page may show a feature. After a failed permission read, a grant an earlier answer

@@ -92,7 +92,6 @@ describe("PKI dialogs", () => {
 
 describe("the PKI page", () => {
   it("stays mounted across a reload, and only the newest load sets it", () => {
-    assert.match(page, /if \(loading\) \{/);
     assert.match(page, /const overtaken = loads\.begin\(\);/);
     assert.equal(page.match(/if \(overtaken\(\)\) return;/g)?.length, 2);
     // Every button that opens something waits for the reload.

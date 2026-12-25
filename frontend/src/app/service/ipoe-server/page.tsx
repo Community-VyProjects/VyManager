@@ -1060,7 +1060,7 @@ function IPoEPageInner() {
   const t = useTranslations("ipoeServer");
   return (
     <ReadGate feature={FeatureGroup.IPOE_SERVER} deniedText={t("noPermission")}>
-      {({ canWrite }) => <IPoEServerScreen hasWrite={canWrite(FeatureGroup.IPOE_SERVER)} />}
+      {({ hasWrite }) => <IPoEServerScreen hasWrite={hasWrite} />}
     </ReadGate>
   );
 }

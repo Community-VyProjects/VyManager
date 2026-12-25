@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { useTranslations } from "next-intl";
 import { AppLayout } from "@/components/layout/AppLayout";
+import { PageLoading } from "@/components/layout/PageStates";
 import { ReadGate } from "@/components/layout/ReadGate";
 import { Card, CardContent } from "@/components/ui/card";
 import { FormErrorLine } from "@/components/ui/form-error-line";
@@ -166,6 +167,14 @@ function NAT64Screen({ hasWrite }: { hasWrite: boolean }) {
     (confirmSubject?.kind !== "pool" || confirmRule.translation_pools.some((p) => p.pool_number === confirmSubject.pool)) &&
     (confirmSubject?.kind !== "toggle" || confirmRule.disable !== confirmSubject.disable);
   if (confirmOpen && !subjectPresent) setConfirmOpen(false);
+
+  if (loading && !config) {
+    return (
+      <AppLayout>
+        <PageLoading />
+      </AppLayout>
+    );
+  }
 
   return (
     <AppLayout>
@@ -593,7 +602,7 @@ export default function NAT64Page() {
   const t = useTranslations("nat64");
   return (
     <ReadGate feature={FeatureGroup.NAT64} deniedText={t("page.noPermission")}>
-      {({ canWrite }) => <NAT64Screen hasWrite={canWrite(FeatureGroup.NAT64)} />}
+      {({ hasWrite }) => <NAT64Screen hasWrite={hasWrite} />}
     </ReadGate>
   );
 }

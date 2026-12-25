@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { useTranslations } from "next-intl";
 import { AppLayout } from "@/components/layout/AppLayout";
+import { PageLoading } from "@/components/layout/PageStates";
 import { ReadGate } from "@/components/layout/ReadGate";
 import {
   Table,
@@ -282,6 +283,14 @@ function NAT66Screen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGr
     );
   };
 
+  if (loading && !config) {
+    return (
+      <AppLayout>
+        <PageLoading />
+      </AppLayout>
+    );
+  }
+
   return (
     <AppLayout>
       <div className="flex-1 flex flex-col h-full">
@@ -369,7 +378,7 @@ function NAT66Screen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGr
             </button>
           </div>
 
-          {groupsSupported && (
+          {groupsSupported && groupsError && (
             <div className="mb-4">
               <FormErrorLine message={groupsError} />
             </div>
@@ -627,7 +636,7 @@ export default function NAT66Page() {
   const t = useTranslations("nat66");
   return (
     <ReadGate feature={FeatureGroup.NAT66} deniedText={t("page.noPermission")}>
-      {({ canRead, canWrite }) => <NAT66Screen hasWrite={canWrite(FeatureGroup.NAT66)} canReadGroups={canRead(FeatureGroup.FIREWALL_GROUPS)} />}
+      {({ hasWrite, canRead }) => <NAT66Screen hasWrite={hasWrite} canReadGroups={canRead(FeatureGroup.FIREWALL_GROUPS)} />}
     </ReadGate>
   );
 }

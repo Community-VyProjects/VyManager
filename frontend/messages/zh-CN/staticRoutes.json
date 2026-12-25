@@ -2,7 +2,6 @@
   "layout": {
     "title": "静态路由与故障转移",
     "subtitle": "静态路由和故障转移",
-    "noPermission": "你没有查看静态路由或故障转移的权限。",
     "routes": {
       "static": {
         "name": "静态路由",

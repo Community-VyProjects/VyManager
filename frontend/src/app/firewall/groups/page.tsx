@@ -585,7 +585,7 @@ export default function FirewallGroupsPage() {
   const t = useTranslations("firewallGroups");
   return (
     <ReadGate feature={FeatureGroup.FIREWALL_GROUPS} deniedText={t("page.noPermission")}>
-      {({ canWrite }) => <FirewallGroupsScreen hasWrite={canWrite(FeatureGroup.FIREWALL_GROUPS)} />}
+      {({ hasWrite }) => <FirewallGroupsScreen hasWrite={hasWrite} />}
     </ReadGate>
   );
 }

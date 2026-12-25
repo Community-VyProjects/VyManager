@@ -1,14 +1,14 @@
 "use client";
 
-import { useEffect, useMemo, type ReactNode } from "react";
+import { useEffect, useMemo } from "react";
 import { AppLayout } from "@/components/layout/AppLayout";
-import { ReadGate, type GrantedPermissions } from "@/components/layout/ReadGate";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import { MapPin, ChevronRight, Route, Activity } from "lucide-react";
 import { useRouter, usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { cn } from "@/lib/utils";
+import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 
 type RouteType = "static" | "failover";
@@ -17,23 +17,30 @@ const allRoutes = [
   { id: "static" as RouteType, icon: Route, href: "/routing/static-failover/static-routes", permission: FeatureGroup.STATIC_ROUTES },
   { id: "failover" as RouteType, icon: Activity, href: "/routing/static-failover/failover", permission: FeatureGroup.FAILOVER },
 ];
-const ROUTE_PERMISSIONS = allRoutes.map((route) => route.permission);
 
-function StaticFailoverScreen({ canRead, children }: Pick<GrantedPermissions, "canRead"> & { children: ReactNode }) {
+export default function StaticFailoverLayout({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
   const t = useTranslations("staticRoutes");
   const router = useRouter();
   const pathname = usePathname();
+  const { canRead, isLoading } = usePermissions();
 
   const routes = useMemo(() => {
+    if (isLoading) return [];
     return allRoutes.filter((route) => canRead(route.permission));
-  }, [canRead]);
-  const onVisibleTab = routes.some((route) => pathname === route.href);
-  const firstHref = routes[0].href;
+  }, [canRead, isLoading]);
 
   // Redirect to first visible tab if on the base path or on a tab the user can't access
   useEffect(() => {
-    if (!onVisibleTab) router.replace(firstHref);
-  }, [onVisibleTab, firstHref, router]);
+    if (isLoading || routes.length === 0) return;
+    const onVisibleTab = routes.some((r) => pathname === r.href);
+    if (!onVisibleTab) {
+      router.replace(routes[0].href);
+    }
+  }, [pathname, routes, isLoading, router]);
 
   const isActive = (href: string) => pathname === href;
 
@@ -109,19 +116,9 @@ function StaticFailoverScreen({ canRead, children }: Pick<GrantedPermissions, "c
 
         {/* Main Content Area */}
         <div className="flex-1">
-          {/* A tab the user may not read is not mounted while the redirect runs. */}
-          {onVisibleTab ? children : null}
+          {children}
         </div>
       </div>
     </AppLayout>
-  );
-}
-
-export default function StaticFailoverLayout({ children }: { children: ReactNode }) {
-  const t = useTranslations("staticRoutes");
-  return (
-    <ReadGate feature={ROUTE_PERMISSIONS} deniedText={t("layout.noPermission")}>
-      {({ canRead }) => <StaticFailoverScreen canRead={canRead}>{children}</StaticFailoverScreen>}
-    </ReadGate>
   );
 }

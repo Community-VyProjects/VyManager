@@ -6,7 +6,6 @@ import { Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { AppLayout } from "@/components/layout/AppLayout";
-import { ReadGate, type GrantedPermissions } from "@/components/layout/ReadGate";
 import { InProgress } from "@/components/layout/InProgress";
 import { BabelContent } from "@/components/babel/BabelContent";
 import { BgpContent } from "@/components/bgp/BgpContent";
@@ -21,6 +20,7 @@ import { Separator } from "@/components/ui/separator";
 import { Network, ChevronRight } from "lucide-react";
 import { useState, useMemo, useEffect } from "react";
 import { cn } from "@/lib/utils";
+import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 
 type ProtocolType = "bgp" | "ospf" | "ospfv3" | "isis" | "openfabric" | "rip" | "ripng" | "babel";
@@ -35,32 +35,36 @@ const allProtocols = [
   { id: "ripng" as ProtocolType, permission: FeatureGroup.RIPNG },
   { id: "babel" as ProtocolType, permission: FeatureGroup.BABEL },
 ];
-const PROTOCOL_PERMISSIONS = allProtocols.map((protocol) => protocol.permission);
 
-function UnicastProtocolsScreen({ canRead }: Pick<GrantedPermissions, "canRead">) {
+function UnicastProtocolsPageInner() {
   const t = useTranslations("routingPages");
   const searchParams = useSearchParams();
+  const { canRead, isLoading } = usePermissions();
 
   // Filter protocols based on user permissions
   const protocols = useMemo(() => {
+    if (isLoading) return [];
     return allProtocols.filter(protocol => canRead(protocol.permission));
-  }, [canRead]);
+  }, [canRead, isLoading]);
 
   const [selectedProtocol, setSelectedProtocol] = useState<ProtocolType | null>(null);
 
   // Auto-select first available protocol or honor query params
   useEffect(() => {
-    const requested = searchParams.get("protocol") as ProtocolType | null;
+    if (!isLoading && protocols.length > 0) {
+      let requested: ProtocolType | null = null;
+      requested = searchParams.get("protocol") as ProtocolType | null;
 
-    if (requested && protocols.some((protocol) => protocol.id === requested)) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- initialize selection from URL/data on load
-      setSelectedProtocol(requested);
-      return;
+      if (requested && protocols.some((protocol) => protocol.id === requested)) {
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- initialize selection from URL/data on load
+        setSelectedProtocol(requested);
+        return;
+      }
+      if (!selectedProtocol) {
+        setSelectedProtocol(protocols[0].id);
+      }
     }
-    if (!selectedProtocol) {
-      setSelectedProtocol(protocols[0].id);
-    }
-  }, [protocols, selectedProtocol, searchParams]);
+  }, [protocols, selectedProtocol, isLoading, searchParams]);
 
   return (
     <AppLayout>
@@ -84,7 +88,16 @@ function UnicastProtocolsScreen({ canRead }: Pick<GrantedPermissions, "canRead">
           {/* Protocol List */}
           <ScrollArea className="flex-1 px-3">
             <div className="space-y-1 py-3">
-              {protocols.map((protocol) => (
+              {isLoading ? (
+                <div className="flex items-center justify-center py-8">
+                  <p className="text-sm text-muted-foreground">{t("unicast.loading")}</p>
+                </div>
+              ) : protocols.length === 0 ? (
+                <div className="flex items-center justify-center py-8">
+                  <p className="text-sm text-muted-foreground">{t("unicast.empty")}</p>
+                </div>
+              ) : (
+                protocols.map((protocol) => (
                 <button
                   key={protocol.id}
                   onClick={() => setSelectedProtocol(protocol.id)}
@@ -123,7 +136,8 @@ function UnicastProtocolsScreen({ canRead }: Pick<GrantedPermissions, "canRead">
                     </div>
                   </div>
                 </button>
-              ))}
+              ))
+              )}
             </div>
           </ScrollArea>
         </div>
@@ -156,15 +170,6 @@ function UnicastProtocolsScreen({ canRead }: Pick<GrantedPermissions, "canRead">
         </div>
       </div>
     </AppLayout>
-  );
-}
-
-function UnicastProtocolsPageInner() {
-  const t = useTranslations("routingPages");
-  return (
-    <ReadGate feature={PROTOCOL_PERMISSIONS} deniedText={t("unicast.empty")}>
-      {({ canRead }) => <UnicastProtocolsScreen canRead={canRead} />}
-    </ReadGate>
   );
 }
 

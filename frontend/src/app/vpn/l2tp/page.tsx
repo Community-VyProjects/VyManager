@@ -970,7 +970,7 @@ function L2TPPageInner() {
   const t = useTranslations("l2tp");
   return (
     <ReadGate feature={FeatureGroup.L2TP} deniedText={t("page.noPermission")}>
-      {({ canWrite }) => <L2TPScreen hasWrite={canWrite(FeatureGroup.L2TP)} />}
+      {({ hasWrite }) => <L2TPScreen hasWrite={hasWrite} />}
     </ReadGate>
   );
 }

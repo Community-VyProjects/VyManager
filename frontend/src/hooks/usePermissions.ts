@@ -29,10 +29,8 @@ export function usePermissions() {
   const { activeSession } = useSessionStore();
   const instanceKey = activeSession?.instance_id ?? "";
   const [state, setState] = useState<PermissionsState>(NO_PERMISSIONS);
-  // Bumped by `retry`, so a failed read is asked again without a page reload.
-  const [attempt, setAttempt] = useState(0);
 
-  // Read when the component mounts, when the active instance changes, and on a retry.
+  // Read when the component mounts and again when the active instance changes.
   useEffect(() => {
     let stale = false;
     userManagementService
@@ -57,7 +55,7 @@ export function usePermissions() {
     return () => {
       stale = true;
     };
-  }, [instanceKey, attempt]);
+  }, [instanceKey]);
 
   // An answer for another instance than the active one counts for nothing.
   const shown = permissionsShown(state, instanceKey);
@@ -110,12 +108,6 @@ export function usePermissions() {
     return (level as PermissionLevel) || PermissionLevel.NONE;
   };
 
-  /** Ask again after a failed read. Until the answer, the hook waits as it does for a first read. */
-  const retry = () => {
-    setState(NO_PERMISSIONS);
-    setAttempt((count) => count + 1);
-  };
-
   return {
     permissions: shown.permissions,
     hasActiveSession: shown.hasActiveSession,
@@ -126,6 +118,5 @@ export function usePermissions() {
     canRead,
     canWrite,
     getPermissionLevel,
-    retry,
   };
 }

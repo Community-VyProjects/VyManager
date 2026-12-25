@@ -675,7 +675,7 @@ function PKIPageInner() {
   const t = useTranslations("pki");
   return (
     <ReadGate feature={FeatureGroup.PKI} deniedText={t("page.noPermission")}>
-      {({ canWrite }) => <PKIScreen hasWrite={canWrite(FeatureGroup.PKI)} />}
+      {({ hasWrite }) => <PKIScreen hasWrite={hasWrite} />}
     </ReadGate>
   );
 }

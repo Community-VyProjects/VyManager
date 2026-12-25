@@ -4,79 +4,54 @@ import { join } from "node:path";
 import { describe, it } from "node:test";
 import ts from "typescript";
 
-// A page behind a read permission mounts its screen through ReadGate and decides nothing about
+// A page behind one read permission mounts its screen through ReadGate and decides nothing about
 // access itself: no page keeps its own wait for the permissions, failed-read line or refusal.
+const LOADING = "<AppLayout> <PageLoading /> </AppLayout>";
+const LOADING_OR_FAILED = "<AppLayout> {loading ? <PageLoading /> : <PageLoadFailed message={error} onRetry={retry} />} </AppLayout>";
+
 interface Gated {
-  /** The file under src/app. */
-  file: string;
+  /** The directory under src/app. */
+  dir: string;
   gate: string;
   screen: string;
-  /** The `feature` attribute as written. */
   feature: string;
-  /** For a page of several features: the constant `feature` names, and what it is built from. */
-  permissions?: string;
   catalog: string;
   key: string;
-  /** The render function's parameter as written. */
-  parameter: string;
-  /** What the screen is handed, by prop. */
-  grants: Record<string, string>;
-  /** The screen wraps the route's own children (a layout). */
-  wraps?: boolean;
-  /** The screen has a first-load view of its own. */
-  firstLoad?: boolean;
+  /** The screen also asks whether firewall groups are readable. */
+  groups?: boolean;
+  /** The statements of the effect that starts the screen's first load: nothing in front of them. */
+  mount: string[];
+  /** The condition of the screen's first-load view, and what it returns. */
+  firstLoad: [string, string];
 }
 
-const one = (file: string, gate: string, screen: string, feature: string, catalog: string, key: string, firstLoad = true): Gated => ({
-  file,
-  gate,
-  screen,
-  feature: `FeatureGroup.${feature}`,
-  catalog,
-  key,
-  parameter: "{ canWrite }",
-  grants: { hasWrite: `canWrite(FeatureGroup.${feature})` },
-  firstLoad,
-});
-const withGroups = (page: Gated): Gated => ({
-  ...page,
-  parameter: "{ canRead, canWrite }",
-  grants: { ...page.grants, canReadGroups: "canRead(FeatureGroup.FIREWALL_GROUPS)" },
-});
-const several = (file: string, gate: string, screen: string, constant: string, permissions: string, catalog: string, key: string): Gated => ({
-  file,
-  gate,
-  screen,
-  feature: constant,
-  permissions,
-  catalog,
-  key,
-  parameter: "{ canRead }",
-  grants: { canRead: "canRead" },
-});
-
 const GATED: Gated[] = [
-  one("firewall/groups/page.tsx", "FirewallGroupsPage", "FirewallGroupsScreen", "FIREWALL_GROUPS", "firewallGroups", "page.noPermission"),
-  withGroups(one("network/nat/page.tsx", "NATPageInner", "NATScreen", "NAT", "nat", "page.noPermission", false)),
-  one("network/nat64/page.tsx", "NAT64Page", "NAT64Screen", "NAT64", "nat64", "page.noPermission", false),
-  withGroups(one("network/nat66/page.tsx", "NAT66Page", "NAT66Screen", "NAT66", "nat66", "page.noPermission", false)),
-  one("network/vrf/page.tsx", "VRFPage", "VRFScreen", "VRF", "vrf", "page.noPermission"),
-  one("pki/page.tsx", "PKIPageInner", "PKIScreen", "PKI", "pki", "page.noPermission"),
-  several("routing/infrastructure/page.tsx", "InfrastructurePageInner", "InfrastructureScreen", "INFRASTRUCTURE_PERMISSIONS", "allInfrastructure.map((infra) => infra.permission)", "routingPages", "infrastructure.empty"),
-  several("routing/multicast/page.tsx", "MulticastPage", "MulticastScreen", "MULTICAST_PERMISSIONS", "allMulticast.map((protocol) => protocol.permission)", "routingPages", "multicast.empty"),
-  { ...several("routing/static-failover/layout.tsx", "StaticFailoverLayout", "StaticFailoverScreen", "ROUTE_PERMISSIONS", "allRoutes.map((route) => route.permission)", "staticRoutes", "layout.noPermission"), wraps: true },
-  several("routing/unicast-protocols/page.tsx", "UnicastProtocolsPageInner", "UnicastProtocolsScreen", "PROTOCOL_PERMISSIONS", "allProtocols.map((protocol) => protocol.permission)", "routingPages", "unicast.empty"),
-  one("service/ipoe-server/page.tsx", "IPoEPageInner", "IPoEServerScreen", "IPOE_SERVER", "ipoeServer", "noPermission"),
-  one("service/pppoe-server/page.tsx", "PPPoEPageInner", "PPPoEServerScreen", "PPPOE", "pppoeServer", "noPermission"),
-  one("vpn/ipsec/page.tsx", "IPSecPageInner", "IPSecScreen", "IPSEC", "ipsec", "page.noPermission"),
-  one("vpn/l2tp/page.tsx", "L2TPPageInner", "L2TPScreen", "L2TP", "l2tp", "page.noPermission"),
-  one("vpn/openvpn/page.tsx", "OpenvpnPage", "OpenvpnScreen", "OPENVPN", "openvpn", "page.noPermission"),
-  one("vpn/wireguard/page.tsx", "WireGuardPage", "WireGuardScreen", "WIREGUARD", "wireguard", "page.noPermission"),
+  { dir: "firewall/groups", gate: "FirewallGroupsPage", screen: "FirewallGroupsScreen", feature: "FIREWALL_GROUPS", catalog: "firewallGroups", key: "page.noPermission", mount: ["void loadData();"], firstLoad: ["loading", LOADING] },
+  { dir: "network/nat", gate: "NATPageInner", screen: "NATScreen", feature: "NAT", catalog: "nat", key: "page.noPermission", groups: true, mount: ["void fetchConfig(false);"], firstLoad: ["loading && !config", LOADING] },
+  { dir: "network/nat64", gate: "NAT64Page", screen: "NAT64Screen", feature: "NAT64", catalog: "nat64", key: "page.noPermission", mount: ["void fetchConfig(false);"], firstLoad: ["loading && !config", LOADING] },
+  { dir: "network/nat66", gate: "NAT66Page", screen: "NAT66Screen", feature: "NAT66", catalog: "nat66", key: "page.noPermission", groups: true, mount: ["void fetchConfig(false);"], firstLoad: ["loading && !config", LOADING] },
+  { dir: "network/vrf", gate: "VRFPage", screen: "VRFScreen", feature: "VRF", catalog: "vrf", key: "page.noPermission", mount: ["loadData();"], firstLoad: ["loading && !config", LOADING] },
+  { dir: "pki", gate: "PKIPageInner", screen: "PKIScreen", feature: "PKI", catalog: "pki", key: "page.noPermission", mount: ["void loadData(false);"], firstLoad: ["loading", LOADING] },
+  { dir: "service/ipoe-server", gate: "IPoEPageInner", screen: "IPoEServerScreen", feature: "IPOE_SERVER", catalog: "ipoeServer", key: "noPermission", mount: ["void loadData(false);"], firstLoad: ["!config", LOADING_OR_FAILED] },
+  { dir: "service/pppoe-server", gate: "PPPoEPageInner", screen: "PPPoEServerScreen", feature: "PPPOE", catalog: "pppoeServer", key: "noPermission", mount: ["void loadData(false);", "void loadSessionLabels();"], firstLoad: ["!config", LOADING_OR_FAILED] },
+  { dir: "vpn/ipsec", gate: "IPSecPageInner", screen: "IPSecScreen", feature: "IPSEC", catalog: "ipsec", key: "page.noPermission", mount: ["void loadData(false);", "void loadStatus();"], firstLoad: ["!config", LOADING_OR_FAILED] },
+  { dir: "vpn/l2tp", gate: "L2TPPageInner", screen: "L2TPScreen", feature: "L2TP", catalog: "l2tp", key: "page.noPermission", mount: ["void loadData(false);"], firstLoad: ["!config", LOADING_OR_FAILED] },
+  { dir: "vpn/openvpn", gate: "OpenvpnPage", screen: "OpenvpnScreen", feature: "OPENVPN", catalog: "openvpn", key: "page.noPermission", mount: ["void loadData(false);"], firstLoad: ["loading && !config", LOADING] },
+  { dir: "vpn/wireguard", gate: "WireGuardPage", screen: "WireGuardScreen", feature: "WIREGUARD", catalog: "wireguard", key: "page.noPermission", mount: ["fetchConfig();"], firstLoad: ["loading && !config", LOADING] },
 ];
 
-// Components that wait for the permissions for one control of theirs; they gate no page.
-const WAITS_FOR_ONE_CONTROL = ["src/components/config/PendingChangesBanner.tsx", "src/components/dashboard/AddCardModal.tsx"];
 const GATE = "src/components/layout/ReadGate.tsx";
+const STATES = "src/components/layout/PageStates.tsx";
+const pathOf = (page: Gated) => join("src/app", page.dir, "page.tsx");
+// Components that wait for the permissions for one control of theirs (a banner button, a dialog's list).
+const WAITS_FOR_ONE_CONTROL = ["src/components/config/PendingChangesBanner.tsx", "src/components/dashboard/AddCardModal.tsx"];
+// Pages of several features that still wait on their own; they move once the gate has a form for them (#2278).
+const NOT_MOVED_YET = [
+  "src/app/routing/infrastructure/page.tsx",
+  "src/app/routing/multicast/page.tsx",
+  "src/app/routing/static-failover/layout.tsx",
+  "src/app/routing/unicast-protocols/page.tsx",
+];
 
 type Jsx = ts.JsxElement | ts.JsxSelfClosingElement;
 
@@ -88,7 +63,7 @@ function parse(text: string) {
 }
 
 const isJsx = (node: ts.Node): node is Jsx => ts.isJsxElement(node) || ts.isJsxSelfClosingElement(node);
-/** Source text of a node without its comments' and layout's whitespace. */
+/** Source text of a node (never its comments) with its layout's whitespace folded. */
 const textOf = (node: ts.Node) => node.getText().replace(/\s+/g, " ");
 const unwrapped = (node: ts.Expression): ts.Expression => (ts.isParenthesizedExpression(node) ? unwrapped(node.expression) : node);
 
@@ -148,13 +123,18 @@ const same = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.st
 const functionsOf = (source: ts.SourceFile) => source.statements.filter(ts.isFunctionDeclaration);
 const importsOf = (source: ts.SourceFile) =>
   source.statements.filter(ts.isImportDeclaration).map((declaration) => (declaration.moduleSpecifier as ts.StringLiteral).text);
+/** What a list of statements returns when it ends in a return; undefined otherwise. */
+function returnedBy(statements: readonly ts.Statement[]): ts.Expression | undefined {
+  const last = statements[statements.length - 1];
+  return last && ts.isReturnStatement(last) && last.expression ? unwrapped(last.expression) : undefined;
+}
 
-/** Every .tsx file under a directory, tests aside. */
+/** Every source file under a directory, tests aside. */
 function sourceFiles(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const path = join(dir, entry.name);
     if (entry.isDirectory()) return sourceFiles(path);
-    return entry.name.endsWith(".tsx") ? [path] : [];
+    return /\.tsx?$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name) ? [path] : [];
   });
 }
 
@@ -173,82 +153,88 @@ function gateProblems(text: string, page: Gated): string[] {
   const statements = gate.body.statements;
   if (statements.length !== 2) return ["gate statements"];
   if (textOf(statements[0]) !== `const t = useTranslations("${page.catalog}");`) problems.push("translator");
-  const last = statements[1];
-  const returned = ts.isReturnStatement(last) && last.expression ? unwrapped(last.expression) : undefined;
+  const returned = returnedBy(statements);
   if (!returned || !ts.isJsxElement(returned) || tagOf(returned) !== "ReadGate") return [...problems, "return"];
-  if (!same(attributesOf(returned), { feature: page.feature, deniedText: `t("${page.key}")` })) problems.push("gate attributes");
+  if (!same(attributesOf(returned), { feature: `FeatureGroup.${page.feature}`, deniedText: `t("${page.key}")` })) problems.push("gate attributes");
 
-  // Its one child is a function of the grants the gate answered with, and it renders the screen alone.
+  // Its one child is a function of what the gate answered with, and it renders the screen alone.
   const children = returned.children.filter((child) => !ts.isJsxText(child) || child.getText().trim() !== "");
   const render = children.length === 1 && ts.isJsxExpression(children[0]) ? children[0].expression : undefined;
   if (!render || !ts.isArrowFunction(render)) return [...problems, "render function"];
-  if (render.parameters.length !== 1 || textOf(render.parameters[0]) !== page.parameter) problems.push("render parameter");
+  const parameter = page.groups ? "{ hasWrite, canRead }" : "{ hasWrite }";
+  if (render.parameters.length !== 1 || textOf(render.parameters[0]) !== parameter) problems.push("render parameter");
   const body = ts.isBlock(render.body) ? undefined : unwrapped(render.body);
   if (!body || !isJsx(body) || tagOf(body) !== page.screen) return [...problems, "render body"];
-  if (!same(attributesOf(body), page.grants)) problems.push("screen grants");
-  if (!same(contentOf(body), page.wraps ? ["children"] : [])) problems.push("screen content");
+  const grants: Record<string, string> = { hasWrite: "hasWrite" };
+  if (page.groups) grants.canReadGroups = "canRead(FeatureGroup.FIREWALL_GROUPS)";
+  if (!same(attributesOf(body), grants)) problems.push("screen grants");
+  if (contentOf(body).length !== 0) problems.push("screen content");
 
-  // A page of several features names them all, from the list its screen filters.
-  if (page.permissions) {
-    const declared = source.statements
-      .filter(ts.isVariableStatement)
-      .flatMap((statement) => [...statement.declarationList.declarations])
-      .find((declaration) => declaration.name.getText() === page.feature);
-    if (!declared?.initializer || textOf(declared.initializer) !== page.permissions) problems.push("features");
-  }
-
-  // Nothing else mounts the screen or a gate, and the default export reaches the gate.
+  // Nothing else mounts the screen or a gate, and the default export is the gate or only wraps it.
   const all = jsxElements(source);
   if (all.filter((element) => tagOf(element) === page.screen).length !== 1) problems.push("screen mounted elsewhere");
   if (all.filter((element) => tagOf(element) === "ReadGate").length !== 1) problems.push("more than one gate");
   const exported = functions.find((declaration) =>
     declaration.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.DefaultKeyword),
   );
-  const reached =
-    exported === gate || (!!exported?.body && jsxElements(exported.body).some((element) => tagOf(element) === page.gate));
-  if (!reached) problems.push("the default export skips the gate");
+  if (exported !== gate) {
+    const wrapped = exported?.body?.statements.length === 1 ? returnedBy(exported.body.statements) : undefined;
+    if (!wrapped || textOf(wrapped) !== `<Suspense> <${page.gate} /> </Suspense>`) problems.push("default export");
+  }
 
-  // The file asks for no permissions of its own, and its screen keeps no read grant to wait on.
+  // The file asks for no permissions of its own.
   if (importsOf(source).some((from) => from === "@/hooks/usePermissions" || from === "@/hooks/permissions-state")) problems.push("permission import");
   if (callsOf(source).some((call) => call === "usePermissions" || call === "readAccess")) problems.push("own permission read");
+
+  // The screen starts its first load when it mounts, with nothing in front of the load.
   const screen = functions.find((declaration) => declaration.name?.text === page.screen);
-  if (!screen) return [...problems, "no screen function"];
-  const names = new Set<string>();
-  const walk = (node: ts.Node) => {
-    if (ts.isIdentifier(node)) names.add(node.text);
-    ts.forEachChild(node, walk);
-  };
-  walk(screen);
-  if (["hasRead", "isLoading", "permissionsLoading"].some((name) => names.has(name))) problems.push("screen waits for a grant");
+  if (!screen?.body) return [...problems, "no screen function"];
+  const effects = screen.body.statements.flatMap((statement) => {
+    const call = ts.isExpressionStatement(statement) && ts.isCallExpression(statement.expression) ? statement.expression : undefined;
+    const run = call && call.expression.getText() === "useEffect" ? call.arguments[0] : undefined;
+    return run && ts.isArrowFunction(run) && ts.isBlock(run.body) ? [run.body.statements.map(textOf)] : [];
+  });
+  if (!effects.some((effect) => same(effect, page.mount))) problems.push("first load");
+
+  // The first thing it can return is its first-load view: the gate's own spinner, before anything else shows.
+  const firstReturn = screen.body.statements.find(
+    (statement): statement is ts.IfStatement =>
+      ts.isIfStatement(statement) && ts.isBlock(statement.thenStatement) && statement.thenStatement.statements.some(ts.isReturnStatement),
+  );
+  const then = firstReturn && ts.isBlock(firstReturn.thenStatement) ? firstReturn.thenStatement.statements : undefined;
+  const shown = then && then.length === 1 ? returnedBy(then) : undefined;
+  if (!firstReturn || !shown || !same([textOf(firstReturn.expression), textOf(shown)], page.firstLoad)) problems.push("first-load view");
   return problems;
 }
 
-describe("a page behind a read permission", () => {
+describe("a page behind one read permission", () => {
   for (const page of GATED) {
-    const text = readFileSync(join("src/app", page.file), "utf8");
-    const { source } = parse(text);
+    const text = readFileSync(pathOf(page), "utf8");
 
-    it(`mounts its screen through the read gate: ${page.file}`, () => {
+    it(`mounts its screen through the read gate, and the screen loads at once behind the gate's spinner: ${page.dir}`, () => {
       assert.deepEqual(gateProblems(text, page), []);
     });
 
-    it(`fails this check, for the reason named, on each way around the gate: ${page.file}`, () => {
-      const firstGrant = Object.entries(page.grants)[0];
+    it(`fails this check, for the reason named, on each change of that shape: ${page.dir}`, () => {
+      const parameter = page.groups ? "{ hasWrite, canRead }" : "{ hasWrite }";
       const translator = `const t = useTranslations("${page.catalog}");\n  return (\n    <ReadGate`;
+      const mount = `  useEffect(() => {\n    ${page.mount[0]}\n`;
       const mutants: [string, string, string, string][] = [
-        ["screen grants", "a grant the gate did not give", ` ${firstGrant[0]}={${firstGrant[1]}}`, ` ${firstGrant[0]}={undefined as never}`],
-        ["gate attributes", "another feature's read", `<ReadGate feature={${page.feature}}`, "<ReadGate feature={FeatureGroup.DASHBOARD}"],
-        ["gate attributes", "no refusal text", `deniedText={t("${page.key}")}`, 'deniedText=""'],
+        ["screen grants", "every user may write", `<${page.screen} hasWrite={hasWrite}`, `<${page.screen} hasWrite`],
+        ["gate attributes", "another feature opens the page", `<ReadGate feature={FeatureGroup.${page.feature}}`, "<ReadGate feature={FeatureGroup.DASHBOARD}"],
+        ["gate attributes", "no refusal sentence", `deniedText={t("${page.key}")}`, 'deniedText=""'],
         ["translator", "another catalog's sentence", translator, translator.replace(`"${page.catalog}"`, '"common"')],
-        ["gate statements", "a grant made up in the gate", translator, `const canWrite = () => true;\n  ${translator}`],
-        ["render parameter", "a grant bound to another check", `{(${page.parameter}) =>`, `{(${page.parameter.replace(/(\w+) \}$/, "canRead: $1 }")}) =>`],
-        ["render parameter", "a grant from outside the gate", `{(${page.parameter}) =>`, "{() =>"],
-        ["render body", "a screen for some of the granted", `=> <${page.screen}`, `=> true && <${page.screen}`],
-        ["return", "a way past the gate", "  return (\n    <ReadGate", "  return false ? null : (\n    <ReadGate"],
+        ["gate statements", "a statement besides the translator", translator, `const hasWrite = true;\n  ${translator}`],
+        ["render parameter", "the read check handed on as the write grant", `{(${parameter}) =>`, `{(${parameter.replace("hasWrite", "canRead: hasWrite")}) =>`],
+        ["render parameter", "a grant that is not the gate's", `{(${parameter}) =>`, "{() =>"],
+        ["render body", "a render body that is more than the screen", `=> <${page.screen}`, `=> Math.random() < 2 && <${page.screen}`],
+        ["return", "a return that is more than the gate", "  return (\n    <ReadGate", "  return Math.random() > 2 ? null : (\n    <ReadGate"],
         ["screen mounted elsewhere", "a second mount", text, `${text}\nfunction Second() {\n  return <${page.screen} hasWrite />;\n}\n`],
         ["own permission read", "its own permission read", text, `${text}\nfunction Own() {\n  return usePermissions().isLoading;\n}\n`],
         ["permission import", "its own permission import", text, `import { usePermissions } from "@/hooks/usePermissions";\n${text}`],
-        ["screen waits for a grant", "a load that waits for a grant", `function ${page.screen}(`, `function ${page.screen}(hasRead = true, `],
+        ["first load", "a first load only for a writer", mount, `  useEffect(() => {\n    if (!hasWrite) return;\n    ${page.mount[0]}\n`],
+        ["first load", "no first load", mount, "  useEffect(() => {\n"],
+        ["first-load view", "a first-load view of its own", "<PageLoading />", "<div />"],
       ];
       for (const [problem, name, old, mutant] of mutants) {
         assert.equal(text.split(old).length, 2, `${name}: one place to change`);
@@ -258,7 +244,7 @@ describe("a page behind a read permission", () => {
       }
     });
 
-    it(`names a refusal sentence both catalogs have, and no title of its own: ${page.file}`, () => {
+    it(`names a refusal sentence both catalogs have, and no title of its own: ${page.dir}`, () => {
       for (const locale of ["en", "zh-CN"]) {
         const catalog = JSON.parse(readFileSync(`messages/${locale}/${page.catalog}.json`, "utf8"));
         const message = messageAt(catalog, page.key);
@@ -267,39 +253,38 @@ describe("a page behind a read permission", () => {
         assert.doesNotMatch(JSON.stringify(catalog), /"accessDenied(Message)?":/, locale);
       }
     });
-
-    if (page.firstLoad) {
-      it(`shows the gate's own spinner for its first load, so one runs into the other: ${page.file}`, () => {
-        const screen = functionsOf(source).find((declaration) => declaration.name?.text === page.screen);
-        assert.ok(screen);
-        assert.ok(jsxElements(screen).some((element) => tagOf(element) === "PageLoading"));
-      });
-    }
   }
 
-  it("is every place that waits for the permissions or refuses a reader", () => {
-    const gated = new Set(GATED.map((page) => join("src/app", page.file)));
+  it("is the only user of the gate's views and the only taker of the permission wait, the named files aside", () => {
+    const gated = GATED.map(pathOf);
+    const failedView = GATED.filter((page) => page.firstLoad[1] === LOADING_OR_FAILED).map(pathOf);
+    const users: Record<string, string[]> = { ReadGate: [], PageDenied: [], PageLoadFailed: [], PageLoading: [] };
     const takers: string[] = [];
-    for (const path of [...sourceFiles("src/app"), ...sourceFiles("src/components")]) {
-      const text = readFileSync(path, "utf8");
-      const { source } = parse(text);
-      assert.equal(jsxElements(source).some((element) => tagOf(element) === "ReadGate"), gated.has(path), path);
-      // What the file takes from usePermissions: a wait, a failure or a retry belongs to the gate.
+    for (const path of sourceFiles("src")) {
+      if (path === STATES) continue;
+      const { source } = parse(readFileSync(path, "utf8"));
+      const tags = new Set(jsxElements(source).map(tagOf));
+      for (const tag of Object.keys(users)) if (tags.has(tag)) users[tag].push(path);
+      // What the file takes from usePermissions: a wait or a failure belongs to the gate.
       const taken = new Set<string>();
       const walk = (node: ts.Node) => {
         if (ts.isCallExpression(node) && node.expression.getText() === "usePermissions") {
           const parent = node.parent;
           if (ts.isVariableDeclaration(parent) && ts.isObjectBindingPattern(parent.name)) {
-            for (const element of parent.name.elements) taken.add((element.propertyName ?? element.name).getText());
+            for (const element of parent.name.elements) taken.add(element.dotDotDotToken ? "*" : (element.propertyName ?? element.name).getText());
           } else if (ts.isPropertyAccessExpression(parent)) taken.add(parent.name.text);
           else taken.add("*");
         }
         ts.forEachChild(node, walk);
       };
       walk(source);
-      if (["isLoading", "error", "retry", "*"].some((name) => taken.has(name))) takers.push(path);
+      if (["isLoading", "error", "*"].some((name) => taken.has(name))) takers.push(path);
     }
-    assert.deepEqual(takers.sort(), [...WAITS_FOR_ONE_CONTROL, GATE].sort());
+    assert.deepEqual(users.ReadGate.sort(), [...gated].sort());
+    assert.deepEqual(users.PageDenied, [GATE]);
+    assert.deepEqual(users.PageLoadFailed.sort(), [...failedView, GATE].sort());
+    assert.deepEqual(users.PageLoading.sort(), [...gated, GATE].sort());
+    assert.deepEqual(takers.sort(), [...NOT_MOVED_YET, ...WAITS_FOR_ONE_CONTROL, GATE].sort());
   });
 });
 
@@ -309,20 +294,17 @@ describe("the read gate", () => {
   assert.ok(gate?.body);
   const statements = gate.body.statements;
 
-  it("reads the permissions once and decides with readAccess, for one feature or any of several", () => {
+  it("reads the permissions once and decides with readAccess on its own feature", () => {
     assert.deepEqual(statements.slice(0, -1).map(textOf), [
-      "const { canRead, canWrite, isLoading, error, retry } = usePermissions();",
-      "const hasRead = ([] as FeatureGroup[]).concat(feature).some((one) => canRead(one));",
-      "const access = readAccess(isLoading, hasRead, error);",
+      "const { canRead, canWrite, isLoading, error } = usePermissions();",
+      "const access = readAccess(isLoading, canRead(feature), error);",
     ]);
   });
 
   it("mounts the page only for a grant, and shows one view for each other answer, all inside the layout", () => {
     // No way out before the layout: the declarations above, then the one return.
-    const last = statements[statements.length - 1];
-    assert.ok(ts.isReturnStatement(last) && last.expression);
-    const layout = unwrapped(last.expression);
-    assert.ok(ts.isJsxElement(layout) && tagOf(layout) === "AppLayout");
+    const layout = returnedBy(statements);
+    assert.ok(layout && ts.isJsxElement(layout) && tagOf(layout) === "AppLayout");
     assert.deepEqual(attributesOf(layout), {});
     const content = layout.children.filter((child) => !ts.isJsxText(child) || child.getText().trim() !== "");
     assert.equal(content.length, 1);
@@ -336,24 +318,34 @@ describe("the read gate", () => {
     }
     answers.push(["otherwise", textOf(choice)]);
     assert.deepEqual(answers, [
-      ['access === "granted"', "children({ canRead, canWrite })"],
+      ['access === "granted"', "children({ hasWrite: canWrite(feature), canRead })"],
       ['access === "loading"', "<PageLoading />"],
-      ['access === "failed"', "<PageLoadFailed message={error} onRetry={retry} />"],
+      ['access === "failed"', "<PageLoadFailed message={error} onRetry={reloadPage} />"],
       ["otherwise", "<PageDenied text={deniedText} />"],
     ]);
   });
 
-  it("shows a spinner, a failed read with a retry, and the refusal under the shared title", () => {
-    const { source: states } = parse(readFileSync("src/components/layout/PageStates.tsx", "utf8"));
+  it("asks again by reloading the page, since every part of the layout read the permissions on its own", () => {
+    const reload = source.statements
+      .filter(ts.isVariableStatement)
+      .flatMap((statement) => [...statement.declarationList.declarations])
+      .find((declaration) => declaration.name.getText() === "reloadPage");
+    assert.ok(reload?.initializer);
+    assert.equal(textOf(reload.initializer), "() => window.location.reload()");
+  });
+
+  it("shows a spinner, a failure with a retry, and the refusal under the shared title, each from the common catalog", () => {
+    const { source: states } = parse(readFileSync(STATES, "utf8"));
     const view = (name: string) => {
       const declaration = functionsOf(states).find((candidate) => candidate.name?.text === name);
       assert.ok(declaration?.body, name);
-      const elements = jsxElements(declaration.body);
-      const only = (tag: string) => {
-        const found = elements.filter((element) => tagOf(element) === tag);
-        assert.equal(found.length, 1, `${name} ${tag}`);
-        return found[0];
-      };
+      // Its translator, then the one view.
+      assert.equal(declaration.body.statements.length, 2, name);
+      assert.equal(textOf(declaration.body.statements[0]), 'const tc = useTranslations("common");', name);
+      const returned = returnedBy(declaration.body.statements);
+      assert.ok(returned && isJsx(returned), name);
+      const elements = jsxElements(returned);
+      const only = (tag: string) => elements.filter((element) => tagOf(element) === tag)[0];
       return { tags: elements.map(tagOf), only, shown: elements.flatMap((element) => contentOf(element).filter((item) => typeof item === "string")) };
     };
     // Each view holds exactly these elements: nothing rides along beside a failure or a refusal.
@@ -373,24 +365,5 @@ describe("the read gate", () => {
       const common = JSON.parse(readFileSync(`messages/${locale}/common.json`, "utf8"));
       for (const key of ["accessDenied", "loading", "retry"]) assert.ok(typeof common[key] === "string" && common[key].trim() !== "", `${locale} ${key}`);
     }
-  });
-
-  it("can ask again: a retry drops the failed answer and reads once more", () => {
-    const { source: hook } = parse(readFileSync("src/hooks/usePermissions.ts", "utf8"));
-    const body = functionsOf(hook).find((declaration) => declaration.name?.text === "usePermissions")?.body;
-    assert.ok(body);
-    const declarations = body.statements.filter(ts.isVariableStatement).flatMap((statement) => [...statement.declarationList.declarations]);
-    const retry = declarations.find((declaration) => declaration.name.getText() === "retry")?.initializer;
-    assert.ok(retry && ts.isArrowFunction(retry) && ts.isBlock(retry.body));
-    assert.deepEqual(retry.body.statements.map(textOf), ["setState(NO_PERMISSIONS);", "setAttempt((count) => count + 1);"]);
-    const effects = body.statements.filter(
-      (statement): statement is ts.ExpressionStatement =>
-        ts.isExpressionStatement(statement) && ts.isCallExpression(statement.expression) && statement.expression.expression.getText() === "useEffect",
-    );
-    assert.equal(effects.length, 1);
-    assert.equal(textOf((effects[0].expression as ts.CallExpression).arguments[1]), "[instanceKey, attempt]");
-    const returned = body.statements.find(ts.isReturnStatement)?.expression;
-    assert.ok(returned && ts.isObjectLiteralExpression(returned));
-    assert.ok(returned.properties.some((property) => property.name?.getText() === "retry"));
   });
 });

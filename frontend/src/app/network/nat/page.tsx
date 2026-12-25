@@ -1,6 +1,7 @@
 "use client";
 
 import { AppLayout } from "@/components/layout/AppLayout";
+import { PageLoading } from "@/components/layout/PageStates";
 import { ReadGate } from "@/components/layout/ReadGate";
 import { Card, CardContent } from "@/components/ui/card";
 import {
@@ -82,7 +83,7 @@ function NATScreen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGrou
   const [config, setConfig] = useState<NATConfigResponse | null>(null);
   const [capabilities, setCapabilities] = useState<NATCapabilities | null>(null);
   const [capabilitiesError, setCapabilitiesError] = useState<string | null>(null);
-  const [groups, setGroups] = useState<GroupsConfigResponse | null>(null);
+  const [groupsConfig, setGroupsConfig] = useState<GroupsConfigResponse | null>(null);
   const [groupsError, setGroupsError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -143,8 +144,8 @@ function NATScreen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGrou
     );
     const groupsLoad = canReadGroups
       ? firewallGroupsService.getConfig().then(
-          (loaded) => {
-            setGroups(loaded);
+          (groups) => {
+            setGroupsConfig(groups);
             setGroupsError(null);
           },
           (err) => setGroupsError(answeredMessage(err, t("page.groupsLoadFailed"))),
@@ -394,6 +395,14 @@ function NATScreen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGrou
   const masqueradeRules = sourceRules.filter((rule) =>
     rule.translation?.address === "masquerade"
   ).length;
+
+  if (loading && !config) {
+    return (
+      <AppLayout>
+        <PageLoading />
+      </AppLayout>
+    );
+  }
 
   return (
     <AppLayout>
@@ -876,7 +885,7 @@ function NATScreen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGrou
                                 actionsDisabled={writeBusy}
                                 editDisabled={ruleDialogBlocked}
                                 dragDisabled={loading || savingReorder}
-                                groups={groups}
+                                groups={groupsConfig}
                               />
                             ))
                           )}
@@ -1018,7 +1027,7 @@ function NATScreen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGrou
           existing={ruleModal.rule}
           ruleNumber={nextNATRuleNumber(rulesOf("source"))}
           capabilities={capabilities}
-          groups={groups}
+          groups={groupsConfig}
           onSuccess={() => void reload()}
           fqdnSupported={fqdnSupported}
         />
@@ -1031,7 +1040,7 @@ function NATScreen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGrou
           existing={ruleModal.rule}
           ruleNumber={nextNATRuleNumber(rulesOf("destination"))}
           capabilities={capabilities}
-          groups={groups}
+          groups={groupsConfig}
           onSuccess={() => void reload()}
           fqdnSupported={fqdnSupported}
         />
@@ -1059,7 +1068,7 @@ function NATPageInner() {
   const t = useTranslations("nat");
   return (
     <ReadGate feature={FeatureGroup.NAT} deniedText={t("page.noPermission")}>
-      {({ canRead, canWrite }) => <NATScreen hasWrite={canWrite(FeatureGroup.NAT)} canReadGroups={canRead(FeatureGroup.FIREWALL_GROUPS)} />}
+      {({ hasWrite, canRead }) => <NATScreen hasWrite={hasWrite} canReadGroups={canRead(FeatureGroup.FIREWALL_GROUPS)} />}
     </ReadGate>
   );
 }

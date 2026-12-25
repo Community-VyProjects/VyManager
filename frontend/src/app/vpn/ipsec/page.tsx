@@ -1291,7 +1291,7 @@ function IPSecPageInner() {
   const t = useTranslations("ipsec");
   return (
     <ReadGate feature={FeatureGroup.IPSEC} deniedText={t("page.noPermission")}>
-      {({ canWrite }) => <IPSecScreen hasWrite={canWrite(FeatureGroup.IPSEC)} />}
+      {({ hasWrite }) => <IPSecScreen hasWrite={hasWrite} />}
     </ReadGate>
   );
 }

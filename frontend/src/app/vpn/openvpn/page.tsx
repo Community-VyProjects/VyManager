@@ -507,7 +507,7 @@ export default function OpenvpnPage() {
   const t = useTranslations("openvpn");
   return (
     <ReadGate feature={FeatureGroup.OPENVPN} deniedText={t("page.noPermission")}>
-      {({ canWrite }) => <OpenvpnScreen hasWrite={canWrite(FeatureGroup.OPENVPN)} />}
+      {({ hasWrite }) => <OpenvpnScreen hasWrite={hasWrite} />}
     </ReadGate>
   );
 }

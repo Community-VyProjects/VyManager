@@ -2871,7 +2871,6 @@ describe("source locks", () => {
     assert.equal(page.includes("openvpnService.getConfig(refresh)"), true);
     assert.equal(page.includes("onSuccess={reload}"), true);
     assert.equal(page.split("disabled={refreshing}").length >= 3, true);
-    assert.equal(page.includes("canWrite(FeatureGroup.OPENVPN)"), true);
     // The delete is the shared page confirm.
     assert.equal(page.includes("<PageConfirmDialog"), true);
     assert.equal(page.includes("<FormErrorLine message={error} />"), true);

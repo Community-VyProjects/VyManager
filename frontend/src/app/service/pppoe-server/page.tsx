@@ -1809,7 +1809,7 @@ function PPPoEPageInner() {
   const t = useTranslations("pppoeServer");
   return (
     <ReadGate feature={FeatureGroup.PPPOE} deniedText={t("noPermission")}>
-      {({ canWrite }) => <PPPoEServerScreen hasWrite={canWrite(FeatureGroup.PPPOE)} />}
+      {({ hasWrite }) => <PPPoEServerScreen hasWrite={hasWrite} />}
     </ReadGate>
   );
 }

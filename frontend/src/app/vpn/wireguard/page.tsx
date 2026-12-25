@@ -1066,7 +1066,7 @@ export default function WireGuardPage() {
   const t = useTranslations("wireguard");
   return (
     <ReadGate feature={FeatureGroup.WIREGUARD} deniedText={t("page.noPermission")}>
-      {({ canWrite }) => <WireGuardScreen hasWrite={canWrite(FeatureGroup.WIREGUARD)} />}
+      {({ hasWrite }) => <WireGuardScreen hasWrite={hasWrite} />}
     </ReadGate>
   );
 }
