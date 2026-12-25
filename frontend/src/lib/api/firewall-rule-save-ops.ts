@@ -134,13 +134,20 @@ function under(node: string, parent: string): boolean {
   return node === parent || node.startsWith(`${parent} `);
 }
 
-/** Leaves that belong to one action or to `log`; the device refuses them without it. */
+/** Leaves that belong to one action; the device refuses them without it. */
 const OWNED_BY_ACTION: Record<string, readonly string[]> = {
   jump: ["jump-target"],
   offload: ["offload-target"],
   queue: ["queue", "queue-options"],
   synproxy: ["synproxy"],
 };
+
+/** Whether the action (or `log`, for its options) that a leaf belongs to is chosen; true for a leaf of its own. */
+export function isOwned(node: string, draft: RuleNodes): boolean {
+  if (under(node, "log-options")) return hasNode(draft, "log");
+  const owner = Object.keys(OWNED_BY_ACTION).find((action) => OWNED_BY_ACTION[action].some((leaf) => under(node, leaf)));
+  return !owner || nodeValue(draft, "action").trim() === owner;
+}
 
 /**
  * The leaves a draft saves: trimmed, without blanks, without the leaves another action owns and
@@ -155,12 +162,7 @@ export function normalizeRule(draft: RuleNodes, offered: readonly string[]): Rul
     if (raw.length > 0 && values.length === 0) continue;
     rule[node] = values;
   }
-  const action = nodeValue(rule, "action");
-  const drop = (parent: string) => {
-    for (const node of Object.keys(rule)) if (under(node, parent)) delete rule[node];
-  };
-  for (const [owner, leaves] of Object.entries(OWNED_BY_ACTION)) if (action !== owner) leaves.forEach(drop);
-  if (!hasNode(rule, "log")) drop("log-options");
+  for (const node of Object.keys(rule)) if (!isOwned(node, rule)) delete rule[node];
   for (const side of RULE_SIDES) {
     const matches = [`${side} geoip country-code`, `${side} geoip asn`].some((node) => hasNode(rule, node));
     if (!matches) delete rule[`${side} geoip inverse-match`];
@@ -299,7 +301,7 @@ export type RuleProblemKey =
   | "greKeyPptp"
   | "greKeyUnset"
   | "timeoutNeedsGroup"
-  | "protocolAllInverted";
+  | "protocolNotInvertible";
 
 export interface RuleProblem extends SaveIssue<RuleProblemKey> {
   /** Leaf the problem is about: the form opens its tab and names it. */
@@ -337,12 +339,6 @@ function textProblem(node: string, value: string, caps: Caps): RuleProblemKey | 
       return null;
   }
 }
-
-/** Protocols that carry an ICMP match in this family. */
-const ICMP_PROTOCOLS: Record<Caps["family"], readonly string[]> = {
-  ipv4: ["icmp", "1"],
-  ipv6: ["icmpv6", "ipv6-icmp", "58"],
-};
 
 /** A rule the device would refuse, or null. `original` is the loaded rule: values it still holds are not checked again. */
 export function ruleProblem(
@@ -382,7 +378,7 @@ export function ruleProblem(
   }
 
   const protocol = value("protocol");
-  if (protocol === "!all") return problem("protocolAllInverted", "protocol");
+  if (/^!(all|\d+)$/.test(protocol)) return problem("protocolNotInvertible", "protocol", { value: protocol.slice(1) });
   const tcp = caps.tcp_protocols.includes(protocol);
   const action = value("action");
   if (action === "jump" && !has("jump-target")) return problem("jumpTargetRequired", "jump-target");
@@ -416,8 +412,8 @@ export function ruleProblem(
   }
 
   const icmp = Object.keys(rule).find((node) => under(node, caps.family === "ipv4" ? "icmp" : "icmpv6"));
-  if (icmp && !["", "all", ...ICMP_PROTOCOLS[caps.family]].includes(protocol) && !protocol.startsWith("!")) {
-    return problem("icmpNeedsProtocol", icmp);
+  if (icmp && !["", "all", ...caps.icmp_protocols].includes(protocol) && !protocol.startsWith("!")) {
+    return problem("icmpNeedsProtocol", icmp, { protocols: caps.icmp_protocols.join(", ") });
   }
 
   if (has("recent count") !== has("recent time")) {
@@ -428,7 +424,9 @@ export function ruleProblem(
   }
 
   const gre = Object.keys(rule).find((node) => under(node, "gre"));
-  if (gre && !["gre", "47"].includes(protocol)) return problem("greNeedsProtocol", gre);
+  if (gre && !caps.gre_protocols.includes(protocol)) {
+    return problem("greNeedsProtocol", gre, { protocols: caps.gre_protocols.join(", ") });
+  }
   if (has("gre key")) {
     if (value("gre version") === "pptp") return problem("greKeyPptp", "gre key");
     if (has("gre flags key unset")) return problem("greKeyUnset", "gre key");

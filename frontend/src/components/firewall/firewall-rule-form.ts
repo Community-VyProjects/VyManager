@@ -1,7 +1,7 @@
 /** Tabs, sections and controls of the ipv4/ipv6 rule form: which leaf sits where, and how it is edited. */
 
 import type { FirewallCapabilitiesResponse, RuleNodes } from "@/lib/api/firewall-family";
-import { MULTI_LEAVES, withNode, type RuleSide } from "@/lib/api/firewall-rule-save-ops";
+import { isOwned, MULTI_LEAVES, withNode, type RuleSide } from "@/lib/api/firewall-rule-save-ops";
 import { withPendingValue } from "@/lib/multi-value-pending";
 import { splitNegation } from "@/lib/validators/firewall-values";
 
@@ -133,19 +133,9 @@ export function tabOfNode(node: string): RuleTab {
   return RULE_TABS.find((tab) => tabNodes(tab).includes(node)) ?? "basic";
 }
 
-/** Leaves shown only while their action (or logging) is chosen. */
-const SHOWN_WITH: readonly [RegExp, (draft: RuleNodes) => boolean][] = [
-  [/^jump-target$/, (draft) => draft.action?.[0] === "jump"],
-  [/^offload-target$/, (draft) => draft.action?.[0] === "offload"],
-  [/^queue(-options)?$/, (draft) => draft.action?.[0] === "queue"],
-  [/^synproxy /, (draft) => draft.action?.[0] === "synproxy"],
-  [/^log-options /, (draft) => "log" in draft],
-];
-
+/** The tab's leaves the chain has; those of an action (or of logging) show only while it is chosen. */
 export function shownNodes(tab: RuleTab, draft: RuleNodes, offered: readonly string[]): string[] {
-  return tabNodes(tab).filter(
-    (node) => offered.includes(node) && SHOWN_WITH.every(([pattern, shown]) => !pattern.test(node) || shown(draft)),
-  );
+  return tabNodes(tab).filter((node) => offered.includes(node) && isOwned(node, draft));
 }
 
 type NodeControl =

@@ -141,6 +141,9 @@ class FirewallFamilyMapperV1_5(FirewallFamilyMapper):
     def tcp_protocols(self) -> Tuple[str, ...]:
         return (*super().tcp_protocols(), "6")
 
+    def gre_protocols(self) -> Tuple[str, ...]:
+        return ("gre", "47")
+
     def ranges(self) -> Dict[str, Mapping[str, int]]:
         return {**super().ranges(), **_V15_RANGES, f"set {self.hop_leaf}": {"min": 0, "max": 255}}
 

@@ -277,6 +277,21 @@ def test_family_chain_lacks_single_leaves(family, chain, absent):
     assert not absent & mapper.rule_nodes(chain)
 
 
+def test_family_protocol_sets_come_from_the_mapper(monkeypatch):
+    caps = {
+        (version, family): FirewallFamilyBatchBuilder(version, family).get_capabilities()
+        for version in ("1.4", "1.5") for family in ("ipv4", "ipv6")
+    }
+    assert caps["1.4", "ipv4"]["tcp_protocols"] == ["tcp"]
+    assert caps["1.5", "ipv4"]["tcp_protocols"] == ["tcp", "6"]
+    assert caps["1.4", "ipv4"]["icmp_protocols"] == ["icmp", "1"]
+    assert caps["1.5", "ipv6"]["icmp_protocols"] == ["icmpv6", "ipv6-icmp", "58"]
+    assert caps["1.4", "ipv4"]["gre_protocols"] == []
+    assert caps["1.5", "ipv4"]["gre_protocols"] == ["gre", "47"]
+    monkeypatch.setattr(FirewallFamilyMapperV1_5, "gre_protocols", lambda self: ("x",))
+    assert FirewallFamilyBatchBuilder("1.5").get_capabilities()["gre_protocols"] == ["x"]
+
+
 def test_family_ipv6_raw_chains_keep_the_dynamic_group():
     mapper = get_firewall_family_mapper("1.5", "ipv6")
     for chain in ("output_raw", "prerouting_raw"):

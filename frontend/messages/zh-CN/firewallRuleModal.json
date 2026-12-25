@@ -149,14 +149,14 @@
     "macMaskNeedsMac": "MAC 地址掩码需要同一侧的 MAC 地址",
     "portNeedsProtocol": "端口或端口组需要以下协议之一：{protocols}",
     "tcpFlagsNeedTcp": "TCP 标志需要以下协议之一：{protocols}",
-    "icmpNeedsProtocol": "{field}需要 ICMP 协议",
+    "icmpNeedsProtocol": "{field}需要以下协议之一：{protocols}",
     "recentIncomplete": "近期连接数和近期时段必须同时设置",
     "fibIncomplete": "路由查找和路由类型必须同时设置",
-    "greNeedsProtocol": "GRE 匹配需要协议 gre",
+    "greNeedsProtocol": "GRE 匹配需要以下协议之一：{protocols}",
     "greKeyChecksum": "GRE 密钥需要将 GRE 校验和标志匹配为已置位或未置位",
     "greKeyPptp": "GRE 密钥不能与 GRE 版本 pptp 同时使用",
     "greKeyUnset": "GRE 密钥不能与 GRE 密钥标志未置位同时使用",
     "timeoutNeedsGroup": "{field}需要动态地址组",
-    "protocolAllInverted": "协议 all 不能取反"
+    "protocolNotInvertible": "协议 {value} 不能取反"
   }
 }

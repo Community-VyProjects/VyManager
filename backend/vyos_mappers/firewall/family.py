@@ -294,6 +294,14 @@ class FirewallFamilyMapper(BaseFeatureMapper):
         """Protocols that let a rule match TCP flags or run a SYN proxy."""
         return ("tcp",)
 
+    def icmp_protocols(self) -> Tuple[str, ...]:
+        """Protocols that carry the family's ICMP match, by name and number."""
+        return ("icmp", "1") if self.family == "ipv4" else ("icmpv6", "ipv6-icmp", "58")
+
+    def gre_protocols(self) -> Tuple[str, ...]:
+        """Protocols that let a rule match GRE leaves (1.5 has them)."""
+        return ()
+
     def ranges(self) -> Dict[str, Mapping[str, int]]:
         """Bounds of each numeric rule leaf, keyed by node."""
         byte = {"min": 0, "max": 255}

@@ -181,6 +181,9 @@ describe("their catalogs", () => {
       synproxyProtocol: ["protocols"],
       portNeedsProtocol: ["protocols"],
       tcpFlagsNeedTcp: ["protocols"],
+      greNeedsProtocol: ["protocols"],
+      icmpNeedsProtocol: ["field", "protocols"],
+      protocolNotInvertible: ["value"],
     };
     for (const locale of ["en", "zh-CN"]) {
       for (const [key, text] of catalog(locale, "firewallRuleModal")) {

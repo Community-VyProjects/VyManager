@@ -59,6 +59,8 @@ export interface FirewallCapabilitiesResponse {
   /** Protocols a rule must match before it can match a port, or TCP flags. */
   port_protocols: string[];
   tcp_protocols: string[];
+  icmp_protocols: string[];
+  gre_protocols: string[];
   states: string[];
   tcp_flags: string[];
   weekdays: string[];

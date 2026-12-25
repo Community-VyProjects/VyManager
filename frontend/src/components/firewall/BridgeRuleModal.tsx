@@ -50,6 +50,7 @@ import {
 } from "@/lib/api/firewall-bridge-save-ops";
 import { firewallFeatureSupported } from "@/lib/api/firewall-capability-gates";
 import { caughtMessage } from "@/lib/api-error";
+import { isDescriptionProblem } from "@/lib/validators/description";
 import { listedNames } from "@/lib/named-list-select-options";
 import { nextRuleNumber as freeRuleNumber } from "@/lib/rule-list";
 import {
@@ -179,6 +180,7 @@ export function BridgeRuleModal({
   existing,
 }: BridgeRuleModalProps) {
   const t = useTranslations("firewallBridge");
+  const td = useTranslations("firewallCommon");
   const tc = useTranslations("common");
   const locale = useLocale();
   const isEdit = !!existing;
@@ -255,12 +257,13 @@ export function BridgeRuleModal({
 
   const problemMessage = (problem: BridgeRuleProblem): string => {
     const values: Record<string, string | number> = {};
-    for (const [key, value] of Object.entries(problem.values ?? {})) {
+    for (const [name, value] of Object.entries(problem.values ?? {})) {
       // A list in a problem is a set of alternatives: "tcp, udp or tcp_udp".
-      values[key] = Array.isArray(value) ? new Intl.ListFormat(locale, { type: "disjunction" }).format(value) : value;
+      values[name] = Array.isArray(value) ? new Intl.ListFormat(locale, { type: "disjunction" }).format(value) : value;
     }
     if (hasFieldLabel(problem.field)) values.field = t(FIELD_LABELS[problem.field]);
-    return t(`problems.${problem.key}`, values);
+    const { key } = problem;
+    return isDescriptionProblem(key) ? td(`description.${key}`, values) : t(`problems.${key}`, values);
   };
 
   const handleSubmit = async (event: FormEvent) => {

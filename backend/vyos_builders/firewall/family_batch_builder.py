@@ -1544,6 +1544,8 @@ class FirewallFamilyBatchBuilder(BatchBuilder):
             "protocols": list(mapper.protocol_values()),
             "port_protocols": list(mapper.port_protocols()),
             "tcp_protocols": list(mapper.tcp_protocols()),
+            "icmp_protocols": list(mapper.icmp_protocols()),
+            "gre_protocols": list(mapper.gre_protocols()),
             "states": list(STATES),
             "tcp_flags": list(TCP_FLAGS),
             "weekdays": list(WEEKDAYS),
