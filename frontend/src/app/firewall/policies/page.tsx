@@ -49,6 +49,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Input } from "@/components/ui/input";
+import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
@@ -574,8 +575,10 @@ function FirewallPoliciesScreen({ hasWrite }: { hasWrite: boolean }) {
     </div>
   );
 
-  // Until the shown family's first read answers there is nothing to show: the gate's spinner goes on.
-  if (!loaded && !loadError) {
+  // Until the page's first read answers, for either family, there is nothing to show: the gate's spinner goes on.
+  // After that a family still being read waits in the rules pane, with the family tabs in reach.
+  const unanswered = Object.keys(data).length === 0 && !Object.values(loadErrors).some(Boolean);
+  if (unanswered) {
     return (
       <AppLayout>
         <PageLoading />
@@ -766,7 +769,9 @@ function FirewallPoliciesScreen({ hasWrite }: { hasWrite: boolean }) {
                   {tc("retry")}
                 </Button>
               </div>
-            ) : null}
+            ) : (
+              <LoadingSpinner message={tc("loading")} />
+            )}
           </div>
         </div>
       </div>

@@ -90,6 +90,71 @@ const OTHER_FEATURE_GRANTS: Record<string, Record<string, string>> = {
   "src/app/network/nat66/page.tsx": { canReadGroups: "canRead(FeatureGroup.FIREWALL_GROUPS)" },
 };
 
+// While what each screen shows the gate's spinner: the condition of its first-load view, by the screen's file.
+const FIRST_LOAD_WHILE: Record<string, string> = {
+  "src/app/console/page.tsx": "loading",
+  "src/app/firewall/bridge/page.tsx": "loading && !config",
+  "src/app/firewall/flowtables/page.tsx": "loading",
+  "src/app/firewall/global-options/page.tsx": "!draft && loading",
+  "src/app/firewall/groups/page.tsx": "loading",
+  "src/app/firewall/policies/page.tsx": "unanswered",
+  "src/app/firewall/zones/page.tsx": "loading",
+  "src/app/monitoring/page.tsx": "loading",
+  "src/app/network/interfaces/page.tsx": "!error && selectedType === null",
+  "src/app/network/nat/page.tsx": "loading && !config",
+  "src/app/network/nat64/page.tsx": "loading && !config",
+  "src/app/network/nat66/page.tsx": "loading && !config",
+  "src/app/network/vrf/page.tsx": "loading && !config",
+  "src/app/pki/page.tsx": "loading",
+  "src/app/policies/access-list/page.tsx": "loading",
+  "src/app/policies/local-route/page.tsx": "loading",
+  "src/app/policies/prefix-list/page.tsx": "loading",
+  "src/app/policies/route-map/page.tsx": "loading",
+  "src/app/policies/route/page.tsx": "loading",
+  "src/app/routing/infrastructure/page.tsx": "waiting",
+  "src/app/routing/static-failover/static-routes/page.tsx": "loading",
+  "src/app/service/ipoe-server/page.tsx": "!config",
+  "src/app/service/pppoe-server/page.tsx": "!config",
+  "src/app/system/settings/page.tsx": "loading",
+  "src/app/vpn/ipsec/page.tsx": "!config",
+  "src/app/vpn/l2tp/page.tsx": "!config",
+  "src/app/vpn/openvpn/page.tsx": "loading && !config",
+  "src/app/vpn/wireguard/page.tsx": "loading && !config",
+  "src/components/container/ContainerContent.tsx": "loading",
+  "src/components/failover/FailoverContent.tsx": "loading",
+  "src/components/high-availability/HighAvailabilityContent.tsx": "loading",
+  "src/components/load-balancing/HAProxyBackendDetail.tsx": "loading",
+  "src/components/load-balancing/HAProxyContent.tsx": "loading",
+  "src/components/load-balancing/HAProxyServiceDetail.tsx": "loading",
+  "src/components/load-balancing/WANContent.tsx": "loading",
+  "src/components/policies/PolicyListContent.tsx": "loading",
+  "src/components/qos/QoSContent.tsx": "loading",
+  "src/components/service/broadcast-relay/BroadcastRelayContent.tsx": "loading",
+  "src/components/service/config-sync/ConfigSyncContent.tsx": "loading",
+  "src/components/service/conntrack-sync/ConntrackSyncContent.tsx": "loading",
+  "src/components/service/console-server/ConsoleServerContent.tsx": "loading",
+  "src/components/service/dhcp-relay/DHCPRelayContent.tsx": "loading",
+  "src/components/service/dhcp-server/DHCPServerContent.tsx": "!config && !error",
+  "src/components/service/dhcpv6-relay/DHCPv6RelayContent.tsx": "loading",
+  "src/components/service/dhcpv6-server/DHCPv6ServerContent.tsx": "loading",
+  "src/components/service/dns-dynamic/DNSDynamicContent.tsx": "loading",
+  "src/components/service/dns-forwarding/DNSForwardingContent.tsx": "loading",
+  "src/components/service/event-handler/EventHandlerContent.tsx": "loading",
+  "src/components/service/https/HTTPSContent.tsx": "loading",
+  "src/components/service/lldp/LLDPContent.tsx": "loading",
+  "src/components/service/monitoring/ServiceMonitoringContent.tsx": "loading",
+  "src/components/service/ndp-proxy/NdpProxyContent.tsx": "loading",
+  "src/components/service/ntp/NTPContent.tsx": "loading",
+  "src/components/service/router-advert/RouterAdvertContent.tsx": "loading",
+  "src/components/service/salt-minion/SaltMinionContent.tsx": "loading",
+  "src/components/service/sla/SLAContent.tsx": "loading",
+  "src/components/service/snmp/SNMPContent.tsx": "loading",
+  "src/components/service/ssh/SSHContent.tsx": "loading",
+  "src/components/service/suricata/SuricataContent.tsx": "loading && !original",
+  "src/components/service/tftp-server/TFTPServerContent.tsx": "loading",
+  "src/components/service/webproxy/WebProxyContent.tsx": "loading",
+};
+
 // The gated pages whose screen has no first load to wait for, each with why. Every other gated page's
 // screen shows the gate's own spinner until its first read has answered.
 const NO_FIRST_LOAD: Record<string, string> = {
@@ -666,6 +731,15 @@ function firstLoadView(source: ts.SourceFile, name: string): { statement: ts.IfS
   return { statement: first, spinner: shown && isJsx(shown) && textOf(shown) === "<PageLoading />" ? shown : undefined };
 }
 
+/** The initializer of a constant a function declares at its top level, as source text. */
+function initializerIn(declaration: ts.FunctionDeclaration | undefined, name: string): string | undefined {
+  const found = declaration?.body?.statements
+    .filter(ts.isVariableStatement)
+    .flatMap((statement) => [...statement.declarationList.declarations])
+    .find((candidate) => candidate.name.getText() === name)?.initializer;
+  return found && textOf(found);
+}
+
 /** Why a screen does not show the gate's spinner for its first load; empty when it does. */
 function firstLoadProblems(text: string, name: string): string[] {
   const { source, diagnostics } = parse(text);
@@ -697,6 +771,8 @@ function noFirstLoadProblems(text: string, name: string): string[] {
   walk(screen.body);
   if ([...declared].some((declaredName) => /loading/i.test(declaredName))) problems.push("loading state");
   if (jsxElements(screen.body).some((element) => ["LoadingSpinner", "Loader2"].includes(tagOf(element)))) problems.push("own spinner");
+  // And it reads nothing: no request of its own.
+  if (callsOf(screen.body).some((name) => name === "fetch" || /(Service|apiClient)\.\w+$/.test(name))) problems.push("own read");
   return problems;
 }
 
@@ -759,6 +835,20 @@ describe("a page behind one read permission", () => {
       ts.forEachChild(node, collect);
     };
     collect(source);
+    // Nothing else decides by the entry's feature: beside the shared list it is only compared (the firewall and
+    // routing-policy parents) or asked whether there is one.
+    const reads: string[] = [];
+    const uses = (node: ts.Node) => {
+      if (ts.isPropertyAccessExpression(node) && node.name.text === "requiredPermission") {
+        const parent = node.parent;
+        const compared = ts.isBinaryExpression(parent) && parent.operatorToken.kind === ts.SyntaxKind.EqualsEqualsEqualsToken;
+        const shared = ts.isCallExpression(parent) && parent.expression.getText() === "pageFeatures";
+        if (!compared && !shared) reads.push(textOf(parent));
+      }
+      ts.forEachChild(node, uses);
+    };
+    uses(source);
+    assert.deepEqual(reads, ["!child.requiredPermission", "item.requiredPermission && !pageFeatures(item.requiredPermission).some(canRead)"]);
     assert.ok(statements.includes("return pageFeatures(child.requiredPermission).some(canRead);"));
     assert.ok(statements.includes("item.requiredPermission && !pageFeatures(item.requiredPermission).some(canRead)"));
     const named = new Set<string>();
@@ -855,6 +945,9 @@ describe("a page behind one read permission", () => {
     // Until the router answers there is nothing to show: the gate's spinner goes on, and the page has no loading text of its own.
     assert.ok(!keys.includes("infrastructure.loading"));
     const screen = functionsOf(source).find((declaration) => declaration.name?.text === "InfrastructureScreen");
+    // It waits whenever the answer decides what opens: nothing else to show, or a link to traffic engineering.
+    assert.equal(initializerIn(screen, "waiting"), 'teUnanswered && (infrastructure.length === 0 || (asked === "traffic-engineering" && pick?.link !== link))');
+    assert.equal(initializerIn(screen, "teUnanswered"), "readsTe && teSupported === null");
     const wait = screen?.body?.statements.find((statement) => returns(statement));
     assert.ok(wait && ts.isIfStatement(wait) && textOf(wait.expression) === "waiting" && ts.isBlock(wait.thenStatement));
     assert.equal(textOf(returnedBy(wait.thenStatement.statements) as ts.Expression), "<AppLayout> <PageLoading /> </AppLayout>");
@@ -863,6 +956,15 @@ describe("a page behind one read permission", () => {
       assert.ok(typeof catalog.infrastructure.unsupported === "string" && catalog.infrastructure.unsupported.trim() !== "", `${locale} infrastructure.unsupported`);
       assert.ok(!("empty" in catalog.infrastructure), `${locale} keeps no unread infrastructure.empty`);
     }
+  });
+
+  it("keeps the firewall policies page's family tabs in reach once its first read has answered", () => {
+    const { source } = parse(readFileSync("src/app/firewall/policies/page.tsx", "utf8"));
+    const screen = functionsOf(source).find((declaration) => declaration.name?.text === "FirewallPoliciesScreen");
+    // The page-wide spinner is for the time before any family has answered or failed; a family read later waits in the rules pane.
+    assert.equal(initializerIn(screen, "unanswered"), "Object.keys(data).length === 0 && !Object.values(loadErrors).some(Boolean)");
+    const pane = jsxElements(source).filter((element) => tagOf(element) === "LoadingSpinner");
+    assert.deepEqual(pane.map((element) => attributesOf(element)), [{ message: 'tc("loading")' }]);
   });
 
   it("keeps no accessDenied, accessDeniedMessage or noPermission key in any catalog but the common one", () => {
@@ -1011,6 +1113,7 @@ describe("every page and layout", () => {
           ["loading state", "  const [loading] = useState(true);\n"],
           ["early view", "  if (Math.random() > 2) return <LoadingSpinner />;\n"],
           ["own spinner", "  const waiting = <Loader2 />;\n"],
+          ["own read", "  void fetch(\"/api/settings\");\n"],
         ];
         for (const [problem, added] of mutants) {
           const mutated = screenText.slice(0, body) + added + screenText.slice(body);
@@ -1022,7 +1125,11 @@ describe("every page and layout", () => {
 
     it(`mounts a screen whose first load shows the gate's own spinner: ${path}`, () => {
       assert.ok(mounted, "the gate mounts one screen the check can follow");
-      assert.deepEqual(firstLoadProblems(readFileSync(mounted.file, "utf8"), mounted.name), []);
+      const screenText = readFileSync(mounted.file, "utf8");
+      assert.deepEqual(firstLoadProblems(screenText, mounted.name), []);
+      // And only for its first load: a wider condition keeps a failed load on the spinner, or brings it back on every refresh.
+      const view = firstLoadView(parse(screenText).source, mounted.name);
+      assert.equal(view && textOf(view.statement.expression), FIRST_LOAD_WHILE[mounted.file], mounted.file);
     });
 
     it(`fails that check when the screen's first load shows a spinner of its own: ${path}`, () => {
