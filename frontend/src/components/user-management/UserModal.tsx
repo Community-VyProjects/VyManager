@@ -20,10 +20,12 @@ import { SiteRole, type UserListItem } from "@/lib/api/user-management";
 import { answeredMessage } from "@/lib/api-error";
 import { modalIsEdit, modalWriteKind } from "@/lib/modal-mode";
 import {
+  PASSWORD_MAX,
   PASSWORD_MIN,
   buildUserUpdate,
   changeTouchesCaller,
   emptyUserDraft,
+  saveRefusalKey,
   siteRoleHintKey,
   siteRoleLocked,
   submitUserCreate,
@@ -112,7 +114,7 @@ function UserForm({ existing, callerId, onCallerChanged, onSaved, onCancel, onBu
 
     const validationError = existing ? validateUserShared(draft, existing.email) : validateUserCreate(draft);
     if (validationError) {
-      setError(t(validationError, { min: PASSWORD_MIN }));
+      setError(t(validationError, { min: PASSWORD_MIN, max: PASSWORD_MAX }));
       return;
     }
 
@@ -128,7 +130,8 @@ function UserForm({ existing, callerId, onCallerChanged, onSaved, onCancel, onBu
         await submitUserCreate(draft);
       }
     } catch (err) {
-      setError(answeredMessage(err, isEdit ? t("form.updateFailed") : t("form.createFailed")));
+      const refusal = saveRefusalKey(err);
+      setError(refusal ? t(refusal) : answeredMessage(err, isEdit ? t("form.updateFailed") : t("form.createFailed")));
       return;
     } finally {
       setSaving(false);

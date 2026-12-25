@@ -8,7 +8,7 @@
 
 import { z } from "zod";
 
-import { PASSWORD_MIN } from "@/components/user-management/user-form";
+import { PASSWORD_MAX, PASSWORD_MIN } from "@/components/user-management/user-form";
 
 /** What earlier attempts of this page already created. */
 export interface SetupProgress {
@@ -23,7 +23,7 @@ export const NOTHING_CREATED: SetupProgress = { account: false, signedIn: false,
  * The password lengths the account sign-up takes: the shortest the user forms accept and Better
  * Auth's default longest (`maxPasswordLength`). The password messages name them (`{min}`, `{max}`).
  */
-export const PASSWORD_BOUNDS: { min: number; max: number } = { min: PASSWORD_MIN, max: 128 };
+export const PASSWORD_BOUNDS: { min: number; max: number } = { min: PASSWORD_MIN, max: PASSWORD_MAX };
 
 /**
  * Whether the sign-up takes the address: the check Better Auth runs on the request (`z.email()`),
