@@ -139,6 +139,12 @@
       "pathLimit": "Path limit",
       "pathLimitOf": "Path limit of {prefix}",
       "editPathLimitOf": "Edit the path limit of {prefix}",
+      "routeMapOf": "Route map of {name}",
+      "editRouteMapOf": "Edit the route map of {name}",
+      "metricOf": "Metric of {name}",
+      "editMetricOf": "Edit the metric of {name}",
+      "asSetOf": "AS set of {prefix}",
+      "summaryOnlyOf": "Summary only of {prefix}",
       "tableNumber": "Table {table}",
       "evpn": {
         "flags": {

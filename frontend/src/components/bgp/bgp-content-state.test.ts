@@ -47,7 +47,7 @@ describe("BgpContent's loaded values", () => {
     const body = source.slice(source.indexOf("const handlePickAfi = "), source.indexOf("};", source.indexOf("const handlePickAfi = ")));
     for (const reset of [
       'setAfRedistRouteMap("")', 'setAfRedistMetric("")', 'setAfAggPrefix("")', "setAfAggAsSet(false)", "setAfAggSummaryOnly(false)",
-      'setAfAggRouteMap("")', "setMaxPathsEdit(null)", "setAfNetwork(BLANK_NETWORK)", "setPathLimitEdit(null)", "setAfError(null)",
+      'setAfAggRouteMap("")', "setMaxPathsEdit(null)", "setAfNetwork(BLANK_NETWORK)", "setRowEdit(null)", "setAfError(null)",
     ]) {
       assert.ok(body.includes(reset), reset);
     }
@@ -157,6 +157,52 @@ describe("the BGP screen's shared controls", () => {
     assert.match(evpn, /t\("content\.af\.evpn\.vniPosition", \{ position: index \+ 1 \}\)/);
     assert.match(evpn, /<Label htmlFor="bgp-af-local-install"/);
     assert.match(read("BgpPeerFields.tsx"), /\{formatAfi\(afi\)\}\n\s*<\/Label>/);
-    assert.match(source, /aria-label=\{t\("content\.af\.editPathLimitOf", \{ prefix: net\.prefix \}\)\}/);
+    assert.match(source, /editLabel: t\("content\.af\.editPathLimitOf", \{ prefix: net\.prefix \}\),/);
+  });
+
+  it("edits the value leaves of a configured network, redistribute source and aggregate through one inline cell editor", () => {
+    // One editor component and one edit state for the three tables; the page keeps no second inline editor.
+    assert.equal(source.match(/<BgpRowLeaf\b/g)?.length, 1);
+    assert.equal(source.match(/rowLeafCell\(\{/g)?.length, 5);
+    assert.doesNotMatch(source, /pathLimitEdit|handleSavePathLimit/);
+    for (const commit of [
+      "service.saveNetworkRouteMap(selectedAfi, net, value)",
+      "service.saveNetworkPathLimit(selectedAfi, net, value)",
+      'service.saveRedistributeLeaf(selectedAfi, rd, "route_map", value)',
+      'service.saveRedistributeLeaf(selectedAfi, rd, "metric", value)',
+      "service.saveAggregateRouteMap(selectedAfi, agg, value)",
+    ]) {
+      assert.ok(source.includes(`commit: (value) => ${commit},`), commit);
+    }
+    // The metric is the shared number field with the served range, behind its save check.
+    assert.match(source, /range: metricRange,\n\s*problem: \(value\) => bgpRedistributeMetricProblem\(value, ranges\),/);
+    // The save goes through the page's one save path (check, screen busy, reload, error line).
+    assert.match(source, /void runSave\(\n\s*afSection\(t\("content\.saveFailed"\)\),\n\s*cell\.problem\?\.\(edit\.value\) \?\? null,\n\s*\(\) => cell\.commit\(edit\.value\),\n\s*\(\) => setRowEdit\(null\),/);
+    assert.match(source, /canEdit=\{hasWritePermission\}\n\s*busy=\{writeBusy\}/);
+    const editor = read("BgpRowLeaf.tsx");
+    assert.match(editor, /<NumberField/);
+    assert.match(editor, /<NamedListSelect id=\{id\} value=\{value\} names=\{names \?\? \[\]\} disabled=\{busy\}/);
+    assert.match(editor, /\{canEdit && \(\n\s*<Button aria-label=\{editLabel\}/);
+    // Every control of the cell waits while the screen is busy.
+    assert.equal(editor.match(/<Button\b/g)?.length, editor.match(/<Button\b[^>]*disabled=\{busy\}/g)?.length);
+    assert.doesNotMatch(editor, /inputMode|type="number"/);
+  });
+
+  it("switches as-set and summary-only of a configured aggregate the way a network's backdoor is switched", () => {
+    assert.match(source, /commit: \(\) => service\.setAggregateFlag\(selectedAfi, agg, flag, c === true\),/);
+    assert.match(source, /aria-label=\{t\(label, \{ prefix: agg\.prefix \}\)\}\n\s*checked=\{agg\[flag\]\}\n\s*disabled=\{writeBusy\}/);
+    assert.match(source, /\) : agg\[flag\] \? t\("content\.yes"\) : t\("content\.no"\)\}/);
+  });
+
+  it("keeps rd and label of a configured VPN network read-only (lab: no change to a stored one commits)", () => {
+    assert.match(source, /\{networkHas\("rd"\) && <TableCell className="font-mono">\{net\.rd \|\| DASH\}<\/TableCell>\}/);
+    assert.match(source, /\{networkHas\("label"\) && <TableCell className="font-mono">\{net\.label \|\| DASH\}<\/TableCell>\}/);
+    const ops = readFileSync("src/lib/api/bgp-save-ops.ts", "utf8");
+    assert.doesNotMatch(ops, /delete_af_network_(rd|label)/);
+  });
+
+  it("checks a new aggregate with the save-ops helper", () => {
+    assert.match(source, /bgpAggregateProblem\(selectedAfi, currentAf\?\.aggregate_addresses \|\| \[\], prefix\),/);
+    assert.doesNotMatch(source, /isFamilyPrefix|canonicalPrefix/);
   });
 });

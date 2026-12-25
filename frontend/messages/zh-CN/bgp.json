@@ -139,6 +139,12 @@
       "pathLimit": "路径限制",
       "pathLimitOf": "{prefix} 的路径限制",
       "editPathLimitOf": "编辑 {prefix} 的路径限制",
+      "routeMapOf": "{name} 的路由映射",
+      "editRouteMapOf": "编辑 {name} 的路由映射",
+      "metricOf": "{name} 的度量值",
+      "editMetricOf": "编辑 {name} 的度量值",
+      "asSetOf": "{prefix} 的 AS Set",
+      "summaryOnlyOf": "{prefix} 的仅汇总",
       "tableNumber": "表 {table}",
       "evpn": {
         "flags": {

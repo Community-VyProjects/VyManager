@@ -9,6 +9,9 @@ import {
   bgpAfVpnOps,
   bgpAfVpnProblem,
   bgpAggregateDeleteOps,
+  bgpAggregateFlagOps,
+  bgpAggregateProblem,
+  bgpAggregateRouteMapOps,
   bgpBmpMirrorBufferOps,
   bgpBmpMonitorOps,
   bgpBmpTargetDeleteOps,
@@ -28,6 +31,7 @@ import {
   bgpNetworkAddOps,
   bgpNetworkDeleteOps,
   bgpNetworkPathLimitOps,
+  bgpNetworkRouteMapOps,
   bgpNetworkProblem,
   bgpOverviewForm,
   bgpOverviewOps,
@@ -38,6 +42,8 @@ import {
   bgpPathLimitProblem,
   bgpRedistributeAddOps,
   bgpRedistributeDeleteOps,
+  bgpRedistributeLeafOps,
+  bgpRedistributeMetricProblem,
   bgpSrv6Ops,
   bgpSrv6Problem,
   BLANK_NETWORK,
@@ -691,6 +697,67 @@ describe("networks, redistribution, maximum paths, local-install", () => {
       { op: "set_af_redistribute_table_route_map", value: "ipv4-unicast,100,RM" },
       { op: "set_af_redistribute_table_metric", value: "ipv4-unicast,100,10" },
     ]);
+  });
+
+  it("edits the route-map of a configured network: changed is one set, cleared one delete, untouched nothing", () => {
+    const stored = { prefix: "2001:DB8::/32", route_map: "RM" };
+    assert.deepEqual(bgpNetworkRouteMapOps("ipv6-unicast", stored, " RM2 "), [
+      { op: "set_af_network_route_map", value: "ipv6-unicast,2001:DB8::/32,RM2" },
+    ]);
+    assert.deepEqual(bgpNetworkRouteMapOps("ipv6-unicast", stored, " "), [{ op: "delete_af_network_route_map", value: "ipv6-unicast,2001:DB8::/32" }]);
+    assert.deepEqual(bgpNetworkRouteMapOps("ipv6-unicast", stored, "RM"), []);
+    assert.deepEqual(bgpNetworkRouteMapOps("ipv6-unicast", { ...stored, route_map: null }, ""), []);
+    assert.deepEqual(bgpNetworkRouteMapOps("ipv6-unicast", { ...stored, route_map: null }, "RM"), [
+      { op: "set_af_network_route_map", value: "ipv6-unicast,2001:DB8::/32,RM" },
+    ]);
+  });
+
+  it("edits the route-map and metric of a configured redistribute source, a table named as it is stored", () => {
+    const connected = { protocol: "connected", route_map: "RM", metric: "10", table: null };
+    const table = { protocol: "table", route_map: "RM", metric: "10", table: "010" };
+    for (const [row, name, at] of [[connected, "af_redistribute", `${AFI},connected`], [table, "af_redistribute_table", `${AFI},010`]] as const) {
+      assert.deepEqual(bgpRedistributeLeafOps(AFI, row, "route_map", "RM2"), [{ op: `set_${name}_route_map`, value: `${at},RM2` }]);
+      assert.deepEqual(bgpRedistributeLeafOps(AFI, row, "route_map", ""), [{ op: `delete_${name}_route_map`, value: at }]);
+      assert.deepEqual(bgpRedistributeLeafOps(AFI, row, "route_map", " RM "), []);
+      assert.deepEqual(bgpRedistributeLeafOps(AFI, row, "metric", "020"), [{ op: `set_${name}_metric`, value: `${at},20` }]);
+      assert.deepEqual(bgpRedistributeLeafOps(AFI, row, "metric", " "), [{ op: `delete_${name}_metric`, value: at }]);
+      // Padding alone is no change.
+      assert.deepEqual(bgpRedistributeLeafOps(AFI, row, "metric", "010"), []);
+      assert.deepEqual(bgpRedistributeLeafOps(AFI, { ...row, metric: null, route_map: null }, "metric", ""), []);
+    }
+    assert.deepEqual(bgpRedistributeMetricProblem("0", RANGES), {
+      key: "form.rangeInvalid", values: { min: 1, max: 4294967295 }, fieldKey: "content.af.metric",
+    });
+    assert.equal(bgpRedistributeMetricProblem("", RANGES), null);
+  });
+
+  it("edits as-set, summary-only and the route-map of a configured aggregate", () => {
+    const stored = { prefix: "2001:DB8::/32", as_set: true, summary_only: false, route_map: "RM" };
+    const at = "ipv6-unicast,2001:DB8::/32";
+    assert.deepEqual(bgpAggregateRouteMapOps("ipv6-unicast", stored, "RM2"), [{ op: "set_af_aggregate_address_route_map", value: `${at},RM2` }]);
+    assert.deepEqual(bgpAggregateRouteMapOps("ipv6-unicast", stored, ""), [{ op: "delete_af_aggregate_address_route_map", value: at }]);
+    assert.deepEqual(bgpAggregateRouteMapOps("ipv6-unicast", stored, "RM"), []);
+    assert.deepEqual(bgpAggregateFlagOps("ipv6-unicast", stored, "as_set", false), [{ op: "delete_af_aggregate_address_as_set", value: at }]);
+    assert.deepEqual(bgpAggregateFlagOps("ipv6-unicast", stored, "as_set", true), []);
+    assert.deepEqual(bgpAggregateFlagOps("ipv6-unicast", stored, "summary_only", true), [{ op: "set_af_aggregate_address_summary_only", value: at }]);
+    assert.deepEqual(bgpAggregateFlagOps("ipv6-unicast", { ...stored, summary_only: true }, "summary_only", false), [
+      { op: "delete_af_aggregate_address_summary_only", value: at },
+    ]);
+    assert.deepEqual(bgpAggregateFlagOps("ipv6-unicast", stored, "summary_only", false), []);
+  });
+
+  it("takes a new aggregate that is a network of the family and not configured yet", () => {
+    const stored = [{ prefix: "2001:DB8::/32" }];
+    assert.equal(bgpAggregateProblem("ipv6-unicast", stored, " 2001:db8:1::/48 "), null);
+    assert.deepEqual(bgpAggregateProblem("ipv6-unicast", stored, "10.0.0.0/8"), {
+      key: "content.prefixInvalid", values: { prefix: "10.0.0.0/8", afi: "ipv6-unicast" },
+    });
+    assert.deepEqual(bgpAggregateProblem(AFI, [], "10.0.0.1/8"), { key: "content.prefixInvalid", values: { prefix: "10.0.0.1/8", afi: AFI } });
+    // Another spelling of a configured prefix is the same aggregate.
+    assert.deepEqual(bgpAggregateProblem("ipv6-unicast", stored, "2001:db8:0::/32"), {
+      key: "content.aggregateExists", values: { prefix: "2001:db8:0::/32" },
+    });
+    assert.equal(bgpAggregateProblem(AFI, [{ prefix: "10.0.0.0/8" }], "10.0.0.0/16"), null);
   });
 
   it("removes a table row with its delete, the family with its last row, the address-family node with the last family", () => {

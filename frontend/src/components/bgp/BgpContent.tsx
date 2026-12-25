@@ -41,7 +41,6 @@ import {
   Users,
   Globe,
   Save,
-  X,
   Loader2,
 } from "lucide-react";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
@@ -69,6 +68,7 @@ import { BgpAfDistanceCard, BgpAfVpnCard } from "./BgpAfCards";
 import { BgpEvpnCard, BgpLocalInstallCard } from "./BgpEvpnCard";
 import { BgpInterfacesCard, BgpListenCard, BgpSrv6Card } from "./BgpOverviewCards";
 import { BgpDistancePrefixRows, TextLeaf } from "./BgpLeaves";
+import { BgpRowLeaf } from "./BgpRowLeaf";
 import { useBgpSection } from "./useBgpSection";
 import { bgpProblemText, type BgpProblem } from "./bgp-problem-text";
 import {
@@ -85,6 +85,7 @@ import {
   bgpOverviewProblem,
   bgpParametersForm,
   bgpParametersProblem,
+  bgpAggregateProblem,
   bgpPathLimitProblem,
   bgpPeerGroupDeleteProblem,
   bgpRedistributeMetricProblem,
@@ -104,8 +105,7 @@ import { isRefused } from "@/lib/refused-reads";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { afiFamily, bgpRange, neighborSession, peerGroupMembersOf, type BgpRangeKey } from "@/lib/api/bgp-ranges";
-import { canonicalPrefix, isFamilyPrefix } from "@/lib/validators/ip-address";
-import { wholeText } from "@/lib/validators/number-range";
+import { wholeText, type NumberRange } from "@/lib/validators/number-range";
 
 const DASH = <span className="text-muted-foreground">—</span>;
 
@@ -138,6 +138,15 @@ const BMP_FIELDS = [
   ["min_retry", "content.bmp.minRetry", "bmp_min_retry"],
   ["max_retry", "content.bmp.maxRetry", "bmp_max_retry"],
 ] as const satisfies readonly (readonly [keyof BgpBmpTargetForm, string, BgpRangeKey | null])[];
+
+/** The value leaves a configured table row edits in its cell. */
+type RowLeaf = "path_limit" | "route_map" | "metric";
+
+/** The flags of a configured aggregate, each with the label that names it and its row. */
+const AGGREGATE_FLAGS = [
+  ["as_set", "content.af.asSetOf"],
+  ["summary_only", "content.af.summaryOnlyOf"],
+] as const;
 
 const NEW_BMP_TARGET: BgpBmpTargetForm = { name: "", address: "", port: "", min_retry: "", max_retry: "" };
 const NO_BMP: BgpBmp = { mirror_buffer_limit: null, targets: [] };
@@ -204,7 +213,8 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
   const [pickedAfi, setPickedAfi] = useState<string>("");
   const [afNetwork, setAfNetwork] = useState<BgpNetworkForm>(BLANK_NETWORK);
   // The user's path-limit edit of one configured network (null: the loaded values show).
-  const [pathLimitEdit, setPathLimitEdit] = useState<{ afi: string; prefix: string; value: string } | null>(null);
+  // The one value leaf of a configured table row that is being edited in its cell.
+  const [rowEdit, setRowEdit] = useState<{ afi: string; row: string; leaf: RowLeaf; value: string } | null>(null);
   const [afRedistProto, setAfRedistProto] = useState("");
   const [afRedistRouteMap, setAfRedistRouteMap] = useState("");
   const [afRedistMetric, setAfRedistMetric] = useState("");
@@ -327,7 +337,7 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
     setAfAggRouteMap("");
     setMaxPathsEdit(null);
     setAfNetwork(BLANK_NETWORK);
-    setPathLimitEdit(null);
+    setRowEdit(null);
     setAfError(null);
   };
 
@@ -492,14 +502,49 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
     );
   };
 
-  const handleSavePathLimit = () => {
-    const network = currentAf?.networks.find((n) => n.prefix === pathLimitEdit?.prefix);
-    if (!pathLimitEdit || !network) return;
-    void runSave(
-      afSection(t("content.saveFailed")),
-      bgpPathLimitProblem(pathLimitEdit.value, ranges),
-      () => service.saveNetworkPathLimit(selectedAfi, network, pathLimitEdit.value),
-      () => setPathLimitEdit(null),
+  /**
+   * The cell of one value leaf of a configured row: every row of the three
+   * tables edits its leaves through this one inline editor.
+   */
+  const rowLeafCell = (cell: {
+    row: string;
+    leaf: RowLeaf;
+    stored: string;
+    label: string;
+    editLabel: string;
+    /** A number leaf; without it the leaf picks a route-map. */
+    range?: NumberRange;
+    problem?: (value: string) => BgpProblem | null;
+    commit: (value: string) => Promise<unknown>;
+  }) => {
+    const edit = rowEdit?.afi === selectedAfi && rowEdit.row === cell.row && rowEdit.leaf === cell.leaf ? rowEdit : null;
+    return (
+      <BgpRowLeaf
+        id={`bgp-af-${cell.row}-${cell.leaf}`}
+        label={cell.label}
+        editLabel={cell.editLabel}
+        stored={cell.stored}
+        value={edit ? edit.value : null}
+        range={cell.range}
+        names={routeMapNames}
+        canEdit={hasWritePermission}
+        busy={writeBusy}
+        onEdit={() => {
+          setAfError(null);
+          setRowEdit({ afi: selectedAfi, row: cell.row, leaf: cell.leaf, value: cell.stored });
+        }}
+        onChange={(value) => edit && setRowEdit({ ...edit, value })}
+        onCancel={() => setRowEdit(null)}
+        onSave={() => {
+          if (!edit) return;
+          void runSave(
+            afSection(t("content.saveFailed")),
+            cell.problem?.(edit.value) ?? null,
+            () => cell.commit(edit.value),
+            () => setRowEdit(null),
+          );
+        }}
+      />
     );
   };
 
@@ -534,14 +579,9 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
   const handleAddAggregate = () => {
     const prefix = afAggPrefix.trim();
     if (!prefix) return;
-    const problem: Parameters<typeof bgpProblemText>[1] | null = !isFamilyPrefix(prefix, afiFamily(selectedAfi))
-      ? { key: "content.prefixInvalid", values: { prefix, afi: selectedAfi } }
-      : currentAf?.aggregate_addresses.some((a) => canonicalPrefix(a.prefix) === canonicalPrefix(prefix))
-        ? { key: "content.aggregateExists", values: { prefix } }
-        : null;
     void runSave(
       afSection(t("content.addAggregateFailed")),
-      problem,
+      bgpAggregateProblem(selectedAfi, currentAf?.aggregate_addresses || [], prefix),
       () => service.addAggregateAddress(selectedAfi, { prefix, asSet: afAggAsSet, summaryOnly: afAggSummaryOnly, routeMap: afAggRouteMap }),
       () => {
         setAfAggPrefix("");
@@ -1234,11 +1274,21 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
                             </TableHeader>
                             <TableBody>
                               {currentAf.networks.map((net) => {
-                                const limitEdit = pathLimitEdit?.afi === selectedAfi && pathLimitEdit.prefix === net.prefix ? pathLimitEdit : null;
                                 return (
                                 <TableRow key={net.prefix}>
                                   <TableCell className="font-mono">{net.prefix}</TableCell>
-                                  {networkHas("route-map") && <TableCell>{net.route_map || DASH}</TableCell>}
+                                  {networkHas("route-map") && (
+                                    <TableCell>
+                                      {rowLeafCell({
+                                        row: `network:${net.prefix}`,
+                                        leaf: "route_map",
+                                        stored: net.route_map ?? "",
+                                        label: t("content.af.routeMapOf", { name: net.prefix }),
+                                        editLabel: t("content.af.editRouteMapOf", { name: net.prefix }),
+                                        commit: (value) => service.saveNetworkRouteMap(selectedAfi, net, value),
+                                      })}
+                                    </TableCell>
+                                  )}
                                   {networkHas("backdoor") && (
                                     <TableCell>
                                       {hasWritePermission ? (
@@ -1261,60 +1311,17 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
                                     </TableCell>
                                   )}
                                   {networkHas("path-limit") && (
-                                    <TableCell className="font-mono">
-                                      {limitEdit ? (
-                                        <div className="flex items-center gap-1">
-                                          <NumberField
-                                            id={`bgp-af-path-limit-${net.prefix}`}
-                                            label={t("content.af.pathLimitOf", { prefix: net.prefix })}
-                                            value={limitEdit.value}
-                                            onChange={(value) => setPathLimitEdit({ ...limitEdit, value })}
-                                            range={pathLimitRange}
-                                            disabled={writeBusy}
-                                                                                      labelClassName="sr-only"
-                                            inputClassName="h-8 w-[110px]"
-                                          />
-                                          <Button
-                                            aria-label={tc("save")}
-                                            variant="ghost"
-                                            size="icon"
-                                            className="h-8 w-8"
-                                            disabled={writeBusy}
-                                            onClick={handleSavePathLimit}
-                                          >
-                                            <Save className="h-4 w-4" />
-                                          </Button>
-                                          <Button
-                                            aria-label={tc("cancel")}
-                                            variant="ghost"
-                                            size="icon"
-                                            className="h-8 w-8"
-                                            disabled={writeBusy}
-                                            onClick={() => setPathLimitEdit(null)}
-                                          >
-                                            <X className="h-4 w-4" />
-                                          </Button>
-                                        </div>
-                                      ) : (
-                                        <div className="flex items-center gap-1">
-                                          {net.path_limit != null ? net.path_limit : DASH}
-                                          {hasWritePermission && (
-                                            <Button
-                                              aria-label={t("content.af.editPathLimitOf", { prefix: net.prefix })}
-                                              variant="ghost"
-                                              size="icon"
-                                              className="h-8 w-8"
-                                              disabled={writeBusy}
-                                              onClick={() => {
-                                                setAfError(null);
-                                                setPathLimitEdit({ afi: selectedAfi, prefix: net.prefix, value: wholeText(net.path_limit) });
-                                              }}
-                                            >
-                                              <Pencil className="h-4 w-4" />
-                                            </Button>
-                                          )}
-                                        </div>
-                                      )}
+                                    <TableCell>
+                                      {rowLeafCell({
+                                        row: `network:${net.prefix}`,
+                                        leaf: "path_limit",
+                                        stored: wholeText(net.path_limit),
+                                        label: t("content.af.pathLimitOf", { prefix: net.prefix }),
+                                        editLabel: t("content.af.editPathLimitOf", { prefix: net.prefix }),
+                                        range: pathLimitRange,
+                                        problem: (value) => bgpPathLimitProblem(value, ranges),
+                                        commit: (value) => service.saveNetworkPathLimit(selectedAfi, net, value),
+                                      })}
                                     </TableCell>
                                   )}
                                   {networkHas("rd") && <TableCell className="font-mono">{net.rd || DASH}</TableCell>}
@@ -1460,8 +1467,28 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
                                 return (
                                 <TableRow key={`${rd.protocol}-${rd.table ?? ""}`}>
                                   <TableCell className="font-mono">{source}</TableCell>
-                                  <TableCell>{rd.route_map || DASH}</TableCell>
-                                  <TableCell className="font-mono">{rd.metric || DASH}</TableCell>
+                                  <TableCell>
+                                    {rowLeafCell({
+                                      row: `redistribute:${rd.protocol}:${rd.table ?? ""}`,
+                                      leaf: "route_map",
+                                      stored: rd.route_map ?? "",
+                                      label: t("content.af.routeMapOf", { name: source }),
+                                      editLabel: t("content.af.editRouteMapOf", { name: source }),
+                                      commit: (value) => service.saveRedistributeLeaf(selectedAfi, rd, "route_map", value),
+                                    })}
+                                  </TableCell>
+                                  <TableCell>
+                                    {rowLeafCell({
+                                      row: `redistribute:${rd.protocol}:${rd.table ?? ""}`,
+                                      leaf: "metric",
+                                      stored: wholeText(rd.metric),
+                                      label: t("content.af.metricOf", { name: source }),
+                                      editLabel: t("content.af.editMetricOf", { name: source }),
+                                      range: metricRange,
+                                      problem: (value) => bgpRedistributeMetricProblem(value, ranges),
+                                      commit: (value) => service.saveRedistributeLeaf(selectedAfi, rd, "metric", value),
+                                    })}
+                                  </TableCell>
                                   {hasWritePermission && (
                                     <TableCell className="text-right">
                                       <Button
@@ -1584,9 +1611,37 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
                               {currentAf.aggregate_addresses.map((agg) => (
                                 <TableRow key={agg.prefix}>
                                   <TableCell className="font-mono">{agg.prefix}</TableCell>
-                                  <TableCell>{agg.as_set ? t("content.yes") : t("content.no")}</TableCell>
-                                  <TableCell>{agg.summary_only ? t("content.yes") : t("content.no")}</TableCell>
-                                  <TableCell>{agg.route_map || DASH}</TableCell>
+                                  {AGGREGATE_FLAGS.map(([flag, label]) => (
+                                    <TableCell key={flag}>
+                                      {hasWritePermission ? (
+                                        <Checkbox
+                                          aria-label={t(label, { prefix: agg.prefix })}
+                                          checked={agg[flag]}
+                                          disabled={writeBusy}
+                                          onCheckedChange={(c) =>
+                                            confirmChange({
+                                              title: t("content.applyChange"),
+                                              description: t(label, { prefix: agg.prefix }),
+                                              confirmLabel: tc("save"),
+                                              failedMessage: t("content.saveFailed"),
+                                              clearError: () => setAfError(null),
+                                              commit: () => service.setAggregateFlag(selectedAfi, agg, flag, c === true),
+                                            })
+                                          }
+                                        />
+                                      ) : agg[flag] ? t("content.yes") : t("content.no")}
+                                    </TableCell>
+                                  ))}
+                                  <TableCell>
+                                    {rowLeafCell({
+                                      row: `aggregate:${agg.prefix}`,
+                                      leaf: "route_map",
+                                      stored: agg.route_map ?? "",
+                                      label: t("content.af.routeMapOf", { name: agg.prefix }),
+                                      editLabel: t("content.af.editRouteMapOf", { name: agg.prefix }),
+                                      commit: (value) => service.saveAggregateRouteMap(selectedAfi, agg, value),
+                                    })}
+                                  </TableCell>
                                   {hasWritePermission && (
                                     <TableCell className="text-right">
                                       <Button

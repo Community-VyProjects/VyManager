@@ -21,6 +21,7 @@ import {
   bgpAfDistanceProblem,
   bgpAfVpnForm,
   bgpAfVpnProblem,
+  bgpAggregateProblem,
   bgpBmpMirrorBufferProblem,
   bgpBmpTargetForm,
   bgpBmpTargetProblem,
@@ -720,7 +721,22 @@ export async function driveEverySavePath(bgp: BgpWriteService): Promise<void> {
     // The last source of a family that keeps a network: the redistribute node goes.
     await bgp.deleteRedistribute([family({ redistribute: [rows.redistribute[0]] })], afi, "connected");
     await bgp.deleteRedistributeTable([family({ redistribute: [rows.redistribute[1]] })], afi, "100");
+    accepted(bgpAggregateProblem(afi, [], prefix));
     await bgp.addAggregateAddress(afi, { prefix, asSet: true, summaryOnly: true, routeMap: "RM" });
+    // A configured row edited in place: each leaf replaced, then cleared.
+    for (const value of ["RM2", ""]) {
+      await bgp.saveNetworkRouteMap(afi, network(prefix, { route_map: "RM" }), value);
+      await bgp.saveAggregateRouteMap(afi, { ...aggregate, route_map: "RM" }, value);
+      for (const row of rows.redistribute) await bgp.saveRedistributeLeaf(afi, { ...row, route_map: "RM" }, "route_map", value);
+    }
+    for (const value of ["20", ""]) {
+      accepted(bgpRedistributeMetricProblem(value, RANGES));
+      for (const row of rows.redistribute) await bgp.saveRedistributeLeaf(afi, { ...row, metric: "10" }, "metric", value);
+    }
+    for (const flag of ["as_set", "summary_only"] as const) {
+      await bgp.setAggregateFlag(afi, aggregate, flag, true);
+      await bgp.setAggregateFlag(afi, { ...aggregate, [flag]: true }, flag, false);
+    }
     await bgp.deleteAggregateAddress([rows], afi, prefix);
 
     const saveMaximumPaths = async (af: BgpAddressFamily, form: { ebgp: string; ibgp: string }) => {

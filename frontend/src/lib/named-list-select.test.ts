@@ -185,7 +185,7 @@ describe("named list select", () => {
     }
     assert.match(page, /\}, \[t, scoped\]\);/);
     assert.match(page, /bgpNetworkProblem\(selectedAfi, afLeaves, currentAf\?\.networks \|\| \[\], afNetwork, ranges\)/);
-    assert.match(page, /content\.aggregateExists/);
+    assert.match(page, /bgpAggregateProblem\(selectedAfi, currentAf\?\.aggregate_addresses \|\| \[\], prefix\)/);
     assert.match(page, /staticRoutesService\.getConfig\(\)/);
     assert.match(page, /names=\{staticTableIds\.filter\(/);
     assert.doesNotMatch(page, /type="number"/);

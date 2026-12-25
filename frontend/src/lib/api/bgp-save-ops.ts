@@ -20,7 +20,9 @@ import type {
   BgpNeighborBfd,
   BgpNeighborInterface,
   BgpNeighborLocalAs,
+  BgpAggregateAddress,
   BgpNetwork,
+  BgpRedistribute,
   BgpParameters,
   BgpPathAttribute,
   BgpPeerGroup,
@@ -1489,6 +1491,13 @@ export function bgpNetworkPathLimitOps(afi: string, network: Pick<BgpNetwork, "p
   return ops;
 }
 
+/** The route-map of a configured network: a set replaces, a cleared value deletes the leaf (lab: the bare network stays). */
+export function bgpNetworkRouteMapOps(afi: string, network: Pick<BgpNetwork, "prefix" | "route_map">, value: string): Ops {
+  const ops: Ops = [];
+  leafOp(ops, "set_af_network_route_map", "delete_af_network_route_map", `${afi},${network.prefix}`, text(network.route_map), text(value));
+  return ops;
+}
+
 export function bgpNetworkBackdoorOps(afi: string, prefix: string, backdoor: boolean): Ops {
   return [{ op: backdoor ? "set_af_network_backdoor" : "delete_af_network_backdoor", value: `${afi},${prefix}` }];
 }
@@ -1557,6 +1566,72 @@ export function bgpRedistributeAddOps(
   const ops: Ops = [{ op: name, value: at }];
   if (text(routeMap)) ops.push({ op: `${name}_route_map`, value: `${at},${text(routeMap)}` });
   if (wholeText(metric)) ops.push({ op: `${name}_metric`, value: `${at},${wholeText(metric)}` });
+  return ops;
+}
+
+/** The leaves of a configured redistribute source that its row edits. */
+export type BgpRedistributeLeaf = "route_map" | "metric";
+
+/**
+ * One leaf of a configured redistribute source (a protocol, or a routing
+ * table named as it is stored): a set replaces, a cleared value deletes the
+ * leaf (lab: the bare source stays). Run bgpRedistributeMetricProblem first
+ * for a metric.
+ */
+export function bgpRedistributeLeafOps(
+  afi: string,
+  row: Pick<BgpRedistribute, "protocol" | "table" | BgpRedistributeLeaf>,
+  leaf: BgpRedistributeLeaf,
+  value: string,
+): Ops {
+  const table = row.protocol === "table";
+  const name = table ? "af_redistribute_table" : "af_redistribute";
+  const spell = leaf === "metric" ? wholeText : text;
+  const ops: Ops = [];
+  leafOp(ops, `set_${name}_${leaf}`, `delete_${name}_${leaf}`, `${afi},${table ? row.table : row.protocol}`, spell(row[leaf]), spell(value));
+  return ops;
+}
+
+/**
+ * A new aggregate is a network of the address family that is not configured
+ * yet (another spelling of a configured prefix is the same aggregate).
+ */
+export function bgpAggregateProblem(
+  afi: string,
+  aggregates: readonly Pick<BgpAggregateAddress, "prefix">[],
+  prefix: string,
+): BgpSaveProblem<"content.prefixInvalid" | "content.aggregateExists"> | null {
+  const now = text(prefix);
+  if (!isFamilyPrefix(now, afiFamily(afi))) return { key: "content.prefixInvalid", values: { prefix: now, afi } };
+  if (aggregates.some((aggregate) => canonicalPrefix(aggregate.prefix) === canonicalPrefix(now))) {
+    return { key: "content.aggregateExists", values: { prefix: now } };
+  }
+  return null;
+}
+
+/** The route-map of a configured aggregate: a set replaces, a cleared value deletes the leaf (lab: the bare aggregate stays). */
+export function bgpAggregateRouteMapOps(afi: string, aggregate: Pick<BgpAggregateAddress, "prefix" | "route_map">, value: string): Ops {
+  const ops: Ops = [];
+  leafOp(
+    ops,
+    "set_af_aggregate_address_route_map",
+    "delete_af_aggregate_address_route_map",
+    `${afi},${aggregate.prefix}`,
+    text(aggregate.route_map),
+    text(value),
+  );
+  return ops;
+}
+
+/** `as-set` or `summary-only` of a configured aggregate switched on or off. */
+export function bgpAggregateFlagOps(
+  afi: string,
+  aggregate: Pick<BgpAggregateAddress, "prefix" | "as_set" | "summary_only">,
+  flag: "as_set" | "summary_only",
+  enabled: boolean,
+): Ops {
+  const ops: Ops = [];
+  flagOp(ops, `set_af_aggregate_address_${flag}`, `delete_af_aggregate_address_${flag}`, `${afi},${aggregate.prefix}`, aggregate[flag], enabled);
   return ops;
 }
 

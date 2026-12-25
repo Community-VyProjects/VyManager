@@ -6,6 +6,8 @@ import {
   bgpAfVpnOps,
   bgpAggregateAddOps,
   bgpAggregateDeleteOps,
+  bgpAggregateFlagOps,
+  bgpAggregateRouteMapOps,
   bgpBmpMirrorBufferOps,
   bgpBmpMonitorOps,
   bgpBmpSourceInterfaceOps,
@@ -22,11 +24,13 @@ import {
   bgpNetworkBackdoorOps,
   bgpNetworkDeleteOps,
   bgpNetworkPathLimitOps,
+  bgpNetworkRouteMapOps,
   bgpOverviewOps,
   bgpParametersOps,
   bgpPeerGroupOps,
   bgpRedistributeAddOps,
   bgpRedistributeDeleteOps,
+  bgpRedistributeLeafOps,
   bgpSrv6Ops,
   type BgpAfDistanceForm,
   type BgpAfVpnForm,
@@ -40,6 +44,7 @@ import {
   type BgpOverviewForm,
   type BgpParametersForm,
   type BgpPeerGroupDraft,
+  type BgpRedistributeLeaf,
   type BgpSrv6Form,
 } from "./bgp-save-ops";
 
@@ -642,6 +647,11 @@ export class BgpService {
     return this.batchConfigure(bgpNetworkPathLimitOps(afi, network, value));
   }
 
+  /** Route-map of a configured network; blank deletes the leaf. */
+  async saveNetworkRouteMap(afi: string, network: BgpNetwork, value: string): Promise<VyOSResponse> {
+    return this.batchConfigure(bgpNetworkRouteMapOps(afi, network, value));
+  }
+
   async deleteNetwork(families: BgpAddressFamily[], afi: string, prefix: string): Promise<VyOSResponse> {
     return this.batchConfigure(bgpNetworkDeleteOps(families, afi, prefix));
   }
@@ -670,6 +680,11 @@ export class BgpService {
     return this.batchConfigure(bgpRedistributeAddOps(afi, { protocol }, routeMap, metric));
   }
 
+  /** Route-map or metric of a configured redistribute source (protocol or table); blank deletes the leaf. */
+  async saveRedistributeLeaf(afi: string, row: BgpRedistribute, leaf: BgpRedistributeLeaf, value: string): Promise<VyOSResponse> {
+    return this.batchConfigure(bgpRedistributeLeafOps(afi, row, leaf, value));
+  }
+
   async deleteRedistribute(families: BgpAddressFamily[], afi: string, protocol: string): Promise<VyOSResponse> {
     return this.batchConfigure(bgpRedistributeDeleteOps(families, afi, { protocol }));
   }
@@ -687,6 +702,16 @@ export class BgpService {
     form: { prefix: string; asSet: boolean; summaryOnly: boolean; routeMap: string },
   ): Promise<VyOSResponse> {
     return this.batchConfigure(bgpAggregateAddOps(afi, form));
+  }
+
+  /** Route-map of a configured aggregate; blank deletes the leaf. */
+  async saveAggregateRouteMap(afi: string, aggregate: BgpAggregateAddress, value: string): Promise<VyOSResponse> {
+    return this.batchConfigure(bgpAggregateRouteMapOps(afi, aggregate, value));
+  }
+
+  /** `as-set` or `summary-only` of a configured aggregate. */
+  async setAggregateFlag(afi: string, aggregate: BgpAggregateAddress, flag: "as_set" | "summary_only", enabled: boolean): Promise<VyOSResponse> {
+    return this.batchConfigure(bgpAggregateFlagOps(afi, aggregate, flag, enabled));
   }
 
   async deleteAggregateAddress(families: BgpAddressFamily[], afi: string, prefix: string): Promise<VyOSResponse> {
