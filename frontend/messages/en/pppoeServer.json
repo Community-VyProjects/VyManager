@@ -3,6 +3,8 @@
   "subtitle": "Manage Point-to-Point over Ethernet broadband access server",
   "configured": "Configured",
   "loadingConfig": "Loading PPPoE configuration...",
+  "accessDenied": "Access Denied",
+  "noPermission": "You do not have permission to view PPPoE configuration.",
   "yes": "Yes",
   "no": "No",
   "editRow": "Edit {name}",

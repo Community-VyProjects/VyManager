@@ -3,6 +3,8 @@
   "subtitle": "管理 IPoE（以太网 IP）宽带接入服务器",
   "configured": "已配置",
   "loadingConfig": "正在加载 IPoE 配置...",
+  "accessDenied": "拒绝访问",
+  "noPermission": "你没有查看 IPoE 配置的权限。",
   "yes": "是",
   "no": "否",
   "adding": "正在添加...",
