@@ -10,6 +10,7 @@ Permission Resolution:
    - Custom roles: Look up permissions in feature_permissions table
 3. Combine permissions (WRITE > READ > NONE)
 4. Apply special rules (e.g., WRITE on CONFIGURATION requires READ on all features)
+5. Pass each parent feature's permission, granted or implied, on to its children
 """
 
 from contextlib import asynccontextmanager
@@ -877,11 +878,7 @@ async def get_user_permissions(
                 conn, grant["role"], grant["assignment_id"], permissions
             )
 
-    # Apply backward compatibility: Parent permissions grant child permissions
-    _apply_parent_child_permissions(permissions)
-
-    # Apply special rules
-    _apply_special_rules(permissions)
+    _apply_derived_permissions(permissions)
 
     return permissions
 
@@ -1021,6 +1018,20 @@ def _merge_permissions(
         current_level = target.get(feature, PermissionLevel.NONE)
         if permission_order[level] > permission_order[current_level]:
             target[feature] = level
+
+
+def _apply_derived_permissions(permissions: Dict[FeatureGroup, PermissionLevel]) -> None:
+    """
+    Apply the permissions that follow from the granted ones.
+
+    The special rules run first: what they grant on a parent feature (the READ
+    that CONFIGURATION WRITE implies on FIREWALL, ROUTING_POLICIES and
+    INTERFACES) then reaches that parent's children like any other parent grant.
+
+    Modifies permissions in place.
+    """
+    _apply_special_rules(permissions)
+    _apply_parent_child_permissions(permissions)
 
 
 def _apply_parent_child_permissions(permissions: Dict[FeatureGroup, PermissionLevel]) -> None:

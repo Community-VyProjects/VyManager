@@ -817,9 +817,7 @@ describe("a page behind one read permission", () => {
   it("shows a menu entry of several features by the same list that opens its page", () => {
     const { source } = parse(readFileSync("src/components/layout/Sidebar.tsx", "utf8"));
     assert.equal(importedNames(source).pageFeatures, "@/lib/page-features");
-    // An entry with children and one without: both filters ask the shared list. Sidebar itself names no feature
-    // of that list, key or member: the ones it still names (the firewall and routing-policy parents and their
-    // children) are in no listed group.
+    // An entry with children and one without: both filters ask the shared list, and Sidebar itself names no feature.
     assert.equal(callsOf(source).filter((name) => name === "pageFeatures").length, 2);
     // Each asks it the same way: any one of the features shows the entry, as any one opens the page.
     const asked: string[] = [];
@@ -835,8 +833,7 @@ describe("a page behind one read permission", () => {
       ts.forEachChild(node, collect);
     };
     collect(source);
-    // Nothing else decides by the entry's feature: beside the shared list it is only compared (the firewall and
-    // routing-policy parents) or asked whether there is one.
+    // Nothing else decides by the entry's feature: beside the shared list it is only asked whether there is one.
     const reads: string[] = [];
     const comparedWith: string[] = [];
     const uses = (node: ts.Node) => {
@@ -851,15 +848,10 @@ describe("a page behind one read permission", () => {
     };
     uses(source);
     assert.deepEqual(reads, ["!child.requiredPermission", "item.requiredPermission && !pageFeatures(item.requiredPermission).some(canRead)"]);
-    // The entries compared are the children of those two parents and no other (#2285): a further parent clause
-    // would show a page to a reader its gate refuses.
-    assert.deepEqual(
-      comparedWith.sort(),
-      [
-        ...["BRIDGE", "FLOWTABLES", "GLOBAL_OPTIONS", "GROUPS", "POLICIES", "ZONES"].map((name) => `FeatureGroup.FIREWALL_${name}`),
-        ...["ACCESS_LIST", "BGP_AS_PATH", "BGP_COMMUNITY", "BGP_EXTENDED_COMMUNITY", "BGP_LARGE_COMMUNITY", "LOCAL_ROUTE", "PREFIX_LIST", "ROUTE_MAP", "ROUTE_POLICY"].map((name) => `FeatureGroup.${name}`),
-      ].sort(),
-    );
+    // No entry is compared: a clause for one entry or one parent feature would show a page to a reader its gate
+    // refuses. A parent permission reaches the menu the way it reaches the page, as the children's own grant
+    // from the backend.
+    assert.deepEqual(comparedWith, []);
     assert.ok(statements.includes("return pageFeatures(child.requiredPermission).some(canRead);"));
     assert.ok(statements.includes("item.requiredPermission && !pageFeatures(item.requiredPermission).some(canRead)"));
     const named = new Set<string>();
@@ -868,9 +860,8 @@ describe("a page behind one read permission", () => {
       ts.forEachChild(node, walk);
     };
     walk(source);
-    const groups = menuGroups();
-    assert.ok(named.size > 0, "the walk finds the features Sidebar names");
-    for (const [key, members] of Object.entries(groups)) for (const member of [key, ...members]) assert.ok(!named.has(member), `Sidebar names ${member} itself`);
+    assert.deepEqual([...named], [], "Sidebar names a feature itself");
+    assert.equal(importedNames(source).FeatureGroup, undefined);
   });
 
   it("offers the interface types by the features that open the Interfaces page: the screen's table names exactly that list", () => {
