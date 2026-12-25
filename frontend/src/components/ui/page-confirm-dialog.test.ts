@@ -341,6 +341,12 @@ describe("page confirm dialog", () => {
     assert.match(page, /run: answeredRun\(\(\) => pkiService\.deleteAllPKI\(\), /);
     assert.match(page, /run: answeredRun\(\(\) => pkiService\.clearX509Defaults\(\), /);
     assert.match(page, /run: answeredRun\(\(\) => pkiService\.deleteItem\(kind, name\), failed\),/);
+    for (const locale of ["en", "zh-CN"]) {
+      const { page: words, delete: item } = JSON.parse(read(`messages/${locale}/pki.json`));
+      for (const question of [words.deleteAllQuestion, words.clearX509Question, item.question]) {
+        assert.match(question, /^[^.。?？]*[?？]$/, locale);
+      }
+    }
     // An empty `pki` node still counts: the delete goes by the parse's `configured`.
     assert.match(page, /\{hasWrite && config\.configured && \(/);
     assert.match(page, /\{x509DefaultsPresent\(defaults\) && \(/);

@@ -48,11 +48,11 @@ export function bgpTabFromSearch(
     : null;
 }
 
-export const PKI_TABS = ["certificates", "ca", "keypairs", "dh", "openssh", "openvpn", "x509"] as const;
+const PKI_TABS = ["certificates", "ca", "keypairs", "dh", "openssh", "openvpn", "x509"] as const;
 
 export type PkiTab = (typeof PKI_TABS)[number];
 
-export function isPkiTab(value: string | null): value is PkiTab {
+function isPkiTab(value: string | null): value is PkiTab {
   return (PKI_TABS as readonly string[]).includes(value ?? "");
 }
 

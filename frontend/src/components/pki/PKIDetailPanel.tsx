@@ -14,9 +14,9 @@ import {
 } from "@/components/ui/sheet";
 import { Copy, Check, Eye, EyeOff, Loader2, ShieldCheck, FileText, Key, Terminal, Lock, type LucideIcon } from "lucide-react";
 import { FormErrorLine } from "@/components/ui/form-error-line";
-import { answeredMessage } from "@/lib/api-error";
+import { caughtMessage } from "@/lib/api-error";
 import { copyText } from "@/lib/clipboard";
-import { MASKED_SECRET, type PKIItemKind } from "@/lib/api/pki-save-ops";
+import type { PKIItemKind } from "@/lib/api/pki-save-ops";
 import { pkiService } from "@/lib/api/pki";
 import type {
   PKICA,
@@ -91,7 +91,7 @@ function RevealableField({
       setValue(val);
       setRevealed(true);
     } catch (err) {
-      setError(answeredMessage(err, t("detail.revealFailed")));
+      setError(caughtMessage(err, t("detail.revealFailed")));
     } finally {
       setLoading(false);
     }
@@ -115,7 +115,14 @@ function RevealableField({
         <span className="text-sm font-medium">{label}</span>
         <div className="flex items-center gap-1">
           {revealed && value && <CopyButton value={formatPem(value, pemLabel)} />}
-          <Button variant="outline" size="sm" onClick={handleReveal} className="h-7 px-2 text-xs" disabled={loading}>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={handleReveal}
+            className="h-7 px-2 text-xs"
+            aria-label={loading ? t("detail.reveal") : undefined}
+            disabled={loading}
+          >
             {loading ? (
               <Loader2 className="h-3 w-3 animate-spin" />
             ) : revealed ? (
@@ -137,7 +144,7 @@ function RevealableField({
 }
 
 function ValueField({ label, value, pemField }: { label: string; value: string | null | undefined; pemField?: PublicPemField }) {
-  if (!value || value === MASKED_SECRET) return null;
+  if (!value) return null;
 
   const formatted = pemField ? formatPem(value, publicPemLabel(pemField)) : value;
 
@@ -178,12 +185,10 @@ function CADetail({ item, canReveal }: { item: PKICA; canReveal: boolean }) {
         {item.revoke && <Badge variant="destructive">{t("shared.revoked")}</Badge>}
         {item.system_install && <Badge variant="outline">{t("shared.systemInstall")}</Badge>}
         {item.password_protected && <Badge variant="outline">{t("shared.passwordProtected")}</Badge>}
-        {item.crl?.length > 0 && <Badge variant="outline">{t("shared.crlCount", { count: item.crl.length })}</Badge>}
+        {item.crl.length > 0 && <Badge variant="outline">{t("shared.crlCount", { count: item.crl.length })}</Badge>}
       </div>
       <Separator />
-      {item.certificate && item.certificate !== MASKED_SECRET && (
-        <ValueField label={t("shared.certificate")} value={item.certificate} pemField="certificate" />
-      )}
+      <ValueField label={t("itemTypes.certificate")} value={item.certificate} pemField="certificate" />
       <RevealableField
         canReveal={canReveal}
         itemType="ca"
@@ -193,7 +198,7 @@ function CADetail({ item, canReveal }: { item: PKICA; canReveal: boolean }) {
         isMasked={!!item.private_key}
         pemLabel={secretPemLabel("ca", item)}
       />
-      {item.crl?.length > 0 && (
+      {item.crl.length > 0 && (
         <div className="space-y-2">
           <span className="text-sm font-medium">{t("detail.crlEntries", { count: item.crl.length })}</span>
           {item.crl.map((c, i) => {
@@ -232,9 +237,7 @@ function CertDetail({ item, canReveal }: { item: PKICertificate; canReveal: bool
         {item.password_protected && <Badge variant="outline">{t("shared.passwordProtected")}</Badge>}
       </div>
       <Separator />
-      {item.certificate && item.certificate !== MASKED_SECRET && (
-        <ValueField label={t("shared.certificate")} value={item.certificate} pemField="certificate" />
-      )}
+      <ValueField label={t("itemTypes.certificate")} value={item.certificate} pemField="certificate" />
       <RevealableField
         canReveal={canReveal}
         itemType="certificate"
@@ -265,7 +268,7 @@ function CertDetail({ item, canReveal }: { item: PKICertificate; canReveal: bool
               <DetailRow label={t("shared.rsaKeySize")} value={item.acme.rsa_key_size} />
               {item.acme.url && (
                 <div className="col-span-2">
-                  <span className="text-xs text-muted-foreground">URL</span>
+                  <span className="text-xs text-muted-foreground">{t("cert.acmeUrl")}</span>
                   <p className="text-sm mt-0.5 break-all">{item.acme.url}</p>
                 </div>
               )}
@@ -284,9 +287,7 @@ function KeyPairDetail({ item, canReveal }: { item: PKIKeyPair; canReveal: boole
       <div className="flex flex-wrap gap-1.5">
         {item.password_protected && <Badge variant="outline">{t("shared.passwordProtected")}</Badge>}
       </div>
-      {item.public_key && item.public_key !== MASKED_SECRET && (
-        <ValueField label={t("shared.publicKey")} value={item.public_key} pemField="public_key" />
-      )}
+      <ValueField label={t("shared.publicKey")} value={item.public_key} pemField="public_key" />
       <RevealableField
         canReveal={canReveal}
         itemType="key_pair"
@@ -309,7 +310,7 @@ function DHDetail({ item, canReveal }: { item: PKIDH; canReveal: boolean }) {
         itemType="dh"
         itemName={item.name}
         field="parameters"
-        label={t("shared.dhParameters")}
+        label={t("itemTypes.dh")}
         isMasked={!!item.parameters}
         pemLabel={secretPemLabel("dh", item)}
       />
@@ -325,9 +326,7 @@ function OpenSSHDetail({ item, canReveal }: { item: PKIOpenSSH; canReveal: boole
         {item.public_type && <Badge variant="secondary">{item.public_type}</Badge>}
         {item.password_protected && <Badge variant="outline">{t("shared.passwordProtected")}</Badge>}
       </div>
-      {item.public_key && item.public_key !== MASKED_SECRET && (
-        <ValueField label={t("shared.publicKey")} value={item.public_type ? `${item.public_type} ${item.public_key}` : item.public_key} />
-      )}
+      <ValueField label={t("shared.publicKey")} value={item.public_type ? `${item.public_type} ${item.public_key}` : item.public_key} />
       <RevealableField
         canReveal={canReveal}
         itemType="openssh"
@@ -351,7 +350,7 @@ function OpenVPNDetail({ item, canReveal }: { item: PKIOpenVPNSharedSecret; canR
         itemType="openvpn"
         itemName={item.name}
         field="key"
-        label={t("detail.sharedSecretKey")}
+        label={t("shared.key")}
         isMasked={!!item.key}
         pemLabel={secretPemLabel("openvpn", item)}
       />

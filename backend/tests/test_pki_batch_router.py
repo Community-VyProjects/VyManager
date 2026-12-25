@@ -544,9 +544,10 @@ def test_batch_item_name_follows_the_lab_tag(client, item_name):
         ({"days": 36501}, "days must be between 1 and 36500"),
         ({"country": "USA"}, "country must be a 2-letter code"),
         ({"country": "U1"}, "country must be a 2-letter code"),
-        ({"common_name": ""}, "common_name must be 1 to 64 characters"),
-        ({"common_name": "   "}, "common_name must be 1 to 64 characters"),
-        ({"common_name": "x" * 65}, "common_name must be 1 to 64 characters"),
+        ({"common_name": ""}, "common_name must be 1 to 64 bytes"),
+        ({"common_name": "   "}, "common_name must be 1 to 64 bytes"),
+        ({"common_name": "x" * 65}, "common_name must be 1 to 64 bytes"),
+        ({"common_name": "证" * 22}, "common_name must be 1 to 64 bytes"),
     ],
 )
 def test_subject_is_validated_up_front(client, path, overrides, detail):
@@ -557,10 +558,11 @@ def test_subject_is_validated_up_front(client, path, overrides, detail):
     assert executed == []
 
 
-def test_subject_edges_are_accepted(client):
+@pytest.mark.parametrize("common_name", ["x" * 64, "证" * 21, "😀" * 16])
+def test_subject_edges_are_accepted(client, common_name):
     test_client, executed, _generated = client
     resp = test_client.post("/vyos/pki/generate-ca", json={
-        **GENERATE["/vyos/pki/generate-ca"][1], "name": "NEW", "days": 36500, "country": "de", "common_name": "x" * 64,
+        **GENERATE["/vyos/pki/generate-ca"][1], "name": "NEW", "days": 36500, "country": "de", "common_name": common_name,
     })
     assert resp.json()["success"] is True, resp.text
     assert len(executed) == 1

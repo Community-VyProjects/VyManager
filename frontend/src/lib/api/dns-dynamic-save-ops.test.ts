@@ -462,46 +462,8 @@ describe("entry lab validators", () => {
     for (const ok of ["https://[2001:db8::1]/ip", "http://checkip.dyndns.org:8245", "https://api.ipify.org/?format=text"]) {
       assert.equal(problem(null, { ...web, webUrl: ok }), null, ok);
     }
-    // Lab-checked on 1.4 and 1.5: the scheme is case-insensitive, user info and underscores are taken.
-    for (const ok of [
-      "HTTPS://x.example",
-      "Http://x.example",
-      "http://x_y.example/",
-      "http://user@x.example/",
-      "http://u:p@x.example/",
-      "http://a_b-c.d/",
-      "http://1/",
-      "http://1.2.3/",
-      "http://[::ffff:1.2.3.4]/",
-      "http://x.example:65535/",
-      `http://a_${"a".repeat(70)}.example/`,
-    ]) {
-      assert.equal(problem(null, { ...web, webUrl: ok }), null, ok);
-    }
-    for (const bad of [
-      "checkip.dyndns.org",
-      "ftp://checkip.dyndns.org",
-      "https://",
-      "http//x",
-      // `new URL` takes these; the lab does not.
-      "http:x.example",
-      "http:/x.example",
-      "http://-x/",
-      "http://[192.0.2.1]/",
-      "http://x.example:99999/",
-      "http://x.example:0/",
-      "http://@x.example/",
-      "https://api.ipify.org?format=text",
-      "http://x.example#f",
-      "http://x..example/",
-      "http://x.example./",
-      "http://a-.example/",
-      "http://a--b.example/",
-      "http://_x.example/",
-      "http://x_.example/",
-      "http://x-_y.example/",
-      "http://256.1.1.1/",
-    ]) {
+    // Every other case is in validators/web-url.test.ts.
+    for (const bad of ["checkip.dyndns.org", "ftp://checkip.dyndns.org", "https://"]) {
       assert.deepEqual(problem(null, { ...web, webUrl: bad }), { key: "webUrlInvalid", values: { value: bad } }, bad);
     }
   });

@@ -6,14 +6,6 @@ import { FileText } from "lucide-react";
 import { Label } from "@/components/ui/label";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import {
   pkiService,
   type PKICA,
   type PKICapabilities,
@@ -39,10 +31,9 @@ import {
 import { CheckField, TextField } from "@/components/network/EthernetSubInterfaceFields";
 import { GenerateKeyFields, SubjectFields } from "./PkiFields";
 import { PkiFormDialog, usePkiSave, type PkiDialogProps } from "./PkiFormDialog";
+import { PkiModeTabs, type PkiMode } from "./PkiModeTabs";
 import { PKIStoredValueField } from "./PKIStoredValueField";
 import { pemHeader } from "./pki-pem";
-
-type Mode = "manual" | "acme" | "generate";
 
 interface CertificateModalProps extends PkiDialogProps {
   /** null for Add. */
@@ -69,7 +60,7 @@ export function CertificateModal({
   const { saving, error, clearError, save } = usePkiSave({ onOpenChange, onSuccess });
   const { rsa_key_sizes: acmeKeySizes, listen_address_ipv6: listenIpv6 } = capabilities.features.acme;
 
-  const [mode, setMode] = useState<Mode>("manual");
+  const [mode, setMode] = useState<PkiMode>("import");
   const [name, setName] = useState("");
   const [form, setForm] = useState<Omit<CertificateForm, "domainNames">>(() => ({
     certificate: KEEP,
@@ -133,7 +124,7 @@ export function CertificateModal({
     );
   };
 
-  const manualFields = (
+  const importFields = (
     <>
       <PKIStoredValueField
         id="cert-pem"
@@ -148,7 +139,6 @@ export function CertificateModal({
         label={tc("description")}
         value={form.description}
         onChange={(description) => update({ description })}
-        placeholder={tc("optionalDescription")}
       />
       <PKIStoredValueField
         id="cert-key"
@@ -222,16 +212,14 @@ export function CertificateModal({
       {signableCAs.length > 0 ? (
         <div className="space-y-2">
           <Label htmlFor="cert-gen-ca">{t("cert.signingCA")}</Label>
-          <Select value={caName} onValueChange={setCaName} disabled={saving}>
-            <SelectTrigger id="cert-gen-ca">
-              <SelectValue placeholder={t("cert.selectCA")} />
-            </SelectTrigger>
-            <SelectContent>
-              {signableCAs.map((ca) => (
-                <SelectItem key={ca.name} value={ca.name}>{ca.name}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <NamedListSelect
+            id="cert-gen-ca"
+            value={caName}
+            names={signableCAs.map((ca) => ca.name)}
+            onValueChange={setCaName}
+            noneLabel={t("cert.selectCA")}
+            disabled={saving}
+          />
         </div>
       ) : (
         <p className="rounded-lg bg-amber-500/10 border border-amber-500/20 p-3 text-xs text-amber-600">
@@ -256,8 +244,8 @@ export function CertificateModal({
     </>
   );
 
-  const submitLabels: Record<Mode, string> = {
-    manual: t("cert.importButton"),
+  const submitLabels: Record<PkiMode, string> = {
+    import: t("cert.importButton"),
     acme: t("cert.createAcmeButton"),
     generate: t("cert.generateButton"),
   };
@@ -278,7 +266,7 @@ export function CertificateModal({
     >
       {existing ? (
         <>
-          {manualFields}
+          {importFields}
           <CheckField
             id="cert-acme"
             label={t("cert.acmeEnabled")}
@@ -290,22 +278,16 @@ export function CertificateModal({
       ) : (
         <>
           <TextField id="cert-name" label={tc("name")} value={name} onChange={setName} placeholder={t("shared.eg", { value: "my-cert" })} />
-          <Tabs
-            value={mode}
-            onValueChange={(v) => {
-              setMode(v as Mode);
+          <PkiModeTabs
+            mode={mode}
+            onModeChange={(next) => {
+              setMode(next);
               clearError();
             }}
-          >
-            <TabsList className="w-full">
-              <TabsTrigger value="manual" className="flex-1">{t("shared.import")}</TabsTrigger>
-              <TabsTrigger value="acme" className="flex-1">ACME</TabsTrigger>
-              <TabsTrigger value="generate" className="flex-1">{t("shared.generate")}</TabsTrigger>
-            </TabsList>
-            <TabsContent value="manual" className="mt-4 space-y-4">{manualFields}</TabsContent>
-            <TabsContent value="acme" className="mt-4 space-y-4">{acmeFields}</TabsContent>
-            <TabsContent value="generate" className="mt-4 space-y-4">{generateFields}</TabsContent>
-          </Tabs>
+            importFields={importFields}
+            acmeFields={acmeFields}
+            generateFields={generateFields}
+          />
         </>
       )}
     </PkiFormDialog>

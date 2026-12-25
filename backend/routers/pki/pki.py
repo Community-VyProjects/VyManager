@@ -75,7 +75,7 @@ _RSA_SIZES = (2048, 3072, 4096)
 _EC_CURVES = {256: ec.SECP256R1, 384: ec.SECP384R1, 521: ec.SECP521R1}
 _COUNTRY = re.compile(r"[A-Za-z]{2}")
 MAX_DAYS = 36500
-MAX_COMMON_NAME = 64
+MAX_COMMON_NAME = 64  # UTF-8 bytes, as x509.NameAttribute counts them
 
 
 def _block_body(body: str) -> str:
@@ -213,8 +213,8 @@ def _check_subject(country: Optional[str], common_name: str, days: int) -> None:
         raise HTTPException(status_code=400, detail=f"days must be between 1 and {MAX_DAYS}")
     if country and not _COUNTRY.fullmatch(country):
         raise HTTPException(status_code=400, detail="country must be a 2-letter code")
-    if not common_name.strip() or len(common_name) > MAX_COMMON_NAME:
-        raise HTTPException(status_code=400, detail=f"common_name must be 1 to {MAX_COMMON_NAME} characters")
+    if not common_name.strip() or len(common_name.encode()) > MAX_COMMON_NAME:
+        raise HTTPException(status_code=400, detail=f"common_name must be 1 to {MAX_COMMON_NAME} bytes")
 
 
 # A DNS SAN: optional leading "*.", labels of 1-63 [A-Za-z0-9-] chars that do

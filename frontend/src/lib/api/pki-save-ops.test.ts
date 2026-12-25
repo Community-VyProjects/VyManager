@@ -245,9 +245,9 @@ describe("certificate ops", () => {
     assert.equal(certificateProblem(form, true), null);
     assert.equal(certificateProblem({ ...form, acme: false }, false), null);
     assert.equal(certificateProblem(acmeForm(), false), null);
-    // Link-local is an address too; a zone and a host name are not.
-    assert.equal(certificateProblem(acmeForm({ listenAddress: "fe80::1" }), true), null);
-    for (const bad of ["host", "192.0.2.256", "192.0.2.1/24"]) {
+    // 1.5 takes a link-local address too, with or without its zone.
+    for (const good of ["fe80::1", "fe80::1%eth0"]) assert.equal(certificateProblem(acmeForm({ listenAddress: good }), true), null, good);
+    for (const bad of ["host", "192.0.2.256", "192.0.2.1/24", "::ffff:1.2.3.4", "010.0.0.1"]) {
       assert.equal(certificateProblem(acmeForm({ listenAddress: bad }), true)?.problem, "listenAddressInvalid", bad);
     }
   });
@@ -435,11 +435,20 @@ describe("pkiService deletes and refusals", () => {
     }
   });
 
-  it("a rejected commit throws the device's text, for a batch and for a generate", async () => {
+  it("a rejected commit throws the device's text, for every batch and every generate", async () => {
     const refused = { success: false, error: "in use" };
     for (const call of [
       () => pkiService.deleteAllPKI(),
       () => pkiService.deleteItem("ca", "CA1"),
+      () => pkiService.createCA("CA2", caForm()),
+      () => pkiService.updateCA("CA1", CA, caForm({ crl: [] })),
+      () => pkiService.generateCA({ name: "CA2", key_type: "rsa", key_size: 2048, encrypt_key: false, common_name: "cn", days: 1 }),
+      () =>
+        pkiService.generateCertificate({
+          name: "C", ca_name: "CA1", key_type: "rsa", key_size: 2048, encrypt_key: false, common_name: "cn", days: 1,
+        }),
+      () => pkiService.generateKeyPair({ name: "K", key_type: "rsa", key_size: 2048, encrypt_key: false }),
+      () => pkiService.generateOpenSSH({ name: "S", key_size: 2048 }),
       () => pkiService.generateDH({ name: "D", key_size: 2048 }),
       () => pkiService.generateOpenVPNSecret("O"),
     ]) {
@@ -592,17 +601,18 @@ describe("generate forms", () => {
   const subject = { ...newSubject({ country: "US", state: " Texas " }, "365"), commonName: " cn " };
   const key = { keyType: "rsa", keySize: "2048", encryptKey: false, passphrase: "" } as const;
 
-  it("common name 1..64 and days 1..36500, as the backend", () => {
+  it("common name 1..64 UTF-8 bytes and days 1..36500, as the backend", () => {
     const check = (commonName: string, days: string) => generateSubjectProblem({ ...subject, commonName, days })?.problem ?? null;
     assert.equal(check(" ", "365"), "commonNameRequired");
     assert.equal(check("x".repeat(65), "365"), "commonNameTooLong");
     assert.equal(check("x".repeat(64), "36500"), null);
     assert.equal(check("cn", "1"), null);
     for (const bad of ["0", "-5", "", " ", "abc", "1.5", "1e3", "36501"]) assert.equal(check("cn", bad), "daysRange", bad);
-    // Trimmed, counted in code points: 64 emoji are 128 UTF-16 units but fit.
     assert.equal(check(`  ${"x".repeat(64)}  `, "365"), null);
-    assert.equal(check("😀".repeat(64), "365"), null);
-    assert.equal(check("😀".repeat(65), "365"), "commonNameTooLong");
+    assert.equal(check("😀".repeat(16), "365"), null);
+    assert.equal(check("😀".repeat(17), "365"), "commonNameTooLong");
+    assert.equal(check("证".repeat(21), "365"), null);
+    assert.equal(check("证".repeat(22), "365"), "commonNameTooLong");
   });
 
   it("the requests carry trimmed text, numbers, and a passphrase only for an encrypted key", () => {

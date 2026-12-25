@@ -24,7 +24,8 @@ import { isFqdn, isIPAddress } from "../validators/ip-address";
 import { isIPv4Address } from "../validators/ipv4-address";
 import { isIPv6LinkLocal } from "../validators/ipv6-link-local";
 import { inRange, type NumberRange } from "../validators/number-range";
-import { isBracketedIPv6, isWebUrl } from "../validators/web-url";
+import { utf8Length } from "../validators/utf8-length";
+import { isIPv6Host, isWebUrl } from "../validators/web-url";
 import type {
   BatchOperation,
   PKICA,
@@ -41,13 +42,13 @@ import type {
 export const MASKED_SECRET = "***";
 
 /** The labs' `.{0,255}` description limit, counted in UTF-8 bytes. */
-export const PKI_DESCRIPTION_MAX = 255;
+const PKI_DESCRIPTION_MAX = 255;
 
 /** Labels a problem text names a free-text field by; keys of the `pki` `shared` namespace. */
 export type PkiTextField = "state" | "locality" | "organization" | "version";
 
 /** Every problem a PKI save check reports; a key of the `pki` `problem` namespace. */
-export type PkiProblemKey =
+type PkiProblemKey =
   | DescriptionProblemKey
   | "nameRequired"
   | "nameInvalid"
@@ -71,7 +72,7 @@ export type PkiProblemKey =
 export type PkiIssue = SaveIssue<PkiProblemKey>;
 
 /** The lab tag syntax of `ca`, `certificate` and `dh`; the backend asks it of every kind's name. */
-export const PKI_NAME_PATTERN = /^[-_a-zA-Z0-9][\w\-.+]*$/;
+const PKI_NAME_PATTERN = /^[-_a-zA-Z0-9][\w\-.+]*$/;
 
 /** Add-dialog name check. */
 export function nameProblem(name: string, existingNames: readonly string[]): PkiIssue | null {
@@ -323,16 +324,15 @@ export function newSubject(defaults: PKIX509Defaults, days: string): GenerateSub
   return { ...x509DefaultsForm(defaults), commonName: "", days };
 }
 
-/** Backend limits for the generate forms (routers/pki/pki.py MAX_DAYS, MAX_COMMON_NAME). */
+/** Backend limits for the generate forms (routers/pki/pki.py MAX_DAYS, MAX_COMMON_NAME in UTF-8 bytes). */
 export const DAYS_RANGE: NumberRange = { min: 1, max: 36500 };
-export const MAX_COMMON_NAME = 64;
+const MAX_COMMON_NAME = 64;
 
 /** CA and certificate generate check. */
 export function generateSubjectProblem(form: GenerateSubjectForm): PkiIssue | null {
   const commonName = form.commonName.trim();
   if (!commonName) return saveIssue("commonNameRequired");
-  // Code points, not UTF-16 units, so an emoji or CJK extension character counts once.
-  if ([...commonName].length > MAX_COMMON_NAME) return saveIssue("commonNameTooLong", { max: MAX_COMMON_NAME });
+  if (utf8Length(commonName) > MAX_COMMON_NAME) return saveIssue("commonNameTooLong", { max: MAX_COMMON_NAME });
   if (!form.days.trim() || !inRange(form.days, DAYS_RANGE)) return saveIssue("daysRange", { ...DAYS_RANGE });
   return null;
 }
@@ -364,7 +364,7 @@ export function sanProblem(names: readonly string[]): PkiIssue | null {
   const bad = names.find(
     (name) =>
       !isIPv4Address(name) &&
-      !isBracketedIPv6(name) &&
+      !isIPv6Host(name) &&
       (name.length > MAX_DNS_NAME || !DNS_NAME.test(name) || /(?:^|\.)\d+$/.test(name)),
   );
   return bad === undefined ? null : saveIssue("sanInvalid", { value: bad });

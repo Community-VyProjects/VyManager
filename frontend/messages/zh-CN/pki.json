@@ -15,10 +15,9 @@
     "systemInstall": "系统安装",
     "manual": "手动",
     "crlCount": "CRL（{count}）",
-    "certificate": "证书",
     "privateKey": "私钥",
     "publicKey": "公钥",
-    "privateKeyPem": "私钥 (PEM)",
+    "privateKeyPem": "私钥（PEM）",
     "keySize": "密钥长度",
     "rsaKeySize": "RSA 密钥长度",
     "key": "密钥",
@@ -27,19 +26,19 @@
     "state": "省/州",
     "locality": "城市",
     "organization": "组织",
-    "dhParameters": "DH 参数",
-    "certificatePem": "证书 (PEM)",
-    "publicKeyPem": "公钥 (PEM)",
+    "certificatePem": "证书（PEM）",
+    "publicKeyPem": "公钥（PEM）",
     "revoke": "吊销",
     "keyType": "密钥类型",
     "ecLabel": "EC（椭圆曲线）",
-    "commonName": "通用名称 (CN)",
+    "commonName": "通用名称（CN）",
     "validityDays": "有效期（天）",
     "encryptPrivateKey": "加密私钥",
     "encryptKeyWarning": "如果你打算在此路由器上使用生成的密钥，请不要加密私钥。",
     "passphrase": "密码短语",
     "email": "电子邮件",
-    "listenAddress": "监听地址"
+    "listenAddress": "监听地址",
+    "organizationExample": "我的公司"
   },
   "page": {
     "failedToLoad": "加载 PKI 配置失败",
@@ -47,7 +46,6 @@
     "noPermission": "你没有查看 PKI 配置的权限。",
     "title": "PKI 管理",
     "configured": "已配置",
-    "notConfigured": "未配置",
     "subtitle": "管理证书、密钥和 PKI 基础设施",
     "statCAs": "CA",
     "certificates": "证书",
@@ -55,11 +53,7 @@
     "keyPairs": "密钥对",
     "certificateAuthorities": "证书颁发机构",
     "x509Defaults": "X509 默认值",
-    "addCertificate": "添加证书",
     "addCA": "添加 CA",
-    "addKeyPair": "添加密钥对",
-    "addDHParameters": "添加 DH 参数",
-    "addOpenSSHKey": "添加 OpenSSH 密钥",
     "addSharedSecret": "添加共享密钥",
     "editDefaults": "编辑默认值",
     "openSSHKeys": "OpenSSH 密钥",
@@ -73,13 +67,11 @@
     "noOpenSSH": "未配置 OpenSSH 密钥",
     "noOpenVPN": "未配置 OpenVPN 共享密钥",
     "deleteAll": "删除全部 PKI",
-    "deleteAllTitle": "删除全部 PKI 配置？",
-    "deleteAllConfirm": "这会从路由器删除所有 CA、证书、密钥、DH 参数、OpenSSH 密钥、OpenVPN 共享密钥以及 x509 默认值。",
+    "deleteAllQuestion": "删除全部 PKI 配置？",
     "deleteAllFailed": "删除 PKI 配置失败",
     "clearDefaults": "清除默认值",
-    "clearX509Title": "清除 x509 默认值？",
-    "clearX509Confirm": "这会删除默认的国家、省/州、城市和组织。",
-    "clearX509Failed": "清除 x509 默认值失败"
+    "clearX509Question": "清除 X509 默认值？",
+    "clearX509Failed": "清除 X509 默认值失败"
   },
   "itemTypes": {
     "ca": "证书颁发机构",
@@ -95,25 +87,25 @@
     "delete": "删除 {name}"
   },
   "problem": {
-    "nameRequired": "名称为必填项",
-    "nameInvalid": "只能使用字母、数字、'-'、'_'、'.' 或 '+'，且须以字母、数字、'-' 或 '_' 开头",
+    "nameRequired": "名称为必填项。",
+    "nameInvalid": "只能使用字母、数字、'-'、'_'、'.' 或 '+'，且须以字母、数字、'-' 或 '_' 开头。",
     "textQuote": "{field}包含引号字符 {character}，配置值不能包含该字符。",
     "descriptionQuote": "描述包含引号字符 {character}，配置值不能包含该字符。",
     "descriptionTooLong": "描述超过 {max} 字节。",
     "descriptionMultiline": "描述必须为单行。",
-    "passphraseRequired": "加密密钥时必须填写密码短语",
-    "commonNameRequired": "通用名称为必填项",
-    "commonNameTooLong": "通用名称最多 {max} 个字符",
-    "caRequired": "请选择用于签名的 CA",
+    "passphraseRequired": "加密密钥时必须填写密码短语。",
+    "commonNameRequired": "通用名称为必填项。",
+    "commonNameTooLong": "通用名称最多 {max} 字节。",
+    "caRequired": "请选择用于签名的 CA。",
     "sanInvalid": "{value} 不是 DNS 名称或 IP 地址。",
     "domainRequired": "ACME 证书至少需要一个域名。",
-    "domainInvalid": "{value} 不是有效的域名。此处的 ACME 不支持通配符。",
+    "domainInvalid": "{value} 不是有效的域名：只能使用字母、数字、'-' 和 '.'，且须以字母或数字开头。",
     "emailRequired": "ACME 证书需要电子邮件地址。",
     "emailInvalid": "{value} 不是有效的电子邮件地址。",
-    "listenAddressInvalid": "{value} 不是有效的 IP 地址。",
-    "listenAddressIpv4Only": "此 VyOS 版本的监听地址仅支持 IPv4",
+    "listenAddressInvalid": "{value} 不是路由器可以监听的地址。",
+    "listenAddressIpv4Only": "此 VyOS 版本的监听地址仅支持 IPv4。",
     "urlInvalid": "{value} 不是有效的 HTTP 或 HTTPS URL。",
-    "publicTypeRequired": "请选择公钥类型"
+    "publicTypeRequired": "请选择公钥类型。"
   },
   "detail": {
     "copied": "已复制",
@@ -124,12 +116,11 @@
     "crlEntries": "CRL 条目（{count}）",
     "crlNumber": "CRL #{number}",
     "acmeConfig": "ACME 配置",
-    "domains": "域名",
-    "sharedSecretKey": "共享密钥"
+    "domains": "域名"
   },
   "delete": {
-    "title": "删除{type}：{name}",
-    "confirm": "这会从路由器删除 {name}。",
+    "title": "删除{type}",
+    "question": "删除{type} {name}？",
     "failed": "删除 {name} 失败"
   },
   "x509": {
@@ -141,9 +132,10 @@
     "titleEdit": "编辑证书颁发机构",
     "editing": "正在编辑 CA：{name}",
     "importOrGenerate": "导入现有 CA 或生成新的自签名 CA",
-    "crl": "吊销列表 (CRL)（每行一个）",
+    "crl": "CRL（PEM，或每行一个值）",
     "generateButton": "生成 CA",
-    "importButton": "导入 CA"
+    "importButton": "导入 CA",
+    "commonNameExample": "我的根 CA"
   },
   "cert": {
     "titleAdd": "添加证书",
@@ -157,7 +149,7 @@
     "signingCA": "签名 CA",
     "selectCA": "选择 CA",
     "noSignableCAs": "没有可用于签名的 CA。请先创建一个包含证书和未加密私钥的 CA。",
-    "sans": "使用者可选名称 (SAN)（逗号分隔）",
+    "sans": "使用者可选名称 SAN（逗号分隔）",
     "createAcmeButton": "创建 ACME 证书",
     "importButton": "导入证书",
     "acmeEnabled": "通过 ACME 签发",
@@ -179,7 +171,7 @@
     "generationWarning": "DH 参数生成计算量很大，较大的密钥长度可能需要一分钟或更长时间。",
     "generateButton": "生成 DH 参数",
     "importButton": "导入 DH 参数",
-    "parametersPem": "参数 (PEM)"
+    "parametersPem": "参数（PEM）"
   },
   "openssh": {
     "titleAdd": "添加 OpenSSH 密钥",

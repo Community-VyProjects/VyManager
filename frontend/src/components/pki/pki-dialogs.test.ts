@@ -45,12 +45,14 @@ describe("PKI dialogs", () => {
       assert.doesNotMatch(source, /useEffect|<Dialog\b|exhaustive-deps/);
     });
 
-    it(`${file} locks its pickers while saving`, () => {
-      for (const tag of source.match(/<(?:Select|NamedListSelect|KeySizeSelect|GenerateKeyFields|SubjectFields|DistinguishedNameFields)\s[\s\S]*?[^=]>/g) ?? []) {
-        assert.match(tag, /(?:disabled|saving)=\{saving\}/, tag);
-      }
-    });
   }
+
+  it("every picker is locked while saving, also inside the shared fields", () => {
+    const picker = /<(?:Select|NamedListSelect|CountrySelect|KeySizeSelect|GenerateKeyFields|SubjectFields|DistinguishedNameFields)\s[\s\S]*?[^=]>/g;
+    const tags = [...dialogs, "PkiFields.tsx"].flatMap((file) => read(file).match(picker) ?? []);
+    assert.equal(tags.length, 16);
+    for (const tag of tags) assert.match(tag, /(?:disabled|saving)=\{saving\}/, tag);
+  });
 
   it("no screen file reads a thrown message or styles an error itself", () => {
     for (const file of [...components, PAGE]) {

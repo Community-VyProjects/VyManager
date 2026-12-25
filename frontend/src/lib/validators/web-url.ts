@@ -11,8 +11,8 @@ const WEB_URL = /^https?:\/\/(?:[^@/?#[\]]+@)?(\[[^\]]*\]|[^:/?#[\]@]+)(?::(\d{1
 /** One host name label as the lab's URL check takes it: letters and digits, single `-` or `_` between them. */
 const HOST_LABEL = /^[A-Za-z0-9]+(?:[-_][A-Za-z0-9]+)*$/;
 
-/** The host inside a URL's brackets: an IPv6 address, also with an IPv4 tail (`::ffff:192.0.2.1`). */
-export function isBracketedIPv6(host: string): boolean {
+/** An IPv6 host without its URL brackets: an address, also with an IPv4 tail (`::ffff:192.0.2.1`). */
+export function isIPv6Host(host: string): boolean {
   const tail = host.lastIndexOf(":");
   if (host.includes(".")) {
     return isIPv4Address(host.slice(tail + 1)) && isIPv6Address(`${host.slice(0, tail + 1)}0:0`);
@@ -30,7 +30,7 @@ export function isWebUrl(value: string): boolean {
   if (!m) return false;
   const [, host, port] = m;
   if (port !== undefined && (Number(port) < 1 || Number(port) > 65535)) return false;
-  if (host.startsWith("[")) return isBracketedIPv6(host.slice(1, -1));
+  if (host.startsWith("[")) return isIPv6Host(host.slice(1, -1));
   if (/^\d+(?:\.\d+){3}$/.test(host)) return isIPv4Address(host);
   return host.split(".").every((label) => HOST_LABEL.test(label));
 }

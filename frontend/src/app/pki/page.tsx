@@ -228,8 +228,8 @@ function PKIPageInner() {
       case "all":
         return {
           ...shared,
-          title: t("page.deleteAllTitle"),
-          description: t("page.deleteAllConfirm"),
+          title: t("page.deleteAll"),
+          description: t("page.deleteAllQuestion"),
           confirmLabel: tc("delete"),
           failedMessage: t("page.deleteAllFailed"),
           run: answeredRun(() => pkiService.deleteAllPKI(), t("page.deleteAllFailed")),
@@ -237,19 +237,20 @@ function PKIPageInner() {
       case "x509":
         return {
           ...shared,
-          title: t("page.clearX509Title"),
-          description: t("page.clearX509Confirm"),
-          confirmLabel: t("page.clearDefaults"),
+          title: t("page.clearDefaults"),
+          description: t("page.clearX509Question"),
+          confirmLabel: tc("clear"),
           failedMessage: t("page.clearX509Failed"),
           run: answeredRun(() => pkiService.clearX509Defaults(), t("page.clearX509Failed")),
         };
       default: {
         const { kind, name } = subject;
+        const type = t(`itemTypes.${kind}`);
         const failed = t("delete.failed", { name });
         return {
           ...shared,
-          title: t("delete.title", { type: t(`itemTypes.${kind}`), name }),
-          description: t("delete.confirm", { name }),
+          title: t("delete.title", { type }),
+          description: t("delete.question", { type, name }),
           confirmLabel: tc("delete"),
           failedMessage: failed,
           run: answeredRun(() => pkiService.deleteItem(kind, name), failed),
@@ -414,7 +415,7 @@ function PKIPageInner() {
                   {config.configured ? (
                     <Badge variant="secondary" className="bg-green-500/10 text-green-600">{t("page.configured")}</Badge>
                   ) : (
-                    <Badge variant="secondary">{t("page.notConfigured")}</Badge>
+                    <Badge variant="secondary">{tc("notConfigured")}</Badge>
                   )}
                   {!hasWrite && <Badge variant="secondary">{tc("readOnly")}</Badge>}
                 </div>
@@ -460,7 +461,7 @@ function PKIPageInner() {
               <TabsTrigger value="certificates">{t("page.certificates")}</TabsTrigger>
               <TabsTrigger value="ca">{t("page.certificateAuthorities")}</TabsTrigger>
               <TabsTrigger value="keypairs">{t("page.keyPairs")}</TabsTrigger>
-              <TabsTrigger value="dh">{t("shared.dhParameters")}</TabsTrigger>
+              <TabsTrigger value="dh">{t("itemTypes.dh")}</TabsTrigger>
               <TabsTrigger value="openssh">OpenSSH</TabsTrigger>
               <TabsTrigger value="openvpn">OpenVPN</TabsTrigger>
               <TabsTrigger value="x509">{t("page.x509Defaults")}</TabsTrigger>
@@ -469,7 +470,7 @@ function PKIPageInner() {
             {section(
               "certificates",
               t("page.certificates"),
-              addButton(t("page.addCertificate"), { kind: "certificate", entry: null }),
+              addButton(t("cert.titleAdd"), { kind: "certificate", entry: null }),
               table(
                 config.certificates,
                 t("page.noCertificates"),
@@ -483,7 +484,7 @@ function PKIPageInner() {
                         <Badge variant="secondary">{t("shared.manual")}</Badge>
                       ),
                   },
-                  { head: t("shared.certificate"), cell: (cert) => presence(cert.certificate) },
+                  { head: t("itemTypes.certificate"), cell: (cert) => presence(cert.certificate) },
                   { head: t("shared.privateKey"), cell: (cert) => presence(cert.private_key) },
                   { head: tc("description"), cell: (cert) => cert.description || <Dash /> },
                   { head: tc("status"), cell: (cert) => badges(revokedBadge(cert), protectedBadge(cert)) },
@@ -501,7 +502,7 @@ function PKIPageInner() {
                 config.ca,
                 t("page.noCAs"),
                 [
-                  { head: t("shared.certificate"), cell: (ca) => presence(ca.certificate) },
+                  { head: t("itemTypes.certificate"), cell: (ca) => presence(ca.certificate) },
                   { head: t("shared.privateKey"), cell: (ca) => presence(ca.private_key) },
                   { head: tc("description"), cell: (ca) => ca.description || <Dash /> },
                   {
@@ -525,7 +526,7 @@ function PKIPageInner() {
             {section(
               "keypairs",
               t("page.keyPairs"),
-              addButton(t("page.addKeyPair"), { kind: "key_pair", entry: null }),
+              addButton(t("keyPair.titleAdd"), { kind: "key_pair", entry: null }),
               table(
                 config.key_pairs,
                 t("page.noKeyPairs"),
@@ -541,8 +542,8 @@ function PKIPageInner() {
 
             {section(
               "dh",
-              t("shared.dhParameters"),
-              addButton(t("page.addDHParameters"), { kind: "dh", entry: null }),
+              t("itemTypes.dh"),
+              addButton(t("dh.titleAdd"), { kind: "dh", entry: null }),
               table(
                 config.dh,
                 t("page.noDH"),
@@ -555,7 +556,7 @@ function PKIPageInner() {
             {section(
               "openssh",
               t("page.openSSHKeys"),
-              addButton(t("page.addOpenSSHKey"), { kind: "openssh", entry: null }),
+              addButton(t("openssh.titleAdd"), { kind: "openssh", entry: null }),
               table(
                 config.openssh,
                 t("page.noOpenSSH"),

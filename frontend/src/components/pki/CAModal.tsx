@@ -94,7 +94,6 @@ export function CAModal({ open, onOpenChange, onSuccess, existing, x509Defaults,
         label={tc("description")}
         value={form.description}
         onChange={(description) => update({ description })}
-        placeholder={tc("optionalDescription")}
       />
       <PKIStoredValueField
         id="ca-key"
@@ -156,7 +155,7 @@ export function CAModal({ open, onOpenChange, onSuccess, existing, x509Defaults,
                   idPrefix="ca-gen"
                   form={subject}
                   onChange={setSubject}
-                  commonNameExample="Example Root CA"
+                  commonNameExample={t("ca.commonNameExample")}
                   saving={saving}
                 />
                 <GenerateKeyFields idPrefix="ca-gen" form={key} onChange={setKey} saving={saving} />

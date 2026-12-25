@@ -155,7 +155,7 @@ export function DistinguishedNameFields({ idPrefix, form, onChange, saving }: Na
         label={t("shared.organization")}
         value={form.organization}
         onChange={(organization) => onChange({ organization })}
-        placeholder={t("shared.eg", { value: "Example Corp" })}
+        placeholder={t("shared.eg", { value: t("shared.organizationExample") })}
       />
     </div>
   );
