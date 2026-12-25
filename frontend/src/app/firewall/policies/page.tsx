@@ -131,6 +131,7 @@ const chainLabel = (chain: ChainRef) => (chain.isCustom ? chain.name : chain.nam
 
 function FirewallPoliciesPageInner() {
   const t = useTranslations("firewallPolicies");
+  const ts = useTranslations("firewallCommon");
   const tc = useTranslations("common");
   const searchParams = useSearchParams();
   const { canWrite } = usePermissions();
@@ -186,8 +187,12 @@ function FirewallPoliciesPageInner() {
   const [reorderError, setReorderError] = useState<string | null>(null);
 
   const columns = useMemo<ColumnDef[]>(
-    () => POLICIES_COLUMNS.map((column) => ({ ...column, label: t(`columns.${column.id}`) })),
-    [t],
+    () =>
+      POLICIES_COLUMNS.map((column) => ({
+        ...column,
+        label: column.id === "description" || column.id === "status" ? tc(column.id) : t(`columns.${column.id}`),
+      })),
+    [t, tc],
   );
   const { visibleColumns, toggleColumn, isVisible, orderedColumns, visibleOrderedColumns, reorderColumns, resetToDefault } =
     useColumnVisibility("firewall-policies-columns", columns);
@@ -318,6 +323,7 @@ function FirewallPoliciesPageInner() {
 
   const openSeparatorEditor = (editing: FirewallSeparator | null, position: number) => {
     if (!hasWrite) return;
+    setOpenCount((count) => count + 1);
     setSeparatorEditor({ editing, position });
     setSeparatorEditorOpen(true);
   };
@@ -629,7 +635,7 @@ function FirewallPoliciesPageInner() {
                 <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
                   <Badge variant="outline">{FAMILY_LABELS[family]}</Badge>
                   {selected.isCustom && <Badge variant="outline">{t("page.customChainBadge")}</Badge>}
-                  <span>{t("page.defaultAction")}</span>
+                  <span>{t("chainModal.defaultAction")}</span>
                   {chain?.default_action ? (
                     <ActionBadge action={chain.default_action} target={chain.default_jump_target ?? undefined} />
                   ) : (
@@ -665,7 +671,7 @@ function FirewallPoliciesPageInner() {
                     </Button>
                     <Button variant="outline" onClick={() => openSeparatorEditor(null, 0)} disabled={busy}>
                       <Plus className="mr-2 h-4 w-4" />
-                      {t("page.addSeparator")}
+                      {ts("separatorModal.add")}
                     </Button>
                     <Button onClick={() => openRuleEditor(null, null)} disabled={busy}>
                       <Plus className="mr-2 h-4 w-4" />
@@ -757,10 +763,12 @@ function FirewallPoliciesPageInner() {
 
       {hasWrite && (
         <SeparatorModal
+          key={`separator-${openCount}`}
           open={separatorEditorOpen}
           onOpenChange={setSeparatorEditorOpen}
           family={family}
           chain={selected.name}
+          chainLabel={label}
           editing={separatorEditor.editing}
           defaultPosition={separatorEditor.position}
           onSaved={setSeparators}

@@ -23,13 +23,8 @@
     "intraZone": "Intra-zone",
     "defaultAction": "Default: {action}"
   },
-  "reorder": {
-    "pending": "Reorder Pending",
-    "saveOrder": "Save Order"
-  },
   "toolbar": {
     "newRule": "New Rule",
-    "addSeparator": "Add Separator",
     "searchPlaceholder": "Search rules...",
     "policy": "Policy",
     "reorder": "Reorder",
@@ -37,7 +32,6 @@
     "dragHint": "Drag rows to reorder — changes apply on save"
   },
   "table": {
-    "any": "Any",
     "noMembers": "No members",
     "intraZoneTag": "intra-zone",
     "ruleCount": "{count, plural, one {# rule} other {# rules}}",

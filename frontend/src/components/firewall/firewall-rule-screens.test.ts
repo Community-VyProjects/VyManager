@@ -160,15 +160,12 @@ describe("their catalogs", () => {
     const PARAMS: Record<string, string[]> = {
       range: ["field", "max", "min", "value"],
       rangeOrSpan: ["field", "max", "min", "value"],
-      descriptionQuote: ["character"],
-      descriptionTooLong: ["max"],
-      descriptionMultiline: [],
     };
     for (const locale of ["en", "zh-CN"]) {
       for (const [key, text] of catalog(locale, "firewallRuleModal")) {
         if (!key.startsWith("problems.")) continue;
         const name = key.slice("problems.".length);
-        assert.ok(source.includes(`"${name}"`) || name.startsWith("description"), key);
+        assert.ok(source.includes(`"${name}"`), key);
         const used = [...new Set([...text.matchAll(/\{(\w+)[,}]/g)].map((match) => match[1]))].sort();
         const allowed = PARAMS[name] ?? (name.endsWith("Format") ? ["field", "value"] : used.length > 0 ? ["field"] : []);
         assert.deepEqual(used, allowed, `${locale} ${key}`);
@@ -181,7 +178,7 @@ describe("their catalogs", () => {
     const sources: Record<string, string[]> = {
       firewallPolicies: [...FILES, ...checks],
       firewallRuleModal: [...FILES, `${FIREWALL}/firewall-rule-form.ts`, ...checks],
-      firewallCommon: [...FILES, ...["FirewallReorderBanner", "SeparatorInsertZone", "CountrySelect", "CountryMultiSelect"].map((name) => `${FIREWALL}/${name}.tsx`)],
+      firewallCommon: [...FILES, ZONES, ...checks, ...["FirewallReorderBanner", "SeparatorInsertZone", "CountrySelect", "CountryMultiSelect"].map((name) => `${FIREWALL}/${name}.tsx`)],
     };
     for (const [name, paths] of Object.entries(sources)) {
       const source = paths.map(read).join("\n");

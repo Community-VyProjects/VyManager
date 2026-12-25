@@ -61,6 +61,7 @@ import { SeparatorInsertZone } from "@/components/firewall/SeparatorInsertZone";
 import { SeparatorModal } from "@/components/firewall/SeparatorModal";
 import { ActionBadge, RuleAddressMatch, RulePortMatch } from "@/components/firewall/RuleMatchCells";
 import { useFirewallSeparators } from "@/components/firewall/use-firewall-separators";
+import { RuleReorderBanner } from "@/components/policies/RuleReorderBanner";
 import { PageConfirmDialog } from "@/components/ui/page-confirm-dialog";
 import type { FirewallSeparator, RuleRenumber, SeparatorFamily } from "@/lib/api/firewall-separators";
 import { chainSeparators, droppedPosition, withSeparators, type OrderedEntry } from "@/lib/firewall-separator-order";
@@ -218,7 +219,7 @@ function SortableRuleRow({
         <Badge variant="secondary" className="text-[10px]">{row.ipVersion}</Badge>
       </TableCell>
 
-      <TableCell className="font-mono">{nodeValue(nodes, "protocol") || t("table.any")}</TableCell>
+      <TableCell className="font-mono">{nodeValue(nodes, "protocol") || tc("shown.any")}</TableCell>
 
       <TableCell>
         <Badge variant="outline" className="font-mono text-[10px]">{row.sourceZone}</Badge>
@@ -334,6 +335,7 @@ function getCellInfo(
 export default function FirewallZonesPage() {
   const t = useTranslations("firewallZones");
   const tc = useTranslations("common");
+  const ts = useTranslations("firewallCommon");
   const { canWrite } = usePermissions();
   const canEdit = canWrite(FeatureGroup.FIREWALL_ZONES);
   // Rules and their chains are firewall ipv4/ipv6 rulesets.
@@ -377,6 +379,7 @@ export default function FirewallZonesPage() {
   const [isReordering, setIsReordering] = useState(false);
   const [reorderedRows, setReorderedRows] = useState<PolicyRow[]>([]);
   const [savingReorder, setSavingReorder] = useState(false);
+  const [reorderError, setReorderError] = useState<string | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
 
   // Coloured separators (UI-only metadata, shared per instance). On this page a
@@ -386,6 +389,7 @@ export default function FirewallZonesPage() {
   const [deletingSeparator, setDeletingSeparator] = useState<FirewallSeparator | null>(null);
   const [deleteSeparatorOpen, setDeleteSeparatorOpen] = useState(false);
   const [separatorModalOpen, setSeparatorModalOpen] = useState(false);
+  const [separatorKey, setSeparatorKey] = useState(0);
   const [editingSeparator, setEditingSeparator] = useState<FirewallSeparator | null>(null);
   const [separatorAnchor, setSeparatorAnchor] = useState<number | null>(null);
   const [activeSeparatorId, setActiveSeparatorId] = useState<string | null>(null);
@@ -563,12 +567,14 @@ export default function FirewallZonesPage() {
   const openCreateSeparator = (anchorRuleNumber: number | null) => {
     setEditingSeparator(null);
     setSeparatorAnchor(anchorRuleNumber);
+    setSeparatorKey((key) => key + 1);
     setSeparatorModalOpen(true);
   };
 
   const openEditSeparator = (sep: FirewallSeparator) => {
     setEditingSeparator(sep);
     setSeparatorAnchor(null);
+    setSeparatorKey((key) => key + 1);
     setSeparatorModalOpen(true);
   };
 
@@ -599,6 +605,7 @@ export default function FirewallZonesPage() {
   const handleCancelReorder = () => {
     setIsReordering(false);
     setReorderedRows([]);
+    setReorderError(null);
     setActiveId(null);
   };
 
@@ -634,16 +641,17 @@ export default function FirewallZonesPage() {
     });
   };
 
+  const reorderedMoves = reorderMoves(reorderedRows.map((row) => row.rule));
   const handleSaveReorder = async () => {
     if (!canEditRules || !reorderedRows.length) return;
     setSavingReorder(true);
+    setReorderError(null);
     const chain = reorderedRows[0].chainName;
-    const moves = reorderMoves(reorderedRows.map((row) => row.rule));
     try {
-      await firewallService(ipVersion).reorderRules({ name: chain, isCustom: true }, moves);
-      await reloadRenumbered(chain, moves);
+      await firewallService(ipVersion).reorderRules({ name: chain, isCustom: true }, reorderedMoves);
+      await reloadRenumbered(chain, reorderedMoves);
     } catch (err) {
-      setError(caughtMessage(err, t("page.saveOrderFailed")));
+      setReorderError(caughtMessage(err, t("page.saveOrderFailed")));
     } finally {
       setSavingReorder(false);
     }
@@ -1112,22 +1120,13 @@ export default function FirewallZonesPage() {
               Reorder banner — shown inline above the policy table
           ================================================================ */}
           {isReordering && (
-            <div className="flex items-center gap-4 bg-card border-2 border-primary rounded-lg px-5 py-3 shadow-sm">
-              <p className="text-sm font-semibold">{t("reorder.pending")}</p>
-              <div className="h-8 w-px bg-border" />
-              <div className="flex items-center gap-2 ml-auto">
-                <Button variant="outline" size="sm" onClick={handleCancelReorder} disabled={savingReorder} className="gap-1.5">
-                  {tc("cancel")}
-                </Button>
-                <Button size="sm" onClick={handleSaveReorder} disabled={savingReorder} className="gap-1.5">
-                  {savingReorder ? (
-                    <><RefreshCw className="h-3.5 w-3.5 animate-spin" />{tc("saving")}</>
-                  ) : (
-                    <>{t("reorder.saveOrder")}</>
-                  )}
-                </Button>
-              </div>
-            </div>
+            <RuleReorderBanner
+              count={reorderedMoves.filter((move) => move.old_number !== move.new_number).length}
+              saving={savingReorder}
+              error={reorderError}
+              onSave={() => void handleSaveReorder()}
+              onCancel={handleCancelReorder}
+            />
           )}
 
           {/* ================================================================
@@ -1174,7 +1173,7 @@ export default function FirewallZonesPage() {
                     onClick={() => openCreateSeparator(null)}
                   >
                     <Plus className="h-3.5 w-3.5" />
-                    {t("toolbar.addSeparator")}
+                    {ts("separatorModal.add")}
                   </Button>
                 )}
 
@@ -1386,10 +1385,12 @@ export default function FirewallZonesPage() {
 
         {focusedChain && (
           <SeparatorModal
+            key={separatorKey}
             open={separatorModalOpen}
             onOpenChange={setSeparatorModalOpen}
             family={currentFamily}
             chain={focusedChain}
+            chainLabel={focusedChain}
             editing={editingSeparator}
             defaultPosition={separatorAnchor}
             onSaved={setSeparators}

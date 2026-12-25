@@ -15,7 +15,7 @@
     "source": "Source",
     "destination": "Destination",
     "matching": "Match",
-    "protocol": "Protocol",
+    "protocol": "Protocol Match",
     "limits": "Limits",
     "actions": "Modify"
   },
@@ -135,9 +135,6 @@
     "addressMaskFormat": "{field}: {value} is not an address of this IP version",
     "fqdnFormat": "{field}: {value} is not a domain name",
     "portFormat": "{field}: {value} is not a list of ports, port ranges (a-b) or service names",
-    "descriptionQuote": "The description contains the quote character {character}, which config values cannot hold",
-    "descriptionTooLong": "The description is longer than {max} bytes",
-    "descriptionMultiline": "The description must be a single line",
     "actionRequired": "Select an action",
     "jumpTargetRequired": "Select a chain to jump to",
     "offloadTargetRequired": "Select a flowtable",

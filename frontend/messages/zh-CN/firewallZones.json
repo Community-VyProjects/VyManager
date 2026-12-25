@@ -23,13 +23,8 @@
     "intraZone": "区域内",
     "defaultAction": "默认：{action}"
   },
-  "reorder": {
-    "pending": "排序待保存",
-    "saveOrder": "保存顺序"
-  },
   "toolbar": {
     "newRule": "新建规则",
-    "addSeparator": "添加分隔条",
     "searchPlaceholder": "搜索规则...",
     "policy": "策略",
     "reorder": "排序",
@@ -37,7 +32,6 @@
     "dragHint": "拖动行进行排序，保存后生效"
   },
   "table": {
-    "any": "任意",
     "noMembers": "无成员",
     "intraZoneTag": "区域内",
     "ruleCount": "{count} 条规则",

@@ -22,6 +22,7 @@ import type { FirewallCapabilitiesResponse, RuleNodes } from "@/lib/api/firewall
 import { groupNames, hasNode, nodeValue, splitNegation, withNode, type RuleProblem } from "@/lib/api/firewall-rule-save-ops";
 import type { FirewallGroup } from "@/lib/api/types/firewall-groups";
 import { cn } from "@/lib/utils";
+import { isDescriptionProblem } from "@/lib/validators/description";
 import {
   controlOf,
   RULE_TABS,
@@ -42,9 +43,12 @@ function labelKey(node: string): NodeLabel {
 export function useRuleMessages() {
   const t = useTranslations("firewallRuleModal");
   const tn = useTranslations("firewallRuleModal.nodes");
+  const td = useTranslations("firewallCommon");
   const label = (node: string) => tn(labelKey(node));
-  const problemText = (problem: RuleProblem) =>
-    t(`problems.${problem.problem}`, { ...problem.params, field: label(problem.node) });
+  const problemText = ({ problem, params, node }: RuleProblem) =>
+    isDescriptionProblem(problem)
+      ? td(`description.${problem}`, params)
+      : t(`problems.${problem}`, { ...params, field: label(node) });
   return { label, problemText };
 }
 

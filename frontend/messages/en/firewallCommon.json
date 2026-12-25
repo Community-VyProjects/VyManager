@@ -15,7 +15,6 @@
   },
   "separatorModal": {
     "editTitle": "Edit Separator",
-    "addTitle": "Add Separator",
     "description": "Separators are visual section labels for the <highlight>{chain} </highlight> chain. They are stored in VyManager and don't change the router config.",
     "dragHint": "Drag the bar to move it between rules.",
     "label": "Label",
@@ -52,5 +51,10 @@
     "deleteTitle": "Delete Separator",
     "deleteQuestion": "Delete the separator {label}?",
     "deleteFailed": "Failed to delete the separator"
+  },
+  "description": {
+    "descriptionQuote": "The description contains the quote character {character}, which config values cannot hold",
+    "descriptionTooLong": "The description is longer than {max} bytes",
+    "descriptionMultiline": "The description must be a single line"
   }
 }

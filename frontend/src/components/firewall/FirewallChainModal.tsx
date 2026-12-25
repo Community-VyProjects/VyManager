@@ -31,6 +31,7 @@ import {
   chainProblem,
   type ChainDraft,
 } from "@/lib/api/firewall-rule-save-ops";
+import { isDescriptionProblem } from "@/lib/validators/description";
 
 interface FirewallChainModalProps {
   open: boolean;
@@ -53,6 +54,7 @@ export function FirewallChainModal({
   customChainNames,
 }: FirewallChainModalProps) {
   const t = useTranslations("firewallPolicies");
+  const td = useTranslations("firewallCommon");
   const tc = useTranslations("common");
   const [name, setName] = useState("");
   const [draft, setDraft] = useState<ChainDraft>(() =>
@@ -76,7 +78,8 @@ export function FirewallChainModal({
       (existing ? null : chainNameProblem(name, customChainNames, capabilities)) ??
       chainProblem(existing?.chain ?? null, draft);
     if (problem) {
-      setError(t(`chainProblems.${problem.problem}`, problem.params));
+      const { problem: key, params } = problem;
+      setError(isDescriptionProblem(key) ? td(`description.${key}`, params) : t(`chainProblems.${key}`, params));
       return;
     }
     setSaving(true);

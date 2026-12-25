@@ -8,7 +8,6 @@
     "noCustomChains": "暂无自定义链",
     "customChainBadge": "自定义链",
     "chainTitle": "{chain} 链",
-    "addSeparator": "添加分隔栏",
     "addRule": "添加规则",
     "searchPlaceholder": "搜索规则...",
     "chainSettings": "链设置",
@@ -16,7 +15,6 @@
     "actionHeader": "动作",
     "noMatchingRules": "没有匹配的规则",
     "noRulesInChain": "{chain} 链中没有规则",
-    "defaultAction": "默认动作",
     "showChains": "显示链",
     "hideChains": "隐藏链",
     "loadFailed": "加载防火墙配置失败",
@@ -31,8 +29,6 @@
     "destination": "目标",
     "dstPort": "目标端口",
     "state": "连接状态",
-    "description": "描述",
-    "status": "状态",
     "log": "日志",
     "interface": "接口",
     "limit": "速率限制",
@@ -47,8 +43,6 @@
     "bytes": "字节"
   },
   "rule": {
-    "all": "全部",
-    "any": "任意",
     "not": "非 {name}",
     "noMembers": "无成员",
     "noPorts": "无端口",
@@ -77,10 +71,7 @@
     "nameInvalid": "链名称必须以字母或数字开头，且只能包含字母、数字、下划线、连字符和点",
     "nameReserved": "自定义链不能使用基础链的名称",
     "nameExists": "链 {name} 已存在",
-    "defaultJumpTargetRequired": "默认动作为跳转时需要默认跳转目标",
-    "descriptionQuote": "描述包含引号字符 {character}，配置值不能包含引号",
-    "descriptionTooLong": "描述超过 {max} 字节",
-    "descriptionMultiline": "描述必须为单行"
+    "defaultJumpTargetRequired": "默认动作为跳转时需要默认跳转目标"
   },
   "deleteChain": {
     "title": "删除自定义链",

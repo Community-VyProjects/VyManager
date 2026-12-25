@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import {
   Dialog,
@@ -42,6 +42,7 @@ interface SeparatorModalProps {
   onOpenChange: (open: boolean) => void;
   family: SeparatorFamily;
   chain: string;
+  chainLabel: string;
   /** When set, edit this separator; otherwise create a new one. */
   editing?: FirewallSeparator | null;
   /**
@@ -54,34 +55,23 @@ interface SeparatorModalProps {
   onSaved: (separators: FirewallSeparator[]) => void;
 }
 
+/** Mount with a new key per opening: the form seeds once. */
 export function SeparatorModal({
   open,
   onOpenChange,
   family,
   chain,
+  chainLabel,
   editing,
   defaultPosition,
   onSaved,
 }: SeparatorModalProps) {
   const t = useTranslations("firewallCommon");
   const tc = useTranslations("common");
-  const [label, setLabel] = useState("");
-  const [color, setColor] = useState<string>(COLORS[0].value);
+  const [label, setLabel] = useState(editing?.label ?? "");
+  const [color, setColor] = useState<string>(editing?.color ?? COLORS[0].value);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  // Seed the form whenever the modal is opened.
-  useEffect(() => {
-    if (!open) return;
-    setError(null);
-    if (editing) {
-      setLabel(editing.label);
-      setColor(editing.color);
-    } else {
-      setLabel("");
-      setColor(COLORS[0].value);
-    }
-  }, [open, editing]);
 
   const handleSave = async () => {
     const trimmed = label.trim();
@@ -116,10 +106,10 @@ export function SeparatorModal({
     <Dialog open={open} onOpenChange={(next) => { if (next || !saving) onOpenChange(next); }}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>{editing ? t("separatorModal.editTitle") : t("separatorModal.addTitle")}</DialogTitle>
+          <DialogTitle>{editing ? t("separatorModal.editTitle") : t("separatorModal.add")}</DialogTitle>
           <DialogDescription>
             {t.rich("separatorModal.description", {
-              chain,
+              chain: chainLabel,
               highlight: (chunks) => <span className="font-medium capitalize">{chunks}</span>,
             })}
             {editing ? ` ${t("separatorModal.dragHint")}` : ""}

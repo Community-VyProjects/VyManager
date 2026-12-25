@@ -137,23 +137,24 @@ function indexZones(
   config: Awaited<ReturnType<typeof firewallZonesService.getConfig>>,
   i18n: SearchI18n
 ): SearchResult[] {
-  return config.zones.map((zone) =>
-    createSearchResult({
+  return config.zones.map((zone) => {
+    const members = [...zone.interfaces, ...zone.vrfs];
+    return createSearchResult({
       id: `fw-zone-${zone.name}`,
       title: zone.name,
       subtitle: `${i18n.nav(FEATURE)} · ${i18n.label("Zone")}`,
       description:
         zone.description ||
-        i18n.t("firewall.zoneDescription", { count: String(zone.interfaces?.length ?? 0) }),
+        i18n.t("firewall.zoneDescription", { count: String(members.length) }),
       kind: "firewall-zone",
       feature: FEATURE,
       subcategory: i18n.nav("Zones"),
       href: "/firewall/zones",
       icon: Shield,
-      keywords: [i18n.label("zone"), zone.default_action ?? "", ...(zone.interfaces ?? [])],
+      keywords: [i18n.label("zone"), zone.default_action ?? "", ...members],
       data: zone,
-    })
-  );
+    });
+  });
 }
 
 function indexBridge(

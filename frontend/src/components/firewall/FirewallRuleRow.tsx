@@ -71,7 +71,7 @@ export function FirewallRuleRow({
   const cell = (id: string): ReactNode => {
     switch (id) {
       case "protocol":
-        return <span className="text-sm font-mono">{nodeValue(nodes, "protocol") || t("rule.all")}</span>;
+        return <span className="text-sm font-mono">{nodeValue(nodes, "protocol") || tc("shown.all")}</span>;
       case "source":
       case "destination":
         return <RuleAddressMatch nodes={nodes} side={id} family={family} groups={groups} />;

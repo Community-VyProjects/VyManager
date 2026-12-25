@@ -93,6 +93,7 @@ function GroupBadge({ name, leaf, family, groups, className, empty }: {
 /** What a rule matches as its source or destination, ports aside. */
 export function RuleAddressMatch({ nodes, side, family, groups }: RuleMatchProps) {
   const t = useTranslations("firewallPolicies");
+  const tc = useTranslations("common");
   const leaves = ADDRESS_LEAVES.filter((leaf) => hasNode(nodes, `${side} ${leaf}`));
   const listed = ADDRESS_GROUPS.filter((leaf) => hasNode(nodes, `${side} group ${leaf}`));
   const countries = (nodes[`${side} geoip country-code`] ?? []).map((code) => code.toUpperCase());
@@ -100,7 +101,7 @@ export function RuleAddressMatch({ nodes, side, family, groups }: RuleMatchProps
   const inverted = hasNode(nodes, `${side} geoip inverse-match`);
   const places = [...countries, ...asns.map((asn) => `AS${asn}`)];
   if (leaves.length + listed.length + places.length === 0) {
-    return <span className="text-sm text-muted-foreground">{t("rule.any")}</span>;
+    return <span className="text-sm text-muted-foreground">{tc("shown.any")}</span>;
   }
   return (
     <div className="flex flex-col gap-1">
@@ -140,10 +141,11 @@ export function RuleAddressMatch({ nodes, side, family, groups }: RuleMatchProps
 
 export function RulePortMatch({ nodes, side, family, groups }: RuleMatchProps) {
   const t = useTranslations("firewallPolicies");
+  const tc = useTranslations("common");
   const port = nodeValue(nodes, `${side} port`);
   const group = nodeValue(nodes, `${side} group port-group`);
   if (port) return <code className={cn("text-xs px-2 py-1 rounded font-mono", PORT)}>{port}</code>;
-  if (!group) return <span className="text-sm text-muted-foreground">{t("rule.any")}</span>;
+  if (!group) return <span className="text-sm text-muted-foreground">{tc("shown.any")}</span>;
   return (
     <GroupBadge
       name={group}
