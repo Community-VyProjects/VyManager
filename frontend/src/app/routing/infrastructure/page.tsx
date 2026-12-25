@@ -6,6 +6,7 @@ import { Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { AppLayout } from "@/components/layout/AppLayout";
+import { PageLoading } from "@/components/layout/PageStates";
 import { ReadGate, type Granted } from "@/components/layout/ReadGate";
 import { InProgress } from "@/components/layout/InProgress";
 import { BfdContent } from "@/components/bfd/BfdContent";
@@ -75,7 +76,16 @@ function InfrastructureScreen({ canRead }: Pick<Granted, "canRead">) {
   // Until the router has answered, a page that would open on traffic engineering waits instead of opening elsewhere first.
   const teUnanswered = readsTe && teSupported === null;
   const waiting = teUnanswered && (infrastructure.length === 0 || (asked === "traffic-engineering" && pick?.link !== link));
-  const selectedInfra = waiting ? null : shownSection(infrastructure.map((infra) => infra.id), asked, link, pick);
+  const selectedInfra = shownSection(infrastructure.map((infra) => infra.id), asked, link, pick);
+
+  // Nothing to show until the router has said whether it has traffic engineering: the gate's spinner goes on.
+  if (waiting) {
+    return (
+      <AppLayout>
+        <PageLoading />
+      </AppLayout>
+    );
+  }
 
   return (
     <AppLayout>
@@ -99,11 +109,7 @@ function InfrastructureScreen({ canRead }: Pick<Granted, "canRead">) {
           {/* Infrastructure List */}
           <ScrollArea className="flex-1 px-3">
             <div className="space-y-1 py-3">
-              {waiting && infrastructure.length === 0 ? (
-                <div className="flex items-center justify-center py-8">
-                  <p className="text-sm text-muted-foreground">{t("infrastructure.loading")}</p>
-                </div>
-              ) : infrastructure.length === 0 ? (
+              {infrastructure.length === 0 ? (
                 <div className="flex items-center justify-center py-8">
                   <p className="text-sm text-muted-foreground">{t("infrastructure.unsupported")}</p>
                 </div>
@@ -172,7 +178,7 @@ function InfrastructureScreen({ canRead }: Pick<Granted, "canRead">) {
             <InProgress />
           ) : (
             <div className="flex items-center justify-center h-full">
-              <p className="text-sm text-muted-foreground">{waiting ? t("infrastructure.loading") : t("infrastructure.unsupported")}</p>
+              <p className="text-sm text-muted-foreground">{t("infrastructure.unsupported")}</p>
             </div>
           )}
         </div>

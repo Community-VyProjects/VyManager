@@ -83,6 +83,13 @@ const ONE_OF_GROUP: Record<string, string> = {
   "src/app/network/routes/page.tsx": "STATIC_ROUTES",
 };
 
+// The pages with a part that depends on another feature than the gate's, and the grant that part gets.
+const OTHER_FEATURE_GRANTS: Record<string, Record<string, string>> = {
+  "src/app/firewall/zones/page.tsx": { canEditRules: "canWrite(FeatureGroup.FIREWALL_POLICIES)" },
+  "src/app/network/nat/page.tsx": { canReadGroups: "canRead(FeatureGroup.FIREWALL_GROUPS)" },
+  "src/app/network/nat66/page.tsx": { canReadGroups: "canRead(FeatureGroup.FIREWALL_GROUPS)" },
+};
+
 // Exemptions that are a redirect: they stay one, and render nothing.
 const REDIRECTS = ["src/app/firewall/chains/page.tsx", "src/app/network/load-balancing/page.tsx", "src/app/routing/static-failover/page.tsx"];
 
@@ -439,12 +446,9 @@ function pageProblems(path: string, text: string, menu: ReturnType<typeof menuEn
     const taken = ts.isObjectBindingPattern(parameter) ? parameter.elements.map((element) => textOf(element)) : [];
     const screen = ts.isBlock(render.body) ? undefined : unwrapped(render.body);
     const handed = screen && isJsx(screen) ? Object.entries(attributesOf(screen)) : undefined;
+    // A grant for a part of the page that depends on another feature is the one named for that page.
     const asGranted = ([name, value]: [string, string]) =>
-      ["hasWrite", "canRead", "canWrite"].includes(name)
-        ? value === name && taken.includes(name)
-        : /^canRead[A-Z]/.test(name)
-          ? /^canRead\(FeatureGroup\.[A-Z0-9_]+\)$/.test(value) && taken.includes("canRead")
-          : /^canEdit[A-Z]/.test(name) && /^canWrite\(FeatureGroup\.[A-Z0-9_]+\)$/.test(value) && taken.includes("canWrite");
+      ["hasWrite", "canRead", "canWrite"].includes(name) ? value === name && taken.includes(name) : OTHER_FEATURE_GRANTS[path]?.[name] === value && taken.includes(value.split("(")[0]);
     if (!taken.every((name) => ["hasWrite", "canRead", "canWrite"].includes(name)) || !handed || handed.length === 0 || !handed.every(asGranted)) problems.push("screen grants");
   }
 
@@ -651,11 +655,26 @@ describe("a page behind one read permission", () => {
   it("shows a menu entry of several features by the same list that opens its page", () => {
     const { source } = parse(readFileSync("src/components/layout/Sidebar.tsx", "utf8"));
     assert.equal(importedNames(source).pageFeatures, "@/lib/page-features");
-    assert.equal(importedNames(source).PAGE_FEATURES, "@/lib/page-features");
     // An entry with children and one without: both filters ask the shared list. Sidebar itself names no feature
     // of that list, key or member: the ones it still names (the firewall and routing-policy parents and their
     // children) are in no listed group.
     assert.equal(callsOf(source).filter((name) => name === "pageFeatures").length, 2);
+    // Each asks it the same way: any one of the features shows the entry, as any one opens the page.
+    const asked: string[] = [];
+    const find = (node: ts.Node) => {
+      if (ts.isCallExpression(node) && textOf(node.expression).startsWith("pageFeatures(")) asked.push(textOf(ts.isPrefixUnaryExpression(node.parent) ? node.parent : node));
+      ts.forEachChild(node, find);
+    };
+    find(source);
+    assert.deepEqual(asked, ["pageFeatures(child.requiredPermission).some(canRead)", "!pageFeatures(item.requiredPermission).some(canRead)"]);
+    const statements: string[] = [];
+    const collect = (node: ts.Node) => {
+      if (ts.isReturnStatement(node) || ts.isIfStatement(node)) statements.push(textOf(ts.isIfStatement(node) ? node.expression : node));
+      ts.forEachChild(node, collect);
+    };
+    collect(source);
+    assert.ok(statements.includes("return pageFeatures(child.requiredPermission).some(canRead);"));
+    assert.ok(statements.includes("item.requiredPermission && !pageFeatures(item.requiredPermission).some(canRead)"));
     const named = new Set<string>();
     const walk = (node: ts.Node) => {
       if (ts.isPropertyAccessExpression(node) && node.expression.getText() === "FeatureGroup") named.add(node.name.text);
@@ -746,7 +765,13 @@ describe("a page behind one read permission", () => {
     assert.equal(keys.filter((key) => key === "infrastructure.unsupported").length, 2);
     assert.ok(!keys.includes("infrastructure.empty"));
     const shown = jsxElements(source).filter((element) => tagOf(element) === "p").flatMap((element) => contentOf(element).filter((item) => typeof item === "string"));
-    assert.ok(shown.includes('waiting ? t("infrastructure.loading") : t("infrastructure.unsupported")'));
+    assert.ok(shown.includes('t("infrastructure.unsupported")'));
+    // Until the router answers there is nothing to show: the gate's spinner goes on, and the page has no loading text of its own.
+    assert.ok(!keys.includes("infrastructure.loading"));
+    const screen = functionsOf(source).find((declaration) => declaration.name?.text === "InfrastructureScreen");
+    const wait = screen?.body?.statements.find((statement) => returns(statement));
+    assert.ok(wait && ts.isIfStatement(wait) && textOf(wait.expression) === "waiting" && ts.isBlock(wait.thenStatement));
+    assert.equal(textOf(returnedBy(wait.thenStatement.statements) as ts.Expression), "<AppLayout> <PageLoading /> </AppLayout>");
     for (const locale of ["en", "zh-CN"]) {
       const catalog = JSON.parse(readFileSync(`messages/${locale}/routingPages.json`, "utf8"));
       assert.ok(typeof catalog.infrastructure.unsupported === "string" && catalog.infrastructure.unsupported.trim() !== "", `${locale} infrastructure.unsupported`);
@@ -909,8 +934,8 @@ describe("every page and layout", () => {
     assert.deepEqual(users.PageDenied, [GATE]);
     assert.deepEqual(users.PageNoSession, [GATE]);
     assert.deepEqual(users.PageLoadFailed.sort(), [...failedView, GATE].sort());
-    // The spinner is the gate's, a moved screen's first load, the interfaces screen's wait for a linked type, and the tab layout's while its redirect lands.
-    assert.deepEqual(users.PageLoading.sort(), [...GATED.map(pathOf), "src/app/network/interfaces/page.tsx", TAB_LAYOUT, GATE].sort());
+    // The spinner is the gate's, a moved screen's first load, the interfaces and infrastructure screens' wait for the router's capability answer, and the tab layout's while its redirect lands.
+    assert.deepEqual(users.PageLoading.sort(), [...GATED.map(pathOf), "src/app/network/interfaces/page.tsx", "src/app/routing/infrastructure/page.tsx", TAB_LAYOUT, GATE].sort());
     assert.deepEqual(takers.sort(), [...WAITS_FOR_ONE_CONTROL, GATE].sort());
   });
 });

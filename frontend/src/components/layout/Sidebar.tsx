@@ -28,7 +28,7 @@ import { BugReportModal } from "@/components/bug-report/BugReportModal";
 
 import { getSidebarNavigation, type NavItem, type NavChild } from "@/lib/navigation";
 import { useNavTitle } from "@/i18n/nav-title";
-import { PAGE_FEATURES, pageFeatures } from "@/lib/page-features";
+import { pageFeatures } from "@/lib/page-features";
 
 /** The parent menus that hold the page shown. */
 function activeParents(pathname: string, appliance: boolean): string[] {
@@ -100,9 +100,9 @@ export function Sidebar() {
    * Filter navigation items based on user permissions.
    * Only shows items if:
    * 1. No permission required, OR
-   * 2. User has READ access to the required feature
-   * 3. An entry listed in PAGE_FEATURES (its page shows several features) shows if the user
-   *    has READ access to any one of them: the same list that opens the page
+   * 2. User has READ access to a feature that opens the entry's page (`pageFeatures`: the entry's
+   *    own feature, or any one of several for an entry listed in PAGE_FEATURES), the same list
+   *    the page's read gate goes by
    */
   const filterNavigation = (items: NavItem[]): NavItem[] => {
     return items.map((item) => {
@@ -111,11 +111,6 @@ export function Sidebar() {
         const visibleChildren = item.children.filter((child) => {
           // If no permission required, always show
           if (!child.requiredPermission) return true;
-
-          // An entry whose page shows several features: any one of them shows it, as it opens the page.
-          if (child.requiredPermission in PAGE_FEATURES) {
-            return canRead(child.requiredPermission) || pageFeatures(child.requiredPermission).some(canRead);
-          }
 
           // Special cases for Firewall sub-features: show if user has FIREWALL OR the specific permission
           if (child.requiredPermission === FeatureGroup.FIREWALL_POLICIES) {
@@ -166,8 +161,8 @@ export function Sidebar() {
             return canRead(FeatureGroup.ROUTING_POLICIES) || canRead(FeatureGroup.BGP_LARGE_COMMUNITY);
           }
 
-          // If permission required, check if user has READ access
-          return canRead(child.requiredPermission);
+          // The features that open the entry's page: its own, or any one of several.
+          return pageFeatures(child.requiredPermission).some(canRead);
         });
 
         // If all children are filtered out, hide the parent

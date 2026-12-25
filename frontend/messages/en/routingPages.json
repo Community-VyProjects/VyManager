@@ -16,7 +16,6 @@
   "infrastructure": {
     "title": "Routing Infrastructure",
     "subtitle": "Advanced routing features",
-    "loading": "Loading infrastructure...",
     "unsupported": "Traffic Engineering is not available on this device.",
     "items": {
       "bfd": { "name": "BFD", "description": "Bidirectional Forwarding Detection" },
