@@ -19,7 +19,7 @@ import { NamedListSelect } from "@/components/ui/named-list-select";
 import { caughtMessage } from "@/lib/api-error";
 import { bridgeFirewallService, type BridgeChain } from "@/lib/api/firewall-bridge";
 import { bridgeChainProblem, type BridgeChainDraft } from "@/lib/api/firewall-bridge-save-ops";
-import { useChainLabel } from "./bridge-firewall-form";
+import { useBridgeProblemText, useChainLabel } from "./bridge-firewall-form";
 
 interface BridgeChainModalProps {
   open: boolean;
@@ -50,6 +50,7 @@ export function BridgeChainModal({
   onSuccess,
 }: BridgeChainModalProps) {
   const t = useTranslations("firewallBridge");
+  const problemText = useBridgeProblemText();
   const tc = useTranslations("common");
   const chainLabel = useChainLabel();
   const [draft, setDraft] = useState(initial);
@@ -65,7 +66,7 @@ export function BridgeChainModal({
     event.preventDefault();
     const problem = bridgeChainProblem(chain, current, draft);
     if (problem) {
-      setError(t(`problems.${problem.key}`, problem.values));
+      setError(problemText(problem.key, problem.values));
       return;
     }
     setSaving(true);

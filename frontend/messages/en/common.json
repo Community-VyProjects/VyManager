@@ -112,13 +112,14 @@
   "role": "Role",
   "optionalField": "{label} <muted>(optional)</muted>",
   "ruleDrag": {
-    "instructions": "To move a rule, press Space or Enter, use the arrow keys, then press Space or Enter to drop it, or Escape to cancel.",
-    "start": "Picked up rule {number}.",
-    "over": "Rule {number} is over rule {target}.",
-    "overNone": "Rule {number} is not over a rule.",
-    "end": "Rule {number} dropped at rule {target}.",
-    "endNone": "Rule {number} dropped.",
-    "cancel": "Moving rule {number} cancelled.",
+    "instructions": "To move a row, press Space or Enter, use the arrow keys, then press Space or Enter to drop it, or Escape to cancel.",
+    "start": "Picked up {item}.",
+    "over": "Moving {item} over {target}.",
+    "overNone": "Moving {item}, not over a row.",
+    "end": "Dropped {item} at {target}.",
+    "endNone": "Dropped {item}.",
+    "cancel": "Cancelled moving {item}.",
+    "rule": "rule {number}",
     "roleDescription": "sortable rule"
   },
   "ruleReorder": {

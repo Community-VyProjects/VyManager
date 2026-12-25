@@ -38,7 +38,6 @@ import firewallGlobalOptions from "./firewallGlobalOptions.json";
 import firewallGroups from "./firewallGroups.json";
 import firewallPolicies from "./firewallPolicies.json";
 import firewallRuleModal from "./firewallRuleModal.json";
-import firewallValidation from "./firewallValidation.json";
 import firewallZones from "./firewallZones.json";
 import geneve from "./geneve.json";
 import haproxy from "./haproxy.json";
@@ -174,7 +173,6 @@ const messages = {
   firewallGroups,
   firewallPolicies,
   firewallRuleModal,
-  firewallValidation,
   firewallZones,
   geneve,
   haproxy,

@@ -9,11 +9,18 @@ import { withPendingValue } from "../multi-value-pending";
 import { saveIssue, type SaveIssue } from "../save-issue";
 import { descriptionIssue, type DescriptionProblemKey } from "../validators/description";
 import { isIPAddress } from "../validators/ip-address";
-import { isIPv4Range } from "../validators/ipv4-address";
-import { isIPv4Prefix } from "../validators/ipv4-prefix";
-import { isIPv6Address, isIPv6Range } from "../validators/ipv6-address";
+import {
+  DESCRIPTION_MAX_BYTES,
+  isAddressMatch,
+  isClockTime,
+  isDate,
+  isLimitRate,
+  isNumberIn,
+  isNumberOrSpanIn,
+  splitNegation,
+} from "../validators/firewall-values";
 import { isMacAddress } from "../validators/mac-address";
-import { inRange, type NumberRange } from "../validators/number-range";
+import type { NumberRange } from "../validators/number-range";
 import { isPortMulti } from "../validators/port-multi";
 import { PORT_PROTOCOLS, isPortProtocol } from "../validators/port-protocol";
 
@@ -563,51 +570,17 @@ export const SPAN_FIELDS: readonly RangedField[] = [
 /** Leaves that take a leading `!` (match everything else). */
 const NEGATABLE_FIELDS: readonly RangedField[] = ["mark"];
 
-/** Description leaves (rule and chain) hold at most this many UTF-8 bytes. */
-const DESCRIPTION_MAX_BYTES = 255;
-
 /** Units of `limit rate` (`<n>/<unit>`). */
 export const LIMIT_RATE_UNITS = ["second", "minute", "hour", "day"] as const;
-const LIMIT_RATE = new RegExp(`^\\d+/(${LIMIT_RATE_UNITS.join("|")})$`);
-const DATE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
-const TIME = /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/;
-
-/** Digits only, in range: `inRange` alone passes a blank or padded end of a span. */
-function numberValid(value: string, range: NumberRange): boolean {
-  return /^\d+$/.test(value) && inRange(value, range);
-}
+/** Bounds of `<n>`: the commit refuses 0. */
+const LIMIT_RATE_COUNT: NumberRange = { min: 1, max: 4294967295 };
 
 /** A value the lab validator for `field` takes: a number in range, a span when allowed, `!` when allowed. */
 export function rangedValueValid(field: RangedField, raw: string): boolean {
   let value = raw;
   if (NEGATABLE_FIELDS.includes(field) && value.startsWith("!")) value = value.slice(1);
   const range: NumberRange = RANGES[field];
-  const span = value.split("-");
-  if (span.length === 2 && SPAN_FIELDS.includes(field)) {
-    // Set takes `9-5`; the commit refuses a span that runs backwards on both labs.
-    return span.every((end) => numberValid(end, range)) && Number(span[0]) <= Number(span[1]);
-  }
-  return numberValid(value, range);
-}
-
-/** `value` without a leading `!` (match everything else). */
-function withoutNegation(value: string): string {
-  return value.startsWith("!") ? value.slice(1) : value;
-}
-
-/** An IPv6 address with a prefix length. The leaf takes one with host bits set (`2001:db8::1/64`). */
-function isIPv6WithLength(value: string): boolean {
-  const [address, length, ...rest] = value.split("/");
-  // No padded length: the lab refuses `/064`.
-  return rest.length === 0 && /^(0|[1-9]\d{0,2})$/.test(length ?? "") && Number(length) <= 128 && isIPv6Address(address);
-}
-
-/** Lab `source|destination address`: an address, prefix or range of either family, with an optional `!`. */
-function isAddressMatch(value: string): boolean {
-  const plain = withoutNegation(value);
-  return (
-    isIPAddress(plain) || isIPv4Prefix(plain) || isIPv6WithLength(plain) || isIPv4Range(plain) || isIPv6Range(plain)
-  );
+  return (SPAN_FIELDS.includes(field) ? isNumberOrSpanIn : isNumberIn)(value, range);
 }
 
 /** A description problem, unless it is the one the device already holds: that never blocks another change. */
@@ -671,9 +644,9 @@ export interface BridgeRuleContext {
 
 /** The free-text leaves of a side, with what each one takes. `!` passes for the MAC, address and port. */
 const TEXT_FORMATS = [
-  { leaf: "mac", key: "macFormat", valid: (value: string) => isMacAddress(withoutNegation(value)) },
+  { leaf: "mac", key: "macFormat", valid: (value: string) => isMacAddress(splitNegation(value).value) },
   { leaf: "mac_mask", key: "macFormat", valid: isMacAddress },
-  { leaf: "address", key: "addressFormat", valid: isAddressMatch },
+  { leaf: "address", key: "addressFormat", valid: (value: string) => isAddressMatch(value, "ipv4") || isAddressMatch(value, "ipv6") },
   // Set takes a mask with a prefix length; the commit refuses it.
   { leaf: "address_mask", key: "addressMaskFormat", valid: isIPAddress },
   { leaf: "port", key: "portFormat", valid: isPortMulti },
@@ -772,27 +745,31 @@ export function bridgeRuleProblem(
     if (fieldExcluded(ctx.excluded ?? [], field)) (rule as Record<string, unknown>)[field] = blank[field];
   }
 
-  if (ctx.ruleNumber !== undefined && !numberValid(String(ctx.ruleNumber), RANGES.rule_number)) {
+  if (ctx.ruleNumber !== undefined && !isNumberIn(String(ctx.ruleNumber), RANGES.rule_number)) {
     return { key: "ruleNumberRange", field: "rule_number", values: { max: RANGES.rule_number.max } };
   }
   const description = changedDescriptionIssue(ctx.original?.description, rule.description);
   if (description) return { key: description.problem, field: "description", values: description.params };
   for (const field of RANGED_VALUE_FIELDS) {
-    const values = (LIST_FIELDS as readonly string[]).includes(field)
-      ? rule[field as BridgeListField]
-      : [rule[field as BridgeValueField]].filter(Boolean);
+    const isList = (LIST_FIELDS as readonly string[]).includes(field);
+    const values = isList ? rule[field as BridgeListField] : [rule[field as BridgeValueField]].filter(Boolean);
+    // A value the device already holds never blocks another change.
+    const stored = isList
+      ? cleanList(ctx.original?.[field as BridgeListField])
+      : [leafValue(ctx.original?.[field as BridgeValueField])];
     for (const item of values) {
-      if (!rangedValueValid(field, item)) return rangeProblem(field, item);
+      if (!stored.includes(item) && !rangedValueValid(field, item)) return rangeProblem(field, item);
     }
   }
-  if (rule.limit_rate && !LIMIT_RATE.test(rule.limit_rate)) {
-    return { key: "limitRateFormat", field: "limit_rate", values: { value: rule.limit_rate } };
+  const changed = (field: BridgeValueField) => rule[field] !== "" && rule[field] !== leafValue(ctx.original?.[field]);
+  if (changed("limit_rate") && !isLimitRate(rule.limit_rate, LIMIT_RATE_COUNT, LIMIT_RATE_UNITS)) {
+    return { key: "limitRateFormat", field: "limit_rate", values: { value: rule.limit_rate, ...LIMIT_RATE_COUNT } };
   }
   for (const field of DATE_FIELDS) {
-    if (rule[field] && !DATE.test(rule[field])) return { key: "dateFormat", field, values: { value: rule[field] } };
+    if (changed(field) && !isDate(rule[field])) return { key: "dateFormat", field, values: { value: rule[field] } };
   }
   for (const field of TIME_FIELDS) {
-    if (rule[field] && !TIME.test(rule[field])) return { key: "timeFormat", field, values: { value: rule[field] } };
+    if (changed(field) && !isClockTime(rule[field])) return { key: "timeFormat", field, values: { value: rule[field] } };
   }
   for (const side of ["source", "destination"] as const) {
     for (const { leaf, key, valid } of TEXT_FORMATS) {

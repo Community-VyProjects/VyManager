@@ -232,7 +232,7 @@
     "customChainDescription": "{count, plural, one {自定义链，# 条规则} other {自定义链，# 条规则}}",
     "customRuleDescription": "{chain} 中的规则：{action}",
     "groupDescription": "{count, plural, one {{group}，# 个成员} other {{group}，# 个成员}}",
-    "zoneDescription": "{count, plural, one {区域 · # 个接口} other {区域 · # 个接口}}",
+    "zoneDescription": "{count, plural, one {区域 · # 个成员} other {区域 · # 个成员}}",
     "bridgeChainDescription": "{count, plural, one {网桥链 · # 条规则} other {网桥链 · # 条规则}}",
     "bridgeRuleDescription": "网桥规则：{action}"
   },

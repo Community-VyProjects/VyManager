@@ -232,7 +232,7 @@
     "customChainDescription": "{count, plural, one {Custom chain with # rule} other {Custom chain with # rules}}",
     "customRuleDescription": "Rule in {chain}: {action}",
     "groupDescription": "{count, plural, one {{group} with # member} other {{group} with # members}}",
-    "zoneDescription": "{count, plural, one {Zone · # interface} other {Zone · # interfaces}}",
+    "zoneDescription": "{count, plural, one {Zone · # member} other {Zone · # members}}",
     "bridgeChainDescription": "{count, plural, one {Bridge chain · # rule} other {Bridge chain · # rules}}",
     "bridgeRuleDescription": "Bridge rule: {action}"
   },

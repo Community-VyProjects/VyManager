@@ -160,9 +160,9 @@ def _write(builder: FirewallFamilyBatchBuilder, chain: str, rules: Sequence[_Rul
         for state in rule.states:
             getattr(builder, f"set_rule_state_{state}")(*at, custom)
         if rule.inbound:
-            builder.set_rule_inbound_interface(*at, rule.inbound, custom)
+            builder.set_rule_inbound_interface_name(*at, rule.inbound, custom)
         if rule.outbound:
-            builder.set_rule_outbound_interface(*at, rule.outbound, custom)
+            builder.set_rule_outbound_interface_name(*at, rule.outbound, custom)
         if rule.protocol:
             builder.set_rule_protocol(*at, rule.protocol, custom)
         if rule.port:

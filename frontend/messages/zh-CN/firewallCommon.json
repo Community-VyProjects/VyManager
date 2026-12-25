@@ -5,9 +5,11 @@
     "saveOrder": "保存排序"
   },
   "separatorBar": {
-    "drag": "拖动分隔栏",
-    "edit": "编辑分隔栏",
-    "delete": "删除分隔栏"
+    "drag": "拖动分隔栏 {label}",
+    "edit": "编辑分隔栏 {label}",
+    "delete": "删除分隔栏 {label}",
+    "roleDescription": "可排序分隔栏",
+    "name": "分隔栏 {label}"
   },
   "separatorInsert": {
     "ariaLabel": "在此处插入分隔栏",
@@ -15,7 +17,6 @@
   },
   "separatorModal": {
     "editTitle": "编辑分隔栏",
-    "addTitle": "添加分隔栏",
     "description": "分隔栏是 <highlight>{chain} </highlight>链中用于划分区段的可视标签。它们保存在 VyManager 中，不会更改路由器配置。",
     "dragHint": "拖动分隔栏可将其移动到其他规则之间。",
     "label": "标签",
@@ -44,5 +45,18 @@
     "searchPlaceholder": "搜索国家/地区...",
     "noResults": "未找到国家/地区",
     "remove": "移除 {country}"
+  },
+  "separators": {
+    "loadFailed": "加载分隔栏失败",
+    "moveFailed": "移动分隔栏失败",
+    "renumberFailed": "规则已保存，但分隔栏未能随之移动：{error}",
+    "deleteTitle": "删除分隔栏",
+    "deleteQuestion": "删除分隔栏 {label} 吗？",
+    "deleteFailed": "删除分隔栏失败"
+  },
+  "description": {
+    "descriptionQuote": "描述包含引号字符 {character}，配置值不能包含引号",
+    "descriptionTooLong": "描述超过 {max} 字节",
+    "descriptionMultiline": "描述必须为单行"
   }
 }

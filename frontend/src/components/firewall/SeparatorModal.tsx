@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import {
   Dialog,
@@ -13,7 +13,8 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { AlertCircle } from "lucide-react";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { caughtMessage } from "@/lib/api-error";
 import { cn } from "@/lib/utils";
 import {
   firewallSeparatorsService,
@@ -41,6 +42,7 @@ interface SeparatorModalProps {
   onOpenChange: (open: boolean) => void;
   family: SeparatorFamily;
   chain: string;
+  chainLabel: string;
   /** When set, edit this separator; otherwise create a new one. */
   editing?: FirewallSeparator | null;
   /**
@@ -53,34 +55,23 @@ interface SeparatorModalProps {
   onSaved: (separators: FirewallSeparator[]) => void;
 }
 
+/** Mount with a new key per opening: the form seeds once. */
 export function SeparatorModal({
   open,
   onOpenChange,
   family,
   chain,
+  chainLabel,
   editing,
   defaultPosition,
   onSaved,
 }: SeparatorModalProps) {
   const t = useTranslations("firewallCommon");
   const tc = useTranslations("common");
-  const [label, setLabel] = useState("");
-  const [color, setColor] = useState<string>(COLORS[0].value);
+  const [label, setLabel] = useState(editing?.label ?? "");
+  const [color, setColor] = useState<string>(editing?.color ?? COLORS[0].value);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  // Seed the form whenever the modal is opened.
-  useEffect(() => {
-    if (!open) return;
-    setError(null);
-    if (editing) {
-      setLabel(editing.label);
-      setColor(editing.color);
-    } else {
-      setLabel("");
-      setColor(COLORS[0].value);
-    }
-  }, [open, editing]);
 
   const handleSave = async () => {
     const trimmed = label.trim();
@@ -105,21 +96,21 @@ export function SeparatorModal({
       onSaved(separators);
       onOpenChange(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("separatorModal.saveFailed"));
+      setError(caughtMessage(err, t("separatorModal.saveFailed")));
     } finally {
       setSaving(false);
     }
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={(next) => { if (next || !saving) onOpenChange(next); }}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>{editing ? t("separatorModal.editTitle") : t("separatorModal.addTitle")}</DialogTitle>
+          <DialogTitle>{editing ? t("separatorModal.editTitle") : t("separatorModal.add")}</DialogTitle>
           <DialogDescription>
             {t.rich("separatorModal.description", {
-              chain,
-              highlight: (chunks) => <span className="font-medium capitalize">{chunks}</span>,
+              chain: chainLabel,
+              highlight: (chunks) => <span className="font-medium">{chunks}</span>,
             })}
             {editing ? ` ${t("separatorModal.dragHint")}` : ""}
           </DialogDescription>
@@ -139,13 +130,14 @@ export function SeparatorModal({
           </div>
 
           <div className="space-y-2">
-            <Label>{t("separatorModal.colour")}</Label>
-            <div className="flex flex-wrap gap-2">
+            <p id="separator-colour" className="text-sm font-medium leading-none">{t("separatorModal.colour")}</p>
+            <div role="group" aria-labelledby="separator-colour" className="flex flex-wrap gap-2">
               {COLORS.map((c) => (
                 <button
                   key={c.value}
                   type="button"
                   aria-label={t(`separatorModal.colors.${c.name}`)}
+                  aria-pressed={color === c.value}
                   onClick={() => setColor(c.value)}
                   className={cn(
                     "h-7 w-7 rounded-full border-2 transition-transform",
@@ -159,12 +151,7 @@ export function SeparatorModal({
             </div>
           </div>
 
-          {error && (
-            <div className="flex items-center gap-2 text-sm text-destructive">
-              <AlertCircle className="h-4 w-4" />
-              {error}
-            </div>
-          )}
+          <FormErrorLine message={error} />
         </div>
 
         <DialogFooter>

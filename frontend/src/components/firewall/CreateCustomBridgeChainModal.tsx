@@ -23,7 +23,7 @@ import {
   type BridgeChainDraft,
 } from "@/lib/api/firewall-bridge-save-ops";
 import { caughtMessage } from "@/lib/api-error";
-import { isActionOption } from "./bridge-firewall-form";
+import { isActionOption, useBridgeProblemText } from "./bridge-firewall-form";
 
 interface CreateCustomBridgeChainModalProps {
   open: boolean;
@@ -42,6 +42,7 @@ export function CreateCustomBridgeChainModal({
   onSuccess,
 }: CreateCustomBridgeChainModalProps) {
   const t = useTranslations("firewallBridge");
+  const problemText = useBridgeProblemText();
   const tc = useTranslations("common");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -70,7 +71,7 @@ export function CreateCustomBridgeChainModal({
     const name = chainName.trim();
     const problem = bridgeChainProblem(name, null, draft);
     if (problem) {
-      setError(t(`problems.${problem.key}`, problem.values));
+      setError(problemText(problem.key, problem.values));
       return;
     }
     setSaving(true);

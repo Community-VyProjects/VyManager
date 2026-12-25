@@ -704,6 +704,7 @@ describe("bridgeRuleProblem", () => {
     assert.equal(key({ connection_mark: ["!1"] }), "range");
     assert.equal(key({ ttl_eq: "1-2" }), "range");
     assert.equal(key({ limit_rate: "10/week" }), "limitRateFormat");
+    assert.deepEqual(bridgeRuleProblem(ok({ limit_rate: "0/second" }))?.values, { value: "0/second", min: 1, max: 4294967295 });
     assert.equal(key({ time_startdate: "2026-13-01" }), "dateFormat");
     assert.equal(key({ time_stoptime: "24:00" }), "timeFormat");
     assert.equal(key({ description: "é".repeat(128) }), "descriptionTooLong");
@@ -752,6 +753,15 @@ describe("bridgeRuleProblem", () => {
     const kept = ruleDraftFrom(loaded);
     assert.equal(bridgeRuleProblem(kept, { original: loaded }), null);
     assert.equal(bridgeRuleProblem({ ...kept, source_address: "other.example" }, { original: loaded })?.key, "addressFormat");
+  });
+
+  it("does not check a stored number, date or rate again", () => {
+    const stored = { mark: "010", dscp: ["07"], limit_rate: "05/second", time_startdate: "2026-02-30" };
+    const original = rule({ action: "accept", ...stored });
+    assert.equal(bridgeRuleProblem({ ...ruleDraftFrom(original), description: "changed" }, { original }), null);
+    for (const [field, value] of Object.entries(stored)) {
+      assert.equal(bridgeRuleProblem(draft({ action: "accept", [field]: value }))?.field, field);
+    }
   });
 
   it("does not check a stored description again when something else changes", () => {

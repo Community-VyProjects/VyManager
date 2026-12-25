@@ -1,53 +1,214 @@
 """
 Firewall address-family command mapper.
 
-One implementation parameterized by family (ipv4 or ipv6), holding the
-paths both labs have. Nodes only one version has live on the version
-subclasses in ``family_versions/``.
+One implementation parameterized by family (ipv4 or ipv6). ``rule_path`` and
+``chain_path`` build every command path and check it against the node tables,
+so a node the chain, family or version lacks raises ValueError instead of
+reaching the device. The tables here hold what both labs have; the nodes,
+chains and values only one version has are added in ``family_versions/``.
 """
 
-from typing import Any, Dict, FrozenSet, List
+import re
+from typing import Any, Dict, FrozenSet, List, Mapping, Tuple
+
 from ..base import BaseFeatureMapper
+from ..ip_protocols import IP_PROTOCOLS, PROTOCOL_KEYWORDS
+from ..rule_tree import tree_set_paths
+
+FAMILIES = ("ipv4", "ipv6")
+
+# Key of every custom chain (``firewall <family> name <chain>``) in the per-chain tables.
+NAMED_CHAIN = "name"
+
+# Tag syntax of ``firewall ipv4|ipv6 name <chain>`` on both labs.
+CHAIN_NAME_PATTERN = r"[a-zA-Z0-9][\w\-.]*"
+
+# Base chain -> its CLI path below the family.
+_BASE_CHAINS: Mapping[str, Tuple[str, ...]] = {
+    "forward": ("forward", "filter"),
+    "input": ("input", "filter"),
+    "output": ("output", "filter"),
+}
+
+_SIDE_NODES = (
+    "",
+    "address",
+    "address-mask",
+    "fqdn",
+    "geoip",
+    "geoip country-code",
+    "geoip inverse-match",
+    "group",
+    "group address-group",
+    "group domain-group",
+    "group dynamic-address-group",
+    "group mac-group",
+    "group network-group",
+    "group port-group",
+    "mac-address",
+    "port",
+)
+
+# Nodes under ``rule <n>`` on both labs, space-joined (find of node.def). The
+# family's hop and ICMP nodes are added by ``_rule_nodes``.
+_RULE_NODES: FrozenSet[str] = frozenset(
+    f"{side} {node}".strip() for side in ("source", "destination") for node in _SIDE_NODES
+) | frozenset({
+    "action",
+    "add-address-to-group",
+    "add-address-to-group destination-address",
+    "add-address-to-group destination-address address-group",
+    "add-address-to-group destination-address timeout",
+    "add-address-to-group source-address",
+    "add-address-to-group source-address address-group",
+    "add-address-to-group source-address timeout",
+    "connection-mark",
+    "connection-status",
+    "connection-status nat",
+    "conntrack-helper",
+    "description",
+    "disable",
+    "dscp",
+    "dscp-exclude",
+    "fragment",
+    "fragment match-frag",
+    "fragment match-non-frag",
+    "inbound-interface",
+    "inbound-interface group",
+    "inbound-interface name",
+    "ipsec",
+    "jump-target",
+    "limit",
+    "limit burst",
+    "limit rate",
+    "log",
+    "log-options",
+    "log-options group",
+    "log-options level",
+    "log-options queue-threshold",
+    "log-options snapshot-length",
+    "mark",
+    "offload-target",
+    "outbound-interface",
+    "outbound-interface group",
+    "outbound-interface name",
+    "packet-length",
+    "packet-length-exclude",
+    "packet-type",
+    "protocol",
+    "queue",
+    "queue-options",
+    "recent",
+    "recent count",
+    "recent time",
+    "state",
+    "synproxy",
+    "synproxy tcp",
+    "synproxy tcp mss",
+    "synproxy tcp window-scale",
+    "tcp",
+    "tcp flags",
+    "tcp mss",
+    "time",
+    "time startdate",
+    "time starttime",
+    "time stopdate",
+    "time stoptime",
+    "time weekdays",
+})
+
+# Rule nodes a chain lacks on both labs; an entry covers everything below it.
+_CHAIN_ABSENT: Mapping[str, FrozenSet[str]] = {
+    "forward": frozenset(),
+    "input": frozenset({"outbound-interface", "offload-target"}),
+    "output": frozenset({"inbound-interface", "offload-target"}),
+    NAMED_CHAIN: frozenset(),
+}
+
+# Nodes of the chain itself, beside its rules.
+_CHAIN_NODES: FrozenSet[str] = frozenset({"default-action", "default-log", "description"})
+
+_ACTIONS = ("accept", "drop", "reject", "continue", "return", "jump", "queue", "offload", "synproxy")
+_BASE_DEFAULT_ACTIONS = ("accept", "drop")
+_NAMED_DEFAULT_ACTIONS = ("accept", "drop", "reject", "return", "continue", "jump")
+
+STATES = ("established", "new", "related", "invalid")
+TCP_FLAGS = ("syn", "ack", "fin", "rst", "psh", "urg", "ecn", "cwr")
+WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+# Packets per unit in ``limit rate <n>/<unit>``; the commit refuses 0.
+LIMIT_RATE_COUNT = {"min": 1, "max": 4294967295}
+LIMIT_RATE_UNITS = ("second", "minute", "hour", "day")
+# Bounds of ``<n>`` in ``timeout <n><unit>``, by unit. Set takes any digits; at commit nft
+# takes at most eight, and the kernel at most 18446744073 seconds (both labs).
+TIMEOUT_RANGES: Mapping[str, Mapping[str, int]] = {
+    "s": {"min": 1, "max": 99999999},
+    "m": {"min": 1, "max": 99999999},
+    "h": {"min": 1, "max": 5124095},
+    "d": {"min": 1, "max": 213503},
+}
+
+# Country codes of the ``geoip country-code`` validator, the same on both labs.
+COUNTRY_CODES = tuple(
+    "ad ae af ag ai al am ao aq ar as at au aw ax az ba bb bd be bf bg bh bi bj bl bm bn bo bq br bs bt bv bw by "
+    "bz ca cc cd cf cg ch ci ck cl cm cn co cr cu cv cw cx cy cz de dj dk dm do dz ec ee eg eh er es et fi fj fk "
+    "fm fo fr ga gb gd ge gf gg gh gi gl gm gn gp gq gr gs gt gu gw gy hk hm hn hr ht hu id ie il im in io iq ir "
+    "is it je jm jo jp ke kg kh ki km kn kp kr kw ky kz la lb lc li lk lr ls lt lu lv ly ma mc md me mf mg mh mk "
+    "ml mm mn mo mp mq mr ms mt mu mv mw mx my mz na nc ne nf ng ni nl no np nr nu nz om pa pe pf pg ph pk pl pm "
+    "pn pr ps pt pw py qa re ro rs ru rw sa sb sc sd se sg sh si sj sk sl sm sn so sr ss st sv sx sy sz tc td tf "
+    "tg th tj tk tl tm tn to tr tt tv tw tz ua ug um us uy uz va vc ve vg vi vn vu wf ws ye yt za zm zw".split()
+)
+
+_ICMP_TYPE_NAMES: Mapping[str, Tuple[str, ...]] = {
+    "ipv4": (
+        "echo-reply", "destination-unreachable", "source-quench", "redirect", "echo-request",
+        "router-advertisement", "router-solicitation", "time-exceeded", "parameter-problem",
+        "timestamp-request", "timestamp-reply", "info-request", "info-reply", "address-mask-request",
+        "address-mask-reply",
+    ),
+    "ipv6": (
+        "destination-unreachable", "packet-too-big", "time-exceeded", "echo-request", "echo-reply",
+        "mld-listener-query", "mld-listener-report", "mld-listener-reduction", "nd-router-solicit",
+        "nd-router-advert", "nd-neighbor-solicit", "nd-neighbor-advert", "nd-redirect", "parameter-problem",
+        "router-renumbering", "ind-neighbor-solicit", "ind-neighbor-advert", "mld2-listener-report",
+    ),
+}
+
+_U31 = 2147483647
+_U32 = 4294967295
+RULE_NUMBER = {"min": 1, "max": 999999}
+
+# Lab bounds of the numeric rule leaves both versions have.
+_RANGES: Mapping[str, Mapping[str, int]] = {
+    "connection-mark": {"min": 0, "max": _U31},
+    "dscp": {"min": 0, "max": 63},
+    "dscp-exclude": {"min": 0, "max": 63},
+    "limit burst": {"min": 0, "max": _U32},
+    "log-options group": {"min": 0, "max": 65535},
+    "log-options queue-threshold": {"min": 0, "max": 65535},
+    "log-options snapshot-length": {"min": 0, "max": 9000},
+    "mark": {"min": 0, "max": _U31},
+    "packet-length": {"min": 1, "max": 65535},
+    "packet-length-exclude": {"min": 1, "max": 65535},
+    "queue": {"min": 0, "max": 65535},
+    "recent count": {"min": 1, "max": 255},
+    "synproxy tcp mss": {"min": 501, "max": 65535},
+    "synproxy tcp window-scale": {"min": 1, "max": 14},
+    "tcp mss": {"min": 1, "max": 16384},
+}
+
+# Numeric leaves that also take ``a-b``; ``mark`` takes a leading ``!`` too.
+SPAN_NODES = ("dscp", "dscp-exclude", "mark", "packet-length", "packet-length-exclude", "queue", "tcp mss")
+NEGATED_NUMBER_NODES = ("mark",)
 
 
 class FirewallFamilyMapper(BaseFeatureMapper):
     """Firewall ipv4/ipv6 mapper for the nodes both labs have."""
 
     def __init__(self, version: str, family: str):
-        if family not in ("ipv4", "ipv6"):
+        if family not in FAMILIES:
             raise ValueError(f"unsupported firewall family: {family}")
         super().__init__(version)
         self.family = family
-
-    # ========================================================================
-    # Core
-    # ========================================================================
-
-    def versioned_nodes(self) -> FrozenSet[str]:
-        """Rule and chain nodes only one VyOS version has.
-
-        Each one has its path methods on the version subclass. Capabilities
-        and the builder read this set instead of the version string.
-        """
-        return frozenset()
-
-    def require_node(self, node: str) -> None:
-        if node not in self.versioned_nodes():
-            raise ValueError(f"firewall {node} is not supported on this device")
-
-    def parse_config(self, full_config: Dict[str, Any]) -> Dict[str, Any]:
-        from .family_config_parse import parse_config as parse_family_config
-
-        return parse_family_config(self, full_config)
-
-    def tcp_flag_names(self) -> List[str]:
-        """TCP flags under ``tcp flags`` and ``tcp flags not`` on both labs."""
-        return ["syn", "ack", "fin", "rst", "psh", "urg", "ecn", "cwr"]
-
-    def _base_chain_parts(self, chain: str) -> List[str]:
-        if chain not in ("forward", "input", "output"):
-            raise ValueError(f"firewall {self.family} base chain {chain} does not exist")
-        return [chain, "filter"]
 
     @property
     def hop_leaf(self) -> str:
@@ -58,1459 +219,157 @@ class FirewallFamilyMapper(BaseFeatureMapper):
         return "icmp" if self.family == "ipv4" else "icmpv6"
 
     # ========================================================================
-    # Base Chain Operations (forward, input, output)
+    # Node tables
     # ========================================================================
 
-    def get_base_chain_rule(self, chain: str, rule_number: int) -> List[str]:
-        """Get command path for creating a rule in a base chain."""
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number)]
-
-    def get_base_chain_rule_path(self, chain: str, rule_number: int) -> List[str]:
-        """Get command path for a rule (for deletion)."""
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number)]
-
-    def get_base_chain_default_action(self, chain: str, action: str) -> List[str]:
-        """Get command path for setting default action on base chain."""
-        return ["firewall", self.family, *self._base_chain_parts(chain), "default-action", action]
-
-    def get_base_chain_default_action_path(self, chain: str) -> List[str]:
-        """Get command path for default action (for deletion)."""
-        return ["firewall", self.family, *self._base_chain_parts(chain), "default-action"]
-
-    # ========================================================================
-    # Custom Chain Operations (named chains)
-    # ========================================================================
-
-    def get_custom_chain_rule(self, chain_name: str, rule_number: int) -> List[str]:
-        """Get command path for creating a rule in a custom chain."""
-        return ["firewall", self.family, "name", chain_name, "rule", str(rule_number)]
-
-    def get_custom_chain_rule_path(self, chain_name: str, rule_number: int) -> List[str]:
-        """Get command path for a custom chain rule (for deletion)."""
-        return ["firewall", self.family, "name", chain_name, "rule", str(rule_number)]
-
-    def get_custom_chain(self, chain_name: str) -> List[str]:
-        """Get command path for creating a custom chain."""
-        return ["firewall", self.family, "name", chain_name]
-
-    def get_custom_chain_path(self, chain_name: str) -> List[str]:
-        """Get command path for custom chain (for deletion)."""
-        return ["firewall", self.family, "name", chain_name]
-
-    def get_custom_chain_description(self, chain_name: str, description: str) -> List[str]:
-        """Get command path for setting custom chain description."""
-        return ["firewall", self.family, "name", chain_name, "description", description]
-
-    def get_custom_chain_description_path(self, chain_name: str) -> List[str]:
-        """Get command path for custom chain description (for deletion)."""
-        return ["firewall", self.family, "name", chain_name, "description"]
-
-    def get_custom_chain_default_action(self, chain_name: str, action: str) -> List[str]:
-        """Get command path for setting default action on custom chain."""
-        return ["firewall", self.family, "name", chain_name, "default-action", action]
-
-    def get_custom_chain_default_action_path(self, chain_name: str) -> List[str]:
-        """Get command path for custom chain default action (for deletion)."""
-        return ["firewall", self.family, "name", chain_name, "default-action"]
-
-    # ========================================================================
-    # Rule Properties - Common
-    # ========================================================================
-
-    def get_rule_description(self, chain: str, rule_number: int, description: str, is_custom: bool = False) -> List[str]:
-        """Get command path for setting rule description."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "description", description]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "description", description]
-
-    def get_rule_description_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for rule description (for deletion)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "description"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "description"]
-
-    def get_rule_action(self, chain: str, rule_number: int, action: str, is_custom: bool = False) -> List[str]:
-        """Get command path for setting rule action."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "action", action]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "action", action]
-
-    def get_rule_action_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for rule action (for deletion)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "action"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "action"]
-
-    def get_rule_disable(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for disabling a rule."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "disable"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "disable"]
-
-    def get_rule_disable_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for rule disable (for deletion)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "disable"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "disable"]
-
-    def get_rule_log(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for enabling rule logging."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "log"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "log"]
-
-    def get_rule_log_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for rule log (for deletion)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "log"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "log"]
-
-    def get_rule_protocol(self, chain: str, rule_number: int, protocol: str, is_custom: bool = False) -> List[str]:
-        """Get command path for setting rule protocol."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "protocol", protocol]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "protocol", protocol]
-
-    def get_rule_protocol_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for rule protocol (for deletion)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "protocol"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "protocol"]
-
-    # ========================================================================
-    # Rule Properties - Source
-    # ========================================================================
-
-    def get_rule_source_address(self, chain: str, rule_number: int, address: str, is_custom: bool = False) -> List[str]:
-        """Get command path for setting source address."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "source", "address", address]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "source", "address", address]
-
-    def get_rule_source_address_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for source address (for deletion)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "source", "address"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "source", "address"]
-
-    def get_rule_source_port(self, chain: str, rule_number: int, port: str, is_custom: bool = False) -> List[str]:
-        """Get command path for setting source port."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "source", "port", port]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "source", "port", port]
-
-    def get_rule_source_port_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for source port (for deletion)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "source", "port"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "source", "port"]
-
-    def get_rule_source_mac_address(self, chain: str, rule_number: int, mac_address: str, is_custom: bool = False) -> List[str]:
-        """Get command path for setting source MAC address."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "source", "mac-address", mac_address]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "source", "mac-address", mac_address]
-
-    def get_rule_source_mac_address_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for source MAC address (for deletion)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "source", "mac-address"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "source", "mac-address"]
-
-    def get_rule_source_geoip_country(self, chain: str, rule_number: int, country_code: str, is_custom: bool = False) -> List[str]:
-        """Get command path for setting source GeoIP country code."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "source", "geoip", "country-code", country_code]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "source", "geoip", "country-code", country_code]
-
-    def get_rule_source_geoip_country_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for source GeoIP country code (for deletion)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "source", "geoip", "country-code"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "source", "geoip", "country-code"]
-
-    def get_rule_source_geoip_inverse(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for enabling source GeoIP inverse match."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "source", "geoip", "inverse-match"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "source", "geoip", "inverse-match"]
-
-    def get_rule_source_geoip_inverse_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for source GeoIP inverse match (for deletion)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "source", "geoip", "inverse-match"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "source", "geoip", "inverse-match"]
-
-    def get_rule_source_geoip_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for source GeoIP node (for deletion of entire geoip section)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "source", "geoip"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "source", "geoip"]
-
-    def get_rule_source_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for entire source node (for deletion when switching to 'any')."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "source"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "source"]
-
-    def get_rule_source_group_address(self, chain: str, rule_number: int, group_name: str, is_custom: bool = False) -> List[str]:
-        """Get command path for setting source address group."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "source", "group", "address-group", group_name]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "source", "group", "address-group", group_name]
-
-    def get_rule_source_group_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for the entire source group node (for deletion)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "source", "group"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "source", "group"]
-
-    def get_rule_source_group_address_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for source address group (for deletion)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "source", "group", "address-group"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "source", "group", "address-group"]
-
-    def get_rule_source_group_network(self, chain: str, rule_number: int, group_name: str, is_custom: bool = False) -> List[str]:
-        """Get command path for setting source network group."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "source", "group", "network-group", group_name]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "source", "group", "network-group", group_name]
-
-    def get_rule_source_group_network_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for source network group (for deletion)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "source", "group", "network-group"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "source", "group", "network-group"]
-
-    def get_rule_source_group_port(self, chain: str, rule_number: int, group_name: str, is_custom: bool = False) -> List[str]:
-        """Get command path for setting source port group."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "source", "group", "port-group", group_name]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "source", "group", "port-group", group_name]
-
-    def get_rule_source_group_port_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for source port group (for deletion)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "source", "group", "port-group"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "source", "group", "port-group"]
-
-    def get_rule_source_group_mac(self, chain: str, rule_number: int, group_name: str, is_custom: bool = False) -> List[str]:
-        """Get command path for setting source MAC group."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "source", "group", "mac-group", group_name]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "source", "group", "mac-group", group_name]
-
-    def get_rule_source_group_mac_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for source MAC group (for deletion)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "source", "group", "mac-group"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "source", "group", "mac-group"]
-
-    def get_rule_source_group_domain(self, chain: str, rule_number: int, group_name: str, is_custom: bool = False) -> List[str]:
-        """Get command path for setting source domain group."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "source", "group", "domain-group", group_name]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "source", "group", "domain-group", group_name]
-
-    def get_rule_source_group_domain_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for source domain group (for deletion)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "source", "group", "domain-group"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "source", "group", "domain-group"]
-
-    def get_rule_source_mac(self, chain: str, rule_number: int, mac: str, is_custom: bool = False) -> List[str]:
-        """Get command path for setting source MAC address."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "source", "mac-address", mac]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "source", "mac-address", mac]
-
-    def get_rule_source_mac_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for source MAC address (for deletion)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "source", "mac-address"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "source", "mac-address"]
-
-    # ========================================================================
-    # Rule Properties - Destination
-    # ========================================================================
-
-    def get_rule_destination_address(self, chain: str, rule_number: int, address: str, is_custom: bool = False) -> List[str]:
-        """Get command path for setting destination address."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "destination", "address", address]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "destination", "address", address]
-
-    def get_rule_destination_address_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for destination address (for deletion)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "destination", "address"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "destination", "address"]
-
-    def get_rule_destination_port(self, chain: str, rule_number: int, port: str, is_custom: bool = False) -> List[str]:
-        """Get command path for setting destination port."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "destination", "port", port]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "destination", "port", port]
-
-    def get_rule_destination_port_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for destination port (for deletion)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "destination", "port"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "destination", "port"]
-
-    def get_rule_destination_geoip_country(self, chain: str, rule_number: int, country_code: str, is_custom: bool = False) -> List[str]:
-        """Get command path for setting destination GeoIP country code."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "destination", "geoip", "country-code", country_code]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "destination", "geoip", "country-code", country_code]
-
-    def get_rule_destination_geoip_country_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for destination GeoIP country code (for deletion)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "destination", "geoip", "country-code"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "destination", "geoip", "country-code"]
-
-    def get_rule_destination_geoip_inverse(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for enabling destination GeoIP inverse match."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "destination", "geoip", "inverse-match"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "destination", "geoip", "inverse-match"]
-
-    def get_rule_destination_geoip_inverse_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for destination GeoIP inverse match (for deletion)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "destination", "geoip", "inverse-match"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "destination", "geoip", "inverse-match"]
-
-    def get_rule_destination_geoip_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for destination GeoIP node (for deletion of entire geoip section)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "destination", "geoip"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "destination", "geoip"]
-
-    def get_rule_destination_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for entire destination node (for deletion when switching to 'any')."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "destination"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "destination"]
-
-    def get_rule_destination_group_address(self, chain: str, rule_number: int, group_name: str, is_custom: bool = False) -> List[str]:
-        """Get command path for setting destination address group."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "destination", "group", "address-group", group_name]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "destination", "group", "address-group", group_name]
-
-    def get_rule_destination_group_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for the entire destination group node (for deletion)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "destination", "group"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "destination", "group"]
-
-    def get_rule_destination_group_address_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for destination address group (for deletion)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "destination", "group", "address-group"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "destination", "group", "address-group"]
-
-    def get_rule_destination_group_network(self, chain: str, rule_number: int, group_name: str, is_custom: bool = False) -> List[str]:
-        """Get command path for setting destination network group."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "destination", "group", "network-group", group_name]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "destination", "group", "network-group", group_name]
-
-    def get_rule_destination_group_network_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for destination network group (for deletion)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "destination", "group", "network-group"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "destination", "group", "network-group"]
-
-    def get_rule_destination_group_port(self, chain: str, rule_number: int, group_name: str, is_custom: bool = False) -> List[str]:
-        """Get command path for setting destination port group."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "destination", "group", "port-group", group_name]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "destination", "group", "port-group", group_name]
-
-    def get_rule_destination_group_port_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for destination port group (for deletion)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "destination", "group", "port-group"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "destination", "group", "port-group"]
-
-    def get_rule_destination_group_mac(self, chain: str, rule_number: int, group_name: str, is_custom: bool = False) -> List[str]:
-        """Get command path for setting destination MAC group."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "destination", "group", "mac-group", group_name]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "destination", "group", "mac-group", group_name]
-
-    def get_rule_destination_group_mac_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for destination MAC group (for deletion)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "destination", "group", "mac-group"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "destination", "group", "mac-group"]
-
-    def get_rule_destination_group_domain(self, chain: str, rule_number: int, group_name: str, is_custom: bool = False) -> List[str]:
-        """Get command path for setting destination domain group."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "destination", "group", "domain-group", group_name]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "destination", "group", "domain-group", group_name]
-
-    def get_rule_destination_group_domain_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for destination domain group (for deletion)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "destination", "group", "domain-group"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "destination", "group", "domain-group"]
-
-    # ========================================================================
-    # Rule Properties - State
-    # ========================================================================
-
-    def get_rule_state_established(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for enabling established state matching."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "state", "established"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "state", "established"]
-
-    def get_rule_state_established_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for established state (for deletion)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "state", "established"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "state", "established"]
-
-    def get_rule_state_new(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for enabling new state matching."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "state", "new"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "state", "new"]
-
-    def get_rule_state_new_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for new state (for deletion)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "state", "new"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "state", "new"]
-
-    def get_rule_state_related(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for enabling related state matching."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "state", "related"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "state", "related"]
-
-    def get_rule_state_related_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for related state (for deletion)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "state", "related"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "state", "related"]
-
-    def get_rule_state_invalid(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for enabling invalid state matching."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "state", "invalid"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "state", "invalid"]
-
-    def get_rule_state_invalid_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for invalid state (for deletion)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "state", "invalid"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "state", "invalid"]
-
-    # ========================================================================
-    # Rule Properties - Interface
-    # ========================================================================
-
-    def get_rule_inbound_interface(self, chain: str, rule_number: int, interface: str, is_custom: bool = False) -> List[str]:
-        """Get command path for setting inbound interface."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "inbound-interface", "name", interface]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "inbound-interface", "name", interface]
-
-    def get_rule_inbound_interface_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for inbound interface (for deletion)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "inbound-interface"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "inbound-interface"]
-
-    def get_rule_outbound_interface(self, chain: str, rule_number: int, interface: str, is_custom: bool = False) -> List[str]:
-        """Get command path for setting outbound interface."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "outbound-interface", "name", interface]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "outbound-interface", "name", interface]
-
-    def get_rule_outbound_interface_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for outbound interface (for deletion)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "outbound-interface"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "outbound-interface"]
-
-    # ========================================================================
-    # Rule Properties - Packet Modifications
-    # ========================================================================
-
-    def get_rule_set_dscp(self, chain: str, rule_number: int, dscp: str, is_custom: bool = False) -> List[str]:
-        """Get command path for setting DSCP value."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "set", "dscp", dscp]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "set", "dscp", dscp]
-
-    def get_rule_set_dscp_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for DSCP (for deletion)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "set", "dscp"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "set", "dscp"]
-
-    def get_rule_set_mark(self, chain: str, rule_number: int, mark: str, is_custom: bool = False) -> List[str]:
-        """Get command path for setting packet mark."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "set", "mark", mark]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "set", "mark", mark]
-
-    def get_rule_set_mark_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for packet mark (for deletion)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "set", "mark"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "set", "mark"]
-
-    def get_rule_set_ttl(self, chain: str, rule_number: int, ttl: str, is_custom: bool = False) -> List[str]:
-        """Get command path for setting TTL value."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "set", self.hop_leaf, ttl]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "set", self.hop_leaf, ttl]
-
-    def get_rule_set_ttl_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for TTL (for deletion)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "set", self.hop_leaf]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "set", self.hop_leaf]
-
-    # ========================================================================
-    # Rule Properties - TCP Flags
-    # ========================================================================
-
-    def get_rule_tcp_flags(self, chain: str, rule_number: int, flag: str, is_custom: bool = False) -> List[str]:
-        """Get command path for setting TCP flags.
-
-        Flag can be either:
-        - A simple flag name: "syn", "ack", etc.
-        - An inverted flag: "not syn", "not ack", etc.
-
-        VyOS expects: set firewall ipv4 forward filter rule 100 tcp flags [not] <flag>
-        """
-        flag_parts = flag.split()
-        names = self.tcp_flag_names()
-        valid = (len(flag_parts) == 1 and flag_parts[0] in names) or (
-            len(flag_parts) == 2 and flag_parts[0] == "not" and flag_parts[1] in names
+    def base_chains(self) -> Mapping[str, Tuple[str, ...]]:
+        """Base chain name -> its CLI path below the family."""
+        return _BASE_CHAINS
+
+    def _rule_nodes(self) -> FrozenSet[str]:
+        """Rule nodes of this family on some chain of this version."""
+        return _RULE_NODES | {
+            node
+            for leaf, children in ((self.hop_leaf, ("eq", "gt", "lt")), (self.icmp_leaf, ("code", "type", "type-name")))
+            for node in (leaf, *(f"{leaf} {child}" for child in children))
+        }
+
+    def _absent_rule_nodes(self, chain: str) -> FrozenSet[str]:
+        """Rule nodes ``chain`` lacks; an entry covers everything below it."""
+        return _CHAIN_ABSENT[chain]
+
+    def rule_nodes(self, chain: str) -> FrozenSet[str]:
+        """Rule nodes of a base chain, or of the custom chains (``NAMED_CHAIN``)."""
+        absent = self._absent_rule_nodes(chain)
+        return frozenset(
+            node
+            for node in self._rule_nodes()
+            if not any(node == entry or node.startswith(f"{entry} ") for entry in absent)
         )
-        if not valid:
-            raise ValueError(f"firewall tcp flag {flag!r} is not a flag or 'not <flag>'")
 
-        if is_custom:
-            base_path = ["firewall", self.family, "name", chain, "rule", str(rule_number), "tcp", "flags"]
-        else:
-            base_path = ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "tcp", "flags"]
-
-        return base_path + flag_parts
-
-    def get_rule_tcp_flags_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for TCP flags (for deletion)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "tcp", "flags"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "tcp", "flags"]
+    def chain_nodes(self, chain: str) -> FrozenSet[str]:
+        """Nodes of the chain itself, beside its rules."""
+        return _CHAIN_NODES | {"default-jump-target"} if chain == NAMED_CHAIN else _CHAIN_NODES
 
     # ========================================================================
-    # Rule Properties - ICMP
+    # Value lists and bounds
     # ========================================================================
 
-    def get_rule_icmp_type_name(self, chain: str, rule_number: int, icmp_type: str, is_custom: bool = False) -> List[str]:
-        """Get command path for setting ICMP type name."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), self.icmp_leaf, "type-name", icmp_type]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), self.icmp_leaf, "type-name", icmp_type]
+    def action_values(self, chain: str) -> Tuple[str, ...]:
+        """Rule actions that commit on the chain.
 
-    def get_rule_icmp_type_name_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for ICMP type name (for deletion)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), self.icmp_leaf, "type-name"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), self.icmp_leaf, "type-name"]
+        ``offload`` needs its target leaf. The output chain has the ``synproxy``
+        nodes, but both labs refuse the action there at commit.
+        """
+        refused = set() if "offload-target" in self.rule_nodes(chain) else {"offload"}
+        if chain == "output":
+            refused.add("synproxy")
+        return tuple(action for action in _ACTIONS if action not in refused)
 
-    # ========================================================================
-    # Rule Properties - Jump Target
-    # ========================================================================
+    def default_action_values(self, chain: str) -> Tuple[str, ...]:
+        return _NAMED_DEFAULT_ACTIONS if chain == NAMED_CHAIN else _BASE_DEFAULT_ACTIONS
 
-    def get_rule_jump_target(self, chain: str, rule_number: int, target: str, is_custom: bool = False) -> List[str]:
-        """Get command path for setting jump target."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "jump-target", target]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "jump-target", target]
+    def rule_values(self) -> Dict[str, Tuple[str, ...]]:
+        """Values of each rule leaf with a fixed set, keyed by node."""
+        return {
+            "connection-status nat": ("destination", "source"),
+            "conntrack-helper": ("ftp", "h323", "pptp", "nfs", "sip", "tftp", "sqlnet"),
+            f"{self.icmp_leaf} type-name": _ICMP_TYPE_NAMES[self.family],
+            "log-options level": ("emerg", "alert", "crit", "err", "warn", "notice", "info", "debug"),
+            "packet-type": ("broadcast", "host", "multicast", "other"),
+            "queue-options": ("bypass", "fanout"),
+            "recent time": ("second", "minute", "hour"),
+            "source geoip country-code": COUNTRY_CODES,
+            "destination geoip country-code": COUNTRY_CODES,
+        }
 
-    def get_rule_jump_target_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for jump target (for deletion)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "jump-target"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "jump-target"]
+    def protocol_values(self) -> Tuple[str, ...]:
+        """Protocol names to offer. The leaf also takes a number, and a name behind ``!``.
 
-    # ========================================================================
-    # Rule Properties - Offload Target (Flowtables)
-    # ========================================================================
+        ``icmpv6`` is not in the completion list, but both labs take it. Each
+        family refuses the other one's ICMP name at commit.
+        """
+        other = ("ipv6-icmp",) if self.family == "ipv4" else ("icmp",)
+        extra = () if self.family == "ipv4" else ("icmpv6",)
+        return (*PROTOCOL_KEYWORDS, *extra, *(name for name in IP_PROTOCOLS if name not in other))
 
-    def get_rule_offload_target(self, chain: str, rule_number: int, target: str, is_custom: bool = False) -> List[str]:
-        """Get command path for setting offload target (flowtable)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "offload-target", target]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "offload-target", target]
+    def port_protocols(self) -> Tuple[str, ...]:
+        """Protocols a rule must match before it can match a port."""
+        return ("tcp", "udp", "tcp_udp")
 
-    def get_rule_offload_target_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for offload target (for deletion)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "offload-target"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "offload-target"]
+    def tcp_protocols(self) -> Tuple[str, ...]:
+        """Protocols that let a rule match TCP flags or run a SYN proxy."""
+        return ("tcp",)
 
-    # ========================================================================
-    # Base Chain - Description and Default Log
-    # ========================================================================
+    def icmp_protocols(self) -> Tuple[str, ...]:
+        """Protocols that carry the family's ICMP match, by name and number."""
+        return ("icmp", "1") if self.family == "ipv4" else ("icmpv6", "ipv6-icmp", "58")
 
-    def get_base_chain_description(self, chain: str, description: str) -> List[str]:
-        """Get command path for setting base chain description."""
-        return ["firewall", self.family, *self._base_chain_parts(chain), "description", description]
+    def gre_protocols(self) -> Tuple[str, ...]:
+        """Protocols that let a rule match GRE leaves (1.5 has them)."""
+        return ()
 
-    def get_base_chain_description_path(self, chain: str) -> List[str]:
-        """Get command path for base chain description (for deletion)."""
-        return ["firewall", self.family, *self._base_chain_parts(chain), "description"]
-
-    def get_base_chain_default_log(self, chain: str) -> List[str]:
-        """Get command path for enabling default logging on base chain."""
-        return ["firewall", self.family, *self._base_chain_parts(chain), "default-log"]
-
-    def get_base_chain_default_log_path(self, chain: str) -> List[str]:
-        """Get command path for base chain default log (for deletion)."""
-        return ["firewall", self.family, *self._base_chain_parts(chain), "default-log"]
-
-    # ========================================================================
-    # Custom Chain - Default Log and Default Jump Target
-    # ========================================================================
-
-    def get_custom_chain_default_log(self, chain_name: str) -> List[str]:
-        """Get command path for enabling default logging on custom chain."""
-        return ["firewall", self.family, "name", chain_name, "default-log"]
-
-    def get_custom_chain_default_log_path(self, chain_name: str) -> List[str]:
-        """Get command path for custom chain default log (for deletion)."""
-        return ["firewall", self.family, "name", chain_name, "default-log"]
-
-    def get_custom_chain_default_jump_target(self, chain_name: str, target: str) -> List[str]:
-        """Get command path for setting custom chain default jump target."""
-        return ["firewall", self.family, "name", chain_name, "default-jump-target", target]
-
-    def get_custom_chain_default_jump_target_path(self, chain_name: str) -> List[str]:
-        """Get command path for custom chain default jump target (for deletion)."""
-        return ["firewall", self.family, "name", chain_name, "default-jump-target"]
+    def ranges(self) -> Dict[str, Mapping[str, int]]:
+        """Bounds of each numeric rule leaf, keyed by node."""
+        byte = {"min": 0, "max": 255}
+        return {
+            **_RANGES,
+            **{f"{self.hop_leaf} {child}": byte for child in ("eq", "gt", "lt")},
+            **{f"{self.icmp_leaf} {child}": byte for child in ("code", "type")},
+        }
 
     # ========================================================================
-    # Rule Properties - Connection Mark (match)
+    # Paths
     # ========================================================================
 
-    def get_rule_connection_mark(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> List[str]:
-        """Get command path for setting connection mark match."""
+    def chain_key(self, chain: str, is_custom: bool) -> str:
+        """Key of a chain in the per-chain tables; ValueError for an unknown base chain."""
         if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "connection-mark", value]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "connection-mark", value]
+            return NAMED_CHAIN
+        if chain not in self.base_chains():
+            raise ValueError(f"firewall {self.family} base chain {chain} does not exist")
+        return chain
 
-    def get_rule_connection_mark_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for connection mark (for deletion)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "connection-mark"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "connection-mark"]
+    def _chain_base(self, chain: str, is_custom: bool) -> List[str]:
+        if not is_custom:
+            return ["firewall", self.family, *self.base_chains()[self.chain_key(chain, False)]]
+        if not re.fullmatch(CHAIN_NAME_PATTERN, chain, re.ASCII):
+            raise ValueError(f"'{chain}' is not a valid firewall chain name")
+        return ["firewall", self.family, "name", chain]
 
-    # ========================================================================
-    # Rule Properties - Connection Status
-    # ========================================================================
+    def chain_path(self, chain: str, is_custom: bool, node: str = "", *value: str) -> List[str]:
+        """Path of a chain, or of one of its own nodes."""
+        base = self._chain_base(chain, is_custom)
+        if not node:
+            return base
+        if node not in self.chain_nodes(self.chain_key(chain, is_custom)):
+            raise ValueError(f"firewall {self.family} chain {chain} has no {node} on this device")
+        return [*base, node, *value]
 
-    def get_rule_connection_status_nat(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> List[str]:
-        """Get command path for setting connection status NAT match."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "connection-status", "nat", value]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "connection-status", "nat", value]
-
-    def get_rule_connection_status_nat_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for connection status NAT (for deletion)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "connection-status", "nat"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "connection-status", "nat"]
-
-    # ========================================================================
-    # Rule Properties - Conntrack Helper
-    # ========================================================================
-
-    def get_rule_conntrack_helper(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> List[str]:
-        """Get command path for setting conntrack helper match."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "conntrack-helper", value]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "conntrack-helper", value]
-
-    def get_rule_conntrack_helper_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for conntrack helper (for deletion)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "conntrack-helper"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "conntrack-helper"]
+    def rule_path(self, chain: str, rule_number: int, is_custom: bool, node: str = "", *value: str) -> List[str]:
+        """Path of a rule, or of a node below it (space-joined, as in ``rule_nodes``)."""
+        base = [*self._chain_base(chain, is_custom), "rule", str(rule_number)]
+        if not node:
+            return base
+        if node not in self.rule_nodes(self.chain_key(chain, is_custom)):
+            raise ValueError(f"firewall {self.family} chain {chain} has no rule {node} on this device")
+        return [*base, *node.split(" "), *value]
 
     # ========================================================================
-    # Rule Properties - DSCP Match
+    # Config read
     # ========================================================================
 
-    def get_rule_dscp(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> List[str]:
-        """Get command path for setting DSCP match value."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "dscp", value]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "dscp", value]
+    def parse_config(self, full_config: Dict[str, Any]) -> Dict[str, Any]:
+        from .family_config_parse import parse_config as parse_family_config
 
-    def get_rule_dscp_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for DSCP match (for deletion)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "dscp"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "dscp"]
+        return parse_family_config(self, full_config)
 
-    # ========================================================================
-    # Rule Properties - DSCP Exclude
-    # ========================================================================
+    def rule_trees(self, full_config: Dict[str, Any], chain: str, is_custom: bool) -> Dict[int, Any]:
+        """Raw rule subtrees of one chain keyed by number (reorder)."""
+        from .family_config_parse import rule_trees
 
-    def get_rule_dscp_exclude(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> List[str]:
-        """Get command path for setting DSCP exclude match value."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "dscp-exclude", value]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "dscp-exclude", value]
+        return rule_trees(full_config, self.chain_path(chain, is_custom))
 
-    def get_rule_dscp_exclude_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for DSCP exclude match (for deletion)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "dscp-exclude"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "dscp-exclude"]
-
-    # ========================================================================
-    # Rule Properties - Fragment
-    # ========================================================================
-
-    def get_rule_fragment_match_frag(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for enabling fragment match-frag."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "fragment", "match-frag"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "fragment", "match-frag"]
-
-    def get_rule_fragment_match_frag_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for fragment match-frag (for deletion)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "fragment", "match-frag"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "fragment", "match-frag"]
-
-    def get_rule_fragment_match_non_frag(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for enabling fragment match-non-frag."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "fragment", "match-non-frag"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "fragment", "match-non-frag"]
-
-    def get_rule_fragment_match_non_frag_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for fragment match-non-frag (for deletion)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "fragment", "match-non-frag"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "fragment", "match-non-frag"]
-
-    def get_rule_fragment_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for fragment node (for deletion of entire fragment section)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "fragment"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "fragment"]
-
-    # ========================================================================
-    # Rule Properties - ICMP Code and Type (numeric)
-    # ========================================================================
-
-    def get_rule_icmp_code(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> List[str]:
-        """Get command path for setting ICMP code."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), self.icmp_leaf, "code", value]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), self.icmp_leaf, "code", value]
-
-    def get_rule_icmp_code_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for ICMP code (for deletion)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), self.icmp_leaf, "code"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), self.icmp_leaf, "code"]
-
-    def get_rule_icmp_type(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> List[str]:
-        """Get command path for setting ICMP type (numeric)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), self.icmp_leaf, "type", value]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), self.icmp_leaf, "type", value]
-
-    def get_rule_icmp_type_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for ICMP type (for deletion)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), self.icmp_leaf, "type"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), self.icmp_leaf, "type"]
-
-    # ========================================================================
-    # Rule Properties - Interface Group (inbound/outbound)
-    # ========================================================================
-
-    def get_rule_inbound_interface_group(self, chain: str, rule_number: int, group_name: str, is_custom: bool = False) -> List[str]:
-        """Get command path for setting inbound interface group."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "inbound-interface", "group", group_name]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "inbound-interface", "group", group_name]
-
-    def get_rule_inbound_interface_group_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for inbound interface group (for deletion)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "inbound-interface", "group"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "inbound-interface", "group"]
-
-    def get_rule_outbound_interface_group(self, chain: str, rule_number: int, group_name: str, is_custom: bool = False) -> List[str]:
-        """Get command path for setting outbound interface group."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "outbound-interface", "group", group_name]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "outbound-interface", "group", group_name]
-
-    def get_rule_outbound_interface_group_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for outbound interface group (for deletion)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "outbound-interface", "group"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "outbound-interface", "group"]
-
-    # ========================================================================
-    # Rule Properties - Limit
-    # ========================================================================
-
-    def get_rule_limit_rate(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> List[str]:
-        """Get command path for setting rate limit."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "limit", "rate", value]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "limit", "rate", value]
-
-    def get_rule_limit_rate_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for rate limit (for deletion)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "limit", "rate"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "limit", "rate"]
-
-    def get_rule_limit_burst(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> List[str]:
-        """Get command path for setting limit burst."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "limit", "burst", value]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "limit", "burst", value]
-
-    def get_rule_limit_burst_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for limit burst (for deletion)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "limit", "burst"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "limit", "burst"]
-
-    def get_rule_limit_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for limit node (for deletion of entire limit section)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "limit"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "limit"]
-
-    # ========================================================================
-    # Rule Properties - Log Options
-    # ========================================================================
-
-    def get_rule_log_options_group(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> List[str]:
-        """Get command path for setting log options group."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "log-options", "group", value]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "log-options", "group", value]
-
-    def get_rule_log_options_group_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for log options group (for deletion)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "log-options", "group"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "log-options", "group"]
-
-    def get_rule_log_options_level(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> List[str]:
-        """Get command path for setting log options level."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "log-options", "level", value]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "log-options", "level", value]
-
-    def get_rule_log_options_level_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for log options level (for deletion)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "log-options", "level"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "log-options", "level"]
-
-    def get_rule_log_options_queue_threshold(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> List[str]:
-        """Get command path for setting log options queue threshold."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "log-options", "queue-threshold", value]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "log-options", "queue-threshold", value]
-
-    def get_rule_log_options_queue_threshold_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for log options queue threshold (for deletion)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "log-options", "queue-threshold"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "log-options", "queue-threshold"]
-
-    def get_rule_log_options_snapshot_length(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> List[str]:
-        """Get command path for setting log options snapshot length."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "log-options", "snapshot-length", value]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "log-options", "snapshot-length", value]
-
-    def get_rule_log_options_snapshot_length_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for log options snapshot length (for deletion)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "log-options", "snapshot-length"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "log-options", "snapshot-length"]
-
-    def get_rule_log_options_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for log-options node (for deletion of entire log-options section)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "log-options"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "log-options"]
-
-    # ========================================================================
-    # Rule Properties - Mark (match)
-    # ========================================================================
-
-    def get_rule_mark(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> List[str]:
-        """Get command path for setting mark match value."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "mark", value]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "mark", value]
-
-    def get_rule_mark_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for mark match (for deletion)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "mark"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "mark"]
-
-    # ========================================================================
-    # Rule Properties - Packet Length
-    # ========================================================================
-
-    def get_rule_packet_length(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> List[str]:
-        """Get command path for setting packet length match."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "packet-length", value]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "packet-length", value]
-
-    def get_rule_packet_length_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for packet length (for deletion)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "packet-length"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "packet-length"]
-
-    # ========================================================================
-    # Rule Properties - Packet Length Exclude
-    # ========================================================================
-
-    def get_rule_packet_length_exclude(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> List[str]:
-        """Get command path for setting packet length exclude match."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "packet-length-exclude", value]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "packet-length-exclude", value]
-
-    def get_rule_packet_length_exclude_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for packet length exclude (for deletion)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "packet-length-exclude"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "packet-length-exclude"]
-
-    # ========================================================================
-    # Rule Properties - Packet Type
-    # ========================================================================
-
-    def get_rule_packet_type(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> List[str]:
-        """Get command path for setting packet type match."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "packet-type", value]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "packet-type", value]
-
-    def get_rule_packet_type_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for packet type (for deletion)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "packet-type"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "packet-type"]
-
-    # ========================================================================
-    # Rule Properties - Queue
-    # ========================================================================
-
-    def get_rule_queue(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> List[str]:
-        """Get command path for setting queue target."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "queue", value]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "queue", value]
-
-    def get_rule_queue_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for queue (for deletion)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "queue"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "queue"]
-
-    # ========================================================================
-    # Rule Properties - Queue Options
-    # ========================================================================
-
-    def get_rule_queue_options(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> List[str]:
-        """Get command path for setting queue options."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "queue-options", value]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "queue-options", value]
-
-    def get_rule_queue_options_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for queue options (for deletion)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "queue-options"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "queue-options"]
-
-    # ========================================================================
-    # Rule Properties - Recent
-    # ========================================================================
-
-    def get_rule_recent_count(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> List[str]:
-        """Get command path for setting recent count."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "recent", "count", value]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "recent", "count", value]
-
-    def get_rule_recent_count_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for recent count (for deletion)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "recent", "count"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "recent", "count"]
-
-    def get_rule_recent_time(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> List[str]:
-        """Get command path for setting recent time."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "recent", "time", value]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "recent", "time", value]
-
-    def get_rule_recent_time_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for recent time (for deletion)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "recent", "time"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "recent", "time"]
-
-    def get_rule_recent_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for recent node (for deletion of entire recent section)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "recent"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "recent"]
-
-    # ========================================================================
-    # Rule Properties - Source FQDN and Address Mask
-    # ========================================================================
-
-    def get_rule_source_fqdn(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> List[str]:
-        """Get command path for setting source FQDN."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "source", "fqdn", value]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "source", "fqdn", value]
-
-    def get_rule_source_fqdn_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for source FQDN (for deletion)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "source", "fqdn"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "source", "fqdn"]
-
-    def get_rule_source_address_mask(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> List[str]:
-        """Get command path for setting source address mask."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "source", "address-mask", value]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "source", "address-mask", value]
-
-    def get_rule_source_address_mask_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for source address mask (for deletion)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "source", "address-mask"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "source", "address-mask"]
-
-    # ========================================================================
-    # Rule Properties - Destination FQDN, Address Mask, and MAC Address
-    # ========================================================================
-
-    def get_rule_destination_fqdn(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> List[str]:
-        """Get command path for setting destination FQDN."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "destination", "fqdn", value]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "destination", "fqdn", value]
-
-    def get_rule_destination_fqdn_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for destination FQDN (for deletion)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "destination", "fqdn"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "destination", "fqdn"]
-
-    def get_rule_destination_address_mask(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> List[str]:
-        """Get command path for setting destination address mask."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "destination", "address-mask", value]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "destination", "address-mask", value]
-
-    def get_rule_destination_address_mask_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for destination address mask (for deletion)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "destination", "address-mask"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "destination", "address-mask"]
-
-    def get_rule_destination_mac_address(self, chain: str, rule_number: int, mac: str, is_custom: bool = False) -> List[str]:
-        """Get command path for setting destination MAC address."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "destination", "mac-address", mac]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "destination", "mac-address", mac]
-
-    def get_rule_destination_mac_address_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for destination MAC address (for deletion)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "destination", "mac-address"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "destination", "mac-address"]
-
-    # ========================================================================
-    # Rule Properties - Dynamic Address Group (source and destination)
-    # ========================================================================
-
-    def get_rule_source_group_dynamic_address(self, chain: str, rule_number: int, group_name: str, is_custom: bool = False) -> List[str]:
-        """Get command path for setting source dynamic address group."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "source", "group", "dynamic-address-group", group_name]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "source", "group", "dynamic-address-group", group_name]
-
-    def get_rule_source_group_dynamic_address_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for source dynamic address group (for deletion)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "source", "group", "dynamic-address-group"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "source", "group", "dynamic-address-group"]
-
-    def get_rule_destination_group_dynamic_address(self, chain: str, rule_number: int, group_name: str, is_custom: bool = False) -> List[str]:
-        """Get command path for setting destination dynamic address group."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "destination", "group", "dynamic-address-group", group_name]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "destination", "group", "dynamic-address-group", group_name]
-
-    def get_rule_destination_group_dynamic_address_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for destination dynamic address group (for deletion)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "destination", "group", "dynamic-address-group"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "destination", "group", "dynamic-address-group"]
-
-    # ========================================================================
-    # Rule Properties - Synproxy
-    # ========================================================================
-
-    def get_rule_synproxy_tcp_mss(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> List[str]:
-        """Get command path for setting synproxy TCP MSS."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "synproxy", "tcp", "mss", value]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "synproxy", "tcp", "mss", value]
-
-    def get_rule_synproxy_tcp_mss_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for synproxy TCP MSS (for deletion)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "synproxy", "tcp", "mss"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "synproxy", "tcp", "mss"]
-
-    def get_rule_synproxy_tcp_window_scale(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> List[str]:
-        """Get command path for setting synproxy TCP window scale."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "synproxy", "tcp", "window-scale", value]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "synproxy", "tcp", "window-scale", value]
-
-    def get_rule_synproxy_tcp_window_scale_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for synproxy TCP window scale (for deletion)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "synproxy", "tcp", "window-scale"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "synproxy", "tcp", "window-scale"]
-
-    def get_rule_synproxy_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for synproxy node (for deletion of entire synproxy section)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "synproxy"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "synproxy"]
-
-    # ========================================================================
-    # Rule Properties - TCP MSS (match)
-    # ========================================================================
-
-    def get_rule_tcp_mss(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> List[str]:
-        """Get command path for setting TCP MSS match value."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "tcp", "mss", value]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "tcp", "mss", value]
-
-    def get_rule_tcp_mss_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for TCP MSS match (for deletion)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "tcp", "mss"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "tcp", "mss"]
-
-    # ========================================================================
-    # Rule Properties - Time
-    # ========================================================================
-
-    def get_rule_time_startdate(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> List[str]:
-        """Get command path for setting time start date."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "time", "startdate", value]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "time", "startdate", value]
-
-    def get_rule_time_startdate_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for time start date (for deletion)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "time", "startdate"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "time", "startdate"]
-
-    def get_rule_time_starttime(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> List[str]:
-        """Get command path for setting time start time."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "time", "starttime", value]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "time", "starttime", value]
-
-    def get_rule_time_starttime_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for time start time (for deletion)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "time", "starttime"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "time", "starttime"]
-
-    def get_rule_time_stopdate(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> List[str]:
-        """Get command path for setting time stop date."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "time", "stopdate", value]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "time", "stopdate", value]
-
-    def get_rule_time_stopdate_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for time stop date (for deletion)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "time", "stopdate"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "time", "stopdate"]
-
-    def get_rule_time_stoptime(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> List[str]:
-        """Get command path for setting time stop time."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "time", "stoptime", value]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "time", "stoptime", value]
-
-    def get_rule_time_stoptime_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for time stop time (for deletion)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "time", "stoptime"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "time", "stoptime"]
-
-    def get_rule_time_weekdays(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> List[str]:
-        """Get command path for setting time weekdays."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "time", "weekdays", value]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "time", "weekdays", value]
-
-    def get_rule_time_weekdays_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for time weekdays (for deletion)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "time", "weekdays"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "time", "weekdays"]
-
-    def get_rule_time_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for time node (for deletion of entire time section)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "time"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "time"]
-
-    # ========================================================================
-    # Rule Properties - TTL Match (eq/gt/lt)
-    # ========================================================================
-
-    def get_rule_ttl_eq(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> List[str]:
-        """Get command path for setting TTL equal match."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), self.hop_leaf, "eq", value]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), self.hop_leaf, "eq", value]
-
-    def get_rule_ttl_eq_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for TTL equal match (for deletion)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), self.hop_leaf, "eq"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), self.hop_leaf, "eq"]
-
-    def get_rule_ttl_gt(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> List[str]:
-        """Get command path for setting TTL greater-than match."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), self.hop_leaf, "gt", value]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), self.hop_leaf, "gt", value]
-
-    def get_rule_ttl_gt_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for TTL greater-than match (for deletion)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), self.hop_leaf, "gt"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), self.hop_leaf, "gt"]
-
-    def get_rule_ttl_lt(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> List[str]:
-        """Get command path for setting TTL less-than match."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), self.hop_leaf, "lt", value]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), self.hop_leaf, "lt", value]
-
-    def get_rule_ttl_lt_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for TTL less-than match (for deletion)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), self.hop_leaf, "lt"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), self.hop_leaf, "lt"]
-
-    def get_rule_ttl_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for TTL node (for deletion of entire TTL section)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), self.hop_leaf]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), self.hop_leaf]
-
-    # ========================================================================
-    # Rule Properties - Add Address to Group
-    # ========================================================================
-
-    def get_rule_add_address_to_group_src_group(self, chain: str, rule_number: int, group_name: str, is_custom: bool = False) -> List[str]:
-        """Get command path for setting add-address-to-group source address group."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "add-address-to-group", "source-address", "address-group", group_name]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "add-address-to-group", "source-address", "address-group", group_name]
-
-    def get_rule_add_address_to_group_src_group_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for add-address-to-group source address group (for deletion)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "add-address-to-group", "source-address", "address-group"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "add-address-to-group", "source-address", "address-group"]
-
-    def get_rule_add_address_to_group_src_timeout(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> List[str]:
-        """Get command path for setting add-address-to-group source address timeout."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "add-address-to-group", "source-address", "timeout", value]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "add-address-to-group", "source-address", "timeout", value]
-
-    def get_rule_add_address_to_group_src_timeout_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for add-address-to-group source address timeout (for deletion)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "add-address-to-group", "source-address", "timeout"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "add-address-to-group", "source-address", "timeout"]
-
-    def get_rule_add_address_to_group_src_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for add-address-to-group source-address node (for deletion)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "add-address-to-group", "source-address"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "add-address-to-group", "source-address"]
-
-    def get_rule_add_address_to_group_dst_group(self, chain: str, rule_number: int, group_name: str, is_custom: bool = False) -> List[str]:
-        """Get command path for setting add-address-to-group destination address group."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "add-address-to-group", "destination-address", "address-group", group_name]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "add-address-to-group", "destination-address", "address-group", group_name]
-
-    def get_rule_add_address_to_group_dst_group_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for add-address-to-group destination address group (for deletion)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "add-address-to-group", "destination-address", "address-group"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "add-address-to-group", "destination-address", "address-group"]
-
-    def get_rule_add_address_to_group_dst_timeout(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> List[str]:
-        """Get command path for setting add-address-to-group destination address timeout."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "add-address-to-group", "destination-address", "timeout", value]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "add-address-to-group", "destination-address", "timeout", value]
-
-    def get_rule_add_address_to_group_dst_timeout_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for add-address-to-group destination address timeout (for deletion)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "add-address-to-group", "destination-address", "timeout"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "add-address-to-group", "destination-address", "timeout"]
-
-    def get_rule_add_address_to_group_dst_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for add-address-to-group destination-address node (for deletion)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "add-address-to-group", "destination-address"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "add-address-to-group", "destination-address"]
-
-    def get_rule_add_address_to_group_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for add-address-to-group node (for deletion of entire section)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "add-address-to-group"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "add-address-to-group"]
-
-    # ========================================================================
-    # Rule Properties - Set Connection Mark, TCP MSS, and Set Path
-    # ========================================================================
-
-    def get_rule_set_connection_mark(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> List[str]:
-        """Get command path for setting connection mark."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "set", "connection-mark", value]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "set", "connection-mark", value]
-
-    def get_rule_set_connection_mark_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for set connection mark (for deletion)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "set", "connection-mark"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "set", "connection-mark"]
-
-    def get_rule_set_tcp_mss(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> List[str]:
-        """Get command path for setting TCP MSS value."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "set", "tcp-mss", value]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "set", "tcp-mss", value]
-
-    def get_rule_set_tcp_mss_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for set TCP MSS (for deletion)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "set", "tcp-mss"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "set", "tcp-mss"]
-
-    def get_rule_set_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get command path for set node (for deletion of entire set section)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "set"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "set"]
-
-
-    # IPv6 builders/frontends call hop-limit / icmpv6 names. Same paths.
-    def get_rule_set_hop_limit(self, chain: str, rule_number: int, ttl: str, is_custom: bool = False) -> List[str]:
-        return self.get_rule_set_ttl(chain, rule_number, ttl, is_custom)
-
-    def get_rule_set_hop_limit_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        return self.get_rule_set_ttl_path(chain, rule_number, is_custom)
-
-    def get_rule_icmpv6_type_name(self, chain: str, rule_number: int, icmp_type: str, is_custom: bool = False) -> List[str]:
-        return self.get_rule_icmp_type_name(chain, rule_number, icmp_type, is_custom)
-
-    def get_rule_icmpv6_type_name_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        return self.get_rule_icmp_type_name_path(chain, rule_number, is_custom)
-
-    def get_rule_icmpv6_code(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> List[str]:
-        return self.get_rule_icmp_code(chain, rule_number, value, is_custom)
-
-    def get_rule_icmpv6_code_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        return self.get_rule_icmp_code_path(chain, rule_number, is_custom)
-
-    def get_rule_icmpv6_type(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> List[str]:
-        return self.get_rule_icmp_type(chain, rule_number, value, is_custom)
-
-    def get_rule_icmpv6_type_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        return self.get_rule_icmp_type_path(chain, rule_number, is_custom)
-
-    def get_rule_hop_limit_eq(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> List[str]:
-        return self.get_rule_ttl_eq(chain, rule_number, value, is_custom)
-
-    def get_rule_hop_limit_eq_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        return self.get_rule_ttl_eq_path(chain, rule_number, is_custom)
-
-    def get_rule_hop_limit_gt(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> List[str]:
-        return self.get_rule_ttl_gt(chain, rule_number, value, is_custom)
-
-    def get_rule_hop_limit_gt_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        return self.get_rule_ttl_gt_path(chain, rule_number, is_custom)
-
-    def get_rule_hop_limit_lt(self, chain: str, rule_number: int, value: str, is_custom: bool = False) -> List[str]:
-        return self.get_rule_ttl_lt(chain, rule_number, value, is_custom)
-
-    def get_rule_hop_limit_lt_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        return self.get_rule_ttl_lt_path(chain, rule_number, is_custom)
-
-    def get_rule_hop_limit_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        return self.get_rule_ttl_path(chain, rule_number, is_custom)
-
-    def get_rule_ipsec_path(self, chain: str, rule_number: int, is_custom: bool = False) -> List[str]:
-        """Get path for the IPsec node (for deleting the whole node)."""
-        if is_custom:
-            return ["firewall", self.family, "name", chain, "rule", str(rule_number), "ipsec"]
-        return ["firewall", self.family, *self._base_chain_parts(chain), "rule", str(rule_number), "ipsec"]
-
+    def rule_tree_paths(self, chain: str, rule_number: int, is_custom: bool, tree: Any) -> List[List[str]]:
+        """Set paths that recreate a rule from its config subtree (reorder)."""
+        return tree_set_paths(self.rule_path(chain, rule_number, is_custom), tree)

@@ -1,5 +1,11 @@
 import { useTranslations } from "next-intl";
-import { LIMIT_RATE_UNITS, isNamedChain } from "@/lib/api/firewall-bridge-save-ops";
+import {
+  LIMIT_RATE_UNITS,
+  isNamedChain,
+  type BridgeChainProblemKey,
+  type BridgeRuleProblemKey,
+} from "@/lib/api/firewall-bridge-save-ops";
+import { isDescriptionProblem } from "@/lib/validators/description";
 
 /** Rule and default actions the catalog has a label for (`actionOptions.<action>`). */
 const ACTION_OPTIONS = ["accept", "continue", "drop", "jump", "queue", "reject", "return", "notrack"] as const;
@@ -26,6 +32,14 @@ export function useChainLabel(): (chain: string) => string {
         return t("page.chainForward");
     }
   };
+}
+
+/** Text of a save check's problem; a description's is the one every firewall screen shows. */
+export function useBridgeProblemText() {
+  const t = useTranslations("firewallBridge");
+  const td = useTranslations("firewallCommon");
+  return (key: BridgeRuleProblemKey | BridgeChainProblemKey, values?: Record<string, string | number>): string =>
+    isDescriptionProblem(key) ? td(`description.${key}`, values) : t(`problems.${key}`, values);
 }
 
 /** Day names `time weekdays` takes, in week order. */

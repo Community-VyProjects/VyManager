@@ -1,9 +1,10 @@
-"""Lab value checks shared by the policy and firewall group builders.
+"""Lab value checks shared by the policy and firewall builders.
 
 Each check raises ValueError before the op is queued, so the batch router
 answers 400 with the text instead of the device refusing the set.
 """
 
+import datetime
 import ipaddress
 import re
 import unicodedata
@@ -94,6 +95,24 @@ def number(label: str, value: str, bounds: Mapping[str, int]) -> str:
     return value
 
 
+def number_or_span(label: str, value: str, bounds: Mapping[str, int]) -> str:
+    """A number, or two joined by ``-`` with the first not above the second.
+
+    Both labs take a backwards span at set and then fail the commit.
+    """
+    ends = value.split("-")
+    try:
+        if len(ends) > 2:
+            raise ValueError
+        for end in ends:
+            number(label, end, bounds)
+    except ValueError:
+        raise ValueError(f"{label} must be a number from {bounds['min']} to {bounds['max']}, or a range") from None
+    if int(ends[0]) > int(ends[-1]):
+        raise ValueError(f"{label} must be a range whose first number is not above the last")
+    return value
+
+
 def address_or_prefix(label: str, value: str, family: Literal["ipv4", "ipv6"]) -> str:
     """An address, or a prefix with no host bits set, of one family.
 
@@ -154,17 +173,21 @@ def port_or_range(label: str, value: str) -> str:
     if _SERVICE_NAME.fullmatch(value):
         return value
     ends = value.split("-")
+    if len(ends) == 2 and all(_DECIMAL.fullmatch(end) for end in ends):
+        # Two numbers: the span check names what is wrong with them.
+        return number_or_span(label, value, PORT)
     try:
-        if len(ends) > 2:
-            raise ValueError
-        for end in ends:
-            number(label, end, PORT)
+        return number(label, value, PORT)
     except ValueError:
         raise ValueError(
             f"{label} must be a port from {PORT['min']} to {PORT['max']}, a port range or a service name"
         ) from None
-    if int(ends[0]) > int(ends[-1]):
-        raise ValueError(f"{label} must be a range whose first port is not above the last")
+
+
+def port_list(label: str, value: str) -> str:
+    """Comma-separated ports, port ranges and service names, without spaces."""
+    for entry in value.split(","):
+        port_or_range(label, entry)
     return value
 
 
@@ -217,4 +240,22 @@ def seconds_or_units(label: str, value: str, bounds: Mapping[str, int]) -> str:
             f"{label} must be from {bounds['min']} to {bounds['max']} seconds, "
             "as a number or with the units s, m, h, d and w (4h, 1d12h)"
         ) from None
+    return value
+
+
+def iso_date(label: str, value: str) -> str:
+    """A ``YYYY-MM-DD`` calendar date; the lab checks only the digits at set."""
+    try:
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value, re.ASCII):
+            raise ValueError
+        datetime.date.fromisoformat(value)
+    except ValueError:
+        raise ValueError(f"{label} must be a date such as 2026-01-31") from None
+    return value
+
+
+def clock_time(label: str, value: str) -> str:
+    """``HH:MM`` or ``HH:MM:SS``; the lab takes an hour up to 29 at set."""
+    if not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?", value, re.ASCII):
+        raise ValueError(f"{label} must be a time such as 08:30 or 08:30:00")
     return value
