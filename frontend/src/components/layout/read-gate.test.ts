@@ -176,6 +176,24 @@ const declaredBy = (source: ts.SourceFile) =>
         : [],
   );
 
+/** Every name a file declares, in any scope: variables, parameters, functions and classes (imports aside). */
+function declaredAnywhere(source: ts.SourceFile): Set<string> {
+  const names = new Set<string>();
+  const walk = (node: ts.Node) => {
+    if ((ts.isVariableDeclaration(node) || ts.isBindingElement(node) || ts.isParameter(node)) && ts.isIdentifier(node.name)) names.add(node.name.text);
+    if ((ts.isFunctionDeclaration(node) || ts.isClassDeclaration(node) || ts.isFunctionExpression(node)) && node.name) names.add(node.name.text);
+    ts.forEachChild(node, walk);
+  };
+  walk(source);
+  return names;
+}
+
+/** Whether any of these names is used as an identifier under `node`. */
+function mentions(node: ts.Node, names: string[]): boolean {
+  if (ts.isIdentifier(node) && names.includes(node.text)) return true;
+  return !!ts.forEachChild(node, (child) => mentions(child, names) || undefined);
+}
+
 /** Every source file under a directory, tests aside. */
 function sourceFiles(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -233,7 +251,8 @@ function gateProblems(text: string, page: Gated): string[] {
   const imported = importedNames(source);
   const views = page.firstLoad[1] === LOADING_OR_FAILED ? ["PageLoading", "PageLoadFailed"] : ["PageLoading"];
   if (imported.ReadGate !== "@/components/layout/ReadGate" || views.some((view) => imported[view] !== "@/components/layout/PageStates")) problems.push("shared gate");
-  if (declaredBy(source).some((name) => ["ReadGate", "PageLoading", "PageLoadFailed", "PageDenied"].includes(name))) problems.push("shared gate");
+  const declared = declaredAnywhere(source);
+  if (["ReadGate", "PageLoading", "PageLoadFailed", "PageDenied"].some((name) => declared.has(name))) problems.push("shared gate");
 
   // The file asks for no permissions of its own.
   if (permissionHooks(source).length > 0 || importsOf(source).some((from) => /(^|\/)permissions-state$/.test(from))) problems.push("permission import");
@@ -249,11 +268,18 @@ function gateProblems(text: string, page: Gated): string[] {
     return run && ts.isArrowFunction(run) && ts.isBlock(run.body) ? [[run.body.statements.map(textOf), deps]] : [];
   });
   if (!effects.some((effect) => same(effect, [page.mount, page.deps]))) problems.push("first load");
+  const screenDeclarations = screen.body.statements.filter(ts.isVariableStatement).flatMap((statement) => [...statement.declarationList.declarations]);
+  for (const call of page.mount) {
+    const loader = screenDeclarations.find((declaration) => declaration.name.getText() === /(\w+)\(/.exec(call)?.[1]);
+    // A load a reader would be kept out of is no first load: the loader never asks for the write grant.
+    if (!loader?.initializer || mentions(loader.initializer, ["hasWrite"])) problems.push("first load");
+  }
 
   // The first thing it can return is its first-load view: the gate's own spinner, before anything else shows.
   const firstReturn = screen.body.statements.find((statement) => returns(statement));
   const then = firstReturn && ts.isIfStatement(firstReturn) && ts.isBlock(firstReturn.thenStatement) ? firstReturn.thenStatement.statements : undefined;
   const shown = then && then.length === 1 ? returnedBy(then) : undefined;
+  if (!screen.body.statements.some((statement) => textOf(statement) === "const [loading, setLoading] = useState(true);")) problems.push("first-load view");
   if (!firstReturn || !ts.isIfStatement(firstReturn) || firstReturn.elseStatement || !shown) problems.push("first-load view");
   else if (!same([textOf(firstReturn.expression), textOf(shown)], page.firstLoad)) problems.push("first-load view");
 
@@ -264,6 +290,13 @@ function gateProblems(text: string, page: Gated): string[] {
     ((ts.isVariableDeclaration(node) || ts.isBindingElement(node) || ts.isParameter(node)) && ["hasWrite", "canReadGroups"].includes(node.name.getText())) ||
     !!ts.forEachChild(node, (child) => redeclared(child) || undefined);
   if (redeclared(screen.body)) problems.push("screen props");
+  const assigned = (node: ts.Node): boolean =>
+    (ts.isBinaryExpression(node) &&
+      node.operatorToken.kind >= ts.SyntaxKind.FirstAssignment &&
+      node.operatorToken.kind <= ts.SyntaxKind.LastAssignment &&
+      ["hasWrite", "canReadGroups"].includes(node.left.getText())) ||
+    !!ts.forEachChild(node, (child) => assigned(child) || undefined);
+  if (assigned(screen.body)) problems.push("screen props");
 
   // A screen of another feature that reads firewall groups does so only with the grant for them.
   const unguarded = (node: ts.Node): boolean => {
@@ -373,19 +406,20 @@ describe("the read gate", () => {
   const statements = gate.body.statements;
 
   it("is built from the hook, the decision and the views themselves, with nothing of the same name made beside it", () => {
-    const imported = importedNames(source);
-    assert.deepEqual(
-      Object.fromEntries(["usePermissions", "readAccess", "AppLayout", "PageLoading", "PageLoadFailed", "PageDenied"].map((name) => [name, imported[name]])),
-      {
-        usePermissions: "@/hooks/usePermissions",
-        readAccess: "@/hooks/permissions-state",
-        AppLayout: "@/components/layout/AppLayout",
-        PageLoading: "@/components/layout/PageStates",
-        PageLoadFailed: "@/components/layout/PageStates",
-        PageDenied: "@/components/layout/PageStates",
-      },
-    );
+    assert.deepEqual(importedNames(source), {
+      ReactNode: "react",
+      AppLayout: "@/components/layout/AppLayout",
+      PageDenied: "@/components/layout/PageStates",
+      PageLoadFailed: "@/components/layout/PageStates",
+      PageLoading: "@/components/layout/PageStates",
+      readAccess: "@/hooks/permissions-state",
+      usePermissions: "@/hooks/usePermissions",
+      FeatureGroup: "@/lib/api/user-management",
+    });
     assert.deepEqual(declaredBy(source), ["reloadPage", "ReadGate"]);
+    // Its props are its only parameter: nothing passed in can stand in for the hook or the decision.
+    assert.deepEqual(gate.parameters.map(textOf), ["{ feature, deniedText, children }: ReadGateProps"]);
+    assert.deepEqual([...declaredAnywhere(source)].sort(), ["ReadGate", "access", "canRead", "canWrite", "children", "deniedText", "error", "feature", "granted", "isLoading", "reloadPage"]);
   });
 
   it("reads the permissions once and decides with readAccess on its own feature", () => {
@@ -430,6 +464,19 @@ describe("the read gate", () => {
 
   it("shows a spinner, a failure with a retry, and the refusal under the shared title, each from the common catalog", () => {
     const { source: states } = parse(readFileSync(STATES, "utf8"));
+    assert.deepEqual(importedNames(states), {
+      Lock: "lucide-react",
+      RefreshCw: "lucide-react",
+      useTranslations: "next-intl",
+      Button: "@/components/ui/button",
+      FormErrorLine: "@/components/ui/form-error-line",
+      LoadingSpinner: "@/components/ui/loading-spinner",
+    });
+    assert.deepEqual(declaredBy(states), ["CENTERED", "PageLoading", "PageLoadFailed", "PageDenied"]);
+    assert.deepEqual(
+      functionsOf(states).map((declaration) => declaration.parameters.map(textOf)),
+      [[], ["{ message, onRetry }: { message: string | null; onRetry: () => void }"], ["{ text }: { text: string }"]],
+    );
     const view = (name: string) => {
       const declaration = functionsOf(states).find((candidate) => candidate.name?.text === name);
       assert.ok(declaration?.body, name);
