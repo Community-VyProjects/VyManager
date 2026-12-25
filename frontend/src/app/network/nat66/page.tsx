@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { useTranslations } from "next-intl";
 import { AppLayout } from "@/components/layout/AppLayout";
+import { ReadGate } from "@/components/layout/ReadGate";
 import {
   Table,
   TableBody,
@@ -45,7 +46,6 @@ import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { NAT66RuleDialog } from "@/components/network/NAT66RuleDialog";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
-import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { answeredMessage } from "@/lib/api-error";
 import { NAT66_FIRST_RULE, NAT66_RULE_RANGE, nextNAT66RuleNumber, type NAT66RuleType } from "@/lib/api/nat66-save-ops";
@@ -56,8 +56,7 @@ interface ConfirmSubject {
   number: number;
 }
 
-export default function NAT66Page() {
-  const { canRead, canWrite, isLoading: permissionsLoading } = usePermissions();
+function NAT66Screen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGroups: boolean }) {
   const t = useTranslations("nat66");
   const tc = useTranslations("common");
   const [selectedType, setSelectedType] = useState<NAT66RuleType>("source");
@@ -75,8 +74,6 @@ export default function NAT66Page() {
   const [dialogKey, setDialogKey] = useState(0);
   const [confirmSubject, setConfirmSubject] = useState<ConfirmSubject | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
-
-  const canReadGroups = canRead(FeatureGroup.FIREWALL_GROUPS);
 
   const fetchConfig = useCallback(async (refresh: boolean) => {
     try {
@@ -109,15 +106,12 @@ export default function NAT66Page() {
     return fetchConfig(true);
   };
 
-  // The groups read depends on the permissions, so the first load waits for them.
   useEffect(() => {
-    if (permissionsLoading) return;
     void fetchConfig(false);
-  }, [fetchConfig, permissionsLoading]);
+  }, [fetchConfig]);
 
   const sourceRules = config?.source_rules ?? [];
   const destinationRules = config?.destination_rules ?? [];
-  const hasWriteAccess = canWrite(FeatureGroup.NAT66);
   const groupsSupported = capabilities?.features?.groups?.supported ?? false;
   const rulesOf = (type: NAT66RuleType): (NAT66SourceRule | NAT66DestinationRule)[] =>
     type === "source" ? sourceRules : destinationRules;
@@ -132,14 +126,14 @@ export default function NAT66Page() {
   };
 
   const openRuleDialog = (rule: NAT66SourceRule | NAT66DestinationRule | null) => {
-    if (!hasWriteAccess) return;
+    if (!hasWrite) return;
     setEditingRule(rule);
     setDialogKey((key) => key + 1);
     setRuleDialogOpen(true);
   };
 
   const openConfirm = (subject: ConfirmSubject) => {
-    if (!hasWriteAccess) return;
+    if (!hasWrite) return;
     setConfirmSubject(subject);
     setConfirmOpen(true);
   };
@@ -288,33 +282,6 @@ export default function NAT66Page() {
     );
   };
 
-  // Permission checks
-  if (permissionsLoading) {
-    return (
-      <AppLayout>
-        <div className="flex h-full items-center justify-center">
-          <LoadingSpinner />
-        </div>
-      </AppLayout>
-    );
-  }
-
-  if (!canRead(FeatureGroup.NAT66)) {
-    return (
-      <AppLayout>
-        <div className="flex h-full items-center justify-center">
-          <div className="text-center max-w-md">
-            <AlertCircle className="h-12 w-12 text-destructive mx-auto mb-4" />
-            <h2 className="text-xl font-semibold mb-2">{t("page.accessDenied")}</h2>
-            <p className="text-muted-foreground">
-              {t("page.accessDeniedMessage")}
-            </p>
-          </div>
-        </div>
-      </AppLayout>
-    );
-  }
-
   return (
     <AppLayout>
       <div className="flex-1 flex flex-col h-full">
@@ -338,7 +305,7 @@ export default function NAT66Page() {
                 <RefreshCw className={cn("h-4 w-4", loading && "animate-spin")} />
                 {tc("refresh")}
               </Button>
-              {hasWriteAccess && (
+              {hasWrite && (
                 <Button
                   size="sm"
                   className="gap-2"
@@ -407,7 +374,7 @@ export default function NAT66Page() {
               <FormErrorLine message={groupsError} />
             </div>
           )}
-          {hasWriteAccess && config && nextRuleNumber === null && (
+          {hasWrite && config && nextRuleNumber === null && (
             <div className="mb-4">
               <FormErrorLine message={t("page.ruleNumbersExhausted", { min: NAT66_FIRST_RULE, max: NAT66_RULE_RANGE.max })} />
             </div>
@@ -594,7 +561,7 @@ export default function NAT66Page() {
                               </div>
                             </TableCell>
                             <TableCell>
-                              {hasWriteAccess && (
+                              {hasWrite && (
                                 <div className="flex items-center justify-end gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
                                   <Button
                                     variant="ghost"
@@ -633,7 +600,7 @@ export default function NAT66Page() {
       </div>
 
       {/* Rule Dialog: mounted for writers only, remounted on every open */}
-      {hasWriteAccess && (
+      {hasWrite && (
         <NAT66RuleDialog
           key={dialogKey}
           open={ruleDialogOpen}
@@ -653,5 +620,14 @@ export default function NAT66Page() {
         action={confirmSubject && pageConfirm(confirmSubject)}
       />
     </AppLayout>
+  );
+}
+
+export default function NAT66Page() {
+  const t = useTranslations("nat66");
+  return (
+    <ReadGate feature={FeatureGroup.NAT66} deniedText={t("page.noPermission")}>
+      {({ canRead, canWrite }) => <NAT66Screen hasWrite={canWrite(FeatureGroup.NAT66)} canReadGroups={canRead(FeatureGroup.FIREWALL_GROUPS)} />}
+    </ReadGate>
   );
 }

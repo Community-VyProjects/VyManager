@@ -1,8 +1,7 @@
 {
   "page": {
     "loadFailed": "Failed to load NAT64 configuration",
-    "accessDenied": "Access Denied",
-    "accessDeniedMessage": "You do not have permission to view NAT64 configurations. Please contact your administrator for access.",
+    "noPermission": "You do not have permission to view NAT64 configurations. Please contact your administrator for access.",
     "ruleCount": "{count, plural, one {# rule} other {# rules}}",
     "addRule": "Add Rule",
     "noRulesSidebar": "No NAT64 rules configured. Add a rule to get started.",

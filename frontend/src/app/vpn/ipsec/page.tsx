@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState, Suspense, type ReactNode } fr
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { AppLayout } from "@/components/layout/AppLayout";
+import { ReadGate } from "@/components/layout/ReadGate";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -61,7 +62,6 @@ import {
   type IPSecDeleteSubject,
 } from "@/lib/api/ipsec-save-ops";
 import { caughtMessage } from "@/lib/api-error";
-import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 import {
   IKEGroupModal,
@@ -94,14 +94,11 @@ type ModalName = "ike" | "esp" | "s2s" | "ra" | "pool" | "psk" | "ppk" | "profil
 
 const mono = (chunks: ReactNode) => <span className="font-mono font-semibold">{chunks}</span>;
 
-function IPSecPageInner() {
+function IPSecScreen({ hasWrite }: { hasWrite: boolean }) {
   const t = useTranslations("ipsec");
   const ts = useTranslations("ipsecSettings");
   const tc = useTranslations("common");
   const searchParams = useSearchParams();
-  const { canRead, canWrite, isLoading: permissionsLoading } = usePermissions();
-  const hasRead = canRead(FeatureGroup.IPSEC);
-  const hasWrite = canWrite(FeatureGroup.IPSEC);
 
   // `loading` covers the first load and Retry; `refreshing` covers the reload
   // after a save, so open dialogs stay mounted while it runs.
@@ -244,27 +241,11 @@ function IPSecPageInner() {
     (tunnelStatus?.tunnels ?? []).filter((tunnel) => (tunnel.name ?? "").startsWith(`${peerName}-tunnel-`));
 
   useEffect(() => {
-    if (!hasRead) return;
     void loadData(false);
     void loadStatus();
-  }, [hasRead, loadData, loadStatus]);
+  }, [loadData, loadStatus]);
 
   const onSuccess = () => void reload();
-
-  // While permissions load, `!config` below shows the loading spinner.
-  if (!hasRead && !permissionsLoading) {
-    return (
-      <AppLayout>
-        <div className="flex items-center justify-center h-[calc(100vh-200px)]">
-          <div className="text-center space-y-4">
-            <Lock className="h-12 w-12 text-muted-foreground mx-auto" />
-            <p className="text-lg font-medium">{t("page.accessDenied")}</p>
-            <p className="text-sm text-muted-foreground">{t("page.noPermission")}</p>
-          </div>
-        </div>
-      </AppLayout>
-    );
-  }
 
   if (!config) {
     return (
@@ -1317,6 +1298,15 @@ function EmptyState({ icon: Icon, label }: { icon: React.ComponentType<{ classNa
       <Icon className="h-12 w-12 text-muted-foreground/30 mx-auto mb-4" />
       <p className="text-muted-foreground">{label}</p>
     </div>
+  );
+}
+
+function IPSecPageInner() {
+  const t = useTranslations("ipsec");
+  return (
+    <ReadGate feature={FeatureGroup.IPSEC} deniedText={t("page.noPermission")}>
+      {({ canWrite }) => <IPSecScreen hasWrite={canWrite(FeatureGroup.IPSEC)} />}
+    </ReadGate>
   );
 }
 

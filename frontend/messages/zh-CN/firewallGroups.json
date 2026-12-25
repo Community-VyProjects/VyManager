@@ -49,7 +49,6 @@
   "page": {
     "title": "防火墙分组",
     "subtitle": "管理可在防火墙规则中使用的防火墙分组",
-    "accessDenied": "访问被拒绝",
     "noPermission": "您没有查看防火墙分组的权限。",
     "totalGroups": "分组总数",
     "addressGroups": "地址组",

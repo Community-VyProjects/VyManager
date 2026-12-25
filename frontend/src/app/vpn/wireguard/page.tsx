@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, useRef, type ReactNode } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { AppLayout } from "@/components/layout/AppLayout";
+import { ReadGate } from "@/components/layout/ReadGate";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -38,7 +39,6 @@ import {
   CheckCircle2,
   XCircle,
   ArrowDownUp,
-  Lock,
   Search,
 } from "lucide-react";
 import {
@@ -79,7 +79,6 @@ function formatHandshakeTime(
 // Import modals
 import { caughtMessage } from "@/lib/api-error";
 import { copyText } from "@/lib/clipboard";
-import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
@@ -97,14 +96,11 @@ type ConfirmSubject =
 
 const mono = (chunks: ReactNode) => <span className="font-mono font-semibold">{chunks}</span>;
 
-export default function WireGuardPage() {
+function WireGuardScreen({ hasWrite }: { hasWrite: boolean }) {
   const t = useTranslations("wireguard");
   const tc = useTranslations("common");
   const locale = useLocale();
   const problemText = useWireGuardProblemText();
-  const { canRead, canWrite, isLoading: permissionsLoading } = usePermissions();
-  const hasRead = canRead(FeatureGroup.WIREGUARD);
-  const hasWrite = canWrite(FeatureGroup.WIREGUARD);
   // State
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -188,8 +184,8 @@ export default function WireGuardPage() {
   }, [t]);
 
   useEffect(() => {
-    if (hasRead) fetchConfig();
-  }, [fetchConfig, hasRead]);
+    fetchConfig();
+  }, [fetchConfig]);
 
   // Fetch the public key of the selected interface, again after every reload
   // (an edit may have set a new private key). Only the latest request applies.
@@ -356,21 +352,6 @@ export default function WireGuardPage() {
     setCopiedKey(key);
     setTimeout(() => setCopiedKey(null), 2000);
   };
-
-  // While permissions load, `loading && !config` below shows the loading view.
-  if (!hasRead && !permissionsLoading) {
-    return (
-      <AppLayout>
-        <div className="flex items-center justify-center h-[calc(100vh-200px)]">
-          <div className="text-center space-y-4">
-            <Lock className="h-12 w-12 text-muted-foreground mx-auto" />
-            <p className="text-lg font-medium">{t("page.accessDenied")}</p>
-            <p className="text-sm text-muted-foreground">{t("page.noPermission")}</p>
-          </div>
-        </div>
-      </AppLayout>
-    );
-  }
 
   // Render loading state
   if (loading && !config) {
@@ -1082,5 +1063,14 @@ export default function WireGuardPage() {
         action={confirmSubject && pageConfirm(confirmSubject)}
       />
     </AppLayout>
+  );
+}
+
+export default function WireGuardPage() {
+  const t = useTranslations("wireguard");
+  return (
+    <ReadGate feature={FeatureGroup.WIREGUARD} deniedText={t("page.noPermission")}>
+      {({ canWrite }) => <WireGuardScreen hasWrite={canWrite(FeatureGroup.WIREGUARD)} />}
+    </ReadGate>
   );
 }

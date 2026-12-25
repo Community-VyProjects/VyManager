@@ -20,6 +20,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { AppLayout } from "@/components/layout/AppLayout";
+import { ReadGate } from "@/components/layout/ReadGate";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -46,7 +47,6 @@ import {
   X509DefaultsModal,
   type PKIViewingItem,
 } from "@/components/pki";
-import { usePermissions } from "@/hooks/usePermissions";
 import {
   pkiService,
   type PKICA,
@@ -84,13 +84,10 @@ function Dash() {
   return <span className="text-muted-foreground">—</span>;
 }
 
-function PKIPageInner() {
+function PKIScreen({ hasWrite }: { hasWrite: boolean }) {
   const t = useTranslations("pki");
   const tc = useTranslations("common");
   const searchParams = useSearchParams();
-  const { canRead, canWrite, isLoading: permissionsLoading } = usePermissions();
-  const hasRead = canRead(FeatureGroup.PKI);
-  const hasWrite = canWrite(FeatureGroup.PKI);
 
   const [config, setConfig] = useState<PKIConfigResponse | null>(null);
   const [capabilities, setCapabilities] = useState<PKICapabilities | null>(null);
@@ -149,9 +146,8 @@ function PKIPageInner() {
   );
 
   useEffect(() => {
-    if (permissionsLoading || !hasRead) return;
     void loadData(false);
-  }, [loadData, permissionsLoading, hasRead]);
+  }, [loadData]);
 
   /** Re-read from the device without swapping the page for the spinner. */
   const reload = () => {
@@ -164,21 +160,7 @@ function PKIPageInner() {
     void loadData(true);
   };
 
-  if (!hasRead && !permissionsLoading) {
-    return (
-      <AppLayout>
-        <div className="flex items-center justify-center h-full">
-          <div className="text-center space-y-4">
-            <Lock className="h-12 w-12 text-muted-foreground mx-auto" />
-            <p className="text-lg font-medium">{t("page.accessDenied")}</p>
-            <p className="text-sm text-muted-foreground">{t("page.noPermission")}</p>
-          </div>
-        </div>
-      </AppLayout>
-    );
-  }
-
-  if (loading || permissionsLoading) {
+  if (loading) {
     return (
       <AppLayout>
         <div className="flex items-center justify-center h-full">
@@ -688,6 +670,15 @@ function PKIPageInner() {
         action={confirmSubject && pageConfirm(confirmSubject)}
       />
     </AppLayout>
+  );
+}
+
+function PKIPageInner() {
+  const t = useTranslations("pki");
+  return (
+    <ReadGate feature={FeatureGroup.PKI} deniedText={t("page.noPermission")}>
+      {({ canWrite }) => <PKIScreen hasWrite={canWrite(FeatureGroup.PKI)} />}
+    </ReadGate>
   );
 }
 

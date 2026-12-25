@@ -73,8 +73,6 @@ import {
 } from "@/lib/api/pppoe-server";
 import { caughtMessage } from "@/lib/api-error";
 import { fromNamedListValue, toNamedListValue } from "@/lib/named-list-select-options";
-import { readAccess } from "@/hooks/permissions-state";
-import { usePermissions } from "@/hooks/usePermissions";
 import { useDashboardSSE } from "@/hooks/useDashboardSSE";
 import { FeatureGroup } from "@/lib/api/user-management";
 import {
@@ -199,7 +197,6 @@ function nextSessionData(previous: SessionData, response: PPPoESessionsResponse,
   return { sessions, total: response.total, counters, history };
 }
 
-/** The screen, mounted by the read gate only while the user may read PPPoE. */
 function PPPoEServerScreen({ hasWrite }: { hasWrite: boolean }) {
   const t = useTranslations("pppoeServer");
   const ts = useTranslations("pppoeServerSettings");
@@ -1822,19 +1819,11 @@ function EmptyState({ icon: Icon, label }: { icon: React.ComponentType<{ classNa
   );
 }
 
-/** Permissions decide whether the screen mounts, so it never shows what an earlier router answered. */
 function PPPoEPageInner() {
   const t = useTranslations("pppoeServer");
-  const { canRead, canWrite, isLoading, error } = usePermissions();
   return (
-    <ReadGate
-      access={readAccess(isLoading, canRead(FeatureGroup.PPPOE), error)}
-      error={error}
-      loadingLabel={t("loadingConfig")}
-      deniedTitle={t("accessDenied")}
-      deniedText={t("noPermission")}
-    >
-      <PPPoEServerScreen hasWrite={canWrite(FeatureGroup.PPPOE)} />
+    <ReadGate feature={FeatureGroup.PPPOE} deniedText={t("noPermission")}>
+      {({ canWrite }) => <PPPoEServerScreen hasWrite={canWrite(FeatureGroup.PPPOE)} />}
     </ReadGate>
   );
 }

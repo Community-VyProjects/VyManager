@@ -2872,9 +2872,8 @@ describe("source locks", () => {
     assert.equal(page.includes("onSuccess={reload}"), true);
     assert.equal(page.split("disabled={refreshing}").length >= 3, true);
     assert.equal(page.includes("canWrite(FeatureGroup.OPENVPN)"), true);
-    // The delete is the shared page confirm, and access is refused only once permissions loaded.
+    // The delete is the shared page confirm.
     assert.equal(page.includes("<PageConfirmDialog"), true);
-    assert.equal(page.includes("if (!hasRead && !permissionsLoading) {"), true);
     assert.equal(page.includes("<FormErrorLine message={error} />"), true);
   });
 

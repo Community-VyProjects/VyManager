@@ -1,6 +1,7 @@
 "use client";
 
 import { AppLayout } from "@/components/layout/AppLayout";
+import { ReadGate } from "@/components/layout/ReadGate";
 import { VrfContent } from "@/components/vrf/VrfContent";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
@@ -19,16 +20,14 @@ import {
 import { useState, useEffect, useCallback } from "react";
 import { useTranslations } from "next-intl";
 import { cn } from "@/lib/utils";
-import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { vrfService, VrfConfig, VrfCapabilities } from "@/lib/api/vrf";
 import { CreateVrfModal } from "@/components/vrf/CreateVrfModal";
 import type { ApiError } from "@/lib/types/api";
 
-export default function VRFPage() {
+function VRFScreen({ hasWrite }: { hasWrite: boolean }) {
   const t = useTranslations("vrf");
   const tc = useTranslations("common");
-  const { canRead, canWrite, isLoading: permissionsLoading } = usePermissions();
 
   const [config, setConfig] = useState<VrfConfig | null>(null);
   const [capabilities, setCapabilities] = useState<VrfCapabilities | null>(null);
@@ -65,11 +64,9 @@ export default function VRFPage() {
   }, [selectedVrf, t]);
 
   useEffect(() => {
-    if (!permissionsLoading && canRead(FeatureGroup.VRF)) {
-      loadData();
-    }
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- load once permissions settle; canRead is recreated each render in usePermissions
-  }, [permissionsLoading]);
+    loadData();
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- load once on mount; loadData is recreated when the selection changes
+  }, []);
 
   const handleToggleBindToAll = async () => {
     if (!config || bindingToAll) return;
@@ -93,33 +90,6 @@ export default function VRFPage() {
     setSelectedVrf(null);
     await loadData(true);
   };
-
-  // Permission check
-  if (permissionsLoading) {
-    return (
-      <AppLayout>
-        <div className="flex h-full items-center justify-center">
-          <LoadingSpinner />
-        </div>
-      </AppLayout>
-    );
-  }
-
-  if (!canRead(FeatureGroup.VRF)) {
-    return (
-      <AppLayout>
-        <div className="flex h-full items-center justify-center">
-          <div className="text-center max-w-md">
-            <AlertCircle className="h-12 w-12 text-destructive mx-auto mb-4" />
-            <h2 className="text-xl font-semibold mb-2">{t("page.accessDenied")}</h2>
-            <p className="text-muted-foreground">
-              {t("page.noPermission")}
-            </p>
-          </div>
-        </div>
-      </AppLayout>
-    );
-  }
 
   if (loading && !config) {
     return (
@@ -253,7 +223,7 @@ export default function VRFPage() {
             {/* Bind to All toggle */}
             <button
               onClick={handleToggleBindToAll}
-              disabled={!canWrite(FeatureGroup.VRF) || bindingToAll}
+              disabled={!hasWrite || bindingToAll}
               className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-sm hover:bg-accent/50 transition-all disabled:opacity-50"
             >
               {bindingToAll ? (
@@ -276,7 +246,7 @@ export default function VRFPage() {
             </button>
 
             {/* Create VRF button */}
-            {canWrite(FeatureGroup.VRF) && (
+            {hasWrite && (
               <Button
                 onClick={() => setCreateModalOpen(true)}
                 className="w-full"
@@ -303,7 +273,7 @@ export default function VRFPage() {
             <VrfContent
               vrf={selectedInstance}
               capabilities={capabilities}
-              canWrite={canWrite(FeatureGroup.VRF)}
+              canWrite={hasWrite}
               onRefresh={() => loadData(true)}
               onVrfDeleted={handleVrfDeleted}
             />
@@ -336,5 +306,14 @@ export default function VRFPage() {
         existingNames={config?.instances.map((v) => v.name) ?? []}
       />
     </AppLayout>
+  );
+}
+
+export default function VRFPage() {
+  const t = useTranslations("vrf");
+  return (
+    <ReadGate feature={FeatureGroup.VRF} deniedText={t("page.noPermission")}>
+      {({ canWrite }) => <VRFScreen hasWrite={canWrite(FeatureGroup.VRF)} />}
+    </ReadGate>
   );
 }

@@ -30,8 +30,7 @@
   "page": {
     "failedToLoadConfig": "Failed to load NAT configuration",
     "failedToSaveReorder": "Failed to save reordered rules",
-    "accessDenied": "Access Denied",
-    "accessDeniedMessage": "You do not have permission to view NAT configurations. Please contact your administrator for access.",
+    "noPermission": "You do not have permission to view NAT configurations. Please contact your administrator for access.",
     "natRules": "NAT Rules",
     "totalRulesCount": "{count, plural, one {# total rule} other {# total rules}}",
     "failedToLoad": "Failed to load",

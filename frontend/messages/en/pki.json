@@ -42,7 +42,6 @@
   },
   "page": {
     "failedToLoad": "Failed to load PKI configuration",
-    "accessDenied": "Access Denied",
     "noPermission": "You do not have permission to view PKI configuration.",
     "title": "PKI Management",
     "configured": "Configured",

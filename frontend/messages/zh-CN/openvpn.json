@@ -13,7 +13,6 @@
     "listSeparator": "、"
   },
   "page": {
-    "accessDenied": "拒绝访问",
     "advancedCreate": "高级创建",
     "emptyHint": "创建你的第一个 OpenVPN 隧道以开始使用。",
     "emptyTitle": "尚无 OpenVPN 接口",

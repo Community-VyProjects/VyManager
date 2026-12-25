@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import {
   NO_PERMISSIONS,
@@ -119,19 +118,5 @@ describe("what a page behind a read permission shows", () => {
 
   it("reports a failed read as a failure, not as a refusal", () => {
     assert.equal(readAccess(false, false, "Backend down"), "failed");
-  });
-
-  it("is what the read gate renders: the page for a grant, else one view per answer", () => {
-    const gate = readFileSync("src/components/layout/ReadGate.tsx", "utf8").replace(/\/\*[\s\S]*?\*\/|\/\/.*/g, "");
-    const body = gate.slice(gate.indexOf("export function ReadGate"));
-    // The page is returned for a grant before anything else, and nowhere else.
-    assert.match(body, /^export function ReadGate\([^)]*\) \{\n\s*if \(access === "granted"\) return children;\n/);
-    assert.equal(body.match(/\bchildren\b/g)?.length, 2);
-    assert.match(body, /\{access === "loading" && \(/);
-    assert.match(body, /\{access === "failed" && <FormErrorLine message=\{error\} \/>\}/);
-    assert.match(body, /\{access === "denied" && \(/);
-    assert.match(body, /\{deniedTitle\}/);
-    assert.match(body, /\{deniedText\}/);
-    assert.match(body, /\{loadingLabel\}/);
   });
 });

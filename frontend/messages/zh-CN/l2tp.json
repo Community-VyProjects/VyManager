@@ -31,7 +31,6 @@
     "ipv6Pool": "删除 IPv6 地址池失败"
   },
   "page": {
-    "accessDenied": "拒绝访问",
     "noPermission": "你没有查看 L2TP 配置的权限。",
     "loadConfigFailed": "加载 L2TP 配置失败",
     "loadingConfig": "正在加载 L2TP 配置...",

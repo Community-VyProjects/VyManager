@@ -44,8 +44,6 @@ import { cn } from "@/lib/utils";
 import { ipoeServerService, type IPoEConfigResponse, type IPoECapabilities, type IPoEInterface, type IPoEAuthMac, type IPoERadiusServer, type IPoEClientIPPool, type IPoEClientIPv6Pool } from "@/lib/api/ipoe-server";
 import { luaUsernameInUse } from "@/lib/api/ipoe-server-save-ops";
 import { caughtMessage } from "@/lib/api-error";
-import { readAccess } from "@/hooks/permissions-state";
-import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 import {
   GeneralSettingsModal,
@@ -82,7 +80,6 @@ type ModalName =
 
 const mono = (chunks: ReactNode) => <span className="font-mono font-semibold">{chunks}</span>;
 
-/** The screen, mounted by the read gate only while the user may read IPoE. */
 function IPoEServerScreen({ hasWrite }: { hasWrite: boolean }) {
   const t = useTranslations("ipoeServer");
   const tc = useTranslations("common");
@@ -1073,19 +1070,11 @@ function EmptyState({ icon: Icon, label }: { icon: React.ComponentType<{ classNa
   );
 }
 
-/** Permissions decide whether the screen mounts, so it never shows what an earlier router answered. */
 function IPoEPageInner() {
   const t = useTranslations("ipoeServer");
-  const { canRead, canWrite, isLoading, error } = usePermissions();
   return (
-    <ReadGate
-      access={readAccess(isLoading, canRead(FeatureGroup.IPOE_SERVER), error)}
-      error={error}
-      loadingLabel={t("loadingConfig")}
-      deniedTitle={t("accessDenied")}
-      deniedText={t("noPermission")}
-    >
-      <IPoEServerScreen hasWrite={canWrite(FeatureGroup.IPOE_SERVER)} />
+    <ReadGate feature={FeatureGroup.IPOE_SERVER} deniedText={t("noPermission")}>
+      {({ canWrite }) => <IPoEServerScreen hasWrite={canWrite(FeatureGroup.IPOE_SERVER)} />}
     </ReadGate>
   );
 }

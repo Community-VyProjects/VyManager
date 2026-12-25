@@ -13,7 +13,6 @@
     "listSeparator": ", "
   },
   "page": {
-    "accessDenied": "Access Denied",
     "advancedCreate": "Advanced Create",
     "emptyHint": "Create your first OpenVPN tunnel to get started.",
     "emptyTitle": "No OpenVPN interfaces yet",
