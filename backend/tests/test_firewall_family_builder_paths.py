@@ -1,6 +1,7 @@
 """Golden paths of every firewall ipv4/ipv6 builder op."""
 
 import inspect
+import re
 
 import pytest
 
@@ -448,3 +449,13 @@ def test_a_stored_value_the_set_check_refuses_can_be_deleted(op):
     builder = FirewallFamilyBatchBuilder("1.5")
     getattr(builder, op)("LAN", 10, "010", True)
     assert builder.get_operations()[0]["path"][-1] == "010"
+
+
+@pytest.mark.parametrize("op, value, text", [
+    ("set_rule_source_port", "90-80", "a range whose first number is not above the last"),
+    ("set_rule_source_port", "70000", "a port from 1 to 65535, a port range or a service name"),
+    ("set_rule_limit_rate", "0/second", "a number from 1 to 4294967295, a slash and one of: second, minute, hour, day"),
+])
+def test_a_refusal_says_what_the_leaf_takes(op, value, text):
+    with pytest.raises(ValueError, match=re.escape(text)):
+        getattr(FirewallFamilyBatchBuilder("1.5"), op)("LAN", 10, value, True)

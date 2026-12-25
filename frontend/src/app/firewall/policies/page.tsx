@@ -488,7 +488,7 @@ function FirewallPoliciesPageInner() {
   };
 
   const insertZone = (position: number) =>
-    hasWrite && barsShown && (
+    hasWrite && !busy && barsShown && (
       <SeparatorInsertZone colSpan={colSpan} onInsert={() => openSeparatorEditor(null, position)} />
     );
 

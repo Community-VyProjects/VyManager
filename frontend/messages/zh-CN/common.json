@@ -112,7 +112,7 @@
   "role": "角色",
   "optionalField": "{label}<muted>（可选）</muted>",
   "ruleDrag": {
-    "instructions": "要移动规则，请按空格键或回车键，使用方向键移动，再按空格键或回车键放下，或按 Esc 取消。",
+    "instructions": "要移动一行，请按空格键或回车键，使用方向键移动，再按空格键或回车键放下，或按 Esc 取消。",
     "start": "已拿起{item}。",
     "over": "正将{item}移到{target}上方。",
     "overNone": "正在移动{item}，不在任何行上方。",

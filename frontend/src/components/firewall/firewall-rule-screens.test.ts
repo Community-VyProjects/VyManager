@@ -152,6 +152,8 @@ describe("the policies and zones screens", () => {
   it("index both families for the search, each result opening its own chain", () => {
     const indexer = read("src/lib/search/indexers/firewall-indexer.ts");
     for (const family of ["ipv4", "ipv6"]) assert.ok(indexer.includes(`family("${family}")`), family);
+    // The generic config source would list each rule a second time.
+    assert.doesNotMatch(read("src/lib/search/config-sources.ts"), /firewall-family/);
     assert.match(indexer, /\{ section: family, chain: key \}/);
     assert.match(indexer, /\{ section: family, chain: chain\.name, custom: "1" \}/);
   });

@@ -190,7 +190,7 @@
     "rangeOrSpan": "{field}：{value} 不是 {min} 到 {max} 之间的数字或范围（a-b）",
     "dateFormat": "{field}：{value} 不是日期（YYYY-MM-DD）",
     "timeFormat": "{field}：{value} 不是时间（hh:mm 或 hh:mm:ss）",
-    "limitRateFormat": "速率限制 {value} 不是每秒、每分钟、每小时或每天的数值",
+    "limitRateFormat": "速率限制 {value} 不是每秒、每分钟、每小时或每天 {min} 到 {max} 之间的整数",
     "macFormat": "{field}：{value} 不是 MAC 地址",
     "addressFormat": "{field}：{value} 不是 IPv4 或 IPv6 地址、网络或范围（a-b）",
     "addressMaskFormat": "{field}：{value} 不是 IPv4 或 IPv6 地址",

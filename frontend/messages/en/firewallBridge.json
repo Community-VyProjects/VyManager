@@ -190,7 +190,7 @@
     "rangeOrSpan": "{field}: {value} is not a number or a range (a-b) from {min} to {max}",
     "dateFormat": "{field}: {value} is not a date (YYYY-MM-DD)",
     "timeFormat": "{field}: {value} is not a time (hh:mm or hh:mm:ss)",
-    "limitRateFormat": "Rate limit {value} is not a number per second, minute, hour or day",
+    "limitRateFormat": "Rate limit {value} is not a whole number from {min} to {max} per second, minute, hour or day",
     "macFormat": "{field}: {value} is not a MAC address",
     "addressFormat": "{field}: {value} is not an IPv4 or IPv6 address, network or range (a-b)",
     "addressMaskFormat": "{field}: {value} is not an IPv4 or IPv6 address",

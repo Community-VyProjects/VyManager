@@ -755,7 +755,7 @@ export function bridgeRuleProblem(
     const values = isList ? rule[field as BridgeListField] : [rule[field as BridgeValueField]].filter(Boolean);
     // A value the device already holds never blocks another change.
     const stored = isList
-      ? (ctx.original?.[field as BridgeListField] ?? [])
+      ? cleanList(ctx.original?.[field as BridgeListField])
       : [leafValue(ctx.original?.[field as BridgeValueField])];
     for (const item of values) {
       if (!stored.includes(item) && !rangedValueValid(field, item)) return rangeProblem(field, item);
@@ -763,7 +763,7 @@ export function bridgeRuleProblem(
   }
   const changed = (field: BridgeValueField) => rule[field] !== "" && rule[field] !== leafValue(ctx.original?.[field]);
   if (changed("limit_rate") && !isLimitRate(rule.limit_rate, LIMIT_RATE_COUNT, LIMIT_RATE_UNITS)) {
-    return { key: "limitRateFormat", field: "limit_rate", values: { value: rule.limit_rate } };
+    return { key: "limitRateFormat", field: "limit_rate", values: { value: rule.limit_rate, ...LIMIT_RATE_COUNT } };
   }
   for (const field of DATE_FIELDS) {
     if (changed(field) && !isDate(rule[field])) return { key: "dateFormat", field, values: { value: rule[field] } };

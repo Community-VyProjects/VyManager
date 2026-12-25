@@ -112,7 +112,7 @@
   "role": "Role",
   "optionalField": "{label} <muted>(optional)</muted>",
   "ruleDrag": {
-    "instructions": "To move a rule, press Space or Enter, use the arrow keys, then press Space or Enter to drop it, or Escape to cancel.",
+    "instructions": "To move a row, press Space or Enter, use the arrow keys, then press Space or Enter to drop it, or Escape to cancel.",
     "start": "Picked up {item}.",
     "over": "Moving {item} over {target}.",
     "overNone": "Moving {item}, not over a row.",

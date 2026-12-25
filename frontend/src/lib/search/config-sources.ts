@@ -1,6 +1,5 @@
 import { haService } from "@/lib/api/high-availability";
 import { firewallGlobalOptionsService } from "@/lib/api/firewall-global-options";
-import { firewallIPv6Service } from "@/lib/api/firewall-family";
 import { flowtablesService } from "@/lib/api/firewall-flowtables";
 import { accessListService } from "@/lib/api/access-list";
 import { prefixListService } from "@/lib/api/prefix-list";
@@ -148,13 +147,6 @@ export const configSources: ConfigSourceDefinition[] = [
       if (s.includes("resolver")) return { section: "dns-resolver" };
       return { section: "security-options" };
     },
-  },
-  {
-    id: "firewall-ipv6",
-    feature: "Firewall",
-    hrefBase: "/firewall/policies",
-    fetch: () => firewallIPv6Service.getConfig(),
-    hrefParams: () => ({ section: "ipv6" }),
   },
   {
     id: "firewall-flowtables",

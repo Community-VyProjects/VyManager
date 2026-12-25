@@ -704,6 +704,7 @@ describe("bridgeRuleProblem", () => {
     assert.equal(key({ connection_mark: ["!1"] }), "range");
     assert.equal(key({ ttl_eq: "1-2" }), "range");
     assert.equal(key({ limit_rate: "10/week" }), "limitRateFormat");
+    assert.deepEqual(bridgeRuleProblem(ok({ limit_rate: "0/second" }))?.values, { value: "0/second", min: 1, max: 4294967295 });
     assert.equal(key({ time_startdate: "2026-13-01" }), "dateFormat");
     assert.equal(key({ time_stoptime: "24:00" }), "timeFormat");
     assert.equal(key({ description: "é".repeat(128) }), "descriptionTooLong");
