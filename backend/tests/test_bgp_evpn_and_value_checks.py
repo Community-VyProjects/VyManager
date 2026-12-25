@@ -217,6 +217,21 @@ def test_a_stored_redistribute_table_can_be_deleted(version):
 
 
 @pytest.mark.parametrize("version", ["1.4", "1.5"])
+def test_a_stored_redistribute_table_takes_leaf_sets_in_its_spelling(version):
+    """Lab, both versions: `redistribute table 010` is its own tag and takes route-map and metric."""
+    route_map = BgpBatchBuilder(version).set_af_redistribute_table_route_map("ipv4-unicast", "010", "RM2")
+    assert route_map.get_operations()[0]["path"][-4:] == ["table", "010", "route-map", "RM2"]
+    metric = BgpBatchBuilder(version).set_af_redistribute_table_metric("ipv4-unicast", "010", "5")
+    assert metric.get_operations()[0]["path"][-4:] == ["table", "010", "metric", "5"]
+    for op in ("set_af_redistribute_table_route_map", "set_af_redistribute_table_metric"):
+        for table in ("0", "201", "x", ""):
+            with pytest.raises(ValueError, match="^redistribute table must be a number from 1 to 200$"):
+                getattr(BgpBatchBuilder(version), op)("ipv4-unicast", table, "5")
+    with pytest.raises(ValueError, match="^redistribute table must be a number from 1 to 200$"):
+        BgpBatchBuilder(version).set_af_redistribute_table("ipv4-unicast", "010")
+
+
+@pytest.mark.parametrize("version", ["1.4", "1.5"])
 def test_every_vni_path_checks_the_vni(version):
     mapper = get_bgp_mapper(version)
     for method, args in [

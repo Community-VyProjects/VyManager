@@ -1592,9 +1592,13 @@ class BgpMapper(BaseFeatureMapper):
         self._require_af_leaf(afi, "network route-map")
         return self._af(afi) + ["network", self._prefix("network", afi, prefix), "route-map", word("network route-map", value)]
 
+    def _stored_network(self, afi: str, prefix: str) -> List[str]:
+        """A network that exists, in its stored spelling."""
+        return self._af(afi) + ["network", word("network", prefix)]
+
     def get_af_network_route_map_delete(self, afi: str, prefix: str) -> List[str]:
         self._require_af_leaf(afi, "network route-map")
-        return self._af(afi) + ["network", word("network", prefix), "route-map"]
+        return self._stored_network(afi, prefix) + ["route-map"]
 
     def get_af_network_backdoor(self, afi: str, prefix: str) -> List[str]:
         self._require_af_leaf(afi, "network backdoor")
@@ -1606,7 +1610,7 @@ class BgpMapper(BaseFeatureMapper):
 
     def get_af_network_path_limit_delete(self, afi: str, prefix: str) -> List[str]:
         self._require_af_leaf(afi, "network path-limit")
-        return self._af(afi) + ["network", word("network", prefix), "path-limit"]
+        return self._stored_network(afi, prefix) + ["path-limit"]
 
     def get_af_network_label(self, afi: str, prefix: str, value: str) -> List[str]:
         self._require_af_leaf(afi, "network label")
@@ -1618,7 +1622,7 @@ class BgpMapper(BaseFeatureMapper):
 
     def get_af_network_delete(self, afi: str, prefix: str) -> List[str]:
         self._require_af_leaf(afi, "network")
-        return self._af(afi) + ["network", word("network", prefix)]
+        return self._stored_network(afi, prefix)
 
     # Aggregate address
     def get_af_aggregate_address(self, afi: str, prefix: str) -> List[str]:
@@ -1652,8 +1656,7 @@ class BgpMapper(BaseFeatureMapper):
         return self._stored_aggregate(afi, prefix) + ["route-map"]
 
     def get_af_aggregate_address_delete(self, afi: str, prefix: str) -> List[str]:
-        self._require_af_leaf(afi, "aggregate-address")
-        return self._af(afi) + ["aggregate-address", word("aggregate-address", prefix)]
+        return self._stored_aggregate(afi, prefix)
 
     # Maximum paths
     def get_af_maximum_paths_ebgp(self, afi: str, value: str) -> List[str]:
@@ -1694,15 +1697,12 @@ class BgpMapper(BaseFeatureMapper):
         return self._af(afi) + ["redistribute", "table", self._number("redistribute_table", "redistribute table", table)]
 
     def get_af_redistribute_table_metric(self, afi: str, table: str, value: str) -> List[str]:
-        self._require_redistribute_table(afi)
-        return self._af(afi) + [
-            "redistribute", "table", self._number("redistribute_table", "redistribute table", table),
+        return self.get_af_redistribute_table_delete(afi, table) + [
             "metric", self._number("redistribute_metric", "redistribute table metric", value),
         ]
 
     def get_af_redistribute_table_route_map(self, afi: str, table: str, value: str) -> List[str]:
-        self._require_redistribute_table(afi)
-        return self._af(afi) + ["redistribute", "table", self._number("redistribute_table", "redistribute table", table), "route-map", word("redistribute table route-map", value)]
+        return self.get_af_redistribute_table_delete(afi, table) + ["route-map", word("redistribute table route-map", value)]
 
     def get_af_redistribute_metric_delete(self, afi: str, protocol: str) -> List[str]:
         return self.get_af_redistribute_delete(afi, protocol) + ["metric"]

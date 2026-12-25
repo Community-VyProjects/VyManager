@@ -1586,9 +1586,10 @@ export function bgpRedistributeLeafOps(
 ): Ops {
   const table = row.protocol === "table";
   const name = table ? "af_redistribute_table" : "af_redistribute";
-  const spell = leaf === "metric" ? wholeText : text;
+  const at = `${afi},${table ? row.table : row.protocol}`;
   const ops: Ops = [];
-  leafOp(ops, `set_${name}_${leaf}`, `delete_${name}_${leaf}`, `${afi},${table ? row.table : row.protocol}`, spell(row[leaf]), spell(value));
+  if (leaf === "metric") wholeLeaf(ops, `set_${name}_metric`, `delete_${name}_metric`, at, row.metric, value);
+  else leafOp(ops, `set_${name}_route_map`, `delete_${name}_route_map`, at, text(row.route_map), text(value));
   return ops;
 }
 
