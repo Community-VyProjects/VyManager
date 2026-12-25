@@ -41,7 +41,10 @@ const allInfrastructure: {
 
 function InfrastructureScreen({ canRead }: Pick<Granted, "canRead">) {
   const t = useTranslations("routingPages");
-  const asked = useSearchParams().get("section");
+  const searchParams = useSearchParams();
+  const asked = searchParams.get("section");
+  // The whole link: a click holds until any of it changes, not only the section it names.
+  const link = searchParams.toString();
   const readsTe = canRead(FeatureGroup.TRAFFIC_ENGINEERING);
   // Whether this router has traffic engineering: asked only for a user who may read it; null until answered.
   const [teSupported, setTeSupported] = useState<boolean | null>(null);
@@ -62,16 +65,17 @@ function InfrastructureScreen({ canRead }: Pick<Granted, "canRead">) {
     };
   }, [readsTe]);
 
-  // A component the user may not read, or this router does not have, stays hidden.
+  // A component the user may not read, or this router does not have, stays hidden. The gate opened the page for
+  // one the user may read, so none is left only for a reader of traffic engineering alone on a router without it.
   const infrastructure = allInfrastructure.filter(
     (infra) => canRead(infra.permission) && (!infra.requiresCapability || teSupported === true),
   );
-  // A click picks a component until the link names another.
+  // A click picks a component until the link changes.
   const [pick, setPick] = useState<SectionPick<InfraType> | null>(null);
   // Until the router has answered, a page that would open on traffic engineering waits instead of opening elsewhere first.
   const teUnanswered = readsTe && teSupported === null;
-  const waiting = teUnanswered && (infrastructure.length === 0 || (asked === "traffic-engineering" && pick?.asked !== asked));
-  const selectedInfra = waiting ? null : shownSection(infrastructure.map((infra) => infra.id), asked, pick);
+  const waiting = teUnanswered && (infrastructure.length === 0 || (asked === "traffic-engineering" && pick?.link !== link));
+  const selectedInfra = waiting ? null : shownSection(infrastructure.map((infra) => infra.id), asked, link, pick);
 
   return (
     <AppLayout>
@@ -101,7 +105,7 @@ function InfrastructureScreen({ canRead }: Pick<Granted, "canRead">) {
                 </div>
               ) : infrastructure.length === 0 ? (
                 <div className="flex items-center justify-center py-8">
-                  <p className="text-sm text-muted-foreground">{t("infrastructure.empty")}</p>
+                  <p className="text-sm text-muted-foreground">{t("infrastructure.unsupported")}</p>
                 </div>
               ) : (
                 infrastructure.map((infra) => {
@@ -109,7 +113,7 @@ function InfrastructureScreen({ canRead }: Pick<Granted, "canRead">) {
                 return (
                   <button
                     key={infra.id}
-                    onClick={() => setPick({ asked, id: infra.id })}
+                    onClick={() => setPick({ link, id: infra.id })}
                     className={cn(
                       "w-full text-left rounded-lg px-3 py-3 transition-all",
                       selectedInfra === infra.id
@@ -168,7 +172,7 @@ function InfrastructureScreen({ canRead }: Pick<Granted, "canRead">) {
             <InProgress />
           ) : (
             <div className="flex items-center justify-center h-full">
-              <p className="text-sm text-muted-foreground">{waiting ? t("infrastructure.loading") : t("infrastructure.empty")}</p>
+              <p className="text-sm text-muted-foreground">{waiting ? t("infrastructure.loading") : t("infrastructure.unsupported")}</p>
             </div>
           )}
         </div>

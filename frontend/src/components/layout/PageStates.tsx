@@ -1,6 +1,6 @@
 "use client";
 
-import { Lock, RefreshCw } from "lucide-react";
+import { Lock, RefreshCw, Unplug } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { FormErrorLine } from "@/components/ui/form-error-line";
@@ -18,16 +18,37 @@ export function PageLoading() {
   );
 }
 
+/** The way to ask again, under a view that has nothing to show. */
+function RetryButton({ onRetry }: { onRetry: () => void }) {
+  const tc = useTranslations("common");
+  return (
+    <Button onClick={onRetry}>
+      <RefreshCw className="h-4 w-4 mr-2" /> {tc("retry")}
+    </Button>
+  );
+}
+
 /** A page whose first read failed: the message, and a way to ask again. */
 export function PageLoadFailed({ message, onRetry }: { message: string | null; onRetry: () => void }) {
-  const tc = useTranslations("common");
   return (
     <div className={CENTERED}>
       <div className="flex flex-col items-center gap-4">
         <FormErrorLine message={message} />
-        <Button onClick={onRetry}>
-          <RefreshCw className="h-4 w-4 mr-2" /> {tc("retry")}
-        </Button>
+        <RetryButton onRetry={onRetry} />
+      </div>
+    </div>
+  );
+}
+
+/** A page with no router to show: no router session exists, so nothing was refused. Says so, with a way to ask again. */
+export function PageNoSession({ onRetry }: { onRetry: () => void }) {
+  const ts = useTranslations("sharedMisc");
+  return (
+    <div className={CENTERED}>
+      <div className="text-center space-y-4">
+        <Unplug className="h-12 w-12 text-muted-foreground mx-auto" />
+        <p className="text-lg font-medium">{ts("noInstance.title")}</p>
+        <RetryButton onRetry={onRetry} />
       </div>
     </div>
   );

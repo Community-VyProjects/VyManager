@@ -80,8 +80,9 @@ import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { answeredMessage } from "@/lib/api-error";
 import { Loads, RefusedReads } from "@/lib/refused-reads";
 import { FeatureGroup } from "@/lib/api/user-management";
+import { offeredInterfaceTypes, shownInterfaceType, type InterfaceType } from "@/lib/interface-types";
+import type { SectionPick } from "@/lib/query-tabs";
 
-type InterfaceType = "ethernet" | "vlan" | "wireguard" | "vxlan" | "tunnel" | "bonding" | "bridge" | "dummy" | "geneve" | "input" | "l2tpv3" | "loopback" | "macsec" | "pppoe" | "pseudo-ethernet" | "sstpc" | "virtual-ethernet" | "vpp" | "vti" | "wireless" | "wwan";
 type VlanSubTab = "vif" | "vif-s" | "vif-c";
 /** What the page delete confirm removes: a configured interface of one kind, a VLAN of a parent, or a VPP interface. */
 type DeleteSubject =
@@ -138,41 +139,14 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
   // The kinds whose read the backend refused this user (403): left out of the list of types.
   const [refusedTypes, setRefusedTypes] = useState<ReadonlySet<InterfaceType>>(new Set());
   const [searchQuery, setSearchQuery] = useState("");
-  const [selectedType, setSelectedType] = useState<InterfaceType>("ethernet");
+  // A click on a type holds until the link changes.
+  const [typePick, setTypePick] = useState<SectionPick<InterfaceType> | null>(null);
   const [vlanSubTab, setVlanSubTab] = useState<VlanSubTab>("vif");
   const [vlanParent, setVlanParent] = useState<"ethernet" | "bonding">("ethernet");
 
   useEffect(() => {
-    const requestedType = searchParams.get("type") as InterfaceType | null;
+    const requestedType = searchParams.get("type");
     const requestedVlanSubTab = searchParams.get("vlanSubTab") as VlanSubTab | null;
-
-    const validTypes: InterfaceType[] = [
-      "ethernet",
-      "vlan",
-      "wireguard",
-      "vxlan",
-      "tunnel",
-      "bonding",
-      "bridge",
-      "dummy",
-      "geneve",
-      "input",
-      "l2tpv3",
-      "loopback",
-      "macsec",
-      "pppoe",
-      "pseudo-ethernet",
-      "sstpc",
-      "virtual-ethernet",
-      "vpp",
-      "vti",
-      "wireless",
-      "wwan",
-    ];
-
-    if (requestedType && validTypes.includes(requestedType)) {
-      setSelectedType(requestedType);
-    }
 
     if (requestedType === "vlan" && requestedVlanSubTab && ["vif", "vif-s", "vif-c"].includes(requestedVlanSubTab)) {
       setVlanSubTab(requestedVlanSubTab);
@@ -525,6 +499,17 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
       return next;
     });
   };
+
+  // The types the list shows and the type the page opens on go by one table (lib/interface-types).
+  const offeredTypes = offeredInterfaceTypes(canRead, vppCapabilities?.supported === true, refusedTypes);
+  const askedType = searchParams.get("type");
+  // The whole link: a click holds until any of it changes.
+  const linkKey = searchParams.toString();
+  // Until the router has said whether it has VPP, a link to VPP waits instead of opening elsewhere first.
+  const vppUnanswered = loading && askedType === "vpp";
+  // Always a type the list offers; null while that link waits, or when this router offers the user none.
+  const selectedType = vppUnanswered ? null : shownInterfaceType(offeredTypes, askedType, linkKey, typePick);
+  const setSelectedType = (id: InterfaceType) => setTypePick({ link: linkKey, id });
 
   const canWriteVlanParentType =
     vlanParent === "bonding"
@@ -1427,6 +1412,22 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
     ALL_VPP_SUB_TYPES.map((st) => [st, { items: filterVppIface<VppAnyConfig>(vppRows[st]), label: vppSubTypeLabel(st) }]),
   ) as Record<VppSubType, { items: VppAnyConfig[]; label: string }>;
 
+  // No type to show (and no failed load, which has its own view below): the spinner while the first
+  // load runs, then the one case left, a user none of whose types this router offers.
+  if (!error && selectedType === null) {
+    return (
+      <AppLayout>
+        <div className="flex items-center justify-center h-full">
+          {loading ? (
+            <LoadingSpinner message={t("page.loading")} size="sm" />
+          ) : (
+            <p className="text-sm text-muted-foreground">{t("page.noTypes")}</p>
+          )}
+        </div>
+      </AppLayout>
+    );
+  }
+
   // A load failed: the lists, totals and capabilities in state are those of an earlier load (or
   // none), so nothing that shows or uses them is rendered until a load succeeds.
   if (error) {
@@ -1497,10 +1498,9 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
             ) : (
               <div className="space-y-1 py-3">
                 {/* Bonding */}
-                {(canRead(FeatureGroup.BONDING) || canRead(FeatureGroup.INTERFACES)) && (
+                {offeredTypes.includes("bonding") && (
                 <button
                   onClick={() => setSelectedType("bonding")}
-                  hidden={refusedTypes.has("bonding")}
                   className={cn(
                     "w-full text-left rounded-lg px-3 py-3 transition-all",
                     selectedType === "bonding"
@@ -1534,10 +1534,9 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
                 )}
 
                 {/* Bridge */}
-                {(canRead(FeatureGroup.BRIDGE) || canRead(FeatureGroup.INTERFACES)) && (
+                {offeredTypes.includes("bridge") && (
                 <button
                   onClick={() => setSelectedType("bridge")}
-                  hidden={refusedTypes.has("bridge")}
                   className={cn(
                     "w-full text-left rounded-lg px-3 py-3 transition-all",
                     selectedType === "bridge"
@@ -1571,10 +1570,9 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
                 )}
 
                 {/* Dummy */}
-                {(canRead(FeatureGroup.DUMMY) || canRead(FeatureGroup.INTERFACES)) && (
+                {offeredTypes.includes("dummy") && (
                 <button
                   onClick={() => setSelectedType("dummy")}
-                  hidden={refusedTypes.has("dummy")}
                   className={cn(
                     "w-full text-left rounded-lg px-3 py-3 transition-all",
                     selectedType === "dummy"
@@ -1608,10 +1606,9 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
                 )}
 
                 {/* Ethernet */}
-                {(canRead(FeatureGroup.ETHERNET) || canRead(FeatureGroup.INTERFACES)) && (
+                {offeredTypes.includes("ethernet") && (
                 <button
                   onClick={() => setSelectedType("ethernet")}
-                  hidden={refusedTypes.has("ethernet")}
                   className={cn(
                     "w-full text-left rounded-lg px-3 py-3 transition-all",
                     selectedType === "ethernet"
@@ -1645,10 +1642,9 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
                 )}
 
                 {/* GENEVE */}
-                {(canRead(FeatureGroup.GENEVE) || canRead(FeatureGroup.INTERFACES)) && (
+                {offeredTypes.includes("geneve") && (
                 <button
                   onClick={() => setSelectedType("geneve")}
-                  hidden={refusedTypes.has("geneve")}
                   className={cn(
                     "w-full text-left rounded-lg px-3 py-3 transition-all",
                     selectedType === "geneve"
@@ -1682,10 +1678,9 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
                 )}
 
                 {/* Input */}
-                {(canRead(FeatureGroup.INPUT_IFACE) || canRead(FeatureGroup.INTERFACES)) && (
+                {offeredTypes.includes("input") && (
                 <button
                   onClick={() => setSelectedType("input")}
-                  hidden={refusedTypes.has("input")}
                   className={cn(
                     "w-full text-left rounded-lg px-3 py-3 transition-all",
                     selectedType === "input"
@@ -1719,10 +1714,9 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
                 )}
 
                 {/* L2TPv3 */}
-                {canRead(FeatureGroup.INTERFACES) && (
+                {offeredTypes.includes("l2tpv3") && (
                 <button
                   onClick={() => setSelectedType("l2tpv3")}
-                  hidden={refusedTypes.has("l2tpv3")}
                   className={cn(
                     "w-full text-left rounded-lg px-3 py-3 transition-all",
                     selectedType === "l2tpv3"
@@ -1756,10 +1750,9 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
                 )}
 
                 {/* Loopback */}
-                {(canRead(FeatureGroup.LOOPBACK) || canRead(FeatureGroup.INTERFACES)) && (
+                {offeredTypes.includes("loopback") && (
                 <button
                   onClick={() => setSelectedType("loopback")}
-                  hidden={refusedTypes.has("loopback")}
                   className={cn(
                     "w-full text-left rounded-lg px-3 py-3 transition-all",
                     selectedType === "loopback"
@@ -1793,10 +1786,9 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
                 )}
 
                 {/* MACsec */}
-                {(canRead(FeatureGroup.MACSEC) || canRead(FeatureGroup.INTERFACES)) && (
+                {offeredTypes.includes("macsec") && (
                 <button
                   onClick={() => setSelectedType("macsec")}
-                  hidden={refusedTypes.has("macsec")}
                   className={cn(
                     "w-full text-left rounded-lg px-3 py-3 transition-all",
                     selectedType === "macsec"
@@ -1830,10 +1822,9 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
                 )}
 
                 {/* PPPoE */}
-                {(canRead(FeatureGroup.PPPOE) || canRead(FeatureGroup.INTERFACES)) && (
+                {offeredTypes.includes("pppoe") && (
                   <button
                     onClick={() => setSelectedType("pppoe")}
-                    hidden={refusedTypes.has("pppoe")}
                     className={cn(
                       "w-full text-left rounded-lg px-3 py-3 transition-all",
                       selectedType === "pppoe"
@@ -1867,10 +1858,9 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
                 )}
 
                 {/* Pseudo-Ethernet */}
-                {(canRead(FeatureGroup.PSEUDO_ETHERNET) || canRead(FeatureGroup.INTERFACES)) && (
+                {offeredTypes.includes("pseudo-ethernet") && (
                   <button
                     onClick={() => setSelectedType("pseudo-ethernet")}
-                    hidden={refusedTypes.has("pseudo-ethernet")}
                     className={cn(
                       "w-full text-left rounded-lg px-3 py-3 transition-all",
                       selectedType === "pseudo-ethernet"
@@ -1904,10 +1894,9 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
                 )}
 
                 {/* SSTPC */}
-                {(canRead(FeatureGroup.SSTPC) || canRead(FeatureGroup.INTERFACES)) && (
+                {offeredTypes.includes("sstpc") && (
                   <button
                     onClick={() => setSelectedType("sstpc")}
-                    hidden={refusedTypes.has("sstpc")}
                     className={cn(
                       "w-full text-left rounded-lg px-3 py-3 transition-all",
                       selectedType === "sstpc"
@@ -1941,10 +1930,9 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
                 )}
 
                 {/* Tunnel */}
-                {(canRead(FeatureGroup.TUNNEL) || canRead(FeatureGroup.INTERFACES)) && (
+                {offeredTypes.includes("tunnel") && (
                 <button
                   onClick={() => setSelectedType("tunnel")}
-                  hidden={refusedTypes.has("tunnel")}
                   className={cn(
                     "w-full text-left rounded-lg px-3 py-3 transition-all",
                     selectedType === "tunnel"
@@ -1978,10 +1966,9 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
                 )}
 
                 {/* Virtual Ethernet */}
-                {(canRead(FeatureGroup.VIRTUAL_ETHERNET) || canRead(FeatureGroup.INTERFACES)) && (
+                {offeredTypes.includes("virtual-ethernet") && (
                   <button
                     onClick={() => setSelectedType("virtual-ethernet")}
-                    hidden={refusedTypes.has("virtual-ethernet")}
                     className={cn(
                       "w-full text-left rounded-lg px-3 py-3 transition-all",
                       selectedType === "virtual-ethernet"
@@ -2015,10 +2002,9 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
                 )}
 
                 {/* VLAN: the VLANs of the ethernet and bonding interfaces */}
-                {(canRead(FeatureGroup.ETHERNET) || canRead(FeatureGroup.BONDING) || canRead(FeatureGroup.INTERFACES)) && (
+                {offeredTypes.includes("vlan") && (
                 <button
                   onClick={() => setSelectedType("vlan")}
-                  hidden={refusedTypes.has("ethernet") && refusedTypes.has("bonding")}
                   className={cn(
                     "w-full text-left rounded-lg px-3 py-3 transition-all",
                     selectedType === "vlan"
@@ -2052,7 +2038,7 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
                 )}
 
                 {/* VPP — only shown when capabilities confirm VyOS 1.5+ support */}
-                {(canRead(FeatureGroup.VPP) || canRead(FeatureGroup.INTERFACES)) && vppCapabilities?.supported && (
+                {offeredTypes.includes("vpp") && (
                   <button
                     onClick={() => setSelectedType("vpp")}
                     className={cn(
@@ -2088,10 +2074,9 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
                 )}
 
                 {/* VTI */}
-                {(canRead(FeatureGroup.VTI) || canRead(FeatureGroup.INTERFACES)) && (
+                {offeredTypes.includes("vti") && (
                 <button
                   onClick={() => setSelectedType("vti")}
-                  hidden={refusedTypes.has("vti")}
                   className={cn(
                     "w-full text-left rounded-lg px-3 py-3 transition-all",
                     selectedType === "vti"
@@ -2125,10 +2110,9 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
                 )}
 
                 {/* VXLAN */}
-                {(canRead(FeatureGroup.VXLAN) || canRead(FeatureGroup.INTERFACES)) && (
+                {offeredTypes.includes("vxlan") && (
                 <button
                   onClick={() => setSelectedType("vxlan")}
-                  hidden={refusedTypes.has("vxlan")}
                   className={cn(
                     "w-full text-left rounded-lg px-3 py-3 transition-all",
                     selectedType === "vxlan"
@@ -2164,10 +2148,9 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
                 )}
 
                 {/* WireGuard */}
-                {canRead(FeatureGroup.WIREGUARD) && (
+                {offeredTypes.includes("wireguard") && (
                 <button
                   onClick={() => setSelectedType("wireguard")}
-                  hidden={refusedTypes.has("wireguard")}
                   className={cn(
                     "w-full text-left rounded-lg px-3 py-3 transition-all",
                     selectedType === "wireguard"
@@ -2203,10 +2186,9 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
                 )}
 
                 {/* Wireless */}
-                {(canRead(FeatureGroup.WIRELESS) || canRead(FeatureGroup.INTERFACES)) && (
+                {offeredTypes.includes("wireless") && (
                 <button
                   onClick={() => setSelectedType("wireless")}
-                  hidden={refusedTypes.has("wireless")}
                   className={cn(
                     "w-full text-left rounded-lg px-3 py-3 transition-all",
                     selectedType === "wireless"
@@ -2240,10 +2222,9 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
                 )}
 
                 {/* WWAN */}
-                {(canRead(FeatureGroup.WWAN) || canRead(FeatureGroup.INTERFACES)) && (
+                {offeredTypes.includes("wwan") && (
                 <button
                   onClick={() => setSelectedType("wwan")}
-                  hidden={refusedTypes.has("wwan")}
                   className={cn(
                     "w-full text-left rounded-lg px-3 py-3 transition-all",
                     selectedType === "wwan"

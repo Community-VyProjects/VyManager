@@ -52,6 +52,7 @@ const pathOf = (page: Gated) => join("src/app", page.dir, "page.tsx");
 const WAITS_FOR_ONE_CONTROL = ["src/components/config/PendingChangesBanner.tsx", "src/components/dashboard/AddCardModal.tsx"];
 const NAVIGATION = "src/lib/navigation.ts";
 const FEATURES = "src/lib/api/user-management.ts";
+const TYPE_TABLE = "src/lib/interface-types.ts";
 
 // The only page and layout files outside the gate, each with why it shows no router feature.
 const EXEMPT: Record<string, string> = {
@@ -270,8 +271,9 @@ function featureGroups(): Set<string> {
 }
 
 /** The menu's entries that are pages: title, href and the feature the menu asks for. */
-function menuEntries(): { title: string; href: string; permission?: string }[] {
-  const { source } = parse(readFileSync(NAVIGATION, "utf8"));
+function menuEntries(text = readFileSync(NAVIGATION, "utf8")): { title: string; href: string; permission?: string }[] {
+  const { source, diagnostics } = parse(text);
+  assert.deepEqual(diagnostics, []);
   const entries: { title: string; href: string; permission?: string }[] = [];
   const walk = (node: ts.Node) => {
     if (ts.isObjectLiteralExpression(node)) {
@@ -287,6 +289,20 @@ function menuEntries(): { title: string; href: string; permission?: string }[] {
   };
   walk(source);
   return entries;
+}
+
+/**
+ * The exempt pages whose menu entry asks for a feature: the menu would hide, for want of a router
+ * feature, a page that shows none and that no gate guards. Empty when none does. A redirect renders
+ * nothing: its entry's feature is that of the gated page or layout it lands on.
+ */
+function exemptEntriesWithFeature(menu: ReturnType<typeof menuEntries>): string[] {
+  return Object.keys(EXEMPT).filter((path) => {
+    // A menu entry is a page; a layout is no entry's own.
+    if (REDIRECTS.includes(path) || !/(^|\/)page\.tsx$/.test(path)) return false;
+    const route = `/${path.replace(/^src\/app\//, "").replace(/\/?page\.tsx$/, "")}`;
+    return menu.some((entry) => entry.href === route && entry.permission !== undefined);
+  });
 }
 
 /**
@@ -357,6 +373,28 @@ function menuGroups(): Record<string, string[]> {
   return groups;
 }
 
+/** The Interfaces screen's table: each interface type with the features whose read permission shows it. */
+function interfaceTypeFeatures(text: string): Record<string, string[]> {
+  const { source, diagnostics } = parse(text);
+  assert.deepEqual(diagnostics, []);
+  const declared = source.statements
+    .filter(ts.isVariableStatement)
+    .flatMap((statement) => [...statement.declarationList.declarations])
+    .find((declaration) => declaration.name.getText() === "INTERFACE_TYPE_FEATURES")?.initializer;
+  const bare = (node: ts.Expression): ts.Expression =>
+    ts.isAsExpression(node) || ts.isSatisfiesExpression(node) || ts.isParenthesizedExpression(node) ? bare(node.expression) : node;
+  const literal = declared && bare(declared);
+  assert.ok(literal && ts.isObjectLiteralExpression(literal), "INTERFACE_TYPE_FEATURES is an object literal");
+  const types: Record<string, string[]> = {};
+  for (const property of literal.properties) {
+    assert.ok(ts.isPropertyAssignment(property) && (ts.isIdentifier(property.name) || ts.isStringLiteral(property.name)), "each entry is keyed by an interface type");
+    const members = featuresNamed(property.initializer, source);
+    assert.ok(members && members.length > 0, `${property.name.text} lists its features`);
+    types[property.name.text] = members;
+  }
+  return types;
+}
+
 /** The function a node sits in. */
 function enclosingFunction(node: ts.Node): ts.FunctionLikeDeclaration | undefined {
   for (let parent = node.parent; parent; parent = parent.parent) if (ts.isFunctionLike(parent)) return parent as ts.FunctionLikeDeclaration;
@@ -411,8 +449,9 @@ function pageProblems(path: string, text: string, menu: ReturnType<typeof menuEn
   const expected = !entry.permission ? [] : path in ONE_OF_GROUP ? [ONE_OF_GROUP[path]] : (group ?? [entry.permission]);
   if (!features || features.some((feature) => !known.has(feature)) || !same([...features].sort(), [...expected].sort())) problems.push("feature");
   if (path in ONE_OF_GROUP && !group?.includes(ONE_OF_GROUP[path])) problems.push("feature");
-  // A page of several features hands on the per-feature checks, never one write grant for all of them.
-  if (features && features.length > 1 && render && ts.isArrowFunction(render) && /\bhasWrite\b/.test(textOf(render.parameters[0]))) problems.push("gate child");
+  // A page of several features hands on the per-feature checks, never one write grant for all of them:
+  // its render function does not name `hasWrite` anywhere, parameter or body.
+  if (features && features.length > 1 && render && mentions(render, ["hasWrite"])) problems.push("gate child");
   return problems;
 }
 
@@ -599,7 +638,9 @@ describe("a page behind one read permission", () => {
     const { source } = parse(readFileSync("src/components/layout/Sidebar.tsx", "utf8"));
     assert.equal(importedNames(source).pageFeatures, "@/lib/page-features");
     assert.equal(importedNames(source).PAGE_FEATURES, "@/lib/page-features");
-    // An entry with children and one without: both filters ask the shared list, and no feature is named beside it but the two menu-wide ones.
+    // An entry with children and one without: both filters ask the shared list. Sidebar itself names no feature
+    // of that list, key or member: the ones it still names (the firewall and routing-policy parents and their
+    // children) are in no listed group.
     assert.equal(callsOf(source).filter((name) => name === "pageFeatures").length, 2);
     const named = new Set<string>();
     const walk = (node: ts.Node) => {
@@ -608,7 +649,95 @@ describe("a page behind one read permission", () => {
     };
     walk(source);
     const groups = menuGroups();
-    for (const members of Object.values(groups)) for (const member of members) assert.ok(!named.has(member) || member in groups, `Sidebar names ${member} itself`);
+    assert.ok(named.size > 0, "the walk finds the features Sidebar names");
+    for (const [key, members] of Object.entries(groups)) for (const member of [key, ...members]) assert.ok(!named.has(member), `Sidebar names ${member} itself`);
+  });
+
+  it("offers the interface types by the features that open the Interfaces page: the screen's table names exactly that list", () => {
+    const listed = [...menuGroups().INTERFACES].sort();
+    const types = interfaceTypeFeatures(readFileSync(TYPE_TABLE, "utf8"));
+    assert.ok(Object.keys(types).length > 1);
+    assert.deepEqual([...new Set(Object.values(types).flat())].sort(), listed);
+    // The screen takes the table's functions from that file, and decides no type's visibility on a feature of its own.
+    const { source } = parse(readFileSync("src/app/network/interfaces/page.tsx", "utf8"));
+    for (const name of ["offeredInterfaceTypes", "shownInterfaceType"]) {
+      assert.equal(importedNames(source)[name], "@/lib/interface-types", name);
+      assert.equal(callsOf(source).filter((call) => call === name).length, 1, name);
+    }
+    // A kind added to the screen but not to the list, and a kind taken off the screen, both fail.
+    const text = readFileSync(TYPE_TABLE, "utf8");
+    const added = text.replace("  wwan: [FeatureGroup.WWAN, FeatureGroup.INTERFACES],", "  wwan: [FeatureGroup.WWAN, FeatureGroup.INTERFACES],\n  openvpn: [FeatureGroup.OPENVPN],");
+    const removed = text.replace("  wwan: [FeatureGroup.WWAN, FeatureGroup.INTERFACES],\n", "");
+    for (const mutated of [added, removed]) {
+      assert.notEqual(mutated, text);
+      assert.notDeepEqual([...new Set(Object.values(interfaceTypeFeatures(mutated)).flat())].sort(), listed);
+    }
+  });
+
+  it("holds a click on a page of several sections against the whole link, so a later link that names the same section is followed", () => {
+    // Why a page's pick is not held against the link's whole query string; empty when it is.
+    const pickProblems = (text: string, screen: string, shows: string, picks: string) => {
+      const { source, diagnostics } = parse(text);
+      assert.deepEqual(diagnostics, []);
+      const body = functionsOf(source).find((declaration) => declaration.name?.text === screen)?.body;
+      assert.ok(body, screen);
+      const declared = Object.fromEntries(
+        body.statements
+          .filter(ts.isVariableStatement)
+          .flatMap((statement) => [...statement.declarationList.declarations])
+          .map((declaration) => [declaration.name.getText(), declaration.initializer ? textOf(declaration.initializer) : ""]),
+      );
+      const calls = (name: string) => {
+        const found: ts.CallExpression[] = [];
+        const walk = (node: ts.Node) => {
+          if (ts.isCallExpression(node) && node.expression.getText() === name) found.push(node);
+          ts.forEachChild(node, walk);
+        };
+        walk(body);
+        return found;
+      };
+      const problems: string[] = [];
+      // The link is the whole query string of the page's own search parameters.
+      const link = textOf(calls(shows)[0]?.arguments[2] ?? body);
+      if (calls(shows).length !== 1 || declared.searchParams !== "useSearchParams()" || declared[link] !== "searchParams.toString()") problems.push("link");
+      // Every pick is made against that link.
+      const made = calls(picks).map((call) => (call.arguments.length === 1 ? textOf(call.arguments[0]) : ""));
+      const against = link === "link" ? "{ link," : `{ link: ${link},`;
+      if (made.length === 0 || !made.every((pick) => pick.startsWith(against))) problems.push("pick");
+      return problems;
+    };
+    const pages: [string, string, string, string, string][] = [
+      ["src/app/routing/unicast-protocols/page.tsx", "UnicastProtocolsScreen", "shownSection", "setPick", 'searchParams.get("protocol")'],
+      ["src/app/routing/infrastructure/page.tsx", "InfrastructureScreen", "shownSection", "setPick", 'searchParams.get("section")'],
+      ["src/app/network/interfaces/page.tsx", "InterfacesScreen", "shownInterfaceType", "setTypePick", 'searchParams.get("type")'],
+    ];
+    for (const [path, screen, shows, picks, parameter] of pages) {
+      const text = readFileSync(path, "utf8");
+      assert.deepEqual(pickProblems(text, screen, shows, picks), [], path);
+      // Held against the one parameter alone, the pick outlives a link that keeps it and changes another.
+      assert.equal(text.split("searchParams.toString()").length, 2, `${path}: one place to change`);
+      assert.deepEqual(pickProblems(text.replace("searchParams.toString()", `${parameter} ?? ""`), screen, shows, picks), ["link"], path);
+    }
+  });
+
+  it("tells a reader of traffic engineering alone, on a router without it, that the device has none: no 'nothing accessible' on a page the menu offered", () => {
+    const { source } = parse(readFileSync("src/app/routing/infrastructure/page.tsx", "utf8"));
+    const keys: string[] = [];
+    const walk = (node: ts.Node) => {
+      if (ts.isCallExpression(node) && node.expression.getText() === "t" && node.arguments.length > 0 && ts.isStringLiteral(node.arguments[0])) keys.push(node.arguments[0].text);
+      ts.forEachChild(node, walk);
+    };
+    walk(source);
+    // The list and the pane each show it when no component is left, after the wait for the router's answer.
+    assert.equal(keys.filter((key) => key === "infrastructure.unsupported").length, 2);
+    assert.ok(!keys.includes("infrastructure.empty"));
+    const shown = jsxElements(source).filter((element) => tagOf(element) === "p").flatMap((element) => contentOf(element).filter((item) => typeof item === "string"));
+    assert.ok(shown.includes('waiting ? t("infrastructure.loading") : t("infrastructure.unsupported")'));
+    for (const locale of ["en", "zh-CN"]) {
+      const catalog = JSON.parse(readFileSync(`messages/${locale}/routingPages.json`, "utf8"));
+      assert.ok(typeof catalog.infrastructure.unsupported === "string" && catalog.infrastructure.unsupported.trim() !== "", `${locale} infrastructure.unsupported`);
+      assert.ok(!("empty" in catalog.infrastructure), `${locale} keeps no unread infrastructure.empty`);
+    }
   });
 
   it("keeps no accessDenied, accessDeniedMessage or noPermission key in any catalog but the common one", () => {
@@ -662,6 +791,22 @@ describe("every page and layout", () => {
     for (const page of GATED) assert.ok(gatedFiles.includes(pathOf(page)), page.dir);
   });
 
+  it("asks for no feature in the menu entry of an exempt page (Dashboard, Administration)", () => {
+    // Both entries are found, so the check below has something to check.
+    for (const href of ["/", "/administration"]) assert.equal(menu.filter((entry) => entry.href === href).length, 1, href);
+    assert.deepEqual(exemptEntriesWithFeature(menu), []);
+    // A requirement put back on either fails.
+    const navigation = readFileSync(NAVIGATION, "utf8");
+    const mutants: [string, string, string][] = [
+      ["src/app/administration/page.tsx", '    href: "/administration",\n', '    href: "/administration",\n    requiredPermission: FeatureGroup.USER_MANAGEMENT,\n'],
+      ["src/app/page.tsx", '    href: "/",\n', '    href: "/",\n    requiredPermission: FeatureGroup.DASHBOARD,\n'],
+    ];
+    for (const [path, old, mutant] of mutants) {
+      assert.equal(navigation.split(old).length, 2, `${path}: one place to change`);
+      assert.deepEqual(exemptEntriesWithFeature(menuEntries(navigation.replace(old, mutant))), [path]);
+    }
+  });
+
   for (const path of files) {
     const text = readFileSync(path, "utf8");
     if (path in EXEMPT) {
@@ -700,12 +845,30 @@ describe("every page and layout", () => {
         const mutated = text.replace(old, mutant);
         assert.ok(pageProblems(path, mutated, menu, known).includes(problem), `${label}: ${problem}`);
       }
+      // A page of several features: the one write grant for all of them, taken anywhere in the render function.
+      const child = ts.isJsxElement(gate) ? gate.children.find(ts.isJsxExpression)?.expression : undefined;
+      const expression = opening(gate).attributes.properties.filter(ts.isJsxAttribute).find((attribute) => attribute.name.getText() === "feature")?.initializer;
+      const several = expression && ts.isJsxExpression(expression) && expression.expression ? (featuresNamed(expression.expression, source)?.length ?? 0) > 1 : false;
+      if (several) {
+        assert.ok(child && ts.isArrowFunction(child), "a page of several features takes the per-feature checks through a render function");
+        const render = child.getText();
+        assert.equal(text.split(render).length, 2, "one render function");
+        for (const taken of [
+          `(granted) => (granted.hasWrite ? (${render})(granted) : null)`,
+          `({ hasWrite, ...granted }) => (hasWrite ? (${render})(granted) : null)`,
+          `(granted) => { const { hasWrite: all } = granted; return all ? (${render})(granted) : null; }`,
+        ]) {
+          const mutated = text.replace(render, taken);
+          assert.deepEqual(parse(mutated).diagnostics, [], "still valid TSX");
+          assert.ok(pageProblems(path, mutated, menu, known).includes("gate child"), `the write grant for all features: ${taken.slice(0, 40)}`);
+        }
+      }
     });
   }
 
   it("is the only user of the gate and its views, and the gate the only taker of the permission wait, the named files aside", () => {
     const failedView = GATED.filter((page) => page.firstLoad[1] === LOADING_OR_FAILED).map(pathOf);
-    const users: Record<string, string[]> = { ReadGate: [], PageDenied: [], PageLoadFailed: [], PageLoading: [] };
+    const users: Record<string, string[]> = { ReadGate: [], PageDenied: [], PageNoSession: [], PageLoadFailed: [], PageLoading: [] };
     const takers: string[] = [];
     for (const path of sourceFiles("src")) {
       if (path === STATES) continue;
@@ -730,6 +893,7 @@ describe("every page and layout", () => {
     }
     assert.deepEqual(users.ReadGate.sort(), gatedFiles);
     assert.deepEqual(users.PageDenied, [GATE]);
+    assert.deepEqual(users.PageNoSession, [GATE]);
     assert.deepEqual(users.PageLoadFailed.sort(), [...failedView, GATE].sort());
     // The spinner is the gate's, a moved screen's first load, and the tab layout's while its redirect lands.
     assert.deepEqual(users.PageLoading.sort(), [...GATED.map(pathOf), TAB_LAYOUT, GATE].sort());
@@ -750,6 +914,7 @@ describe("the read gate", () => {
       PageDenied: "@/components/layout/PageStates",
       PageLoadFailed: "@/components/layout/PageStates",
       PageLoading: "@/components/layout/PageStates",
+      PageNoSession: "@/components/layout/PageStates",
       readAccess: "@/hooks/permissions-state",
       usePermissions: "@/hooks/usePermissions",
       FeatureGroup: "@/lib/api/user-management",
@@ -757,14 +922,14 @@ describe("the read gate", () => {
     assert.deepEqual(declaredBy(source), ["reloadPage", "ReadGate"]);
     // Its props are its only parameter: nothing passed in can stand in for the hook or the decision.
     assert.deepEqual(gate.parameters.map(textOf), ["{ feature, page, children }: ReadGateProps"]);
-    assert.deepEqual([...declaredAnywhere(source)].sort(), ["ReadGate", "access", "canRead", "canWrite", "children", "error", "feature", "features", "granted", "isLoading", "page", "reloadPage"]);
+    assert.deepEqual([...declaredAnywhere(source)].sort(), ["ReadGate", "access", "canRead", "canWrite", "children", "error", "feature", "features", "granted", "hasActiveSession", "isLoading", "page", "reloadPage"]);
   });
 
   it("reads the permissions once and decides with readAccess on its own feature, or on any one of several", () => {
     assert.deepEqual(statements.slice(0, -1).map(textOf), [
-      "const { canRead, canWrite, isLoading, error } = usePermissions();",
+      "const { canRead, canWrite, isLoading, error, hasActiveSession } = usePermissions();",
       'const features = typeof feature === "string" ? [feature] : feature;',
-      "const access = readAccess(isLoading, features.some(canRead), error);",
+      "const access = readAccess(isLoading, features.some(canRead), error, hasActiveSession);",
     ]);
   });
 
@@ -788,6 +953,7 @@ describe("the read gate", () => {
       ['access === "granted"', 'typeof children === "function" ? children({ hasWrite: features.some(canWrite), canRead, canWrite }) : children'],
       ['access === "loading"', "<PageLoading />"],
       ['access === "failed"', "<PageLoadFailed message={error} onRetry={reloadPage} />"],
+      ['access === "noSession"', "<PageNoSession onRetry={reloadPage} />"],
       ["otherwise", "<PageDenied page={page} />"],
     ]);
   });
@@ -801,27 +967,38 @@ describe("the read gate", () => {
     assert.equal(textOf(reload.initializer), "() => window.location.reload()");
   });
 
-  it("shows a spinner, a failure with a retry, and the one refusal sentence under the shared title, each from the common catalog", () => {
+  it("shows a spinner, a failure with a retry, a missing router session with the same retry, and the one refusal sentence under the shared title, each from the catalogs", () => {
     const { source: states } = parse(readFileSync(STATES, "utf8"));
     assert.deepEqual(importedNames(states), {
       Lock: "lucide-react",
       RefreshCw: "lucide-react",
+      Unplug: "lucide-react",
       useTranslations: "next-intl",
       Button: "@/components/ui/button",
       FormErrorLine: "@/components/ui/form-error-line",
       LoadingSpinner: "@/components/ui/loading-spinner",
     });
-    assert.deepEqual(declaredBy(states), ["CENTERED", "PageLoading", "PageLoadFailed", "PageDenied"]);
+    assert.deepEqual(declaredBy(states), ["CENTERED", "PageLoading", "RetryButton", "PageLoadFailed", "PageNoSession", "PageDenied"]);
     assert.deepEqual(
       functionsOf(states).map((declaration) => declaration.parameters.map(textOf)),
-      [[], ["{ message, onRetry }: { message: string | null; onRetry: () => void }"], ["{ page }: { page: string }"]],
+      [
+        [],
+        ["{ onRetry }: { onRetry: () => void }"],
+        ["{ message, onRetry }: { message: string | null; onRetry: () => void }"],
+        ["{ onRetry }: { onRetry: () => void }"],
+        ["{ page }: { page: string }"],
+      ],
     );
-    const view = (name: string) => {
+    // The retry button stays private to the views.
+    assert.deepEqual(
+      functionsOf(states).filter((declaration) => !declaration.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword)).map((declaration) => declaration.name?.text),
+      ["RetryButton"],
+    );
+    const view = (name: string, translator: string | null = 'const tc = useTranslations("common");') => {
       const declaration = functionsOf(states).find((candidate) => candidate.name?.text === name);
       assert.ok(declaration?.body, name);
-      // Its translator, then the one view.
-      assert.equal(declaration.body.statements.length, 2, name);
-      assert.equal(textOf(declaration.body.statements[0]), 'const tc = useTranslations("common");', name);
+      // Its translator (when it shows a text of its own), then the one view.
+      assert.deepEqual(declaration.body.statements.slice(0, -1).map(textOf), translator ? [translator] : [], name);
       const returned = returnedBy(declaration.body.statements);
       assert.ok(returned && isJsx(returned), name);
       const elements = jsxElements(returned);
@@ -837,17 +1014,30 @@ describe("the read gate", () => {
       ["div", { className: "CENTERED" }],
       ["LoadingSpinner", { message: 'tc("loading")', size: '"lg"' }],
     ]);
-    const failed = view("PageLoadFailed");
-    assert.deepEqual(failed.tags, ["div", "div", "FormErrorLine", "Button", "RefreshCw"]);
-    assert.deepEqual(attributesOf(failed.only("FormErrorLine")), { message: "message" });
-    assert.deepEqual(attributesOf(failed.only("Button")), { onClick: "onRetry" });
-    assert.deepEqual(failed.shown, ['tc("retry")']);
+    const retry = view("RetryButton");
+    assert.deepEqual(retry.shown, ['tc("retry")']);
+    assert.deepEqual(retry.parts, [
+      ["Button", { onClick: "onRetry" }],
+      ["RefreshCw", { className: '"h-4 w-4 mr-2"' }],
+    ]);
+    const failed = view("PageLoadFailed", null);
+    assert.deepEqual(failed.tags, ["div", "div", "FormErrorLine", "RetryButton"]);
+    assert.deepEqual(failed.shown, []);
     assert.deepEqual(failed.parts, [
       ["div", { className: "CENTERED" }],
       ["div", { className: '"flex flex-col items-center gap-4"' }],
       ["FormErrorLine", { message: "message" }],
-      ["Button", { onClick: "onRetry" }],
-      ["RefreshCw", { className: '"h-4 w-4 mr-2"' }],
+      ["RetryButton", { onRetry: "onRetry" }],
+    ]);
+    // No router session: the sentence the app already has for it, and the retry; no refusal title or sentence beside it.
+    const noSession = view("PageNoSession", 'const ts = useTranslations("sharedMisc");');
+    assert.deepEqual(noSession.shown, ['ts("noInstance.title")']);
+    assert.deepEqual(noSession.parts, [
+      ["div", { className: "CENTERED" }],
+      ["div", { className: '"text-center space-y-4"' }],
+      ["Unplug", { className: '"h-12 w-12 text-muted-foreground mx-auto"' }],
+      ["p", { className: '"text-lg font-medium"' }],
+      ["RetryButton", { onRetry: "onRetry" }],
     ]);
     const denied = view("PageDenied");
     assert.deepEqual(denied.tags, ["div", "div", "Lock", "p", "p"]);
@@ -869,6 +1059,8 @@ describe("the read gate", () => {
       for (const key of ["accessDenied", "noReadPermission", "loading", "retry"]) assert.ok(typeof common[key] === "string" && common[key].trim() !== "", `${locale} ${key}`);
       // The one refusal sentence names the page it is shown for.
       assert.ok(common.noReadPermission.includes("{page}"), `${locale} noReadPermission`);
+      const shared = JSON.parse(readFileSync(`messages/${locale}/sharedMisc.json`, "utf8"));
+      assert.ok(typeof shared.noInstance?.title === "string" && shared.noInstance.title.trim() !== "", `${locale} noInstance.title`);
     }
   });
 });

@@ -2,7 +2,7 @@
 
 import type { ReactNode } from "react";
 import { AppLayout } from "@/components/layout/AppLayout";
-import { PageDenied, PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
+import { PageDenied, PageLoadFailed, PageLoading, PageNoSession } from "@/components/layout/PageStates";
 import { readAccess } from "@/hooks/permissions-state";
 import { usePermissions } from "@/hooks/usePermissions";
 import type { FeatureGroup } from "@/lib/api/user-management";
@@ -32,12 +32,13 @@ const reloadPage = () => window.location.reload();
 /**
  * A page behind a read permission. Its screen mounts only while the user may read the feature on
  * the active router: until the permission read answers there is a spinner, a failed read shows its
- * own message with a retry, and only an answered read without the permission is a refusal.
+ * own message with a retry, an answer that found no router session says so with the same retry,
+ * and only an answered read for a router without the permission is a refusal.
  */
 export function ReadGate({ feature, page, children }: ReadGateProps) {
-  const { canRead, canWrite, isLoading, error } = usePermissions();
+  const { canRead, canWrite, isLoading, error, hasActiveSession } = usePermissions();
   const features = typeof feature === "string" ? [feature] : feature;
-  const access = readAccess(isLoading, features.some(canRead), error);
+  const access = readAccess(isLoading, features.some(canRead), error, hasActiveSession);
   // The screen's own AppLayout nests into this one, so the layout stays mounted when the screen takes over.
   return (
     <AppLayout>
@@ -47,6 +48,8 @@ export function ReadGate({ feature, page, children }: ReadGateProps) {
         <PageLoading />
       ) : access === "failed" ? (
         <PageLoadFailed message={error} onRetry={reloadPage} />
+      ) : access === "noSession" ? (
+        <PageNoSession onRetry={reloadPage} />
       ) : (
         <PageDenied page={page} />
       )}

@@ -101,7 +101,8 @@ export function Sidebar() {
    * Only shows items if:
    * 1. No permission required, OR
    * 2. User has READ access to the required feature
-   * 3. Special case: Unicast Protocols shows if user has any routing protocol permission
+   * 3. An entry listed in PAGE_FEATURES (its page shows several features) shows if the user
+   *    has READ access to any one of them: the same list that opens the page
    */
   const filterNavigation = (items: NavItem[]): NavItem[] => {
     return items.map((item) => {

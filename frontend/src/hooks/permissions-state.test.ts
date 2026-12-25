@@ -102,21 +102,46 @@ describe("what the hook answers with", () => {
 
 describe("what a page behind a read permission shows", () => {
   it("waits while the read runs, whatever the last answer said", () => {
-    assert.equal(readAccess(true, false, null), "loading");
-    assert.equal(readAccess(true, true, null), "loading");
-    assert.equal(readAccess(true, false, "Refused"), "loading");
+    assert.equal(readAccess(true, false, null, true), "loading");
+    assert.equal(readAccess(true, true, null, true), "loading");
+    assert.equal(readAccess(true, false, "Refused", true), "loading");
+    // While a read runs the hook shows no session: that is a wait, not a missing session.
+    assert.equal(readAccess(true, false, null, false), "loading");
   });
 
   it("opens with the permission, also when a later read for the same instance failed", () => {
-    assert.equal(readAccess(false, true, null), "granted");
-    assert.equal(readAccess(false, true, "Backend down"), "granted");
+    assert.equal(readAccess(false, true, null, true), "granted");
+    assert.equal(readAccess(false, true, "Backend down", true), "granted");
   });
 
-  it("refuses only when an answered read lacks the permission", () => {
-    assert.equal(readAccess(false, false, null), "denied");
+  it("refuses only when an answered read for a router session lacks the permission", () => {
+    assert.equal(readAccess(false, false, null, true), "denied");
   });
 
   it("reports a failed read as a failure, not as a refusal", () => {
-    assert.equal(readAccess(false, false, "Backend down"), "failed");
+    assert.equal(readAccess(false, false, "Backend down", true), "failed");
+    // A failed first read leaves no session either: still the failure, with its message.
+    assert.equal(readAccess(false, false, "Backend down", false), "failed");
+  });
+
+  it("reports an answered read without a router session as that, not as a refusal", () => {
+    assert.equal(readAccess(false, false, null, false), "noSession");
+  });
+
+  it("gives each of those answers for what the hook shows in that case", () => {
+    const access = (state: PermissionsState, instanceKey: string) => {
+      const shown = permissionsShown(state, instanceKey);
+      const error = shown.error !== null && typeof shown.error === "object" ? shown.error.key : shown.error;
+      return readAccess(shown.isLoading, shown.permissions.FIREWALL !== undefined, error, shown.hasActiveSession);
+    };
+    // The backend's answer for a user with no router session: no permissions, no session.
+    const noSession: PermissionsState = { answeredFor: "", permissions: {}, hasActiveSession: false, error: null };
+    assert.equal(access(noSession, ""), "noSession");
+    assert.equal(access(NO_PERMISSIONS, ""), "loading");
+    assert.equal(access(noSession, "router-a"), "loading");
+    assert.equal(access(permissionsAfterFailure(NO_PERMISSIONS, "", "Backend down"), ""), "failed");
+    assert.equal(access(permissionsAfterFailure(noSession, "", { key: "fetchFailed" }), ""), "failed");
+    assert.equal(access(routerA, "router-a"), "granted");
+    assert.equal(access({ ...routerA, permissions: { NAT: "READ" } }, "router-a"), "denied");
   });
 });

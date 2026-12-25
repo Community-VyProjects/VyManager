@@ -27,9 +27,9 @@ function MulticastScreen({ canRead }: Pick<Granted, "canRead">) {
   const t = useTranslations("routingPages");
   // The gate opened the page for at least one of these; a protocol the user may not read stays hidden.
   const multicast = allMulticast.filter((protocol) => canRead(protocol.permission));
-  // The first of them until the user picks one.
+  // The first of them until the user picks one. No link names a protocol of this page, so there is none for a pick to be held against.
   const [picked, setSelectedMulticast] = useState<MulticastType | null>(null);
-  const selectedMulticast = shownSection(multicast.map((protocol) => protocol.id), picked, null);
+  const selectedMulticast = shownSection(multicast.map((protocol) => protocol.id), picked, "", null);
 
   return (
     <AppLayout>

@@ -39,12 +39,15 @@ const allProtocols = [
 
 function UnicastProtocolsScreen({ canRead }: Pick<Granted, "canRead">) {
   const t = useTranslations("routingPages");
-  const asked = useSearchParams().get("protocol");
+  const searchParams = useSearchParams();
+  const asked = searchParams.get("protocol");
+  // The whole link: a click holds until any of it changes, not only the protocol it names.
+  const link = searchParams.toString();
   // The gate opened the page for at least one of these; a protocol the user may not read stays hidden.
   const protocols = allProtocols.filter((protocol) => canRead(protocol.permission));
-  // A click picks a protocol until the link names another.
+  // A click picks a protocol until the link changes.
   const [pick, setPick] = useState<SectionPick<ProtocolType> | null>(null);
-  const selectedProtocol = shownSection(protocols.map((protocol) => protocol.id), asked, pick);
+  const selectedProtocol = shownSection(protocols.map((protocol) => protocol.id), asked, link, pick);
 
   return (
     <AppLayout>
@@ -71,7 +74,7 @@ function UnicastProtocolsScreen({ canRead }: Pick<Granted, "canRead">) {
               {protocols.map((protocol) => (
                 <button
                   key={protocol.id}
-                  onClick={() => setPick({ asked, id: protocol.id })}
+                  onClick={() => setPick({ link, id: protocol.id })}
                   className={cn(
                     "w-full text-left rounded-lg px-3 py-3 transition-all",
                     selectedProtocol === protocol.id

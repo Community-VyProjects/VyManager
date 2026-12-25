@@ -182,18 +182,19 @@ export function administrationPathAfterEditorClose(search: string): string {
   return query ? `/administration?${query}` : "/administration";
 }
 
-/** A click on a page whose link can name a section: what the link named then, and the section picked. */
+/** A click on a page whose link can name a section: the link's whole query string then, and the section picked. */
 export interface SectionPick<T extends string> {
-  asked: string | null;
+  link: string;
   id: T;
 }
 
 /**
- * The section a page of several shows: the user's pick while the link still names what it named
- * at that click, else the section the link names, else the first. Always one of `shown`, or null
- * when there is none to show.
+ * The section a page of several shows: the user's pick while the link is still the one it was at
+ * that click, else the section the link names (`asked`), else the first. `link` is the whole query
+ * string, so a later link that names the same section beside another parameter is followed again.
+ * Always one of `shown`, or null when there is none to show.
  */
-export function shownSection<T extends string>(shown: readonly T[], asked: string | null, pick: SectionPick<T> | null): T | null {
-  const wanted = pick && pick.asked === asked ? pick.id : asked;
+export function shownSection<T extends string>(shown: readonly T[], asked: string | null, link: string, pick: SectionPick<T> | null): T | null {
+  const wanted = pick && pick.link === link ? pick.id : asked;
   return shown.find((id) => id === wanted) ?? shown[0] ?? null;
 }
