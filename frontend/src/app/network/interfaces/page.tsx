@@ -81,7 +81,7 @@ import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { answeredMessage } from "@/lib/api-error";
 import { Loads, RefusedReads } from "@/lib/refused-reads";
 import { FeatureGroup } from "@/lib/api/user-management";
-import { offeredInterfaceTypes, shownInterfaceType, type InterfaceType } from "@/lib/interface-types";
+import { canWriteInterfaceType, offeredInterfaceTypes, shownInterfaceType, type InterfaceType } from "@/lib/interface-types";
 import type { SectionPick } from "@/lib/query-tabs";
 
 type VlanSubTab = "vif" | "vif-s" | "vif-c";
@@ -512,53 +512,10 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
   const selectedType = vppUnanswered ? null : shownInterfaceType(offeredTypes, askedType, linkKey, typePick);
   const setSelectedType = (id: InterfaceType) => setTypePick({ link: linkKey, id });
 
-  const canWriteVlanParentType =
-    vlanParent === "bonding" ? canWrite(FeatureGroup.BONDING) : canWrite(FeatureGroup.ETHERNET);
-
-  const canWriteSelectedType = () => {
-    switch (selectedType) {
-      case "vxlan":
-        return canWrite(FeatureGroup.VXLAN);
-      case "tunnel":
-        return canWrite(FeatureGroup.TUNNEL);
-      case "pppoe":
-        return canWrite(FeatureGroup.PPPOE);
-      case "pseudo-ethernet":
-        return canWrite(FeatureGroup.PSEUDO_ETHERNET);
-      case "sstpc":
-        return canWrite(FeatureGroup.SSTPC);
-      case "virtual-ethernet":
-        return canWrite(FeatureGroup.VIRTUAL_ETHERNET);
-      case "bonding":
-        return canWrite(FeatureGroup.BONDING);
-      case "bridge":
-        return canWrite(FeatureGroup.BRIDGE);
-      case "dummy":
-        return canWrite(FeatureGroup.DUMMY);
-      case "ethernet":
-        return canWrite(FeatureGroup.ETHERNET);
-      case "geneve":
-        return canWrite(FeatureGroup.GENEVE);
-      case "input":
-        return canWrite(FeatureGroup.INPUT_IFACE);
-      case "loopback":
-        return canWrite(FeatureGroup.LOOPBACK);
-      case "macsec":
-        return canWrite(FeatureGroup.MACSEC);
-      case "vpp":
-        return canWrite(FeatureGroup.VPP);
-      case "vti":
-        return canWrite(FeatureGroup.VTI);
-      case "wireless":
-        return canWrite(FeatureGroup.WIRELESS);
-      case "wwan":
-        return canWrite(FeatureGroup.WWAN);
-      case "vlan":
-        return canWriteVlanParentType;
-      default:
-        return canWrite(FeatureGroup.INTERFACES);
-    }
-  };
+  // What the user may change goes by the same table: the type's own group, a VLAN by the parent it hangs on.
+  const canWriteType = (type: InterfaceType) => canWriteInterfaceType(canWrite, type, vlanParent);
+  const canWriteVlanParentType = canWriteType("vlan");
+  const canWriteSelectedType = () => selectedType !== null && canWriteType(selectedType);
 
   const loadData = async (refresh = false) => {
     const overtaken = loads.begin();
@@ -2607,14 +2564,13 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
                                       size="sm"
                                       onClick={openOptic}
                                       className="h-7 w-7 p-0"
-                                      disabled={!canRead(FeatureGroup.ETHERNET)}
                                       title={t("actions.viewDiagnostics")}
                                       aria-label={t("actions.viewDiagnostics")}
                                     >
                                       <Signal className="h-3.5 w-3.5" />
                                     </Button>
                                   ) : null}
-                                  {canWrite(FeatureGroup.ETHERNET) && (
+                                  {canWriteType("ethernet") && (
                                     <>
                                       <Button
                                         variant="ghost"
@@ -2718,7 +2674,7 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
                             </TableCell>
                             <TableCell>
                               <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                {canWrite(FeatureGroup.VXLAN) && (
+                                {canWriteType("vxlan") && (
                                   <>
                                     <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openVxlanModal(vx)} aria-label={tc("edit")}>
                                       <Pencil className="h-3.5 w-3.5" />
@@ -2800,7 +2756,7 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
                             </TableCell>
                             <TableCell>
                               <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                {canWrite(FeatureGroup.TUNNEL) && (
+                                {canWriteType("tunnel") && (
                                   <>
                                     <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openTunnelModal(tun)} aria-label={tc("edit")} disabled={refreshing}>
                                       <Pencil className="h-3.5 w-3.5" />
@@ -2880,7 +2836,7 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
                             </TableCell>
                             <TableCell>
                               <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                {canWrite(FeatureGroup.DUMMY) && (
+                                {canWriteType("dummy") && (
                                   <>
                                     <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openDummyModal(dum)} aria-label={tc("edit")}>
                                       <Pencil className="h-3.5 w-3.5" />
@@ -2954,7 +2910,7 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
                             </TableCell>
                             <TableCell>
                               <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                {canWrite(FeatureGroup.GENEVE) && (
+                                {canWriteType("geneve") && (
                                   <>
                                     <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openGeneveModal(gnv)} aria-label={tc("edit")}>
                                       <Pencil className="h-3.5 w-3.5" />
@@ -3025,7 +2981,7 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
                             </TableCell>
                             <TableCell>
                               <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                {canWrite(FeatureGroup.INTERFACES) && (
+                                {canWriteType("l2tpv3") && (
                                   <>
                                     <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openL2tpv3Modal(iface)} aria-label={tc("edit")}>
                                       <Pencil className="h-3.5 w-3.5" />
@@ -3092,7 +3048,7 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
                             </TableCell>
                             <TableCell>
                               <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                {canWrite(FeatureGroup.INPUT_IFACE) && (
+                                {canWriteType("input") && (
                                   <>
                                     <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setEditingInput(ifb)} aria-label={tc("edit")}>
                                       <Pencil className="h-3.5 w-3.5" />
@@ -3160,7 +3116,7 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
                             </TableCell>
                             <TableCell>
                               <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                {canWrite(FeatureGroup.LOOPBACK) && (
+                                {canWriteType("loopback") && (
                                   <>
                                     <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setEditingLoopback(lo)} aria-label={tc("edit")}>
                                       <Pencil className="h-3.5 w-3.5" />
@@ -3252,7 +3208,7 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
                               </TableCell>
                               <TableCell>
                                 <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                  {canWrite(FeatureGroup.MACSEC) && (
+                                  {canWriteType("macsec") && (
                                     <>
                                       <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openMacsecModal(iface)} aria-label={tc("edit")}>
                                         <Pencil className="h-3.5 w-3.5" />
@@ -3339,7 +3295,7 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
                             </TableCell>
                             <TableCell>
                               <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                {canWrite(FeatureGroup.PPPOE) && (
+                                {canWriteType("pppoe") && (
                                   <>
                                     <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openPppoeModal(iface)} aria-label={tc("edit")}>
                                       <Pencil className="h-3.5 w-3.5" />
@@ -3442,7 +3398,7 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
                             </TableCell>
                             <TableCell>
                               <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                {canWrite(FeatureGroup.PSEUDO_ETHERNET) && (
+                                {canWriteType("pseudo-ethernet") && (
                                   <>
                                     <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openPseudoEthernetModal(iface)} aria-label={tc("edit")}>
                                       <Pencil className="h-3.5 w-3.5" />
@@ -3519,7 +3475,7 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
                             </TableCell>
                             <TableCell>
                               <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                {canWrite(FeatureGroup.SSTPC) && (
+                                {canWriteType("sstpc") && (
                                   <>
                                     <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setEditingSstpc(iface)} aria-label={tc("edit")}>
                                       <Pencil className="h-3.5 w-3.5" />
@@ -3625,7 +3581,7 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
                               </TableCell>
                               <TableCell>
                                 <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                  {canWrite(FeatureGroup.VIRTUAL_ETHERNET) && (
+                                  {canWriteType("virtual-ethernet") && (
                                     <>
                                       <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openVirtualEthernetModal(iface)} aria-label={tc("edit")} disabled={refreshing}>
                                         <Pencil className="h-3.5 w-3.5" />
@@ -3799,7 +3755,7 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
                                   )}
                                   <TableCell>
                                     <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                      {canWrite(FeatureGroup.VPP) && (
+                                      {canWriteType("vpp") && (
                                         <>
                                           <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openVppModal({ data: iface, subType })} aria-label={tc("edit")}>
                                             <Pencil className="h-3.5 w-3.5" />
@@ -3889,7 +3845,7 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
                             </TableCell>
                             <TableCell>
                               <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                {canWrite(FeatureGroup.BONDING) && (
+                                {canWriteType("bonding") && (
                                   <>
                                     <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openBondingModal(bond)} aria-label={tc("edit")} disabled={refreshing}>
                                       <Pencil className="h-3.5 w-3.5" />
@@ -4000,7 +3956,7 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
                                 </TableCell>
                                 <TableCell>
                                   <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                    {canWrite(FeatureGroup.BRIDGE) && (
+                                    {canWriteType("bridge") && (
                                       <>
                                         <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openBridgeModal(br)} aria-label={tc("edit")} disabled={refreshing}>
                                           <Pencil className="h-3.5 w-3.5" />
@@ -4019,7 +3975,7 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
                                     <div className="mx-4 mb-3 mt-1 rounded-lg border bg-muted/30">
                                       <div className="flex items-center justify-between px-4 py-2 border-b">
                                         <span className="text-xs font-medium text-muted-foreground uppercase tracking-wide">{t("bridge.vifSubInterfaces", { count: vifCount })}</span>
-                                        {canWrite(FeatureGroup.BRIDGE) && (
+                                        {canWriteType("bridge") && (
                                           <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => openBridgeVif(br, null)} disabled={refreshing || !br.enable_vlan}>
                                             <Plus className="h-3 w-3 mr-1" /> {t("bridge.addVif")}
                                           </Button>
@@ -4063,7 +4019,7 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
                                                 </TableCell>
                                                 <TableCell className="py-2 pr-3">
                                                   <div className="flex gap-1 opacity-0 group-hover/vif:opacity-100 transition-opacity justify-end">
-                                                    {canWrite(FeatureGroup.BRIDGE) && (
+                                                    {canWriteType("bridge") && (
                                                       <>
                                                         <Button
                                                           variant="ghost"
@@ -4177,7 +4133,7 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
                             </TableCell>
                             <TableCell>
                               <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                {canWrite(FeatureGroup.VTI) && (
+                                {canWriteType("vti") && (
                                   <>
                                     <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openVtiModal(vti)} aria-label={tc("edit")} disabled={refreshing}>
                                       <Pencil className="h-3.5 w-3.5" />
@@ -4269,7 +4225,7 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
                               </TableCell>
                               <TableCell>
                                 <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                  {canWrite(FeatureGroup.WIRELESS) && (
+                                  {canWriteType("wireless") && (
                                     <>
                                       <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openWirelessModal(iface)} aria-label={tc("edit")} disabled={refreshing}>
                                         <Pencil className="h-3.5 w-3.5" />
@@ -4352,7 +4308,7 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
                             </TableCell>
                             <TableCell>
                               <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                {canWrite(FeatureGroup.WWAN) && (
+                                {canWriteType("wwan") && (
                                   <>
                                     <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openWwanModal(iface)} aria-label={tc("edit")} disabled={refreshing}>
                                       <Pencil className="h-3.5 w-3.5" />

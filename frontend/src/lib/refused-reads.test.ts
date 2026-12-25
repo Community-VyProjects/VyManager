@@ -5,7 +5,7 @@ import ts from "typescript";
 
 import type { FeatureGroup } from "@/lib/api/user-management";
 import { answeredMessage } from "./api-error";
-import { INTERFACE_TYPE_FEATURES, offeredInterfaceTypes, shownInterfaceType, type InterfaceType } from "./interface-types";
+import { INTERFACE_TYPE_FEATURES, canWriteInterfaceType, offeredInterfaceTypes, shownInterfaceType, type InterfaceType } from "./interface-types";
 import { Loads, RefusedReads, isRefused } from "./refused-reads";
 
 const refusal = { message: "Permission denied", status: 403 };
@@ -284,6 +284,24 @@ describe("the interfaces page's list of types", () => {
     assert.equal(shownInterfaceType(full, null, "", { link: "", id: "wireguard" }), "ethernet");
   });
 
+  it("lets a user change a type by the write permission of the group that shows it, a VLAN by its parent's", () => {
+    for (const type of everyType) {
+      if (type === "vlan") continue;
+      assert.equal(features[type].length, 1, type);
+      const [group] = features[type];
+      assert.equal(canWriteInterfaceType(reader(group), type, "ethernet"), true, type);
+      // No other single group writes it: not the parent (but for L2TPv3, whose group it is), not a neighbour's.
+      const others = [...new Set([...Object.values(features).flat(), "INTERFACES", "VPN"])].filter((other) => other !== group);
+      for (const other of others) assert.equal(canWriteInterfaceType((feature) => feature === other, type, "ethernet"), false, `${type} by ${other}`);
+    }
+    assert.equal(canWriteInterfaceType(reader("ETHERNET"), "vlan", "ethernet"), true);
+    assert.equal(canWriteInterfaceType(reader("ETHERNET"), "vlan", "bonding"), false);
+    assert.equal(canWriteInterfaceType(reader("BONDING"), "vlan", "bonding"), true);
+    assert.equal(canWriteInterfaceType(reader("BONDING"), "vlan", "ethernet"), false);
+    // A holder of INTERFACES holds every group under it, and so writes every type but WireGuard.
+    for (const type of everyType) assert.equal(canWriteInterfaceType(reader("INTERFACES"), type, "ethernet"), type !== "wireguard", type);
+  });
+
   // The screen itself, parsed: its list of types and the type it shows.
   const source = ts.createSourceFile("page.tsx", readFileSync("src/app/network/interfaces/page.tsx", "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const screen = source.statements.filter(ts.isFunctionDeclaration).find((declaration) => declaration.name?.text === "InterfacesScreen");
@@ -352,6 +370,45 @@ describe("the interfaces page's list of types", () => {
       "refusedTypes",
       "offeredInterfaceTypes(canRead, vppCapabilities?.supported === true, refusedTypes)",
     ]);
+  });
+
+  it("asks what the user may change through the table alone: the screen names no feature, and each pane's buttons go by that pane's type", () => {
+    assert.ok(screen?.body);
+    const declared = Object.fromEntries(
+      screen.body.statements
+        .filter(ts.isVariableStatement)
+        .flatMap((statement) => [...statement.declarationList.declarations])
+        .map((declaration) => [declaration.name.getText(), declaration.initializer ? textOf(declaration.initializer) : ""]),
+    );
+    assert.equal(declared.canWriteType, "(type: InterfaceType) => canWriteInterfaceType(canWrite, type, vlanParent)");
+    assert.equal(declared.canWriteVlanParentType, 'canWriteType("vlan")');
+    assert.equal(declared.canWriteSelectedType, "() => selectedType !== null && canWriteType(selectedType)");
+    // The permission questions are asked in those places and the offer, and nowhere by a feature's name.
+    const uses = (name: string) => under(screen.body!, ts.isIdentifier).filter((identifier) => identifier.text === name).map((identifier) => textOf(identifier.parent));
+    assert.deepEqual(uses("canWrite"), ["canWriteInterfaceType(canWrite, type, vlanParent)"]);
+    assert.deepEqual(uses("canRead"), ["offeredInterfaceTypes(canRead, vppCapabilities?.supported === true, refusedTypes)"]);
+    assert.deepEqual(under(screen.body, ts.isPropertyAccessExpression).filter((access) => access.expression.getText() === "FeatureGroup").map(textOf), []);
+    // A pane is one arm of the choice on the shown type; the buttons of its rows ask about that type.
+    const asked: Record<string, Set<string>> = {};
+    for (const call of under(screen.body, ts.isCallExpression)) {
+      if (call.expression.getText() !== "canWriteType" || !ts.isStringLiteral(call.arguments[0])) continue;
+      const type = call.arguments[0].text;
+      if (type === "vlan") continue;
+      let pane = "";
+      for (let node: ts.Node = call; node.parent && node !== screen.body; node = node.parent) {
+        const choice = node.parent;
+        if (!ts.isConditionalExpression(choice)) continue;
+        const shown = /^selectedType === "([a-z0-9-]+)"$/.exec(textOf(choice.condition))?.[1];
+        if (shown && choice.whenTrue === node) pane = shown;
+        // The last arm of the chain is the type no condition names.
+        else if (shown && choice.whenFalse === node && !pane) pane = "the last arm";
+        if (pane) break;
+      }
+      (asked[pane] ??= new Set()).add(type);
+    }
+    const panes = Object.fromEntries(Object.entries(asked).map(([pane, types]) => [pane, [...types]]));
+    const expected = Object.fromEntries(everyType.filter((type) => type !== "vlan" && type !== "wireguard").map((type) => [type, [type]]));
+    assert.deepEqual(panes, expected);
   });
 
   it("shows no pane when there is no type to show: a spinner while the load runs, then that this device has none of the user's types", () => {

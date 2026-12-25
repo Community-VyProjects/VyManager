@@ -10,9 +10,11 @@ import asyncio
 
 import pytest
 
+import org_scope
 from rbac_permissions import (
     FeatureGroup,
     PermissionLevel,
+    _INSTANCE_ADMIN_FEATURES,
     _apply_derived_permissions,
     get_user_permissions,
 )
@@ -81,12 +83,16 @@ def _none_but(**granted: PermissionLevel) -> dict:
 class _Conn:
     """A connection that answers the three reads of ``get_user_permissions``."""
 
-    def __init__(self, site_role="USER", grants=()):
+    def __init__(self, site_role="USER", grants=(), org_role=None):
         self.site_role = site_role
         # One grant is (role, {feature name: (canEdit, canView)}).
         self.grants = list(grants)
+        # The user's role in the organization the instance belongs to.
+        self.org_role = org_role
 
     async def fetchval(self, query, *args):
+        if "FROM org_memberships" in query:
+            return self.org_role
         assert "FROM users" in query, query
         return self.site_role
 
@@ -141,6 +147,38 @@ def test_the_implied_read_never_lowers_a_write_grant_and_writes_no_sibling():
     assert set(_held(permissions)) == READ_WITH_CONFIGURATION_WRITE | {FeatureGroup.CONFIGURATION}
 
 
+def test_the_implied_read_never_lowers_a_write_on_a_feature_it_names():
+    """A configuration writer granted WRITE on an implied feature keeps it, and its children inherit that WRITE."""
+    permissions = _none_but(
+        CONFIGURATION=PermissionLevel.WRITE,
+        FIREWALL=PermissionLevel.WRITE,
+        NAT=PermissionLevel.WRITE,
+        SYSTEM=PermissionLevel.WRITE,
+    )
+    _apply_derived_permissions(permissions)
+    written = {feature for feature, level in permissions.items() if level == PermissionLevel.WRITE}
+    assert written == {
+        FeatureGroup.CONFIGURATION,
+        FeatureGroup.FIREWALL,
+        *FIREWALL_CHILDREN,
+        FeatureGroup.NAT,
+        FeatureGroup.SYSTEM,
+    }
+    assert set(_held(permissions)) == READ_WITH_CONFIGURATION_WRITE | {FeatureGroup.CONFIGURATION}
+
+
+@pytest.mark.parametrize(
+    "parent, children",
+    [("FIREWALL", FIREWALL_CHILDREN), ("ROUTING_POLICIES", ROUTING_POLICY_CHILDREN), ("INTERFACES", INTERFACE_CHILDREN)],
+    ids=["FIREWALL", "ROUTING_POLICIES", "INTERFACES"],
+)
+@pytest.mark.parametrize("edit, level", [(False, PermissionLevel.READ), (True, PermissionLevel.WRITE)], ids=["read", "write"])
+def test_a_granted_parent_reaches_its_children_for_a_user_who_may_not_save(parent, children, edit, level):
+    """Through the resolver, without CONFIGURATION: the menu and the pages ask the children alone."""
+    permissions = _resolved(_Conn(grants=[("OPERATOR", {parent: (edit, True)})]))
+    assert _held(permissions) == {feature: level for feature in [FeatureGroup[parent], *children]}
+
+
 def test_an_operator_who_may_save_reads_what_the_save_shows():
     """Through the resolver itself: a grant whose only row is CONFIGURATION canEdit."""
     permissions = _resolved(_Conn(grants=[("OPERATOR", {"CONFIGURATION": (True, True)})]))
@@ -166,6 +204,13 @@ def test_a_site_grant_and_an_instance_grant_merge_before_the_implied_read():
     assert set(_held(permissions)) == READ_WITH_CONFIGURATION_WRITE | {FeatureGroup.CONFIGURATION, FeatureGroup.SNMP}
 
 
+@pytest.mark.parametrize("order", [0, 1], ids=["write first", "view first"])
+def test_two_grants_of_one_feature_keep_the_higher_level_in_either_order(order):
+    grants = [("OPERATOR", {"SNMP": (True, True), "NTP": (False, True)}), ("VIEWER", {"SNMP": (False, True), "NTP": (False, False)})]
+    permissions = _resolved(_Conn(grants=grants if order == 0 else grants[::-1]))
+    assert _held(permissions) == {FeatureGroup.SNMP: PermissionLevel.WRITE, FeatureGroup.NTP: PermissionLevel.READ}
+
+
 def test_a_user_with_no_grant_holds_nothing():
     assert _held(_resolved(_Conn())) == {}
 
@@ -177,8 +222,28 @@ def test_a_system_administrator_writes_every_feature_there_is():
     assert permissions == {feature: PermissionLevel.WRITE for feature in FeatureGroup}
 
 
-def test_an_instance_admin_writes_every_interface_type():
-    """The instance ADMIN list names the parents; the inheritance supplies the children it does not name."""
+@pytest.mark.parametrize("org_role", ["ADMIN", "OWNER"])
+def test_an_organization_admin_writes_every_feature_there_is(monkeypatch, org_role):
+    """Not a site ADMIN, so every route asks this answer: a feature left out here is a refusal."""
+    monkeypatch.setattr(org_scope, "ORG_ENFORCEMENT", True)
+    permissions = _resolved(_Conn(org_role=org_role))
+    assert permissions == {feature: PermissionLevel.WRITE for feature in FeatureGroup}
+
+
+@pytest.mark.parametrize("org_role, enforced", [("MEMBER", True), (None, True), ("ADMIN", False), ("OWNER", False)])
+def test_no_other_organization_role_and_no_role_without_enforcement_gives_full_access(monkeypatch, org_role, enforced):
+    monkeypatch.setattr(org_scope, "ORG_ENFORCEMENT", enforced)
+    assert _held(_resolved(_Conn(org_role=org_role))) == {}
+
+
+def test_an_instance_admin_writes_the_vyos_features_and_their_children_and_nothing_else():
+    """The instance ADMIN list names the parents; the inheritance supplies the children it does not name.
+    It is not the full access of a site ADMIN: users, sites and instances stay out."""
     permissions = _resolved(_Conn(grants=[("ADMIN", {})]))
+    assert _held(permissions) == {
+        feature: PermissionLevel.WRITE for feature in [*_INSTANCE_ADMIN_FEATURES, FeatureGroup.TUNNEL]
+    }
+    assert permissions[FeatureGroup.USER_MANAGEMENT] == PermissionLevel.NONE
+    assert permissions[FeatureGroup.SITES_INSTANCES] == PermissionLevel.NONE
     for feature in [FeatureGroup.INTERFACES, *INTERFACE_CHILDREN, *FIREWALL_CHILDREN, *ROUTING_POLICY_CHILDREN]:
         assert permissions[feature] == PermissionLevel.WRITE, feature

@@ -102,11 +102,11 @@ describe("VPP dialogs", () => {
     assert.ok(source("./VppModal.tsx").includes("range(vppMtuRange(st))"));
   });
 
-  it("gates VPP writes on the VPP or Interfaces feature group", () => {
+  it("gates VPP writes on the VPP feature group, through the page's table of types", () => {
     const page = source("../../app/network/interfaces/page.tsx");
-    assert.match(page, /case "vpp":\s*return canWrite\(FeatureGroup\.VPP\);/);
+    assert.match(source("../../lib/interface-types.ts"), /\n  vpp: \[FeatureGroup\.VPP\],\n/);
     // The row's edit and delete buttons sit under the same gate.
-    const rowGate = /\{canWrite\(FeatureGroup\.VPP\) && \(\s*<>[\s\S]{0,400}?openVppModal\(\{ data: iface, subType \}\)[\s\S]{0,400}?openDeleteVpp\(\{ name: iface\.name, subType \}\)/;
+    const rowGate = /\{canWriteType\("vpp"\) && \(\s*<>[\s\S]{0,400}?openVppModal\(\{ data: iface, subType \}\)[\s\S]{0,400}?openDeleteVpp\(\{ name: iface\.name, subType \}\)/;
     assert.match(page, rowGate);
     assert.equal(page.match(/openVppModal\(\{ data: iface, subType \}\)/g)?.length, 1);
     assert.equal(page.match(/openDeleteVpp\(\{ name: iface\.name, subType \}\)/g)?.length, 1);

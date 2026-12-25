@@ -26,7 +26,7 @@ A grant (`user_instance_roles`) ties a user to either one instance or a whole si
 
 (`EDITOR` still exists in the database enum for compatibility; it is deprecated in favor of `OPERATOR`.)
 
-If a user holds multiple grants that reach the same instance (for example an instance grant and a site grant), the highest role wins: ADMIN over OPERATOR over VIEWER.
+If a user holds multiple grants that reach the same instance (for example an instance grant and a site grant), the grants are merged feature by feature and the higher level wins for each feature: an ADMIN grant gives write on every VyOS feature, and two OPERATOR grants add up.
 
 ## Feature permissions
 
@@ -36,7 +36,7 @@ Parents propagate to children: granting `ROUTING` grants `UNICAST_PROTOCOLS` and
 
 A user who may write `CONFIGURATION` (save the running configuration) also reads what a save covers: `FIREWALL`, `NAT`, `DHCP`, `INTERFACES`, `STATIC_ROUTES`, `ROUTING_POLICIES` and `SYSTEM`, and with the three parents among them every firewall page, every routing-policy page and every interface type. It is never more than `READ`.
 
-For interface types with their own feature group (`PSEUDO_ETHERNET`, `VIRTUAL_ETHERNET`, `VPP`, `VTI`, `WIRELESS`, `WWAN`), the endpoint checks the dedicated group, and `INTERFACES` is its parent: a role holding `INTERFACES` holds every interface type's group at the same level, so granting only `INTERFACES` still covers every interface type.
+Every interface type except L2TPv3 has its own feature group (`ETHERNET`, `BONDING`, `TUNNEL`, `VPP`, `WWAN` and the rest; L2TPv3 goes by `INTERFACES` itself). The endpoint checks the dedicated group, and `INTERFACES` is its parent: a role holding `INTERFACES` holds every interface type's group at the same level, so granting only `INTERFACES` still covers every interface type.
 
 ## Enforcement
 
@@ -52,4 +52,4 @@ Administrative endpoints (user management, sites and instances, token administra
 
 ## The permissions endpoint
 
-`GET /user-management/my-permissions` returns the caller's effective permission level for every feature group on their active instance. The frontend fetches this after connecting to an instance and hides or disables UI the user cannot use. Hiding is cosmetic; the backend check on each endpoint is the enforcement.
+`GET /user-management/my-permissions` returns the caller's effective permission level for every feature group on their active instance. The frontend fetches this after connecting to an instance and hides or disables UI the user cannot use. `GET /vyos/permissions` returns the same levels; the dashboard reads it to choose its cards. Hiding is cosmetic; the backend check on each endpoint is the enforcement.

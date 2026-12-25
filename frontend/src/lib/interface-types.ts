@@ -60,6 +60,18 @@ export function offeredInterfaceTypes(
 }
 
 /**
+ * Whether the user may change interfaces of a type: by the write permission of the group that
+ * shows it. A VLAN is changed through the parent it hangs on, so it goes by that parent's group.
+ */
+export function canWriteInterfaceType(
+  canWrite: (feature: FeatureGroup) => boolean,
+  type: InterfaceType,
+  vlanParent: "ethernet" | "bonding",
+): boolean {
+  return INTERFACE_TYPE_FEATURES[type === "vlan" ? vlanParent : type].some(canWrite);
+}
+
+/**
  * The type the page shows, always one it offers: the user's pick while the link is still the one
  * it was at that click, else the type the link names (`?type=`) when it is offered, else Ethernet,
  * else the first offered. Null when none is offered.

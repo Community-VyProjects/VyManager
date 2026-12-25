@@ -11,7 +11,8 @@ Permission Resolution:
 3. Combine permissions (WRITE > READ > NONE)
 4. Apply special rules (WRITE on CONFIGURATION implies READ on the features a save shows)
 5. Pass each parent feature's permission, granted or implied, on to its children
-A site ADMIN (and an organization ADMIN or OWNER) holds WRITE on every feature and skips 1-5.
+A site ADMIN holds WRITE on every feature and skips 1-5; so does an organization ADMIN or OWNER
+of the instance's organization while organization enforcement is on.
 """
 
 from contextlib import asynccontextmanager
@@ -690,8 +691,15 @@ async def get_user_permissions(
 
     Uses new two-tier RBAC:
     - Site ADMIN (users.role = 'ADMIN'): Full WRITE access to all features on all instances
+    - Organization ADMIN or OWNER of the instance's organization, while organization
+      enforcement is on: the same
     - Instance ADMIN role: Full WRITE access to all VyOS features on this instance
     - Instance OPERATOR/VIEWER: Check user_feature_permissions for granular access
+
+    Every grant that reaches the instance (its own and its site's) is merged feature
+    by feature, the higher level winning. What follows from the merged grants is then
+    derived (`_apply_derived_permissions`): the READ that CONFIGURATION WRITE implies,
+    and each parent feature's level on its children.
 
     Args:
         db_pool: Database connection pool, or an org-scoped connection
