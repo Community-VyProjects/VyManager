@@ -17,7 +17,6 @@ import {
   Settings2,
   Trash2,
 } from "lucide-react";
-import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { dhcpv6RelayService, DHCPv6RelayCapabilities, DHCPv6RelayConfig } from "@/lib/api/dhcpv6-relay";
 import { caughtMessage } from "@/lib/api-error";
 import { FormErrorLine } from "@/components/ui/form-error-line";
@@ -25,6 +24,7 @@ import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-
 import { DHCPv6RelayModal } from "./DHCPv6RelayModal";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
+import { PageLoading } from "@/components/layout/PageStates";
 
 type ConfirmKind = "disable" | "enable" | "delete";
 
@@ -105,11 +105,7 @@ export function DHCPv6RelayContent() {
   };
 
   if (loading) {
-    return (
-      <div className="flex items-center justify-center h-full">
-        <LoadingSpinner />
-      </div>
-    );
+    return <PageLoading />;
   }
 
   if (!config || !capabilities) {

@@ -24,7 +24,6 @@ import {
   MapPin,
   Power,
 } from "lucide-react";
-import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import {
@@ -38,6 +37,7 @@ import { LLDPSettingsModal } from "./LLDPSettingsModal";
 import { LLDPInterfaceModal } from "./LLDPInterfaceModal";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
+import { PageLoading } from "@/components/layout/PageStates";
 
 type ModeKey = "rxTx" | "rx" | "tx" | "disable";
 
@@ -159,11 +159,7 @@ export function LLDPContent() {
   };
 
   if (loading) {
-    return (
-      <div className="flex items-center justify-center h-full">
-        <LoadingSpinner />
-      </div>
-    );
+    return <PageLoading />;
   }
 
   if (!config || !capabilities) {

@@ -5,7 +5,6 @@ import { useTranslations } from "next-intl";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import {
   Table,
@@ -29,6 +28,7 @@ import { caughtMessage } from "@/lib/api-error";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { ConsoleServerModal } from "./ConsoleServerModal";
+import { PageLoading } from "@/components/layout/PageStates";
 
 /** What a page confirm was opened for. */
 type ConfirmSubject = { kind: "deleteDevice"; name: string } | { kind: "removeAll" };
@@ -144,11 +144,7 @@ export function ConsoleServerContent() {
   };
 
   if (loading) {
-    return (
-      <div className="flex items-center justify-center h-full">
-        <LoadingSpinner />
-      </div>
-    );
+    return <PageLoading />;
   }
 
   if (!config || !capabilities || !portRange) {

@@ -6,6 +6,9 @@ import { useState, useEffect, useCallback, useRef, Suspense, useMemo, type React
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { AppLayout } from "@/components/layout/AppLayout";
+import { PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
+import { ReadGate } from "@/components/layout/ReadGate";
+import { useNavTitle } from "@/i18n/nav-title";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card } from "@/components/ui/card";
@@ -37,7 +40,6 @@ import {
   Lock,
   Plus,
   RefreshCw,
-  Loader2,
   Pencil,
   Trash2,
   Server,
@@ -72,7 +74,6 @@ import {
 } from "@/lib/api/pppoe-server";
 import { caughtMessage } from "@/lib/api-error";
 import { fromNamedListValue, toNamedListValue } from "@/lib/named-list-select-options";
-import { usePermissions } from "@/hooks/usePermissions";
 import { useDashboardSSE } from "@/hooks/useDashboardSSE";
 import { FeatureGroup } from "@/lib/api/user-management";
 import {
@@ -197,14 +198,11 @@ function nextSessionData(previous: SessionData, response: PPPoESessionsResponse,
   return { sessions, total: response.total, counters, history };
 }
 
-function PPPoEPageInner() {
+function PPPoEServerScreen({ hasWrite }: { hasWrite: boolean }) {
   const t = useTranslations("pppoeServer");
   const ts = useTranslations("pppoeServerSettings");
   const tc = useTranslations("common");
   const searchParams = useSearchParams();
-  const { canRead, canWrite, isLoading: permissionsLoading } = usePermissions();
-  const hasRead = canRead(FeatureGroup.PPPOE);
-  const hasWrite = canWrite(FeatureGroup.PPPOE);
 
   // `loading` covers the first load and Retry; `refreshing` covers the reload
   // after a save, so open dialogs stay mounted while it runs.
@@ -408,7 +406,7 @@ function PPPoEPageInner() {
     }
   };
 
-  const liveSessions = hasRead && !sessionPaused;
+  const liveSessions = !sessionPaused;
   const { data: sessionStream, channelErrors, channelErrorSeq, status: sessionStreamStatus } = useDashboardSSE({
     interests: ["pppoe-sessions"],
     enabled: liveSessions,
@@ -433,10 +431,9 @@ function PPPoEPageInner() {
   };
 
   useEffect(() => {
-    if (!hasRead) return;
     void loadData(false);
     void loadSessionLabels();
-  }, [hasRead, loadData, loadSessionLabels]);
+  }, [loadData, loadSessionLabels]);
 
   // Number each stream change while rendering (no effect): a new error event
   // (even with the same text) or a new payload takes the next sequence number,
@@ -588,39 +585,10 @@ function PPPoEPageInner() {
     value ? labels[value] ?? value : value;
   const vlanMonSupported = capabilities?.features.vlan_mon ?? false;
 
-  // While permissions load, `!config` below shows the loading spinner.
-  if (!hasRead && !permissionsLoading) {
-    return (
-      <AppLayout>
-        <div className="flex items-center justify-center h-[calc(100vh-200px)]">
-          <div className="text-center space-y-4">
-            <Lock className="h-12 w-12 text-muted-foreground mx-auto" />
-            <p className="text-lg font-medium">{t("accessDenied")}</p>
-            <p className="text-sm text-muted-foreground">{t("noPermission")}</p>
-          </div>
-        </div>
-      </AppLayout>
-    );
-  }
-
   if (!config) {
     return (
       <AppLayout>
-        <div className="flex items-center justify-center h-[calc(100vh-200px)]">
-          {loading ? (
-            <div className="text-center space-y-4">
-              <Loader2 className="h-12 w-12 animate-spin text-primary mx-auto" />
-              <p className="text-muted-foreground">{t("loadingConfig")}</p>
-            </div>
-          ) : (
-            <div className="flex flex-col items-center gap-4">
-              <FormErrorLine message={error} />
-              <Button onClick={retry}>
-                <RefreshCw className="h-4 w-4 mr-2" /> {tc("retry")}
-              </Button>
-            </div>
-          )}
-        </div>
+        {loading ? <PageLoading /> : <PageLoadFailed message={error} onRetry={retry} />}
       </AppLayout>
     );
   }
@@ -1835,6 +1803,15 @@ function EmptyState({ icon: Icon, label }: { icon: React.ComponentType<{ classNa
       <Icon className="h-12 w-12 text-muted-foreground/30 mx-auto mb-4" />
       <p className="text-muted-foreground">{label}</p>
     </div>
+  );
+}
+
+function PPPoEPageInner() {
+  const navTitle = useNavTitle();
+  return (
+    <ReadGate feature={FeatureGroup.PPPOE} page={navTitle("PPPoE Server")}>
+      {({ hasWrite }) => <PPPoEServerScreen hasWrite={hasWrite} />}
+    </ReadGate>
   );
 }
 

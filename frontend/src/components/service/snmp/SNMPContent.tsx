@@ -28,7 +28,6 @@ import {
   Terminal,
   Globe,
 } from "lucide-react";
-import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import {
@@ -58,6 +57,7 @@ import { SNMPv3UserModal } from "./SNMPv3UserModal";
 import { SNMPv3GroupModal } from "./SNMPv3GroupModal";
 import { SNMPv3ViewModal } from "./SNMPv3ViewModal";
 import { SNMPv3TrapTargetModal } from "./SNMPv3TrapTargetModal";
+import { PageLoading } from "@/components/layout/PageStates";
 
 type Tab = "general" | "communities" | "traps" | "v3" | "extensions";
 
@@ -177,11 +177,7 @@ export function SNMPContent() {
   };
 
   if (loading) {
-    return (
-      <div className="flex items-center justify-center h-full">
-        <LoadingSpinner />
-      </div>
-    );
+    return <PageLoading />;
   }
 
   if (!config || !capabilities) {

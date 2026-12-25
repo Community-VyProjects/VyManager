@@ -1,8 +1,6 @@
 {
   "page": {
     "loadFailed": "Failed to load NAT66 configuration",
-    "accessDenied": "Access Denied",
-    "accessDeniedMessage": "You do not have permission to view NAT66 configurations. Please contact your administrator for access.",
     "subtitle": "IPv6-to-IPv6 Network Address Translation",
     "addRule": "Add Rule",
     "tabSource": "Source",

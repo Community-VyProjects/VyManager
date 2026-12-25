@@ -11,8 +11,6 @@
   "example": "例如：{value}",
   "page": {
     "loadFailed": "加载 VRF 配置失败",
-    "accessDenied": "访问被拒绝",
-    "noPermission": "你没有查看 VRF 配置的权限。",
     "errorLoading": "加载配置出错",
     "instancesTitle": "VRF 实例",
     "subtitle": "虚拟路由与转发",

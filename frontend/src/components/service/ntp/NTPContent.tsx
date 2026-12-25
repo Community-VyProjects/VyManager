@@ -14,7 +14,6 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Clock, RefreshCw, Pencil, Trash2, Plus, Globe, ShieldCheck, Server } from "lucide-react";
-import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { PageConfirmDialog } from "@/components/ui/page-confirm-dialog";
 import { ntpService, type NTPCapabilities, type NTPConfig, type NTPServer } from "@/lib/api/ntp";
@@ -24,6 +23,7 @@ import { NTPServerModal } from "./NTPServerModal";
 import { useLeapSecondLabels, useTimestampLabels } from "./ntp-form";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
+import { PageLoading } from "@/components/layout/PageStates";
 
 function ServerFlagBadges({ server }: { server: NTPServer }) {
   const t = useTranslations("ntp");
@@ -128,11 +128,7 @@ export function NTPContent() {
   };
 
   if (loading) {
-    return (
-      <div className="flex items-center justify-center h-full">
-        <LoadingSpinner />
-      </div>
-    );
+    return <PageLoading />;
   }
 
   if (!config || !capabilities) {

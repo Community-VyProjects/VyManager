@@ -254,7 +254,9 @@ const lineOf = (source: string, index: number) => source.slice(0, index).split("
 /** Every write of a page a reader could reach. */
 function pageWriteProblems(page: string): string[] {
   const problems: string[] = [];
-  if (!/const hasWrite = canWrite\(FeatureGroup\.\w+\);/.test(page)) problems.push("hasWrite is not read from the permissions");
+  // The write grant is the read gate's own, handed to the screen as its prop.
+  const screen = /^function (\w+Screen)\(\{ hasWrite \}: \{ hasWrite: boolean \}\) \{$/m.exec(page)?.[1];
+  if (!screen || !page.includes(`{({ hasWrite }) => <${screen} hasWrite={hasWrite} />}`)) problems.push("hasWrite is not the read gate's grant");
   for (const opener of ["openModal", "openConfirm"]) {
     if (!new RegExp(`const ${opener} = \\([^)]*\\) => \\{\\n\\s*if \\(!hasWrite\\) return;`).test(page)) {
       problems.push(`${opener} opens for a reader`);

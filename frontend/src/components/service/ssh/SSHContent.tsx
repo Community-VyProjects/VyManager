@@ -18,7 +18,6 @@ import {
   Power,
   Trash2,
 } from "lucide-react";
-import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { sshService, type SSHConfig, type SSHCapabilities } from "@/lib/api/ssh";
@@ -32,6 +31,7 @@ import { SSHConnectionModal } from "./SSHConnectionModal";
 import { SSHAuthenticationModal } from "./SSHAuthenticationModal";
 import { SSHAlgorithmsModal } from "./SSHAlgorithmsModal";
 import { SSHProtectionModal } from "./SSHProtectionModal";
+import { PageLoading } from "@/components/layout/PageStates";
 
 type ModalKey = "connection" | "authentication" | "algorithms" | "protection" | null;
 type ServiceAction = "enable" | "remove";
@@ -134,11 +134,7 @@ export function SSHContent() {
   };
 
   if (loading) {
-    return (
-      <div className="flex items-center justify-center h-full">
-        <LoadingSpinner />
-      </div>
-    );
+    return <PageLoading />;
   }
 
   if (!config || !capabilities || !ranges) {

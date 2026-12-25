@@ -27,7 +27,6 @@ import {
   ShieldCheck,
   KeyRound,
 } from "lucide-react";
-import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import {
@@ -53,6 +52,7 @@ import { WebProxyTimePeriodModal } from "./WebProxyTimePeriodModal";
 import { timePeriodDayKey } from "./time-period-days";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
+import { PageLoading } from "@/components/layout/PageStates";
 
 type Tab = "general" | "authentication" | "cache-peers" | "listen" | "url-filtering";
 
@@ -206,11 +206,7 @@ export function WebProxyContent() {
   };
 
   if (loading) {
-    return (
-      <div className="flex items-center justify-center h-full">
-        <LoadingSpinner />
-      </div>
-    );
+    return <PageLoading />;
   }
 
   if (!config || !caps) {

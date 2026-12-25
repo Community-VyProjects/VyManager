@@ -6,7 +6,6 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Activity, RefreshCw, Trash2 } from "lucide-react";
-import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import {
@@ -21,6 +20,7 @@ import { TelegrafTab } from "./TelegrafTab";
 import { ZabbixTab } from "./ZabbixTab";
 import { PrometheusTab } from "./PrometheusTab";
 import { NetworkEventTab } from "./NetworkEventTab";
+import { PageLoading } from "@/components/layout/PageStates";
 
 export function ServiceMonitoringContent() {
   const t = useTranslations("serviceMonitoring");
@@ -79,11 +79,7 @@ export function ServiceMonitoringContent() {
   }, [loadData]);
 
   if (loading) {
-    return (
-      <div className="flex items-center justify-center h-full">
-        <LoadingSpinner />
-      </div>
-    );
+    return <PageLoading />;
   }
 
   if (error && !config) {

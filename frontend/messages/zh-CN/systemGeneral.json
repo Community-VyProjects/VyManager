@@ -4,7 +4,6 @@
     "title": "系统设置",
     "subtitle": "管理 VyOS 系统配置——主机名、用户、Syslog、连接跟踪等。",
     "readOnly": "你对系统设置只有只读权限。",
-    "loading": "正在加载系统配置…",
     "tabs": {
       "general": "常规",
       "users": "用户与登录",

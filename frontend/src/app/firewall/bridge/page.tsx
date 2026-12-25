@@ -1,6 +1,8 @@
 "use client";
 
 import { AppLayout } from "@/components/layout/AppLayout";
+import { ReadGate } from "@/components/layout/ReadGate";
+import { useNavTitle } from "@/i18n/nav-title";
 import {
   Table,
   TableBody,
@@ -67,7 +69,6 @@ import { answeredRun, caughtMessage } from "@/lib/api-error";
 import { isRefused } from "@/lib/refused-reads";
 import { ruleDragAccessibility } from "@/lib/rule-drag-accessibility";
 import { FeatureGroup } from "@/lib/api/user-management";
-import { usePermissions } from "@/hooks/usePermissions";
 import { cn } from "@/lib/utils";
 import { BridgeRuleModal } from "@/components/firewall/BridgeRuleModal";
 import { BridgeChainModal } from "@/components/firewall/BridgeChainModal";
@@ -77,6 +78,7 @@ import { FirewallReorderBanner } from "@/components/firewall/FirewallReorderBann
 import { ColumnToggleButton } from "@/components/firewall/ColumnToggleButton";
 import { isActionOption, useBridgeProblemText, useChainLabel } from "@/components/firewall/bridge-firewall-form";
 import { useColumnVisibility, type ColumnDef } from "@/hooks/useColumnVisibility";
+import { PageLoading } from "@/components/layout/PageStates";
 
 const BRIDGE_COLUMNS: ColumnDef[] = [
   { id: "source",          label: "Source" },
@@ -146,13 +148,11 @@ function ruleMatches(rule: BridgeRule, query: string): boolean {
   return values.some((value) => value?.toLowerCase().includes(query));
 }
 
-export default function BridgeFirewallPage() {
+function BridgeFirewallScreen({ hasWrite }: { hasWrite: boolean }) {
   const t = useTranslations("firewallBridge");
   const problemText = useBridgeProblemText();
   const tc = useTranslations("common");
   const chainLabel = useChainLabel();
-  const { canWrite } = usePermissions();
-  const hasWrite = canWrite(FeatureGroup.FIREWALL_BRIDGE);
 
   const [config, setConfig] = useState<BridgeConfigResponse | null>(null);
   const [capabilities, setCapabilities] = useState<BridgeCapabilities | null>(null);
@@ -474,9 +474,7 @@ export default function BridgeFirewallPage() {
   if (loading && !config) {
     return (
       <AppLayout>
-        <div className="flex items-center justify-center h-96">
-          <RefreshCw className="h-8 w-8 animate-spin text-muted-foreground" />
-        </div>
+        <PageLoading />
       </AppLayout>
     );
   }
@@ -911,5 +909,14 @@ export default function BridgeFirewallPage() {
         />
       )}
     </AppLayout>
+  );
+}
+
+export default function BridgeFirewallPage() {
+  const navTitle = useNavTitle();
+  return (
+    <ReadGate feature={FeatureGroup.FIREWALL_BRIDGE} page={navTitle("Bridge")}>
+      {({ hasWrite }) => <BridgeFirewallScreen hasWrite={hasWrite} />}
+    </ReadGate>
   );
 }

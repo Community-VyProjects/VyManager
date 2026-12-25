@@ -69,12 +69,6 @@ describe("the WireGuard dialogs' secret inputs", () => {
 describe("the WireGuard page", () => {
   const page = readFileSync("src/app/vpn/wireguard/page.tsx", "utf8");
 
-  it("waits for permissions and refuses a user without read access", () => {
-    assert.match(page, /const hasRead = canRead\(FeatureGroup\.WIREGUARD\);/);
-    assert.match(page, /if \(!hasRead && !permissionsLoading\) \{/);
-    assert.match(page, /if \(hasRead\) fetchConfig\(\);/);
-  });
-
   it("selects an interface with a button of its own, beside its delete button", () => {
     assert.match(page, /<button\n\s*type="button"\n\s*aria-pressed=\{isSelected\}/);
     assert.doesNotMatch(page, /<div[^>]*\n?[^>]*onClick=\{\(\) => setSelectedInterface/);

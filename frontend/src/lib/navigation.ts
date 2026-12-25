@@ -317,7 +317,7 @@ export const navigation: NavItem[] = [
       { id: "container-networks", title: "Networks", href: "/system/containers", description: "Container networks and bridges", searchParams: { tab: "networks" } },
     ] },
   { title: "Console", href: "/console", icon: Terminal, requiredPermission: FeatureGroup.SSH_CONSOLE },
-  { title: "Settings", href: "/settings", icon: Settings },
+  { title: "Settings", href: "/settings", icon: Settings, requiredPermission: FeatureGroup.POWER },
   {
     title: "Administration",
     href: "/administration",

@@ -7,7 +7,6 @@
     "bouncePeersFailed": "重置对端失败",
     "resetRaDone": "已重置所有远程访问会话。",
     "resetSessionsFailed": "重置会话失败",
-    "loadingConfig": "正在加载 IPSec 配置...",
     "subtitle": "管理站点到站点和远程访问 IPSec 隧道",
     "na": "无",
     "ikeGroup": "IKE 组",
@@ -123,8 +122,6 @@
       "empty": "未配置配置文件"
     },
     "title": "IPSec VPN",
-    "accessDenied": "拒绝访问",
-    "noPermission": "你没有查看 IPSec 配置的权限。",
     "editRow": "编辑 {name}",
     "deleteRow": "删除 {name}",
     "seconds": "{value} 秒"
