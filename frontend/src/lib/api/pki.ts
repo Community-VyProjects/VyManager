@@ -1,9 +1,11 @@
 import { apiClient } from "./client";
+import { throwIfFailed } from "@/lib/api-error";
 import {
   caCreateOps,
   caUpdateOps,
   certificateCreateOps,
   certificateUpdateOps,
+  deletePKIItemOps,
   deletePKIOps,
   dhCreateOps,
   dhUpdateOps,
@@ -21,6 +23,7 @@ import {
   type KeyPairForm,
   type OpenSSHForm,
   type OpenVPNSecretForm,
+  type PKIItemKind,
   type X509DefaultsForm,
 } from "./pki-save-ops";
 
@@ -205,47 +208,31 @@ class PKIService {
     });
   }
 
-  async refreshConfig(): Promise<VyOSResponse> {
-    return apiClient.post("/vyos/config/refresh");
-  }
-
   async generateCA(request: GenerateCARequest): Promise<VyOSResponse> {
-    const result = await apiClient.post<VyOSResponse>("/vyos/pki/generate-ca", request);
-    await this.refreshConfig();
-    return result;
+    return throwIfFailed(await apiClient.post<VyOSResponse>("/vyos/pki/generate-ca", request));
   }
 
   async generateKeyPair(request: GenerateKeyPairRequest): Promise<VyOSResponse> {
-    const result = await apiClient.post<VyOSResponse>("/vyos/pki/generate-key-pair", request);
-    await this.refreshConfig();
-    return result;
+    return throwIfFailed(await apiClient.post<VyOSResponse>("/vyos/pki/generate-key-pair", request));
   }
 
   async generateDH(request: GenerateDHRequest): Promise<VyOSResponse> {
-    const result = await apiClient.post<VyOSResponse>("/vyos/pki/generate-dh", request);
-    await this.refreshConfig();
-    return result;
+    return throwIfFailed(await apiClient.post<VyOSResponse>("/vyos/pki/generate-dh", request));
   }
 
   async generateCertificate(request: GenerateCertificateRequest): Promise<VyOSResponse> {
-    const result = await apiClient.post<VyOSResponse>("/vyos/pki/generate-certificate", request);
-    await this.refreshConfig();
-    return result;
+    return throwIfFailed(await apiClient.post<VyOSResponse>("/vyos/pki/generate-certificate", request));
   }
 
   async generateOpenSSH(request: GenerateOpenSSHRequest): Promise<VyOSResponse> {
-    const result = await apiClient.post<VyOSResponse>("/vyos/pki/generate-openssh", request);
-    await this.refreshConfig();
-    return result;
+    return throwIfFailed(await apiClient.post<VyOSResponse>("/vyos/pki/generate-openssh", request));
   }
 
   async generateOpenVPNSecret(name: string): Promise<VyOSResponse> {
-    const result = await apiClient.post<VyOSResponse>("/vyos/pki/generate-openvpn-shared-secret", { name });
-    await this.refreshConfig();
-    return result;
+    return throwIfFailed(await apiClient.post<VyOSResponse>("/vyos/pki/generate-openvpn-shared-secret", { name }));
   }
 
-  async revealValue(itemType: string, itemName: string, field: string): Promise<string | null> {
+  async revealValue(itemType: PKIItemKind, itemName: string, field: string): Promise<string | null> {
     const result = await apiClient.post<{ value: string | null }>("/vyos/pki/reveal", {
       item_type: itemType,
       item_name: itemName,
@@ -256,16 +243,17 @@ class PKIService {
 
   /**
    * One commit. Item ops carry the item name; the global ops (x509 defaults,
-   * delete_pki) are sent with itemName null. An empty list sends nothing.
+   * delete_pki) are sent with itemName null. An empty list sends nothing; a
+   * rejected commit throws.
    */
   async batchConfigure(itemName: string | null, operations: BatchOperation[]): Promise<VyOSResponse> {
     if (operations.length === 0) return { success: true };
-    const result = await apiClient.post<VyOSResponse>("/vyos/pki/batch", {
-      ...(itemName === null ? {} : { item_name: itemName }),
-      operations,
-    });
-    await this.refreshConfig();
-    return result;
+    return throwIfFailed(
+      await apiClient.post<VyOSResponse>("/vyos/pki/batch", {
+        ...(itemName === null ? {} : { item_name: itemName }),
+        operations,
+      }),
+    );
   }
 
   // ==========================================================================
@@ -280,10 +268,6 @@ class PKIService {
     return this.batchConfigure(name, caUpdateOps(current, form));
   }
 
-  async deleteCA(name: string): Promise<VyOSResponse> {
-    return this.batchConfigure(name, [{ op: "delete_ca" }]);
-  }
-
   // ==========================================================================
   // Certificate (manual and ACME)
   // ==========================================================================
@@ -294,10 +278,6 @@ class PKIService {
 
   async updateCertificate(name: string, current: PKICertificate, form: CertificateForm): Promise<VyOSResponse> {
     return this.batchConfigure(name, certificateUpdateOps(current, form));
-  }
-
-  async deleteCertificate(name: string): Promise<VyOSResponse> {
-    return this.batchConfigure(name, [{ op: "delete_certificate" }]);
   }
 
   // ==========================================================================
@@ -312,10 +292,6 @@ class PKIService {
     return this.batchConfigure(name, dhUpdateOps(current, form));
   }
 
-  async deleteDH(name: string): Promise<VyOSResponse> {
-    return this.batchConfigure(name, [{ op: "delete_dh" }]);
-  }
-
   // ==========================================================================
   // Key Pair
   // ==========================================================================
@@ -326,10 +302,6 @@ class PKIService {
 
   async updateKeyPair(name: string, current: PKIKeyPair, form: KeyPairForm): Promise<VyOSResponse> {
     return this.batchConfigure(name, keyPairUpdateOps(current, form));
-  }
-
-  async deleteKeyPair(name: string): Promise<VyOSResponse> {
-    return this.batchConfigure(name, [{ op: "delete_key_pair" }]);
   }
 
   // ==========================================================================
@@ -344,10 +316,6 @@ class PKIService {
     return this.batchConfigure(name, openSSHUpdateOps(current, form));
   }
 
-  async deleteOpenSSH(name: string): Promise<VyOSResponse> {
-    return this.batchConfigure(name, [{ op: "delete_openssh" }]);
-  }
-
   // ==========================================================================
   // OpenVPN Shared Secret
   // ==========================================================================
@@ -360,8 +328,12 @@ class PKIService {
     return this.batchConfigure(name, openVPNSecretUpdateOps(current, form));
   }
 
-  async deleteOpenVPNSecret(name: string): Promise<VyOSResponse> {
-    return this.batchConfigure(name, [{ op: "delete_openvpn_shared_secret" }]);
+  // ==========================================================================
+  // Delete one item
+  // ==========================================================================
+
+  async deleteItem(kind: PKIItemKind, name: string): Promise<VyOSResponse> {
+    return this.batchConfigure(name, deletePKIItemOps(kind));
   }
 
   // ==========================================================================

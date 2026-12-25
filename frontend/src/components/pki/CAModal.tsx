@@ -1,470 +1,182 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Button } from "@/components/ui/button";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
-import { Input } from "@/components/ui/input";
+import { ShieldCheck } from "lucide-react";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { Checkbox } from "@/components/ui/checkbox";
-import { ScrollArea } from "@/components/ui/scroll-area";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { pkiService, type PKICA, type PKIX509Defaults } from "@/lib/api/pki";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { AlertCircle, Loader2, ShieldCheck, Info } from "lucide-react";
-import { pkiService, PKICA, PKIX509Defaults } from "@/lib/api/pki";
-import { KEEP, splitCrlList, typed, type StoredValue, nameProblem, generateSubjectProblem, MAX_COMMON_NAME, MAX_DAYS } from "@/lib/api/pki-save-ops";
-import { CountrySelect } from "@/components/firewall/CountrySelect";
+  KEEP,
+  NEW_KEY,
+  caProblem,
+  generateKeyProblem,
+  generateKeyRequest,
+  generateSubjectProblem,
+  generateSubjectRequest,
+  nameProblem,
+  newSubject,
+  splitCrlList,
+  type CAForm,
+} from "@/lib/api/pki-save-ops";
+import { CheckField, TextField } from "@/components/network/EthernetSubInterfaceFields";
+import { GenerateKeyFields, SubjectFields } from "./PkiFields";
+import { PkiFormDialog, usePkiSave, type PkiDialogProps } from "./PkiFormDialog";
+import { PkiModeTabs, type PkiMode } from "./PkiModeTabs";
 import { PKIStoredValueField } from "./PKIStoredValueField";
-import { ApiError } from "@/lib/types/api";
+import { pemHeader } from "./pki-pem";
 
-interface CAModalProps {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  onSuccess: () => void;
-  existingCA: PKICA | null;
-  x509Defaults: PKIX509Defaults;  /** Names of this kind already configured (Add rejects them). */
+interface CAModalProps extends PkiDialogProps {
+  /** null for Add. */
+  existing: PKICA | null;
+  x509Defaults: PKIX509Defaults;
+  /** Names already configured (Add refuses them). */
   existingNames: string[];
 }
 
-export function CAModal({ open, onOpenChange, onSuccess, existingCA, x509Defaults, existingNames }: CAModalProps) {
-  const t = useTranslations("pkiCerts");
+export function CAModal({ open, onOpenChange, onSuccess, existing, x509Defaults, existingNames }: CAModalProps) {
+  const t = useTranslations("pki");
   const tc = useTranslations("common");
-  const tp = useTranslations("pki");
-  const isEdit = !!existingCA;
+  const { saving, error, clearError, save } = usePkiSave({ onOpenChange, onSuccess });
 
-  const [mode, setMode] = useState<"import" | "generate">("import");
-
-  // Import fields
+  const [mode, setMode] = useState<PkiMode>("import");
   const [name, setName] = useState("");
-  const [certificate, setCertificate] = useState<StoredValue>(KEEP);
-  const [description, setDescription] = useState("");
-  const [privateKey, setPrivateKey] = useState<StoredValue>(KEEP);
-  const [passwordProtected, setPasswordProtected] = useState(false);
-  const [crl, setCrl] = useState("");
+  const [form, setForm] = useState<Omit<CAForm, "crl">>(() => ({
+    certificate: KEEP,
+    description: existing?.description ?? "",
+    privateKey: KEEP,
+    passwordProtected: existing?.password_protected ?? false,
+    revoke: existing?.revoke ?? false,
+    systemInstall: existing?.system_install ?? false,
+  }));
+  const [crl, setCrl] = useState(() => existing?.crl.join("\n") ?? "");
+  const [key, setKey] = useState(NEW_KEY);
+  const [subject, setSubject] = useState(() => newSubject(x509Defaults, "3650"));
 
-  // Generate fields
-  const [genName, setGenName] = useState("");
-  const [keyType, setKeyType] = useState<"rsa" | "ec">("rsa");
-  const [keySize, setKeySize] = useState("2048");
-  const [country, setCountry] = useState("");
-  const [state, setState] = useState("");
-  const [locality, setLocality] = useState("");
-  const [organization, setOrganization] = useState("");
-  const [commonName, setCommonName] = useState("");
-  const [days, setDays] = useState("3650");
-  const [encryptKey, setEncryptKey] = useState(false);
-  const [passphrase, setPassphrase] = useState("");
+  const update = (patch: Partial<CAForm>) => setForm((prev) => ({ ...prev, ...patch }));
 
-  // Shared fields
-  const [revoke, setRevoke] = useState(false);
-  const [systemInstall, setSystemInstall] = useState(false);
-
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const rsaKeySizes = ["2048", "3072", "4096"];
-  const ecKeySizes = ["256", "384", "521"];
-
-  useEffect(() => {
-    if (open) {
-      if (existingCA) {
-        setMode("import");
-        setName(existingCA.name);
-        setCertificate(KEEP);
-        setDescription(existingCA.description || "");
-        setPrivateKey(KEEP);
-        setPasswordProtected(existingCA.password_protected);
-        setCrl(existingCA.crl?.join("\n") || "");
-        setRevoke(existingCA.revoke);
-        setSystemInstall(existingCA.system_install);
-      } else {
-        setMode("import");
-        setName("");
-        setCertificate(KEEP);
-        setDescription("");
-        setPrivateKey(KEEP);
-        setPasswordProtected(false);
-        setCrl("");
-        setGenName("");
-        setKeyType("rsa");
-        setKeySize("2048");
-        setCountry(x509Defaults.country || "");
-        setState(x509Defaults.state || "");
-        setLocality(x509Defaults.locality || "");
-        setOrganization(x509Defaults.organization || "");
-        setCommonName("");
-        setDays("3650");
-        setEncryptKey(false);
-        setPassphrase("");
-        setRevoke(false);
-        setSystemInstall(false);
-      }
-      setError(null);
+  const handleSubmit = () => {
+    if (existing) {
+      const next = { ...form, crl: splitCrlList(crl) };
+      return save(caProblem(next), () => pkiService.updateCA(existing.name, existing, next), tc("saveFailed"));
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- seed form fields when the modal opens
-  }, [open, existingCA]);
-
-  // Update key size options when key type changes
-  useEffect(() => {
-    if (keyType === "rsa" && !rsaKeySizes.includes(keySize)) {
-      setKeySize("2048");
-    } else if (keyType === "ec" && !ecKeySizes.includes(keySize)) {
-      setKeySize("256");
+    const badName = nameProblem(name, existingNames);
+    if (mode === "generate") {
+      return save(
+        badName ?? generateSubjectProblem(subject) ?? generateKeyProblem(key),
+        () =>
+          pkiService.generateCA({
+            name: name.trim(),
+            ...generateKeyRequest(key),
+            ...generateSubjectRequest(subject),
+            revoke: form.revoke,
+            system_install: form.systemInstall,
+          }),
+        t("shared.generationFailed"),
+      );
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- reset key size only when the key type changes
-  }, [keyType]);
-
-  const handleImportSubmit = async () => {
-    if (!isEdit) {
-      const nameError = nameProblem(name, existingNames);
-      if (nameError) { setError(t(`shared.${nameError}`)); return; }
-    }
-
-    setLoading(true);
-    setError(null);
-
-    try {
-      const form = {
-        certificate,
-        description,
-        privateKey,
-        passwordProtected,
-        crl: splitCrlList(crl),
-        revoke,
-        systemInstall,
-      };
-      const result = isEdit
-        ? await pkiService.updateCA(name.trim(), existingCA!, form)
-        : await pkiService.createCA(name.trim(), form);
-
-      if (result.success) {
-        onOpenChange(false);
-        onSuccess();
-      } else {
-        setError(result.error || tc("operationFailed"));
-      }
-    } catch (err) {
-      setError((err as ApiError).message || tc("operationFailed"));
-    } finally {
-      setLoading(false);
-    }
+    const created = { ...form, crl: splitCrlList(crl) };
+    return save(badName ?? caProblem(created), () => pkiService.createCA(name.trim(), created), tc("saveFailed"));
   };
 
-  const handleGenerateSubmit = async () => {
-    const nameError = nameProblem(genName, existingNames);
-    if (nameError) { setError(t(`shared.${nameError}`)); return; }
-    if (encryptKey && !passphrase) { setError(t("shared.passphraseRequired")); return; }
+  const importFields = (
+    <>
+      <PKIStoredValueField
+        id="ca-cert"
+        label={t("shared.certificatePem")}
+        value={form.certificate}
+        onChange={(certificate) => update({ certificate })}
+        stored={!!existing?.certificate}
+        placeholder={pemHeader("CERTIFICATE")}
+      />
+      <TextField
+        id="ca-desc"
+        label={tc("description")}
+        value={form.description}
+        onChange={(description) => update({ description })}
+        placeholder={tc("optionalDescription")}
+      />
+      <PKIStoredValueField
+        id="ca-key"
+        label={t("shared.privateKeyPem")}
+        value={form.privateKey}
+        onChange={(privateKey) => update({ privateKey })}
+        stored={!!existing?.private_key}
+        placeholder={pemHeader("PRIVATE KEY")}
+      />
+      <CheckField
+        id="ca-pwd"
+        label={t("shared.passwordProtected")}
+        checked={form.passwordProtected}
+        onChange={(passwordProtected) => update({ passwordProtected })}
+      />
+      <div className="space-y-2">
+        <Label htmlFor="ca-crl">{t("ca.crl")}</Label>
+        <Textarea
+          id="ca-crl"
+          value={crl}
+          onChange={(e) => setCrl(e.target.value)}
+          placeholder={pemHeader("X509 CRL")}
+          className="font-mono text-xs"
+          rows={3}
+        />
+      </div>
+    </>
+  );
 
-    const subjectError = generateSubjectProblem(commonName, days);
-    if (subjectError) { setError(t(subjectError, { max: subjectError === "ca.daysTooMany" ? MAX_DAYS : MAX_COMMON_NAME })); return; }
-    const daysNum = parseInt(days, 10);
-
-    setLoading(true);
-    setError(null);
-
-    try {
-      const result = await pkiService.generateCA({
-        name: genName.trim(),
-        key_type: keyType,
-        key_size: parseInt(keySize, 10),
-        country: country || undefined,
-        state: state || undefined,
-        locality: locality || undefined,
-        organization: organization || undefined,
-        common_name: commonName.trim(),
-        days: daysNum,
-        encrypt_key: encryptKey,
-        passphrase: encryptKey ? passphrase : undefined,
-        revoke,
-        system_install: systemInstall,
-      });
-
-      if (result.success) {
-        onOpenChange(false);
-        onSuccess();
-      } else {
-        setError(result.error || t("shared.generationFailed"));
-      }
-    } catch (err) {
-      setError((err as ApiError).message || t("shared.generationFailed"));
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  // Esc or an overlay click must not close the dialog mid-save and lose its error.
-  const handleOpenChange = (next: boolean) => {
-    if (!next && loading) return;
-    onOpenChange(next);
-  };
-
-  const handleSubmit = mode === "generate" ? handleGenerateSubmit : handleImportSubmit;
-
+  const generating = !existing && mode === "generate";
   return (
-    <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="max-w-lg max-h-[90vh]">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <ShieldCheck className="h-5 w-5" />
-            {isEdit ? t("ca.titleEdit") : t("ca.titleAdd")}
-          </DialogTitle>
-          <DialogDescription>
-            {isEdit ? t("ca.editing", { name: existingCA?.name ?? "" }) : t("ca.importOrGenerate")}
-          </DialogDescription>
-        </DialogHeader>
-
-        <ScrollArea className="max-h-[60vh] pr-4">
-          <div className="space-y-4">
-            {!isEdit && (
-              <Tabs value={mode} onValueChange={(v) => { setMode(v as "import" | "generate"); setError(null); }}>
-                <TabsList className="w-full">
-                  <TabsTrigger value="import" className="flex-1">{t("shared.import")}</TabsTrigger>
-                  <TabsTrigger value="generate" className="flex-1">{t("shared.generate")}</TabsTrigger>
-                </TabsList>
-
-                <TabsContent value="import" className="space-y-4 mt-4">
-                  <div className="space-y-2">
-                    <Label htmlFor="ca-name">{tc("name")}</Label>
-                    <Input id="ca-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="my-ca" />
-                  </div>
-
-                  <div className="space-y-2">
-                    <Label htmlFor="ca-cert">{t("shared.certificatePem")}</Label>
-                    <Textarea
-                      id="ca-cert"
-                      value={certificate.text}
-                      onChange={(e) => setCertificate(typed(e.target.value))}
-                      placeholder="-----BEGIN CERTIFICATE-----"
-                      className="font-mono text-xs"
-                      rows={4}
-                    />
-                  </div>
-
-                  <div className="space-y-2">
-                    <Label htmlFor="ca-desc">{tc("description")}</Label>
-                    <Input id="ca-desc" value={description} onChange={(e) => setDescription(e.target.value)} placeholder={tc("optionalDescription")} />
-                  </div>
-
-                  <div className="space-y-2">
-                    <Label htmlFor="ca-key">{t("shared.privateKeyPem")}</Label>
-                    <Textarea
-                      id="ca-key"
-                      value={privateKey.text}
-                      onChange={(e) => setPrivateKey(typed(e.target.value))}
-                      placeholder="-----BEGIN PRIVATE KEY-----"
-                      className="font-mono text-xs"
-                      rows={4}
-                    />
-                  </div>
-
-                  <div className="flex items-center space-x-2">
-                    <Checkbox id="ca-pwd" checked={passwordProtected} onCheckedChange={(v) => setPasswordProtected(!!v)} />
-                    <Label htmlFor="ca-pwd">{t("shared.passwordProtected")}</Label>
-                  </div>
-
-                  <div className="space-y-2">
-                    <Label htmlFor="ca-crl">{t("ca.crl")}</Label>
-                    <Textarea
-                      id="ca-crl"
-                      value={crl}
-                      onChange={(e) => setCrl(e.target.value)}
-                      placeholder={t("ca.crlPlaceholder")}
-                      className="font-mono text-xs"
-                      rows={3}
-                    />
-                  </div>
-                </TabsContent>
-
-                <TabsContent value="generate" className="space-y-4 mt-4">
-                  <div className="space-y-2">
-                    <Label htmlFor="gen-name">{tc("name")}</Label>
-                    <Input id="gen-name" value={genName} onChange={(e) => setGenName(e.target.value)} placeholder="my-ca" />
-                  </div>
-
-                  <div className="space-y-2">
-                    <Label htmlFor="gen-cn">{t("shared.commonName")}</Label>
-                    <Input id="gen-cn" value={commonName} onChange={(e) => setCommonName(e.target.value)} placeholder={t("ca.cnPlaceholder")} />
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-3">
-                    <div className="space-y-2">
-                      <Label htmlFor="gen-keytype">{t("shared.keyType")}</Label>
-                      <Select value={keyType} onValueChange={(v) => setKeyType(v as "rsa" | "ec")}>
-                        <SelectTrigger id="gen-keytype">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="rsa">RSA</SelectItem>
-                          <SelectItem value="ec">{t("shared.ecLabel")}</SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </div>
-
-                    <div className="space-y-2">
-                      <Label htmlFor="gen-keysize">{t("shared.keySize")}</Label>
-                      <Select value={keySize} onValueChange={setKeySize}>
-                        <SelectTrigger id="gen-keysize">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {(keyType === "rsa" ? rsaKeySizes : ecKeySizes).map((size) => (
-                            <SelectItem key={size} value={size}>
-                              {keyType === "rsa" ? t("shared.bits", { size }) : keyType === "ec" ? `${size} (P-${size})` : size}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-3">
-                    <CountrySelect
-                      id="gen-country"
-                      label={t("shared.country")}
-                      value={country}
-                      onChange={setCountry}
-                      noneLabel={tc("none")}
-                    />
-                    <div className="space-y-2">
-                      <Label htmlFor="gen-state">{t("shared.state")}</Label>
-                      <Input id="gen-state" value={state} onChange={(e) => setState(e.target.value)} placeholder={tp("x509.statePlaceholder")} />
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-3">
-                    <div className="space-y-2">
-                      <Label htmlFor="gen-locality">{t("shared.locality")}</Label>
-                      <Input id="gen-locality" value={locality} onChange={(e) => setLocality(e.target.value)} placeholder={tp("x509.localityPlaceholder")} />
-                    </div>
-                    <div className="space-y-2">
-                      <Label htmlFor="gen-org">{t("shared.organization")}</Label>
-                      <Input id="gen-org" value={organization} onChange={(e) => setOrganization(e.target.value)} placeholder={t("ca.orgPlaceholder")} />
-                    </div>
-                  </div>
-
-                  <div className="space-y-2">
-                    <Label htmlFor="gen-days">{t("shared.validityDays")}</Label>
-                    <Input id="gen-days" type="number" value={days} onChange={(e) => setDays(e.target.value)} placeholder="3650" min={1} max={MAX_DAYS} />
-                  </div>
-
-                  <div className="space-y-3">
-                    <div className="flex items-center space-x-2">
-                      <Checkbox id="gen-encrypt" checked={encryptKey} onCheckedChange={(v) => setEncryptKey(!!v)} />
-                      <Label htmlFor="gen-encrypt">{t("shared.encryptPrivateKey")}</Label>
-                    </div>
-
-                    <div className="flex items-start gap-2 rounded-lg bg-amber-500/10 border border-amber-500/20 p-3">
-                      <Info className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
-                      <p className="text-xs text-amber-600">
-                        {t("shared.encryptKeyWarning")}
-                      </p>
-                    </div>
-
-                    {encryptKey && (
-                      <div className="space-y-2">
-                        <Label htmlFor="gen-passphrase">{t("shared.passphrase")}</Label>
-                        <Input
-                          id="gen-passphrase"
-                          type="password"
-                          value={passphrase}
-                          onChange={(e) => setPassphrase(e.target.value)}
-                          placeholder={t("shared.enterPassphrase")}
-                        />
-                      </div>
-                    )}
-                  </div>
-                </TabsContent>
-              </Tabs>
-            )}
-
-            {/* Edit mode - import fields only */}
-            {isEdit && (
+    <PkiFormDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      icon={ShieldCheck}
+      title={existing ? t("ca.titleEdit") : t("ca.titleAdd")}
+      description={existing ? t("ca.editing", { name: existing.name }) : t("ca.importOrGenerate")}
+      submitLabel={existing ? tc("saveChanges") : generating ? t("ca.generateButton") : t("ca.importButton")}
+      savingLabel={generating ? t("shared.generating") : tc("saving")}
+      saving={saving}
+      error={error}
+      onSubmit={handleSubmit}
+    >
+      {existing ? (
+        importFields
+      ) : (
+        <>
+          <TextField id="ca-name" label={tc("name")} value={name} onChange={setName} placeholder={t("shared.eg", { value: "my-ca" })} />
+          <PkiModeTabs
+            mode={mode}
+            onModeChange={(next) => {
+              setMode(next);
+              clearError();
+            }}
+            importFields={importFields}
+            generateFields={
               <>
-                <PKIStoredValueField
-                  id="ca-cert-edit"
-                  label={t("shared.certificatePem")}
-                  value={certificate}
-                  onChange={setCertificate}
-                  stored={!!existingCA?.certificate}
-                  rows={4}
+                <SubjectFields
+                  idPrefix="ca-gen"
+                  form={subject}
+                  onChange={setSubject}
+                  commonNameExample="Example Root CA"
+                  saving={saving}
                 />
-
-                <div className="space-y-2">
-                  <Label htmlFor="ca-desc-edit">{tc("description")}</Label>
-                  <Input id="ca-desc-edit" value={description} onChange={(e) => setDescription(e.target.value)} placeholder={tc("optionalDescription")} />
-                </div>
-
-                <PKIStoredValueField
-                  id="ca-key-edit"
-                  label={t("shared.privateKeyPem")}
-                  value={privateKey}
-                  onChange={setPrivateKey}
-                  stored={!!existingCA?.private_key}
-                  rows={4}
-                />
-
-                <div className="flex items-center space-x-2">
-                  <Checkbox id="ca-pwd-edit" checked={passwordProtected} onCheckedChange={(v) => setPasswordProtected(!!v)} />
-                  <Label htmlFor="ca-pwd-edit">{t("shared.passwordProtected")}</Label>
-                </div>
-
-                <div className="space-y-2">
-                  <Label htmlFor="ca-crl-edit">{t("ca.crl")}</Label>
-                  <Textarea
-                    id="ca-crl-edit"
-                    value={crl}
-                    onChange={(e) => setCrl(e.target.value)}
-                    placeholder={t("ca.crlPlaceholder")}
-                    className="font-mono text-xs"
-                    rows={3}
-                  />
-                </div>
+                <GenerateKeyFields idPrefix="ca-gen" form={key} onChange={setKey} saving={saving} />
               </>
-            )}
-
-            {/* Shared fields */}
-            <div className="flex items-center space-x-2">
-              <Checkbox id="ca-revoke-shared" checked={revoke} onCheckedChange={(v) => setRevoke(!!v)} />
-              <Label htmlFor="ca-revoke-shared">{t("shared.revoke")}</Label>
-            </div>
-
-            <div className="flex items-center space-x-2">
-              <Checkbox id="ca-sysinstall-shared" checked={systemInstall} onCheckedChange={(v) => setSystemInstall(!!v)} />
-              <Label htmlFor="ca-sysinstall-shared">{t("ca.systemInstall")}</Label>
-            </div>
-          </div>
-        </ScrollArea>
-
-        {error && (
-          <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-            <AlertCircle className="h-4 w-4 text-destructive shrink-0 mt-0.5" />
-            <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
-          </div>
-        )}
-
-        <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={loading}>{tc("cancel")}</Button>
-          <Button onClick={handleSubmit} disabled={loading}>
-            {loading ? (
-              <><Loader2 className="mr-2 h-4 w-4 animate-spin" />{mode === "generate" ? t("shared.generating") : tc("saving")}</>
-            ) : isEdit ? tc("saveChanges") : mode === "generate" ? t("ca.generateButton") : t("ca.importButton")}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+            }
+          />
+        </>
+      )}
+      <CheckField
+        id="ca-revoke"
+        label={t("shared.revoke")}
+        checked={form.revoke}
+        onChange={(revoke) => update({ revoke })}
+      />
+      <CheckField
+        id="ca-system-install"
+        label={t("shared.systemInstall")}
+        checked={form.systemInstall}
+        onChange={(systemInstall) => update({ systemInstall })}
+      />
+    </PkiFormDialog>
   );
 }

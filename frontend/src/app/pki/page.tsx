@@ -2,15 +2,30 @@
 
 export const dynamic = 'force-dynamic';
 
-import { useState, useEffect } from "react";
-import { Suspense } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
+import {
+  AlertCircle,
+  Eraser,
+  Eye,
+  FileText,
+  Key,
+  Lock,
+  Pencil,
+  Plus,
+  RefreshCw,
+  ShieldCheck,
+  Terminal,
+  Trash2,
+} from "lucide-react";
 import { AppLayout } from "@/components/layout/AppLayout";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { LoadingSpinner } from "@/components/ui/loading-spinner";
+import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import {
   Table,
   TableBody,
@@ -19,31 +34,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import {
-  AlertDialog,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
-import { ShieldCheck, Plus, RefreshCw, Loader2, AlertCircle, AlertTriangle, Pencil, Trash2, FileText, Key, Terminal, Lock, Eye, Eraser } from "lucide-react";
-import { cn } from "@/lib/utils";
-import {
-  pkiService,
-  type PKIConfigResponse,
-  type PKICapabilities,
-  type PKICA,
-  type PKICertificate,
-  type PKIDH,
-  type PKIKeyPair,
-  type PKIOpenSSH,
-  type PKIOpenVPNSharedSecret,
-} from "@/lib/api/pki";
-import { x509DefaultsPresent } from "@/lib/api/pki-save-ops";
-import type { ApiError } from "@/lib/types/api";
-import { usePermissions } from "@/hooks/usePermissions";
-import { FeatureGroup } from "@/lib/api/user-management";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   CAModal,
   CertificateModal,
@@ -51,11 +42,47 @@ import {
   KeyPairModal,
   OpenSSHModal,
   OpenVPNSecretModal,
-  X509DefaultsModal,
-  DeletePKIItemModal,
   PKIDetailSheet,
+  X509DefaultsModal,
   type PKIViewingItem,
 } from "@/components/pki";
+import { usePermissions } from "@/hooks/usePermissions";
+import {
+  pkiService,
+  type PKICA,
+  type PKICapabilities,
+  type PKICertificate,
+  type PKIConfigResponse,
+  type PKIDH,
+  type PKIKeyPair,
+  type PKIOpenSSH,
+  type PKIOpenVPNSharedSecret,
+} from "@/lib/api/pki";
+import {
+  pkiConfirmSubjectPresent,
+  pkiItemNames,
+  x509DefaultsPresent,
+  type PKIConfirmSubject,
+} from "@/lib/api/pki-save-ops";
+import { FeatureGroup } from "@/lib/api/user-management";
+import { answeredRun, caughtMessage } from "@/lib/api-error";
+import { pkiTabFromSearch, type PkiTab } from "@/lib/query-tabs";
+import { Loads } from "@/lib/refused-reads";
+import { cn } from "@/lib/utils";
+
+/** The open dialog and what it edits (null for Add); kept after close so its text does not flip while it animates out. */
+type ModalState =
+  | { kind: "ca"; entry: PKICA | null }
+  | { kind: "certificate"; entry: PKICertificate | null }
+  | { kind: "dh"; entry: PKIDH | null }
+  | { kind: "key_pair"; entry: PKIKeyPair | null }
+  | { kind: "openssh"; entry: PKIOpenSSH | null }
+  | { kind: "openvpn"; entry: PKIOpenVPNSharedSecret | null }
+  | { kind: "x509" };
+
+function Dash() {
+  return <span className="text-muted-foreground">—</span>;
+}
 
 function PKIPageInner() {
   const t = useTranslations("pki");
@@ -65,121 +92,82 @@ function PKIPageInner() {
   const hasRead = canRead(FeatureGroup.PKI);
   const hasWrite = canWrite(FeatureGroup.PKI);
 
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [config, setConfig] = useState<PKIConfigResponse | null>(null);
   const [capabilities, setCapabilities] = useState<PKICapabilities | null>(null);
-  const [activeTab, setActiveTab] = useState("certificates");
+  // Capabilities depend only on the device version: fetched once, reused by every reload.
+  const capabilitiesRef = useRef<PKICapabilities | null>(null);
+  const [loads] = useState(() => new Loads());
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  // Modal state - CA
-  const [showCAModal, setShowCAModal] = useState(false);
-  const [editingCA, setEditingCA] = useState<PKICA | null>(null);
+  // Nav and search links pick the tab; a new link wins over the tab clicked before it.
+  const urlTab = pkiTabFromSearch((key) => searchParams.get(key));
+  const [shownUrlTab, setShownUrlTab] = useState(urlTab);
+  const [tab, setTab] = useState<PkiTab>(urlTab ?? "certificates");
+  if (urlTab !== shownUrlTab) {
+    setShownUrlTab(urlTab);
+    setTab(urlTab ?? "certificates");
+  }
 
-  // Modal state - Certificate
-  const [showCertModal, setShowCertModal] = useState(false);
-  const [editingCert, setEditingCert] = useState<PKICertificate | null>(null);
+  const [modal, setModal] = useState<ModalState | null>(null);
+  const [modalOpen, setModalOpen] = useState(false);
+  const [modalKey, setModalKey] = useState(0);
 
-  // Modal state - DH
-  const [showDHModal, setShowDHModal] = useState(false);
-  const [editingDH, setEditingDH] = useState<PKIDH | null>(null);
+  const [viewing, setViewing] = useState<PKIViewingItem | null>(null);
+  const [viewOpen, setViewOpen] = useState(false);
+  const [viewKey, setViewKey] = useState(0);
 
-  // Modal state - Key Pair
-  const [showKeyPairModal, setShowKeyPairModal] = useState(false);
-  const [editingKeyPair, setEditingKeyPair] = useState<PKIKeyPair | null>(null);
-
-  // Modal state - OpenSSH
-  const [showOpenSSHModal, setShowOpenSSHModal] = useState(false);
-  const [editingOpenSSH, setEditingOpenSSH] = useState<PKIOpenSSH | null>(null);
-
-  // Modal state - OpenVPN
-  const [showOpenVPNModal, setShowOpenVPNModal] = useState(false);
-  const [editingOpenVPN, setEditingOpenVPN] = useState<PKIOpenVPNSharedSecret | null>(null);
-
-  // Modal state - X509
-  const [showX509Modal, setShowX509Modal] = useState(false);
-
-  // Delete modal
-  const [deleteTarget, setDeleteTarget] = useState<{
-    type: string;
-    name: string;
-    onDelete: () => Promise<import("@/lib/api/pki").VyOSResponse>;
-  } | null>(null);
-
-  // Detail sheet
-  const [viewingItem, setViewingItem] = useState<PKIViewingItem | null>(null);
-
-  // Page-level confirm (delete all PKI, clear x509 defaults). The action
-  // outlives close so the text does not flip during the close animation.
-  const [confirmAction, setConfirmAction] = useState<"deleteAll" | "clearX509">("deleteAll");
+  // The subject stays set after close, so the text does not change while the dialog animates out.
+  const [confirmSubject, setConfirmSubject] = useState<PKIConfirmSubject | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
-  const [confirmSaving, setConfirmSaving] = useState(false);
-  const [confirmError, setConfirmError] = useState<string | null>(null);
 
-  const fetchConfig = async (refresh = false) => {
-    try {
-      setLoading(true);
-      setError(null);
-      const [configData, capsData] = await Promise.all([
-        pkiService.getConfig(refresh),
-        pkiService.getCapabilities(),
-      ]);
-      setConfig(configData);
-      setCapabilities(capsData);
-    } catch (err) {
-      setError((err as ApiError).message || t("page.failedToLoad"));
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    if (hasRead) fetchConfig();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- load when read access is known; a language switch re-renders via router.refresh()
-  }, [hasRead]);
-
-  useEffect(() => {
-    setActiveTab(searchParams.get("tab") ?? "certificates");
-  }, [searchParams]);
-
-  const onSuccess = () => fetchConfig(true);
-
-  const openConfirm = (action: "deleteAll" | "clearX509") => {
-    setConfirmAction(action);
-    setConfirmError(null);
-    setConfirmOpen(true);
-  };
-
-  const handleConfirmOpenChange = (next: boolean) => {
-    if (!next && confirmSaving) return;
-    setConfirmOpen(next);
-  };
-
-  const handleConfirm = async () => {
-    const failed = confirmAction === "deleteAll" ? t("page.deleteAllFailed") : t("page.clearX509Failed");
-    setConfirmSaving(true);
-    setConfirmError(null);
-    try {
-      const result = confirmAction === "deleteAll"
-        ? await pkiService.deleteAllPKI()
-        : await pkiService.clearX509Defaults();
-      if (result.success) {
-        setConfirmOpen(false);
-        void fetchConfig(true);
-      } else {
-        setConfirmError(result.error || failed);
+  const loadData = useCallback(
+    async (refresh: boolean): Promise<void> => {
+      const overtaken = loads.begin();
+      try {
+        const [caps, next] = await Promise.all([
+          capabilitiesRef.current ?? pkiService.getCapabilities(),
+          pkiService.getConfig(refresh),
+        ]);
+        if (overtaken()) return;
+        capabilitiesRef.current = caps;
+        setCapabilities(caps);
+        setConfig(next);
+        setError(null);
+      } catch (err) {
+        if (overtaken()) return;
+        setError(caughtMessage(err, t("page.failedToLoad")));
+      } finally {
+        if (!overtaken()) {
+          setLoading(false);
+          setRefreshing(false);
+        }
       }
-    } catch (err) {
-      setConfirmError((err as ApiError).message || failed);
-    } finally {
-      setConfirmSaving(false);
-    }
+    },
+    [loads, t],
+  );
+
+  useEffect(() => {
+    if (permissionsLoading || !hasRead) return;
+    void loadData(false);
+  }, [loadData, permissionsLoading, hasRead]);
+
+  /** Re-read from the device without swapping the page for the spinner. */
+  const reload = () => {
+    setRefreshing(true);
+    return loadData(true);
   };
 
-  // While permissions load, `loading && !config` below shows the loading view.
+  const retry = () => {
+    setLoading(true);
+    void loadData(true);
+  };
+
   if (!hasRead && !permissionsLoading) {
     return (
       <AppLayout>
-        <div className="flex items-center justify-center h-[calc(100vh-200px)]">
+        <div className="flex items-center justify-center h-full">
           <div className="text-center space-y-4">
             <Lock className="h-12 w-12 text-muted-foreground mx-auto" />
             <p className="text-lg font-medium">{t("page.accessDenied")}</p>
@@ -190,44 +178,230 @@ function PKIPageInner() {
     );
   }
 
-  // Loading state
-  if (loading && !config) {
+  if (loading || permissionsLoading) {
     return (
       <AppLayout>
-        <div className="flex items-center justify-center h-[calc(100vh-200px)]">
-          <div className="text-center space-y-4">
-            <Loader2 className="h-12 w-12 animate-spin text-primary mx-auto" />
-            <p className="text-muted-foreground">{t("page.loading")}</p>
-          </div>
+        <div className="flex items-center justify-center h-full">
+          <LoadingSpinner />
         </div>
       </AppLayout>
     );
   }
 
-  // Error state
-  if (error && !config) {
+  if (!config || !capabilities) {
     return (
       <AppLayout>
-        <div className="flex items-center justify-center h-[calc(100vh-200px)]">
-          <div className="text-center space-y-4">
-            <AlertCircle className="h-12 w-12 text-destructive mx-auto" />
-            <p className="text-destructive font-medium">{t("page.failedToLoadConfig")}</p>
-            <p className="text-sm text-muted-foreground">{error}</p>
-            <Button onClick={() => fetchConfig(true)}>
-              <RefreshCw className="h-4 w-4 mr-2" /> {tc("retry")}
-            </Button>
-          </div>
+        <div className="flex flex-col items-center justify-center h-full gap-4">
+          <AlertCircle className="h-12 w-12 text-destructive" />
+          <FormErrorLine message={error} />
+          <Button variant="outline" onClick={retry}>
+            <RefreshCw className="h-4 w-4 mr-2" />
+            {tc("retry")}
+          </Button>
         </div>
       </AppLayout>
     );
   }
 
-  const totals = config?.totals;
+  const openModal = (next: ModalState) => {
+    if (!hasWrite) return;
+    setModal(next);
+    setModalKey((key) => key + 1);
+    setModalOpen(true);
+  };
+
+  const openView = (next: PKIViewingItem) => {
+    setViewing(next);
+    setViewKey((key) => key + 1);
+    setViewOpen(true);
+  };
+
+  const openConfirm = (subject: PKIConfirmSubject) => {
+    if (!hasWrite) return;
+    setConfirmSubject(subject);
+    setConfirmOpen(true);
+  };
+
+  const pageConfirm = (subject: PKIConfirmSubject): PageConfirmAction => {
+    const shared = { destructive: true, onSuccess: () => void reload() };
+    switch (subject.kind) {
+      case "all":
+        return {
+          ...shared,
+          title: t("page.deleteAllTitle"),
+          description: t("page.deleteAllConfirm"),
+          confirmLabel: tc("delete"),
+          failedMessage: t("page.deleteAllFailed"),
+          run: answeredRun(() => pkiService.deleteAllPKI(), t("page.deleteAllFailed")),
+        };
+      case "x509":
+        return {
+          ...shared,
+          title: t("page.clearX509Title"),
+          description: t("page.clearX509Confirm"),
+          confirmLabel: t("page.clearDefaults"),
+          failedMessage: t("page.clearX509Failed"),
+          run: answeredRun(() => pkiService.clearX509Defaults(), t("page.clearX509Failed")),
+        };
+      default: {
+        const { kind, name } = subject;
+        const failed = t("delete.failed", { name });
+        return {
+          ...shared,
+          title: t("delete.title", { type: t(`itemTypes.${kind}`), name }),
+          description: t("delete.confirm", { name }),
+          confirmLabel: tc("delete"),
+          failedMessage: failed,
+          run: answeredRun(() => pkiService.deleteItem(kind, name), failed),
+        };
+      }
+    }
+  };
+  // The page stays mounted across a reload: a subject the reload dropped closes the confirm.
+  const subjectPresent = !!confirmSubject && pkiConfirmSubjectPresent(config, confirmSubject);
+  if (confirmOpen && !subjectPresent) setConfirmOpen(false);
+
+  const presence = (value: string | null | undefined) =>
+    value ? (
+      <Badge variant="secondary" className="bg-green-500/10 text-green-600">{t("shared.present")}</Badge>
+    ) : (
+      <span className="text-muted-foreground text-sm">{tc("notSet")}</span>
+    );
+
+  /** The badges a row has, else a dash. */
+  const badges = (...items: (ReactNode | false)[]) =>
+    items.some(Boolean) ? <div className="flex gap-1 flex-wrap">{items}</div> : <Dash />;
+  const protectedBadge = (item: { password_protected: boolean }) =>
+    item.password_protected && <Badge key="protected" variant="outline">{t("shared.protected")}</Badge>;
+  const revokedBadge = (item: { revoke: boolean }) =>
+    item.revoke && <Badge key="revoked" variant="destructive">{t("shared.revoked")}</Badge>;
+
+  const section = (value: PkiTab, title: string, actions: ReactNode, children: ReactNode) => (
+    <TabsContent value={value} className="mt-4">
+      <div className="flex justify-between items-center mb-4">
+        <h2 className="text-lg font-semibold">{title}</h2>
+        {hasWrite && <div className="flex items-center gap-2">{actions}</div>}
+      </div>
+      {children}
+    </TabsContent>
+  );
+
+  const addButton = (label: string, next: ModalState) => (
+    <Button size="sm" onClick={() => openModal(next)} disabled={refreshing}>
+      <Plus className="h-4 w-4 mr-2" />
+      {label}
+    </Button>
+  );
+
+  /** One kind's table: its name column, the columns given, and the row actions. */
+  const table = <Item extends { name: string }>(
+    items: Item[],
+    emptyText: string,
+    columns: { head: string; cell: (item: Item) => ReactNode }[],
+    subject: (item: Item) => PKIViewingItem,
+    editModal: (item: Item) => ModalState,
+  ) => (
+    <Card>
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead>{tc("name")}</TableHead>
+            {columns.map(({ head }) => (
+              <TableHead key={head}>{head}</TableHead>
+            ))}
+            <TableHead className="w-[120px]">{tc("actions")}</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {items.length === 0 ? (
+            <TableRow>
+              <TableCell colSpan={columns.length + 2} className="text-center text-muted-foreground py-8">
+                {emptyText}
+              </TableCell>
+            </TableRow>
+          ) : (
+            items.map((item) => {
+              const { name } = item;
+              const labels = {
+                view: t("rowActions.view", { name }),
+                edit: t("rowActions.edit", { name }),
+                delete: t("rowActions.delete", { name }),
+              };
+              return (
+                <TableRow key={name}>
+                  <TableCell className="font-medium">{name}</TableCell>
+                  {columns.map(({ head, cell }) => (
+                    <TableCell key={head}>{cell(item)}</TableCell>
+                  ))}
+                  <TableCell>
+                    <div className="flex gap-1">
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        aria-label={labels.view}
+                        title={labels.view}
+                        onClick={() => openView(subject(item))}
+                        disabled={refreshing}
+                      >
+                        <Eye className="h-4 w-4" />
+                      </Button>
+                      {hasWrite && (
+                        <>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            aria-label={labels.edit}
+                            title={labels.edit}
+                            onClick={() => openModal(editModal(item))}
+                            disabled={refreshing}
+                          >
+                            <Pencil className="h-4 w-4" />
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            aria-label={labels.delete}
+                            title={labels.delete}
+                            onClick={() => openConfirm({ kind: subject(item).type, name })}
+                            disabled={refreshing}
+                          >
+                            <Trash2 className="h-4 w-4 text-destructive" />
+                          </Button>
+                        </>
+                      )}
+                    </div>
+                  </TableCell>
+                </TableRow>
+              );
+            })
+          )}
+        </TableBody>
+      </Table>
+    </Card>
+  );
+
+  const stats = [
+    { icon: ShieldCheck, label: t("page.statCAs"), total: config.totals.ca },
+    { icon: FileText, label: t("page.certificates"), total: config.totals.certificates },
+    { icon: Key, label: t("page.statDHParams"), total: config.totals.dh },
+    { icon: Key, label: t("page.keyPairs"), total: config.totals.key_pairs },
+    { icon: Terminal, label: "OpenSSH", total: config.totals.openssh },
+    { icon: Lock, label: "OpenVPN", total: config.totals.openvpn_shared_secrets },
+  ];
+
+  const defaults = config.x509_defaults;
+  const defaultLeaves = [
+    { label: t("shared.country"), value: defaults.country },
+    { label: t("shared.state"), value: defaults.state },
+    { label: t("shared.locality"), value: defaults.locality },
+    { label: t("shared.organization"), value: defaults.organization },
+  ];
+
+  const dialog = { open: modalOpen, onOpenChange: setModalOpen, onSuccess: () => void reload() };
 
   return (
     <AppLayout>
       <div className="flex flex-col h-full overflow-hidden">
-        {/* Header */}
         <div className="p-6 border-b bg-background">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-4">
@@ -237,81 +411,51 @@ function PKIPageInner() {
               <div>
                 <div className="flex items-center gap-2">
                   <h1 className="text-2xl font-bold">{t("page.title")}</h1>
-                  {config?.configured ? (
+                  {config.configured ? (
                     <Badge variant="secondary" className="bg-green-500/10 text-green-600">{t("page.configured")}</Badge>
                   ) : (
                     <Badge variant="secondary">{t("page.notConfigured")}</Badge>
                   )}
+                  {!hasWrite && <Badge variant="secondary">{tc("readOnly")}</Badge>}
                 </div>
-                <p className="text-muted-foreground">
-                  {t("page.subtitle")}
-                </p>
+                <p className="text-muted-foreground">{t("page.subtitle")}</p>
               </div>
             </div>
             <div className="flex items-center gap-2">
-              {hasWrite && config?.configured && (
-                <Button variant="outline" size="sm" onClick={() => openConfirm("deleteAll")} disabled={loading}>
+              {hasWrite && config.configured && (
+                <Button variant="outline" size="sm" onClick={() => openConfirm({ kind: "all" })} disabled={refreshing}>
                   <Trash2 className="h-4 w-4 mr-2 text-destructive" />
                   {t("page.deleteAll")}
                 </Button>
               )}
-              <Button variant="outline" size="sm" onClick={() => fetchConfig(true)} disabled={loading}>
-                <RefreshCw className={cn("h-4 w-4 mr-2", loading && "animate-spin")} />
+              <Button variant="outline" size="sm" onClick={() => void reload()} disabled={refreshing}>
+                <RefreshCw className={cn("h-4 w-4 mr-2", refreshing && "animate-spin")} />
                 {tc("refresh")}
               </Button>
             </div>
           </div>
 
-          {/* Stats */}
+          {error && (
+            <div className="mt-3">
+              <FormErrorLine message={error} />
+            </div>
+          )}
+
           <div className="grid grid-cols-6 gap-3 mt-4">
-            <Card className="p-3">
-              <div className="flex items-center gap-2">
-                <ShieldCheck className="h-4 w-4 text-muted-foreground" />
-                <span className="text-sm text-muted-foreground">{t("page.statCAs")}</span>
-              </div>
-              <p className="text-2xl font-bold mt-1">{totals?.ca ?? 0}</p>
-            </Card>
-            <Card className="p-3">
-              <div className="flex items-center gap-2">
-                <FileText className="h-4 w-4 text-muted-foreground" />
-                <span className="text-sm text-muted-foreground">{t("page.certificates")}</span>
-              </div>
-              <p className="text-2xl font-bold mt-1">{totals?.certificates ?? 0}</p>
-            </Card>
-            <Card className="p-3">
-              <div className="flex items-center gap-2">
-                <Key className="h-4 w-4 text-muted-foreground" />
-                <span className="text-sm text-muted-foreground">{t("page.statDHParams")}</span>
-              </div>
-              <p className="text-2xl font-bold mt-1">{totals?.dh ?? 0}</p>
-            </Card>
-            <Card className="p-3">
-              <div className="flex items-center gap-2">
-                <Key className="h-4 w-4 text-muted-foreground" />
-                <span className="text-sm text-muted-foreground">{t("page.keyPairs")}</span>
-              </div>
-              <p className="text-2xl font-bold mt-1">{totals?.key_pairs ?? 0}</p>
-            </Card>
-            <Card className="p-3">
-              <div className="flex items-center gap-2">
-                <Terminal className="h-4 w-4 text-muted-foreground" />
-                <span className="text-sm text-muted-foreground">OpenSSH</span>
-              </div>
-              <p className="text-2xl font-bold mt-1">{totals?.openssh ?? 0}</p>
-            </Card>
-            <Card className="p-3">
-              <div className="flex items-center gap-2">
-                <Lock className="h-4 w-4 text-muted-foreground" />
-                <span className="text-sm text-muted-foreground">OpenVPN</span>
-              </div>
-              <p className="text-2xl font-bold mt-1">{totals?.openvpn_shared_secrets ?? 0}</p>
-            </Card>
+            {stats.map(({ icon: Icon, label, total }) => (
+              <Card key={label} className="p-3">
+                <div className="flex items-center gap-2">
+                  <Icon className="h-4 w-4 text-muted-foreground" />
+                  <span className="text-sm text-muted-foreground">{label}</span>
+                </div>
+                <p className="text-2xl font-bold mt-1">{total}</p>
+              </Card>
+            ))}
           </div>
         </div>
 
-        {/* Tabs Content */}
         <div className="flex-1 overflow-auto p-6">
-          <Tabs value={activeTab} onValueChange={setActiveTab}>
+          <Tabs value={tab} onValueChange={(value) => setTab(value as PkiTab)}>
             <TabsList>
               <TabsTrigger value="certificates">{t("page.certificates")}</TabsTrigger>
               <TabsTrigger value="ca">{t("page.certificateAuthorities")}</TabsTrigger>
@@ -322,620 +466,226 @@ function PKIPageInner() {
               <TabsTrigger value="x509">{t("page.x509Defaults")}</TabsTrigger>
             </TabsList>
 
-            {/* Certificates Tab */}
-            <TabsContent value="certificates" className="mt-4">
-              <div className="flex justify-between items-center mb-4">
-                <h2 className="text-lg font-semibold">{t("page.certificates")}</h2>
-                {hasWrite && (
-                  <Button size="sm" onClick={() => { setEditingCert(null); setShowCertModal(true); }}>
-                    <Plus className="h-4 w-4 mr-2" /> {t("page.addCertificate")}
+            {section(
+              "certificates",
+              t("page.certificates"),
+              addButton(t("page.addCertificate"), { kind: "certificate", entry: null }),
+              table(
+                config.certificates,
+                t("page.noCertificates"),
+                [
+                  {
+                    head: t("page.colType"),
+                    cell: (cert) =>
+                      cert.acme ? (
+                        <Badge variant="secondary" className="bg-blue-500/10 text-blue-600">ACME</Badge>
+                      ) : (
+                        <Badge variant="secondary">{t("shared.manual")}</Badge>
+                      ),
+                  },
+                  { head: t("shared.certificate"), cell: (cert) => presence(cert.certificate) },
+                  { head: t("shared.privateKey"), cell: (cert) => presence(cert.private_key) },
+                  { head: tc("description"), cell: (cert) => cert.description || <Dash /> },
+                  { head: tc("status"), cell: (cert) => badges(revokedBadge(cert), protectedBadge(cert)) },
+                ],
+                (item) => ({ type: "certificate", item }),
+                (entry) => ({ kind: "certificate", entry }),
+              ),
+            )}
+
+            {section(
+              "ca",
+              t("page.certificateAuthorities"),
+              addButton(t("page.addCA"), { kind: "ca", entry: null }),
+              table(
+                config.ca,
+                t("page.noCAs"),
+                [
+                  { head: t("shared.certificate"), cell: (ca) => presence(ca.certificate) },
+                  { head: t("shared.privateKey"), cell: (ca) => presence(ca.private_key) },
+                  { head: tc("description"), cell: (ca) => ca.description || <Dash /> },
+                  {
+                    head: tc("status"),
+                    cell: (ca) =>
+                      badges(
+                        revokedBadge(ca),
+                        ca.system_install && <Badge key="system" variant="outline">{t("shared.systemInstall")}</Badge>,
+                        protectedBadge(ca),
+                        ca.crl.length > 0 && (
+                          <Badge key="crl" variant="outline">{t("shared.crlCount", { count: ca.crl.length })}</Badge>
+                        ),
+                      ),
+                  },
+                ],
+                (item) => ({ type: "ca", item }),
+                (entry) => ({ kind: "ca", entry }),
+              ),
+            )}
+
+            {section(
+              "keypairs",
+              t("page.keyPairs"),
+              addButton(t("page.addKeyPair"), { kind: "key_pair", entry: null }),
+              table(
+                config.key_pairs,
+                t("page.noKeyPairs"),
+                [
+                  { head: t("shared.privateKey"), cell: (pair) => presence(pair.private_key) },
+                  { head: t("shared.publicKey"), cell: (pair) => presence(pair.public_key) },
+                  { head: tc("status"), cell: (pair) => badges(protectedBadge(pair)) },
+                ],
+                (item) => ({ type: "key_pair", item }),
+                (entry) => ({ kind: "key_pair", entry }),
+              ),
+            )}
+
+            {section(
+              "dh",
+              t("shared.dhParameters"),
+              addButton(t("page.addDHParameters"), { kind: "dh", entry: null }),
+              table(
+                config.dh,
+                t("page.noDH"),
+                [{ head: t("page.colParameters"), cell: (dh) => presence(dh.parameters) }],
+                (item) => ({ type: "dh", item }),
+                (entry) => ({ kind: "dh", entry }),
+              ),
+            )}
+
+            {section(
+              "openssh",
+              t("page.openSSHKeys"),
+              addButton(t("page.addOpenSSHKey"), { kind: "openssh", entry: null }),
+              table(
+                config.openssh,
+                t("page.noOpenSSH"),
+                [
+                  { head: t("shared.privateKey"), cell: (key) => presence(key.private_key) },
+                  { head: t("shared.publicKey"), cell: (key) => presence(key.public_key) },
+                  { head: t("page.colType"), cell: (key) => key.public_type || <Dash /> },
+                  { head: tc("status"), cell: (key) => badges(protectedBadge(key)) },
+                ],
+                (item) => ({ type: "openssh", item }),
+                (entry) => ({ kind: "openssh", entry }),
+              ),
+            )}
+
+            {section(
+              "openvpn",
+              t("page.openVPNSecrets"),
+              addButton(t("page.addSharedSecret"), { kind: "openvpn", entry: null }),
+              table(
+                config.openvpn_shared_secrets,
+                t("page.noOpenVPN"),
+                [
+                  { head: t("shared.key"), cell: (secret) => presence(secret.key) },
+                  { head: t("shared.version"), cell: (secret) => secret.version || <Dash /> },
+                ],
+                (item) => ({ type: "openvpn", item }),
+                (entry) => ({ kind: "openvpn", entry }),
+              ),
+            )}
+
+            {section(
+              "x509",
+              t("page.x509Defaults"),
+              <>
+                {x509DefaultsPresent(defaults) && (
+                  <Button size="sm" variant="outline" onClick={() => openConfirm({ kind: "x509" })} disabled={refreshing}>
+                    <Eraser className="h-4 w-4 mr-2" />
+                    {t("page.clearDefaults")}
                   </Button>
                 )}
-              </div>
-              <Card>
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>{tc("name")}</TableHead>
-                      <TableHead>{t("page.colType")}</TableHead>
-                      <TableHead>{t("shared.certificate")}</TableHead>
-                      <TableHead>{t("shared.privateKey")}</TableHead>
-                      <TableHead>{tc("description")}</TableHead>
-                      <TableHead>{tc("status")}</TableHead>
-                      <TableHead className="w-[120px]">{tc("actions")}</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {(config?.certificates || []).length === 0 ? (
-                      <TableRow>
-                        <TableCell colSpan={7} className="text-center text-muted-foreground py-8">
-                          {t("page.noCertificates")}
-                        </TableCell>
-                      </TableRow>
-                    ) : (
-                      config?.certificates.map((cert) => (
-                        <TableRow key={cert.name}>
-                          <TableCell className="font-medium">{cert.name}</TableCell>
-                          <TableCell>
-                            {cert.acme ? (
-                              <Badge variant="secondary" className="bg-blue-500/10 text-blue-600">ACME</Badge>
-                            ) : (
-                              <Badge variant="secondary">{t("shared.manual")}</Badge>
-                            )}
-                          </TableCell>
-                          <TableCell>
-                            {cert.certificate ? (
-                              <Badge variant="secondary" className="bg-green-500/10 text-green-600">{t("shared.present")}</Badge>
-                            ) : (
-                              <span className="text-muted-foreground text-sm">{tc("notSet")}</span>
-                            )}
-                          </TableCell>
-                          <TableCell>
-                            {cert.private_key ? (
-                              <Badge variant="secondary" className="bg-green-500/10 text-green-600">{t("shared.present")}</Badge>
-                            ) : (
-                              <span className="text-muted-foreground text-sm">{tc("notSet")}</span>
-                            )}
-                          </TableCell>
-                          <TableCell className="text-sm text-muted-foreground">{cert.description || "—"}</TableCell>
-                          <TableCell>
-                            <div className="flex gap-1">
-                              {cert.revoke && <Badge variant="destructive">{t("shared.revoked")}</Badge>}
-                              {cert.password_protected && <Badge variant="outline">{t("shared.protected")}</Badge>}
-                            </div>
-                          </TableCell>
-                          <TableCell>
-                            <div className="flex gap-1">
-                              <Button variant="ghost" size="icon" onClick={() => setViewingItem({ type: "certificate", item: cert })} title={t("shared.viewDetails")}>
-                                <Eye className="h-4 w-4" />
-                              </Button>
-                              {hasWrite && (
-                                <>
-                                  <Button variant="ghost" size="icon" title={tc("edit")} onClick={() => { setEditingCert(cert); setShowCertModal(true); }}>
-                                    <Pencil className="h-4 w-4" />
-                                  </Button>
-                                  <Button variant="ghost" size="icon" title={tc("delete")} onClick={() => setDeleteTarget({
-                                    type: t("itemTypes.certificate"),
-                                    name: cert.name,
-                                    onDelete: () => pkiService.deleteCertificate(cert.name),
-                                  })}>
-                                    <Trash2 className="h-4 w-4 text-destructive" />
-                                  </Button>
-                                </>
-                              )}
-                            </div>
-                          </TableCell>
-                        </TableRow>
-                      ))
-                    )}
-                  </TableBody>
-                </Table>
-              </Card>
-            </TabsContent>
-
-            {/* Certificate Authorities Tab */}
-            <TabsContent value="ca" className="mt-4">
-              <div className="flex justify-between items-center mb-4">
-                <h2 className="text-lg font-semibold">{t("page.certificateAuthorities")}</h2>
-                {hasWrite && (
-                  <Button size="sm" onClick={() => { setEditingCA(null); setShowCAModal(true); }}>
-                    <Plus className="h-4 w-4 mr-2" /> {t("page.addCA")}
-                  </Button>
-                )}
-              </div>
-              <Card>
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>{tc("name")}</TableHead>
-                      <TableHead>{t("shared.certificate")}</TableHead>
-                      <TableHead>{t("shared.privateKey")}</TableHead>
-                      <TableHead>{tc("description")}</TableHead>
-                      <TableHead>{tc("status")}</TableHead>
-                      <TableHead className="w-[120px]">{tc("actions")}</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {(config?.ca || []).length === 0 ? (
-                      <TableRow>
-                        <TableCell colSpan={6} className="text-center text-muted-foreground py-8">
-                          {t("page.noCAs")}
-                        </TableCell>
-                      </TableRow>
-                    ) : (
-                      config?.ca.map((ca) => (
-                        <TableRow key={ca.name}>
-                          <TableCell className="font-medium">{ca.name}</TableCell>
-                          <TableCell>
-                            {ca.certificate ? (
-                              <Badge variant="secondary" className="bg-green-500/10 text-green-600">{t("shared.present")}</Badge>
-                            ) : (
-                              <span className="text-muted-foreground text-sm">{tc("notSet")}</span>
-                            )}
-                          </TableCell>
-                          <TableCell>
-                            {ca.private_key ? (
-                              <Badge variant="secondary" className="bg-green-500/10 text-green-600">{t("shared.present")}</Badge>
-                            ) : (
-                              <span className="text-muted-foreground text-sm">{tc("notSet")}</span>
-                            )}
-                          </TableCell>
-                          <TableCell className="text-sm text-muted-foreground">{ca.description || "—"}</TableCell>
-                          <TableCell>
-                            <div className="flex gap-1 flex-wrap">
-                              {ca.revoke && <Badge variant="destructive">{t("shared.revoked")}</Badge>}
-                              {ca.system_install && <Badge variant="outline">{t("shared.systemInstall")}</Badge>}
-                              {ca.password_protected && <Badge variant="outline">{t("shared.protected")}</Badge>}
-                              {ca.crl?.length > 0 && <Badge variant="outline">{t("shared.crlCount", { count: ca.crl.length })}</Badge>}
-                            </div>
-                          </TableCell>
-                          <TableCell>
-                            <div className="flex gap-1">
-                              <Button variant="ghost" size="icon" onClick={() => setViewingItem({ type: "ca", item: ca })} title={t("shared.viewDetails")}>
-                                <Eye className="h-4 w-4" />
-                              </Button>
-                              {hasWrite && (
-                                <>
-                                  <Button variant="ghost" size="icon" title={tc("edit")} onClick={() => { setEditingCA(ca); setShowCAModal(true); }}>
-                                    <Pencil className="h-4 w-4" />
-                                  </Button>
-                                  <Button variant="ghost" size="icon" title={tc("delete")} onClick={() => setDeleteTarget({
-                                    type: t("itemTypes.ca"),
-                                    name: ca.name,
-                                    onDelete: () => pkiService.deleteCA(ca.name),
-                                  })}>
-                                    <Trash2 className="h-4 w-4 text-destructive" />
-                                  </Button>
-                                </>
-                              )}
-                            </div>
-                          </TableCell>
-                        </TableRow>
-                      ))
-                    )}
-                  </TableBody>
-                </Table>
-              </Card>
-            </TabsContent>
-
-            {/* Key Pairs Tab */}
-            <TabsContent value="keypairs" className="mt-4">
-              <div className="flex justify-between items-center mb-4">
-                <h2 className="text-lg font-semibold">{t("page.keyPairs")}</h2>
-                {hasWrite && (
-                  <Button size="sm" onClick={() => { setEditingKeyPair(null); setShowKeyPairModal(true); }}>
-                    <Plus className="h-4 w-4 mr-2" /> {t("page.addKeyPair")}
-                  </Button>
-                )}
-              </div>
-              <Card>
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>{tc("name")}</TableHead>
-                      <TableHead>{t("shared.privateKey")}</TableHead>
-                      <TableHead>{t("shared.publicKey")}</TableHead>
-                      <TableHead>{tc("status")}</TableHead>
-                      <TableHead className="w-[120px]">{tc("actions")}</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {(config?.key_pairs || []).length === 0 ? (
-                      <TableRow>
-                        <TableCell colSpan={5} className="text-center text-muted-foreground py-8">
-                          {t("page.noKeyPairs")}
-                        </TableCell>
-                      </TableRow>
-                    ) : (
-                      config?.key_pairs.map((kp) => (
-                        <TableRow key={kp.name}>
-                          <TableCell className="font-medium">{kp.name}</TableCell>
-                          <TableCell>
-                            {kp.private_key ? (
-                              <Badge variant="secondary" className="bg-green-500/10 text-green-600">{t("shared.present")}</Badge>
-                            ) : (
-                              <span className="text-muted-foreground text-sm">{tc("notSet")}</span>
-                            )}
-                          </TableCell>
-                          <TableCell>
-                            {kp.public_key ? (
-                              <Badge variant="secondary" className="bg-green-500/10 text-green-600">{t("shared.present")}</Badge>
-                            ) : (
-                              <span className="text-muted-foreground text-sm">{tc("notSet")}</span>
-                            )}
-                          </TableCell>
-                          <TableCell>
-                            {kp.password_protected && <Badge variant="outline">{t("shared.protected")}</Badge>}
-                          </TableCell>
-                          <TableCell>
-                            <div className="flex gap-1">
-                              <Button variant="ghost" size="icon" onClick={() => setViewingItem({ type: "key_pair", item: kp })} title={t("shared.viewDetails")}>
-                                <Eye className="h-4 w-4" />
-                              </Button>
-                              {hasWrite && (
-                                <>
-                                  <Button variant="ghost" size="icon" title={tc("edit")} onClick={() => { setEditingKeyPair(kp); setShowKeyPairModal(true); }}>
-                                    <Pencil className="h-4 w-4" />
-                                  </Button>
-                                  <Button variant="ghost" size="icon" title={tc("delete")} onClick={() => setDeleteTarget({
-                                    type: t("itemTypes.keyPair"),
-                                    name: kp.name,
-                                    onDelete: () => pkiService.deleteKeyPair(kp.name),
-                                  })}>
-                                    <Trash2 className="h-4 w-4 text-destructive" />
-                                  </Button>
-                                </>
-                              )}
-                            </div>
-                          </TableCell>
-                        </TableRow>
-                      ))
-                    )}
-                  </TableBody>
-                </Table>
-              </Card>
-            </TabsContent>
-
-            {/* DH Parameters Tab */}
-            <TabsContent value="dh" className="mt-4">
-              <div className="flex justify-between items-center mb-4">
-                <h2 className="text-lg font-semibold">{t("shared.dhParameters")}</h2>
-                {hasWrite && (
-                  <Button size="sm" onClick={() => { setEditingDH(null); setShowDHModal(true); }}>
-                    <Plus className="h-4 w-4 mr-2" /> {t("page.addDHParameters")}
-                  </Button>
-                )}
-              </div>
-              <Card>
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>{tc("name")}</TableHead>
-                      <TableHead>{t("page.colParameters")}</TableHead>
-                      <TableHead className="w-[120px]">{tc("actions")}</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {(config?.dh || []).length === 0 ? (
-                      <TableRow>
-                        <TableCell colSpan={3} className="text-center text-muted-foreground py-8">
-                          {t("page.noDH")}
-                        </TableCell>
-                      </TableRow>
-                    ) : (
-                      config?.dh.map((dh) => (
-                        <TableRow key={dh.name}>
-                          <TableCell className="font-medium">{dh.name}</TableCell>
-                          <TableCell>
-                            {dh.parameters ? (
-                              <Badge variant="secondary" className="bg-green-500/10 text-green-600">{t("shared.present")}</Badge>
-                            ) : (
-                              <span className="text-muted-foreground text-sm">{tc("notSet")}</span>
-                            )}
-                          </TableCell>
-                          <TableCell>
-                            <div className="flex gap-1">
-                              <Button variant="ghost" size="icon" onClick={() => setViewingItem({ type: "dh", item: dh })} title={t("shared.viewDetails")}>
-                                <Eye className="h-4 w-4" />
-                              </Button>
-                              {hasWrite && (
-                                <>
-                                  <Button variant="ghost" size="icon" title={tc("edit")} onClick={() => { setEditingDH(dh); setShowDHModal(true); }}>
-                                    <Pencil className="h-4 w-4" />
-                                  </Button>
-                                  <Button variant="ghost" size="icon" title={tc("delete")} onClick={() => setDeleteTarget({
-                                    type: t("itemTypes.dhParameters"),
-                                    name: dh.name,
-                                    onDelete: () => pkiService.deleteDH(dh.name),
-                                  })}>
-                                    <Trash2 className="h-4 w-4 text-destructive" />
-                                  </Button>
-                                </>
-                              )}
-                            </div>
-                          </TableCell>
-                        </TableRow>
-                      ))
-                    )}
-                  </TableBody>
-                </Table>
-              </Card>
-            </TabsContent>
-
-            {/* OpenSSH Tab */}
-            <TabsContent value="openssh" className="mt-4">
-              <div className="flex justify-between items-center mb-4">
-                <h2 className="text-lg font-semibold">{t("page.openSSHKeys")}</h2>
-                {hasWrite && (
-                  <Button size="sm" onClick={() => { setEditingOpenSSH(null); setShowOpenSSHModal(true); }}>
-                    <Plus className="h-4 w-4 mr-2" /> {t("page.addOpenSSHKey")}
-                  </Button>
-                )}
-              </div>
-              <Card>
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>{tc("name")}</TableHead>
-                      <TableHead>{t("shared.privateKey")}</TableHead>
-                      <TableHead>{t("shared.publicKey")}</TableHead>
-                      <TableHead>{t("page.colType")}</TableHead>
-                      <TableHead>{tc("status")}</TableHead>
-                      <TableHead className="w-[120px]">{tc("actions")}</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {(config?.openssh || []).length === 0 ? (
-                      <TableRow>
-                        <TableCell colSpan={6} className="text-center text-muted-foreground py-8">
-                          {t("page.noOpenSSH")}
-                        </TableCell>
-                      </TableRow>
-                    ) : (
-                      config?.openssh.map((ssh) => (
-                        <TableRow key={ssh.name}>
-                          <TableCell className="font-medium">{ssh.name}</TableCell>
-                          <TableCell>
-                            {ssh.private_key ? (
-                              <Badge variant="secondary" className="bg-green-500/10 text-green-600">{t("shared.present")}</Badge>
-                            ) : (
-                              <span className="text-muted-foreground text-sm">{tc("notSet")}</span>
-                            )}
-                          </TableCell>
-                          <TableCell>
-                            {ssh.public_key ? (
-                              <Badge variant="secondary" className="bg-green-500/10 text-green-600">{t("shared.present")}</Badge>
-                            ) : (
-                              <span className="text-muted-foreground text-sm">{tc("notSet")}</span>
-                            )}
-                          </TableCell>
-                          <TableCell className="text-sm">{ssh.public_type || "—"}</TableCell>
-                          <TableCell>
-                            {ssh.password_protected && <Badge variant="outline">{t("shared.protected")}</Badge>}
-                          </TableCell>
-                          <TableCell>
-                            <div className="flex gap-1">
-                              <Button variant="ghost" size="icon" onClick={() => setViewingItem({ type: "openssh", item: ssh })} title={t("shared.viewDetails")}>
-                                <Eye className="h-4 w-4" />
-                              </Button>
-                              {hasWrite && (
-                                <>
-                                  <Button variant="ghost" size="icon" title={tc("edit")} onClick={() => { setEditingOpenSSH(ssh); setShowOpenSSHModal(true); }}>
-                                    <Pencil className="h-4 w-4" />
-                                  </Button>
-                                  <Button variant="ghost" size="icon" title={tc("delete")} onClick={() => setDeleteTarget({
-                                    type: t("itemTypes.openSSHKey"),
-                                    name: ssh.name,
-                                    onDelete: () => pkiService.deleteOpenSSH(ssh.name),
-                                  })}>
-                                    <Trash2 className="h-4 w-4 text-destructive" />
-                                  </Button>
-                                </>
-                              )}
-                            </div>
-                          </TableCell>
-                        </TableRow>
-                      ))
-                    )}
-                  </TableBody>
-                </Table>
-              </Card>
-            </TabsContent>
-
-            {/* OpenVPN Tab */}
-            <TabsContent value="openvpn" className="mt-4">
-              <div className="flex justify-between items-center mb-4">
-                <h2 className="text-lg font-semibold">{t("page.openVPNSecrets")}</h2>
-                {hasWrite && (
-                  <Button size="sm" onClick={() => { setEditingOpenVPN(null); setShowOpenVPNModal(true); }}>
-                    <Plus className="h-4 w-4 mr-2" /> {t("page.addSharedSecret")}
-                  </Button>
-                )}
-              </div>
-              <Card>
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>{tc("name")}</TableHead>
-                      <TableHead>{t("shared.key")}</TableHead>
-                      <TableHead>{t("shared.version")}</TableHead>
-                      <TableHead className="w-[120px]">{tc("actions")}</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {(config?.openvpn_shared_secrets || []).length === 0 ? (
-                      <TableRow>
-                        <TableCell colSpan={4} className="text-center text-muted-foreground py-8">
-                          {t("page.noOpenVPN")}
-                        </TableCell>
-                      </TableRow>
-                    ) : (
-                      config?.openvpn_shared_secrets.map((secret) => (
-                        <TableRow key={secret.name}>
-                          <TableCell className="font-medium">{secret.name}</TableCell>
-                          <TableCell>
-                            {secret.key ? (
-                              <Badge variant="secondary" className="bg-green-500/10 text-green-600">{t("shared.present")}</Badge>
-                            ) : (
-                              <span className="text-muted-foreground text-sm">{tc("notSet")}</span>
-                            )}
-                          </TableCell>
-                          <TableCell className="text-sm">{secret.version || "—"}</TableCell>
-                          <TableCell>
-                            <div className="flex gap-1">
-                              <Button variant="ghost" size="icon" onClick={() => setViewingItem({ type: "openvpn", item: secret })} title={t("shared.viewDetails")}>
-                                <Eye className="h-4 w-4" />
-                              </Button>
-                              {hasWrite && (
-                                <>
-                                  <Button variant="ghost" size="icon" title={tc("edit")} onClick={() => { setEditingOpenVPN(secret); setShowOpenVPNModal(true); }}>
-                                    <Pencil className="h-4 w-4" />
-                                  </Button>
-                                  <Button variant="ghost" size="icon" title={tc("delete")} onClick={() => setDeleteTarget({
-                                    type: t("itemTypes.sharedSecret"),
-                                    name: secret.name,
-                                    onDelete: () => pkiService.deleteOpenVPNSecret(secret.name),
-                                  })}>
-                                    <Trash2 className="h-4 w-4 text-destructive" />
-                                  </Button>
-                                </>
-                              )}
-                            </div>
-                          </TableCell>
-                        </TableRow>
-                      ))
-                    )}
-                  </TableBody>
-                </Table>
-              </Card>
-            </TabsContent>
-
-            {/* X509 Defaults Tab */}
-            <TabsContent value="x509" className="mt-4">
-              <div className="flex justify-between items-center mb-4">
-                <h2 className="text-lg font-semibold">{t("page.x509Defaults")}</h2>
-                {hasWrite && (
-                  <div className="flex items-center gap-2">
-                    {config && x509DefaultsPresent(config.x509_defaults) && (
-                      <Button size="sm" variant="outline" onClick={() => openConfirm("clearX509")} disabled={loading}>
-                        <Eraser className="h-4 w-4 mr-2" /> {t("page.clearDefaults")}
-                      </Button>
-                    )}
-                    <Button size="sm" variant="outline" onClick={() => setShowX509Modal(true)}>
-                      <Pencil className="h-4 w-4 mr-2" /> {t("page.editDefaults")}
-                    </Button>
-                  </div>
-                )}
-              </div>
+                <Button size="sm" variant="outline" onClick={() => openModal({ kind: "x509" })} disabled={refreshing}>
+                  <Pencil className="h-4 w-4 mr-2" />
+                  {t("page.editDefaults")}
+                </Button>
+              </>,
               <Card className="p-6">
                 <div className="grid grid-cols-2 gap-6">
-                  <div>
-                    <p className="text-sm font-medium text-muted-foreground">{t("shared.country")}</p>
-                    <p className="mt-1">{config?.x509_defaults?.country || "—"}</p>
-                  </div>
-                  <div>
-                    <p className="text-sm font-medium text-muted-foreground">{t("shared.state")}</p>
-                    <p className="mt-1">{config?.x509_defaults?.state || "—"}</p>
-                  </div>
-                  <div>
-                    <p className="text-sm font-medium text-muted-foreground">{t("shared.locality")}</p>
-                    <p className="mt-1">{config?.x509_defaults?.locality || "—"}</p>
-                  </div>
-                  <div>
-                    <p className="text-sm font-medium text-muted-foreground">{t("shared.organization")}</p>
-                    <p className="mt-1">{config?.x509_defaults?.organization || "—"}</p>
-                  </div>
+                  {defaultLeaves.map(({ label, value }) => (
+                    <div key={label}>
+                      <p className="text-sm font-medium text-muted-foreground">{label}</p>
+                      <p className="mt-1">{value || <Dash />}</p>
+                    </div>
+                  ))}
                 </div>
-              </Card>
-            </TabsContent>
+              </Card>,
+            )}
           </Tabs>
         </div>
       </div>
 
-      {/* Detail Sheet */}
-      <PKIDetailSheet viewing={viewingItem} onClose={() => setViewingItem(null)} canReveal={hasWrite} />
-
-      {/* Modals */}
-      <CAModal
-        open={showCAModal}
-        onOpenChange={(v) => { setShowCAModal(v); if (!v) setEditingCA(null); }}
-        onSuccess={onSuccess}
-        existingCA={editingCA}
-        x509Defaults={config?.x509_defaults || {}}
-        existingNames={(config?.ca || []).map((item) => item.name)}
-      />
-
-      <CertificateModal
-        open={showCertModal}
-        onOpenChange={(v) => { setShowCertModal(v); if (!v) setEditingCert(null); }}
-        onSuccess={onSuccess}
-        existingCert={editingCert}
-        capabilities={capabilities}
-        availableCAs={config?.ca || []}
-        existingNames={(config?.certificates || []).map((item) => item.name)}
-        x509Defaults={config?.x509_defaults || {}}
-      />
-
-      <DHModal
-        open={showDHModal}
-        onOpenChange={(v) => { setShowDHModal(v); if (!v) setEditingDH(null); }}
-        onSuccess={onSuccess}
-        existingDH={editingDH}
-        existingNames={(config?.dh || []).map((item) => item.name)}
-      />
-
-      <KeyPairModal
-        open={showKeyPairModal}
-        onOpenChange={(v) => { setShowKeyPairModal(v); if (!v) setEditingKeyPair(null); }}
-        onSuccess={onSuccess}
-        existingKeyPair={editingKeyPair}
-        existingNames={(config?.key_pairs || []).map((item) => item.name)}
-      />
-
-      <OpenSSHModal
-        open={showOpenSSHModal}
-        onOpenChange={(v) => { setShowOpenSSHModal(v); if (!v) setEditingOpenSSH(null); }}
-        onSuccess={onSuccess}
-        existingKey={editingOpenSSH}
-        existingNames={(config?.openssh || []).map((item) => item.name)}
-        capabilities={capabilities}
-      />
-
-      <OpenVPNSecretModal
-        open={showOpenVPNModal}
-        onOpenChange={(v) => { setShowOpenVPNModal(v); if (!v) setEditingOpenVPN(null); }}
-        onSuccess={onSuccess}
-        existingSecret={editingOpenVPN}
-        existingNames={(config?.openvpn_shared_secrets || []).map((item) => item.name)}
-      />
-
-      <X509DefaultsModal
-        open={showX509Modal}
-        onOpenChange={setShowX509Modal}
-        onSuccess={onSuccess}
-        current={config?.x509_defaults || {}}
-      />
-
-      <AlertDialog open={confirmOpen} onOpenChange={handleConfirmOpenChange}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle className="flex items-center gap-2">
-              <AlertTriangle className="h-5 w-5 text-destructive" />
-              {confirmAction === "deleteAll" ? t("page.deleteAllTitle") : t("page.clearX509Title")}
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              {confirmAction === "deleteAll" ? t("page.deleteAllConfirm") : t("page.clearX509Confirm")}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-
-          {confirmError && (
-            <div className="rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-              <p className="text-sm text-destructive whitespace-pre-wrap">{confirmError}</p>
-            </div>
-          )}
-
-          <AlertDialogFooter>
-            <Button variant="outline" onClick={() => setConfirmOpen(false)} disabled={confirmSaving}>
-              {tc("cancel")}
-            </Button>
-            <Button variant="destructive" onClick={handleConfirm} disabled={confirmSaving}>
-              {confirmSaving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              {t("page.apply")}
-            </Button>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-
-      {deleteTarget && (
-        <DeletePKIItemModal
-          open={!!deleteTarget}
-          onOpenChange={(v) => { if (!v) setDeleteTarget(null); }}
-          onSuccess={onSuccess}
-          itemType={deleteTarget.type}
-          itemName={deleteTarget.name}
-          onDelete={deleteTarget.onDelete}
+      {viewing && (
+        <PKIDetailSheet
+          key={`view-${viewKey}`}
+          open={viewOpen}
+          onOpenChange={setViewOpen}
+          viewing={viewing}
+          canReveal={hasWrite}
         />
       )}
+
+      {modal?.kind === "ca" && (
+        <CAModal
+          key={`ca-${modalKey}`}
+          {...dialog}
+          existing={modal.entry}
+          x509Defaults={defaults}
+          existingNames={pkiItemNames(config, "ca")}
+        />
+      )}
+      {modal?.kind === "certificate" && (
+        <CertificateModal
+          key={`certificate-${modalKey}`}
+          {...dialog}
+          existing={modal.entry}
+          capabilities={capabilities}
+          availableCAs={config.ca}
+          x509Defaults={defaults}
+          existingNames={pkiItemNames(config, "certificate")}
+        />
+      )}
+      {modal?.kind === "dh" && (
+        <DHModal
+          key={`dh-${modalKey}`}
+          {...dialog}
+          existing={modal.entry}
+          existingNames={pkiItemNames(config, "dh")}
+        />
+      )}
+      {modal?.kind === "key_pair" && (
+        <KeyPairModal
+          key={`key-pair-${modalKey}`}
+          {...dialog}
+          existing={modal.entry}
+          existingNames={pkiItemNames(config, "key_pair")}
+        />
+      )}
+      {modal?.kind === "openssh" && (
+        <OpenSSHModal
+          key={`openssh-${modalKey}`}
+          {...dialog}
+          existing={modal.entry}
+          capabilities={capabilities}
+          existingNames={pkiItemNames(config, "openssh")}
+        />
+      )}
+      {modal?.kind === "openvpn" && (
+        <OpenVPNSecretModal
+          key={`openvpn-${modalKey}`}
+          {...dialog}
+          existing={modal.entry}
+          existingNames={pkiItemNames(config, "openvpn")}
+        />
+      )}
+      {modal?.kind === "x509" && <X509DefaultsModal key={`x509-${modalKey}`} {...dialog} current={defaults} />}
+
+      <PageConfirmDialog
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        action={confirmSubject && pageConfirm(confirmSubject)}
+      />
     </AppLayout>
   );
 }

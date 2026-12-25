@@ -4,10 +4,20 @@ import {
   KEEP,
   MASKED_SECRET,
   acmeCreateForm,
+  caProblem,
+  generateKeyProblem,
+  generateKeyRequest,
   generateSubjectProblem,
+  generateSubjectRequest,
   nameProblem,
+  newSubject,
   openSSHProblem,
+  openVPNSecretProblem,
   pemBody,
+  pkiConfirmSubjectPresent,
+  pkiItemNames,
+  sanProblem,
+  signingCAProblem,
   splitCrlList,
   withDefaultPublicType,
   caCreateOps,
@@ -28,12 +38,14 @@ import {
   typed,
   x509DefaultsClearOps,
   x509DefaultsPresent,
+  x509DefaultsProblem,
   x509DefaultsUpdateOps,
   type CAForm,
   type CertificateForm,
 } from "./pki-save-ops";
-import { pkiService, type PKICA, type PKICertificate, type BatchOperation } from "./pki";
+import { pkiService, type PKICA, type PKICertificate, type PKIConfigResponse, type BatchOperation } from "./pki";
 import { apiClient } from "./client";
+import { caughtMessage } from "../api-error";
 
 const CA: PKICA = {
   name: "CA1",
@@ -229,10 +241,15 @@ describe("certificate ops", () => {
 
   it("an IPv6 listen address is a save error only where capabilities say IPv4 only", () => {
     const form = acmeForm({ listenAddress: "2001:db8::1" });
-    assert.equal(certificateProblem(form, false), "listenAddressIpv4Only");
+    assert.equal(certificateProblem(form, false)?.problem, "listenAddressIpv4Only");
     assert.equal(certificateProblem(form, true), null);
     assert.equal(certificateProblem({ ...form, acme: false }, false), null);
     assert.equal(certificateProblem(acmeForm(), false), null);
+    // Link-local is an address too; a zone and a host name are not.
+    assert.equal(certificateProblem(acmeForm({ listenAddress: "fe80::1" }), true), null);
+    for (const bad of ["host", "192.0.2.256", "192.0.2.1/24"]) {
+      assert.equal(certificateProblem(acmeForm({ listenAddress: bad }), true)?.problem, "listenAddressInvalid", bad);
+    }
   });
 
   it("splitList trims, drops blanks and duplicates", () => {
@@ -390,14 +407,56 @@ describe("pkiService batch requests", () => {
   });
 });
 
+describe("pkiService deletes and refusals", () => {
+  async function posted(answer: unknown, run: () => Promise<unknown>): Promise<[string, unknown][]> {
+    const calls: [string, unknown][] = [];
+    const original = apiClient.post;
+    apiClient.post = (async (endpoint: string, body?: unknown) => {
+      calls.push([endpoint, body]);
+      return answer;
+    }) as typeof apiClient.post;
+    try {
+      await run();
+    } finally {
+      apiClient.post = original;
+    }
+    return calls;
+  }
+
+  it("each kind deletes through its own op, in one request", async () => {
+    const ops = {
+      ca: "delete_ca", certificate: "delete_certificate", dh: "delete_dh",
+      key_pair: "delete_key_pair", openssh: "delete_openssh", openvpn: "delete_openvpn_shared_secret",
+    } as const;
+    for (const kind of Object.keys(ops) as (keyof typeof ops)[]) {
+      assert.deepEqual(await posted({ success: true }, () => pkiService.deleteItem(kind, "X")), [
+        ["/vyos/pki/batch", { item_name: "X", operations: [{ op: ops[kind] }] }],
+      ]);
+    }
+  });
+
+  it("a rejected commit throws the device's text, for a batch and for a generate", async () => {
+    const refused = { success: false, error: "in use" };
+    for (const call of [
+      () => pkiService.deleteAllPKI(),
+      () => pkiService.deleteItem("ca", "CA1"),
+      () => pkiService.generateDH({ name: "D", key_size: 2048 }),
+      () => pkiService.generateOpenVPNSecret("O"),
+    ]) {
+      await assert.rejects(posted(refused, call), (err) => caughtMessage(err, "fallback") === "in use");
+    }
+  });
+});
+
 describe("Add-dialog name check", () => {
   it("follows the lab tag syntax and rejects an existing name", () => {
-    assert.equal(nameProblem("  ", []), "nameRequired");
-    for (const bad of [".x", "a b", "a/b", "a;b", "été", "+x"]) assert.equal(nameProblem(bad, []), "nameInvalid", bad);
-    for (const good of ["a", "-a", "_a", "9", "a.b+c-d_e"]) assert.equal(nameProblem(good, []), null, good);
-    assert.equal(nameProblem("CA1", ["CA1", "CA2"]), "nameExists");
-    assert.equal(nameProblem(" CA1 ", ["CA1"]), "nameExists");
-    assert.equal(nameProblem("ca1", ["CA1"]), null);
+    const problem = (name: string, existing: string[] = []) => nameProblem(name, existing)?.problem ?? null;
+    assert.equal(problem("  "), "nameRequired");
+    for (const bad of [".x", "a b", "a/b", "a;b", "été", "+x"]) assert.equal(problem(bad), "nameInvalid", bad);
+    for (const good of ["a", "-a", "_a", "9", "a.b+c-d_e"]) assert.equal(problem(good), null, good);
+    assert.equal(problem("CA1", ["CA1", "CA2"]), "nameExists");
+    assert.deepEqual(nameProblem(" CA1 ", ["CA1"]), { problem: "nameExists", params: { name: "CA1" } });
+    assert.equal(problem("ca1", ["CA1"]), null);
   });
 });
 
@@ -498,8 +557,8 @@ describe("OpenSSH save check", () => {
   const current = { name: "SSH", public_key: "PUB", password_protected: false };
 
   it("a public key set or kept needs a type", () => {
-    assert.equal(openSSHProblem(null, { ...form, publicKey: typed("AAAA") }), "publicTypeRequired");
-    assert.equal(openSSHProblem(current, form), "publicTypeRequired");
+    assert.equal(openSSHProblem(null, { ...form, publicKey: typed("AAAA") })?.problem, "publicTypeRequired");
+    assert.equal(openSSHProblem(current, form)?.problem, "publicTypeRequired");
     assert.equal(openSSHProblem(current, { ...form, publicType: "ssh-rsa" }), null);
     assert.equal(openSSHProblem(current, { ...form, publicKey: { text: "", remove: true } }), null);
     assert.equal(openSSHProblem(null, form), null);
@@ -529,17 +588,107 @@ describe("OpenSSH save check", () => {
   });
 });
 
-describe("generate subject check", () => {
+describe("generate forms", () => {
+  const subject = { ...newSubject({ country: "US", state: " Texas " }, "365"), commonName: " cn " };
+  const key = { keyType: "rsa", keySize: "2048", encryptKey: false, passphrase: "" } as const;
+
   it("common name 1..64 and days 1..36500, as the backend", () => {
-    assert.equal(generateSubjectProblem(" ", "365"), "shared.commonNameRequired");
-    assert.equal(generateSubjectProblem("x".repeat(65), "365"), "shared.commonNameTooLong");
-    assert.equal(generateSubjectProblem("x".repeat(64), "36500"), null);
-    assert.equal(generateSubjectProblem("cn", "1"), null);
-    for (const bad of ["0", "-5", "", "abc", "1.5"]) assert.equal(generateSubjectProblem("cn", bad), "ca.daysPositive", bad);
-    assert.equal(generateSubjectProblem("cn", "36501"), "ca.daysTooMany");
+    const check = (commonName: string, days: string) => generateSubjectProblem({ ...subject, commonName, days })?.problem ?? null;
+    assert.equal(check(" ", "365"), "commonNameRequired");
+    assert.equal(check("x".repeat(65), "365"), "commonNameTooLong");
+    assert.equal(check("x".repeat(64), "36500"), null);
+    assert.equal(check("cn", "1"), null);
+    for (const bad of ["0", "-5", "", " ", "abc", "1.5", "1e3", "36501"]) assert.equal(check("cn", bad), "daysRange", bad);
     // Trimmed, counted in code points: 64 emoji are 128 UTF-16 units but fit.
-    assert.equal(generateSubjectProblem(`  ${"x".repeat(64)}  `, "365"), null);
-    assert.equal(generateSubjectProblem("😀".repeat(64), "365"), null);
-    assert.equal(generateSubjectProblem("😀".repeat(65), "365"), "shared.commonNameTooLong");
+    assert.equal(check(`  ${"x".repeat(64)}  `, "365"), null);
+    assert.equal(check("😀".repeat(64), "365"), null);
+    assert.equal(check("😀".repeat(65), "365"), "commonNameTooLong");
+  });
+
+  it("the requests carry trimmed text, numbers, and a passphrase only for an encrypted key", () => {
+    assert.deepEqual(generateSubjectRequest(subject), {
+      country: "US", state: "Texas", locality: undefined, organization: undefined, common_name: "cn", days: 365,
+    });
+    assert.deepEqual(generateKeyRequest({ ...key, passphrase: "left over" }), {
+      key_type: "rsa", key_size: 2048, encrypt_key: false, passphrase: undefined,
+    });
+    assert.equal(generateKeyRequest({ ...key, encryptKey: true, passphrase: "pw" }).passphrase, "pw");
+    assert.equal(generateKeyProblem({ ...key, encryptKey: true })?.problem, "passphraseRequired");
+    assert.equal(generateKeyProblem(key), null);
+    assert.equal(signingCAProblem("")?.problem, "caRequired");
+    assert.equal(signingCAProblem("CA1"), null);
+  });
+
+  it("a SAN is an IP address or a DNS hostname, as the generate route takes them", () => {
+    assert.equal(sanProblem(["a.example.com", "*.example.com", "localhost", "10.0.0.1", "2001:db8::1", "::ffff:192.0.2.1"]), null);
+    for (const bad of ["a b", "10.0.0.256", "a_b.example.com", "-a.com", "a..b", "https://a.b", `${"a.".repeat(127)}aa`]) {
+      assert.deepEqual(sanProblem(["ok.example.com", bad]), { problem: "sanInvalid", params: { value: bad } }, bad);
+    }
+  });
+});
+
+// Each value was tried with `set` on both labs (1.4 and 1.5).
+describe("save checks follow the labs' validators", () => {
+  const acme = (overrides: Partial<CertificateForm>) => certificateProblem(acmeForm(overrides), true)?.problem ?? null;
+
+  it("descriptions hold 255 UTF-8 bytes and no quote", () => {
+    const check = (description: string) => caProblem(caForm({ description }))?.problem ?? null;
+    assert.equal(check("a".repeat(255)), null);
+    assert.equal(check("a".repeat(256)), "descriptionTooLong");
+    assert.equal(check("证".repeat(85)), null);
+    assert.equal(check("证".repeat(86)), "descriptionTooLong");
+    assert.equal(check(`a"b`), "descriptionQuote");
+    assert.equal(check("a'b"), "descriptionQuote");
+    // The certificate's own description is checked with ACME off too.
+    assert.equal(acme({ acme: false, description: "a'b" }), "descriptionQuote");
+  });
+
+  it("an ACME request needs a domain name and an email address", () => {
+    assert.equal(acme({}), null);
+    assert.equal(acme({ domainNames: [] }), "domainRequired");
+    assert.equal(acme({ email: " " }), "emailRequired");
+    assert.equal(acme({ acme: false, domainNames: [], email: "" }), null);
+  });
+
+  it("domain names, email and URL", () => {
+    for (const bad of ["*.example.com", "a_b.example.com", "-a.com", "a b"]) assert.equal(acme({ domainNames: [bad] }), "domainInvalid", bad);
+    for (const good of ["a@b.co", "a+x@b-c.example", "证@b.co", "a@例.中国"]) assert.equal(acme({ email: good }), null, good);
+    for (const bad of ["a@b", "a@b.c", "a b@c.de", "a@b..co", "a@b,c.de", "a@b.co."]) assert.equal(acme({ email: bad }), "emailInvalid", bad);
+    for (const good of ["https://a.b/dir", "http://a.b", "https://10.0.0.1:8443/x", "https://[2001:db8::1]/x", ""]) {
+      assert.equal(acme({ url: good }), null, good);
+    }
+    for (const bad of ["ftp://a.b", "https://", "a.b", "https://a b"]) assert.equal(acme({ url: bad }), "urlInvalid", bad);
+  });
+
+  it("free text takes anything but a quote", () => {
+    const empty = { country: "", state: "", locality: "", organization: "" };
+    assert.equal(x509DefaultsProblem({ ...empty, state: "New York" }), null);
+    assert.deepEqual(x509DefaultsProblem({ ...empty, organization: `a"b` }), {
+      problem: "textQuote", params: { field: "organization", character: '"' },
+    });
+    assert.equal(openVPNSecretProblem({ key: KEEP, version: "abc" }), null);
+    assert.equal(openVPNSecretProblem({ key: KEEP, version: "a'b" })?.problem, "textQuote");
+  });
+});
+
+describe("page confirm subjects", () => {
+  const config: PKIConfigResponse = {
+    configured: true, ca: [CA], certificates: [ACME_CERT], dh: [{ name: "D" }], key_pairs: [], openssh: [],
+    openvpn_shared_secrets: [], x509_defaults: {},
+    totals: { ca: 1, certificates: 1, dh: 1, key_pairs: 0, openssh: 0, openvpn_shared_secrets: 0 },
+  };
+
+  it("an item is found by its kind and name", () => {
+    assert.ok(pkiConfirmSubjectPresent(config, { kind: "ca", name: "CA1" }));
+    assert.ok(!pkiConfirmSubjectPresent(config, { kind: "certificate", name: "CA1" }));
+    assert.ok(!pkiConfirmSubjectPresent(config, { kind: "openvpn", name: "D" }));
+    assert.deepEqual(pkiItemNames(config, "certificate"), ["LE"]);
+  });
+
+  it("the whole tree goes by `configured`, the defaults by any leaf", () => {
+    assert.ok(pkiConfirmSubjectPresent(config, { kind: "all" }));
+    assert.ok(!pkiConfirmSubjectPresent({ ...config, configured: false }, { kind: "all" }));
+    assert.ok(!pkiConfirmSubjectPresent(config, { kind: "x509" }));
+    assert.ok(pkiConfirmSubjectPresent({ ...config, x509_defaults: { state: "Texas" } }, { kind: "x509" }));
   });
 });

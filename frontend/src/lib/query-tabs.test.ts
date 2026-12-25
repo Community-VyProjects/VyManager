@@ -9,12 +9,24 @@ import {
   instanceEditorTabFromSearch,
   instanceEditorToOpen,
   administrationPathAfterEditorClose,
+  pkiTabFromSearch,
   staticRouteTabFromSearch,
 } from "./query-tabs";
 
 function params(record: Record<string, string>): (key: string) => string | null {
   return (key) => record[key] ?? null;
 }
+
+describe("pkiTabFromSearch", () => {
+  it("reads each tab nav and search emit, and ignores unknown values", () => {
+    for (const tab of ["certificates", "ca", "keypairs", "dh", "openssh", "openvpn", "x509"]) {
+      assert.equal(pkiTabFromSearch(params({ tab })), tab);
+    }
+    assert.equal(pkiTabFromSearch(params({ tab: "keys" })), null);
+    assert.equal(pkiTabFromSearch(params({ section: "ca" })), null);
+    assert.equal(pkiTabFromSearch(params({})), null);
+  });
+});
 
 describe("staticRouteTabFromSearch", () => {
   it("reads section as nav and search emit it", () => {

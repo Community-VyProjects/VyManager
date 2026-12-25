@@ -48,6 +48,22 @@ export function bgpTabFromSearch(
     : null;
 }
 
+export const PKI_TABS = ["certificates", "ca", "keypairs", "dh", "openssh", "openvpn", "x509"] as const;
+
+export type PkiTab = (typeof PKI_TABS)[number];
+
+export function isPkiTab(value: string | null): value is PkiTab {
+  return (PKI_TABS as readonly string[]).includes(value ?? "");
+}
+
+/** Nav and search emit `tab` for the PKI page. */
+export function pkiTabFromSearch(
+  get: (key: string) => string | null,
+): PkiTab | null {
+  const value = get("tab");
+  return isPkiTab(value) ? value : null;
+}
+
 export const CONTAINER_TABS = [
   "containers",
   "networks",
