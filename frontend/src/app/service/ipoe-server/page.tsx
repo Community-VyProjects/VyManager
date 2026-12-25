@@ -26,6 +26,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import {
+  Lock,
   Wifi,
   Plus,
   RefreshCw,
@@ -84,7 +85,7 @@ function IPoEPageInner() {
   const t = useTranslations("ipoeServer");
   const tc = useTranslations("common");
   const searchParams = useSearchParams();
-  const { canRead, canWrite } = usePermissions();
+  const { canRead, canWrite, isLoading: permissionsLoading } = usePermissions();
   const hasRead = canRead(FeatureGroup.IPOE_SERVER);
   const hasWrite = canWrite(FeatureGroup.IPOE_SERVER);
 
@@ -195,6 +196,21 @@ function IPoEPageInner() {
     ? pickedAuthIface
     : (authInterfaces[0]?.interface ?? "");
   const selectedAuthIfaceData = authInterfaces.find((ai) => ai.interface === selectedAuthIface);
+
+  // While permissions load, `!config` below shows the loading spinner.
+  if (!hasRead && !permissionsLoading) {
+    return (
+      <AppLayout>
+        <div className="flex items-center justify-center h-[calc(100vh-200px)]">
+          <div className="text-center space-y-4">
+            <Lock className="h-12 w-12 text-muted-foreground mx-auto" />
+            <p className="text-lg font-medium">{t("accessDenied")}</p>
+            <p className="text-sm text-muted-foreground">{t("noPermission")}</p>
+          </div>
+        </div>
+      </AppLayout>
+    );
+  }
 
   if (!config) {
     return (
