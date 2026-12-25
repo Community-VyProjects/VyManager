@@ -62,6 +62,10 @@ class BgpBatchBuilder(BatchBuilder):
     def delete_timers_holdtime(self) -> "BgpBatchBuilder":
         return self.add_delete(self.m.get_timers_holdtime_delete())
 
+    def delete_timers(self) -> "BgpBatchBuilder":
+        """Delete the ``timers`` node."""
+        return self.add_delete(self.m.get_timers_delete())
+
     # ========================================================================
     # Parameters - Value settings
     # ========================================================================
@@ -71,6 +75,10 @@ class BgpBatchBuilder(BatchBuilder):
 
     def delete_parameters_router_id(self) -> "BgpBatchBuilder":
         return self.add_delete(self.m.get_parameters_router_id_delete())
+
+    def delete_parameters(self) -> "BgpBatchBuilder":
+        """Delete the whole ``parameters`` node."""
+        return self.add_delete(self.m.get_parameters_delete())
 
     def set_parameters_cluster_id(self, value: str) -> "BgpBatchBuilder":
         return self.add_set(self.m.get_parameters_cluster_id(value))
@@ -83,6 +91,10 @@ class BgpBatchBuilder(BatchBuilder):
 
     def delete_parameters_default_local_pref(self) -> "BgpBatchBuilder":
         return self.add_delete(self.m.get_parameters_default_local_pref_delete())
+
+    def delete_parameters_default(self) -> "BgpBatchBuilder":
+        """Delete the ``parameters default`` node."""
+        return self.add_delete(self.m.get_parameters_default_delete())
 
     def set_parameters_minimum_holdtime(self, value: str) -> "BgpBatchBuilder":
         return self.add_set(self.m.get_parameters_minimum_holdtime(value))
@@ -239,6 +251,10 @@ class BgpBatchBuilder(BatchBuilder):
         return self.add_delete(self._versioned_path(
             "update-delay max-delay", "get_parameters_update_delay_max_delay_delete"))
 
+    def delete_parameters_update_delay(self) -> "BgpBatchBuilder":
+        """Delete the ``parameters update-delay`` node."""
+        return self.add_delete(self._versioned_path("update-delay", "get_parameters_update_delay_delete"))
+
     def set_parameters_no_suppress_duplicates(self) -> "BgpBatchBuilder":
         return self.add_set(self.m.get_parameters_flag("no-suppress-duplicates"))
 
@@ -316,6 +332,10 @@ class BgpBatchBuilder(BatchBuilder):
     def delete_parameters_confederation_peers(self) -> "BgpBatchBuilder":
         return self.add_delete(self.m.get_parameters_confederation_peers_delete())
 
+    def delete_parameters_confederation(self) -> "BgpBatchBuilder":
+        """Delete the ``parameters confederation`` node."""
+        return self.add_delete(self.m.get_parameters_confederation_delete())
+
     # ========================================================================
     # Parameters - Dampening
     # ========================================================================
@@ -356,6 +376,10 @@ class BgpBatchBuilder(BatchBuilder):
 
     def delete_parameters_distance_prefix(self, prefix: str) -> "BgpBatchBuilder":
         return self.add_delete(self.m.get_parameters_distance_prefix_delete(prefix))
+
+    def delete_parameters_distance(self) -> "BgpBatchBuilder":
+        """Delete the ``parameters distance`` node."""
+        return self.add_delete(self.m.get_parameters_distance_delete())
 
     # ========================================================================
     # Parameters - Graceful restart
@@ -574,6 +598,10 @@ class BgpBatchBuilder(BatchBuilder):
     def delete_neighbor_capability_software_version(self, neighbor: str) -> "BgpBatchBuilder":
         return self.add_delete(self.m.get_neighbor_capability_software_version(neighbor))
 
+    def delete_neighbor_capability(self, neighbor: str) -> "BgpBatchBuilder":
+        """Delete the ``neighbor <x> capability`` node."""
+        return self.add_delete(self.m.get_neighbor_capability_delete(neighbor))
+
     # Neighbor graceful-restart
     def set_neighbor_graceful_restart(self, neighbor: str, value: str) -> "BgpBatchBuilder":
         return self.add_set(self.m.get_neighbor_graceful_restart(neighbor, value))
@@ -701,6 +729,10 @@ class BgpBatchBuilder(BatchBuilder):
     def delete_neighbor_af(self, neighbor: str, afi: str) -> "BgpBatchBuilder":
         return self.add_delete(self.m.get_neighbor_af(neighbor, afi))
 
+    def delete_neighbor_address_family(self, neighbor: str) -> "BgpBatchBuilder":
+        """Delete the ``neighbor <x> address-family`` node (every family)."""
+        return self.add_delete(self.m.get_neighbor_address_family_delete(neighbor))
+
     def set_neighbor_af_route_map_export(self, neighbor: str, afi: str, value: str) -> "BgpBatchBuilder":
         return self.add_set(self.m.get_neighbor_af_route_map_export(neighbor, afi, value))
 
@@ -766,6 +798,10 @@ class BgpBatchBuilder(BatchBuilder):
 
     def delete_neighbor_af_soft_reconfiguration_inbound(self, neighbor: str, afi: str) -> "BgpBatchBuilder":
         return self.add_delete(self.m.get_neighbor_af_soft_reconfiguration_inbound(neighbor, afi))
+
+    def delete_neighbor_af_soft_reconfiguration(self, neighbor: str, afi: str) -> "BgpBatchBuilder":
+        """Delete the ``neighbor <x> address-family <afi> soft-reconfiguration`` node."""
+        return self.add_delete(self.m.get_neighbor_af_soft_reconfiguration_delete(neighbor, afi))
 
     def set_neighbor_af_route_reflector_client(self, neighbor: str, afi: str) -> "BgpBatchBuilder":
         return self.add_set(self.m.get_neighbor_af_route_reflector_client(neighbor, afi))
@@ -923,6 +959,10 @@ class BgpBatchBuilder(BatchBuilder):
     def delete_neighbor_af_nexthop_local_unchanged(self, neighbor: str, afi: str) -> "BgpBatchBuilder":
         return self.add_delete(self.m.get_neighbor_af_nexthop_local_unchanged(neighbor, afi))
 
+    def delete_neighbor_af_nexthop_local(self, neighbor: str, afi: str) -> "BgpBatchBuilder":
+        """Delete the ``neighbor <x> address-family <afi> nexthop-local`` node."""
+        return self.add_delete(self.m.get_neighbor_af_nexthop_local_delete(neighbor, afi))
+
     def set_neighbor_af_capability_orf_prefix_list_receive(self, neighbor: str, afi: str) -> "BgpBatchBuilder":
         return self.add_set(self.m.get_neighbor_af_capability_orf_prefix_list_receive(neighbor, afi))
 
@@ -931,6 +971,10 @@ class BgpBatchBuilder(BatchBuilder):
 
     def delete_neighbor_af_capability_orf(self, neighbor: str, afi: str) -> "BgpBatchBuilder":
         return self.add_delete(self.m.get_neighbor_af_capability_orf_delete(neighbor, afi))
+
+    def delete_neighbor_af_capability(self, neighbor: str, afi: str) -> "BgpBatchBuilder":
+        """Delete the ``neighbor <x> address-family <afi> capability`` node."""
+        return self.add_delete(self.m.get_neighbor_af_capability_delete(neighbor, afi))
 
     def delete_neighbor_af_capability_orf_prefix_list_receive(self, neighbor: str, afi: str) -> "BgpBatchBuilder":
         return self.add_delete(self.m.get_neighbor_af_capability_orf_prefix_list_receive(neighbor, afi))
@@ -1087,6 +1131,10 @@ class BgpBatchBuilder(BatchBuilder):
     def delete_peer_group_capability_software_version(self, name: str) -> "BgpBatchBuilder":
         return self.add_delete(self.m.get_peer_group_capability_software_version(name))
 
+    def delete_peer_group_capability(self, name: str) -> "BgpBatchBuilder":
+        """Delete the ``peer-group <x> capability`` node."""
+        return self.add_delete(self.m.get_peer_group_capability_delete(name))
+
     def set_peer_group_graceful_restart(self, name: str, value: str) -> "BgpBatchBuilder":
         return self.add_set(self.m.get_peer_group_graceful_restart(name, value))
 
@@ -1160,6 +1208,10 @@ class BgpBatchBuilder(BatchBuilder):
     def delete_peer_group_af(self, name: str, afi: str) -> "BgpBatchBuilder":
         return self.add_delete(self.m.get_peer_group_af(name, afi))
 
+    def delete_peer_group_address_family(self, name: str) -> "BgpBatchBuilder":
+        """Delete the ``peer-group <x> address-family`` node (every family)."""
+        return self.add_delete(self.m.get_peer_group_address_family_delete(name))
+
     def set_peer_group_af_route_map_export(self, name: str, afi: str, value: str) -> "BgpBatchBuilder":
         return self.add_set(self.m.get_peer_group_af_route_map_export(name, afi, value))
 
@@ -1180,6 +1232,10 @@ class BgpBatchBuilder(BatchBuilder):
 
     def delete_peer_group_af_soft_reconfiguration_inbound(self, name: str, afi: str) -> "BgpBatchBuilder":
         return self.add_delete(self.m.get_peer_group_af_soft_reconfiguration_inbound(name, afi))
+
+    def delete_peer_group_af_soft_reconfiguration(self, name: str, afi: str) -> "BgpBatchBuilder":
+        """Delete the ``peer-group <x> address-family <afi> soft-reconfiguration`` node."""
+        return self.add_delete(self.m.get_peer_group_af_soft_reconfiguration_delete(name, afi))
 
     def set_peer_group_af_route_reflector_client(self, name: str, afi: str) -> "BgpBatchBuilder":
         return self.add_set(self.m.get_peer_group_af_route_reflector_client(name, afi))
@@ -1383,6 +1439,10 @@ class BgpBatchBuilder(BatchBuilder):
     def delete_peer_group_af_nexthop_local_unchanged(self, name: str, afi: str) -> "BgpBatchBuilder":
         return self.add_delete(self.m.get_peer_group_af_nexthop_local_unchanged(name, afi))
 
+    def delete_peer_group_af_nexthop_local(self, name: str, afi: str) -> "BgpBatchBuilder":
+        """Delete the ``peer-group <x> address-family <afi> nexthop-local`` node."""
+        return self.add_delete(self.m.get_peer_group_af_nexthop_local_delete(name, afi))
+
     def set_peer_group_af_capability_orf_prefix_list_receive(self, name: str, afi: str) -> "BgpBatchBuilder":
         return self.add_set(self.m.get_peer_group_af_capability_orf_prefix_list_receive(name, afi))
 
@@ -1391,6 +1451,10 @@ class BgpBatchBuilder(BatchBuilder):
 
     def delete_peer_group_af_capability_orf(self, name: str, afi: str) -> "BgpBatchBuilder":
         return self.add_delete(self.m.get_peer_group_af_capability_orf_delete(name, afi))
+
+    def delete_peer_group_af_capability(self, name: str, afi: str) -> "BgpBatchBuilder":
+        """Delete the ``peer-group <x> address-family <afi> capability`` node."""
+        return self.add_delete(self.m.get_peer_group_af_capability_delete(name, afi))
 
     def delete_peer_group_af_capability_orf_prefix_list_receive(self, name: str, afi: str) -> "BgpBatchBuilder":
         return self.add_delete(self.m.get_peer_group_af_capability_orf_prefix_list_receive(name, afi))
@@ -1761,6 +1825,10 @@ class BgpBatchBuilder(BatchBuilder):
     def delete_af_export_vpn(self, afi: str) -> "BgpBatchBuilder":
         return self.add_delete(self.m.get_af_export_vpn(afi))
 
+    def delete_af_export(self, afi: str) -> "BgpBatchBuilder":
+        """Delete the ``address-family <afi> export`` node."""
+        return self.add_delete(self.m.get_af_export_delete(afi))
+
     def set_af_import_vpn(self, afi: str) -> "BgpBatchBuilder":
         return self.add_set(self.m.get_af_import_vpn(afi))
 
@@ -1791,17 +1859,37 @@ class BgpBatchBuilder(BatchBuilder):
     def delete_af_label_vpn(self, afi: str) -> "BgpBatchBuilder":
         return self.add_delete(self.m.get_af_label_vpn_delete(afi))
 
+    def delete_af_label(self, afi: str) -> "BgpBatchBuilder":
+        """Delete the ``address-family <afi> label`` node."""
+        return self.add_delete(self.m.get_af_label_delete(afi))
+
     def set_af_nexthop_vpn_export(self, afi: str, value: str) -> "BgpBatchBuilder":
         return self.add_set(self.m.get_af_nexthop_vpn_export(afi, value))
 
     def delete_af_nexthop_vpn_export(self, afi: str) -> "BgpBatchBuilder":
         return self.add_delete(self.m.get_af_nexthop_vpn_export_delete(afi))
 
+    def delete_af_nexthop_vpn(self, afi: str) -> "BgpBatchBuilder":
+        """Delete the ``address-family <afi> nexthop vpn`` node."""
+        return self.add_delete(self.m.get_af_nexthop_vpn_delete(afi))
+
+    def delete_af_nexthop(self, afi: str) -> "BgpBatchBuilder":
+        """Delete the ``address-family <afi> nexthop`` node."""
+        return self.add_delete(self.m.get_af_nexthop_delete(afi))
+
     def set_af_rd_vpn_export(self, afi: str, value: str) -> "BgpBatchBuilder":
         return self.add_set(self.m.get_af_rd_vpn_export(afi, value))
 
     def delete_af_rd_vpn_export(self, afi: str) -> "BgpBatchBuilder":
         return self.add_delete(self.m.get_af_rd_vpn_export_delete(afi))
+
+    def delete_af_rd_vpn(self, afi: str) -> "BgpBatchBuilder":
+        """Delete the ``address-family <afi> rd vpn`` node."""
+        return self.add_delete(self.m.get_af_rd_vpn_delete(afi))
+
+    def delete_af_rd(self, afi: str) -> "BgpBatchBuilder":
+        """Delete the ``address-family <afi> rd`` node."""
+        return self.add_delete(self.m.get_af_rd_delete(afi))
 
     def set_af_route_target_vpn_both(self, afi: str, value: str) -> "BgpBatchBuilder":
         return self.add_set(self.m.get_af_route_target_vpn_both(afi, value))
@@ -1824,6 +1912,10 @@ class BgpBatchBuilder(BatchBuilder):
     def delete_af_route_target_vpn(self, afi: str) -> "BgpBatchBuilder":
         return self.add_delete(self.m.get_af_route_target_vpn_delete(afi))
 
+    def delete_af_route_target(self, afi: str) -> "BgpBatchBuilder":
+        """Delete the ``address-family <afi> route-target`` node."""
+        return self.add_delete(self.m.get_af_route_target_delete(afi))
+
     def set_af_route_map_vpn_export(self, afi: str, value: str) -> "BgpBatchBuilder":
         return self.add_set(self.m.get_af_route_map_vpn_export(afi, value))
 
@@ -1842,11 +1934,39 @@ class BgpBatchBuilder(BatchBuilder):
     def delete_af_route_map_vrf_import(self, afi: str) -> "BgpBatchBuilder":
         return self.add_delete(self.m.get_af_route_map_vrf_import_delete(afi))
 
+    def delete_af_route_map_vpn(self, afi: str) -> "BgpBatchBuilder":
+        """Delete the ``address-family <afi> route-map vpn`` node."""
+        return self.add_delete(self.m.get_af_route_map_vpn_delete(afi))
+
+    def delete_af_route_map_vrf(self, afi: str) -> "BgpBatchBuilder":
+        """Delete the ``address-family <afi> route-map vrf`` node."""
+        return self.add_delete(self.m.get_af_route_map_vrf_delete(afi))
+
+    def delete_af_route_map(self, afi: str) -> "BgpBatchBuilder":
+        """Delete the ``address-family <afi> route-map`` node."""
+        return self.add_delete(self.m.get_af_route_map_delete(afi))
+
     def set_af_sid_vpn_export(self, afi: str, value: str) -> "BgpBatchBuilder":
         return self.add_set(self.m.get_af_sid_vpn_export(afi, value))
 
     def delete_af_sid_vpn_export(self, afi: str) -> "BgpBatchBuilder":
         return self.add_delete(self.m.get_af_sid_vpn_export_delete(afi))
+
+    def delete_af_sid_vpn(self, afi: str) -> "BgpBatchBuilder":
+        """Delete the ``address-family <afi> sid vpn`` node."""
+        return self.add_delete(self.m.get_af_sid_vpn_delete(afi))
+
+    def delete_af_sid(self, afi: str) -> "BgpBatchBuilder":
+        """Delete the ``address-family <afi> sid`` node."""
+        return self.add_delete(self.m.get_af_sid_delete(afi))
+
+    def delete_af(self, afi: str) -> "BgpBatchBuilder":
+        """Delete one whole ``address-family <afi>``."""
+        return self.add_delete(self.m.get_af_delete(afi))
+
+    def delete_address_family(self) -> "BgpBatchBuilder":
+        """Delete the ``address-family`` node (every family)."""
+        return self.add_delete(self.m.get_address_family_delete())
 
     def set_af_distance_external(self, afi: str, value: str) -> "BgpBatchBuilder":
         return self.add_set(self.m.get_af_distance_external(afi, value))
@@ -1945,6 +2065,18 @@ class BgpBatchBuilder(BatchBuilder):
     def delete_bmp_target_monitor(self, name: str, afi: str, policy: str) -> "BgpBatchBuilder":
         return self.add_delete(self.m.get_bmp_target_monitor(name, afi, policy))
 
+    def delete_bmp_target_monitor_afi(self, name: str, afi: str) -> "BgpBatchBuilder":
+        """Delete ``bmp target <t> monitor <afi>`` (every policy of the family)."""
+        return self.add_delete(self.m.get_bmp_target_monitor_afi_delete(name, afi))
+
+    def delete_bmp_target_monitor_all(self, name: str) -> "BgpBatchBuilder":
+        """Delete the ``bmp target <t> monitor`` node."""
+        return self.add_delete(self.m.get_bmp_target_monitor_all_delete(name))
+
+    def delete_bmp(self) -> "BgpBatchBuilder":
+        """Delete the whole ``bmp`` node."""
+        return self.add_delete(self.m.get_bmp_delete())
+
     def delete_bmp_target(self, name: str) -> "BgpBatchBuilder":
         return self.add_delete(self.m.get_bmp_target_delete(name))
 
@@ -1991,6 +2123,10 @@ class BgpBatchBuilder(BatchBuilder):
     def delete_srv6_locator(self) -> "BgpBatchBuilder":
         return self.add_delete(self.m.get_srv6_locator_delete())
 
+    def delete_srv6(self) -> "BgpBatchBuilder":
+        """Delete the ``srv6`` node."""
+        return self.add_delete(self.m.get_srv6_delete())
+
     # ========================================================================
     # Interface MPLS
     # ========================================================================
@@ -2000,6 +2136,10 @@ class BgpBatchBuilder(BatchBuilder):
 
     def delete_interface(self, interface: str) -> "BgpBatchBuilder":
         return self.add_delete(self.m.get_interface_delete(interface))
+
+    def delete_interface_mpls(self, interface: str) -> "BgpBatchBuilder":
+        """Delete the ``interface <if> mpls`` node."""
+        return self.add_delete(self.m.get_interface_mpls_delete(interface))
 
     # ========================================================================
     # Capabilities
@@ -2044,7 +2184,7 @@ class BgpBatchBuilder(BatchBuilder):
                 },
                 "path_attribute": {
                     "supported": True,
-                    "description": "Path attribute filtering (discard/treat-as-withdraw)",
+                    "description": "Path attribute filtering (treat-as-withdraw)",
                 },
                 "path_attribute_discard": {"supported": self.m.path_attribute_discard_safe()},
                 "redistribute": {

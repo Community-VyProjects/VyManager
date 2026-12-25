@@ -430,6 +430,10 @@ class BgpConfig(BaseModel):
     bmp: BgpBmp = BgpBmp()
     interfaces: List[BgpInterface] = []
     srv6_locator: Optional[str] = None
+    # Configured ``protocols segment-routing srv6 locator`` names (the locator pick list).
+    srv6_locator_names: List[str] = []
+    # The router's own interface addresses (the update-source pick list).
+    local_addresses: List[str] = []
     sid_vpn_per_vrf_export: Optional[str] = None
     # VRFs whose own BGP instance blocks deleting this one (global read only).
     dependent_vrfs: List[str] = []

@@ -6,6 +6,8 @@ already called ``require_node``.
 
 from typing import FrozenSet, List
 
+from vyos_builders.value_checks import interface_name
+
 from ..bgp import BgpMapper
 
 
@@ -59,7 +61,7 @@ class BgpMapperV1_5(BgpMapper):
         return self._neighbor(neighbor) + ["bfd", "strict"]
 
     def get_neighbor_bfd_strict_hold_time(self, neighbor: str, value: str) -> List[str]:
-        return self._neighbor(neighbor) + ["bfd", "strict", "hold-time", self._number("bfd_strict_hold_time", value)]
+        return self._neighbor(neighbor) + ["bfd", "strict", "hold-time", self._number("bfd_strict_hold_time", "bfd strict hold-time", value)]
 
     def get_neighbor_bfd_strict_hold_time_delete(self, neighbor: str) -> List[str]:
         return self._neighbor(neighbor) + ["bfd", "strict", "hold-time"]
@@ -68,7 +70,7 @@ class BgpMapperV1_5(BgpMapper):
         return self._peer_group(name) + ["bfd", "strict"]
 
     def get_peer_group_bfd_strict_hold_time(self, name: str, value: str) -> List[str]:
-        return self._peer_group(name) + ["bfd", "strict", "hold-time", self._number("bfd_strict_hold_time", value)]
+        return self._peer_group(name) + ["bfd", "strict", "hold-time", self._number("bfd_strict_hold_time", "bfd strict hold-time", value)]
 
     def get_peer_group_bfd_strict_hold_time_delete(self, name: str) -> List[str]:
         return self._peer_group(name) + ["bfd", "strict", "hold-time"]
@@ -86,31 +88,34 @@ class BgpMapperV1_5(BgpMapper):
         return self._bgp() + ["parameters", "as-notation"]
 
     def get_parameters_input_queue_limit(self, value: str) -> List[str]:
-        return self._bgp() + ["parameters", "input-queue-limit", self._number("input_queue_limit", value)]
+        return self._bgp() + ["parameters", "input-queue-limit", self._number("input_queue_limit", "parameters input-queue-limit", value)]
 
     def get_parameters_input_queue_limit_delete(self) -> List[str]:
         return self._bgp() + ["parameters", "input-queue-limit"]
 
     def get_parameters_output_queue_limit(self, value: str) -> List[str]:
-        return self._bgp() + ["parameters", "output-queue-limit", self._number("output_queue_limit", value)]
+        return self._bgp() + ["parameters", "output-queue-limit", self._number("output_queue_limit", "parameters output-queue-limit", value)]
 
     def get_parameters_output_queue_limit_delete(self) -> List[str]:
         return self._bgp() + ["parameters", "output-queue-limit"]
 
     def get_parameters_update_delay_establish_wait(self, value: str) -> List[str]:
-        return self._bgp() + ["parameters", "update-delay", "establish-wait", self._number("update_delay_establish_wait", value)]
+        return self._bgp() + ["parameters", "update-delay", "establish-wait", self._number("update_delay_establish_wait", "parameters update-delay establish-wait", value)]
 
     def get_parameters_update_delay_establish_wait_delete(self) -> List[str]:
         return self._bgp() + ["parameters", "update-delay", "establish-wait"]
 
     def get_parameters_update_delay_max_delay(self, value: str) -> List[str]:
-        return self._bgp() + ["parameters", "update-delay", "max-delay", self._number("update_delay_max_delay", value)]
+        return self._bgp() + ["parameters", "update-delay", "max-delay", self._number("update_delay_max_delay", "parameters update-delay max-delay", value)]
 
     def get_parameters_update_delay_max_delay_delete(self) -> List[str]:
         return self._bgp() + ["parameters", "update-delay", "max-delay"]
 
+    def get_parameters_update_delay_delete(self) -> List[str]:
+        return self._bgp() + ["parameters", "update-delay"]
+
     def get_bmp_target_source_interface(self, name: str, value: str) -> List[str]:
-        return self._bgp() + ["bmp", "target", name, "source-interface", value]
+        return self._bmp_target(name) + ["source-interface", interface_name("bmp target source-interface", value)]
 
     def get_bmp_target_source_interface_delete(self, name: str) -> List[str]:
-        return self._bgp() + ["bmp", "target", name, "source-interface"]
+        return self._bmp_target(name) + ["source-interface"]

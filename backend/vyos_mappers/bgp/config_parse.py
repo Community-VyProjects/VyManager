@@ -6,6 +6,9 @@ the tree. Functions return plain dicts, lists, or None.
 
 from typing import Any, Dict, List, Optional
 
+from ..local_addresses import local_addresses
+from ..segment_routing_names import srv6_locator_names
+
 
 def _deep_get(d: Any, *keys):
     """Safely traverse nested dicts."""
@@ -63,6 +66,10 @@ def parse_config(mapper, full_config: Dict[str, Any]) -> Dict[str, Any]:
         "bmp": parse_bmp(bgp_config.get("bmp", {})),
         "interfaces": parse_interfaces(bgp_config.get("interface", {})),
         "srv6_locator": srv6.get("locator") if srv6 else None,
+        # ``srv6 locator`` picks from the configured segment-routing locators.
+        "srv6_locator_names": srv6_locator_names(protocols),
+        # ``update-source`` picks one of the router's own addresses.
+        "local_addresses": local_addresses(full_config.get("interfaces")),
         "sid_vpn_per_vrf_export": _deep_get(
             bgp_config, "sid", "vpn", "per-vrf", "export"
         ),

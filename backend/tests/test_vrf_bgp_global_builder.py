@@ -242,7 +242,8 @@ NEW_OPS = [
     ("set_neighbor_local_as_no_prepend", ["192.0.2.1", "65010"], "neighbor 192.0.2.1 local-as 65010 no-prepend"),
     ("delete_peer_group_local_as_no_prepend_replace_as", ["T-PG", "65010"],
      "peer-group T-PG local-as 65010 no-prepend replace-as"),
-    ("set_neighbor_interface_source_interface", ["dum91", "dum92"], "neighbor dum91 interface source-interface dum92"),
+    ("set_neighbor_interface_source_interface", ["192.0.2.1", "dum92"],
+     "neighbor 192.0.2.1 interface source-interface dum92"),
     ("set_neighbor_local_role_strict", ["192.0.2.1", "rs-server"], "neighbor 192.0.2.1 local-role rs-server strict"),
     ("set_bmp_target_monitor", ["T1", "ipv6-unicast", "post-policy"], "bmp target T1 monitor ipv6-unicast post-policy"),
 ]
@@ -258,13 +259,17 @@ def test_new_ops_resolve_below_a_vrf(version, name, args, path):
 @pytest.mark.parametrize("version", VERSIONS)
 @pytest.mark.parametrize("name, args, message", [
     ("set_af_l2vpn_evpn_vni", ["16777216"], "vni must be a number from 1 to 16777215"),
-    ("set_af_l2vpn_evpn_ead_es_frag_evi_limit", ["0"], "evi-limit must be a number from 1 to 1000"),
+    ("set_af_l2vpn_evpn_ead_es_frag_evi_limit", ["0"], "ead-es-frag evi-limit must be a number from 1 to 1000"),
     ("set_af_network_path_limit", ["ipv6-unicast", "2001:db8::/48", "256"],
-     "network-path-limit must be a number from 0 to 255"),
+     "network path-limit must be a number from 0 to 255"),
     ("set_neighbor_local_role", ["192.0.2.1", "transit"], "local-role transit is not supported on this device"),
     ("set_bmp_target_monitor", ["T1", "ipv4-vpn", "pre-policy"],
      "BMP monitor address-family ipv4-vpn is not supported on this device"),
-    ("set_peer_group_path_attribute_discard", ["T-PG", "256"], "path-attribute must be a number from 1 to 255"),
+    ("set_peer_group_path_attribute_discard", ["T-PG", "256"], "path-attribute discard must be a number from 1 to 255"),
+    ("set_neighbor_interface_source_interface", ["dum91", "dum92"],
+     "interface source-interface needs a neighbor that is an IP address"),
+    ("set_srv6_locator", ["LOC 1"], "srv6 locator must not be empty or contain whitespace or control characters"),
+    ("set_af_l2vpn_evpn_vni", ["0100"], "vni must be a number from 1 to 16777215"),
 ])
 def test_value_checks_answer_below_a_vrf(version, name, args, message):
     """The mapper's ValueError (a 400 in the VRF batch route), not an arity error."""
@@ -347,7 +352,7 @@ def test_wrong_arity_is_an_arity_error_that_names_the_op(name, value):
 @pytest.mark.parametrize("name", [
     # Op names of the removed VRF BGP mapper with no global builder op.
     "delete_vrf_bgp_neighbor_timers_keepalive",
-    "delete_vrf_bgp_af_route_map_vpn",
+    "delete_vrf_bgp_af_route_map_vpn_both",
     "set_vrf_bgp_af",
     "set_vrf_bgp_system_as_delete",
 ])

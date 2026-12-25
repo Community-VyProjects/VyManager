@@ -35,6 +35,45 @@ def word(label: str, value: str) -> str:
     return unquoted(label, value)
 
 
+# An interface leaf whose template takes any existing interface: only a shape
+# that cannot reach the CLI as one word is refused (printable ASCII without a
+# comma or a quote). Whether the interface exists is the device's check.
+_INTERFACE_NAME = re.compile(r"(?:(?![,'\"])[\x21-\x7e])+")
+
+
+def interface_name(label: str, value: str) -> str:
+    if not _INTERFACE_NAME.fullmatch(value):
+        raise ValueError(f"{label} must be an interface name")
+    return value
+
+
+def secret(label: str, value: str) -> str:
+    """A password or key: set, every character printable, and no quote."""
+    if not value or not value.isprintable():
+        raise ValueError(f"{label} must not be empty or contain control characters")
+    return unquoted(label, value)
+
+
+def ipv4_address(label: str, value: str) -> str:
+    """A dotted IPv4 address as the lab ``ipv4-address`` validator takes it."""
+    try:
+        ipaddress.IPv4Address(value)
+    except ValueError:
+        raise ValueError(f"{label} must be an IPv4 address") from None
+    return value
+
+
+def ip_address(label: str, value: str) -> str:
+    """An IPv4 or IPv6 address: no prefix length, no zone index."""
+    try:
+        if "%" in value:
+            raise ValueError
+        ipaddress.ip_address(value)
+    except ValueError:
+        raise ValueError(f"{label} must be an IPv4 or IPv6 address") from None
+    return value
+
+
 # Interface-type prefixes the lab `vrf-name` validator refuses at the start of
 # a name, on 1.4 and 1.5. Its pattern breaks the `vtun` alternative across a
 # line, so a name starting with vtun passes on both labs.

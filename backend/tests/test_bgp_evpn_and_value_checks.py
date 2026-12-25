@@ -81,61 +81,60 @@ def test_advertise_pip_is_a_value_leaf_not_a_flag(version):
 # Numbers
 # ---------------------------------------------------------------------------
 
-#: (path method, args before the number, range key, lowest, highest)
+#: (path method, args before the number, range key, CLI leaf the 400 names, lowest, highest)
 NUMERIC = [
-    ("get_af_l2vpn_evpn_vni", (), "vni", 1, 16777215),
-    ("get_af_l2vpn_evpn_ead_es_frag_evi_limit", (), "evi_limit", 1, 1000),
-    ("get_neighbor_path_attribute_discard", ("192.0.2.1",), "path_attribute", 1, 255),
-    ("get_neighbor_path_attribute_treat_as_withdraw", ("192.0.2.1",), "path_attribute", 1, 255),
-    ("get_peer_group_path_attribute_discard", ("PG",), "path_attribute", 1, 255),
-    ("get_peer_group_path_attribute_treat_as_withdraw", ("PG",), "path_attribute", 1, 255),
-    ("get_af_network_path_limit", ("ipv6-unicast", "2001:db8::/48"), "network_path_limit", 0, 255),
-    ("get_listen_limit", (), "listen_limit", 1, 5000),
-    ("get_parameters_tcp_keepalive_idle", (), "tcp_keepalive_idle", 1, 65535),
-    ("get_parameters_tcp_keepalive_interval", (), "tcp_keepalive_interval", 1, 65535),
-    ("get_parameters_tcp_keepalive_probes", (), "tcp_keepalive_probes", 1, 30),
-    ("get_parameters_graceful_restart_stalepath_time", (), "graceful_restart_stalepath_time", 1, 3600),
-    ("get_parameters_dampening_half_life", (), "dampening_half_life", 1, 45),
-    ("get_parameters_dampening_max_suppress_time", (), "dampening_max_suppress_time", 1, 255),
-    ("get_parameters_dampening_re_use", (), "dampening_re_use", 1, 20000),
-    ("get_parameters_dampening_start_suppress_time", (), "dampening_start_suppress_time", 1, 20000),
-    ("get_parameters_confederation_identifier", (), "asn", 1, 4294967294),
-    ("get_parameters_confederation_peers", (), "asn", 1, 4294967294),
-    ("get_parameters_minimum_holdtime", (), "minimum_holdtime", 1, 65535),
-    ("get_parameters_distance_prefix", ("198.51.100.0/24",), "distance", 1, 255),
-    ("get_parameters_conditional_advertisement_timer", (), "conditional_advertisement_timer", 5, 240),
-    ("get_parameters_default_local_pref", (), "default_local_pref", 0, 4294967295),
-    ("get_system_as", (), "asn", 1, 4294967294),
-    ("get_timers_keepalive", (), "timers_keepalive", 1, 65535),
-    ("get_timers_holdtime", (), "timers_holdtime", 0, 65535),
-    ("get_neighbor_timers_connect", ("192.0.2.1",), "timers_connect", 0, 65535),
-    ("get_neighbor_advertisement_interval", ("192.0.2.1",), "advertisement_interval", 0, 600),
-    ("get_neighbor_ttl_security_hops", ("192.0.2.1",), "ttl_security_hops", 1, 254),
-    ("get_peer_group_ebgp_multihop", ("PG",), "ebgp_multihop", 1, 255),
-    ("get_peer_group_port", ("PG",), "port", 1, 65535),
-    ("get_neighbor_af_allowas_in_number", ("192.0.2.1", "ipv4-unicast"), "allowas_in_number", 1, 10),
-    ("get_neighbor_af_weight", ("192.0.2.1", "ipv4-unicast"), "weight", 1, 65535),
-    ("get_peer_group_af_maximum_prefix_out", ("PG", "ipv4-unicast"), "maximum_prefix", 1, 4294967295),
-    ("get_peer_group_af_distribute_list_import", ("PG", "ipv4-unicast"), "distribute_list", 1, 65535),
-    ("get_af_maximum_paths_ebgp", ("ipv4-unicast",), "maximum_paths", 1, 256),
-    ("get_af_redistribute_metric", ("ipv4-unicast", "connected"), "redistribute_metric", 1, 4294967295),
-    ("get_af_redistribute_table", ("ipv4-unicast",), "redistribute_table", 1, 200),
-    ("get_af_network_label", ("ipv4-vpn", "198.51.100.0/24"), "label", 0, 1048575),
-    ("get_af_distance_local", ("ipv4-unicast",), "distance", 1, 255),
-    ("get_bmp_mirror_buffer_limit", (), "bmp_mirror_buffer_limit", 0, 4294967294),
-    ("get_bmp_target_min_retry", ("T1",), "bmp_min_retry", 100, 86400000),
-    ("get_bmp_target_max_retry", ("T1",), "bmp_max_retry", 100, 4294967295),
+    ("get_af_l2vpn_evpn_vni", (), "vni", "vni", 1, 16777215),
+    ("get_af_l2vpn_evpn_ead_es_frag_evi_limit", (), "evi_limit", "ead-es-frag evi-limit", 1, 1000),
+    ("get_neighbor_path_attribute_discard", ("192.0.2.1",), "path_attribute", "path-attribute discard", 1, 255),
+    ("get_neighbor_path_attribute_treat_as_withdraw", ("192.0.2.1",), "path_attribute", "path-attribute treat-as-withdraw", 1, 255),
+    ("get_peer_group_path_attribute_discard", ("PG",), "path_attribute", "path-attribute discard", 1, 255),
+    ("get_peer_group_path_attribute_treat_as_withdraw", ("PG",), "path_attribute", "path-attribute treat-as-withdraw", 1, 255),
+    ("get_af_network_path_limit", ("ipv6-unicast", "2001:db8::/48"), "network_path_limit", "network path-limit", 0, 255),
+    ("get_listen_limit", (), "listen_limit", "listen limit", 1, 5000),
+    ("get_parameters_tcp_keepalive_idle", (), "tcp_keepalive_idle", "parameters tcp-keepalive idle", 1, 65535),
+    ("get_parameters_tcp_keepalive_interval", (), "tcp_keepalive_interval", "parameters tcp-keepalive interval", 1, 65535),
+    ("get_parameters_tcp_keepalive_probes", (), "tcp_keepalive_probes", "parameters tcp-keepalive probes", 1, 30),
+    ("get_parameters_graceful_restart_stalepath_time", (), "graceful_restart_stalepath_time", "parameters graceful-restart stalepath-time", 1, 3600),
+    ("get_parameters_dampening_half_life", (), "dampening_half_life", "parameters dampening half-life", 1, 45),
+    ("get_parameters_dampening_max_suppress_time", (), "dampening_max_suppress_time", "parameters dampening max-suppress-time", 1, 255),
+    ("get_parameters_dampening_re_use", (), "dampening_re_use", "parameters dampening re-use", 1, 20000),
+    ("get_parameters_dampening_start_suppress_time", (), "dampening_start_suppress_time", "parameters dampening start-suppress-time", 1, 20000),
+    ("get_parameters_confederation_identifier", (), "asn", "parameters confederation identifier", 1, 4294967294),
+    ("get_parameters_confederation_peers", (), "asn", "parameters confederation peers", 1, 4294967294),
+    ("get_parameters_minimum_holdtime", (), "minimum_holdtime", "parameters minimum-holdtime", 1, 65535),
+    ("get_parameters_distance_prefix", ("198.51.100.0/24",), "distance", "parameters distance prefix distance", 1, 255),
+    ("get_parameters_conditional_advertisement_timer", (), "conditional_advertisement_timer", "parameters conditional-advertisement timer", 5, 240),
+    ("get_parameters_default_local_pref", (), "default_local_pref", "parameters default local-pref", 0, 4294967295),
+    ("get_system_as", (), "asn", "system-as", 1, 4294967294),
+    ("get_timers_keepalive", (), "timers_keepalive", "timers keepalive", 1, 65535),
+    ("get_timers_holdtime", (), "timers_holdtime", "timers holdtime", 0, 65535),
+    ("get_neighbor_timers_connect", ("192.0.2.1",), "timers_connect", "timers connect", 0, 65535),
+    ("get_neighbor_advertisement_interval", ("192.0.2.1",), "advertisement_interval", "advertisement-interval", 0, 600),
+    ("get_neighbor_ttl_security_hops", ("192.0.2.1",), "ttl_security_hops", "ttl-security hops", 1, 254),
+    ("get_peer_group_ebgp_multihop", ("PG",), "ebgp_multihop", "ebgp-multihop", 1, 255),
+    ("get_peer_group_port", ("PG",), "port", "port", 1, 65535),
+    ("get_neighbor_af_allowas_in_number", ("192.0.2.1", "ipv4-unicast"), "allowas_in_number", "allowas-in number", 1, 10),
+    ("get_neighbor_af_weight", ("192.0.2.1", "ipv4-unicast"), "weight", "weight", 1, 65535),
+    ("get_peer_group_af_maximum_prefix_out", ("PG", "ipv4-unicast"), "maximum_prefix", "maximum-prefix-out", 1, 4294967295),
+    ("get_peer_group_af_distribute_list_import", ("PG", "ipv4-unicast"), "distribute_list", "distribute-list import", 1, 65535),
+    ("get_af_maximum_paths_ebgp", ("ipv4-unicast",), "maximum_paths", "maximum-paths ebgp", 1, 256),
+    ("get_af_redistribute_metric", ("ipv4-unicast", "connected"), "redistribute_metric", "redistribute metric", 1, 4294967295),
+    ("get_af_redistribute_table", ("ipv4-unicast",), "redistribute_table", "redistribute table", 1, 200),
+    ("get_af_network_label", ("ipv4-vpn", "198.51.100.0/24"), "label", "network label", 0, 1048575),
+    ("get_af_distance_local", ("ipv4-unicast",), "distance", "distance local", 1, 255),
+    ("get_bmp_mirror_buffer_limit", (), "bmp_mirror_buffer_limit", "bmp mirror-buffer-limit", 0, 4294967294),
+    ("get_bmp_target_min_retry", ("T1",), "bmp_min_retry", "bmp target min-retry", 100, 86400000),
+    ("get_bmp_target_max_retry", ("T1",), "bmp_max_retry", "bmp target max-retry", 100, 4294967295),
 ]
 
 
 @pytest.mark.parametrize("version", ["1.4", "1.5"])
-@pytest.mark.parametrize("method, args, key, low, high", NUMERIC, ids=[row[0] for row in NUMERIC])
-def test_numeric_leaf_is_held_to_its_lab_range(version, method, args, key, low, high):
+@pytest.mark.parametrize("method, args, key, label, low, high", NUMERIC, ids=[row[0] for row in NUMERIC])
+def test_numeric_leaf_is_held_to_its_lab_range(version, method, args, key, label, low, high):
     mapper = get_bgp_mapper(version)
     assert mapper.ranges()[key] == {"min": low, "max": high}
     for value in (str(low), str(high)):
         assert value in getattr(mapper, method)(*args, value)
-    label = key.replace("_", "-")
     refused = [str(high + 1), "-1", "1.5", "", " 5", "5 ", "x", "１０", "+5", "0x10"]
     if low > 0:
         refused.append(str(low - 1))
@@ -145,11 +144,76 @@ def test_numeric_leaf_is_held_to_its_lab_range(version, method, args, key, low, 
         assert str(error.value) == f"{label} must be a number from {low} to {high}", value
 
 
-def test_a_leading_zero_is_refused():
-    """``0100`` and ``100`` would be two tag nodes for one VNI."""
+def test_error_text_names_the_cli_leaf_not_the_range_key():
+    """One range key serves several leaves; each 400 names its own."""
     mapper = get_bgp_mapper("1.5")
-    with pytest.raises(ValueError, match="vni must be a number"):
-        mapper.get_af_l2vpn_evpn_vni("0100")
+    for call, label in [
+        (lambda: mapper.get_system_as("0"), "system-as"),
+        (lambda: mapper.get_neighbor_local_as("192.0.2.1", "0"), "local-as"),
+        (lambda: mapper.get_parameters_confederation_peers("0"), "parameters confederation peers"),
+        (lambda: mapper.get_neighbor_timers_keepalive("192.0.2.1", "0"), "timers keepalive"),
+        (lambda: mapper.get_listen_limit("0"), "listen limit"),
+        (lambda: mapper.get_af_network_path_limit("ipv6-unicast", "2001:db8::/48", "256"), "network path-limit"),
+        (lambda: mapper.get_af_sid_vpn_export("ipv4-unicast", "0"), "sid vpn export"),
+        (lambda: mapper.get_sid_vpn_per_vrf_export("0"), "sid vpn per-vrf export"),
+        (lambda: mapper.get_af_label_vpn_export("ipv4-unicast", "x"), "label vpn export"),
+        (lambda: mapper.get_neighbor_af_allowas_in_number("192.0.2.1", "ipv4-unicast", "0"), "allowas-in number"),
+        (lambda: mapper.get_peer_group_af_maximum_prefix_out("PG", "ipv4-unicast", "0"), "maximum-prefix-out"),
+        (lambda: mapper.get_af_redistribute_table_metric("ipv4-unicast", "10", "0"), "redistribute table metric"),
+        (lambda: mapper.get_af_redistribute_table_metric("ipv4-unicast", "0", "5"), "redistribute table"),
+        (lambda: mapper.get_bmp_target_port("T1", "0"), "bmp target port"),
+        (lambda: BgpBatchBuilder("1.5").set_neighbor_bfd_strict_hold_time("192.0.2.1", "0"), "bfd strict hold-time"),
+    ]:
+        with pytest.raises(ValueError, match=f"^{label} must be a number from "):
+            call()
+
+
+def test_a_new_vni_is_a_plain_number():
+    """``0100`` and ``100`` would be two tag nodes for one VNI."""
+    for version in ("1.4", "1.5"):
+        with pytest.raises(ValueError, match="^vni must be a number from 1 to 16777215$"):
+            BgpBatchBuilder(version).set_af_l2vpn_evpn_vni("0100")
+
+
+@pytest.mark.parametrize("version", ["1.4", "1.5"])
+def test_a_stored_vni_keeps_its_spelling_in_every_other_op(version):
+    """The CLI stores ``0100`` as its own tag; it must stay editable and deletable."""
+    builder = BgpBatchBuilder(version)
+    builder.delete_af_l2vpn_evpn_vni("0100")
+    builder.set_af_l2vpn_evpn_vni_advertise_svi_ip("0100").delete_af_l2vpn_evpn_vni_advertise_default_gw("0100")
+    builder.set_af_l2vpn_evpn_vni_rd("0100", "65010:1").delete_af_l2vpn_evpn_vni_rd("0100")
+    builder.set_af_l2vpn_evpn_vni_route_target_both("0100", "65010:1")
+    builder.delete_af_l2vpn_evpn_vni_route_target_import("0100", "65010:2")
+    builder.set_af_l2vpn_evpn_vni_route_target_export("0100", "65010:3")
+    builder.delete_af_l2vpn_evpn_vni_route_target("0100")
+    vni = EVPN + ["vni", "0100"]
+    assert [(op["op"], op["path"]) for op in builder.get_operations()] == [
+        ("delete", vni),
+        ("set", vni + ["advertise-svi-ip"]),
+        ("delete", vni + ["advertise-default-gw"]),
+        ("set", vni + ["rd", "65010:1"]),
+        ("delete", vni + ["rd"]),
+        ("set", vni + ["route-target", "both", "65010:1"]),
+        ("delete", vni + ["route-target", "import", "65010:2"]),
+        ("set", vni + ["route-target", "export", "65010:3"]),
+        ("delete", vni + ["route-target"]),
+    ]
+    # Still a VNI: ASCII digits whose value is in the range.
+    for value in ("0", "000", "16777216", "016777216", "1x", "", " 100", "１００", "-1", "1.0"):
+        with pytest.raises(ValueError, match="^vni must be a number from 1 to 16777215$"):
+            BgpBatchBuilder(version).delete_af_l2vpn_evpn_vni(value)
+    assert BgpBatchBuilder(version).delete_af_l2vpn_evpn_vni("0016777215").get_operations()[0]["path"] == EVPN + [
+        "vni", "0016777215",
+    ]
+
+
+@pytest.mark.parametrize("version", ["1.4", "1.5"])
+def test_a_stored_redistribute_table_can_be_deleted(version):
+    builder = BgpBatchBuilder(version).delete_af_redistribute_table("ipv4-unicast", "010")
+    assert builder.get_operations()[0]["path"][-2:] == ["table", "010"]
+    for value in ("0", "201", "x", ""):
+        with pytest.raises(ValueError, match="^redistribute table must be a number from 1 to 200$"):
+            BgpBatchBuilder(version).delete_af_redistribute_table("ipv4-unicast", value)
 
 
 @pytest.mark.parametrize("version", ["1.4", "1.5"])
@@ -197,7 +261,7 @@ def test_remote_as_is_a_keyword_or_an_as_number(method):
         for value in ("external", "internal", "1", "4294967294"):
             assert getattr(mapper, method)("X", value)[-1] == value
         for value in ("0", "4294967295", "65000.1", "ebgp"):
-            with pytest.raises(ValueError, match="^asn must be a number from 1 to 4294967294$"):
+            with pytest.raises(ValueError, match="^remote-as must be a number from 1 to 4294967294$"):
                 getattr(mapper, method)("X", value)
 
 
@@ -214,17 +278,17 @@ def test_ranges_of_1_5_only_leaves_live_on_the_subclass():
     assert {key: new[key] for key in old} == old
     builder = BgpBatchBuilder("1.5")
     for method, args, label, high in [
-        ("set_parameters_input_queue_limit", (), "input-queue-limit", 4294967295),
-        ("set_parameters_output_queue_limit", (), "output-queue-limit", 4294967295),
-        ("set_parameters_update_delay_establish_wait", (), "update-delay-establish-wait", 3600),
-        ("set_neighbor_bfd_strict_hold_time", ("192.0.2.1",), "bfd-strict-hold-time", 4294967295),
-        ("set_peer_group_bfd_strict_hold_time", ("PG",), "bfd-strict-hold-time", 4294967295),
+        ("set_parameters_input_queue_limit", (), "parameters input-queue-limit", 4294967295),
+        ("set_parameters_output_queue_limit", (), "parameters output-queue-limit", 4294967295),
+        ("set_parameters_update_delay_establish_wait", (), "parameters update-delay establish-wait", 3600),
+        ("set_neighbor_bfd_strict_hold_time", ("192.0.2.1",), "bfd strict hold-time", 4294967295),
+        ("set_peer_group_bfd_strict_hold_time", ("PG",), "bfd strict hold-time", 4294967295),
     ]:
         getattr(builder, method)(*args, str(high))
         with pytest.raises(ValueError, match=f"^{label} must be a number from 1 to {high}$"):
             getattr(builder, method)(*args, "0")
     builder.set_parameters_update_delay_max_delay("0")
-    with pytest.raises(ValueError, match="^update-delay-max-delay must be a number from 0 to 3600$"):
+    with pytest.raises(ValueError, match="^parameters update-delay max-delay must be a number from 0 to 3600$"):
         builder.set_parameters_update_delay_max_delay("3601")
 
 
@@ -260,7 +324,8 @@ def test_evpn_text_values_are_one_cli_word(method, args, label):
 @pytest.mark.parametrize("method, args, label", [
     ("get_af_local_install_interface", ("ipv4-flowspec",), "local-install interface"),
     ("get_af_local_install_interface_delete", ("ipv6-flowspec",), "local-install interface"),
-    ("get_neighbor_interface_source_interface", ("dum91",), "source-interface"),
+    ("get_neighbor_interface_source_interface", ("192.0.2.1",), "interface source-interface"),
+    ("get_neighbor_interface_source_interface", ("fe80::1",), "interface source-interface"),
 ])
 def test_interface_values_are_one_cli_word(method, args, label):
     mapper = get_bgp_mapper("1.4")
@@ -335,7 +400,7 @@ def test_local_as_steps_down_without_deleting_the_tag(kind, owner, base):
         ("delete", base + ["local-as"]),
     ]
     for step in ("", "_no_prepend", "_no_prepend_replace_as"):
-        with pytest.raises(ValueError, match="^asn must be a number from 1 to 4294967294$"):
+        with pytest.raises(ValueError, match="^local-as must be a number from 1 to 4294967294$"):
             getattr(builder, f"set_{kind}_local_as{step}")(owner, "0")
 
 
@@ -413,7 +478,7 @@ def _tree():
         "parameters": {"distance": {"prefix": {"198.51.100.0/24": {"distance": "90"}}}},
         "interface": {"dum91": {"mpls": {"forwarding": {}}}, "dum92": {}},
         "neighbor": {
-            "dum91": {"interface": {"source-interface": "dum92"}},
+            "192.0.2.9": {"interface": {"source-interface": "dum92"}},
             "192.0.2.1": {
                 "local-as": {"65010": {"no-prepend": {}}},
                 "path-attribute": {"discard": ["10", "20"], "treat-as-withdraw": "30"},
@@ -464,7 +529,7 @@ def test_every_new_leaf_parses_into_the_response_model(version):
         {"name": "dum91", "mpls_forwarding": True}, {"name": "dum92", "mpls_forwarding": False},
     ]
     neighbors = {n.address: n for n in model.neighbors}
-    interface = neighbors["dum91"].interface
+    interface = neighbors["192.0.2.9"].interface
     assert interface is not None and interface.source_interface == "dum92"
     assert neighbors["192.0.2.1"].local_as.model_dump() == {
         "asn": "65010", "no_prepend": True, "no_prepend_replace_as": False,
@@ -612,7 +677,7 @@ def test_value_leaf_deletes_take_no_value_and_multi_deletes_name_one():
     builder.delete_af_l2vpn_evpn_advertise_ipv4_unicast_route_map()
     builder.delete_af_l2vpn_evpn_vni_rd("100")
     builder.delete_neighbor_path_attribute_treat_as_withdraw("192.0.2.1")
-    builder.delete_neighbor_interface_source_interface("dum91")
+    builder.delete_neighbor_interface_source_interface("192.0.2.9")
     builder.delete_af_network_path_limit("ipv6-unicast", "2001:db8::/48")
     # multi: the named value goes, the others stay
     builder.delete_af_l2vpn_evpn_route_target_import("65010:3")
@@ -628,7 +693,7 @@ def test_value_leaf_deletes_take_no_value_and_multi_deletes_name_one():
         "address-family l2vpn-evpn advertise ipv4 unicast route-map",
         "address-family l2vpn-evpn vni 100 rd",
         "neighbor 192.0.2.1 path-attribute treat-as-withdraw",
-        "neighbor dum91 interface source-interface",
+        "neighbor 192.0.2.9 interface source-interface",
         "address-family ipv6-unicast network 2001:db8::/48 path-limit",
         "address-family l2vpn-evpn route-target import 65010:3",
         "address-family l2vpn-evpn ead-es-route-target export 65010:5",
@@ -653,3 +718,322 @@ def test_every_new_op_has_a_one_line_docstring():
             assert doc and "\n" not in doc.strip(), name
             checked += 1
     assert checked > 70
+
+
+# ---------------------------------------------------------------------------
+# Review round 1: source-interface neighbor, value sweep, container deletes
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("neighbor", ["dum91", "eth0.100", "PEER"])
+def test_source_interface_needs_an_ip_neighbor(neighbor):
+    """The lab refuses the leaf for a neighbor named by an interface."""
+    for version in ("1.4", "1.5"):
+        builder = BgpBatchBuilder(version)
+        with pytest.raises(ValueError, match="^interface source-interface needs a neighbor that is an IP address$"):
+            builder.set_neighbor_interface_source_interface(neighbor, "dum92")
+        assert builder.get_operations() == []
+        # The delete names what is stored.
+        builder.delete_neighbor_interface_source_interface(neighbor)
+
+
+WORD = "must not be empty or contain whitespace or control characters"
+
+#: (path method, args before the value, good value, bad values, error text)
+CHECKED_VALUES = [
+    # names (one CLI word)
+    ("get_srv6_locator", (), "LOC1", ["", "LOC 1", "LOC\n"], f"srv6 locator {WORD}"),
+    ("get_af_l2vpn_evpn_advertise_ipv4_unicast_route_map", (), "RM", ["", "R M"],
+     f"advertise ipv4 unicast route-map {WORD}"),
+    ("get_af_l2vpn_evpn_advertise_ipv6_unicast_route_map", (), "RM", ["", "R M"],
+     f"advertise ipv6 unicast route-map {WORD}"),
+    ("get_neighbor_peer_group", ("192.0.2.1",), "PG", ["", "P G"], f"peer-group {WORD}"),
+    ("get_neighbor_bfd_profile", ("192.0.2.1",), "FAST", ["F AST"], f"bfd profile {WORD}"),
+    ("get_peer_group_af_route_map_import", ("PG", "ipv4-unicast"), "RM", ["R M"], f"route-map import {WORD}"),
+    ("get_neighbor_af_prefix_list_export", ("192.0.2.1", "ipv4-unicast"), "PL", ["P L"], f"prefix-list export {WORD}"),
+    ("get_neighbor_af_filter_list_import", ("192.0.2.1", "ipv4-unicast"), "AS", ["A S"], f"filter-list import {WORD}"),
+    ("get_neighbor_af_unsuppress_map", ("192.0.2.1", "ipv4-unicast"), "RM", ["R M"], f"unsuppress-map {WORD}"),
+    ("get_peer_group_af_conditionally_advertise_exist_map", ("PG", "ipv4-unicast"), "RM", ["R M"],
+     f"conditionally-advertise exist-map {WORD}"),
+    ("get_af_network_route_map", ("ipv4-unicast", "198.51.100.0/24"), "RM", ["R M"], f"network route-map {WORD}"),
+    ("get_af_redistribute_route_map", ("ipv4-unicast", "connected"), "RM", ["R M"], f"redistribute route-map {WORD}"),
+    ("get_af_import_vrf", ("ipv4-unicast",), "RED", ["R ED", ""], f"import vrf {WORD}"),
+    ("get_af_rd_vpn_export", ("ipv4-unicast",), "65010:1", ["65010: 1"], f"rd vpn export {WORD}"),
+    ("get_af_route_map_vrf_import", ("ipv4-unicast",), "RM", ["R M"], f"route-map vrf import {WORD}"),
+    ("get_listen_range_peer_group", ("198.51.100.0/24",), "PG", ["P G"], f"listen range peer-group {WORD}"),
+    ("get_af_route_target_vpn_both", ("ipv4-unicast",), "65010:1 65010:2", ["", "65010:1  65010:2", "65010:1\t2"],
+     f"route-target vpn both {WORD}"),
+    ("get_srv6_locator", (), "LOC1", ["LOC'1", 'LOC"1'], "srv6 locator must not contain a quote character"),
+    # addresses
+    ("get_parameters_router_id", (), "192.0.2.1", ["192.0.2.256", "192.0.2.01", "2001:db8::1", "x", ""],
+     "parameters router-id must be an IPv4 address"),
+    ("get_parameters_cluster_id", (), "192.0.2.1", ["192.0.2", "1"], "parameters cluster-id must be an IPv4 address"),
+    ("get_af_nexthop_vpn_export", ("ipv4-unicast",), "192.0.2.7", ["192.0.2.7/32", "fe80::1%eth0", "x"],
+     "nexthop vpn export must be an IPv4 or IPv6 address"),
+    ("get_af_nexthop_vpn_export", ("ipv6-unicast",), "2001:db8::7", ["2001:db8::/64"],
+     "nexthop vpn export must be an IPv4 or IPv6 address"),
+    ("get_bmp_target_address", ("T1",), "2001:db8::9", ["host.example", ""],
+     "bmp target address must be an IPv4 or IPv6 address"),
+    ("get_neighbor_update_source", ("192.0.2.1",), "203.0.113.77", ["dum 0", "", "dum'0"],
+     "update-source must be an IP address or an interface name"),
+    ("get_peer_group_update_source", ("PG",), "dum0", ["dum,0"], "update-source must be an IP address or an interface name"),
+    # secrets and text
+    ("get_neighbor_password", ("192.0.2.1",), "s3 cret", ["", "a\nb", "a\x00b"],
+     "password must not be empty or contain control characters"),
+    ("get_peer_group_password", ("PG",), "s3cret", ["it's"], "password must not contain a quote character"),
+    ("get_neighbor_description", ("192.0.2.1",), "uplink to AS65010", ["a\nb", "x" * 256],
+     "description must be one line of at most 255 bytes"),
+]
+
+
+@pytest.mark.parametrize(
+    "method, args, good, bad, message", CHECKED_VALUES, ids=[f"{row[0]}-{i}" for i, row in enumerate(CHECKED_VALUES)],
+)
+def test_client_values_are_checked_before_they_reach_a_path(method, args, good, bad, message):
+    for version in ("1.4", "1.5"):
+        mapper = get_bgp_mapper(version)
+        assert getattr(mapper, method)(*args, good)[-1] == good
+        for value in bad:
+            with pytest.raises(ValueError) as error:
+                getattr(mapper, method)(*args, value)
+            assert str(error.value) == message, value
+
+
+def test_tag_names_are_checked_on_every_path():
+    mapper = get_bgp_mapper("1.5")
+    for call, message in [
+        (lambda: mapper.get_neighbor_shutdown("192.0.2.1 x"), f"neighbor {WORD}"),
+        (lambda: mapper.get_neighbor_af_weight("a b", "ipv4-unicast", "5"), f"neighbor {WORD}"),
+        (lambda: mapper.get_neighbor(""), f"neighbor {WORD}"),
+        (lambda: mapper.get_peer_group_passive("P G"), f"peer-group {WORD}"),
+        (lambda: mapper.get_peer_group_af_as_override("P'G", "ipv4-unicast"), "peer-group must not contain a quote character"),
+        (lambda: mapper.get_bmp_target_mirror("T 1"), f"bmp target {WORD}"),
+        (lambda: BgpBatchBuilder("1.5").set_bmp_target_source_interface("T1", "dum 0"),
+         "bmp target source-interface must be an interface name"),
+        (lambda: mapper.get_interface_mpls_forwarding("dum 91"), "interface must be an interface name"),
+        (lambda: mapper.get_interface_delete("dum'91"), "interface must be an interface name"),
+        (lambda: mapper.get_interface_mpls_delete(""), "interface must be an interface name"),
+        (lambda: mapper.get_af_delete("ipv4-anycast"), "address-family ipv4-anycast is not supported on this device"),
+        (lambda: mapper.get_neighbor_af("192.0.2.1", "x y"), "neighbor address-family x y is not supported on this device"),
+        (lambda: mapper.get_peer_group_af("PG", "ipv4-multicast"),
+         "peer-group address-family ipv4-multicast is not supported on this device"),
+    ]:
+        with pytest.raises(ValueError) as error:
+            call()
+        assert str(error.value) == message
+    assert mapper.get_interface_mpls_forwarding("eth0.100")[-3:] == ["eth0.100", "mpls", "forwarding"]
+    assert mapper.get_neighbor_shutdown("fe80::1")[-2:] == ["fe80::1", "shutdown"]
+
+
+@pytest.mark.parametrize("version", ["1.4", "1.5"])
+def test_prefix_tags_follow_the_family_on_sets_and_stay_a_word_on_deletes(version):
+    mapper = get_bgp_mapper(version)
+    v4 = "must be an IPv4 prefix with no host bits set"
+    v6 = "must be an IPv6 prefix with no host bits set"
+    for call, message in [
+        (lambda: mapper.get_af_network("ipv4-unicast", "198.51.100.1/24"), f"network {v4}"),
+        (lambda: mapper.get_af_network("ipv4-unicast", "198.51.100.0"), f"network {v4}"),
+        (lambda: mapper.get_af_network("ipv4-unicast", "2001:db8::/32"), f"network {v4}"),
+        (lambda: mapper.get_af_network_path_limit("ipv6-unicast", "10.0.0.0/8", "5"), f"network {v6}"),
+        (lambda: mapper.get_af_network_rd("ipv4-vpn", "10.0.0.0/08", "1:1"), f"network {v4}"),
+        (lambda: mapper.get_af_aggregate_address_summary_only("ipv6-unicast", "2001:db8::1/32"), f"aggregate-address {v6}"),
+        (lambda: mapper.get_af_distance_prefix("ipv4-unicast", "x", "100"), f"distance prefix {v4}"),
+        (lambda: mapper.get_parameters_distance_prefix("2001:db8::/32", "100"), f"parameters distance prefix {v4}"),
+        (lambda: mapper.get_listen_range("198.51.100.7/24"), f"listen range {v4}"),
+        (lambda: mapper.get_listen_range_peer_group("2001:db8::1/32", "PG"), f"listen range {v6}"),
+        (lambda: mapper.get_af_network_delete("ipv4-unicast", "a b"), f"network {WORD}"),
+        (lambda: mapper.get_listen_range_delete(""), f"listen range {WORD}"),
+    ]:
+        with pytest.raises(ValueError) as error:
+            call()
+        assert str(error.value) == message
+    assert mapper.get_listen_range("2001:db8::/32")[-1] == "2001:db8::/32"
+    assert mapper.get_af_network("ipv6-multicast", "2001:db8::/32")[-1] == "2001:db8::/32"
+    # A delete names what is stored, whatever its spelling.
+    assert mapper.get_af_network_delete("ipv4-unicast", "198.51.100.1/24")[-1] == "198.51.100.1/24"
+    assert mapper.get_af_distance_prefix_delete("ipv4-unicast", "10.0.0.0/08")[-1] == "10.0.0.0/08"
+    assert mapper.get_parameters_distance_prefix_delete("10.0.0.1/8")[-1] == "10.0.0.1/8"
+
+
+#: (op, args, path below ``protocols bgp``)
+CONTAINER_DELETES = [
+    ("delete_timers", (), "timers"),
+    ("delete_parameters", (), "parameters"),
+    ("delete_parameters_default", (), "parameters default"),
+    ("delete_parameters_confederation", (), "parameters confederation"),
+    ("delete_parameters_distance", (), "parameters distance"),
+    ("delete_srv6", (), "srv6"),
+    ("delete_bmp", (), "bmp"),
+    ("delete_address_family", (), "address-family"),
+    ("delete_af", ("ipv6-unicast",), "address-family ipv6-unicast"),
+    ("delete_af_export", ("ipv4-unicast",), "address-family ipv4-unicast export"),
+    ("delete_af_rd", ("ipv4-unicast",), "address-family ipv4-unicast rd"),
+    ("delete_af_rd_vpn", ("ipv4-unicast",), "address-family ipv4-unicast rd vpn"),
+    ("delete_af_nexthop", ("ipv6-unicast",), "address-family ipv6-unicast nexthop"),
+    ("delete_af_nexthop_vpn", ("ipv6-unicast",), "address-family ipv6-unicast nexthop vpn"),
+    ("delete_af_route_map", ("ipv4-unicast",), "address-family ipv4-unicast route-map"),
+    ("delete_af_route_map_vpn", ("ipv6-unicast",), "address-family ipv6-unicast route-map vpn"),
+    ("delete_af_route_map_vrf", ("ipv4-unicast",), "address-family ipv4-unicast route-map vrf"),
+    ("delete_af_route_target", ("ipv4-unicast",), "address-family ipv4-unicast route-target"),
+    ("delete_af_label", ("ipv4-unicast",), "address-family ipv4-unicast label"),
+    ("delete_af_sid", ("ipv4-unicast",), "address-family ipv4-unicast sid"),
+    ("delete_af_sid_vpn", ("ipv4-unicast",), "address-family ipv4-unicast sid vpn"),
+    ("delete_neighbor_capability", ("192.0.2.1",), "neighbor 192.0.2.1 capability"),
+    ("delete_peer_group_capability", ("PG",), "peer-group PG capability"),
+    ("delete_neighbor_address_family", ("192.0.2.1",), "neighbor 192.0.2.1 address-family"),
+    ("delete_peer_group_address_family", ("PG",), "peer-group PG address-family"),
+    ("delete_neighbor_af_soft_reconfiguration", ("192.0.2.1", "ipv4-unicast"),
+     "neighbor 192.0.2.1 address-family ipv4-unicast soft-reconfiguration"),
+    ("delete_peer_group_af_soft_reconfiguration", ("PG", "l2vpn-evpn"),
+     "peer-group PG address-family l2vpn-evpn soft-reconfiguration"),
+    ("delete_neighbor_af_nexthop_local", ("192.0.2.1", "ipv6-unicast"),
+     "neighbor 192.0.2.1 address-family ipv6-unicast nexthop-local"),
+    ("delete_peer_group_af_nexthop_local", ("PG", "ipv6-vpn"), "peer-group PG address-family ipv6-vpn nexthop-local"),
+    ("delete_neighbor_af_capability", ("192.0.2.1", "ipv4-unicast"),
+     "neighbor 192.0.2.1 address-family ipv4-unicast capability"),
+    ("delete_peer_group_af_capability", ("PG", "ipv6-unicast"), "peer-group PG address-family ipv6-unicast capability"),
+    ("delete_bmp_target_monitor_afi", ("T1", "ipv4-unicast"), "bmp target T1 monitor ipv4-unicast"),
+    ("delete_bmp_target_monitor_all", ("T1",), "bmp target T1 monitor"),
+    ("delete_interface_mpls", ("dum91",), "interface dum91 mpls"),
+]
+
+
+@pytest.mark.parametrize("version", ["1.4", "1.5"])
+@pytest.mark.parametrize("name, args, path", CONTAINER_DELETES, ids=[row[0] for row in CONTAINER_DELETES])
+def test_container_deletes_build_the_plain_node(version, name, args, path):
+    operations = getattr(BgpBatchBuilder(version), name)(*args).get_operations()
+    assert operations == [{"op": "delete", "path": ["protocols", "bgp"] + path.split(" ")}]
+    doc = getattr(BgpBatchBuilder, name).__doc__
+    assert doc and "\n" not in doc.strip()
+    vrf = VrfBatchBuilder(version)
+    suffix = name[len("delete_"):]
+    method = getattr(vrf, f"delete_vrf_bgp_{suffix}")
+    method("RED", ",".join(args)) if args else method("RED")
+    assert vrf.get_operations() == [
+        {"op": "delete", "path": ["vrf", "name", "RED", "protocols", "bgp"] + path.split(" ")},
+    ]
+
+
+def test_update_delay_delete_is_a_1_5_node():
+    assert BgpBatchBuilder("1.5").delete_parameters_update_delay().get_operations() == [
+        {"op": "delete", "path": ["protocols", "bgp", "parameters", "update-delay"]},
+    ]
+    with pytest.raises(ValueError, match="^update-delay is not supported on this device$"):
+        BgpBatchBuilder("1.4").delete_parameters_update_delay()
+    assert not hasattr(get_bgp_mapper("1.4"), "get_parameters_update_delay_delete")
+
+
+@pytest.mark.parametrize("name, args, message", [
+    ("delete_af_rd", ("ipv4-multicast",), "rd is not supported for address-family ipv4-multicast on this device"),
+    ("delete_af_sid", ("ipv4-vpn",), "sid is not supported for address-family ipv4-vpn on this device"),
+    ("delete_af_label", ("l2vpn-evpn",), "label is not supported for address-family l2vpn-evpn on this device"),
+    ("delete_af_export", ("ipv4-flowspec",), "export is not supported for address-family ipv4-flowspec on this device"),
+    ("delete_af_route_target", ("ipv6-multicast",),
+     "route-target is not supported for address-family ipv6-multicast on this device"),
+    ("delete_af_route_map_vrf", ("ipv6-unicast",),
+     "route-map vrf is not supported for address-family ipv6-unicast on this device"),
+    ("delete_af_route_map", ("ipv4-vpn",), "route-map is not supported for address-family ipv4-vpn on this device"),
+    ("delete_neighbor_af_nexthop_local", ("192.0.2.1", "ipv4-unicast"),
+     "nexthop-local is not supported for neighbor address-family ipv4-unicast on this device"),
+    ("delete_peer_group_af_capability", ("PG", "ipv4-vpn"),
+     "capability is not supported for peer-group address-family ipv4-vpn on this device"),
+    ("delete_neighbor_af_soft_reconfiguration", ("192.0.2.1", "link-state"),
+     "soft-reconfiguration is not supported for neighbor address-family link-state on this device"),
+    ("delete_bmp_target_monitor_afi", ("T1", "ipv4-multicast"),
+     "BMP monitor address-family ipv4-multicast is not supported on this device"),
+])
+def test_container_deletes_follow_the_gates_of_their_leaves(name, args, message):
+    for version in ("1.4", "1.5"):
+        with pytest.raises(ValueError) as error:
+            getattr(BgpBatchBuilder(version), name)(*args)
+        assert str(error.value) == message
+
+
+def test_path_attribute_capability_no_longer_names_discard():
+    feature = BgpBatchBuilder("1.5").get_capabilities()["features"]["path_attribute"]
+    assert feature == {"supported": True, "description": "Path attribute filtering (treat-as-withdraw)"}
+
+
+# ---------------------------------------------------------------------------
+# Pick lists: SRv6 locators and the router's own addresses
+# ---------------------------------------------------------------------------
+
+def _pick_tree():
+    return {
+        "protocols": {
+            "bgp": {"system-as": "65010", "srv6": {"locator": "GONE"}},
+            "segment-routing": {"srv6": {"locator": {"LOC2": {"prefix": "2001:db8:2::/48"}, "LOC1": {}}}},
+        },
+        "interfaces": {
+            "ethernet": {
+                "eth0": {
+                    "address": ["192.0.2.1/24", "2001:db8::1/64", "dhcp"],
+                    "vif": {"10": {"address": "198.51.100.1/24"}},
+                    "vif-s": {"100": {"address": "203.0.113.1/24", "vif-c": {"7": {"address": ["2001:db8:7::1/64"]}}}},
+                },
+                "eth1": {"address": "dhcpv6"},
+                "eth2": {},
+            },
+            "loopback": {"lo": {"address": ["192.0.2.255/32", "192.0.2.1/24"]}},
+            "dummy": {"dum0": {"address": "10.0.0.1/32"}, "dum1": None},
+            "wireguard": {"wg0": {"address": ["fe80::1/64", "not-an-address/24", "192.0.2.300/24"]}},
+        },
+    }
+
+
+@pytest.mark.parametrize("version", ["1.4", "1.5"])
+def test_config_serves_the_locator_and_local_address_pick_lists(version):
+    model = BgpConfig(**get_bgp_mapper(version).parse_config(_pick_tree()))
+    # The configured locators, sorted; a stored value outside the list is still returned.
+    assert model.srv6_locator_names == ["LOC1", "LOC2"]
+    assert model.srv6_locator == "GONE"
+    # Static addresses of every interface and VLAN, no prefix length, IPv4 first, no duplicates.
+    assert model.local_addresses == [
+        "10.0.0.1", "192.0.2.1", "192.0.2.255", "198.51.100.1", "203.0.113.1",
+        "2001:db8::1", "2001:db8:7::1", "fe80::1",
+    ]
+
+
+@pytest.mark.parametrize("tree", [
+    {}, {"protocols": {"bgp": {}}}, {"protocols": {"segment-routing": {}}, "interfaces": {}},
+    {"protocols": {"segment-routing": {"srv6": {"locator": None}}}, "interfaces": {"ethernet": None}},
+    {"protocols": {"bgp": None}, "interfaces": None},
+])
+def test_pick_lists_are_empty_without_their_trees(tree):
+    model = BgpConfig(**get_bgp_mapper("1.5").parse_config(tree))
+    assert model.srv6_locator_names == []
+    assert model.local_addresses == []
+
+
+def test_isis_and_bgp_read_the_locator_names_through_one_function():
+    import vyos_mappers.bgp.config_parse as bgp_parse
+    import vyos_mappers.isis.config_parse as isis_parse
+    from vyos_mappers.isis.isis_versions import get_isis_mapper
+    from vyos_mappers.segment_routing_names import srv6_locator_names
+
+    assert bgp_parse.srv6_locator_names is srv6_locator_names
+    assert isis_parse.srv6_locator_names is srv6_locator_names
+    tree = _pick_tree()
+    assert get_isis_mapper("1.5").parse_config(tree)["srv6_locator_names"] == ["LOC1", "LOC2"]
+    assert srv6_locator_names(None) == [] and srv6_locator_names("x") == []
+    assert srv6_locator_names({"segment-routing": {"srv6": {"locator": "LOC"}}}) == []
+
+
+@pytest.mark.parametrize("version", ["1.4", "1.5"])
+def test_vrf_bgp_serves_the_same_pick_lists(version):
+    from typing import cast
+
+    from routers.vrf.vrf import VrfConfig
+    from vyos_mappers import CommandMapperRegistry
+    from vyos_mappers.vrf.vrf import VrfMapper
+
+    tree = _pick_tree()
+    tree["vrf"] = {"name": {"RED": {"table": "100", "protocols": {"bgp": {"system-as": "65020"}}}, "BLUE": {"table": "101"}}}
+    parsed = cast(VrfMapper, CommandMapperRegistry.get_mapper("vrf", version)).parse_config(tree)
+    instances = {row["name"]: row for row in VrfConfig(**parsed).model_dump()["instances"]}
+    expected = BgpConfig(**get_bgp_mapper(version).parse_config(tree))
+    for name in ("RED", "BLUE"):
+        config = instances[name]["bgp"]["config"]
+        assert config["srv6_locator_names"] == expected.srv6_locator_names == ["LOC1", "LOC2"]
+        assert config["local_addresses"] == expected.local_addresses
+    assert instances["RED"]["bgp"]["config"]["system_as"] == "65020"
+    assert instances["BLUE"]["bgp"]["configured"] is False

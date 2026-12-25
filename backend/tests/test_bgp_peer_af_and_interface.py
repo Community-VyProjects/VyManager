@@ -207,8 +207,15 @@ def test_dependent_vrfs_empty_without_vrf_bgp(tree):
 
 def test_vrf_bgp_read_has_no_dependent_vrfs():
     from vyos_mappers.vrf.config_parse import parse_bgp_summary
-    summary = parse_bgp_summary(_vrf_tree()["vrf"]["name"]["T-W"]["protocols"], get_bgp_mapper("1.5"))
+    summary = parse_bgp_summary(
+        _vrf_tree()["vrf"]["name"]["T-W"]["protocols"], get_bgp_mapper("1.5"),
+        {"srv6": {"locator": {"LOC2": {}, "LOC1": {}}}},
+        {"dummy": {"dum0": {"address": ["192.0.2.9/32", "2001:db8::9/128"]}}},
+    )
     assert summary["config"]["dependent_vrfs"] == []
+    # The pick lists below a VRF are the router's (global trees).
+    assert summary["config"]["srv6_locator_names"] == ["LOC1", "LOC2"]
+    assert summary["config"]["local_addresses"] == ["192.0.2.9", "2001:db8::9"]
 
 
 @pytest.mark.parametrize("getter", [
