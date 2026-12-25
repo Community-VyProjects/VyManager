@@ -359,7 +359,7 @@ describe("the interfaces page's list of types", () => {
     assert.ok(ts.isReturnStatement(returned) && returned.expression);
     const shown = under(returned.expression, ts.isConditionalExpression).map((choice) => [textOf(choice.condition), textOf(choice.whenTrue), textOf(choice.whenFalse)]);
     assert.deepEqual(shown, [
-      ["loading", '( <LoadingSpinner message={t("page.loading")} size="sm" /> )', '( <p className="text-sm text-muted-foreground">{t("page.noTypes")}</p> )'],
+      ["loading", "( <PageLoading /> )", '( <div className="flex items-center justify-center h-full"> <p className="text-sm text-muted-foreground">{t("page.noTypes")}</p> </div> )'],
     ]);
     for (const locale of ["en", "zh-CN"]) {
       const catalog = JSON.parse(readFileSync(`messages/${locale}/interfaces.json`, "utf8"));

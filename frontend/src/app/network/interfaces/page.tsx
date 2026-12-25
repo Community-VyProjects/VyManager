@@ -3,6 +3,7 @@
 export const dynamic = 'force-dynamic';
 
 import { AppLayout } from "@/components/layout/AppLayout";
+import { PageLoading } from "@/components/layout/PageStates";
 import { ReadGate, type Granted } from "@/components/layout/ReadGate";
 import { PAGE_FEATURES } from "@/lib/page-features";
 import { useNavTitle } from "@/i18n/nav-title";
@@ -1417,13 +1418,13 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
   if (!error && selectedType === null) {
     return (
       <AppLayout>
-        <div className="flex items-center justify-center h-full">
-          {loading ? (
-            <LoadingSpinner message={t("page.loading")} size="sm" />
-          ) : (
+        {loading ? (
+          <PageLoading />
+        ) : (
+          <div className="flex items-center justify-center h-full">
             <p className="text-sm text-muted-foreground">{t("page.noTypes")}</p>
-          )}
-        </div>
+          </div>
+        )}
       </AppLayout>
     );
   }

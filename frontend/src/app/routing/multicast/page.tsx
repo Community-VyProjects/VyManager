@@ -12,7 +12,6 @@ import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { cn } from "@/lib/utils";
 import { useNavTitle } from "@/i18n/nav-title";
-import { shownSection } from "@/lib/query-tabs";
 import { FeatureGroup } from "@/lib/api/user-management";
 
 type MulticastType = "igmp-proxy" | "pim" | "pim6";
@@ -27,9 +26,9 @@ function MulticastScreen({ canRead }: Pick<Granted, "canRead">) {
   const t = useTranslations("routingPages");
   // The gate opened the page for at least one of these; a protocol the user may not read stays hidden.
   const multicast = allMulticast.filter((protocol) => canRead(protocol.permission));
-  // The first of them until the user picks one. No link names a protocol of this page, so there is none for a pick to be held against.
+  // The first of them until the user picks one. No link names a protocol of this page.
   const [picked, setSelectedMulticast] = useState<MulticastType | null>(null);
-  const selectedMulticast = shownSection(multicast.map((protocol) => protocol.id), picked, "", null);
+  const selectedMulticast = multicast.find((protocol) => protocol.id === picked)?.id ?? multicast[0]?.id ?? null;
 
   return (
     <AppLayout>

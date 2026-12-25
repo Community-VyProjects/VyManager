@@ -5,6 +5,7 @@ import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
+import { useSessionStore } from "@/store/session-store";
 
 const CENTERED = "flex items-center justify-center h-[calc(100vh-200px)]";
 
@@ -43,11 +44,14 @@ export function PageLoadFailed({ message, onRetry }: { message: string | null; o
 /** A page with no router to show: no router session exists, so nothing was refused. Says so, with a way to ask again. */
 export function PageNoSession({ onRetry }: { onRetry: () => void }) {
   const ts = useTranslations("sharedMisc");
+  // An appliance has one router, so no session means it did not answer; elsewhere none was picked.
+  const appliance = useSessionStore((state) => state.appliance);
   return (
     <div className={CENTERED}>
       <div className="text-center space-y-4">
         <Unplug className="h-12 w-12 text-muted-foreground mx-auto" />
         <p className="text-lg font-medium">{ts("noInstance.title")}</p>
+        <p className="text-sm text-muted-foreground">{appliance ? ts("noInstance.unreachable") : ts("noInstance.message")}</p>
         <RetryButton onRetry={onRetry} />
       </div>
     </div>

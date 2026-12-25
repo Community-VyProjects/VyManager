@@ -433,6 +433,20 @@ function pageProblems(path: string, text: string, menu: ReturnType<typeof menuEn
   const [child] = children;
   const render = child && ts.isJsxExpression(child) ? child.expression : undefined;
   if (children.length !== 1 || !(isJsx(child) || (render && ts.isArrowFunction(render) && render.parameters.length === 1))) problems.push("gate child");
+  // A render function hands the gate's grants on as they are: a write grant is never made from a read check, nor the other way round.
+  if (render && ts.isArrowFunction(render) && render.parameters.length === 1) {
+    const parameter = render.parameters[0].name;
+    const taken = ts.isObjectBindingPattern(parameter) ? parameter.elements.map((element) => textOf(element)) : [];
+    const screen = ts.isBlock(render.body) ? undefined : unwrapped(render.body);
+    const handed = screen && isJsx(screen) ? Object.entries(attributesOf(screen)) : undefined;
+    const asGranted = ([name, value]: [string, string]) =>
+      ["hasWrite", "canRead", "canWrite"].includes(name)
+        ? value === name && taken.includes(name)
+        : /^canRead[A-Z]/.test(name)
+          ? /^canRead\(FeatureGroup\.[A-Z0-9_]+\)$/.test(value) && taken.includes("canRead")
+          : /^canEdit[A-Z]/.test(name) && /^canWrite\(FeatureGroup\.[A-Z0-9_]+\)$/.test(value) && taken.includes("canWrite");
+    if (!taken.every((name) => ["hasWrite", "canRead", "canWrite"].includes(name)) || !handed || handed.length === 0 || !handed.every(asGranted)) problems.push("screen grants");
+  }
 
   // The name is the menu's title of this page, translated by the menu's translator.
   const named = /^navTitle\("([^"]+)"\)$/.exec(attributes.page)?.[1];
@@ -895,8 +909,8 @@ describe("every page and layout", () => {
     assert.deepEqual(users.PageDenied, [GATE]);
     assert.deepEqual(users.PageNoSession, [GATE]);
     assert.deepEqual(users.PageLoadFailed.sort(), [...failedView, GATE].sort());
-    // The spinner is the gate's, a moved screen's first load, and the tab layout's while its redirect lands.
-    assert.deepEqual(users.PageLoading.sort(), [...GATED.map(pathOf), TAB_LAYOUT, GATE].sort());
+    // The spinner is the gate's, a moved screen's first load, the interfaces screen's wait for a linked type, and the tab layout's while its redirect lands.
+    assert.deepEqual(users.PageLoading.sort(), [...GATED.map(pathOf), "src/app/network/interfaces/page.tsx", TAB_LAYOUT, GATE].sort());
     assert.deepEqual(takers.sort(), [...WAITS_FOR_ONE_CONTROL, GATE].sort());
   });
 });
@@ -977,6 +991,7 @@ describe("the read gate", () => {
       Button: "@/components/ui/button",
       FormErrorLine: "@/components/ui/form-error-line",
       LoadingSpinner: "@/components/ui/loading-spinner",
+      useSessionStore: "@/store/session-store",
     });
     assert.deepEqual(declaredBy(states), ["CENTERED", "PageLoading", "RetryButton", "PageLoadFailed", "PageNoSession", "PageDenied"]);
     assert.deepEqual(
@@ -994,11 +1009,11 @@ describe("the read gate", () => {
       functionsOf(states).filter((declaration) => !declaration.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword)).map((declaration) => declaration.name?.text),
       ["RetryButton"],
     );
-    const view = (name: string, translator: string | null = 'const tc = useTranslations("common");') => {
+    const view = (name: string, translator: string | null = 'const tc = useTranslations("common");', ...more: string[]) => {
       const declaration = functionsOf(states).find((candidate) => candidate.name?.text === name);
       assert.ok(declaration?.body, name);
       // Its translator (when it shows a text of its own), then the one view.
-      assert.deepEqual(declaration.body.statements.slice(0, -1).map(textOf), translator ? [translator] : [], name);
+      assert.deepEqual(declaration.body.statements.slice(0, -1).map(textOf), translator ? [translator, ...more] : [], name);
       const returned = returnedBy(declaration.body.statements);
       assert.ok(returned && isJsx(returned), name);
       const elements = jsxElements(returned);
@@ -1029,14 +1044,16 @@ describe("the read gate", () => {
       ["FormErrorLine", { message: "message" }],
       ["RetryButton", { onRetry: "onRetry" }],
     ]);
-    // No router session: the sentence the app already has for it, and the retry; no refusal title or sentence beside it.
-    const noSession = view("PageNoSession", 'const ts = useTranslations("sharedMisc");');
-    assert.deepEqual(noSession.shown, ['ts("noInstance.title")']);
+    // No router session: the title and sentence the app already has for it (an appliance's one router did not answer;
+    // elsewhere none was picked), and the retry; no refusal title or sentence beside it.
+    const noSession = view("PageNoSession", 'const ts = useTranslations("sharedMisc");', "const appliance = useSessionStore((state) => state.appliance);");
+    assert.deepEqual(noSession.shown, ['ts("noInstance.title")', 'appliance ? ts("noInstance.unreachable") : ts("noInstance.message")']);
     assert.deepEqual(noSession.parts, [
       ["div", { className: "CENTERED" }],
       ["div", { className: '"text-center space-y-4"' }],
       ["Unplug", { className: '"h-12 w-12 text-muted-foreground mx-auto"' }],
       ["p", { className: '"text-lg font-medium"' }],
+      ["p", { className: '"text-sm text-muted-foreground"' }],
       ["RetryButton", { onRetry: "onRetry" }],
     ]);
     const denied = view("PageDenied");
@@ -1060,7 +1077,9 @@ describe("the read gate", () => {
       // The one refusal sentence names the page it is shown for.
       assert.ok(common.noReadPermission.includes("{page}"), `${locale} noReadPermission`);
       const shared = JSON.parse(readFileSync(`messages/${locale}/sharedMisc.json`, "utf8"));
-      assert.ok(typeof shared.noInstance?.title === "string" && shared.noInstance.title.trim() !== "", `${locale} noInstance.title`);
+      // Exactly the three the view reads: a fourth would be a string nothing shows.
+      assert.deepEqual(Object.keys(shared.noInstance ?? {}), ["title", "message", "unreachable"], `${locale} noInstance`);
+      for (const text of Object.values(shared.noInstance)) assert.ok(typeof text === "string" && text.trim() !== "", `${locale} noInstance`);
     }
   });
 });
