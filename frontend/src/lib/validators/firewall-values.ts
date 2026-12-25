@@ -16,6 +16,13 @@ export function isClockTime(value: string): boolean {
   return CLOCK_TIME.test(value);
 }
 
+/** A `YYYY-MM-DD` day that exists: the device checks only the digits and then fails the commit. */
+export function isDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const day = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(day.getTime()) && day.toISOString().startsWith(value);
+}
+
 /** Digits without a leading zero, in range: `inRange` alone passes a blank or padded value. */
 export function isNumberIn(value: string, range: NumberRange): boolean {
   return /^(0|[1-9]\d*)$/.test(value) && inRange(value, range);
@@ -26,6 +33,12 @@ export function isNumberOrSpanIn(value: string, range: NumberRange): boolean {
   const ends = value.split("-");
   if (ends.length === 1) return isNumberIn(value, range);
   return ends.length === 2 && ends.every((end) => isNumberIn(end, range)) && Number(ends[0]) <= Number(ends[1]);
+}
+
+/** A `limit rate`: `<n>/<unit>`. */
+export function isLimitRate(value: string, count: NumberRange, units: readonly string[]): boolean {
+  const [amount, unit, ...rest] = value.split("/");
+  return rest.length === 0 && isNumberIn(amount, count) && units.includes(unit);
 }
 
 /** `text` split at a leading `!` (match everything else). */

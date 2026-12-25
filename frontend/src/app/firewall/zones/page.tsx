@@ -67,7 +67,7 @@ import { RuleReorderBanner } from "@/components/policies/RuleReorderBanner";
 import { PageConfirmDialog } from "@/components/ui/page-confirm-dialog";
 import type { FirewallSeparator, RuleRenumber, SeparatorFamily } from "@/lib/api/firewall-separators";
 import { chainSeparators, droppedPosition, withSeparators, type OrderedEntry } from "@/lib/firewall-separator-order";
-import { firewallDragAccessibility } from "@/components/firewall/firewall-drag-accessibility";
+import { ruleDragAccessibility } from "@/lib/rule-drag-accessibility";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { cn } from "@/lib/utils";
@@ -738,11 +738,11 @@ export default function FirewallZonesPage() {
 
   const canReorder = selectedPair !== "all";
 
-  const dragItem = (id: UniqueIdentifier) => {
+  const dragName = (id: UniqueIdentifier) => {
     const separator = separators.find((entry) => separatorDragId(entry.id) === id);
-    if (separator) return { separator: separator.label };
+    if (separator) return ts("separatorBar.name", { label: separator.label });
     const row = displayRows.find((entry) => rowId(entry) === id);
-    return row ? { rule: row.rule.rule_number } : null;
+    return tc("ruleDrag.rule", { number: row ? String(row.rule.rule_number) : "" });
   };
 
   // Separator sortable ids (focused editable view only); used by SortableContext.
@@ -963,7 +963,7 @@ export default function FirewallZonesPage() {
                             {zone.local_zone && (
                               <Tooltip>
                                 <TooltipTrigger asChild>
-                                  <Lock className="h-4 w-4 text-blue-500 shrink-0" />
+                                  <Lock tabIndex={0} aria-label={t("zoneTable.localZone")} className="h-4 w-4 text-blue-500 shrink-0" />
                                 </TooltipTrigger>
                                 <TooltipContent>{t("zoneTable.localZone")}</TooltipContent>
                               </Tooltip>
@@ -978,7 +978,7 @@ export default function FirewallZonesPage() {
                             {zone.description && (
                               <Tooltip>
                                 <TooltipTrigger asChild>
-                                  <Info className="h-4 w-4 text-muted-foreground cursor-help shrink-0" />
+                                  <Info tabIndex={0} aria-label={tc("description")} className="h-4 w-4 text-muted-foreground cursor-help shrink-0" />
                                 </TooltipTrigger>
                                 <TooltipContent>{zone.description}</TooltipContent>
                               </Tooltip>
@@ -1135,7 +1135,7 @@ export default function FirewallZonesPage() {
                                       type="button"
                                       disabled={isLocalSelf}
                                       aria-pressed={isSelected}
-                                      aria-label={`${srcZone.name} → ${dstZone.name}: ${cell.label}`}
+                                      aria-label={t("matrix.cell", { source: srcZone.name, dest: dstZone.name, ruleset: cell.label })}
                                       className={cn(
                                         "w-full h-10 flex items-center justify-between gap-2 px-3 transition-all",
                                         isSelected && "ring-2 ring-inset ring-white/60",
@@ -1268,7 +1268,7 @@ export default function FirewallZonesPage() {
                 {canEditRules && !isReordering && (
                   <Tooltip>
                     <TooltipTrigger asChild>
-                      <span className="ml-auto">
+                      <span className="ml-auto" tabIndex={canReorder ? undefined : 0}>
                         <Button
                           variant="outline"
                           size="sm"
@@ -1303,7 +1303,7 @@ export default function FirewallZonesPage() {
                 collisionDetection={closestCenter}
                 onDragStart={handleDragStart}
                 onDragEnd={handleDragEnd}
-                accessibility={firewallDragAccessibility(ts, dragItem)}
+                accessibility={ruleDragAccessibility(tc, dragName)}
               >
                 <Table>
                   <TableHeader>

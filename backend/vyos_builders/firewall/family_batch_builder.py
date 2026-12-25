@@ -206,7 +206,8 @@ class FirewallFamilyBatchBuilder(BatchBuilder):
             choice("limit rate", unit, LIMIT_RATE_UNITS)
         except ValueError:
             raise ValueError(
-                f"limit rate must be a number from 1, a slash and one of: {', '.join(LIMIT_RATE_UNITS)}"
+                f"limit rate must be a number from {LIMIT_RATE_COUNT['min']} to {LIMIT_RATE_COUNT['max']}, "
+                f"a slash and one of: {', '.join(LIMIT_RATE_UNITS)}"
             ) from None
         return value
 

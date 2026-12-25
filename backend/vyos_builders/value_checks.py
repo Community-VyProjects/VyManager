@@ -172,8 +172,12 @@ def port_or_range(label: str, value: str) -> str:
     """A port number, a service name, or two port numbers joined by ``-``."""
     if _SERVICE_NAME.fullmatch(value):
         return value
-    try:
+    ends = value.split("-")
+    if len(ends) == 2 and all(_DECIMAL.fullmatch(end) for end in ends):
+        # Two numbers: the span check names what is wrong with them.
         return number_or_span(label, value, PORT)
+    try:
+        return number(label, value, PORT)
     except ValueError:
         raise ValueError(
             f"{label} must be a port from {PORT['min']} to {PORT['max']}, a port range or a service name"

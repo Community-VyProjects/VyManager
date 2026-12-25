@@ -3,7 +3,6 @@ import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import type { RuleNodes } from "@/lib/api/firewall-family";
 import { buildRuleOps } from "@/lib/api/firewall-rule-save-ops";
-import { firewallDragAccessibility } from "./firewall-drag-accessibility";
 import { controlOf, RULE_TABS, tabNodes, tabOfNode, withPendingChips } from "./firewall-rule-form";
 
 const read = (path: string) => readFileSync(path, "utf8");
@@ -150,13 +149,20 @@ describe("the policies and zones screens", () => {
     assert.match(read(`${FIREWALL}/zones/ZoneRulePanel.tsx`), /if \(!busy\) onOpenChange\(next\);/);
   });
 
+  it("index both families for the search, each result opening its own chain", () => {
+    const indexer = read("src/lib/search/indexers/firewall-indexer.ts");
+    for (const family of ["ipv4", "ipv6"]) assert.ok(indexer.includes(`family("${family}")`), family);
+    assert.match(indexer, /\{ section: family, chain: key \}/);
+    assert.match(indexer, /\{ section: family, chain: chain\.name, custom: "1" \}/);
+  });
+
   it("pass plural counts as numbers (#1065)", () => {
     assert.doesNotMatch(read(ZONES), /count: [^\n]*toLocaleString/);
   });
 
   it("speak the rule drag in the user's language", () => {
     for (const path of [POLICIES, ZONES]) assert.match(read(path), /useSensor\(KeyboardSensor/, path);
-    for (const path of [POLICIES, ZONES]) assert.match(read(path), /accessibility=\{firewallDragAccessibility\(ts, dragItem\)\}/, path);
+    for (const path of [POLICIES, ZONES]) assert.match(read(path), /accessibility=\{ruleDragAccessibility\(tc, dragName\)\}/, path);
     for (const path of [ZONES, `${FIREWALL}/FirewallRuleRow.tsx`]) {
       assert.match(read(path), /roleDescription: tc\("ruleDrag\.roleDescription"\)/, path);
     }
@@ -198,7 +204,7 @@ describe("their catalogs", () => {
       firewallPolicies: [...FILES, ...checks],
       firewallRuleModal: [...FILES, `${FIREWALL}/firewall-rule-form.ts`, ...checks],
       firewallZones: [ZONES, "src/lib/api/firewall-zones-save-ops.ts", ...["ZoneRulePanel", "CreateZoneModal", "EditZoneModal", "ZonePolicyModal"].map((name) => `${FIREWALL}/zones/${name}.tsx`)],
-      firewallCommon: [...FILES, `${FIREWALL}/firewall-drag-accessibility.ts`, ZONES, ...checks, ...["FirewallReorderBanner", "SeparatorInsertZone", "CountrySelect", "CountryMultiSelect"].map((name) => `${FIREWALL}/${name}.tsx`)],
+      firewallCommon: [...FILES, ZONES, ...checks, ...["FirewallReorderBanner", "SeparatorInsertZone", "CountrySelect", "CountryMultiSelect"].map((name) => `${FIREWALL}/${name}.tsx`)],
     };
     for (const [name, paths] of Object.entries(sources)) {
       const source = paths.map(read).join("\n");
@@ -209,20 +215,5 @@ describe("their catalogs", () => {
         assert.ok(quoted(key) || prefixes.some((prefix) => key.startsWith(prefix) && quoted(key.slice(prefix.length))), `${name}.${key}`);
       }
     }
-  });
-});
-
-describe("the drag announcements", () => {
-  it("name a rule by its number and a separator by its label", () => {
-    const texts = catalog("en", "firewallCommon");
-    const t = (key: string, values: Record<string, string> = {}) =>
-      texts.get(key)!.replace(/\{(\w+)\}/g, (_, name: string) => values[name]);
-    const { announcements } = firewallDragAccessibility(t, (id) => (id === "sep:1" ? { separator: "Web" } : { rule: Number(id) }));
-    const event = (active: string | number, over: string | number | null) =>
-      ({ active: { id: active }, over: over === null ? null : { id: over } }) as Parameters<typeof announcements.onDragEnd>[0];
-    assert.equal(announcements.onDragStart(event("sep:1", null)), "Picked up separator Web.");
-    assert.equal(announcements.onDragOver(event(10, "sep:1") as Parameters<typeof announcements.onDragOver>[0]), "Moving rule 10 over separator Web.");
-    assert.equal(announcements.onDragEnd(event("sep:1", 20)), "Dropped separator Web at rule 20.");
-    assert.equal(announcements.onDragEnd(event(10, null)), "Dropped rule 10.");
   });
 });

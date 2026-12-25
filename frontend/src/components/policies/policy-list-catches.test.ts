@@ -120,7 +120,7 @@ describe("the policy list screen's reorder", () => {
   });
 
   it("keeps the drag text once, in the common catalog of both locales", () => {
-    const keys = ["instructions", "start", "over", "overNone", "end", "endNone", "cancel", "roleDescription"];
+    const keys = ["instructions", "start", "over", "overNone", "end", "endNone", "cancel", "rule", "roleDescription"];
     for (const locale of ["en", "zh-CN"]) {
       const common = JSON.parse(readFileSync(`messages/${locale}/common.json`, "utf8"));
       assert.deepEqual(Object.keys(common.ruleDrag), keys, locale);
@@ -129,7 +129,7 @@ describe("the policy list screen's reorder", () => {
     }
     const helper = readFileSync("src/lib/rule-drag-accessibility.ts", "utf8");
     const read = [...helper.matchAll(/\btc\("ruleDrag\.(\w+)"/g)].map((match) => match[1]);
-    assert.deepEqual(read, ["instructions", "start", "over", "overNone", "end", "endNone", "cancel"]);
+    assert.deepEqual(read, ["rule", "instructions", "start", "over", "overNone", "end", "endNone", "cancel"]);
     const routeMap = readFileSync("src/app/policies/route-map/page.tsx", "utf8");
     assert.match(routeMap, /accessibility=\{ruleDragAccessibility\(tc\)\}/);
     assert.doesNotMatch(routeMap, /\bt\("dnd\.|Announcements|ruleDrag\./);

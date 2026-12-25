@@ -75,7 +75,8 @@ export function useFirewallRuleEditor({ chain, capabilities, rules, existing, cl
   /** Saves the draft; false when a check or the device refused it. */
   const save = async (): Promise<boolean> => {
     if (!chain) return false;
-    const numberIssue = numberText === null ? null : ruleNumberProblem(numberText, rules, capabilities.rule_number);
+    const number = numberText?.trim() ?? "";
+    const numberIssue = existing ? null : ruleNumberProblem(number, rules, capabilities.rule_number);
     if (numberIssue) {
       setError(t(`form.${numberIssue.problem}`, numberIssue.params));
       setTab("basic");
@@ -93,7 +94,7 @@ export function useFirewallRuleEditor({ chain, capabilities, rules, existing, cl
     try {
       const service = firewallService(family);
       if (existing) await service.updateRule(chain, existing, next, capabilities);
-      else await service.createRule(chain, Number(numberText), next, capabilities);
+      else await service.createRule(chain, Number(number), next, capabilities);
       return true;
     } catch (err) {
       setError(caughtMessage(err, existing ? t("dialog.updateFailed") : t("dialog.createFailed")));

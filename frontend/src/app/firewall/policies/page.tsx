@@ -36,7 +36,6 @@ import { FirewallChainModal } from "@/components/firewall/FirewallChainModal";
 import { FirewallRuleModal } from "@/components/firewall/FirewallRuleModal";
 import { FirewallRuleRow } from "@/components/firewall/FirewallRuleRow";
 import { ActionBadge } from "@/components/firewall/RuleMatchCells";
-import { firewallDragAccessibility } from "@/components/firewall/firewall-drag-accessibility";
 import { SeparatorBar, separatorDragId } from "@/components/firewall/SeparatorBar";
 import { SeparatorInsertZone } from "@/components/firewall/SeparatorInsertZone";
 import { SeparatorModal } from "@/components/firewall/SeparatorModal";
@@ -82,6 +81,7 @@ import {
   type OrderedEntry,
 } from "@/lib/firewall-separator-order";
 import { isRefused } from "@/lib/refused-reads";
+import { ruleDragAccessibility } from "@/lib/rule-drag-accessibility";
 import { cn } from "@/lib/utils";
 
 const POLICIES_COLUMNS = [
@@ -194,8 +194,6 @@ function FirewallPoliciesPageInner() {
         case "description":
         case "status":
           return tc(id);
-        case "interface":
-          return tc("shown.interface");
         case "source":
         case "destination":
           return tr(`tabs.${id}`);
@@ -500,7 +498,7 @@ function FirewallPoliciesPageInner() {
         key={dragId(entry)}
         separator={entry.separator}
         colSpan={colSpan}
-        canWrite={hasWrite}
+        canWrite={hasWrite && !busy}
         onEdit={() => openSeparatorEditor(entry.separator, entry.separator.position)}
         onDelete={() => openConfirm({ kind: "separator", separator: entry.separator })}
       />
@@ -526,10 +524,11 @@ function FirewallPoliciesPageInner() {
     ),
   );
 
-  const dragItem = (id: UniqueIdentifier) => {
+  const dragName = (id: UniqueIdentifier) => {
     const entry = entries.find((candidate) => dragId(candidate) === id);
-    if (!entry) return null;
-    return entry.kind === "rule" ? { rule: entry.rule.rule_number } : { separator: entry.separator.label };
+    return entry?.kind === "separator"
+      ? ts("separatorBar.name", { label: entry.separator.label })
+      : tc("ruleDrag.rule", { number: String(id) });
   };
 
   const table = (
@@ -538,7 +537,7 @@ function FirewallPoliciesPageInner() {
         sensors={sensors}
         collisionDetection={closestCenter}
         onDragEnd={handleDragEnd}
-        accessibility={firewallDragAccessibility(ts, dragItem)}
+        accessibility={ruleDragAccessibility(tc, dragName)}
       >
         <Table>
           <TableHeader>
@@ -647,7 +646,7 @@ function FirewallPoliciesPageInner() {
                         disabled={!loaded || busy}
                       >
                         <Plus className="mr-1 h-3 w-3" />
-                        {tc("shown.new")}
+                        {t("page.newChain")}
                       </Button>
                     )}
                   </div>

@@ -13,6 +13,8 @@ import {
   DESCRIPTION_MAX_BYTES,
   isAddressMatch,
   isClockTime,
+  isDate,
+  isLimitRate,
   isNumberIn,
   isNumberOrSpanIn,
   splitNegation,
@@ -568,11 +570,10 @@ export const SPAN_FIELDS: readonly RangedField[] = [
 /** Leaves that take a leading `!` (match everything else). */
 const NEGATABLE_FIELDS: readonly RangedField[] = ["mark"];
 
-/** Description leaves (rule and chain) hold at most this many UTF-8 bytes. */
 /** Units of `limit rate` (`<n>/<unit>`). */
 export const LIMIT_RATE_UNITS = ["second", "minute", "hour", "day"] as const;
-const LIMIT_RATE = new RegExp(`^\\d+/(${LIMIT_RATE_UNITS.join("|")})$`);
-const DATE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
+/** Bounds of `<n>`: the commit refuses 0. */
+const LIMIT_RATE_COUNT: NumberRange = { min: 1, max: 4294967295 };
 
 /** A value the lab validator for `field` takes: a number in range, a span when allowed, `!` when allowed. */
 export function rangedValueValid(field: RangedField, raw: string): boolean {
@@ -750,21 +751,25 @@ export function bridgeRuleProblem(
   const description = changedDescriptionIssue(ctx.original?.description, rule.description);
   if (description) return { key: description.problem, field: "description", values: description.params };
   for (const field of RANGED_VALUE_FIELDS) {
-    const values = (LIST_FIELDS as readonly string[]).includes(field)
-      ? rule[field as BridgeListField]
-      : [rule[field as BridgeValueField]].filter(Boolean);
+    const isList = (LIST_FIELDS as readonly string[]).includes(field);
+    const values = isList ? rule[field as BridgeListField] : [rule[field as BridgeValueField]].filter(Boolean);
+    // A value the device already holds never blocks another change.
+    const stored = isList
+      ? (ctx.original?.[field as BridgeListField] ?? [])
+      : [leafValue(ctx.original?.[field as BridgeValueField])];
     for (const item of values) {
-      if (!rangedValueValid(field, item)) return rangeProblem(field, item);
+      if (!stored.includes(item) && !rangedValueValid(field, item)) return rangeProblem(field, item);
     }
   }
-  if (rule.limit_rate && !LIMIT_RATE.test(rule.limit_rate)) {
+  const changed = (field: BridgeValueField) => rule[field] !== "" && rule[field] !== leafValue(ctx.original?.[field]);
+  if (changed("limit_rate") && !isLimitRate(rule.limit_rate, LIMIT_RATE_COUNT, LIMIT_RATE_UNITS)) {
     return { key: "limitRateFormat", field: "limit_rate", values: { value: rule.limit_rate } };
   }
   for (const field of DATE_FIELDS) {
-    if (rule[field] && !DATE.test(rule[field])) return { key: "dateFormat", field, values: { value: rule[field] } };
+    if (changed(field) && !isDate(rule[field])) return { key: "dateFormat", field, values: { value: rule[field] } };
   }
   for (const field of TIME_FIELDS) {
-    if (rule[field] && !isClockTime(rule[field])) return { key: "timeFormat", field, values: { value: rule[field] } };
+    if (changed(field) && !isClockTime(rule[field])) return { key: "timeFormat", field, values: { value: rule[field] } };
   }
   for (const side of ["source", "destination"] as const) {
     for (const { leaf, key, valid } of TEXT_FORMATS) {

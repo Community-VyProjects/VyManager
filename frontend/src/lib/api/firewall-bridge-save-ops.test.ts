@@ -754,6 +754,15 @@ describe("bridgeRuleProblem", () => {
     assert.equal(bridgeRuleProblem({ ...kept, source_address: "other.example" }, { original: loaded })?.key, "addressFormat");
   });
 
+  it("does not check a stored number, date or rate again", () => {
+    const stored = { mark: "010", dscp: ["07"], limit_rate: "05/second", time_startdate: "2026-02-30" };
+    const original = rule({ action: "accept", ...stored });
+    assert.equal(bridgeRuleProblem({ ...ruleDraftFrom(original), description: "changed" }, { original }), null);
+    for (const [field, value] of Object.entries(stored)) {
+      assert.equal(bridgeRuleProblem(draft({ action: "accept", [field]: value }))?.field, field);
+    }
+  });
+
   it("does not check a stored description again when something else changes", () => {
     const long = "x".repeat(256);
     const loadedRule = rule({ action: "accept", description: long });

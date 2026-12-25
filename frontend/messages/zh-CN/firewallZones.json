@@ -21,7 +21,8 @@
     "title": "区域策略矩阵",
     "allPolicies": "全部策略（{count}）",
     "intraZone": "区域内",
-    "defaultAction": "默认：{action}"
+    "defaultAction": "默认：{action}",
+    "cell": "从 {source} 到 {dest}：{ruleset}"
   },
   "toolbar": {
     "newRule": "新建规则",

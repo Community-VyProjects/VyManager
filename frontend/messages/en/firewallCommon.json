@@ -8,7 +8,8 @@
     "drag": "Drag separator {label}",
     "edit": "Edit separator {label}",
     "delete": "Delete separator {label}",
-    "roleDescription": "sortable separator"
+    "roleDescription": "sortable separator",
+    "name": "separator {label}"
   },
   "separatorInsert": {
     "ariaLabel": "Insert separator here",
@@ -57,16 +58,5 @@
     "descriptionQuote": "The description contains the quote character {character}, which config values cannot hold",
     "descriptionTooLong": "The description is longer than {max} bytes",
     "descriptionMultiline": "The description must be a single line"
-  },
-  "drag": {
-    "instructions": "To move a rule or separator, press Space or Enter, use the arrow keys, then press Space or Enter to drop it, or Escape to cancel.",
-    "start": "Picked up {item}.",
-    "over": "Moving {item} over {target}.",
-    "overNone": "Moving {item}, not over a row.",
-    "end": "Dropped {item} at {target}.",
-    "endNone": "Dropped {item}.",
-    "cancel": "Cancelled moving {item}.",
-    "rule": "rule {number}",
-    "separator": "separator {label}"
   }
 }

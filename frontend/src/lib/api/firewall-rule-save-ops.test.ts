@@ -225,8 +225,8 @@ describe("rule numbers and moves", () => {
 
   it("refuse a typed number that is taken or out of range", () => {
     const check = (text: string) => ruleNumberProblem(text, rules, { min: 1, max: 99 })?.problem ?? null;
-    assert.deepEqual(["15", " 15 ", "20", "", "0", "100", "x"].map(check), [
-      null, null, "ruleNumberExists", "ruleNumberRange", "ruleNumberRange", "ruleNumberRange", "ruleNumberRange",
+    assert.deepEqual(["15", "20", "", "0", "100", "x"].map(check), [
+      null, "ruleNumberExists", "ruleNumberRange", "ruleNumberRange", "ruleNumberRange", "ruleNumberRange",
     ]);
   });
 

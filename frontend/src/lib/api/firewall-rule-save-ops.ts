@@ -14,6 +14,8 @@ import {
   DESCRIPTION_MAX_BYTES,
   isAddressMatch,
   isClockTime,
+  isDate,
+  isLimitRate,
   isNumberIn,
   isNumberOrSpanIn,
   splitNegation,
@@ -304,15 +306,6 @@ export interface RuleProblem extends SaveIssue<RuleProblemKey> {
   node: string;
 }
 
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
-
-/** A `YYYY-MM-DD` day that exists; the device checks only the digits and then fails the commit. */
-function isDate(value: string): boolean {
-  if (!DATE.test(value)) return false;
-  const day = new Date(`${value}T00:00:00Z`);
-  return !Number.isNaN(day.getTime()) && day.toISOString().startsWith(value);
-}
-
 /** What each free-text leaf takes, by the end of its node name. */
 function textProblem(node: string, value: string, caps: Caps): RuleProblemKey | null {
   const check = (ok: boolean, problem: RuleProblemKey) => (ok ? null : problem);
@@ -335,11 +328,8 @@ function textProblem(node: string, value: string, caps: Caps): RuleProblemKey | 
     case "time starttime":
     case "time stoptime":
       return check(isClockTime(value), "timeFormat");
-    case "limit rate": {
-      const [amount, unit, ...rest] = value.split("/");
-      const ok = isNumberIn(amount, caps.limit_rate_count) && caps.limit_rate_units.includes(unit);
-      return check(ok && rest.length === 0, "limitRateFormat");
-    }
+    case "limit rate":
+      return check(isLimitRate(value, caps.limit_rate_count, caps.limit_rate_units), "limitRateFormat");
     case "add-address-to-group source-address timeout":
     case "add-address-to-group destination-address timeout":
       return check(new RegExp(`^[1-9]\\d{0,8}[${caps.timeout_units.join("")}]$`).test(value), "timeoutFormat");
@@ -452,11 +442,10 @@ const FIRST_RULE = 10;
 
 /** Why a new rule cannot take the typed number, or null. */
 export function ruleNumberProblem(
-  text: string,
+  number: string,
   rules: readonly FirewallRule[],
   range: NumberRange,
 ): SaveIssue<"ruleNumberRange" | "ruleNumberExists"> | null {
-  const number = text.trim();
   if (!isNumberIn(number, range)) return saveIssue("ruleNumberRange", { ...range });
   return rules.some((rule) => String(rule.rule_number) === number) ? saveIssue("ruleNumberExists", { number }) : null;
 }

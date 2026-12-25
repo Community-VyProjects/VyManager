@@ -8,7 +8,8 @@
     "drag": "拖动分隔栏 {label}",
     "edit": "编辑分隔栏 {label}",
     "delete": "删除分隔栏 {label}",
-    "roleDescription": "可排序分隔栏"
+    "roleDescription": "可排序分隔栏",
+    "name": "分隔栏 {label}"
   },
   "separatorInsert": {
     "ariaLabel": "在此处插入分隔栏",
@@ -57,16 +58,5 @@
     "descriptionQuote": "描述包含引号字符 {character}，配置值不能包含引号",
     "descriptionTooLong": "描述超过 {max} 字节",
     "descriptionMultiline": "描述必须为单行"
-  },
-  "drag": {
-    "instructions": "要移动规则或分隔栏，请按空格键或回车键，使用方向键移动，再按空格键或回车键放下，或按 Esc 取消。",
-    "start": "已拿起{item}。",
-    "over": "正将{item}移到{target}上方。",
-    "overNone": "正在移动{item}，不在任何行上方。",
-    "end": "已将{item}放到{target}处。",
-    "endNone": "已放下{item}。",
-    "cancel": "已取消移动{item}。",
-    "rule": "规则 {number}",
-    "separator": "分隔栏 {label}"
   }
 }

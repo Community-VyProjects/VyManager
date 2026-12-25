@@ -21,7 +21,8 @@
     "title": "Zone Policy Matrix",
     "allPolicies": "All Policies ({count})",
     "intraZone": "Intra-zone",
-    "defaultAction": "Default: {action}"
+    "defaultAction": "Default: {action}",
+    "cell": "From {source} to {dest}: {ruleset}"
   },
   "toolbar": {
     "newRule": "New Rule",

@@ -1,5 +1,5 @@
 import { apiClient } from "@/lib/api/client";
-import { firewallIPv4Service } from "@/lib/api/firewall-family";
+import { firewallService, type FirewallConfigResponse, type FirewallFamily } from "@/lib/api/firewall-family";
 import { nodeValue } from "@/lib/api/firewall-rule-save-ops";
 import { firewallGroupsService } from "@/lib/api/firewall-groups";
 import { allFirewallGroups, isDynamicGroup } from "@/lib/api/firewall-groups-save-ops";
@@ -13,12 +13,14 @@ import type { SearchI18n } from "../i18n";
 
 const FEATURE = "Firewall";
 
-function indexIpv4Rules(
-  config: Awaited<ReturnType<typeof firewallIPv4Service.getConfig>>,
+function indexFamilyRules(
+  family: FirewallFamily,
+  config: FirewallConfigResponse,
   i18n: SearchI18n
 ): SearchResult[] {
   const results: SearchResult[] = [];
   const firewall = i18n.nav(FEATURE);
+  const familyLabel = family === "ipv4" ? "IPv4" : "IPv6";
   // Base chain names are VyOS keywords and stay English
   for (const chain of config.base_chains) {
     const key = chain.name;
@@ -29,16 +31,16 @@ function indexIpv4Rules(
       const action = nodeValue(rule.nodes, "action") || i18n.t("firewall.actionFallback");
       results.push(
         createSearchResult({
-          id: `fw-ipv4-${key}-${rule.rule_number}`,
+          id: `fw-${family}-${key}-${rule.rule_number}`,
           title,
-          subtitle: `${firewall} · IPv4 · ${label}`,
+          subtitle: `${firewall} · ${familyLabel} · ${label}`,
           description: `${i18n.t("firewall.chainRuleDescription", { chain: label, action })}${nodeValue(rule.nodes, "protocol") ? ` · ${nodeValue(rule.nodes, "protocol")}` : ""}`,
           kind: "firewall-rule",
           feature: FEATURE,
-          subcategory: `${i18n.nav("Policies")} · IPv4 · ${label}`,
-          href: buildHref("/firewall/policies", { section: "ipv4", chain: key }),
+          subcategory: `${i18n.nav("Policies")} · ${familyLabel} · ${label}`,
+          href: buildHref("/firewall/policies", { section: family, chain: key }),
           icon: Shield,
-          keywords: [label, "ipv4", "policy", String(rule.rule_number), nodeValue(rule.nodes, "action")],
+          keywords: [label, family, "policy", String(rule.rule_number), nodeValue(rule.nodes, "action")],
           data: { chain: key, rule },
         })
       );
@@ -50,18 +52,18 @@ function indexIpv4Rules(
   for (const chain of config.custom_chains) {
     results.push(
       createSearchResult({
-        id: `fw-custom-chain-${chain.name}`,
+        id: `fw-${family}-custom-chain-${chain.name}`,
         title: chain.name,
-        subtitle: `${firewall} · ${customChain}`,
+        subtitle: `${firewall} · ${familyLabel} · ${customChain}`,
         description:
           chain.description ||
           i18n.t("firewall.customChainDescription", { count: String(chain.rules.length) }),
         kind: "firewall-chain",
         feature: FEATURE,
         subcategory: customChains,
-        href: buildHref("/firewall/policies", { section: "ipv4", chain: chain.name, custom: "1" }),
+        href: buildHref("/firewall/policies", { section: family, chain: chain.name, custom: "1" }),
         icon: Shield,
-        keywords: [i18n.label("custom chain"), chain.default_action ?? ""],
+        keywords: [i18n.label("custom chain"), family, chain.default_action ?? ""],
         data: chain,
       })
     );
@@ -70,9 +72,9 @@ function indexIpv4Rules(
       const title = nodeValue(rule.nodes, "description") || i18n.t("rule", { number: String(rule.rule_number) });
       results.push(
         createSearchResult({
-          id: `fw-custom-rule-${chain.name}-${rule.rule_number}`,
+          id: `fw-${family}-custom-rule-${chain.name}-${rule.rule_number}`,
           title,
-          subtitle: `${customChain} · ${chain.name}`,
+          subtitle: `${familyLabel} · ${customChain} · ${chain.name}`,
           description: i18n.t("firewall.customRuleDescription", {
             chain: chain.name,
             action: nodeValue(rule.nodes, "action") || i18n.t("firewall.actionFallback"),
@@ -80,9 +82,9 @@ function indexIpv4Rules(
           kind: "firewall-rule",
           feature: FEATURE,
           subcategory: `${customChains} · ${chain.name}`,
-          href: buildHref("/firewall/policies", { section: "ipv4", chain: chain.name, custom: "1" }),
+          href: buildHref("/firewall/policies", { section: family, chain: chain.name, custom: "1" }),
           icon: Shield,
-          keywords: [i18n.label("custom chain"), chain.name, String(rule.rule_number)],
+          keywords: [i18n.label("custom chain"), family, chain.name, String(rule.rule_number)],
           data: { chain: chain.name, rule },
         })
       );
@@ -203,11 +205,14 @@ function indexBridge(
 export const firewallIndexer: SearchIndexer = {
   id: "firewall",
   index: async (i18n) => {
-    const [ipv4, groups, zones, bridge] = await Promise.all([
-      safeIndex("firewall-ipv4", async () => {
-        const config = await apiClient.background(() => firewallIPv4Service.getConfig());
-        return buildLocalized(i18n, (l) => indexIpv4Rules(config, l));
-      }),
+    const family = (which: FirewallFamily) =>
+      safeIndex(`firewall-${which}`, async () => {
+        const config = await apiClient.background(() => firewallService(which).getConfig());
+        return buildLocalized(i18n, (l) => indexFamilyRules(which, config, l));
+      });
+    const [ipv4, ipv6, groups, zones, bridge] = await Promise.all([
+      family("ipv4"),
+      family("ipv6"),
       safeIndex("firewall-groups", async () => {
         const config = await apiClient.background(() => firewallGroupsService.getConfig());
         return buildLocalized(i18n, (l) => indexGroups(config, l));
@@ -222,6 +227,6 @@ export const firewallIndexer: SearchIndexer = {
       }),
     ]);
 
-    return [...ipv4, ...groups, ...zones, ...bridge];
+    return [...ipv4, ...ipv6, ...groups, ...zones, ...bridge];
   },
 };

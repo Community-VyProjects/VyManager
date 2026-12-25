@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { isAddressMatch, isClockTime, isNumberIn, isNumberOrSpanIn } from "./firewall-values";
+import { isAddressMatch, isClockTime, isDate, isLimitRate, isNumberIn, isNumberOrSpanIn } from "./firewall-values";
 
 const BYTE = { min: 0, max: 255 };
 
@@ -24,4 +24,15 @@ it("addresses match one family", () => {
 it("clock times stop at 23:59:59", () => {
   for (const value of ["00:00", "23:59:59"]) assert.ok(isClockTime(value), value);
   for (const value of ["24:00", "8:30", "08:60"]) assert.ok(!isClockTime(value), value);
+});
+
+it("dates are days that exist", () => {
+  assert.ok(isDate("2028-02-29"));
+  for (const value of ["2026-02-30", "2026-13-01", "26-01-01", ""]) assert.ok(!isDate(value), value);
+});
+
+it("a limit rate is a count from 1 per known unit", () => {
+  const check = (value: string) => isLimitRate(value, { min: 1, max: 4294967295 }, ["second", "minute"]);
+  assert.ok(check("5/minute"));
+  for (const value of ["0/second", "05/second", "5", "5/week", "5/second/2", ""]) assert.ok(!check(value), value);
 });
