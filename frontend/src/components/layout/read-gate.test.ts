@@ -861,6 +861,23 @@ describe("a page behind one read permission", () => {
     };
     walk(source);
     assert.deepEqual([...named], [], "Sidebar names a feature itself");
+    // Nor can it ask about one another way: it takes the one question from the permissions, and uses it only as
+    // those two arguments. The filter of an entry's children is those two statements and no clause more.
+    const taken: string[] = [];
+    const questions: string[] = [];
+    const childFilters: string[][] = [];
+    const ask = (node: ts.Node) => {
+      if (ts.isVariableDeclaration(node) && node.initializer && textOf(node.initializer) === "usePermissions()") taken.push(textOf(node.name));
+      if (ts.isIdentifier(node) && node.text === "canRead" && !ts.isBindingElement(node.parent)) questions.push(textOf(node.parent));
+      if (ts.isArrowFunction(node) && node.parameters.length === 1 && textOf(node.parameters[0]) === "child" && textOf(node).includes("requiredPermission")) {
+        childFilters.push(ts.isBlock(node.body) ? node.body.statements.map(textOf) : [textOf(node.body)]);
+      }
+      ts.forEachChild(node, ask);
+    };
+    ask(source);
+    assert.deepEqual(taken, ["{ canRead }"]);
+    assert.deepEqual(questions, ["pageFeatures(child.requiredPermission).some(canRead)", "pageFeatures(item.requiredPermission).some(canRead)"]);
+    assert.deepEqual(childFilters, [["if (!child.requiredPermission) return true;", "return pageFeatures(child.requiredPermission).some(canRead);"]]);
     assert.equal(importedNames(source).FeatureGroup, undefined);
   });
 
@@ -877,8 +894,8 @@ describe("a page behind one read permission", () => {
     }
     // A kind added to the screen but not to the list, and a kind taken off the screen, both fail.
     const text = readFileSync(TYPE_TABLE, "utf8");
-    const added = text.replace("  wwan: [FeatureGroup.WWAN, FeatureGroup.INTERFACES],", "  wwan: [FeatureGroup.WWAN, FeatureGroup.INTERFACES],\n  openvpn: [FeatureGroup.OPENVPN],");
-    const removed = text.replace("  wwan: [FeatureGroup.WWAN, FeatureGroup.INTERFACES],\n", "");
+    const added = text.replace("  wwan: [FeatureGroup.WWAN],", "  wwan: [FeatureGroup.WWAN],\n  openvpn: [FeatureGroup.OPENVPN],");
+    const removed = text.replace("  wwan: [FeatureGroup.WWAN],\n", "");
     for (const mutated of [added, removed]) {
       assert.notEqual(mutated, text);
       assert.notDeepEqual([...new Set(Object.values(interfaceTypeFeatures(mutated)).flat())].sort(), listed);

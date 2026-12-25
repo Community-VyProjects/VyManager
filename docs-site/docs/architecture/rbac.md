@@ -32,9 +32,11 @@ If a user holds multiple grants that reach the same instance (for example an ins
 
 For OPERATOR and VIEWER grants, `user_feature_permissions` rows list the allowed features with `canView`/`canEdit` flags. Features come from the `FeatureGroup` taxonomy in `backend/rbac_permissions.py` — roughly 100 keys covering every dashboard area, from broad parents (`FIREWALL`, `ROUTING`, `VPN`, `SERVICE`) down to individual pages (`FIREWALL_ZONES`, `BGP`, `WIREGUARD`, `SSH_CONSOLE`).
 
-Parents propagate to children: granting `ROUTING` grants `BGP`, `OSPF`, `STATIC_ROUTES` and the rest of the routing subtree at the same level. Permission levels are `NONE`, `READ`, `WRITE`.
+Parents propagate to children: granting `ROUTING` grants `UNICAST_PROTOCOLS` and through it `BGP`, `OSPF` and the other unicast protocols at the same level. Permission levels are `NONE`, `READ`, `WRITE`.
 
-For interface types with their own feature group (`PSEUDO_ETHERNET`, `VIRTUAL_ETHERNET`, `VPP`, `VTI`, `WIRELESS`, `WWAN`), the endpoint checks the dedicated group, and `INTERFACES` acts as a fallback: a role holding either the dedicated grant or `INTERFACES` gets access, so granting only `INTERFACES` still covers every interface type.
+A user who may write `CONFIGURATION` (save the running configuration) also reads what a save covers: `FIREWALL`, `NAT`, `DHCP`, `INTERFACES`, `STATIC_ROUTES`, `ROUTING_POLICIES` and `SYSTEM`, and with the three parents among them every firewall page, every routing-policy page and every interface type. It is never more than `READ`.
+
+For interface types with their own feature group (`PSEUDO_ETHERNET`, `VIRTUAL_ETHERNET`, `VPP`, `VTI`, `WIRELESS`, `WWAN`), the endpoint checks the dedicated group, and `INTERFACES` is its parent: a role holding `INTERFACES` holds every interface type's group at the same level, so granting only `INTERFACES` still covers every interface type.
 
 ## Enforcement
 
@@ -50,4 +52,4 @@ Administrative endpoints (user management, sites and instances, token administra
 
 ## The permissions endpoint
 
-`GET /vyos/permissions` returns the caller's effective permission level for every feature group on their active instance. The frontend fetches this after connecting to an instance and hides or disables UI the user cannot use. Hiding is cosmetic; the backend check on each endpoint is the enforcement.
+`GET /user-management/my-permissions` returns the caller's effective permission level for every feature group on their active instance. The frontend fetches this after connecting to an instance and hides or disables UI the user cannot use. Hiding is cosmetic; the backend check on each endpoint is the enforcement.

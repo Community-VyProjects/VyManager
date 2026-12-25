@@ -193,10 +193,11 @@ describe("the interfaces page sidebar header", () => {
 });
 
 describe("the interfaces page's list of types", () => {
-  // A type is offered to a user who may read it: the group its backend routes ask for, or
-  // INTERFACES, which gives every group under it. WireGuard is under VPN, so INTERFACES does
-  // not give it; L2TPv3 has no group of its own. The VLANs are read with ethernet and bonding.
-  const own = (group: string) => [group, "INTERFACES"];
+  // A type is offered to a user who may read it: the group its backend routes ask for. The table
+  // names INTERFACES only for L2TPv3, which has no group of its own: a user who holds INTERFACES
+  // holds every group under it, from the backend. WireGuard is under VPN, so INTERFACES does not
+  // give it. The VLANs are read with ethernet and bonding.
+  const own = (group: string) => [group];
   const features: Record<string, string[]> = {
     bonding: own("BONDING"),
     bridge: own("BRIDGE"),
@@ -212,7 +213,7 @@ describe("the interfaces page's list of types", () => {
     sstpc: own("SSTPC"),
     tunnel: own("TUNNEL"),
     "virtual-ethernet": own("VIRTUAL_ETHERNET"),
-    vlan: ["ETHERNET", "BONDING", "INTERFACES"],
+    vlan: ["ETHERNET", "BONDING"],
     vpp: own("VPP"),
     vti: own("VTI"),
     vxlan: own("VXLAN"),
@@ -220,7 +221,10 @@ describe("the interfaces page's list of types", () => {
     wireless: own("WIRELESS"),
     wwan: own("WWAN"),
   };
-  const reader = (...granted: string[]) => (feature: FeatureGroup) => granted.includes(feature);
+  // A user's answer as the backend gives it: INTERFACES comes with every group under it.
+  const underInterfaces = [...new Set(Object.values(features).flat())].filter((group) => group !== "WIREGUARD");
+  const reader = (...granted: string[]) => (feature: FeatureGroup) =>
+    granted.includes(feature) || (granted.includes("INTERFACES") && underInterfaces.includes(feature));
   const none: ReadonlySet<InterfaceType> = new Set();
   const everyType = Object.keys(features) as InterfaceType[];
 
@@ -240,6 +244,8 @@ describe("the interfaces page's list of types", () => {
     assert.deepEqual(offeredInterfaceTypes(reader("VPP"), true, none), ["vpp"]);
     assert.deepEqual(offeredInterfaceTypes(reader("VPP"), false, none), []);
     assert.deepEqual(offeredInterfaceTypes(reader(), true, none), []);
+    // The table asks the type's own group: the parent alone, without the groups the backend passes on, shows L2TPv3 only.
+    assert.deepEqual(offeredInterfaceTypes((feature) => feature === "INTERFACES", true, none), ["l2tpv3"]);
   });
 
   it("leaves out a type once the backend refused its read, the VLANs only when it refused both of theirs", () => {
