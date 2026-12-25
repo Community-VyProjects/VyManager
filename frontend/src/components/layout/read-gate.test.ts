@@ -23,12 +23,14 @@ interface Gated {
   mount: string[];
   /** That effect's dependency list: it runs once per mount, not per render or per selection. */
   deps: string;
+  /** The screen's helper through which the loader reads the config, when it does not call the service itself. */
+  reads?: string;
   /** The condition of the screen's first-load view, and what it returns. */
   firstLoad: [string, string];
 }
 
 const GATED: Gated[] = [
-  { dir: "firewall/groups", gate: "FirewallGroupsPage", screen: "FirewallGroupsScreen", feature: "FIREWALL_GROUPS", catalog: "firewallGroups", key: "page.noPermission", mount: ["void loadData();"], deps: "[loadData]", firstLoad: ["loading", LOADING] },
+  { dir: "firewall/groups", gate: "FirewallGroupsPage", screen: "FirewallGroupsScreen", feature: "FIREWALL_GROUPS", catalog: "firewallGroups", key: "page.noPermission", mount: ["void loadData();"], deps: "[loadData]", reads: "applyConfig", firstLoad: ["loading", LOADING] },
   { dir: "network/nat", gate: "NATPageInner", screen: "NATScreen", feature: "NAT", catalog: "nat", key: "page.noPermission", groups: true, mount: ["void fetchConfig(false);"], deps: "[fetchConfig]", firstLoad: ["loading && !config", LOADING] },
   { dir: "network/nat64", gate: "NAT64Page", screen: "NAT64Screen", feature: "NAT64", catalog: "nat64", key: "page.noPermission", mount: ["void fetchConfig(false);"], deps: "[fetchConfig]", firstLoad: ["loading && !config", LOADING] },
   { dir: "network/nat66", gate: "NAT66Page", screen: "NAT66Screen", feature: "NAT66", catalog: "nat66", key: "page.noPermission", groups: true, mount: ["void fetchConfig(false);"], deps: "[fetchConfig]", firstLoad: ["loading && !config", LOADING] },
@@ -194,6 +196,15 @@ function mentions(node: ts.Node, names: string[]): boolean {
   return !!ts.forEachChild(node, (child) => mentions(child, names) || undefined);
 }
 
+/** The statements of the first function under `node` (a loader, wrapped in useCallback or not). */
+function bodyOf(node: ts.Node): ts.Statement[] {
+  if ((ts.isArrowFunction(node) || ts.isFunctionExpression(node)) && ts.isBlock(node.body)) return [...node.body.statements];
+  return ts.forEachChild(node, (child) => {
+    const found = bodyOf(child);
+    return found.length > 0 ? found : undefined;
+  }) ?? [];
+}
+
 /** Every source file under a directory, tests aside. */
 function sourceFiles(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -269,10 +280,35 @@ function gateProblems(text: string, page: Gated): string[] {
   });
   if (!effects.some((effect) => same(effect, [page.mount, page.deps]))) problems.push("first load");
   const screenDeclarations = screen.body.statements.filter(ts.isVariableStatement).flatMap((statement) => [...statement.declarationList.declarations]);
+  let readsConfig = false;
   for (const call of page.mount) {
     const loader = screenDeclarations.find((declaration) => declaration.name.getText() === /(\w+)\(/.exec(call)?.[1]);
     // A load a reader would be kept out of is no first load: the loader never asks for the write grant.
-    if (!loader?.initializer || mentions(loader.initializer, ["hasWrite"])) problems.push("first load");
+    if (!loader?.initializer || mentions(loader.initializer, ["hasWrite"])) {
+      problems.push("first load");
+      continue;
+    }
+    // Nor can it return before it has asked for the feature's own config: nothing it can leave through comes first.
+    const statements = bodyOf(loader.initializer);
+    // The config read is the service call itself, or the screen's own helper that makes it.
+    const ownConfig = (statement: ts.Statement) =>
+      callsOf(statement).some((name) =>
+        page.reads ? name === page.reads : /Service\.getConfig$/.test(name) && name !== "firewallGroupsService.getConfig",
+      );
+    const asked = statements.findIndex(ownConfig);
+    const left = statements.findIndex((statement) => returns(statement));
+    if (asked === -1) continue;
+    readsConfig = true;
+    if (left !== -1 && left < asked) problems.push("first load");
+  }
+  if (!readsConfig) problems.push("first load");
+  if (page.reads) {
+    // That helper is the config read: the service call, with nothing it can return through in front.
+    const helper = screenDeclarations.find((declaration) => declaration.name.getText() === page.reads)?.initializer;
+    const statements = helper ? bodyOf(helper) : [];
+    const asked = statements.findIndex((statement) => callsOf(statement).some((name) => /Service\.getConfig$/.test(name)));
+    const left = statements.findIndex((statement) => returns(statement));
+    if (!helper || mentions(helper, ["hasWrite"]) || asked === -1 || (left !== -1 && left < asked)) problems.push("first load");
   }
 
   // The first thing it can return is its first-load view: the gate's own spinner, before anything else shows.
