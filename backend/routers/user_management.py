@@ -195,7 +195,7 @@ async def list_users(request: Request, conn: asyncpg.Connection = Depends(org_co
             u."emailVerified" as email_verified,
             u."createdAt" as created_at,
             u.role as site_role,
-            COUNT(DISTINCT uir."instanceId") as instance_count,
+            COUNT(DISTINCT i.id) as instance_count,
             EXISTS (
                 SELECT 1 FROM accounts acc
                 JOIN oauth_providers op ON op."providerId" = acc."providerId"
@@ -203,6 +203,7 @@ async def list_users(request: Request, conn: asyncpg.Connection = Depends(org_co
             ) as sso_role_managed
         FROM users u
         LEFT JOIN user_instance_roles uir ON u.id = uir."userId"
+        LEFT JOIN instances i ON uir."instanceId" = i.id OR uir."siteId" = i."siteId"
         GROUP BY u.id, u.name, u.email, u."emailVerified", u."createdAt", u.role
         ORDER BY u."createdAt" DESC
         """
