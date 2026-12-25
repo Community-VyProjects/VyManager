@@ -354,17 +354,20 @@ describe("the read gate", () => {
         assert.equal(found.length, 1, `${name} ${tag}`);
         return found[0];
       };
-      return { elements, only, shown: elements.flatMap((element) => contentOf(element).filter((item) => typeof item === "string")) };
+      return { tags: elements.map(tagOf), only, shown: elements.flatMap((element) => contentOf(element).filter((item) => typeof item === "string")) };
     };
+    // Each view holds exactly these elements: nothing rides along beside a failure or a refusal.
     const loading = view("PageLoading");
+    assert.deepEqual(loading.tags, ["div", "LoadingSpinner"]);
     assert.deepEqual(attributesOf(loading.only("LoadingSpinner")), { message: 'tc("loading")', size: '"lg"' });
     assert.deepEqual(loading.shown, []);
     const failed = view("PageLoadFailed");
+    assert.deepEqual(failed.tags, ["div", "div", "FormErrorLine", "Button", "RefreshCw"]);
     assert.deepEqual(attributesOf(failed.only("FormErrorLine")), { message: "message" });
     assert.deepEqual(attributesOf(failed.only("Button")), { onClick: "onRetry" });
     assert.deepEqual(failed.shown, ['tc("retry")']);
     const denied = view("PageDenied");
-    denied.only("Lock");
+    assert.deepEqual(denied.tags, ["div", "div", "Lock", "p", "p"]);
     assert.deepEqual(denied.shown, ['tc("accessDenied")', "text"]);
     for (const locale of ["en", "zh-CN"]) {
       const common = JSON.parse(readFileSync(`messages/${locale}/common.json`, "utf8"));
