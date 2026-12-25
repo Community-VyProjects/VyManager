@@ -323,7 +323,6 @@ export const navigation: NavItem[] = [
     href: "/administration",
     icon: Users,
     applianceOnly: true,
-    requiredPermission: FeatureGroup.USER_MANAGEMENT,
     sections: [
       { id: "instance", title: "This router", href: "/administration", description: "Local instance settings", searchParams: { section: "instance" } },
       { id: "users", title: "Users", href: "/administration", description: "VyManager users", searchParams: { section: "users" } },
