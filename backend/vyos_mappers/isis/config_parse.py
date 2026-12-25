@@ -8,6 +8,8 @@ mapper.version. Passwords come back as ``MASKED_SECRET`` when set.
 
 from typing import Any, Dict, List, Optional, Tuple
 
+from ..segment_routing_names import srv6_locator_names
+
 MASKED_SECRET = "***"
 SRV6_NODE_MSD_KEYS = ("max-end-d", "max-end-pop", "max-h-encaps", "max-segs-left")
 
@@ -384,10 +386,6 @@ def parse_config(_mapper, full_config: Dict[str, Any]) -> Dict[str, Any]:
     isis_raw = (protocols.get("isis") or {}) if enabled else {}
     redistribute = isis_raw.get("redistribute", {}) or {}
     originate = (isis_raw.get("default-information", {}) or {}).get("originate", {}) or {}
-    # ``segment-routing srv6 locator`` completes from these names.
-    sr_locators = (
-        ((protocols.get("segment-routing") or {}).get("srv6") or {}).get("locator") or {}
-    ) if isinstance(protocols, dict) else {}
 
     return {
         "enabled": enabled,
@@ -402,5 +400,6 @@ def parse_config(_mapper, full_config: Dict[str, Any]) -> Dict[str, Any]:
             isis_raw.get("traffic-engineering", {})
         ),
         "fast_reroute": parse_frr_global(isis_raw.get("fast-reroute", {})),
-        "srv6_locator_names": sorted(sr_locators) if isinstance(sr_locators, dict) else [],
+        # ``segment-routing srv6 locator`` completes from these names.
+        "srv6_locator_names": srv6_locator_names(protocols),
     }

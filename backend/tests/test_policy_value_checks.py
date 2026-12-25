@@ -259,3 +259,52 @@ def test_action_error_lists_the_mapper_values(monkeypatch, cls, args):
 
     builder.set_rule_action(*args, "block")
     assert builder.get_operations()[0]["path"][-1] == "block"
+
+
+# ---------------------------------------------------------------------------
+# Shared interface, address and secret checks
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("value", ["eth0", "eth0.100.10", "br0", "wg-uplink", "dum91", "pppoe0", "lo"])
+def test_interface_name_takes_one_cli_word(value):
+    assert value_checks.interface_name("source-interface", value) == value
+
+
+@pytest.mark.parametrize("value", ["", " ", "dum 91", "dum91,dum92", "dum'91", 'dum"91', "dum91\n", "\tdum91", "dümmy", "eth0\x7f"])
+def test_interface_name_refuses_what_cannot_be_one_word(value):
+    with pytest.raises(ValueError, match="^source-interface must be an interface name$"):
+        value_checks.interface_name("source-interface", value)
+
+
+@pytest.mark.parametrize("value", ["192.0.2.1", "0.0.0.0", "255.255.255.255"])
+def test_ipv4_address_takes_a_dotted_address(value):
+    assert value_checks.ipv4_address("router-id", value) == value
+
+
+@pytest.mark.parametrize("value", [
+    "", "192.0.2", "192.0.2.256", "192.0.2.01", "192.0.2.1/32", " 192.0.2.1", "192.0.2.1\n", "2001:db8::1", "1", "x",
+])
+def test_ipv4_address_refuses_anything_else(value):
+    with pytest.raises(ValueError, match="^router-id must be an IPv4 address$"):
+        value_checks.ipv4_address("router-id", value)
+
+
+@pytest.mark.parametrize("value", ["192.0.2.1", "2001:db8::1", "::", "fe80::1"])
+def test_ip_address_takes_either_family(value):
+    assert value_checks.ip_address("nexthop", value) == value
+
+
+@pytest.mark.parametrize("value", ["", "192.0.2.1/32", "2001:db8::/64", "fe80::1%eth0", "192.0.2.01", "host", " ::1"])
+def test_ip_address_refuses_a_prefix_a_zone_and_a_name(value):
+    with pytest.raises(ValueError, match="^nexthop must be an IPv4 or IPv6 address$"):
+        value_checks.ip_address("nexthop", value)
+
+
+def test_secret_is_set_printable_and_unquoted():
+    assert value_checks.secret("password", "s3 cret-ü`") == "s3 cret-ü`"
+    for value in ("", "a\nb", "a\tb", "a\x00b", "a\x7fb"):
+        with pytest.raises(ValueError, match="^password must not be empty or contain control characters$"):
+            value_checks.secret("password", value)
+    for value in ("it's", 'say "x"'):
+        with pytest.raises(ValueError, match="^password must not contain a quote character$"):
+            value_checks.secret("password", value)

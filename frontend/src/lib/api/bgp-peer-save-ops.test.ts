@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { BgpNeighborAddressFamilyConfig, BgpNeighborInterface } from "./bgp";
-import { neighborSession, peerGroupMembersOf, peerProblem, remoteAsWordProblem } from "./bgp-ranges";
+import { neighborSession, peerGroupMembersOf, peerProblem, remoteAsWordProblem, remoteAsWords } from "./bgp-ranges";
 import {
   bgpNeighborInterfaceForm,
   bgpNeighborInterfaceFromForm,
@@ -16,14 +16,24 @@ import {
   deterministicMedOffProblem,
   MASKED_SECRET,
   type BgpNeighborInterfaceForm,
+  bgpNeighborDraft,
+  bgpNeighborOps,
+  bgpNeighborProblem,
+  bgpPeerGroupDeleteProblem,
+  bgpPeerGroupDraft,
+  bgpPeerGroupOps,
+  bgpPeerGroupProblem,
+  discardHolders,
 } from "./bgp-save-ops";
+import { neighbor, NEIGHBOR_FULL, peerGroup, PEER_GROUP_FULL, RANGES } from "./bgp-test-fixtures";
 
 const AFI = "ipv4-unicast";
 const IFACE_NONE: BgpNeighborInterface = {
-  remote_as: null, peer_group: null, v6only: false, v6only_remote_as: null, v6only_peer_group: null,
+  remote_as: null, peer_group: null, v6only: false, v6only_remote_as: null, v6only_peer_group: null, source_interface: null,
 };
 const iface = (patch: Partial<BgpNeighborInterface>): BgpNeighborInterface => ({ ...IFACE_NONE, ...patch });
-const CTX = { remoteAsAuto: true, routeReflectorClient: false, systemAs: "65000" };
+const WORDS = ["external", "internal"];
+const CTX = { remoteAsWords: [...WORDS, "auto"], ranges: RANGES, routeReflectorClient: false, systemAs: "65000" };
 
 describe("bgpNeighborInterface", () => {
   it("reads a loaded node into the form and back", () => {
@@ -72,8 +82,8 @@ describe("bgpNeighborInterface", () => {
     const check = (remoteAs: string) => bgpNeighborInterfaceProblem({ mode: "standard", remoteAs, peerGroup: "" }, CTX);
     assert.equal(check("00000065001"), null);
     assert.equal(check("04294967294"), null);
-    assert.equal(check("04294967295")?.key, "neighborModal.interfaceRemoteAsInvalid");
-    assert.equal(check("000")?.key, "neighborModal.interfaceRemoteAsInvalid");
+    assert.equal(check("04294967295")?.key, "form.remoteAsInvalid");
+    assert.equal(check("000")?.key, "form.remoteAsInvalid");
     // A word is not a number and stays as typed; so does a peer-group name of digits.
     assert.deepEqual(typed(" internal "), iface({ remote_as: "internal" }));
     const group = bgpNeighborInterfaceFromForm({ mode: "standard", remoteAs: "", peerGroup: " 007 " });
@@ -115,8 +125,13 @@ describe("bgpNeighborInterface", () => {
   it("needs a remote AS or a peer group and checks the remote AS", () => {
     const problem = (form: BgpNeighborInterfaceForm) => bgpNeighborInterfaceProblem(form, CTX)?.key ?? null;
     assert.equal(problem({ mode: "standard", remoteAs: " ", peerGroup: "" }), "neighborModal.interfaceSessionRequired");
-    assert.equal(problem({ mode: "standard", remoteAs: "0", peerGroup: "" }), "neighborModal.interfaceRemoteAsInvalid");
-    assert.equal(problem({ mode: "v6only", remoteAs: "ebgp", peerGroup: "" }), "neighborModal.interfaceRemoteAsInvalid");
+    assert.equal(problem({ mode: "standard", remoteAs: "0", peerGroup: "" }), "form.remoteAsInvalid");
+    assert.equal(problem({ mode: "v6only", remoteAs: "ebgp", peerGroup: "" }), "form.remoteAsInvalid");
+    assert.deepEqual(bgpNeighborInterfaceProblem({ mode: "standard", remoteAs: "4294967295", peerGroup: "" }, CTX), {
+      key: "form.remoteAsInvalid",
+      values: { min: 1, max: 4294967294 },
+      lists: { words: ["external", "internal", "auto"] },
+    });
     for (const asn of ["external", "internal", "auto", "4294967294"]) {
       assert.equal(problem({ mode: "standard", remoteAs: asn, peerGroup: "" }), null, asn);
     }
@@ -124,11 +139,12 @@ describe("bgpNeighborInterface", () => {
   });
 
   it("offers auto only where the device has it", () => {
-    const noAuto = { ...CTX, remoteAsAuto: false };
-    assert.equal(
-      bgpNeighborInterfaceProblem({ mode: "standard", remoteAs: "auto", peerGroup: "" }, noAuto)?.key,
-      "neighborModal.interfaceRemoteAsInvalidNoAuto",
-    );
+    const noAuto = { ...CTX, remoteAsWords: WORDS };
+    assert.deepEqual(bgpNeighborInterfaceProblem({ mode: "standard", remoteAs: "auto", peerGroup: "" }, noAuto), {
+      key: "form.remoteAsInvalid",
+      values: { min: 1, max: 4294967294 },
+      lists: { words: WORDS },
+    });
     assert.equal(bgpNeighborInterfaceProblem({ mode: "standard", remoteAs: "external", peerGroup: "" }, noAuto), null);
   });
 
@@ -196,22 +212,39 @@ describe("bgpPeerAfOps", () => {
   it("clears a parent with its sub-option once", () => {
     const cleared = bgpPeerAfOps("peer_group", "PG", "ipv6-unicast", FULL, BLANK_PEER_AF).map((o) => o.op);
     assert.ok(cleared.every((op) => op.startsWith("delete_peer_group_af_")));
-    for (const op of ["nexthop_self", "default_originate", "remove_private_as", "capability_orf", "conditionally_advertise"]) {
+    for (const op of ["nexthop_self", "default_originate", "remove_private_as", "capability", "conditionally_advertise", "nexthop_local"]) {
       assert.ok(cleared.includes(`delete_peer_group_af_${op}`), op);
     }
-    for (const op of ["nexthop_self_force", "default_originate_route_map", "remove_private_as_all", "conditionally_advertise_exist_map"]) {
+    for (const op of [
+      "nexthop_self_force", "default_originate_route_map", "remove_private_as_all", "conditionally_advertise_exist_map",
+      "capability_orf", "soft_reconfiguration_inbound", "nexthop_local_unchanged",
+    ]) {
       assert.ok(!cleared.includes(`delete_peer_group_af_${op}`), op);
     }
   });
 
-  it("diffs ORF per direction and drops the node with both", () => {
+  it("diffs ORF per direction and drops `capability` (all it holds is orf) with both", () => {
     const both = af({ capability_orf_prefix_list_send: true, capability_orf_prefix_list_receive: true });
     assert.deepEqual(bgpPeerAfOps("neighbor", "n", AFI, both, af({ capability_orf_prefix_list_send: true })), [
       { op: "delete_neighbor_af_capability_orf_prefix_list_receive", value: "n,ipv4-unicast" },
     ]);
     assert.deepEqual(bgpPeerAfOps("neighbor", "n", AFI, both, BLANK_PEER_AF), [
-      { op: "delete_neighbor_af_capability_orf", value: "n,ipv4-unicast" },
+      { op: "delete_neighbor_af_capability", value: "n,ipv4-unicast" },
     ]);
+  });
+
+  it("clears soft-reconfiguration inbound and nexthop-local unchanged with their parent (lab: the leaf delete leaves it bare)", () => {
+    const set = af({ soft_reconfiguration_inbound: true, nexthop_local_unchanged: true });
+    assert.deepEqual(bgpPeerAfOps("neighbor", "n", "ipv6-unicast", BLANK_PEER_AF, set), [
+      { op: "set_neighbor_af_soft_reconfiguration_inbound", value: "n,ipv6-unicast" },
+      { op: "set_neighbor_af_nexthop_local_unchanged", value: "n,ipv6-unicast" },
+    ]);
+    for (const kind of ["neighbor", "peer_group"] as const) {
+      assert.deepEqual(bgpPeerAfOps(kind, "n", "ipv6-unicast", set, BLANK_PEER_AF), [
+        { op: `delete_${kind}_af_soft_reconfiguration`, value: "n,ipv6-unicast" },
+        { op: `delete_${kind}_af_nexthop_local`, value: "n,ipv6-unicast" },
+      ]);
+    }
   });
 
   it("swaps the conditional-advertisement condition leaf by leaf", () => {
@@ -229,7 +262,7 @@ describe("bgpPeerAfOps", () => {
 });
 
 describe("bgpPeerAfProblem", () => {
-  const ok = { deterministicMed: true };
+  const ok = { deterministicMed: true, ranges: RANGES };
 
   it("needs an advertise map and exactly one condition", () => {
     const problem = (patch: Partial<BgpNeighborAddressFamilyConfig>) => bgpPeerAfProblem({ [AFI]: af(patch) }, ok)?.key ?? null;
@@ -259,7 +292,7 @@ describe("bgpPeerAfProblem", () => {
 
   it("needs deterministic-med for addpath-tx-per-as", () => {
     const perAs = { [AFI]: af({ addpath_tx_per_as: true }) };
-    assert.deepEqual(bgpPeerAfProblem(perAs, { deterministicMed: false }), {
+    assert.deepEqual(bgpPeerAfProblem(perAs, { deterministicMed: false, ranges: RANGES }), {
       key: "form.addpathPerAsNeedsDeterministicMed",
       values: { afi: AFI },
     });
@@ -281,7 +314,7 @@ describe("bgpDeleteProblem", () => {
   it("names the VRFs whose BGP keeps the global instance", () => {
     assert.deepEqual(bgpDeleteProblem(["T-V", "T-W"], false), {
       key: "content.deleteBgp.dependentVrfs",
-      values: { vrfs: "T-V, T-W" },
+      lists: { vrfs: ["T-V", "T-W"] },
     });
     assert.equal(bgpDeleteProblem([], false), null);
     assert.equal(bgpDeleteProblem(undefined, false), null);
@@ -309,7 +342,7 @@ describe("deterministicMedOffProblem", () => {
   it("names every neighbor and peer-group that uses addpath-tx-per-as", () => {
     assert.deepEqual(deterministicMedOffProblem(config, true, false), {
       key: "content.params.deterministicMedInUse",
-      values: { peers: "192.0.2.1, PG" },
+      lists: { peers: ["192.0.2.1", "PG"] },
     });
   });
 
@@ -475,10 +508,13 @@ describe("interface neighbors in a peer group", () => {
 
 describe("remote-as words", () => {
   it("offers auto only where the device has it", () => {
-    assert.equal(remoteAsWordProblem("auto", true), null);
-    assert.equal(remoteAsWordProblem("auto", false), "remoteAsInvalidNoAuto");
-    assert.equal(remoteAsWordProblem("ebgp", true), "remoteAsInvalid");
-    for (const ok of ["", " external ", "internal", "65001"]) assert.equal(remoteAsWordProblem(ok, false), null, ok);
+    assert.deepEqual(remoteAsWords(WORDS, true), ["external", "internal", "auto"]);
+    assert.deepEqual(remoteAsWords(WORDS, false), WORDS);
+    assert.deepEqual(remoteAsWords(undefined, false), []);
+    assert.equal(remoteAsWordProblem("auto", remoteAsWords(WORDS, true)), null);
+    assert.equal(remoteAsWordProblem("auto", WORDS), "remoteAsInvalid");
+    assert.equal(remoteAsWordProblem("ebgp", remoteAsWords(WORDS, true)), "remoteAsInvalid");
+    for (const ok of ["", " external ", "internal", "65001"]) assert.equal(remoteAsWordProblem(ok, WORDS), null, ok);
   });
 });
 
@@ -489,5 +525,306 @@ describe("bgpPasswordProblem", () => {
     assert.equal(bgpPasswordProblem(MASKED_SECRET, MASKED_SECRET), null);
     assert.equal(bgpPasswordProblem("s3cret", null), null);
     assert.equal(bgpPasswordProblem("", null), null);
+  });
+});
+
+describe("bgpNeighborOps and bgpPeerGroupOps", () => {
+  const edit = (stored: Parameters<typeof neighbor>[0], next: Parameters<typeof neighbor>[0]) =>
+    bgpNeighborOps(neighbor(stored), bgpNeighborDraft(neighbor({ ...stored, ...next })));
+  const editGroup = (stored: Parameters<typeof peerGroup>[0], next: Parameters<typeof peerGroup>[0]) =>
+    bgpPeerGroupOps(peerGroup(stored), bgpPeerGroupDraft(peerGroup({ ...stored, ...next })));
+  const noAs = { asn: null, no_prepend: false, no_prepend_replace_as: false };
+
+  it("creates against nothing and sends nothing for an unchanged edit", () => {
+    assert.deepEqual(bgpNeighborOps(null, bgpNeighborDraft(neighbor())), [
+      { op: "set_neighbor", value: "192.0.2.1" },
+      { op: "set_neighbor_remote_as", value: "192.0.2.1,65002" },
+    ]);
+    assert.deepEqual(bgpPeerGroupOps(null, bgpPeerGroupDraft(peerGroup({ remote_as: null }))), [{ op: "set_peer_group", value: "PG" }]);
+    assert.deepEqual(bgpNeighborOps(NEIGHBOR_FULL, bgpNeighborDraft(NEIGHBOR_FULL)), []);
+    assert.deepEqual(bgpPeerGroupOps(PEER_GROUP_FULL, bgpPeerGroupDraft(PEER_GROUP_FULL)), []);
+  });
+
+  it("reads numbers as whole numbers: padding alone is no change, a new one loses its zeros (#2216)", () => {
+    const draft = bgpNeighborDraft(neighbor({ port: 179 }));
+    assert.deepEqual(bgpNeighborOps(neighbor({ port: 179 }), { ...draft, remote_as: " 065002 ", port: "0179" }), []);
+    assert.deepEqual(bgpNeighborOps(neighbor(), { ...draft, remote_as: "065003", port: "0180", local_as: "065010" }), [
+      { op: "set_neighbor_remote_as", value: "192.0.2.1,65003" },
+      { op: "set_neighbor_port", value: "192.0.2.1,180" },
+      { op: "set_neighbor_local_as", value: "192.0.2.1,65010" },
+    ]);
+    // A keyword stays as typed.
+    assert.deepEqual(bgpNeighborOps(neighbor(), { ...bgpNeighborDraft(neighbor()), remote_as: "external" }), [
+      { op: "set_neighbor_remote_as", value: "192.0.2.1,external" },
+    ]);
+  });
+
+  it("steps the local-as mode without replacing the tag, and replaces it for a new number (#1300)", () => {
+    const plain = { asn: "65010", no_prepend: false, no_prepend_replace_as: false };
+    const noPrepend = { asn: "65010", no_prepend: true, no_prepend_replace_as: false };
+    const replaceAs = { asn: "65010", no_prepend: true, no_prepend_replace_as: true };
+    const steps = (was: typeof plain, now: typeof plain) => edit({ local_as: was }, { local_as: now });
+    assert.deepEqual(steps(plain, noPrepend), [{ op: "set_neighbor_local_as_no_prepend", value: "192.0.2.1,65010" }]);
+    assert.deepEqual(steps(plain, replaceAs), [{ op: "set_neighbor_local_as_no_prepend_replace_as", value: "192.0.2.1,65010" }]);
+    assert.deepEqual(steps(noPrepend, replaceAs), [{ op: "set_neighbor_local_as_no_prepend_replace_as", value: "192.0.2.1,65010" }]);
+    assert.deepEqual(steps(replaceAs, noPrepend), [{ op: "delete_neighbor_local_as_no_prepend_replace_as", value: "192.0.2.1,65010" }]);
+    assert.deepEqual(steps(replaceAs, plain), [{ op: "delete_neighbor_local_as_no_prepend", value: "192.0.2.1,65010" }]);
+    assert.deepEqual(steps(noPrepend, plain), [{ op: "delete_neighbor_local_as_no_prepend", value: "192.0.2.1,65010" }]);
+    assert.deepEqual(steps(replaceAs, noAs), [{ op: "delete_neighbor_local_as", value: "192.0.2.1" }]);
+    // One local-as per peer: a new number is the delete and the new sets in one batch.
+    assert.deepEqual(editGroup({ local_as: plain }, { local_as: { ...replaceAs, asn: "65011" } }), [
+      { op: "delete_peer_group_local_as", value: "PG" },
+      { op: "set_peer_group_local_as", value: "PG,65011" },
+      { op: "set_peer_group_local_as_no_prepend_replace_as", value: "PG,65011" },
+    ]);
+    // A stored tag keeps its stored spelling in a child op.
+    assert.deepEqual(steps({ ...plain, asn: "065010" }, { ...noPrepend, asn: "065010" }), [
+      { op: "set_neighbor_local_as_no_prepend", value: "192.0.2.1,065010" },
+    ]);
+  });
+
+  it("replaces the role in one batch and steps strict (#1511)", () => {
+    assert.deepEqual(edit({}, { local_role: "customer", local_role_strict: true }), [
+      { op: "set_neighbor_local_role", value: "192.0.2.1,customer" },
+      { op: "set_neighbor_local_role_strict", value: "192.0.2.1,customer" },
+    ]);
+    assert.deepEqual(edit({ local_role: "customer" }, { local_role: "peer" }), [
+      { op: "delete_neighbor_local_role", value: "192.0.2.1" },
+      { op: "set_neighbor_local_role", value: "192.0.2.1,peer" },
+    ]);
+    assert.deepEqual(editGroup({ local_role: "customer" }, { local_role_strict: true }), [
+      { op: "set_peer_group_local_role_strict", value: "PG,customer" },
+    ]);
+    // Strict has no delete of its own: the tag is replaced.
+    assert.deepEqual(editGroup({ local_role: "customer", local_role_strict: true }, { local_role_strict: false }), [
+      { op: "delete_peer_group_local_role", value: "PG" },
+      { op: "set_peer_group_local_role", value: "PG,customer" },
+    ]);
+    assert.deepEqual(edit({ local_role: "customer", local_role_strict: true }, { local_role: null }), [
+      { op: "delete_neighbor_local_role", value: "192.0.2.1" },
+    ]);
+  });
+
+  it("clears treat-as-withdraw with the parent, or the leaf alone beside discard values (#1952)", () => {
+    const set = { configured: true, discard: [], treat_as_withdraw: 20 };
+    const none = { configured: false, discard: [], treat_as_withdraw: null };
+    assert.deepEqual(edit({}, { path_attribute: set }), [{ op: "set_neighbor_path_attribute_treat_as_withdraw", value: "192.0.2.1,20" }]);
+    assert.deepEqual(edit({ path_attribute: set }, { path_attribute: { ...set, treat_as_withdraw: 21 } }), [
+      { op: "set_neighbor_path_attribute_treat_as_withdraw", value: "192.0.2.1,21" },
+    ]);
+    assert.deepEqual(edit({ path_attribute: set }, { path_attribute: none }), [{ op: "delete_neighbor_path_attribute", value: "192.0.2.1" }]);
+    // A loaded bare parent is cleaned by the next save.
+    const bare = { configured: true, discard: [], treat_as_withdraw: null };
+    assert.deepEqual(bgpPeerGroupOps(peerGroup({ path_attribute: bare }), bgpPeerGroupDraft(peerGroup())), [
+      { op: "delete_peer_group_path_attribute", value: "PG" },
+    ]);
+    const discarding = { configured: true, discard: [5, 6], treat_as_withdraw: 20 };
+    const cleared = bgpNeighborOps(neighbor({ path_attribute: discarding }), {
+      ...bgpNeighborDraft(neighbor({ path_attribute: discarding })),
+      treat_as_withdraw: "",
+    });
+    assert.deepEqual(cleared, [{ op: "delete_neighbor_path_attribute_treat_as_withdraw", value: "192.0.2.1" }]);
+    // Discard values alone: no save touches the node.
+    const onlyDiscard = { configured: true, discard: [5], treat_as_withdraw: null };
+    assert.deepEqual(bgpNeighborOps(neighbor({ path_attribute: onlyDiscard }), bgpNeighborDraft(neighbor({ path_attribute: onlyDiscard }))), []);
+  });
+
+  it("sets source-interface on an address neighbor and clears it with the interface node", () => {
+    const sourced = { remote_as: null, peer_group: null, v6only: false, v6only_remote_as: null, v6only_peer_group: null, source_interface: "eth0" };
+    assert.deepEqual(edit({}, { interface: sourced }), [{ op: "set_neighbor_interface_source_interface", value: "192.0.2.1,eth0" }]);
+    assert.deepEqual(edit({ interface: sourced }, { interface: { ...sourced, source_interface: "eth1" } }), [
+      { op: "set_neighbor_interface_source_interface", value: "192.0.2.1,eth1" },
+    ]);
+    assert.deepEqual(edit({ interface: sourced }, { interface: null }), [{ op: "delete_neighbor_interface", value: "192.0.2.1" }]);
+    // An interface neighbor never sends it (the lab refuses it there).
+    const byInterface = neighbor({ address: "eth1", remote_as: null, interface: { ...sourced, source_interface: null, remote_as: "external" } });
+    const ops = bgpNeighborOps(byInterface, { ...bgpNeighborDraft(byInterface), source_interface: "eth0" });
+    assert.deepEqual(ops, []);
+  });
+
+  it("writes update-source by its kind and drops it for none (#1164)", () => {
+    const draft = bgpNeighborDraft(neighbor());
+    assert.equal(bgpNeighborDraft(neighbor({ update_source: "eth0" })).update_source_kind, "interface");
+    assert.equal(bgpNeighborDraft(neighbor({ update_source: "2001:db8::1" })).update_source_kind, "address");
+    assert.equal(draft.update_source_kind, "none");
+    assert.deepEqual(bgpNeighborOps(neighbor(), { ...draft, update_source_kind: "address", update_source: " 192.0.2.9 " }), [
+      { op: "set_neighbor_update_source", value: "192.0.2.1,192.0.2.9" },
+    ]);
+    const stored = neighbor({ update_source: "eth0" });
+    assert.deepEqual(bgpNeighborOps(stored, { ...bgpNeighborDraft(stored), update_source_kind: "none" }), [
+      { op: "delete_neighbor_update_source", value: "192.0.2.1" },
+    ]);
+  });
+
+  it("keeps a masked password and re-sets the kept timers after a cleared one", () => {
+    const stored = neighbor({ password: MASKED_SECRET, timers: { connect: 10, keepalive: 30, holdtime: 90 } });
+    assert.deepEqual(bgpNeighborOps(stored, bgpNeighborDraft(stored)), []);
+    assert.deepEqual(bgpNeighborOps(stored, { ...bgpNeighborDraft(stored), password: "", timers: { connect: "", keepalive: "30", holdtime: "91" } }), [
+      { op: "delete_neighbor_password", value: "192.0.2.1" },
+      { op: "delete_neighbor_timers", value: "192.0.2.1" },
+      { op: "set_neighbor_timers_keepalive", value: "192.0.2.1,30" },
+      { op: "set_neighbor_timers_holdtime", value: "192.0.2.1,91" },
+    ]);
+  });
+
+  it("clears one capability with its delete and the capability node with the last one (lab: the leaf delete leaves it bare)", () => {
+    const all = { dynamic: true, extended_nexthop: true, software_version: true };
+    const none = { dynamic: false, extended_nexthop: false, software_version: false };
+    assert.deepEqual(edit({ capability: all }, { capability: { ...all, dynamic: false } }), [
+      { op: "delete_neighbor_capability_dynamic", value: "192.0.2.1" },
+    ]);
+    assert.deepEqual(edit({ capability: all }, { capability: none }), [{ op: "delete_neighbor_capability", value: "192.0.2.1" }]);
+    assert.deepEqual(editGroup({ capability: { ...none, software_version: true } }, { capability: none }), [
+      { op: "delete_peer_group_capability", value: "PG" },
+    ]);
+    assert.deepEqual(editGroup({ capability: none }, { capability: { ...none, extended_nexthop: true } }), [
+      { op: "set_peer_group_capability_extended_nexthop", value: "PG" },
+    ]);
+  });
+
+  it("counts link-state into the address-family node: it keeps the node, and the last of the two out takes it", () => {
+    const one = { "ipv4-unicast": BLANK_PEER_AF };
+    for (const [kind, id, run] of [["neighbor", "192.0.2.1", edit], ["peer_group", "PG", editGroup]] as const) {
+      // The last family off beside a kept link-state: only the family goes.
+      assert.deepEqual(run({ address_families: one, link_state: true }, { address_families: {} }), [
+        { op: `delete_${kind}_af`, value: `${id},ipv4-unicast` },
+      ], kind);
+      // Link-state on and the last family off in one save: no container delete after the set.
+      assert.deepEqual(run({ address_families: one }, { address_families: {}, link_state: true }), [
+        { op: `set_${kind}_link_state`, value: id },
+        { op: `delete_${kind}_af`, value: `${id},ipv4-unicast` },
+      ], kind);
+      // Link-state off with no family left: the node goes, not the leaf.
+      assert.deepEqual(run({ link_state: true }, { link_state: false }), [{ op: `delete_${kind}_address_family`, value: id }], kind);
+      // Link-state off beside a kept family: its own delete.
+      assert.deepEqual(run({ address_families: one, link_state: true }, { link_state: false }), [
+        { op: `delete_${kind}_link_state`, value: id },
+      ], kind);
+      // Both off in one save: one op.
+      assert.deepEqual(run({ address_families: one, link_state: true }, { address_families: {}, link_state: false }), [
+        { op: `delete_${kind}_address_family`, value: id },
+      ], kind);
+      assert.deepEqual(run({}, { link_state: true }), [{ op: `set_${kind}_link_state`, value: id }], kind);
+    }
+  });
+
+  it("switches one address family off with its delete, and the last one with the address-family node", () => {
+    const two = { "ipv4-unicast": BLANK_PEER_AF, "ipv6-unicast": BLANK_PEER_AF };
+    assert.deepEqual(edit({ address_families: two }, { address_families: { "ipv6-unicast": BLANK_PEER_AF } }), [
+      { op: "delete_neighbor_af", value: "192.0.2.1,ipv4-unicast" },
+    ]);
+    assert.deepEqual(edit({ address_families: two }, { address_families: {} }), [{ op: "delete_neighbor_address_family", value: "192.0.2.1" }]);
+    assert.deepEqual(editGroup({ address_families: { "ipv4-unicast": BLANK_PEER_AF } }, { address_families: {} }), [
+      { op: "delete_peer_group_address_family", value: "PG" },
+    ]);
+    // A family with every leaf cleared stays switched on: the bare node is the switch.
+    const leaf = { ...BLANK_PEER_AF, nexthop_self: true };
+    assert.deepEqual(editGroup({ address_families: { "ipv4-unicast": leaf } }, { address_families: { "ipv4-unicast": BLANK_PEER_AF } }), [
+      { op: "delete_peer_group_af_nexthop_self", value: "PG,ipv4-unicast" },
+    ]);
+    // One swapped for another: the node keeps a family.
+    assert.deepEqual(editGroup({ address_families: { "ipv4-unicast": BLANK_PEER_AF } }, { address_families: { "ipv6-unicast": BLANK_PEER_AF } }), [
+      { op: "delete_peer_group_af", value: "PG,ipv4-unicast" },
+      { op: "set_peer_group_af", value: "PG,ipv6-unicast" },
+    ]);
+  });
+
+  it("deletes the BFD node when BFD is turned off and only changed leaves otherwise", () => {
+    const bfd = { enabled: true, check_control_plane_failure: true, profile: "P", strict: true, strict_hold_time: 30 };
+    assert.deepEqual(editGroup({ bfd }, { bfd: { ...bfd, enabled: false } }), [{ op: "delete_peer_group_bfd", value: "PG" }]);
+    assert.deepEqual(editGroup({ bfd }, { bfd: { ...bfd, profile: null, strict_hold_time: 31 } }), [
+      { op: "delete_peer_group_bfd_profile", value: "PG" },
+      { op: "set_peer_group_bfd_strict_hold_time", value: "PG,31" },
+    ]);
+  });
+});
+
+describe("bgpNeighborProblem and bgpPeerGroupProblem", () => {
+  const context = {
+    ranges: RANGES,
+    remoteAsWords: ["external", "internal"],
+    systemAs: "65000",
+    deterministicMed: false,
+    configuredAddresses: ["192.0.2.9", "2001:db8::1"],
+    peerGroupRemoteAs: {},
+    peerGroupMembers: {},
+  };
+  const draft = bgpNeighborDraft(neighbor());
+  const key = (patch: Partial<typeof draft>, stored: Parameters<typeof bgpNeighborProblem>[0] = null) =>
+    bgpNeighborProblem(stored, { ...draft, ...patch }, context)?.key ?? null;
+
+  it("accepts a plain neighbor and names a taken or malformed address", () => {
+    assert.equal(key({}), null);
+    assert.equal(key({ address: " " }), "neighborModal.addressRequired");
+    assert.equal(key({ address: "", by_interface: true }), "neighborModal.interfaceRequired");
+    assert.equal(key({ address: "192.0.2.300" }), "neighborModal.addressInvalid");
+    assert.equal(key({ address: "2001:DB8::1" }), "neighborModal.addressExists");
+    // An edit keeps its own address.
+    assert.equal(key({}, neighbor({ address: "192.0.2.9" })), null);
+  });
+
+  it("checks the remote-as, the update source and every range against the served bounds", () => {
+    assert.deepEqual(bgpNeighborProblem(null, { ...draft, remote_as: "auto" }, context), {
+      key: "form.remoteAsInvalid", values: { min: 1, max: 4294967294 }, lists: { words: ["external", "internal"] },
+    });
+    assert.equal(key({ remote_as: "auto" }, null), "form.remoteAsInvalid");
+    assert.equal(key({ update_source_kind: "interface", update_source: "" }), "form.updateSourceInterfaceRequired");
+    assert.deepEqual(bgpNeighborProblem(null, { ...draft, update_source_kind: "address", update_source: "192.0.2.01" }, context), {
+      key: "form.ipAddressInvalid", fieldKey: "form.updateSource",
+    });
+    assert.equal(key({ update_source_kind: "address", update_source: "2001:db8::2" }), null);
+    assert.deepEqual(bgpNeighborProblem(null, { ...draft, treat_as_withdraw: "256" }, context), {
+      key: "form.rangeInvalid", values: { min: 1, max: 255 }, fieldKey: "form.treatAsWithdraw",
+    });
+    assert.deepEqual(bgpNeighborProblem(null, { ...draft, remote_as: "4294967295" }, context), {
+      key: "form.rangeInvalid", values: { min: 1, max: 4294967294 }, fieldKey: "form.remoteAs",
+    });
+    assert.deepEqual(bgpNeighborProblem(null, { ...draft, timers: { connect: "", keepalive: "0", holdtime: "" } }, context), {
+      key: "form.rangeInvalid", values: { min: 1, max: 65535 }, fieldKey: "neighborModal.keepalive",
+    });
+    // A leaf whose switch is off is not read.
+    assert.equal(key({ bfd: { ...draft.bfd, strict_hold_time: "0" } }), null);
+    assert.equal(key({ bfd: { ...draft.bfd, enabled: true, strict: true, strict_hold_time: "0" } }), "form.rangeInvalid");
+  });
+
+  it("keeps the lab rules of local-as (#1300)", () => {
+    assert.equal(key({ local_as: "65002" }), "form.localAsIsRemoteAs");
+    assert.equal(key({ local_as: "065002" }), "form.localAsIsRemoteAs");
+    assert.equal(key({ local_as: "65000" }), "form.localAsIsSystemAs");
+    assert.equal(key({ local_as: "65010", remote_as: "internal" }), null);
+    assert.equal(key({ local_as: "65010" }), null);
+  });
+
+  it("checks a peer-group the same way", () => {
+    const groupContext = { ...context, configuredNames: ["PG"], members: [] };
+    const group = bgpPeerGroupDraft(peerGroup());
+    const groupKey = (patch: Partial<typeof group>, stored: Parameters<typeof bgpPeerGroupProblem>[0] = null) =>
+      bgpPeerGroupProblem(stored, { ...group, ...patch }, groupContext)?.key ?? null;
+    assert.equal(groupKey({ name: " " }), "peerGroupModal.nameRequired");
+    assert.equal(groupKey({}), "peerGroupModal.nameExists");
+    assert.equal(groupKey({}, peerGroup()), null);
+    assert.equal(groupKey({ name: "NEW", local_as: "65000" }), "form.localAsIsSystemAs");
+    assert.equal(groupKey({ name: "NEW", port: "65536" }), "form.rangeInvalid");
+    assert.equal(groupKey({ name: "NEW", password: MASKED_SECRET }), "form.passwordIsMask");
+  });
+});
+
+describe("delete guards", () => {
+  it("names every neighbor and peer-group that holds discard values (#1952)", () => {
+    const discard = { configured: true, discard: [5], treat_as_withdraw: null };
+    const config = {
+      neighbors: [neighbor(), neighbor({ address: "192.0.2.2", path_attribute: discard })],
+      peer_groups: [peerGroup({ path_attribute: discard }), peerGroup({ name: "QG" })],
+    };
+    assert.deepEqual(discardHolders(config), ["192.0.2.2", "PG"]);
+    assert.deepEqual(discardHolders({ neighbors: [neighbor()], peer_groups: [] }), []);
+  });
+
+  it("refuses to delete a peer-group a listen range names", () => {
+    const config = { listen: { limit: null, ranges: [{ prefix: "10.0.0.0/24", peer_group: "PG" }, { prefix: "10.1.0.0/24", peer_group: "QG" }] } };
+    assert.deepEqual(bgpPeerGroupDeleteProblem(config, "PG"), {
+      key: "deletePeerGroup.listenRangeInUse", values: { name: "PG", count: 1 }, lists: { ranges: ["10.0.0.0/24"] },
+    });
+    assert.equal(bgpPeerGroupDeleteProblem(config, "XG"), null);
   });
 });

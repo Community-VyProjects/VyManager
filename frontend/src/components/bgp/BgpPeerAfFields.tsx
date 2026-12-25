@@ -3,34 +3,29 @@
 import type { ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NamedListSelect } from "@/components/ui/named-list-select";
-import {
-  afiFamily,
-  ALLOWAS_IN_RANGE,
-  MAXIMUM_PREFIX_RANGE,
-  WEIGHT_RANGE,
-} from "@/lib/api/bgp-ranges";
-import type { BgpNeighborAddressFamilyConfig } from "@/lib/api/bgp";
-import type { NumberRange } from "@/lib/validators/number-range";
+import { NumberField } from "@/components/ui/number-field";
+import { afiFamily, bgpRange, type BgpRangeKey, type BgpRanges } from "@/lib/api/bgp-ranges";
+import type { BgpPeerAfDraft } from "@/lib/api/bgp-save-ops";
 
-/** Names the address-family pickers offer; prefix and access lists by IP family. */
+/** Names the address-family pickers offer; prefix lists by IP family. */
 export interface BgpPolicyNames {
   routeMaps: string[];
   prefixLists: { ipv4: string[]; ipv6: string[] };
-  accessLists: { ipv4: string[]; ipv6: string[] };
+  /** IPv4 access-list numbers: `distribute-list` names one for every address family (lab), never an access-list6. */
+  accessLists: string[];
   asPathLists: string[];
 }
 
 export const EMPTY_POLICY_NAMES: BgpPolicyNames = {
   routeMaps: [],
   prefixLists: { ipv4: [], ipv6: [] },
-  accessLists: { ipv4: [], ipv6: [] },
+  accessLists: [],
   asPathLists: [],
 };
 
-type AfConfig = BgpNeighborAddressFamilyConfig;
+type AfConfig = BgpPeerAfDraft;
 type BgpKey = Parameters<ReturnType<typeof useTranslations<"bgp">>>[0];
 type TextField = {
   [K in keyof AfConfig]: AfConfig[K] extends string | null ? K : never;
@@ -38,9 +33,7 @@ type TextField = {
 type FlagField = {
   [K in keyof AfConfig]: AfConfig[K] extends boolean ? K : never;
 }[keyof AfConfig];
-type NumberField = {
-  [K in keyof AfConfig]: AfConfig[K] extends number | null ? K : never;
-}[keyof AfConfig];
+type CountField = "allowas_in_number" | "maximum_prefix" | "maximum_prefix_out" | "weight";
 
 export interface BgpPeerAfFieldsProps {
   /** Element id prefix, unique per modal and family. */
@@ -50,6 +43,10 @@ export interface BgpPeerAfFieldsProps {
   /** Leaves of this family on the device (capabilities address_family_leaves). */
   leaves: readonly string[];
   names: BgpPolicyNames;
+  /** `capabilities.ranges`: the bounds each number shows as its placeholder. */
+  ranges: BgpRanges | null | undefined;
+  /** The modal is saving. */
+  disabled?: boolean;
   onChange: <K extends keyof AfConfig>(field: K, value: AfConfig[K]) => void;
 }
 
@@ -58,7 +55,7 @@ export interface BgpPeerAfFieldsProps {
  * same leaves, so both modals render this. Each control shows only when the
  * device has its leaf for the family.
  */
-export function BgpPeerAfFields({ idPrefix, afi, af, leaves, names, onChange }: BgpPeerAfFieldsProps) {
+export function BgpPeerAfFields({ idPrefix, afi, af, leaves, names, ranges, disabled, onChange }: BgpPeerAfFieldsProps) {
   const t = useTranslations("bgp");
   const has = (leaf: string) => leaves.includes(leaf);
   const family = afiFamily(afi);
@@ -71,6 +68,7 @@ export function BgpPeerAfFields({ idPrefix, afi, af, leaves, names, onChange }: 
         id={id(field)}
         value={af[field] ?? ""}
         names={list}
+        disabled={disabled}
         onValueChange={(v) => onChange(field, v || null)}
       />
     </div>
@@ -81,6 +79,7 @@ export function BgpPeerAfFields({ idPrefix, afi, af, leaves, names, onChange }: 
       <Checkbox
         id={id(field)}
         checked={af[field]}
+        disabled={disabled}
         onCheckedChange={(checked) => onChange(field, checked === true)}
       />
       <Label htmlFor={id(field)} className="cursor-pointer">
@@ -89,19 +88,15 @@ export function BgpPeerAfFields({ idPrefix, afi, af, leaves, names, onChange }: 
     </div>
   );
 
-  const count = (field: NumberField, labelKey: BgpKey, range: NumberRange, placeholderKey: BgpKey) => (
-    <div className="space-y-2">
-      <Label htmlFor={id(field)}>{t(labelKey)}</Label>
-      <Input
-        id={id(field)}
-        type="number"
-        value={af[field] != null ? String(af[field]) : ""}
-        onChange={(e) => onChange(field, e.target.value ? Number(e.target.value) : null)}
-        placeholder={t(placeholderKey)}
-        min={range.min}
-        max={range.max}
-      />
-    </div>
+  const count = (field: CountField, labelKey: BgpKey, rangeKey: BgpRangeKey) => (
+    <NumberField
+      id={id(field)}
+      label={t(labelKey)}
+      value={af[field] != null ? String(af[field]) : ""}
+      onChange={(value) => onChange(field, value)}
+      range={bgpRange(ranges, rangeKey)}
+      disabled={disabled}
+    />
   );
 
   const pair = (left: ReactNode, right: ReactNode) => (
@@ -127,8 +122,8 @@ export function BgpPeerAfFields({ idPrefix, afi, af, leaves, names, onChange }: 
         pick("filter_list_export", "peerAf.filterListExport", names.asPathLists),
       )}
       {has("distribute-list") && pair(
-        pick("distribute_list_import", "peerAf.distributeListImport", names.accessLists[family]),
-        pick("distribute_list_export", "peerAf.distributeListExport", names.accessLists[family]),
+        pick("distribute_list_import", "peerAf.distributeListImport", names.accessLists),
+        pick("distribute_list_export", "peerAf.distributeListExport", names.accessLists),
       )}
       {has("unsuppress-map") && pick("unsuppress_map", "peerAf.unsuppressMap", names.routeMaps)}
 
@@ -197,10 +192,10 @@ export function BgpPeerAfFields({ idPrefix, afi, af, leaves, names, onChange }: 
 
       {/* Counts */}
       <div className="grid grid-cols-2 gap-4">
-        {has("maximum-prefix") && count("maximum_prefix", "neighborModal.maximumPrefix", MAXIMUM_PREFIX_RANGE, "neighborModal.maxPrefixesPlaceholder")}
-        {has("maximum-prefix-out") && count("maximum_prefix_out", "neighborModal.maximumPrefixOut", MAXIMUM_PREFIX_RANGE, "neighborModal.maxPrefixesPlaceholder")}
-        {has("allowas-in") && count("allowas_in_number", "neighborModal.allowasIn", ALLOWAS_IN_RANGE, "neighborModal.count")}
-        {has("weight") && count("weight", "neighborModal.weight", WEIGHT_RANGE, "neighborModal.weight")}
+        {has("maximum-prefix") && count("maximum_prefix", "neighborModal.maximumPrefix", "maximum_prefix")}
+        {has("maximum-prefix-out") && count("maximum_prefix_out", "neighborModal.maximumPrefixOut", "maximum_prefix")}
+        {has("allowas-in") && count("allowas_in_number", "neighborModal.allowasIn", "allowas_in_number")}
+        {has("weight") && count("weight", "neighborModal.weight", "weight")}
       </div>
     </div>
   );

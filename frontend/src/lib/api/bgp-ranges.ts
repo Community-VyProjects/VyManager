@@ -1,29 +1,68 @@
-import { wholeText, type NumberRange } from "../validators/number-range";
+import { ANY_WHOLE, wholeText, type NumberRange } from "../validators/number-range";
 import { canonicalAddress, isIPAddress } from "../validators/ip-address";
 
-// Lab val_help bounds for BGP numeric leaves (the same on VyOS 1.4 and 1.5).
-export const EBGP_MULTIHOP_RANGE: NumberRange = { min: 1, max: 255 };
-export const TTL_SECURITY_RANGE: NumberRange = { min: 1, max: 254 };
-export const PORT_RANGE: NumberRange = { min: 1, max: 65535 };
-export const ADVERTISEMENT_INTERVAL_RANGE: NumberRange = { min: 0, max: 600 };
-export const CONNECT_TIMER_RANGE: NumberRange = { min: 0, max: 65535 };
-export const KEEPALIVE_RANGE: NumberRange = { min: 1, max: 65535 };
-export const HOLDTIME_RANGE: NumberRange = { min: 0, max: 65535 };
-export const BFD_HOLD_TIME_RANGE: NumberRange = { min: 1, max: 4294967295 };
-export const MAXIMUM_PREFIX_RANGE: NumberRange = { min: 1, max: 4294967295 };
-export const ALLOWAS_IN_RANGE: NumberRange = { min: 1, max: 10 };
-export const WEIGHT_RANGE: NumberRange = { min: 1, max: 65535 };
-export const ASN_RANGE: NumberRange = { min: 1, max: 4294967294 };
-export const REDISTRIBUTE_METRIC_RANGE: NumberRange = { min: 1, max: 4294967295 };
-export const BMP_MIN_RETRY_RANGE: NumberRange = { min: 100, max: 86400000 };
-export const BMP_MAX_RETRY_RANGE: NumberRange = { min: 100, max: 4294967295 };
-export const BMP_MIRROR_BUFFER_RANGE: NumberRange = { min: 0, max: 4294967294 };
-export const LOCAL_PREF_RANGE: NumberRange = { min: 0, max: 4294967295 };
-export const DISTANCE_RANGE: NumberRange = { min: 1, max: 255 };
-export const QUEUE_LIMIT_RANGE: NumberRange = { min: 1, max: 4294967295 };
-export const MAXIMUM_PATHS_RANGE: NumberRange = { min: 1, max: 256 };
-export const UPDATE_DELAY_ESTABLISH_WAIT_RANGE: NumberRange = { min: 1, max: 3600 };
-export const UPDATE_DELAY_MAX_DELAY_RANGE: NumberRange = { min: 0, max: 3600 };
+/** Keys of the builder RANGES table served in capabilities (`ranges`); the 1.5-only ones are absent on 1.4. */
+export type BgpRangeKey =
+  | "asn"
+  | "timers_keepalive"
+  | "timers_holdtime"
+  | "timers_connect"
+  | "default_local_pref"
+  | "minimum_holdtime"
+  | "conditional_advertisement_timer"
+  | "dampening_half_life"
+  | "dampening_max_suppress_time"
+  | "dampening_re_use"
+  | "dampening_start_suppress_time"
+  | "distance"
+  | "graceful_restart_stalepath_time"
+  | "tcp_keepalive_idle"
+  | "tcp_keepalive_interval"
+  | "tcp_keepalive_probes"
+  | "port"
+  | "ebgp_multihop"
+  | "advertisement_interval"
+  | "ttl_security_hops"
+  | "path_attribute"
+  | "allowas_in_number"
+  | "distribute_list"
+  | "maximum_prefix"
+  | "weight"
+  | "maximum_paths"
+  | "redistribute_metric"
+  | "redistribute_table"
+  | "label"
+  | "network_path_limit"
+  | "sid_index"
+  | "evi_limit"
+  | "vni"
+  | "listen_limit"
+  | "bmp_mirror_buffer_limit"
+  | "bmp_min_retry"
+  | "bmp_max_retry"
+  | "bfd_strict_hold_time"
+  | "input_queue_limit"
+  | "output_queue_limit"
+  | "update_delay_establish_wait"
+  | "update_delay_max_delay";
+
+/** `capabilities.ranges`: the bounds of every numeric leaf, as the backend checks them. */
+export type BgpRanges = Partial<Record<BgpRangeKey, NumberRange>>;
+
+/** The served bounds of a leaf; a key the device does not serve still takes a whole number only. */
+export function bgpRange(ranges: BgpRanges | null | undefined, key: BgpRangeKey): NumberRange {
+  return ranges?.[key] ?? ANY_WHOLE;
+}
+
+/** The served bounds of each field of a form, for `firstRangeProblem`. */
+export function bgpFieldRanges<F extends string>(
+  ranges: BgpRanges | null | undefined,
+  keys: Record<F, BgpRangeKey>,
+): Record<F, NumberRange> {
+  const out = {} as Record<F, NumberRange>;
+  for (const field of Object.keys(keys) as F[]) out[field] = bgpRange(ranges, keys[field]);
+  return out;
+}
 
 export type NeighborRangeField =
   | "ebgpMultihop"
@@ -35,110 +74,118 @@ export type NeighborRangeField =
   | "holdtime"
   | "bfdHoldTime"
   | "localAs"
-  | "remoteAs";
+  | "remoteAs"
+  | "treatAsWithdraw";
 
-export const NEIGHBOR_RANGES: Record<NeighborRangeField, NumberRange> = {
-  ebgpMultihop: EBGP_MULTIHOP_RANGE,
-  ttlSecurityHops: TTL_SECURITY_RANGE,
-  port: PORT_RANGE,
-  advertisementInterval: ADVERTISEMENT_INTERVAL_RANGE,
-  connect: CONNECT_TIMER_RANGE,
-  keepalive: KEEPALIVE_RANGE,
-  holdtime: HOLDTIME_RANGE,
-  bfdHoldTime: BFD_HOLD_TIME_RANGE,
-  localAs: ASN_RANGE,
-  remoteAs: ASN_RANGE,
+export const NEIGHBOR_RANGE_KEYS: Record<NeighborRangeField, BgpRangeKey> = {
+  ebgpMultihop: "ebgp_multihop",
+  ttlSecurityHops: "ttl_security_hops",
+  port: "port",
+  advertisementInterval: "advertisement_interval",
+  connect: "timers_connect",
+  keepalive: "timers_keepalive",
+  holdtime: "timers_holdtime",
+  bfdHoldTime: "bfd_strict_hold_time",
+  localAs: "asn",
+  remoteAs: "asn",
+  treatAsWithdraw: "path_attribute",
 };
 
-export type PeerGroupRangeField = "ebgpMultihop" | "port" | "ttlSecurityHops" | "bfdHoldTime" | "localAs" | "remoteAs";
+export type PeerGroupRangeField = Exclude<NeighborRangeField, "advertisementInterval" | "connect" | "keepalive" | "holdtime">;
 
-export const PEER_GROUP_RANGES: Record<PeerGroupRangeField, NumberRange> = {
-  ebgpMultihop: EBGP_MULTIHOP_RANGE,
-  port: PORT_RANGE,
-  ttlSecurityHops: TTL_SECURITY_RANGE,
-  bfdHoldTime: BFD_HOLD_TIME_RANGE,
-  localAs: ASN_RANGE,
-  remoteAs: ASN_RANGE,
+export const PEER_GROUP_RANGE_KEYS: Record<PeerGroupRangeField, BgpRangeKey> = {
+  ebgpMultihop: "ebgp_multihop",
+  ttlSecurityHops: "ttl_security_hops",
+  port: "port",
+  bfdHoldTime: "bfd_strict_hold_time",
+  localAs: "asn",
+  remoteAs: "asn",
+  treatAsWithdraw: "path_attribute",
 };
 
 export type OverviewRangeField = "systemAs" | "keepalive" | "holdtime";
 
-export const OVERVIEW_RANGES: Record<OverviewRangeField, NumberRange> = {
-  systemAs: ASN_RANGE,
-  keepalive: KEEPALIVE_RANGE,
-  holdtime: HOLDTIME_RANGE,
+export const OVERVIEW_RANGE_KEYS: Record<OverviewRangeField, BgpRangeKey> = {
+  systemAs: "asn",
+  keepalive: "timers_keepalive",
+  holdtime: "timers_holdtime",
 };
 
 export type BmpTargetRangeField = "port" | "minRetry" | "maxRetry";
 
-export const BMP_TARGET_RANGES: Record<BmpTargetRangeField, NumberRange> = {
-  port: PORT_RANGE,
-  minRetry: BMP_MIN_RETRY_RANGE,
-  maxRetry: BMP_MAX_RETRY_RANGE,
+export const BMP_TARGET_RANGE_KEYS: Record<BmpTargetRangeField, BgpRangeKey> = {
+  port: "port",
+  minRetry: "bmp_min_retry",
+  maxRetry: "bmp_max_retry",
 };
 
 export type ParametersRangeField =
   | "defaultLocalPref"
+  | "minimumHoldtime"
   | "inputQueueLimit"
   | "outputQueueLimit"
   | "updateDelayEstablishWait"
   | "updateDelayMaxDelay"
   | "distanceExternal"
   | "distanceInternal"
-  | "distanceLocal";
+  | "distanceLocal"
+  | "stalepathTime"
+  | "conditionalAdvertisementTimer"
+  | "tcpKeepaliveIdle"
+  | "tcpKeepaliveInterval"
+  | "tcpKeepaliveProbes"
+  | "dampeningHalfLife"
+  | "dampeningReUse"
+  | "dampeningStartSuppressTime"
+  | "dampeningMaxSuppressTime"
+  | "confederationIdentifier";
 
-export const PARAMETERS_RANGES: Record<ParametersRangeField, NumberRange> = {
-  defaultLocalPref: LOCAL_PREF_RANGE,
-  inputQueueLimit: QUEUE_LIMIT_RANGE,
-  outputQueueLimit: QUEUE_LIMIT_RANGE,
-  updateDelayEstablishWait: UPDATE_DELAY_ESTABLISH_WAIT_RANGE,
-  updateDelayMaxDelay: UPDATE_DELAY_MAX_DELAY_RANGE,
-  distanceExternal: DISTANCE_RANGE,
-  distanceInternal: DISTANCE_RANGE,
-  distanceLocal: DISTANCE_RANGE,
+export const PARAMETERS_RANGE_KEYS: Record<ParametersRangeField, BgpRangeKey> = {
+  defaultLocalPref: "default_local_pref",
+  minimumHoldtime: "minimum_holdtime",
+  inputQueueLimit: "input_queue_limit",
+  outputQueueLimit: "output_queue_limit",
+  updateDelayEstablishWait: "update_delay_establish_wait",
+  updateDelayMaxDelay: "update_delay_max_delay",
+  distanceExternal: "distance",
+  distanceInternal: "distance",
+  distanceLocal: "distance",
+  stalepathTime: "graceful_restart_stalepath_time",
+  conditionalAdvertisementTimer: "conditional_advertisement_timer",
+  tcpKeepaliveIdle: "tcp_keepalive_idle",
+  tcpKeepaliveInterval: "tcp_keepalive_interval",
+  tcpKeepaliveProbes: "tcp_keepalive_probes",
+  dampeningHalfLife: "dampening_half_life",
+  dampeningReUse: "dampening_re_use",
+  dampeningStartSuppressTime: "dampening_start_suppress_time",
+  dampeningMaxSuppressTime: "dampening_max_suppress_time",
+  confederationIdentifier: "asn",
 };
 
-/** Text of an optional numeric value, for a range check ("" when unset). */
-export function numberText(value: number | string | null | undefined): string {
-  return value == null ? "" : String(value);
-}
-
-/** Lab verify rules across parameter leaves, as a `content.params.*` message key. */
-export function parametersProblem(values: {
-  distanceExternal: number | null | undefined;
-  distanceInternal: number | null | undefined;
-  distanceLocal: number | null | undefined;
-  updateDelayEstablishWait: number | null | undefined;
-  updateDelayMaxDelay: number | null | undefined;
-}): "distanceIncomplete" | "updateDelayNeedsMaxDelay" | "updateDelayEstablishTooLarge" | null {
-  const distances = [values.distanceExternal, values.distanceInternal, values.distanceLocal];
-  const setCount = distances.filter((d) => d != null).length;
-  if (setCount > 0 && setCount < distances.length) return "distanceIncomplete";
-  const establish = values.updateDelayEstablishWait;
-  const maxDelay = values.updateDelayMaxDelay;
-  if (establish != null && maxDelay == null) return "updateDelayNeedsMaxDelay";
-  if (establish != null && maxDelay != null && establish > maxDelay) return "updateDelayEstablishTooLarge";
-  return null;
-}
-
-/** Remote-as text to range-check: a number is an ASN; a keyword (the list differs by version) is left to the lab. */
+/** Remote-as text to range-check: a number is an ASN; a keyword is checked by `remoteAsWordProblem`. */
 export function remoteAsNumber(value: string): string {
-  return /^\d+$/.test(value.trim()) ? value : "";
+  const text = wholeText(value);
+  return /^\d+$/.test(text) ? text : "";
 }
 
-/** Words a remote-as takes besides a number; `auto` only where the device has it (1.5). */
-export function remoteAsWords(remoteAsAuto: boolean): string[] {
-  return remoteAsAuto ? ["external", "internal", "auto"] : ["external", "internal"];
+/**
+ * Words a remote-as takes besides a number: the served keywords, with `auto`
+ * where the device has it (`features.remote_as_auto`).
+ */
+export function remoteAsWords(values: readonly string[] | null | undefined, remoteAsAuto: boolean): string[] {
+  const words = [...(values || [])];
+  if (remoteAsAuto && !words.includes("auto")) words.push("auto");
+  return words;
 }
 
 /** A neighbor or peer-group remote-as that is neither a number nor one of the device's words. */
 export function remoteAsWordProblem(
   value: string,
-  remoteAsAuto: boolean,
-): "remoteAsInvalid" | "remoteAsInvalidNoAuto" | null {
+  words: readonly string[],
+): "remoteAsInvalid" | null {
   const text = value.trim();
-  if (!text || /^\d+$/.test(text) || remoteAsWords(remoteAsAuto).includes(text)) return null;
-  return remoteAsAuto ? "remoteAsInvalid" : "remoteAsInvalidNoAuto";
+  if (!text || /^\d+$/.test(text) || words.includes(text)) return null;
+  return "remoteAsInvalid";
 }
 
 export type PeerProblem =
@@ -296,11 +343,11 @@ export function afiFamily(afi: string): "ipv4" | "ipv6" {
 
 export type NeighborAfRangeField = "maximumPrefix" | "maximumPrefixOut" | "allowasIn" | "weight";
 
-export const NEIGHBOR_AF_RANGES: Record<NeighborAfRangeField, NumberRange> = {
-  maximumPrefix: MAXIMUM_PREFIX_RANGE,
-  maximumPrefixOut: MAXIMUM_PREFIX_RANGE,
-  allowasIn: ALLOWAS_IN_RANGE,
-  weight: WEIGHT_RANGE,
+export const NEIGHBOR_AF_RANGE_KEYS: Record<NeighborAfRangeField, BgpRangeKey> = {
+  maximumPrefix: "maximum_prefix",
+  maximumPrefixOut: "maximum_prefix",
+  allowasIn: "allowas_in_number",
+  weight: "weight",
 };
 
 export function sameNeighborAddress(a: string, b: string): boolean {

@@ -36,8 +36,9 @@ def test_every_neighbor_af_op_has_a_peer_group_twin():
 def test_peer_group_af_op_is_the_neighbor_path_under_the_peer_group(version, name):
     afi = "ipv6-unicast"
     arity = BgpBatchBuilder.__dict__[name].__code__.co_argcount - 1
-    neighbor_args = ["192.0.2.1", afi, "V"][:arity]
-    group_args = ["PG", afi, "V"][:arity]
+    # "10" is inside the range of every numeric AF leaf and a valid list name.
+    neighbor_args = ["192.0.2.1", afi, "10"][:arity]
+    group_args = ["PG", afi, "10"][:arity]
     expected = getattr(BgpBatchBuilder(version), name)(*neighbor_args).get_operations()
     twin = name.replace("_neighbor_af_", "_peer_group_af_")
     built = getattr(BgpBatchBuilder(version), twin)(*group_args).get_operations()
@@ -134,11 +135,11 @@ def test_parse_interface_neighbor_and_new_af_leaves(version):
     eth1, eth2, eth3 = (by_address[name].interface for name in ("eth1", "eth2", "eth3"))
     assert eth1 is not None and eth2 is not None and eth3 is not None
     assert eth1.model_dump() == {
-        "remote_as": "external", "peer_group": None,
+        "remote_as": "external", "peer_group": None, "source_interface": None,
         "v6only": True, "v6only_remote_as": None, "v6only_peer_group": "PG",
     }
     assert eth2.model_dump() == {
-        "remote_as": None, "peer_group": "PG",
+        "remote_as": None, "peer_group": "PG", "source_interface": None,
         "v6only": False, "v6only_remote_as": None, "v6only_peer_group": None,
     }
     assert eth3.v6only is True
@@ -206,8 +207,15 @@ def test_dependent_vrfs_empty_without_vrf_bgp(tree):
 
 def test_vrf_bgp_read_has_no_dependent_vrfs():
     from vyos_mappers.vrf.config_parse import parse_bgp_summary
-    summary = parse_bgp_summary(_vrf_tree()["vrf"]["name"]["T-W"]["protocols"], get_bgp_mapper("1.5"))
+    summary = parse_bgp_summary(
+        _vrf_tree()["vrf"]["name"]["T-W"]["protocols"], get_bgp_mapper("1.5"),
+        {"srv6": {"locator": {"LOC2": {}, "LOC1": {}}}},
+        {"dummy": {"dum0": {"address": ["192.0.2.9/32", "2001:db8::9/128"]}}},
+    )
     assert summary["config"]["dependent_vrfs"] == []
+    # The pick lists below a VRF are the router's (global trees).
+    assert summary["config"]["srv6_locator_names"] == ["LOC1", "LOC2"]
+    assert summary["config"]["local_addresses"] == ["192.0.2.9", "2001:db8::9"]
 
 
 @pytest.mark.parametrize("getter", [

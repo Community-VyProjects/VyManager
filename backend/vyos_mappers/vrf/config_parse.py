@@ -13,6 +13,7 @@ from vyos_mappers.bgp.bgp import BgpMapper
 from vyos_mappers.dhcp_server.dhcp_server import DHCPServerMapper
 from vyos_mappers.dhcpv6_server.dhcpv6_server import DHCPv6ServerMapper
 from vyos_mappers.failover.failover import FailoverMapper
+from vyos_mappers.interface_nodes import interface_nodes
 from vyos_mappers.isis.isis import IsisMapper
 from vyos_mappers.ospf.ospf import OspfMapper
 from vyos_mappers.ospfv3.ospfv3 import Ospfv3Mapper
@@ -90,30 +91,17 @@ def parse_config(mapper, full_config: Dict[str, Any]) -> Dict[str, Any]:
             isis_mapper,
             bgp_mapper,
             segment_routing,
+            full_config.get("interfaces"),
         ),
     }
 
 
 def _vrf_bindings(interfaces_config: Any) -> Iterator[Tuple[str, str, Tuple[str, ...]]]:
     """Each interface or sub-interface in a VRF: the VRF, its kernel name and its config path."""
-
-    def visit(name: str, path: Tuple[str, ...], node: Any) -> Iterator[Tuple[str, str, Tuple[str, ...]]]:
-        if not isinstance(node, dict):
-            return
+    for name, path, node in interface_nodes(interfaces_config):
         vrf = node.get("vrf")
         if isinstance(vrf, str):
             yield vrf, name, path
-        for key in ("vif", "vif-s", "vif-c"):
-            children = node.get(key)
-            if isinstance(children, dict):
-                for child, child_node in children.items():
-                    yield from visit(f"{name}.{child}", (*path, key, child), child_node)
-
-    if isinstance(interfaces_config, dict):
-        for kind, entries in interfaces_config.items():
-            if isinstance(entries, dict):
-                for name, node in entries.items():
-                    yield from visit(name, ("interfaces", kind, name), node)
 
 
 def parse_vrf_members(interfaces_config: Any) -> Dict[str, List[str]]:
@@ -281,19 +269,25 @@ def parse_isis_summary(
     }
 
 
-def parse_bgp_summary(protocols_config: dict, bgp_mapper: BgpMapper) -> Dict[str, Any]:
+def parse_bgp_summary(
+    protocols_config: dict, bgp_mapper: BgpMapper, segment_routing: Any, interfaces: Any
+) -> Dict[str, Any]:
     """BGP under ``vrf name <vrf> protocols bgp``.
 
     The tree is the global ``protocols bgp`` tree, so the global read model
     parses it (secrets masked there). ``configured`` is key membership, and
-    an unconfigured VRF returns the same shape.
+    an unconfigured VRF returns the same shape. The SRv6 locator and
+    update-source pick lists are the router's, so the global segment-routing
+    and interfaces trees go in with it.
     """
     configured = "bgp" in protocols_config
-    scoped = {"bgp": protocols_config["bgp"] or {}} if configured else {}
+    scoped: Dict[str, Any] = {"segment-routing": segment_routing}
+    if configured:
+        scoped["bgp"] = protocols_config["bgp"] or {}
     return {
         "configured": configured,
         "raw_config": masked_raw("bgp", protocols_config["bgp"] or {}) if configured else None,
-        "config": bgp_mapper.parse_config({"protocols": scoped}),
+        "config": bgp_mapper.parse_config({"protocols": scoped, "interfaces": interfaces}),
     }
 
 
@@ -379,6 +373,7 @@ def parse_vrf_instances(
     isis_mapper: IsisMapper,
     bgp_mapper: BgpMapper,
     segment_routing: Any,
+    interfaces: Any,
 ) -> List[Dict[str, Any]]:
     """Parse VRF instance configurations."""
     instances = []
@@ -407,7 +402,9 @@ def parse_vrf_instances(
         isis = parse_isis_summary(
             protocols_config if isinstance(protocols_config, dict) else {}, isis_mapper, segment_routing
         )
-        bgp = parse_bgp_summary(protocols_config if isinstance(protocols_config, dict) else {}, bgp_mapper)
+        bgp = parse_bgp_summary(
+            protocols_config if isinstance(protocols_config, dict) else {}, bgp_mapper, segment_routing, interfaces
+        )
 
         dhcp = parse_dhcp_config(service_config, dhcp_mapper) if isinstance(service_config, dict) else None
         dhcpv6 = parse_dhcpv6_config(service_config, dhcpv6_mapper) if isinstance(service_config, dict) else None

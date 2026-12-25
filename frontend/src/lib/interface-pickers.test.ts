@@ -20,7 +20,6 @@ const ALLOWED_FILES = new Set([
 // English strings that name an interface without being a text-field example.
 const ALLOWED_MESSAGES = new Set([
   "appsCatalog.json:apps.ntopng.fields.interface.description", // help text under the picker
-  "bgp.json:form.updateSourcePlaceholder", // update-source is an address or an interface
 ]);
 
 const INTERFACE_EXAMPLE = /\beth\d/;
