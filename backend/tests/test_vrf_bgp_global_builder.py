@@ -16,6 +16,7 @@ import pytest
 
 from routers.bgp.bgp import BgpConfig
 from routers.vrf.vrf import VrfConfig
+from tests.test_bgp_builder_paths import CASES, MORE_CASES, ONLY_15
 from vyos_builders.bgp.bgp_batch_builder import BgpBatchBuilder
 from vyos_builders.vrf.vrf_batch_builder import VrfBatchBuilder
 from vyos_builders.vrf.vrf_protocol import ArityError, vrf_protocol_capabilities
@@ -56,6 +57,11 @@ REDISTRIBUTE_TABLE_SETS = [
 ]
 
 
+#: Lab-valid args per op from the global golden rows, so each op builds its
+#: path below the VRF instead of only matching the global rejection.
+GOLDEN_ARGS = {name: list(args) for name, args, _op, _path in reversed(CASES + MORE_CASES + ONLY_15)}
+
+
 def _ops():
     """(name, sample args) of every set/delete op the global builder has."""
     rows = []
@@ -63,7 +69,7 @@ def _ops():
         if name.split("_", 1)[0] not in ("set", "delete"):
             continue
         params = [p for p in inspect.signature(method).parameters if p != "self"]
-        rows.append((name, [SAMPLES.get(p, f"A{i}") for i, p in enumerate(params)]))
+        rows.append((name, GOLDEN_ARGS.get(name) or [SAMPLES.get(p, f"A{i}") for i, p in enumerate(params)]))
     return rows
 
 
@@ -127,6 +133,64 @@ def test_queue_limits_are_refused_below_a_vrf(version, name):
 def test_advertise_all_vni_set_is_refused_below_a_vrf(version):
     with pytest.raises(ValueError, match=r"^bgp l2vpn-evpn-advertise-all-vni is not supported in a VRF$") as error:
         _run_vrf(version, "set_af_l2vpn_evpn_advertise_all_vni", [])
+    assert not isinstance(error.value, ArityError)
+
+
+#: Ops of issue #1919: every leaf is in the VRF template tree on both labs.
+NEW_OPS = [
+    ("set_af_l2vpn_evpn_advertise_pip", ["192.0.2.91"], "address-family l2vpn-evpn advertise-pip 192.0.2.91"),
+    ("delete_af_l2vpn_evpn_advertise_pip", [], "address-family l2vpn-evpn advertise-pip"),
+    ("set_af_l2vpn_evpn_advertise_ipv6_unicast_route_map", ["T-RM"],
+     "address-family l2vpn-evpn advertise ipv6 unicast route-map T-RM"),
+    ("set_af_l2vpn_evpn_default_originate_ipv4", [], "address-family l2vpn-evpn default-originate ipv4"),
+    ("set_af_l2vpn_evpn_route_target_both", ["65010:1"], "address-family l2vpn-evpn route-target both 65010:1"),
+    ("set_af_l2vpn_evpn_flooding_head_end_replication", [], "address-family l2vpn-evpn flooding head-end-replication"),
+    ("set_af_l2vpn_evpn_mac_vrf_soo", ["65010:1"], "address-family l2vpn-evpn mac-vrf soo 65010:1"),
+    ("set_af_l2vpn_evpn_ead_es_frag_evi_limit", ["1000"], "address-family l2vpn-evpn ead-es-frag evi-limit 1000"),
+    ("set_af_l2vpn_evpn_vni", ["100"], "address-family l2vpn-evpn vni 100"),
+    ("set_af_l2vpn_evpn_vni_advertise_svi_ip", ["100"], "address-family l2vpn-evpn vni 100 advertise-svi-ip"),
+    ("delete_af_l2vpn_evpn_vni_route_target_import", ["100", "65010:1"],
+     "address-family l2vpn-evpn vni 100 route-target import 65010:1"),
+    ("delete_af_l2vpn_evpn", [], "address-family l2vpn-evpn"),
+    ("set_af_local_install_interface", ["ipv4-flowspec", "dum91"],
+     "address-family ipv4-flowspec local-install interface dum91"),
+    ("set_af_network_path_limit", ["ipv6-unicast", "2001:db8::/48", "5"],
+     "address-family ipv6-unicast network 2001:db8::/48 path-limit 5"),
+    ("set_peer_group_path_attribute_discard", ["T-PG", "10"], "peer-group T-PG path-attribute discard 10"),
+    ("delete_peer_group_path_attribute_treat_as_withdraw", ["T-PG"], "peer-group T-PG path-attribute treat-as-withdraw"),
+    ("set_neighbor_local_as_no_prepend", ["192.0.2.1", "65010"], "neighbor 192.0.2.1 local-as 65010 no-prepend"),
+    ("delete_peer_group_local_as_no_prepend_replace_as", ["T-PG", "65010"],
+     "peer-group T-PG local-as 65010 no-prepend replace-as"),
+    ("set_neighbor_interface_source_interface", ["dum91", "dum92"], "neighbor dum91 interface source-interface dum92"),
+    ("set_neighbor_local_role_strict", ["192.0.2.1", "rs-server"], "neighbor 192.0.2.1 local-role rs-server strict"),
+    ("set_bmp_target_monitor", ["T1", "ipv6-unicast", "post-policy"], "bmp target T1 monitor ipv6-unicast post-policy"),
+]
+
+
+@pytest.mark.parametrize("version", VERSIONS)
+@pytest.mark.parametrize("name, args, path", NEW_OPS, ids=[row[0] for row in NEW_OPS])
+def test_new_ops_resolve_below_a_vrf(version, name, args, path):
+    (operation,) = _run_vrf(version, name, args)
+    assert operation == {"op": name.split("_", 1)[0], "path": PREFIX + ["protocols", "bgp"] + path.split(" ")}
+
+
+@pytest.mark.parametrize("version", VERSIONS)
+@pytest.mark.parametrize("name, args, message", [
+    ("set_af_l2vpn_evpn_vni", ["16777216"], "vni must be a number from 1 to 16777215"),
+    ("set_af_l2vpn_evpn_ead_es_frag_evi_limit", ["0"], "evi-limit must be a number from 1 to 1000"),
+    ("set_af_l2vpn_evpn_advertise_pip", ["192.0.2.091"], "advertise-pip must be an IPv4 address"),
+    ("set_neighbor_local_role", ["192.0.2.1", "transit"], "local-role transit is not supported on this device"),
+    ("set_bmp_target_monitor", ["T1", "ipv4-vpn", "pre-policy"],
+     "BMP monitor address-family ipv4-vpn is not supported on this device"),
+    ("set_peer_group_path_attribute_discard", ["T-PG", "256"], "path-attribute must be a number from 1 to 255"),
+    ("set_af_local_install_interface", ["ipv4-unicast", "dum91"],
+     "local-install is not supported for address-family ipv4-unicast on this device"),
+])
+def test_value_checks_answer_below_a_vrf(version, name, args, message):
+    """The mapper's ValueError (a 400 in the VRF batch route), not an arity error."""
+    with pytest.raises(ValueError) as error:
+        _run_vrf(version, name, args)
+    assert str(error.value) == message
     assert not isinstance(error.value, ArityError)
 
 

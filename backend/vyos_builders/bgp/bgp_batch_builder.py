@@ -584,6 +584,18 @@ class BgpBatchBuilder(BatchBuilder):
     def set_neighbor_local_as_no_prepend_replace_as(self, neighbor: str, asn: str) -> "BgpBatchBuilder":
         return self.add_set(self.m.get_neighbor_local_as_no_prepend_replace_as(neighbor, asn))
 
+    def set_neighbor_local_as_no_prepend(self, neighbor: str, asn: str) -> "BgpBatchBuilder":
+        """Set ``neighbor <x> local-as <asn> no-prepend``."""
+        return self.add_set(self.m.get_neighbor_local_as_no_prepend(neighbor, asn))
+
+    def delete_neighbor_local_as_no_prepend(self, neighbor: str, asn: str) -> "BgpBatchBuilder":
+        """Delete ``local-as <asn> no-prepend`` (and replace-as below it); the local-as stays."""
+        return self.add_delete(self.m.get_neighbor_local_as_no_prepend(neighbor, asn))
+
+    def delete_neighbor_local_as_no_prepend_replace_as(self, neighbor: str, asn: str) -> "BgpBatchBuilder":
+        """Delete ``local-as <asn> no-prepend replace-as``; no-prepend stays."""
+        return self.add_delete(self.m.get_neighbor_local_as_no_prepend_replace_as(neighbor, asn))
+
     def delete_neighbor_local_as(self, neighbor: str) -> "BgpBatchBuilder":
         return self.add_delete(self.m.get_neighbor_local_as_delete(neighbor))
 
@@ -630,6 +642,14 @@ class BgpBatchBuilder(BatchBuilder):
     def set_neighbor_interface_v6only_peer_group(self, neighbor: str, value: str) -> "BgpBatchBuilder":
         return self.add_set(self.m.get_neighbor_interface_v6only_peer_group(neighbor, value))
 
+    def set_neighbor_interface_source_interface(self, neighbor: str, value: str) -> "BgpBatchBuilder":
+        """Set ``neighbor <x> interface source-interface``."""
+        return self.add_set(self.m.get_neighbor_interface_source_interface(neighbor, value))
+
+    def delete_neighbor_interface_source_interface(self, neighbor: str) -> "BgpBatchBuilder":
+        """Delete ``neighbor <x> interface source-interface``."""
+        return self.add_delete(self.m.get_neighbor_interface_source_interface_delete(neighbor))
+
     def delete_neighbor_interface(self, neighbor: str) -> "BgpBatchBuilder":
         return self.add_delete(self.m.get_neighbor_interface_delete(neighbor))
 
@@ -652,8 +672,16 @@ class BgpBatchBuilder(BatchBuilder):
     def set_neighbor_path_attribute_discard(self, neighbor: str, value: str) -> "BgpBatchBuilder":
         return self.add_set(self.m.get_neighbor_path_attribute_discard(neighbor, value))
 
+    def delete_neighbor_path_attribute_discard(self, neighbor: str, value: str) -> "BgpBatchBuilder":
+        """Delete one ``neighbor <x> path-attribute discard`` value."""
+        return self.add_delete(self.m.get_neighbor_path_attribute_discard_delete(neighbor, value))
+
     def set_neighbor_path_attribute_treat_as_withdraw(self, neighbor: str, value: str) -> "BgpBatchBuilder":
         return self.add_set(self.m.get_neighbor_path_attribute_treat_as_withdraw(neighbor, value))
+
+    def delete_neighbor_path_attribute_treat_as_withdraw(self, neighbor: str) -> "BgpBatchBuilder":
+        """Delete ``neighbor <x> path-attribute treat-as-withdraw``."""
+        return self.add_delete(self.m.get_neighbor_path_attribute_treat_as_withdraw_delete(neighbor))
 
     def delete_neighbor_path_attribute(self, neighbor: str) -> "BgpBatchBuilder":
         return self.add_delete(self.m.get_neighbor_path_attribute_delete(neighbor))
@@ -1067,6 +1095,18 @@ class BgpBatchBuilder(BatchBuilder):
     def set_peer_group_local_as_no_prepend_replace_as(self, name: str, asn: str) -> "BgpBatchBuilder":
         return self.add_set(self.m.get_peer_group_local_as_no_prepend_replace_as(name, asn))
 
+    def set_peer_group_local_as_no_prepend(self, name: str, asn: str) -> "BgpBatchBuilder":
+        """Set ``peer-group <x> local-as <asn> no-prepend``."""
+        return self.add_set(self.m.get_peer_group_local_as_no_prepend(name, asn))
+
+    def delete_peer_group_local_as_no_prepend(self, name: str, asn: str) -> "BgpBatchBuilder":
+        """Delete ``local-as <asn> no-prepend`` (and replace-as below it); the local-as stays."""
+        return self.add_delete(self.m.get_peer_group_local_as_no_prepend(name, asn))
+
+    def delete_peer_group_local_as_no_prepend_replace_as(self, name: str, asn: str) -> "BgpBatchBuilder":
+        """Delete ``local-as <asn> no-prepend replace-as``; no-prepend stays."""
+        return self.add_delete(self.m.get_peer_group_local_as_no_prepend_replace_as(name, asn))
+
     def delete_peer_group_local_as(self, name: str) -> "BgpBatchBuilder":
         return self.add_delete(self.m.get_peer_group_local_as_delete(name))
 
@@ -1084,6 +1124,27 @@ class BgpBatchBuilder(BatchBuilder):
 
     def delete_peer_group_ttl_security(self, name: str) -> "BgpBatchBuilder":
         return self.add_delete(self.m.get_peer_group_ttl_security_delete(name))
+
+    # Peer-group path-attribute
+    def set_peer_group_path_attribute_discard(self, name: str, value: str) -> "BgpBatchBuilder":
+        """Add one ``peer-group <x> path-attribute discard`` value."""
+        return self.add_set(self.m.get_peer_group_path_attribute_discard(name, value))
+
+    def delete_peer_group_path_attribute_discard(self, name: str, value: str) -> "BgpBatchBuilder":
+        """Delete one ``peer-group <x> path-attribute discard`` value."""
+        return self.add_delete(self.m.get_peer_group_path_attribute_discard_delete(name, value))
+
+    def set_peer_group_path_attribute_treat_as_withdraw(self, name: str, value: str) -> "BgpBatchBuilder":
+        """Set ``peer-group <x> path-attribute treat-as-withdraw``."""
+        return self.add_set(self.m.get_peer_group_path_attribute_treat_as_withdraw(name, value))
+
+    def delete_peer_group_path_attribute_treat_as_withdraw(self, name: str) -> "BgpBatchBuilder":
+        """Delete ``peer-group <x> path-attribute treat-as-withdraw``."""
+        return self.add_delete(self.m.get_peer_group_path_attribute_treat_as_withdraw_delete(name))
+
+    def delete_peer_group_path_attribute(self, name: str) -> "BgpBatchBuilder":
+        """Delete the ``peer-group <x> path-attribute`` node."""
+        return self.add_delete(self.m.get_peer_group_path_attribute_delete(name))
 
     # ========================================================================
     # Peer-Group Address-Family Operations
@@ -1337,7 +1398,7 @@ class BgpBatchBuilder(BatchBuilder):
     # Global Address-Family Operations
     # ========================================================================
 
-    # Network
+    # L2VPN EVPN
     def set_af_l2vpn_evpn_advertise_all_vni(self) -> "BgpBatchBuilder":
         return self.add_set(self.m.get_af_l2vpn_evpn_flag("advertise-all-vni"))
 
@@ -1349,12 +1410,6 @@ class BgpBatchBuilder(BatchBuilder):
 
     def delete_af_l2vpn_evpn_advertise_default_gw(self) -> "BgpBatchBuilder":
         return self.add_delete(self.m.get_af_l2vpn_evpn_flag("advertise-default-gw"))
-
-    def set_af_l2vpn_evpn_advertise_pip(self) -> "BgpBatchBuilder":
-        return self.add_set(self.m.get_af_l2vpn_evpn_flag("advertise-pip"))
-
-    def delete_af_l2vpn_evpn_advertise_pip(self) -> "BgpBatchBuilder":
-        return self.add_delete(self.m.get_af_l2vpn_evpn_flag("advertise-pip"))
 
     def set_af_l2vpn_evpn_advertise_svi_ip(self) -> "BgpBatchBuilder":
         return self.add_set(self.m.get_af_l2vpn_evpn_flag("advertise-svi-ip"))
@@ -1380,6 +1435,235 @@ class BgpBatchBuilder(BatchBuilder):
     def delete_af_l2vpn_evpn_disable_ead_evi_tx(self) -> "BgpBatchBuilder":
         return self.add_delete(self.m.get_af_l2vpn_evpn_flag("disable-ead-evi-tx"))
 
+    def set_af_l2vpn_evpn_advertise_pip(self, value: str) -> "BgpBatchBuilder":
+        """Set ``address-family l2vpn-evpn advertise-pip <ipv4>``."""
+        return self.add_set(self.m.get_af_l2vpn_evpn_advertise_pip(value))
+
+    def delete_af_l2vpn_evpn_advertise_pip(self) -> "BgpBatchBuilder":
+        """Delete ``address-family l2vpn-evpn advertise-pip``."""
+        return self.add_delete(self.m.get_af_l2vpn_evpn_advertise_pip_delete())
+
+    def set_af_l2vpn_evpn_advertise_ipv4_unicast(self) -> "BgpBatchBuilder":
+        """Set ``address-family l2vpn-evpn advertise ipv4 unicast``."""
+        return self.add_set(self.m.get_af_l2vpn_evpn_advertise_ipv4_unicast())
+
+    def delete_af_l2vpn_evpn_advertise_ipv4_unicast(self) -> "BgpBatchBuilder":
+        """Delete ``address-family l2vpn-evpn advertise ipv4 unicast``."""
+        return self.add_delete(self.m.get_af_l2vpn_evpn_advertise_ipv4_unicast())
+
+    def set_af_l2vpn_evpn_advertise_ipv4_unicast_route_map(self, value: str) -> "BgpBatchBuilder":
+        """Set ``address-family l2vpn-evpn advertise ipv4 unicast route-map``."""
+        return self.add_set(self.m.get_af_l2vpn_evpn_advertise_ipv4_unicast_route_map(value))
+
+    def delete_af_l2vpn_evpn_advertise_ipv4_unicast_route_map(self) -> "BgpBatchBuilder":
+        """Delete ``address-family l2vpn-evpn advertise ipv4 unicast route-map``."""
+        return self.add_delete(self.m.get_af_l2vpn_evpn_advertise_ipv4_unicast_route_map_delete())
+
+    def delete_af_l2vpn_evpn_advertise_ipv4(self) -> "BgpBatchBuilder":
+        """Delete the ``address-family l2vpn-evpn advertise ipv4`` node."""
+        return self.add_delete(self.m.get_af_l2vpn_evpn_advertise_ipv4_delete())
+
+    def set_af_l2vpn_evpn_advertise_ipv6_unicast(self) -> "BgpBatchBuilder":
+        """Set ``address-family l2vpn-evpn advertise ipv6 unicast``."""
+        return self.add_set(self.m.get_af_l2vpn_evpn_advertise_ipv6_unicast())
+
+    def delete_af_l2vpn_evpn_advertise_ipv6_unicast(self) -> "BgpBatchBuilder":
+        """Delete ``address-family l2vpn-evpn advertise ipv6 unicast``."""
+        return self.add_delete(self.m.get_af_l2vpn_evpn_advertise_ipv6_unicast())
+
+    def set_af_l2vpn_evpn_advertise_ipv6_unicast_route_map(self, value: str) -> "BgpBatchBuilder":
+        """Set ``address-family l2vpn-evpn advertise ipv6 unicast route-map``."""
+        return self.add_set(self.m.get_af_l2vpn_evpn_advertise_ipv6_unicast_route_map(value))
+
+    def delete_af_l2vpn_evpn_advertise_ipv6_unicast_route_map(self) -> "BgpBatchBuilder":
+        """Delete ``address-family l2vpn-evpn advertise ipv6 unicast route-map``."""
+        return self.add_delete(self.m.get_af_l2vpn_evpn_advertise_ipv6_unicast_route_map_delete())
+
+    def delete_af_l2vpn_evpn_advertise_ipv6(self) -> "BgpBatchBuilder":
+        """Delete the ``address-family l2vpn-evpn advertise ipv6`` node."""
+        return self.add_delete(self.m.get_af_l2vpn_evpn_advertise_ipv6_delete())
+
+    def delete_af_l2vpn_evpn_advertise(self) -> "BgpBatchBuilder":
+        """Delete the ``address-family l2vpn-evpn advertise`` node."""
+        return self.add_delete(self.m.get_af_l2vpn_evpn_advertise_delete())
+
+    def set_af_l2vpn_evpn_default_originate_ipv4(self) -> "BgpBatchBuilder":
+        """Set ``address-family l2vpn-evpn default-originate ipv4``."""
+        return self.add_set(self.m.get_af_l2vpn_evpn_default_originate_ipv4())
+
+    def delete_af_l2vpn_evpn_default_originate_ipv4(self) -> "BgpBatchBuilder":
+        """Delete ``address-family l2vpn-evpn default-originate ipv4``."""
+        return self.add_delete(self.m.get_af_l2vpn_evpn_default_originate_ipv4())
+
+    def set_af_l2vpn_evpn_default_originate_ipv6(self) -> "BgpBatchBuilder":
+        """Set ``address-family l2vpn-evpn default-originate ipv6``."""
+        return self.add_set(self.m.get_af_l2vpn_evpn_default_originate_ipv6())
+
+    def delete_af_l2vpn_evpn_default_originate_ipv6(self) -> "BgpBatchBuilder":
+        """Delete ``address-family l2vpn-evpn default-originate ipv6``."""
+        return self.add_delete(self.m.get_af_l2vpn_evpn_default_originate_ipv6())
+
+    def delete_af_l2vpn_evpn_default_originate(self) -> "BgpBatchBuilder":
+        """Delete the ``address-family l2vpn-evpn default-originate`` node."""
+        return self.add_delete(self.m.get_af_l2vpn_evpn_default_originate_delete())
+
+    def set_af_l2vpn_evpn_rd(self, value: str) -> "BgpBatchBuilder":
+        """Set ``address-family l2vpn-evpn rd``."""
+        return self.add_set(self.m.get_af_l2vpn_evpn_rd(value))
+
+    def delete_af_l2vpn_evpn_rd(self) -> "BgpBatchBuilder":
+        """Delete ``address-family l2vpn-evpn rd``."""
+        return self.add_delete(self.m.get_af_l2vpn_evpn_rd_delete())
+
+    def set_af_l2vpn_evpn_route_target_both(self, value: str) -> "BgpBatchBuilder":
+        """Add one ``address-family l2vpn-evpn route-target both`` value."""
+        return self.add_set(self.m.get_af_l2vpn_evpn_route_target_both(value))
+
+    def delete_af_l2vpn_evpn_route_target_both(self, value: str) -> "BgpBatchBuilder":
+        """Delete one ``address-family l2vpn-evpn route-target both`` value."""
+        return self.add_delete(self.m.get_af_l2vpn_evpn_route_target_both(value))
+
+    def set_af_l2vpn_evpn_route_target_import(self, value: str) -> "BgpBatchBuilder":
+        """Add one ``address-family l2vpn-evpn route-target import`` value."""
+        return self.add_set(self.m.get_af_l2vpn_evpn_route_target_import(value))
+
+    def delete_af_l2vpn_evpn_route_target_import(self, value: str) -> "BgpBatchBuilder":
+        """Delete one ``address-family l2vpn-evpn route-target import`` value."""
+        return self.add_delete(self.m.get_af_l2vpn_evpn_route_target_import(value))
+
+    def set_af_l2vpn_evpn_route_target_export(self, value: str) -> "BgpBatchBuilder":
+        """Add one ``address-family l2vpn-evpn route-target export`` value."""
+        return self.add_set(self.m.get_af_l2vpn_evpn_route_target_export(value))
+
+    def delete_af_l2vpn_evpn_route_target_export(self, value: str) -> "BgpBatchBuilder":
+        """Delete one ``address-family l2vpn-evpn route-target export`` value."""
+        return self.add_delete(self.m.get_af_l2vpn_evpn_route_target_export(value))
+
+    def delete_af_l2vpn_evpn_route_target(self) -> "BgpBatchBuilder":
+        """Delete the ``address-family l2vpn-evpn route-target`` node."""
+        return self.add_delete(self.m.get_af_l2vpn_evpn_route_target_delete())
+
+    def set_af_l2vpn_evpn_flooding_disable(self) -> "BgpBatchBuilder":
+        """Set ``address-family l2vpn-evpn flooding disable``."""
+        return self.add_set(self.m.get_af_l2vpn_evpn_flooding_disable())
+
+    def delete_af_l2vpn_evpn_flooding_disable(self) -> "BgpBatchBuilder":
+        """Delete ``address-family l2vpn-evpn flooding disable``."""
+        return self.add_delete(self.m.get_af_l2vpn_evpn_flooding_disable())
+
+    def set_af_l2vpn_evpn_flooding_head_end_replication(self) -> "BgpBatchBuilder":
+        """Set ``address-family l2vpn-evpn flooding head-end-replication``."""
+        return self.add_set(self.m.get_af_l2vpn_evpn_flooding_head_end_replication())
+
+    def delete_af_l2vpn_evpn_flooding_head_end_replication(self) -> "BgpBatchBuilder":
+        """Delete ``address-family l2vpn-evpn flooding head-end-replication``."""
+        return self.add_delete(self.m.get_af_l2vpn_evpn_flooding_head_end_replication())
+
+    def delete_af_l2vpn_evpn_flooding(self) -> "BgpBatchBuilder":
+        """Delete the ``address-family l2vpn-evpn flooding`` node."""
+        return self.add_delete(self.m.get_af_l2vpn_evpn_flooding_delete())
+
+    def set_af_l2vpn_evpn_mac_vrf_soo(self, value: str) -> "BgpBatchBuilder":
+        """Set ``address-family l2vpn-evpn mac-vrf soo``."""
+        return self.add_set(self.m.get_af_l2vpn_evpn_mac_vrf_soo(value))
+
+    def delete_af_l2vpn_evpn_mac_vrf_soo(self) -> "BgpBatchBuilder":
+        """Delete ``address-family l2vpn-evpn mac-vrf soo``."""
+        return self.add_delete(self.m.get_af_l2vpn_evpn_mac_vrf_soo_delete())
+
+    def delete_af_l2vpn_evpn_mac_vrf(self) -> "BgpBatchBuilder":
+        """Delete the ``address-family l2vpn-evpn mac-vrf`` node."""
+        return self.add_delete(self.m.get_af_l2vpn_evpn_mac_vrf_delete())
+
+    def set_af_l2vpn_evpn_ead_es_frag_evi_limit(self, value: str) -> "BgpBatchBuilder":
+        """Set ``address-family l2vpn-evpn ead-es-frag evi-limit``."""
+        return self.add_set(self.m.get_af_l2vpn_evpn_ead_es_frag_evi_limit(value))
+
+    def delete_af_l2vpn_evpn_ead_es_frag_evi_limit(self) -> "BgpBatchBuilder":
+        """Delete ``address-family l2vpn-evpn ead-es-frag evi-limit``."""
+        return self.add_delete(self.m.get_af_l2vpn_evpn_ead_es_frag_evi_limit_delete())
+
+    def delete_af_l2vpn_evpn_ead_es_frag(self) -> "BgpBatchBuilder":
+        """Delete the ``address-family l2vpn-evpn ead-es-frag`` node."""
+        return self.add_delete(self.m.get_af_l2vpn_evpn_ead_es_frag_delete())
+
+    def set_af_l2vpn_evpn_ead_es_route_target_export(self, value: str) -> "BgpBatchBuilder":
+        """Add one ``address-family l2vpn-evpn ead-es-route-target export`` value."""
+        return self.add_set(self.m.get_af_l2vpn_evpn_ead_es_route_target_export(value))
+
+    def delete_af_l2vpn_evpn_ead_es_route_target_export(self, value: str) -> "BgpBatchBuilder":
+        """Delete one ``address-family l2vpn-evpn ead-es-route-target export`` value."""
+        return self.add_delete(self.m.get_af_l2vpn_evpn_ead_es_route_target_export(value))
+
+    def delete_af_l2vpn_evpn_ead_es_route_target(self) -> "BgpBatchBuilder":
+        """Delete the ``address-family l2vpn-evpn ead-es-route-target`` node."""
+        return self.add_delete(self.m.get_af_l2vpn_evpn_ead_es_route_target_delete())
+
+    def set_af_l2vpn_evpn_vni(self, vni: str) -> "BgpBatchBuilder":
+        """Create ``address-family l2vpn-evpn vni <vni>``."""
+        return self.add_set(self.m.get_af_l2vpn_evpn_vni(vni))
+
+    def delete_af_l2vpn_evpn_vni(self, vni: str) -> "BgpBatchBuilder":
+        """Delete ``address-family l2vpn-evpn vni <vni>``."""
+        return self.add_delete(self.m.get_af_l2vpn_evpn_vni_delete(vni))
+
+    def set_af_l2vpn_evpn_vni_advertise_default_gw(self, vni: str) -> "BgpBatchBuilder":
+        """Set ``address-family l2vpn-evpn vni <vni> advertise-default-gw``."""
+        return self.add_set(self.m.get_af_l2vpn_evpn_vni_flag(vni, "advertise-default-gw"))
+
+    def delete_af_l2vpn_evpn_vni_advertise_default_gw(self, vni: str) -> "BgpBatchBuilder":
+        """Delete ``address-family l2vpn-evpn vni <vni> advertise-default-gw``."""
+        return self.add_delete(self.m.get_af_l2vpn_evpn_vni_flag(vni, "advertise-default-gw"))
+
+    def set_af_l2vpn_evpn_vni_advertise_svi_ip(self, vni: str) -> "BgpBatchBuilder":
+        """Set ``address-family l2vpn-evpn vni <vni> advertise-svi-ip``."""
+        return self.add_set(self.m.get_af_l2vpn_evpn_vni_flag(vni, "advertise-svi-ip"))
+
+    def delete_af_l2vpn_evpn_vni_advertise_svi_ip(self, vni: str) -> "BgpBatchBuilder":
+        """Delete ``address-family l2vpn-evpn vni <vni> advertise-svi-ip``."""
+        return self.add_delete(self.m.get_af_l2vpn_evpn_vni_flag(vni, "advertise-svi-ip"))
+
+    def set_af_l2vpn_evpn_vni_rd(self, vni: str, value: str) -> "BgpBatchBuilder":
+        """Set ``address-family l2vpn-evpn vni <vni> rd``."""
+        return self.add_set(self.m.get_af_l2vpn_evpn_vni_rd(vni, value))
+
+    def delete_af_l2vpn_evpn_vni_rd(self, vni: str) -> "BgpBatchBuilder":
+        """Delete ``address-family l2vpn-evpn vni <vni> rd``."""
+        return self.add_delete(self.m.get_af_l2vpn_evpn_vni_rd_delete(vni))
+
+    def set_af_l2vpn_evpn_vni_route_target_both(self, vni: str, value: str) -> "BgpBatchBuilder":
+        """Add one ``address-family l2vpn-evpn vni <vni> route-target both`` value."""
+        return self.add_set(self.m.get_af_l2vpn_evpn_vni_route_target_both(vni, value))
+
+    def delete_af_l2vpn_evpn_vni_route_target_both(self, vni: str, value: str) -> "BgpBatchBuilder":
+        """Delete one ``address-family l2vpn-evpn vni <vni> route-target both`` value."""
+        return self.add_delete(self.m.get_af_l2vpn_evpn_vni_route_target_both(vni, value))
+
+    def set_af_l2vpn_evpn_vni_route_target_import(self, vni: str, value: str) -> "BgpBatchBuilder":
+        """Add one ``address-family l2vpn-evpn vni <vni> route-target import`` value."""
+        return self.add_set(self.m.get_af_l2vpn_evpn_vni_route_target_import(vni, value))
+
+    def delete_af_l2vpn_evpn_vni_route_target_import(self, vni: str, value: str) -> "BgpBatchBuilder":
+        """Delete one ``address-family l2vpn-evpn vni <vni> route-target import`` value."""
+        return self.add_delete(self.m.get_af_l2vpn_evpn_vni_route_target_import(vni, value))
+
+    def set_af_l2vpn_evpn_vni_route_target_export(self, vni: str, value: str) -> "BgpBatchBuilder":
+        """Add one ``address-family l2vpn-evpn vni <vni> route-target export`` value."""
+        return self.add_set(self.m.get_af_l2vpn_evpn_vni_route_target_export(vni, value))
+
+    def delete_af_l2vpn_evpn_vni_route_target_export(self, vni: str, value: str) -> "BgpBatchBuilder":
+        """Delete one ``address-family l2vpn-evpn vni <vni> route-target export`` value."""
+        return self.add_delete(self.m.get_af_l2vpn_evpn_vni_route_target_export(vni, value))
+
+    def delete_af_l2vpn_evpn_vni_route_target(self, vni: str) -> "BgpBatchBuilder":
+        """Delete the ``address-family l2vpn-evpn vni <vni> route-target`` node."""
+        return self.add_delete(self.m.get_af_l2vpn_evpn_vni_route_target_delete(vni))
+
+    def delete_af_l2vpn_evpn(self) -> "BgpBatchBuilder":
+        """Delete the whole ``address-family l2vpn-evpn`` node."""
+        return self.add_delete(self.m.get_af_l2vpn_evpn())
+
+    # Network
     def set_af_network(self, afi: str, prefix: str) -> "BgpBatchBuilder":
         return self.add_set(self.m.get_af_network(afi, prefix))
 
@@ -1391,6 +1675,14 @@ class BgpBatchBuilder(BatchBuilder):
 
     def delete_af_network_backdoor(self, afi: str, prefix: str) -> "BgpBatchBuilder":
         return self.add_delete(self.m.get_af_network_backdoor(afi, prefix))
+
+    def set_af_network_path_limit(self, afi: str, prefix: str, value: str) -> "BgpBatchBuilder":
+        """Set ``address-family <afi> network <prefix> path-limit``."""
+        return self.add_set(self.m.get_af_network_path_limit(afi, prefix, value))
+
+    def delete_af_network_path_limit(self, afi: str, prefix: str) -> "BgpBatchBuilder":
+        """Delete ``address-family <afi> network <prefix> path-limit``."""
+        return self.add_delete(self.m.get_af_network_path_limit_delete(afi, prefix))
 
     def set_af_network_label(self, afi: str, prefix: str, value: str) -> "BgpBatchBuilder":
         return self.add_set(self.m.get_af_network_label(afi, prefix, value))
@@ -1579,6 +1871,19 @@ class BgpBatchBuilder(BatchBuilder):
     def delete_af_distance(self, afi: str) -> "BgpBatchBuilder":
         return self.add_delete(self.m.get_af_distance_delete(afi))
 
+    # Flowspec
+    def set_af_local_install_interface(self, afi: str, value: str) -> "BgpBatchBuilder":
+        """Add one ``address-family <afi> local-install interface``."""
+        return self.add_set(self.m.get_af_local_install_interface(afi, value))
+
+    def delete_af_local_install_interface(self, afi: str, value: str) -> "BgpBatchBuilder":
+        """Delete one ``address-family <afi> local-install interface``."""
+        return self.add_delete(self.m.get_af_local_install_interface_delete(afi, value))
+
+    def delete_af_local_install(self, afi: str) -> "BgpBatchBuilder":
+        """Delete the ``address-family <afi> local-install`` node."""
+        return self.add_delete(self.m.get_af_local_install_delete(afi))
+
     # ========================================================================
     # Listen (Dynamic Neighbors)
     # ========================================================================
@@ -1713,6 +2018,7 @@ class BgpBatchBuilder(BatchBuilder):
                     "supported": True,
                     "description": "BGP Monitoring Protocol",
                     "monitor_policies": sorted(self.m.bmp_monitor_policies()),
+                    "monitor_afis": self.m.bmp_monitor_afis(),
                     "source_interface": "bmp source-interface" in nodes,
                 },
                 "srv6": {
@@ -1722,11 +2028,13 @@ class BgpBatchBuilder(BatchBuilder):
                 "local_role": {
                     "supported": True,
                     "description": "RFC 9234 BGP role (customer/peer/provider)",
+                    "values": self.m.local_roles(),
                 },
                 "path_attribute": {
                     "supported": True,
                     "description": "Path attribute filtering (discard/treat-as-withdraw)",
                 },
+                "path_attribute_discard": {"supported": self.m.path_attribute_discard_safe()},
                 "redistribute": {
                     "supported": True,
                     "description": "Route redistribution per address family",
@@ -1739,6 +2047,22 @@ class BgpBatchBuilder(BatchBuilder):
                     "supported": bool(self.m.l2vpn_evpn_control_flags()),
                     "flags": sorted(self.m.l2vpn_evpn_control_flags()),
                     "description": "L2VPN EVPN address-family control flags",
+                },
+                "l2vpn_evpn_vni_flags": {
+                    "supported": bool(self.m.l2vpn_evpn_vni_flags()),
+                    "flags": sorted(self.m.l2vpn_evpn_vni_flags()),
+                },
+                "remote_as": {
+                    "supported": True,
+                    "values": self.m.remote_as_keywords(),
+                },
+                "label_vpn_export": {
+                    "supported": True,
+                    "values": self.m.export_keywords(),
+                },
+                "sid_export": {
+                    "supported": True,
+                    "values": self.m.export_keywords(),
                 },
                 "neighbor_link_state": {"supported": "neighbor link-state" in nodes},
                 "peer_group_link_state": {"supported": "peer-group link-state" in nodes},
@@ -1773,6 +2097,7 @@ class BgpBatchBuilder(BatchBuilder):
                     "supported": "advertise-all-vni" in self.m.l2vpn_evpn_control_flags(),
                 },
             },
+            "ranges": self.m.ranges(),
             "redistribute_table_afis": sorted(self.m.redistribute_table_afis()),
             "maximum_paths_afis": sorted(self.m.maximum_paths_afis()),
             "address_family_types": {

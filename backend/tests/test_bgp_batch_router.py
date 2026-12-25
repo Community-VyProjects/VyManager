@@ -138,6 +138,72 @@ def test_batch_missing_leaf_on_version_is_400(client):
     assert executed == []
 
 
+@pytest.mark.parametrize("operation, detail", [
+    ({"op": "set_neighbor_local_role", "value": "192.0.2.1,transit"},
+     "local-role transit is not supported on this device"),
+    ({"op": "set_peer_group_local_role_strict", "value": "PG91,transit"},
+     "local-role transit is not supported on this device"),
+    ({"op": "set_bmp_target_monitor", "value": "T1,ipv4-multicast,pre-policy"},
+     "BMP monitor address-family ipv4-multicast is not supported on this device"),
+    ({"op": "delete_bmp_target_monitor", "value": "T1,l2vpn-evpn,pre-policy"},
+     "BMP monitor address-family l2vpn-evpn is not supported on this device"),
+    ({"op": "set_af_l2vpn_evpn_vni", "value": "16777216"}, "vni must be a number from 1 to 16777215"),
+    ({"op": "set_af_l2vpn_evpn_vni_rd", "value": "0,65010:1"}, "vni must be a number from 1 to 16777215"),
+    ({"op": "set_af_l2vpn_evpn_ead_es_frag_evi_limit", "value": "1001"},
+     "evi-limit must be a number from 1 to 1000"),
+    ({"op": "set_peer_group_path_attribute_discard", "value": "PG91,256"},
+     "path-attribute must be a number from 1 to 255"),
+    ({"op": "set_neighbor_path_attribute_treat_as_withdraw", "value": "192.0.2.1,0"},
+     "path-attribute must be a number from 1 to 255"),
+    ({"op": "set_af_l2vpn_evpn_advertise_pip", "value": "192.0.2.091"}, "advertise-pip must be an IPv4 address"),
+    ({"op": "set_af_l2vpn_evpn_rd", "value": "65010:1 65010:2"},
+     "rd must not be empty or contain whitespace or control characters"),
+    ({"op": "set_af_local_install_interface", "value": "ipv4-flowspec,dum 91"},
+     "local-install interface must be an interface name"),
+    ({"op": "set_neighbor_interface_source_interface", "value": "dum91,dum'92"},
+     "source-interface must be an interface name"),
+    ({"op": "set_af_network_path_limit", "value": "ipv6-unicast,2001:db8::/48,256"},
+     "network-path-limit must be a number from 0 to 255"),
+    ({"op": "set_af_network_path_limit", "value": "ipv4-unicast,198.51.100.0/24,5"},
+     "network path-limit is not supported for address-family ipv4-unicast on this device"),
+    ({"op": "set_listen_limit", "value": "5001"}, "listen-limit must be a number from 1 to 5000"),
+])
+def test_batch_value_the_device_refuses_is_400(client, operation, detail):
+    """A value check on the mapper answers 400 before anything is committed."""
+    test_client, executed = client
+    resp = _post(test_client, [{"op": "set_system_as", "value": "65000"}, operation])
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["detail"] == detail
+    assert executed == []
+
+
+def test_batch_new_ops_reach_the_device_paths(client):
+    test_client, executed = client
+    evpn = BASE + ["address-family", "l2vpn-evpn"]
+    resp = _post(test_client, [
+        {"op": "set_af_l2vpn_evpn_advertise_pip", "value": "192.0.2.91"},
+        {"op": "set_af_l2vpn_evpn_vni_route_target_both", "value": "100,65010:1"},
+        {"op": "set_af_l2vpn_evpn_advertise_ipv4_unicast"},
+        {"op": "delete_af_l2vpn_evpn_advertise_pip"},
+        {"op": "set_neighbor_local_as_no_prepend", "value": "192.0.2.1,65010"},
+        {"op": "delete_neighbor_local_as_no_prepend_replace_as", "value": "192.0.2.1,65010"},
+        {"op": "delete_peer_group_path_attribute_discard", "value": "PG91,10"},
+        {"op": "set_neighbor_interface_source_interface", "value": "dum91,dum92"},
+    ])
+    assert resp.status_code == 200, resp.text
+    neighbor = BASE + ["neighbor", "192.0.2.1"]
+    assert executed == [[
+        {"op": "set", "path": evpn + ["advertise-pip", "192.0.2.91"]},
+        {"op": "set", "path": evpn + ["vni", "100", "route-target", "both", "65010:1"]},
+        {"op": "set", "path": evpn + ["advertise", "ipv4", "unicast"]},
+        {"op": "delete", "path": evpn + ["advertise-pip"]},
+        {"op": "set", "path": neighbor + ["local-as", "65010", "no-prepend"]},
+        {"op": "delete", "path": neighbor + ["local-as", "65010", "no-prepend", "replace-as"]},
+        {"op": "delete", "path": BASE + ["peer-group", "PG91", "path-attribute", "discard", "10"]},
+        {"op": "set", "path": BASE + ["neighbor", "dum91", "interface", "source-interface", "dum92"]},
+    ]]
+
+
 def test_batch_failed_commit_returns_error_without_data(client, commit):
     test_client, executed = client
     commit.update(status=400, error="Commit failed")

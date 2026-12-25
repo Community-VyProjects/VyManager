@@ -61,6 +61,7 @@ def parse_config(mapper, full_config: Dict[str, Any]) -> Dict[str, Any]:
         ),
         "listen": parse_listen(bgp_config.get("listen", {})),
         "bmp": parse_bmp(bgp_config.get("bmp", {})),
+        "interfaces": parse_interfaces(bgp_config.get("interface", {})),
         "srv6_locator": srv6.get("locator") if srv6 else None,
         "sid_vpn_per_vrf_export": _deep_get(
             bgp_config, "sid", "vpn", "per-vrf", "export"
@@ -82,6 +83,14 @@ def parse_dependent_vrfs(full_config: Dict[str, Any]) -> List[str]:
         name for name, vrf in names.items()
         if isinstance(vrf, dict) and isinstance(vrf.get("protocols"), dict) and "bgp" in vrf["protocols"]
     )
+
+
+def parse_interfaces(raw: dict) -> List[Dict[str, Any]]:
+    """``interface <if>``: the MPLS forwarding interfaces."""
+    return [
+        {"name": name, "mpls_forwarding": "forwarding" in _dict(_dict(config).get("mpls"))}
+        for name, config in _dict(raw).items()
+    ]
 
 
 def parse_timers(raw: dict) -> Dict[str, Any]:
@@ -116,6 +125,7 @@ def parse_parameters(raw: dict) -> Dict[str, Any]:
     distance_raw = (
         raw.get("distance", {}).get("global", {}) if raw.get("distance") else {}
     )
+    distance_prefix_raw = _dict(_dict(raw.get("distance")).get("prefix"))
     tcp_raw = raw.get("tcp-keepalive", {}) or {}
     gr_raw = raw.get("graceful-restart", {}) or {}
 
@@ -174,6 +184,10 @@ def parse_parameters(raw: dict) -> Dict[str, Any]:
             "internal": _safe_int(distance_raw.get("internal")) if distance_raw else None,
             "local": _safe_int(distance_raw.get("local")) if distance_raw else None,
         },
+        "distance_prefixes": [
+            {"prefix": prefix, "distance": _safe_int(_dict(config).get("distance"))}
+            for prefix, config in distance_prefix_raw.items()
+        ],
         "graceful_restart_stalepath_time": (
             _safe_int(gr_raw.get("stalepath-time")) if gr_raw else None
         ),
@@ -212,6 +226,7 @@ def parse_neighbor_interface(config: dict) -> Optional[Dict[str, Any]]:
     return {
         "remote_as": raw.get("remote-as"),
         "peer_group": raw.get("peer-group"),
+        "source_interface": raw.get("source-interface"),
         "v6only": v6only_present,
         "v6only_remote_as": v6only.get("remote-as"),
         "v6only_peer_group": v6only.get("peer-group"),
@@ -295,6 +310,30 @@ def parse_neighbor_af_config(af_raw: dict) -> Dict[str, Any]:
     }
 
 
+def _local_as(config: dict) -> Dict[str, Any]:
+    """``local-as <asn>`` is a tag node (one value): the number, bare
+    ``no-prepend``, and ``no-prepend replace-as`` are three states."""
+    for asn, asn_config in _dict(config.get("local-as")).items():
+        asn_config = _dict(asn_config)
+        return {
+            "asn": str(asn),
+            "no_prepend": "no-prepend" in asn_config,
+            "no_prepend_replace_as": "replace-as" in _dict(asn_config.get("no-prepend")),
+        }
+    return {"asn": None, "no_prepend": False, "no_prepend_replace_as": False}
+
+
+def _path_attribute(config: dict) -> Dict[str, Any]:
+    """``path-attribute``: the ``multi:`` discard list and the single
+    treat-as-withdraw value; ``configured`` is the node itself."""
+    raw = _dict(config.get("path-attribute"))
+    return {
+        "configured": "path-attribute" in config,
+        "discard": [number for number in map(_safe_int, _to_list(raw.get("discard"))) if number is not None],
+        "treat_as_withdraw": _safe_int(raw.get("treat-as-withdraw")),
+    }
+
+
 def _bfd(config: dict) -> Dict[str, Any]:
     bfd_raw = config.get("bfd", {}) or {}
     if not isinstance(bfd_raw, dict):
@@ -348,20 +387,7 @@ def parse_neighbors(raw: dict) -> List[Dict[str, Any]]:
 
         cap_raw = config.get("capability", {}) or {}
         timers_raw = config.get("timers", {}) or {}
-        local_as_raw = config.get("local-as", {}) or {}
         local_role_raw = config.get("local-role", {}) or {}
-
-        # local-as is a tag node: {"65000": {"no-prepend": {"replace-as": {}}}}
-        local_as_asn = None
-        local_as_no_prepend = False
-        if local_as_raw:
-            for asn, asn_config in local_as_raw.items():
-                local_as_asn = str(asn)
-                if isinstance(asn_config, dict):
-                    local_as_no_prepend = "replace-as" in (
-                        asn_config.get("no-prepend", {}) or {}
-                    )
-                break
 
         # local-role is a tag node: {"customer": {"strict": {}}} or just "customer"
         local_role_value = None
@@ -396,10 +422,8 @@ def parse_neighbors(raw: dict) -> List[Dict[str, Any]]:
                 "ebgp_multihop": _safe_int(config.get("ebgp-multihop")),
                 "advertisement_interval": _safe_int(config.get("advertisement-interval")),
                 "graceful_restart": config.get("graceful-restart"),
-                "local_as": {
-                    "asn": local_as_asn,
-                    "no_prepend_replace_as": local_as_no_prepend,
-                },
+                "local_as": _local_as(config),
+                "path_attribute": _path_attribute(config),
                 "local_role": local_role_value,
                 "local_role_strict": local_role_strict,
                 "bfd": _bfd(config),
@@ -442,19 +466,7 @@ def parse_peer_groups(raw: dict) -> List[Dict[str, Any]]:
             config = {}
 
         cap_raw = config.get("capability", {}) or {}
-        local_as_raw = config.get("local-as", {}) or {}
         local_role_raw = config.get("local-role", {}) or {}
-
-        local_as_asn = None
-        local_as_no_prepend = False
-        if local_as_raw:
-            for asn, asn_config in local_as_raw.items():
-                local_as_asn = str(asn)
-                if isinstance(asn_config, dict):
-                    local_as_no_prepend = "replace-as" in (
-                        asn_config.get("no-prepend", {}) or {}
-                    )
-                break
 
         local_role_value = None
         local_role_strict = False
@@ -484,10 +496,8 @@ def parse_peer_groups(raw: dict) -> List[Dict[str, Any]]:
                 "disable_connected_check": "disable-connected-check" in config,
                 "ebgp_multihop": _safe_int(config.get("ebgp-multihop")),
                 "graceful_restart": config.get("graceful-restart"),
-                "local_as": {
-                    "asn": local_as_asn,
-                    "no_prepend_replace_as": local_as_no_prepend,
-                },
+                "local_as": _local_as(config),
+                "path_attribute": _path_attribute(config),
                 "local_role": local_role_value,
                 "local_role_strict": local_role_strict,
                 "bfd": _bfd(config),
@@ -593,6 +603,7 @@ def parse_address_families(raw: dict, mapper) -> List[Dict[str, Any]]:
         if afi == "l2vpn-evpn":
             evpn_flags = [flag for flag in evpn_flag_names if flag in afi_config]
 
+        local_install = _dict(afi_config.get("local-install"))
         distance = afi_config.get("distance", {}) or {}
         distance_prefixes = [
             {"prefix": prefix, "distance": _safe_int((prefix_config or {}).get("distance"))}
@@ -613,6 +624,10 @@ def parse_address_families(raw: dict, mapper) -> List[Dict[str, Any]]:
                 "distance_local": _safe_int(distance.get("local")),
                 "distance_prefixes": distance_prefixes,
                 "vpn": _parse_af_vpn(afi_config),
+                "local_install": "local-install" in afi_config,
+                "local_install_interfaces": _to_list(local_install.get("interface")),
+                # rd and route-target are VPN containers on the unicast families.
+                "evpn": _parse_af_evpn(afi_config if afi == "l2vpn-evpn" else {}),
             }
         )
 
@@ -642,6 +657,59 @@ def _parse_af_vpn(afi_config: dict) -> Dict[str, Any]:
         "route_map_vrf_import": _deep_get(route_map, "vrf", "import"),
         "sid_vpn_export": _deep_get(afi_config, "sid", "vpn", "export"),
     }
+
+
+def _route_targets(raw: dict) -> Dict[str, Any]:
+    """A ``route-target`` node: each direction is a ``multi:`` list."""
+    targets = _dict(raw.get("route-target"))
+    return {
+        "route_target": "route-target" in raw,
+        "route_target_both": _to_list(targets.get("both")),
+        "route_target_import": _to_list(targets.get("import")),
+        "route_target_export": _to_list(targets.get("export")),
+    }
+
+
+def _parse_af_evpn(afi_config: dict) -> Dict[str, Any]:
+    """The l2vpn-evpn leaves other than the control flags. A plain container
+    is reported by key membership, so a bare one can still be deleted."""
+    advertise = _dict(afi_config.get("advertise"))
+    default_originate = _dict(afi_config.get("default-originate"))
+    flooding = _dict(afi_config.get("flooding"))
+    result: Dict[str, Any] = {
+        "advertise_pip": afi_config.get("advertise-pip"),
+        "advertise": "advertise" in afi_config,
+        "default_originate": "default-originate" in afi_config,
+        "default_originate_ipv4": "ipv4" in default_originate,
+        "default_originate_ipv6": "ipv6" in default_originate,
+        "rd": afi_config.get("rd"),
+        **_route_targets(afi_config),
+        "flooding": "flooding" in afi_config,
+        "flooding_disable": "disable" in flooding,
+        "flooding_head_end_replication": "head-end-replication" in flooding,
+        "mac_vrf": "mac-vrf" in afi_config,
+        "mac_vrf_soo": _dict(afi_config.get("mac-vrf")).get("soo"),
+        "ead_es_frag": "ead-es-frag" in afi_config,
+        "ead_es_frag_evi_limit": _safe_int(_dict(afi_config.get("ead-es-frag")).get("evi-limit")),
+        "ead_es_route_target": "ead-es-route-target" in afi_config,
+        "ead_es_route_target_export": _to_list(_dict(afi_config.get("ead-es-route-target")).get("export")),
+        "vnis": [
+            {
+                "vni": str(vni),
+                "advertise_default_gw": "advertise-default-gw" in _dict(vni_config),
+                "advertise_svi_ip": "advertise-svi-ip" in _dict(vni_config),
+                "rd": _dict(vni_config).get("rd"),
+                **_route_targets(_dict(vni_config)),
+            }
+            for vni, vni_config in _dict(afi_config.get("vni")).items()
+        ],
+    }
+    for family in ("ipv4", "ipv6"):
+        family_raw = _dict(advertise.get(family))
+        result[f"advertise_{family}"] = family in advertise
+        result[f"advertise_{family}_unicast"] = "unicast" in family_raw
+        result[f"advertise_{family}_unicast_route_map"] = _dict(family_raw.get("unicast")).get("route-map")
+    return result
 
 
 def parse_listen(raw: dict) -> Dict[str, Any]:
