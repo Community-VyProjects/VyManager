@@ -90,7 +90,7 @@ const OTHER_FEATURE_GRANTS: Record<string, Record<string, string>> = {
   "src/app/network/nat66/page.tsx": { canReadGroups: "canRead(FeatureGroup.FIREWALL_GROUPS)" },
 };
 
-// While what each screen shows the gate's spinner: the condition of its first-load view, by the screen's file.
+// What each screen shows the gate's spinner while: the condition of its first-load view, by the screen's file.
 const FIRST_LOAD_WHILE: Record<string, string> = {
   "src/app/console/page.tsx": "loading",
   "src/app/firewall/bridge/page.tsx": "loading && !config",
@@ -838,10 +838,12 @@ describe("a page behind one read permission", () => {
     // Nothing else decides by the entry's feature: beside the shared list it is only compared (the firewall and
     // routing-policy parents) or asked whether there is one.
     const reads: string[] = [];
+    const comparedWith: string[] = [];
     const uses = (node: ts.Node) => {
       if (ts.isPropertyAccessExpression(node) && node.name.text === "requiredPermission") {
         const parent = node.parent;
         const compared = ts.isBinaryExpression(parent) && parent.operatorToken.kind === ts.SyntaxKind.EqualsEqualsEqualsToken;
+        if (compared) comparedWith.push(textOf(parent.right));
         const shared = ts.isCallExpression(parent) && parent.expression.getText() === "pageFeatures";
         if (!compared && !shared) reads.push(textOf(parent));
       }
@@ -849,6 +851,15 @@ describe("a page behind one read permission", () => {
     };
     uses(source);
     assert.deepEqual(reads, ["!child.requiredPermission", "item.requiredPermission && !pageFeatures(item.requiredPermission).some(canRead)"]);
+    // The entries compared are the children of those two parents and no other (#2285): a further parent clause
+    // would show a page to a reader its gate refuses.
+    assert.deepEqual(
+      comparedWith.sort(),
+      [
+        ...["BRIDGE", "FLOWTABLES", "GLOBAL_OPTIONS", "GROUPS", "POLICIES", "ZONES"].map((name) => `FeatureGroup.FIREWALL_${name}`),
+        ...["ACCESS_LIST", "BGP_AS_PATH", "BGP_COMMUNITY", "BGP_EXTENDED_COMMUNITY", "BGP_LARGE_COMMUNITY", "LOCAL_ROUTE", "PREFIX_LIST", "ROUTE_MAP", "ROUTE_POLICY"].map((name) => `FeatureGroup.${name}`),
+      ].sort(),
+    );
     assert.ok(statements.includes("return pageFeatures(child.requiredPermission).some(canRead);"));
     assert.ok(statements.includes("item.requiredPermission && !pageFeatures(item.requiredPermission).some(canRead)"));
     const named = new Set<string>();
@@ -1012,6 +1023,9 @@ describe("every page and layout", () => {
       assert.ok(files.includes(path), `${path} is exempt but is no page or layout`);
       assert.ok(reason.trim() !== "", `${path} needs a reason`);
     }
+    // Each pinned first-load condition is of a screen some gated page mounts, and each such screen has one.
+    const withFirstLoad = gatedFiles.filter((path) => !(path in NO_FIRST_LOAD)).map((path) => mountedScreen(path, readFileSync(path, "utf8"))?.file ?? path);
+    assert.deepEqual(Object.keys(FIRST_LOAD_WHILE).sort(), [...new Set(withFirstLoad)].sort());
     for (const path of REDIRECTS) assert.ok(path in EXEMPT, `${path} is listed as a redirect but is not exempt`);
     for (const path of Object.keys(ONE_OF_GROUP)) assert.ok(gatedFiles.includes(path), `${path} is listed under a menu entry of several but is no gated page`);
     for (const path of Object.keys(BORROWED_ENTRY)) assert.ok(gatedFiles.includes(path), `${path} borrows a menu entry but is no gated page`);
