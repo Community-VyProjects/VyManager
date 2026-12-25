@@ -16,6 +16,7 @@ const CALLERS = [
   "src/app/firewall/flowtables/page.tsx",
   "src/app/firewall/groups/page.tsx",
   "src/app/network/interfaces/page.tsx",
+  "src/app/pki/page.tsx",
   "src/app/policies/access-list/page.tsx",
   "src/app/policies/local-route/page.tsx",
   "src/app/policies/prefix-list/page.tsx",
@@ -143,6 +144,7 @@ const REMOVED_COPIES = [
   "src/components/ospfv3/DeleteOspfv3Modal.tsx",
   "src/components/pim/DeletePimItemModal.tsx",
   "src/components/pim6/DeletePim6ItemModal.tsx",
+  "src/components/pki/DeletePKIItemModal.tsx",
   "src/components/policies/DeleteAccessListModal.tsx",
   "src/components/policies/DeleteAccessListRuleModal.tsx",
   "src/components/policies/DeleteAsPathListModal.tsx",
@@ -326,6 +328,28 @@ describe("page confirm dialog", () => {
       // The question only: it names the type and the group, with no consequence line.
       assert.match(words.question, /^[^.。?？]*\{type\}[^.。?？]*\{name\}[^.。?？]*[?？]$/, locale);
     }
+  });
+
+  it("deletes PKI items, the x509 defaults and the whole tree through one page confirm", () => {
+    const page = read("src/app/pki/page.tsx");
+    assert.equal(page.match(/<PageConfirmDialog\b/g)?.length, 1);
+    assert.match(page, /<PageConfirmDialog\n\s*open=\{confirmOpen\}\n\s*onOpenChange=\{setConfirmOpen\}\n\s*action=\{confirmSubject && pageConfirm\(confirmSubject\)\}\n\s*\/>/);
+    assert.match(page, /const openConfirm = \(subject: PKIConfirmSubject\) => \{\n\s*if \(!hasWrite\) return;\n\s*setConfirmSubject\(subject\);\n\s*setConfirmOpen\(true\);/);
+    // One opener sets the subject and nothing clears it, so the text holds while the dialog closes.
+    assert.equal(page.match(/setConfirmSubject\(/g)?.length, 1);
+    assert.match(page, /if \(confirmOpen && !subjectPresent\) setConfirmOpen\(false\);/);
+    assert.match(page, /run: answeredRun\(\(\) => pkiService\.deleteAllPKI\(\), /);
+    assert.match(page, /run: answeredRun\(\(\) => pkiService\.clearX509Defaults\(\), /);
+    assert.match(page, /run: answeredRun\(\(\) => pkiService\.deleteItem\(kind, name\), failed\),/);
+    for (const locale of ["en", "zh-CN"]) {
+      const { page: words, delete: item } = JSON.parse(read(`messages/${locale}/pki.json`));
+      for (const question of [words.deleteAllQuestion, words.clearX509Question, item.question]) {
+        assert.match(question, /^[^.。?？]*[?？]$/, locale);
+      }
+    }
+    // An empty `pki` node still counts: the delete goes by the parse's `configured`.
+    assert.match(page, /\{hasWrite && config\.configured && \(/);
+    assert.match(page, /\{x509DefaultsPresent\(defaults\) && \(/);
   });
 
   it("closes the relay confirms when a refresh drops their subject", () => {

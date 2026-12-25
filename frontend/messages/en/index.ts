@@ -76,7 +76,6 @@ import ospfv3 from "./ospfv3.json";
 import pim from "./pim.json";
 import pim6 from "./pim6.json";
 import pki from "./pki.json";
-import pkiCerts from "./pkiCerts.json";
 import policyList from "./policyList.json";
 import power from "./power.json";
 import pppoe from "./pppoe.json";
@@ -211,7 +210,6 @@ const messages = {
   pim,
   pim6,
   pki,
-  pkiCerts,
   policyList,
   power,
   pppoe,
