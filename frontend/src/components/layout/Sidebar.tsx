@@ -28,6 +28,7 @@ import { BugReportModal } from "@/components/bug-report/BugReportModal";
 
 import { getSidebarNavigation, type NavItem, type NavChild } from "@/lib/navigation";
 import { useNavTitle } from "@/i18n/nav-title";
+import { PAGE_FEATURES, pageFeatures } from "@/lib/page-features";
 
 /** The parent menus that hold the page shown. */
 function activeParents(pathname: string, appliance: boolean): string[] {
@@ -110,44 +111,9 @@ export function Sidebar() {
           // If no permission required, always show
           if (!child.requiredPermission) return true;
 
-          // Special case for Unicast Protocols: show if user has UNICAST_PROTOCOLS
-          // OR any individual routing protocol permission
-          if (child.requiredPermission === FeatureGroup.UNICAST_PROTOCOLS) {
-            return canRead(FeatureGroup.UNICAST_PROTOCOLS) ||
-                   canRead(FeatureGroup.BGP) ||
-                   canRead(FeatureGroup.OSPF) ||
-                   canRead(FeatureGroup.OSPFV3) ||
-                   canRead(FeatureGroup.ISIS) ||
-                   canRead(FeatureGroup.OPENFABRIC) ||
-                   canRead(FeatureGroup.RIP) ||
-                   canRead(FeatureGroup.RIPNG) ||
-                   canRead(FeatureGroup.BABEL);
-          }
-
-          // Special case for Static & Failover: show if user has STATIC_ROUTES OR FAILOVER
-          if (child.requiredPermission === FeatureGroup.STATIC_ROUTES) {
-            return canRead(FeatureGroup.STATIC_ROUTES) || canRead(FeatureGroup.FAILOVER);
-          }
-
-          // Special case for Routing Infrastructure: show if user has ROUTING_INFRASTRUCTURE
-          // OR any individual infrastructure component permission
-          if (child.requiredPermission === FeatureGroup.ROUTING_INFRASTRUCTURE) {
-            return canRead(FeatureGroup.ROUTING_INFRASTRUCTURE) ||
-                   canRead(FeatureGroup.BFD) ||
-                   canRead(FeatureGroup.MPLS) ||
-                   canRead(FeatureGroup.SEGMENT_ROUTING) ||
-                   canRead(FeatureGroup.NHRP) ||
-                   canRead(FeatureGroup.RPKI) ||
-                   canRead(FeatureGroup.TRAFFIC_ENGINEERING);
-          }
-
-          // Special case for Multicast: show if user has MULTICAST
-          // OR any individual multicast protocol permission
-          if (child.requiredPermission === FeatureGroup.MULTICAST) {
-            return canRead(FeatureGroup.MULTICAST) ||
-                   canRead(FeatureGroup.IGMP_PROXY) ||
-                   canRead(FeatureGroup.PIM) ||
-                   canRead(FeatureGroup.PIM6);
+          // An entry whose page shows several features: any one of them shows it, as it opens the page.
+          if (child.requiredPermission in PAGE_FEATURES) {
+            return canRead(child.requiredPermission) || pageFeatures(child.requiredPermission).some(canRead);
           }
 
           // Special cases for Firewall sub-features: show if user has FIREWALL OR the specific permission
@@ -212,7 +178,7 @@ export function Sidebar() {
       }
 
       // For items without children, check permission requirement
-      if (item.requiredPermission && !canRead(item.requiredPermission)) {
+      if (item.requiredPermission && !pageFeatures(item.requiredPermission).some(canRead)) {
         return null;
       }
 

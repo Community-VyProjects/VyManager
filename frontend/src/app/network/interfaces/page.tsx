@@ -4,6 +4,7 @@ export const dynamic = 'force-dynamic';
 
 import { AppLayout } from "@/components/layout/AppLayout";
 import { ReadGate, type Granted } from "@/components/layout/ReadGate";
+import { PAGE_FEATURES } from "@/lib/page-features";
 import { useNavTitle } from "@/i18n/nav-title";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -103,30 +104,6 @@ interface VIFCWithParent extends VIFCConfig {
   sVlanId: string;
   fullName: string;
 }
-
-// The kinds of interface the page lists: read access to any one of them opens it, and a kind the user may not read stays hidden.
-const INTERFACE_FEATURES = [
-  FeatureGroup.INTERFACES,
-  FeatureGroup.BONDING,
-  FeatureGroup.BRIDGE,
-  FeatureGroup.DUMMY,
-  FeatureGroup.ETHERNET,
-  FeatureGroup.GENEVE,
-  FeatureGroup.INPUT_IFACE,
-  FeatureGroup.LOOPBACK,
-  FeatureGroup.MACSEC,
-  FeatureGroup.PPPOE,
-  FeatureGroup.PSEUDO_ETHERNET,
-  FeatureGroup.SSTPC,
-  FeatureGroup.TUNNEL,
-  FeatureGroup.VIRTUAL_ETHERNET,
-  FeatureGroup.VPP,
-  FeatureGroup.VTI,
-  FeatureGroup.VXLAN,
-  FeatureGroup.WIREGUARD,
-  FeatureGroup.WIRELESS,
-  FeatureGroup.WWAN,
-] as const;
 
 function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canWrite">) {
   const searchParams = useSearchParams();
@@ -4779,7 +4756,7 @@ function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canW
 function InterfacesPageInner() {
   const navTitle = useNavTitle();
   return (
-    <ReadGate feature={INTERFACE_FEATURES} page={navTitle("Interfaces")}>
+    <ReadGate feature={PAGE_FEATURES[FeatureGroup.INTERFACES]} page={navTitle("Interfaces")}>
       {({ canRead, canWrite }) => <InterfacesScreen canRead={canRead} canWrite={canWrite} />}
     </ReadGate>
   );

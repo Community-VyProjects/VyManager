@@ -75,14 +75,15 @@ const BORROWED_ENTRY: Record<string, string> = {
   "src/app/system/users/page.tsx": "System",
 };
 
-// A menu entry of several features: the page opens for any one of them (the same lists as Sidebar's filter).
-const MENU_GROUPS: Record<string, string[]> = {
-  INTERFACES: ["INTERFACES", "BONDING", "BRIDGE", "DUMMY", "ETHERNET", "GENEVE", "INPUT_IFACE", "LOOPBACK", "MACSEC", "PPPOE", "PSEUDO_ETHERNET", "SSTPC", "TUNNEL", "VIRTUAL_ETHERNET", "VPP", "VTI", "VXLAN", "WIREGUARD", "WIRELESS", "WWAN"],
-  UNICAST_PROTOCOLS: ["BGP", "OSPF", "OSPFV3", "ISIS", "OPENFABRIC", "RIP", "RIPNG", "BABEL"],
-  STATIC_ROUTES: ["STATIC_ROUTES", "FAILOVER"],
-  ROUTING_INFRASTRUCTURE: ["BFD", "MPLS", "SEGMENT_ROUTING", "NHRP", "RPKI", "TRAFFIC_ENGINEERING"],
-  MULTICAST: ["IGMP_PROXY", "PIM", "PIM6"],
+// A page under a menu entry of several features that shows one of them alone.
+const ONE_OF_GROUP: Record<string, string> = {
+  "src/app/routing/static-failover/static-routes/page.tsx": "STATIC_ROUTES",
+  "src/app/routing/static-failover/failover/page.tsx": "FAILOVER",
+  "src/app/network/routes/page.tsx": "STATIC_ROUTES",
 };
+
+// Exemptions that are a redirect: they stay one, and render nothing.
+const REDIRECTS = ["src/app/firewall/chains/page.tsx", "src/app/network/load-balancing/page.tsx", "src/app/routing/static-failover/page.tsx"];
 
 type Jsx = ts.JsxElement | ts.JsxSelfClosingElement;
 
@@ -303,6 +304,11 @@ function featuresNamed(expression: ts.Expression, source: ts.SourceFile): string
     ts.isAsExpression(node) || ts.isSatisfiesExpression(node) || ts.isParenthesizedExpression(node) ? bare(node.expression) : node;
   const node = bare(expression);
   if (ts.isPropertyAccessExpression(node) && node.expression.getText() === "FeatureGroup") return [node.name.text];
+  // The shared list of a menu entry of several features.
+  if (ts.isElementAccessExpression(node) && node.expression.getText() === "PAGE_FEATURES") {
+    const [key] = featuresNamed(node.argumentExpression, source) ?? [];
+    return importedNames(source).PAGE_FEATURES === "@/lib/page-features" ? menuGroups()[key] : undefined;
+  }
   if (ts.isArrayLiteralExpression(node)) {
     const members = node.elements.map((element) => featuresNamed(element, source));
     return members.every((member) => member?.length === 1) ? members.flatMap((member) => member ?? []) : undefined;
@@ -327,6 +333,28 @@ function featuresNamed(expression: ts.Expression, source: ts.SourceFile): string
     return members.every((member) => member?.length === 1) ? members.flatMap((member) => member ?? []) : undefined;
   }
   return undefined;
+}
+
+/** The menu entries of several features, each with the features that open its page: read from the list the menu filters by. */
+function menuGroups(): Record<string, string[]> {
+  const { source } = parse(readFileSync("src/lib/page-features.ts", "utf8"));
+  const declared = source.statements
+    .filter(ts.isVariableStatement)
+    .flatMap((statement) => [...statement.declarationList.declarations])
+    .find((declaration) => declaration.name.getText() === "PAGE_FEATURES")?.initializer;
+  const bare = (node: ts.Expression): ts.Expression =>
+    ts.isAsExpression(node) || ts.isSatisfiesExpression(node) || ts.isParenthesizedExpression(node) ? bare(node.expression) : node;
+  const literal = declared && bare(declared);
+  assert.ok(literal && ts.isObjectLiteralExpression(literal), "PAGE_FEATURES is an object literal");
+  const groups: Record<string, string[]> = {};
+  for (const property of literal.properties) {
+    assert.ok(ts.isPropertyAssignment(property) && ts.isComputedPropertyName(property.name), "each entry is keyed by a FeatureGroup member");
+    const [key] = featuresNamed(property.name.expression, source) ?? [];
+    const members = featuresNamed(property.initializer, source);
+    assert.ok(key && members && members.length > 1, "each entry lists several features");
+    groups[key] = members;
+  }
+  return groups;
 }
 
 /** The function a node sits in. */
@@ -376,11 +404,15 @@ function pageProblems(path: string, text: string, menu: ReturnType<typeof menuEn
   );
   if (!entry) return [...problems, "page name"];
 
-  // The feature is the one the menu shows that entry for, or of a menu entry of several, some of those.
+  // The feature is the one the menu shows that entry for; of a menu entry of several, all of them, or the one this page shows.
   const expression = opening(gate).attributes.properties.filter(ts.isJsxAttribute).find((attribute) => attribute.name.getText() === "feature")?.initializer;
   const features = expression && ts.isJsxExpression(expression) && expression.expression ? featuresNamed(expression.expression, source) : undefined;
-  const allowed = entry.permission ? (MENU_GROUPS[entry.permission] ?? [entry.permission]) : [];
-  if (!features || features.length === 0 || features.some((feature) => !known.has(feature) || !allowed.includes(feature))) problems.push("feature");
+  const group = entry.permission ? menuGroups()[entry.permission] : undefined;
+  const expected = !entry.permission ? [] : path in ONE_OF_GROUP ? [ONE_OF_GROUP[path]] : (group ?? [entry.permission]);
+  if (!features || features.some((feature) => !known.has(feature)) || !same([...features].sort(), [...expected].sort())) problems.push("feature");
+  if (path in ONE_OF_GROUP && !group?.includes(ONE_OF_GROUP[path])) problems.push("feature");
+  // A page of several features hands on the per-feature checks, never one write grant for all of them.
+  if (features && features.length > 1 && render && ts.isArrowFunction(render) && /\bhasWrite\b/.test(textOf(render.parameters[0]))) problems.push("gate child");
   return problems;
 }
 
@@ -563,7 +595,23 @@ describe("a page behind one read permission", () => {
     });
   }
 
-  it("keeps no refusal sentence or title of its own in any catalog", () => {
+  it("shows a menu entry of several features by the same list that opens its page", () => {
+    const { source } = parse(readFileSync("src/components/layout/Sidebar.tsx", "utf8"));
+    assert.equal(importedNames(source).pageFeatures, "@/lib/page-features");
+    assert.equal(importedNames(source).PAGE_FEATURES, "@/lib/page-features");
+    // An entry with children and one without: both filters ask the shared list, and no feature is named beside it but the two menu-wide ones.
+    assert.equal(callsOf(source).filter((name) => name === "pageFeatures").length, 2);
+    const named = new Set<string>();
+    const walk = (node: ts.Node) => {
+      if (ts.isPropertyAccessExpression(node) && node.expression.getText() === "FeatureGroup") named.add(node.name.text);
+      ts.forEachChild(node, walk);
+    };
+    walk(source);
+    const groups = menuGroups();
+    for (const members of Object.values(groups)) for (const member of members) assert.ok(!named.has(member) || member in groups, `Sidebar names ${member} itself`);
+  });
+
+  it("keeps no accessDenied, accessDeniedMessage or noPermission key in any catalog but the common one", () => {
     for (const locale of ["en", "zh-CN"]) {
       for (const name of readdirSync(`messages/${locale}`)) {
         if (name === "common.json") continue;
@@ -608,6 +656,8 @@ describe("every page and layout", () => {
       assert.ok(files.includes(path), `${path} is exempt but is no page or layout`);
       assert.ok(reason.trim() !== "", `${path} needs a reason`);
     }
+    for (const path of REDIRECTS) assert.ok(path in EXEMPT, `${path} is listed as a redirect but is not exempt`);
+    for (const path of Object.keys(ONE_OF_GROUP)) assert.ok(gatedFiles.includes(path), `${path} is listed under a menu entry of several but is no gated page`);
     for (const path of Object.keys(BORROWED_ENTRY)) assert.ok(gatedFiles.includes(path), `${path} borrows a menu entry but is no gated page`);
     for (const page of GATED) assert.ok(gatedFiles.includes(pathOf(page)), page.dir);
   });
@@ -616,7 +666,9 @@ describe("every page and layout", () => {
     const text = readFileSync(path, "utf8");
     if (path in EXEMPT) {
       it(`stays outside the gate only as an exemption that renders no gate: ${path}`, () => {
-        assert.ok(!jsxElements(parse(text).source).some((element) => tagOf(element) === "ReadGate"), "a gated page is not exempt");
+        const elements = jsxElements(parse(text).source);
+        assert.ok(!elements.some((element) => tagOf(element) === "ReadGate"), "a gated page is not exempt");
+        if (REDIRECTS.includes(path)) assert.deepEqual(elements.map(tagOf), [], "a redirect renders nothing");
       });
       continue;
     }
