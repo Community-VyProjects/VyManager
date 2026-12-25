@@ -1,7 +1,7 @@
 /** Query-param tab helpers for routing pages. Nav emits `section` for static
  *  routes and `tab` for BGP; pages must consume the name nav actually sends. */
 
-export const STATIC_ROUTE_TABS = [
+const STATIC_ROUTE_TABS = [
   "routes",
   "arp",
   "mroute",
@@ -9,7 +9,7 @@ export const STATIC_ROUTE_TABS = [
   "tables",
 ] as const;
 
-export type StaticRouteTab = (typeof STATIC_ROUTE_TABS)[number];
+type StaticRouteTab = (typeof STATIC_ROUTE_TABS)[number];
 
 export function staticRouteTabFromSearch(
   get: (key: string) => string | null,
@@ -28,7 +28,7 @@ export function staticRouteFamilyFromSearch(
   return value === "ipv4" || value === "ipv6" ? value : null;
 }
 
-export const BGP_TABS = [
+const BGP_TABS = [
   "overview",
   "neighbors",
   "peer-groups",
@@ -37,7 +37,7 @@ export const BGP_TABS = [
   "bmp",
 ] as const;
 
-export type BgpTab = (typeof BGP_TABS)[number];
+type BgpTab = (typeof BGP_TABS)[number];
 
 export function bgpTabFromSearch(
   get: (key: string) => string | null,
@@ -64,7 +64,7 @@ export function pkiTabFromSearch(
   return isPkiTab(value) ? value : null;
 }
 
-export const CONTAINER_TABS = [
+const CONTAINER_TABS = [
   "containers",
   "networks",
   "registries",
@@ -91,9 +91,9 @@ export function containerTabFromSearch(
   return value ? CONTAINER_TAB_FROM_NAV[value] ?? null : null;
 }
 
-export const DHCP_SERVER_TABS = ["subnets", "ranges", "static", "leases"] as const;
+const DHCP_SERVER_TABS = ["subnets", "ranges", "static", "leases"] as const;
 
-export type DhcpServerTab = (typeof DHCP_SERVER_TABS)[number];
+type DhcpServerTab = (typeof DHCP_SERVER_TABS)[number];
 
 /** Nav and search emit `section` for the DHCP server page. */
 export function dhcpServerTabFromSearch(
@@ -105,9 +105,9 @@ export function dhcpServerTabFromSearch(
     : null;
 }
 
-export const CONNTRACK_SECTIONS = ["table-sizes", "tcp-settings"] as const;
+const CONNTRACK_SECTIONS = ["table-sizes", "tcp-settings"] as const;
 
-export type ConntrackSection = (typeof CONNTRACK_SECTIONS)[number];
+type ConntrackSection = (typeof CONNTRACK_SECTIONS)[number];
 
 export function conntrackSectionFromSearch(
   get: (key: string) => string | null,
@@ -118,7 +118,7 @@ export function conntrackSectionFromSearch(
     : null;
 }
 
-export const ADMINISTRATION_TABS = [
+const ADMINISTRATION_TABS = [
   "instance",
   "users",
   "authentication",
@@ -149,11 +149,11 @@ export function administrationTabFromSearch(
 /** Opens the appliance instance editor. `ssh` is the SSH key setup tab. */
 export const INSTANCE_EDITOR_QUERY = "edit";
 
-export const INSTANCE_EDITOR_TABS = ["basic", "connection", "ssh"] as const;
+const INSTANCE_EDITOR_TABS = ["basic", "connection", "ssh"] as const;
 
 export type InstanceEditorTab = (typeof INSTANCE_EDITOR_TABS)[number];
 
-export function isInstanceEditorTab(value: string): value is InstanceEditorTab {
+function isInstanceEditorTab(value: string): value is InstanceEditorTab {
   return (INSTANCE_EDITOR_TABS as readonly string[]).includes(value);
 }
 

@@ -253,7 +253,7 @@ function CertDetail({ item, canReveal }: { item: PKICertificate; canReveal: bool
           <div className="space-y-3">
             <span className="text-sm font-medium">{t("detail.acmeConfig")}</span>
             <div className="grid grid-cols-2 gap-3">
-              {item.acme.domain_names?.length > 0 && (
+              {item.acme.domain_names.length > 0 && (
                 <div className="col-span-2">
                   <span className="text-xs text-muted-foreground">{t("detail.domains")}</span>
                   <div className="flex flex-wrap gap-1 mt-1">
@@ -326,7 +326,12 @@ function OpenSSHDetail({ item, canReveal }: { item: PKIOpenSSH; canReveal: boole
         {item.public_type && <Badge variant="secondary">{item.public_type}</Badge>}
         {item.password_protected && <Badge variant="outline">{t("shared.passwordProtected")}</Badge>}
       </div>
-      <ValueField label={t("shared.publicKey")} value={item.public_type ? `${item.public_type} ${item.public_key}` : item.public_key} />
+      {item.public_key && (
+        <ValueField
+          label={t("shared.publicKey")}
+          value={item.public_type ? `${item.public_type} ${item.public_key}` : item.public_key}
+        />
+      )}
       <RevealableField
         canReveal={canReveal}
         itemType="openssh"

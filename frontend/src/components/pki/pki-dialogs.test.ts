@@ -85,6 +85,8 @@ describe("PKI dialogs", () => {
     const panel = read("PKIDetailPanel.tsx");
     assert.equal(panel.match(/<RevealableField\n/g)?.length, 6);
     assert.equal(panel.match(/pemLabel=\{secretPemLabel\(/g)?.length, 6);
+    // A type stored without its key has no public key to show.
+    assert.match(panel, /\{item\.public_key && \(\n\s*<ValueField\n\s*label=\{t\("shared\.publicKey"\)\}\n\s*value=\{item\.public_type \? /);
   });
 });
 
