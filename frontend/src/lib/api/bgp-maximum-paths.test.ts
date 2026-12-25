@@ -1,84 +1,46 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { bgpService } from "./bgp";
+import { BgpService, type BgpBatchOperation } from "./bgp";
+import { addressFamily } from "./bgp-test-fixtures";
+
+function stub(result: { success: boolean; error?: string } = { success: true }) {
+  const sent: BgpBatchOperation[][] = [];
+  const service = new BgpService(async (operations) => {
+    sent.push(operations);
+    return result;
+  });
+  return { service, sent };
+}
 
 describe("bgp saveMaximumPaths", () => {
-  it("sets a changed leaf and deletes only the cleared leaf", async () => {
-    const sent: unknown[] = [];
-    const service = Object.create(bgpService) as typeof bgpService;
-    service.batchConfigure = async (request) => {
-      sent.push(request.operations);
-      return { success: true };
-    };
-    await service.saveMaximumPaths("ipv4-unicast", 4, 8, 6, null);
-    assert.deepEqual(sent, [[
-      { op: "set_af_maximum_paths_ebgp", value: "ipv4-unicast,6" },
-      { op: "delete_af_maximum_paths_ibgp", value: "ipv4-unicast" },
-    ]]);
+  const AFI = "ipv4-unicast";
+  const loaded = addressFamily(AFI, { maximum_paths_ebgp: 4, maximum_paths_ibgp: 8 });
+
+  it("sets only the changed leaf", async () => {
+    const { service, sent } = stub();
+    await service.saveMaximumPaths(AFI, loaded, { ebgp: "6", ibgp: "8" });
+    assert.deepEqual(sent, [[{ op: "set_af_maximum_paths_ebgp", value: "ipv4-unicast,6" }]]);
   });
 
-  it("does not emit when both leaves are unchanged, including a blank keep", async () => {
-    let calls = 0;
-    const service = Object.create(bgpService) as typeof bgpService;
-    service.batchConfigure = async () => {
-      calls += 1;
-      return { success: true };
-    };
-    const kept = await service.saveMaximumPaths("ipv6-unicast", 2, null, 2, null);
-    assert.equal(kept.success, true);
-    assert.equal(calls, 0);
+  it("deletes one leaf while the other stays, and the node when both go", async () => {
+    const { service, sent } = stub();
+    await service.saveMaximumPaths(AFI, loaded, { ebgp: "", ibgp: "8" });
+    await service.saveMaximumPaths(AFI, loaded, { ebgp: " ", ibgp: "" });
+    assert.deepEqual(sent, [
+      [{ op: "delete_af_maximum_paths_ebgp", value: "ipv4-unicast" }],
+      [{ op: "delete_af_maximum_paths", value: "ipv4-unicast" }],
+    ]);
   });
 
-  it("deletes the parent when both loaded leaves are cleared", async () => {
-    const sent: unknown[] = [];
-    const service = Object.create(bgpService) as typeof bgpService;
-    service.batchConfigure = async (request) => {
-      sent.push(request.operations);
-      return { success: true };
-    };
-    await service.saveMaximumPaths("ipv4-unicast", 4, 8, null, null);
-    assert.deepEqual(sent, [[
-      { op: "delete_af_maximum_paths", value: "ipv4-unicast" },
-    ]]);
+  it("sends nothing for an unchanged or still-empty form", async () => {
+    const { service, sent } = stub();
+    assert.equal((await service.saveMaximumPaths(AFI, loaded, { ebgp: "04", ibgp: " 8 " })).success, true);
+    await service.saveMaximumPaths(AFI, undefined, { ebgp: "", ibgp: "" });
+    assert.deepEqual(sent, []);
   });
 
-  it("deletes the parent when the only loaded leaf is cleared", async () => {
-    const sent: unknown[] = [];
-    const service = Object.create(bgpService) as typeof bgpService;
-    service.batchConfigure = async (request) => {
-      sent.push(request.operations);
-      return { success: true };
-    };
-    await service.saveMaximumPaths("ipv6-unicast", null, 8, null, null);
-    assert.deepEqual(sent, [[
-      { op: "delete_af_maximum_paths", value: "ipv6-unicast" },
-    ]]);
-  });
-
-  it("leaf-deletes one side when the sibling remains", async () => {
-    const sent: unknown[] = [];
-    const service = Object.create(bgpService) as typeof bgpService;
-    service.batchConfigure = async (request) => {
-      sent.push(request.operations);
-      return { success: true };
-    };
-    await service.saveMaximumPaths("ipv4-unicast", 4, 8, null, 8);
-    assert.deepEqual(sent, [[
-      { op: "delete_af_maximum_paths_ebgp", value: "ipv4-unicast" },
-    ]]);
-  });
-
-  it("sets both leaves from unset", async () => {
-    const sent: unknown[] = [];
-    const service = Object.create(bgpService) as typeof bgpService;
-    service.batchConfigure = async (request) => {
-      sent.push(request.operations);
-      return { success: true };
-    };
-    await service.saveMaximumPaths("ipv4-labeled-unicast", null, null, 1, 256);
-    assert.deepEqual(sent, [[
-      { op: "set_af_maximum_paths_ebgp", value: "ipv4-labeled-unicast,1" },
-      { op: "set_af_maximum_paths_ibgp", value: "ipv4-labeled-unicast,256" },
-    ]]);
+  it("throws the device error of a refused commit (#2069)", async () => {
+    const { service } = stub({ success: false, error: "Commit failed: maximum-paths" });
+    await assert.rejects(service.saveMaximumPaths(AFI, loaded, { ebgp: "6", ibgp: "8" }), { message: "Commit failed: maximum-paths" });
   });
 });

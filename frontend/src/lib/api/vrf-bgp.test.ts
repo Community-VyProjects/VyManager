@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import type { BgpNeighbor, BgpPeerGroup } from "./bgp";
-import { BLANK_PEER_AF } from "./bgp-save-ops";
+import { bgpNeighborDraft, bgpPeerGroupDraft, BLANK_NETWORK, BLANK_PEER_AF } from "./bgp-save-ops";
+import { neighbor, peerGroup } from "./bgp-test-fixtures";
 import { vrfBgpOperation, vrfService, type VrfBatchOperation } from "./vrf";
 
 function stub(result: { success: boolean; error?: string } = { success: true }) {
@@ -14,70 +14,7 @@ function stub(result: { success: boolean; error?: string } = { success: true }) 
   return { bgp: service.bgp("RED"), sent };
 }
 
-const BFD = { enabled: false, check_control_plane_failure: false, profile: null, strict: false, strict_hold_time: null };
-const CAPABILITY = { dynamic: false, extended_nexthop: false, software_version: false };
-
-function peerGroup(patch: Partial<BgpPeerGroup> = {}): BgpPeerGroup {
-  return {
-    name: "PG",
-    remote_as: "65002",
-    description: null,
-    update_source: null,
-    password: null,
-    port: null,
-    shutdown: false,
-    passive: false,
-    solo: false,
-    override_capability: false,
-    disable_capability_negotiation: false,
-    disable_connected_check: false,
-    ebgp_multihop: null,
-    graceful_restart: null,
-    local_as: { asn: null, no_prepend_replace_as: false },
-    local_role: null,
-    local_role_strict: false,
-    bfd: BFD,
-    link_state: false,
-    capability: CAPABILITY,
-    ttl_security_hops: null,
-    address_families: {},
-    ...patch,
-  };
-}
-
-function neighbor(patch: Partial<BgpNeighbor> = {}): BgpNeighbor {
-  return {
-    address: "eth1",
-    remote_as: null,
-    description: null,
-    peer_group: null,
-    update_source: null,
-    password: null,
-    port: null,
-    shutdown: false,
-    passive: false,
-    solo: false,
-    enforce_first_as: false,
-    override_capability: false,
-    strict_capability_match: false,
-    disable_capability_negotiation: false,
-    disable_connected_check: false,
-    ebgp_multihop: null,
-    advertisement_interval: null,
-    graceful_restart: null,
-    local_as: { asn: null, no_prepend_replace_as: false },
-    local_role: null,
-    local_role_strict: false,
-    bfd: BFD,
-    link_state: false,
-    capability: CAPABILITY,
-    timers: { connect: null, keepalive: null, holdtime: null },
-    ttl_security_hops: null,
-    interface: null,
-    address_families: {},
-    ...patch,
-  };
-}
+const NO_INTERFACE = { remote_as: null, peer_group: null, v6only: false, v6only_remote_as: null, v6only_peer_group: null, source_interface: null };
 
 describe("vrfBgpOperation", () => {
   it("puts vrf_bgp in the op name and the VRF in front of the value", () => {
@@ -120,8 +57,8 @@ describe("vrfBgpOperation", () => {
 describe("vrfService.bgp", () => {
   it("sends the global save ops through the VRF batch", async () => {
     const { bgp, sent } = stub();
-    await bgp.addNetwork("ipv4-unicast", "10.1.0.0/16", "RM", true);
-    await bgp.createPeerGroup(peerGroup({ port: 1179 }));
+    await bgp.addNetwork("ipv4-unicast", ["network route-map", "network backdoor"], { ...BLANK_NETWORK, prefix: "10.1.0.0/16", route_map: "RM", backdoor: true });
+    await bgp.createPeerGroup(bgpPeerGroupDraft(peerGroup({ port: 1179 })));
     await bgp.deleteBgp();
     assert.deepEqual(sent, [
       [
@@ -140,12 +77,13 @@ describe("vrfService.bgp", () => {
 
   it("creates, edits and deletes an interface neighbor", async () => {
     const { bgp, sent } = stub();
-    const v6only = { remote_as: null, peer_group: null, v6only: true, v6only_remote_as: "external", v6only_peer_group: null };
-    const standard = { remote_as: null, peer_group: "PG", v6only: false, v6only_remote_as: null, v6only_peer_group: null };
-    await bgp.createNeighbor(neighbor({ interface: v6only }));
-    await bgp.updateNeighbor(neighbor({ interface: v6only }), neighbor({ interface: standard, description: "uplink" }));
+    const eth1 = (patch: Parameters<typeof neighbor>[0]) => neighbor({ address: "eth1", remote_as: null, ...patch });
+    const v6only = { ...NO_INTERFACE, v6only: true, v6only_remote_as: "external" };
+    const standard = { ...NO_INTERFACE, peer_group: "PG" };
+    await bgp.createNeighbor(bgpNeighborDraft(eth1({ interface: v6only })));
+    await bgp.updateNeighbor(eth1({ interface: v6only }), bgpNeighborDraft(eth1({ interface: standard, description: "uplink" })));
     // An unchanged interface node sends nothing.
-    await bgp.updateNeighbor(neighbor({ interface: standard }), neighbor({ interface: standard }));
+    await bgp.updateNeighbor(eth1({ interface: standard }), bgpNeighborDraft(eth1({ interface: standard })));
     await bgp.deleteNeighbor("eth1");
     assert.deepEqual(sent, [
       [
@@ -163,16 +101,15 @@ describe("vrfService.bgp", () => {
 
   it("sends nothing for an unchanged edit", async () => {
     const { bgp, sent } = stub();
-    const pg = peerGroup({ port: 179 });
-    const result = await bgp.updatePeerGroup(pg, peerGroup({ port: 179 }));
+    const result = await bgp.updatePeerGroup(peerGroup({ port: 179 }), bgpPeerGroupDraft(peerGroup({ port: 179 })));
     assert.equal(result.success, true);
     assert.deepEqual(sent, []);
   });
 
   it("sets and clears the peer-group port", async () => {
     const { bgp, sent } = stub();
-    await bgp.updatePeerGroup(peerGroup(), peerGroup({ port: 1179 }));
-    await bgp.updatePeerGroup(peerGroup({ port: 1179 }), peerGroup());
+    await bgp.updatePeerGroup(peerGroup(), bgpPeerGroupDraft(peerGroup({ port: 1179 })));
+    await bgp.updatePeerGroup(peerGroup({ port: 1179 }), bgpPeerGroupDraft(peerGroup()));
     assert.deepEqual(sent, [
       [{ op: "set_vrf_bgp_peer_group_port", value: "RED,PG,1179" }],
       [{ op: "delete_vrf_bgp_peer_group_port", value: "RED,PG" }],
@@ -189,7 +126,7 @@ describe("vrfService.bgp", () => {
       conditionally_advertise_advertise_map: "ADV",
       conditionally_advertise_non_exist_map: "NX",
     };
-    await bgp.updatePeerGroup(peerGroup(), peerGroup({ address_families: { "ipv4-unicast": af } }));
+    await bgp.updatePeerGroup(peerGroup(), bgpPeerGroupDraft(peerGroup({ address_families: { "ipv4-unicast": af } })));
     assert.deepEqual(sent, [
       [{ op: "set_vrf_bgp_af_network_backdoor", value: "RED,ipv4-unicast,10.1.0.0/16" }],
       [{ op: "delete_vrf_bgp_af_network_backdoor", value: "RED,ipv4-unicast,10.1.0.0/16" }],
@@ -202,8 +139,8 @@ describe("vrfService.bgp", () => {
     ]);
   });
 
-  it("hands back a refused commit for the screen to show", async () => {
+  it("throws the device error of a refused commit, as the global service does (#2069)", async () => {
     const { bgp } = stub({ success: false, error: "Commit failed" });
-    assert.deepEqual(await bgp.deleteBgp(), { success: false, error: "Commit failed" });
+    await assert.rejects(bgp.deleteBgp(), { message: "Commit failed" });
   });
 });

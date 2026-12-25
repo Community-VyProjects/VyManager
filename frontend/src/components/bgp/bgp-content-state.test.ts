@@ -25,14 +25,16 @@ describe("BgpContent's loaded values", () => {
   it("are derived during render, not copied into state by an effect", () => {
     const copies = effectBodies(source).filter((body) => /\bset(AfMax|BmpBuffer|AfRedist|MaxPaths)/.test(body));
     assert.deepEqual(copies, []);
-    assert.equal(effectBodies(source).length, 2, "only the load and the tab-from-URL effects remain");
+    assert.deepEqual(effectBodies(source).filter((body) => !/fetchData\(false\)/.test(body)), [], "only the load effect remains");
   });
 
   it("keep only the user's edit in state and drop it once saved", () => {
     assert.match(source, /const afMaxEbgp = maxPathsEdited\?\.ebgp \?\? loadedMaxEbgp;/);
     assert.match(source, /const bmpBuffer = bmpBufferEdit \?\? loadedBmpBuffer;/);
-    assert.match(source, /setMaxPathsEdit\(null\);\n\s*await reload\(\);/);
-    assert.match(source, /setBmpBufferEdit\(null\);\n\s*await reload\(\);/);
+    // The edit is dropped by the save's `done`, which runs after the reload.
+    assert.match(source, /await run\(\);\n\s*await reload\(\);\n\s*done\?\.\(\);/);
+    assert.match(source, /\(\) => setMaxPathsEdit\(null\),/);
+    assert.match(source, /\(\) => setBmpBufferEdit\(null\),/);
   });
 
   it("reset the per-AFI picks where the AFI is picked", () => {
