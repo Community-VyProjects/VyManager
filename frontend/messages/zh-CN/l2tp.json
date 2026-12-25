@@ -33,7 +33,6 @@
   "page": {
     "noPermission": "你没有查看 L2TP 配置的权限。",
     "loadConfigFailed": "加载 L2TP 配置失败",
-    "loadingConfig": "正在加载 L2TP 配置...",
     "title": "L2TP 远程访问",
     "configured": "已配置",
     "subtitle": "管理 L2TP/IPsec 远程访问 VPN 服务器",

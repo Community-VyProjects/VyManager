@@ -86,7 +86,6 @@
   "page": {
     "loadFailed": "Failed to load WireGuard configuration",
     "noPermission": "You do not have permission to view WireGuard configuration.",
-    "loadingConfig": "Loading WireGuard configuration...",
     "loadFailedTitle": "Failed to load configuration",
     "newTunnel": "New Tunnel",
     "importConfFile": "Import .conf file",

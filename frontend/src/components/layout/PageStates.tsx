@@ -1,0 +1,48 @@
+"use client";
+
+import { Lock, RefreshCw } from "lucide-react";
+import { useTranslations } from "next-intl";
+import { Button } from "@/components/ui/button";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { LoadingSpinner } from "@/components/ui/loading-spinner";
+
+const CENTERED = "flex items-center justify-center h-[calc(100vh-200px)]";
+
+/** A page with nothing to show yet. The read gate and a screen's first load show this same view, so one runs into the other. */
+export function PageLoading() {
+  const tc = useTranslations("common");
+  return (
+    <div className={CENTERED}>
+      <LoadingSpinner message={tc("loading")} size="lg" />
+    </div>
+  );
+}
+
+/** A page whose first read failed: the message, and a way to ask again. */
+export function PageLoadFailed({ message, onRetry }: { message: string | null; onRetry: () => void }) {
+  const tc = useTranslations("common");
+  return (
+    <div className={CENTERED}>
+      <div className="flex flex-col items-center gap-4">
+        <FormErrorLine message={message} />
+        <Button onClick={onRetry}>
+          <RefreshCw className="h-4 w-4 mr-2" /> {tc("retry")}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/** A page the user may not read: the shared title over the page's own sentence. */
+export function PageDenied({ text }: { text: string }) {
+  const tc = useTranslations("common");
+  return (
+    <div className={CENTERED}>
+      <div className="text-center space-y-4">
+        <Lock className="h-12 w-12 text-muted-foreground mx-auto" />
+        <p className="text-lg font-medium">{tc("accessDenied")}</p>
+        <p className="text-sm text-muted-foreground">{text}</p>
+      </div>
+    </div>
+  );
+}

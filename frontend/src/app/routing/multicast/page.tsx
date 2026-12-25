@@ -1,6 +1,7 @@
 "use client";
 
 import { AppLayout } from "@/components/layout/AppLayout";
+import { ReadGate, type GrantedPermissions } from "@/components/layout/ReadGate";
 import { InProgress } from "@/components/layout/InProgress";
 import { IgmpProxyContent } from "@/components/igmp-proxy/IgmpProxyContent";
 import { PimContent } from "@/components/pim/PimContent";
@@ -11,7 +12,6 @@ import { Radio, ChevronRight, Wifi } from "lucide-react";
 import { useState, useMemo } from "react";
 import { useTranslations } from "next-intl";
 import { cn } from "@/lib/utils";
-import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 
 type MulticastType = "igmp-proxy" | "pim" | "pim6";
@@ -21,16 +21,15 @@ const allMulticast = [
   { id: "pim" as MulticastType, icon: Radio, permission: FeatureGroup.PIM },
   { id: "pim6" as MulticastType, icon: Radio, permission: FeatureGroup.PIM6 },
 ];
+const MULTICAST_PERMISSIONS = allMulticast.map((protocol) => protocol.permission);
 
-export default function MulticastPage() {
+function MulticastScreen({ canRead }: Pick<GrantedPermissions, "canRead">) {
   const t = useTranslations("routingPages");
-  const { canRead, isLoading } = usePermissions();
 
   // Filter multicast protocols based on user permissions
   const multicast = useMemo(() => {
-    if (isLoading) return [];
     return allMulticast.filter(protocol => canRead(protocol.permission));
-  }, [canRead, isLoading]);
+  }, [canRead]);
 
   const [userSelectedMulticast, setSelectedMulticast] = useState<MulticastType | null>(null);
 
@@ -59,16 +58,7 @@ export default function MulticastPage() {
           {/* Multicast Protocol List */}
           <ScrollArea className="flex-1 px-3">
             <div className="space-y-1 py-3">
-              {isLoading ? (
-                <div className="flex items-center justify-center py-8">
-                  <p className="text-sm text-muted-foreground">{t("multicast.loading")}</p>
-                </div>
-              ) : multicast.length === 0 ? (
-                <div className="flex items-center justify-center py-8">
-                  <p className="text-sm text-muted-foreground">{t("multicast.empty")}</p>
-                </div>
-              ) : (
-                multicast.map((protocol) => {
+              {multicast.map((protocol) => {
                   const Icon = protocol.icon;
                   return (
                     <button
@@ -110,8 +100,7 @@ export default function MulticastPage() {
                       </div>
                     </button>
                   );
-                })
-              )}
+                })}
             </div>
           </ScrollArea>
         </div>
@@ -134,5 +123,14 @@ export default function MulticastPage() {
         </div>
       </div>
     </AppLayout>
+  );
+}
+
+export default function MulticastPage() {
+  const t = useTranslations("routingPages");
+  return (
+    <ReadGate feature={MULTICAST_PERMISSIONS} deniedText={t("multicast.empty")}>
+      {({ canRead }) => <MulticastScreen canRead={canRead} />}
+    </ReadGate>
   );
 }

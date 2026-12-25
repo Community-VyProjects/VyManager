@@ -1,13 +1,13 @@
 "use client";
 
 import { AppLayout } from "@/components/layout/AppLayout";
+import { PageLoading } from "@/components/layout/PageStates";
 import { ReadGate } from "@/components/layout/ReadGate";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { FormErrorLine } from "@/components/ui/form-error-line";
-import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { Plus, RefreshCw, AlertCircle, Search, Shield, Pencil, Trash2, Link2 } from "lucide-react";
@@ -195,9 +195,7 @@ function FirewallGroupsScreen({ hasWrite }: { hasWrite: boolean }) {
   if (loading) {
     return (
       <AppLayout>
-        <div className="flex h-full items-center justify-center">
-          <LoadingSpinner />
-        </div>
+        <PageLoading />
       </AppLayout>
     );
   }

@@ -82,7 +82,7 @@ function NATScreen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGrou
   const [config, setConfig] = useState<NATConfigResponse | null>(null);
   const [capabilities, setCapabilities] = useState<NATCapabilities | null>(null);
   const [capabilitiesError, setCapabilitiesError] = useState<string | null>(null);
-  const [groupsConfig, setGroupsConfig] = useState<GroupsConfigResponse | null>(null);
+  const [groups, setGroups] = useState<GroupsConfigResponse | null>(null);
   const [groupsError, setGroupsError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -143,8 +143,8 @@ function NATScreen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGrou
     );
     const groupsLoad = canReadGroups
       ? firewallGroupsService.getConfig().then(
-          (groups) => {
-            setGroupsConfig(groups);
+          (loaded) => {
+            setGroups(loaded);
             setGroupsError(null);
           },
           (err) => setGroupsError(answeredMessage(err, t("page.groupsLoadFailed"))),
@@ -189,7 +189,6 @@ function NATScreen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGrou
   const cgnatPools = (config?.cgnat?.external_pools?.length ?? 0) + (config?.cgnat?.internal_pools?.length ?? 0);
   const fqdnSupported = capabilities?.features?.fqdn?.supported ?? false;
   const totalRules = totalSourceRules + totalDestinationRules + totalStaticRules + cgnatRules;
-  const groups = canReadGroups ? groupsConfig : null;
 
   const listType: ListNATType | null = selectedType === "cgnat" ? null : selectedType;
   const pendingOrder = reorder ? reorder.rules : null;
@@ -684,7 +683,7 @@ function NATScreen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGrou
 
             <div className="space-y-2 mb-4">
               <FormErrorLine message={capabilitiesError} />
-              {canReadGroups && selectedType !== "static" && <FormErrorLine message={groupsError} />}
+              {selectedType !== "static" && <FormErrorLine message={groupsError} />}
               {hasWrite && config && nextRuleNumber === null && (
                 <FormErrorLine
                   message={t("problems.ruleNumbersExhausted", { min: NAT_FIRST_RULE, max: NAT_RANGES.rule.max })}
@@ -1019,7 +1018,7 @@ function NATScreen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGrou
           existing={ruleModal.rule}
           ruleNumber={nextNATRuleNumber(rulesOf("source"))}
           capabilities={capabilities}
-          groups={groupsConfig}
+          groups={groups}
           onSuccess={() => void reload()}
           fqdnSupported={fqdnSupported}
         />
@@ -1032,7 +1031,7 @@ function NATScreen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGrou
           existing={ruleModal.rule}
           ruleNumber={nextNATRuleNumber(rulesOf("destination"))}
           capabilities={capabilities}
-          groups={groupsConfig}
+          groups={groups}
           onSuccess={() => void reload()}
           fqdnSupported={fqdnSupported}
         />

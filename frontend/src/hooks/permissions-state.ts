@@ -48,8 +48,9 @@ export function permissionsShown(state: PermissionsState, instanceKey: string): 
 export type ReadAccess = "loading" | "granted" | "failed" | "denied";
 
 /**
- * Whether a page may show a feature. A failed permission read with no earlier answer for this
- * instance is "failed", not "denied": nothing says the user lacks the permission.
+ * Whether a page may show a feature. After a failed permission read, a grant an earlier answer
+ * for this instance gave still opens the page; without one the page is "failed", not "denied",
+ * because the newest read did not say the user lacks the permission.
  */
 export function readAccess(isLoading: boolean, hasRead: boolean, error: string | null): ReadAccess {
   if (isLoading) return "loading";

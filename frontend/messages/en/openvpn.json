@@ -18,7 +18,6 @@
     "emptyTitle": "No OpenVPN interfaces yet",
     "loadConfigFailed": "Failed to load configuration",
     "loadFailed": "Failed to load OpenVPN configuration",
-    "loading": "Loading OpenVPN configuration...",
     "noMatchHint": "Try adjusting your search or filter.",
     "noMatchTitle": "No matching interfaces",
     "noPermission": "You do not have permission to view OpenVPN configuration.",

@@ -7,7 +7,6 @@
     "bouncePeersFailed": "Failed to bounce peers",
     "resetRaDone": "Reset all remote-access sessions.",
     "resetSessionsFailed": "Failed to reset sessions",
-    "loadingConfig": "Loading IPSec configuration...",
     "subtitle": "Manage site-to-site and remote access IPSec tunnels",
     "na": "N/A",
     "ikeGroup": "IKE Group",

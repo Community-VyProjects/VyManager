@@ -6,6 +6,7 @@ import { Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { AppLayout } from "@/components/layout/AppLayout";
+import { ReadGate, type GrantedPermissions } from "@/components/layout/ReadGate";
 import { InProgress } from "@/components/layout/InProgress";
 import { BfdContent } from "@/components/bfd/BfdContent";
 import { MplsContent } from "@/components/mpls/MplsContent";
@@ -17,7 +18,6 @@ import { Separator } from "@/components/ui/separator";
 import { Settings, ChevronRight, Activity, Box, Waypoints, Globe, Shield, GitBranch } from "lucide-react";
 import { useState, useMemo, useEffect } from "react";
 import { cn } from "@/lib/utils";
-import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { trafficEngineeringService } from "@/lib/api/traffic-engineering";
 
@@ -36,29 +36,31 @@ const allInfrastructure: {
   { id: "rpki", icon: Shield, permission: FeatureGroup.RPKI },
   { id: "traffic-engineering", icon: GitBranch, permission: FeatureGroup.TRAFFIC_ENGINEERING, requiresCapability: true },
 ];
+const INFRASTRUCTURE_PERMISSIONS = allInfrastructure.map((infra) => infra.permission);
 
-function InfrastructurePageInner() {
+function InfrastructureScreen({ canRead }: Pick<GrantedPermissions, "canRead">) {
   const t = useTranslations("routingPages");
   const searchParams = useSearchParams();
-  const { canRead, isLoading } = usePermissions();
+  const teReadable = canRead(FeatureGroup.TRAFFIC_ENGINEERING);
   const [teSupported, setTeSupported] = useState<boolean | null>(null);
 
+  // The capability is asked only of a user who may read traffic engineering.
   useEffect(() => {
+    if (!teReadable) return;
     trafficEngineeringService
       .getCapabilities()
       .then((caps) => setTeSupported(caps.features.traffic_engineering.supported))
       .catch(() => setTeSupported(false));
-  }, []);
+  }, [teReadable]);
 
   // Filter infrastructure based on user permissions and capabilities
   const infrastructure = useMemo(() => {
-    if (isLoading) return [];
     return allInfrastructure.filter((infra) => {
       if (!canRead(infra.permission)) return false;
       if (infra.requiresCapability && teSupported !== true) return false;
       return true;
     });
-  }, [canRead, isLoading, teSupported]);
+  }, [canRead, teSupported]);
 
   const [selectedInfra, setSelectedInfra] = useState<InfraType | null>(null);
 
@@ -101,11 +103,7 @@ function InfrastructurePageInner() {
           {/* Infrastructure List */}
           <ScrollArea className="flex-1 px-3">
             <div className="space-y-1 py-3">
-              {isLoading ? (
-                <div className="flex items-center justify-center py-8">
-                  <p className="text-sm text-muted-foreground">{t("infrastructure.loading")}</p>
-                </div>
-              ) : infrastructure.length === 0 ? (
+              {infrastructure.length === 0 ? (
                 <div className="flex items-center justify-center py-8">
                   <p className="text-sm text-muted-foreground">{t("infrastructure.empty")}</p>
                 </div>
@@ -180,6 +178,15 @@ function InfrastructurePageInner() {
         </div>
       </div>
     </AppLayout>
+  );
+}
+
+function InfrastructurePageInner() {
+  const t = useTranslations("routingPages");
+  return (
+    <ReadGate feature={INFRASTRUCTURE_PERMISSIONS} deniedText={t("infrastructure.empty")}>
+      {({ canRead }) => <InfrastructureScreen canRead={canRead} />}
+    </ReadGate>
   );
 }
 

@@ -1,7 +1,7 @@
 {
   "page": {
     "loadFailed": "加载 NAT64 配置失败",
-    "noPermission": "你没有查看 NAT64 配置的权限。请联系管理员获取访问权限。",
+    "noPermission": "你没有查看 NAT64 配置的权限。",
     "ruleCount": "{count, plural, other {# 条规则}}",
     "addRule": "添加规则",
     "noRulesSidebar": "尚未配置 NAT64 规则。添加一条规则以开始使用。",

@@ -2,6 +2,7 @@
   "layout": {
     "title": "Static & Failover",
     "subtitle": "Static routes and failover",
+    "noPermission": "You do not have permission to view static routes or failover.",
     "routes": {
       "static": {
         "name": "Static Routes",

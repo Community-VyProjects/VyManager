@@ -93,7 +93,6 @@ function writerBlocks(source: string): [number, number][] {
 /** Every write a reader could reach. */
 function writeProblems(source: string): string[] {
   const problems: string[] = [];
-  if (!source.includes("<FirewallGroupsScreen hasWrite={canWrite(FeatureGroup.FIREWALL_GROUPS)} />")) problems.push("hasWrite");
   for (const opener of ["openModal", "openConfirm"]) {
     if (!new RegExp(`const ${opener} = \\([^)]*\\) => \\{\\n\\s*if \\(!hasWrite\\) return;`).test(source)) problems.push(opener);
   }

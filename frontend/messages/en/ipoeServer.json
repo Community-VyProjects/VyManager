@@ -2,7 +2,6 @@
   "title": "IPoE Server",
   "subtitle": "Manage IP over Ethernet broadband access server",
   "configured": "Configured",
-  "loadingConfig": "Loading IPoE configuration...",
   "noPermission": "You do not have permission to view IPoE configuration.",
   "yes": "Yes",
   "no": "No",

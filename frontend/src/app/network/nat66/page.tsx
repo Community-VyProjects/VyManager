@@ -369,7 +369,7 @@ function NAT66Screen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGr
             </button>
           </div>
 
-          {groupsSupported && canReadGroups && (
+          {groupsSupported && (
             <div className="mb-4">
               <FormErrorLine message={groupsError} />
             </div>

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { AppLayout } from "@/components/layout/AppLayout";
+import { PageLoading } from "@/components/layout/PageStates";
 import { ReadGate } from "@/components/layout/ReadGate";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -30,7 +31,6 @@ import {
   Lock,
   Plus,
   RefreshCw,
-  Loader2,
   AlertCircle,
   Server,
   Users,
@@ -222,12 +222,7 @@ function OpenvpnScreen({ hasWrite }: { hasWrite: boolean }) {
   if (loading && !config) {
     return (
       <AppLayout>
-        <div className="flex items-center justify-center h-[calc(100vh-200px)]">
-          <div className="text-center space-y-4">
-            <Loader2 className="h-12 w-12 animate-spin text-primary mx-auto" />
-            <p className="text-muted-foreground">{t("page.loading")}</p>
-          </div>
-        </div>
+        <PageLoading />
       </AppLayout>
     );
   }
