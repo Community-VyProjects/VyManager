@@ -69,14 +69,13 @@ import { ruleDragAccessibility } from "@/lib/rule-drag-accessibility";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { usePermissions } from "@/hooks/usePermissions";
 import { cn } from "@/lib/utils";
-import { isDescriptionProblem } from "@/lib/validators/description";
 import { BridgeRuleModal } from "@/components/firewall/BridgeRuleModal";
 import { BridgeChainModal } from "@/components/firewall/BridgeChainModal";
 import { CreateCustomBridgeChainModal } from "@/components/firewall/CreateCustomBridgeChainModal";
 import { BridgeRuleRow } from "@/components/firewall/BridgeRuleRow";
 import { FirewallReorderBanner } from "@/components/firewall/FirewallReorderBanner";
 import { ColumnToggleButton } from "@/components/firewall/ColumnToggleButton";
-import { isActionOption, useChainLabel } from "@/components/firewall/bridge-firewall-form";
+import { isActionOption, useBridgeProblemText, useChainLabel } from "@/components/firewall/bridge-firewall-form";
 import { useColumnVisibility, type ColumnDef } from "@/hooks/useColumnVisibility";
 
 const BRIDGE_COLUMNS: ColumnDef[] = [
@@ -149,7 +148,7 @@ function ruleMatches(rule: BridgeRule, query: string): boolean {
 
 export default function BridgeFirewallPage() {
   const t = useTranslations("firewallBridge");
-  const td = useTranslations("firewallCommon");
+  const problemText = useBridgeProblemText();
   const tc = useTranslations("common");
   const chainLabel = useChainLabel();
   const { canWrite } = usePermissions();
@@ -382,10 +381,7 @@ export default function BridgeFirewallPage() {
       run: async () => {
         const current = chainByName(subject.chain) ?? null;
         const problem = bridgeChainProblem(subject.chain, current, draft);
-        if (problem) {
-          const { key, values } = problem;
-          throw new Error(isDescriptionProblem(key) ? td(`description.${key}`, values) : t(`problems.${key}`, values));
-        }
+        if (problem) throw new Error(problemText(problem.key, problem.values));
         await answeredRun(() => bridgeFirewallService.updateChain(subject.chain, current, draft), failed)();
       },
       onSuccess: done(applied),

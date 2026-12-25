@@ -22,11 +22,11 @@
   },
   "form": {
     "invert": "取反",
-    "rateUnit": "速率单位",
     "invertField": "取反：{field}",
     "ruleNumber": "规则编号",
     "ruleNumberRange": "请输入 {min} 到 {max} 之间的规则编号",
-    "ruleNumberExists": "此链中已存在规则 {number}"
+    "ruleNumberExists": "此链中已存在规则 {number}",
+    "unitOf": "{field}的单位"
   },
   "nodes": {
     "action": "动作",

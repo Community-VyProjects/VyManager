@@ -50,7 +50,6 @@ import {
 } from "@/lib/api/firewall-bridge-save-ops";
 import { firewallFeatureSupported } from "@/lib/api/firewall-capability-gates";
 import { caughtMessage } from "@/lib/api-error";
-import { isDescriptionProblem } from "@/lib/validators/description";
 import { listedNames } from "@/lib/named-list-select-options";
 import { nextRuleNumber as freeRuleNumber } from "@/lib/rule-list";
 import {
@@ -62,6 +61,7 @@ import {
   weekdaySelected,
   useChainLabel,
   type LimitRateUnit,
+  useBridgeProblemText,
 } from "./bridge-firewall-form";
 
 interface BridgeRuleModalProps {
@@ -180,7 +180,7 @@ export function BridgeRuleModal({
   existing,
 }: BridgeRuleModalProps) {
   const t = useTranslations("firewallBridge");
-  const td = useTranslations("firewallCommon");
+  const problemText = useBridgeProblemText();
   const tc = useTranslations("common");
   const locale = useLocale();
   const isEdit = !!existing;
@@ -262,8 +262,7 @@ export function BridgeRuleModal({
       values[name] = Array.isArray(value) ? new Intl.ListFormat(locale, { type: "disjunction" }).format(value) : value;
     }
     if (hasFieldLabel(problem.field)) values.field = t(FIELD_LABELS[problem.field]);
-    const { key } = problem;
-    return isDescriptionProblem(key) ? td(`description.${key}`, values) : t(`problems.${key}`, values);
+    return problemText(problem.key, values);
   };
 
   const handleSubmit = async (event: FormEvent) => {

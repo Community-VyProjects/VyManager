@@ -113,9 +113,9 @@ export function FirewallRuleForm({
   const tc = useTranslations("common");
   const locale = useLocale();
   const { label } = useRuleMessages();
-  // Invert ticked, or a rate unit picked, before the leaf has a value to carry it.
+  // Invert ticked, or a unit picked, before the leaf has a value to carry it.
   const [invertNext, setInvertNext] = useState<Record<string, boolean>>({});
-  const [nextUnit, setNextUnit] = useState(capabilities.limit_rate_units[0]);
+  const [nextUnit, setNextUnit] = useState<Record<string, string>>({});
 
   const set = (node: string, values: string[] | null) => onDraftChange(withNode(draft, node, values));
   const setText = (node: string, value: string) => set(node, value === "" ? null : [value]);
@@ -193,6 +193,43 @@ export function FirewallRuleForm({
   );
 
   const setMany = (node: string, values: string[]) => set(node, values.length > 0 ? values : null);
+
+  /** A number and its unit, stored as one value. */
+  const amountField = (node: string, amount: string, stored: string | undefined, units: string[], separator: string) => {
+    const unit = stored || (nextUnit[node] ?? units[0]);
+    return field(
+      node,
+      <div className="flex gap-2">
+        <Input
+          id={id(node)}
+          inputMode="numeric"
+          value={amount}
+          onChange={(e) => setText(node, e.target.value && `${e.target.value}${separator}${unit}`)}
+          disabled={disabled}
+          className="flex-1 font-mono"
+        />
+        <Select
+          value={unit}
+          onValueChange={(next) => {
+            setNextUnit({ ...nextUnit, [node]: next });
+            if (amount) setText(node, `${amount}${separator}${next}`);
+          }}
+          disabled={disabled}
+        >
+          <SelectTrigger className="w-[120px]" aria-label={t("form.unitOf", { field: label(node) })}>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {[...units, ...(units.includes(unit) ? [] : [unit])].map((option) => (
+              <SelectItem key={option} value={option}>
+                {option}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>,
+    );
+  };
 
   const control = (node: string): ReactNode => {
     const values = draft[node] ?? [];
@@ -274,40 +311,12 @@ export function FirewallRuleForm({
         );
       }
       case "rate": {
-        const [amount, unit = nextUnit] = nodeValue(draft, node).split("/");
-        const units = capabilities.limit_rate_units;
-        return field(
-          node,
-          <div className="flex gap-2">
-            <Input
-              id={id(node)}
-              inputMode="numeric"
-              value={amount}
-              onChange={(e) => setText(node, e.target.value && `${e.target.value}/${unit}`)}
-              disabled={disabled}
-              className="flex-1 font-mono"
-            />
-            <Select
-              value={unit}
-              onValueChange={(next) => {
-                setNextUnit(next);
-                if (amount) setText(node, `${amount}/${next}`);
-              }}
-              disabled={disabled}
-            >
-              <SelectTrigger className="w-[120px]" aria-label={t("form.rateUnit")}>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {[...units, ...(units.includes(unit) ? [] : [unit])].map((option) => (
-                  <SelectItem key={option} value={option}>
-                    {option}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>,
-        );
+        const [amount, unit] = nodeValue(draft, node).split("/");
+        return amountField(node, amount, unit, capabilities.limit_rate_units, "/");
+      }
+      case "duration": {
+        const [, amount, unit] = nodeValue(draft, node).match(/^(.*?)([a-z]*)$/) ?? [];
+        return amountField(node, amount, unit, capabilities.timeout_units, "");
       }
       case "countries":
         return (

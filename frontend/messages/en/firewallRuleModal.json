@@ -22,11 +22,11 @@
   },
   "form": {
     "invert": "Invert",
-    "rateUnit": "Rate unit",
     "invertField": "Invert: {field}",
     "ruleNumber": "Rule Number",
     "ruleNumberRange": "Enter a rule number from {min} to {max}",
-    "ruleNumberExists": "Rule {number} already exists in this chain"
+    "ruleNumberExists": "Rule {number} already exists in this chain",
+    "unitOf": "Unit of {field}"
   },
   "nodes": {
     "action": "Action",

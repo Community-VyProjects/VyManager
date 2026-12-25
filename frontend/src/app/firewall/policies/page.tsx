@@ -67,6 +67,7 @@ import {
   type FirewallConfigResponse,
   type FirewallFamily,
   type FirewallRule,
+  type ReorderRuleItem,
 } from "@/lib/api/firewall-family";
 import { firewallGroupsService } from "@/lib/api/firewall-groups";
 import { allFirewallGroups } from "@/lib/api/firewall-groups-save-ops";
@@ -119,8 +120,8 @@ interface FamilyData {
 }
 
 type ConfirmSubject =
-  | { kind: "rule"; family: FirewallFamily; chain: ChainRef; number: number }
-  | { kind: "chain"; family: FirewallFamily; chain: ChainRef }
+  | { kind: "rule"; family: FirewallFamily; chain: ChainRef; number: number; moves: ReorderRuleItem[] }
+  | { kind: "chain"; family: FirewallFamily; chain: ChainRef; ruleCount: number }
   | { kind: "separator"; separator: FirewallSeparator };
 
 const ruleNumberOf = (rule: FirewallRule) => rule.rule_number;
@@ -144,7 +145,7 @@ function FirewallPoliciesPageInner() {
   const linked = () => ({
     family: (searchParams.get("section") === "ipv6" ? "ipv6" : "ipv4") as FirewallFamily,
     chain: searchParams.get("chain"),
-    firstCustom: searchParams.get("view") === "custom-chains" || searchParams.get("custom") === "1",
+    custom: searchParams.get("view") === "custom-chains" || searchParams.get("custom") === "1",
   });
   const [seenLink, setSeenLink] = useState(linkKey);
   const [link, setLink] = useState(linked);
@@ -289,11 +290,8 @@ function FirewallPoliciesPageInner() {
   const customChains = loaded?.config.custom_chains ?? [];
   const linkedChain = (): ChainRef | null => {
     if (link.family !== family) return null;
-    const custom = link.chain
-      ? customChains.find((chain) => chain.name === link.chain)
-      : link.firstCustom
-        ? customChains[0]
-        : undefined;
+    // A custom link without a chain opens the first one; a base chain's own link never opens a namesake.
+    const custom = link.custom ? customChains.find(({ name }) => !link.chain || name === link.chain) : undefined;
     if (custom) return { name: custom.name, isCustom: true };
     return link.chain ? { name: link.chain, isCustom: false } : null;
   };
@@ -375,7 +373,7 @@ function FirewallPoliciesPageInner() {
     if (subject.kind === "chain") {
       return {
         title: t("deleteChain.title"),
-        description: t("deleteChain.question", { name: subject.chain.name, count: chainIn(subject)?.rules.length ?? 0 }),
+        description: t("deleteChain.question", { name: subject.chain.name, count: subject.ruleCount }),
         confirmLabel: tc("delete"),
         failedMessage: t("deleteChain.failed"),
         destructive: true,
@@ -383,15 +381,14 @@ function FirewallPoliciesPageInner() {
         onSuccess: () => void reload(subject.family),
       };
     }
-    const ruleMoves = deleteRuleMoves(chainIn(subject)?.rules ?? [], subject.number);
     return {
       title: t("deleteRule.title"),
       description: t("deleteRule.question", { number: String(subject.number), chain: chainLabel(subject.chain) }),
       confirmLabel: tc("delete"),
       failedMessage: t("deleteRule.failed"),
       destructive: true,
-      run: answeredRun(() => service.reorderRules(subject.chain, ruleMoves), t("deleteRule.failed")),
-      onSuccess: () => void afterRenumber(subject.family, subject.chain.name, ruleMoves),
+      run: answeredRun(() => service.reorderRules(subject.chain, subject.moves), t("deleteRule.failed")),
+      onSuccess: () => void afterRenumber(subject.family, subject.chain.name, subject.moves),
     };
   };
 
@@ -476,7 +473,7 @@ function FirewallPoliciesPageInner() {
             variant="ghost"
             size="icon"
             className="h-6 w-6 text-destructive opacity-0 transition-opacity hover:text-destructive group-hover:opacity-100 focus-visible:opacity-100"
-            onClick={() => openConfirm({ kind: "chain", family, chain: target })}
+            onClick={() => openConfirm({ kind: "chain", family, chain: target, ruleCount: listed?.rules.length ?? 0 })}
             disabled={busy}
             aria-label={t("deleteChain.label", { name: target.name })}
           >
@@ -518,7 +515,15 @@ function FirewallPoliciesPageInner() {
           busy={busy}
           onEdit={() => openRuleEditor(entry.rule, null)}
           onClone={() => openRuleEditor(null, entry.rule)}
-          onDelete={() => openConfirm({ kind: "rule", family, chain: selected, number: entry.rule.rule_number })}
+          onDelete={() =>
+            openConfirm({
+              kind: "rule",
+              family,
+              chain: selected,
+              number: entry.rule.rule_number,
+              moves: deleteRuleMoves(loadedRules, entry.rule.rule_number),
+            })
+          }
         />
       </Fragment>
     ),

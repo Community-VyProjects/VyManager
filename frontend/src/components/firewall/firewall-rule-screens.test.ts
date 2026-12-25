@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import type { RuleNodes } from "@/lib/api/firewall-family";
 import { buildRuleOps } from "@/lib/api/firewall-rule-save-ops";
-import { controlOf, RULE_TABS, tabNodes, tabOfNode, withPendingChips } from "./firewall-rule-form";
+import { controlOf, RULE_TABS, shownNodes, tabNodes, tabOfNode, withPendingChips } from "./firewall-rule-form";
 
 const read = (path: string) => readFileSync(path, "utf8");
 const POLICIES = "src/app/firewall/policies/page.tsx";
@@ -86,6 +86,21 @@ describe("the rule form", () => {
     });
   });
 
+  it("shows a leaf only with the choice it belongs to", () => {
+    const shown = (draft: RuleNodes) => new Set(RULE_TABS.flatMap((tab) => shownNodes(tab, draft, nodes)));
+    const plain = shown({ action: ["accept"] });
+    for (const [node, draft] of [
+      ["source geoip inverse-match", { "source geoip asn": ["1"] }],
+      ["destination geoip inverse-match", { "destination geoip country-code": ["us"] }],
+      ["log-options level", { log: [] }],
+      ["jump-target", { action: ["jump"] }],
+      ["queue-options", { action: ["queue"] }],
+    ] as [string, RuleNodes][]) {
+      assert.ok(!plain.has(node), node);
+      assert.ok(shown(draft).has(node), node);
+    }
+  });
+
   it("saves text typed in a chip box but not added", () => {
     assert.deepEqual(withPendingChips({ dscp: ["1"] }, { dscp: " 2 ", "packet-length": "", "connection-mark": "7" }), {
       dscp: ["1", "2"],
@@ -108,7 +123,7 @@ describe("the policies and zones screens", () => {
     const policies = read(POLICIES);
     assert.match(policies, /<PageConfirmDialog/);
     assert.match(policies, /onDelete=\{\(\) => openConfirm\(\{ kind: "separator"/);
-    assert.match(policies, /onDelete=\{\(\) => openConfirm\(\{ kind: "rule"/);
+    assert.match(policies, /onDelete=\{\(\) =>\s*openConfirm\(\{\s*kind: "rule"/);
     assert.match(policies, /onClick=\{\(\) => openConfirm\(\{ kind: "chain"/);
     const zones = read(ZONES);
     assert.match(zones, /<PageConfirmDialog/);
@@ -193,6 +208,17 @@ describe("their catalogs", () => {
         const used = [...new Set([...text.matchAll(/\{(\w+)[,}]/g)].map((match) => match[1]))].sort();
         const allowed = PARAMS[name] ?? (name.endsWith("Format") ? ["field", "value"] : used.length > 0 ? ["field"] : []);
         assert.deepEqual(used, allowed, `${locale} ${key}`);
+      }
+    }
+  });
+
+  it("say why a description is refused", () => {
+    const params = { descriptionQuote: ["character"], descriptionTooLong: ["max"], descriptionMultiline: [] };
+    for (const locale of ["en", "zh-CN"]) {
+      const texts = catalog(locale, "firewallCommon");
+      for (const [key, names] of Object.entries(params)) {
+        const used = [...texts.get(`description.${key}`)!.matchAll(/\{(\w+)\}/g)].map((match) => match[1]);
+        assert.deepEqual(used, names, `${locale} ${key}`);
       }
     }
   });

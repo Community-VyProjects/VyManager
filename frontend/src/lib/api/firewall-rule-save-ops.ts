@@ -142,9 +142,11 @@ const OWNED_BY_ACTION: Record<string, readonly string[]> = {
   synproxy: ["synproxy"],
 };
 
-/** Whether the action (or `log`, for its options) that a leaf belongs to is chosen; true for a leaf of its own. */
+/** Whether what a leaf belongs to is chosen: its action, `log`, or the GeoIP match it inverts. True for a leaf of its own. */
 export function isOwned(node: string, draft: RuleNodes): boolean {
   if (under(node, "log-options")) return hasNode(draft, "log");
+  const geoip = node.match(/^(.+ geoip) inverse-match$/)?.[1];
+  if (geoip) return hasNode(draft, `${geoip} country-code`) || hasNode(draft, `${geoip} asn`);
   const owner = Object.keys(OWNED_BY_ACTION).find((action) => OWNED_BY_ACTION[action].some((leaf) => under(node, leaf)));
   return !owner || nodeValue(draft, "action").trim() === owner;
 }
@@ -163,10 +165,6 @@ export function normalizeRule(draft: RuleNodes, offered: readonly string[]): Rul
     rule[node] = values;
   }
   for (const node of Object.keys(rule)) if (!isOwned(node, rule)) delete rule[node];
-  for (const side of RULE_SIDES) {
-    const matches = [`${side} geoip country-code`, `${side} geoip asn`].some((node) => hasNode(rule, node));
-    if (!matches) delete rule[`${side} geoip inverse-match`];
-  }
   return rule;
 }
 
@@ -340,6 +338,9 @@ function textProblem(node: string, value: string, caps: Caps): RuleProblemKey | 
   }
 }
 
+/** The protocols a problem text offers: the names the picker lists, without their numbers. */
+const protocolNames = (protocols: readonly string[]) => protocols.filter((name) => !/^\d+$/.test(name)).join(", ");
+
 /** A rule the device would refuse, or null. `original` is the loaded rule: values it still holds are not checked again. */
 export function ruleProblem(
   draft: RuleNodes,
@@ -387,7 +388,7 @@ export function ruleProblem(
     return problem("queueFanoutRange", "queue");
   }
   if (action === "synproxy") {
-    if (!tcp) return problem("synproxyProtocol", "protocol", { protocols: caps.tcp_protocols.join(", ") });
+    if (!tcp) return problem("synproxyProtocol", "protocol", { protocols: protocolNames(caps.tcp_protocols) });
     if (!has("synproxy tcp mss") && !has("synproxy tcp window-scale")) return problem("synproxyMss", "synproxy tcp mss");
     if (has("state")) return problem("synproxyState", "state");
   }
@@ -400,7 +401,7 @@ export function ruleProblem(
     }
     const port = [`${side} port`, `${side} group port-group`].find(has);
     if (port && !caps.port_protocols.includes(protocol)) {
-      return problem("portNeedsProtocol", port, { protocols: caps.port_protocols.join(", ") });
+      return problem("portNeedsProtocol", port, { protocols: protocolNames(caps.port_protocols) });
     }
     const entry = `add-address-to-group ${side}-address`;
     if (has(`${entry} timeout`) && !has(`${entry} address-group`)) {
@@ -408,12 +409,12 @@ export function ruleProblem(
     }
   }
   if (has("tcp flags") && !tcp) {
-    return problem("tcpFlagsNeedTcp", "tcp flags", { protocols: caps.tcp_protocols.join(", ") });
+    return problem("tcpFlagsNeedTcp", "tcp flags", { protocols: protocolNames(caps.tcp_protocols) });
   }
 
   const icmp = Object.keys(rule).find((node) => under(node, caps.family === "ipv4" ? "icmp" : "icmpv6"));
   if (icmp && !["", "all", ...caps.icmp_protocols].includes(protocol) && !protocol.startsWith("!")) {
-    return problem("icmpNeedsProtocol", icmp, { protocols: caps.icmp_protocols.join(", ") });
+    return problem("icmpNeedsProtocol", icmp, { protocols: protocolNames(caps.icmp_protocols) });
   }
 
   if (has("recent count") !== has("recent time")) {
@@ -425,7 +426,7 @@ export function ruleProblem(
 
   const gre = Object.keys(rule).find((node) => under(node, "gre"));
   if (gre && !caps.gre_protocols.includes(protocol)) {
-    return problem("greNeedsProtocol", gre, { protocols: caps.gre_protocols.join(", ") });
+    return problem("greNeedsProtocol", gre, { protocols: protocolNames(caps.gre_protocols) });
   }
   if (has("gre key")) {
     if (value("gre version") === "pptp") return problem("greKeyPptp", "gre key");

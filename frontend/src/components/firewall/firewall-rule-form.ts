@@ -133,7 +133,7 @@ export function tabOfNode(node: string): RuleTab {
   return RULE_TABS.find((tab) => tabNodes(tab).includes(node)) ?? "basic";
 }
 
-/** The tab's leaves the chain has; those of an action (or of logging) show only while it is chosen. */
+/** The tab's leaves the chain has; those that belong to another choice show only while it is made. */
 export function shownNodes(tab: RuleTab, draft: RuleNodes, offered: readonly string[]): string[] {
   return tabNodes(tab).filter((node) => offered.includes(node) && isOwned(node, draft));
 }
@@ -149,6 +149,7 @@ type NodeControl =
   | "tcpFlags"
   | "weekdays"
   | "rate"
+  | "duration"
   | "interface";
 
 const FLAG_LEAF = /^(disable|log|last-used|fragment .+|ipsec .+|gre flags .+|(source|destination) geoip inverse-match)$/;
@@ -158,6 +159,7 @@ export function controlOf(node: string, caps: FirewallCapabilitiesResponse): Nod
   if (node === "tcp flags") return "tcpFlags";
   if (node === "time weekdays") return "weekdays";
   if (node === "limit rate") return "rate";
+  if (/^add-address-to-group .+ timeout$/.test(node)) return "duration";
   if (/-interface name$/.test(node)) return "interface";
   if (FLAG_LEAF.test(node)) return "flag";
   if (/ geoip country-code$/.test(node)) return "countries";
