@@ -5,7 +5,7 @@ import { useTranslations } from "next-intl";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { NamedListSelect } from "@/components/ui/named-list-select";
-import { NumberField as NumberInput } from "@/components/ui/number-field";
+import { NumberField } from "@/components/ui/number-field";
 import { afiFamily, bgpRange, type BgpRangeKey, type BgpRanges } from "@/lib/api/bgp-ranges";
 import type { BgpPeerAfDraft } from "@/lib/api/bgp-save-ops";
 
@@ -33,7 +33,7 @@ type TextField = {
 type FlagField = {
   [K in keyof AfConfig]: AfConfig[K] extends boolean ? K : never;
 }[keyof AfConfig];
-type NumberField = "allowas_in_number" | "maximum_prefix" | "maximum_prefix_out" | "weight";
+type CountField = "allowas_in_number" | "maximum_prefix" | "maximum_prefix_out" | "weight";
 
 export interface BgpPeerAfFieldsProps {
   /** Element id prefix, unique per modal and family. */
@@ -88,8 +88,8 @@ export function BgpPeerAfFields({ idPrefix, afi, af, leaves, names, ranges, disa
     </div>
   );
 
-  const count = (field: NumberField, labelKey: BgpKey, rangeKey: BgpRangeKey) => (
-    <NumberInput
+  const count = (field: CountField, labelKey: BgpKey, rangeKey: BgpRangeKey) => (
+    <NumberField
       id={id(field)}
       label={t(labelKey)}
       value={af[field] != null ? String(af[field]) : ""}

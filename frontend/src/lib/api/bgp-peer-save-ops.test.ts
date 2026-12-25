@@ -682,6 +682,32 @@ describe("bgpNeighborOps and bgpPeerGroupOps", () => {
     ]);
   });
 
+  it("counts link-state into the address-family node: it keeps the node, and the last of the two out takes it", () => {
+    const one = { "ipv4-unicast": BLANK_PEER_AF };
+    for (const [kind, id, run] of [["neighbor", "192.0.2.1", edit], ["peer_group", "PG", editGroup]] as const) {
+      // The last family off beside a kept link-state: only the family goes.
+      assert.deepEqual(run({ address_families: one, link_state: true }, { address_families: {} }), [
+        { op: `delete_${kind}_af`, value: `${id},ipv4-unicast` },
+      ], kind);
+      // Link-state on and the last family off in one save: no container delete after the set.
+      assert.deepEqual(run({ address_families: one }, { address_families: {}, link_state: true }), [
+        { op: `set_${kind}_link_state`, value: id },
+        { op: `delete_${kind}_af`, value: `${id},ipv4-unicast` },
+      ], kind);
+      // Link-state off with no family left: the node goes, not the leaf.
+      assert.deepEqual(run({ link_state: true }, { link_state: false }), [{ op: `delete_${kind}_address_family`, value: id }], kind);
+      // Link-state off beside a kept family: its own delete.
+      assert.deepEqual(run({ address_families: one, link_state: true }, { link_state: false }), [
+        { op: `delete_${kind}_link_state`, value: id },
+      ], kind);
+      // Both off in one save: one op.
+      assert.deepEqual(run({ address_families: one, link_state: true }, { address_families: {}, link_state: false }), [
+        { op: `delete_${kind}_address_family`, value: id },
+      ], kind);
+      assert.deepEqual(run({}, { link_state: true }), [{ op: `set_${kind}_link_state`, value: id }], kind);
+    }
+  });
+
   it("switches one address family off with its delete, and the last one with the address-family node", () => {
     const two = { "ipv4-unicast": BLANK_PEER_AF, "ipv6-unicast": BLANK_PEER_AF };
     assert.deepEqual(edit({ address_families: two }, { address_families: { "ipv6-unicast": BLANK_PEER_AF } }), [

@@ -61,6 +61,42 @@ describe("bgp saveParameters bestpath", () => {
     assert.deepEqual(sent, [[{ op: "delete_parameters_bestpath" }], [{ op: "delete_parameters_bestpath" }], [{ op: "delete_parameters" }]]);
   });
 
+  it("deletes `as-path` or `peer-type` with its last flag while another bestpath leaf stays (lab: the leaf delete alone fails the commit)", async () => {
+    const { service, sent } = stub();
+    const loaded = bestpath({ compare_routerid: true, as_path_confed: true, peer_type_multipath_relax: true });
+    await service.saveParameters(loaded, bgpParametersForm(bestpath({ compare_routerid: true })));
+    await service.saveParameters(loaded, bgpParametersForm(bestpath({ compare_routerid: true, peer_type_multipath_relax: true })));
+    await service.saveParameters(loaded, bgpParametersForm(bestpath({ compare_routerid: true, as_path_confed: true })));
+    // Every as-path flag at once: still one op.
+    const three = bestpath({ med: ["confed"], as_path_confed: true, as_path_ignore: true, as_path_multipath_relax: true });
+    await service.saveParameters(three, bgpParametersForm(bestpath({ med: ["confed"] })));
+    assert.deepEqual(sent, [
+      [{ op: "delete_parameters_bestpath_as_path" }, { op: "delete_parameters_bestpath_peer_type" }],
+      [{ op: "delete_parameters_bestpath_as_path" }],
+      [{ op: "delete_parameters_bestpath_peer_type" }],
+      [{ op: "delete_parameters_bestpath_as_path" }],
+    ]);
+  });
+
+  it("deletes one as-path flag with its own delete while another as-path flag stays, and sets one beside it", async () => {
+    const { service, sent } = stub();
+    const loaded = bestpath({ as_path_confed: true, as_path_ignore: true });
+    await service.saveParameters(loaded, bgpParametersForm(bestpath({ as_path_ignore: true })));
+    await service.saveParameters(loaded, bgpParametersForm(bestpath({ as_path_confed: true, as_path_multipath_relax: true })));
+    assert.deepEqual(sent, [
+      [{ op: "delete_parameters_bestpath_as_path_confed" }],
+      [{ op: "delete_parameters_bestpath_as_path_ignore" }, { op: "set_parameters_bestpath_as_path_multipath_relax" }],
+    ]);
+  });
+
+  it("deletes bestpath itself when as-path or peer-type was all it held", async () => {
+    const { service, sent } = stub();
+    const kept = { cluster_id: "192.0.2.9" };
+    await service.saveParameters({ ...bestpath({ as_path_ignore: true }), ...kept }, bgpParametersForm({ ...bestpath(), ...kept }));
+    await service.saveParameters({ ...bestpath({ peer_type_multipath_relax: true }), ...kept }, bgpParametersForm({ ...bestpath(), ...kept }));
+    assert.deepEqual(sent, [[{ op: "delete_parameters_bestpath" }], [{ op: "delete_parameters_bestpath" }]]);
+  });
+
   it("deletes one flag while another leaf keeps the node", async () => {
     const { service, sent } = stub();
     await service.saveParameters(bestpath({ compare_routerid: true, bandwidth: "ignore" }), bgpParametersForm(bestpath({ bandwidth: "ignore" })));

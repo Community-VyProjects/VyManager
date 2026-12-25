@@ -704,6 +704,14 @@ describe("networks, redistribution, maximum paths, local-install", () => {
     assert.deepEqual(bgpRedistributeDeleteOps([full], AFI, { protocol: "connected" }), [{ op: "delete_af_redistribute", value: `${AFI},connected` }]);
     // The stored table spelling names it.
     assert.deepEqual(bgpRedistributeDeleteOps([full], AFI, { table: "0100" }), [{ op: "delete_af_redistribute_table", value: `${AFI},0100` }]);
+    // The last source out, while the family keeps another leaf: the redistribute node (lab: the row delete leaves it bare).
+    for (const [rows, source] of [[[connected], { protocol: "connected" }], [[table], { table: "0100" }]] as const) {
+      const last = addressFamily(AFI, { networks: [row], redistribute: [...rows] });
+      assert.deepEqual(bgpRedistributeDeleteOps([last], AFI, source), [{ op: "delete_af_redistribute_all", value: AFI }]);
+    }
+    // A protocol and a table are both sources: either keeps the node for the other.
+    const sources = addressFamily(AFI, { redistribute: [connected, { ...connected, protocol: "static" }] });
+    assert.deepEqual(bgpRedistributeDeleteOps([sources], AFI, { protocol: "static" }), [{ op: "delete_af_redistribute", value: `${AFI},static` }]);
     const other = addressFamily("ipv6-unicast", { networks: [{ ...row, prefix: "2001:db8::/32" }] });
     for (const [only, ops] of [
       [addressFamily(AFI, { networks: [row] }), (families: BgpAddressFamily[]) => bgpNetworkDeleteOps(families, AFI, row.prefix)],

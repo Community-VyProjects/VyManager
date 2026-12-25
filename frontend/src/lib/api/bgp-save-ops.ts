@@ -1128,6 +1128,9 @@ export const BGP_BESTPATH_FLAGS = [
 
 export type BgpBestpathFlag = (typeof BGP_BESTPATH_FLAGS)[number];
 
+/** The flags under `bestpath as-path`. */
+const BESTPATH_AS_PATH_FLAGS = ["as_path_confed", "as_path_ignore", "as_path_multipath_relax"] as const satisfies readonly BgpBestpathFlag[];
+
 const TCP_KEEPALIVE_LEAVES = ["idle", "interval", "probes"] as const;
 const DAMPENING_LEAVES = ["half_life", "re_use", "start_suppress_time", "max_suppress_time"] as const;
 
@@ -1337,6 +1340,7 @@ function parametersPart(current: BgpParameters, routerId: string, form: BgpParam
   const value = (name: TextLeaf) => valuePart(`set_parameters_${name}`, `delete_parameters_${name}`, undefined, was[name], now[name]);
   const flag = (name: string, before: boolean, after: boolean) =>
     flagPart(`set_parameters_${name}`, `delete_parameters_${name}`, undefined, before, after);
+  const bestpathFlag = (key: BgpBestpathFlag) => flag(`bestpath_${key}`, was.bestpath[key], now.bestpath[key]);
   // The peers delete takes no value: a removed peer clears the list and the kept ones are set again.
   const peersWas = was.confederation.peers;
   const peersNow = now.confederation.peers;
@@ -1353,7 +1357,10 @@ function parametersPart(current: BgpParameters, routerId: string, form: BgpParam
     value("labeled_unicast"),
     ...BGP_PARAMETER_FLAGS.map((key) => flag(key, was.flags[key], now.flags[key])),
     container(del("delete_parameters_bestpath"), [
-      ...BGP_BESTPATH_FLAGS.map((key) => flag(`bestpath_${key}`, was.bestpath[key], now.bestpath[key])),
+      // Lab: a bare `as-path` or `peer-type` fails the commit, so the last flag out takes its node.
+      container(del("delete_parameters_bestpath_as_path"), BESTPATH_AS_PATH_FLAGS.map(bestpathFlag)),
+      bestpathFlag("compare_routerid"),
+      container(del("delete_parameters_bestpath_peer_type"), [bestpathFlag("peer_type_multipath_relax")]),
       valuePart("set_parameters_bestpath_bandwidth", "delete_parameters_bestpath_bandwidth", undefined, was.bestpath.bandwidth, now.bestpath.bandwidth),
       listPart("set_parameters_bestpath_med", "delete_parameters_bestpath_med", undefined, was.bestpath.med, now.bestpath.med),
     ]),
@@ -1486,7 +1493,7 @@ export function bgpNetworkBackdoorOps(afi: string, prefix: string, backdoor: boo
   return [{ op: backdoor ? "set_af_network_backdoor" : "delete_af_network_backdoor", value: `${afi},${prefix}` }];
 }
 
-/** One row of an address-family table (a network, an aggregate, a redistributed source) removed: its delete, or the family's when it was the last thing there. */
+/** One row of an address-family table (a network, an aggregate) removed: its delete, or the family's when it was the last thing there. */
 function rowDeleteOps(families: readonly BgpAddressFamily[], afi: string, section: AfSection, remove: BgpBatchOperation, others: boolean): Ops {
   return familyOps(families, afi, section, container(null, [{ was: true, now: false, ops: [remove] }, kept(others)]));
 }
@@ -1507,20 +1514,26 @@ export function bgpAggregateDeleteOps(families: readonly BgpAddressFamily[], afi
   );
 }
 
-/** Removes one redistributed protocol, or one routing table (`table` set). */
+/**
+ * Removes one redistributed protocol, or one routing table (`table` set).
+ * Lab: the last source out leaves a bare `redistribute`, so it takes that
+ * node (or the family, when that was all it held).
+ */
 export function bgpRedistributeDeleteOps(
   families: readonly BgpAddressFamily[],
   afi: string,
   source: { protocol: string } | { table: string },
 ): Ops {
   const af = families.find((family) => family.afi === afi);
-  const table = "table" in source ? source.table : null;
   const same = (row: BgpAddressFamily["redistribute"][number]) =>
-    table === null ? row.protocol === (source as { protocol: string }).protocol : row.protocol === "table" && row.table === table;
-  const remove = table === null
-    ? del("delete_af_redistribute", `${afi},${(source as { protocol: string }).protocol}`)
-    : del("delete_af_redistribute_table", `${afi},${table}`);
-  return rowDeleteOps(families, afi, "redistribute", remove, (af?.redistribute ?? []).some((row) => !same(row)));
+    "table" in source ? row.protocol === "table" && row.table === source.table : row.protocol === source.protocol;
+  const remove = "table" in source
+    ? del("delete_af_redistribute_table", `${afi},${source.table}`)
+    : del("delete_af_redistribute", `${afi},${source.protocol}`);
+  return familyOps(families, afi, "redistribute", container(del("delete_af_redistribute_all", afi), [
+    { was: true, now: false, ops: [remove] },
+    kept((af?.redistribute ?? []).some((row) => !same(row))),
+  ]));
 }
 
 export function bgpRedistributeMetricProblem(
@@ -2215,19 +2228,19 @@ function localAsOps(ops: Ops, kind: BgpPeerKind, id: string, stored: BgpNeighbor
 /**
  * `path-attribute treat-as-withdraw`. Lab: the leaf delete leaves a bare
  * parent, so the parent is deleted, unless discard values are stored
- * (removing those aborts bgpd): then only the leaf goes.
+ * (removing those aborts bgpd): they keep the node and only the leaf goes.
  */
 function pathAttributeOps(ops: Ops, kind: BgpPeerKind, id: string, stored: BgpPathAttribute | undefined, value: string): void {
-  const was = wholeText(stored?.treat_as_withdraw);
-  if (value) {
-    if (value !== was) ops.push({ op: `set_${kind}_path_attribute_treat_as_withdraw`, value: `${id},${value}` });
-    return;
-  }
-  if ((stored?.discard ?? []).length > 0) {
-    if (was) ops.push({ op: `delete_${kind}_path_attribute_treat_as_withdraw`, value: id });
-  } else if (was || stored?.configured) {
-    ops.push({ op: `delete_${kind}_path_attribute`, value: id });
-  }
+  ops.push(...container(del(`delete_${kind}_path_attribute`, id), [
+    valuePart(
+      `set_${kind}_path_attribute_treat_as_withdraw`,
+      `delete_${kind}_path_attribute_treat_as_withdraw`,
+      id,
+      wholeText(stored?.treat_as_withdraw),
+      value,
+    ),
+    kept((stored?.discard ?? []).length > 0),
+  ], stored?.configured).ops);
 }
 
 /** Ops of the leaves a neighbor and a peer-group share. `stored` is null for a new one. */
@@ -2246,7 +2259,10 @@ function peerOps(ops: Ops, kind: BgpPeerKind, id: string, stored: BgpNeighbor | 
   value("port");
   value("ebgp_multihop");
   leafOp(ops, set("ttl_security_hops"), unset("ttl_security"), id, was.ttl_security_hops, now.ttl_security_hops);
-  for (const name of PEER_FLAGS) flagOp(ops, set(name), unset(name), id, was[name], now[name]);
+  // `link_state` is `address-family link-state`: peerAfsOps emits it inside the address-family container.
+  for (const name of PEER_FLAGS) {
+    if (name !== "link_state") flagOp(ops, set(name), unset(name), id, was[name], now[name]);
+  }
 
   // BFD: disabling deletes the node; otherwise only the changed leaf is sent.
   if (was.bfd.enabled && !now.bfd.enabled) {
@@ -2277,16 +2293,22 @@ function peerOps(ops: Ops, kind: BgpPeerKind, id: string, stored: BgpNeighbor | 
   pathAttributeOps(ops, kind, id, stored?.path_attribute, now.treat_as_withdraw);
 }
 
-/** The enabled address families of a neighbor or peer-group; the last one switched off takes the `address-family` node. */
+/**
+ * The `address-family` node of a neighbor or peer-group: its enabled families
+ * and the link-state flag (`address-family link-state`). The last of them
+ * switched off takes the node.
+ */
 function peerAfsOps(
   ops: Ops,
   kind: BgpPeerKind,
   id: string,
   stored: Record<string, BgpPeerAfDraft>,
   now: Record<string, BgpPeerAfDraft>,
+  linkState: { was: boolean; now: boolean },
 ): void {
   const removed = Object.keys(stored).filter((afi) => !(afi in now));
   ops.push(...container(del(`delete_${kind}_address_family`, id), [
+    flagPart(`set_${kind}_link_state`, `delete_${kind}_link_state`, id, linkState.was, linkState.now),
     ...removed.map((afi) => ({ was: true, now: false, ops: [del(`delete_${kind}_af`, `${id},${afi}`)] })),
     ...Object.entries(now).map(([afi, af]) => ({
       was: afi in stored,
@@ -2312,7 +2334,7 @@ export function bgpNeighborOps(stored: BgpNeighbor | null, draft: BgpNeighborDra
   for (const name of NEIGHBOR_FLAGS) flagOp(ops, `set_neighbor_${name}`, `delete_neighbor_${name}`, id, was[name], now[name]);
   leafOp(ops, "set_neighbor_advertisement_interval", "delete_neighbor_advertisement_interval", id, was.advertisement_interval, now.advertisement_interval);
   ops.push(...regroupPart("set_neighbor_timers", del("delete_neighbor_timers", id), id, TIMER_LEAVES, was.timers, now.timers).ops);
-  peerAfsOps(ops, "neighbor", id, stored?.address_families ?? {}, now.address_families);
+  peerAfsOps(ops, "neighbor", id, stored?.address_families ?? {}, now.address_families, { was: was.link_state, now: now.link_state });
   return ops;
 }
 
@@ -2321,7 +2343,10 @@ export function bgpPeerGroupOps(stored: BgpPeerGroup | null, draft: BgpPeerGroup
   const id = stored?.name ?? text(draft.name);
   const ops: Ops = stored ? [] : [{ op: "set_peer_group", value: id }];
   peerOps(ops, "peer_group", id, stored, draft);
-  peerAfsOps(ops, "peer_group", id, stored?.address_families ?? {}, draft.address_families);
+  peerAfsOps(ops, "peer_group", id, stored?.address_families ?? {}, draft.address_families, {
+    was: Boolean(stored?.link_state),
+    now: Boolean(draft.link_state),
+  });
   return ops;
 }
 

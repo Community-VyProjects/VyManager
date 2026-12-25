@@ -66,7 +66,9 @@ describe("the BGP screen's shared controls", () => {
       assert.doesNotMatch(text, /rangePlaceholder/, name);
     }
     assert.match(read("BgpLeaves.tsx"), /if \(range\) \{\n\s*return \(\n\s*<NumberField/);
-    assert.match(read("BgpPeerAfFields.tsx"), /import \{ NumberField as NumberInput \} from "@\/components\/ui\/number-field";/);
+    // The shared component under its own name: no alias for it anywhere.
+    assert.match(read("BgpPeerAfFields.tsx"), /import \{ NumberField \} from "@\/components\/ui\/number-field";/);
+    for (const name of bgpFiles) assert.doesNotMatch(read(name), /NumberField as /, name);
   });
 
   it("edits every section through the one shared section editor, with one busy state for the screen", () => {

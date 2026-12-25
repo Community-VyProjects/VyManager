@@ -55,6 +55,11 @@ const NEVER_EMITTED: Record<string, string> = {
   delete_peer_group_af_soft_reconfiguration_inbound: "`peer-group address-family <afi> soft-reconfiguration` holds only `inbound`: clearing it leaves `peer-group address-family <afi> soft-reconfiguration` empty, so the delete of `peer-group address-family <afi> soft-reconfiguration` (or of a node above it) is sent",
   delete_peer_group_af_nexthop_local_unchanged: "`peer-group address-family <afi> nexthop-local` holds only `unchanged`: clearing it leaves `peer-group address-family <afi> nexthop-local` empty, so the delete of `peer-group address-family <afi> nexthop-local` (or of a node above it) is sent",
   delete_peer_group_af_capability_orf: "`peer-group address-family <afi> capability` holds only `orf`: clearing it leaves `peer-group address-family <afi> capability` empty, so the delete of `peer-group address-family <afi> capability` (or of a node above it) is sent",
+  delete_parameters_bestpath_peer_type_multipath_relax: "`bestpath peer-type` holds only `multipath-relax`, and the lab fails the commit of a bare `peer-type`: delete_parameters_bestpath_peer_type (or a node above it) is sent",
+  delete_sid_vpn: "`sid` holds only `vpn per-vrf export`: clearing the export empties `sid`, so delete_sid is sent",
+  delete_sid_vpn_per_vrf: "`sid` holds only `vpn per-vrf export`: clearing the export empties `sid`, so delete_sid is sent",
+  delete_neighbor_af_capability_orf_prefix_list: "`neighbor address-family <afi> capability` holds only `orf prefix-list`: clearing both directions empties `capability`, so its delete is sent",
+  delete_peer_group_af_capability_orf_prefix_list: "`peer-group address-family <afi> capability` holds only `orf prefix-list`: clearing both directions empties `capability`, so its delete is sent",
 };
 
 async function emitted(): Promise<{ global: string[]; vrf: string[] }> {

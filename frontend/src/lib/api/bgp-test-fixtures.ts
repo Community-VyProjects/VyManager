@@ -628,6 +628,10 @@ export async function driveEverySavePath(bgp: BgpWriteService): Promise<void> {
   // One family switched off, then the last one.
   await saveBoth({}, { address_families: { "ipv4-unicast": AF_FULL } });
   await saveBoth({}, { address_families: {} });
+  // Link-state lives under the same node: it keeps it above, and the last of the two out takes it.
+  await saveBoth({}, { link_state: false });
+  await saveBoth({ link_state: false }, { address_families: {} });
+  await saveBoth({ address_families: {} }, { link_state: false });
   await bgp.deleteNeighbor("192.0.2.1");
   await bgp.deletePeerGroup("PG");
 
@@ -672,6 +676,12 @@ export async function driveEverySavePath(bgp: BgpWriteService): Promise<void> {
     cluster_id: null,
   });
   await saveParameters(PARAMETERS_FULL, { ...PARAMETERS_FULL, confederation: { identifier: 65100, peers: [] }, distance_prefixes: [] });
+  // One as-path flag cleared beside another (the last one takes the as-path node, above).
+  await saveParameters(PARAMETERS_FULL, { ...PARAMETERS_FULL, bestpath: { ...PARAMETERS_FULL.bestpath, as_path_confed: false } });
+  await saveParameters(PARAMETERS_FULL, {
+    ...PARAMETERS_FULL,
+    bestpath: { ...PARAMETERS_FULL.bestpath, as_path_ignore: false, as_path_multipath_relax: false },
+  });
 
   // Address families
   const network = (prefix: string, patch: Partial<BgpAddressFamily["networks"][number]> = {}) =>
@@ -707,6 +717,9 @@ export async function driveEverySavePath(bgp: BgpWriteService): Promise<void> {
     await bgp.deleteRedistribute([rows], afi, "connected");
     await bgp.addRedistributeTable(afi, "100", "RM", "10");
     await bgp.deleteRedistributeTable([rows], afi, "100");
+    // The last source of a family that keeps a network: the redistribute node goes.
+    await bgp.deleteRedistribute([family({ redistribute: [rows.redistribute[0]] })], afi, "connected");
+    await bgp.deleteRedistributeTable([family({ redistribute: [rows.redistribute[1]] })], afi, "100");
     await bgp.addAggregateAddress(afi, { prefix, asSet: true, summaryOnly: true, routeMap: "RM" });
     await bgp.deleteAggregateAddress([rows], afi, prefix);
 
