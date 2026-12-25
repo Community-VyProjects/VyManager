@@ -107,7 +107,7 @@ export function ZoneRulePanel({
 
   return (
     <Sheet open onOpenChange={(next) => { if (!busy) onOpenChange(next); }}>
-      <SheetContent side="right" className="flex w-[540px] flex-col overflow-hidden p-0">
+      <SheetContent side="right" className="flex w-full flex-col overflow-hidden p-0 sm:max-w-[540px]">
         <div className="shrink-0 space-y-2 border-b bg-background px-6 py-4">
           <SheetHeader>
             <SheetTitle className="text-base">{title}</SheetTitle>

@@ -62,7 +62,7 @@ export function FirewallRuleModal({
   const title = existing ? t("dialog.titleEdit") : cloned ? t("dialog.titleClone") : t("dialog.titleCreate");
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="max-w-3xl max-h-[85vh] overflow-y-auto">
+      <DialogContent className="sm:max-w-3xl max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>
