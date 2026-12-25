@@ -15,6 +15,8 @@ import { InterfaceSelect } from "@/components/ui/interface-select";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { FormErrorLine } from "@/components/ui/form-error-line";
+import { NumberField } from "@/components/ui/number-field";
+import { SectionActions, useScreenBusy } from "@/components/ui/section-editor";
 import {
   Select,
   SelectContent,
@@ -50,6 +52,7 @@ import {
   BgpNeighbor,
   BgpPeerGroup,
   BgpAddressFamily,
+  type BgpBmp,
   type BgpWriteService,
 } from "@/lib/api/bgp";
 import { EMPTY_POLICY_NAMES, type BgpPolicyNames } from "./BgpPeerAfFields";
@@ -65,7 +68,9 @@ import { BgpPeerGroupModal } from "./BgpPeerGroupModal";
 import { BgpAfDistanceCard, BgpAfVpnCard } from "./BgpAfCards";
 import { BgpEvpnCard, BgpLocalInstallCard } from "./BgpEvpnCard";
 import { BgpInterfacesCard, BgpListenCard, BgpSrv6Card } from "./BgpOverviewCards";
-import { bgpProblemText } from "./bgp-problem-text";
+import { BgpDistancePrefixRows, TextLeaf } from "./BgpLeaves";
+import { useBgpSection } from "./useBgpSection";
+import { bgpProblemText, type BgpProblem } from "./bgp-problem-text";
 import {
   BGP_BESTPATH_FLAGS,
   BGP_PARAMETER_FLAGS,
@@ -135,6 +140,7 @@ const BMP_FIELDS = [
 ] as const satisfies readonly (readonly [keyof BgpBmpTargetForm, string, BgpRangeKey | null])[];
 
 const NEW_BMP_TARGET: BgpBmpTargetForm = { name: "", address: "", port: "", min_retry: "", max_retry: "" };
+const NO_BMP: BgpBmp = { mirror_buffer_limit: null, targets: [] };
 
 /**
  * A host that shows this screen for its own copy of the BGP tree (a VRF).
@@ -188,11 +194,10 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
   const [peerGroupModalOpen, setPeerGroupModalOpen] = useState(false);
   const [editingPeerGroup, setEditingPeerGroup] = useState<BgpPeerGroup | null>(null);
 
-  // Overview edit state (null: the loaded values show).
-  const [overviewForm, setOverviewForm] = useState<BgpOverviewForm | null>(null);
-  const [overviewSaving, setOverviewSaving] = useState(false);
-  const [overviewError, setOverviewError] = useState<string | null>(null);
-  const overviewEditing = overviewForm !== null;
+  // One busy state for the screen: every commit runs through it, and nothing else starts while one (or a reload) does.
+  const screen = useScreenBusy(refreshing);
+  const writeBusy = screen.busy;
+  const overview = useBgpSection<BgpOverviewForm>(t("content.saveOverviewFailed"), screen);
 
   // Address Family state
   // Only the user's pick is state; the shown AFI falls back to the first one.
@@ -220,14 +225,11 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
   const [staticTableIds, setStaticTableIds] = useState<string[]>([]);
   const [vrfInstances, setVrfInstances] = useState<VrfInstance[]>([]);
 
-  // Parameters edit state (null: the loaded values show).
-  const [paramsForm, setParamsForm] = useState<BgpParametersForm | null>(null);
-  const [paramsSaving, setParamsSaving] = useState(false);
-  const [paramsError, setParamsError] = useState<string | null>(null);
-  const paramsEditing = paramsForm !== null;
+  const paramsSection = useBgpSection<BgpParametersForm>(t("content.saveParamsFailed"), screen);
+  const paramsEditing = paramsSection.editing;
+  const paramsSaving = paramsSection.saving;
 
   const [bmpError, setBmpError] = useState<string | null>(null);
-  const [bmpSaving, setBmpSaving] = useState(false);
   const [bmpNew, setBmpNew] = useState<BgpBmpTargetForm>(NEW_BMP_TARGET);
   // The user's mirror buffer limit edit (null: the loaded value shows).
   const [bmpBufferEdit, setBmpBufferEdit] = useState<string | null>(null);
@@ -265,14 +267,8 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
         EMPTY_POLICY_NAMES.prefixLists,
         t("content.loadPrefixListsFailed"),
       ),
-      names(
-        accessListService.getConfig().then((c) => ({
-          ipv4: c.ipv4_lists.map((al) => al.number),
-          ipv6: c.ipv6_lists.map((al) => al.number),
-        })),
-        EMPTY_POLICY_NAMES.accessLists,
-        t("content.loadAccessListsFailed"),
-      ),
+      // `distribute-list` names an IPv4 access-list number for every address family.
+      names(accessListService.getConfig().then((c) => c.ipv4_lists.map((al) => al.number)), [], t("content.loadAccessListsFailed")),
       names(asPathListService.getConfig().then((c) => c.as_path_lists.map((l) => l.name)), [], t("content.loadAsPathListsFailed")),
     ]);
     if (loaded) {
@@ -318,14 +314,21 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
   const firstAfi = capabilities?.address_family_types.global[0];
   const selectedAfi = pickedAfi || firstAfi || "";
 
-  /** A new AFI pick drops the picks and edits made for the previous one. */
+  /** A new AFI pick drops the picks, edits and error of the previous one. */
   const handlePickAfi = (afi: string) => {
     setPickedAfi(afi);
     setAfRedistProto("");
     setAfRedistTable("");
+    setAfRedistRouteMap("");
+    setAfRedistMetric("");
+    setAfAggPrefix("");
+    setAfAggAsSet(false);
+    setAfAggSummaryOnly(false);
+    setAfAggRouteMap("");
     setMaxPathsEdit(null);
     setAfNetwork(BLANK_NETWORK);
     setPathLimitEdit(null);
+    setAfError(null);
   };
 
   const loadedBmpBuffer = wholeText(config?.bmp?.mirror_buffer_limit);
@@ -338,12 +341,13 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
   const afCount = config?.address_families.length ?? 0;
 
   /**
-   * One section save: the save check's text, or the device error of a refused
-   * commit, shows in the section's error line; `done` runs after the reload.
+   * One save of a page control (an add row, an inline edit): the save check's
+   * text, or the device error of a refused commit, shows in the tab's error
+   * line; `done` runs after the reload.
    */
   const runSave = async (
-    section: { setSaving: (saving: boolean) => void; setError: (error: string | null) => void; failed: string },
-    problem: Parameters<typeof bgpProblemText>[1] | null,
+    section: { setSaving?: (saving: boolean) => void; setError: (error: string | null) => void; failed: string },
+    problem: BgpProblem | null,
     run: () => Promise<unknown>,
     done?: () => void,
   ) => {
@@ -351,48 +355,35 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
       section.setError(bgpProblemText(t, problem));
       return;
     }
-    section.setSaving(true);
+    section.setSaving?.(true);
     section.setError(null);
     try {
-      await run();
-      await reload();
+      await screen.run(async () => {
+        await run();
+        await reload();
+      });
       done?.();
     } catch (err) {
       section.setError(caughtMessage(err, section.failed));
     } finally {
-      section.setSaving(false);
+      section.setSaving?.(false);
     }
   };
   const afSection = (failed: string) => ({ setSaving: setAfSaving, setError: setAfError, failed });
-  const bmpSection = { setSaving: setBmpSaving, setError: setBmpError, failed: t("content.saveFailed") };
+  const bmpSection = { setError: setBmpError, failed: t("content.saveFailed") };
 
   // ==========================================================================
   // Overview handlers
   // ==========================================================================
 
   const handleOverviewSave = () => {
-    if (!config || !overviewForm) return;
-    void runSave(
-      { setSaving: setOverviewSaving, setError: setOverviewError, failed: t("content.saveOverviewFailed") },
-      bgpOverviewProblem(overviewForm, ranges),
-      () => service.saveOverview(config, overviewForm),
-      () => setOverviewForm(null),
-    );
+    const form = overview.form;
+    if (!config || !form) return;
+    void overview.save(bgpOverviewProblem(form, ranges), async () => {
+      await service.saveOverview(config, form);
+      await reload();
+    });
   };
-
-  const handleOverviewEdit = () => {
-    if (!config) return;
-    // Seed the draft from the loaded config when editing starts, so a later reload does not wipe it.
-    setOverviewForm(bgpOverviewForm(config));
-    setOverviewError(null);
-  };
-
-  const handleOverviewCancel = () => {
-    setOverviewForm(null);
-    setOverviewError(null);
-  };
-
-  const updateOverview = (patch: Partial<BgpOverviewForm>) => setOverviewForm((prev) => (prev ? { ...prev, ...patch } : prev));
 
   // ==========================================================================
   // Page confirm
@@ -414,12 +405,14 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
       run: async () => {
         clearError?.();
         if (blocked) throw new Error(blocked);
-        try {
-          await commit();
-        } catch (err) {
-          throw new Error(caughtMessage(err, action.failedMessage));
-        }
-        await reload();
+        await screen.run(async () => {
+          try {
+            await commit();
+          } catch (err) {
+            throw new Error(caughtMessage(err, action.failedMessage));
+          }
+          await reload();
+        });
       },
     });
     setPageConfirmOpen(true);
@@ -438,7 +431,7 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
   const discardWarning = (names: string[]) =>
     names.length > 0 ? (
       <span className="mt-2 block text-destructive">
-        {t("discardDeleteWarning", { names: names.join(t("listSeparator")) })}
+        {t("discardDeleteWarning", { count: names.length, names: names.join(t("listSeparator")) })}
       </span>
     ) : null;
   const discarding = config ? discardHolders(config) : [];
@@ -459,23 +452,24 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
     setPeerGroupModalOpen(true);
   };
 
-  const handleSubmitNeighbor = async (draft: BgpNeighborDraft) => {
-    await (editingNeighbor ? service.updateNeighbor(editingNeighbor, draft) : service.createNeighbor(draft));
-    await reload();
-  };
+  const handleSubmitNeighbor = (draft: BgpNeighborDraft) =>
+    screen.run(async () => {
+      await (editingNeighbor ? service.updateNeighbor(editingNeighbor, draft) : service.createNeighbor(draft));
+      await reload();
+    });
 
-  const handleSubmitPeerGroup = async (draft: BgpPeerGroupDraft) => {
-    await (editingPeerGroup ? service.updatePeerGroup(editingPeerGroup, draft) : service.createPeerGroup(draft));
-    await reload();
-  };
+  const handleSubmitPeerGroup = (draft: BgpPeerGroupDraft) =>
+    screen.run(async () => {
+      await (editingPeerGroup ? service.updatePeerGroup(editingPeerGroup, draft) : service.createPeerGroup(draft));
+      await reload();
+    });
 
   // ==========================================================================
   // Address Family handlers
   // ==========================================================================
 
-  const currentAf: BgpAddressFamily | undefined = config?.address_families.find(
-    (af) => af.afi === selectedAfi
-  );
+  const families: BgpAddressFamily[] = config?.address_families ?? [];
+  const currentAf = families.find((af) => af.afi === selectedAfi);
   const afLeaves = capabilities?.address_family_leaves?.global?.[selectedAfi] || [];
   const loadedMaxPaths = bgpMaximumPathsForm(currentAf);
   const loadedMaxEbgp = loadedMaxPaths.ebgp;
@@ -563,7 +557,7 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
     void runSave(
       afSection(t("content.saveFailed")),
       bgpMaximumPathsProblem(form, ranges),
-      () => service.saveMaximumPaths(selectedAfi, currentAf, form),
+      () => service.saveMaximumPaths(families, selectedAfi, form),
       // Saved: the reloaded config shows.
       () => setMaxPathsEdit(null),
     );
@@ -573,32 +567,20 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
   // Parameters handlers
   // ==========================================================================
 
-  const handleParamsEdit = () => {
-    if (!config) return;
-    setParamsForm(bgpParametersForm(config.parameters));
-    setParamsError(null);
-  };
-
   const handleParamsSave = () => {
-    if (!config || !paramsForm) return;
-    void runSave(
-      { setSaving: setParamsSaving, setError: setParamsError, failed: t("content.saveParamsFailed") },
-      bgpParametersProblem(config, paramsForm, ranges),
-      () => service.saveParameters(config.parameters, paramsForm),
-      () => setParamsForm(null),
-    );
+    const form = paramsSection.form;
+    if (!config || !form) return;
+    void paramsSection.save(bgpParametersProblem(config, form, ranges), async () => {
+      await service.saveParameters(config.parameters, form);
+      await reload();
+    });
   };
 
-  const handleParamsCancel = () => {
-    setParamsForm(null);
-    setParamsError(null);
-  };
-
-  const updateParams = (patch: Partial<BgpParametersForm>) => setParamsForm((prev) => (prev ? { ...prev, ...patch } : prev));
+  const updateParams = paramsSection.update;
   /** The parameters the tab shows: the form while editing, else the loaded ones. */
-  const params = paramsForm ?? (config ? bgpParametersForm(config.parameters) : null);
+  const params = paramsSection.form ?? (config ? bgpParametersForm(config.parameters) : null);
 
-  /** A numeric parameter: an input while editing, else the loaded value or its default. */
+  /** A numeric parameter: the shared number field while editing, else the loaded value or its default. */
   const numberParam = (
     id: string,
     label: string,
@@ -607,28 +589,18 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
     onChange: (value: string) => void,
     fallback?: string,
   ) => (
-    <div key={id} className="space-y-2">
-      <Label htmlFor={id} className="text-xs">{label}</Label>
-      {paramsEditing ? (
-        <Input
-          id={id}
-          inputMode="numeric"
-          value={value}
-          disabled={paramsSaving}
-          onChange={(e) => onChange(e.target.value)}
-          placeholder={fallback ?? tc("rangePlaceholder", { ...bgpRange(ranges, rangeKey) })}
-          className="h-9"
-        />
-      ) : (
-        <p className="text-sm font-mono p-2 bg-muted rounded-md">
-          {value || (
-            <span className="text-muted-foreground">
-              {fallback ? t("content.defaultValue", { value: fallback }) : tc("notSet")}
-            </span>
-          )}
-        </p>
-      )}
-    </div>
+    <TextLeaf
+      key={id}
+      id={id}
+      label={label}
+      value={value}
+      editing={paramsEditing}
+      disabled={paramsSaving}
+      range={bgpRange(ranges, rangeKey)}
+      placeholder={fallback}
+      unset={fallback ? t("content.defaultValue", { value: fallback }) : undefined}
+      onChange={onChange}
+    />
   );
 
   // ==========================================================================
@@ -643,12 +615,15 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
       return next;
     });
 
+  const editBmpTarget = (name: string, key: keyof BgpBmpTargetForm, value: string) =>
+    setBmpEdits((prev) => ({ ...prev, [name]: { ...prev[name], [key]: value } }));
+
   const handleSaveBmpBuffer = () => {
     if (wholeText(bmpBuffer) === loadedBmpBuffer) return;
     void runSave(
       bmpSection,
       bgpBmpMirrorBufferProblem(bmpBuffer, ranges),
-      () => service.saveBmpMirrorBufferLimit(config?.bmp?.mirror_buffer_limit ?? null, bmpBuffer),
+      () => service.saveBmpMirrorBufferLimit(config?.bmp ?? NO_BMP, bmpBuffer),
       // Saved: the reloaded config shows.
       () => setBmpBufferEdit(null),
     );
@@ -681,8 +656,6 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
       ? capabilities?.features.redistribute.protocols["ipv4-unicast"]
       : []) || [];
   const redistributeProtocols = afRedistributeAll.filter((p) => !currentAf?.redistribute.some((r) => r.protocol === p));
-  // The post-save reload leaves the page mounted; nothing else is committed until the new config shows.
-  const writeBusy = refreshing || overviewSaving || afSaving || paramsSaving || bmpSaving;
 
   // ==========================================================================
   // Render
@@ -730,31 +703,20 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
       </Badge>
     );
 
-  const overviewNumber = (
-    id: string,
-    label: string,
-    field: "systemAs" | "keepalive" | "holdtime",
-    rangeKey: BgpRangeKey,
-    unset: string,
-    fallback?: string,
-  ) => (
-    <div className="space-y-2">
-      <Label htmlFor={id}>{label}</Label>
-      {overviewForm ? (
-        <Input
-          id={id}
-          inputMode="numeric"
-          value={overviewForm[field]}
-          disabled={overviewSaving}
-          onChange={(e) => updateOverview({ [field]: e.target.value })}
-          placeholder={fallback ?? tc("rangePlaceholder", { ...bgpRange(ranges, rangeKey) })}
-        />
-      ) : (
-        <p className="text-sm font-mono p-2 bg-muted rounded-md">
-          {(config && bgpOverviewForm(config)[field]) || <span className="text-muted-foreground">{unset}</span>}
-        </p>
-      )}
-    </div>
+  /** The overview values: the form while editing, else the loaded ones. */
+  const overviewShown = overview.form ?? (config ? bgpOverviewForm(config) : null);
+  const overviewNumber = (id: string, label: string, field: "systemAs" | "keepalive" | "holdtime", rangeKey: BgpRangeKey, unset: string, fallback?: string) => (
+    <TextLeaf
+      id={id}
+      label={label}
+      value={overviewShown?.[field] ?? ""}
+      editing={overview.editing}
+      disabled={overview.saving}
+      range={bgpRange(ranges, rangeKey)}
+      placeholder={fallback}
+      unset={unset}
+      onChange={(value) => overview.update({ [field]: value })}
+    />
   );
 
   return (
@@ -889,51 +851,34 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
                   <p className="text-sm text-muted-foreground">
                     {scope ? scope.text.overviewDescription : t("content.overview.description")}
                   </p>
-                  {!hasWritePermission ? null : !overviewEditing ? (
-                    <Button size="sm" variant="outline" onClick={handleOverviewEdit} disabled={writeBusy}>
-                      <Pencil className="h-4 w-4 mr-2" />
-                      {tc("edit")}
-                    </Button>
-                  ) : (
-                    <div className="flex gap-2">
-                      <Button size="sm" variant="outline" onClick={handleOverviewCancel} disabled={overviewSaving}>
-                        <X className="h-4 w-4 mr-2" />
-                        {tc("cancel")}
-                      </Button>
-                      <Button size="sm" onClick={handleOverviewSave} disabled={overviewSaving || refreshing}>
-                        {overviewSaving ? (
-                          <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                        ) : (
-                          <Save className="h-4 w-4 mr-2" />
-                        )}
-                        {tc("save")}
-                      </Button>
-                    </div>
+                  {hasWritePermission && (
+                    <SectionActions
+                      editing={overview.editing}
+                      saving={overview.saving}
+                      busy={overview.busy}
+                      onEdit={() => config && overview.start(bgpOverviewForm(config))}
+                      onCancel={overview.cancel}
+                      onSave={handleOverviewSave}
+                    />
                   )}
                 </div>
 
-                <FormErrorLine message={overviewError} />
+                <FormErrorLine message={overview.error} />
 
                 <Card>
                   <CardContent className="p-6">
                     <div className="grid grid-cols-2 gap-6">
                       {overviewNumber("bgp-overview-system-as", t("content.overview.systemAs"), "systemAs", "asn", t("content.overview.notConfigured"))}
-                      <div className="space-y-2">
-                        <Label htmlFor="bgp-overview-router-id">{t("content.overview.routerId")}</Label>
-                        {overviewForm ? (
-                          <Input
-                            id="bgp-overview-router-id"
-                            value={overviewForm.routerId}
-                            disabled={overviewSaving}
-                            onChange={(e) => updateOverview({ routerId: e.target.value })}
-                            placeholder={t("eg", { value: "10.0.0.1" })}
-                          />
-                        ) : (
-                          <p className="text-sm font-mono p-2 bg-muted rounded-md">
-                            {config?.parameters.router_id || <span className="text-muted-foreground">{t("content.overview.autoDetect")}</span>}
-                          </p>
-                        )}
-                      </div>
+                      <TextLeaf
+                        id="bgp-overview-router-id"
+                        label={t("content.overview.routerId")}
+                        value={overviewShown?.routerId ?? ""}
+                        editing={overview.editing}
+                        disabled={overview.saving}
+                        placeholder={t("eg", { value: "10.0.0.1" })}
+                        unset={t("content.overview.autoDetect")}
+                        onChange={(routerId) => overview.update({ routerId })}
+                      />
                       {overviewNumber(
                         "bgp-overview-keepalive", t("content.overview.keepalive"), "keepalive", "timers_keepalive",
                         t("content.defaultValue", { value: "60" }), "60",
@@ -948,11 +893,11 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
 
                 {config && (
                   <>
-                    <BgpListenCard config={config} capabilities={capabilities} service={service} canEdit={hasWritePermission} onSaved={reload} />
+                    <BgpListenCard config={config} capabilities={capabilities} service={service} canEdit={hasWritePermission} screen={screen} onSaved={reload} />
                     {capabilities?.features.srv6?.supported && (
-                      <BgpSrv6Card config={config} capabilities={capabilities} service={service} canEdit={hasWritePermission} onSaved={reload} />
+                      <BgpSrv6Card config={config} capabilities={capabilities} service={service} canEdit={hasWritePermission} screen={screen} onSaved={reload} />
                     )}
-                    <BgpInterfacesCard config={config} capabilities={capabilities} service={service} canEdit={hasWritePermission} onSaved={reload} />
+                    <BgpInterfacesCard config={config} capabilities={capabilities} service={service} canEdit={hasWritePermission} screen={screen} onSaved={reload} />
                   </>
                 )}
               </div>
@@ -1242,12 +1187,12 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
                     {isL2vpnEvpn && (
                       <BgpEvpnCard
                         key={`evpn-${selectedAfi}`}
-                        afi={selectedAfi}
-                        af={currentAf}
+                        families={families}
                         service={service}
                         capabilities={capabilities}
                         routeMapNames={routeMapNames}
                         canEdit={hasWritePermission}
+                        screen={screen}
                         onSaved={reload}
                       />
                     )}
@@ -1256,10 +1201,11 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
                       <BgpLocalInstallCard
                         key={`local-install-${selectedAfi}`}
                         afi={selectedAfi}
-                        af={currentAf}
+                        families={families}
                         service={service}
                         capabilities={capabilities}
                         canEdit={hasWritePermission}
+                        screen={screen}
                         onSaved={reload}
                       />
                     )}
@@ -1318,14 +1264,15 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
                                     <TableCell className="font-mono">
                                       {limitEdit ? (
                                         <div className="flex items-center gap-1">
-                                          <Input
-                                            aria-label={t("content.af.pathLimitOf", { prefix: net.prefix })}
-                                            inputMode="numeric"
+                                          <NumberField
+                                            id={`bgp-af-path-limit-${net.prefix}`}
+                                            label={t("content.af.pathLimitOf", { prefix: net.prefix })}
                                             value={limitEdit.value}
+                                            onChange={(value) => setPathLimitEdit({ ...limitEdit, value })}
+                                            range={pathLimitRange}
                                             disabled={writeBusy}
-                                            onChange={(e) => setPathLimitEdit({ ...limitEdit, value: e.target.value })}
-                                            placeholder={tc("rangePlaceholder", { ...pathLimitRange })}
-                                            className="h-8 w-[110px]"
+                                                                                      labelClassName="sr-only"
+                                            inputClassName="h-8 w-[110px]"
                                           />
                                           <Button
                                             aria-label={tc("save")}
@@ -1353,7 +1300,7 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
                                           {net.path_limit != null ? net.path_limit : DASH}
                                           {hasWritePermission && (
                                             <Button
-                                              aria-label={t("content.af.pathLimitOf", { prefix: net.prefix })}
+                                              aria-label={t("content.af.editPathLimitOf", { prefix: net.prefix })}
                                               variant="ghost"
                                               size="icon"
                                               className="h-8 w-8"
@@ -1387,7 +1334,7 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
                                             failedMessage: t("content.deleteNetworkFailed"),
                                             destructive: true,
                                             clearError: () => setAfError(null),
-                                            commit: () => service.deleteNetwork(selectedAfi, net.prefix),
+                                            commit: () => service.deleteNetwork(families, selectedAfi, net.prefix),
                                           })
                                         }
                                         disabled={writeBusy}
@@ -1429,18 +1376,17 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
                               </div>
                             )}
                             {networkHas("path-limit") && (
-                              <div className="w-[120px] space-y-1">
-                                <Label htmlFor="bgp-af-network-path-limit" className="text-xs">{t("content.af.pathLimit")}</Label>
-                                <Input
-                                  id="bgp-af-network-path-limit"
-                                  inputMode="numeric"
-                                  value={afNetwork.path_limit}
-                                  disabled={writeBusy}
-                                  onChange={(e) => setAfNetwork({ ...afNetwork, path_limit: e.target.value })}
-                                  placeholder={tc("rangePlaceholder", { ...pathLimitRange })}
-                                  className="h-9"
-                                />
-                              </div>
+                              <NumberField
+                                id="bgp-af-network-path-limit"
+                                label={t("content.af.pathLimit")}
+                                value={afNetwork.path_limit}
+                                onChange={(path_limit) => setAfNetwork({ ...afNetwork, path_limit })}
+                                range={pathLimitRange}
+                                disabled={writeBusy}
+                                className="w-[120px] space-y-1"
+                                labelClassName="text-xs"
+                                inputClassName="h-9"
+                              />
                             )}
                             {networkHas("rd") && (
                               <div className="w-[150px] space-y-1">
@@ -1456,18 +1402,17 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
                               </div>
                             )}
                             {networkHas("label") && (
-                              <div className="w-[150px] space-y-1">
-                                <Label htmlFor="bgp-af-network-label" className="text-xs">{t("content.af.label")}</Label>
-                                <Input
-                                  id="bgp-af-network-label"
-                                  inputMode="numeric"
-                                  value={afNetwork.label}
-                                  disabled={writeBusy}
-                                  onChange={(e) => setAfNetwork({ ...afNetwork, label: e.target.value })}
-                                  placeholder={tc("rangePlaceholder", { ...bgpRange(ranges, "label") })}
-                                  className="h-9"
-                                />
-                              </div>
+                              <NumberField
+                                id="bgp-af-network-label"
+                                label={t("content.af.label")}
+                                value={afNetwork.label}
+                                onChange={(label) => setAfNetwork({ ...afNetwork, label })}
+                                range={bgpRange(ranges, "label")}
+                                disabled={writeBusy}
+                                className="w-[150px] space-y-1"
+                                labelClassName="text-xs"
+                                inputClassName="h-9"
+                              />
                             )}
                             {networkHas("backdoor") && (
                               <div className="flex items-center gap-1.5 pb-2">
@@ -1533,8 +1478,8 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
                                             destructive: true,
                                             clearError: () => setAfError(null),
                                             commit: () => (rd.protocol === "table" && rd.table
-                                              ? service.deleteRedistributeTable(selectedAfi, rd.table)
-                                              : service.deleteRedistribute(selectedAfi, rd.protocol)),
+                                              ? service.deleteRedistributeTable(families, selectedAfi, rd.table)
+                                              : service.deleteRedistribute(families, selectedAfi, rd.protocol)),
                                           })
                                         }
                                         disabled={writeBusy}
@@ -1575,18 +1520,17 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
                                 onValueChange={setAfRedistRouteMap}
                               />
                             </div>
-                            <div className="w-[140px] space-y-1">
-                              <Label htmlFor="bgp-af-redist-metric" className="text-xs">{t("content.af.metric")}</Label>
-                              <Input
-                                id="bgp-af-redist-metric"
-                                inputMode="numeric"
-                                value={afRedistMetric}
-                                disabled={writeBusy}
-                                onChange={(e) => setAfRedistMetric(e.target.value)}
-                                placeholder={tc("rangePlaceholder", { ...metricRange })}
-                                className="h-9"
-                              />
-                            </div>
+                            <NumberField
+                              id="bgp-af-redist-metric"
+                              label={t("content.af.metric")}
+                              value={afRedistMetric}
+                              onChange={setAfRedistMetric}
+                              range={metricRange}
+                              disabled={writeBusy}
+                              className="w-[140px] space-y-1"
+                              labelClassName="text-xs"
+                              inputClassName="h-9"
+                            />
                             <Button size="sm" onClick={handleAddRedistribute} disabled={writeBusy || !afRedistProto}>
                               {afSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4 mr-1" />}
                               {tc("add")}
@@ -1658,7 +1602,7 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
                                             failedMessage: t("content.deleteAggregateFailed"),
                                             destructive: true,
                                             clearError: () => setAfError(null),
-                                            commit: () => service.deleteAggregateAddress(selectedAfi, agg.prefix),
+                                            commit: () => service.deleteAggregateAddress(families, selectedAfi, agg.prefix),
                                           })
                                         }
                                         disabled={writeBusy}
@@ -1730,10 +1674,11 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
                       <BgpAfDistanceCard
                         key={`distance-${selectedAfi}`}
                         afi={selectedAfi}
-                        af={currentAf}
+                        families={families}
                         service={service}
                         capabilities={capabilities}
                         canEdit={hasWritePermission}
+                        screen={screen}
                         onSaved={reload}
                       />
                     )}
@@ -1742,13 +1687,14 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
                       <BgpAfVpnCard
                         key={`vpn-${selectedAfi}`}
                         afi={selectedAfi}
-                        af={currentAf}
+                        families={families}
                         leaves={afLeaves}
                         routeMapNames={routeMapNames}
                         vrfs={scope ? vrfInstances.filter((vrf) => vrf.name !== scope.vrfName) : vrfInstances}
                         service={service}
                         capabilities={capabilities}
                         canEdit={hasWritePermission}
+                        screen={screen}
                         onSaved={reload}
                       />
                     )}
@@ -1760,19 +1706,18 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
                           <h3 className="text-sm font-medium mb-4">{t("content.af.maximumPaths")}</h3>
                           <div className="flex items-end gap-3">
                             {(["ebgp", "ibgp"] as const).map((field) => (
-                              <div key={field} className="w-[160px] space-y-1">
-                                <Label htmlFor={`bgp-af-max-paths-${field}`} className="text-xs">{t(`content.af.${field}`)}</Label>
-                                <Input
-                                  id={`bgp-af-max-paths-${field}`}
-                                  type="text"
-                                  inputMode="numeric"
-                                  value={field === "ebgp" ? afMaxEbgp : afMaxIbgp}
-                                  onChange={(e) => editMaxPaths(field, e.target.value)}
-                                  placeholder={tc("rangePlaceholder", { ...bgpRange(ranges, "maximum_paths") })}
-                                  className="h-9"
-                                  disabled={writeBusy || !hasWritePermission}
-                                />
-                              </div>
+                              <NumberField
+                                key={field}
+                                id={`bgp-af-max-paths-${field}`}
+                                label={t(`content.af.${field}`)}
+                                value={field === "ebgp" ? afMaxEbgp : afMaxIbgp}
+                                onChange={(value) => editMaxPaths(field, value)}
+                                range={bgpRange(ranges, "maximum_paths")}
+                                disabled={writeBusy || !hasWritePermission}
+                                className="w-[160px] space-y-1"
+                                labelClassName="text-xs"
+                                inputClassName="h-9"
+                              />
                             ))}
                             {hasWritePermission && (
                               <Button
@@ -1805,30 +1750,19 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
                   <p className="text-sm text-muted-foreground">
                     {t("content.params.description")}
                   </p>
-                  {!hasWritePermission ? null : !paramsEditing ? (
-                    <Button size="sm" variant="outline" onClick={handleParamsEdit} disabled={writeBusy}>
-                      <Pencil className="h-4 w-4 mr-2" />
-                      {tc("edit")}
-                    </Button>
-                  ) : (
-                    <div className="flex gap-2">
-                      <Button size="sm" variant="outline" onClick={handleParamsCancel} disabled={paramsSaving}>
-                        <X className="h-4 w-4 mr-2" />
-                        {tc("cancel")}
-                      </Button>
-                      <Button size="sm" onClick={handleParamsSave} disabled={paramsSaving || refreshing}>
-                        {paramsSaving ? (
-                          <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                        ) : (
-                          <Save className="h-4 w-4 mr-2" />
-                        )}
-                        {tc("save")}
-                      </Button>
-                    </div>
+                  {hasWritePermission && (
+                    <SectionActions
+                      editing={paramsEditing}
+                      saving={paramsSaving}
+                      busy={paramsSection.busy}
+                      onEdit={() => config && paramsSection.start(bgpParametersForm(config.parameters))}
+                      onCancel={paramsSection.cancel}
+                      onSave={handleParamsSave}
+                    />
                   )}
                 </div>
 
-                <FormErrorLine message={paramsError} />
+                <FormErrorLine message={paramsSection.error} />
 
                 {params && (
                 <fieldset disabled={paramsSaving} className="space-y-4">
@@ -2071,7 +2005,7 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
                           onChange={(peers) => updateParams({ confederation: { ...params.confederation, peers } })}
                           draft={params.confederation.peersInput}
                           onDraftChange={(peersInput) => updateParams({ confederation: { ...params.confederation, peersInput } })}
-                          placeholder={tc("rangePlaceholder", { ...bgpRange(ranges, "asn") })}
+                          placeholder={t("eg", { value: "65001" })}
                           addLabel={tc("addValue", { label: t("content.params.confederationPeers") })}
                           removeLabel={(value) => tc("removeValue", { value })}
                           disabled={paramsSaving}
@@ -2101,66 +2035,16 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
                         ),
                       )}
                     </div>
-                    <div className="space-y-2 mt-4">
-                      <p className="text-xs font-medium text-muted-foreground">{t("content.af.distancePrefixes")}</p>
-                      {params.distance_prefixes.length === 0 && !paramsEditing && (
-                        <p className="text-sm text-muted-foreground">{tc("notSet")}</p>
-                      )}
-                      {params.distance_prefixes.map((row, index) => {
-                        const setRow = (patch: Partial<typeof row>) =>
-                          updateParams({ distance_prefixes: params.distance_prefixes.map((other, i) => (i === index ? { ...other, ...patch } : other)) });
-                        return (
-                          // Index keys: the prefix is editable, a name key would remount the row while typing.
-                          <div key={index} className="flex items-end gap-3">
-                            <div className="flex-1 space-y-1">
-                              <Label htmlFor={`bgp-param-distance-prefix-${index}`} className="text-xs">{t("content.prefix")}</Label>
-                              <Input
-                                id={`bgp-param-distance-prefix-${index}`}
-                                value={row.prefix}
-                                disabled={!paramsEditing}
-                                onChange={(e) => setRow({ prefix: e.target.value })}
-                                placeholder={t("eg", { value: "10.0.0.0/24" })}
-                                className="h-9 font-mono"
-                              />
-                            </div>
-                            <div className="w-[140px] space-y-1">
-                              <Label htmlFor={`bgp-param-distance-prefix-${index}-distance`} className="text-xs">{t("content.af.distance")}</Label>
-                              <Input
-                                id={`bgp-param-distance-prefix-${index}-distance`}
-                                inputMode="numeric"
-                                value={row.distance}
-                                disabled={!paramsEditing}
-                                onChange={(e) => setRow({ distance: e.target.value })}
-                                placeholder={tc("rangePlaceholder", { ...bgpRange(ranges, "distance") })}
-                                className="h-9 font-mono"
-                              />
-                            </div>
-                            {paramsEditing && (
-                              <Button
-                                type="button"
-                                aria-label={tc("removeValue", { value: row.prefix || t("content.prefix") })}
-                                variant="ghost"
-                                size="icon"
-                                className="h-9 w-9 text-destructive hover:text-destructive"
-                                onClick={() => updateParams({ distance_prefixes: params.distance_prefixes.filter((_, i) => i !== index) })}
-                              >
-                                <Trash2 className="h-4 w-4" />
-                              </Button>
-                            )}
-                          </div>
-                        );
-                      })}
-                      {paramsEditing && (
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          onClick={() => updateParams({ distance_prefixes: [...params.distance_prefixes, { prefix: "", distance: "" }] })}
-                        >
-                          <Plus className="h-4 w-4 mr-1" />
-                          {t("content.af.addDistancePrefix")}
-                        </Button>
-                      )}
+                    <div className="mt-4">
+                      <BgpDistancePrefixRows
+                        idPrefix="bgp-param-distance-prefix"
+                        rows={params.distance_prefixes}
+                        editing={paramsEditing}
+                        disabled={paramsSaving}
+                        range={bgpRange(ranges, "distance")}
+                        example="10.0.0.0/24"
+                        onChange={(distance_prefixes) => updateParams({ distance_prefixes })}
+                      />
                     </div>
                   </CardContent>
                 </Card>
@@ -2173,18 +2057,17 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
               <div className="space-y-4">
                 <FormErrorLine message={bmpError} />
                 <div className="flex items-end gap-3">
-                  <div className="w-[220px] space-y-1">
-                    <Label htmlFor="bgp-bmp-buffer" className="text-xs">{t("content.bmp.mirrorBufferLimit")}</Label>
-                    <Input
-                      id="bgp-bmp-buffer"
-                      inputMode="numeric"
-                      value={bmpBuffer}
-                      onChange={(e) => setBmpBufferEdit(e.target.value)}
-                      placeholder={tc("rangePlaceholder", { ...bgpRange(ranges, "bmp_mirror_buffer_limit") })}
-                      className="h-9"
-                      disabled={!hasWritePermission || writeBusy}
-                    />
-                  </div>
+                  <NumberField
+                    id="bgp-bmp-buffer"
+                    label={t("content.bmp.mirrorBufferLimit")}
+                    value={bmpBuffer}
+                    onChange={setBmpBufferEdit}
+                    range={bgpRange(ranges, "bmp_mirror_buffer_limit")}
+                    disabled={!hasWritePermission || writeBusy}
+                    className="w-[220px] space-y-1"
+                    labelClassName="text-xs"
+                    inputClassName="h-9"
+                  />
                   {hasWritePermission && (
                     <Button size="sm" disabled={writeBusy} onClick={handleSaveBmpBuffer}>
                       {tc("save")}
@@ -2204,18 +2087,31 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
                       />
                     </div>
                     {BMP_FIELDS.map(([key, label, rangeKey]) => (
-                      <div key={key} className={rangeKey ? "w-[150px] space-y-1" : "w-[160px] space-y-1"}>
-                        <Label htmlFor={`bgp-bmp-new-${key}`} className="text-xs">{t(label)}</Label>
-                        <Input
+                      rangeKey ? (
+                        <NumberField
+                          key={key}
                           id={`bgp-bmp-new-${key}`}
-                          inputMode={rangeKey ? "numeric" : undefined}
+                          label={t(label)}
                           value={bmpNew[key]}
+                          onChange={(value) => setBmpNew({ ...bmpNew, [key]: value })}
+                          range={bgpRange(ranges, rangeKey)}
                           disabled={writeBusy}
-                          onChange={(e) => setBmpNew({ ...bmpNew, [key]: e.target.value })}
-                          placeholder={rangeKey ? tc("rangePlaceholder", { ...bgpRange(ranges, rangeKey) }) : undefined}
-                          className="h-9"
+                          className="w-[150px] space-y-1"
+                          labelClassName="text-xs"
+                          inputClassName="h-9"
                         />
-                      </div>
+                      ) : (
+                        <div key={key} className="w-[160px] space-y-1">
+                          <Label htmlFor={`bgp-bmp-new-${key}`} className="text-xs">{t(label)}</Label>
+                          <Input
+                            id={`bgp-bmp-new-${key}`}
+                            value={bmpNew[key]}
+                            disabled={writeBusy}
+                            onChange={(e) => setBmpNew({ ...bmpNew, [key]: e.target.value })}
+                            className="h-9"
+                          />
+                        </div>
+                      )
                     ))}
                     <Button size="sm" disabled={writeBusy || !bmpNew.name.trim()} onClick={handleAddBmpTarget}>
                       {tc("add")}
@@ -2242,7 +2138,7 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
                               destructive: true,
                               clearError: () => setBmpError(null),
                               commit: async () => {
-                                await service.deleteBmpTarget(target.name);
+                                await service.deleteBmpTarget(config?.bmp ?? NO_BMP, target.name);
                                 // A target re-created under this name starts from its loaded values.
                                 dropBmpEdit(target.name);
                               },
@@ -2254,21 +2150,31 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
                       </div>
                       <div className="grid grid-cols-2 gap-3">
                         {BMP_FIELDS.map(([key, label, rangeKey]) => (
-                          <div key={key} className="space-y-1">
-                            <Label htmlFor={`bgp-bmp-${target.name}-${key}`} className="text-xs">{t(label)}</Label>
-                            <Input
+                          rangeKey ? (
+                            <NumberField
+                              key={key}
                               id={`bgp-bmp-${target.name}-${key}`}
-                              inputMode={rangeKey ? "numeric" : undefined}
+                              label={t(label)}
                               value={form[key]}
-                              onChange={(e) => setBmpEdits((prev) => ({
-                                ...prev,
-                                [target.name]: { ...prev[target.name], [key]: e.target.value },
-                              }))}
-                              placeholder={rangeKey ? tc("rangePlaceholder", { ...bgpRange(ranges, rangeKey) }) : undefined}
-                              className="h-9"
+                              onChange={(value) => editBmpTarget(target.name, key, value)}
+                              range={bgpRange(ranges, rangeKey)}
                               disabled={!hasWritePermission || writeBusy}
+                              className="space-y-1"
+                              labelClassName="text-xs"
+                              inputClassName="h-9"
                             />
-                          </div>
+                          ) : (
+                            <div key={key} className="space-y-1">
+                              <Label htmlFor={`bgp-bmp-${target.name}-${key}`} className="text-xs">{t(label)}</Label>
+                              <Input
+                                id={`bgp-bmp-${target.name}-${key}`}
+                                value={form[key]}
+                                onChange={(e) => editBmpTarget(target.name, key, e.target.value)}
+                                className="h-9"
+                                disabled={!hasWritePermission || writeBusy}
+                              />
+                            </div>
+                          )
                         ))}
                       </div>
                       {hasWritePermission && (
@@ -2323,7 +2229,7 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
                                   checked={target.monitors.some((item) => item.afi === afi && item.policy === policy)}
                                   disabled={!hasWritePermission || writeBusy}
                                   onCheckedChange={(checked) =>
-                                    confirmChange({ ...bmpChange(target.name), commit: () => service.setBmpMonitor(target.name, afi, policy, checked === true) })
+                                    confirmChange({ ...bmpChange(target.name), commit: () => service.setBmpMonitor(target, afi, policy, checked === true) })
                                   }
                                 />
                                 <Label htmlFor={`bmp-${target.name}-${afi}-${policy}`}>{policy}</Label>
@@ -2357,6 +2263,8 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
         policyNames={policyNames}
         deterministicMed={config?.parameters.deterministic_med ?? false}
         bfdProfileNames={bfdProfileNames}
+        localAddresses={config?.local_addresses ?? []}
+        formatAfi={formatAfi}
         onSubmit={handleSubmitNeighbor}
       />
 
@@ -2372,6 +2280,8 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
         policyNames={policyNames}
         deterministicMed={config?.parameters.deterministic_med ?? false}
         bfdProfileNames={bfdProfileNames}
+        localAddresses={config?.local_addresses ?? []}
+        formatAfi={formatAfi}
         onSubmit={handleSubmitPeerGroup}
       />
 

@@ -1,13 +1,12 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { InterfaceSelect } from "@/components/ui/interface-select";
-import { FormErrorLine } from "@/components/ui/form-error-line";
+import { SectionCard, type ScreenBusy } from "@/components/ui/section-editor";
 import { Plus, Trash2 } from "lucide-react";
 import type { BgpCapabilities, BgpConfig, BgpWriteService } from "@/lib/api/bgp";
 import { bgpRange } from "@/lib/api/bgp-ranges";
@@ -21,8 +20,8 @@ import {
   type BgpListenForm,
   type BgpSrv6Form,
 } from "@/lib/api/bgp-save-ops";
-import { SectionHeader, TextLeaf, useBgpSection } from "./BgpSection";
-import { bgpProblemText } from "./bgp-problem-text";
+import { LeafValue, TextLeaf } from "./BgpLeaves";
+import { useBgpSection } from "./useBgpSection";
 
 interface OverviewCardProps {
   config: BgpConfig;
@@ -30,15 +29,17 @@ interface OverviewCardProps {
   /** Sends the save: the global service, or one VRF's. */
   service: BgpWriteService;
   canEdit: boolean;
+  /** The page's one busy state. */
+  screen: ScreenBusy;
   /** Re-reads the config after a committed save. */
   onSaved: () => Promise<void>;
 }
 
 /** `listen limit` and `listen range <prefix> peer-group <name>`. */
-export function BgpListenCard({ config, capabilities, service, canEdit, onSaved }: OverviewCardProps) {
+export function BgpListenCard({ config, capabilities, service, canEdit, screen, onSaved }: OverviewCardProps) {
   const t = useTranslations("bgp");
   const tc = useTranslations("common");
-  const section = useBgpSection<BgpListenForm>(t("content.saveFailed"));
+  const section = useBgpSection<BgpListenForm>(t("content.saveFailed"), screen);
   const shown = section.form ?? bgpListenForm(config.listen);
   const editing = section.editing;
   const ranges = capabilities?.ranges;
@@ -47,24 +48,25 @@ export function BgpListenCard({ config, capabilities, service, canEdit, onSaved 
     section.update({ ranges: shown.ranges.map((row, i) => (i === index ? { ...row, ...patch } : row)) });
 
   return (
-    <Card>
-      <CardContent className="p-6">
-        <SectionHeader
-          title={t("content.overview.listenTitle")}
-          canEdit={canEdit}
-          editing={editing}
-          saving={section.saving}
-          onEdit={() => section.start(bgpListenForm(config.listen))}
-          onCancel={section.cancel}
-          onSave={() => {
-            const form = section.form;
-            if (!form) return;
-            const problem = bgpListenProblem(form, ranges);
-            void section.save(problem ? bgpProblemText(t, problem) : null, () => service.saveListen(config.listen, form), onSaved);
-          }}
-        />
+    <SectionCard
+      title={t("content.overview.listenTitle")}
+      canEdit={canEdit}
+      editing={editing}
+      saving={section.saving}
+      busy={section.busy}
+      error={section.error}
+      onEdit={() => section.start(bgpListenForm(config.listen))}
+      onCancel={section.cancel}
+      onSave={() => {
+        const form = section.form;
+        if (!form) return;
+        void section.save(bgpListenProblem(form, ranges), async () => {
+          await service.saveListen(config.listen, form);
+          await onSaved();
+        });
+      }}
+    >
         <div className="space-y-4">
-          <FormErrorLine message={section.error} />
           <div className="w-[220px]">
             <TextLeaf
               id="bgp-listen-limit"
@@ -130,47 +132,54 @@ export function BgpListenCard({ config, capabilities, service, canEdit, onSaved 
             )}
           </div>
         </div>
-      </CardContent>
-    </Card>
+    </SectionCard>
   );
 }
 
 /** `srv6 locator` and `sid vpn per-vrf export`. */
-export function BgpSrv6Card({ config, capabilities, service, canEdit, onSaved }: OverviewCardProps) {
+export function BgpSrv6Card({ config, capabilities, service, canEdit, screen, onSaved }: OverviewCardProps) {
   const t = useTranslations("bgp");
-  const section = useBgpSection<BgpSrv6Form>(t("content.saveFailed"));
+  const section = useBgpSection<BgpSrv6Form>(t("content.saveFailed"), screen);
   const shown = section.form ?? bgpSrv6Form(config);
   const ranges = capabilities?.ranges;
   const sidKeywords = capabilities?.features.sid_export?.values || [];
 
   return (
-    <Card>
-      <CardContent className="p-6">
-        <SectionHeader
-          title={t("content.srv6.title")}
-          canEdit={canEdit}
-          editing={section.editing}
-          saving={section.saving}
-          onEdit={() => section.start(bgpSrv6Form(config))}
-          onCancel={section.cancel}
-          onSave={() => {
-            const form = section.form;
-            if (!form) return;
-            const problem = bgpSrv6Problem(form, { ranges, sidKeywords });
-            void section.save(problem ? bgpProblemText(t, problem) : null, () => service.saveSrv6(config, form), onSaved);
-          }}
-        />
+    <SectionCard
+      title={t("content.srv6.title")}
+      canEdit={canEdit}
+      editing={section.editing}
+      saving={section.saving}
+      busy={section.busy}
+      error={section.error}
+      onEdit={() => section.start(bgpSrv6Form(config))}
+      onCancel={section.cancel}
+      onSave={() => {
+        const form = section.form;
+        if (!form) return;
+        void section.save(bgpSrv6Problem(form, { ranges, sidKeywords }), async () => {
+          await service.saveSrv6(config, form);
+          await onSaved();
+        });
+      }}
+    >
         <div className="space-y-4">
-          <FormErrorLine message={section.error} />
           <div className="grid grid-cols-2 gap-4">
-            <TextLeaf
-              id="bgp-srv6-locator"
-              label={t("content.srv6.locator")}
-              value={shown.locator}
-              editing={section.editing}
-              disabled={section.saving}
-              onChange={(locator) => section.update({ locator })}
-            />
+            {section.editing ? (
+              <div className="space-y-1">
+                <Label htmlFor="bgp-srv6-locator" className="text-xs">{t("content.srv6.locator")}</Label>
+                {/* A stored locator that is not configured stays in the list. */}
+                <NamedListSelect
+                  id="bgp-srv6-locator"
+                  value={shown.locator}
+                  names={config.srv6_locator_names || []}
+                  disabled={section.saving}
+                  onValueChange={(locator) => section.update({ locator })}
+                />
+              </div>
+            ) : (
+              <LeafValue label={t("content.srv6.locator")} value={shown.locator} />
+            )}
             <TextLeaf
               id="bgp-sid-per-vrf-export"
               label={t("content.srv6.sidPerVrfExport")}
@@ -185,38 +194,39 @@ export function BgpSrv6Card({ config, capabilities, service, canEdit, onSaved }:
             />
           </div>
         </div>
-      </CardContent>
-    </Card>
+    </SectionCard>
   );
 }
 
 /** `interface <if> mpls forwarding`. */
-export function BgpInterfacesCard({ config, service, canEdit, onSaved }: OverviewCardProps) {
+export function BgpInterfacesCard({ config, service, canEdit, screen, onSaved }: OverviewCardProps) {
   const t = useTranslations("bgp");
   const tc = useTranslations("common");
-  const section = useBgpSection<{ rows: BgpInterfaceRow[] }>(t("content.saveFailed"));
+  const section = useBgpSection<{ rows: BgpInterfaceRow[] }>(t("content.saveFailed"), screen);
   const rows = section.form?.rows ?? bgpInterfaceRows(config.interfaces);
   const editing = section.editing;
   const names = rows.map((row) => row.name);
 
   return (
-    <Card>
-      <CardContent className="p-6">
-        <SectionHeader
-          title={t("content.interfaces.title")}
-          canEdit={canEdit}
-          editing={editing}
-          saving={section.saving}
-          onEdit={() => section.start({ rows: bgpInterfaceRows(config.interfaces) })}
-          onCancel={section.cancel}
-          onSave={() => {
-            const form = section.form;
-            if (!form) return;
-            void section.save(null, () => service.saveInterfaces(config.interfaces, form.rows), onSaved);
-          }}
-        />
+    <SectionCard
+      title={t("content.interfaces.title")}
+      canEdit={canEdit}
+      editing={editing}
+      saving={section.saving}
+      busy={section.busy}
+      error={section.error}
+      onEdit={() => section.start({ rows: bgpInterfaceRows(config.interfaces) })}
+      onCancel={section.cancel}
+      onSave={() => {
+        const form = section.form;
+        if (!form) return;
+        void section.save(null, async () => {
+          await service.saveInterfaces(config.interfaces, form.rows);
+          await onSaved();
+        });
+      }}
+    >
         <div className="space-y-3">
-          <FormErrorLine message={section.error} />
           {rows.length === 0 && !editing && <p className="text-sm text-muted-foreground">{tc("notSet")}</p>}
           {rows.map((row) => (
             <div key={row.name} className="flex items-center gap-3">
@@ -264,7 +274,6 @@ export function BgpInterfacesCard({ config, service, canEdit, onSaved }: Overvie
             </div>
           )}
         </div>
-      </CardContent>
-    </Card>
+    </SectionCard>
   );
 }

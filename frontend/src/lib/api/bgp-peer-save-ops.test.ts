@@ -212,22 +212,39 @@ describe("bgpPeerAfOps", () => {
   it("clears a parent with its sub-option once", () => {
     const cleared = bgpPeerAfOps("peer_group", "PG", "ipv6-unicast", FULL, BLANK_PEER_AF).map((o) => o.op);
     assert.ok(cleared.every((op) => op.startsWith("delete_peer_group_af_")));
-    for (const op of ["nexthop_self", "default_originate", "remove_private_as", "capability_orf", "conditionally_advertise"]) {
+    for (const op of ["nexthop_self", "default_originate", "remove_private_as", "capability", "conditionally_advertise", "nexthop_local"]) {
       assert.ok(cleared.includes(`delete_peer_group_af_${op}`), op);
     }
-    for (const op of ["nexthop_self_force", "default_originate_route_map", "remove_private_as_all", "conditionally_advertise_exist_map"]) {
+    for (const op of [
+      "nexthop_self_force", "default_originate_route_map", "remove_private_as_all", "conditionally_advertise_exist_map",
+      "capability_orf", "soft_reconfiguration_inbound", "nexthop_local_unchanged",
+    ]) {
       assert.ok(!cleared.includes(`delete_peer_group_af_${op}`), op);
     }
   });
 
-  it("diffs ORF per direction and drops the node with both", () => {
+  it("diffs ORF per direction and drops `capability` (all it holds is orf) with both", () => {
     const both = af({ capability_orf_prefix_list_send: true, capability_orf_prefix_list_receive: true });
     assert.deepEqual(bgpPeerAfOps("neighbor", "n", AFI, both, af({ capability_orf_prefix_list_send: true })), [
       { op: "delete_neighbor_af_capability_orf_prefix_list_receive", value: "n,ipv4-unicast" },
     ]);
     assert.deepEqual(bgpPeerAfOps("neighbor", "n", AFI, both, BLANK_PEER_AF), [
-      { op: "delete_neighbor_af_capability_orf", value: "n,ipv4-unicast" },
+      { op: "delete_neighbor_af_capability", value: "n,ipv4-unicast" },
     ]);
+  });
+
+  it("clears soft-reconfiguration inbound and nexthop-local unchanged with their parent (lab: the leaf delete leaves it bare)", () => {
+    const set = af({ soft_reconfiguration_inbound: true, nexthop_local_unchanged: true });
+    assert.deepEqual(bgpPeerAfOps("neighbor", "n", "ipv6-unicast", BLANK_PEER_AF, set), [
+      { op: "set_neighbor_af_soft_reconfiguration_inbound", value: "n,ipv6-unicast" },
+      { op: "set_neighbor_af_nexthop_local_unchanged", value: "n,ipv6-unicast" },
+    ]);
+    for (const kind of ["neighbor", "peer_group"] as const) {
+      assert.deepEqual(bgpPeerAfOps(kind, "n", "ipv6-unicast", set, BLANK_PEER_AF), [
+        { op: `delete_${kind}_af_soft_reconfiguration`, value: "n,ipv6-unicast" },
+        { op: `delete_${kind}_af_nexthop_local`, value: "n,ipv6-unicast" },
+      ]);
+    }
   });
 
   it("swaps the conditional-advertisement condition leaf by leaf", () => {
@@ -650,6 +667,42 @@ describe("bgpNeighborOps and bgpPeerGroupOps", () => {
     ]);
   });
 
+  it("clears one capability with its delete and the capability node with the last one (lab: the leaf delete leaves it bare)", () => {
+    const all = { dynamic: true, extended_nexthop: true, software_version: true };
+    const none = { dynamic: false, extended_nexthop: false, software_version: false };
+    assert.deepEqual(edit({ capability: all }, { capability: { ...all, dynamic: false } }), [
+      { op: "delete_neighbor_capability_dynamic", value: "192.0.2.1" },
+    ]);
+    assert.deepEqual(edit({ capability: all }, { capability: none }), [{ op: "delete_neighbor_capability", value: "192.0.2.1" }]);
+    assert.deepEqual(editGroup({ capability: { ...none, software_version: true } }, { capability: none }), [
+      { op: "delete_peer_group_capability", value: "PG" },
+    ]);
+    assert.deepEqual(editGroup({ capability: none }, { capability: { ...none, extended_nexthop: true } }), [
+      { op: "set_peer_group_capability_extended_nexthop", value: "PG" },
+    ]);
+  });
+
+  it("switches one address family off with its delete, and the last one with the address-family node", () => {
+    const two = { "ipv4-unicast": BLANK_PEER_AF, "ipv6-unicast": BLANK_PEER_AF };
+    assert.deepEqual(edit({ address_families: two }, { address_families: { "ipv6-unicast": BLANK_PEER_AF } }), [
+      { op: "delete_neighbor_af", value: "192.0.2.1,ipv4-unicast" },
+    ]);
+    assert.deepEqual(edit({ address_families: two }, { address_families: {} }), [{ op: "delete_neighbor_address_family", value: "192.0.2.1" }]);
+    assert.deepEqual(editGroup({ address_families: { "ipv4-unicast": BLANK_PEER_AF } }, { address_families: {} }), [
+      { op: "delete_peer_group_address_family", value: "PG" },
+    ]);
+    // A family with every leaf cleared stays switched on: the bare node is the switch.
+    const leaf = { ...BLANK_PEER_AF, nexthop_self: true };
+    assert.deepEqual(editGroup({ address_families: { "ipv4-unicast": leaf } }, { address_families: { "ipv4-unicast": BLANK_PEER_AF } }), [
+      { op: "delete_peer_group_af_nexthop_self", value: "PG,ipv4-unicast" },
+    ]);
+    // One swapped for another: the node keeps a family.
+    assert.deepEqual(editGroup({ address_families: { "ipv4-unicast": BLANK_PEER_AF } }, { address_families: { "ipv6-unicast": BLANK_PEER_AF } }), [
+      { op: "delete_peer_group_af", value: "PG,ipv4-unicast" },
+      { op: "set_peer_group_af", value: "PG,ipv6-unicast" },
+    ]);
+  });
+
   it("deletes the BFD node when BFD is turned off and only changed leaves otherwise", () => {
     const bfd = { enabled: true, check_control_plane_failure: true, profile: "P", strict: true, strict_hold_time: 30 };
     assert.deepEqual(editGroup({ bfd }, { bfd: { ...bfd, enabled: false } }), [{ op: "delete_peer_group_bfd", value: "PG" }]);
@@ -744,7 +797,7 @@ describe("delete guards", () => {
   it("refuses to delete a peer-group a listen range names", () => {
     const config = { listen: { limit: null, ranges: [{ prefix: "10.0.0.0/24", peer_group: "PG" }, { prefix: "10.1.0.0/24", peer_group: "QG" }] } };
     assert.deepEqual(bgpPeerGroupDeleteProblem(config, "PG"), {
-      key: "deletePeerGroup.listenRangeInUse", values: { name: "PG" }, lists: { ranges: ["10.0.0.0/24"] },
+      key: "deletePeerGroup.listenRangeInUse", values: { name: "PG", count: 1 }, lists: { ranges: ["10.0.0.0/24"] },
     });
     assert.equal(bgpPeerGroupDeleteProblem(config, "XG"), null);
   });

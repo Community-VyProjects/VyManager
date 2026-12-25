@@ -39,6 +39,10 @@ interface BgpPeerGroupModalProps {
   /** `parameters deterministic-med` is set (addpath-tx-per-as needs it). */
   deterministicMed: boolean;
   bfdProfileNames: string[];
+  /** The router's own addresses, for an update-source address. */
+  localAddresses: string[];
+  /** The catalog name of an address family. */
+  formatAfi: (afi: string) => string;
 }
 
 export function BgpPeerGroupModal({
@@ -53,6 +57,8 @@ export function BgpPeerGroupModal({
   policyNames,
   deterministicMed,
   bfdProfileNames,
+  localAddresses,
+  formatAfi,
 }: BgpPeerGroupModalProps) {
   const t = useTranslations("bgp");
   const tc = useTranslations("common");
@@ -120,6 +126,8 @@ export function BgpPeerGroupModal({
             capabilities={capabilities}
             policyNames={policyNames}
             bfdProfileNames={bfdProfileNames}
+            localAddresses={localAddresses}
+            formatAfi={formatAfi}
             disabled={loading}
             basicTop={(
               <div className="space-y-2">

@@ -91,7 +91,7 @@
       "maximumPaths": "Maximum Paths",
       "ebgp": "eBGP",
       "ibgp": "iBGP",
-      "maximumPathsRange": "Maximum paths must be an integer from {min} to {max}",
+      "maximumPathsRange": "Maximum paths must be a whole number from {min} to {max}.",
       "table": "Table",
       "backdoor": "Backdoor",
       "distanceTitle": "Administrative Distance",
@@ -99,12 +99,12 @@
       "distancePrefixes": "Distance per prefix",
       "distanceValue": "Distance",
       "addDistancePrefix": "Add prefix",
-      "distanceRange": "Each administrative distance must be an integer from {min} to {max}.",
+      "distanceRange": "Each administrative distance must be a whole number from {min} to {max}.",
       "distanceIncomplete": "Set the external, internal and local distances together, or none of them.",
       "distancePrefixRequired": "Enter the prefix of each distance row, or remove the row.",
       "distancePrefixInvalid": "{prefix} is not an {family} network prefix.",
       "distancePrefixDuplicate": "Prefix {prefix} is listed twice.",
-      "distancePrefixValueRange": "The distance of {prefix} must be an integer from {min} to {max}.",
+      "distancePrefixValueRange": "The distance of {prefix} must be a whole number from {min} to {max}.",
       "distancePrefixNeedsTrio": "A distance per prefix needs the external, internal and local distances.",
       "vpn": {
         "title": "VPN Export / Import",
@@ -122,7 +122,6 @@
         "routeTargetBoth": "Route targets (import and export)",
         "routeTargetImport": "Route targets (import)",
         "routeTargetExport": "Route targets (export)",
-        "routeTargetHelp": "Space-separated route targets (A.B.C.D:MN, EF:OPQR or GHJK:MN).",
         "routeMapVpnImport": "Route map for VPN import",
         "routeMapVpnExport": "Route map for VPN export",
         "routeMapVrfImport": "Route map for VRF import",
@@ -134,15 +133,22 @@
         "keywordPlaceholder": "{keywords} or {min}–{max}"
       },
       "backdoorOf": "Backdoor of {prefix}",
-      "distance": "Distance",
       "label": "Label",
-      "labelRange": "The label must be a whole number from {min} to {max}.",
       "localInstall": "Local-install interfaces",
+      "localInstallInterfaces": "Interfaces",
       "pathLimit": "Path limit",
       "pathLimitOf": "Path limit of {prefix}",
-      "pathLimitRange": "The path limit must be a whole number from {min} to {max}.",
+      "editPathLimitOf": "Edit the path limit of {prefix}",
       "tableNumber": "Table {table}",
       "evpn": {
+        "flags": {
+          "advertise-all-vni": "Advertise all VNIs",
+          "advertise-default-gw": "Advertise the default gateway",
+          "advertise-svi-ip": "Advertise the SVI IP address",
+          "disable-ead-evi-rx": "Do not accept EAD-EVI routes",
+          "disable-ead-evi-tx": "Do not advertise EAD-EVI routes",
+          "rt-auto-derive": "Derive route targets automatically"
+        },
         "advertisePip": "Advertise PIP address",
         "advertisePipInvalid": "The advertise PIP address must be a valid IPv4 address.",
         "advertiseIpv4": "Advertise IPv4 unicast",
@@ -155,11 +161,11 @@
         "soo": "MAC-VRF site of origin",
         "sooInvalid": "The site of origin must be ASN:NN or IPv4:NN.",
         "eviLimit": "EAD-ES fragment EVI limit",
-        "eviLimitRange": "The EVI limit must be a whole number from {min} to {max}.",
         "eadEsRouteTarget": "EAD-ES route target export",
         "vnis": "VNIs",
         "vni": "VNI",
         "vniRow": "VNI {vni}",
+        "vniPosition": "VNI row {position}",
         "addVni": "Add VNI",
         "vniRequired": "Enter the number of every VNI.",
         "vniRange": "VNI {vni} must be a whole number from {min} to {max}.",
@@ -268,7 +274,6 @@
     "loadAsPathListsFailed": "Failed to load AS path lists",
     "listen": {
       "addRange": "Add range",
-      "limitRange": "The connection limit must be a whole number from {min} to {max}.",
       "prefixRequired": "Enter the prefix of every listen range.",
       "prefixInvalid": "{prefix} is not an IPv4 or IPv6 network prefix.",
       "prefixDuplicate": "{prefix} is listed twice.",
@@ -277,7 +282,6 @@
     "srv6": {
       "title": "SRv6",
       "locator": "Locator",
-      "locatorInvalid": "The locator must be one word without spaces or quotes.",
       "sidPerVrfExport": "Per-VRF SID export"
     },
     "interfaces": {
@@ -404,7 +408,6 @@
     "maximumPrefix": "Maximum Prefix",
     "maximumPrefixOut": "Maximum Prefix Out",
     "allowasIn": "Allowas-In Number",
-    "count": "Count",
     "weight": "Weight",
     "submit": "Add Neighbor"
   },
@@ -454,8 +457,8 @@
     "description": "Are you sure you want to delete the peer group <mono>{name}</mono>?",
     "membersWarning": "This peer group is currently referenced by {count, plural, one {<b>#</b> neighbor} other {<b>#</b> neighbors}}. Those neighbors will lose their peer group association.",
     "confirm": "Delete Peer Group",
-    "listenRangeInUse": "Peer group {name} is used by the listen range {ranges}. Change or remove the range first."
+    "listenRangeInUse": "{count, plural, one {Peer group {name} is used by the listen range {ranges}. Change or remove the range first.} other {Peer group {name} is used by the listen ranges {ranges}. Change or remove the ranges first.}}"
   },
   "listSeparator": ", ",
-  "discardDeleteWarning": "{names} holds discarded path attributes: deleting it can crash the routing daemon on the router."
+  "discardDeleteWarning": "{count, plural, one {{names} holds discarded path attributes: deleting it can crash the routing daemon on the router.} other {{names} hold discarded path attributes: deleting them can crash the routing daemon on the router.}}"
 }

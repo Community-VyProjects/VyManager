@@ -51,6 +51,10 @@ interface BgpNeighborModalProps {
   /** `parameters deterministic-med` is set (addpath-tx-per-as needs it). */
   deterministicMed: boolean;
   bfdProfileNames: string[];
+  /** The router's own addresses, for an update-source address. */
+  localAddresses: string[];
+  /** The catalog name of an address family. */
+  formatAfi: (afi: string) => string;
   capabilities: BgpCapabilities | null;
 }
 
@@ -88,6 +92,8 @@ export function BgpNeighborModal({
   policyNames,
   deterministicMed,
   bfdProfileNames,
+  localAddresses,
+  formatAfi,
   capabilities,
 }: BgpNeighborModalProps) {
   const t = useTranslations("bgp");
@@ -263,6 +269,8 @@ export function BgpNeighborModal({
             capabilities={capabilities}
             policyNames={policyNames}
             bfdProfileNames={bfdProfileNames}
+            localAddresses={localAddresses}
+            formatAfi={formatAfi}
             disabled={loading}
             // An interface neighbor sets remote-as and peer group under the interface node.
             hideRemoteAs={byInterface && !draft.remote_as}

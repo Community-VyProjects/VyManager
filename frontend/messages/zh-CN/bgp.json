@@ -91,7 +91,7 @@
       "maximumPaths": "最大路径数",
       "ebgp": "eBGP",
       "ibgp": "iBGP",
-      "maximumPathsRange": "最大路径数必须是 {min} 到 {max} 的整数",
+      "maximumPathsRange": "最大路径数必须是 {min} 到 {max} 之间的整数。",
       "table": "表",
       "backdoor": "后门",
       "distanceTitle": "管理距离",
@@ -122,7 +122,6 @@
         "routeTargetBoth": "路由目标（导入和导出）",
         "routeTargetImport": "路由目标（导入）",
         "routeTargetExport": "路由目标（导出）",
-        "routeTargetHelp": "以空格分隔的路由目标（A.B.C.D:MN、EF:OPQR 或 GHJK:MN）。",
         "routeMapVpnImport": "VPN 导入路由映射",
         "routeMapVpnExport": "VPN 导出路由映射",
         "routeMapVrfImport": "VRF 导入路由映射",
@@ -134,15 +133,22 @@
         "keywordPlaceholder": "{keywords} 或 {min}–{max}"
       },
       "backdoorOf": "{prefix} 的后门",
-      "distance": "距离",
       "label": "标签",
-      "labelRange": "标签必须是 {min} 到 {max} 之间的整数。",
       "localInstall": "本地安装接口",
+      "localInstallInterfaces": "接口",
       "pathLimit": "路径限制",
       "pathLimitOf": "{prefix} 的路径限制",
-      "pathLimitRange": "路径限制必须是 {min} 到 {max} 之间的整数。",
+      "editPathLimitOf": "编辑 {prefix} 的路径限制",
       "tableNumber": "表 {table}",
       "evpn": {
+        "flags": {
+          "advertise-all-vni": "通告所有 VNI",
+          "advertise-default-gw": "通告默认网关",
+          "advertise-svi-ip": "通告 SVI IP 地址",
+          "disable-ead-evi-rx": "不接收 EAD-EVI 路由",
+          "disable-ead-evi-tx": "不通告 EAD-EVI 路由",
+          "rt-auto-derive": "自动派生路由目标"
+        },
         "advertisePip": "通告 PIP 地址",
         "advertisePipInvalid": "通告 PIP 地址必须是有效的 IPv4 地址。",
         "advertiseIpv4": "通告 IPv4 单播",
@@ -155,11 +161,11 @@
         "soo": "MAC-VRF 起源站点",
         "sooInvalid": "起源站点必须是 ASN:NN 或 IPv4:NN 格式。",
         "eviLimit": "EAD-ES 分片 EVI 上限",
-        "eviLimitRange": "EVI 上限必须是 {min} 到 {max} 之间的整数。",
         "eadEsRouteTarget": "EAD-ES 路由目标导出",
         "vnis": "VNI",
         "vni": "VNI",
         "vniRow": "VNI {vni}",
+        "vniPosition": "第 {position} 行 VNI",
         "addVni": "添加 VNI",
         "vniRequired": "请填写每个 VNI 的编号。",
         "vniRange": "VNI {vni} 必须是 {min} 到 {max} 之间的整数。",
@@ -268,7 +274,6 @@
     "loadAsPathListsFailed": "加载 AS 路径列表失败",
     "listen": {
       "addRange": "添加范围",
-      "limitRange": "连接数上限必须是 {min} 到 {max} 之间的整数。",
       "prefixRequired": "请填写每个监听范围的前缀。",
       "prefixInvalid": "{prefix} 不是 IPv4 或 IPv6 网络前缀。",
       "prefixDuplicate": "{prefix} 重复出现。",
@@ -277,7 +282,6 @@
     "srv6": {
       "title": "SRv6",
       "locator": "定位器",
-      "locatorInvalid": "定位器必须是不含空格或引号的单个词。",
       "sidPerVrfExport": "按 VRF 的 SID 导出"
     },
     "interfaces": {
@@ -404,7 +408,6 @@
     "maximumPrefix": "最大前缀数",
     "maximumPrefixOut": "最大出向前缀数",
     "allowasIn": "Allowas-In 次数",
-    "count": "次数",
     "weight": "权重",
     "submit": "添加邻居"
   },
@@ -454,8 +457,8 @@
     "description": "确定要删除对等体组 <mono>{name}</mono> 吗？",
     "membersWarning": "{count, plural, one {当前有 <b>#</b> 个邻居引用此对等体组。这些邻居将失去与该对等体组的关联。} other {当前有 <b>#</b> 个邻居引用此对等体组。这些邻居将失去与该对等体组的关联。}}",
     "confirm": "删除对等体组",
-    "listenRangeInUse": "对等体组 {name} 正被监听范围 {ranges} 使用，请先更改或移除该范围。"
+    "listenRangeInUse": "{count, plural, one {对等体组 {name} 正被监听范围 {ranges} 使用，请先更改或移除相关范围。} other {对等体组 {name} 正被监听范围 {ranges} 使用，请先更改或移除相关范围。}}"
   },
   "listSeparator": "、",
-  "discardDeleteWarning": "{names} 配置了丢弃的路径属性：删除它可能导致路由器上的路由守护进程崩溃。"
+  "discardDeleteWarning": "{count, plural, one {{names} 配置了丢弃的路径属性：删除可能导致路由器上的路由守护进程崩溃。} other {{names} 配置了丢弃的路径属性：删除可能导致路由器上的路由守护进程崩溃。}}"
 }

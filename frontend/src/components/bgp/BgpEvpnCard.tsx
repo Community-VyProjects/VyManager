@@ -1,14 +1,12 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { InterfaceMultiSelect } from "@/components/ui/interface-multi-select";
-import { MultiValueInput } from "@/components/ui/multi-value-input";
-import { FormErrorLine } from "@/components/ui/form-error-line";
+import { SectionCard } from "@/components/ui/section-editor";
 import { Plus, Trash2 } from "lucide-react";
 import { bgpRange } from "@/lib/api/bgp-ranges";
 import {
@@ -19,9 +17,9 @@ import {
   type BgpEvpnForm,
   type BgpEvpnVniRow,
 } from "@/lib/api/bgp-save-ops";
-import type { AfCardProps } from "./BgpAfCards";
-import { SectionHeader, TextLeaf, useBgpSection } from "./BgpSection";
-import { bgpProblemText } from "./bgp-problem-text";
+import { loadedFamily, type AfCardProps } from "./BgpAfCards";
+import { LeafValue, ListLeaf, TextLeaf } from "./BgpLeaves";
+import { useBgpSection } from "./useBgpSection";
 
 const RT_LISTS = [
   ["route_target_both", "content.af.vpn.routeTargetBoth"],
@@ -46,64 +44,32 @@ const VNI_FLAGS = {
   "advertise-svi-ip": "advertise_svi_ip",
 } as const;
 
-/** A chip list: the editor while editing, else its values or "not set". */
-function ListLeaf({
-  id,
-  label,
-  values,
-  editing,
-  disabled,
-  draft,
-  onDraftChange,
-  onChange,
-}: {
-  id: string;
-  label: string;
-  values: string[];
-  editing: boolean;
-  disabled: boolean;
-  draft: string;
-  onDraftChange: (draft: string) => void;
-  onChange: (values: string[]) => void;
-}) {
-  const t = useTranslations("bgp");
-  const tc = useTranslations("common");
-  if (editing) {
-    return (
-      <MultiValueInput
-        id={id}
-        label={label}
-        values={values}
-        onChange={onChange}
-        draft={draft}
-        onDraftChange={onDraftChange}
-        placeholder={t("eg", { value: "65001:100" })}
-        addLabel={tc("addValue", { label })}
-        removeLabel={(value) => tc("removeValue", { value })}
-        disabled={disabled}
-      />
-    );
-  }
-  return (
-    <div className="space-y-1">
-      <p className="text-xs font-medium">{label}</p>
-      <p className="text-sm font-mono p-2 bg-muted rounded-md">
-        {values.length > 0 ? values.join(t("listSeparator")) : <span className="text-muted-foreground">{tc("notSet")}</span>}
-      </p>
-    </div>
-  );
-}
+/** Catalog label of each flag the lab has; a value without one shows its CLI token. */
+const FLAG_LABELS = {
+  "advertise-all-vni": "content.af.evpn.flags.advertise-all-vni",
+  "advertise-default-gw": "content.af.evpn.flags.advertise-default-gw",
+  "advertise-svi-ip": "content.af.evpn.flags.advertise-svi-ip",
+  "disable-ead-evi-rx": "content.af.evpn.flags.disable-ead-evi-rx",
+  "disable-ead-evi-tx": "content.af.evpn.flags.disable-ead-evi-tx",
+  "rt-auto-derive": "content.af.evpn.flags.rt-auto-derive",
+} as const;
 
-interface EvpnCardProps extends AfCardProps {
+interface EvpnCardProps extends Omit<AfCardProps, "afi"> {
   routeMapNames: string[];
 }
 
+const EVPN = "l2vpn-evpn";
+
 /** Every leaf of `address-family l2vpn-evpn`: one form, saved as one commit. */
-export function BgpEvpnCard({ af, service, capabilities, routeMapNames, canEdit, onSaved }: EvpnCardProps) {
+export function BgpEvpnCard({ families, service, capabilities, routeMapNames, canEdit, screen, onSaved }: EvpnCardProps) {
   const t = useTranslations("bgp");
   const tc = useTranslations("common");
-  const section = useBgpSection<BgpEvpnForm>(t("content.saveFailed"));
+  const section = useBgpSection<BgpEvpnForm>(t("content.saveFailed"), screen);
+  const af = loadedFamily(families, EVPN);
   const shown = section.form ?? bgpEvpnForm(af);
+  const flagLabel = (flag: string) => (flag in FLAG_LABELS ? t(FLAG_LABELS[flag as keyof typeof FLAG_LABELS]) : flag);
+  const vniLabel = (row: BgpEvpnVniRow, index: number) =>
+    row.vni.trim() ? t("content.af.evpn.vniRow", { vni: row.vni.trim() }) : t("content.af.evpn.vniPosition", { position: index + 1 });
   const editing = section.editing;
   const locked = !editing || section.saving;
   const features = capabilities?.features;
@@ -132,28 +98,29 @@ export function BgpEvpnCard({ af, service, capabilities, routeMapNames, canEdit,
   );
 
   return (
-    <Card>
-      <CardContent className="p-6">
-        <SectionHeader
-          title={t("content.af.evpnTitle")}
-          canEdit={canEdit}
-          editing={editing}
-          saving={section.saving}
-          onEdit={() => section.start(bgpEvpnForm(af))}
-          onCancel={section.cancel}
-          onSave={() => {
-            const form = section.form;
-            if (!form) return;
-            const problem = bgpEvpnProblem(form, ranges);
-            void section.save(problem ? bgpProblemText(t, problem) : null, () => service.saveEvpn(af, form), onSaved);
-          }}
-        />
+    <SectionCard
+      title={t("content.af.evpnTitle")}
+      canEdit={canEdit}
+      editing={editing}
+      saving={section.saving}
+      busy={section.busy}
+      error={section.error}
+      onEdit={() => section.start(bgpEvpnForm(af))}
+      onCancel={section.cancel}
+      onSave={() => {
+        const form = section.form;
+        if (!form) return;
+        void section.save(bgpEvpnProblem(af, form, ranges), async () => {
+          await service.saveEvpn(families, form);
+          await onSaved();
+        });
+      }}
+    >
         <div className="space-y-4">
-          <FormErrorLine message={section.error} />
           {features?.l2vpn_evpn_control_flags?.supported && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {flags.map((flag) =>
-                check(`evpn-flag-${flag}`, flag.replace(/-/g, " "), shown.flags.includes(flag), (on) =>
+                check(`evpn-flag-${flag}`, flagLabel(flag), shown.flags.includes(flag), (on) =>
                   section.update({ flags: on ? [...shown.flags, flag] : shown.flags.filter((name) => name !== flag) }),
                 ),
               )}
@@ -254,7 +221,7 @@ export function BgpEvpnCard({ af, service, capabilities, routeMapNames, canEdit,
               <div
                 key={index}
                 role="group"
-                aria-label={t("content.af.evpn.vniRow", { vni: row.vni || index + 1 })}
+                aria-label={vniLabel(row, index)}
                 className="space-y-3 rounded-lg border p-3"
               >
                 <div className="flex items-end gap-3">
@@ -271,7 +238,7 @@ export function BgpEvpnCard({ af, service, capabilities, routeMapNames, canEdit,
                   </div>
                   <div className="flex flex-1 flex-wrap gap-4 pb-2">
                     {vniFlags.map((flag) =>
-                      check(`evpn-vni-${index}-${flag}`, flag.replace(/-/g, " "), row[VNI_FLAGS[flag]], (on) =>
+                      check(`evpn-vni-${index}-${flag}`, flagLabel(flag), row[VNI_FLAGS[flag]], (on) =>
                         setVni(index, { [VNI_FLAGS[flag]]: on }),
                       ),
                     )}
@@ -279,7 +246,7 @@ export function BgpEvpnCard({ af, service, capabilities, routeMapNames, canEdit,
                   {editing && (
                     <Button
                       type="button"
-                      aria-label={tc("removeValue", { value: row.vni || t("content.af.evpn.vni") })}
+                      aria-label={tc("removeValue", { value: vniLabel(row, index) })}
                       variant="ghost"
                       size="icon"
                       className="h-9 w-9 text-destructive hover:text-destructive"
@@ -333,51 +300,50 @@ export function BgpEvpnCard({ af, service, capabilities, routeMapNames, canEdit,
             )}
           </div>
         </div>
-      </CardContent>
-    </Card>
+    </SectionCard>
   );
 }
 
 /** `local-install interface` of a flowspec address family. */
-export function BgpLocalInstallCard({ afi, af, service, canEdit, onSaved }: AfCardProps) {
+export function BgpLocalInstallCard({ afi, families, service, canEdit, screen, onSaved }: AfCardProps) {
   const t = useTranslations("bgp");
-  const tc = useTranslations("common");
-  const section = useBgpSection<{ interfaces: string[] }>(t("content.saveFailed"));
+  const section = useBgpSection<{ interfaces: string[] }>(t("content.saveFailed"), screen);
+  const af = loadedFamily(families, afi);
   const loaded = af?.local_install_interfaces || [];
   const shown = section.form?.interfaces ?? loaded;
 
   return (
-    <Card>
-      <CardContent className="p-6">
-        <SectionHeader
-          title={t("content.af.localInstall")}
-          canEdit={canEdit}
-          editing={section.editing}
-          saving={section.saving}
-          onEdit={() => section.start({ interfaces: [...loaded] })}
-          onCancel={section.cancel}
-          onSave={() => {
-            const form = section.form;
-            if (!form) return;
-            void section.save(null, () => service.saveLocalInstall(afi, af, form.interfaces), onSaved);
-          }}
-        />
-        <div className="space-y-4">
-          <FormErrorLine message={section.error} />
-          {section.editing ? (
-            <InterfaceMultiSelect
-              id="bgp-af-local-install"
-              values={shown}
-              disabled={section.saving}
-              onChange={(interfaces) => section.update({ interfaces })}
-            />
-          ) : (
-            <p className="text-sm font-mono p-2 bg-muted rounded-md">
-              {shown.length > 0 ? shown.join(t("listSeparator")) : <span className="text-muted-foreground">{tc("notSet")}</span>}
-            </p>
-          )}
+    <SectionCard
+      title={t("content.af.localInstall")}
+      canEdit={canEdit}
+      editing={section.editing}
+      saving={section.saving}
+      busy={section.busy}
+      error={section.error}
+      onEdit={() => section.start({ interfaces: [...loaded] })}
+      onCancel={section.cancel}
+      onSave={() => {
+        const form = section.form;
+        if (!form) return;
+        void section.save(null, async () => {
+          await service.saveLocalInstall(families, afi, form.interfaces);
+          await onSaved();
+        });
+      }}
+    >
+      {section.editing ? (
+        <div className="space-y-1">
+          <Label htmlFor="bgp-af-local-install" className="text-xs">{t("content.af.localInstallInterfaces")}</Label>
+          <InterfaceMultiSelect
+            id="bgp-af-local-install"
+            values={shown}
+            disabled={section.saving}
+            onChange={(interfaces) => section.update({ interfaces })}
+          />
         </div>
-      </CardContent>
-    </Card>
+      ) : (
+        <LeafValue label={t("content.af.localInstallInterfaces")} value={shown.join(t("listSeparator"))} />
+      )}
+    </SectionCard>
   );
 }

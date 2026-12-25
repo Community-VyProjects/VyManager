@@ -191,7 +191,7 @@ describe("named list select", () => {
     assert.doesNotMatch(page, /type="number"/);
     assert.match(page, /setPickedAfi\(afi\);\n\s*setAfRedistProto\(""\);\n\s*setAfRedistTable\(""\);/);
     assert.match(page, /bgpBmpTargetProblem\(null, bmpNew, \{ ranges, configuredNames: bmpNames \}\)/);
-    assert.match(page, /bgpOverviewProblem\(overviewForm, ranges\)/);
+    assert.match(page, /overview\.save\(bgpOverviewProblem\(form, ranges\), async \(\) => \{/);
     assert.match(page, /\.filter\(\(p\) => !currentAf\?\.redistribute\.some\(\(r\) => r\.protocol === p\)\)/);
     const peerFields = readFileSync(join(FRONTEND, "src/components/bgp/BgpPeerFields.tsx"), "utf8");
     assert.match(peerFields, /stored\?\.address_families\[afi\]/);
@@ -214,8 +214,8 @@ describe("named list select", () => {
     const page = readFileSync(join(FRONTEND, "src/components/bgp/BgpContent.tsx"), "utf8");
     assert.match(page, /const hasWritePermission = scope \? scope\.canWrite : canWrite\(FeatureGroup\.BGP\);/);
     assert.doesNotMatch(page, /^\s*<TableHead className="text-right">\{tc\("actions"\)\}<\/TableHead>$/m);
-    assert.match(page, /!hasWritePermission \? null : !overviewEditing/);
-    assert.match(page, /!hasWritePermission \? null : !paramsEditing/);
+    // The overview and parameters Edit/Save buttons are the shared section actions, rendered for writers only.
+    assert.equal(page.match(/\{hasWritePermission && \(\n\s*<SectionActions/g)?.length, 2);
     assert.match(page, /disabled=\{writeBusy \|\| !hasWritePermission\}/);
     const bmpTab = page.slice(page.indexOf('<TabsContent value="bmp">'), page.indexOf("</TabsContent>", page.indexOf('<TabsContent value="bmp">')));
     assert.doesNotMatch(bmpTab, /<Button[^>]*disabled=\{!hasWritePermission/);

@@ -3,24 +3,25 @@
 import type { ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NamedListSelect } from "@/components/ui/named-list-select";
+import { NumberField as NumberInput } from "@/components/ui/number-field";
 import { afiFamily, bgpRange, type BgpRangeKey, type BgpRanges } from "@/lib/api/bgp-ranges";
 import type { BgpPeerAfDraft } from "@/lib/api/bgp-save-ops";
 
-/** Names the address-family pickers offer; prefix and access lists by IP family. */
+/** Names the address-family pickers offer; prefix lists by IP family. */
 export interface BgpPolicyNames {
   routeMaps: string[];
   prefixLists: { ipv4: string[]; ipv6: string[] };
-  accessLists: { ipv4: string[]; ipv6: string[] };
+  /** IPv4 access-list numbers: `distribute-list` names one for every address family (lab), never an access-list6. */
+  accessLists: string[];
   asPathLists: string[];
 }
 
 export const EMPTY_POLICY_NAMES: BgpPolicyNames = {
   routeMaps: [],
   prefixLists: { ipv4: [], ipv6: [] },
-  accessLists: { ipv4: [], ipv6: [] },
+  accessLists: [],
   asPathLists: [],
 };
 
@@ -56,7 +57,6 @@ export interface BgpPeerAfFieldsProps {
  */
 export function BgpPeerAfFields({ idPrefix, afi, af, leaves, names, ranges, disabled, onChange }: BgpPeerAfFieldsProps) {
   const t = useTranslations("bgp");
-  const tc = useTranslations("common");
   const has = (leaf: string) => leaves.includes(leaf);
   const family = afiFamily(afi);
   const id = (suffix: string) => `${idPrefix}-${afi}-${suffix}`;
@@ -89,17 +89,14 @@ export function BgpPeerAfFields({ idPrefix, afi, af, leaves, names, ranges, disa
   );
 
   const count = (field: NumberField, labelKey: BgpKey, rangeKey: BgpRangeKey) => (
-    <div className="space-y-2">
-      <Label htmlFor={id(field)}>{t(labelKey)}</Label>
-      <Input
-        id={id(field)}
-        inputMode="numeric"
-        value={af[field] != null ? String(af[field]) : ""}
-        onChange={(e) => onChange(field, e.target.value)}
-        placeholder={tc("rangePlaceholder", { ...bgpRange(ranges, rangeKey) })}
-        disabled={disabled}
-      />
-    </div>
+    <NumberInput
+      id={id(field)}
+      label={t(labelKey)}
+      value={af[field] != null ? String(af[field]) : ""}
+      onChange={(value) => onChange(field, value)}
+      range={bgpRange(ranges, rangeKey)}
+      disabled={disabled}
+    />
   );
 
   const pair = (left: ReactNode, right: ReactNode) => (
@@ -125,8 +122,8 @@ export function BgpPeerAfFields({ idPrefix, afi, af, leaves, names, ranges, disa
         pick("filter_list_export", "peerAf.filterListExport", names.asPathLists),
       )}
       {has("distribute-list") && pair(
-        pick("distribute_list_import", "peerAf.distributeListImport", names.accessLists[family]),
-        pick("distribute_list_export", "peerAf.distributeListExport", names.accessLists[family]),
+        pick("distribute_list_import", "peerAf.distributeListImport", names.accessLists),
+        pick("distribute_list_export", "peerAf.distributeListExport", names.accessLists),
       )}
       {has("unsuppress-map") && pick("unsuppress_map", "peerAf.unsuppressMap", names.routeMaps)}
 

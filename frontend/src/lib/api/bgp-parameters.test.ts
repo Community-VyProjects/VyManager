@@ -52,10 +52,13 @@ describe("bgp saveParameters bestpath", () => {
     assert.deepEqual(sent, []);
   });
 
-  it("deletes the bestpath node when its last leaf goes (lab: a leaf delete leaves the bare node)", async () => {
+  it("deletes the bestpath node when its last leaf goes, and parameters when bestpath was all it held (lab: a leaf delete leaves the bare node)", async () => {
     const { service, sent } = stub();
-    await service.saveParameters(bestpath({ compare_routerid: true, med: ["confed"] }), bgpParametersForm(bestpath()));
-    assert.deepEqual(sent, [[{ op: "delete_parameters_bestpath" }]]);
+    const loaded = bestpath({ compare_routerid: true, med: ["confed"] });
+    await service.saveParameters({ ...loaded, cluster_id: "192.0.2.9" }, bgpParametersForm({ ...bestpath(), cluster_id: "192.0.2.9" }));
+    await service.saveParameters({ ...loaded, router_id: "192.0.2.1" }, bgpParametersForm(bestpath()));
+    await service.saveParameters(loaded, bgpParametersForm(bestpath()));
+    assert.deepEqual(sent, [[{ op: "delete_parameters_bestpath" }], [{ op: "delete_parameters_bestpath" }], [{ op: "delete_parameters" }]]);
   });
 
   it("deletes one flag while another leaf keeps the node", async () => {

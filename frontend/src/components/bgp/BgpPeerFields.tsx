@@ -45,6 +45,10 @@ export interface BgpPeerFieldsProps {
   capabilities: BgpCapabilities | null | undefined;
   policyNames: BgpPolicyNames;
   bfdProfileNames: string[];
+  /** The router's own addresses (`config.local_addresses`): the pick list of an update-source address. */
+  localAddresses: string[];
+  /** The catalog name of an address family. */
+  formatAfi: (afi: string) => string;
   /** The modal is saving. */
   disabled: boolean;
   /** An interface neighbor sets its remote-as under the interface node. */
@@ -70,6 +74,8 @@ export function BgpPeerFields({
   capabilities,
   policyNames,
   bfdProfileNames,
+  localAddresses,
+  formatAfi,
   disabled,
   hideRemoteAs,
   basicTop,
@@ -181,12 +187,13 @@ export function BgpPeerFields({
             {draft.update_source_kind === "address" && (
               <div className="space-y-2">
                 <Label htmlFor={id("update-source")}>{t("content.address")}</Label>
-                <Input
+                {/* A stored address the router does not own stays in the list. */}
+                <NamedListSelect
                   id={id("update-source")}
                   value={draft.update_source}
+                  names={localAddresses}
                   disabled={disabled}
-                  onChange={(e) => update({ update_source: e.target.value })}
-                  placeholder={t("eg", { value: "192.0.2.1" })}
+                  onValueChange={(value) => update({ update_source: value })}
                 />
               </div>
             )}
@@ -447,7 +454,7 @@ export function BgpPeerFields({
                     onCheckedChange={() => toggleAf(afi)}
                   />
                   <Label htmlFor={id(`af-${afi}`)} className="cursor-pointer font-medium">
-                    {afi}
+                    {formatAfi(afi)}
                   </Label>
                 </div>
                 {af && (

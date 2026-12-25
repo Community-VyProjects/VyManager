@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 
 const source = readFileSync("src/components/bgp/BgpContent.tsx", "utf8");
@@ -32,7 +32,7 @@ describe("BgpContent's loaded values", () => {
     assert.match(source, /const afMaxEbgp = maxPathsEdited\?\.ebgp \?\? loadedMaxEbgp;/);
     assert.match(source, /const bmpBuffer = bmpBufferEdit \?\? loadedBmpBuffer;/);
     // The edit is dropped by the save's `done`, which runs after the reload.
-    assert.match(source, /await run\(\);\n\s*await reload\(\);\n\s*done\?\.\(\);/);
+    assert.match(source, /await run\(\);\n\s*await reload\(\);\n\s*\}\);\n\s*done\?\.\(\);/);
     assert.match(source, /\(\) => setMaxPathsEdit\(null\),/);
     assert.match(source, /\(\) => setBmpBufferEdit\(null\),/);
   });
@@ -41,7 +41,120 @@ describe("BgpContent's loaded values", () => {
     assert.match(source, /<Select value=\{selectedAfi\} onValueChange=\{handlePickAfi\}>/);
     assert.match(
       source,
-      /const handlePickAfi = \(afi: string\) => \{\n\s*setPickedAfi\(afi\);\n\s*setAfRedistProto\(""\);\n\s*setAfRedistTable\(""\);\n\s*setMaxPathsEdit\(null\);/,
+      /const handlePickAfi = \(afi: string\) => \{\n\s*setPickedAfi\(afi\);\n\s*setAfRedistProto\(""\);\n\s*setAfRedistTable\(""\);/,
     );
+    // Every pick, edit and the error line of the previous family goes.
+    const body = source.slice(source.indexOf("const handlePickAfi = "), source.indexOf("};", source.indexOf("const handlePickAfi = ")));
+    for (const reset of [
+      'setAfRedistRouteMap("")', 'setAfRedistMetric("")', 'setAfAggPrefix("")', "setAfAggAsSet(false)", "setAfAggSummaryOnly(false)",
+      'setAfAggRouteMap("")', "setMaxPathsEdit(null)", "setAfNetwork(BLANK_NETWORK)", "setPathLimitEdit(null)", "setAfError(null)",
+    ]) {
+      assert.ok(body.includes(reset), reset);
+    }
+  });
+});
+
+const bgpFiles = readdirSync("src/components/bgp").filter((name) => /\.tsx?$/.test(name) && !name.endsWith(".test.ts"));
+const read = (name: string) => readFileSync(`src/components/bgp/${name}`, "utf8");
+
+describe("the BGP screen's shared controls", () => {
+  it("renders every numeric input with the shared NumberField", () => {
+    for (const name of bgpFiles) {
+      const text = read(name);
+      assert.doesNotMatch(text, /inputMode="numeric"|type="number"/, name);
+      // The range placeholder is NumberField's own: no copy of it beside an input.
+      assert.doesNotMatch(text, /rangePlaceholder/, name);
+    }
+    assert.match(read("BgpLeaves.tsx"), /if \(range\) \{\n\s*return \(\n\s*<NumberField/);
+    assert.match(read("BgpPeerAfFields.tsx"), /import \{ NumberField as NumberInput \} from "@\/components\/ui\/number-field";/);
+  });
+
+  it("edits every section through the one shared section editor, with one busy state for the screen", () => {
+    assert.ok(!bgpFiles.includes("BgpSection.tsx"));
+    assert.match(read("useBgpSection.ts"), /useSectionEditor<F, BgpProblem>\(failedText, \(problem\) => bgpProblemText\(t, problem\), screen\)/);
+    // The overview and the parameters tab hold no form, saving or error state of their own.
+    assert.doesNotMatch(source, /useState<Bgp(Overview|Parameters)Form/);
+    assert.doesNotMatch(source, /set(Overview|Params)(Saving|Error|Form)\(/);
+    assert.match(source, /const overview = useBgpSection<BgpOverviewForm>\(t\("content\.saveOverviewFailed"\), screen\);/);
+    assert.match(source, /const paramsSection = useBgpSection<BgpParametersForm>\(t\("content\.saveParamsFailed"\), screen\);/);
+    assert.match(source, /const screen = useScreenBusy\(refreshing\);\n\s*const writeBusy = screen\.busy;/);
+    // Every commit of the page runs through the screen's busy state.
+    for (const handler of ["runSave", "confirmChange", "handleSubmitNeighbor", "handleSubmitPeerGroup"]) {
+      const start = source.indexOf(`const ${handler} = `);
+      assert.ok(start > 0 && source.slice(start, start + 1400).includes("screen.run("), handler);
+    }
+    // Every section card takes it, and locks its Edit and Save on it.
+    const cards = [...source.matchAll(/<Bgp(?:Listen|Srv6|Interfaces|Evpn|LocalInstall|AfDistance|AfVpn)Card\b[\s\S]*?\/>/g)].map((match) => match[0]);
+    assert.equal(cards.length, 7);
+    for (const card of cards) assert.match(card, /screen=\{screen\}/);
+    for (const name of ["BgpAfCards.tsx", "BgpEvpnCard.tsx", "BgpOverviewCards.tsx"]) {
+      const text = read(name);
+      const sections = text.match(/<SectionCard\b/g)?.length ?? 0;
+      assert.ok(sections > 0, name);
+      assert.equal(text.match(/busy=\{section\.busy\}/g)?.length, sections, name);
+      assert.equal(text.match(/useBgpSection<[^>]+(?:>)?[^(]*\(t\("content\.saveFailed"\), screen\)/g)?.length, sections, name);
+    }
+    const shared = readFileSync("src/components/ui/section-editor.tsx", "utf8");
+    assert.match(shared, /busy: saving \|\| \(screen\?\.busy \?\? false\),/);
+    assert.match(shared, /onClick=\{onEdit\} disabled=\{busy \|\| saving\}/);
+    assert.match(shared, /onClick=\{onSave\} disabled=\{busy \|\| saving\}/);
+  });
+
+  it("locks every input of a saving section", () => {
+    const cards = read("BgpAfCards.tsx");
+    // The distance trio, the prefix rows, the VRF pick and each VPN leaf.
+    assert.equal(cards.match(/<TextLeaf\b/g)?.length, cards.match(/<TextLeaf\b[^>]*?disabled=\{section\.saving\}/g)?.length);
+    assert.match(cards, /<BgpDistancePrefixRows[\s\S]*?disabled=\{section\.saving\}/);
+    assert.match(cards, /<VrfMultiSelect[\s\S]*?disabled=\{section\.saving\}/);
+    assert.match(cards, /<ListLeaf[\s\S]*?disabled=\{section\.saving\}/);
+    const rows = read("BgpLeaves.tsx");
+    assert.match(rows, /disabled=\{disabled\}\n\s*onClick=\{\(\) => onChange\(\[\.\.\.rows, \{ prefix: "", distance: "" \}\]\)\}/);
+  });
+
+  it("uses one distance-prefix row editor for the parameters tab and the address-family card", () => {
+    assert.match(source, /<BgpDistancePrefixRows\n\s*idPrefix="bgp-param-distance-prefix"/);
+    assert.match(read("BgpAfCards.tsx"), /<BgpDistancePrefixRows\n\s*idPrefix="bgp-af-distance-prefix"/);
+    assert.equal(bgpFiles.filter((name) => /content\.af\.addDistancePrefix/.test(read(name))).join(), "BgpLeaves.tsx");
+  });
+
+  it("picks distribute-list from the IPv4 access-list numbers for every address family (lab)", () => {
+    const fields = read("BgpPeerAfFields.tsx");
+    assert.match(fields, /pick\("distribute_list_import", "peerAf\.distributeListImport", names\.accessLists\),/);
+    assert.match(fields, /pick\("distribute_list_export", "peerAf\.distributeListExport", names\.accessLists\),/);
+    assert.match(fields, /accessLists: string\[\];/);
+    assert.match(source, /accessListService\.getConfig\(\)\.then\(\(c\) => c\.ipv4_lists\.map\(\(al\) => al\.number\)\)/);
+    assert.doesNotMatch(source, /accessListService[^;]*ipv6_lists/);
+  });
+
+  it("picks the SRv6 locator and an update-source address from the served lists, a stored value outside them kept", () => {
+    const overviewCards = read("BgpOverviewCards.tsx");
+    assert.match(overviewCards, /<NamedListSelect\n\s*id="bgp-srv6-locator"\n\s*value=\{shown\.locator\}\n\s*names=\{config\.srv6_locator_names \|\| \[\]\}/);
+    const fields = read("BgpPeerFields.tsx");
+    assert.match(fields, /<NamedListSelect\n\s*id=\{id\("update-source"\)\}\n\s*value=\{draft\.update_source\}\n\s*names=\{localAddresses\}/);
+    assert.doesNotMatch(fields, /<Input\n\s*id=\{id\("update-source"\)\}/);
+    // Both modals get the list from the page, on the global page and below a VRF alike.
+    assert.equal(source.match(/localAddresses=\{config\?\.local_addresses \?\? \[\]\}/g)?.length, 2);
+    // The shared select keeps a value that is not among its names.
+    assert.match(readFileSync("src/components/ui/named-list-select.tsx", "utf8"), /listedNames\(/);
+  });
+
+  it("edits the VPN route targets with the chip editor of the EVPN card", () => {
+    const leaves = read("BgpLeaves.tsx");
+    assert.match(leaves, /export function ListLeaf\(/);
+    assert.match(leaves, /<MultiValueInput/);
+    assert.match(read("BgpAfCards.tsx"), /ROUTE_TARGET_LEAVES\.map\(\(\[key, label\]\) => \(\n\s*<ListLeaf/);
+    assert.match(read("BgpEvpnCard.tsx"), /import \{ LeafValue, ListLeaf, TextLeaf \} from "\.\/BgpLeaves";/);
+    for (const name of bgpFiles) assert.doesNotMatch(read(name), /routeTargetHelp/, name);
+  });
+
+  it("labels flags, families and rows from the catalog", () => {
+    const evpn = read("BgpEvpnCard.tsx");
+    assert.doesNotMatch(evpn, /replace\(\/-\/g, " "\)\)?,? ?(shown|row)/);
+    assert.equal(evpn.match(/flagLabel\(flag\)/g)?.length, 2);
+    assert.match(evpn, /flag in FLAG_LABELS \? t\(FLAG_LABELS\[flag as keyof typeof FLAG_LABELS\]\) : flag/);
+    assert.match(evpn, /t\("content\.af\.evpn\.vniPosition", \{ position: index \+ 1 \}\)/);
+    assert.match(evpn, /<Label htmlFor="bgp-af-local-install"/);
+    assert.match(read("BgpPeerFields.tsx"), /\{formatAfi\(afi\)\}\n\s*<\/Label>/);
+    assert.match(source, /aria-label=\{t\("content\.af\.editPathLimitOf", \{ prefix: net\.prefix \}\)\}/);
   });
 });

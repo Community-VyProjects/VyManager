@@ -5,9 +5,11 @@ import {
   bgpAfDistanceOps,
   bgpAfVpnOps,
   bgpAggregateAddOps,
+  bgpAggregateDeleteOps,
   bgpBmpMirrorBufferOps,
   bgpBmpMonitorOps,
   bgpBmpSourceInterfaceOps,
+  bgpBmpTargetDeleteOps,
   bgpBmpTargetOps,
   bgpBmpToggleOps,
   bgpEvpnOps,
@@ -18,11 +20,13 @@ import {
   bgpNeighborOps,
   bgpNetworkAddOps,
   bgpNetworkBackdoorOps,
+  bgpNetworkDeleteOps,
   bgpNetworkPathLimitOps,
   bgpOverviewOps,
   bgpParametersOps,
   bgpPeerGroupOps,
   bgpRedistributeAddOps,
+  bgpRedistributeDeleteOps,
   bgpSrv6Ops,
   type BgpAfDistanceForm,
   type BgpAfVpnForm,
@@ -408,6 +412,10 @@ export interface BgpConfig {
   interfaces: BgpInterface[];
   bmp: BgpBmp;
   srv6_locator: string | null;
+  /** Configured `protocols segment-routing srv6 locator` names: the pick list of `srv6_locator` (a stored name may be outside it). */
+  srv6_locator_names: string[];
+  /** The router's own interface addresses: the pick list of an `update-source` address (a stored one may be outside it). */
+  local_addresses: string[];
   sid_vpn_per_vrf_export: string | null;
   /** VRFs with their own BGP instance; the global instance cannot be deleted while any exists. Empty in a VRF. */
   dependent_vrfs: string[];
@@ -617,7 +625,8 @@ export class BgpService {
     return this.batchConfigure(bgpParametersOps(current, form));
   }
 
-  // Address families tab
+  // Address families tab. `families` is the loaded `address_families`: an edit that
+  // empties a family deletes the family, and the last family the `address-family` node.
 
   async addNetwork(afi: string, leaves: readonly string[], form: BgpNetworkForm): Promise<VyOSResponse> {
     return this.batchConfigure(bgpNetworkAddOps(afi, leaves, form));
@@ -633,44 +642,44 @@ export class BgpService {
     return this.batchConfigure(bgpNetworkPathLimitOps(afi, network, value));
   }
 
-  async deleteNetwork(afi: string, prefix: string): Promise<VyOSResponse> {
-    return this.batchConfigure([{ op: "delete_af_network", value: `${afi},${prefix}` }]);
+  async deleteNetwork(families: BgpAddressFamily[], afi: string, prefix: string): Promise<VyOSResponse> {
+    return this.batchConfigure(bgpNetworkDeleteOps(families, afi, prefix));
   }
 
   /** Diff save of the address-family distance trio and prefixes. */
-  async saveAfDistance(afi: string, original: BgpAddressFamily | undefined, form: BgpAfDistanceForm): Promise<VyOSResponse> {
-    return this.batchConfigure(bgpAfDistanceOps(afi, original, form));
+  async saveAfDistance(families: BgpAddressFamily[], afi: string, form: BgpAfDistanceForm): Promise<VyOSResponse> {
+    return this.batchConfigure(bgpAfDistanceOps(families, afi, form));
   }
 
   /** Diff save of the address-family VPN leaves. */
-  async saveAfVpn(afi: string, original: BgpAddressFamilyVpn | undefined, form: BgpAfVpnForm): Promise<VyOSResponse> {
-    return this.batchConfigure(bgpAfVpnOps(afi, original, form));
+  async saveAfVpn(families: BgpAddressFamily[], afi: string, form: BgpAfVpnForm): Promise<VyOSResponse> {
+    return this.batchConfigure(bgpAfVpnOps(families, afi, form));
   }
 
   /** Diff save of the l2vpn-evpn address family. */
-  async saveEvpn(original: BgpAddressFamily | undefined, form: BgpEvpnForm): Promise<VyOSResponse> {
-    return this.batchConfigure(bgpEvpnOps(original, form));
+  async saveEvpn(families: BgpAddressFamily[], form: BgpEvpnForm): Promise<VyOSResponse> {
+    return this.batchConfigure(bgpEvpnOps(families, form));
   }
 
   /** Diff save of the flowspec `local-install interface` list. */
-  async saveLocalInstall(afi: string, original: BgpAddressFamily | undefined, interfaces: string[]): Promise<VyOSResponse> {
-    return this.batchConfigure(bgpLocalInstallOps(afi, original, interfaces));
+  async saveLocalInstall(families: BgpAddressFamily[], afi: string, interfaces: string[]): Promise<VyOSResponse> {
+    return this.batchConfigure(bgpLocalInstallOps(families, afi, interfaces));
   }
 
   async addRedistribute(afi: string, protocol: string, routeMap: string, metric: string): Promise<VyOSResponse> {
     return this.batchConfigure(bgpRedistributeAddOps(afi, { protocol }, routeMap, metric));
   }
 
-  async deleteRedistribute(afi: string, protocol: string): Promise<VyOSResponse> {
-    return this.batchConfigure([{ op: "delete_af_redistribute", value: `${afi},${protocol}` }]);
+  async deleteRedistribute(families: BgpAddressFamily[], afi: string, protocol: string): Promise<VyOSResponse> {
+    return this.batchConfigure(bgpRedistributeDeleteOps(families, afi, { protocol }));
   }
 
   async addRedistributeTable(afi: string, table: string, routeMap: string, metric: string): Promise<VyOSResponse> {
     return this.batchConfigure(bgpRedistributeAddOps(afi, { table }, routeMap, metric));
   }
 
-  async deleteRedistributeTable(afi: string, table: string): Promise<VyOSResponse> {
-    return this.batchConfigure([{ op: "delete_af_redistribute_table", value: `${afi},${table}` }]);
+  async deleteRedistributeTable(families: BgpAddressFamily[], afi: string, table: string): Promise<VyOSResponse> {
+    return this.batchConfigure(bgpRedistributeDeleteOps(families, afi, { table }));
   }
 
   async addAggregateAddress(
@@ -680,15 +689,15 @@ export class BgpService {
     return this.batchConfigure(bgpAggregateAddOps(afi, form));
   }
 
-  async deleteAggregateAddress(afi: string, prefix: string): Promise<VyOSResponse> {
-    return this.batchConfigure([{ op: "delete_af_aggregate_address", value: `${afi},${prefix}` }]);
+  async deleteAggregateAddress(families: BgpAddressFamily[], afi: string, prefix: string): Promise<VyOSResponse> {
+    return this.batchConfigure(bgpAggregateDeleteOps(families, afi, prefix));
   }
 
-  async saveMaximumPaths(afi: string, original: BgpAddressFamily | undefined, form: BgpMaximumPathsForm): Promise<VyOSResponse> {
-    return this.batchConfigure(bgpMaximumPathsOps(afi, original, form));
+  async saveMaximumPaths(families: BgpAddressFamily[], afi: string, form: BgpMaximumPathsForm): Promise<VyOSResponse> {
+    return this.batchConfigure(bgpMaximumPathsOps(families, afi, form));
   }
 
-  // BMP tab
+  // BMP tab. `bmp` is the loaded node: its last child out takes it along.
 
   async saveBmpTarget(original: BgpBmpTarget | null, form: BgpBmpTargetForm): Promise<VyOSResponse> {
     return this.batchConfigure(bgpBmpTargetOps(original, form));
@@ -702,16 +711,16 @@ export class BgpService {
     return this.batchConfigure(bgpBmpSourceInterfaceOps(name, iface));
   }
 
-  async setBmpMonitor(name: string, afi: string, policy: string, enabled: boolean): Promise<VyOSResponse> {
-    return this.batchConfigure(bgpBmpMonitorOps(name, afi, policy, enabled));
+  async setBmpMonitor(target: BgpBmpTarget, afi: string, policy: string, enabled: boolean): Promise<VyOSResponse> {
+    return this.batchConfigure(bgpBmpMonitorOps(target, afi, policy, enabled));
   }
 
-  async deleteBmpTarget(name: string): Promise<VyOSResponse> {
-    return this.batchConfigure([{ op: "delete_bmp_target", value: name }]);
+  async deleteBmpTarget(bmp: BgpBmp, name: string): Promise<VyOSResponse> {
+    return this.batchConfigure(bgpBmpTargetDeleteOps(bmp, name));
   }
 
-  async saveBmpMirrorBufferLimit(stored: number | null, value: string): Promise<VyOSResponse> {
-    return this.batchConfigure(bgpBmpMirrorBufferOps(stored, value));
+  async saveBmpMirrorBufferLimit(bmp: BgpBmp, value: string): Promise<VyOSResponse> {
+    return this.batchConfigure(bgpBmpMirrorBufferOps(bmp, value));
   }
 }
 
