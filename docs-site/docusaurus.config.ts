@@ -1,8 +1,13 @@
+import {execFileSync} from 'node:child_process';
 import {themes as prismThemes} from 'prism-react-renderer';
 import type {Config} from '@docusaurus/types';
 import type * as Preset from '@docusaurus/preset-classic';
 
 // This runs in Node.js - Don't use client-side code here (browser APIs, JSX...)
+
+const commitSha =
+  process.env.GITHUB_SHA ||
+  execFileSync('git', ['rev-parse', 'HEAD'], {encoding: 'utf8'}).trim();
 
 const config: Config = {
   title: 'VyManager',
@@ -87,6 +92,10 @@ const config: Config = {
             {
               label: 'GitHub',
               href: 'https://github.com/Community-VyProjects/VyManager',
+            },
+            {
+              label: `Latest commit (${commitSha.slice(0, 7)})`,
+              href: `https://github.com/Community-VyProjects/VyManager/commit/${commitSha}`,
             },
           ],
         },
