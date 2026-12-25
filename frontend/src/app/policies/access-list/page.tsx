@@ -17,7 +17,6 @@ import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import { FormErrorLine } from "@/components/ui/form-error-line";
-import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { Plus, Search, RefreshCw, AlertCircle, ListFilter, Trash2, Pencil } from "lucide-react";
 import {
@@ -48,6 +47,7 @@ import { EditAccessListModal } from "@/components/policies/EditAccessListModal";
 import { AccessListRuleModal } from "@/components/policies/AccessListRuleModal";
 import { AccessListRuleRow } from "@/components/policies/AccessListRuleRow";
 import { RuleReorderBanner } from "@/components/policies/RuleReorderBanner";
+import { PageLoading } from "@/components/layout/PageStates";
 
 type ModalKind = "createList" | "editList" | "createRule" | "editRule";
 
@@ -305,9 +305,7 @@ function AccessListScreen({ hasWrite }: { hasWrite: boolean }) {
   if (loading) {
     return (
       <AppLayout>
-        <div className="flex items-center justify-center h-full">
-          <LoadingSpinner />
-        </div>
+        <PageLoading />
       </AppLayout>
     );
   }

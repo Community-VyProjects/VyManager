@@ -12,7 +12,6 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Input } from "@/components/ui/input";
-import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { Table, TableBody, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -42,6 +41,7 @@ import { LocalRouteModal } from "@/components/policies/LocalRouteModal";
 import { LocalRouteRuleRow } from "@/components/policies/LocalRouteRuleRow";
 import { ruleSearchText } from "@/components/policies/local-route-form";
 import { RuleReorderBanner } from "@/components/policies/RuleReorderBanner";
+import { PageLoading } from "@/components/layout/PageStates";
 
 const RULE_TYPES = ["ipv4", "ipv6"] as const satisfies readonly LocalRouteType[];
 
@@ -229,9 +229,7 @@ function LocalRouteScreen({ hasWrite }: { hasWrite: boolean }) {
   if (loading) {
     return (
       <AppLayout>
-        <div className="flex items-center justify-center h-full">
-          <LoadingSpinner />
-        </div>
+        <PageLoading />
       </AppLayout>
     );
   }

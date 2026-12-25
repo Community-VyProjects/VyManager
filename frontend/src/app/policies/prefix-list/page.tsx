@@ -17,7 +17,6 @@ import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import { FormErrorLine } from "@/components/ui/form-error-line";
-import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { Plus, Search, RefreshCw, AlertCircle, ListFilter, Trash2, Pencil } from "lucide-react";
 import {
@@ -47,6 +46,7 @@ import { EditPrefixListModal } from "@/components/policies/EditPrefixListModal";
 import { PrefixListRuleModal } from "@/components/policies/PrefixListRuleModal";
 import { PrefixListRuleRow } from "@/components/policies/PrefixListRuleRow";
 import { RuleReorderBanner } from "@/components/policies/RuleReorderBanner";
+import { PageLoading } from "@/components/layout/PageStates";
 
 type ModalKind = "createList" | "editList" | "createRule" | "editRule";
 
@@ -300,9 +300,7 @@ function PrefixListScreen({ hasWrite }: { hasWrite: boolean }) {
   if (loading) {
     return (
       <AppLayout>
-        <div className="flex items-center justify-center h-full">
-          <LoadingSpinner />
-        </div>
+        <PageLoading />
       </AppLayout>
     );
   }

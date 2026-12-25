@@ -46,7 +46,6 @@ import {
 } from "@/lib/api/static-routes";
 import { cn } from "@/lib/utils";
 import { staticRouteFamilyFromSearch, staticRouteTabFromSearch } from "@/lib/query-tabs";
-import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { StaticRouteModal } from "@/components/routing/StaticRouteModal";
@@ -62,6 +61,7 @@ import { caughtMessage } from "@/lib/api-error";
 import { ReadGate } from "@/components/layout/ReadGate";
 import { useNavTitle } from "@/i18n/nav-title";
 import { FeatureGroup } from "@/lib/api/user-management";
+import { PageLoading } from "@/components/layout/PageStates";
 
 /** A delete the page confirms; the accordion hands up its table and table-route deletes. */
 type ConfirmSubject =
@@ -295,11 +295,7 @@ function StaticRoutesScreen({ hasWrite }: { hasWrite: boolean }) {
   const totalNeighborProxies = (config?.neighbor_proxy?.arp_entries?.length || 0) + (config?.neighbor_proxy?.nd_entries?.length || 0);
 
   if (loading) {
-    return (
-      <div className="flex items-center justify-center h-full">
-        <LoadingSpinner />
-      </div>
-    );
+    return <PageLoading />;
   }
 
   if (error) {

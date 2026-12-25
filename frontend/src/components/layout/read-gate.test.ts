@@ -90,6 +90,19 @@ const OTHER_FEATURE_GRANTS: Record<string, Record<string, string>> = {
   "src/app/network/nat66/page.tsx": { canReadGroups: "canRead(FeatureGroup.FIREWALL_GROUPS)" },
 };
 
+// The gated pages whose screen has no first load to wait for, each with why. Every other gated page's
+// screen shows the gate's own spinner until its first read has answered.
+const NO_FIRST_LOAD: Record<string, string> = {
+  "src/app/settings/page.tsx": "static: two buttons and their dialogs; the screen reads nothing",
+  "src/app/network/routes/page.tsx": "placeholder: reads nothing",
+  "src/app/system/logs/page.tsx": "placeholder: reads nothing",
+  "src/app/system/services/page.tsx": "placeholder: reads nothing",
+  "src/app/system/users/page.tsx": "placeholder: reads nothing",
+  "src/app/routing/unicast-protocols/page.tsx": "frame of several sections: the screen reads nothing itself, and each protocol's pane loads under the frame already shown",
+  "src/app/routing/multicast/page.tsx": "frame of several sections: the screen reads nothing itself, and each protocol's pane loads under the frame already shown",
+  "src/app/routing/static-failover/layout.tsx": "frame of two tabs: the layout reads nothing itself, and each tab is a gated page with a first load of its own",
+};
+
 // Exemptions that are a redirect: they stay one, and render nothing.
 const REDIRECTS = ["src/app/firewall/chains/page.tsx", "src/app/network/load-balancing/page.tsx", "src/app/routing/static-failover/page.tsx"];
 
@@ -614,6 +627,79 @@ function gateProblems(text: string, page: Gated): string[] {
   return problems;
 }
 
+/** What a JSX element holds besides whitespace, as nodes: elements, and the expressions in braces. */
+function nodesIn(element: Jsx): ts.Node[] {
+  if (!ts.isJsxElement(element)) return [];
+  return element.children.flatMap((child): ts.Node[] =>
+    isJsx(child) ? [child] : ts.isJsxExpression(child) ? (child.expression ? [unwrapped(child.expression)] : []) : child.getText().trim() === "" ? [] : [child],
+  );
+}
+
+/** The screen a gated page mounts through its gate, and the file that declares it: the page itself, or the import followed. */
+function mountedScreen(path: string, text: string): { name: string; file: string } | undefined {
+  const { source } = parse(text);
+  const gates = jsxElements(source).filter((element) => tagOf(element) === "ReadGate");
+  if (gates.length !== 1) return undefined;
+  const [child, ...others] = nodesIn(gates[0]);
+  if (!child || others.length > 0) return undefined;
+  // The gate's child is the screen, or a function of the grants that returns it.
+  let screen: ts.Node = ts.isArrowFunction(child) && !ts.isBlock(child.body) ? unwrapped(child.body) : child;
+  // A Suspense boundary around the screen is no screen.
+  while (isJsx(screen) && tagOf(screen) === "Suspense" && nodesIn(screen).length === 1) [screen] = nodesIn(screen);
+  if (!isJsx(screen)) return undefined;
+  const name = tagOf(screen);
+  if (functionsOf(source).some((declaration) => declaration.name?.text === name)) return { name, file: path };
+  const from = importedNames(source)[name];
+  return from?.startsWith("@/") ? { name, file: `${from.replace(/^@\//, "src/")}.tsx` } : undefined;
+}
+
+/** The statement of a screen that shows its first-load view, and the spinner element in it: the first thing the screen can return. */
+function firstLoadView(source: ts.SourceFile, name: string): { statement: ts.IfStatement; spinner: Jsx | undefined } | undefined {
+  const screen = functionsOf(source).find((declaration) => declaration.name?.text === name);
+  const first = screen?.body?.statements.find((statement) => returns(statement));
+  if (!first || !ts.isIfStatement(first) || first.elseStatement) return undefined;
+  const then = ts.isBlock(first.thenStatement) ? first.thenStatement.statements : [first.thenStatement];
+  let shown: ts.Node | undefined = then.length === 1 ? returnedBy(then) : undefined;
+  // The view sits in the layout the screen already has, alone or as what a still-loading screen shows.
+  if (shown && isJsx(shown) && tagOf(shown) === "AppLayout" && same(attributesOf(shown), {}) && nodesIn(shown).length === 1) [shown] = nodesIn(shown);
+  if (shown && ts.isConditionalExpression(shown)) shown = unwrapped(shown.whenTrue);
+  return { statement: first, spinner: shown && isJsx(shown) && textOf(shown) === "<PageLoading />" ? shown : undefined };
+}
+
+/** Why a screen does not show the gate's spinner for its first load; empty when it does. */
+function firstLoadProblems(text: string, name: string): string[] {
+  const { source, diagnostics } = parse(text);
+  if (diagnostics.length > 0) return ["not valid TSX"];
+  if (!functionsOf(source).some((declaration) => declaration.name?.text === name)) return ["no screen function"];
+  const problems: string[] = [];
+  // The spinner is the shared one, not something of the same name made in the file.
+  if (importedNames(source).PageLoading !== "@/components/layout/PageStates" || declaredAnywhere(source).has("PageLoading")) problems.push("shared spinner");
+  if (!firstLoadView(source, name)?.spinner) problems.push("first-load view");
+  return problems;
+}
+
+/** Why a screen listed as having no first load has one after all; empty when it has none. */
+function noFirstLoadProblems(text: string, name: string): string[] {
+  const { source, diagnostics } = parse(text);
+  if (diagnostics.length > 0) return ["not valid TSX"];
+  const screen = functionsOf(source).find((declaration) => declaration.name?.text === name);
+  if (!screen?.body) return ["no screen function"];
+  const problems: string[] = [];
+  // It returns its page at once: no view stands in for it first.
+  const first = screen.body.statements.find((statement) => returns(statement));
+  if (!first || !ts.isReturnStatement(first)) problems.push("early view");
+  // It waits for nothing: no loading state, and no spinner of its own.
+  const declared = new Set<string>();
+  const walk = (node: ts.Node) => {
+    if ((ts.isVariableDeclaration(node) || ts.isBindingElement(node)) && ts.isIdentifier(node.name)) declared.add(node.name.text);
+    ts.forEachChild(node, walk);
+  };
+  walk(screen.body);
+  if ([...declared].some((declaredName) => /loading/i.test(declaredName))) problems.push("loading state");
+  if (jsxElements(screen.body).some((element) => ["LoadingSpinner", "Loader2"].includes(tagOf(element)))) problems.push("own spinner");
+  return problems;
+}
+
 describe("a page behind one read permission", () => {
   for (const page of GATED) {
     const text = readFileSync(pathOf(page), "utf8");
@@ -827,6 +913,12 @@ describe("every page and layout", () => {
     for (const path of REDIRECTS) assert.ok(path in EXEMPT, `${path} is listed as a redirect but is not exempt`);
     for (const path of Object.keys(ONE_OF_GROUP)) assert.ok(gatedFiles.includes(path), `${path} is listed under a menu entry of several but is no gated page`);
     for (const path of Object.keys(BORROWED_ENTRY)) assert.ok(gatedFiles.includes(path), `${path} borrows a menu entry but is no gated page`);
+    for (const [path, reason] of Object.entries(NO_FIRST_LOAD)) {
+      assert.ok(gatedFiles.includes(path), `${path} is listed as having no first load but is no gated page`);
+      assert.ok(reason.trim() !== "", `${path} needs a reason`);
+    }
+    // The strictly pinned pages all have a first load.
+    for (const page of GATED) assert.ok(!(pathOf(page) in NO_FIRST_LOAD), page.dir);
     for (const page of GATED) assert.ok(gatedFiles.includes(pathOf(page)), page.dir);
   });
 
@@ -903,6 +995,58 @@ describe("every page and layout", () => {
         }
       }
     });
+
+    const mounted = mountedScreen(path, text);
+    if (path in NO_FIRST_LOAD) {
+      it(`mounts a screen with no first load to wait for, as listed: ${path}`, () => {
+        assert.ok(mounted, "the gate mounts one screen the check can follow");
+        const screenText = readFileSync(mounted.file, "utf8");
+        assert.deepEqual(noFirstLoadProblems(screenText, mounted.name), []);
+        // It is not also a screen with a first-load view, and one that starts to wait is no longer what the list says.
+        assert.ok(firstLoadProblems(screenText, mounted.name).includes("first-load view"));
+        const opened = `function ${mounted.name}(`;
+        assert.equal(screenText.split(opened).length, 2, "one place to change");
+        const body = screenText.indexOf("{\n", screenText.indexOf(") {\n", screenText.indexOf(opened))) + 2;
+        const mutants: [string, string][] = [
+          ["loading state", "  const [loading] = useState(true);\n"],
+          ["early view", "  if (Math.random() > 2) return <LoadingSpinner />;\n"],
+          ["own spinner", "  const waiting = <Loader2 />;\n"],
+        ];
+        for (const [problem, added] of mutants) {
+          const mutated = screenText.slice(0, body) + added + screenText.slice(body);
+          assert.ok(noFirstLoadProblems(mutated, mounted.name).includes(problem), problem);
+        }
+      });
+      continue;
+    }
+
+    it(`mounts a screen whose first load shows the gate's own spinner: ${path}`, () => {
+      assert.ok(mounted, "the gate mounts one screen the check can follow");
+      assert.deepEqual(firstLoadProblems(readFileSync(mounted.file, "utf8"), mounted.name), []);
+    });
+
+    it(`fails that check when the screen's first load shows a spinner of its own: ${path}`, () => {
+      assert.ok(mounted);
+      const screenText = readFileSync(mounted.file, "utf8");
+      const view = firstLoadView(parse(screenText).source, mounted.name);
+      assert.ok(view?.spinner);
+      const replaced = (node: ts.Node, by: string) => screenText.slice(0, node.getStart()) + by + screenText.slice(node.getEnd());
+      const mutants: [string, string, string][] = [
+        ["first-load view", "another spinner", replaced(view.spinner, "<LoadingSpinner />")],
+        ["first-load view", "a spinning icon", replaced(view.spinner, '<Loader2 className="h-8 w-8 animate-spin" />')],
+        ["first-load view", "a loading line", replaced(view.spinner, "<p>Loading...</p>")],
+        ["first-load view", "the shared spinner inside a frame of its own", replaced(view.spinner, '<div className="h-64"><PageLoading /></div>')],
+        ["first-load view", "a view of its own ahead of the spinner", replaced(view.statement, `if (Math.random() > 2) return <LoadingSpinner />;\n  ${view.statement.getText()}`)],
+        ["first-load view", "no first-load view", replaced(view.statement, "")],
+        ["shared spinner", "a spinner of its own under the shared name", screenText.replace('from "@/components/layout/PageStates";', 'from "./PageStates";')],
+        ["shared spinner", "a spinner declared in the file", `${screenText}\nfunction Own() {\n  const PageLoading = () => null;\n  return <PageLoading />;\n}\n`],
+      ];
+      for (const [problem, label, mutated] of mutants) {
+        assert.notEqual(mutated, screenText, label);
+        assert.deepEqual(parse(mutated).diagnostics, [], `${label}: still valid TSX`);
+        assert.ok(firstLoadProblems(mutated, mounted.name).includes(problem), `${label}: ${problem}`);
+      }
+    });
   }
 
   it("is the only user of the gate and its views, and the gate the only taker of the permission wait, the named files aside", () => {
@@ -934,8 +1078,9 @@ describe("every page and layout", () => {
     assert.deepEqual(users.PageDenied, [GATE]);
     assert.deepEqual(users.PageNoSession, [GATE]);
     assert.deepEqual(users.PageLoadFailed.sort(), [...failedView, GATE].sort());
-    // The spinner is the gate's, a moved screen's first load, the interfaces and infrastructure screens' wait for the router's capability answer, and the tab layout's while its redirect lands.
-    assert.deepEqual(users.PageLoading.sort(), [...GATED.map(pathOf), "src/app/network/interfaces/page.tsx", "src/app/routing/infrastructure/page.tsx", TAB_LAYOUT, GATE].sort());
+    // The spinner is the gate's, the first load of every screen a gate mounts (the listed ones without one aside), and the tab layout's while its redirect lands.
+    const screens = gatedFiles.filter((path) => !(path in NO_FIRST_LOAD)).map((path) => mountedScreen(path, readFileSync(path, "utf8"))?.file ?? `${path}: no screen`);
+    assert.deepEqual(users.PageLoading.sort(), [...new Set([...screens, TAB_LAYOUT, GATE])].sort());
     assert.deepEqual(takers.sort(), [...WAITS_FOR_ONE_CONTROL, GATE].sort());
   });
 });

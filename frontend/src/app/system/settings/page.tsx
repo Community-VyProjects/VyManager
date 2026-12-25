@@ -7,6 +7,7 @@ import { Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { AppLayout } from "@/components/layout/AppLayout";
+import { PageLoading } from "@/components/layout/PageStates";
 import { ReadGate, type Granted } from "@/components/layout/ReadGate";
 import { useNavTitle } from "@/i18n/nav-title";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -84,6 +85,14 @@ function SystemSettingsScreen({ hasWrite, canRead }: Pick<Granted, "hasWrite" | 
     void load();
   }, [load]);
 
+  if (loading) {
+    return (
+      <AppLayout>
+        <PageLoading />
+      </AppLayout>
+    );
+  }
+
   return (
     <AppLayout>
       <div className="p-8 space-y-6">
@@ -102,10 +111,6 @@ function SystemSettingsScreen({ hasWrite, canRead }: Pick<Granted, "hasWrite" | 
             </p>
           )}
         </div>
-
-        {loading && (
-          <p className="text-sm text-muted-foreground">{t("page.loading")}</p>
-        )}
 
         <FormErrorLine message={error} />
 

@@ -3,12 +3,13 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useTranslations } from "next-intl";
 import { AppLayout } from "@/components/layout/AppLayout";
+import { PageLoading } from "@/components/layout/PageStates";
 import { ReadGate } from "@/components/layout/ReadGate";
 import { useNavTitle } from "@/i18n/nav-title";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { AlertCircle, Loader2, RefreshCw, Terminal } from "lucide-react";
+import { AlertCircle, RefreshCw, Terminal } from "lucide-react";
 import { consoleService, type ConsoleStatus } from "@/lib/api/console";
 import { ConsoleTerminal } from "@/components/console/ConsoleTerminal";
 import { SSHNotConfigured } from "@/components/console/SSHNotConfigured";
@@ -70,6 +71,14 @@ function ConsoleScreen() {
   // eslint-disable-next-line react-hooks/exhaustive-deps -- load once on mount; a language switch re-renders via router.refresh()
   }, []);
 
+  if (loading) {
+    return (
+      <AppLayout>
+        <PageLoading />
+      </AppLayout>
+    );
+  }
+
   return (
     <AppLayout>
       <div className="flex flex-col h-full p-6 gap-4">
@@ -89,7 +98,7 @@ function ConsoleScreen() {
 
           <div className="flex items-center gap-3">
             {/* Connection status indicator */}
-            {!loading && sshStatus?.configured && (
+            {sshStatus?.configured && (
               <div className="flex items-center gap-2 text-sm text-muted-foreground">
                 <span
                   className={cn("h-2 w-2 rounded-full", STATUS_COLORS[wsStatus])}
@@ -99,7 +108,7 @@ function ConsoleScreen() {
             )}
 
             {/* Reconnect / Disconnect buttons */}
-            {!loading && sshStatus?.configured && (
+            {sshStatus?.configured && (
               wsStatus === "disconnected" || wsStatus === "error" ? (
                 <Button size="sm" onClick={handleReconnect} variant="outline">
                   <RefreshCw className="h-4 w-4 mr-2" />
@@ -120,11 +129,7 @@ function ConsoleScreen() {
         </div>
 
         {/* Body */}
-        {loading ? (
-          <div className="flex items-center justify-center flex-1">
-            <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-          </div>
-        ) : loadError ? (
+        {loadError ? (
           <Card>
             <CardContent className="flex items-center gap-3 p-6 text-destructive">
               <AlertCircle className="h-5 w-5 flex-shrink-0" />

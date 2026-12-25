@@ -11,7 +11,6 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { Box, Database, Network, RefreshCw, Trash2 } from "lucide-react";
-import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { containerService, type ContainerCapabilities, type ContainerConfig } from "@/lib/api/container";
 import { caughtMessage } from "@/lib/api-error";
 import { ContainersTab } from "./ContainersTab";
@@ -24,6 +23,7 @@ import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { SSHNotConfigured } from "@/components/console/SSHNotConfigured";
 import { useSessionStore } from "@/store/session-store";
+import { PageLoading } from "@/components/layout/PageStates";
 
 /** The router's text when the instance has no SSH key; it opens the set-up screen. */
 const SSH_KEY_NOT_CONFIGURED = "SSH key not configured.";
@@ -110,11 +110,7 @@ export function ContainerContent() {
   const totalRegistries = config?.registries.length ?? 0;
 
   if (loading) {
-    return (
-      <div className="flex items-center justify-center h-full">
-        <LoadingSpinner />
-      </div>
-    );
+    return <PageLoading />;
   }
 
   if (error && (!config || !capabilities)) {

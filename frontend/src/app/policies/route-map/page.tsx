@@ -43,7 +43,6 @@ import { bgpService } from "@/lib/api/bgp";
 import { vrfService } from "@/lib/api/vrf";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { cn } from "@/lib/utils";
-import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { CreateRouteMapModal } from "@/components/policies/CreateRouteMapModal";
 import { EditRouteMapModal } from "@/components/policies/EditRouteMapModal";
 import { RouteMapRuleModal } from "@/components/policies/RouteMapRuleModal";
@@ -55,6 +54,7 @@ import {
   routeMapSetOverviewBadges,
 } from "@/components/policies/route-map-overview";
 import { NO_PICKERS, type RouteMapPickers } from "@/components/policies/route-map-rule-form";
+import { PageLoading } from "@/components/layout/PageStates";
 
 type ModalKind = "createMap" | "editMap" | "createRule" | "editRule";
 
@@ -392,9 +392,7 @@ function RouteMapScreen({ hasWrite }: { hasWrite: boolean }) {
   if (loading) {
     return (
       <AppLayout>
-        <div className="flex items-center justify-center h-full">
-          <LoadingSpinner />
-        </div>
+        <PageLoading />
       </AppLayout>
     );
   }

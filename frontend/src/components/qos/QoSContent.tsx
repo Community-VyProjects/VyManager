@@ -16,7 +16,6 @@ import {
 } from "@/components/ui/table";
 import { Filter, Gauge, Layers, Network, Pencil, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { FormErrorLine } from "@/components/ui/form-error-line";
-import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import {
   qosService,
@@ -38,6 +37,7 @@ import { QoSPolicyModal } from "./QoSPolicyModal";
 import { QoSInterfaceModal } from "./QoSInterfaceModal";
 import { QoSTrafficMatchGroupModal } from "./QoSTrafficMatchGroupModal";
 import { useQoSText } from "./QoSFieldForm";
+import { PageLoading } from "@/components/layout/PageStates";
 
 type Tab = "policies" | "interfaces" | "tmg";
 
@@ -121,11 +121,7 @@ export function QoSContent() {
   };
 
   if (loading) {
-    return (
-      <div className="flex items-center justify-center h-full">
-        <LoadingSpinner />
-      </div>
-    );
+    return <PageLoading />;
   }
 
   if (!config || !capabilities) {

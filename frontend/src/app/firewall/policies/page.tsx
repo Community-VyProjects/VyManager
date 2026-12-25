@@ -41,6 +41,7 @@ import { SeparatorInsertZone } from "@/components/firewall/SeparatorInsertZone";
 import { SeparatorModal } from "@/components/firewall/SeparatorModal";
 import { useFirewallSeparators } from "@/components/firewall/use-firewall-separators";
 import { AppLayout } from "@/components/layout/AppLayout";
+import { PageLoading } from "@/components/layout/PageStates";
 import { ReadGate } from "@/components/layout/ReadGate";
 import { useNavTitle } from "@/i18n/nav-title";
 import { RuleReorderBanner } from "@/components/policies/RuleReorderBanner";
@@ -48,7 +49,6 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Input } from "@/components/ui/input";
-import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
@@ -574,6 +574,15 @@ function FirewallPoliciesScreen({ hasWrite }: { hasWrite: boolean }) {
     </div>
   );
 
+  // Until the shown family's first read answers there is nothing to show: the gate's spinner goes on.
+  if (!loaded && !loadError) {
+    return (
+      <AppLayout>
+        <PageLoading />
+      </AppLayout>
+    );
+  }
+
   return (
     <AppLayout>
       <div className="flex h-full">
@@ -757,9 +766,7 @@ function FirewallPoliciesScreen({ hasWrite }: { hasWrite: boolean }) {
                   {tc("retry")}
                 </Button>
               </div>
-            ) : (
-              <LoadingSpinner message={tc("loading")} />
-            )}
+            ) : null}
           </div>
         </div>
       </div>

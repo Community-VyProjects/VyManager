@@ -85,6 +85,7 @@ import {
 } from "@dnd-kit/core";
 import { SortableContext, verticalListSortingStrategy, arrayMove, useSortable, sortableKeyboardCoordinates } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
+import { PageLoading } from "@/components/layout/PageStates";
 
 // ============================================================================
 // Types
@@ -727,9 +728,7 @@ function FirewallZonesScreen({ hasWrite: canEdit, canEditRules }: { hasWrite: bo
   if (loading) {
     return (
       <AppLayout>
-        <div className="flex items-center justify-center h-64">
-          <RefreshCw className="h-6 w-6 animate-spin text-muted-foreground" />
-        </div>
+        <PageLoading />
       </AppLayout>
     );
   }

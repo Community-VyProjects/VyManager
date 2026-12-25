@@ -237,7 +237,6 @@
       "loadFailed": "Failed to load DHCP configuration",
       "loadLeasesFailed": "Failed to load DHCP leases"
     },
-    "loading": "Loading DHCP configuration...",
     "errorTitle": "Error Loading DHCP",
     "sidebarTitle": "DHCP Servers",
     "newServer": "New Server",

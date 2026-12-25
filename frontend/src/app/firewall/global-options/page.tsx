@@ -50,6 +50,7 @@ import { FeatureGroup } from "@/lib/api/user-management";
 import { isRefused } from "@/lib/refused-reads";
 import type { SaveIssue } from "@/lib/save-issue";
 import { cn } from "@/lib/utils";
+import { PageLoading } from "@/components/layout/PageStates";
 
 const TIMEOUT_LABEL_KEYS = {
   icmp: "timeouts.icmp",
@@ -195,9 +196,7 @@ function FirewallGlobalOptionsScreen({ hasWrite }: { hasWrite: boolean }) {
   if (!draft && loading) {
     return (
       <AppLayout>
-        <div className="flex items-center justify-center h-96">
-          <RefreshCw className="h-8 w-8 animate-spin text-muted-foreground" />
-        </div>
+        <PageLoading />
       </AppLayout>
     );
   }

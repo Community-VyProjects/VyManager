@@ -78,6 +78,7 @@ import { FirewallReorderBanner } from "@/components/firewall/FirewallReorderBann
 import { ColumnToggleButton } from "@/components/firewall/ColumnToggleButton";
 import { isActionOption, useBridgeProblemText, useChainLabel } from "@/components/firewall/bridge-firewall-form";
 import { useColumnVisibility, type ColumnDef } from "@/hooks/useColumnVisibility";
+import { PageLoading } from "@/components/layout/PageStates";
 
 const BRIDGE_COLUMNS: ColumnDef[] = [
   { id: "source",          label: "Source" },
@@ -473,9 +474,7 @@ function BridgeFirewallScreen({ hasWrite }: { hasWrite: boolean }) {
   if (loading && !config) {
     return (
       <AppLayout>
-        <div className="flex items-center justify-center h-96">
-          <RefreshCw className="h-8 w-8 animate-spin text-muted-foreground" />
-        </div>
+        <PageLoading />
       </AppLayout>
     );
   }

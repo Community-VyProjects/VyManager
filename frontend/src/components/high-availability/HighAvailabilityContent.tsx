@@ -52,7 +52,6 @@ import {
   Shield,
   Trash2,
 } from "lucide-react";
-import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { cn } from "@/lib/utils";
 import { caughtMessage } from "@/lib/api-error";
 import {
@@ -79,6 +78,7 @@ import { GarpFields } from "./HaSectionFields";
 import { VrrpGroupModal } from "./VrrpGroupModal";
 import { SyncGroupModal } from "./SyncGroupModal";
 import { VirtualServerModal } from "./VirtualServerModal";
+import { PageLoading } from "@/components/layout/PageStates";
 
 // ============================================================================
 // Page confirm subject
@@ -499,11 +499,7 @@ export function HighAvailabilityContent() {
 
   // ---- Render states ----
   if (loading) {
-    return (
-      <div className="flex items-center justify-center h-full">
-        <LoadingSpinner />
-      </div>
-    );
+    return <PageLoading />;
   }
 
   if (error && !config) {

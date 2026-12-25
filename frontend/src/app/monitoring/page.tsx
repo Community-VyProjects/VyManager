@@ -7,6 +7,7 @@ import { Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { AppLayout } from "@/components/layout/AppLayout";
+import { PageLoading } from "@/components/layout/PageStates";
 import { ReadGate } from "@/components/layout/ReadGate";
 import { useNavTitle } from "@/i18n/nav-title";
 import { FeatureGroup } from "@/lib/api/user-management";
@@ -26,7 +27,6 @@ import { Badge } from "@/components/ui/badge";
 import {
   Activity,
   AlertCircle,
-  Loader2,
   Play,
   SlidersHorizontal,
   Square,
@@ -188,6 +188,14 @@ function MonitoringScreen() {
     !selectedCommand ||
     (selectedCommand === "monitor_traffic" && !captureIface);
 
+  if (loading) {
+    return (
+      <AppLayout>
+        <PageLoading />
+      </AppLayout>
+    );
+  }
+
   return (
     <AppLayout>
       <div className="p-6 space-y-4">
@@ -209,12 +217,8 @@ function MonitoringScreen() {
           )}
         </div>
 
-        {/* Loading / Error / No Session states */}
-        {loading ? (
-          <div className="flex items-center justify-center h-64">
-            <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
-          </div>
-        ) : loadError ? (
+        {/* Error / No Session states */}
+        {loadError ? (
           <div className="rounded-lg border border-destructive/20 bg-destructive/10 p-4">
             <div className="flex items-start gap-2">
               <AlertCircle className="h-5 w-5 text-destructive flex-shrink-0 mt-0.5" />
