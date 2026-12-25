@@ -275,6 +275,11 @@ class BgpMapper(BaseFeatureMapper):
     def redistribute_table_afis(self) -> FrozenSet[str]:
         return frozenset(self._TABLE_AFIS)
 
+    def vrf_l2vpn_evpn_advertise_pip(self) -> bool:
+        """Whether ``address-family l2vpn-evpn advertise-pip`` commits below a
+        VRF. It does on 1.4; the global leaf commits on both labs."""
+        return True
+
     def vrf_redistribute_table_afis(self) -> FrozenSet[str]:
         """AFIs with ``redistribute table`` below a VRF. 1.4 fails the commit
         under ``vrf name <v> protocols bgp`` while the global leaf commits."""
@@ -577,6 +582,9 @@ class BgpMapper(BaseFeatureMapper):
 
     def get_parameters_conditional_advertisement_timer_delete(self) -> List[str]:
         return self._bgp() + ["parameters", "conditional-advertisement", "timer"]
+
+    def get_parameters_conditional_advertisement_delete(self) -> List[str]:
+        return self._bgp() + ["parameters", "conditional-advertisement"]
 
     # TCP keepalive
     def get_parameters_tcp_keepalive_idle(self, value: str) -> List[str]:
@@ -1907,6 +1915,9 @@ class BgpMapper(BaseFeatureMapper):
     def get_listen_range_delete(self, prefix: str) -> List[str]:
         return self._bgp() + ["listen", "range", prefix]
 
+    def get_listen_delete(self) -> List[str]:
+        return self._bgp() + ["listen"]
+
     # ========================================================================
     # BMP (BGP Monitoring Protocol)
     # ========================================================================
@@ -1967,6 +1978,9 @@ class BgpMapper(BaseFeatureMapper):
 
     def get_sid_vpn_per_vrf_export_delete(self) -> List[str]:
         return self._bgp() + ["sid", "vpn", "per-vrf", "export"]
+
+    def get_sid_delete(self) -> List[str]:
+        return self._bgp() + ["sid"]
 
     def get_srv6_locator(self, value: str) -> List[str]:
         return self._bgp() + ["srv6", "locator", value]

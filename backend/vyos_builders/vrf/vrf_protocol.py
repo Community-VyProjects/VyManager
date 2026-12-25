@@ -84,6 +84,27 @@ DEFAULT_VRF_ONLY: Dict[str, Dict[str, Tuple[str, ...]]] = {
     "isis": {"ldp_sync": ("ldp_sync", "ldp_sync_holddown")},
     "bgp": {"l2vpn_evpn_advertise_all_vni": ("af_l2vpn_evpn_advertise_all_vni",)},
 }
+# Global builder sets one version refuses below a VRF while the other takes
+# them: per protocol, the capability flag, the mapper method saying whether
+# the leaf commits below a VRF, and the set op suffixes. The deletes stay.
+# BGP on 1.5: `address-family l2vpn-evpn advertise-pip` below a VRF fails the
+# commit and leaves FRR unable to commit anything until it is restarted (1.4
+# commits it); the version split is on the mapper.
+DEFAULT_VRF_ONLY_BY_VERSION: Dict[str, Dict[str, Tuple[str, Tuple[str, ...]]]] = {
+    "bgp": {
+        "l2vpn_evpn_advertise_pip": ("vrf_l2vpn_evpn_advertise_pip", ("af_l2vpn_evpn_advertise_pip",)),
+    },
+}
+# Address-family leaves FRR never takes below a VRF, so nothing can be stored
+# there: per protocol, the capability flag, the leaf dropped from the VRF
+# `address_family_leaves`, and the op suffixes (sets and deletes are both
+# refused). BGP on both labs: flowspec `local-install` ("Only
+# Unicast/Multicast/EVPN SAFIs supported in non-core instances").
+DEFAULT_VRF_ONLY_AF_LEAVES: Dict[str, Dict[str, Tuple[str, Tuple[str, ...]]]] = {
+    "bgp": {
+        "flowspec_local_install": ("local-install", ("af_local_install_interface", "af_local_install")),
+    },
+}
 # Global builder leaves the VRF template tree does not have: per protocol,
 # the capability flag that hides them and their op suffixes. Sets and
 # deletes are both refused. BGP on 1.5: the global tree has parameters
@@ -119,13 +140,25 @@ def vrf_protocol_capabilities(proto: str, version: str) -> Dict[str, Any]:
     capabilities = builder.get_capabilities()
     for flag in (*DEFAULT_VRF_ONLY.get(proto, {}), *NOT_IN_VRF_TREE.get(proto, {})):
         capabilities["features"][flag] = {**capabilities["features"][flag], "supported": False}
+    for flag, (method, _suffixes) in DEFAULT_VRF_ONLY_BY_VERSION.get(proto, {}).items():
+        capabilities["features"][flag] = {
+            **capabilities["features"][flag], "supported": bool(getattr(builder.m, method)()),
+        }
+    for flag, (leaf, _suffixes) in DEFAULT_VRF_ONLY_AF_LEAVES.get(proto, {}).items():
+        capabilities["features"][flag] = {**capabilities["features"][flag], "supported": False}
+        families = capabilities["address_family_leaves"]["global"]
+        for afi, leaves in families.items():
+            families[afi] = [name for name in leaves if name != leaf]
     for key, (method, _label, _suffixes) in VRF_AFI_LISTS.get(proto, {}).items():
         capabilities[key] = sorted(getattr(builder.m, method)())
     return capabilities
 
 
 def _require_vrf_support(inner: Any, verb: str, proto: str, suffix: str, value: Optional[str]) -> None:
-    refused = {**NOT_IN_VRF_TREE.get(proto, {})}
+    refused = {
+        **NOT_IN_VRF_TREE.get(proto, {}),
+        **{flag: suffixes for flag, (_leaf, suffixes) in DEFAULT_VRF_ONLY_AF_LEAVES.get(proto, {}).items()},
+    }
     if verb == "set":
         refused.update(DEFAULT_VRF_ONLY.get(proto, {}))
     for flag, suffixes in refused.items():
@@ -133,6 +166,9 @@ def _require_vrf_support(inner: Any, verb: str, proto: str, suffix: str, value: 
             raise ValueError(f"{proto} {flag.replace('_', '-')} is not supported in a VRF")
     if verb != "set":
         return
+    for flag, (method, suffixes) in DEFAULT_VRF_ONLY_BY_VERSION.get(proto, {}).items():
+        if suffix in suffixes and not getattr(inner.m, method)():
+            raise ValueError(f"{proto} {flag.replace('_', '-')} is not supported in a VRF on this device")
     for method, label, suffixes in VRF_AFI_LISTS.get(proto, {}).values():
         if suffix not in suffixes:
             continue

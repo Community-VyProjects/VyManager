@@ -166,6 +166,9 @@ ONLY_15 = [
 #: One row for every other op (sample values the lab takes; each path checked
 #: against the 1.4 and 1.5 node.def lists).
 MORE_CASES = [
+    ("delete_listen", (), "delete", ["protocols", "bgp", "listen"]),
+    ("delete_sid", (), "delete", ["protocols", "bgp", "sid"]),
+    ("delete_parameters_conditional_advertisement", (), "delete", ["protocols", "bgp", "parameters", "conditional-advertisement"]),
     ("delete_af_aggregate_address", ("ipv4-unicast", "198.51.100.0/24"), "delete", ["protocols", "bgp", "address-family", "ipv4-unicast", "aggregate-address", "198.51.100.0/24"]),
     ("delete_af_export_vpn", ("ipv4-unicast",), "delete", ["protocols", "bgp", "address-family", "ipv4-unicast", "export", "vpn"]),
     ("delete_af_import", ("ipv4-unicast",), "delete", ["protocols", "bgp", "address-family", "ipv4-unicast", "import"]),

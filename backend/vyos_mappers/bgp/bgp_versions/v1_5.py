@@ -31,6 +31,11 @@ class BgpMapperV1_5(BgpMapper):
     def redistribute_table_afis(self) -> FrozenSet[str]:
         return super().redistribute_table_afis() | {"ipv6-unicast"}
 
+    def vrf_l2vpn_evpn_advertise_pip(self) -> bool:
+        # The commit fails below a VRF and FRR keeps `advertise-pip ip (null)`,
+        # after which every commit fails until FRR is restarted.
+        return False
+
     def vrf_redistribute_table_afis(self) -> FrozenSet[str]:
         return self.redistribute_table_afis()
 

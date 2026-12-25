@@ -49,6 +49,14 @@ NOT_IN_VRF_TREE = [
 ]
 #: Sets FRR refuses below a VRF on both labs; the delete stays shared.
 DEFAULT_VRF_ONLY = ["set_af_l2vpn_evpn_advertise_all_vni"]
+#: Flowspec local-install: FRR takes it in the default VRF only, on both labs.
+LOCAL_INSTALL = [
+    ("set_af_local_install_interface", ["ipv4-flowspec", "dum91"]),
+    ("delete_af_local_install_interface", ["ipv6-flowspec", "dum91"]),
+    ("delete_af_local_install", ["ipv4-flowspec"]),
+]
+#: Set 1.5 refuses below a VRF only (1.4 commits it; the delete stays shared).
+ADVERTISE_PIP_SET = "set_af_l2vpn_evpn_advertise_pip"
 #: Sets 1.4 refuses below a VRF only (the global leaf commits; 1.5 takes both).
 REDISTRIBUTE_TABLE_SETS = [
     "set_af_redistribute_table",
@@ -74,7 +82,8 @@ def _ops():
 
 
 OPS = _ops()
-SHARED_OPS = [(name, args) for name, args in OPS if name not in NOT_IN_VRF_TREE + DEFAULT_VRF_ONLY]
+_REFUSED = NOT_IN_VRF_TREE + DEFAULT_VRF_ONLY + [name for name, _ in LOCAL_INSTALL]
+SHARED_OPS = [(name, args) for name, args in OPS if name not in _REFUSED]
 
 
 def _vrf_name(name: str) -> str:
@@ -93,7 +102,7 @@ def _run_vrf(version: str, name: str, args):
 def test_the_global_builder_has_ops():
     # The parametrized cases below are not vacuous.
     assert len(OPS) > 400
-    assert len(SHARED_OPS) == len(OPS) - len(NOT_IN_VRF_TREE) - len(DEFAULT_VRF_ONLY)
+    assert len(SHARED_OPS) == len(OPS) - len(NOT_IN_VRF_TREE) - len(DEFAULT_VRF_ONLY) - len(LOCAL_INSTALL)
     assert {
         "set_system_as", "delete_bgp", "set_af_rd_vpn_export", "delete_af_rd_vpn_export",
         "set_af_distance_external", "set_peer_group_port",
@@ -106,6 +115,8 @@ def test_every_other_global_op_runs_under_the_vrf(version, name, args):
     """Same paths with ``vrf name <vrf>`` in front; the same rejection otherwise."""
     if version == "1.4" and name in REDISTRIBUTE_TABLE_SETS:
         pytest.skip("refused below a VRF on 1.4: test_redistribute_table_is_refused_below_a_vrf_on_1_4")
+    if version != "1.4" and name == ADVERTISE_PIP_SET:
+        pytest.skip("refused below a VRF after 1.4: test_advertise_pip_below_a_vrf_follows_the_version")
     reference = BgpBatchBuilder(version)
     try:
         getattr(reference, name)(*args)
@@ -136,9 +147,81 @@ def test_advertise_all_vni_set_is_refused_below_a_vrf(version):
     assert not isinstance(error.value, ArityError)
 
 
-#: Ops of issue #1919: every leaf is in the VRF template tree on both labs.
+@pytest.mark.parametrize("version", VERSIONS)
+@pytest.mark.parametrize("name, args", LOCAL_INSTALL, ids=[name for name, _ in LOCAL_INSTALL])
+def test_flowspec_local_install_is_refused_below_a_vrf(version, name, args):
+    """Lab: "Only Unicast/Multicast/EVPN SAFIs supported in non-core instances"."""
+    with pytest.raises(ValueError, match=r"^bgp flowspec-local-install is not supported in a VRF$") as error:
+        _run_vrf(version, name, args)
+    assert not isinstance(error.value, ArityError)
+    getattr(BgpBatchBuilder(version), name)(*args)
+
+
+@pytest.mark.parametrize("version", VERSIONS)
+def test_vrf_capabilities_do_not_offer_flowspec_local_install(version):
+    global_caps = BgpBatchBuilder(version).get_capabilities()
+    vrf_caps = vrf_protocol_capabilities("bgp", version)
+    assert global_caps["features"]["flowspec_local_install"] == {"supported": True}
+    assert vrf_caps["features"]["flowspec_local_install"] == {"supported": False}
+    for afi in ("ipv4-flowspec", "ipv6-flowspec"):
+        assert "local-install" in global_caps["address_family_leaves"]["global"][afi]
+        assert "local-install" not in vrf_caps["address_family_leaves"]["global"][afi]
+    # Nothing else is dropped from the lists.
+    for afi, leaves in global_caps["address_family_leaves"]["global"].items():
+        assert vrf_caps["address_family_leaves"]["global"][afi] == [x for x in leaves if x != "local-install"]
+    for kind in ("neighbor", "peer_group"):
+        assert vrf_caps["address_family_leaves"][kind] == global_caps["address_family_leaves"][kind]
+
+
+@pytest.mark.parametrize("version", VERSIONS)
+def test_advertise_pip_below_a_vrf_follows_the_version(version):
+    """1.5 breaks FRR on the commit below a VRF; 1.4 commits it; global commits on both."""
+    path = ["protocols", "bgp", "address-family", "l2vpn-evpn", "advertise-pip"]
+    global_caps = BgpBatchBuilder(version).get_capabilities()
+    vrf_caps = vrf_protocol_capabilities("bgp", version)
+    assert global_caps["features"]["l2vpn_evpn_advertise_pip"] == {"supported": True}
+    assert BgpBatchBuilder(version).set_af_l2vpn_evpn_advertise_pip("192.0.2.91").get_operations() == [
+        {"op": "set", "path": path + ["192.0.2.91"]},
+    ]
+    if version == "1.4":
+        assert vrf_caps["features"]["l2vpn_evpn_advertise_pip"] == {"supported": True}
+        assert _run_vrf(version, ADVERTISE_PIP_SET, ["192.0.2.91"]) == [
+            {"op": "set", "path": PREFIX + path + ["192.0.2.91"]},
+        ]
+    else:
+        assert vrf_caps["features"]["l2vpn_evpn_advertise_pip"] == {"supported": False}
+        with pytest.raises(
+            ValueError, match=r"^bgp l2vpn-evpn-advertise-pip is not supported in a VRF on this device$",
+        ) as error:
+            _run_vrf(version, ADVERTISE_PIP_SET, ["192.0.2.91"])
+        assert not isinstance(error.value, ArityError)
+    # The delete stays on every version.
+    assert _run_vrf(version, "delete_af_l2vpn_evpn_advertise_pip", []) == [{"op": "delete", "path": PREFIX + path}]
+
+
+def test_advertise_pip_vrf_gate_reads_the_mapper_not_the_version(monkeypatch):
+    from vyos_mappers.bgp.bgp import BgpMapper
+    from vyos_mappers.bgp.bgp_versions.v1_5 import BgpMapperV1_5
+    monkeypatch.setattr(BgpMapper, "vrf_l2vpn_evpn_advertise_pip", lambda self: False)
+    monkeypatch.setattr(BgpMapperV1_5, "vrf_l2vpn_evpn_advertise_pip", lambda self: True)
+    assert _run_vrf("1.5", ADVERTISE_PIP_SET, ["192.0.2.91"])
+    assert vrf_protocol_capabilities("bgp", "1.5")["features"]["l2vpn_evpn_advertise_pip"] == {"supported": True}
+    with pytest.raises(ValueError, match="advertise-pip is not supported in a VRF on this device"):
+        _run_vrf("1.4", ADVERTISE_PIP_SET, ["192.0.2.91"])
+    assert vrf_protocol_capabilities("bgp", "1.4")["features"]["l2vpn_evpn_advertise_pip"] == {"supported": False}
+
+
+@pytest.mark.parametrize("version", VERSIONS)
+def test_container_deletes_resolve_below_a_vrf(version):
+    for name, path in [
+        ("delete_listen", ["listen"]), ("delete_sid", ["sid"]),
+        ("delete_parameters_conditional_advertisement", ["parameters", "conditional-advertisement"]),
+    ]:
+        assert _run_vrf(version, name, []) == [{"op": "delete", "path": PREFIX + ["protocols", "bgp"] + path}]
+
+
+#: Ops of issue #1919 whose leaf commits below a VRF on both labs.
 NEW_OPS = [
-    ("set_af_l2vpn_evpn_advertise_pip", ["192.0.2.91"], "address-family l2vpn-evpn advertise-pip 192.0.2.91"),
     ("delete_af_l2vpn_evpn_advertise_pip", [], "address-family l2vpn-evpn advertise-pip"),
     ("set_af_l2vpn_evpn_advertise_ipv6_unicast_route_map", ["T-RM"],
      "address-family l2vpn-evpn advertise ipv6 unicast route-map T-RM"),
@@ -152,8 +235,6 @@ NEW_OPS = [
     ("delete_af_l2vpn_evpn_vni_route_target_import", ["100", "65010:1"],
      "address-family l2vpn-evpn vni 100 route-target import 65010:1"),
     ("delete_af_l2vpn_evpn", [], "address-family l2vpn-evpn"),
-    ("set_af_local_install_interface", ["ipv4-flowspec", "dum91"],
-     "address-family ipv4-flowspec local-install interface dum91"),
     ("set_af_network_path_limit", ["ipv6-unicast", "2001:db8::/48", "5"],
      "address-family ipv6-unicast network 2001:db8::/48 path-limit 5"),
     ("set_peer_group_path_attribute_discard", ["T-PG", "10"], "peer-group T-PG path-attribute discard 10"),
@@ -178,13 +259,12 @@ def test_new_ops_resolve_below_a_vrf(version, name, args, path):
 @pytest.mark.parametrize("name, args, message", [
     ("set_af_l2vpn_evpn_vni", ["16777216"], "vni must be a number from 1 to 16777215"),
     ("set_af_l2vpn_evpn_ead_es_frag_evi_limit", ["0"], "evi-limit must be a number from 1 to 1000"),
-    ("set_af_l2vpn_evpn_advertise_pip", ["192.0.2.091"], "advertise-pip must be an IPv4 address"),
+    ("set_af_network_path_limit", ["ipv6-unicast", "2001:db8::/48", "256"],
+     "network-path-limit must be a number from 0 to 255"),
     ("set_neighbor_local_role", ["192.0.2.1", "transit"], "local-role transit is not supported on this device"),
     ("set_bmp_target_monitor", ["T1", "ipv4-vpn", "pre-policy"],
      "BMP monitor address-family ipv4-vpn is not supported on this device"),
     ("set_peer_group_path_attribute_discard", ["T-PG", "256"], "path-attribute must be a number from 1 to 255"),
-    ("set_af_local_install_interface", ["ipv4-unicast", "dum91"],
-     "local-install is not supported for address-family ipv4-unicast on this device"),
 ])
 def test_value_checks_answer_below_a_vrf(version, name, args, message):
     """The mapper's ValueError (a 400 in the VRF batch route), not an arity error."""
@@ -290,8 +370,11 @@ def test_capabilities_carry_the_global_bgp_capabilities(version):
     capabilities = VrfBatchBuilder(version).get_capabilities()
     expected = BgpBatchBuilder(version).get_capabilities()
     # The differences below a VRF.
-    for flag in ("input_queue_limit", "output_queue_limit", "l2vpn_evpn_advertise_all_vni"):
+    for flag in ("input_queue_limit", "output_queue_limit", "l2vpn_evpn_advertise_all_vni", "flowspec_local_install"):
         expected["features"][flag]["supported"] = False
+    expected["features"]["l2vpn_evpn_advertise_pip"]["supported"] = version == "1.4"
+    for afi in ("ipv4-flowspec", "ipv6-flowspec"):
+        expected["address_family_leaves"]["global"][afi].remove("local-install")
     # The VRF list comes from the mapper split: empty on 1.4, the global list after.
     expected["redistribute_table_afis"] = sorted(get_bgp_mapper(version).vrf_redistribute_table_afis())
     assert expected["redistribute_table_afis"] == ([] if version == "1.4" else ["ipv4-unicast", "ipv6-unicast"])

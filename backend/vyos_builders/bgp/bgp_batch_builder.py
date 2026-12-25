@@ -377,6 +377,10 @@ class BgpBatchBuilder(BatchBuilder):
     def delete_parameters_conditional_advertisement_timer(self) -> "BgpBatchBuilder":
         return self.add_delete(self.m.get_parameters_conditional_advertisement_timer_delete())
 
+    def delete_parameters_conditional_advertisement(self) -> "BgpBatchBuilder":
+        """Delete the ``parameters conditional-advertisement`` node."""
+        return self.add_delete(self.m.get_parameters_conditional_advertisement_delete())
+
     # ========================================================================
     # Parameters - TCP keepalive
     # ========================================================================
@@ -1903,6 +1907,10 @@ class BgpBatchBuilder(BatchBuilder):
     def delete_listen_range(self, prefix: str) -> "BgpBatchBuilder":
         return self.add_delete(self.m.get_listen_range_delete(prefix))
 
+    def delete_listen(self) -> "BgpBatchBuilder":
+        """Delete the ``listen`` node (limit and every range)."""
+        return self.add_delete(self.m.get_listen_delete())
+
     # ========================================================================
     # BMP
     # ========================================================================
@@ -1972,6 +1980,10 @@ class BgpBatchBuilder(BatchBuilder):
 
     def delete_sid_vpn_per_vrf_export(self) -> "BgpBatchBuilder":
         return self.add_delete(self.m.get_sid_vpn_per_vrf_export_delete())
+
+    def delete_sid(self) -> "BgpBatchBuilder":
+        """Delete the ``sid`` node."""
+        return self.add_delete(self.m.get_sid_delete())
 
     def set_srv6_locator(self, value: str) -> "BgpBatchBuilder":
         return self.add_set(self.m.get_srv6_locator(value))
@@ -2048,6 +2060,8 @@ class BgpBatchBuilder(BatchBuilder):
                     "flags": sorted(self.m.l2vpn_evpn_control_flags()),
                     "description": "L2VPN EVPN address-family control flags",
                 },
+                "l2vpn_evpn_advertise_pip": {"supported": True},
+                "flowspec_local_install": {"supported": True},
                 "l2vpn_evpn_vni_flags": {
                     "supported": bool(self.m.l2vpn_evpn_vni_flags()),
                     "flags": sorted(self.m.l2vpn_evpn_vni_flags()),
