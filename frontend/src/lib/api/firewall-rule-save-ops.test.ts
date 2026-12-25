@@ -47,8 +47,8 @@ const caps = (family: "ipv4" | "ipv6" = "ipv4") =>
     base_chains: ["forward", "input", "output", "output_raw"],
     rule_nodes: { forward: OFFERED, name: OFFERED },
     chain_nodes: { name: ["default-action", "default-jump-target", "default-log", "description"] },
-    port_protocols: ["tcp", "udp", "tcp_udp"],
-    tcp_protocols: ["tcp"],
+    port_protocols: ["tcp", "udp", "tcp_udp", "6", "17"],
+    tcp_protocols: ["tcp", "6"],
     icmp_protocols: family === "ipv4" ? ["icmp", "1"] : ["icmpv6", "ipv6-icmp", "58"],
     gre_protocols: ["gre", "47"],
     limit_rate_count: { min: 1, max: 4294967295 },
@@ -220,6 +220,11 @@ describe("ruleProblem", () => {
     assert.deepEqual(params({ "limit rate": ["0/second"] }), { value: "0/second", min: 1, max: 4294967295 });
     assert.deepEqual(params({ "icmp type": ["8"], protocol: ["tcp"] }), { protocols: "icmp" });
     assert.deepEqual(params({ "gre version": ["gre"] }), { protocols: "gre" });
+    assert.deepEqual(params({ "source port": ["80"] }), { protocols: "tcp, udp, tcp_udp" });
+    assert.deepEqual(params({ "tcp flags": ["syn"] }), { protocols: "tcp" });
+    assert.deepEqual(params({ action: ["synproxy"] }), { protocols: "tcp" });
+    // The numbers the device takes pass, though no text offers them.
+    assert.equal(params({ "source port": ["80"], protocol: ["17"] }), undefined);
   });
 
   it("does not check a stored value again", () => {

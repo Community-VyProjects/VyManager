@@ -455,6 +455,8 @@ def test_a_stored_value_the_set_check_refuses_can_be_deleted(op):
     ("set_rule_source_port", "90-80", "a range whose first number is not above the last"),
     ("set_rule_source_port", "70000", "a port from 1 to 65535, a port range or a service name"),
     ("set_rule_limit_rate", "0/second", "a number from 1 to 4294967295, a slash and one of: second, minute, hour, day"),
+    ("set_rule_add_address_to_group_src_timeout", "213504d", "timeout in d must be a number from 1 to 213503"),
+    ("set_rule_add_address_to_group_src_timeout", "5w", "one of the units s, m, h, d, such as 30m"),
 ])
 def test_a_refusal_says_what_the_leaf_takes(op, value, text):
     with pytest.raises(ValueError, match=re.escape(text)):
