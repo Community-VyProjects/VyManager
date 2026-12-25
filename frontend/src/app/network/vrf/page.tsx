@@ -3,6 +3,7 @@
 import { AppLayout } from "@/components/layout/AppLayout";
 import { PageLoading } from "@/components/layout/PageStates";
 import { ReadGate } from "@/components/layout/ReadGate";
+import { useNavTitle } from "@/i18n/nav-title";
 import { VrfContent } from "@/components/vrf/VrfContent";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
@@ -308,9 +309,9 @@ function VRFScreen({ hasWrite }: { hasWrite: boolean }) {
 }
 
 export default function VRFPage() {
-  const t = useTranslations("vrf");
+  const navTitle = useNavTitle();
   return (
-    <ReadGate feature={FeatureGroup.VRF} deniedText={t("page.noPermission")}>
+    <ReadGate feature={FeatureGroup.VRF} page={navTitle("VRF")}>
       {({ hasWrite }) => <VRFScreen hasWrite={hasWrite} />}
     </ReadGate>
   );

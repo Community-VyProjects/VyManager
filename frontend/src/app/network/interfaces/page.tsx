@@ -3,6 +3,8 @@
 export const dynamic = 'force-dynamic';
 
 import { AppLayout } from "@/components/layout/AppLayout";
+import { ReadGate, type Granted } from "@/components/layout/ReadGate";
+import { useNavTitle } from "@/i18n/nav-title";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent } from "@/components/ui/card";
@@ -74,7 +76,6 @@ import { ComprehensiveVLANModal, type VlanRow } from "@/components/network/Compr
 import { TransceiverDiagnosticsDialog } from "@/components/network/TransceiverDiagnosticsDialog";
 import { opticColumnLabel, opticDiagnosticsAvailable, opticSeverity } from "@/lib/optic-status";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
-import { usePermissions } from "@/hooks/usePermissions";
 import { answeredMessage } from "@/lib/api-error";
 import { Loads, RefusedReads } from "@/lib/refused-reads";
 import { FeatureGroup } from "@/lib/api/user-management";
@@ -103,7 +104,31 @@ interface VIFCWithParent extends VIFCConfig {
   fullName: string;
 }
 
-function InterfacesPageInner() {
+// The kinds of interface the page lists: read access to any one of them opens it, and a kind the user may not read stays hidden.
+const INTERFACE_FEATURES = [
+  FeatureGroup.INTERFACES,
+  FeatureGroup.BONDING,
+  FeatureGroup.BRIDGE,
+  FeatureGroup.DUMMY,
+  FeatureGroup.ETHERNET,
+  FeatureGroup.GENEVE,
+  FeatureGroup.INPUT_IFACE,
+  FeatureGroup.LOOPBACK,
+  FeatureGroup.MACSEC,
+  FeatureGroup.PPPOE,
+  FeatureGroup.PSEUDO_ETHERNET,
+  FeatureGroup.SSTPC,
+  FeatureGroup.TUNNEL,
+  FeatureGroup.VIRTUAL_ETHERNET,
+  FeatureGroup.VPP,
+  FeatureGroup.VTI,
+  FeatureGroup.VXLAN,
+  FeatureGroup.WIREGUARD,
+  FeatureGroup.WIRELESS,
+  FeatureGroup.WWAN,
+] as const;
+
+function InterfacesScreen({ canRead, canWrite }: Pick<Granted, "canRead" | "canWrite">) {
   const searchParams = useSearchParams();
   const t = useTranslations("interfaces");
   const tc = useTranslations("common");
@@ -523,8 +548,6 @@ function InterfacesPageInner() {
       return next;
     });
   };
-
-  const { canWrite, canRead } = usePermissions();
 
   const canWriteVlanParentType =
     vlanParent === "bonding"
@@ -4750,6 +4773,15 @@ function InterfacesPageInner() {
         action={currentDelete ?? deleteState?.opened ?? null}
       />
     </AppLayout>
+  );
+}
+
+function InterfacesPageInner() {
+  const navTitle = useNavTitle();
+  return (
+    <ReadGate feature={INTERFACE_FEATURES} page={navTitle("Interfaces")}>
+      {({ canRead, canWrite }) => <InterfacesScreen canRead={canRead} canWrite={canWrite} />}
+    </ReadGate>
   );
 }
 

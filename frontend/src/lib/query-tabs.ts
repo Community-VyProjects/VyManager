@@ -181,3 +181,19 @@ export function administrationPathAfterEditorClose(search: string): string {
   const query = next.toString();
   return query ? `/administration?${query}` : "/administration";
 }
+
+/** A click on a page whose link can name a section: what the link named then, and the section picked. */
+export interface SectionPick<T extends string> {
+  asked: string | null;
+  id: T;
+}
+
+/**
+ * The section a page of several shows: the user's pick while the link still names what it named
+ * at that click, else the section the link names, else the first. Always one of `shown`, or null
+ * when there is none to show.
+ */
+export function shownSection<T extends string>(shown: readonly T[], asked: string | null, pick: SectionPick<T> | null): T | null {
+  const wanted = pick && pick.asked === asked ? pick.id : asked;
+  return shown.find((id) => id === wanted) ?? shown[0] ?? null;
+}

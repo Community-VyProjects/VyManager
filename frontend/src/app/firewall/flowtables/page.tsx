@@ -1,6 +1,8 @@
 "use client";
 
 import { AppLayout } from "@/components/layout/AppLayout";
+import { ReadGate } from "@/components/layout/ReadGate";
+import { useNavTitle } from "@/i18n/nav-title";
 import { Card, CardContent } from "@/components/ui/card";
 import {
   Table,
@@ -44,15 +46,12 @@ import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { FlowtableModal } from "@/components/firewall/FlowtableModal";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
-import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { answeredRun, caughtMessage } from "@/lib/api-error";
 
-export default function FlowtablesPage() {
+function FlowtablesScreen({ hasWrite }: { hasWrite: boolean }) {
   const t = useTranslations("firewallFlowtables");
   const tc = useTranslations("common");
-  const { canWrite } = usePermissions();
-  const hasWrite = canWrite(FeatureGroup.FIREWALL_FLOWTABLES);
   // Data state
   const [config, setConfig] = useState<FlowtablesConfigResponse | null>(null);
   const [capabilities, setCapabilities] = useState<FlowtablesCapabilities | null>(null);
@@ -368,5 +367,14 @@ export default function FlowtablesPage() {
         />
       )}
     </AppLayout>
+  );
+}
+
+export default function FlowtablesPage() {
+  const navTitle = useNavTitle();
+  return (
+    <ReadGate feature={FeatureGroup.FIREWALL_FLOWTABLES} page={navTitle("Flowtables")}>
+      {({ hasWrite }) => <FlowtablesScreen hasWrite={hasWrite} />}
+    </ReadGate>
   );
 }

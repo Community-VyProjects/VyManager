@@ -33,15 +33,15 @@ export function PageLoadFailed({ message, onRetry }: { message: string | null; o
   );
 }
 
-/** A page the user may not read: the shared title over the page's own sentence. */
-export function PageDenied({ text }: { text: string }) {
+/** A page the user may not read: the shared title over the shared sentence, which names the page. */
+export function PageDenied({ page }: { page: string }) {
   const tc = useTranslations("common");
   return (
     <div className={CENTERED}>
       <div className="text-center space-y-4">
         <Lock className="h-12 w-12 text-muted-foreground mx-auto" />
         <p className="text-lg font-medium">{tc("accessDenied")}</p>
-        <p className="text-sm text-muted-foreground">{text}</p>
+        <p className="text-sm text-muted-foreground">{tc("noReadPermission", { page })}</p>
       </div>
     </div>
   );

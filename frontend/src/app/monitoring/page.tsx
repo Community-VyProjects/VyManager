@@ -7,6 +7,9 @@ import { Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { AppLayout } from "@/components/layout/AppLayout";
+import { ReadGate } from "@/components/layout/ReadGate";
+import { useNavTitle } from "@/i18n/nav-title";
+import { FeatureGroup } from "@/lib/api/user-management";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -56,7 +59,7 @@ function getTableView(command: string): TableView | null {
   return TABLE_COMMANDS[command as keyof typeof TABLE_COMMANDS] ?? null;
 }
 
-function MonitoringPageInner() {
+function MonitoringScreen() {
   const t = useTranslations("monitoring");
   const searchParams = useSearchParams();
   const [session, setSession] = useState<ActiveSession | null>(null);
@@ -453,6 +456,15 @@ function MonitoringPageInner() {
         onApply={(bpf) => setCaptureFilter(bpf)}
       />
     </AppLayout>
+  );
+}
+
+function MonitoringPageInner() {
+  const navTitle = useNavTitle();
+  return (
+    <ReadGate feature={FeatureGroup.MONITORING} page={navTitle("Monitoring")}>
+      <MonitoringScreen />
+    </ReadGate>
   );
 }
 

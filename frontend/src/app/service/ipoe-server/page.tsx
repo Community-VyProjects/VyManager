@@ -8,6 +8,7 @@ import { useTranslations } from "next-intl";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
 import { ReadGate } from "@/components/layout/ReadGate";
+import { useNavTitle } from "@/i18n/nav-title";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -1057,9 +1058,9 @@ function EmptyState({ icon: Icon, label }: { icon: React.ComponentType<{ classNa
 }
 
 function IPoEPageInner() {
-  const t = useTranslations("ipoeServer");
+  const navTitle = useNavTitle();
   return (
-    <ReadGate feature={FeatureGroup.IPOE_SERVER} deniedText={t("noPermission")}>
+    <ReadGate feature={FeatureGroup.IPOE_SERVER} page={navTitle("IPoE Server")}>
       {({ hasWrite }) => <IPoEServerScreen hasWrite={hasWrite} />}
     </ReadGate>
   );

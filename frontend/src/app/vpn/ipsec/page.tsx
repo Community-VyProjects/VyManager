@@ -8,6 +8,7 @@ import { useTranslations } from "next-intl";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
 import { ReadGate } from "@/components/layout/ReadGate";
+import { useNavTitle } from "@/i18n/nav-title";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -1288,9 +1289,9 @@ function EmptyState({ icon: Icon, label }: { icon: React.ComponentType<{ classNa
 }
 
 function IPSecPageInner() {
-  const t = useTranslations("ipsec");
+  const navTitle = useNavTitle();
   return (
-    <ReadGate feature={FeatureGroup.IPSEC} deniedText={t("page.noPermission")}>
+    <ReadGate feature={FeatureGroup.IPSEC} page={navTitle("IPsec")}>
       {({ hasWrite }) => <IPSecScreen hasWrite={hasWrite} />}
     </ReadGate>
   );

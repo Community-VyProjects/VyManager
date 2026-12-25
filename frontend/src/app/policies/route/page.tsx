@@ -6,6 +6,8 @@ import { Suspense, useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { AppLayout } from "@/components/layout/AppLayout";
+import { ReadGate } from "@/components/layout/ReadGate";
+import { useNavTitle } from "@/i18n/nav-title";
 import { Card, CardContent } from "@/components/ui/card";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Table, TableBody, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -39,7 +41,6 @@ import { familyLabel, reorderMoveCount, sectionType } from "@/lib/rule-list";
 import { answeredRun, caughtMessage } from "@/lib/api-error";
 import { ruleDragAccessibility } from "@/lib/rule-drag-accessibility";
 import { FeatureGroup } from "@/lib/api/user-management";
-import { usePermissions } from "@/hooks/usePermissions";
 import { cn } from "@/lib/utils";
 import { CreateRoutePolicyModal } from "@/components/policies/CreateRoutePolicyModal";
 import { EditRoutePolicyModal } from "@/components/policies/EditRoutePolicyModal";
@@ -76,13 +77,11 @@ interface PendingReorder {
   rules: PolicyRouteRule[];
 }
 
-function RoutePageInner() {
+function RouteScreen({ hasWrite }: { hasWrite: boolean }) {
   const t = useTranslations("routePolicy");
   const tr = useTranslations("routeRuleModal");
   const tc = useTranslations("common");
   const searchParams = useSearchParams();
-  const { canWrite } = usePermissions();
-  const hasWrite = canWrite(FeatureGroup.ROUTE_POLICY);
 
   const [ipv4Lists, setIpv4Lists] = useState<PolicyRoute[]>([]);
   const [ipv6Lists, setIpv6Lists] = useState<PolicyRoute[]>([]);
@@ -676,6 +675,15 @@ function RoutePageInner() {
         />
       )}
     </AppLayout>
+  );
+}
+
+function RoutePageInner() {
+  const navTitle = useNavTitle();
+  return (
+    <ReadGate feature={FeatureGroup.ROUTE_POLICY} page={navTitle("Route")}>
+      {({ hasWrite }) => <RouteScreen hasWrite={hasWrite} />}
+    </ReadGate>
   );
 }
 

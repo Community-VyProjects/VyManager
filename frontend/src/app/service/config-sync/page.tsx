@@ -1,12 +1,15 @@
 "use client";
 
-import { AppLayout } from "@/components/layout/AppLayout";
+import { ReadGate } from "@/components/layout/ReadGate";
+import { useNavTitle } from "@/i18n/nav-title";
+import { FeatureGroup } from "@/lib/api/user-management";
 import { ConfigSyncContent } from "@/components/service/config-sync/ConfigSyncContent";
 
 export default function ConfigSyncPage() {
+  const navTitle = useNavTitle();
   return (
-    <AppLayout>
+    <ReadGate feature={FeatureGroup.CONFIG_SYNC} page={navTitle("Config Sync")}>
       <ConfigSyncContent />
-    </AppLayout>
+    </ReadGate>
   );
 }

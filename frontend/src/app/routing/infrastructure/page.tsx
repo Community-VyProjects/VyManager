@@ -6,6 +6,7 @@ import { Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { AppLayout } from "@/components/layout/AppLayout";
+import { ReadGate, type Granted } from "@/components/layout/ReadGate";
 import { InProgress } from "@/components/layout/InProgress";
 import { BfdContent } from "@/components/bfd/BfdContent";
 import { MplsContent } from "@/components/mpls/MplsContent";
@@ -15,9 +16,10 @@ import { TrafficEngineeringContent } from "@/components/traffic-engineering/Traf
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import { Settings, ChevronRight, Activity, Box, Waypoints, Globe, Shield, GitBranch } from "lucide-react";
-import { useState, useMemo, useEffect } from "react";
+import { useState, useEffect } from "react";
 import { cn } from "@/lib/utils";
-import { usePermissions } from "@/hooks/usePermissions";
+import { useNavTitle } from "@/i18n/nav-title";
+import { shownSection, type SectionPick } from "@/lib/query-tabs";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { trafficEngineeringService } from "@/lib/api/traffic-engineering";
 
@@ -37,47 +39,39 @@ const allInfrastructure: {
   { id: "traffic-engineering", icon: GitBranch, permission: FeatureGroup.TRAFFIC_ENGINEERING, requiresCapability: true },
 ];
 
-function InfrastructurePageInner() {
+function InfrastructureScreen({ canRead }: Pick<Granted, "canRead">) {
   const t = useTranslations("routingPages");
-  const searchParams = useSearchParams();
-  const { canRead, isLoading } = usePermissions();
+  const asked = useSearchParams().get("section");
+  const readsTe = canRead(FeatureGroup.TRAFFIC_ENGINEERING);
+  // Whether this router has traffic engineering: asked only for a user who may read it; null until answered.
   const [teSupported, setTeSupported] = useState<boolean | null>(null);
 
   useEffect(() => {
+    if (!readsTe) return;
+    let stale = false;
     trafficEngineeringService
       .getCapabilities()
-      .then((caps) => setTeSupported(caps.features.traffic_engineering.supported))
-      .catch(() => setTeSupported(false));
-  }, []);
+      .then((caps) => {
+        if (!stale) setTeSupported(caps.features.traffic_engineering.supported);
+      })
+      .catch(() => {
+        if (!stale) setTeSupported(false);
+      });
+    return () => {
+      stale = true;
+    };
+  }, [readsTe]);
 
-  // Filter infrastructure based on user permissions and capabilities
-  const infrastructure = useMemo(() => {
-    if (isLoading) return [];
-    return allInfrastructure.filter((infra) => {
-      if (!canRead(infra.permission)) return false;
-      if (infra.requiresCapability && teSupported !== true) return false;
-      return true;
-    });
-  }, [canRead, isLoading, teSupported]);
-
-  const [selectedInfra, setSelectedInfra] = useState<InfraType | null>(null);
-
-  // Auto-select first available infrastructure component or use the requested section
-  useEffect(() => {
-    if (infrastructure.length === 0) return;
-
-    const section = searchParams.get("section") as InfraType | null;
-
-    if (section && infrastructure.some((infra) => infra.id === section)) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- initialize selection from URL/data on load
-      setSelectedInfra(section);
-      return;
-    }
-
-    if (!selectedInfra) {
-      setSelectedInfra(infrastructure[0].id);
-    }
-  }, [infrastructure, selectedInfra, searchParams]);
+  // A component the user may not read, or this router does not have, stays hidden.
+  const infrastructure = allInfrastructure.filter(
+    (infra) => canRead(infra.permission) && (!infra.requiresCapability || teSupported === true),
+  );
+  // A click picks a component until the link names another.
+  const [pick, setPick] = useState<SectionPick<InfraType> | null>(null);
+  // Until the router has answered, a page that would open on traffic engineering waits instead of opening elsewhere first.
+  const teUnanswered = readsTe && teSupported === null;
+  const waiting = teUnanswered && (infrastructure.length === 0 || (asked === "traffic-engineering" && pick?.asked !== asked));
+  const selectedInfra = waiting ? null : shownSection(infrastructure.map((infra) => infra.id), asked, pick);
 
   return (
     <AppLayout>
@@ -101,7 +95,7 @@ function InfrastructurePageInner() {
           {/* Infrastructure List */}
           <ScrollArea className="flex-1 px-3">
             <div className="space-y-1 py-3">
-              {isLoading ? (
+              {waiting && infrastructure.length === 0 ? (
                 <div className="flex items-center justify-center py-8">
                   <p className="text-sm text-muted-foreground">{t("infrastructure.loading")}</p>
                 </div>
@@ -115,7 +109,7 @@ function InfrastructurePageInner() {
                 return (
                   <button
                     key={infra.id}
-                    onClick={() => setSelectedInfra(infra.id)}
+                    onClick={() => setPick({ asked, id: infra.id })}
                     className={cn(
                       "w-full text-left rounded-lg px-3 py-3 transition-all",
                       selectedInfra === infra.id
@@ -170,16 +164,25 @@ function InfrastructurePageInner() {
             <RpkiContent />
           ) : selectedInfra === "traffic-engineering" ? (
             <TrafficEngineeringContent />
-          ) : selectedInfra === null ? (
-            <div className="flex items-center justify-center h-full">
-              <p className="text-sm text-muted-foreground">{t("infrastructure.loading")}</p>
-            </div>
-          ) : (
+          ) : selectedInfra === "segment-routing" ? (
             <InProgress />
+          ) : (
+            <div className="flex items-center justify-center h-full">
+              <p className="text-sm text-muted-foreground">{waiting ? t("infrastructure.loading") : t("infrastructure.empty")}</p>
+            </div>
           )}
         </div>
       </div>
     </AppLayout>
+  );
+}
+
+function InfrastructurePageInner() {
+  const navTitle = useNavTitle();
+  return (
+    <ReadGate feature={allInfrastructure.map((infra) => infra.permission)} page={navTitle("Routing Infrastructure")}>
+      {({ canRead }) => <InfrastructureScreen canRead={canRead} />}
+    </ReadGate>
   );
 }
 

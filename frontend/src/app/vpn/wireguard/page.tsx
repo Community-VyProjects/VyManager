@@ -5,6 +5,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { PageLoading } from "@/components/layout/PageStates";
 import { ReadGate } from "@/components/layout/ReadGate";
+import { useNavTitle } from "@/i18n/nav-title";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -1063,9 +1064,9 @@ function WireGuardScreen({ hasWrite }: { hasWrite: boolean }) {
 }
 
 export default function WireGuardPage() {
-  const t = useTranslations("wireguard");
+  const navTitle = useNavTitle();
   return (
-    <ReadGate feature={FeatureGroup.WIREGUARD} deniedText={t("page.noPermission")}>
+    <ReadGate feature={FeatureGroup.WIREGUARD} page={navTitle("WireGuard")}>
       {({ hasWrite }) => <WireGuardScreen hasWrite={hasWrite} />}
     </ReadGate>
   );

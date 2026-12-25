@@ -30,7 +30,6 @@
   "page": {
     "failedToLoadConfig": "Failed to load NAT configuration",
     "failedToSaveReorder": "Failed to save reordered rules",
-    "noPermission": "You do not have permission to view NAT configuration.",
     "natRules": "NAT Rules",
     "totalRulesCount": "{count, plural, one {# total rule} other {# total rules}}",
     "failedToLoad": "Failed to load",

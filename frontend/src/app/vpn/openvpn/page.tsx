@@ -5,6 +5,7 @@ import { useTranslations } from "next-intl";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { PageLoading } from "@/components/layout/PageStates";
 import { ReadGate } from "@/components/layout/ReadGate";
+import { useNavTitle } from "@/i18n/nav-title";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -504,9 +505,9 @@ function OpenvpnScreen({ hasWrite }: { hasWrite: boolean }) {
 }
 
 export default function OpenvpnPage() {
-  const t = useTranslations("openvpn");
+  const navTitle = useNavTitle();
   return (
-    <ReadGate feature={FeatureGroup.OPENVPN} deniedText={t("page.noPermission")}>
+    <ReadGate feature={FeatureGroup.OPENVPN} page={navTitle("OpenVPN")}>
       {({ hasWrite }) => <OpenvpnScreen hasWrite={hasWrite} />}
     </ReadGate>
   );

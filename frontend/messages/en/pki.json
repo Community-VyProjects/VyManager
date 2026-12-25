@@ -42,7 +42,6 @@
   },
   "page": {
     "failedToLoad": "Failed to load PKI configuration",
-    "noPermission": "You do not have permission to view PKI configuration.",
     "title": "PKI Management",
     "configured": "Configured",
     "subtitle": "Manage certificates, keys, and PKI infrastructure",

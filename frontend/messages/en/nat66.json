@@ -1,7 +1,6 @@
 {
   "page": {
     "loadFailed": "Failed to load NAT66 configuration",
-    "noPermission": "You do not have permission to view NAT66 configuration.",
     "subtitle": "IPv6-to-IPv6 Network Address Translation",
     "addRule": "Add Rule",
     "tabSource": "Source",

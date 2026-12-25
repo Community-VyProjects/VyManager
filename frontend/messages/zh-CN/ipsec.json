@@ -122,7 +122,6 @@
       "empty": "未配置配置文件"
     },
     "title": "IPSec VPN",
-    "noPermission": "你没有查看 IPSec 配置的权限。",
     "editRow": "编辑 {name}",
     "deleteRow": "删除 {name}",
     "seconds": "{value} 秒"

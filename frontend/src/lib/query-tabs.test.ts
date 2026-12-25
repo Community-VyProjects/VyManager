@@ -10,6 +10,7 @@ import {
   instanceEditorToOpen,
   administrationPathAfterEditorClose,
   pkiTabFromSearch,
+  shownSection,
   staticRouteTabFromSearch,
 } from "./query-tabs";
 
@@ -168,5 +169,30 @@ describe("administrationPathAfterEditorClose", () => {
 
   it("drops a lone editor query", () => {
     assert.equal(administrationPathAfterEditorClose("edit=ssh"), "/administration");
+  });
+});
+
+describe("shownSection", () => {
+  const shown = ["bgp", "ospf", "rip"] as const;
+
+  it("opens on the section the link names, or on the first when it names none or one that is not shown", () => {
+    assert.equal(shownSection(shown, "ospf", null), "ospf");
+    assert.equal(shownSection(shown, null, null), "bgp");
+    assert.equal(shownSection(shown, "babel", null), "bgp");
+  });
+
+  it("keeps a click while the link still names what it named then, so the link does not take the selection back", () => {
+    assert.equal(shownSection(shown, "ospf", { asked: "ospf", id: "rip" }), "rip");
+    assert.equal(shownSection(shown, null, { asked: null, id: "rip" }), "rip");
+  });
+
+  it("follows the link again once it names another section", () => {
+    assert.equal(shownSection(shown, "bgp", { asked: "ospf", id: "rip" }), "bgp");
+    assert.equal(shownSection(shown, null, { asked: "ospf", id: "rip" }), "bgp");
+  });
+
+  it("never shows a section that is not offered, and nothing when none is", () => {
+    assert.equal(shownSection(["bgp"] as const, "bgp", { asked: "bgp", id: "rip" as "bgp" }), "bgp");
+    assert.equal(shownSection([], "bgp", null), null);
   });
 });

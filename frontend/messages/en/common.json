@@ -1,5 +1,6 @@
 {
   "accessDenied": "Access Denied",
+  "noReadPermission": "You do not have permission to view {page}.",
   "actions": "Actions",
   "add": "Add",
   "cancel": "Cancel",

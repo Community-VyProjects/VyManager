@@ -85,7 +85,6 @@
   },
   "page": {
     "loadFailed": "加载 WireGuard 配置失败",
-    "noPermission": "你没有查看 WireGuard 配置的权限。",
     "loadFailedTitle": "加载配置失败",
     "newTunnel": "新建隧道",
     "importConfFile": "导入 .conf 文件",

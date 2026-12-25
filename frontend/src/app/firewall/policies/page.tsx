@@ -41,6 +41,8 @@ import { SeparatorInsertZone } from "@/components/firewall/SeparatorInsertZone";
 import { SeparatorModal } from "@/components/firewall/SeparatorModal";
 import { useFirewallSeparators } from "@/components/firewall/use-firewall-separators";
 import { AppLayout } from "@/components/layout/AppLayout";
+import { ReadGate } from "@/components/layout/ReadGate";
+import { useNavTitle } from "@/i18n/nav-title";
 import { RuleReorderBanner } from "@/components/policies/RuleReorderBanner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -53,7 +55,6 @@ import { Separator } from "@/components/ui/separator";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useColumnVisibility, type ColumnDef } from "@/hooks/useColumnVisibility";
-import { usePermissions } from "@/hooks/usePermissions";
 import { answeredRun, caughtMessage } from "@/lib/api-error";
 import {
   deleteRuleMoves,
@@ -131,14 +132,12 @@ const dragId = (entry: OrderedEntry<FirewallRule>) =>
 /** Base chains are CLI words: `output_raw` reads `output raw`. */
 const chainLabel = (chain: ChainRef) => (chain.isCustom ? chain.name : chain.name.replace("_", " "));
 
-function FirewallPoliciesPageInner() {
+function FirewallPoliciesScreen({ hasWrite }: { hasWrite: boolean }) {
   const t = useTranslations("firewallPolicies");
   const tr = useTranslations("firewallRuleModal");
   const ts = useTranslations("firewallCommon");
   const tc = useTranslations("common");
   const searchParams = useSearchParams();
-  const { canWrite } = usePermissions();
-  const hasWrite = canWrite(FeatureGroup.FIREWALL_POLICIES);
 
   // The link's family and chain (search results) seed the selection, and win again when they change.
   const linkKey = searchParams.toString();
@@ -823,6 +822,15 @@ function FirewallPoliciesPageInner() {
         />
       )}
     </AppLayout>
+  );
+}
+
+function FirewallPoliciesPageInner() {
+  const navTitle = useNavTitle();
+  return (
+    <ReadGate feature={FeatureGroup.FIREWALL_POLICIES} page={navTitle("Policies")}>
+      {({ hasWrite }) => <FirewallPoliciesScreen hasWrite={hasWrite} />}
+    </ReadGate>
   );
 }
 

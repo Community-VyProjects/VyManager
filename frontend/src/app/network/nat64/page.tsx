@@ -5,6 +5,7 @@ import { useTranslations } from "next-intl";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { PageLoading } from "@/components/layout/PageStates";
 import { ReadGate } from "@/components/layout/ReadGate";
+import { useNavTitle } from "@/i18n/nav-title";
 import { Card, CardContent } from "@/components/ui/card";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
@@ -599,9 +600,9 @@ function NAT64Screen({ hasWrite }: { hasWrite: boolean }) {
 }
 
 export default function NAT64Page() {
-  const t = useTranslations("nat64");
+  const navTitle = useNavTitle();
   return (
-    <ReadGate feature={FeatureGroup.NAT64} deniedText={t("page.noPermission")}>
+    <ReadGate feature={FeatureGroup.NAT64} page={navTitle("NAT64")}>
       {({ hasWrite }) => <NAT64Screen hasWrite={hasWrite} />}
     </ReadGate>
   );

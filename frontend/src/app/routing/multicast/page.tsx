@@ -1,17 +1,18 @@
 "use client";
 
 import { AppLayout } from "@/components/layout/AppLayout";
-import { InProgress } from "@/components/layout/InProgress";
+import { ReadGate, type Granted } from "@/components/layout/ReadGate";
 import { IgmpProxyContent } from "@/components/igmp-proxy/IgmpProxyContent";
 import { PimContent } from "@/components/pim/PimContent";
 import { Pim6Content } from "@/components/pim6/Pim6Content";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import { Radio, ChevronRight, Wifi } from "lucide-react";
-import { useState, useMemo } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { cn } from "@/lib/utils";
-import { usePermissions } from "@/hooks/usePermissions";
+import { useNavTitle } from "@/i18n/nav-title";
+import { shownSection } from "@/lib/query-tabs";
 import { FeatureGroup } from "@/lib/api/user-management";
 
 type MulticastType = "igmp-proxy" | "pim" | "pim6";
@@ -22,20 +23,13 @@ const allMulticast = [
   { id: "pim6" as MulticastType, icon: Radio, permission: FeatureGroup.PIM6 },
 ];
 
-export default function MulticastPage() {
+function MulticastScreen({ canRead }: Pick<Granted, "canRead">) {
   const t = useTranslations("routingPages");
-  const { canRead, isLoading } = usePermissions();
-
-  // Filter multicast protocols based on user permissions
-  const multicast = useMemo(() => {
-    if (isLoading) return [];
-    return allMulticast.filter(protocol => canRead(protocol.permission));
-  }, [canRead, isLoading]);
-
-  const [userSelectedMulticast, setSelectedMulticast] = useState<MulticastType | null>(null);
-
-  // Auto-select the first available protocol until the user picks one (derived, no effect)
-  const selectedMulticast = userSelectedMulticast ?? multicast[0]?.id ?? null;
+  // The gate opened the page for at least one of these; a protocol the user may not read stays hidden.
+  const multicast = allMulticast.filter((protocol) => canRead(protocol.permission));
+  // The first of them until the user picks one.
+  const [picked, setSelectedMulticast] = useState<MulticastType | null>(null);
+  const selectedMulticast = shownSection(multicast.map((protocol) => protocol.id), picked, null);
 
   return (
     <AppLayout>
@@ -59,16 +53,7 @@ export default function MulticastPage() {
           {/* Multicast Protocol List */}
           <ScrollArea className="flex-1 px-3">
             <div className="space-y-1 py-3">
-              {isLoading ? (
-                <div className="flex items-center justify-center py-8">
-                  <p className="text-sm text-muted-foreground">{t("multicast.loading")}</p>
-                </div>
-              ) : multicast.length === 0 ? (
-                <div className="flex items-center justify-center py-8">
-                  <p className="text-sm text-muted-foreground">{t("multicast.empty")}</p>
-                </div>
-              ) : (
-                multicast.map((protocol) => {
+              {multicast.map((protocol) => {
                   const Icon = protocol.icon;
                   return (
                     <button
@@ -110,8 +95,7 @@ export default function MulticastPage() {
                       </div>
                     </button>
                   );
-                })
-              )}
+                })}
             </div>
           </ScrollArea>
         </div>
@@ -124,15 +108,18 @@ export default function MulticastPage() {
             <PimContent />
           ) : selectedMulticast === "pim6" ? (
             <Pim6Content />
-          ) : selectedMulticast === null ? (
-            <div className="flex items-center justify-center h-full">
-              <p className="text-sm text-muted-foreground">{t("multicast.loading")}</p>
-            </div>
-          ) : (
-            <InProgress />
-          )}
+          ) : null}
         </div>
       </div>
     </AppLayout>
+  );
+}
+
+export default function MulticastPage() {
+  const navTitle = useNavTitle();
+  return (
+    <ReadGate feature={allMulticast.map((protocol) => protocol.permission)} page={navTitle("Multicast")}>
+      {({ canRead }) => <MulticastScreen canRead={canRead} />}
+    </ReadGate>
   );
 }

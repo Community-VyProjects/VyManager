@@ -49,7 +49,6 @@
   "page": {
     "title": "Firewall Groups",
     "subtitle": "Manage firewall groups for use in firewall rules",
-    "noPermission": "You do not have permission to view firewall groups.",
     "totalGroups": "Total Groups",
     "addressGroups": "Address Groups",
     "networkGroups": "Network Groups",

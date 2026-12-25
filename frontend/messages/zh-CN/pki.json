@@ -42,7 +42,6 @@
   },
   "page": {
     "failedToLoad": "加载 PKI 配置失败",
-    "noPermission": "你没有查看 PKI 配置的权限。",
     "title": "PKI 管理",
     "configured": "已配置",
     "subtitle": "管理证书、密钥和 PKI 基础设施",

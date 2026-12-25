@@ -59,7 +59,8 @@ import { StaticRouteMapModal } from "@/components/routing/StaticRouteMapModal";
 import { staticRouteDeleteAction } from "@/components/routing/static-route-actions";
 import type { NeighborProxyFields, NeighborProxyKind, RouteFamily } from "@/lib/api/static-routes-save-ops";
 import { caughtMessage } from "@/lib/api-error";
-import { usePermissions } from "@/hooks/usePermissions";
+import { ReadGate } from "@/components/layout/ReadGate";
+import { useNavTitle } from "@/i18n/nav-title";
 import { FeatureGroup } from "@/lib/api/user-management";
 
 /** A delete the page confirms; the accordion hands up its table and table-route deletes. */
@@ -70,13 +71,11 @@ type ConfirmSubject =
   | { kind: "proxy"; proxyKind: NeighborProxyKind; address: string }
   | RoutingTableDeleteSubject;
 
-function StaticRoutesPageInner() {
+function StaticRoutesScreen({ hasWrite }: { hasWrite: boolean }) {
   const t = useTranslations("staticRoutes");
   const tr = useTranslations("routingExtras");
   const tc = useTranslations("common");
   const searchParams = useSearchParams();
-  const { canWrite } = usePermissions();
-  const hasWrite = canWrite(FeatureGroup.STATIC_ROUTES);
   const [config, setConfig] = useState<StaticRoutesConfig | null>(null);
   const [capabilities, setCapabilities] = useState<StaticRoutesCapabilities | null>(null);
   const [loading, setLoading] = useState(true);
@@ -1198,6 +1197,15 @@ function StaticRoutesPageInner() {
         action={confirmSubject && pageConfirm(confirmSubject)}
       />
     </>
+  );
+}
+
+function StaticRoutesPageInner() {
+  const navTitle = useNavTitle();
+  return (
+    <ReadGate feature={FeatureGroup.STATIC_ROUTES} page={navTitle("Static & Failover")}>
+      {({ hasWrite }) => <StaticRoutesScreen hasWrite={hasWrite} />}
+    </ReadGate>
   );
 }
 

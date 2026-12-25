@@ -5,6 +5,7 @@ import { useTranslations } from "next-intl";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { PageLoading } from "@/components/layout/PageStates";
 import { ReadGate } from "@/components/layout/ReadGate";
+import { useNavTitle } from "@/i18n/nav-title";
 import {
   Table,
   TableBody,
@@ -633,9 +634,9 @@ function NAT66Screen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGr
 }
 
 export default function NAT66Page() {
-  const t = useTranslations("nat66");
+  const navTitle = useNavTitle();
   return (
-    <ReadGate feature={FeatureGroup.NAT66} deniedText={t("page.noPermission")}>
+    <ReadGate feature={FeatureGroup.NAT66} page={navTitle("NAT66")}>
       {({ hasWrite, canRead }) => <NAT66Screen hasWrite={hasWrite} canReadGroups={canRead(FeatureGroup.FIREWALL_GROUPS)} />}
     </ReadGate>
   );

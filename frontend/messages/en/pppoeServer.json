@@ -2,7 +2,6 @@
   "title": "PPPoE Server",
   "subtitle": "Manage Point-to-Point over Ethernet broadband access server",
   "configured": "Configured",
-  "noPermission": "You do not have permission to view PPPoE configuration.",
   "yes": "Yes",
   "no": "No",
   "editRow": "Edit {name}",

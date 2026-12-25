@@ -122,7 +122,6 @@
       "empty": "No profiles configured"
     },
     "title": "IPSec VPN",
-    "noPermission": "You do not have permission to view IPSec configuration.",
     "editRow": "Edit {name}",
     "deleteRow": "Delete {name}",
     "seconds": "{value}s"

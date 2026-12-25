@@ -20,7 +20,6 @@
     "loadFailed": "Failed to load OpenVPN configuration",
     "noMatchHint": "Try adjusting your search or filter.",
     "noMatchTitle": "No matching interfaces",
-    "noPermission": "You do not have permission to view OpenVPN configuration.",
     "quickSetup": "Quick Setup",
     "searchPlaceholder": "Search by name, description or mode...",
     "subtitle": "Manage OpenVPN tunnels — server, client and site-to-site modes.",

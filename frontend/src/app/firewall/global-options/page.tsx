@@ -3,6 +3,8 @@
 export const dynamic = 'force-dynamic';
 
 import { AppLayout } from "@/components/layout/AppLayout";
+import { ReadGate } from "@/components/layout/ReadGate";
+import { useNavTitle } from "@/i18n/nav-title";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
@@ -45,7 +47,6 @@ import { flowtablesService } from "@/lib/api/firewall-flowtables";
 import { firewallFeatureSupported } from "@/lib/api/firewall-capability-gates";
 import { caughtMessage } from "@/lib/api-error";
 import { FeatureGroup } from "@/lib/api/user-management";
-import { usePermissions } from "@/hooks/usePermissions";
 import { isRefused } from "@/lib/refused-reads";
 import type { SaveIssue } from "@/lib/save-issue";
 import { cn } from "@/lib/utils";
@@ -81,12 +82,10 @@ function SettingRow({ fieldId, label, children }: { fieldId: string; label: stri
   );
 }
 
-function FirewallGlobalOptionsPageInner() {
+function FirewallGlobalOptionsScreen({ hasWrite }: { hasWrite: boolean }) {
   const t = useTranslations("firewallGlobalOptions");
   const tc = useTranslations("common");
   const searchParams = useSearchParams();
-  const { canWrite } = usePermissions();
-  const hasWrite = canWrite(FeatureGroup.FIREWALL_GLOBAL_OPTIONS);
   const [capabilities, setCapabilities] = useState<FirewallGlobalOptionsCapabilities | null>(null);
   const [original, setOriginal] = useState<GlobalOptionsDraft | null>(null);
   const [draft, setDraft] = useState<GlobalOptionsDraft | null>(null);
@@ -654,6 +653,15 @@ function FirewallGlobalOptionsPageInner() {
         </div>
       </div>
     </AppLayout>
+  );
+}
+
+function FirewallGlobalOptionsPageInner() {
+  const navTitle = useNavTitle();
+  return (
+    <ReadGate feature={FeatureGroup.FIREWALL_GLOBAL_OPTIONS} page={navTitle("Global Options")}>
+      {({ hasWrite }) => <FirewallGlobalOptionsScreen hasWrite={hasWrite} />}
+    </ReadGate>
   );
 }
 

@@ -20,7 +20,6 @@
     "loadFailed": "加载 OpenVPN 配置失败",
     "noMatchHint": "请尝试调整搜索或筛选条件。",
     "noMatchTitle": "没有匹配的接口",
-    "noPermission": "你没有查看 OpenVPN 配置的权限。",
     "quickSetup": "快速设置",
     "searchPlaceholder": "按名称、描述或模式搜索...",
     "subtitle": "管理 OpenVPN 隧道——服务器、客户端和站点到站点模式。",

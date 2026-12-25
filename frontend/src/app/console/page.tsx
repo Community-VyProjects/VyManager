@@ -3,6 +3,9 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useTranslations } from "next-intl";
 import { AppLayout } from "@/components/layout/AppLayout";
+import { ReadGate } from "@/components/layout/ReadGate";
+import { useNavTitle } from "@/i18n/nav-title";
+import { FeatureGroup } from "@/lib/api/user-management";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { AlertCircle, Loader2, RefreshCw, Terminal } from "lucide-react";
@@ -26,7 +29,7 @@ const STATUS_LABEL_KEYS = {
   error: "status.error",
 } as const satisfies Record<WsStatus, string>;
 
-export default function ConsolePage() {
+function ConsoleScreen() {
   const t = useTranslations("console");
   const tc = useTranslations("common");
   const [sshStatus, setSshStatus] = useState<ConsoleStatus | null>(null);
@@ -155,5 +158,14 @@ export default function ConsolePage() {
         )}
       </div>
     </AppLayout>
+  );
+}
+
+export default function ConsolePage() {
+  const navTitle = useNavTitle();
+  return (
+    <ReadGate feature={FeatureGroup.SSH_CONSOLE} page={navTitle("Console")}>
+      <ConsoleScreen />
+    </ReadGate>
   );
 }

@@ -137,7 +137,8 @@ export function Sidebar() {
                    canRead(FeatureGroup.MPLS) ||
                    canRead(FeatureGroup.SEGMENT_ROUTING) ||
                    canRead(FeatureGroup.NHRP) ||
-                   canRead(FeatureGroup.RPKI);
+                   canRead(FeatureGroup.RPKI) ||
+                   canRead(FeatureGroup.TRAFFIC_ENGINEERING);
           }
 
           // Special case for Multicast: show if user has MULTICAST

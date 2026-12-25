@@ -22,6 +22,7 @@ import {
 import { AppLayout } from "@/components/layout/AppLayout";
 import { PageLoading } from "@/components/layout/PageStates";
 import { ReadGate } from "@/components/layout/ReadGate";
+import { useNavTitle } from "@/i18n/nav-title";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -672,9 +673,9 @@ function PKIScreen({ hasWrite }: { hasWrite: boolean }) {
 }
 
 function PKIPageInner() {
-  const t = useTranslations("pki");
+  const navTitle = useNavTitle();
   return (
-    <ReadGate feature={FeatureGroup.PKI} deniedText={t("page.noPermission")}>
+    <ReadGate feature={FeatureGroup.PKI} page={navTitle("PKI")}>
       {({ hasWrite }) => <PKIScreen hasWrite={hasWrite} />}
     </ReadGate>
   );

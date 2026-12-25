@@ -3,6 +3,7 @@
 import { AppLayout } from "@/components/layout/AppLayout";
 import { PageLoading } from "@/components/layout/PageStates";
 import { ReadGate } from "@/components/layout/ReadGate";
+import { useNavTitle } from "@/i18n/nav-title";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent } from "@/components/ui/card";
@@ -582,9 +583,9 @@ function FirewallGroupsScreen({ hasWrite }: { hasWrite: boolean }) {
 }
 
 export default function FirewallGroupsPage() {
-  const t = useTranslations("firewallGroups");
+  const navTitle = useNavTitle();
   return (
-    <ReadGate feature={FeatureGroup.FIREWALL_GROUPS} deniedText={t("page.noPermission")}>
+    <ReadGate feature={FeatureGroup.FIREWALL_GROUPS} page={navTitle("Groups")}>
       {({ hasWrite }) => <FirewallGroupsScreen hasWrite={hasWrite} />}
     </ReadGate>
   );

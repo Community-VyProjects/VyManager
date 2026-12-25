@@ -3,6 +3,7 @@
 import { AppLayout } from "@/components/layout/AppLayout";
 import { PageLoading } from "@/components/layout/PageStates";
 import { ReadGate } from "@/components/layout/ReadGate";
+import { useNavTitle } from "@/i18n/nav-title";
 import { Card, CardContent } from "@/components/ui/card";
 import {
   Table,
@@ -1065,9 +1066,9 @@ function NATScreen({ hasWrite, canReadGroups }: { hasWrite: boolean; canReadGrou
 }
 
 function NATPageInner() {
-  const t = useTranslations("nat");
+  const navTitle = useNavTitle();
   return (
-    <ReadGate feature={FeatureGroup.NAT} deniedText={t("page.noPermission")}>
+    <ReadGate feature={FeatureGroup.NAT} page={navTitle("NAT")}>
       {({ hasWrite, canRead }) => <NATScreen hasWrite={hasWrite} canReadGroups={canRead(FeatureGroup.FIREWALL_GROUPS)} />}
     </ReadGate>
   );

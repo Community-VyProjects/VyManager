@@ -8,6 +8,7 @@ import { useTranslations } from "next-intl";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
 import { ReadGate } from "@/components/layout/ReadGate";
+import { useNavTitle } from "@/i18n/nav-title";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -967,9 +968,9 @@ function EmptyState({ icon: Icon, label }: { icon: React.ComponentType<{ classNa
 }
 
 function L2TPPageInner() {
-  const t = useTranslations("l2tp");
+  const navTitle = useNavTitle();
   return (
-    <ReadGate feature={FeatureGroup.L2TP} deniedText={t("page.noPermission")}>
+    <ReadGate feature={FeatureGroup.L2TP} page={navTitle("L2TP")}>
       {({ hasWrite }) => <L2TPScreen hasWrite={hasWrite} />}
     </ReadGate>
   );

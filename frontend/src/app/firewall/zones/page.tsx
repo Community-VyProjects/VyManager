@@ -1,6 +1,8 @@
 "use client";
 
 import { AppLayout } from "@/components/layout/AppLayout";
+import { ReadGate } from "@/components/layout/ReadGate";
+import { useNavTitle } from "@/i18n/nav-title";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -68,7 +70,6 @@ import { PageConfirmDialog } from "@/components/ui/page-confirm-dialog";
 import type { FirewallSeparator, RuleRenumber, SeparatorFamily } from "@/lib/api/firewall-separators";
 import { chainSeparators, droppedPosition, withSeparators, type OrderedEntry } from "@/lib/firewall-separator-order";
 import { ruleDragAccessibility } from "@/lib/rule-drag-accessibility";
-import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { cn } from "@/lib/utils";
 import {
@@ -346,16 +347,13 @@ function getCellInfo(
 // Page component
 // ============================================================================
 
-export default function FirewallZonesPage() {
+/** `canEditRules`: rules and their chains are firewall ipv4/ipv6 rulesets, under their own write permission. */
+function FirewallZonesScreen({ hasWrite: canEdit, canEditRules }: { hasWrite: boolean; canEditRules: boolean }) {
   const t = useTranslations("firewallZones");
   const tc = useTranslations("common");
   const tp = useTranslations("firewallPolicies");
   const tr = useTranslations("firewallRuleModal");
   const ts = useTranslations("firewallCommon");
-  const { canWrite } = usePermissions();
-  const canEdit = canWrite(FeatureGroup.FIREWALL_ZONES);
-  // Rules and their chains are firewall ipv4/ipv6 rulesets.
-  const canEditRules = canWrite(FeatureGroup.FIREWALL_POLICIES);
   // Provision and deprovision write the zone and its chains.
   const canProvision = canEdit && canEditRules;
 
@@ -1488,5 +1486,14 @@ export default function FirewallZonesPage() {
         )}
       </TooltipProvider>
     </AppLayout>
+  );
+}
+
+export default function FirewallZonesPage() {
+  const navTitle = useNavTitle();
+  return (
+    <ReadGate feature={FeatureGroup.FIREWALL_ZONES} page={navTitle("Zones")}>
+      {({ hasWrite, canWrite }) => <FirewallZonesScreen hasWrite={hasWrite} canEditRules={canWrite(FeatureGroup.FIREWALL_POLICIES)} />}
+    </ReadGate>
   );
 }

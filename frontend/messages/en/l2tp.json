@@ -31,7 +31,6 @@
     "ipv6Pool": "Failed to delete the IPv6 pool"
   },
   "page": {
-    "noPermission": "You do not have permission to view L2TP configuration.",
     "loadConfigFailed": "Failed to load L2TP configuration",
     "title": "L2TP Remote Access",
     "configured": "Configured",

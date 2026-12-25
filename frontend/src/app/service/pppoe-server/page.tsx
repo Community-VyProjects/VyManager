@@ -8,6 +8,7 @@ import { useTranslations } from "next-intl";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { PageLoadFailed, PageLoading } from "@/components/layout/PageStates";
 import { ReadGate } from "@/components/layout/ReadGate";
+import { useNavTitle } from "@/i18n/nav-title";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card } from "@/components/ui/card";
@@ -1806,9 +1807,9 @@ function EmptyState({ icon: Icon, label }: { icon: React.ComponentType<{ classNa
 }
 
 function PPPoEPageInner() {
-  const t = useTranslations("pppoeServer");
+  const navTitle = useNavTitle();
   return (
-    <ReadGate feature={FeatureGroup.PPPOE} deniedText={t("noPermission")}>
+    <ReadGate feature={FeatureGroup.PPPOE} page={navTitle("PPPoE Server")}>
       {({ hasWrite }) => <PPPoEServerScreen hasWrite={hasWrite} />}
     </ReadGate>
   );

@@ -4,8 +4,8 @@ import { join } from "node:path";
 import { describe, it } from "node:test";
 import ts from "typescript";
 
-// A page behind one read permission mounts its screen through ReadGate and decides nothing about
-// access itself: no page keeps its own wait for the permissions, failed-read line or refusal.
+// Every page that shows a router feature renders through ReadGate and decides nothing about access
+// itself: no page keeps its own wait for the permissions, failed-read line or refusal.
 const LOADING = "<AppLayout> <PageLoading /> </AppLayout>";
 const LOADING_OR_FAILED = "<AppLayout> {loading ? <PageLoading /> : <PageLoadFailed message={error} onRetry={retry} />} </AppLayout>";
 
@@ -15,8 +15,8 @@ interface Gated {
   gate: string;
   screen: string;
   feature: string;
-  catalog: string;
-  key: string;
+  /** The page's title in the menu (lib/navigation.ts): what the refusal names. */
+  title: string;
   /** The screen also asks whether firewall groups are readable. */
   groups?: boolean;
   /** The statements of the effect that starts the screen's first load: nothing in front of them. */
@@ -30,32 +30,59 @@ interface Gated {
 }
 
 const GATED: Gated[] = [
-  { dir: "firewall/groups", gate: "FirewallGroupsPage", screen: "FirewallGroupsScreen", feature: "FIREWALL_GROUPS", catalog: "firewallGroups", key: "page.noPermission", mount: ["void loadData();"], deps: "[loadData]", reads: "applyConfig", firstLoad: ["loading", LOADING] },
-  { dir: "network/nat", gate: "NATPageInner", screen: "NATScreen", feature: "NAT", catalog: "nat", key: "page.noPermission", groups: true, mount: ["void fetchConfig(false);"], deps: "[fetchConfig]", firstLoad: ["loading && !config", LOADING] },
-  { dir: "network/nat64", gate: "NAT64Page", screen: "NAT64Screen", feature: "NAT64", catalog: "nat64", key: "page.noPermission", mount: ["void fetchConfig(false);"], deps: "[fetchConfig]", firstLoad: ["loading && !config", LOADING] },
-  { dir: "network/nat66", gate: "NAT66Page", screen: "NAT66Screen", feature: "NAT66", catalog: "nat66", key: "page.noPermission", groups: true, mount: ["void fetchConfig(false);"], deps: "[fetchConfig]", firstLoad: ["loading && !config", LOADING] },
-  { dir: "network/vrf", gate: "VRFPage", screen: "VRFScreen", feature: "VRF", catalog: "vrf", key: "page.noPermission", mount: ["loadData();"], deps: "[]", firstLoad: ["loading && !config", LOADING] },
-  { dir: "pki", gate: "PKIPageInner", screen: "PKIScreen", feature: "PKI", catalog: "pki", key: "page.noPermission", mount: ["void loadData(false);"], deps: "[loadData]", firstLoad: ["loading", LOADING] },
-  { dir: "service/ipoe-server", gate: "IPoEPageInner", screen: "IPoEServerScreen", feature: "IPOE_SERVER", catalog: "ipoeServer", key: "noPermission", mount: ["void loadData(false);"], deps: "[loadData]", firstLoad: ["!config", LOADING_OR_FAILED] },
-  { dir: "service/pppoe-server", gate: "PPPoEPageInner", screen: "PPPoEServerScreen", feature: "PPPOE", catalog: "pppoeServer", key: "noPermission", mount: ["void loadData(false);", "void loadSessionLabels();"], deps: "[loadData, loadSessionLabels]", firstLoad: ["!config", LOADING_OR_FAILED] },
-  { dir: "vpn/ipsec", gate: "IPSecPageInner", screen: "IPSecScreen", feature: "IPSEC", catalog: "ipsec", key: "page.noPermission", mount: ["void loadData(false);", "void loadStatus();"], deps: "[loadData, loadStatus]", firstLoad: ["!config", LOADING_OR_FAILED] },
-  { dir: "vpn/l2tp", gate: "L2TPPageInner", screen: "L2TPScreen", feature: "L2TP", catalog: "l2tp", key: "page.noPermission", mount: ["void loadData(false);"], deps: "[loadData]", firstLoad: ["!config", LOADING_OR_FAILED] },
-  { dir: "vpn/openvpn", gate: "OpenvpnPage", screen: "OpenvpnScreen", feature: "OPENVPN", catalog: "openvpn", key: "page.noPermission", mount: ["void loadData(false);"], deps: "[]", firstLoad: ["loading && !config", LOADING] },
-  { dir: "vpn/wireguard", gate: "WireGuardPage", screen: "WireGuardScreen", feature: "WIREGUARD", catalog: "wireguard", key: "page.noPermission", mount: ["fetchConfig();"], deps: "[fetchConfig]", firstLoad: ["loading && !config", LOADING] },
+  { dir: "firewall/groups", gate: "FirewallGroupsPage", screen: "FirewallGroupsScreen", feature: "FIREWALL_GROUPS", title: "Groups", mount: ["void loadData();"], deps: "[loadData]", reads: "applyConfig", firstLoad: ["loading", LOADING] },
+  { dir: "network/nat", gate: "NATPageInner", screen: "NATScreen", feature: "NAT", title: "NAT", groups: true, mount: ["void fetchConfig(false);"], deps: "[fetchConfig]", firstLoad: ["loading && !config", LOADING] },
+  { dir: "network/nat64", gate: "NAT64Page", screen: "NAT64Screen", feature: "NAT64", title: "NAT64", mount: ["void fetchConfig(false);"], deps: "[fetchConfig]", firstLoad: ["loading && !config", LOADING] },
+  { dir: "network/nat66", gate: "NAT66Page", screen: "NAT66Screen", feature: "NAT66", title: "NAT66", groups: true, mount: ["void fetchConfig(false);"], deps: "[fetchConfig]", firstLoad: ["loading && !config", LOADING] },
+  { dir: "network/vrf", gate: "VRFPage", screen: "VRFScreen", feature: "VRF", title: "VRF", mount: ["loadData();"], deps: "[]", firstLoad: ["loading && !config", LOADING] },
+  { dir: "pki", gate: "PKIPageInner", screen: "PKIScreen", feature: "PKI", title: "PKI", mount: ["void loadData(false);"], deps: "[loadData]", firstLoad: ["loading", LOADING] },
+  { dir: "service/ipoe-server", gate: "IPoEPageInner", screen: "IPoEServerScreen", feature: "IPOE_SERVER", title: "IPoE Server", mount: ["void loadData(false);"], deps: "[loadData]", firstLoad: ["!config", LOADING_OR_FAILED] },
+  { dir: "service/pppoe-server", gate: "PPPoEPageInner", screen: "PPPoEServerScreen", feature: "PPPOE", title: "PPPoE Server", mount: ["void loadData(false);", "void loadSessionLabels();"], deps: "[loadData, loadSessionLabels]", firstLoad: ["!config", LOADING_OR_FAILED] },
+  { dir: "vpn/ipsec", gate: "IPSecPageInner", screen: "IPSecScreen", feature: "IPSEC", title: "IPsec", mount: ["void loadData(false);", "void loadStatus();"], deps: "[loadData, loadStatus]", firstLoad: ["!config", LOADING_OR_FAILED] },
+  { dir: "vpn/l2tp", gate: "L2TPPageInner", screen: "L2TPScreen", feature: "L2TP", title: "L2TP", mount: ["void loadData(false);"], deps: "[loadData]", firstLoad: ["!config", LOADING_OR_FAILED] },
+  { dir: "vpn/openvpn", gate: "OpenvpnPage", screen: "OpenvpnScreen", feature: "OPENVPN", title: "OpenVPN", mount: ["void loadData(false);"], deps: "[]", firstLoad: ["loading && !config", LOADING] },
+  { dir: "vpn/wireguard", gate: "WireGuardPage", screen: "WireGuardScreen", feature: "WIREGUARD", title: "WireGuard", mount: ["fetchConfig();"], deps: "[fetchConfig]", firstLoad: ["loading && !config", LOADING] },
 ];
 
 const GATE = "src/components/layout/ReadGate.tsx";
 const STATES = "src/components/layout/PageStates.tsx";
+const TAB_LAYOUT = "src/app/routing/static-failover/layout.tsx";
 const pathOf = (page: Gated) => join("src/app", page.dir, "page.tsx");
 // Components that wait for the permissions for one control of theirs (a banner button, a dialog's list).
 const WAITS_FOR_ONE_CONTROL = ["src/components/config/PendingChangesBanner.tsx", "src/components/dashboard/AddCardModal.tsx"];
-// Pages of several features that still wait on their own; they move once the gate has a form for them (#2278).
-const NOT_MOVED_YET = [
-  "src/app/routing/infrastructure/page.tsx",
-  "src/app/routing/multicast/page.tsx",
-  "src/app/routing/static-failover/layout.tsx",
-  "src/app/routing/unicast-protocols/page.tsx",
-];
+const NAVIGATION = "src/lib/navigation.ts";
+const FEATURES = "src/lib/api/user-management.ts";
+
+// The only page and layout files outside the gate, each with why it shows no router feature.
+const EXEMPT: Record<string, string> = {
+  "src/app/layout.tsx": "root layout: the shell of every route, signed in or not",
+  "src/app/login/page.tsx": "sign-in: there is no session yet, so no permissions to read",
+  "src/app/onboarding/layout.tsx": "first-run setup: reachable without an account",
+  "src/app/onboarding/page.tsx": "first-run setup: reachable without an account",
+  "src/app/sites/page.tsx": "site manager: picks the router to connect to; permissions are per connected router",
+  "src/app/page.tsx": "dashboard: the menu shows it to every signed-in user, and it also renders with no router connected",
+  "src/app/administration/page.tsx": "appliance administration: VyManager's own users, tokens and backup, decided by the account's role and not by a router feature",
+  "src/app/firewall/chains/page.tsx": "redirect to /firewall/policies",
+  "src/app/network/load-balancing/page.tsx": "redirect to /load-balancing/haproxy",
+  "src/app/routing/static-failover/page.tsx": "renders nothing: the layout's gate sends the base path to the first readable tab",
+};
+
+// Placeholder pages with no menu entry of their own: the entry whose feature and name they go by.
+const BORROWED_ENTRY: Record<string, string> = {
+  "src/app/network/routes/page.tsx": "Static & Failover",
+  "src/app/system/logs/page.tsx": "System",
+  "src/app/system/services/page.tsx": "System",
+  "src/app/system/users/page.tsx": "System",
+};
+
+// A menu entry of several features: the page opens for any one of them (the same lists as Sidebar's filter).
+const MENU_GROUPS: Record<string, string[]> = {
+  INTERFACES: ["INTERFACES", "BONDING", "BRIDGE", "DUMMY", "ETHERNET", "GENEVE", "INPUT_IFACE", "LOOPBACK", "MACSEC", "PPPOE", "PSEUDO_ETHERNET", "SSTPC", "TUNNEL", "VIRTUAL_ETHERNET", "VPP", "VTI", "VXLAN", "WIREGUARD", "WIRELESS", "WWAN"],
+  UNICAST_PROTOCOLS: ["BGP", "OSPF", "OSPFV3", "ISIS", "OPENFABRIC", "RIP", "RIPNG", "BABEL"],
+  STATIC_ROUTES: ["STATIC_ROUTES", "FAILOVER"],
+  ROUTING_INFRASTRUCTURE: ["BFD", "MPLS", "SEGMENT_ROUTING", "NHRP", "RPKI", "TRAFFIC_ENGINEERING"],
+  MULTICAST: ["IGMP_PROXY", "PIM", "PIM6"],
+};
 
 type Jsx = ts.JsxElement | ts.JsxSelfClosingElement;
 
@@ -205,6 +232,158 @@ function bodyOf(node: ts.Node): ts.Statement[] {
   }) ?? [];
 }
 
+/**
+ * Whether the function can be left before it reaches its read: every block from the body down to
+ * the read is walked, and any statement ahead of the read that can return counts. Undefined when
+ * nothing reads.
+ */
+function leavesBeforeRead(statements: readonly ts.Statement[], reads: (node: ts.Node) => boolean): boolean | undefined {
+  for (const statement of statements) {
+    if (!reads(statement)) {
+      if (returns(statement)) return true;
+      continue;
+    }
+    if (ts.isBlock(statement)) return leavesBeforeRead(statement.statements, reads);
+    if (ts.isTryStatement(statement) && reads(statement.tryBlock)) return leavesBeforeRead(statement.tryBlock.statements, reads);
+    if (ts.isIterationStatement(statement, false) && reads(statement.statement)) {
+      return leavesBeforeRead(ts.isBlock(statement.statement) ? statement.statement.statements : [statement.statement], reads);
+    }
+    if (ts.isIfStatement(statement) && !reads(statement.expression)) {
+      const inThen = reads(statement.thenStatement);
+      const holds = inThen ? statement.thenStatement : statement.elseStatement;
+      const other = inThen ? statement.elseStatement : statement.thenStatement;
+      if (!holds || (other && returns(other))) return true;
+      return leavesBeforeRead(ts.isBlock(holds) ? holds.statements : [holds], reads);
+    }
+    // The statement is the read itself.
+    return false;
+  }
+  return undefined;
+}
+
+/** The members of the FeatureGroup enum. */
+function featureGroups(): Set<string> {
+  const { source } = parse(readFileSync(FEATURES, "utf8"));
+  const declaration = source.statements.filter(ts.isEnumDeclaration).find((candidate) => candidate.name.text === "FeatureGroup");
+  return new Set(declaration?.members.map((member) => member.name.getText()) ?? []);
+}
+
+/** The menu's entries that are pages: title, href and the feature the menu asks for. */
+function menuEntries(): { title: string; href: string; permission?: string }[] {
+  const { source } = parse(readFileSync(NAVIGATION, "utf8"));
+  const entries: { title: string; href: string; permission?: string }[] = [];
+  const walk = (node: ts.Node) => {
+    if (ts.isObjectLiteralExpression(node)) {
+      const property = (name: string) =>
+        node.properties.filter(ts.isPropertyAssignment).find((candidate) => candidate.name.getText() === name)?.initializer;
+      const [id, title, href, permission] = [property("id"), property("title"), property("href"), property("requiredPermission")];
+      // A section of a page carries an id; an entry is a page of its own.
+      if (!id && title && href && ts.isStringLiteral(title) && ts.isStringLiteral(href)) {
+        entries.push({ title: title.text, href: href.text, permission: permission?.getText().replace(/^FeatureGroup\./, "") });
+      }
+    }
+    ts.forEachChild(node, walk);
+  };
+  walk(source);
+  return entries;
+}
+
+/**
+ * The FeatureGroup members an expression names: a member, a list of members, a top-level constant
+ * that is one of those, or `<constant list of objects>.map((item) => item.<key>)`. Undefined for
+ * anything else.
+ */
+function featuresNamed(expression: ts.Expression, source: ts.SourceFile): string[] | undefined {
+  const constant = (name: string) =>
+    source.statements
+      .filter(ts.isVariableStatement)
+      .flatMap((statement) => [...statement.declarationList.declarations])
+      .find((declaration) => declaration.name.getText() === name)?.initializer;
+  const bare = (node: ts.Expression): ts.Expression =>
+    ts.isAsExpression(node) || ts.isSatisfiesExpression(node) || ts.isParenthesizedExpression(node) ? bare(node.expression) : node;
+  const node = bare(expression);
+  if (ts.isPropertyAccessExpression(node) && node.expression.getText() === "FeatureGroup") return [node.name.text];
+  if (ts.isArrayLiteralExpression(node)) {
+    const members = node.elements.map((element) => featuresNamed(element, source));
+    return members.every((member) => member?.length === 1) ? members.flatMap((member) => member ?? []) : undefined;
+  }
+  if (ts.isIdentifier(node)) {
+    const initializer = constant(node.text);
+    return initializer ? featuresNamed(initializer, source) : undefined;
+  }
+  if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === "map" && node.arguments.length === 1) {
+    const [pick] = node.arguments;
+    const list = ts.isIdentifier(node.expression.expression) ? constant(node.expression.expression.text) : undefined;
+    const items = list && bare(list);
+    if (!items || !ts.isArrayLiteralExpression(items) || !ts.isArrowFunction(pick) || pick.parameters.length !== 1 || ts.isBlock(pick.body)) return undefined;
+    const picked = bare(pick.body);
+    if (!ts.isPropertyAccessExpression(picked) || picked.expression.getText() !== pick.parameters[0].name.getText()) return undefined;
+    const members = items.elements.map((item) => {
+      const value = ts.isObjectLiteralExpression(item)
+        ? item.properties.filter(ts.isPropertyAssignment).find((property) => property.name.getText() === picked.name.text)?.initializer
+        : undefined;
+      return value ? featuresNamed(value, source) : undefined;
+    });
+    return members.every((member) => member?.length === 1) ? members.flatMap((member) => member ?? []) : undefined;
+  }
+  return undefined;
+}
+
+/** The function a node sits in. */
+function enclosingFunction(node: ts.Node): ts.FunctionLikeDeclaration | undefined {
+  for (let parent = node.parent; parent; parent = parent.parent) if (ts.isFunctionLike(parent)) return parent as ts.FunctionLikeDeclaration;
+  return undefined;
+}
+
+/**
+ * Why a page or layout file does not render through the read gate; empty when it does: one gate,
+ * the shared one, opened by the feature(s) the menu shows the page for and named by its menu title,
+ * rendered by a function that holds nothing else, in a file that reads no permissions itself.
+ */
+function pageProblems(path: string, text: string, menu: ReturnType<typeof menuEntries>, known: Set<string>): string[] {
+  const problems: string[] = [];
+  const { source } = parse(text);
+  const imported = importedNames(source);
+  const declared = declaredAnywhere(source);
+  if (imported.ReadGate !== "@/components/layout/ReadGate" || imported.useNavTitle !== "@/i18n/nav-title") problems.push("shared gate");
+  if (["ReadGate", "useNavTitle", "PageDenied"].some((name) => declared.has(name))) problems.push("shared gate");
+  if (permissionHooks(source).length > 0 || importsOf(source).some((from) => /(^|\/)permissions-state$/.test(from))) problems.push("permission import");
+  if (callsOf(source).some((call) => call === "usePermissions" || call === "readAccess")) problems.push("own permission read");
+  const gates = jsxElements(source).filter((element) => tagOf(element) === "ReadGate");
+  if (gates.length !== 1) return [...problems, "one gate"];
+  const [gate] = gates;
+  const attributes = attributesOf(gate);
+  if (!same(Object.keys(attributes).sort(), ["feature", "page"])) return [...problems, "gate attributes"];
+
+  // The gate's function holds nothing of its own: the menu's translator (and the route's parameter), then the gate.
+  const holder = enclosingFunction(gate);
+  const statements = holder?.body && ts.isBlock(holder.body) ? holder.body.statements : undefined;
+  if (!statements || returnedBy(statements) !== gate) return [...problems, "gate function"];
+  const before = statements.slice(0, -1).map(textOf);
+  if (!same(before, ["const navTitle = useNavTitle();"]) && !same(before, ["const { name } = use(params);", "const navTitle = useNavTitle();"])) problems.push("gate function");
+
+  // Its child is the page as a plain element, or one function of what the gate answered with.
+  const children = ts.isJsxElement(gate) ? gate.children.filter((child) => !ts.isJsxText(child) || child.getText().trim() !== "") : [];
+  const [child] = children;
+  const render = child && ts.isJsxExpression(child) ? child.expression : undefined;
+  if (children.length !== 1 || !(isJsx(child) || (render && ts.isArrowFunction(render) && render.parameters.length === 1))) problems.push("gate child");
+
+  // The name is the menu's title of this page, translated by the menu's translator.
+  const named = /^navTitle\("([^"]+)"\)$/.exec(attributes.page)?.[1];
+  const route = `/${path.replace(/^src\/app\//, "").replace(/\/?(page|layout)\.tsx$/, "")}`;
+  const entry = menu.find((candidate) =>
+    candidate.title === named && (BORROWED_ENTRY[path] === named || route === candidate.href || route.startsWith(`${candidate.href}/`)),
+  );
+  if (!entry) return [...problems, "page name"];
+
+  // The feature is the one the menu shows that entry for, or of a menu entry of several, some of those.
+  const expression = opening(gate).attributes.properties.filter(ts.isJsxAttribute).find((attribute) => attribute.name.getText() === "feature")?.initializer;
+  const features = expression && ts.isJsxExpression(expression) && expression.expression ? featuresNamed(expression.expression, source) : undefined;
+  const allowed = entry.permission ? (MENU_GROUPS[entry.permission] ?? [entry.permission]) : [];
+  if (!features || features.length === 0 || features.some((feature) => !known.has(feature) || !allowed.includes(feature))) problems.push("feature");
+  return problems;
+}
+
 /** Every source file under a directory, tests aside. */
 function sourceFiles(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -214,9 +393,6 @@ function sourceFiles(dir: string): string[] {
   });
 }
 
-const messageAt = (catalog: unknown, key: string) =>
-  key.split(".").reduce<unknown>((node, part) => (node as Record<string, unknown> | undefined)?.[part], catalog);
-
 /** Why this page text does not mount its screen through the gate; empty when it does. */
 function gateProblems(text: string, page: Gated): string[] {
   const problems: string[] = [];
@@ -225,13 +401,13 @@ function gateProblems(text: string, page: Gated): string[] {
   const gate = functions.find((declaration) => declaration.name?.text === page.gate);
   if (!gate?.body) return ["no gate function"];
 
-  // The gate function decides nothing itself: its translator, then the gate.
+  // The gate function decides nothing itself: the menu's translator, then the gate.
   const statements = gate.body.statements;
   if (statements.length !== 2) return ["gate statements"];
-  if (textOf(statements[0]) !== `const t = useTranslations("${page.catalog}");`) problems.push("translator");
+  if (textOf(statements[0]) !== "const navTitle = useNavTitle();") problems.push("translator");
   const returned = returnedBy(statements);
   if (!returned || !ts.isJsxElement(returned) || tagOf(returned) !== "ReadGate") return [...problems, "return"];
-  if (!same(attributesOf(returned), { feature: `FeatureGroup.${page.feature}`, deniedText: `t("${page.key}")` })) problems.push("gate attributes");
+  if (!same(attributesOf(returned), { feature: `FeatureGroup.${page.feature}`, page: `navTitle("${page.title}")` })) problems.push("gate attributes");
 
   // Its one child is a function of what the gate answered with, and it renders the screen alone.
   const children = returned.children.filter((child) => !ts.isJsxText(child) || child.getText().trim() !== "");
@@ -261,9 +437,9 @@ function gateProblems(text: string, page: Gated): string[] {
   // The gate and the views are the shared ones, not something of the same name made in the file.
   const imported = importedNames(source);
   const views = page.firstLoad[1] === LOADING_OR_FAILED ? ["PageLoading", "PageLoadFailed"] : ["PageLoading"];
-  if (imported.ReadGate !== "@/components/layout/ReadGate" || views.some((view) => imported[view] !== "@/components/layout/PageStates")) problems.push("shared gate");
+  if (imported.ReadGate !== "@/components/layout/ReadGate" || imported.useNavTitle !== "@/i18n/nav-title" || views.some((view) => imported[view] !== "@/components/layout/PageStates")) problems.push("shared gate");
   const declared = declaredAnywhere(source);
-  if (["ReadGate", "PageLoading", "PageLoadFailed", "PageDenied"].some((name) => declared.has(name))) problems.push("shared gate");
+  if (["ReadGate", "PageLoading", "PageLoadFailed", "PageDenied", "useNavTitle"].some((name) => declared.has(name))) problems.push("shared gate");
 
   // The file asks for no permissions of its own.
   if (permissionHooks(source).length > 0 || importsOf(source).some((from) => /(^|\/)permissions-state$/.test(from))) problems.push("permission import");
@@ -288,27 +464,23 @@ function gateProblems(text: string, page: Gated): string[] {
       problems.push("first load");
       continue;
     }
-    // Nor can it return before it has asked for the feature's own config: nothing it can leave through comes first.
-    const statements = bodyOf(loader.initializer);
-    // The config read is the service call itself, or the screen's own helper that makes it.
-    const ownConfig = (statement: ts.Statement) =>
-      callsOf(statement).some((name) =>
+    // Nor can it return before it has asked for the feature's own config: nothing it can leave through comes first,
+    // in any block on the way down to the read. The read is the service call itself, or the screen's own helper that makes it.
+    const ownConfig = (node: ts.Node) =>
+      callsOf(node).some((name) =>
         page.reads ? name === page.reads : /Service\.getConfig$/.test(name) && name !== "firewallGroupsService.getConfig",
       );
-    const asked = statements.findIndex(ownConfig);
-    const left = statements.findIndex((statement) => returns(statement));
-    if (asked === -1) continue;
+    const left = leavesBeforeRead(bodyOf(loader.initializer), ownConfig);
+    if (left === undefined) continue;
     readsConfig = true;
-    if (left !== -1 && left < asked) problems.push("first load");
+    if (left) problems.push("first load");
   }
   if (!readsConfig) problems.push("first load");
   if (page.reads) {
     // That helper is the config read: the service call, with nothing it can return through in front.
     const helper = screenDeclarations.find((declaration) => declaration.name.getText() === page.reads)?.initializer;
-    const statements = helper ? bodyOf(helper) : [];
-    const asked = statements.findIndex((statement) => callsOf(statement).some((name) => /Service\.getConfig$/.test(name)));
-    const left = statements.findIndex((statement) => returns(statement));
-    if (!helper || mentions(helper, ["hasWrite"]) || asked === -1 || (left !== -1 && left < asked)) problems.push("first load");
+    const left = helper ? leavesBeforeRead(bodyOf(helper), (node) => callsOf(node).some((name) => /Service\.getConfig$/.test(name))) : undefined;
+    if (!helper || mentions(helper, ["hasWrite"]) || left !== false) problems.push("first load");
   }
 
   // The first thing it can return is its first-load view: the gate's own spinner, before anything else shows.
@@ -363,13 +535,13 @@ describe("a page behind one read permission", () => {
 
     it(`fails this check, for the reason named, on each change of that shape: ${page.dir}`, () => {
       const parameter = page.groups ? "{ hasWrite, canRead }" : "{ hasWrite }";
-      const translator = `const t = useTranslations("${page.catalog}");\n  return (\n    <ReadGate`;
+      const translator = "const navTitle = useNavTitle();\n  return (\n    <ReadGate";
       const mount = `  useEffect(() => {\n    ${page.mount[0]}\n`;
       const mutants: [string, string, string, string][] = [
         ["screen grants", "every user may write", `<${page.screen} hasWrite={hasWrite}`, `<${page.screen} hasWrite`],
         ["gate attributes", "another feature opens the page", `<ReadGate feature={FeatureGroup.${page.feature}}`, "<ReadGate feature={FeatureGroup.DASHBOARD}"],
-        ["gate attributes", "no refusal sentence", `deniedText={t("${page.key}")}`, 'deniedText=""'],
-        ["translator", "another catalog's sentence", translator, translator.replace(`"${page.catalog}"`, '"common"')],
+        ["gate attributes", "a page name that is not the menu's translated title", `page={navTitle("${page.title}")}`, `page="${page.title}"`],
+        ["translator", "a translator that is not the menu's", translator, translator.replace("useNavTitle()", "String")],
         ["gate statements", "a statement besides the translator", translator, `const hasWrite = true;\n  ${translator}`],
         ["render parameter", "the read check handed on as the write grant", `{(${parameter}) =>`, `{(${parameter.replace("hasWrite", "canRead: hasWrite")}) =>`],
         ["render parameter", "a grant that is not the gate's", `{(${parameter}) =>`, "{() =>"],
@@ -389,20 +561,97 @@ describe("a page behind one read permission", () => {
         assert.ok(gateProblems(mutated, page).includes(problem), `${name}: ${problem}`);
       }
     });
+  }
 
-    it(`names a refusal sentence both catalogs have, and no title of its own: ${page.dir}`, () => {
-      for (const locale of ["en", "zh-CN"]) {
-        const catalog = JSON.parse(readFileSync(`messages/${locale}/${page.catalog}.json`, "utf8"));
-        const message = messageAt(catalog, page.key);
-        assert.ok(typeof message === "string" && message.trim() !== "", `${locale} ${page.key}`);
-        // The title is the gate's; a catalog that kept its own would be a second one.
-        assert.doesNotMatch(JSON.stringify(catalog), /"accessDenied(Message)?":/, locale);
+  it("keeps no refusal sentence or title of its own in any catalog", () => {
+    for (const locale of ["en", "zh-CN"]) {
+      for (const name of readdirSync(`messages/${locale}`)) {
+        if (name === "common.json") continue;
+        // The title and the sentence are the gate's; a catalog that kept its own would be a second one.
+        assert.doesNotMatch(readFileSync(`messages/${locale}/${name}`, "utf8"), /"(accessDenied(Message)?|noPermission)":/, `${locale}/${name}`);
+      }
+    }
+  });
+});
+
+describe("the loader check", () => {
+  const reads = (node: ts.Node) => callsOf(node).includes("service.getConfig");
+  const left = (body: string) => leavesBeforeRead(bodyOf(parse(`const load = async () => {${body}};`).source), reads);
+
+  it("finds a way out ahead of the read in any block on the way down to it", () => {
+    assert.equal(left("if (busy) return; await service.getConfig();"), true);
+    assert.equal(left("try { if (busy) return; await service.getConfig(); } catch { fail(); }"), true);
+    assert.equal(left("try { { if (busy) return; } const config = await service.getConfig(); } finally { done(); }"), true);
+    assert.equal(left("setLoading(true); try { if (!ready) { return; } setConfig(await service.getConfig()); } catch { fail(); }"), true);
+    assert.equal(left("if (busy) return; else await service.getConfig();"), true);
+    assert.equal(left("if (ready) { await service.getConfig(); }"), false);
+    assert.equal(left("for (const one of all) { if (!one) return; await service.getConfig(); }"), true);
+  });
+
+  it("passes a loader that asks first, wherever it returns afterwards", () => {
+    assert.equal(left("await service.getConfig(); if (stale) return;"), false);
+    assert.equal(left("setLoading(true); try { const config = await service.getConfig(); if (stale) return; setConfig(config); } catch { return; }"), false);
+    assert.equal(left("const done = run(() => { return 1; }); await service.getConfig();"), false);
+    assert.equal(left("setLoading(false);"), undefined);
+  });
+});
+
+describe("every page and layout", () => {
+  const files = sourceFiles("src/app").filter((path) => /(^|\/)(page|layout)\.tsx$/.test(path)).sort();
+  const gatedFiles = files.filter((path) => !(path in EXEMPT));
+  const menu = menuEntries();
+  const known = featureGroups();
+
+  it("is found, and the exemptions name files that exist, each with a reason", () => {
+    assert.ok(files.length >= GATED.length && known.size > 0 && menu.length > 0);
+    for (const [path, reason] of Object.entries(EXEMPT)) {
+      assert.ok(files.includes(path), `${path} is exempt but is no page or layout`);
+      assert.ok(reason.trim() !== "", `${path} needs a reason`);
+    }
+    for (const path of Object.keys(BORROWED_ENTRY)) assert.ok(gatedFiles.includes(path), `${path} borrows a menu entry but is no gated page`);
+    for (const page of GATED) assert.ok(gatedFiles.includes(pathOf(page)), page.dir);
+  });
+
+  for (const path of files) {
+    const text = readFileSync(path, "utf8");
+    if (path in EXEMPT) {
+      it(`stays outside the gate only as an exemption that renders no gate: ${path}`, () => {
+        assert.ok(!jsxElements(parse(text).source).some((element) => tagOf(element) === "ReadGate"), "a gated page is not exempt");
+      });
+      continue;
+    }
+
+    it(`renders through the read gate, opened by its menu entry's feature and named by its menu title: ${path}`, () => {
+      assert.deepEqual(pageProblems(path, text, menu, known), []);
+    });
+
+    it(`fails that check, for the reason named, on each change of that shape: ${path}`, () => {
+      const { source } = parse(text);
+      const gate = jsxElements(source).filter((element) => tagOf(element) === "ReadGate")[0];
+      const attributes = attributesOf(gate);
+      const feature = `feature={${attributes.feature}}`;
+      const name = `page={${attributes.page}}`;
+      const mutants: [string, string, string, string][] = [
+        ["feature", "a feature the menu does not show the page for", feature, "feature={FeatureGroup.DASHBOARD}"],
+        ["feature", "a feature that is no FeatureGroup member", feature, "feature={FeatureGroup.NO_SUCH_FEATURE}"],
+        ["feature", "no feature the check can read", feature, "feature={everyFeature()}"],
+        ["page name", "another page's name", name, 'page={navTitle("No Such Page")}'],
+        ["page name", "a name that is not translated", name, 'page="Page"'],
+        ["gate function", "a gate function with a request of its own", "const navTitle = useNavTitle();", "const navTitle = useNavTitle();\n  useEffect(() => void fetch(\"/api\"), []);"],
+        ["one gate", "no gate", "<ReadGate ", "<Ungated "],
+        ["own permission read", "its own permission read", text, `${text}\nfunction Own() {\n  return usePermissions().isLoading;\n}\n`],
+        ["permission import", "its own permission import", text, `import { usePermissions } from "@/hooks/usePermissions";\n${text}`],
+        ["shared gate", "a gate of its own under the shared name", 'from "@/components/layout/ReadGate";', 'from "./ReadGate";'],
+      ];
+      for (const [problem, label, old, mutant] of mutants) {
+        assert.equal(text.split(old).length, 2, `${label}: one place to change`);
+        const mutated = text.replace(old, mutant);
+        assert.ok(pageProblems(path, mutated, menu, known).includes(problem), `${label}: ${problem}`);
       }
     });
   }
 
-  it("is the only user of the gate's views and the only taker of the permission wait, the named files aside", () => {
-    const gated = GATED.map(pathOf);
+  it("is the only user of the gate and its views, and the gate the only taker of the permission wait, the named files aside", () => {
     const failedView = GATED.filter((page) => page.firstLoad[1] === LOADING_OR_FAILED).map(pathOf);
     const users: Record<string, string[]> = { ReadGate: [], PageDenied: [], PageLoadFailed: [], PageLoading: [] };
     const takers: string[] = [];
@@ -427,11 +676,12 @@ describe("a page behind one read permission", () => {
       walk(source);
       if (["isLoading", "error", "*"].some((name) => taken.has(name))) takers.push(path);
     }
-    assert.deepEqual(users.ReadGate.sort(), [...gated].sort());
+    assert.deepEqual(users.ReadGate.sort(), gatedFiles);
     assert.deepEqual(users.PageDenied, [GATE]);
     assert.deepEqual(users.PageLoadFailed.sort(), [...failedView, GATE].sort());
-    assert.deepEqual(users.PageLoading.sort(), [...gated, GATE].sort());
-    assert.deepEqual(takers.sort(), [...NOT_MOVED_YET, ...WAITS_FOR_ONE_CONTROL, GATE].sort());
+    // The spinner is the gate's, a moved screen's first load, and the tab layout's while its redirect lands.
+    assert.deepEqual(users.PageLoading.sort(), [...GATED.map(pathOf), TAB_LAYOUT, GATE].sort());
+    assert.deepEqual(takers.sort(), [...WAITS_FOR_ONE_CONTROL, GATE].sort());
   });
 });
 
@@ -454,14 +704,15 @@ describe("the read gate", () => {
     });
     assert.deepEqual(declaredBy(source), ["reloadPage", "ReadGate"]);
     // Its props are its only parameter: nothing passed in can stand in for the hook or the decision.
-    assert.deepEqual(gate.parameters.map(textOf), ["{ feature, deniedText, children }: ReadGateProps"]);
-    assert.deepEqual([...declaredAnywhere(source)].sort(), ["ReadGate", "access", "canRead", "canWrite", "children", "deniedText", "error", "feature", "granted", "isLoading", "reloadPage"]);
+    assert.deepEqual(gate.parameters.map(textOf), ["{ feature, page, children }: ReadGateProps"]);
+    assert.deepEqual([...declaredAnywhere(source)].sort(), ["ReadGate", "access", "canRead", "canWrite", "children", "error", "feature", "features", "granted", "isLoading", "page", "reloadPage"]);
   });
 
-  it("reads the permissions once and decides with readAccess on its own feature", () => {
+  it("reads the permissions once and decides with readAccess on its own feature, or on any one of several", () => {
     assert.deepEqual(statements.slice(0, -1).map(textOf), [
       "const { canRead, canWrite, isLoading, error } = usePermissions();",
-      "const access = readAccess(isLoading, canRead(feature), error);",
+      'const features = typeof feature === "string" ? [feature] : feature;',
+      "const access = readAccess(isLoading, features.some(canRead), error);",
     ]);
   });
 
@@ -482,10 +733,10 @@ describe("the read gate", () => {
     }
     answers.push(["otherwise", textOf(choice)]);
     assert.deepEqual(answers, [
-      ['access === "granted"', "children({ hasWrite: canWrite(feature), canRead })"],
+      ['access === "granted"', 'typeof children === "function" ? children({ hasWrite: features.some(canWrite), canRead, canWrite }) : children'],
       ['access === "loading"', "<PageLoading />"],
       ['access === "failed"', "<PageLoadFailed message={error} onRetry={reloadPage} />"],
-      ["otherwise", "<PageDenied text={deniedText} />"],
+      ["otherwise", "<PageDenied page={page} />"],
     ]);
   });
 
@@ -498,7 +749,7 @@ describe("the read gate", () => {
     assert.equal(textOf(reload.initializer), "() => window.location.reload()");
   });
 
-  it("shows a spinner, a failure with a retry, and the refusal under the shared title, each from the common catalog", () => {
+  it("shows a spinner, a failure with a retry, and the one refusal sentence under the shared title, each from the common catalog", () => {
     const { source: states } = parse(readFileSync(STATES, "utf8"));
     assert.deepEqual(importedNames(states), {
       Lock: "lucide-react",
@@ -511,7 +762,7 @@ describe("the read gate", () => {
     assert.deepEqual(declaredBy(states), ["CENTERED", "PageLoading", "PageLoadFailed", "PageDenied"]);
     assert.deepEqual(
       functionsOf(states).map((declaration) => declaration.parameters.map(textOf)),
-      [[], ["{ message, onRetry }: { message: string | null; onRetry: () => void }"], ["{ text }: { text: string }"]],
+      [[], ["{ message, onRetry }: { message: string | null; onRetry: () => void }"], ["{ page }: { page: string }"]],
     );
     const view = (name: string) => {
       const declaration = functionsOf(states).find((candidate) => candidate.name?.text === name);
@@ -548,7 +799,7 @@ describe("the read gate", () => {
     ]);
     const denied = view("PageDenied");
     assert.deepEqual(denied.tags, ["div", "div", "Lock", "p", "p"]);
-    assert.deepEqual(denied.shown, ['tc("accessDenied")', "text"]);
+    assert.deepEqual(denied.shown, ['tc("accessDenied")', 'tc("noReadPermission", { page })']);
     assert.deepEqual(denied.parts, [
       ["div", { className: "CENTERED" }],
       ["div", { className: '"text-center space-y-4"' }],
@@ -563,7 +814,9 @@ describe("the read gate", () => {
     assert.equal(centered?.initializer && textOf(centered.initializer), '"flex items-center justify-center h-[calc(100vh-200px)]"');
     for (const locale of ["en", "zh-CN"]) {
       const common = JSON.parse(readFileSync(`messages/${locale}/common.json`, "utf8"));
-      for (const key of ["accessDenied", "loading", "retry"]) assert.ok(typeof common[key] === "string" && common[key].trim() !== "", `${locale} ${key}`);
+      for (const key of ["accessDenied", "noReadPermission", "loading", "retry"]) assert.ok(typeof common[key] === "string" && common[key].trim() !== "", `${locale} ${key}`);
+      // The one refusal sentence names the page it is shown for.
+      assert.ok(common.noReadPermission.includes("{page}"), `${locale} noReadPermission`);
     }
   });
 });

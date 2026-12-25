@@ -98,12 +98,12 @@ describe("a load of the interfaces page that fails for another reason", () => {
   });
 });
 
-// The interfaces page's component, without its comments.
+// The interfaces page's screen (the component the read gate mounts), without its comments.
 function interfacesPageInner(): string {
   const page = readFileSync("src/app/network/interfaces/page.tsx", "utf8")
     .replace(/\/\*[\s\S]*?\*\//g, "")
     .replace(/^\s*\/\/.*$/gm, "");
-  return page.slice(page.indexOf("function InterfacesPageInner"), page.indexOf("export default function"));
+  return page.slice(page.indexOf("function InterfacesScreen"), page.indexOf("function InterfacesPageInner"));
 }
 
 describe("the interfaces page after a load that failed", () => {
