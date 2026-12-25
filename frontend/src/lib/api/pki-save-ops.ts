@@ -135,7 +135,7 @@ function flagLeaf(ops: BatchOperation[], setOp: string, deleteOp: string, before
 }
 
 /** Trimmed, de-duplicated, blank-free list (the order the user typed). */
-export function normalizeList(values: string[]): string[] {
+function normalizeList(values: string[]): string[] {
   return [...new Set(values.map((value) => value.trim()).filter(Boolean))];
 }
 
