@@ -61,7 +61,6 @@ const EXEMPT: Record<string, string> = {
   "src/app/onboarding/page.tsx": "first-run setup: reachable without an account",
   "src/app/sites/page.tsx": "site manager: picks the router to connect to; permissions are per connected router",
   "src/app/page.tsx": "dashboard: the menu shows it to every signed-in user, and it also renders with no router connected",
-  "src/app/administration/page.tsx": "appliance administration: VyManager's own users, tokens and backup, decided by the account's role and not by a router feature",
   "src/app/firewall/chains/page.tsx": "redirect to /firewall/policies",
   "src/app/network/load-balancing/page.tsx": "redirect to /load-balancing/haproxy",
   "src/app/routing/static-failover/page.tsx": "renders nothing: the layout's gate sends the base path to the first readable tab",

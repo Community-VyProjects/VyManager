@@ -6,6 +6,9 @@ import { Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { AppLayout } from "@/components/layout/AppLayout";
+import { ReadGate } from "@/components/layout/ReadGate";
+import { useNavTitle } from "@/i18n/nav-title";
+import { FeatureGroup } from "@/lib/api/user-management";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -50,7 +53,7 @@ async function readLocalInstance(): Promise<Instance | null> {
   return instances[0] ?? null;
 }
 
-function AdministrationPageInner() {
+function AdministrationScreen() {
   const t = useTranslations("admin");
   const tc = useTranslations("common");
   // The users and authentication tabs are titled as their panels are.
@@ -280,6 +283,15 @@ function AdministrationPageInner() {
         )}
       </div>
     </AppLayout>
+  );
+}
+
+function AdministrationPageInner() {
+  const navTitle = useNavTitle();
+  return (
+    <ReadGate feature={FeatureGroup.USER_MANAGEMENT} page={navTitle("Administration")}>
+      <AdministrationScreen />
+    </ReadGate>
   );
 }
 
