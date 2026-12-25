@@ -67,7 +67,8 @@ export interface FirewallCapabilitiesResponse {
   /** Bounds of `<n>` in `limit rate <n>/<unit>`. */
   limit_rate_count: NumberRange;
   limit_rate_units: string[];
-  timeout_units: string[];
+  /** Bounds of `<n>` in an add-to-group timeout, by unit (`30m`). */
+  timeout_ranges: Record<string, NumberRange>;
   /** Value list of each leaf with a fixed set, and bounds of each numeric one, by node. */
   values: Record<string, string[]>;
   ranges: Record<string, NumberRange>;

@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import type { RuleNodes } from "@/lib/api/firewall-family";
 import { buildRuleOps } from "@/lib/api/firewall-rule-save-ops";
-import { controlOf, RULE_TABS, shownNodes, tabNodes, tabOfNode, withPendingChips } from "./firewall-rule-form";
+import { controlOf, RULE_TABS, shownNodes, splitDuration, tabNodes, tabOfNode, withPendingChips } from "./firewall-rule-form";
 
 const read = (path: string) => readFileSync(path, "utf8");
 const POLICIES = "src/app/firewall/policies/page.tsx";
@@ -84,6 +84,15 @@ describe("the rule form", () => {
     assert.deepEqual(withPendingChips({ "source geoip country-code": ["us"] }, { "source geoip asn": "64500" }), {
       "source geoip asn": ["64500"],
     });
+  });
+
+  it("edits a timeout as a number and a unit", () => {
+    const caps = { values: {}, ranges: {} } as Parameters<typeof controlOf>[1];
+    for (const side of ["source", "destination"]) {
+      assert.equal(controlOf(`add-address-to-group ${side}-address timeout`, caps), "duration");
+    }
+    assert.deepEqual(splitDuration("30m"), { amount: "30", unit: "m" });
+    assert.deepEqual(splitDuration(""), { amount: "", unit: "" });
   });
 
   it("shows a leaf only with the choice it belongs to", () => {
@@ -193,6 +202,7 @@ describe("their catalogs", () => {
       range: ["field", "max", "min", "value"],
       rangeOrSpan: ["field", "max", "min", "value"],
       limitRateFormat: ["field", "max", "min", "value"],
+      timeoutFormat: ["field", "max", "min", "value"],
       synproxyProtocol: ["protocols"],
       portNeedsProtocol: ["protocols"],
       tcpFlagsNeedTcp: ["protocols"],

@@ -308,7 +308,7 @@ REFUSED = [
     ("set_rule_source_geoip_asn", ["0", "4294967295"]),
     ("set_rule_source_group_address", ["", "!", "a b", "it's"]),
     ("set_rule_add_address_to_group_src_group", ["!SEEN", ""]),
-    ("set_rule_add_address_to_group_src_timeout", ["60", "0s", "5w", "1d2h", ""]),
+    ("set_rule_add_address_to_group_src_timeout", ["60", "0s", "5w", "1d2h", "", "s", "05m", "100000000s", "100000000m", "5124096h", "213504d"]),
     ("set_rule_inbound_interface_name", ["", "!", "eth 0"]),
     ("set_rule_protocol", ["TCP", "!6", "256", "ethernet", "", "ipv6-icmp", "!all"]),
     ("set_rule_tcp_flags", ["", "not", "syn ack", "not not", "bogus", "not bogus", "not not syn"]),
@@ -459,3 +459,10 @@ def test_a_stored_value_the_set_check_refuses_can_be_deleted(op):
 def test_a_refusal_says_what_the_leaf_takes(op, value, text):
     with pytest.raises(ValueError, match=re.escape(text)):
         getattr(FirewallFamilyBatchBuilder("1.5"), op)("LAN", 10, value, True)
+
+
+@pytest.mark.parametrize("value", ["1s", "99999999s", "99999999m", "5124095h", "213503d"])
+def test_the_longest_timeouts_the_labs_commit_pass(value):
+    builder = FirewallFamilyBatchBuilder("1.4")
+    builder.set_rule_add_address_to_group_src_timeout("LAN", 10, value, True)
+    assert builder.get_operations()[0]["path"][-1] == value

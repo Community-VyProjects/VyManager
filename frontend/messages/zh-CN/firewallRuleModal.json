@@ -132,7 +132,7 @@
     "dateFormat": "{field}：{value} 不是日期（YYYY-MM-DD）",
     "timeFormat": "{field}：{value} 不是时间（hh:mm 或 hh:mm:ss）",
     "limitRateFormat": "{field}：{value} 不是每单位时间 {min} 到 {max} 之间的整数",
-    "timeoutFormat": "{field}：{value} 不是带单个单位的数字，例如 30s、5m、1h 或 1d",
+    "timeoutFormat": "{field}：{value} 不是 {min} 到 {max} 之间并带单个单位的数字，例如 30s、5m、1h 或 1d",
     "macFormat": "{field}：{value} 不是 MAC 地址",
     "addressFormat": "{field}：{value} 不是此 IP 版本的地址、网络或范围（a-b）",
     "addressMaskFormat": "{field}：{value} 不是此 IP 版本的地址",

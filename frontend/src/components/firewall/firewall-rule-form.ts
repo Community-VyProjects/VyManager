@@ -169,6 +169,12 @@ export function controlOf(node: string, caps: FirewallCapabilitiesResponse): Nod
   return node in caps.ranges ? "number" : "text";
 }
 
+/** A stored timeout (`30m`) as its number and unit. */
+export function splitDuration(value: string): { amount: string; unit: string } {
+  const amount = value.replace(/[a-z]*$/, "");
+  return { amount, unit: value.slice(amount.length) };
+}
+
 /** Leaves whose value takes a leading `!`, shown as an Invert checkbox. */
 export function takesNegation(node: string): boolean {
   return (

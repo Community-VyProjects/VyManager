@@ -53,7 +53,7 @@ const caps = (family: "ipv4" | "ipv6" = "ipv4") =>
     gre_protocols: ["gre", "47"],
     limit_rate_count: { min: 1, max: 4294967295 },
     limit_rate_units: ["second", "minute"],
-    timeout_units: ["s", "m", "h", "d"],
+    timeout_ranges: { s: { min: 1, max: 99999999 }, d: { min: 1, max: 213503 }, h: { min: 1, max: 5124095 } },
     values: {},
     ranges: { dscp: { min: 0, max: 63 }, mark: NUMBER, queue: NUMBER, "tcp mss": { min: 1, max: 16384 }, "recent count": { min: 1, max: 255 } },
     span_nodes: ["dscp", "mark", "queue", "tcp mss"],
@@ -208,6 +208,18 @@ describe("ruleProblem", () => {
       [{ description: ["it's"] }, "descriptionQuote description"],
     ];
     for (const [draft, expected] of cases) assert.equal(problem(draft), expected, JSON.stringify(draft));
+  });
+
+  it("names the bounds and the protocols to pick from", () => {
+    const params = (draft: RuleNodes) => ruleProblem({ action: ["accept"], ...draft }, null, OFFERED, caps())?.params;
+    const timeout = (value: string) =>
+      params({ "add-address-to-group source-address address-group": ["S"], "add-address-to-group source-address timeout": [value] });
+    assert.deepEqual(timeout("213504d"), { value: "213504d", min: 1, max: 213503 });
+    assert.deepEqual(timeout("5w"), { value: "5w", min: 1, max: 99999999 });
+    assert.equal(timeout("213503d"), undefined);
+    assert.deepEqual(params({ "limit rate": ["0/second"] }), { value: "0/second", min: 1, max: 4294967295 });
+    assert.deepEqual(params({ "icmp type": ["8"], protocol: ["tcp"] }), { protocols: "icmp" });
+    assert.deepEqual(params({ "gre version": ["gre"] }), { protocols: "gre" });
   });
 
   it("does not check a stored value again", () => {

@@ -28,6 +28,7 @@ import {
   controlOf,
   RULE_TABS,
   shownNodes,
+  splitDuration,
   takesNegation,
   withNegation,
   type RuleTab,
@@ -204,7 +205,11 @@ export function FirewallRuleForm({
           id={id(node)}
           inputMode="numeric"
           value={amount}
-          onChange={(e) => setText(node, e.target.value && `${e.target.value}${separator}${unit}`)}
+          onChange={(e) => {
+            // Any other character would read back as part of the unit.
+            const digits = e.target.value.replace(/\D/g, "");
+            setText(node, digits && `${digits}${separator}${unit}`);
+          }}
           disabled={disabled}
           className="flex-1 font-mono"
         />
@@ -315,8 +320,8 @@ export function FirewallRuleForm({
         return amountField(node, amount, unit, capabilities.limit_rate_units, "/");
       }
       case "duration": {
-        const [, amount, unit] = nodeValue(draft, node).match(/^(.*?)([a-z]*)$/) ?? [];
-        return amountField(node, amount, unit, capabilities.timeout_units, "");
+        const { amount, unit } = splitDuration(nodeValue(draft, node));
+        return amountField(node, amount, unit, Object.keys(capabilities.timeout_ranges), "");
       }
       case "countries":
         return (

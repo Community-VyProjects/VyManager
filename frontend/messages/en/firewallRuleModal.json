@@ -132,7 +132,7 @@
     "dateFormat": "{field}: {value} is not a date (YYYY-MM-DD)",
     "timeFormat": "{field}: {value} is not a time (hh:mm or hh:mm:ss)",
     "limitRateFormat": "{field}: {value} is not a whole number from {min} to {max} per unit of time",
-    "timeoutFormat": "{field}: {value} is not a number with one unit, such as 30s, 5m, 1h or 1d",
+    "timeoutFormat": "{field}: {value} is not a number from {min} to {max} with one unit, such as 30s, 5m, 1h or 1d",
     "macFormat": "{field}: {value} is not a MAC address",
     "addressFormat": "{field}: {value} is not an address, network or range (a-b) of this IP version",
     "addressMaskFormat": "{field}: {value} is not an address of this IP version",

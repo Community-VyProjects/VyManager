@@ -138,7 +138,14 @@ WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", 
 # Packets per unit in ``limit rate <n>/<unit>``; the commit refuses 0.
 LIMIT_RATE_COUNT = {"min": 1, "max": 4294967295}
 LIMIT_RATE_UNITS = ("second", "minute", "hour", "day")
-TIMEOUT_UNITS = ("s", "m", "h", "d")
+# Bounds of ``<n>`` in ``timeout <n><unit>``, by unit. Set takes any digits; at commit nft
+# takes at most eight, and the kernel at most 18446744073 seconds (both labs).
+TIMEOUT_RANGES: Mapping[str, Mapping[str, int]] = {
+    "s": {"min": 1, "max": 99999999},
+    "m": {"min": 1, "max": 99999999},
+    "h": {"min": 1, "max": 5124095},
+    "d": {"min": 1, "max": 213503},
+}
 
 # Country codes of the ``geoip country-code`` validator, the same on both labs.
 COUNTRY_CODES = tuple(

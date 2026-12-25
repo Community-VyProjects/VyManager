@@ -23,7 +23,7 @@ from vyos_mappers.firewall.family import (
     SPAN_NODES,
     STATES,
     TCP_FLAGS,
-    TIMEOUT_UNITS,
+    TIMEOUT_RANGES,
     WEEKDAYS,
     FirewallFamilyMapper,
 )
@@ -212,8 +212,11 @@ class FirewallFamilyBatchBuilder(BatchBuilder):
         return value
 
     def _timeout(self, value: str) -> str:
-        if not re.fullmatch(rf"[1-9]\d{{0,8}}[{''.join(TIMEOUT_UNITS)}]", value, re.ASCII):
-            raise ValueError(f"timeout must be a number and one of the units {', '.join(TIMEOUT_UNITS)}, such as 30m")
+        """A number and one unit (``30m``), in the unit's own bounds."""
+        bounds = TIMEOUT_RANGES.get(value[-1:])
+        if bounds is None:
+            raise ValueError(f"timeout must be a number and one of the units {', '.join(TIMEOUT_RANGES)}, such as 30m")
+        number(f"timeout in {value[-1]}", value[:-1], bounds)
         return value
 
     def _weekdays(self, value: str) -> str:
@@ -1551,7 +1554,7 @@ class FirewallFamilyBatchBuilder(BatchBuilder):
             "weekdays": list(WEEKDAYS),
             "limit_rate_count": LIMIT_RATE_COUNT,
             "limit_rate_units": list(LIMIT_RATE_UNITS),
-            "timeout_units": list(TIMEOUT_UNITS),
+            "timeout_ranges": TIMEOUT_RANGES,
             "values": {node: list(values) for node, values in mapper.rule_values().items()},
             "ranges": {node: dict(bounds) for node, bounds in mapper.ranges().items()},
             "span_nodes": list(SPAN_NODES),

@@ -306,6 +306,11 @@ export interface RuleProblem extends SaveIssue<RuleProblemKey> {
   node: string;
 }
 
+/** Bounds of a timeout's number: its unit's, or the first unit's when it names none. */
+function timeoutRange(value: string, caps: Caps): NumberRange {
+  return caps.timeout_ranges[value.slice(-1)] ?? Object.values(caps.timeout_ranges)[0];
+}
+
 /** What each free-text leaf takes, by the end of its node name. */
 function textProblem(node: string, value: string, caps: Caps): RuleProblemKey | null {
   const check = (ok: boolean, problem: RuleProblemKey) => (ok ? null : problem);
@@ -332,7 +337,10 @@ function textProblem(node: string, value: string, caps: Caps): RuleProblemKey | 
       return check(isLimitRate(value, caps.limit_rate_count, caps.limit_rate_units), "limitRateFormat");
     case "add-address-to-group source-address timeout":
     case "add-address-to-group destination-address timeout":
-      return check(new RegExp(`^[1-9]\\d{0,8}[${caps.timeout_units.join("")}]$`).test(value), "timeoutFormat");
+      return check(
+        value.slice(-1) in caps.timeout_ranges && isNumberIn(value.slice(0, -1), timeoutRange(value, caps)),
+        "timeoutFormat",
+      );
     default:
       return null;
   }
@@ -373,7 +381,9 @@ export function ruleProblem(
       }
       const text = textProblem(node, item, caps);
       if (text) {
-        return problem(text, node, { value: item, ...(text === "limitRateFormat" ? caps.limit_rate_count : {}) });
+        const bounds =
+          text === "limitRateFormat" ? caps.limit_rate_count : text === "timeoutFormat" ? timeoutRange(item, caps) : {};
+        return problem(text, node, { value: item, ...bounds });
       }
     }
   }
