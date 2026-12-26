@@ -12,7 +12,7 @@ from fastapi import Request, HTTPException
 from typing import Any, Dict, Optional, Sequence
 
 import candidate_state
-from middleware.session import active_instance
+from middleware.session import active_instance, uses_api_token
 from org_scope import org_id_from_state, request_scoped_conn
 from rbac_permissions import is_admin as _is_admin
 from rbac_permissions import (
@@ -47,6 +47,19 @@ def reject_read_only_token(
     """403 if this request was authenticated with a read-only API token."""
     if is_read_only_token(request):
         raise HTTPException(status_code=403, detail=detail)
+
+
+def reject_api_token(request: Request) -> None:
+    """403 for an API token on a route that is about the browser's connection to an instance.
+
+    A token client has no such connection: it names its instance in each request, and must
+    not make, move or end the one its owner's browser holds.
+    """
+    if uses_api_token(request):
+        raise HTTPException(
+            status_code=403,
+            detail="An API token has no instance connection. Name the instance in the X-VyOS-Instance-Id header of each request.",
+        )
 
 
 async def require_permission(

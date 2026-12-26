@@ -7,7 +7,7 @@ ADMIN only.
 import os
 
 from fastapi import Depends, APIRouter, HTTPException, Request
-from org_scope import assert_row_in_acting_org, org_conn_admin
+from org_scope import assert_row_in_acting_org, org_conn_admin, request_scoped_conn
 import revocation_bus
 from pydantic import BaseModel, Field, EmailStr
 from typing import List, Dict, Optional
@@ -157,7 +157,7 @@ class AssignmentResponse(BaseModel):
 # ============================================================================
 
 @router.get("/my-permissions", response_model=MyPermissionsResponse)
-async def get_my_permissions(request: Request, conn: asyncpg.Connection = Depends(org_conn_admin)):
+async def get_my_permissions(request: Request):
     """
     Get the current user's permissions for their active instance.
 
@@ -169,13 +169,17 @@ async def get_my_permissions(request: Request, conn: asyncpg.Connection = Depend
     if not user:
         raise HTTPException(status_code=401, detail="Not authenticated")
 
-    # The instance and the levels the permission checks of this request go by.
+    # The instance and the levels the permission checks of this request go by. Without an
+    # instance nothing is read: there is no organization to read in either, and a member of
+    # several would be asked to name one.
     instance = active_instance(request)
     if not instance:
         return MyPermissionsResponse(has_active_session=False, permissions={})
 
     instance_id = instance["id"]
-    permissions = await instance_permissions(request, conn, instance)
+    # The connection the checks use, scoped to the instance's organization.
+    async with request_scoped_conn(request) as conn:
+        permissions = await instance_permissions(request, conn, instance)
 
     # Convert enum values to strings for JSON serialization
     permissions_dict = {

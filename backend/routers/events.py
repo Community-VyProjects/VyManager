@@ -23,7 +23,7 @@ from fastapi_permissions import has_permission, require_read_permission
 from middleware.session import active_instance, still_acts_on, uses_api_token
 from org_scope import org_id_from_state, request_scoped_conn
 from rbac_permissions import FeatureGroup, PermissionLevel, check_permission
-from stream_auth import fail_closed
+from stream_auth import RecheckClock, fail_closed
 import revocation_bus
 from events.event_manager import (
     event_manager,
@@ -46,7 +46,7 @@ POLL_INTERVAL = 10  # seconds
 
 
 # ============================================================================
-# Session helpers
+# Access rechecks and who is watching
 # ============================================================================
 
 async def configuration_read_allowed(conn, request: Request, user_id: str, instance_id: str) -> bool:
@@ -130,10 +130,6 @@ async def banner_events(request: Request):
     instance_id = instance["id"]
     user_id = request.state.user["id"]
     by_token = uses_api_token(request)
-    queue = event_manager.subscribe(instance_id)
-    revocations = revocation_bus.subscribe()
-    if by_token:
-        _token_streams[instance_id] += 1
 
     async def _access_revoked() -> bool:
         """Re-check the user still has read access on this instance."""
@@ -144,6 +140,15 @@ async def banner_events(request: Request):
         return await banner_access_revoked(check)
 
     async def event_stream():
+        # Subscribed when the body starts, not when the handler returns: a client that
+        # leaves before the first frame never runs this generator, and would leave the
+        # subscription and the count behind for the poller. The first frame is the whole
+        # state, so nothing emitted before this point is missed.
+        queue = event_manager.subscribe(instance_id)
+        revocations = revocation_bus.subscribe()
+        if by_token:
+            _token_streams[instance_id] += 1
+        clock = RecheckClock()
         try:
             # Send initial state immediately on connect
             initial = await _gather_banner_state(request)
@@ -151,11 +156,11 @@ async def banner_events(request: Request):
 
             while True:
                 # Wake on a banner event, a revocation notification, or the
-                # keepalive timeout — whichever comes first.
+                # recheck deadline — whichever comes first.
                 get_event = asyncio.ensure_future(queue.get())
                 get_revoke = asyncio.ensure_future(revocations.get())
                 done, pending = await asyncio.wait(
-                    {get_event, get_revoke}, timeout=30,
+                    {get_event, get_revoke}, timeout=clock.remaining(),
                     return_when=asyncio.FIRST_COMPLETED)
                 for fut in pending:
                     fut.cancel()
@@ -166,18 +171,17 @@ async def banner_events(request: Request):
                             payload, user_id=user_id, instance_id=instance_id):
                         if await _access_revoked():
                             break
-                    continue
-
-                if get_event in done:
+                elif get_event in done:
                     yield f"data: {get_event.result()}\n\n"
-                    continue
 
-                # Timeout: the poll-tick floor re-checks access even if no
-                # notification arrived (a stream must never hold a transaction
-                # open between ticks).
-                if await _access_revoked():
-                    break
-                yield ": keepalive\n\n"
+                # The deadline re-checks access even if no notification arrived, and
+                # however many events did (a stream must never hold a transaction
+                # open between checks).
+                if clock.due():
+                    if await _access_revoked():
+                        break
+                    if not done:
+                        yield ": keepalive\n\n"
         except asyncio.CancelledError:
             pass  # Client disconnected; finally unsubscribes.
         finally:
@@ -211,7 +215,7 @@ def _format_sse(event_type: str, data: Any) -> str:
 
 async def _gather_banner_state(request: Request) -> Dict[str, Any]:
     """Collect current config_diff, commit_confirm, and power_status for an instance."""
-    instance_id = request.state.instance["id"]
+    instance_id = active_instance(request)["id"]
 
     config_diff = await _get_config_diff_state(request)
     cc_status = _get_commit_confirm_state(instance_id)
@@ -249,7 +253,7 @@ async def _get_config_diff_state(request: Request) -> Dict[str, Any]:
     """Get config diff state without going through the HTTP endpoint."""
     try:
         service = get_live_vyos_service(request)
-        return await _config_diff_for(request.state.instance["id"], service, during_a_write="known")
+        return await _config_diff_for(active_instance(request)["id"], service, during_a_write="known")
     except Exception:
         logger.exception("Failed to get config diff for SSE")
         return _no_config_changes()
@@ -271,7 +275,7 @@ async def _get_power_status_state(request: Request) -> Dict[str, Any]:
             return {"scheduled": False}
         status = await get_scheduled_power_status(
             lambda: request_scoped_conn(request),
-            request.state.instance["id"],
+            active_instance(request)["id"],
             lambda: get_live_vyos_service(request),
         )
         return status.model_dump(mode="json")

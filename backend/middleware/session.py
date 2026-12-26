@@ -73,23 +73,57 @@ def uses_api_token(request: Request) -> bool:
     return getattr(request.state, "auth_method", None) == "api_token"
 
 
-async def still_acts_on(conn, request: Request, user_id: str, instance_id: str) -> bool:
+def session_row_is_of_this_login(stored_token: Optional[str], request) -> bool:
+    """Whether an ``active_sessions`` row was made by the login this request carries.
+
+    A row made by another login of the same user (a sign-in on a new device) is not this
+    browser's connection. A row or a request without a token is taken as it is.
+    """
+    cookie_token = get_session_cookie(request)
+    current = verify_session_cookie(cookie_token) if cookie_token else None
+    return not (stored_token and current and stored_token != current)
+
+
+async def _token_is_live(conn, request) -> bool:
+    """Whether the API token this request signed in with is still neither revoked nor expired."""
+    token_id = getattr(request.state, "api_token_id", None)
+    if not token_id:
+        return False
+    live = await conn.fetchval(
+        """
+        SELECT 1 FROM api_tokens
+        WHERE id = $1 AND "revokedAt" IS NULL
+          AND ("expiresAt" IS NULL OR "expiresAt" > (NOW() AT TIME ZONE 'UTC'))
+        """,
+        token_id,
+    )
+    return live is not None
+
+
+async def still_acts_on(conn, request, user_id: str, instance_id: str) -> bool:
     """Whether the request would still be given this instance: for a stream that outlives its first answer.
 
-    The same two rules as the middleware. A browser session holds the instance while its
-    ``active_sessions`` row does; a token client while the user's grants reach the
-    instance and the token's own limits allow it.
+    The rules the middleware and the sign-in go by, asked again. For both kinds of client
+    the user's grants must still reach the instance (``granted_instance``, with the role
+    read again). A browser must also still be connected to it by this login; a token
+    client's token must still allow the instance and be neither revoked nor expired.
+    ``request`` is the stream's own request or WebSocket.
     """
+    role = await conn.fetchval("SELECT role FROM users WHERE id = $1", user_id)
+    granted = await granted_instance(conn, user_id, role, instance_id)
+    if granted is None:
+        return False
     if uses_api_token(request):
-        role = await conn.fetchval("SELECT role FROM users WHERE id = $1", user_id)
-        row = await granted_instance(conn, user_id, role, instance_id)
-        return row is not None and token_allows_instance(request, row["instance_id"], row["site_id"])
+        return (
+            token_allows_instance(request, granted["instance_id"], granted["site_id"])
+            and await _token_is_live(conn, request)
+        )
     row = await conn.fetchrow(
-        'SELECT 1 FROM active_sessions WHERE "userId" = $1 AND "instanceId" = $2',
+        'SELECT "sessionToken" FROM active_sessions WHERE "userId" = $1 AND "instanceId" = $2',
         user_id,
         instance_id,
     )
-    return row is not None
+    return row is not None and session_row_is_of_this_login(row["sessionToken"], request)
 
 
 # The columns of an instance a VyOS service is built from (``service_instance``), on the ``instances`` table as ``i``.
@@ -190,8 +224,8 @@ class SessionMiddleware(BaseHTTPMiddleware):
     2. Loads instance details from database
     3. Injects instance info into request.state
 
-    Protected routes can then access request.state.instance to know
-    which VyOS device the user is currently managing.
+    Protected routes then read it with ``active_instance(request)`` to know
+    which VyOS device the request is for.
     """
 
     # Endpoints that should NOT update activity timestamp
@@ -208,9 +242,6 @@ class SessionMiddleware(BaseHTTPMiddleware):
 
     async def _resolve_cookie_instance(self, conn, request: Request, path: str, user_id: str, user_site_role):
         """Resolve the user's single active instance from active_sessions (browser cookie flow)."""
-        cookie_token = get_session_cookie(request)
-        current_session_token = verify_session_cookie(cookie_token) if cookie_token else None
-
         # Site ADMINs don't need user_instance_roles entries - they get ADMIN role automatically
         if user_site_role == "ADMIN":
             session = await conn.fetchrow(
@@ -252,8 +283,7 @@ class SessionMiddleware(BaseHTTPMiddleware):
         # If the active session belongs to a different auth session (login from a
         # new device), clear it so the user must reconnect to an instance.
         if session:
-            stored_session_token = session.get("session_token")
-            if stored_session_token and current_session_token and stored_session_token != current_session_token:
+            if not session_row_is_of_this_login(session.get("session_token"), request):
                 await conn.execute('DELETE FROM active_sessions WHERE "userId" = $1', user_id)
                 return None
 

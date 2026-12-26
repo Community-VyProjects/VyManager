@@ -24,14 +24,14 @@ import json
 import os
 from vyos_service import certificate_refused
 from session_vyos_service import instance_service, mark_changed, retire_marked
-from middleware.session import SERVICE_SELECT, service_instance
+from middleware.session import granted_instance, service_instance, uses_api_token
 from utils import api_cert
 from utils.ssh import forget_replaced_router_pin
 from session_cookie import get_session_cookie, verify_session_cookie
 import appliance_mode
 import commit_confirm_state
 import device_keys
-from fastapi_permissions import reject_read_only_token, require_super_admin
+from fastapi_permissions import reject_api_token, reject_read_only_token, require_super_admin
 from managed_instance import UNCHANGED, managed_instance, write_ssh_key
 from rbac_permissions import is_super_admin
 from backup_crypto import (
@@ -291,6 +291,11 @@ async def get_current_session(request: Request, conn: asyncpg.Connection = Depen
     user = request.state.user
     user_id = user["id"]
 
+    # A token client has no connection: it names its instance in each request. The row
+    # of its owner's browser is not its own, so it is told there is none.
+    if uses_api_token(request):
+        return None
+
     # Get database pool from app state
     try:
         # Get active session with instance and site details
@@ -348,6 +353,7 @@ async def connect_to_instance(request: Request, body: ConnectRequest):
     if not hasattr(request.state, "user") or not request.state.user:
         raise HTTPException(status_code=401, detail="Not authenticated")
 
+    reject_api_token(request)
     user = request.state.user
     user_id = user["id"]
     instance_id = body.instance_id
@@ -359,43 +365,13 @@ async def connect_to_instance(request: Request, body: ConnectRequest):
         # connection idle-in-transaction.
         row_read = device_keys.read_time()
         async with org_unit_of_work(request) as conn:
-            # Check if user is site-level ADMIN
+            # A site ADMIN reaches any instance; anyone else needs a grant on it or on
+            # its site: the same lookup a token client's instance goes through.
             user_site_role = await conn.fetchval(
-                """
-                SELECT role FROM users WHERE id = $1
-                """,
-                user_id
+                "SELECT role FROM users WHERE id = $1",
+                user_id,
             )
-
-            # Site ADMIN users can access any instance
-            # Other users need explicit instance-level permissions
-            if user_site_role == "ADMIN":
-                # ADMIN can access any instance - no instance role check needed
-                instance = await conn.fetchrow(
-                    f"""
-                    SELECT {SERVICE_SELECT}, s.name as site_name, s."orgId" as org_id
-                    FROM instances i
-                    JOIN sites s ON i."siteId" = s.id
-                    WHERE i.id = $1
-                    """,
-                    instance_id,
-                )
-            else:
-                # VIEWER users need explicit instance-level role assignment
-                instance = await conn.fetchrow(
-                    f"""
-                    SELECT {SERVICE_SELECT}, s.name as site_name, s."orgId" as org_id
-                    FROM instances i
-                    JOIN sites s ON i."siteId" = s.id
-                    JOIN user_instance_roles uir
-                        ON (uir."instanceId" = i.id OR uir."siteId" = i."siteId")
-                        AND uir."userId" = $1
-                    WHERE i.id = $2
-                    LIMIT 1
-                    """,
-                    user_id,
-                    instance_id,
-                )
+            instance = await granted_instance(conn, user_id, user_site_role, instance_id)
 
         if not instance:
             raise HTTPException(
@@ -526,6 +502,7 @@ async def disconnect_from_instance(request: Request, conn: asyncpg.Connection = 
     if not hasattr(request.state, "user") or not request.state.user:
         raise HTTPException(status_code=401, detail="Not authenticated")
 
+    reject_api_token(request)
     user = request.state.user
     user_id = user["id"]
 

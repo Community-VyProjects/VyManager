@@ -28,7 +28,7 @@ from fastapi import APIRouter, HTTPException, Request, WebSocket, WebSocketDisco
 from pydantic import BaseModel
 
 from fastapi_permissions import require_read_permission
-from middleware.session import active_instance
+from middleware.session import active_instance, still_acts_on
 from org_scope import request_scoped_conn, ws_conn, ws_org_conn
 from rbac_permissions import FeatureGroup, PermissionLevel, check_permission
 from session_cookie import verify_session_cookie
@@ -479,37 +479,33 @@ async def websocket_console(websocket: WebSocket):
 
                             return
 
-                        active = await conn.fetchrow(
-                            """
-                            SELECT "instanceId"
-                            FROM active_sessions
-                            WHERE "userId" = $1
-                            """,
-                            user_id,
-                        )
-
-                        if not active:
-                            logger.warning(
-                                "Console: active instance removed for user %s",
-                                user_id,
-                            )
-
-                            await _safe_send(websocket, {
-                                "type": "disconnected",
-                                "reason": "Active instance removed",
-                            })
-
-                            return
-
+                    # On a connection scoped to the instance's organization: still
+                    # connected to this instance, by this login and with a grant that
+                    # reaches it (the rule every stream is held to), then the permission.
                     async with ws_org_conn(
                             websocket, user_id, instance_id) as conn:
-                        still_allowed = await check_permission(
+                        still_connected = await still_acts_on(
+                            conn, websocket, user_id, instance_id)
+                        still_allowed = still_connected and await check_permission(
                             conn,
                             user_id,
                             instance_id,
                             FeatureGroup.SSH_CONSOLE,
                             PermissionLevel.WRITE,
                         )
+
+                    if not still_connected:
+                        logger.warning(
+                            "Console: active instance removed for user %s",
+                            user_id,
+                        )
+
+                        await _safe_send(websocket, {
+                            "type": "disconnected",
+                            "reason": "Active instance removed",
+                        })
+
+                        return
 
                     if not still_allowed:
                         logger.warning(

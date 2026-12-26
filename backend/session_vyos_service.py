@@ -10,6 +10,7 @@ import time
 from typing import Callable, Dict, Iterable, List, Optional, Set, Tuple
 
 from fastapi import Request, HTTPException
+from middleware.session import active_instance, uses_api_token
 from utils import api_cert
 from vyos_service import VyOSService, VyOSDeviceConfig, VyOSDeviceRegistry, settings_changed
 import appliance_mode
@@ -59,7 +60,7 @@ def require_session_instance(request: Request) -> dict:
     longer the row's settings, or whose settings cannot be served yet (see
     ``_admit``): the row's router is noted from neither.
     """
-    instance = getattr(request.state, "instance", None)
+    instance = active_instance(request)
     if not instance:
         raise HTTPException(
             status_code=400,
@@ -102,7 +103,7 @@ def _staged_feature(request: Request) -> Optional[str]:
     url = getattr(request, "url", None)
     if url is None:
         return None  # not an HTTP request (a background caller with a request-like object)
-    if getattr(request.state, "auth_method", None) == "api_token":
+    if uses_api_token(request):
         if request.headers.get(STAGE_HEADER) != "1":
             return None
     parts = [part for part in url.path.split("/") if part]

@@ -312,6 +312,7 @@ def test_dashboard_stream_ends_when_session_check_raises(monkeypatch):
     monkeypatch.setattr("routers.show.asyncio.wait_for", timeout_now)
     monkeypatch.setattr("routers.show.request_scoped_conn", lambda request: Connection())
     monkeypatch.setattr("routers.show.still_acts_on", boom)
+    monkeypatch.setattr("routers.show.RecheckClock", _DueClock)
 
     async def scenario():
         response = await dashboard_stream(Request(), interest=[])
@@ -381,6 +382,7 @@ def test_banner_stream_ends_when_recheck_raises(monkeypatch):
     monkeypatch.setattr("routers.events.revocation_bus.subscribe", lambda: asyncio.Queue())
     monkeypatch.setattr("routers.events.revocation_bus.unsubscribe", lambda queue: None)
     monkeypatch.setattr("routers.events.asyncio.wait", timeout_wait)
+    monkeypatch.setattr("routers.events.RecheckClock", _DueClock)
     monkeypatch.setattr("routers.events.request_scoped_conn", lambda request: Connection())
     monkeypatch.setattr("routers.events.configuration_read_allowed", boom)
 
@@ -475,3 +477,131 @@ def test_banner_stream_ends_on_matching_revocation(monkeypatch):
     body = _run(scenario())
     assert "banner_state" in body
     assert ": keepalive" not in body
+
+
+class _DueClock:
+    """A recheck clock whose deadline has always come."""
+
+    def remaining(self):
+        return 0.0
+
+    def due(self):
+        return True
+
+
+def test_the_recheck_clock_comes_due_on_a_fixed_deadline_however_often_it_is_asked():
+    from stream_auth import RECHECK_EVERY, RecheckClock
+
+    now = [100.0]
+    clock = RecheckClock(now=lambda: now[0])
+    assert (RECHECK_EVERY, clock.remaining(), clock.due()) == (30.0, 30.0, False)
+    now[0] = 129.9
+    assert clock.due() is False and round(clock.remaining(), 1) == 0.1
+    now[0] = 131.0
+    assert clock.remaining() == 0.0
+    assert clock.due() is True
+    # Due once: the next deadline starts from the recheck.
+    assert (clock.due(), clock.remaining()) == (False, 30.0)
+
+
+def _busy_stream_clock():
+    """Not due for the first two waits, due from the third: a stream that sends without a pause."""
+    asked = {"n": 0}
+
+    class Clock:
+        def remaining(self):
+            return 30.0
+
+        def due(self):
+            asked["n"] += 1
+            return asked["n"] >= 3
+
+    return Clock
+
+
+def test_a_dashboard_that_keeps_sending_is_still_rechecked(monkeypatch):
+    """The broadcaster sends every few seconds: a recheck that waited for 30 quiet seconds never ran."""
+    from routers.show import dashboard_stream
+
+    class Broadcaster:
+        def subscribe(self, interests):
+            queue = asyncio.Queue()
+            for _ in range(50):
+                queue.put_nowait({"type": "interface-counters", "data": {}})
+            return queue
+
+        def unsubscribe(self, queue):
+            return None
+
+    class Request:
+        state = SimpleNamespace(user={"id": "user"})
+
+        async def is_disconnected(self):
+            return False
+
+    async def allow(*args, **kwargs):
+        return True
+
+    rechecks = []
+
+    async def closed(request, user_id, instance_id):
+        rechecks.append((user_id, instance_id))
+        return True
+
+    monkeypatch.setattr("routers.show.get_live_vyos_service", lambda request: SimpleNamespace(config=SimpleNamespace(instance_id="inst")))
+    monkeypatch.setattr("routers.show.has_permission", allow)
+    monkeypatch.setattr("routers.show.firewall_statistics_access", lambda request: _three(False))
+    monkeypatch.setattr("routers.show._get_broadcaster", lambda service: Broadcaster())
+    monkeypatch.setattr("routers.show.RecheckClock", _busy_stream_clock())
+    monkeypatch.setattr("routers.show.dashboard_session_closed", closed)
+
+    async def scenario():
+        response = await dashboard_stream(Request(), interest=[])
+        return [chunk async for chunk in response.body_iterator]
+
+    chunks = _run(scenario())
+    assert rechecks == [("user", "inst")]
+    # Connected, then the two events sent before the deadline; the third wait ended in the recheck.
+    assert len(chunks) == 3
+
+
+async def _three(value):
+    return value, value, value
+
+
+def test_a_banner_that_keeps_sending_is_still_rechecked(monkeypatch):
+    """Commit-confirm sends a countdown every poll: the recheck must not wait for the stream to fall quiet."""
+    from routers import events
+    from routers.events import banner_events
+
+    queue = asyncio.Queue()
+    for n in range(50):
+        queue.put_nowait(f"event-{n}")
+
+    async def allow(*args, **kwargs):
+        return None
+
+    async def empty_state(request):
+        return {}
+
+    rechecks = []
+
+    async def revoked(check):
+        rechecks.append(1)
+        return True
+
+    monkeypatch.setattr(events, "require_read_permission", allow)
+    monkeypatch.setattr(events, "_gather_banner_state", empty_state)
+    monkeypatch.setattr(events.event_manager, "subscribe", lambda instance_id: queue)
+    monkeypatch.setattr(events.event_manager, "unsubscribe", lambda instance_id, queue: None)
+    monkeypatch.setattr(events, "RecheckClock", _busy_stream_clock())
+    monkeypatch.setattr(events, "banner_access_revoked", revoked)
+
+    async def scenario():
+        request = SimpleNamespace(state=SimpleNamespace(user={"id": "user"}, instance={"id": "inst"}))
+        response = await banner_events(request)
+        return [chunk async for chunk in response.body_iterator]
+
+    chunks = _run(scenario())
+    assert rechecks == [1]
+    assert [chunk.strip() for chunk in chunks[1:]] == ["data: event-0", "data: event-1", "data: event-2"]
