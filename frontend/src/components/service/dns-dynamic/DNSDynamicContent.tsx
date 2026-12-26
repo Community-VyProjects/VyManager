@@ -23,7 +23,6 @@ import {
   Loader2,
   Globe,
 } from "lucide-react";
-import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import {
@@ -39,6 +38,7 @@ import { DNSDynamicGlobalModal } from "./DNSDynamicGlobalModal";
 import { DNSDynamicEntryModal } from "./DNSDynamicEntryModal";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
+import { PageLoading } from "@/components/layout/PageStates";
 
 /** What the page confirm deletes: one entry by name, or the whole service. */
 type ConfirmSubject = { kind: "entry"; name: string } | { kind: "service" };
@@ -204,11 +204,7 @@ export function DNSDynamicContent() {
   };
 
   if (loading) {
-    return (
-      <div className="flex items-center justify-center h-full">
-        <LoadingSpinner />
-      </div>
-    );
+    return <PageLoading />;
   }
 
   if (!config || !capabilities) {

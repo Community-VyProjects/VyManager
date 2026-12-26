@@ -15,7 +15,6 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Globe, RefreshCw, Plus, Pencil, Trash2, Settings2, Server, Network, Database } from "lucide-react";
-import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import {
   dnsForwardingService,
@@ -35,6 +34,7 @@ import { DNSForwardingZoneCacheModal } from "./DNSForwardingZoneCacheModal";
 import { PageConfirmDialog } from "@/components/ui/page-confirm-dialog";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
+import { PageLoading } from "@/components/layout/PageStates";
 
 type DeleteKind = "nameServer" | "domain" | "zone" | "zoneCache";
 
@@ -166,11 +166,7 @@ export function DNSForwardingContent() {
   };
 
   if (loading) {
-    return (
-      <div className="flex items-center justify-center h-full">
-        <LoadingSpinner />
-      </div>
-    );
+    return <PageLoading />;
   }
 
   if (!config || !caps) {

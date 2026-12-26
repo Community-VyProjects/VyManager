@@ -6,7 +6,6 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { RefreshCw, Pencil, RefreshCwOff, Key, CheckCircle2, Trash2, AlertTriangle } from "lucide-react";
-import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { PageConfirmDialog } from "@/components/ui/page-confirm-dialog";
 import {
   configSyncService,
@@ -18,6 +17,7 @@ import type { ApiError } from "@/lib/types/api";
 import { ConfigSyncModal } from "./ConfigSyncModal";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
+import { PageLoading } from "@/components/layout/PageStates";
 
 export function ConfigSyncContent() {
   const t = useTranslations("configSync");
@@ -80,11 +80,7 @@ export function ConfigSyncContent() {
   };
 
   if (loading) {
-    return (
-      <div className="flex items-center justify-center h-full">
-        <LoadingSpinner />
-      </div>
-    );
+    return <PageLoading />;
   }
 
   if (!config || !capabilities || !ranges) {

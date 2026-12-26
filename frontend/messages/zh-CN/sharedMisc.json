@@ -8,8 +8,7 @@
   "noInstance": {
     "title": "未连接 VyOS 实例",
     "message": "访问此页面前需要先连接到 VyOS 实例。请在站点管理中选择一个实例。",
-    "unreachable": "无法访问此路由器。请检查 API 后重试。",
-    "connect": "连接到实例"
+    "unreachable": "无法访问此路由器。请检查 API 后重试。"
   },
   "interfaceForm": {
     "createTitle": "创建新接口",

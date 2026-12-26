@@ -20,7 +20,6 @@ import { useSession } from "@/lib/auth-client";
 import { signOutFully } from "@/lib/logout";
 import { useSessionStore } from "@/store/session-store";
 import { usePermissions } from "@/hooks/usePermissions";
-import { FeatureGroup } from "@/lib/api/user-management";
 import { ThemeSelector } from "@/components/ui/theme-selector";
 import { LanguageSelector } from "@/components/ui/language-selector";
 import { SearchCommand } from "@/components/search/SearchCommand";
@@ -28,6 +27,7 @@ import { BugReportModal } from "@/components/bug-report/BugReportModal";
 
 import { getSidebarNavigation, type NavItem, type NavChild } from "@/lib/navigation";
 import { useNavTitle } from "@/i18n/nav-title";
+import { pageFeatures } from "@/lib/page-features";
 
 /** The parent menus that hold the page shown. */
 function activeParents(pathname: string, appliance: boolean): string[] {
@@ -99,8 +99,9 @@ export function Sidebar() {
    * Filter navigation items based on user permissions.
    * Only shows items if:
    * 1. No permission required, OR
-   * 2. User has READ access to the required feature
-   * 3. Special case: Unicast Protocols shows if user has any routing protocol permission
+   * 2. User has READ access to a feature that opens the entry's page (`pageFeatures`: the entry's
+   *    own feature, or any one of several for an entry listed in PAGE_FEATURES), the same list
+   *    the page's read gate goes by
    */
   const filterNavigation = (items: NavItem[]): NavItem[] => {
     return items.map((item) => {
@@ -110,96 +111,8 @@ export function Sidebar() {
           // If no permission required, always show
           if (!child.requiredPermission) return true;
 
-          // Special case for Unicast Protocols: show if user has UNICAST_PROTOCOLS
-          // OR any individual routing protocol permission
-          if (child.requiredPermission === FeatureGroup.UNICAST_PROTOCOLS) {
-            return canRead(FeatureGroup.UNICAST_PROTOCOLS) ||
-                   canRead(FeatureGroup.BGP) ||
-                   canRead(FeatureGroup.OSPF) ||
-                   canRead(FeatureGroup.OSPFV3) ||
-                   canRead(FeatureGroup.ISIS) ||
-                   canRead(FeatureGroup.OPENFABRIC) ||
-                   canRead(FeatureGroup.RIP) ||
-                   canRead(FeatureGroup.RIPNG) ||
-                   canRead(FeatureGroup.BABEL);
-          }
-
-          // Special case for Static & Failover: show if user has STATIC_ROUTES OR FAILOVER
-          if (child.requiredPermission === FeatureGroup.STATIC_ROUTES) {
-            return canRead(FeatureGroup.STATIC_ROUTES) || canRead(FeatureGroup.FAILOVER);
-          }
-
-          // Special case for Routing Infrastructure: show if user has ROUTING_INFRASTRUCTURE
-          // OR any individual infrastructure component permission
-          if (child.requiredPermission === FeatureGroup.ROUTING_INFRASTRUCTURE) {
-            return canRead(FeatureGroup.ROUTING_INFRASTRUCTURE) ||
-                   canRead(FeatureGroup.BFD) ||
-                   canRead(FeatureGroup.MPLS) ||
-                   canRead(FeatureGroup.SEGMENT_ROUTING) ||
-                   canRead(FeatureGroup.NHRP) ||
-                   canRead(FeatureGroup.RPKI);
-          }
-
-          // Special case for Multicast: show if user has MULTICAST
-          // OR any individual multicast protocol permission
-          if (child.requiredPermission === FeatureGroup.MULTICAST) {
-            return canRead(FeatureGroup.MULTICAST) ||
-                   canRead(FeatureGroup.IGMP_PROXY) ||
-                   canRead(FeatureGroup.PIM) ||
-                   canRead(FeatureGroup.PIM6);
-          }
-
-          // Special cases for Firewall sub-features: show if user has FIREWALL OR the specific permission
-          if (child.requiredPermission === FeatureGroup.FIREWALL_POLICIES) {
-            return canRead(FeatureGroup.FIREWALL) || canRead(FeatureGroup.FIREWALL_POLICIES);
-          }
-          if (child.requiredPermission === FeatureGroup.FIREWALL_BRIDGE) {
-            return canRead(FeatureGroup.FIREWALL) || canRead(FeatureGroup.FIREWALL_BRIDGE);
-          }
-          if (child.requiredPermission === FeatureGroup.FIREWALL_GROUPS) {
-            return canRead(FeatureGroup.FIREWALL) || canRead(FeatureGroup.FIREWALL_GROUPS);
-          }
-          if (child.requiredPermission === FeatureGroup.FIREWALL_ZONES) {
-            return canRead(FeatureGroup.FIREWALL) || canRead(FeatureGroup.FIREWALL_ZONES);
-          }
-          if (child.requiredPermission === FeatureGroup.FIREWALL_GLOBAL_OPTIONS) {
-            return canRead(FeatureGroup.FIREWALL) || canRead(FeatureGroup.FIREWALL_GLOBAL_OPTIONS);
-          }
-          if (child.requiredPermission === FeatureGroup.FIREWALL_FLOWTABLES) {
-            return canRead(FeatureGroup.FIREWALL) || canRead(FeatureGroup.FIREWALL_FLOWTABLES);
-          }
-
-          // Special cases for Routing Policies: show if user has ROUTING_POLICIES OR the specific permission
-          if (child.requiredPermission === FeatureGroup.ACCESS_LIST) {
-            return canRead(FeatureGroup.ROUTING_POLICIES) || canRead(FeatureGroup.ACCESS_LIST);
-          }
-          if (child.requiredPermission === FeatureGroup.PREFIX_LIST) {
-            return canRead(FeatureGroup.ROUTING_POLICIES) || canRead(FeatureGroup.PREFIX_LIST);
-          }
-          if (child.requiredPermission === FeatureGroup.ROUTE_POLICY) {
-            return canRead(FeatureGroup.ROUTING_POLICIES) || canRead(FeatureGroup.ROUTE_POLICY);
-          }
-          if (child.requiredPermission === FeatureGroup.ROUTE_MAP) {
-            return canRead(FeatureGroup.ROUTING_POLICIES) || canRead(FeatureGroup.ROUTE_MAP);
-          }
-          if (child.requiredPermission === FeatureGroup.LOCAL_ROUTE) {
-            return canRead(FeatureGroup.ROUTING_POLICIES) || canRead(FeatureGroup.LOCAL_ROUTE);
-          }
-          if (child.requiredPermission === FeatureGroup.BGP_AS_PATH) {
-            return canRead(FeatureGroup.ROUTING_POLICIES) || canRead(FeatureGroup.BGP_AS_PATH);
-          }
-          if (child.requiredPermission === FeatureGroup.BGP_COMMUNITY) {
-            return canRead(FeatureGroup.ROUTING_POLICIES) || canRead(FeatureGroup.BGP_COMMUNITY);
-          }
-          if (child.requiredPermission === FeatureGroup.BGP_EXTENDED_COMMUNITY) {
-            return canRead(FeatureGroup.ROUTING_POLICIES) || canRead(FeatureGroup.BGP_EXTENDED_COMMUNITY);
-          }
-          if (child.requiredPermission === FeatureGroup.BGP_LARGE_COMMUNITY) {
-            return canRead(FeatureGroup.ROUTING_POLICIES) || canRead(FeatureGroup.BGP_LARGE_COMMUNITY);
-          }
-
-          // If permission required, check if user has READ access
-          return canRead(child.requiredPermission);
+          // The features that open the entry's page: its own, or any one of several.
+          return pageFeatures(child.requiredPermission).some(canRead);
         });
 
         // If all children are filtered out, hide the parent
@@ -211,7 +124,7 @@ export function Sidebar() {
       }
 
       // For items without children, check permission requirement
-      if (item.requiredPermission && !canRead(item.requiredPermission)) {
+      if (item.requiredPermission && !pageFeatures(item.requiredPermission).some(canRead)) {
         return null;
       }
 

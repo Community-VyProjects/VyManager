@@ -1,6 +1,8 @@
 "use client";
 
 import { AppLayout } from "@/components/layout/AppLayout";
+import { ReadGate } from "@/components/layout/ReadGate";
+import { useNavTitle } from "@/i18n/nav-title";
 import { Card, CardContent } from "@/components/ui/card";
 import { Table, TableBody, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
@@ -40,9 +42,7 @@ import { prefixListService } from "@/lib/api/prefix-list";
 import { bgpService } from "@/lib/api/bgp";
 import { vrfService } from "@/lib/api/vrf";
 import { FeatureGroup } from "@/lib/api/user-management";
-import { usePermissions } from "@/hooks/usePermissions";
 import { cn } from "@/lib/utils";
-import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { CreateRouteMapModal } from "@/components/policies/CreateRouteMapModal";
 import { EditRouteMapModal } from "@/components/policies/EditRouteMapModal";
 import { RouteMapRuleModal } from "@/components/policies/RouteMapRuleModal";
@@ -54,6 +54,7 @@ import {
   routeMapSetOverviewBadges,
 } from "@/components/policies/route-map-overview";
 import { NO_PICKERS, type RouteMapPickers } from "@/components/policies/route-map-rule-form";
+import { PageLoading } from "@/components/layout/PageStates";
 
 type ModalKind = "createMap" | "editMap" | "createRule" | "editRule";
 
@@ -77,13 +78,11 @@ interface PendingReorder {
 
 type PickerLists = Omit<RouteMapPickers, "routeMaps">;
 
-export default function RouteMapPage() {
+function RouteMapScreen({ hasWrite }: { hasWrite: boolean }) {
   const t = useTranslations("routeMap");
   const tr = useTranslations("routeMapRuleModal");
   const tc = useTranslations("common");
   const badgeText = useOverviewBadgeText();
-  const { canWrite } = usePermissions();
-  const hasWrite = canWrite(FeatureGroup.ROUTE_MAP);
 
   const [routeMaps, setRouteMaps] = useState<RouteMap[]>([]);
   const [capabilities, setCapabilities] = useState<RouteMapCapabilities | null>(null);
@@ -393,9 +392,7 @@ export default function RouteMapPage() {
   if (loading) {
     return (
       <AppLayout>
-        <div className="flex items-center justify-center h-full">
-          <LoadingSpinner />
-        </div>
+        <PageLoading />
       </AppLayout>
     );
   }
@@ -709,5 +706,14 @@ export default function RouteMapPage() {
         />
       )}
     </AppLayout>
+  );
+}
+
+export default function RouteMapPage() {
+  const navTitle = useNavTitle();
+  return (
+    <ReadGate feature={FeatureGroup.ROUTE_MAP} page={navTitle("Route Map")}>
+      {({ hasWrite }) => <RouteMapScreen hasWrite={hasWrite} />}
+    </ReadGate>
   );
 }

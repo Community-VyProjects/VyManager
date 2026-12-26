@@ -7,7 +7,6 @@
     "bouncePeersFailed": "Failed to bounce peers",
     "resetRaDone": "Reset all remote-access sessions.",
     "resetSessionsFailed": "Failed to reset sessions",
-    "loadingConfig": "Loading IPSec configuration...",
     "subtitle": "Manage site-to-site and remote access IPSec tunnels",
     "na": "N/A",
     "ikeGroup": "IKE Group",
@@ -123,8 +122,6 @@
       "empty": "No profiles configured"
     },
     "title": "IPSec VPN",
-    "accessDenied": "Access Denied",
-    "noPermission": "You do not have permission to view IPSec configuration.",
     "editRow": "Edit {name}",
     "deleteRow": "Delete {name}",
     "seconds": "{value}s"

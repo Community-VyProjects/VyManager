@@ -4,7 +4,6 @@
     "title": "System Settings",
     "subtitle": "Manage VyOS system configuration — hostname, users, syslog, conntrack, and more.",
     "readOnly": "You have read-only access to system settings.",
-    "loading": "Loading system configuration…",
     "tabs": {
       "general": "General",
       "users": "Users & Login",

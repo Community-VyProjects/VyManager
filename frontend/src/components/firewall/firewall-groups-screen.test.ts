@@ -93,7 +93,6 @@ function writerBlocks(source: string): [number, number][] {
 /** Every write a reader could reach. */
 function writeProblems(source: string): string[] {
   const problems: string[] = [];
-  if (!source.includes("const hasWrite = canWrite(FeatureGroup.FIREWALL_GROUPS);")) problems.push("hasWrite");
   for (const opener of ["openModal", "openConfirm"]) {
     if (!new RegExp(`const ${opener} = \\([^)]*\\) => \\{\\n\\s*if \\(!hasWrite\\) return;`).test(source)) problems.push(opener);
   }
@@ -117,10 +116,7 @@ describe("the firewall groups page permissions", () => {
     mutants.forEach((mutant, i) => assert.notDeepEqual(writeProblems(mutant), [], `mutant ${i}`));
   });
 
-  it("read only for a reader, and hold the write buttons while the page re-reads", () => {
-    assert.match(page, /if \(permissionsLoading \|\| !hasRead\) return;\n\s*void loadData\(\);/);
-    const denied = page.indexOf("if (!hasRead && !permissionsLoading) {");
-    assert.ok(denied > 0 && denied < page.indexOf("if (loading || permissionsLoading) {"));
+  it("hold the write buttons while the page re-reads", () => {
     for (const click of ["openModal(null)", "openModal(group)", "openConfirm(group)", "void reload()"]) {
       assert.match(page, new RegExp(`onClick=\\{\\(\\) => ${escaped(click)}\\}\\s*disabled=\\{refreshing\\}`), click);
     }

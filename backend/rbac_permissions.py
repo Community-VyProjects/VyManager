@@ -6,10 +6,13 @@ Helper functions for checking user permissions based on the simplified RBAC syst
 Permission Resolution:
 1. Get all user's roles for the instance (from user_instance_roles table)
 2. For each role, determine permissions:
-   - Built-in roles (ADMIN, OPERATOR, VIEWER): Use predefined permissions
-   - Custom roles: Look up permissions in feature_permissions table
+   - ADMIN on the instance: WRITE on every VyOS feature of it
+   - Any other role: the rows of user_feature_permissions for that grant
 3. Combine permissions (WRITE > READ > NONE)
-4. Apply special rules (e.g., WRITE on CONFIGURATION requires READ on all features)
+4. Apply special rules (WRITE on CONFIGURATION implies READ on the features a save shows)
+5. Pass each parent feature's permission, granted or implied, on to its children
+A site ADMIN holds WRITE on every feature and skips 1-5; so does an organization ADMIN or OWNER
+of the instance's organization while organization enforcement is on.
 """
 
 from contextlib import asynccontextmanager
@@ -688,16 +691,23 @@ async def get_user_permissions(
 
     Uses new two-tier RBAC:
     - Site ADMIN (users.role = 'ADMIN'): Full WRITE access to all features on all instances
+    - Organization ADMIN or OWNER of the instance's organization, while organization
+      enforcement is on: the same
     - Instance ADMIN role: Full WRITE access to all VyOS features on this instance
     - Instance OPERATOR/VIEWER: Check user_feature_permissions for granular access
+
+    Every grant that reaches the instance (its own and its site's) is merged feature
+    by feature, the higher level winning. What follows from the merged grants is then
+    derived (`_apply_derived_permissions`): the READ that CONFIGURATION WRITE implies,
+    and each parent feature's level on its children.
 
     Args:
         db_pool: Database connection pool, or an org-scoped connection
         user_id: User ID
         instance_id: Instance ID
-        org_id: Acting organization. Accepted and threaded through so
-            callers can pass it today; resolution stays org-agnostic until
-            org enforcement turns on (single-org semantics).
+        org_id: Acting organization. Accepted so callers can pass it, and not
+            read: under organization enforcement the organization is the
+            instance's own, looked up from the instance.
 
     Returns:
         Dictionary mapping feature groups to permission levels
@@ -737,117 +747,9 @@ async def get_user_permissions(
                 full_access = True
 
         if full_access:
-            all_features = [
-                FeatureGroup.FIREWALL,
-                FeatureGroup.FIREWALL_GROUPS,
-                FeatureGroup.FIREWALL_POLICIES,
-                FeatureGroup.FIREWALL_ZONES,
-                FeatureGroup.FIREWALL_GLOBAL_OPTIONS,
-                FeatureGroup.FIREWALL_BRIDGE,
-                FeatureGroup.FIREWALL_FLOWTABLES,
-                FeatureGroup.NETWORK,
-                FeatureGroup.NAT,
-                FeatureGroup.NAT64,
-                FeatureGroup.NAT66,
-                FeatureGroup.SERVICE,
-                FeatureGroup.BROADCAST_RELAY,
-                FeatureGroup.CONFIG_SYNC,
-                FeatureGroup.CONNTRACK_SYNC,
-                FeatureGroup.CONSOLE_SERVER,
-                FeatureGroup.DHCP_RELAY,
-                FeatureGroup.DHCPV6_RELAY,
-                FeatureGroup.DHCPV6_SERVER,
-                FeatureGroup.DNS_FORWARDING,
-                FeatureGroup.DNS_DYNAMIC,
-                FeatureGroup.WEBPROXY,
-                FeatureGroup.EVENT_HANDLER,
-                FeatureGroup.HTTPS,
-                FeatureGroup.IPOE_SERVER,
-                FeatureGroup.LLDP,
-                FeatureGroup.NDP_PROXY,
-                FeatureGroup.NTP,
-                FeatureGroup.ROUTER_ADVERT,
-                FeatureGroup.SALT_MINION,
-                FeatureGroup.SERVICE_MONITORING,
-                FeatureGroup.SLA,
-                FeatureGroup.SNMP,
-                FeatureGroup.SSH,
-                FeatureGroup.SURICATA,
-                FeatureGroup.TFTP_SERVER,
-                FeatureGroup.QOS,
-                FeatureGroup.DHCP,
-                FeatureGroup.INTERFACES,
-                FeatureGroup.VRF,
-                FeatureGroup.LOAD_BALANCING,
-                FeatureGroup.VPN,
-                FeatureGroup.IPSEC,
-                FeatureGroup.WIREGUARD,
-                FeatureGroup.L2TP,
-                FeatureGroup.OPENVPN,
-                FeatureGroup.PPPOE,
-                FeatureGroup.SSTPC,
-                FeatureGroup.PKI,
-                FeatureGroup.VXLAN,
-                FeatureGroup.BONDING,
-                FeatureGroup.BRIDGE,
-                FeatureGroup.DUMMY,
-                FeatureGroup.ETHERNET,
-                FeatureGroup.VLAN,
-                FeatureGroup.GENEVE,
-                FeatureGroup.INPUT_IFACE,
-                FeatureGroup.LOOPBACK,
-                FeatureGroup.MACSEC,
-                FeatureGroup.PSEUDO_ETHERNET,
-                FeatureGroup.VIRTUAL_ETHERNET,
-                FeatureGroup.VPP,
-                FeatureGroup.VTI,
-                FeatureGroup.WIRELESS,
-                FeatureGroup.WWAN,
-                FeatureGroup.ROUTING,
-                FeatureGroup.UNICAST_PROTOCOLS,
-                FeatureGroup.BGP,
-                FeatureGroup.OSPF,
-                FeatureGroup.OSPFV3,
-                FeatureGroup.ISIS,
-                FeatureGroup.OPENFABRIC,
-                FeatureGroup.RIP,
-                FeatureGroup.RIPNG,
-                FeatureGroup.BABEL,
-                FeatureGroup.STATIC_ROUTES,
-                FeatureGroup.FAILOVER,
-                FeatureGroup.ROUTING_INFRASTRUCTURE,
-                FeatureGroup.BFD,
-                FeatureGroup.MPLS,
-                FeatureGroup.SEGMENT_ROUTING,
-                FeatureGroup.NHRP,
-                FeatureGroup.RPKI,
-                FeatureGroup.TRAFFIC_ENGINEERING,
-                FeatureGroup.ROUTING_POLICIES,
-                FeatureGroup.ACCESS_LIST,
-                FeatureGroup.PREFIX_LIST,
-                FeatureGroup.ROUTE_POLICY,
-                FeatureGroup.ROUTE_MAP,
-                FeatureGroup.LOCAL_ROUTE,
-                FeatureGroup.BGP_AS_PATH,
-                FeatureGroup.BGP_COMMUNITY,
-                FeatureGroup.BGP_EXTENDED_COMMUNITY,
-                FeatureGroup.BGP_LARGE_COMMUNITY,
-                FeatureGroup.MULTICAST,
-                FeatureGroup.IGMP_PROXY,
-                FeatureGroup.PIM,
-                FeatureGroup.PIM6,
-                FeatureGroup.HIGH_AVAILABILITY,
-                FeatureGroup.CONTAINER,
-                FeatureGroup.SYSTEM,
-                FeatureGroup.POWER,
-                FeatureGroup.CONFIGURATION,
-                FeatureGroup.MONITORING,
-                FeatureGroup.SSH_CONSOLE,
-                FeatureGroup.DASHBOARD,
-                FeatureGroup.SITES_INSTANCES,
-                FeatureGroup.USER_MANAGEMENT,
-            ]
-            for feature in all_features:
+            # Every feature there is: a hand-kept list here once left one out, and its routes
+            # then refused an organization admin the menu had let in.
+            for feature in FeatureGroup:
                 permissions[feature] = PermissionLevel.WRITE
             return permissions
 
@@ -877,11 +779,7 @@ async def get_user_permissions(
                 conn, grant["role"], grant["assignment_id"], permissions
             )
 
-    # Apply backward compatibility: Parent permissions grant child permissions
-    _apply_parent_child_permissions(permissions)
-
-    # Apply special rules
-    _apply_special_rules(permissions)
+    _apply_derived_permissions(permissions)
 
     return permissions
 
@@ -1023,6 +921,20 @@ def _merge_permissions(
             target[feature] = level
 
 
+def _apply_derived_permissions(permissions: Dict[FeatureGroup, PermissionLevel]) -> None:
+    """
+    Apply the permissions that follow from the granted ones.
+
+    The special rules run first: what they grant on a parent feature (the READ
+    that CONFIGURATION WRITE implies on FIREWALL, ROUTING_POLICIES and
+    INTERFACES) then reaches that parent's children like any other parent grant.
+
+    Modifies permissions in place.
+    """
+    _apply_special_rules(permissions)
+    _apply_parent_child_permissions(permissions)
+
+
 def _apply_parent_child_permissions(permissions: Dict[FeatureGroup, PermissionLevel]) -> None:
     """
     Apply parent-child permission inheritance.
@@ -1033,14 +945,18 @@ def _apply_parent_child_permissions(permissions: Dict[FeatureGroup, PermissionLe
     Parent-Child relationships:
     - FIREWALL → FIREWALL_GROUPS, FIREWALL_POLICIES, FIREWALL_ZONES,
                  FIREWALL_GLOBAL_OPTIONS, FIREWALL_BRIDGE, FIREWALL_FLOWTABLES
-    - NETWORK → INTERFACES, DHCP, VRF, LOAD_BALANCING, NAT
-    - VPN → IPSEC, WIREGUARD
+    - NETWORK → INTERFACES, DHCP, VRF, LOAD_BALANCING, NAT, NAT64, NAT66
+    - INTERFACES → every interface type but WireGuard and OpenVPN, which are under VPN (see the list below)
+    - VPN → every VPN feature (see the list below)
+    - SERVICE → every service feature (see the list below)
     - ROUTING → UNICAST_PROTOCOLS
     - UNICAST_PROTOCOLS → BGP, OSPF, OSPFv3, ISIS, OPENFABRIC, RIP, RIPng, BABEL
     - ROUTING_INFRASTRUCTURE → BFD, MPLS, SEGMENT_ROUTING, NHRP, RPKI, TRAFFIC_ENGINEERING
     - ROUTING_POLICIES → ACCESS_LIST, PREFIX_LIST, ROUTE_POLICY, ROUTE_MAP, LOCAL_ROUTE,
                          BGP_AS_PATH, BGP_COMMUNITY, BGP_EXTENDED_COMMUNITY, BGP_LARGE_COMMUNITY
     - MULTICAST → IGMP_PROXY, PIM, PIM6
+
+    Runs after the special rules, so a READ they imply on a parent reaches its children.
 
     Modifies permissions in place.
     """
@@ -1227,12 +1143,15 @@ def _apply_special_rules(permissions: Dict[FeatureGroup, PermissionLevel]) -> No
     Apply special permission rules.
 
     Rules:
-    1. WRITE on CONFIGURATION requires READ on all VyOS features
-       (You need to see what you're saving)
+    1. WRITE on CONFIGURATION implies READ on FIREWALL, NAT, DHCP, INTERFACES,
+       STATIC_ROUTES, ROUTING_POLICIES and SYSTEM (you need to see what you're
+       saving). Three of those are parents; their children get the READ from
+       the inheritance, which therefore runs after these rules
+       (`_apply_derived_permissions`).
 
     Modifies permissions in place.
     """
-    # Rule 1: WRITE on CONFIGURATION requires READ on all VyOS features
+    # Rule 1: WRITE on CONFIGURATION implies READ on the features a save shows
     if permissions.get(FeatureGroup.CONFIGURATION) == PermissionLevel.WRITE:
         vyos_features = [
             FeatureGroup.FIREWALL,

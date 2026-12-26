@@ -43,8 +43,8 @@ def test_an_app_built_that_way_has_no_telemetry_whatever_the_environment(monkeyp
 
 
 def test_an_app_built_with_fastapi_defaults_answers_with_the_pinned_opentelemetry_api():
-    # The reason for the pin: on opentelemetry-api 1.46.0 this request raises a TypeError,
-    # and the tests build their apps this way.
+    # The two pinned versions must work together: on FastAPI 0.162 with opentelemetry-api
+    # 1.46.0 this request raised a TypeError, and the tests build their apps this way.
     built = FastAPI()
 
     @built.get("/x")

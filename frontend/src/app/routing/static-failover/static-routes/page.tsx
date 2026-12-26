@@ -46,7 +46,6 @@ import {
 } from "@/lib/api/static-routes";
 import { cn } from "@/lib/utils";
 import { staticRouteFamilyFromSearch, staticRouteTabFromSearch } from "@/lib/query-tabs";
-import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { StaticRouteModal } from "@/components/routing/StaticRouteModal";
@@ -59,8 +58,10 @@ import { StaticRouteMapModal } from "@/components/routing/StaticRouteMapModal";
 import { staticRouteDeleteAction } from "@/components/routing/static-route-actions";
 import type { NeighborProxyFields, NeighborProxyKind, RouteFamily } from "@/lib/api/static-routes-save-ops";
 import { caughtMessage } from "@/lib/api-error";
-import { usePermissions } from "@/hooks/usePermissions";
+import { ReadGate } from "@/components/layout/ReadGate";
+import { useNavTitle } from "@/i18n/nav-title";
 import { FeatureGroup } from "@/lib/api/user-management";
+import { PageLoading } from "@/components/layout/PageStates";
 
 /** A delete the page confirms; the accordion hands up its table and table-route deletes. */
 type ConfirmSubject =
@@ -70,13 +71,11 @@ type ConfirmSubject =
   | { kind: "proxy"; proxyKind: NeighborProxyKind; address: string }
   | RoutingTableDeleteSubject;
 
-function StaticRoutesPageInner() {
+function StaticRoutesScreen({ hasWrite }: { hasWrite: boolean }) {
   const t = useTranslations("staticRoutes");
   const tr = useTranslations("routingExtras");
   const tc = useTranslations("common");
   const searchParams = useSearchParams();
-  const { canWrite } = usePermissions();
-  const hasWrite = canWrite(FeatureGroup.STATIC_ROUTES);
   const [config, setConfig] = useState<StaticRoutesConfig | null>(null);
   const [capabilities, setCapabilities] = useState<StaticRoutesCapabilities | null>(null);
   const [loading, setLoading] = useState(true);
@@ -296,11 +295,7 @@ function StaticRoutesPageInner() {
   const totalNeighborProxies = (config?.neighbor_proxy?.arp_entries?.length || 0) + (config?.neighbor_proxy?.nd_entries?.length || 0);
 
   if (loading) {
-    return (
-      <div className="flex items-center justify-center h-full">
-        <LoadingSpinner />
-      </div>
-    );
+    return <PageLoading />;
   }
 
   if (error) {
@@ -1198,6 +1193,15 @@ function StaticRoutesPageInner() {
         action={confirmSubject && pageConfirm(confirmSubject)}
       />
     </>
+  );
+}
+
+function StaticRoutesPageInner() {
+  const navTitle = useNavTitle();
+  return (
+    <ReadGate feature={FeatureGroup.STATIC_ROUTES} page={navTitle("Static & Failover")}>
+      {({ hasWrite }) => <StaticRoutesScreen hasWrite={hasWrite} />}
+    </ReadGate>
   );
 }
 

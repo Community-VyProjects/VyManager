@@ -3,13 +3,16 @@
 import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { AppLayout } from "@/components/layout/AppLayout";
+import { ReadGate } from "@/components/layout/ReadGate";
+import { useNavTitle } from "@/i18n/nav-title";
+import { FeatureGroup } from "@/lib/api/user-management";
 import { RebootModal } from "@/components/system/RebootModal";
 import { PoweroffModal } from "@/components/system/PoweroffModal";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Power, PowerOff, Settings as SettingsIcon } from "lucide-react";
 
-export default function SettingsPage() {
+function SettingsScreen() {
   const t = useTranslations("settings");
   const [rebootModalOpen, setRebootModalOpen] = useState(false);
   const [poweroffModalOpen, setPoweroffModalOpen] = useState(false);
@@ -103,5 +106,15 @@ export default function SettingsPage() {
         onSuccess={handlePoweroffSuccess}
       />
     </AppLayout>
+  );
+}
+
+// The page holds the router's power actions, which the backend keeps under the POWER feature.
+export default function SettingsPage() {
+  const navTitle = useNavTitle();
+  return (
+    <ReadGate feature={FeatureGroup.POWER} page={navTitle("Settings")}>
+      <SettingsScreen />
+    </ReadGate>
   );
 }

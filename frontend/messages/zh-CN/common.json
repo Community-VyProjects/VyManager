@@ -1,4 +1,6 @@
 {
+  "accessDenied": "拒绝访问",
+  "noReadPermission": "你没有查看“{page}”的权限。",
   "actions": "操作",
   "add": "添加",
   "cancel": "取消",
