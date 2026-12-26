@@ -33,7 +33,7 @@ class IPSecBatchBuilder(BatchBuilder):
 
     def _versioned_path(self, node: str, method: str, *args: str) -> list:
         mapper = self.mappers[self.mapper_key]
-        mapper._require_node(node)
+        mapper.require_node(node)
         return getattr(mapper, method)(*args)
 
     # ========================================================================
