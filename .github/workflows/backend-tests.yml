@@ -8,11 +8,9 @@ name: Backend Tests
 # treated as a failure.
 
 on:
+  # No paths filter: the tests read files all over the repository (backend
+  # sources, the installer, compose files, docs), so any change can break them.
   pull_request:
-    paths:
-      - 'backend/**'
-      - 'frontend/prisma/**'
-      - '.github/workflows/backend-tests.yml'
   push:
     branches:
       - beta

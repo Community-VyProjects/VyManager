@@ -6,7 +6,7 @@ sidebar_position: 2
 
 # Tests
 
-A pull request runs the backend suite when it changes `backend/`, and the frontend suite when it changes `frontend/`. Run the side you changed before you push.
+Every pull request runs both suites. Each one also reads the other side's source files, so run both before you push.
 
 ## Backend
 

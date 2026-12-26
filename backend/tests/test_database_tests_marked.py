@@ -10,6 +10,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from tests import database_tests
 from tests.database_tests import (
     READS_DATABASE_URL,
     TESTS,
@@ -32,9 +33,45 @@ def test_a_module_that_reads_the_database_url_uses_the_database():
 
 
 def test_a_module_that_imports_one_uses_the_database_too():
-    """as_actor comes from test_candidate_state.py, which reads the variable."""
+    # `from tests.test_candidate_state import as_actor`: that module reads the variable.
     assert uses_database(TESTS / "test_config_revisions.py")
+    # `from tests import test_staged_save as staged_save`, which imports test_candidate_state.
+    assert uses_database(TESTS / "test_appliance_access.py")
     assert not uses_database(TESTS / "test_nat_builder_paths.py")
+
+
+def _write(folder: Path, name: str, text: str) -> Path:
+    path = folder / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+    return path
+
+
+def test_every_form_of_import_is_followed(tmp_path, monkeypatch):
+    monkeypatch.setattr(database_tests, "TESTS", tmp_path)
+    _write(tmp_path, "reader.py", f'import os\nURL = os.environ.get("{VARIABLE}")\n')
+    _write(tmp_path, "pkg/__init__.py", "")
+    _write(tmp_path, "pkg/deep.py", "from tests import reader\n")
+    _write(tmp_path, "plain.py", "import os\nfrom tests import nothing_here\n")
+    forms = {
+        "from_module": "from tests.reader import URL\n",
+        "from_package": "from tests import reader as r\n",
+        "import_dotted": "import tests.reader\n",
+        "submodule_of_package": "from tests.pkg import deep\n",
+        "relative": "from . import reader\n",
+        "relative_module": "from .reader import URL\n",
+        "inside_a_function": "def f():\n    from tests import reader\n",
+    }
+    for name, text in forms.items():
+        assert database_tests._reads_database_url(_write(tmp_path, f"test_{name}.py", text)), name
+    assert not database_tests._reads_database_url(_write(tmp_path, "test_none.py", "from tests import plain\nimport json\n"))
+
+
+def test_modules_that_import_each_other_do_not_loop(tmp_path, monkeypatch):
+    monkeypatch.setattr(database_tests, "TESTS", tmp_path)
+    first = _write(tmp_path, "test_first.py", "from tests import test_second\n")
+    _write(tmp_path, "test_second.py", "from tests import test_first\n")
+    assert not database_tests._reads_database_url(first)
 
 
 def test_only_a_module_the_scan_reaches_reads_the_variable():

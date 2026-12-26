@@ -31,7 +31,6 @@ const eslintConfig = defineConfig([
   {
     files: ["src/**/*.tsx"],
     ignores: [
-      "src/**/*.test.tsx",
       // Not imported anywhere (kept for reference); translate them if they get used again.
       "src/components/routing/ViewRoutingTableModal.tsx",
       "src/components/routing/DeleteRoutingTableModal.tsx",

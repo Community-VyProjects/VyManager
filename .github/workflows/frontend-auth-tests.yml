@@ -1,14 +1,9 @@
 name: Frontend auth tests
 
 on:
+  # No paths filter: the tests read files all over the repository (backend
+  # sources, the installer, compose files, docs), so any change can break them.
   pull_request:
-    paths:
-      - 'frontend/**'
-      - 'backend/vyos_builders/bfd/**'
-      - 'backend/router_access.py'
-      - 'backend/router_setup.py'
-      - 'backend/wan_access.py'
-      - '.github/workflows/frontend-auth-tests.yml'
   push:
     branches:
       - beta
