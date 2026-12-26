@@ -9,7 +9,7 @@
  */
 
 import { isIPAddress, isIPPrefix } from "../validators/ip-address";
-import { inRange } from "../validators/number-range";
+import { inRange, wholeText } from "../validators/number-range";
 import { PORT_RANGE } from "../validators/port-multi";
 
 export interface SuricataMember {
@@ -103,9 +103,10 @@ const SERVICE_NAME = /^(?=[a-z0-9-]*[a-z])[a-z0-9][a-z0-9-]*$/;
 // Control characters and line separators the mapper refuses in a log file name.
 const LOG_FILENAME_CONTROL = /[\x00-\x1f\x7f-\x9f\u2028\u2029]/;
 
-/** The port a run of digits names, or null outside the port range. The device takes leading zeros (080 is port 80). */
+/** The port a run of digits names, or null outside the port range. The device takes any leading zeros (080 is port 80). */
 function portNumber(digits: string): number | null {
-  return inRange(digits, PORT_RANGE) ? Number(digits) : null;
+  const port = wholeText(digits);
+  return inRange(port, PORT_RANGE) ? Number(port) : null;
 }
 
 function member(value: string, exclude = false): SuricataMember {

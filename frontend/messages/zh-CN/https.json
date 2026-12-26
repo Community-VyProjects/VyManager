@@ -8,7 +8,6 @@
     "notConfigured": "尚未配置 HTTPS 服务",
     "notConfiguredHelp": "配置 HTTPS 管理接口以启用安全访问。",
     "network": "网络",
-    "port": "端口",
     "withDefault": "{value}（默认）",
     "listenAddresses": "监听地址",
     "allDefault": "全部（默认）",
@@ -32,10 +31,6 @@
       "keyIdComma": "API 密钥 ID 不能包含逗号。",
       "keySecretMasked": "请输入密钥本身，而不是掩码。",
       "keyIncomplete": "请同时输入密钥 ID 和密钥，或将两者都清空。",
-      "portRange": "端口必须在 {min} 到 {max} 之间。",
-      "bodySizeRange": "请求体大小限制必须在 {min} 到 {max} MB 之间。",
-      "expirationRange": "JWT 令牌有效期必须在 {min} 到 {max} 秒之间。",
-      "secretLengthRange": "JWT 密钥长度必须在 {min} 到 {max} 字节之间。",
       "configurationFailed": "配置失败"
     },
     "description": "配置 HTTPS 管理接口、证书和 API 访问。",
@@ -47,7 +42,6 @@
     "allowedClientPlaceholder": "例如 10.0.0.0/8",
     "bodySizeLimitMb": "请求体大小限制 (MB)",
     "redirectHttp": "将 HTTP 重定向到 HTTPS",
-    "loadPkiFailed": "加载 PKI 证书失败",
     "keyId": "密钥 ID",
     "secretKey": "密钥",
     "addNewKey": "添加新密钥",
@@ -59,6 +53,7 @@
     "authType": "认证类型",
     "tokenExpiration": "令牌有效期（秒）",
     "secretLength": "密钥长度（字节）",
-    "corsOrigins": "CORS 允许来源"
+    "corsOrigins": "CORS 允许来源",
+    "corsOriginPlaceholder": "例如 https://app.example.com"
   }
 }

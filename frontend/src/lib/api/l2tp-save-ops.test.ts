@@ -867,9 +867,10 @@ describe("PPP options", () => {
     assert.equal(lcp({ lcp_echo_failure: "1", lcp_echo_interval: "30", lcp_echo_timeout: "999999999" }), null);
     // A blank is unset; surrounding spaces are not part of the number.
     assert.equal(lcp({ lcp_echo_failure: "", lcp_echo_interval: "   ", lcp_echo_timeout: " 3 " }), null);
-    // The shared check reads at most ten digits.
+    // No upper bound: a number of any length passes, as it did before the shared check.
     assert.equal(lcp({ lcp_echo_timeout: "9999999999" }), null);
-    assert.deepEqual(lcp({ lcp_echo_timeout: "10000000000" }), { problem: "lcpEchoTimeoutMin", params: atLeast });
+    assert.equal(lcp({ lcp_echo_timeout: "10000000000" }), null);
+    assert.equal(lcp({ lcp_echo_timeout: "99999999999999999999" }), null);
     assert.equal(pppOptionsProblem(emptyPpp(), pppDraft({ ipv6_interface_id: "1:2:3:4" }), true, KEYWORDS), null);
     assert.equal(pppOptionsProblem(emptyPpp(), pppDraft({ ipv6_interface_id: "a:b:c:d" }), true, KEYWORDS)?.problem, "interfaceIdInvalid");
     assert.equal(pppOptionsProblem(emptyPpp(), pppDraft({ ipv6_peer_interface_id: "ipv4-addr" }), true, KEYWORDS), null);

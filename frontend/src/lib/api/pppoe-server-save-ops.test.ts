@@ -681,9 +681,10 @@ describe("pppOptionsOps", () => {
     assert.equal(check({ lcp_echo_failure: "1", lcp_echo_interval: "30", lcp_echo_timeout: "999999999" }), null);
     // A blank is unset; surrounding spaces are not part of the number.
     assert.equal(check({ lcp_echo_failure: "", lcp_echo_interval: "   ", lcp_echo_timeout: " 3 " }), null);
-    // The shared check reads at most ten digits.
+    // No upper bound: a number of any length passes, as it did before the shared check.
     assert.equal(check({ lcp_echo_timeout: "9999999999" }), null);
-    assert.deepEqual(check({ lcp_echo_timeout: "10000000000" }), { problem: "lcpEchoTimeoutMin", params: atLeast });
+    assert.equal(check({ lcp_echo_timeout: "10000000000" }), null);
+    assert.equal(check({ lcp_echo_timeout: "99999999999999999999" }), null);
   });
 
   it("checks the 1.5 secret and sets a typed one", () => {

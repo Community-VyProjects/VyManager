@@ -7,6 +7,12 @@ import { fileURLToPath } from "node:url";
 // The whole-number range check (`inRange`) and the range type (`NumberRange`) live in
 // number-range.ts. This reads every source file of the project and fails on a file that
 // grows its own copy of either.
+//
+// What the scan does not see: it reads one statement at a time and only the names written there.
+// It does not follow
+// - a bound under another name (`const { min: lo, max: hi } = range; n >= lo && n <= hi`),
+// - a check split over two statements (`if (n < range.min) return false; if (n > range.max) ...`),
+// - a helper imported or declared under a name other than the ones in `check`.
 
 const FRONTEND = fileURLToPath(new URL("../../..", import.meta.url));
 const read = (file: string) => readFileSync(join(FRONTEND, file), "utf8");
@@ -14,63 +20,118 @@ const read = (file: string) => readFileSync(join(FRONTEND, file), "utf8");
 /** The one home of the check and the type. */
 const HOME = "src/lib/validators/number-range.ts";
 
+/** A bound's name: `min`, a name that ends in it (`priorityMin`, `mtu_min`, `PORT_MIN`), or a bracket key (`range["min"]`). */
+const boundName = (name: "min" | "max") => {
+  const capital = name === "min" ? "Min" : "Max";
+  return String.raw`(?:${name}|\w+(?:${capital}|_${name}|_${name.toUpperCase()})|\w+\[["']${name}["']\])`;
+};
 /** A bound read through any path (`range.min`, `caps?.ranges.mtu.max`) or as a local (`min`); never a call (`Math.max(`). */
-const bound = (name: "min" | "max") => String.raw`(?:\w+[?!]?\.)*${name}\b(?!\s*\()`;
+const bound = (name: "min" | "max") => String.raw`\b(?:\w+[?!]?\.)*${boundName(name)}(?![\w(]|\s+\()`;
+/** `<` or `<=`, and `>` or `>=`; never an arrow (`=>`) or a shift (`<<`, `>>`). */
+const LESS = String.raw`(?<![<=>-])<=?(?![<=])`;
+const MORE = String.raw`(?<![<=>-])>=?(?![>=])`;
+/** A value compared with a bound, on either side of it (`n >= r.min`, `r.min <= n`, `n < r.min`). */
+const against = (name: "min" | "max") => String.raw`(?:(?:${LESS}|${MORE})\s*${bound(name)}|${bound(name)}\s*(?:${LESS}|${MORE}))`;
 /** The rest of one statement. */
 const SAME_STATEMENT = String.raw`[^;{}]*?`;
+/** `first`, then `second` later in the same statement. */
+const then = (first: string, second: string) => `${first}${SAME_STATEMENT}${second}`;
+/** Either of two orders. */
+const either = (a: string, b: string) => `(?:${a}|${b})`;
+
+/** A number written out, on the right of a `<` or of a `>`. */
+const BELOW = String.raw`${LESS}\s*\d+\b`;
+const ABOVE = String.raw`${MORE}\s*\d+\b`;
+
+/** A text parsed into a number on the spot, with one level of brackets in its argument. */
+const PARSE = String.raw`\b(?:Number|parseInt|parseFloat|parseWhole)\(`;
+const PARSED = String.raw`${PARSE}(?:[^()]|\([^()]*\))*\)`;
+
+/** The members of an object type are split by white space and comments (a line comment read up to its line end, so it is read one way only). */
+const GAP = String.raw`(?:\s|\/\/[^\n]*\n|\/\*(?:[^*]|\*(?!\/))*\*\/)*`;
+/** One member of the range type, with its own `;` or `,`. */
+const member = (name: "min" | "max") => String.raw`(?:readonly\s+)?${name}\s*:\s*number\s*[;,]?`;
+/** An object type of exactly the members given, in that order. */
+const objectType = (...names: ("min" | "max")[]) => String.raw`\{${GAP}${names.map(member).join(GAP)}${GAP}\}`;
+/** A quoted key of a `Record`. */
+const key = (name: "min" | "max") => String.raw`["']${name}["']`;
 
 /** The shapes of a private copy, by name. */
 const COPIES = {
   // one of the check's names declared again, as a function or a variable;
   check: /\b(?:function|const|let|var)\s+(?:inRange|outOfRange|optionalInRange|minimumIssue|bigRangeIssue)\b/g,
-  // the range type written out: an object type (or interface body) of exactly `min` and `max`;
-  type: /\{\s*(?:readonly\s+)?(?:min\s*:\s*number\s*[;,]?\s*(?:readonly\s+)?max|max\s*:\s*number\s*[;,]?\s*(?:readonly\s+)?min)\s*:\s*number\s*[;,]?\s*\}/g,
-  // a value compared with both bounds in one statement: inside them (`n >= r.min && n <= r.max`),
-  inside: new RegExp(String.raw`>=\s*${bound("min")}${SAME_STATEMENT}<=\s*${bound("max")}`, "g"),
-  // outside them (`n < r.min || n > r.max`),
-  outside: new RegExp(String.raw`(?<![=<>-])<\s*${bound("min")}${SAME_STATEMENT}(?<![=<>-])>\s*${bound("max")}`, "g"),
-  // or with the bounds written first (`r.min <= n && n <= r.max`);
-  between: new RegExp(String.raw`${bound("min")}\s*<=?\s${SAME_STATEMENT}<=?\s*${bound("max")}`, "g"),
-  // the same compare against two bounds written as numbers (`p < 1 || p > 65535`, `n >= 1 && n <= 65535`).
-  literalOutside: new RegExp(String.raw`(?<![=<>-])<\s*\d+\s*\|\|${SAME_STATEMENT}(?<![=<>-])>\s*\d+`, "g"),
-  literalInside: new RegExp(String.raw`>=\s*\d+\s*&&${SAME_STATEMENT}<=\s*\d+`, "g"),
+  // the range type written out: an object type (or interface body) of exactly `min` and `max`,
+  type: new RegExp(either(objectType("min", "max"), objectType("max", "min")), "g"),
+  // the same type as a `Record` of the two keys (`Record<"min" | "max", number>`),
+  typeRecord: new RegExp(
+    String.raw`\bRecord<\s*${either(String.raw`${key("min")}\s*\|\s*${key("max")}`, String.raw`${key("max")}\s*\|\s*${key("min")}`)}\s*,\s*number\s*>`,
+    "g",
+  ),
+  // or as two object types joined (`{ min: number } & { max: number }`);
+  typeJoined: new RegExp(
+    either(String.raw`${objectType("min")}\s*&\s*${objectType("max")}`, String.raw`${objectType("max")}\s*&\s*${objectType("min")}`),
+    "g",
+  ),
+  // a value compared with both bounds in one statement, the bounds in either order and on either
+  // side (`n >= r.min && n <= r.max`, `n > r.max || n < r.min`, `r.min <= n && n <= r.max`);
+  bounds: new RegExp(either(then(against("min"), against("max")), then(against("max"), against("min"))), "g"),
+  // the same compare against two bounds written as numbers: outside them (`p < 1 || p > 65535`,
+  // `p <= 0 || p > 65535`, `p > 65535 || p < 1`),
+  literalOutside: new RegExp(either(then(String.raw`${BELOW}\s*\|\|`, ABOVE), then(String.raw`${ABOVE}\s*\|\|`, BELOW)), "g"),
+  // or inside them (`n >= 1 && n <= 65535`, `n >= 1 && n < 65536`, `n <= 65535 && n >= 1`);
+  literalInside: new RegExp(either(then(String.raw`${ABOVE}\s*&&`, BELOW), then(String.raw`${BELOW}\s*&&`, ABOVE)), "g"),
+  // a text parsed and compared on the spot (`Number(v) >= min`, `parseInt(v, 10) < 1`), which is how
+  // a check of one bound alone is written; two parsed numbers compared with each other are an ordering;
+  parsed: new RegExp(String.raw`${PARSED}\s*(?:${LESS}|${MORE})(?!\s*${PARSE})(?:\s*[\w.]+)?`, "g"),
+  // a lower bound alone after a not-a-number test of the same value (`isNaN(n) || n <= 0`); with an
+  // upper bound after it (`isNaN(n) || n < 1 || n > 9`) the pair is `literalOutside` and is left to it.
+  floor: new RegExp(
+    String.raw`(?:\bisNaN|!\s*Number\.is(?:Integer|SafeInteger|Finite))\(\s*([\w.]+)\s*\)\s*\|\|\s*\1\s*${LESS}\s*` +
+      String.raw`(?:\d+\b(?!\s*\|\|${SAME_STATEMENT}${ABOVE})|${bound("min")})`,
+    "g",
+  ),
 } as const;
 
 type Shape = keyof typeof COPIES;
+type Row = { file: string; shape: Shape; text: string; reason: string };
+
+/** Rows of one shape that share a reason. */
+const rows = (shape: Shape, reason: string, places: [file: string, text: string][]): Row[] =>
+  places.map(([file, text]) => ({ file, shape, text, reason }));
 
 /**
  * The matches that are not a copy of the whole-number check, each with its reason. A row names the
  * exact text matched, so a second match in the same file still fails, and the scan fails on a row
  * that no longer matches: the table shrinks when the code goes.
  */
-const EXEMPT: { file: string; shape: Shape; text: string; reason: string }[] = [
+const EXEMPT: Row[] = [
   {
     file: "src/components/system/settings/advanced-form.ts",
-    shape: "inside",
+    shape: "bounds",
     text: ">= bounds.min && end <= bounds.max",
     reason: "a CPU list: the two ends of a `1-3` part, each against one bound",
   },
   {
     file: "src/lib/api/l2tp-save-ops.ts",
-    shape: "inside",
+    shape: "bounds",
     text: ">= min && value.length <= max",
     reason: "the length of a secret, not a typed number",
   },
   {
     file: "src/lib/api/pppoe-server-save-ops.ts",
-    shape: "inside",
+    shape: "bounds",
     text: ">= min && value.length <= max",
     reason: "the length of a secret, not a typed number",
   },
   {
     file: "src/lib/api/policy-list-save-ops.ts",
-    shape: "inside",
+    shape: "bounds",
     text: ">= min && (max === null || parts <= max",
     reason: "how many colon-separated parts a regex has, with a max that may be absent",
   },
   {
     file: "src/lib/api/wireless-save-ops.ts",
-    shape: "outside",
+    shape: "bounds",
     text: "< bounds.min || length > bounds.max",
     reason: "the length of a passphrase in characters, not a typed number",
   },
@@ -104,22 +165,68 @@ const EXEMPT: { file: string; shape: Shape; text: string; reason: string }[] = [
     text: "< 1 || title.length > 120",
     reason: "the length of a search title, not a typed number",
   },
-  // Known leftovers: screens with no save-ops file, whose checks move with the screen (issue in the reason).
-  ...[
-    ["src/components/interfaces/SstpcModal.tsx", "< 1 || p > 65535", "#2300"],
-    ["src/components/interfaces/SstpcModal.tsx", "< 1 || d > 255", "#2300"],
-    ["src/components/interfaces/SstpcModal.tsx", "< 68 || m > 1500", "#2300"],
-    ["src/components/vrf/CreateVrfModal.tsx", "< 1 || tableNum > 4294967295", "#2300"],
-    ["src/components/vrf/CreateVrfModal.tsx", "< 0 || vniNum > 16777215", "#2300"],
-    ["src/components/ospf/OspfInterfaceModal.tsx", "< 1 || config.cost > 65535", "#2210"],
-    ["src/components/ospf/OspfInterfaceModal.tsx", "< 0 || config.priority > 255", "#2210"],
-    ["src/components/ospf/OspfInterfaceModal.tsx", "< 0 || config.ldp_sync_holddown > 10000", "#2210"],
-  ].map(([file, text, issue]) => ({
-    file,
-    shape: "literalOutside" as const,
-    text,
-    reason: `a copy still to move onto the shared check: ${issue}`,
-  })),
+  {
+    file: "src/lib/api/pppoe-server.ts",
+    shape: "bounds",
+    text: ">= PPPOE_LABEL_LIMITS.priorityMin && priority <= PPPOE_LABEL_LIMITS.priorityMax",
+    reason:
+      "the signed int32 priority column of the app's own session-label table, already a number: " +
+      "the shared check reads digits only and cannot express a negative bound",
+  },
+  ...rows("literalInside", "the class of an HTTP status, not a typed number", [
+    ["src/lib/api-error.ts", "> 0 && res.status < 500"],
+    ["src/lib/table-layout.ts", ">= 400 && status < 500"],
+  ]),
+  ...rows("literalInside", "how many of three linked fields are filled, not a typed number", [
+    ["src/lib/api/bgp-save-ops.ts", "> 0 && rest < 3"],
+  ]),
+  ...rows("parsed", "the prefix length of an address, read after its digits were checked: a part of an address, not a typed number", [
+    ["src/lib/api/cgnat-save-ops.ts", "Number(slash[1]) <= 32"],
+    ["src/lib/api/nhrp-save-ops.ts", "Number(parts[1]) <= 32"],
+    ["src/lib/api/ntp-save-ops.ts", "Number(length) <="],
+    ["src/lib/api/openvpn-save-ops.ts", 'Number(subnet.split("/")[1]) > TUN_SUBNET_MAX_PREFIX'],
+    ["src/lib/api/pim-save-ops.ts", "Number(length) >= 4"],
+    ["src/lib/api/pim6-save-ops.ts", "Number(length) >= 8"],
+    ["src/lib/api/pppoe-server-save-ops.ts", "Number(slash[1]) <= 32"],
+    ["src/lib/api/wireguard-save-ops.ts", "Number(length) <= 32"],
+    ["src/lib/validators/ipv6-prefix.ts", "Number(length) <= 128"],
+  ]),
+  ...rows("parsed", "an octet of a dotted address, not a typed number", [
+    ["src/components/service/dhcp-server/dhcp-form.ts", "Number(octet) > 255"],
+    ["src/lib/validators/ipv4-address.ts", "Number(octet) <= 255"],
+  ]),
+  ...rows("parsed", "one value of the form against another value of it (an ordering), not against a fixed range", [
+    ["src/lib/api/ethernet-save-ops.ts", "Number(n.mtu) > limit.mtu"],
+    ["src/lib/api/isis-save-ops.ts", "Number(value) > max"],
+    ["src/lib/api/pppoe-server-save-ops.ts", "Number(text(row.sessions)) > limit"],
+    ["src/lib/api/prefix-list-save-ops.ts", "Number(f.ge) < length"],
+    ["src/lib/api/prefix-list-save-ops.ts", "Number(f.le) < length"],
+    ["src/lib/api/qos-save-ops.ts", "Number(min) >= max"],
+    ["src/lib/api/qos-save-ops.ts", "Number(limit) < max"],
+    ["src/lib/api/route-map-save-ops.ts", "Number(f.continue_rule) <= own"],
+    ["src/lib/api/route-map-save-ops.ts", "Number(f.on_match_goto) <= own"],
+  ]),
+  ...rows("parsed", "a threshold that turns a rule about other fields on; the number itself is not refused by it", [
+    ["src/lib/api/bonding-save-ops.ts", "Number(arp.interval) > 0"],
+    ["src/lib/api/wireguard-save-ops.ts", "Number(n.mtu) < ipv6Min"],
+    ["src/lib/api/wireless-save-ops.ts", "Number(he.channel_set_width) >= HE_6GHZ_FIRST_CLASS"],
+    ["src/lib/validators/ipv6-min-mtu.ts", "Number(state.mtu) >= IPV6_MIN_MTU"],
+  ]),
+  // Known leftovers: copies still to move onto the shared check, each under the issue in its reason.
+  ...(
+    [
+      ["src/components/interfaces/SstpcModal.tsx", "literalOutside", "< 1 || p > 65535", "#2300"],
+      ["src/components/interfaces/SstpcModal.tsx", "literalOutside", "< 1 || d > 255", "#2300"],
+      ["src/components/interfaces/SstpcModal.tsx", "literalOutside", "< 68 || m > 1500", "#2300"],
+      ["src/components/vrf/CreateVrfModal.tsx", "literalOutside", "< 1 || tableNum > 4294967295", "#2300"],
+      ["src/components/vrf/CreateVrfModal.tsx", "literalOutside", "< 0 || vniNum > 16777215", "#2300"],
+      ["src/components/ospf/OspfInterfaceModal.tsx", "literalOutside", "< 1 || config.cost > 65535", "#2210"],
+      ["src/components/ospf/OspfInterfaceModal.tsx", "literalOutside", "< 0 || config.priority > 255", "#2210"],
+      ["src/components/ospf/OspfInterfaceModal.tsx", "literalOutside", "< 0 || config.ldp_sync_holddown > 10000", "#2210"],
+      ["src/components/service/dhcp-server/dhcp-server-form.ts", "floor", "isNaN(leaseNum) || leaseNum <= 0", "#2301"],
+      ["src/lib/api/virtual-ethernet-save-ops.ts", "parsed", "Number(n.mtu) < IPV6_MIN_MTU", "#2015"],
+    ] satisfies [string, Shape, string, string][]
+  ).flatMap(([file, shape, text, issue]) => rows(shape, `a copy still to move onto the shared check: ${issue}`, [[file, text]])),
 ];
 
 /** Every source file under `dir`, tests left out. */
@@ -180,7 +287,8 @@ describe("shared whole-number range check and range type", () => {
   });
 
   it("the copy shapes catch the copies this replaced", () => {
-    const copies: [Shape, string][] = [
+    // Each copy with every shape that reads it, in the order of `COPIES`.
+    const copies: [string, string][] = [
       ["check", "export function inRange(text: string, bounds: NumberBounds): boolean {"],
       ["check", "export function optionalInRange(text: string, bounds: NumberBounds): boolean {"],
       ["check", "function outOfRange(raw: string, range: HttpsRange): boolean {"],
@@ -195,24 +303,56 @@ describe("shared whole-number range check and range type", () => {
       ["type", "type Bounds = { readonly min: number, readonly max: number };"],
       ["type", "type Bounds = {min:number;max:number};"],
       ["type", "type Bounds = { max: number; min: number };"],
-      ["inside", "return n >= bounds.min && n <= bounds.max;"],
-      ["inside", "return value != null && value >= bounds.min && value <= bounds.max;"],
-      ["inside", "if (seconds !== null && seconds >= range.min && seconds <= range.max) return null;"],
-      ["inside", "if (/^\\d{1,14}$/.test(v) && Number(v) >= range.min && Number(v) <= range.max) return null;"],
-      ["inside", "return n >= caps.ranges.mtu.min &&\n    n <= caps.ranges.mtu.max;"],
-      ["inside", "const ok = n >= range?.min && n <= range!.max;"],
-      ["inside", "return n >= min && n <= max;"],
-      ["outside", "return (range.min != null && value < range.min) || (range.max != null && value > range.max);"],
-      ["outside", "if (n < range.min || n > range.max) return false;"],
-      ["outside", "if (n < min || n > max) return false;"],
-      ["between", "return range.min <= n && n <= range.max;"],
-      ["between", "return min < n && n < max;"],
+      ["bounds", "return n >= bounds.min && n <= bounds.max;"],
+      ["bounds", "return value != null && value >= bounds.min && value <= bounds.max;"],
+      ["bounds", "if (seconds !== null && seconds >= range.min && seconds <= range.max) return null;"],
+      ["bounds parsed", "if (/^\\d{1,14}$/.test(v) && Number(v) >= range.min && Number(v) <= range.max) return null;"],
+      ["bounds", "return n >= caps.ranges.mtu.min &&\n    n <= caps.ranges.mtu.max;"],
+      ["bounds", "const ok = n >= range?.min && n <= range!.max;"],
+      ["bounds", "return n >= min && n <= max;"],
+      ["bounds", "return (range.min != null && value < range.min) || (range.max != null && value > range.max);"],
+      ["bounds", "if (n < range.min || n > range.max) return false;"],
+      ["bounds", "if (n < min || n > max) return false;"],
+      ["bounds", "return range.min <= n && n <= range.max;"],
+      ["bounds", "return min < n && n < max;"],
+      // The bounds in the other order, on either side of the value.
+      ["bounds", "if (n > range.max || n < range.min) return false;"],
+      ["bounds", "return n <= range.max && n >= range.min;"],
+      ["bounds", "return range.max < n || n < range.min;"],
+      ["bounds", "return range.max >= n && range.min <= n;"],
+      // A bound under a longer name or a bracket key.
+      ["bounds", "return priority >= PPPOE_LABEL_LIMITS.priorityMin\n    && priority <= PPPOE_LABEL_LIMITS.priorityMax;"],
+      ["bounds", "return n >= range['min'] && n <= range[\"max\"];"],
+      ["bounds", "if (mtu < caps.mtu_min || mtu > caps.mtu_max) return false;"],
+      ["bounds", "return port >= PORT_MIN && port <= PORT_MAX;"],
       ["literalOutside", "if (!Number.isInteger(p) || p < 1 || p > 65535) return t(\"validation.portRange\");"],
       ["literalOutside", "if (isNaN(tableNum) || tableNum < 1 || tableNum > 4294967295) {"],
       ["literalInside", "return number >= 1 && number <= 65535 ? number : null;"],
+      // An inclusive bound written as a strict one, and the upper bound first.
+      ["literalOutside", "if (p <= 0 || p > 65535) return false;"],
+      ["literalOutside", "if (port > 65535 || port < 1) return false;"],
+      ["literalOutside", "if (port >= 65536 || port <= 0) return false;"],
+      ["literalInside parsed", "return Number(v) >= 1 && Number(v) < 65536;"],
+      ["literalInside", "return port <= 65535 && port >= 1;"],
+      ["literalInside", "return port > 0 && port < 65536;"],
+      // One bound alone: the removed `minimumIssue` body under any name, and a floor after a parse.
+      ["parsed", "if (!v || (/^\\d+$/.test(v) && Number(v) >= min)) return null;"],
+      ["parsed", "if (Number(v) < 1) return false;"],
+      ["parsed", "return parseInt(draft.lease, 10) > 0;"],
+      ["parsed", "if (parseWhole(text.trim()) > limit.max) return false;"],
+      ["floor", "if (isNaN(leaseNum) || leaseNum <= 0) {"],
+      ["floor", "if (Number.isNaN(n) || n < 1) return false;"],
+      ["floor", "if (!Number.isInteger(config.cost) || config.cost < range.min) return false;"],
+      // The range type with comments around its members, as a `Record`, and as two joined types.
+      ["type", "type Bounds = {\n  /** The lowest value. */\n  min: number;\n  // The highest value.\n  max: number;\n};"],
+      ["type", "type Bounds = { /* low */ min: number; /* high */ max: number /* end */ };"],
+      ["typeRecord", "type Bounds = Record<'min' | 'max', number>;"],
+      ["typeRecord", "const bounds: Record<\"max\" | \"min\", number> = limits;"],
+      ["typeJoined", "type Bounds = { min: number } & { max: number };"],
+      ["typeJoined", "type Bounds = { readonly max: number; } & { readonly min: number; };"],
     ];
-    for (const [shape, copy] of copies) {
-      assert.deepEqual(copiesIn(copy).map((found) => found.shape), [shape], copy);
+    for (const [shapes, copy] of copies) {
+      assert.equal([...new Set(copiesIn(copy).map((found) => found.shape))].join(" "), shapes, copy);
     }
   });
 
@@ -239,16 +379,35 @@ describe("shared whole-number range check and range type", () => {
       "for (let n = Math.max(first, range.min); n <= range.max; n += 1) {",
       "const next = numbers.size === 0 ? bounds.min : Math.max(bounds.min, ...numbers) + 1;",
       "if (n >= Math.min(a, b) && n <= Math.max(a, b)) return true;",
-      "if (n.mtu && ipv6Min !== undefined && Number(n.mtu) < ipv6Min) {",
       "if (a >= range.min) count += 1;\nif (b <= range.max) count += 1;",
       "const pick = (list: Array<Row>) => list.filter((row) => row.id < min).map((row) => max);",
       "return n >= BigInt(bounds.min) && n <= bigMax(bounds);",
       "if (arp.targets.length > r.arp_monitor_targets.max) {",
       // One literal bound alone, an arrow, a shift, and bounds in two statements.
       "if (prefix < 0) return false;\nif (prefix > 128) return false;",
-      "const big = rows.filter((row) => row.id > 100 || row.id < 5);",
+      "const big = rows.filter((row) => row.id > 100);",
+      "return left > 0 ? right < 5 : false;",
+      "return count > 0 || (other >> 2);",
       "return (value << 8) | (other >> 16);",
       "return count >= 2 ? first : null;",
+      // Names that only start with a bound's name, and a bound called.
+      "if (n < minimum || n > maximum) return false;",
+      "if (n < limits.minimal || n > limits.maxOut()) return false;",
+      // A parsed number kept, tested for equality, shifted, or ordered against another parsed number.
+      "const leaseNum = parseInt(draft.lease, 10);",
+      "if (Number(v) === 0) return null;",
+      "return rows.map((row) => Number(row.id) >> 2);",
+      "return Number(parts[0]) <= Number(parts[1]);",
+      "if (f.ge && f.le && Number(f.ge) > Number(f.le)) return { key: \"geAboveLe\" };",
+      "return Number(first) < parseWhole(last);",
+      // A not-a-number test with no floor, and a floor of another value.
+      "if (isNaN(n) || n === 0) return null;",
+      "if (isNaN(a) || b.length < 1) return null;",
+      // Types of other members, other value types, and one bound only.
+      "type Step = Record<\"min\" | \"max\" | \"step\", number>;",
+      "type Labels = Record<\"min\" | \"max\", string>;",
+      "type Step = { min: number } & { step: number };",
+      "type Step = {\n  /** The lowest value. */\n  min: number;\n  step: number;\n  max: number;\n};",
     ]) {
       assert.deepEqual(copiesIn(fine), [], fine);
     }

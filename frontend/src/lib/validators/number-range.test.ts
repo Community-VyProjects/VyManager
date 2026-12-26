@@ -80,7 +80,8 @@ describe("inRange", () => {
   it("takes a lower bound alone as a range with no max", () => {
     const atLeast = { min: 1, max: Number.POSITIVE_INFINITY };
     for (const ok of ["", "1", "9999999999"]) assert.equal(inRange(ok, atLeast), true, ok);
-    for (const bad of ["0", "1.5", "-1", "12345678901"]) assert.equal(inRange(bad, atLeast), false, bad);
+    for (const ok of ["12345678901", "99999999999999999999999"]) assert.equal(inRange(ok, atLeast), true, ok);
+    for (const bad of ["0", "1.5", "-1", "1e30"]) assert.equal(inRange(bad, atLeast), false, bad);
   });
 });
 
@@ -91,6 +92,10 @@ describe("ANY_WHOLE", () => {
 
   it("refuses a sign, exponent, fraction, text or 11 digits", () => {
     for (const bad of ["-1", "+1", "1e3", "1.5", "abc", "1 2", "12345678901"]) assert.equal(inRange(bad, ANY_WHOLE), false, bad);
+  });
+
+  it("names bounds a message can show", () => {
+    assert.deepEqual(ANY_WHOLE, { min: 0, max: 9999999999 });
   });
 });
 

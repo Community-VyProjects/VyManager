@@ -1,7 +1,7 @@
 import type { BatchOperation, HTTPSApiKey, HTTPSCapabilities, HTTPSConfig } from "./https";
 import { withPendingValue } from "../multi-value-pending";
 import { saveIssue, type SaveIssue } from "../save-issue";
-import { firstRangeProblem, parseWhole, type NumberRange } from "../validators/number-range";
+import { firstRangeProblem, parseWhole, type NumberRange, type RangeProblem } from "../validators/number-range";
 
 /** API keys load from GET /config as this mask; the save never sends it. */
 export const MASKED_SECRET = "***";
@@ -209,16 +209,17 @@ function httpsNumbers(form: HttpsForm): Record<HttpsNumberField, string> {
   };
 }
 
-export type HttpsProblem = `${HttpsNumberField}Range` | HttpsKeyProblem;
-
-/** Why the form with its add-box text cannot be saved: a message key and the bounds it names. */
+/**
+ * Why the form with its add-box text cannot be saved: the numeric leaf that is not a whole number
+ * inside its served range (with that range), or a key message key.
+ */
 export function httpsProblem(
   form: HttpsForm,
   drafts: HttpsDrafts,
   ranges: HttpsRanges,
-): SaveIssue<HttpsProblem> | null {
+): RangeProblem<HttpsNumberField> | SaveIssue<HttpsKeyProblem> {
   const bad = firstRangeProblem(httpsNumbers(form), ranges);
-  if (bad) return saveIssue<HttpsProblem>(`${bad.field}Range`, bad.range);
+  if (bad) return bad;
   // The save diffs the keys through a map by id.
   const ids = form.keys.map((key) => key.id.trim());
   if (new Set(ids).size !== ids.length) return saveIssue("keyIdUnique");

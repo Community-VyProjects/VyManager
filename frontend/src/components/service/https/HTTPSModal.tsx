@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import {
   Dialog,
@@ -42,8 +42,7 @@ import {
   type HttpsNumberField,
 } from "@/lib/api/https-save-ops";
 import { caughtMessage } from "@/lib/api-error";
-import { pkiService } from "@/lib/api/pki";
-import { isRefused } from "@/lib/refused-reads";
+import { usePkiPickLists } from "@/components/vpn/ipsec/PkiPickers";
 
 interface HTTPSModalProps {
   open: boolean;
@@ -52,17 +51,6 @@ interface HTTPSModalProps {
   config: HTTPSConfig | null;
   capabilities: HTTPSCapabilities | null;
 }
-
-/** The PKI names the certificate pickers offer. */
-interface PkiNames {
-  certificates: string[];
-  cas: string[];
-  dh: string[];
-}
-
-const NO_PKI: PkiNames = { certificates: [], cas: [], dh: [] };
-
-const CORS_ORIGIN_EXAMPLE = "https://app.example.com";
 
 /** Seeded from props on mount; the page remounts it with a new `key` on every open. */
 export function HTTPSModal({ open, onClose, onSuccess, config, capabilities }: HTTPSModalProps) {
@@ -79,30 +67,15 @@ export function HTTPSModal({ open, onClose, onSuccess, config, capabilities }: H
   const [drafts, setDrafts] = useState<HttpsDrafts>(NO_DRAFTS);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [pki, setPki] = useState<PkiNames>(NO_PKI);
-  const [pkiError, setPkiError] = useState<string | null>(null);
+  const { pki, pkiError } = usePkiPickLists(open);
 
-  // A refused PKI read (403) leaves each picker with its loaded value only and stays silent.
-  useEffect(() => {
-    if (!open) return;
-    let active = true;
-    pkiService.getConfig().then(
-      (loaded) => {
-        if (!active) return;
-        setPki({
-          certificates: loaded.certificates.map((item) => item.name),
-          cas: loaded.ca.map((item) => item.name),
-          dh: loaded.dh.map((item) => item.name),
-        });
-      },
-      (err: unknown) => {
-        if (active && !isRefused(err)) setPkiError(caughtMessage(err, t("modal.loadPkiFailed")));
-      },
-    );
-    return () => {
-      active = false;
-    };
-  }, [open, t]);
+  /** Each numeric leaf's label: its field's and the one a refused value is named by. */
+  const numberLabels: Record<HttpsNumberField, string> = {
+    port: tc("port"),
+    bodySize: t("modal.bodySizeLimitMb"),
+    expiration: t("modal.tokenExpiration"),
+    secretLength: t("modal.secretLength"),
+  };
 
   const update = (patch: Partial<HttpsForm>) => {
     setForm((current) => ({ ...current, ...patch }));
@@ -133,14 +106,18 @@ export function HTTPSModal({ open, onClose, onSuccess, config, capabilities }: H
     if (!ranges) return;
     const issue = httpsProblem(form, drafts, ranges);
     if (issue) {
-      setError(t(`modal.errors.${issue.problem}`, issue.params));
+      setError(
+        "field" in issue
+          ? tc("rangeError", { field: numberLabels[issue.field], ...issue.range })
+          : t(`modal.errors.${issue.problem}`),
+      );
       return;
     }
     setError(null);
     setLoading(true);
     try {
       await httpsService.saveConfig(original, httpsFormConfig(withDrafts(form, drafts)), {
-        capsReady: true,
+        capsReady: capabilities !== null,
         corsIndependent,
         restContainer,
       });
@@ -152,16 +129,16 @@ export function HTTPSModal({ open, onClose, onSuccess, config, capabilities }: H
     }
   };
 
-  const numberField = (field: HttpsNumberField, id: string, label: string) => {
+  const numberField = (field: HttpsNumberField, id: string) => {
     const preset = httpsDefault(capabilities, field);
     return (
       <NumberField
         id={id}
-        label={label}
+        label={numberLabels[field]}
         value={form[field]}
         onChange={(value) => update({ [field]: value })}
         range={ranges?.[field]}
-        placeholder={preset === null ? undefined : t("content.withDefault", { value: String(preset) })}
+        placeholder={preset === null ? undefined : tc("defaultPlaceholder", { value: String(preset) })}
         disabled={loading}
       />
     );
@@ -181,7 +158,6 @@ export function HTTPSModal({ open, onClose, onSuccess, config, capabilities }: H
         </DialogHeader>
 
         <FormErrorLine message={pkiError} />
-        <FormErrorLine message={error} />
 
         <Tabs defaultValue="general">
           <TabsList className="grid w-full grid-cols-5">
@@ -231,8 +207,8 @@ export function HTTPSModal({ open, onClose, onSuccess, config, capabilities }: H
               disabled={loading}
             />
 
-            {numberField("port", "port", t("content.port"))}
-            {numberField("bodySize", "body-size", t("modal.bodySizeLimitMb"))}
+            {numberField("port", "port")}
+            {numberField("bodySize", "body-size")}
 
             <div className="flex items-center gap-2">
               <Checkbox
@@ -325,7 +301,7 @@ export function HTTPSModal({ open, onClose, onSuccess, config, capabilities }: H
                   </thead>
                   <tbody>
                     {form.keys.map((row, index) => (
-                      <tr key={index} className="border-t">
+                      <tr key={row.id} className="border-t">
                         <td className="px-3 py-2 font-mono text-xs">{row.id}</td>
                         <td className="px-3 py-2 font-mono text-xs">
                           {row.key ? "••••••••" : "—"}
@@ -356,6 +332,7 @@ export function HTTPSModal({ open, onClose, onSuccess, config, capabilities }: H
                 <Input
                   aria-label={t("modal.keyId")}
                   placeholder={t("modal.keyId")}
+                  autoComplete="off"
                   value={drafts.keyId}
                   disabled={loading}
                   onChange={(e) => setPending({ keyId: e.target.value })}
@@ -481,8 +458,8 @@ export function HTTPSModal({ open, onClose, onSuccess, config, capabilities }: H
 
               {form.graphqlEnabled && (
                 <>
-                  {numberField("expiration", "graphql-expiration", t("modal.tokenExpiration"))}
-                  {numberField("secretLength", "graphql-secret-length", t("modal.secretLength"))}
+                  {numberField("expiration", "graphql-expiration")}
+                  {numberField("secretLength", "graphql-secret-length")}
                 </>
               )}
             </div>
@@ -495,12 +472,14 @@ export function HTTPSModal({ open, onClose, onSuccess, config, capabilities }: H
                 onChange={(corsOrigins) => update({ corsOrigins })}
                 draft={drafts.corsOrigins}
                 onDraftChange={(corsOrigins) => setPending({ corsOrigins })}
-                placeholder={CORS_ORIGIN_EXAMPLE}
+                placeholder={t("modal.corsOriginPlaceholder")}
                 disabled={loading || !corsOn}
               />
             </div>
           </TabsContent>
         </Tabs>
+
+        <FormErrorLine message={error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={onClose} disabled={loading}>

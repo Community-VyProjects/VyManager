@@ -25,26 +25,27 @@ export function wholeOrNull(value: string | number | null | undefined): string |
   return wholeText(value) || null;
 }
 
-/** Digits `inRange` reads for a leaf of at most u32, and for a range with no upper bound. */
+/** Digits `inRange` reads for a leaf of at most u32. */
 const U32_DIGITS = 10;
 
 /**
- * True for an empty value or a plain decimal integer inside the range. At most 10 digits (the lab
- * u32 leaves), or as many as a wider `range.max` has, so a sign, point, exponent or overlong value
- * never passes; surrounding spaces are ignored. A leaf with only a lower bound takes
- * `max: Number.POSITIVE_INFINITY`.
+ * True for an empty value or a plain decimal integer inside the range, so a sign, point or exponent
+ * never passes; surrounding spaces are ignored. It reads at most 10 digits (the lab u32 leaves), or
+ * as many as a wider `range.max` has, so an overlong value never passes either. A leaf with only a
+ * lower bound takes `max: Number.POSITIVE_INFINITY` and any number of digits. The compare is exact
+ * up to `Number.MAX_SAFE_INTEGER`: a wider leaf (a u64) needs its own bigint compare.
  */
 export function inRange(value: string, range: NumberRange): boolean {
   const trimmed = value.trim();
   if (!trimmed) return true;
-  const digits = Number.isFinite(range.max) ? Math.max(U32_DIGITS, String(Math.trunc(range.max)).length) : U32_DIGITS;
+  const digits = Number.isFinite(range.max) ? Math.max(U32_DIGITS, String(Math.trunc(range.max)).length) : Infinity;
   if (!/^\d+$/.test(trimmed) || trimmed.length > digits) return false;
   const n = Number(trimmed);
   return n >= range.min && n <= range.max;
 }
 
-/** Every whole number `inRange` reads: the range of a leaf whose bounds are not served. */
-export const ANY_WHOLE: NumberRange = { min: 0, max: Number.POSITIVE_INFINITY };
+/** Every whole number of at most 10 digits: the range of a leaf whose bounds are not served. */
+export const ANY_WHOLE: NumberRange = { min: 0, max: 9999999999 };
 
 /**
  * True for an empty value or a plain decimal inside the range, for a `--float` leaf. Digits with an

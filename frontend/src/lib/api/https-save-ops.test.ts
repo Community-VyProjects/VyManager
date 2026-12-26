@@ -405,21 +405,22 @@ describe("the dialog form", () => {
   it("refuses text that is not a whole number inside the served range", () => {
     for (const bad of ["12abc", "1e3", "2.5", "-1", "+443", "0", "65536", "4 43"]) {
       assert.deepEqual(httpsProblem(form({ port: bad }), NO_DRAFTS, RANGES), {
-        problem: "portRange",
-        params: { min: 1, max: 65535 },
+        field: "port",
+        range: { min: 1, max: 65535 },
       }, bad);
     }
+    // The field and its served range, for the shared "whole number from {min} to {max}" message.
     assert.deepEqual(httpsProblem(form({ bodySize: "257" }), NO_DRAFTS, RANGES), {
-      problem: "bodySizeRange",
-      params: { min: 1, max: 256 },
+      field: "bodySize",
+      range: { min: 1, max: 256 },
     });
     assert.deepEqual(httpsProblem(form({ expiration: "59" }), NO_DRAFTS, RANGES), {
-      problem: "expirationRange",
-      params: { min: 60, max: 31536000 },
+      field: "expiration",
+      range: { min: 60, max: 31536000 },
     });
     assert.deepEqual(httpsProblem(form({ secretLength: "15x" }), NO_DRAFTS, RANGES), {
-      problem: "secretLengthRange",
-      params: { min: 16, max: 65535 },
+      field: "secretLength",
+      range: { min: 16, max: 65535 },
     });
     assert.equal(httpsProblem(form({ port: "443", bodySize: "256", expiration: "60", secretLength: "16" }), NO_DRAFTS, RANGES), null);
   });
@@ -445,7 +446,10 @@ describe("the dialog form", () => {
     const saved = httpsFormConfig(off);
     assert.deepEqual(saved.api.graphql.authentication, { auth_type: null, expiration: null, secret_length: null });
     assert.deepEqual(buildHttpsSaveOps(LOADED, saved, V15), [{ op: "delete_api_graphql" }]);
-    assert.equal(httpsProblem(form({ expiration: "abc" }), NO_DRAFTS, RANGES)?.problem, "expirationRange");
+    assert.deepEqual(httpsProblem(form({ expiration: "abc" }), NO_DRAFTS, RANGES), {
+      field: "expiration",
+      range: RANGES.expiration,
+    });
   });
 
   it("saves text typed into an add box but never added", () => {

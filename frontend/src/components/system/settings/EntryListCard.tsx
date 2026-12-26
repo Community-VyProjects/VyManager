@@ -13,6 +13,7 @@ import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-
 import { Edit2, Plus, Trash2 } from "lucide-react";
 import type { VyOSResponse } from "@/lib/api/system-settings";
 import { useSettingsSave } from "./EditableCard";
+import { entryName } from "./settings-lists";
 
 export interface Entry {
   name: string;
@@ -96,11 +97,12 @@ export function EntryListCard({
   };
 
   const handleAdd = async () => {
-    const name = addName.trim();
+    const numeric = nameField.kind === "text" && !!nameField.numeric;
+    const name = entryName(addName, numeric);
     const value = addValue.trim();
     const problem = !name
       ? t("errors.required", { field: nameLabel })
-      : entries.some((e) => e.name === name)
+      : entries.some((e) => entryName(e.name, numeric) === name)
         ? tc("alreadyConfigured", { name })
         : checkAdd(name, value);
     if (problem) {

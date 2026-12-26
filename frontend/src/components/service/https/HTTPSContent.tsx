@@ -161,7 +161,7 @@ export function HTTPSContent() {
                   </div>
                   <div className="space-y-2 text-sm">
                     <div className="flex items-center gap-2">
-                      <span className="text-muted-foreground w-32 shrink-0">{t("content.port")}</span>
+                      <span className="text-muted-foreground w-32 shrink-0">{tc("port")}</span>
                       <span className="font-mono text-xs">
                         {config!.port ?? (portDefault != null ? t("content.withDefault", { value: String(portDefault) }) : "—")}
                       </span>
