@@ -490,11 +490,9 @@ class _DueClock:
 
 
 def test_the_recheck_clock_comes_due_on_a_fixed_deadline_however_often_it_is_asked():
-    from stream_auth import RECHECK_EVERY, RecheckClock
-
     now = [100.0]
-    clock = RecheckClock(now=lambda: now[0])
-    assert (RECHECK_EVERY, clock.remaining(), clock.due()) == (30.0, 30.0, False)
+    clock = stream_auth.RecheckClock(now=lambda: now[0])
+    assert (stream_auth.RECHECK_EVERY, clock.remaining(), clock.due()) == (30.0, 30.0, False)
     now[0] = 129.9
     assert clock.due() is False and round(clock.remaining(), 1) == 0.1
     now[0] = 131.0
