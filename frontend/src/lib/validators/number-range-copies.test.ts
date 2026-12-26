@@ -30,8 +30,8 @@ const bound = (name: "min" | "max") => String.raw`\b(?:\w+[?!]?\.)*${boundName(n
 /** `<` or `<=`, and `>` or `>=`; never an arrow (`=>`) or a shift (`<<`, `>>`). */
 const LESS = String.raw`(?<![<=>-])<=?(?![<=])`;
 const MORE = String.raw`(?<![<=>-])>=?(?![>=])`;
-/** A value compared with a bound, on either side of it (`n >= r.min`, `r.min <= n`, `n < r.min`). */
-const against = (name: "min" | "max") => String.raw`(?:(?:${LESS}|${MORE})\s*${bound(name)}|${bound(name)}\s*(?:${LESS}|${MORE}))`;
+/** A value compared with a bound, on either side of it (`n >= r.min`, `r.min <= n`, `n < r.min`); the value is read with a bound on its left. */
+const against = (name: "min" | "max") => String.raw`(?:(?:${LESS}|${MORE})\s*${bound(name)}|${bound(name)}\s*(?:${LESS}|${MORE})\s*[\w.]+)`;
 /** The rest of one statement. */
 const SAME_STATEMENT = String.raw`[^;{}]*?`;
 /** `first`, then `second` later in the same statement. */
@@ -85,7 +85,8 @@ const COPIES = {
   literalOutside: new RegExp(either(then(String.raw`${BELOW}\s*\|\|`, ABOVE), then(String.raw`${ABOVE}\s*\|\|`, BELOW)), "g"),
   // or inside them (`n >= 1 && n <= 65535`, `n >= 1 && n < 65536`, `n <= 65535 && n >= 1`, `1 <= n && n <= 65535`);
   literalInside: new RegExp(either(then(String.raw`${ABOVE}\s*&&`, BELOW), then(String.raw`${BELOW}\s*&&`, ABOVE)), "g"),
-  // one bound written as a number and the other named (`n < 1 || n > range.max`, `n >= range.min && n <= 65535`);
+  // one bound written as a number and the other named, each on either side of the value
+  // (`n < 1 || n > range.max`, `n >= range.min && n <= 65535`, `range.min <= n && n <= 65535`);
   mixed: new RegExp(either(then(`${WRITTEN}${JOINED}`, NAMED), then(`${NAMED}${JOINED}`, WRITTEN)), "g"),
   // a text parsed and compared on the spot, from either side (`Number(v) >= min`, `parseInt(v, 10) < 1`,
   // `1 > Number(v)`), which is how a check of one bound alone is written; two parsed numbers compared
@@ -358,6 +359,12 @@ describe("shared whole-number range check and range type", () => {
       ["mixed", "return n >= range.min && n <= 65535;"],
       ["mixed", "return n >= 1 && n <= caps.max;"],
       ["mixed", "if (n > limits.portMax || n < 1) return false;"],
+      ["mixed", "return range.min <= n && n <= 65535;"],
+      ["mixed", "return min <= n && n <= 65535;"],
+      ["mixed", "if (range.min > n || n > 65535) return false;"],
+      ["mixed", "if (min > n || n > 65535) return false;"],
+      ["mixed", "return 1 <= n && n <= range.max;"],
+      ["mixed", "if (65535 < n || range.min > n) return false;"],
       ["parsed", "if (1 > Number(v)) return false;"],
       ["parsed", "return min <= parseInt(v, 10);"],
       // One bound alone: the removed `minimumIssue` body under any name, and a floor after a parse.
