@@ -16,13 +16,18 @@ ROUTE_MAP_REFUSAL = (
 )
 
 
-def argument_rows(builder_cls, cases, parameters, versions):
-    """``(version, method, args, index)`` for each golden-row argument whose parameter is named in ``parameters``."""
+def named(*parameters):
+    """A test for ``argument_rows``: the parameter has one of these names, whatever the method."""
+    return lambda _method, parameter: parameter in parameters
+
+
+def argument_rows(builder_cls, cases, selects, versions):
+    """``(version, method, args, index)`` for each golden-row argument that ``selects(method, parameter)`` picks."""
     rows = []
     for method, args, *_ in cases:
-        names = list(inspect.signature(getattr(builder_cls, method)).parameters)[1:]
-        for index, name in enumerate(names[: len(args)]):
-            if name in parameters:
+        parameters = list(inspect.signature(getattr(builder_cls, method)).parameters)[1:]
+        for index, parameter in enumerate(parameters[: len(args)]):
+            if selects(method, parameter):
                 rows.append((method, tuple(args), index))
     return [(version, *row) for version in versions for row in dict.fromkeys(rows)]
 

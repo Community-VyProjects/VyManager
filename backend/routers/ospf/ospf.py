@@ -333,7 +333,7 @@ async def ospf_batch_configure(http_request: Request, body: OspfBatchRequest):
             for operation in body.operations:
                 call_comma_batch_op(builder, operation.op, operation.value)
         except ValueError as exc:
-            # The mapper raises ValueError for a leaf this device does not have.
+            # The builder and mapper raise ValueError for a value they refuse or a leaf this device does not have.
             raise HTTPException(status_code=400, detail=str(exc))
 
         response = await run_in_threadpool(service.execute_batch, builder)

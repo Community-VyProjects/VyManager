@@ -53,10 +53,8 @@ class OspfBatchBuilder(BatchBuilder):
         mapper.require_node(node)
         return getattr(mapper, method)(*args)
 
-    @staticmethod
-    def _one_of(key: str, value: str, allowed: List[str]) -> str:
-        """``value`` when it is one of the lab ``allowed:`` values; ValueError otherwise."""
-        return choice(key, str(value).strip(), tuple(allowed))
+    def _metric_type(self, value: str) -> str:
+        return choice("metric_type", str(value).strip(), tuple(self.m.metric_types()))
 
     # ========================================================================
     # Parameters
@@ -69,7 +67,7 @@ class OspfBatchBuilder(BatchBuilder):
         return self.add_delete(self.m.get_router_id_delete())
 
     def set_abr_type(self, value: str) -> "OspfBatchBuilder":
-        return self.add_set(self.m.get_abr_type(self._one_of("abr_type", value, self.m.abr_types())))
+        return self.add_set(self.m.get_abr_type(choice("abr_type", str(value).strip(), tuple(self.m.abr_types()))))
 
     def delete_abr_type(self) -> "OspfBatchBuilder":
         return self.add_delete(self.m.get_abr_type_delete())
@@ -128,7 +126,7 @@ class OspfBatchBuilder(BatchBuilder):
 
     def set_area_type_nssa_translate(self, area_id: str, value: str) -> "OspfBatchBuilder":
         return self.add_set(self.m.get_area_type_nssa_translate(
-            area_id, self._one_of("translate", value, self.m.nssa_translate_values())
+            area_id, choice("translate", str(value).strip(), tuple(self.m.nssa_translate_values()))
         ))
 
     def delete_area_type_nssa_translate(self, area_id: str) -> "OspfBatchBuilder":
@@ -172,7 +170,7 @@ class OspfBatchBuilder(BatchBuilder):
 
     def set_area_authentication(self, area_id: str, value: str) -> "OspfBatchBuilder":
         return self.add_set(self.m.get_area_authentication(
-            area_id, self._one_of("authentication", value, self.m.area_authentication_values())
+            area_id, choice("authentication", str(value).strip(), tuple(self.m.area_authentication_values()))
         ))
 
     def delete_area_authentication(self, area_id: str) -> "OspfBatchBuilder":
@@ -180,7 +178,7 @@ class OspfBatchBuilder(BatchBuilder):
 
     def set_area_shortcut(self, area_id: str, value: str) -> "OspfBatchBuilder":
         return self.add_set(self.m.get_area_shortcut(
-            area_id, self._one_of("shortcut", value, self.m.area_shortcut_values())
+            area_id, choice("shortcut", str(value).strip(), tuple(self.m.area_shortcut_values()))
         ))
 
     def delete_area_shortcut(self, area_id: str) -> "OspfBatchBuilder":
@@ -333,7 +331,7 @@ class OspfBatchBuilder(BatchBuilder):
 
     def set_interface_network(self, iface: str, value: str) -> "OspfBatchBuilder":
         return self.add_set(self.m.get_interface_network(
-            iface, self._one_of("network", value, self.m.network_types())
+            iface, choice("network", str(value).strip(), tuple(self.m.network_types()))
         ))
 
     def delete_interface_network(self, iface: str) -> "OspfBatchBuilder":
@@ -442,7 +440,7 @@ class OspfBatchBuilder(BatchBuilder):
 
     def set_redistribute_metric_type(self, protocol: str, value: str) -> "OspfBatchBuilder":
         return self.add_set(self.m.get_redistribute_metric_type(
-            protocol, self._one_of("metric_type", value, self.m.metric_types())
+            protocol, self._metric_type(value)
         ))
 
     def set_redistribute_route_map(self, protocol: str, value: str) -> "OspfBatchBuilder":
@@ -468,7 +466,7 @@ class OspfBatchBuilder(BatchBuilder):
 
     def set_redistribute_table_metric_type(self, table: str, value: str) -> "OspfBatchBuilder":
         return self.add_set(self.m.get_redistribute_table_metric_type(
-            table, self._one_of("metric_type", value, self.m.metric_types())
+            table, self._metric_type(value)
         ))
 
     def set_redistribute_table_route_map(self, table: str, value: str) -> "OspfBatchBuilder":
@@ -501,7 +499,7 @@ class OspfBatchBuilder(BatchBuilder):
 
     def set_default_information_originate_metric_type(self, value: str) -> "OspfBatchBuilder":
         return self.add_set(self.m.get_default_information_originate_metric_type(
-            self._one_of("metric_type", value, self.m.metric_types())
+            self._metric_type(value)
         ))
 
     def set_default_information_originate_route_map(self, value: str) -> "OspfBatchBuilder":
@@ -693,7 +691,7 @@ class OspfBatchBuilder(BatchBuilder):
 
     def set_access_list_export(self, acl: str, value: str) -> "OspfBatchBuilder":
         return self.add_set(self.m.get_access_list_export(
-            _access_list(acl), self._one_of("export", value, self.m.access_list_export_values())
+            _access_list(acl), choice("export", str(value).strip(), tuple(self.m.access_list_export_values()))
         ))
 
     def delete_access_list_export(self, acl: str, value: str) -> "OspfBatchBuilder":

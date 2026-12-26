@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from tests.interface_name_ops import check_interface_argument, interface_ops, interface_rows
+from tests.value_check_rows import check_padded_number_reaches_the_path
 from vyos_builders.traffic_engineering import TrafficEngineeringBatchBuilder
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.traffic_engineering import TrafficEngineeringMapper, traffic_engineering_versions
@@ -241,3 +242,11 @@ def test_interface_name_is_checked_on_every_op(version, method, args, index):
 
 def test_every_interface_op_is_in_the_interface_rows():
     assert {row[1] for row in INTERFACE_ROWS} == interface_ops(TrafficEngineeringBatchBuilder)
+
+
+@pytest.mark.parametrize("method, args", [
+    ("set_interface_max_bandwidth", ("eth0", "0100")),
+    ("set_interface_max_reservable_bandwidth", ("eth0", "0100")),
+])
+def test_a_number_with_leading_zeros_reaches_the_path_unchanged(method, args):
+    check_padded_number_reaches_the_path(TrafficEngineeringBatchBuilder(version="1.5"), method, args)

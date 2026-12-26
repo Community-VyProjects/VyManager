@@ -1,4 +1,4 @@
-"""Project-wide locks for the shared lab value checks (``vyos_builders.value_checks``).
+r"""Project-wide locks for the shared lab value checks (``vyos_builders.value_checks``).
 
 1. No builder or mapper module keeps its own copy of a regex the shared module
    compiles.
@@ -15,7 +15,9 @@ arguments by parameter name.
 
 Limits of the regex scan: it reads a pattern written as a string literal in a ``re`` call, and every module- or
 class-level string constant, given to ``re`` or not (capabilities may serve it). It does not read a pattern built
-at run time, or one a function keeps in a local variable.
+at run time, or one a function keeps in a local variable. The order inside a character class does not matter,
+unless the class holds an escape other than ``\w``, ``\d``, ``\-``, ``\.``, ``\+`` or opens with ``]``: such a class
+is compared as written. ``0-9`` and ``\d`` inside a larger class are not one spelling.
 
 Limits of the function scans: one function is read at a time, so a check split over two functions is not seen;
 a number parsed by anything but ``int()`` of a value that comes from an argument, or tested with ``==`` / ``in``, and
@@ -55,6 +57,13 @@ REGEX_EXEMPTIONS: List[Tuple[str, str, str]] = [
         "MAPPING_PATTERN is the per-version static-mapping name regex capabilities serve to the screen "
         "(1.4 has another); on 1.5 the lab regex is spelled like the fqdn one",
     ),
+    (
+        "vyos_mappers/vrf_names.py",
+        "[A-Za-z0-9_-]+",
+        "VRF_NAME_CHARACTERS_V1_5 is the character class of the 1.5 lab vrf-name validator (1.4 has none): a "
+        "per-version rule the local-route and route-map mappers hand to the shared vrf_name check, not a name "
+        "check of its own; its characters are those of the prefix-list name regex",
+    ),
 ]
 
 
@@ -91,13 +100,82 @@ def _without_anchors(pattern: str) -> str:
     return pattern
 
 
+# What a simple character class may hold beside plain characters and ranges of them, and how each is spelled
+# once sorted: an escaped hyphen, dot or plus is that character.
+CLASS_ESCAPES = {"\\w": "\\w", "\\d": "\\d", "\\-": "-", "\\.": ".", "\\+": "+"}
+
+
+def _class_members(body: str) -> Optional[List[str]]:
+    """The ranges, characters and escapes between the brackets of a character class, or None when it
+    holds an escape outside ``CLASS_ESCAPES`` or a bracket."""
+    members, index = [], 0
+    while index < len(body):
+        if body[index] == "\\":
+            escape = body[index : index + 2]
+            if escape not in CLASS_ESCAPES:
+                return None
+            members.append(CLASS_ESCAPES[escape])
+            index += 2
+        elif body[index] == "[":
+            return None
+        elif body[index + 1 : index + 2] == "-" and body[index + 2 : index + 3] not in ("", "\\", "["):
+            members.append(body[index : index + 3])
+            index += 3
+        else:
+            members.append(body[index])
+            index += 1
+    return members
+
+
+def _class_end(pattern: str, start: int) -> int:
+    """Index of the first unescaped ``]`` at or after ``start``; the length of the pattern when there is none."""
+    index = start
+    while index < len(pattern) and pattern[index] != "]":
+        index += 2 if pattern[index] == "\\" else 1
+    return min(index, len(pattern))
+
+
+def _with_sorted_classes(pattern: str) -> str:
+    """The pattern with the members of each simple character class in one order: a hyphen first, then
+    the ranges, characters and escapes sorted. A class ``_class_members`` cannot read, one that opens
+    with ``]`` and an unclosed one stay as written."""
+    out, index = [], 0
+    while index < len(pattern):
+        if pattern[index] == "\\":
+            out.append(pattern[index : index + 2])
+            index += 2
+            continue
+        if pattern[index] != "[":
+            out.append(pattern[index])
+            index += 1
+            continue
+        negation = "^" if pattern.startswith("^", index + 1) else ""
+        body = index + 1 + len(negation)
+        end = _class_end(pattern, body)
+        literal_bracket = end == body
+        if literal_bracket:
+            end = _class_end(pattern, body + 1)
+        if end == len(pattern):
+            out.append(pattern[index:])
+            break
+        members = None if literal_bracket else _class_members(pattern[body:end])
+        if members is None:
+            out.append(pattern[index : end + 1])
+        else:
+            rest = sorted(set(members) - {"-"})
+            out.append("[" + negation + ("-" if "-" in members else "") + "".join(rest) + "]")
+        index = end + 1
+    return "".join(out)
+
+
 def normalised(pattern: str) -> str:
     r"""One spelling for patterns that match the same text under ``fullmatch``.
 
-    ``[0-9]`` reads as ``\d``; a leading ``^`` or ``\A``, a trailing ``$`` or
-    ``\Z`` and one group around the whole pattern go.
+    The members of a simple character class are sorted (``[A-Za-z0-9_-]`` is
+    ``[-_a-zA-Z0-9]``); ``[0-9]`` reads as ``\d``; a leading ``^`` or ``\A``, a
+    trailing ``$`` or ``\Z`` and one group around the whole pattern go.
     """
-    pattern = _without_anchors(pattern.replace("[0-9]", "\\d"))
+    pattern = _without_anchors(_with_sorted_classes(pattern).replace("[0-9]", "\\d"))
     if pattern.startswith("(?:"):
         opening = 3
     elif pattern.startswith("(") and not pattern.startswith("(?"):
@@ -210,6 +288,19 @@ def test_normalised_reads_every_spelling_as_one():
     assert normalised(r"\A[a-z]+\Z") == "[a-z]+"
     assert normalised("(?:[a-z]+)") == normalised("([a-z]+)") == normalised("^(?:[a-z]+)$") == "[a-z]+"
     assert normalised("[0-9]{1,10}") == r"\d{1,10}"
+    # The order inside a simple character class does not matter; an escaped hyphen, dot or plus is the character.
+    assert normalised("^[A-Za-z0-9_-]+$") == normalised("[-_a-zA-Z0-9]+") == normalised(r"[0-9a-zA-Z_\-]+")
+    assert normalised(r"[\w\-\.\+]*") == normalised(r"[-+.\w]*") == normalised(r"[.\w+-]*")
+    assert normalised("[^b-da]") == normalised("[^ab-d]") == "[^ab-d]"
+    assert normalised("[a-c]") != normalised("[abc]") and normalised("[^a-z]") != normalised("[a-z]")
+    assert normalised("[a-z][0-9A-Z]") != normalised("[0-9A-Z][a-z]")
+    # Kept as written: another escape in the class, a class that opens with ``]``, an unclosed class,
+    # an escaped bracket outside a class.
+    assert normalised(r"[z\sa]") == r"[z\sa]"
+    assert normalised(r"[z\x21-\x7ea]") == r"[z\x21-\x7ea]"
+    assert normalised("[]ba]") == "[]ba]" and normalised("[^]ba]x") == "[^]ba]x"
+    assert normalised("[ba") == "[ba" and normalised("x[") == "x["
+    assert normalised(r"\[ba]") == r"\[ba]"
     # Kept: an anchor inside, an escaped dollar, a group that does not span the pattern, a lookahead.
     assert normalised("a^b$c") == "a^b$c"
     assert normalised(r"a\$") == r"a\$"
@@ -242,6 +333,10 @@ REMOVED_COPIES = [
     ('ALPHANUMERIC_NAME = "[-_a-zA-Z0-9]+"\n', "[-_a-zA-Z0-9]+"),
     ('class M:\n    NAME_PATTERN = r"[-_a-zA-Z0-9][\\w\\-\\.\\+]*"\n', r"[-_a-zA-Z0-9][\w\-\.\+]*"),
     ('import re\nNAME = "^[-_a-zA-Z0-9]+$"\nOTHER = "x+"\n\ndef check(v):\n    return re.fullmatch(OTHER, v)\n', "^[-_a-zA-Z0-9]+$"),
+    # The same class in another order.
+    ('import re\nX = re.compile(r"^[A-Za-z0-9_-]+$")\n', "^[A-Za-z0-9_-]+$"),
+    ('NAME = r"[0-9a-zA-Z_\\-]{1,32}"\n', r"[0-9a-zA-Z_\-]{1,32}"),
+    ('import re\n\ndef check(v):\n    return re.fullmatch(r"[0-9A-Za-z_-][+.\\w-]*", v)\n', r"[0-9A-Za-z_-][+.\w-]*"),
 ]
 # Not a copy: another pattern, a constant that is no shared pattern or no string, a pattern a function
 # keeps in a local variable, another module's ``compile``.
@@ -253,6 +348,10 @@ NOT_COPIES = [
     'NAME = "[-_a-zA-Z0-9]+ and more"\nLABEL = "name"\nLIMIT = 10\n',
     'import re\n\ndef check(v):\n    NAME = "[-_a-zA-Z0-9]+"\n    return re.fullmatch(NAME + "x", v)\n',
     'import re\nX = re.compile(PATTERN)\nY = other.compile(r"\\d{1,10}")\n',
+    # Another class: a member less, a member more, a negated one.
+    'import re\nX = re.compile(r"[A-Za-z0-9_]+")\n',
+    'import re\nX = re.compile(r"[A-Za-z0-9_.-]+")\n',
+    'import re\nX = re.compile(r"[^A-Za-z0-9_-]+")\n',
 ]
 
 
@@ -503,12 +602,10 @@ def inline_description_checks(source: str) -> List[Tuple[int, str]]:
     written in the comparison or kept in a variable first) with 255, 256 or
     ``DESCRIPTION_MAX_LENGTH`` on either side, or it holds the lab regex ``.{0,255}``. And line and
     name of each module- or class-level assignment that holds that regex (a compiled pattern or its
-    text), in a module that does not import the shared ``description``."""
+    text), whatever the module imports."""
     tree = _parsed(source)
     imports = shared_imports(tree)
-    found = []
-    if "description" not in imports.values():
-        found += [(node.lineno, name) for name, node in _module_level_assignments(tree) if _has_description_pattern(node)]
+    found = [(node.lineno, name) for name, node in _module_level_assignments(tree) if _has_description_pattern(node)]
     for function in _functions(tree):
         if "description" in shared_uses(function, imports):
             continue
@@ -693,6 +790,14 @@ WRITTEN_OUT_CHECKS: List[Tuple[str, Callable[[str], List[Tuple[int, str]]], str,
         'class M:\n    DESCRIPTION_PATTERN: str = ".{0,255}"\n',
         ["DESCRIPTION_PATTERN"],
     ),
+    (
+        "a half-moved module: the shared description in one function, the compiled regex still used by another",
+        inline_description_checks,
+        f"import re\n\nfrom {SHARED_MODULE} import description\n\n_DESCRIPTION = re.compile(r\".{{0,255}}\")\n\n"
+        "def moved(value):\n    return description(value)\n\n"
+        "def left(value):\n    if not _DESCRIPTION.fullmatch(value):\n        raise ValueError\n    return value\n",
+        ["_DESCRIPTION"],
+    ),
     ("system protocol on beta", hand_written_decimal_checks, BETA_SYSTEM_PROTOCOL, ["_protocol"]),
     ("system range check", hand_written_decimal_checks, SYSTEM_IN_RANGE, ["_in_range"]),
     ("openfabric number on beta, in two statements", hand_written_decimal_checks, BETA_OPENFABRIC_NUMBER, ["ranged"]),
@@ -819,12 +924,6 @@ NOT_WRITTEN_OUT: List[Tuple[str, Callable[[str], List[Tuple[int, str]]], str]] =
         "a regex with another count",
         inline_description_checks,
         "import re\n_CONTACT = re.compile(r'.{1,255}')\n\ndef check(v):\n    return re.fullmatch(r'.{0,100}', v)\n",
-    ),
-    (
-        "the description regex beside the shared description",
-        inline_description_checks,
-        f"from {SHARED_MODULE} import description\n\nDESCRIPTION_PATTERN = '.{{0,255}}'\n\ndef check(value):\n"
-        "    return description(value)\n",
     ),
 ]
 

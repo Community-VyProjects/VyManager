@@ -507,7 +507,9 @@ def test_batch_answers_400_for_an_ignore_protocol_outside_the_lab_list(monkeypat
     service = SystemService(version)
     response = _batch(system_client(monkeypatch, service), item, (op, value))
     assert response.status_code == 400
-    listed = response.json()["detail"].removeprefix("conntrack ignore protocol must be one of: ").split(", ")
+    prefix = "conntrack ignore protocol must be one of: "
+    assert response.json()["detail"].startswith(prefix)
+    listed = response.json()["detail"].removeprefix(prefix).split(", ")
     assert "tcp" in listed and refused not in listed
     assert service.batches == []
 
@@ -578,7 +580,9 @@ def test_the_other_versions_performance_profile_is_a_400(monkeypatch, version, p
     service = SystemService(version)
     response = _batch(system_client(monkeypatch, service), "_", ("set_hostname", "edge1"), ("set_performance", profile))
     assert response.status_code == 400
-    listed = response.json()["detail"].removeprefix("performance profile must be one of: ").split(", ")
+    prefix = "performance profile must be one of: "
+    assert response.json()["detail"].startswith(prefix)
+    listed = response.json()["detail"].removeprefix(prefix).split(", ")
     assert len(listed) > 1 and profile not in listed
     assert service.batches == []
 

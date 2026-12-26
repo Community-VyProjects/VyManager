@@ -17,6 +17,7 @@ from tests.value_check_rows import (
     ROUTE_MAP_REFUSAL,
     argument_rows,
     check_refused_argument,
+    named,
 )
 from vyos_builders.isis.isis_batch_builder import IsisBatchBuilder
 from vyos_mappers.base import CommandMapperRegistry
@@ -421,8 +422,8 @@ def test_every_interface_op_is_in_the_interface_rows():
 
 
 # The names of other objects an IS-IS leaf takes.
-PROFILE_ROWS = argument_rows(IsisBatchBuilder, COMMON_CASES, ("profile",), VERSIONS)
-ROUTE_MAP_ROWS = argument_rows(IsisBatchBuilder, COMMON_CASES, ("route_map",), VERSIONS)
+PROFILE_ROWS = argument_rows(IsisBatchBuilder, COMMON_CASES, named("profile"), VERSIONS)
+ROUTE_MAP_ROWS = argument_rows(IsisBatchBuilder, COMMON_CASES, named("route_map"), VERSIONS)
 
 
 @pytest.mark.parametrize(

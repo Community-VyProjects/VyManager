@@ -5,7 +5,7 @@ interface name (the project lock in ``test_value_checks_shared.py`` reads it too
 import inspect
 import re
 
-import pytest
+from tests.value_check_rows import argument_rows, check_refused_argument
 
 # Parameter names the routing builders and mappers give an interface name.
 INTERFACE_PARAMETERS = ("iface", "interface", "dhcp_interface", "interface_name", "excl_iface")
@@ -38,37 +38,24 @@ def interface_ops(builder_cls):
     }
 
 
-def interface_arguments(builder_cls, cases):
-    """``(method, args, index)`` for each golden-row argument that names an interface."""
-    rows = []
-    for method, args, *_ in cases:
-        parameters = list(inspect.signature(getattr(builder_cls, method)).parameters)[1:]
-        for index, name in enumerate(parameters[: len(args)]):
-            if names_an_interface(method, name):
-                rows.append((method, tuple(args), index))
-    return list(dict.fromkeys(rows))
-
-
 def interface_rows(builder_cls, cases, versions=VERSIONS):
     """``(version, method, args, index)`` for each interface argument of the golden rows, on each version."""
-    return [(version, *row) for version in versions for row in interface_arguments(builder_cls, cases)]
+    return argument_rows(builder_cls, cases, names_an_interface, versions)
 
 
 def check_interface_argument(builder_cls, version, method, args, index, bad_names=BAD_NAMES):
     """A bad name raises before any op is queued; a name the labs take reaches the path."""
 
+    def make_builder():
+        return builder_cls(version=version)
+
     def run(name):
-        builder = builder_cls(version=version)
+        builder = make_builder()
         getattr(builder, method)(*args[:index], name, *args[index + 1 :])
         return builder.get_operations()
 
+    check_refused_argument(make_builder, method, args, index, bad_names, " must be an interface name$")
     expected = run(args[index])
-    assert expected
-    for name in bad_names:
-        builder = builder_cls(version=version)
-        with pytest.raises(ValueError, match=" must be an interface name$"):
-            getattr(builder, method)(*args[:index], name, *args[index + 1 :])
-        assert builder.get_operations() == []
     for name in GOOD_NAMES:
         operations = run(name)
         assert any(name in operation["path"] for operation in operations)

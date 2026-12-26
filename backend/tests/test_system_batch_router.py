@@ -158,6 +158,7 @@ def test_a_mapper_value_error_is_400_and_nothing_is_sent(monkeypatch, version, i
     assert response.status_code == 400
     # A list refusal names the lab values after the prefix; the refused value is not among them.
     if detail.endswith(": "):
+        assert response.json()["detail"].startswith(detail)
         listed = response.json()["detail"].removeprefix(detail).split(", ")
         assert len(listed) > 1 and value not in listed
     else:

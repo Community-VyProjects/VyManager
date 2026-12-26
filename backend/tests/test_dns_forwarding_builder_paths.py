@@ -492,6 +492,13 @@ def test_parse_reaches_the_router_model():
 @pytest.mark.parametrize("method, args", [
     ("set_cache_size", ("0100",)),
     ("set_port", ("053",)),
+    # The leaves only 1.5 has.
+    ("set_minimum_ttl_override", ("010",)),
+    ("set_ttl_percent", ("010",)),
+    ("set_zone_cache_max_zone_size", ("example.net", "010")),
+    ("set_zone_cache_refresh_interval", ("example.net", "03600")),
+    ("set_zone_cache_retry_interval", ("example.net", "060")),
+    ("set_zone_cache_timeout", ("example.net", "010")),
 ])
 def test_a_number_with_leading_zeros_reaches_the_path_unchanged(method, args):
     check_padded_number_reaches_the_path(DNSForwardingBatchBuilder(version="1.5"), method, args)

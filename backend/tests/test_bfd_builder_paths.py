@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from tests.interface_name_ops import VERSIONS, check_interface_argument, interface_ops, interface_rows
-from tests.value_check_rows import BAD_BFD_PROFILE_NAMES, BFD_PROFILE_REFUSAL, argument_rows, check_refused_argument
+from tests.value_check_rows import BAD_BFD_PROFILE_NAMES, BFD_PROFILE_REFUSAL, argument_rows, check_refused_argument, named
 from vyos_builders.bfd.bfd_batch_builder import BfdBatchBuilder
 
 PEER = "192.0.2.1"
@@ -394,7 +394,7 @@ def test_every_value_leaf_is_in_the_value_leaf_rows():
     assert {"peer_vrf", "peer_minimum_ttl", "peer_interval_receive", "profile_interval_echo_interval"} <= set(VALUE_LEAVES)
 
 
-PROFILE_ROWS = argument_rows(BfdBatchBuilder, CASES, ("profile",), VERSIONS)
+PROFILE_ROWS = argument_rows(BfdBatchBuilder, CASES, named("profile"), VERSIONS)
 
 
 @pytest.mark.parametrize(

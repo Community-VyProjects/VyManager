@@ -10,6 +10,7 @@ import inspect
 
 import pytest
 
+from tests.value_check_rows import check_padded_number_reaches_the_path
 from vyos_builders.nhrp import NhrpBatchBuilder
 from vyos_mappers.nhrp.nhrp import (
     DYNAMIC_MAP_NODE,
@@ -449,3 +450,11 @@ def test_1_5_nhs_nbma_refuses_what_the_lab_ip_address_validator_refuses(value):
     with pytest.raises(ValueError, match="^NHS NBMA address must be an IPv4 or IPv6 address$"):
         builder.set_nhs_nbma("tun0", "dynamic", value)
     assert builder.get_operations() == []
+
+
+@pytest.mark.parametrize("method, args", [
+    ("set_holding_time", ("tun0", "0600")),
+    ("set_mtu", ("tun0", "01400")),
+])
+def test_a_number_with_leading_zeros_reaches_the_path_unchanged(method, args):
+    check_padded_number_reaches_the_path(NhrpBatchBuilder(version="1.5"), method, args)

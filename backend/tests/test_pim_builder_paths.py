@@ -9,7 +9,7 @@ import inspect
 import pytest
 
 from tests.interface_name_ops import check_interface_argument, interface_ops, interface_rows
-from tests.value_check_rows import check_padded_number_reaches_the_path
+from tests.value_check_rows import check_padded_number_reaches_the_path, check_trimmed_value_reaches_the_path
 from vyos_builders.pim.pim_batch_builder import RANGES, PimBatchBuilder
 
 BASE = ["protocols", "pim"]
@@ -279,3 +279,16 @@ def test_builder_ops_take_named_parameters_for_comma_dispatch():
 ])
 def test_a_number_with_leading_zeros_reaches_the_path_unchanged(method, args):
     check_padded_number_reaches_the_path(PimBatchBuilder("1.5"), method, args)
+
+
+# One row per builder helper that trims: number, IPv4 address, rp group, igmp join group, prefix-list, bfd profile.
+@pytest.mark.parametrize("method, args, path", [
+    ("set_packets", (" 10 ",), ["packets", "10"]),
+    ("set_rp_address", (f" {RP} ",), ["rp", "address", RP]),
+    ("set_rp_address_group", (RP, f" {NET} "), ["rp", "address", RP, "group", NET]),
+    ("set_interface_igmp_join", ("eth0", f" {G} "), I + ["igmp", "join", G]),
+    ("set_ssm_prefix_list", (" SSM ",), ["ssm", "prefix-list", "SSM"]),
+    ("set_interface_bfd_profile", ("eth0", " fast "), I + ["bfd", "profile", "fast"]),
+])
+def test_surrounding_whitespace_is_trimmed_before_the_shared_check(method, args, path):
+    check_trimmed_value_reaches_the_path(PimBatchBuilder("1.5"), method, args, BASE + path)
